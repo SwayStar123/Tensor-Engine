@@ -1,14 +1,15 @@
 """Nondegeneracy: structural onset ("Theta(1) from step k"), exact-saddle rejection, and witness paths (preferred
 LP duals) that verify as exact dual certificates."""
+import dataclasses
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, parameterize, primitives, rules, solve
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, copies, derive, derive_for, parameterize, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import Affine, Var, mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
@@ -725,6 +726,32 @@ def test_trained_scale_rows_are_definitions_and_noise_rows_read_their_inputs():
     assert noise and not any(name.startswith("?") for r in noise for name, _ in r.symbols)
 
 
+def test_a_fully_deviating_tensors_trained_deviation_rows_are_definitions():
+    """A flow tensor no equivariant op derives deviates fully: the rows of its trained deviation Vt are its own changes,
+    definitions (`solve._deviation_var`, source "own"); a derived tensor's rows cite its deviation runs' terms. Planted:
+    a derived row whose attribution is lost is uncited, the same own-change term from a rule run (source "term") is no
+    definition, and neither is a rule's change row mistagged "own"."""
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    q, k = (g.expand(g.linear(x, n, f"W_{m}"), (n, n), m, new=(1,)) for m in "qk")
+    g.loss(g.contract(q, k, over=(n,), name="scores"), CROSS_ENTROPY)
+    (flow,) = copies.flows(g)
+    _, sets = nd.witnesses(lambda: derive_for(g, ADAM))
+    rows = [r for s in sets for r in s.rows if r.channel == "Vt"]
+    full = {f"{t}@{flow.axis}" for t in flow.tensors - flow.derived}
+    own = [r for r in rows if r.owner in full]
+    derived = [r for r in rows if r.owner not in full]
+    assert own and derived
+    assert all(nd.row_status(r) == ("definition", [r.why]) for r in own)
+    assert all(r.cls != "definition" and r.cited and nd.row_status(r)[0] != "uncited" for r in derived)
+    assert all(nd.row_status(dataclasses.replace(r, cites=()))[0] == "uncited" for r in derived)
+    for r in own:
+        change = Affine.var(Var("Dshared", r.owner.rpartition("@")[0]))
+        assert nd._classify(solve.RowSource("term", Var("Vt", r.owner)), change, None)[0] != "definition"
+        assert nd._classify(solve.RowSource("own", change.coeffs[0][0]), change, None)[0] != "definition"
+
+
 def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term():
     """W_out's grown part acting on the local input change (dx0 + mu) is not an emitted term: it reads its ATTAINS role
     (a sign update's coherence), not none."""
@@ -769,3 +796,37 @@ def test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim(
     _, sets = nd.witnesses(lambda: derive_for(_normed_activation_block(fn), ADAM))
     rows = [r for s in sets for r in s.rows if r.op_kind == "act" and r.init and r.why.startswith("term of ")]
     assert rows and all(nd.row_status(r, table) == ("attained", [own]) for r in rows)
+
+
+def test_a_sign_resolved_rerun_term_flips_back_only_its_changes_powers():
+    """`_symbolic`'s 1/dx re-run: `_resigned` flips each change's (dx) power back, in a plain and an envelope term, and
+    leaves the inputs' and parameters' powers."""
+    from tensor_engine.exponents import Envelope
+    dx, x, sigma = (attainment.sym(name) for name in ("dx0", "x0", "sigma"))
+    plain = -dx + x + sigma
+    envelope = Envelope(((plain,), (x - dx,)))
+    found = attainment.Attributed("", "role", plain, envelope, (), frozenset())
+    resigned = nd._resigned(found, {})
+    assert resigned.term == dx + x + sigma
+    assert resigned.returned == Envelope(((dx + x + sigma,), (x + dx,)))
+    term_only = nd._resigned(attainment.Attributed("", "role", plain, plain, (), frozenset()), {})
+    assert term_only.returned is term_only.term
+
+
+def test_a_rerun_max_keeps_its_pieces_together_and_read_whole():
+    """`_merged`: the 1/dx re-run's two pieces of one returned envelope, one of them also in the dx run, are both kept
+    and share one re-signed returned value, so `_cites`, grouping by it, reads the max whole (every piece's factors):
+    an upper-only piece keeps the whole upper-only though the other piece is attained."""
+    from tensor_engine.exponents import Envelope
+    dx, x = attainment.sym("dx0"), attainment.sym("x0")
+    envelope = Envelope(((x - dx,), (-dx,)))
+    key = {name: attainment.Key("linear", "delta", name, 0, "role") for name in ("lower", "upper")}
+    pieces = [attainment.Attributed("", "role", term, envelope, (((name, 0),),), frozenset({"c"}))
+              for name, term in (("lower", x - dx), ("upper", -dx))]
+    merged = nd._merged([pieces[0]], pieces)
+    flipped = merged[1:]
+    assert len(flipped) == 2 and flipped[0].returned is flipped[1].returned
+    assert nd._merged(pieces, pieces) == pieces         # nothing new: no group re-added
+    whole = attainment.whole([attainment.Reading(((key[f.factors[0][0][0]],),), f.instances) for f in flipped])
+    found = {key["lower"]: ("lower", ""), key["upper"]: ("upper_only", "")}
+    assert not attainment.attained(((whole,),), found)

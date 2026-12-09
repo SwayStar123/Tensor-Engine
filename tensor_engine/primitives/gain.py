@@ -10,7 +10,8 @@ from ..index_maps import position_wise
 from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
                    Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
                    param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   sign_symmetric_draw, unit_start, use_positions, weight_gradient, NONNEGATIVE, multiplied_ceiling)
+                   sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
+                   multiplied_ceiling)
 
 
 def aligned(op, w):
@@ -34,6 +35,7 @@ def _map_sign(op) -> int | None:
 
 class Gain(BaseValue, Primitive):
     kind = "gain"
+    keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -101,7 +103,11 @@ class Gain(BaseValue, Primitive):
         return (0,)
 
     def base_value(self, op, bases, graph):
-        return bases[0] if unit_start(op) else None
+        """Its input's at a unit start; a drawn gain varies along its own dims, so no mean over them is kept."""
+        if not unit_start(op) or bases[0] is None:
+            return None
+        drawn = unknown_value(op) is not None
+        return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -118,7 +124,7 @@ class Gain(BaseValue, Primitive):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w
 
     def linear_inputs(self, op):
-        return (0, "param")
+        return (0,) if op.value_mapped else (0, "param")    # x * f(w): linear in w only for the identity map
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry

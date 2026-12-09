@@ -65,7 +65,7 @@ class RunConfig:
 
     def __post_init__(self):
         choices = {
-            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue"},
+            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "premise"},
             "arch": {"llama", "deepseek"},
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},
@@ -96,10 +96,11 @@ class RunConfig:
             raise ValueError("bench stage requires bench=true and a planned W/L/P/T stage")
         if self.stage != "bench" and (self.bench or self.planned_stage is not None):
             raise ValueError("bench controls require stage='bench'")
+        # a premise run executes its target's path
         if self.dense_moe_benchmark and (
-            self.stage != "bench" or self.arch != "deepseek"
+            self.stage not in ("bench", "premise") or self.arch != "deepseek"
         ):
-            raise ValueError("dense_moe_benchmark requires a DeepSeek bench config")
+            raise ValueError("dense_moe_benchmark requires a DeepSeek bench config or its premise run")
 
     @classmethod
     def load(cls, path) -> RunConfig:

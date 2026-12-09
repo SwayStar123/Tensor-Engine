@@ -352,7 +352,7 @@ def test_gradient_support_discharge_requires_declared_support(monkeypatch, undec
     graph = lookup_mlp(vocab_grows=True, tied=not undeclared)
     if undeclared:
         primitive = of(graph.ops[0])
-        monkeypatch.setattr(primitive, "gradient_support", lambda op: Primitive.gradient_support(primitive, op))
+        monkeypatch.setitem(vars(primitive), "gradient_support", lambda op: Primitive.gradient_support(primitive, op))
     optimizer = Chain(Elementwise(moment="factored"))
     d = derive_for(graph, optimizer)
     assert d.params["embed"].geometry.gradient_support is None
@@ -552,7 +552,7 @@ def test_a_temporal_second_moment_has_no_square_law_window(memory_class):
     gradients = (sigma * quantiles[:, None].expand(count, count),
                  sigma * quantiles[None, :].expand(count, count))
     weight = torch.nn.Parameter(torch.ones(count, count, dtype=torch.float64))
-    opt = EngineOptimizer([{**update_config(optimizer, r.param, r.geometry), "params": [weight],
+    opt = EngineOptimizer([{"optimizer": optimizer, **update_config(optimizer, r.param, r.geometry), "params": [weight],
                             "lr": 0.125, "betas": (0.0, 0.5), "eps": 1e-30}])
     for gradient in gradients:
         weight.grad = gradient

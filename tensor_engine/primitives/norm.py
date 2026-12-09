@@ -9,12 +9,13 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE,
+                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, FLOOR_ROWS_CHECK, LAYER_NORM_UNCORRELATED,
+                           NORM_EPS_NEGLIGIBLE,
                            NORMALISER_TAIL,
                            SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
-from ..claims import CENTRED_MEAN_SQUARE
+from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
@@ -26,7 +27,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains,
+                   UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains, Premise,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
@@ -53,6 +54,9 @@ NORM_STATISTIC_AT_MEAN = Stated(
 # m's relative spread, so a downstream norm's Jensen gap Var t / (E t)^2 stays below 1e-6 times m's squared relative
 # spread, and the radial part its backward leaves, (1 - t)^2 of it, below 1e-6
 FIXED_EPS = 1e-3
+
+# the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
+_SIGN_EQUIVARIANT = {"rms": "rms_sign_equivariant", "l2": "l2_sign_equivariant"}
 
 
 def already_removed(g, tensor: str, dims: frozenset) -> frozenset:
@@ -200,7 +204,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=through_floor(L2_SHIFT),
                                               mean=ONE_, noise=ONE_),
                                         (UNCORRELATED_COPY_GRADIENTS,)))
-    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
+    # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
+    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
 
     builders = ("norm",)
 
@@ -302,6 +307,14 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if couples_slots(op):
             return None             # the statistics' gradient adds a small dense part at every position: not derived
         return dim not in op.attrs["over"].extents
+
+    def sign_equivariant(self, op):
+        # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);
+        # not centring (it moves every entry), a clamp, split groups, or a batch / position statistic
+        reduction = op.attrs["over"]
+        plain = reduction.axes is None and reduction.groups == 1 and not op.attrs.get("clamp") and not couples_slots(op)
+        proved = _SIGN_EQUIVARIANT.get(op.attrs["norm_kind"]) in NORM_SIGN_EQUIVARIANT.facts
+        return frozenset(reduction.extents) if plain and proved else frozenset()
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
@@ -503,34 +516,43 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         kind, entries = op.attrs["norm_kind"], _summed_entries(op)
         moment = ins[0] * 2 + (op.attrs["over"].size if kind == "l2" else ONE)      # an L2 norm sums it over its dims
         # a centred statistic is at most the input's; a sum over undeclared sizes at least one entry's
-        base = bases[0]
-        if base is None:            # read at the unit base constant
-            return moment, _against(op, _eps(op)) / (entries or 1), UNIT
-        n = _row_entries(op)
-        if kind == "layer" and base.side == AT_LEAST and n is not None and set(op.attrs["over"].extents) <= base.centred:
+        base, n, eps = bases[0], _row_entries(op), _against(op, _eps(op))
+        if base is None:
+            ratio = None
+        elif kind == "layer" and base.side == AT_LEAST and n is not None and set(op.attrs["over"].extents) <= base.centred:
             # centred, uncorrelated entries: E var = (1 - 1/n) E m
-            return moment, floor_ratio(_against(op, _eps(op)), base.scaled(math.sqrt(1 - 1 / n))), AT_LEAST
-        side = bounding(base.side, AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT)
-        return moment, floor_ratio(_against(op, _eps(op)) / (entries or 1), base), side
+            ratio, side = floor_ratio(eps, base.scaled(math.sqrt(1 - 1 / n))), AT_LEAST
+        else:
+            ratio = floor_ratio(eps / (entries or 1), base)
+            side = bounding(base.side, AT_MOST if kind == "layer" else AT_LEAST if entries is None else EXACT)
+        if ratio is None:           # not derived, or a moment past the float range: read at the unit base constant
+            return moment, eps / (entries or 1), UNIT
+        return moment, ratio, side
 
     def base_value(self, op, bases, graph):
         """c (m / D^2)^1/2 at the input's base value, an l2 norm's over its root entry count: c a gain starting at 1
         (`unit_start`) times the constant one; exact without a floor. Floored, an upper bound: E m / D^2 is at most
         its value at E m (concave), equal only where the rows' moment concentrates, which no rule derives (a row
         moment tending to Z^2 gives E Z^2 / (1 + Z^2) ~ 0.34 at E m = eps, not 0.5). Not derived for a centred
-        statistic, a floored one over a fixed entry count, or an input bounded from below only."""
+        statistic or a floored one over a fixed entry count. An input bounded from below only leaves m / D^2 <= 1: at
+        most c (the moment may be far above eps)."""
         entries = _summed_entries(op)
         if entries is None or op.attrs["norm_kind"] == "layer" or not (op.param is None or unit_start(op)):
             return None
         gain = abs(op.attrs.get("constant_gain", 1.0)) / math.sqrt(entries)
         if not self.floored(op):
             return Base(gain, EXACT)
-        if not provenance.count_grows(op.attrs["over"].size) or bases[0] is None or bases[0].side not in (EXACT, AT_MOST):
+        if not provenance.count_grows(op.attrs["over"].size) or bases[0] is None or bases[0].side == UNIT:
             return None
-        ratio = floor_ratio(_against(op, _eps(op)) / entries, bases[0])
-        passed = min(1.0, 1 / ratio) if op.attrs.get("clamp") else 1 / (1 + ratio)
+        if bases[0].side == AT_LEAST:
+            passed = 1.0
+        else:
+            if (ratio := floor_ratio(_against(op, _eps(op)) / entries, bases[0])) is None:
+                return None     # a moment past the float range
+            passed = min(1.0, 1 / ratio) if op.attrs.get("clamp") else 1 / (1 + ratio)
         # every row above eps (`FLOOR_ROWS_ABOVE_EPS`) keeps m / D^2 >= 1/2 (a clamp: 1)
-        return Base(gain * math.sqrt(passed), AT_MOST, gain * (1.0 if op.attrs.get("clamp") else math.sqrt(0.5)))
+        return Base(gain * math.sqrt(passed), AT_MOST, gain * (1.0 if op.attrs.get("clamp") else math.sqrt(0.5)),
+                    premises=frozenset({Premise(FLOOR_ROWS_CHECK, op.output.name)}))
 
     def eps_statistic(self, op, xs, w, ctx):
         import torch
@@ -1061,7 +1083,7 @@ def _clamped_l2(op, model, x, axes, dims, name, coef, power):
     def refuse(message):
         decision.append(message)
         model.refuse(message)
-    if eps > 0 and isinstance(x.noise(), Unknown):     # continuous across its threshold: no jump at the lead
+    if eps > 0 and isinstance(x.noise(), Unknown):     # continuous across its threshold: no jump at the leading term
         model.rests_on(op.output.name, CLAMP_BRANCH_PARTICLES)
     else:
         refuse_untracked(x, refuse, name)

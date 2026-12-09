@@ -1,4 +1,15 @@
 # Done
+- **Shared-mean soundness, sign-flip certificates (port of #318, #321; 2026-12-07).** Init coherence reads sums over
+  dims growing along any axis; a contraction over a fixed dim states `operand coordinates uncorrelated` where an
+  operand may share a nonzero mean, unless a sign flip certifies its coordinates (`measurable.uncorrelated_along`:
+  slices, uncentred norms, RoPE's rotation; Lean area SignFlip). Moving rolls / pads / resizes and hyper_residual's
+  mixing spread their lineage.
+- **Entailment by claim; moving-beta base (port of #319, #328, cl-revive-203; 2026-12-07).** A Stated entails a child
+  only through a claim declaring the pair (`Claim.entails`, `Rule.deduplicated`). Capture no longer entails attainment;
+  the damping floor rides on attainment (`attained_damping_floor`, Lean); `unit row moment` removed. `parameterize(
+  base=BaseHyperparameters(betas, eps))` decides the moving-beta step bounds at the base, checked at render.
+- **Path composition (task 126, 2026-11-11).** Non-additive at width 128 for every mixed-reach pair of Llama's
+  block (`tests/test_stream_reaches_compose.py`); the width trend is open.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
@@ -2216,6 +2227,26 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Architecture fuzzer (2026-11-25).** `experiments/archfuzz`: a typed-grammar synthesizer, a three-look referee
   calibrated on sampled zoo architectures, coverage by stage, shrinking, 16 rewrites established as one function before
   their rules are compared; the recorder gives pass-through nodes their own gradient (findings 2026-11-25).
+- **Open coefficients in module conformance (2026-11-26).** A coefficient whose branches move apart at a measured
+  ratio executes the branch a declared P_eff decides (`finite_width.branch`), else its base value with the rows its
+  first update reaches undetermined, not a crash; the DeepSeek-V4.1 replica's routed W_down lr along width (findings
+  2026-11-26). Measured past its meeting at ratios conformance derives (`ModuleConformance.past`); a row across a read
+  whose P_eff is undeclared names it (`finite_width.unlocated`); every sign read's P_eff is derived from its counts
+  (`finite_width.counted`), so the replica declares them all.
+- **Release readiness R4 (task 135, 2026-11-26).** The export's blockers in code, tests, Lean comments and stable docs
+  removed (only known misses and the working logs remain); arXiv licences re-read (75 of 75 match); quickstart
+  refusals say what to do (`tests/test_quickstart_errors.py`); owner actions in the README checklist.
+- **Release readiness R4, round 2 (2026-11-27).** `param_groups` requires `optimizer=` and groups carry it
+  (`EngineOptimizer` refuses mixes); equal widths, a mis-ordered builder and a short `reference` refused; `__all__`
+  cut by 32 names; public `CONTRIBUTING.md`; each `Rule` records its optimizer; `param_groups` refuses rules
+  whose update data differ, `parameterize` a derivation that read other update structures.
+- **Release readiness R4, round 3 (2026-11-28).** Coefficients carry an immutable optimizer contract
+  (`calculus.update_contract`), recorded by `derive_for`, persisted by `export_rules`, required by `parameterize` and
+  `param_groups`; `derive()` rules no longer execute. The export is default-deny (`ALLOW`).
+- **Release readiness R4, round 4 (2026-11-28).** The contract records what a user function reads (code, closures,
+  globals, bound objects) and each group's stored layout; `EngineOptimizer` executes only a group's recorded transform,
+  constraint and layout, and resume compares contracts; codegen runs the stock class against the engine step; the
+  export admits a reviewed manifest (`tools/release_files.txt`).
 - **Copy deviations: init and trained parts (2026-11-27).** A copy deviation is the larger of an init part (per-copy
   draws, fully deviating inputs) carried by forward rules where linear and a trained part through change rules
   (`copies.init_terms`, `trained_terms`). The change rule's aligned reduction read per-copy init draws as an LLN sum: a
@@ -2260,3 +2291,130 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Release exploratory arm removed (owner, 2026-12-01).** Llama's tuned constants on DeepSeek, arms (a)–(c): its role
   scans, phases X / XT (`xroles`, `xfinal`, `xtransfer`, `xtransfer-seeds`, `xtarget`), `RunConfig.role_lr` /
   `scan_role`, the exploratory report and their tests. `arms.engine_roles` / `apply_role_lr` stay for the hf experiments.
+- **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
+  trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
+  damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the
+  stream (#472) and `x * 1` is an exact no-op; a trainable parameter without a first step kept no grown part (#475);
+  GQA's repeated keys keep a key bias dead; first-step rows an eps damping moves and damped rows past their step's
+  crossovers are undetermined; nondegeneracy offers both branches of a sign-resolved re-run. Guard: a fast-tier
+  `shard_run collect --write-times` needs a passing full-tier run within 30 first-parent commits (`tests/full_tier.json`).
+- **O1 engine defects (2026-11-28).** A tensor or parameter no gradient reaches (`onset.gradient_reach`: structural
+  cuts, loss-ignored tensors, detached and null uses) has none, not an unattained bound, and a reader sending none
+  leaves an independence reading two-sided (`validate._checks` crashed on a stop_gradient-cut parameter). A residual
+  refuses operands one of which has a key axis the other lacks (`primitives.base.key_axis`, kept through a linear map,
+  consumed by an attention's weights; not determined: not refused), at build, and executed axis by axis where a key axis
+  may be involved (it crashed or silently misaligned the executor). A ray carries the derivation's assumptions (its
+  graph-derived means kept as carried, `BroadcastMean.carried`), a copy sum it no longer forms dropped and a use without
+  copies reading its own mean (`solve._along_assumptions`: a live broadcast bias, ops seed 171, refused on the depth
+  ray; seed 55, the todo's, derives on master).
+- **Release test failures (2026-11-28).** Gemma's tied head resolves again (`base.fresh_use`, `Param.init_use`); a
+  routed member's eps transfers inside its limiting member's tail bound (`route.SelectionTail`); tests left behind by
+  #442, #454, #476, #489 and the #486 lookup gather assert the new truths, with controls (findings 2026-11-28).
+- **Train v55 (2026-11-30).** #517, #516, #512, #513, #501, #500 squashed onto v54. Cross-PR fixes: #512's selection
+  tails join #517's `damped_crossings`; `setup_plan.Groups` carries #512's run and #501's `moving`; route declares
+  `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
+  their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
+  one PR against another assert the combined truths.
+- **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
+  rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
+  keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).
+- **O26a, executed Sinkhorn (2026-12-01).** A copy-started mHC stream keeps sqrt(1/2) of its start's RMS under every
+  logit within a derived H* (claims.SINKHORN_ROW_DEFECT, STREAM_MEAN_RETENTION; `validate.sinkhorn_logit_range`);
+  `Base.premises` names what a premised lower bound rests on, propagated by `premised_base`.
+- **Per-row first-block null (2026-12-01).** `onset.null_changes`: a gate chain whose row slice the loss ignores at a
+  block's copies is pooled over its live blocks, its slice checked to cancel (findings 2026-12-01).
+- **O26a, DeepSeek-V4.1's norms located (2026-12-02).** The compressor pool's lower base under a checked logit scale
+  (claims.POOLED_BASE_LOWER), a premised mHC stream started from another's output (`stream.spread_bounded`), upstream
+  premises inherited by clipped locations, unread premises read as underived by measured runs (findings 2026-12-02).
+- **Width targets on their own build's evidence (2026-12-01).** `UserModule(scale=...)` runs the user's module at a
+  target build; `divisor_rows` confirms an eps-free divisor's rows above eps there, which `require_branch` reads:
+  Kimi K3's width targets apply (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step, bounds
+  its P_eff by its gradient terms and gives its update's fan-in (`Primitive.update_fan_in`): its sign-coherence meeting
+  is located once declared (findings 2026-12-01).
+- **A depth read's own counts (2026-12-01).** A traced `depth_read` records its pseudo-query's uses per step and gives
+  its update's fan-in (`Primitive.update_fan_in`); a count read ambiguously is unknown (findings 2026-12-01).
+- **A depth read's P_eff is bracketed (2026-12-01).** 1 <= P_eff <= uses x (sources - 1) behind its normaliser
+  (`effective_positions.mixture`, `Primitive.positions_law`, `finite_width.counted` at the build's depth): its meeting
+  is placed, a build after it from the upper end and never before it; executed on a traced stack (findings
+  2026-12-01).
+- **Rows run in the checked mode (2026-12-02).** `UserModule`'s eval-mode forward must hold the operations and numbers
+  `Traced.init_` checked, or its rows are unmeasured: an eps changed only in eval mode is caught.
+- **Eval-mode configuration checked (2026-12-02).** `_checked_mode` compares node arguments (flags included) and leaf
+  modules' attributes by value, sparing only dropout's training flag; a refused build reaches gradient checks per row.
+- **Eval-mode configuration by value (2026-12-02).** `_configuration` namespaces arguments apart from the node's target,
+  copies tensors, get_attr values and leaf parameters and buffers by their bits, and refuses any other object.
+- **Held locations from every count (2026-12-02).** A crossover records the counts its location reads besides its
+  fixed ones (`Crossover.others`); `_held_located` unlocates it when any moves along a held stack axis. The replica's
+  memory cap reads cgroup limits through the mounts in `/proc/self/mountinfo` and refuses an unread limit.
+- **Every mount's view of the cgroup (2026-12-02).** The replica's memory cap reads every mount showing the process's
+  group and takes the least limit, whatever the mount order; v1 and v2 memberships together read both.
+- **Eval-mode check: classes, Ellipsis, masking off only (2026-12-02).** `_configuration` records each leaf module's
+  class and compares Ellipsis by value; a dropout's or module's training flag may only switch off between modes.
+- **Hybrid cgroup fixtures (2026-12-02).** The memory cap's tests hold memory on v1 or on v2 of a hybrid host; a limit
+  only an invisible ancestor enforces is stated as unseen (an OOM, never a wrong verdict).
+- **Eval-mode check: held modes, opaque leaves whole (2026-12-02).** Both snapshots are taken in the held modes (a
+  batch norm on batch statistics built in eval passes), and a called module's submodules are snapshotted with it
+  (class, attributes, parameter and buffer values and identity).
+- **Release conformance checker speed, exact (lead ae65z5, 2026-12-01).** Verdicts bitwise identical on the four
+  release replicas (before / after pickles, every check's repr and float bits). The cells' LP is an exact integer dual
+  simplex warm-started from the enclosing part (`fixpoint._Margin`, no HiGHS, so no `Inexact` refusal there); jump
+  checks walk only cells whose value can differ (value bits in the trie); `_positive_ray`'s memo and last check in
+  integers; the 83 own rows read in forked workers (`validate._own_rows`, logs replayed as memo hits). DeepSeek-V4.1
+  depth 5.6 h -> 3.0 h, of which module measurement is now 2.3 h (width: 3.5 h of 3.9 h). Timing table: the PR.
+- **Routed gradients' order statistic (2026-12-02).** The router's and the members' gradient slopes along the experts
+  by quadrature on the shipped route, audited at 128 seeds with planted faults
+  (`experiments/route_selection_gradient.py`); a candidate cause of #519's router eps rows, reproduced only at the
+  replica's measured logit RMS (findings 2026-12-02).
+- **O30 a sharp softmax's own-step change factor (2026-12-01).** An empirical comparison with a conditional model, test
+  code only (`tests/softmax_change_audit.py`, with plants); no gate reads it; `sharpness_bracket` / `sharpness_factors`
+  deleted.
+- **The replica router's width slope (2026-12-02).** n^-0.43 is the router's own step before its sign meeting plus its
+  input's change through the init weight (n^-1/2, no lr): derived, then measured term by term with a planted lr fault
+  (`experiments/router_change_terms.py`). The row does not refute the rule; the own step's P_eff is a post-hoc
+  approximation (the declared count misses by 2.6-8.9 SE); the reading that floors such a row is prototyped on a branch,
+  not landed. The O30 shared-cause hypothesis is refuted for this row (findings 2026-12-02).
+- **Fully deviating tensors' Vt rows are definitions (2026-12-02).** #509 binds a flow tensor no equivariant op derives to
+  its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
+  (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
+  read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
+- **A zero-init bias no longer decides `random forward independence` (port of #301's fix, 2026-12-07).** `measurable`
+  marks tensors read at a grown size (`Facts.grown`: exactly zero at init, a zero-init parameter's use, or downstream of
+  one); the linear forward certificates (`independent_where_read`), `symmetric_input` and the contraction product-law
+  certificate refuse them, and `evaluate` reads a parameter given no init scale as zero. Executed: x -> W1 -> +b -> W2
+  after one step reads ms(W2 h) ~n / 8 times the CLT reading (`tests/test_measurable_controls.py`). Conservative (a
+  zero-init source marks its whole downstream). Only zero init seeds it: a drawn weight's forward is its draw, its grown
+  part a change, so W2 h past an outgrown drawn W1 keeps its init reading (`test_a_drawn_weight_outgrown_...`).
+- **A stream start read after its block reads the final stream (port of #313's fix, 2026-12-07).** `GraphModel` runs a
+  block's every layer first, so a read of the start outside the block executes as the stream after the last layer;
+  `Graph.executed` substitutes the block's output there and `reaching`, `measurable`, `provenance` and `evaluate` read
+  it (a block any live op is in keeps its updates live). A late contract(s, b) now reads coherent, 1, not n^-1/2.
+- **A keymask hiding a self-contraction's diagonal reads x + P^1/2 (port of #330, 2026-12-07).** Block causality on
+  contract(h, h) shows only off-diagonal scores: `keymask_hidden_diagonal` (Lean: the fresh-map Jensen bound, a
+  lookup's distinct and colliding ids) reads P^1/2 of h's input Gram below the scores (`overlap.gram`; a dense input's
+  Gram stated). `keymask_restriction`'s forward is attained only where structure derives it ("visible scores kept").
+  Executed slope at vocab ~ width: -0.51 ± 0.043 vs the old reading 0 (`tests/test_keymask_diagonal.py`).
+- **O6 credit pass: `weight_decay_equilibrium` declared exact; the init decay radius capped at the step (2026-12-07).**
+  The claim's (b) pins lr wd on both sides where the step is at most the radius; `weight_decay_equilibrium_nonvacuous`
+  shows (a)'s hypotheses hold off the equilibrium. The cap fixes findings 2026-12-07 'The init decay radius read a
+  radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
+  premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
+  now states `unbuilt change independence`. The credit table is regenerated.
+- **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
+  per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
+  (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
+  is read only through its broadcast mean, a matrix's prefix included (`linear.PARAM_ACTIVATION`, Lean in
+  `RuleCheck/Param.lean`). A broadcast group's members' input gradient is a copy sum (claims.GROUPED_MEMBER_SUM,
+  `coherent_members`). A coherent prefix is one position of a matrix use's P_eff, capped by the rank of a span its
+  inputs are confined to (`linear.refresh_use_attrs`, `span_rank`). Assumptions reading a coherent sum below coherent,
+  identical ones included, are refused (`CoherentCopySum`); only underived axis links make a bound (`UnlinkedAxes`).
+  A draw a parameter site's inputs do not read moves neither its value nor its Jacobian (a lerp factor's copies stay
+  mean zero through a random readout, `test_eps_gated`). The common-part P_eff reads `copy_sums` (one source) in place
+  of #322's `shared_along`; #296's fan-in sign caps are not ported.
+- **TP limit bands calibrated; hand slacks dropped (rescue of #335, 2026-12-08).** Bands are `bands.log_ratio`,
+  calibrated at every operating point (seeds, declared count, pilot sd: `bands.OPERATING`). A test is one
+  `tp_checks.Family` (one Bonferroni count, plants and growth at it), sized by `Sizing` for all plants to fire jointly.
+  Slacks gone. compressed_attention's `grouped` refusals were a stale expectation.
+- **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
+  memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
+  changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.

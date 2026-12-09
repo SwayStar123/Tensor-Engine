@@ -28,7 +28,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -48,7 +48,7 @@ def p_eff(x: torch.Tensor, g: torch.Tensor) -> float:
 
 def measure(batch: int, seq: int, depth: float = 8.0, width: float = 4.0, seed: int = 0):
     graph = deep_transformer()
-    d = derive(graph, init_independent_of=("depth",))
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, ADAM), Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).cuda()
     gen = torch.Generator(device="cuda").manual_seed(1234 + seed)

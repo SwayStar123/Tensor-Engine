@@ -3,6 +3,7 @@
 import TensorEngine.Ops
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Core.Axioms
 import TensorEngine.Axioms.Sums
 import TensorEngine.Axioms.Linear
 import TensorEngine.Axioms.Norm
@@ -111,6 +112,7 @@ import TensorEngine.Axioms.GateLevel
 import TensorEngine.Axioms.AttentionScale
 import TensorEngine.Axioms.SignLaws
 import TensorEngine.Axioms.RoutedCount
+import TensorEngine.Axioms.SignFlip
 import TensorEngine.Axioms.Fixpoint
 import TensorEngine.Axioms.TP4Class
 import TensorEngine.Axioms.TP4ClassCert

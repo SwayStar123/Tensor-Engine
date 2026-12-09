@@ -12,7 +12,7 @@ from tensor_engine import (ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Sp
                            derive_for, parameterize)
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Assignment
+from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Assignment, Chain, transform_named
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
 from tensor_engine.torch_optim import EngineOptimizer, update_config
@@ -35,7 +35,7 @@ def _singular_values(p):
 
 def _group(p, constraint, direction="adam", lr=0.05, step="raw", **extra):
     sphere = constraint == "stiefel"
-    return {"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step,
+    return {"optimizer": Chain(transform_named(direction)), "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step,
             "constraint": constraint,
             **extra}
 
@@ -223,7 +223,7 @@ def test_ball_stacked_members_are_clipped_separately():
     ({"constraint": "oblique"}, "unknown constraint 'oblique'"),
 ])
 def test_invalid_constraint_combinations_raise(config, match):
-    group = {"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
+    group = {"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
     with pytest.raises(ValueError, match=match):
         EngineOptimizer([group])
 
@@ -270,7 +270,9 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
             assert set(ball_rules[name].assumes) == (set(free.assumes) - {ORTHOGONAL_INPUT_CAPTURE}) | {
                 UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE}
             assert free.capture is not None and ball_rules[name].capture is None
-            expected = replace(expected, assumes=ball_rules[name].assumes, capture=None)
+            # no certified capture, so no floor premise to deduplicate beside attainment
+            assert free.deduplicated and ball_rules[name].deduplicated == ()
+            expected = replace(expected, assumes=ball_rules[name].assumes, capture=None, deduplicated=())
         assert ball_rules[name] == expected, name
     assert bool(kept) == (optimizer is MUON)
     for name, g in param_geometry(graph).items():

@@ -18,12 +18,12 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy import sparse
 from scipy.special import bdtrc, erfcx, gammaln, xlog1py, xlogy
 
-from .assumptions import INDEPENDENT_TOKENS, Stated
+from .assumptions import BALANCED_EXPOSURE, INDEPENDENT_TOKENS, Stated
 from .graph import ONE_HOT, Graph
 from .index_maps import position_map
 from .primitives import differs_at_init, of
 from .provenance import init_provenance, zero_params
-from .primitives.base import PARAM
+from .primitives.base import PARAM, SCALE
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -69,7 +69,10 @@ class EffectivePositions:
     count), which decides nothing (`span`); ``scope``: what the law asks of a read (None: nothing, the declarer's
     premise; `IdScope`); ``bounded``: the law establishes P_eff <= the read's uses per step T (`finite_width` checks
     it); ``moving``: the share of output rows whose gradient is not identically zero (d'Sd > 0; the others' step is
-    zero, so the action is the moving rows' law times it, its meeting theirs)."""
+    zero, so the action is the moving rows' law times it, its meeting theirs); ``own_row``: the law covers the read's
+    own output row (False: only the rows behind the one normaliser reading it, which drops part of its change; a read
+    another op reads is missed, `misses`); ``built``: the axes its counts move along, each with the build's ratio (to
+    the base's) they were read at: a verdict holds at those builds only (`finite_width`)."""
     inverse: float
     stated: tuple[Stated, ...]
     error: float | None = 0.0
@@ -78,6 +81,8 @@ class EffectivePositions:
     scope: IdScope | None = None
     bounded: bool = False
     moving: float = 1.0
+    own_row: bool = True
+    built: tuple[tuple[str, float], ...] = ()
 
     def __post_init__(self):
         # 1/P_eff <= 1: d'S^2 d / d'S d <= lambda_max(S) <= tr S; the slack absorbs rounding of that ratio
@@ -107,6 +112,9 @@ class EffectivePositions:
     def misses(self, graph, op, init: dict) -> str | None:
         """Why the law does not hold for the read ``op`` (`scope`) at init ``init`` (`derive`'s, `provenance.zero_set`),
         or None."""
+        if not self.own_row and (bare := _bare_reader(graph, op, zero_params(graph, init))) is not None:
+            return (f"{op.output.name} is read by {bare}, not by one normaliser alone: the law counts only what "
+                    "that normaliser passes")
         if self.scope is None:
             return None
         lookup, why = _lookup(op, zero_params(graph, init))
@@ -127,6 +135,22 @@ class EffectivePositions:
                 why = (f"it is traced at {uses} uses per step, not the T = {self.scope.uses} the collision P_eff was "
                        "computed for: trace at, or compute it for, the run's shape")
         return why
+
+
+def _bare_reader(graph, op, zero: frozenset) -> str | None:
+    """Why ``op``'s output is not read by one normaliser alone (None: it is): "the loss" where it is a loss input or
+    nothing reads it, several readers (their Jacobians differ: no one action), or the reader that does not normalise
+    it by itself (`Primitive.operand_invariances` at no invariance behind it: no `SCALE`, or its eps dominates at the
+    zero set ``zero``)."""
+    from .onset import eps_dominated        # cycle: onset imports solve
+    readers = [(o, i) for o in graph.ops for i, t in enumerate(o.inputs) if t is op.output]
+    if not readers or any(t is op.output for t in graph.loss_inputs):
+        return "the loss"
+    if len(readers) > 1:
+        return " and ".join(o.output.name for o, _ in readers)
+    (reader, slot), = readers
+    normalises = SCALE in of(reader).operand_invariances(reader, frozenset(), [frozenset()] * len(reader.inputs))[slot]
+    return None if normalises and reader.output.name not in eps_dominated(graph, zero) else reader.output.name
 
 
 def _lookup(op, zero: frozenset) -> tuple:
@@ -184,6 +208,65 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
                                       "row moving; P_eff <= the read's uses per step "
                                       + ("established by the law, checked" if bounded else "not checked")), SIGN_LAW),
                               bounded=bounded)
+
+
+UNCORRELATED_INPUTS = Stated(
+    "uncorrelated inputs",
+    "a read's uses' inputs are uncorrelated across its uses with equal variance (the input Gram S is the identity over "
+    "them: no shared mean, no repeated rows); repeated token ids, a shared mean or mixing across positions (attention, "
+    "a shared input-dependent router) break it and raise 1/P_eff")
+INDEPENDENT_COTANGENTS = Stated(
+    "input-independent cotangents",
+    "a read's output cotangents are independent of its inputs at the first step, as the Gaussian sign response reads "
+    "them (`SIGN_LAW`); a cotangent that depends on the input through the forward breaks it")
+
+
+def routed(positions: int, exposure: float) -> EffectivePositions:
+    """P_eff of a read over ``positions`` uses per step, each selecting its member with probability ``exposure``
+    = k / N (`ParamGeometry.routed`; 1: a dense read, every use): seen from a tested use its uses number
+    M = 1 + Binomial(positions - 1, exposure), each selected independently (`BALANCED_EXPOSURE`, stated where
+    exposure < 1), and with S = I over them (`UNCORRELATED_INPUTS`, `INDEPENDENT_COTANGENTS`) z^2 / w averages to 1 / M,
+    so 1/P_eff = E[1 / M] = (1 - (1 - q)^positions) / (positions q) exactly, 1 / positions for a dense read."""
+    if not 0 < exposure <= 1 or positions < 1:
+        raise ValueError(f"routed P_eff: needs 0 < exposure <= 1 and positions >= 1, got {positions}, {exposure}")
+    q = float(exposure)
+    selection = (BALANCED_EXPOSURE,) if q < 1 else ()
+    return EffectivePositions(-math.expm1(positions * math.log1p(-q)) / (positions * q) if q < 1 else 1 / positions,
+                              (*selection, UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS, SIGN_LAW), bounded=True)
+
+
+NORMALISED_MIXTURE = Stated(
+    "normalised mixture read",
+    "a query q mixing S sources per use by softmax_s(q . k_s) over U uses, one copy, read by one normaliser above its "
+    "eps. The action cleared is the one whose Jacobians' adjoint makes the gradient: the rows behind the normaliser "
+    "see J Delta q, J the U stacked Jacobians through the normaliser, of rank at most S - 1 each (the softmax ignores "
+    "a logit shift common to a use's sources), and G = J^T c, c the cotangent at the normaliser's output. In the "
+    "conditional Gaussian sign model (given c and the action's Gram H = J J^T, "
+    "the keys' coordinates i.i.d. Gaussian over the features: `SIGN_LAW`) 1/P_eff = E[c^T H^2 c / (tr H c^T H c)], "
+    "at most 1 and, under `ISOTROPIC_ACTION_COTANGENTS`, at least 1 / rank H: 1 <= P_eff <= U (S - 1), attained by "
+    "uncorrelated keys of equal RMS at uniform weights. The verdict is that model's: no bound off it, and at finite N "
+    "only its leading order in S / N. A tied query (its gradient sums copies), several readers or the read's own row "
+    "(which keeps what the normaliser drops) have other actions and no law")
+ISOTROPIC_ACTION_COTANGENTS = Stated(
+    "isotropic action cotangents",
+    "the cotangent at the normaliser's output, projected onto the action's range (z), is angularly isotropic given "
+    "the action: E[z z^T / |z|^2 | H, z != 0] = I_r / r, r = rank H (a jointly spherical cotangent independent of "
+    "the action's context suffices; a step with z = 0 moves nothing and is not counted). Equal variance at every use "
+    "does not: a cotangent that falls on a weakly acting use far more often than on a strong one (two uses of "
+    "eigenvalues 0.01 and 1 at chances 0.99 and 0.01, each rescaled to unit variance, give P_eff ~ 51 against 2), or "
+    "a loss masked to uses whose sources are near-collinear, exceeds U (S - 1)")
+
+
+def mixture(uses: int, sources: int, built: tuple[tuple[str, float], ...] = ()) -> EffectivePositions:
+    """The bracket of the P_eff of a softmax mixture's query over ``uses`` uses of at most ``sources`` sources each
+    (its copy mixing the most), on the rows behind its normaliser (`NORMALISED_MIXTURE`): 1 <= P_eff <= uses
+    (sources - 1). The value is the bracket's midpoint, deciding no side. ``built``: `EffectivePositions.built`."""
+    if uses < 1 or sources < 2:
+        raise ValueError(f"mixture P_eff: needs uses >= 1 and sources >= 2 (one source has no gradient), got {uses}, "
+                         f"{sources}")
+    bracket = (1 / (uses * (sources - 1)), 1.0)
+    return EffectivePositions(sum(bracket) / 2, (NORMALISED_MIXTURE, ISOTROPIC_ACTION_COTANGENTS, SIGN_LAW),
+                              (bracket[1] - bracket[0]) / 2, bracket, certified=False, own_row=False, built=built)
 
 
 def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> EffectivePositions:

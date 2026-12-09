@@ -886,8 +886,7 @@ def test_certify_composes_by_the_claim(monkeypatch):
     model = build(models.mlp(depth=2))
     before = L.certify(model, SEQ)
     claim = lipschitz_claims.LIPSCHITZ_COMPOSITION
-    doubled = claim.__class__(**{**claim.__dict__, "formula": lambda terms: {k: v * 2 for k, v in
-                                                                              claim.formula(terms).items()}})
+    doubled = dataclasses.replace(claim, formula=lambda terms: {k: v * 2 for k, v in claim.formula(terms).items()})
     patch_claim(monkeypatch, lipschitz_claims, "LIPSCHITZ_COMPOSITION", doubled)
     after = L.certify(model, SEQ)
     (name,) = before.outputs
@@ -974,7 +973,7 @@ def test_projected_norms_hold_through_training(constraint):
     manifold = {"stiefel": Stiefel(step="raw"), "spectral_ball": SpectralBall(), "sphere": Manifold(step="raw")}
     optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, manifold[constraint])], constraint)
     graph = models.mlp(depth=3, act="tanh")
-    d = derive(graph)
+    d = derive_for(graph, optimizer)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({n: 6 for n in graph.dims}, {"width": 1.0}, {}))
     model = model.double()
     opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
@@ -1008,7 +1007,7 @@ def _ball_table_model(p, tied, multiplier=1.0):
     hidden = g.act(table, "tanh", name="hidden")
     g.loss(g.linear(hidden, vocab, "head", shared="table", scale=None, free_axes=("width",)) if tied else
            g.linear(hidden, g.dim("classes", width=1), "head"), CROSS_ENTROPY)
-    derivation = derive(g)
+    derivation = derive_for(g, ADAM)
     assert not derivation.unresolved
     rules = parameterize(derivation, ADAM)
     rules["table"] = dataclasses.replace(rules["table"], multiplier=Mono.of(scale=1))
@@ -1125,7 +1124,9 @@ def test_projected_norms_read_the_max_norm_of_a_traced_nn_embedding_through_its_
     certificate, engine = L.certify_module(traced, TiedHead(16).double(), {"width": 16}, 5)
     (lookup,) = [n for n, (_, op, _) in certificate.weights.items() if "parameter_map" in op.attrs and op.param.ball]
     engine(tokens)
-    measured, projected = L.weight_norms(certificate, engine), L.projected_norms(certificate, engine, _adam(engine))
+    # the check model's unit rules are no coefficients to execute; the ball bounds the lookup whatever the optimizer
+    optimizer = torch.optim.Adam(engine.parameters())
+    measured, projected = L.weight_norms(certificate, engine), L.projected_norms(certificate, engine, optimizer)
     assert projected[lookup] == pytest.approx(BALL_RADIUS * 16 ** (-1 / 3), rel=1e-12)
     assert measured[lookup] < projected[lookup]
     assert {n for n in measured if projected[n] != measured[n]} == {lookup}
@@ -1371,12 +1372,12 @@ def test_growth_reads_the_claims(monkeypatch):
     assert rows["input:x"]["depth"] == G.power(0)
     residual = lipschitz_claims.RESIDUAL_PRODUCT
     patch_claim(monkeypatch, lipschitz_claims, "RESIDUAL_PRODUCT",
-                residual.__class__(**{**residual.__dict__, "formula": lambda exponent: 1}))
+                dataclasses.replace(residual, formula=lambda exponent: 1))
     ((_, rows),) = G.exponents(certificate, scales).outputs.items()
     assert rows["input:x"]["depth"] == G.power(1)
     algebra = lipschitz_claims.GROWTH_ALGEBRA
     patch_claim(monkeypatch, lipschitz_claims, "GROWTH_ALGEBRA",
-                algebra.__class__(**{**algebra.__dict__, "formula": lambda kind, es: 2 * algebra.formula(kind, es)}))
+                dataclasses.replace(algebra, formula=lambda kind, es: 2 * algebra.formula(kind, es)))
     n = L.const(8.0, Mono.of(width=1))
     assert G.growth(n * L.symbol("w"), WIDTH, {"w": G.power(1)}.__getitem__) == G.power(4)
 
@@ -1856,8 +1857,9 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
     0 for the square matrices), not the aligned rank-one bound entry + fan_in = 1/2; the tied head's (spectral, flat)
     change grows like its fan-in at fixed vocab."""
     graph = models.deep_transformer(tied=True)
-    d = derive_for(graph, DUAL)
-    rules = parameterize(d, DUAL)
+    still = DUAL.with_settings(momentum=0.0)       # one momentum-free step, derived for as run
+    d = derive_for(graph, still)
+    rules = parameterize(d, still)
     base = {"vocab": 32, "d_model": 8, "heads": 2, "head_dim": 4, "d_ff": 16}
     lr, ratios, runs = 1e-3, (1, 2, 4), []
     for seed in range(SETS):
@@ -1871,7 +1873,7 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
                     for s, (_, op, layer) in certificate.weights.items()}
             tokens, targets = torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 4))
             loss_fn(model(tokens)[0], targets).backward()
-            EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99)), momentum=0.0).step()
+            EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=still, base_betas=(0.9, 0.99))).step()
             changes.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
                             for s, (op, layer, w) in uses.items()})
         runs.append(changes)

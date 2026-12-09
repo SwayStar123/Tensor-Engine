@@ -6,15 +6,34 @@ PAPERS = "docs/papers/"
 CITATIONS = PAPERS + "licences.md"
 # dirs whose files are cited, never pointed at, and ignored by the public tree's .gitignore
 CITED_DIRS = (PAPERS,)
-# agent instructions, task briefs, pro prompts and answers, the transcriptions and the tests that read them, a cited
-# note, and this list with its test
-EXCLUDE = ("CLAUDE.md", "results/", "docs/cloud_leads/", "docs/cloud_tasks.md", PAPERS,
-           "docs/research/lr_large_scale.md", "tests/test_paper_references.py", "tests/test_reverse_audit.py",
-           "tools/release_tree.private.py", "tests/test_release_private.py")
+# files reviewed as private (the manifest never lists them): agent instructions, task briefs, pro prompts
+# and answers, the working notes (research notes, todo, done), a generated coverage snapshot, the merge trains'
+# full-tier record (private commits), the transcriptions and the tests that read them, and this list with its test
+EXCLUDE = ("CLAUDE.md", "AGENTS.md", "results/", "docs/cloud_leads/", "docs/cloud_tasks.md", "docs/research/",
+           "docs/todo.md", "docs/done.md", "docs/coverage_unchecked.md", "tests/full_tier.json", PAPERS,
+           "tests/test_paper_references.py", "tests/test_reverse_audit.py", "tools/release_tree.private.py",
+           "tests/test_release_private.py")
+# the .gitignore blocks naming private local material: dropped from the public one
+LOCAL_IGNORES = ("# Local reference material, not part of this project\nsignal_engine_case_a_source_verified1/\n"
+                 "signal_engine_case_a_source_verified1.zip\n\n",
+                 "# Agent worktrees (local only)\n.claude/worktrees/\n\n")
 TERMS = {
     "internal process": tuple(re.compile(term, re.I) for term in (
-        "cloud_leads", "cloud_tasks", "ccpool", "codex", r"CTO\.md", "pro_prompts", "pro_answers", "pro-answers",
-        "staged/results", r"\bastra\b", r"\bclaude\b(?!\.md)", "MyStuff")),
+        "cloud_leads", "cloud_tasks", "ccpool", "codex", r"(?-i:\bCTO\b)",
+        r"(?<![a-z])pro[-_ ](?:answer|prompt)s?(?![a-z])", "staged/results", r"\bastra\b", r"\bclaude\b(?!\.md)",
+        "MyStuff", r"\bgpt-(?:\d+(?:\.\d+)?-)?(?:pro|sol|astra)\b",
+        r"(?<![\w-])cl-[a-z0-9][\w-]*", r"\blead (?=[0-9a-f]*\d)[0-9a-f]{7,}\b",
+        r"\b(?:train|task \d+|fix|[\w-]+-conformance) leads?\b",
+        r"\bthe leads?(?:'s)?\b(?!\s+(?:\([^)]*\)\s+)?(?:axis|axes|dims?|entr(?:y|ies)|terms?|order|coefficient|"
+        r"branch)\b|\s+[-−]?\d)",
+        r"pending the user", r"(?-i:\b(?:Opus|Sonnet|Haiku)\b)")),
+    # a path into the gitignored dir of reference implementations and paper sources (a dir or file in it, or a repo @
+    # commit), at the root or behind `./`
+    "local material": (re.compile(r"(?<![\w.-])(?<![\w-]/)references/[\w-]+(?:\.\w+\b|/| @)"),),
+    # a pro answer's id: P10-P999 outside code (=, call, power, binder, id list) and statistics (p99 latency), P1-P9 before a locator; not P0.7
+    "answer id": (re.compile(r"(?<![\w.\\/-])[pP](?:[1-9]\d{1,2}(?!\w|\.\d|[\[(]|\s*=(?!=)|\s+:|\)?\s*[²^]|"
+                             r",\s*[a-z]+\d|\s+(?:percentiles?|quantiles?|latency)\b)|[1-9](?=(?:'s)?\s+(?:§|Thms?\b|Theorems?\b|Lemmas?\b|Props?\b|"
+                             r"Corollary|Counterexample|item\b|\(\d+(?:\.\d+)*\))))"),),
     "private line": tuple(re.compile(term, re.I) for term in (
         r"\blr[-_ ]?free\b", r"learning[- ]rate[- ]free", r"few[- ]run scaling")),
 }

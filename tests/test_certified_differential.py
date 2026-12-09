@@ -15,7 +15,8 @@ from fractions import Fraction
 import mpmath
 import pytest
 
-from tensor_engine import ADAM, Coherence, RunCoherence, depth_factors, derive_for
+from tensor_engine import ADAM, Coherence, depth_factors, derive_for
+from tensor_engine.depth_law import RunCoherence
 from tensor_engine import depth_law
 from tensor_engine.certified import OPERAND_BITS, SPAN_BITS
 from tensor_engine.model_zoo.models import deep_transformer

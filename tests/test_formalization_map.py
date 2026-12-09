@@ -476,7 +476,7 @@ def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
     source = '''
 PREFIX = "mean at "
 TOP = Stated("top", "s", consequence=("c1",))
-ANNOTATED: Stated = Stated("annotated", "s")
+ANNOTATED: Stated = Stated("annotated", "s", entails=((TOP, "c5"),))
 REFERENCED = Stated("referenced", "s", consequence=("c3",), references=("c4",))
 class P:
     assumes = (Stated("held", "s", special_cases=("c2",)),)
@@ -490,13 +490,27 @@ class P:
 '''
     visitor = fm._StatedCalls("m", {"PREFIX": "mean at "})
     visitor.visit(ast.parse(source))
-    assert visitor.calls == [(["top"], "m.TOP", ("c1",), ()), (["annotated"], "m.ANNOTATED", (), ()),
-                             (["referenced"], "m.REFERENCED", ("c3",), ()),
-                             (["held"], "m.P.assumes", (), ("c2",)),
-                             (["inline"], "m.P.rule", (), ()), (["x", "y"], "m.P.rule", (), ()),
-                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), ()),
-                             (["mean at "], "m.P.rule", (), ())]
+    assert visitor.calls == [(["top"], "m.TOP", ("c1",), (), ()), (["annotated"], "m.ANNOTATED", (), (), ("c5",)),
+                             (["referenced"], "m.REFERENCED", ("c3",), (), ()),
+                             (["held"], "m.P.assumes", (), ("c2",), ()),
+                             (["inline"], "m.P.rule", (), (), ()), (["x", "y"], "m.P.rule", (), (), ()),
+                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), (), ()),
+                             (["mean at "], "m.P.rule", (), (), ())]
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
+
+
+def test_a_computed_entailment_is_refused_by_the_static_scan():
+    import ast
+    visitor = fm._StatedCalls("m", {})
+    with pytest.raises(ValueError, match="literal tuple of"):
+        visitor.visit(ast.parse('A = Stated("a", "s", entails=PAIRS)'))
+
+
+def test_an_entailment_claim_is_read_by_the_deduplication():
+    from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
+    for _, name in ATTAINED_STEP_MAGNITUDE.entails:
+        assert "assumptions.Stated.deduplicates" in fm.claim_reads()[name]
+        assert name in fm.stated_sites()[0][ATTAINED_STEP_MAGNITUDE.name]["entails"]
 
 
 def test_stated_links_name_claims():
@@ -722,7 +736,18 @@ class P:
     sites = {}
     visitor = fm._StatedCalls("m", {})
     visitor.visit(tree)
-    for names, site, _, _ in visitor.calls:
+    for names, site, *_ in visitor.calls:
         for name in names:
             sites.setdefault(name, {"sites": []})["sites"].append(site)
     assert fm.decided_only_in([tree], sites) == {"only decided"}
+
+
+def test_release_rules_render_every_release_model():
+    """`release_rules` traces, derives and renders every release model as the engine arm does (the replica's
+    objective declared, which #441's batch rules read): one rule set per model, every stepped rule verified."""
+    from tests.known_misses import RELEASE_MODELS
+    found = fm.release_rules()
+    assert set(found) == set(RELEASE_MODELS)
+    for model, rules in found.items():
+        stepped = [rule for rule in rules.values() if rule.lr is not None]
+        assert stepped and all(rule.verification for rule in stepped), model

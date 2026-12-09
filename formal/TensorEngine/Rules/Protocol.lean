@@ -59,7 +59,7 @@
      pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
      input 0 is a one-hot graph input, so a linear map of it is a column lookup), read_share (opt:
      `linear.read_share`, a lookup row's share of the uses), mean_collision (opt: the certified shared lookup's
-     mean-square floor), transpose (bool);
+     mean-square floor), hidden_diagonal (opt: `keymask.hidden_diagonal`), transpose (bool);
      positions, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
      (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
      kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
@@ -74,7 +74,8 @@
      routed over the parameter's group, `2` over another dim: `vocabulary._active_members` raises) and routed_output
      (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
      member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
-     linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
+     linear / grouped use whose input is member-private), coherent_members (bool: a broadcast use whose members'
+     input-gradient sum is read coherent), selects_all (bool: a route selecting every member at every
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
      nonpositive_input (bool: `act.nonpositive_read`).
      floor_bound (bool: `primitives.base.floor_bound`).
@@ -273,6 +274,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize",
            memberValues := bool f "member_values", privateInput := bool f "private_input",
+           coherentMembers := bool f "coherent_members",
            selectsAll := bool f "selects_all",
            subgaussianInput := bool f "subgaussian_input", nonpositiveInput := bool f "nonpositive_input",
            floorBound := bool f "floor_bound",
@@ -280,6 +282,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
+           hiddenDiagonal := ← opt f "hidden_diagonal",
            slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
            memory := ← opt f "memory", erase := bool f "erase",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
@@ -308,6 +311,7 @@ def flagOf : String → Except String Flag
   | "transpose" => pure .transpose | "normalized" => pure .normalized | "erase" => pure .erase
   | "normalize" => pure .normalize | "batched" => pure .batched | "copyCommon" => pure .copyCommon
   | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
+  | "coherentMembers" => pure .coherentMembers
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
   | "subgaussianInput" => pure .subgaussianInput | "nonpositiveInput" => pure .nonpositiveInput
   | "floorBound" => pure .floorBound

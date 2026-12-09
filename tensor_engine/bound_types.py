@@ -222,11 +222,13 @@ def quantity_types(d, quantities: Iterable[str]) -> dict[tuple[str, str], tuple[
     EXACT on every axis: a change above its attained part (`Derivation.attained_delta`) or a residual stream's change
     summed aligned over depth; a gradient or a parameter's gradient no attained path reaches (`Derivation.
     unattained_grads`)."""
+    from .provenance import scoped, zero_set     # cycle: provenance imports solve, which imports this module
     found: dict[tuple[str, str], tuple[QuantityType, ...]] = {}
-    if "delta" in quantities:
-        for key, t in [*_depth_sums(d), *_changes(d)]:
-            found[key] = found.get(key, ()) + (t,)
-    found.update({key: (t,) for key, t in _gradients(d, quantities)})
+    with scoped(zero_set(d)):
+        if "delta" in quantities:
+            for key, t in [*_depth_sums(d), *_changes(d)]:
+                found[key] = found.get(key, ()) + (t,)
+        found.update({key: (t,) for key, t in _gradients(d, quantities)})
     return found
 
 
@@ -268,10 +270,19 @@ def _gradients(d, quantities):
     from .solve import unattained_paths
     weak, tensors = d.unattained_grads
     if "grad" in quantities and tensors:
+        from .onset import gradient_reach
+        from .primitives.base import backward_cuts
         zero = {n for n, p in d.graph.params.items() if p.zero_init}
         uncounted = unattained_paths(d.graph, d.assumptions, zero).uncounted
+        gradients, _ = gradient_reach(d.graph)
+        readers: dict[str, list] = {}       # the reads sending a gradient (to a reached output, through no cut)
+        for op in d.graph.ops:
+            if op.output.name in gradients:
+                for i, (t, cut) in enumerate(zip(op.inputs, backward_cuts(op)[0])):
+                    if not cut:
+                        readers.setdefault(t.name, []).append((op, i))
         for name in sorted(tensors):
-            counts = _independence_counts(d, name, uncounted)
+            counts = _independence_counts(d, readers.get(name, ()), uncounted)
             yield ("grad", name), QuantityType(d.grad.get(name), None, UNREACHED_GRADIENT, discounted=tuple(
                 gradient_common(count, d.assumptions) for count in counts))
     if "param" in quantities:
@@ -280,14 +291,14 @@ def _gradients(d, quantities):
             yield ("param", name), QuantityType(None if r is None else r.grad, None, UNREACHED_GRADIENT)
 
 
-def _independence_counts(d, name: str, uncounted: frozenset[tuple[int, int]]) -> tuple[Mono, ...]:
-    """The counts of the unattained claims ``name``'s readers read it by, where those are its only cut: each reader's
+def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]]) -> tuple[Mono, ...]:
+    """The counts of the unattained claims a tensor's ``readers`` (op, input) read it by, where those are its only cut
+    (a reader sending it no gradient, `onset.gradient_reach` or `primitives.base.backward_cuts`, is none): each reader's
     own gradient is attained, and it reads ``name`` by unattained claims over counts (`_unattained_counts`) and by no
     other unattained source (``uncounted``, `solve.unattained_paths`: an upper-only term, a coherent copy sum, a weight
     zero at init). Along an axis the gradient scale discounts every count on (`rules.gradient_common`: sqrt(count) at
     init) the gradient is the rule's stated independence reading, below the claim's bound (the full count): EXACT.
     None (an empty tuple) where a reader fails that."""
-    readers = [(op, i) for op in d.graph.ops for i, t in enumerate(op.inputs) if t.name == name]
     counts = []
     for op, i in readers:
         if (op.output.name in d.unattained_grads[1] or (id(op), i) in uncounted

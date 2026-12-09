@@ -36,7 +36,7 @@ def test_steps_come_from_the_claim(monkeypatch):
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    return replace(claim, terms=terms)
 
 
 @pytest.mark.parametrize("name, claim, field", [
@@ -263,16 +263,14 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
 def test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step():
     """The equilibrium law's premise <W_t, u_t> = 0 (`weight_decay_equilibrium`, `assumptions.DECAY_EQUILIBRIUM`)
     fails at the first SGD step of a linear readout through the shipped ops: input 1, logits (1, 0), cross-entropy at
-    target 0 give the gradient g = (-q, q), q = 1 / (1 + e), and the update u = -lr g has <W, u> = lr q != 0, so an
-    exact declaration would still be conditional in the map."""
+    target 0 give the gradient g = (-q, q), q = 1 / (1 + e), and the update u = -lr g has <W, u> = lr q != 0, so the
+    claim, declared exact, is conditional on it in the map."""
     import math
-    from dataclasses import replace
 
     import torch
 
     from tensor_engine import claim_readers, torch_ops
     from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
-    from tensor_engine.claims.core import Bounds
     from tensor_engine.torch_model import loss_fn
     from tools import formalization_map as fm
     w = torch.tensor([[1.0], [0.0]], dtype=torch.float64, requires_grad=True)
@@ -281,8 +279,7 @@ def test_weight_decay_equilibrium_premise_fails_at_a_readouts_first_step():
     assert torch.allclose(g, torch.tensor([[-q], [q]], dtype=torch.float64))
     assert float((w * (-lr * g)).sum()) == pytest.approx(lr * q)
     read = claim_readers.readers()[WEIGHT_DECAY_EQUILIBRIUM.name]
-    assert fm.claim_category(WEIGHT_DECAY_EQUILIBRIUM, "Schedules", read, total=frozenset()) == fm.UNDECLARED
-    exact = replace(WEIGHT_DECAY_EQUILIBRIUM, bounds=Bounds.EXACT)
-    assert "decay equilibrium" in fm.conditions(exact)
-    assert fm.claim_category(exact, "Schedules", read, total=frozenset()) == fm.CONDITIONAL
-    assert fm.claim_bridge(exact, "Schedules", read, set(), total=frozenset()) == (fm.CONDITIONAL, False)
+    assert "decay equilibrium" in fm.conditions(WEIGHT_DECAY_EQUILIBRIUM)
+    assert fm.claim_category(WEIGHT_DECAY_EQUILIBRIUM, "Schedules", read, total=frozenset()) == fm.CONDITIONAL
+    assert fm.claim_bridge(WEIGHT_DECAY_EQUILIBRIUM, "Schedules", read, set(), total=frozenset()) == (
+        fm.CONDITIONAL, False)

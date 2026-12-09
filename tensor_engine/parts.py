@@ -490,6 +490,19 @@ def sliced(graph: Graph) -> list[Sliced]:
     return found
 
 
+def row_slices(graph: Graph) -> dict[str, tuple[Op, frozenset[str]]]:
+    """Each feature slice of a splittable sliced parameter (`sliced`: its slices read each of its rows exactly once) ->
+    (the parameter's use it slices, the parameters of its split tree: it and those on the paths to its slices)."""
+    readers, kept = _readers(graph), _kept(graph)
+    out = {}
+    for s in sliced(graph):
+        for i in s.uses if s.reason is None else ():
+            paths = _paths(readers, kept, graph.ops[i].output)
+            tree = frozenset({s.param, *(op.param.name for path in paths for op in path[:-1] if op.param is not None)})
+            out |= {path[-1].output.name: (graph.ops[i], tree) for path in paths}
+    return out
+
+
 def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part], Copies]:
     """A copy of ``graph`` where each slice of each ``splittable`` parameter has its own parameter ``param@slice``,
     copied with the ops between (``tensor@slice``) from the use reaching it; also each split name's copies."""
@@ -507,7 +520,8 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                 if (id(op), i) not in made:
                     made[id(op), i] = _copy(g, op, previous, reader)
                     if op.param is not None:
-                        new = made[id(op), i].param = replace(op.param, name=f"{op.param.name}@{reader}")
+                        new = made[id(op), i].param = replace(op.param, name=f"{op.param.name}@{reader}",
+                                                              init_use=made[id(op), i])
                         g.params[new.name] = new
                         parts[new.name] = Part(op.param.name, reader)
                         copies.params.setdefault(op.param.name, []).append(new.name)
@@ -520,7 +534,6 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                 del g.params[op.param.name]
             del g.tensors[op.output.name]
         g.ops = [new for op in g.ops for new in ([made[k] for k in made if k[0] == id(op)] if op in tree else [op])]
-    g.depth_tied |= {c for name in g.depth_tied for c in copies.params.get(name, ())}
     return g, parts, copies
 
 

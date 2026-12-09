@@ -101,6 +101,15 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
     "test_conformance_coverage_replica.py::test_a_parameter_fails_along_width_only_its_listed_cells",
     "test_conformance_coverage_replica.py::test_the_tests_cover_every_parameter_and_every_listed_cell",
+    "test_conformance_coverage_replica.py::test_a_declared_p_eff_decides_each_open_lrs_branch",
+    "test_conformance_coverage_replica.py::test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover",
+    "test_formalization_map.py::test_release_rules_render_every_release_model",
+    "test_conformance_coverage.py::test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined",
+    "test_conformance_coverage.py::test_a_declared_p_eff_decides_the_open_lr_branch",
+    "test_conformance_coverage.py::test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open",
+    "test_conformance_coverage.py::test_a_module_conformance_result_pickles",
+    "test_conformance_coverage.py::test_a_straddled_crossover_is_measured_past_its_meeting",
+    "test_conformance_coverage.py::test_a_row_across_an_undeclared_reads_crossover_names_it",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_alpha_half]",
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden[deep_normalized_alpha_half]",
@@ -117,6 +126,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_adam_relu.py::test_relu_adam_t_steps_limit",
     "test_claims_blocks.py::test_attention_witness_matches_limit[4-0.7]",
     "test_claims_blocks.py::test_moe_topk_selection_frequency",
+    "test_claims_blocks.py::test_tp_limit_with_expansion_matches_finite_width[adam-0.02]",
     "test_claims_clt.py::test_layered_clt_variances_match_the_executed_engine_mlp",
     "test_claims_clt.py::test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs",
     "test_claims_clt.py::test_netsor_clt_matches_the_executed_residual_stack",
@@ -326,6 +336,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined",
     "test_release_tools.py::test_gate_1a2_runs_the_real_collect_flow",
     "test_release_tools.py::test_stage2_analysis_dry_run_and_planted_drift",
+    "test_release_train.py::test_a_two_rank_fsdp_premise_run_fails_loudly",
     "test_release_train.py::test_engine_arm_executes_every_lint_fix",
     "test_release_train.py::test_hard_kill_after_a_timer_checkpoint_resumes_without_duplicate_records",
     "test_release_train.py::test_real_trainer_steps_every_arm_and_parameter",
@@ -335,6 +346,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_routing.py::test_granularity_conformance",
     "test_routing.py::test_granularity_conformance_member_input",
     "test_routing.py::test_granularity_conformance_muon",
+    "test_routing.py::test_granularity_conformance_muon_with_every_member_selected",
+    "test_routing.py::test_an_experts_damped_row_is_compared_only_where_its_selection_holds",
     "test_routing.py::test_muon_router_change_exceeds_its_rises",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[hyperp]",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[muon]",
@@ -382,6 +395,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_tp_grouped.py::test_grouped_heads_limit",
     "test_tp_grouped.py::test_moe_limit[adam]",
     "test_tp_grouped.py::test_moe_limit[muon]",
+    "test_tp_kappa_architecture.py::test_a_jacobian_only_rescale_scales_kappa_by_its_power",
+    "test_tp_kappa_architecture.py::test_identical_models_give_ratio_one_for_every_group",
     "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",
     "test_tp_limit.py::test_limit_muon_spectrum_against_the_declared_structure",
     "test_tp_limit.py::test_limit_runs_the_executors_network",
@@ -1317,6 +1332,17 @@ def _marked_torch_threads(request):
             f"torch_threads takes exactly one int (the thread count), got {marker.args} {marker.kwargs}")
     with torch_threads(marker.args[0] if marker else torch.get_num_threads()):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _primitive_instances_unchanged():
+    """Fails a test that leaves an attribute on a registered primitive instance, after resetting the instances."""
+    from tests import primitive_leaks
+    before = primitive_leaks.snapshot()
+    yield
+    leaked = primitive_leaks.restored(before)
+    if leaked:
+        pytest.fail(f"left on primitive instances (patch through vars(instance) instead): {', '.join(leaked)}")
 
 
 @pytest.fixture(scope="session")

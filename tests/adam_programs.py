@@ -264,7 +264,7 @@ class SingleInputMlp:
     def train(self, U, W, v, group_list):
         """T steps of the shipped optimizer; returns the outputs f_0..f_T, the first layers h1_0..h1_T and v_0..v_T."""
         params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-        opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(group_list, params)])
+        opt = EngineOptimizer([dict(g, optimizer=ADAM, params=[p], direction="adam", betas=BETAS) for g, p in zip(group_list, params)])
         fs, h1s, vs = [], [], []
         for t in range(T + 1):
             h1, f = self.net(*params)
@@ -312,7 +312,7 @@ class SingleInputMlp:
         # the engine's gauge: w_in = U, w_h = W/sqrt(n) (init n^-1/2), w_out = v/n (init 1/n), no multipliers
         params = [U.clone().requires_grad_(True), (W / math.sqrt(n)).requires_grad_(True),
                   (v / n).reshape(1, n).requires_grad_(True)]
-        engine_groups = [{"params": [params[i]], "lr": ETA * val(rules[name].lr, n),
+        engine_groups = [{"optimizer": ADAM, "params": [params[i]], "lr": ETA * val(rules[name].lr, n),
                           "eps": EPS0 * val(rules[name].eps, n)}
                          for i, name in enumerate(("W_in", "W_h1", "W_out"))]
         opt = EngineOptimizer([dict(g, direction="adam", betas=BETAS) for g in engine_groups])

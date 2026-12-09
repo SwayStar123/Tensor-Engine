@@ -15,22 +15,21 @@ lower = max(0, max_g T_g), T_g = min_m c_m / (1 - a_m), over the groups whose mo
 lower lies on every ray in each other group's set (its union of up- and down-sets contains it); a group with an
 a_m = 1, c_m <= 0 monomial constrains nothing.
 
-Otherwise (`_by_cells`) it is decided ray by ray: the least candidate k in K = {0} u {c_m / (1 - a_m) : a_m < 1}
-in every group's set, or none (+oo). Membership and order are signs of linear forms in the ray, so on each cell of
-their arrangement on the simplex of rays (a sign pattern, open or a face, found by exact LP feasibility) it is one
-candidate or +oo. Finitely many cells and checks: exact, terminating, no cap (the cells grow as forms^dimension). It
-is a scale iff finite and continuous, continuous iff the candidates agree on every face C' of a cell C (C's signs or
-0); then it is Ovchinnikov's max over cells C of the min of the candidates >= f_C on C, checked on every cell. Else
-it is derived, `Diverges` (+oo on a cell) or `Jumps` (a face where they differ), when the rays are the only
-parameters. With other variables as parameters only +oo at their least value 0 is decided (the map rises with them:
-`Diverges`); the rest waits for the other variables' elimination (Bekić's lemma holds in any order), and is
-`Unsolved` where every remaining equation waits. With no +oo cell any jump makes it wait: one met on the simplex's
-edges (exact points, no LP) decides that before any cell is found, identically wherever the cell search returns, and
-exactly in some cases it refuses (its LP work budget spent, a coefficient its float LP cannot round back). Inside
-`bounded` a jump, or the first equation where every one waits, raises lower to each undecided group's threshold
-instead: lower then lies in its set on every ray, a pre-fixed point above the least one (a sound upper bound,
-over-read on the rays where the group would constrain nothing). A divergence after substituting a bound is the
-bound's, not the system's: `Unsolved`."""
+Otherwise (`_by_cells`) it is decided ray by ray: the least candidate k in K = {0} u {c_m / (1 - a_m) : a_m < 1} in
+every group's set, or none (+oo). Membership and order are signs of linear forms in the ray, so on each cell of their
+arrangement on the simplex of rays (a sign pattern, open or a face, found by exact LP feasibility in integer pivots,
+`_Margin`) it is one candidate or +oo. Finitely many cells and checks: exact, terminating, no cap (the cells grow as
+forms^dimension). It is a scale iff finite and continuous, continuous iff the candidates agree on every face C' of a
+cell C (C's signs or 0); then it is Ovchinnikov's max over cells C of the min of the candidates >= f_C on C, checked on
+every cell. Else it is derived, `Diverges` (+oo on a cell) or `Jumps` (a face where they differ), when the rays are the
+only parameters. With other variables as parameters only +oo at their least value 0 is decided (the map rises with them:
+`Diverges`); the rest waits for the other variables' elimination (Bekić's lemma holds in any order), and is `Unsolved`
+where every remaining equation waits. With no +oo cell any jump makes it wait: one met on the simplex's edges (exact
+points, no LP) decides that before any cell is found, identically wherever the cell search returns, and exactly in some
+cases it refuses (its LP work budget spent). Inside `bounded` a jump, or the first equation where every one waits,
+raises lower to each undecided group's threshold instead: lower then lies in its set on every ray, a pre-fixed point
+above the least one (a sound upper bound, over-read on the rays where the group would constrain nothing). A divergence
+after substituting a bound is the bound's, not the system's: `Unsolved`."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -38,14 +37,14 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 from fractions import Fraction
+from math import lcm
 
 from . import exponents, rule_memo
-from ._parametric_affine import _strict_witness, mutable_lp_state_active
+from ._parametric_affine import _charge_work, mutable_lp_state_active
 from .checks import Fired
 from .claims import FIXPOINT_BEKIC, FIXPOINT_LEAST_CANDIDATE
 from .errors import DerivationError, ScaleTooComplex
 from .exponents import ONE, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
-from .lp import Polyhedron, rational_point, vertex
 
 
 class Unsolved(DerivationError):
@@ -314,11 +313,15 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
     # with parameters and no +oo cell, an edge's jump decides (the module docstring)
     jumped = bool(parameters) and finite and cells.jumps_on_edges(value)
     values = []     # the cells in order, up to one that decides: a +oo, or a jump with parameters and no +oo cell
+    stopped = False     # at a cell whose values differ from a found one's on a face: `jump` finds one
     while not jumped and cells.more():
         values.append(value(cells.signs[-1]))
-        if values[-1] is None or (parameters and finite and cells.jumps_at(values)):
+        if values[-1] is None:
             break
-    if parameters and (jumped or None in values or cells.jump(values)):
+        if parameters and finite and cells.jumps_at(values):
+            stopped = True
+            break
+    if parameters and (jumped or stopped or None in values or cells.jump(values)):
         # the map rises with the parameters, so a variable with no pre-fixed point at their least value 0 has none
         least = mono_max(mono_min(m - Mono.from_dict({w: m.get(w) for w in parameters}) for m in g)
                          for g in _groups(scale))
@@ -388,25 +391,159 @@ def _least_candidate(cells: "_Cells", candidates: list[Mono], groups):
     return least
 
 
-def _beyond(rows: list, p: tuple[Fraction, ...], q: tuple[Fraction, ...]) -> tuple[Fraction, ...] | None:
+def _beyond(rows: list, p: tuple[Fraction, ...], q: tuple[Fraction, ...], integral: dict) -> tuple[Fraction, ...] | None:
     """A point q + e (q - p) in ``rows`` (p and q are in them, q on a hyperplane p is off: the point is past it), e
-    halving every row's slack at q along the step; None where a row the step leaves has none."""
+    halving every row's slack at q along the step; None where a row the step leaves has none. In integers:
+    ``integral`` holds each row's (`_integral`), by the row's id."""
     step = [y - x for x, y in zip(p, q)]
-    e = Fraction(1)
-    for form, bound, _ in rows:
-        rise = sum(a * d for a, d in zip(form, step))
+    scale = lcm(*(d.denominator for d in step))
+    whole = [d.numerator * (scale // d.denominator) for d in step]     # the step times scale
+    common = lcm(*(y.denominator for y in q))
+    at = [y.numerator * (common // y.denominator) for y in q]          # q times common
+    e = 1, 1        # its numerator and denominator
+    for row in rows:
+        form, divisor, top, bottom = integral[id(row)]
+        rise = sum(a * d for a, d in zip(form, whole))     # the rise times scale times divisor
         if rise > 0:
-            slack = bound - sum(a * y for a, y in zip(form, q))
+            slack = top * divisor * common - bottom * sum(a * y for a, y in zip(form, at))    # times bottom divisor common
             if slack <= 0:
                 return None
-            e = min(e, slack / rise / 2)
+            half = slack * scale, 2 * bottom * common * rise        # the slack over the rise, halved
+            if half[0] * e[1] < e[0] * half[1]:
+                e = half
+    e = Fraction(*e)
     return tuple(y + e * d for y, d in zip(q, step))
+
+
+def _integral(row) -> tuple[tuple[int, ...], int, int, int]:
+    """A row (form, bound, strict) in integers: (the form times its entries' common denominator, that denominator, the
+    bound's numerator and denominator)."""
+    form, bound, _ = row
+    divisor = lcm(*(a.denominator for a in form))
+    return tuple(a.numerator * (divisor // a.denominator) for a in form), divisor, bound.numerator, bound.denominator
 
 
 def _holds_names(node: dict, sign: tuple[int, ...]) -> bool:
     """Whether the trie ``node`` (key -> its sign -> the rest; None: an end) holds a name set ``sign`` has."""
-    return None in node or any(k is not None and sign[k] in by and _holds_names(by[sign[k]], sign)
-                               for k, by in node.items())
+    stack = [node]
+    while stack:
+        node = stack.pop()
+        if None in node:
+            return True
+        stack += [by[sign[k]] for k, by in node.items() if k is not None and sign[k] in by]
+    return False
+
+
+class _Margin:
+    """The LP max t over r >= 0, sum r = 1, 0 <= t <= 1 and rows form . r + t <= 0 (strict) or form . r <= 0, exact in
+    integers: a condensed tableau over a common denominator (each entry a minor of the rows: integer pivots divide
+    exactly), re-optimised by the dual simplex (Bland's rule) as rows are added. Variables: r_0..r_{d-1}, t = d, the
+    slack of row k = d + 1 + k; rows 0 and 1 are sum r <= 1 and -sum r <= -1, row 2 is t <= 1."""
+
+    def __init__(self, d: int):
+        self.d = d
+        self.rows = 0
+        self.basic: list[int] = []
+        self.row_of: dict[int, int] = {}        # each basic r_i or t's row
+        self.columns = list(range(d + 1))       # the nonbasic variables, by column
+        self.table: list[list[int]] = []        # per basic variable: its column coefficients, then its value
+        self.cost = [0] * d + [-1, 0]       # the objective row, z = t: z = cost[-1] - sum cost[j] N_j, over divisor
+        self.divisor = 1
+        self._append((1,) * d + (0,), 1)
+        self._append((-1,) * d + (0,), -1)
+        self._append((0,) * d + (1,), 1)
+        self._pivot(2, d)       # t basic: t = 1
+        self._pivot(1, 0)       # r_0 basic: r_0 = 1, every value >= 0 and every cost >= 0: optimal
+
+    def copy(self) -> "_Margin":
+        """An independent copy (a part's LP is its children's start)."""
+        new = _Margin.__new__(_Margin)
+        new.d, new.rows, new.divisor = self.d, self.rows, self.divisor
+        new.basic, new.row_of, new.columns = list(self.basic), dict(self.row_of), list(self.columns)
+        new.cost = list(self.cost)
+        new.table = [list(row) for row in self.table]
+        return new
+
+    def _append(self, coefficients: tuple[int, ...], bound: int) -> None:
+        """Row a . (r, t) + s = bound (integers), its slack basic, written over the current nonbasic variables."""
+        out = [0] * (len(self.columns) + 1)
+        out[-1] = bound * self.divisor
+        for x, a in enumerate(coefficients):
+            if not a:
+                continue
+            if x in self.row_of:
+                out = [o - a * y for o, y in zip(out, self.table[self.row_of[x]])]
+            else:
+                out[self.columns.index(x)] += a * self.divisor
+        self.basic.append(self.d + 1 + self.rows)
+        self.table.append(out)
+        self.rows += 1
+
+    def _pivot(self, r: int, c: int) -> None:
+        """Exchange basic row ``r`` and nonbasic column ``c``; the divisor becomes |pivot| (the tableau negated too)."""
+        table, p, divisor = self.table, self.table[r][c], self.divisor
+        sign, q = (1, p) if p > 0 else (-1, -p)
+        pivot_row = table[r]
+        for row in table + [self.cost]:
+            if row is pivot_row:
+                continue
+            factor = sign * row[c]
+            if factor:
+                row[:] = [(x * q - factor * y) // divisor for x, y in zip(row, pivot_row)]
+                row[c] = -factor
+            elif q != divisor:
+                row[:] = [x * q // divisor for x in row]
+        if sign < 0:
+            pivot_row[:] = [-y for y in pivot_row]
+        pivot_row[c] = sign * divisor
+        self.divisor = q
+        entering, leaving = self.columns[c], self.basic[r]
+        self.basic[r], self.columns[c] = entering, leaving
+        self.row_of.pop(leaving, None)
+        if entering <= self.d:
+            self.row_of[entering] = r
+
+    def _optimise(self) -> int | None:
+        """Dual simplex to optimality (None) or to an infeasible row (its index: every coefficient >= 0, value < 0)."""
+        while True:
+            negative = [i for i, row in enumerate(self.table) if row[-1] < 0]
+            if not negative:
+                return None
+            r = min(negative, key=lambda i: self.basic[i])
+            row = self.table[r]
+            best = None
+            for j, a in enumerate(row[:-1]):
+                if a < 0:
+                    # ratio cost[j] / -a, least; ties: the least variable
+                    if best is None or self.cost[j] * -row[best] < self.cost[best] * -a or (
+                            self.cost[j] * -row[best] == self.cost[best] * -a and self.columns[j] < self.columns[best]):
+                        best = j
+            if best is None:
+                return r
+            self._pivot(r, best)
+
+    def add(self, rows: list[tuple[tuple[int, ...], bool]]) -> tuple[tuple[Fraction, ...] | None, list[int]]:
+        """Add rows (an integer form, strict) and re-optimise: (a point with margin t > 0, []) or (None, the indices of
+        the rows after the first three in a certificate of none: an optimal dual's, or the infeasible row's)."""
+        for form, strict in rows:
+            self._append((*form, int(strict)), 0)
+        infeasible = self._optimise()
+        if infeasible is None:
+            t = next((row[-1] for row, v in zip(self.table, self.basic) if v == self.d), 0)
+            if t > 0:
+                values = {v: row[-1] for row, v in zip(self.table, self.basic)}
+                return tuple(Fraction(values.get(x, 0), self.divisor) for x in range(self.d)), []
+            weights = {v: w for v, w in zip(self.columns, self.cost[:-1]) if w}
+            used = [v - self.d - 1 for v in weights if v > self.d]
+        else:
+            row = self.table[infeasible]
+            used = [v - self.d - 1 for v, a in zip(self.columns, row[:-1]) if a and v > self.d]
+            if self.basic[infeasible] > self.d:
+                used.append(self.basic[infeasible] - self.d - 1)
+        return None, sorted(k - 3 for k in used if k >= 3)
+
+
+_VALUES = "values"      # a cell trie node's key: the bits of the values of the found cells below it
 
 
 class _Cells:
@@ -422,16 +559,24 @@ class _Cells:
             if key is not None:
                 self.keys.setdefault(key, len(self.keys))
         self._keys = list(self.keys)
+        self._integral_keys = [_integral((key, Fraction(0), False))[0] for key in self._keys]
         simplex = [(tuple(-Fraction(i == j) for j in range(len(axes))), Fraction(0), False) for i in range(len(axes))]
         simplex += [(tuple(Fraction(1) for _ in axes), Fraction(1), False),
                     (tuple(Fraction(-1) for _ in axes), Fraction(-1), False)]
         self._simplex = simplex
+        self._key_rows_made: dict[tuple[int, int], list] = {}      # `_key_rows`, by (key index, sign)
+        self._integral = {id(row): _integral(row) for row in simplex}     # `_beyond`'s, of the rows made here
         self.signs: list[tuple[int, ...]] = []
         self._index: dict[Mono, tuple[int, int]] = {}       # `index` by form
         self._empty: dict[int, dict] = {}       # by key index: a trie of row names with no point (`_point`)
         self._trie: dict = {}       # the cells' signs, a cell's index under None at its end
-        # the parts still to split: (rows, the signs so far, a point in them), the next last; the barycentre is in all
-        self._pending = [(simplex, (), tuple(Fraction(1, len(axes)) for _ in axes))]
+        self._bits: dict[Mono, int] = {}        # a found cell's value -> its bit, by first appearance (`_mark`)
+        self._valued: list | None = None        # the values marked (`_mark`)
+        self._marked = 0        # the cells whose value bits are in the trie
+        self._differences: dict[tuple[Mono, Mono], tuple[int, int]] = {}     # `index` of a difference of two values
+        # the parts still to split: (rows, the signs so far, a point in them, the LP of the last part an LP split), the
+        # next last; the barycentre is in all
+        self._pending = [(simplex, (), tuple(Fraction(1, len(axes)) for _ in axes), (None, 0))]
 
     def _key(self, f: Mono) -> tuple[tuple[Fraction, ...] | None, int]:
         """(``f``'s direction scaled to a first nonzero entry of 1, the sign of that entry); (None, 0) for zero."""
@@ -443,7 +588,7 @@ class _Cells:
 
     @staticmethod
     def _rows(key: tuple[Fraction, ...], sign: int) -> list:
-        """``key`` . r has ``sign`` (as `_strict_witness` rows: form . r <= bound, strict or not)."""
+        """``key`` . r has ``sign`` (as rows form . r <= bound, strict or not)."""
         negated = tuple(-x for x in key)
         if sign == 0:
             return [(key, Fraction(0), False), (negated, Fraction(0), False)]
@@ -453,7 +598,7 @@ class _Cells:
         """Find the next cell; False once every one is found. A part is split by its next key, its point deciding one
         side: one or two LPs, not three."""
         while self._pending:
-            rows, sign, point = self._pending.pop()
+            rows, sign, point, lp = self._pending.pop()
             if len(sign) == len(self._keys):
                 node = self._trie
                 for s in sign:
@@ -461,34 +606,47 @@ class _Cells:
                 node[None] = len(self.signs)
                 self.signs.append(sign)
                 return True
-            key = self._keys[len(sign)]
-            at = sum(a * x for a, x in zip(key, point))
+            k = len(sign)
+            common = lcm(*(x.denominator for x in point))
+            at = sum(a * x.numerator * (common // x.denominator) for a, x in zip(self._integral_keys[k], point))
             side = (at > 0) - (at < 0)
-            found = {side: point}
+            found = {side: (point, lp)}
             for s in ((0, -side) if side else (-1, 1)):
-                found[s] = (side and s and _beyond(rows, point, found[0])) or self._point(sign + (s,),
-                                                                                         rows + self._rows(key, s))
+                beyond = side and s and _beyond(rows, point, found[0][0], self._integral)
+                found[s] = (beyond, lp) if beyond else self._point(sign + (s,), lp)
                 if found[s] is None and s == 0:
                     break       # convex, with no point on the key's hyperplane: none on its other side
-            self._pending += [(rows + self._rows(key, s), sign + (s,), found[s]) for s in (1, 0, -1)
+            self._pending += [(rows + self._key_rows(k, s), sign + (s,), *found[s]) for s in (1, 0, -1)
                               if found.get(s) is not None]
         return False
 
-    def _point(self, sign: tuple[int, ...], rows: list) -> tuple[Fraction, ...] | None:
-        """`_strict_witness`'s point in ``rows`` (the simplex's, then each key's with its sign in ``sign``), None
-        without an LP where they hold the rows of an earlier certificate of none (a system holding an empty one is
-        empty); rows are named by (key, sign)."""
+    def _key_rows(self, k: int, s: int) -> list:
+        """Key ``k``'s rows with sign ``s`` (`_rows`), made once (their ids key ``_integral``: kept alive here)."""
+        if (k, s) not in self._key_rows_made:
+            self._key_rows_made[k, s] = rows = self._rows(self._keys[k], s)
+            self._integral.update((id(row), _integral(row)) for row in rows)
+        return self._key_rows_made[k, s]
+
+    def _point(self, sign: tuple[int, ...],
+               lp: tuple[_Margin | None, int]) -> tuple[tuple[Fraction, ...], tuple] | None:
+        """(a point of the part ``sign`` names, its LP), by ``lp`` (an enclosing part's, solved for its first keys;
+        None: none solved) with the rest of ``sign``'s keys added; None, without an LP where they hold the rows of an
+        earlier certificate of none (a system holding an empty one is empty); rows are named by (key, sign)."""
         empty = self._empty.setdefault(len(sign) - 1, {})
         if _holds_names(empty, sign):
             return None
-        point, support = _strict_witness(rows)
+        _charge_work()
+        margin, solved = _Margin(len(self.axes)) if lp[0] is None else lp[0].copy(), lp[1]
+        point, support = margin.add([(self._integral[id(row)][0], row[2]) for k in range(solved, len(sign))
+                                     for row in self._key_rows(k, sign[k])])
         if point is None:
-            names = [None] * (len(self.axes) + 2) + [(k, s) for k, s in enumerate(sign) for _ in range(2 - abs(s))]
+            names = [(k, s) for k, s in enumerate(sign) for _ in range(2 - abs(s))]
             node = empty
-            for k, s in sorted({names[i] for i in support} - {None}):
+            for k, s in sorted({names[i] for i in support}):
                 node = node.setdefault(k, {}).setdefault(s, {})
             node[None] = True
-        return point
+            return None
+        return point, (margin, len(sign))
 
     def index(self, f: Mono, side: int = 1) -> tuple[int, int]:
         """(the index of ``f``'s key, the sign of ``f`` times ``side`` where the key is positive), for `signed`."""
@@ -513,17 +671,57 @@ class _Cells:
         mins = [next(m for m in g if all(self.sign(sign, m - o) <= 0 for o in g)) for g in _groups(x)]
         return next(m for m in mins if all(self.sign(sign, m - o) >= 0 for o in mins))
 
-    def _holding(self, sign: tuple[int, ...], faces: bool = False):
-        """The cells found (in order) holding ``sign`` as a face, or (``faces``) its faces."""
-        def walk(node: dict, depth: int):
+    def _holding(self, sign: tuple[int, ...], faces: bool = False, among: int = -1, killed: dict | None = None):
+        """The cells found (in order) holding ``sign`` as a face, or (``faces``) its faces; only those whose value's bit
+        (`_mark`) is in ``among`` (default: every cell), less, below a face's 0 at a key, that key's ``killed`` bits."""
+        stack = [(self._trie, 0, among)]
+        while stack:
+            node, depth, live = stack.pop()
+            if not node.get(_VALUES, -1) & live:
+                continue
             if depth == len(sign):
-                yield from (node[None],) if None in node else ()
-                return
+                if None in node:
+                    yield node[None]
+                continue
             s = sign[depth]
-            for t in ((s, 0) if s < 0 else (0, s) if s > 0 else (0,)) if faces else (-1, 0, 1) if s == 0 else (s,):
-                if t in node:
-                    yield from walk(node[t], depth + 1)
-        return walk(self._trie, 0)
+            ts = ((s, 0) if s < 0 else (0, s) if s > 0 else (0,)) if faces else (-1, 0, 1) if s == 0 else (s,)
+            stack += [(node[t], depth + 1, live & ~killed.get(depth, 0) if killed and s and not t else live)
+                      for t in reversed(ts) if t in node]
+
+    def _mark(self, values: list) -> None:
+        """Or each newly valued cell's value bit into the nodes on its trie path (`_VALUES`); another list than the
+        one marked so far (which only grows) is marked afresh."""
+        if values is not self._valued:
+            stack = [self._trie]
+            while stack:
+                node = stack.pop()
+                node.pop(_VALUES, None)
+                stack += [child for key, child in node.items() if key is not None]
+            self._valued, self._bits, self._marked = values, {}, 0
+        for cell in range(self._marked, len(values)):
+            bit = self._bits.setdefault(values[cell], 1 << len(self._bits))
+            node = self._trie
+            for s in self.signs[cell]:
+                node[_VALUES] = node.get(_VALUES, 0) | bit
+                node = node[s]
+            node[_VALUES] = bit
+        self._marked = len(values)
+
+    def _differing(self, values: list, at: int, face: tuple[int, ...]) -> tuple[int, dict[int, int]]:
+        """(The bits of the found cells' values that differ on ``face`` from cell ``at``'s (`_differ`), each such bit
+        by the key of its difference): a cell whose value has none of them differs from it on no face of ``face``,
+        since a face's nonzero signs are ``face``'s, nor does one whose difference's key a face zeroes."""
+        self._mark(values)
+        value, found, killed = values[at], 0, {}
+        for other, bit in self._bits.items():
+            if other != value:
+                if (other, value) not in self._differences:
+                    self._differences[other, value] = self.index(other - value)
+                key = self._differences[other, value]
+                if self.signed(face, key):
+                    found |= bit
+                    killed[key[0]] = killed.get(key[0], 0) | bit
+        return found, killed
 
     def _differ(self, value: Mono, at_face: Mono, face: tuple[int, ...]) -> bool:
         """Whether a cell's ``value`` differs from its face ``face``'s value ``at_face`` on that face."""
@@ -556,44 +754,29 @@ class _Cells:
         """Whether the values (finite) of the cells found differ on a face held by the last found or one of its."""
         last = len(values) - 1
         face = self.signs[last]
-        return (any(self._differ(values[i], values[last], face) for i in self._holding(face))
-                or any(self._differ(values[last], values[j], self.signs[j]) for j in self._holding(face, True)))
+        among, killed = self._differing(values, last, face)
+        return (any(self._differ(values[i], values[last], face) for i in self._holding(face, among=among))
+                or any(self._differ(values[last], values[j], self.signs[j])
+                       for j in self._holding(face, True, among, killed)))
 
     def jump(self, values: list) -> tuple[int, int] | None:
         """The first (a cell, a face of it) on which the cells' ``values`` (finite) differ, or None: continuity."""
-        best = None
-        for j, face in enumerate(self.signs):
-            for i in self._holding(face):
-                if best is not None and i >= best[0]:
-                    break
+        for i, cell in enumerate(self.signs):
+            for j in self._holding(cell, True, *self._differing(values, i, cell)):
                 if self._differ(values[i], values[j], self.signs[j]):
-                    best = i, j
-                    break
-        return best
+                    return i, j
+        return None
 
     def ray(self, cell: int) -> dict[str, Fraction]:
-        """An exact rational ray satisfying every row of the cell."""
-        rows = self._simplex + [row for key, s in zip(self._keys, self.signs[cell]) for row in self._rows(key, s)]
-        n = len(self.axes)
-        lp_rows = [({i: c for i, c in enumerate(form) if c} | ({n: Fraction(1)} if strict else {}), bound)
-                   for form, bound, strict in rows]
-        lp_rows += [({n: Fraction(-1)}, Fraction(0)), ({n: Fraction(1)}, Fraction(1))]  # as in _strict_witness
-        result = Polyhedron(lp_rows, n + 1).maximize({n: 1.0})
-        if result.x is None:
-            raise RuntimeError("a feasible cell has no margin LP point")
-
-        def in_cell(point: list[Fraction]) -> bool:
-            for form, bound, strict in rows:
-                gap = bound - sum(a * b for a, b in zip(form, point))
-                if gap < 0 or (strict and gap == 0):
-                    return False
-            return True
-
-        point = rational_point(lp_rows, {}, result.x)[:n]
-        if not in_cell(point):
-            point = vertex(lp_rows, {}, result.x)[:n]
-            if not in_cell(point):
-                raise RuntimeError("the exact LP vertex is outside its cell")
+        """An exact rational ray of the cell: the point of its strict-feasibility LP (`_Margin`), checked in it."""
+        rows = [row for k, s in enumerate(self.signs[cell]) for row in self._key_rows(k, s)]
+        point, _ = _Margin(len(self.axes)).add([(self._integral[id(row)][0], row[2]) for row in rows])
+        if point is None:
+            raise RuntimeError(f"the found cell {self.signs[cell]} has no point")
+        for form, bound, strict in self._simplex + rows:
+            gap = bound - sum(a * x for a, x in zip(form, point))
+            if gap < 0 or (strict and gap == 0):
+                raise RuntimeError(f"the LP's point {point} is outside the cell {self.signs[cell]}")
         return dict(zip(self.axes, point))
 
 

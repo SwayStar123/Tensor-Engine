@@ -108,7 +108,7 @@ traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
 optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
                                                 base_betas=(0.9, 0.99), optimizer=ADAM, reference={"width": 8}))
 x, y = torch.randn(32, 8), torch.randn(32, 2)
-for _ in range(3):
+for _ in range(100):
     optimizer.zero_grad()
     (model(x) - y).square().mean().backward()
     optimizer.step()
@@ -267,6 +267,15 @@ Under a unit gauge's rules (`PRESETS["unit"].gauge`) these execute unit scaling,
 unit stored entries, and multipliers carrying each use's base gain and the op constants, which need
 `apply_multipliers(..., derivation=derivation, seq_len=T)` (refused where a constant cannot move exactly into a
 multiplier). The per-group base ratios this fixes are stated (`UNIT_BASE_RATIOS`), not derived.
+Rules execute only under the optimizer contract their derivation recorded: `derive_for(graph, optimizer)` records,
+per parameter, everything the coefficients read of the descriptor (transform, manifold, coupled L2, memory clocks,
+orthogonaliser, stated premises), `export_rules` / `load_rules` keep it, and `parameterize` and `param_groups` refuse
+another contract (a descriptor under another name with the same contract passes; one changed since does not). Rules
+from `derive(graph)`, which reads no optimizer, render for display but `param_groups` refuses them. Each group carries a
+copy of the descriptor taken when it is built. A stock `torch.optim` class runs the groups correctly only for the
+optimizer they were derived for (Adam groups with `AdamW`); for any other descriptor use `EngineOptimizer`, which
+refuses groups derived for different optimizers.
+
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
 `fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained
@@ -633,6 +642,8 @@ pip install -e ".[dev,torch]"          # pytest, pytest-xdist, mpmath; torch
 pip install -e ".[experiments]"        # also matplotlib, for the experiments that plot
 ```
 
+Contributors: read `CONTRIBUTING.md` first.
+
 `highspy` (the LP solver of the derivation) is a runtime dependency and comes with the base install.
 
 ```bash
@@ -643,8 +654,8 @@ python -m experiments.coord_check --axis depth
 
 `tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`.
 `tools/golden_diff.py` classifies a derivation-golden change.
-`python -m tools.code_check --list` runs the source checker (CLAUDE.md's rules as AST invariants over resolved names,
-plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
+`python -m tools.code_check --list` runs the source checker (`CONTRIBUTING.md`'s rules as AST invariants over resolved
+names, plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
 stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 
@@ -666,12 +677,18 @@ The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-ti
 `python -m experiments.demos.seed_design rekey` once per train (about 35 min per generation, the generating side cached in
 `results/`). Task PRs never touch `experiments/demos/seed_designs.json`.
 
-An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`):
+An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`).
+A full-tier `collect --write-times` records that run (sha, invocation, each failure's class from `--base`, which
+`rerun` upgrades to `passed on rerun` and `rerun --at` to its base class) in `tests/full_tier.json` (the train commits
+it). The record passes when every failure meets bar (a): same on base or passed on rerun. A train runs the full tier
+at least every `FULL_EVERY` (30) first-parent commits: on a `cl-train-*` ref a fast-tier `prompts` is refused and
+`collect` fails unless the record passed and is that recent, and any fast-tier `--write-times` is refused; on other
+refs (a task PR's fast tier) both only print the note:
 
 ```bash
 python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per session
 python tools/shard_run.py run I/12 --tier full --invocation ID              # what each prompt runs: tests, upload
-python tools/shard_run.py collect --sha SHA --tier full --shards 12 --invocation ID --base MASTER_SHA MASTER_ID [--write-times]
+python tools/shard_run.py collect --sha SHA --ref <branch> --tier full --shards 12 --invocation ID --base MASTER_SHA MASTER_ID [--write-times]
 python tools/shard_run.py rerun --sha SHA --tier full --shards 12 --invocation ID [--at origin/master]   # bar (b) / bar (a)
 ```
 
@@ -799,17 +816,28 @@ secrets and local paths out of the tree at every commit.
 
 1. Set the version in `tensor_engine/_version.py`.
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
-3. In the exported tree (`git init`, one commit), on Linux: the full suite
-   (`pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`), and the release
-   tier trains leave out over ~8 VMs, VM I of 8 running `python -m pytest --release -m release -n 3 --dist loadfile
-   --shard I/8 --junitxml=<file>` (`tools/shard_run.py` runs train tiers only), each building its own pinned ~70 min
-   replica measurement (~2-3 h in all); `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find
-   the same one on all of them,
-   `python tools/package_check.py` (builds the sdist and wheel twice, checks they reproduce, installs each into fresh
-   venvs with and without `[torch]` and runs this README's library workflow; it uses the active pip configuration and
-   never uploads), Lean with `python tools/lean_cache.py build --no-cache` plus `lake build TwoStepCert` in
-   `formal/`, and `python -m tools.formalization_map --check` (the published map is current).
+   It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
+3. In the exported tree (`git init`, one commit), on Linux:
+   - the full suite: `pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`;
+   - the release tier, left out of that run, over ~8 VMs (each building its own pinned measurement of every release
+     replica, one after another: DeepSeek-V4.1's ~2.5 h, Kimi K3's ~4.5 h at 12.7 GB, plus the second sweep). The
+     VM's declared memory caps that sweep's widest build (`TENSOR_ENGINE_RUNNER_MEMORY_GB`, default 16: ratio 16;
+     64 or more: uncapped), refused where the process's cgroup or physical memory is below the tier's need; a sweep
+     capped below its widest meeting fails the gate and R9 stays open. VM I of 8
+     runs `TENSOR_ENGINE_RUNNER_MEMORY_GB=64 python -m pytest --release -m release -n 3 --dist loadfile --shard I/8
+     --junitxml=<file>`
+     (`tools/shard_run.py` runs train tiers only);
+   - `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find one digest per replica, the same on
+     every VM that read it;
+   - `python tools/package_check.py`: builds the sdist and wheel twice, checks they reproduce, installs each into fresh
+     venvs with and without `[torch]` and runs this README's library workflow (active pip configuration; never uploads);
+   - Lean: `python tools/lean_cache.py build --no-cache`, then `lake build TwoStepCert` in `formal/`;
+   - `python -m tools.formalization_map --check` (the published map is current).
 4. On the Windows reference machine: `python -m pytest tests/test_behaviour_dump_execution.py` (the execution golden).
 5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
 
-Owner actions: the public push of that commit and the PyPI upload of the checked artifacts.
+Owner actions:
+- the licence: the tree ships Apache-2.0 (`LICENSE`, `NOTICE`, `pyproject.toml`) as a placeholder until confirmed;
+- the papers' borderline licence rows (CC BY-SA, NC-ND, none stated), if any transcription is to ship;
+- the PyPI upload of the checked artifacts;
+- the public push of the squashed commit.

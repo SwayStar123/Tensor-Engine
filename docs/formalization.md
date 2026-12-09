@@ -4,8 +4,7 @@ What each area verifies in the engine, and through which bridge (claims → rule
 in the generated [`formalization_map.md`](formalization_map.md) (its headlines are the only current figures). This file
 says what is proved; the map says what the proofs are for.
 
-Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE.md, "Reference
-material"):
+Goal: what the engine implements is what is formally verified. Mechanism:
 - `tensor_engine/claims/` is the single source, one module per area (sums, linear, norm, attention,
   elementwise, updates, calculus, schedules, solver, composition, steps, gaussian, limits, programs, stability,
   nonsmooth, adam_limit, muon_limit, rates, rulecheck, positivity, act_lower, pairing, coefficients, dropout; round 4:
@@ -67,43 +66,44 @@ the models whose derivation reads the claim. Credit them in this order, each tie
 
 | # | claim | bridge | release share | grid share |
 |---:|---|---|---:|---:|
-| 1 | `linear_backward_random` | undeclared | 1.00 | 1.00 |
+| 1 | `linear_backward_random` | conditional | 1.00 | 1.00 |
 | 2 | `linear_init_forward` | conditional | 1.00 | 1.00 |
-| 3 | `weight_decay_equilibrium` | undeclared | 1.00 | 0.97 |
-| 4 | `linear_lookup` | undeclared | 1.00 | 0.96 |
-| 5 | `linear_lookup_rows` | undeclared | 1.00 | 0.96 |
-| 6 | `propagation_split` | conditional | 1.00 | 0.93 |
-| 7 | `act_backward` | one-sided | 1.00 | 0.87 |
-| 8 | `act_lipschitz` | one-sided | 1.00 | 0.87 |
-| 9 | `equicorrelated_sum` | undeclared | 1.00 | 0.78 |
-| 10 | `rms_norm_backward` | undeclared | 1.00 | 0.78 |
-| 11 | `rms_norm_output` | undeclared | 1.00 | 0.78 |
-| 12 | `adam_damping` | undeclared | 1.00 | 0.75 |
-| 13 | `adam_step_bound` | conditional | 1.00 | 0.75 |
-| 14 | `act_bounded_forward` | one-sided | 1.00 | 0.74 |
-| 15 | `gain_param_gradient` | conditional | 1.00 | 0.70 |
-| 16 | `mul_delta` | conditional | 1.00 | 0.70 |
-| 17 | `attend_backward_probs` | conditional | 1.00 | 0.61 |
-| 18 | `attend_backward_values` | conditional | 1.00 | 0.61 |
-| 19 | `attend_mean_plus_noise` | undeclared | 1.00 | 0.61 |
-| 20 | `contract_backward_keys` | conditional | 1.00 | 0.61 |
-| 21 | `contract_backward_queries` | conditional | 1.00 | 0.61 |
-| 22 | `contract_init_forward` | conditional | 1.00 | 0.61 |
-| 23 | `reshape_backward_scatter` | undeclared | 1.00 | 0.61 |
-| 24 | `reshape_forward` | undeclared | 1.00 | 0.61 |
-| 25 | `sign_update_coherence` | undeclared | 1.00 | 0.60 |
-| 26 | `add_forward` | undeclared | 1.00 | 0.57 |
-| 27 | `mul_backward` | undeclared | 1.00 | 0.22 |
-| 28 | `mul_forward` | undeclared | 1.00 | 0.22 |
-| 29 | `broadcast_backward_sum` | undeclared | 1.00 | 0.17 |
-| 30 | `expand_forward` | undeclared | 1.00 | 0.00 |
+| 3 | `weight_decay_equilibrium` | conditional | 1.00 | 0.97 |
+| 4 | `propagation_split` | conditional | 1.00 | 0.94 |
+| 5 | `linear_lookup_rows` | one-sided | 1.00 | 0.92 |
+| 6 | `act_backward` | one-sided | 1.00 | 0.88 |
+| 7 | `act_lipschitz` | conditional | 1.00 | 0.88 |
+| 8 | `equicorrelated_sum` | conditional | 1.00 | 0.80 |
+| 9 | `rms_norm_backward` | one-sided | 1.00 | 0.76 |
+| 10 | `adam_damping` | undeclared | 1.00 | 0.75 |
+| 11 | `adam_step_bound` | conditional | 1.00 | 0.75 |
+| 12 | `act_bounded_forward` | one-sided | 1.00 | 0.72 |
+| 13 | `gain_param_gradient` | conditional | 1.00 | 0.72 |
+| 14 | `mul_delta` | conditional | 1.00 | 0.68 |
+| 15 | `sign_update_coherence` | conditional | 1.00 | 0.61 |
+| 16 | `attend_backward_probs` | conditional | 1.00 | 0.60 |
+| 17 | `attend_backward_values` | conditional | 1.00 | 0.60 |
+| 18 | `attend_mean_plus_noise` | conditional | 1.00 | 0.60 |
+| 19 | `contract_backward_keys` | conditional | 1.00 | 0.60 |
+| 20 | `contract_backward_queries` | conditional | 1.00 | 0.60 |
+| 21 | `contract_init_forward` | conditional | 1.00 | 0.60 |
+| 22 | `reshape_backward_scatter` | conditional | 1.00 | 0.60 |
+| 23 | `broadcast_backward_sum` | conditional | 1.00 | 0.20 |
+| 24 | `mul_backward` | conditional | 1.00 | 0.20 |
+| 25 | `softmax_derivative` | conditional | 0.80 | 0.60 |
+| 26 | `softmax_uniform_init` | conditional | 0.80 | 0.60 |
+| 27 | `sde_filtered_noise` | undeclared | 1.00 | 0.00 |
+| 28 | `sde_fixed_integrated_covariance` | conditional | 1.00 | 0.00 |
+| 29 | `sde_fixed_mean_response` | conditional | 1.00 | 0.00 |
+| 30 | `sde_moment_candidate` | undeclared | 1.00 | 0.00 |
 
 Release models, coefficients per level (Adam; conformance-failed from the listed misses only):
 
 - **llama dense**: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
 - **llama gdn**: 0 proved, 0 derived, 420 stated, 0 conformance-failed, 0 undetermined
 - **llama kda**: 0 proved, 0 derived, 441 stated, 0 conformance-failed, 0 undetermined
-- **deepseek_v41**: 0 proved, 0 derived, 565 stated, 0 conformance-failed, 0 undetermined
+- **deepseek_v41**: 0 proved, 0 derived, 0 stated, 565 conformance-failed, 0 undetermined
+- **kimi_k3**: 0 proved, 0 derived, 415 stated, 0 conformance-failed, 0 undetermined
 
 <!-- END CREDIT ORDER -->
 
@@ -422,7 +422,8 @@ Statement review (what each says; what it does not):
   equilibrium at a given radius with its two-sided bound, the sphere lr-rescaling identity, and the correlated-step
   limit derived from the vector recurrence plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
   assumes per-step ⟨W, u⟩ = 0 and constant |u|; part (d) exposes momentum's lag correlations and the long-run
-  `U sqrt(K)` step size. `Optimizer.weight_decay` reads it
+  `U sqrt(K)` step size. `Optimizer.weight_decay` reads it. `weight_decay_equilibrium_nonvacuous` (2026-12-07):
+  part (a)'s premises (`SchedWd.PartAPremises`, shared with `part_a`) hold off the equilibrium; part (a) only
 - [x] decay coherence (P46, 2026-11-10; `Proofs/Decay.lean`): `decay_tangent_momentum` (scale invariance gives tangent
   gradients; one-pole linear momentum at fixed beta in [0, 1) with |m_t|^2 -> U^2, or its expectation, has
   K = (1+a beta)/(1-a beta), proved per use as `DECAY_EQUILIBRIUM_TANGENT`; exact witness in ℂ),
@@ -1219,7 +1220,7 @@ TP3's thm:FreeIndependencePrinciple. `bodyGram_trace_moments`, `mlp_body_gate_sp
 `mlp_body_derivative_esd` use executed gate moments and the noncrossing moment formula for squared gates. The formula's
 identification with the free multiplicative convolution is not formalised (checked only at instances: `freeWishart_unit_mp`, moments 3 and 12).
 Each weak ESD limit holds on a single probability-one event for all compactly supported continuous tests.
-[TP3 §9a](papers/tp3.md#9a-errors-typos-inconsistencies-in-the-paper) records three errors in these applications. They are the row-trace normalisation typo (7), the missing gate square (9), and freeness of separate diagonal collections (17).
+TP3 §9a (docs/papers/tp3.md) records three errors in these applications. They are the row-trace normalisation typo (7), the missing gate square (9), and freeness of separate diagonal collections (17).
 Each counterexample claim is stated on independent widths (`RectDraw.canonical`, `MLPDraw.canonical`, the product
 of the width laws), so it exhibits a failing draw; the Lean theorems hold for every coupling.
 
@@ -1277,7 +1278,7 @@ TP4b μ-limits (`claims/tp4b_mu.py`): Gaussian μP converges to its compiled pro
 for ε-free Adam under a first-gradient hypothesis (`adam_eps0_shallow_predictions`). Open: identification with the
 deep and general recursions (Thms 2.7.1, 2.7.3, 2.9.25, 2.9.30); an ε = 0 limit with a matrix beyond T = 1. The
 unconditional ε = 0 extension is false (`adam_eps0_two_step_counterexample`).
-See [TP4b §9a](papers/tp4b.md#9a-errorstyposinconsistencies-in-the-paper) for the positivity, scalar update and damping corrections.
+See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and damping corrections.
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
@@ -2426,8 +2427,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
 - **Per-head concentration for growing heads.** The fourth-moment / union bound is proved and linked to the engine's
   `headSq`; open is a fourth-moment or stronger tail bound for the executed trained changes, and integration with the
   exact-exponent `Upper` theorem. The explicit `H=k^4`, threshold `k^3 B` corollary has failure at most `k^-2`. Parked
-  2026-10-10 after two astra rounds: an H-uniform bound for iid Gaussian rows is easy, but no executed growing-head
-  witness exists. Missing: a growing-H attention witness whose per-head projection is proved equal to the bounded row
+  2026-10-10 after two model-generated proof attempts: an H-uniform bound for iid Gaussian rows is easy, but no executed
+  growing-head witness exists. Missing: a growing-H attention witness whose per-head projection is proved equal to the bounded row
   (init and registered history). Related, "Round 5, the TRAINED attention block": whether the softmax rule survives an
   adversarial one-head concentration.
 - **The Gaussian attention witness** (T14 B: done for any T ≥ 2, H ≥ 2, event mass ≥ 1/2 from N ≈ 270, with H-free K_Z;
@@ -2540,8 +2541,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
     B(c) = E[F'(s)F'(s − cF'(s)u)] ≥ 1/16 for all c > 0 on the full product measure (pairing s with −s; pointwise
     reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the gap),
     with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The
-    Adam target is a different integral (findings 2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra
-    rounds (2026-10-08/10) did not reach either;
+    Adam target is a different integral (findings 2026-10-10); state and prove it separately. Two model-generated
+    proof rounds (2026-10-08/10) did not reach either;
   - discharge the assumptions introduced specifically by readout composition: `init_independence`,
     `readout_mean_lower_bound`, and `readout_term_noncancellation`; the shift claims themselves are now cited.
 
@@ -2858,15 +2859,15 @@ growth", not as a long-training result.
   QK-normalised attention (the present witness proves only a conditional bound and nonzero parameter steps); a
   finite-size shipped-path uniformity regression (the former regression used a separate network implementation); Muon
   for the transformer's matrices; RoPE.
-- **A nonzero Muon-history witness** (the Muon theorems' only witness is the zero history; one astra attempt 2026-10-22
-  produced nothing): use the proved shipped rank-one formula/nonvanishing result to construct a deterministic
+- **A nonzero Muon-history witness** (the Muon theorems' only witness is the zero history; one model-generated attempt
+  2026-10-22 produced nothing): use the proved shipped rank-one formula/nonvanishing result to construct a deterministic
   non-gradient history satisfying `BSym` and `PNBase0`; a gradient history remains the separate HDEPTH question; mixed
   optimizers beyond Muon matrices + Adam gains; a model with a separate gain channel (P0.8.4).
 - **HPOS for t ≥ 1 of `prenorm_t_steps_eps0`** (positivity of the limit norm moments along training): a stated
   hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance.
 - **External Theorem 4's new parts** (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
-  2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates, horizon) ->
-  induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit dimension factors; then
+  2026-10-22 after two model-generated proof attempts: missing lemma = executed Adam history (`adamDir`, `adamCSMax`,
+  rates, horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit dimension factors; then
   compose with the block bound and give a nonzero growing-depth witness.
 - **Stream's init-map part (prop) at α = 1:** `prenorm_stream_init_part_one` bounds it by depth^-1/2 under the blocks'
   sign symmetry only (Adam, Muon; not the gain stacks). Open: a nondegenerate witness that the residual's depth^-1/2 is

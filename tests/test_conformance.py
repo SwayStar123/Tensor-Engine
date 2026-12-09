@@ -33,8 +33,8 @@ from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
-from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
-                                    powered_seeds, stale)
+from tensor_engine.validate import (UPPER_ONLY_EPS, Check, Deviation, conformance, expect, expected_quantities, gate,
+                                    measured, off, powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -52,7 +52,7 @@ from tests.cached import cache, copied
 from tests.diagnosed import DiagnosedMiss, expect_departure
 from tests.conftest import is_slow
 from tests.known_misses import listed
-from tests.rank_counts import first_step_crossed, first_step_unverified
+from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unverified
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -244,11 +244,11 @@ def test_mlp_width(opt, init_law):
 
 
 def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
-    """Every weight of the mlp is used once and nothing upstream reads it (`measurable.independent_of_weight`), so the
-    derivation does not state vanishing Z-dot; the CLT reading of W x at init it rests on instead holds as measured on
-    GraphModel across widths."""
+    """Every weight of the bias-free mlp is used once and nothing upstream reads it or grows from zero
+    (`measurable.independent_where_read`), so the derivation does not state vanishing Z-dot; the CLT reading of W x at
+    init it rests on instead holds as measured on GraphModel across widths."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
-    graph = mlp()
+    graph = mlp(biases=False)
     assert VANISHING_Z_DOT not in derive_for(graph, SGD).stated
     checks = [c for c in conformance(graph, SGD, "width", **MLP_KWARGS) if c.quantity == "forward"
               and graph.tensors[c.name].producer is not None and graph.tensors[c.name].producer.kind == "linear"]
@@ -420,7 +420,8 @@ def test_a_later_step_is_bounded_by_the_lifted_crossover_only():
 
 def _assert_crossed_undetermined(checks, crossed, graph, *, first_step=True):
     """Each crossed row is reported undetermined with its crossovers (and never passes), a parameter's own change with
-    its use's, its first displacement only with its own first step's crossover; every other row is still checked
+    its use's, its first displacement only with its own first step's crossover, each with its kind (`Unresolved`:
+    coverage lost); every other row is still checked
     against its derived exponent."""
     assert measured(checks) == expected_quantities(graph, first_step=first_step)
     crossed = {**crossed, **{("own", op.param.name): crossed["delta", op.output.name] for op in graph.ops
@@ -428,9 +429,10 @@ def _assert_crossed_undetermined(checks, crossed, graph, *, first_step=True):
     for c in checks:
         if c.quantity == "update" and c.undetermined is not None:
             assert ("own", c.name) in crossed and "its first step's crossover: " in c.undetermined
-            assert "rank reading" in c.undetermined
+            assert "rank reading" in c.undetermined and validate.Unresolved.FIRST_STEP_CROSSOVER in c.unresolved
         elif (c.quantity, c.name) in crossed:
             assert c.undetermined is not None and math.isnan(c.engine) and math.isnan(c.error)
+            assert validate.Unresolved.CROSSOVER in c.unresolved, c
             assert all(str(found) in c.undetermined for found in crossed[c.quantity, c.name])
         else:
             assert c.undetermined is None and math.isfinite(c.engine)
@@ -828,27 +830,30 @@ def lr_miss(diagnosis: str, *rows: tuple[str, str]) -> LrMiss:
 def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
     """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each detected
     (failing, not only underpowered) are a strict expected failure (`expected_miss`); any of them conforming fails
-    (XPASS), any only underpowered fails."""
+    (XPASS), any only underpowered or undetermined fails, so labelled."""
     level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
-    failed, underpowered = {}, {}
+    failed, underpowered, undetermined = {}, {}, {}
     for c in checks:
         failing, weak = gate([c], allowance, level)
         failed.setdefault((c.quantity, c.name), []).extend(failing)
-        underpowered.setdefault((c.quantity, c.name), []).extend(weak)
+        (undetermined if c.undetermined is not None else underpowered).setdefault((c.quantity, c.name), []).extend(weak)
+    unresolved = {key: underpowered.get(key, []) + undetermined.get(key, []) for key in failed}
     rows = frozenset() if miss is None else miss.rows
-    assert {key: found + underpowered[key] for key, found in failed.items()
-            if key not in rows and (found or underpowered[key])} == {}
+    assert {key: found + unresolved[key] for key, found in failed.items()
+            if key not in rows and (found or unresolved[key])} == {}
     if miss is not None:
-        if conforming := sorted(key for key in rows if not failed.get(key) and not underpowered.get(key)):
+        if conforming := sorted(key for key in rows if not failed.get(key) and not unresolved.get(key)):
             pytest.fail(f"XPASS(strict): {conforming} conform: {miss.diagnosis}")
-        assert not (weak := sorted(key for key in rows if not failed.get(key))), \
+        assert not (weak := sorted(key for key in rows if not failed.get(key) and underpowered.get(key))), \
             f"underpowered, the diagnosed miss not detected: {weak}"
+        assert not (open_rows := sorted(key for key in rows if not failed.get(key))), \
+            f"undetermined, the diagnosed miss not detected: {open_rows}"
         expected_miss([m for key in sorted(rows) for m in failed[key]], miss.diagnosis)
 
 
 def test_a_diagnosed_miss_excuses_its_rows_alone():
     """`gate_rows`: a diagnosed row missing xfails; a miss on any other row is a hard failure beside it; a diagnosed row
-    conforming fails as XPASS, one only underpowered fails."""
+    conforming fails as XPASS, one only underpowered or undetermined fails, so labelled."""
     miss = lr_miss("planted", ("own", "W"))
     hit, wrong, ok = (Check("own", "W", 0.0, 1.0, 0.01, 4), Check("forward", "h", 0.0, 1.0, 0.01, 4),
                       Check("forward", "h", 0.0, 0.0, 0.01, 4))
@@ -860,6 +865,8 @@ def test_a_diagnosed_miss_excuses_its_rows_alone():
         gate_rows([replace(hit, measured=0.0), ok], validate.SMALL_SIZES, miss)
     with pytest.raises(AssertionError, match="underpowered, the diagnosed miss not detected"):
         gate_rows([replace(hit, measured=0.0, se=1.0), ok], validate.SMALL_SIZES, miss)
+    with pytest.raises(AssertionError, match="undetermined, the diagnosed miss not detected"):
+        gate_rows([replace(hit, engine=math.nan, undetermined="crossed"), ok], validate.SMALL_SIZES, miss)
 
 
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
@@ -875,10 +882,13 @@ def _transformer_width(opt, init_law):
     return tuple(expect(checks, HEAD, "width"))
 
 
-# the diagnosed first-step misses of `test_transformer_width`, by optimizer
-WIDTH_MISSES = {"adamuon": lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is unaligned "
-                                   "below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
-                                   *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up")))}
+# the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
+# own row detects the same miss (-0.35 se 0.013, as when #476 listed these); under the others it stays in the allowance
+WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
+                                          "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
+                                          *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up",
+                                                                       *("W_down",) * (law == "uniform"))))
+                for law in ("gaussian", "uniform", "orthogonal")}
 
 
 @pytest.mark.parametrize("opt,init_law", [
@@ -892,7 +902,7 @@ def test_transformer_width(opt, init_law):
     assert all(c.quantity == "damped" and ("sign_term_count" in c.undetermined or "full_rank_gradient"
                                            in c.undetermined) for c in undetermined)
     assert bool(undetermined) == (opt == "adamuon")
-    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get(opt))
+    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get((opt, init_law)))
 
 
 def test_transformer_width_head_change_is_seen():
@@ -954,7 +964,7 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
     traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True,
                    objective=READOUT)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(
         Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
@@ -974,7 +984,7 @@ def _node_map_setup(aggregate, options):
 
     example = EXAMPLES["TF"]
     traced = trace(build, example, (32, 64), {"x": "TF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return build, example, traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -1075,7 +1085,7 @@ def _token_gate_checks(edit=lambda rules: rules):
         return (torch.randn(4, 6, 16),)
 
     traced = trace(_TokenGate, example, (32, 64), {"x": "BTF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return _measured_module(_TokenGate, example, traced, derivation, edit(parameterize(derivation, ADAM)), GATE_SEEDS,
                             (1, 4, 16))
 
@@ -1105,7 +1115,7 @@ def _attention_trace():
 @cache
 def _attention_setup():
     traced = _attention_trace()
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -1140,7 +1150,7 @@ def test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule():
     traced = _attention_trace()
     (weights,) = [op.output.name for op in traced.graph.ops if op.kind == "feature_softmax"]
     with planted(Mutant("feature_softmax", "forward", Fraction(-1, 2))):
-        derivation = derive(traced.graph)
+        derivation = derive_for(traced.graph, ADAM)
         checks = _attention_checks(traced, derivation, parameterize(derivation, ADAM))
     assert any(f.startswith(f"forward {weights} ") for f in validate.fired(checks, GRAPH_SIZES))
 
@@ -1164,7 +1174,7 @@ def test_frontend_strided_convolution_conformance(rank):
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
     traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True, objective=READOUT)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(
         Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
@@ -1190,7 +1200,7 @@ def test_frontend_integer_power_conformance(power):
         return (torch.randn(4, 16),)
 
     traced = trace(Power, example, (32, 64), {"x": "BF"}, check=True)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(Power, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                          ratios=(1, 4, 16), seeds=validate.powered_seeds(25),   # head's damped row
                                          allow_unobservable=True)
@@ -1221,7 +1231,7 @@ def _physical_l2(dim):
 
 
 def _l2_checks(module, example, traced, axis):
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(
         module, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=L2_SEEDS, device="cpu")
@@ -1381,6 +1391,7 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     maximal = derive_for(graph, ADAM)
     scales = {n: replace(s, sigma=s.sigma + Mono.of(width=-1)) if n == "W_v" else s for n, s in maximal.scales.items()}
     shipped = evaluate(graph, scales, maximal.assumptions, maximal.evaluated_factors)
+    shipped.contract = maximal.contract     # evaluated under Adam's derivation's reads: executed under its contract
     init = replace(shipped.assumptions, gradient_scale=GradientScale.INIT)
     reading = evaluate_resolved(graph, shipped.scales, init, shipped.evaluated_factors)
     assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
@@ -2326,15 +2337,24 @@ ROUTED_FAST_SEEDS = powered_seeds(56)
 def test_routed_experts_run_in_the_fast_tier():
     """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, its members'
     first-step rows undetermined (their rank reads a routing share no one step shows: `first_step_unverified`), and
-    the damped rows whose eps is sized on a one-sided gradient (`one_sided_damped`)."""
+    the damped rows its ratios cross or whose eps is sized on a one-sided gradient."""
     case = _cases()["route"]
     assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
     checks, d = _case_run("route", "experts", "muon")
     crossed = first_step_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
     unverified = first_step_unverified(d, _optimizer("muon"), case.graph())
     assert {("own", name) for name in ("W_gate", "W_up", "W_down")} <= unverified
+    # the damped rows whose crossovers its experts' ratios cross, its eps operand's selection tail among them: at
+    # P k / N = 16 the bound admits no expert move (`route.SelectionTail`)
+    selected = damped_crossed(d, _optimizer("muon"), "experts", dict(case.kwargs)["ratios"])
+    assert {("damped", name) for name in ("W_gate", "W_up", "W_down")} <= selected
+    # a damped row is open where it crosses, or where its eps is sized on an upper-only gradient (`validate._checks`)
+    open_damped = {(c.quantity, c.name): c.undetermined for c in checks
+                   if c.undetermined is not None and c.quantity == "damped"}
+    assert selected <= open_damped.keys() and all(key in selected or why.startswith(UPPER_ONLY_EPS)
+                                                  for key, why in open_damped.items())
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
-        crossed | unverified | one_sided_damped(checks)
+        crossed | unverified | open_damped.keys()
     assert gate([c for c in checks if c.undetermined is None], case.allowance) == ([], [])
 
 
@@ -2586,10 +2606,12 @@ def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
         except DerivationError:
             return True, None
     assert measured(checks) == measured(base_checks)
-    # a row the unmutated run already leaves undetermined fails either way: it detects nothing
+    # a row the unmutated run already leaves undetermined detects nothing; one only the mutant leaves undetermined (its
+    # derivation no longer has the exponent the unmutated run compared) detects it, though `gate` leaves it unresolved
     open_rows = {(c.quantity, c.name) for c in base_checks if c.undetermined is not None}
+    judged = [c for c in checks if (c.quantity, c.name) not in open_rows]
     level = validate.ERROR_RATE / validate.n_tests(checks)       # the full run's threshold, as production gates it
-    if validate.gate([c for c in checks if (c.quantity, c.name) not in open_rows], allowance, level)[0]:
+    if any(c.undetermined is not None for c in judged) or validate.gate(judged, allowance, level)[0]:
         return True, None
     label = f"{kind} {rule} {sign:+d}/2"
     reason = _unexplained(label, base_checks, base_d, checks, d, allowance)

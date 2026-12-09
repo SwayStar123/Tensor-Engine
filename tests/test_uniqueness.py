@@ -226,7 +226,7 @@ def test_certified_forward_rule_mutation_fails_shape_check(monkeypatch, kind, th
     def changed(op, xs, p, ctx):
         return [Mono()]
 
-    monkeypatch.setattr(primitive, "forward", changed)
+    monkeypatch.setitem(vars(primitive), "forward", changed)
     with pytest.raises(
             RuntimeError,
             match=rf"^{kind} out: forward rule is inconsistent with {theorem}$"):
@@ -243,7 +243,7 @@ def test_certified_forward_rule_mutation_fails_effect_check(monkeypatch):
         ctx.effects.append(xs[0].get("width"))
         return [xs[0]]
 
-    monkeypatch.setattr(primitive, "forward", changed)
+    monkeypatch.setitem(vars(primitive), "forward", changed)
     ctx = uq.solve._EvalContext(graph, Assumptions(), {})
     ctx.effects = []
     with pytest.raises(
@@ -261,8 +261,8 @@ def test_certified_forward_rule_declaring_a_regime_read_is_rejected(monkeypatch,
     output = (graph.stream(x, "out", depth=Mono()) if kind == "stream" else
               graph.depth_stack(x, "out", depth=Mono()) if kind == "depth_stack" else
               graph.stop_gradient(x, "out"))
-    monkeypatch.setattr(primitives.PRIMITIVES[kind], "declared_regime_reads",
-                        lambda op: (RegimeRead(0, "probe", False, Mono()),))
+    monkeypatch.setitem(vars(primitives.PRIMITIVES[kind]), "declared_regime_reads",
+                       lambda op: (RegimeRead(0, "probe", False, Mono()),))
     with pytest.raises(RuntimeError, match=rf"^{kind} out: certified forward rule declares regime reads, "
                                            rf"inconsistent with {theorem}$"):
         rules.forward(output.producer, [Mono.of(width=1)], None, None)

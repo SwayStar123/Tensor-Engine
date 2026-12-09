@@ -90,7 +90,7 @@ from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
-from .exponents import ONE, Envelope, Mono, moved
+from .exponents import ONE, Envelope, Mono, joint, moved
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      Written, call_key, identity_root, node_argument, op_key, overwritten, returns_input, size_read,
@@ -112,6 +112,7 @@ from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, requi
 from .primitives import PRIMITIVES, of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
+from .primitives.route import Run
 from .primitives.stop_gradient import StopGradient
 from .roles import maps_stream
 from .sde import B
@@ -349,6 +350,9 @@ HAND_WRITTEN_MASK = ("a dropout mask traces as nn.Dropout, F.dropout, timm's dro
                      "stochastic_depth / StochasticDepth or tensor_engine.primitives.dropout.drop_path")
 SORTS = {"sort", "argsort"}     # data-dependent permutations (`_Builder.selection_refusal`)
 RELABELS = {"where", "masked_fill", *CLAMPS}    # an integer result replacing ids at chosen entries (`_Builder.relabel`)
+# library losses: the module returns its prediction and the trace declares the loss (`objectives.Objective`)
+LOSS_FUNCTIONS = {F.cross_entropy: "CROSS_ENTROPY", F.mse_loss: "MSE"}
+MASK_HINT = "if this masks attention scores, mask them through F.scaled_dot_product_attention's attn_mask or is_causal"
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -684,6 +688,8 @@ def _singleton_placements(blocks, extents: Sequence[int], stored: Sequence[int],
 
 @dataclass
 class Traced:
+    """What `trace` returns: the engine graph of a torch model, its traced bases and the bridge that applies rules to
+    a model built at a target scale (`init_`, `apply_multipliers`, `param_groups`, checked by `check_forward`)."""
     graph: Graph
     bases: dict[str, float]                  # base value of each width-like axis
     # name -> ("const", value) | ("normal", std) | ("rescaled", rms) (`init_law.base_law`)
@@ -726,6 +732,8 @@ class Traced:
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
     # engine tensor -> the executed axis of each torch axis of the value its FX node (or stack stream) records
     executed_layouts: dict[str, tuple[int, ...]] = field(default_factory=dict)
+    # engine tensor -> the dim the trace tracked along each torch axis of that value (None: a batch or position axis)
+    axis_dims: dict[str, tuple] = field(default_factory=dict)
     # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
     held_modes: dict[str, bool] = field(default_factory=dict)
     use_names: dict[str, str] = field(default_factory=dict)  # a linear use's output -> the torch name it reads
@@ -778,6 +786,8 @@ class Traced:
     def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, Fraction]:
         """Exact ratios of absolute target ``scale`` values to the trace's recorded axis bases (a float read as the
         rational it is, as `Mono.value` reads it)."""
+        if not isinstance(scale, Mapping):
+            raise TypeError(f"a scale maps each traced axis to its size, e.g. {{'width': 64}}, not {scale!r}")
         invalid = next((axis for axis, value in scale.items()
                         if isinstance(value, bool) or not isinstance(value, numbers.Real)
                         or not math.isfinite(value) or value <= 0), None)
@@ -1062,20 +1072,21 @@ class Traced:
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
                      *, reference: Mapping[str, float], base_betas: tuple[float, float],
-                     base_steps: float | None = None, confirmed: frozenset[str] = frozenset(),
+                     base_steps: float | Run | tuple[float, float] | None = None, moving=joint,
+                     confirmed: frozenset[str] = frozenset(),
                      reference_confirmed: frozenset[str] = frozenset(), stock: bool = False) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its engine-scaled lr,
         betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and weight decay (0
         unless ``base_weight_decay``), for the target asked for: `torch_optim.EngineOptimizer` with an engine
         ``optimizer`` descriptor (e.g. a `Sphere`), a torch.optim class with ``stock``. ``scale`` must be the one the
-        model is built at; ``base_steps`` and ``confirmed`` as `torch_bridge.param_groups` takes them. The base values
-        are those at ``reference``, the build they were tuned at: each group gets base x F(scale) / F(reference)
-        (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked with
-        ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
+        model is built at; ``base_steps``, ``moving`` and ``confirmed`` as `torch_bridge.param_groups` takes them. The
+        base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
+        F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
+        with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
         `parameterization.require_branch`)."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
-            stock))
+            stock, moving))
         return setup_runtime.param_groups(model, plan.groups)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
@@ -1084,9 +1095,13 @@ class Traced:
         base_lr, base_eps, base_steps = spec.base_lr, spec.base_eps, spec.base_steps
         reference, reference_confirmed = spec.reference, spec.reference_confirmed
         built, at = self._check_built_at(model, scale, frozenset())
+        absent = sorted(set(scale) - set(reference))
+        if absent:
+            raise ValueError(f"missing scaling axis {absent[0]!r} in reference: add it (the value the base values were "
+                             f"tuned at); reference names every axis of scale, {sorted(scale)}")
         tuned = self.ratios(reference, set())
         for rule in rules.values():
-            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed)
+            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
@@ -1094,7 +1109,8 @@ class Traced:
                             optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
-                            member_shapes=member_shapes, confirmed=confirmed, branch_ratios=at, stock=spec.stock)
+                            member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
+                            branch_reference=tuned, stock=spec.stock)
 
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (zero
@@ -1413,7 +1429,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
           scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
           probe_loss: Callable[[Any], torch.Tensor] | None = None, objective: Objective | None = None) -> Traced:
-    """Trace ``build(width)`` at three widths per axis into an engine graph.
+    """Trace ``build(width)`` from the two ``widths`` (low, high) into an engine graph. A builder that ignores its
+    width argument (the same model at every width) is not detected.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
     (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
@@ -1428,7 +1445,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     wherever a rule rests on a full rank (`calculus.declared_rank`): trace with the training step's shape.
 
     ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
-    ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
+    ``batch`` (in the example's batch units: the step's uses are the traced ones times its ratio to the example's
+    batch, `Graph.step_batch`) and total ``tokens``. Any other such axis (a runtime-only ``seq``) has no traced count
+    law (`Graph.blind_axes`). Stack-axis bases are recorded as one.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
     string, one letter per axis: B = batch, F/C = feature, T/H/W/S/D = position, e.g. {"idx": "BT"} for token ids or
@@ -1467,6 +1486,17 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         only along the declared axes; unsupported or inconsistent operations raise
         :class:`FrontendError` rather than being skipped.
     """
+    if (widths is None) == (axes is None):
+        raise TypeError("pass widths=(low, high) for one width axis, or widths=None and axes={axis: (low, high)}")
+    pairs = {"width": widths} if axes is None else axes
+    bad = next((a for a, v in pairs.items() if isinstance(v, str) or not hasattr(v, "__len__") or len(v) != 2), None)
+    if bad is not None:
+        raise ValueError(f"axis {bad!r}: pass two sizes (low, high), e.g. (32, 64), not {pairs[bad]!r}; the third "
+                         "build is derived")
+    if axes is None and widths[0] == widths[1]:
+        raise FrontendError(f"axis 'width': two distinct widths needed, got {tuple(widths)}")
+    if objective is not None and not isinstance(objective, Objective):
+        raise TypeError(f"objective must be an Objective, e.g. tensor_engine.MSE or CROSS_ENTROPY, not {objective!r}")
     if axes is None:
         axes = {"width": tuple(widths)}
         call = lambda config: build(config["width"])  # noqa: E731
@@ -1534,8 +1564,19 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     traced_targets = tuple(node.target for node in gms[0].graph.nodes)
     namespace = gms[0].graph._graph_namespace
     traced_names = (frozenset(namespace._used_names), dict(namespace._base_count))
-    records = [_canonical(gm, m, inputs) for gm, m, inputs in zip(gms, models, examples)]
-    exact_records = [_exact_record(gm, inputs) for gm, inputs in zip(gms, examples)]
+    labels = ["the base build", *(f"the {a}={v[1]} build" for a, v in axes.items()), *thirds]
+    records, exact_records = [], []
+    for label, gm, m, inputs in zip(labels, gms, models, examples):
+        try:
+            records.append(_canonical(gm, m, inputs))
+            exact_records.append(_exact_record(gm, inputs))
+        except FrontendError as error:
+            if not records:
+                raise
+            raise FrontendError(f"{label}, not the base build, was refused: {error}\nOne possible cause: `trace` calls "
+                                "build(width) positionally (build(**axes) with keywords when `axes=` is given), so a "
+                                "builder whose first parameter is not the scaled width, or an example that fits only the "
+                                "base build, fails here") from error
     # where a deeper build's blocks carry the stream: in its trace as `Traced.check_forward` reads a target's, and in
     # the canonical graph the builder reads and the module measurements execute
     traced_carried, carried, traced_links, numeric_depths = {}, {}, {}, {}
@@ -1596,6 +1637,12 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if invalid is not None:
         raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
     builder.result.bases.update(recorded_bases)
+    if "batch" in extra_bases:
+        if len(builder.batch_extents) != 1:
+            raise ValueError("an effective batch needs one traced batch extent, the inputs have "
+                             f"{sorted(builder.batch_extents)}")
+        builder.g.step_batch = Fraction(extra_bases["batch"]) / builder.batch_extents.pop()
+    builder.g.blind_axes = frozenset(extra_bases) - {"batch", "tokens"}     # tokens: the run's, not a step's
     builder.result.build_with_keywords = build_with_keywords
     if check:
         streams = builder.kept_shapes(records[0])
@@ -2538,9 +2585,10 @@ def _fingerprint(states: list) -> bytes:
 
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
-                    leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
+                    leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace (`_fx_trace`) with einsums lowered to matmuls."""
-    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
+    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules,
+                                       stack_traces=stack_traces), inputs)
 
 
 @dataclass
@@ -2962,9 +3010,10 @@ class _UntracedForward(torch.fx.proxy.TraceError):
 
 
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
-              leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
+              leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it; ``m``'s state as it
-    was (`_state_restored`), the graph module holding what the traced forward made and the graph reads."""
+    was (`_state_restored`), the graph module holding what the traced forward made and the graph reads.
+    ``stack_traces``: each node records the stack making its call (Dynamo's always do)."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):     # a torch.nn module without a rule: traced through its forward
             return path in leaf_modules or super().is_leaf_module(module, path) and _module_rule(module) is not None
@@ -2984,6 +3033,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
             return AugmentedProxy(node, self)
 
     tracer = ModuleTracer(autowrap_functions=tuple(_leaf_functions()))
+    tracer.record_stack_traces = stack_traces
     symbolic_error = None
     if not use_export:
         generators = _global_generators()        # not a user torch.Generator or CUDA's
@@ -4483,6 +4533,7 @@ class _Builder:
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
         self.pretrained = pretrained
         self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
+        self.batch_extents: set[int] = set()       # the inputs' batch extents in the base build's example
         # models[1:] are one build per axis, then the third builds of the axes the pair moves: build_axes gives each
         # one's axis, third_builds each axis's third build's index (its pair build's for an axis the pair does not move)
         moving = [a for a, v in axes.items() if v[2] != v[1]]
@@ -5440,7 +5491,8 @@ class _Builder:
             values = [value for _, value in returned]
             if not all(isinstance(value, Value) and value.kind in ("float", "objective") for value in values) or any(
                     value.kind == "objective" for value in values[1:]):
-                raise FrontendError("module outputs must be tensors, a traced objective only the first")
+                raise FrontendError("module outputs must be tensors, and only the first may be a traced loss: "
+                                    "return the loss first, or only the prediction with trace(..., objective=...)")
             for k, ((item, _), value) in enumerate(zip(returned, values)):
                 read = value.loss_roles()
                 # a node returned more than once, a tuple value or a batch mean gets no roles: module conformance raises
@@ -5476,6 +5528,9 @@ class _Builder:
         tensor_args = [self.val(node) for node in operand_nodes]
         values = [v for v in tensor_args if isinstance(v, Value)]
         target = getattr(n1.target, "__name__", n1.target)
+        if n1.target in LOSS_FUNCTIONS:
+            raise FrontendError(f"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass "
+                                f"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops")
         if any(v.kind == "gathered" for v in values):
             if all(v.kind in ("gathered", "const") for v in values):
                 return self.gathered_view(n1, operand_nodes)
@@ -5971,6 +6026,8 @@ class _Builder:
         for k, letter in enumerate(layout):
             role = LAYOUT_ROLES[letter]
             self.unit_batch |= role == "batch" and 1 in self.sizes(n, k)
+            if role == "batch":
+                self.batch_extents.add(self.sizes(n, k)[0])
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
                 self.g.position_extents[(n.name, k)] = self.extent(self.sizes(n, k))
@@ -7267,7 +7324,8 @@ class _Builder:
         if t is torch.einsum:           # the others are matmuls (`einsums_as_matmul`)
             raise FrontendError(f"{n1.name}: an einsum with no contracted label (an outer product) is modelled only as "
                                 "rope's angle table")
-        raise FrontendError(f"unsupported op {_unsupported(t, n1)}")
+        hint = f"; {MASK_HINT}" if t in (torch.where, "masked_fill") else ""
+        raise FrontendError(f"unsupported op {_unsupported(t, n1)}{hint}")
 
     def spatial_pad(self, n, x: Value) -> Value:
         """Constant padding of physical position axes (a zero pad of any other axis is the identity); amounts computed
@@ -8286,10 +8344,12 @@ class _Builder:
         return Count(self.factor(*sizes), sizes[0] if axis.runtime_position is None else axis.runtime_position)
 
     def record_layout(self, x: Value) -> None:
-        """`Traced.executed_layouts` of ``x``'s tensor, where each torch axis is one executed axis."""
+        """`Traced.executed_layouts` and `Traced.axis_dims` of ``x``'s tensor, where each torch axis is one executed
+        axis."""
         roles = [axis.role for axis in x.axes]
         if list(x.part_roles()) == roles and sorted(x.physical_axes or x.storage_axes) == sorted(roles):
             self.traced.executed_layouts[x.tensor.name] = tuple(self.executed_axes(None, x))
+            self.traced.axis_dims[x.tensor.name] = tuple(axis.dim if axis.role == "feat" else None for axis in x.axes)
 
     @staticmethod
     def executed_axes(n, x: Value) -> list[int]:
@@ -8343,7 +8403,8 @@ class _Builder:
             raise FrontendError(f"{n.name}: a fixed table broadcast to more axes than the tensor it is added to")
         source = self.table_source(table_node)
         if not all(torch.isfinite(r[source.name]).all() for r in self.records):
-            raise FrontendError(f"{n.name}: adding a fixed table with non-finite entries (e.g. an additive -inf mask)")
+            raise FrontendError(f"{n.name}: adding a fixed table with non-finite entries (e.g. an additive -inf mask); "
+                                f"{MASK_HINT}")
         if all(not torch.any(r[source.name] != 0) for r in self.records):
             return x
         traced_tables = [record[table_node.name] for record in self.records]
@@ -8506,6 +8567,8 @@ class _Builder:
         cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
         if divide:
             cs = tuple(1 / v for v in cs)
+        if all(v == 1 for v in cs):
+            return x        # an exact no-op, as adding zero (`add_constant`)
         factor = self.factor(*(float(v) for v in cs))
         producer = x.tensor.producer
         if producer is not None and of(producer).stream_role is not None:

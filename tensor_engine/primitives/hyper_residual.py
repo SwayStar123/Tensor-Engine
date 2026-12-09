@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 
-from .. import provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
+from .. import lineage, provenance, rulelang, rules
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
+                           Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
@@ -16,9 +17,10 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (first_order, ALL, BUFFERS_DIFFER, IDENTICAL_PART, Dependence, DepthShare, OwnGains, Primitive,
-                   Sums, backward_sum, buffers_differ, gradient_formed, identical_share, mix, passes, rescaled,
-                   stream_depth_sums, same_axes)
+from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
+                   BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
+                   backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
+                   passes, rescaled, stream_depth_sums, same_axes)
 from .base import ForwardSum, forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -99,7 +101,7 @@ def coefficient_gradient(operand, factor):
         factor=factor)), FEATURES)
 
 
-class HyperResidual(Primitive):
+class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     kind = "hyper_residual"
     sums_operands = False
     unit_constant = False
@@ -198,7 +200,78 @@ class HyperResidual(Primitive):
                 "non-cancelling")
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
-                         mixing_bound=bound.stated)
+                         mixing_bound=bound.stated, doubly_stochastic=bound.doubly_stochastic)
+
+    def keeps_stream_moment(self, op, base):
+        """The stream's mean over its copy axis where the mixing is exactly doubly stochastic (its producer's
+        `MixingBound.doubly_stochastic`): mean(Y) = mean(X) + s c_bar b, and at init the branch is odd in a fresh draw
+        the stream, the mixing and the write are not computed from (`centred_write`), so E ms(mean Y) = E ms(mean X) +
+        s^2 E[c_bar^2 ms(b)]; the stream's mean square is at least its mean's (Jensen over the copies). Kept where the
+        input's base bounds that mean (``mean_over``); centred nowhere. An executed Sinkhorn's eps and truncation
+        shrink the mean by a factor per block only a premise on its logits bounds (`premised_retention`)."""
+        if not op.attrs["doubly_stochastic"] or not self._keeps_mean(op, base):
+            return None
+        return Base(base.value, AT_LEAST, mean_over=frozenset({op.attrs["copy_axis"]}))
+
+    def premised_retention(self, op, base):
+        """An executed mixing whose producer bounds the mean's per-block share by its logits' range
+        (`MixingBound.retention`, claims.STREAM_MEAN_RETENTION): as `keeps_stream_moment` reads it, where the structure
+        keeps the share (`retains_along`), for a stream whose start's spread is bounded (`Stream.base_value`)."""
+        bound = self._retaining(op)
+        if bound is None or not self._bounds_mean(op, base):
+            return None
+        axis = op.attrs["copy_axis"]
+        return Retention(Base(base.value, AT_LEAST, mean_over=frozenset({axis})), SINKHORN_RANGE_CHECK,
+                         op.inputs[1].producer.output.name, bound.retention, axis)
+
+    def retains_along(self, op):
+        """Its copy axis where the mixing is not exactly doubly stochastic (such a mixing keeps the mean itself,
+        `keeps_stream_moment`, which claims no spread bound), its producer bounds the share by the logits' range, the
+        write coefficients are nonnegative by structure (`entry_floor`: sum_k (c_k - c_bar)^2 <= n (n - 1) c_bar^2) and
+        the branch is centred given the stream, the mixing and the coefficients (`centred_write`): each block then keeps
+        the spread invariant (claims.STREAM_MEAN_RETENTION)."""
+        return None if self._retaining(op) is None else op.attrs["copy_axis"]
+
+    @staticmethod
+    def _retaining(op):
+        """The mixing's bound where the update keeps a share (`retains_along`), else None."""
+        stream, mixing, write, branch = op.inputs
+        bound = HyperResidual._mixing_bound(op)
+        if (op.attrs["doubly_stochastic"] or bound is None or bound.retention is None
+                or entry_floor(write) not in (POSITIVE, NONNEGATIVE)
+                or centred_write(branch, stream, mixing, write) is None):
+            return None
+        return bound
+
+    @staticmethod
+    def _mixing_bound(op):
+        from . import of
+        mixing = op.inputs[1]
+        return None if mixing.producer is None else of(mixing.producer).mixing_bound(
+            mixing.producer, op.attrs["copy_axis"].name, op.attrs["depth"])
+
+    @staticmethod
+    def _bounds_mean(op, base) -> bool:
+        """Whether the input's base bounds its mean over the copy axis from below."""
+        return base.side in (EXACT, AT_LEAST) and op.attrs["copy_axis"] in base.mean_over
+
+    @classmethod
+    def _keeps_mean(cls, op, base) -> bool:
+        """`_bounds_mean`, and the write centred given the stream, the mixing and the write coefficients
+        (`centred_write`)."""
+        stream, mixing, write, branch = op.inputs
+        return cls._bounds_mean(op, base) and centred_write(branch, stream, mixing, write) is not None
+
+    def base_value(self, op, bases, graph):
+        """Its stream input's, kept (`keeps_stream_moment`); where a share is kept (`premised_retention`), as kept
+        where the input rests on that share's premise: its stream's covers every block's (`Stream.base_value`)."""
+        base = bases[0]
+        kept = None if base is None else self.keeps_stream_moment(op, base)
+        if kept is not None or base is None:
+            return kept
+        share = self.premised_retention(op, base)
+        covered = share is not None and any((p.check, p.source) == (share.check, share.source) for p in base.premises)
+        return share.kept if covered else None
 
     def own_stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
@@ -315,6 +388,10 @@ class HyperResidual(Primitive):
 
     def carried(self, op):
         return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
+
+    def lineage(self, op, ins, sweep):
+        # X'_k = sum_j M_jk X_j: every stream reads every other's entries
+        return lineage.merged(lineage.spread(read, op.output.dims) for read in ins)
 
     def forward_sums(self, op):
         # the mixing over the streams, and one write per block over the depth
@@ -460,28 +537,40 @@ class HyperResidual(Primitive):
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
-                      streams: int | None = None, copied: bool = True) -> Graph:
+                      streams: int | None = None, copied: bool = True, uniform_mixing: bool = False,
+                      logit_scale: float | None = None, final: str = "rms", width: int | None = None,
+                      reuse_mixing: bool = False) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
     n's exact extent (as a trace records it). ``copied``: the streams start as copies of one embedding, else as a
-    graph input per stream."""
+    graph input per stream. ``uniform_mixing``: the mixing's map zero-initialised (with eps 0, exactly uniform).
+    ``logit_scale``: the mixing's logits times this fixed factor (mHC's alpha). ``final``: the collapse's norm kind.
+    ``width``: the base size of the width dims. ``reuse_mixing``: a second update of the block by the same mixing."""
     g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
+    vocab, d, n = g.dim("vocab"), g.dim("d", base_size=width, width=1), g.dim("n", base_size=streams)
+    d_ff = g.dim("d_ff", base_size=width, width=1)
     start = (g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)) if copied
              else g.input("streams", (n, d), encoding="dense"))
     X = g.stream(start, "stream", depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):
-        return g.bias(g.linear(xh, dims, "W_" + name), "S_" + name, zero_init=not random_biases)
+        zero = uniform_mixing and name == "res"
+        return g.bias(g.linear(xh, dims, "W_" + name, zero_init=zero), "S_" + name, zero_init=not random_biases)
 
     A = g.act(gate((n,), "pre"), "sigmoid", name="A")
     C = g.act(gate((n,), "post"), "sigmoid", name="C")
-    B = g.sinkhorn(gate((n, n), "res"), n, n, "B", eps=eps)
+    logits = gate((n, n), "res")
+    if logit_scale is not None:
+        logits = g.scale(logits, ONE, "alpha_res", base_factor=logit_scale)
+    B = g.sinkhorn(logits, n, n, "B", eps=eps)
     h = g.norm(g.mix(A, X, n, "read"), "ln")
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)
+    if reuse_mixing:
+        branch2 = g.linear(g.act(g.linear(h, d_ff, "W_up2"), "relu", name="act2"), d, "W_down2")
+        X = g.hyper_residual(X, B, C, branch2, "res2", scale=scale)
     xf = g.norm(X, "xf", gain=False)
     pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre", zero_init=not random_biases), "sigmoid", name="head_pre")
-    y = g.norm(g.mix(pre, X, n, "collapse"), "ln_f")
+    y = g.norm(g.mix(pre, X, n, "collapse"), "ln_f", kind=final)
     g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
     return g

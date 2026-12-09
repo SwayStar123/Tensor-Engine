@@ -112,7 +112,7 @@ def _layer_varying(graph: Graph, block: Block) -> frozenset[int]:
         reads = any(id(t) in varies for t in op.inputs)
         if reads:
             out.add(id(op))
-        own = (op.param is not None and op.param.name not in graph.depth_tied) or "buffer" in op.attrs
+        own = (op.param is not None and not op.param.depth_tied) or "buffer" in op.attrs
         if reads or own or of(op).noise_channel(op) is not None:
             varies.add(id(op.output))
     return frozenset(out)
@@ -144,7 +144,7 @@ def _differing_at_init(graph: Graph, block: Block) -> frozenset[int]:
         reads = any(id(t) in differs for t in op.inputs)
         if reads:
             out.add(id(op))
-        own = (op.param is not None and op.param.name not in graph.depth_tied and differs_at_init(op)) or (
+        own = (op.param is not None and not op.param.depth_tied and differs_at_init(op)) or (
             "buffer" in op.attrs)
         if (reads or own or of(op).noise_channel(op) is not None) and not zero(op.output):
             differs.add(id(op.output))
@@ -154,7 +154,7 @@ def _differing_at_init(graph: Graph, block: Block) -> frozenset[int]:
 def per_block_copy(graph: Graph, op: Op, stream_blocks: dict[str, Block]) -> str | None:
     """The stream whose blocks hold their own copy of the parameter ``op`` uses, ``op`` in its block (not shared across
     depth, its copies differing at init): each block's use reads other entries. None: one copy."""
-    if op.param.name in graph.depth_tied or not differs_at_init(op):
+    if op.param.depth_tied or not differs_at_init(op):
         return None
     return next((name for name, block in stream_blocks.items() if op in block.ops), None)
 
@@ -168,8 +168,8 @@ def depth_tied_streams(graph: Graph) -> list[str]:
     at every layer by construction (not part of the block's ops)."""
     out = []
     for name, block in blocks(graph).items():
-        params = {op.param.name for op in block.ops if op.param is not None}
-        if params and params <= graph.depth_tied:
+        params = [op.param for op in block.ops if op.param is not None]
+        if params and all(p.depth_tied for p in params):
             out.append(name)
     return out
 
@@ -195,7 +195,7 @@ def _per_block(op: Op, graph: Graph, buffers_differ: bool) -> bool:
 
 def _per_block_param(op: Op, graph: Graph) -> bool:
     """Whether ``op``'s parameter is not shared across depth and differs across its copies at init."""
-    return op.param is not None and op.param.name not in graph.depth_tied and differs_at_init(op)
+    return op.param is not None and not op.param.depth_tied and differs_at_init(op)
 
 
 @dataclass(frozen=True)
@@ -356,7 +356,7 @@ def tied_gradient_means(graph: Graph) -> dict[str, tuple[_Mean, frozenset[str]]]
         for block in blocks(graph).values():
             means, (local, draws) = _block_means(graph, block, True), _local_draws(graph, block)
             for op in block.ops:
-                if op.param is not None and op.param.name in graph.depth_tied:
+                if op.param is not None and op.param.depth_tied:
                     out[op.output.name] = _contribution_mean(graph, block, op, means, draws, local, found)
         return out
     return cached(("tied gradient means",), graph, compute)
@@ -421,7 +421,8 @@ def _odd_input(graph: Graph, block: Block, x: Tensor, local: set[str], found) ->
             todo += op.inputs
     ops = [op for op in block.ops if id(op) in upstream]
     odd = {k for k in local if found.parity[x.name].get(k) == -1}
-    zeros = {op.param.name for op in ops if op.param is not None and op.param.name in found.zero - graph.depth_tied}
+    zeros = {op.param.name for op in ops if op.param is not None and op.param.name in found.zero
+             and not op.param.depth_tied}
     trained = {op.param.name for op in ops if op.param is not None and graph.params[op.param.name].trainable}
     if odd or zeros & trained:
         return ZERO_MEAN, frozenset(odd | zeros | trained)
@@ -435,7 +436,7 @@ def _same_in_every_block(op: Op, graph: Graph) -> bool:
     """Whether ``op`` reads nothing of its own per block at any step: no per-layer buffer, noise draw or parameter
     copy that is trained or differs at init (a frozen constant is the same everywhere)."""
     p = op.param
-    return not _per_block(op, graph, True) and (p is None or p.name in graph.depth_tied
+    return not _per_block(op, graph, True) and (p is None or p.depth_tied
                                                 or not (p.trainable or differs_at_init(op)))
 
 

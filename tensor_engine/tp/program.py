@@ -807,7 +807,7 @@ class LimitModel:
 
     def _param_key(self, op: Op, layer: int) -> str:
         """Depth ties reuse both the weight and its accumulated gradient/update state."""
-        if op not in self.in_block or op.param.name in self.graph.depth_tied:
+        if op not in self.in_block or op.param.depth_tied:
             layer = 0
         return f"{op.param.name}__{layer}"
 

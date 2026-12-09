@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cached_property
@@ -25,8 +25,9 @@ from . import primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
-from .effective_positions import EffectivePositions
-from .errors import DerivationError
+from .effective_positions import EffectivePositions, routed
+from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
+from .exponents import ONE, Mono, Scale, is_envelope, joint
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
@@ -38,6 +39,8 @@ FIRST_STEP_SIGN_LAW = Stated(
     "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
+UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for the read (`declare`): its step-one "
+                    "sign-coherence crossover is unlocated, so the rows resting on its update are undetermined")
 
 
 def _moment(f, u: float) -> float:
@@ -199,10 +202,12 @@ class Read:
         at = ", ".join(f"{w.ratio:g}x {w.side} (lr drift {_shown(w.lr_drift, '+.3f')}, step {_shown(w.step, '.3g')} "
                        "of the base's)" for w in self.widths)
         premises = ", ".join(s.name for s in self.law.positions.stated)
-        return (f"{self.param} lr ({self.tensor}), a step-one prediction conditional on {premises} and the declared "
-                f"damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, coherent "
-                f"from fan-in {_shown((low.meeting, high.meeting), '.4g')} ({_shown(self.crossover, '.4g')}x the base "
-                f"{self.axis}; lr within {self.tolerance:g} from fan-in "
+        rows = "" if self.law.positions.own_row else " on the rows behind its normaliser (its own row undetermined)"
+        rows += "".join(f", at {a} x{r:g}" for a, r in self.law.positions.built if r != 1)
+        return (f"{self.param} lr ({self.tensor}), a step-one prediction{rows} conditional on {premises} and the "
+                f"declared damping u = {self.law.damping:g}: {self.law.what} {_shown((low.count, high.count), '.4g')}, "
+                f"coherent from fan-in {_shown((low.meeting, high.meeting), '.4g')} ({_shown(self.crossover, '.4g')}x "
+                f"the base {self.axis}; lr within {self.tolerance:g} from fan-in "
                 f"{_shown(tuple(o.lr for o in self.onsets), '.4g')}); {at}")
 
 
@@ -216,9 +221,14 @@ def _span(values) -> tuple[float, float]:
     return min(values), max(values)
 
 
+def _fan_in(op, graph) -> BaseCount | None:
+    """The fan-in count of a use's update read, its base known or not (None: none, `Primitive.update_fan_in`)."""
+    return primitives.of(op).update_fan_in(op, graph)
+
+
 def fan_in(op, graph) -> BaseCount | None:
     """The fan-in count of a use whose primitive sums over one (None: none, or its base unknown)."""
-    count = next((c for c in primitives.of(op).base_counts(op, graph) if c.input == "fan_in"), None)
+    count = _fan_in(op, graph)
     return None if count is None or count.base is None else count
 
 
@@ -226,8 +236,9 @@ def _laws(d, optimizer, declared, options) -> list:
     """(op, law or None, fan-in or None, why its step-one crossover is undetermined or None) per use with a first-step
     law at its declared input (``declared``: for every read, or by output name; empty: none) or carrying the hard
     crossover such a law reads (`_hard`). Undetermined: no law or fan-in there, the law's premise misses it, its
-    parameter has several uses, or its P_eff is an uncertified estimate (`EffectivePositions.span` None). Refused: a
-    name, or a single declaration, no use has a law at; a P_eff above a bound its law establishes."""
+    parameter has several uses or is depth-tied, or its P_eff is an uncertified estimate (`EffectivePositions.span`
+    None). Refused: a name, or a single declaration, no use has a law at; a P_eff above the bound its law
+    establishes, read at the law's build."""
     named = isinstance(declared, Mapping)
     init = provenance.zero_set(d)
     uses = Counter(op.param.name for op in d.graph.ops if op.param is not None)
@@ -252,19 +263,20 @@ def _laws(d, optimizer, declared, options) -> list:
             why = None
             if (missed := law.misses(d.graph, op, init)) is not None:
                 why = f"crossover undetermined: needs a declared joint input/cotangent law ({missed})"
-            elif (shared := uses[op.param.name]) > 1:
-                why = (f"crossover undetermined: {op.param.name} has {shared} uses (tied or shared), whose gradients "
-                       "its step sums: needs a declared joint update law across them")
+            elif (shared := uses[op.param.name]) > 1 or op.param.depth_tied:
+                why = (f"crossover undetermined: {op.param.name} has "
+                       + (f"{shared} uses (tied or shared)" if shared > 1 else "a use in every block (depth-tied)")
+                       + ", whose gradients its step sums: needs a declared joint update law across them")
             elif law.positions.span is None:
                 error = law.positions.error
                 why = (f"crossover undetermined: the {law.what} is an uncertified estimate, {law.count:.4g} (advisory"
                        + ("" if error is None else f", estimated error {error:.2g} on 1/P_eff")
                        + "), with no certified interval to decide a side")
             hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
-            if why is None and law.bounded and hard is not None and hard.base is not None and (
-                    most := law.ends[1].count) > hard.base:
-                raise DerivationError(f"{op.output.name}: the {law.what} {most:g} exceeds {hard.what} = {hard.base}, "
-                                      "which its input law bounds it by")
+            cap = None if hard is None else _count_at(hard.base, hard.size, dict(law.positions.built))
+            if why is None and law.bounded and cap is not None and (most := law.ends[1].count) > cap:
+                raise DerivationError(f"{op.output.name}: the {law.what} {most:g} exceeds {hard.what} = {cap} at its "
+                                      "build, which its input law bounds it by")
             out.append((op, law, count, why))
     lawful = {op.output.name for op, law, *_ in out if law is not None}
     if named and (unknown := sorted(set(declared) - lawful)):
@@ -309,6 +321,12 @@ def _unread(c: Crossover, law, fan_in: BaseCount | None = None) -> str | None:
     """Why ``law`` does not read ``c`` of its claim (None: it does): above, every step, no unit, the count it replaces
     fixed along the axis and the fan-in (where known) growing along it."""
     ray = {c.axis: Fraction(1)}
+    if c.axis in dict(law.positions.built):
+        return f"P_eff is not fixed along {c.axis} (its law's counts move along it)"
+    others = [b.size for b in c.located_by if b.input != law.reads] + ([] if fan_in is None else [fan_in.size])
+    if off := sorted({a for a, r in law.positions.built if r != 1} & {a for size in others for a in size.axes}):
+        return (f"its fan-in or another count its location reads moves along {', '.join(off)}, which its law's build "
+                "holds off the base")
     if c.holds != "above":
         return "its crossover holds below"
     if c.regime != "any":
@@ -340,18 +358,78 @@ def _declared(c: Crossover, law, fan_in: BaseCount) -> tuple[Crossover, ...]:
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s {law.what}", b.size, upper.count) if b.input == law.reads else b
                  for b in c.base)
     first = replace(c, base=base, crossover=high, constant=Fraction(upper.constant), conservative=low != high,
-                    under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high))
+                    under=tuple(dict.fromkeys(c.under + law.stated)), regime="step one", span=(low, high),
+                    held=law.positions.built)
     return first, replace(c, regime="past step one")
 
 
-def _undetermined(c: Crossover, law, record: Stated) -> tuple[Crossover, ...]:
+def _undetermined(c: Crossover, law, record: Stated, undeclared: bool = False) -> tuple[Crossover, ...]:
     """``c`` (the hard count's) at step one where ``law`` does not cover its read: undetermined (`Crossover.span`
-    (0, inf), crossed at every ratio), its read recorded in ``record``; past step one it stays."""
+    (0, inf), crossed at every ratio), its read recorded in ``record``, and in `UNDECLARED` if ``undeclared``; past step
+    one it stays."""
     base = tuple(BaseCount(law.reads, f"{c.tensor}'s first-step {law.reads} (undetermined)", b.size, None)
                  if b.input == law.reads else b for b in c.base)
+    under = c.under + (record,) + ((UNDECLARED,) if undeclared else ())
     first = replace(c, base=base, crossover=None, constant=None, unit=(), conservative=True,
-                    under=c.under + (record,), regime="step one", span=(0.0, math.inf))
+                    under=under, regime="step one", span=(0.0, math.inf))
     return first, replace(c, regime="past step one")
+
+
+def counted(d, ratios: Mapping[str, float] | None = None) -> dict[str, EffectivePositions]:
+    """Every sign read's P_eff at the build ``ratios`` (to the base's; an axis left out at its base), for `declare`:
+    its primitive's own law (`Primitive.positions_law`), else from its own counts (`effective_positions.routed`): over
+    the uses per step its hard crossovers count, at its member's exposure k / N (`ParamGeometry.routed`; a dense
+    read's is 1). Each law records the build on the axes its counts move along (`EffectivePositions.built`). A read
+    with an unknown count at the base build, or whose route recorded no exposure, is left out (`declare` then records
+    it as undeclared); one whose crossovers count differently, or whose uses carry several exposures, is refused."""
+    ratios = ratios or {}
+    if unknown := sorted(set(ratios) - d.graph.scaling_axes):
+        raise DerivationError(f"counted: the build's ratios name {unknown}, no scaling axis of the graph")
+    out, counts_of = {}, {}
+    for c in dict.fromkeys(c for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)):
+        counts_of.setdefault(c.tensor, []).extend(b for b in c.base if b.input == SignAction.reads)
+    for op in d.graph.ops:
+        hard = counts_of.get(op.output.name)
+        if op.param is None or op.param.name not in d.params or not hard:
+            continue
+        if (own := primitives.of(op).positions_law(op, d.graph, ratios)) is not None:
+            out[op.output.name] = own
+            continue
+        routes = d.params[op.param.name].geometry.routed
+        counts = {_count_at(b.base, b.size, ratios) for b in hard}
+        shares = {1 if share is None else _count_at(share.constant, share.scale, ratios) for share in routes} or {1}
+        if len(counts - {None}) > 1 or len(shares) > 1:
+            raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
+                                  f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
+        if len(counts) == 1 and None not in counts | shares:
+            (count,), (share,) = counts, shares
+            axes = {axis for b in hard for axis in b.size.axes} | {
+                axis for route in routes if route is not None and route.scale is not None for axis in route.scale.axes}
+            out[op.output.name] = replace(routed(count, float(share)),
+                                          built=tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in axes)))
+    return out
+
+
+def _count_at(base, size: Mono, ratios: Mapping[str, float]):
+    """A count of base value ``base`` (None: unknown) and scale ``size`` at the build ``ratios``: a whole count exactly
+    (`Mono.count`); a mean or a share times its factor, exact where its powers are whole."""
+    if base is None or not any(ratios.get(axis, 1) != 1 for axis in size.axes):
+        return base
+    if isinstance(base, int):
+        return size.count({axis: ratios.get(axis, 1) for axis in size.axes}, base)
+    powers = {axis: size.at({axis: Fraction(1)}) for axis in size.axes}
+    if all(power.denominator == 1 for power in powers.values()):
+        return base * math.prod(Fraction(ratios.get(axis, 1)) ** int(power) for axis, power in powers.items())
+    return base * size.factor(ratios)
+
+
+def unlocated(c: Crossover, d) -> str | None:
+    """Why a row measured across ``c`` has no exponent, where ``c`` is a read's step-one crossover that no declared
+    P_eff locates (`UNDECLARED`); else None."""
+    if UNDECLARED not in c.under:
+        return None
+    (param,) = {op.param.name for op in d.graph.ops if op.output.name == c.tensor and op.param is not None}
+    return f"rests on {param}'s lr across its sign-coherence crossover, which is unlocated: P_eff undeclared"
 
 
 def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePositions], **options):
@@ -359,8 +437,9 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
     input (`_declared`; ``options``: the law's other declared inputs, e.g. ``damping``): `Derivation.crossed_along`
     then gives the step-one change rows measured before a meeting as crossed. A read the law does not cover (`_laws`),
     or along an axis it does not read (`_along`: P_eff not fixed there), has an undetermined step-one crossover,
-    crossed at every ratio, each with why in the stated "undetermined finite-width reads". Past step one the hard
-    count's crossover stays. No scale, exponent or rule changes. Refused: as `_laws`, and a covered read whose fan-in
+    crossed at every ratio, each with why in the stated "undetermined finite-width reads"; so has the own row of a read
+    whose law counts only the rows behind it (`EffectivePositions.own_row`). Past step one the hard count's crossover
+    stays. No scale, exponent or rule changes. Refused: as `_laws`, and a covered read whose fan-in
     grows along an axis with no crossover to read there (`_check`)."""
     laws, missed = {}, {}
     for op, law, fan_in, why in _laws(d, optimizer, declared, options):
@@ -371,19 +450,24 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
         else:
             missed[op.output.name] = (law or SignAction, fan_in, why)
     hard = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)))
+    behind = sorted({c.tensor for c in hard if c.tensor in laws and not laws[c.tensor][0].positions.own_row})
     whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
-        f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor]))))
+        f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
+        f"{name}: its own row's crossover is undetermined: its law counts only the rows behind its normaliser"
+        for name in behind]
     record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
                     "step-one crossover is undetermined: " + "; ".join(whys))
 
-    def read(c):
+    def read(key, c):
         if c in hard and c.tensor in laws:
             law, fan_in = laws[c.tensor]
-            return _declared(c, law, fan_in) if _along(c, law, fan_in) is None else _undetermined(c, law, record)
+            own = key == (c.quantity, c.tensor) and not law.positions.own_row
+            return _undetermined(c, law, record) if own or _along(c, law, fan_in) else _declared(c, law, fan_in)
         if c in hard and c.tensor in missed:
-            return _undetermined(c, missed[c.tensor][0], record)
+            undeclared = isinstance(declared, Mapping) and c.tensor not in declared     # no P_eff given for it
+            return _undetermined(c, missed[c.tensor][0], record, undeclared)
         return (c,)
-    crossovers = {key: tuple(dict.fromkeys(new for c in found for new in read(c)))
+    crossovers = {key: tuple(dict.fromkeys(new for c in found for new in read(key, c)))
                   for key, found in d.crossovers.items()}
     added = tuple(s for cs in crossovers.values() for c in cs for s in c.stated) + ((record,) if whys else ())
     return replace(d, crossovers=crossovers, stated=tuple(dict.fromkeys(d.stated + added)), reach={})
@@ -422,3 +506,144 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
                         _span(_crossing(end, fan_in, axis) for end in ends), tolerance,
                         tuple(end.onsets(tolerance) for end in ends), tuple(width(ratio) for ratio in ratios)))
     return tuple(out)
+
+
+class Branch(NamedTuple):
+    """An open lr envelope's branch a declared P_eff decides (`branch`): the executed ``value``, the ``side`` of the
+    meeting its builds sit on, why, and the ``premises`` it rests on (its sign crossovers' `Crossover.under`)."""
+    value: Mono
+    side: str
+    why: str
+    premises: tuple[Stated, ...]
+
+
+def _sign_pair(value: Scale, sizes: Mapping[str, Mono]) -> tuple[Mono, Mono] | None:
+    """(coherent, incoherent): ``value`` as the min of exactly the lr branches of `SIGN_UPDATE_COHERENCE`'s two terms
+    at its arguments' ``sizes`` (lr ~ 1 / the term that holds): the coherent term's (the larger fan-in power) sits
+    below the incoherent one's by the terms' gap; else None."""
+    claim = SIGN_UPDATE_COHERENCE
+    names = sorted({n for term in claim.terms for n, _ in term})
+    if not is_envelope(value) or len(value.groups) != 1 or len(value.groups[0]) != 2 or set(names) - sizes.keys():
+        return None
+    incoherent, coherent = sorted(range(len(claim.terms)), key=lambda t: claim.coef(t, "fan_in"))
+    gap = sum((sizes[n] * (claim.coef(coherent, n) - claim.coef(incoherent, n)) for n in names), ONE)
+    first, second = value.groups[0]
+    return next(((c, i) for c, i in ((first, second), (second, first)) if i - c == gap), None)
+
+
+def sign_branches(d, name: str, value: Scale) -> tuple[Mono, Mono] | None:
+    """(coherent, incoherent): ``name``'s lr envelope ``value`` as the min of exactly the two sign-update branches of
+    its uses' step-one sign-coherence crossovers (`_sign_pair` on its one fan-in and each crossover's counts, at the
+    sizes the rule read: a bounded count's bound); else None."""
+    ops = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
+    sizes = {None if (count := _fan_in(op, d.graph)) is None else count.size for op in ops}
+    signs = [c for cs in d.crossovers.values() for c in cs if c.tensor in {op.output.name for op in ops}
+             and c.applies(1) and c.claim == SIGN_UPDATE_COHERENCE.name]
+    if len(sizes) != 1 or None in sizes or not signs:
+        return None
+    (size,) = sizes
+    pairs = {_sign_pair(value, {"fan_in": size, **{b.input: b.size for b in c.base}}) for c in signs}
+    return pairs.pop() if len(pairs) == 1 else None
+
+
+def _meeting(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str):
+    """``name``'s lr envelope ``value`` read off its uses' step-one sign-coherence crossover along ``axis``: (the
+    meeting's fan-ins over the base's, the fan-in's rate along ``axis``, the fan-in at an ``axis`` ratio (the others at
+    ``ratios``'), the crossovers, its (coherent, incoherent) branches, `sign_branches`, the coherent one binding as the
+    fan-in grows by the crossover's exponent gap), or why it is not."""
+    if not what.endswith(".lr"):
+        return f"its branches move apart at {dict(ratios)}; only an lr's are read off its sign-coherence crossover"
+    ops = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
+    found = [c for cs in d.crossovers.values() for c in cs
+             if c.tensor in {op.output.name for op in ops} and c.axis == axis and c.applies(1)]
+    signs = [c for c in found if c.claim == SIGN_UPDATE_COHERENCE.name]
+    if not signs:
+        return f"its branches move apart at {dict(ratios)}, which the theory leaves open"
+    if any(c.span is None for c in signs):
+        return ("its branches meet where the fan-in reaches the sign update's coherence crossover, pi P_eff / 2 - 1; "
+                "declare P_eff (finite_width.declare) to decide the branch")
+    counts = {fan_in(op, d.graph) for op in ops}
+    rates = {None if c is None else c.size.at({axis: Fraction(1)}) for c in counts}
+    if len(found) != len(signs) or len(counts) != 1 or None in rates or 0 in rates:
+        return f"its uses' crossovers along {axis} are not one sign-coherence meeting on one fan-in"
+    (rate,), (count,) = rates, counts
+    pair = sign_branches(d, name, value)
+    gap = None if pair is None else (pair[1] - pair[0]).at({axis: Fraction(1 if rate > 0 else -1)})
+    if gap is None or gap <= 0 or {c.leading - c.dropped for c in signs} != {gap}:
+        return (f"it is not the min of its sign-coherence crossover's two branches along {axis}, the coherent one "
+                "binding as the fan-in grows")
+    low, high = min(c.span[0] for c in signs), max(c.span[1] for c in signs)
+    if math.isinf(high):
+        return f"its step-one crossover along {axis} is undetermined at the declared input"
+    if off := sorted({f"{a} x{float(ratios.get(a, 1)):g} (read at x{r:g})" for c in signs for a, r in c.held
+                      if float(ratios.get(a, 1)) != r}):
+        return (f"its P_eff's counts move along {', '.join(off)}: the meeting read at its law's build is not the "
+                "compared builds'")
+
+    def fan(at: float | None) -> float:     # the fan-in over the base's, ``axis`` at ``at`` (None: ``ratios``')
+        return math.prod((float(ratios[a]) if a != axis or at is None else at) ** float(count.size.at({a: Fraction(1)}))
+                         for a in count.size.axes)
+    return tuple(sorted((low ** float(rate), high ** float(rate)))), float(rate), fan, signs, pair
+
+
+def _decided(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str,
+             span: tuple[float, float] | None) -> Branch | OpenBranchConstants:
+    """``name``'s open lr envelope ``value`` at ``ratios`` (`exponents.joint`): the branch binding on the side of its
+    uses' step-one sign-coherence crossover (`declare`) that the builds compared all sit on, in fan-in (before it the
+    incoherent one, after it the coherent one, `sign_branches`); else the refusal saying why (`StraddledCrossover`
+    where they straddle it). Compared: the base and the build, or the measured builds over ``span`` (their ``axis``
+    ratios, the others at ``ratios``'): a slope across them reads their factors' ratios only, so a constant from the
+    base to the first cancels."""
+    found = _meeting(d, name, value, ratios, axis, what)
+    if isinstance(found, str):
+        return OpenBranchConstants(f"{what} = {value}: {found}")
+    meeting, _, fan, signs, (coherent, incoherent) = found
+    if span is None and (off := sorted({f"{a} x{r:g}" for c in signs for a, r in c.held if r != 1})):
+        return OpenBranchConstants(f"{what} = {value}: its meeting was read at {', '.join(off)}, not at the base "
+                                   "build it is compared with")
+    fans = (1.0, fan(None)) if span is None else tuple(map(fan, span))
+    if min(fans) < meeting[1] and max(fans) >= meeting[0]:
+        return StraddledCrossover(f"{what} = {value}: its builds (fan-in {_shown(_span(fans), 'g')}x the base's) "
+                                  f"straddle its step-one sign-coherence crossover (fan-in {_shown(meeting, '.4g')}x), "
+                                  "a stated finite-width crossover (`report`)")
+    side = AFTER if min(fans) >= meeting[1] else BEFORE
+    chosen = coherent if side == AFTER else incoherent
+    premises = tuple(dict.fromkeys(s for c in signs for s in c.under))
+    return Branch(chosen, side, f"{what} executed as {chosen}: the builds compared sit {side} its step-one "
+                                f"sign-coherence crossover (fan-in {_shown(meeting, '.4g')}x the base's), conditional "
+                                f"on {', '.join(s.name for s in premises)}", premises)
+
+
+def branch(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str,
+           span: tuple[float, float] | None = None) -> tuple[Mono | None, str]:
+    """(the branch executed or None, why): `_decided`'s, as `moving` executes it."""
+    found = _decided(d, name, value, ratios, axis, what, span)
+    return (None, str(found)) if isinstance(found, OpenBranchConstants) else (found.value, found.why)
+
+
+def past(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, what: str) -> float | None:
+    """The smallest ``axis`` ratio (the others at ``ratios``') from which ``name``'s fan-in is past its open lr's
+    step-one sign-coherence meeting (`branch`), where builds all decide the asymptotic branch; None where no meeting is
+    read or the fan-in shrinks along ``axis``."""
+    found = _meeting(d, name, value, ratios, axis, what)
+    if isinstance(found, str) or found[1] < 0:
+        return None
+    meeting, rate, fan, *_ = found
+    return (meeting[1] / fan(1.0)) ** (1 / rate)
+
+
+def moving(d, axis: str, branched: dict, span: tuple[float, float] | None = None) -> Callable:
+    """`torch_bridge.param_groups`' ``moving`` along ``axis``: `exponents.joint`, except that an envelope whose
+    branches move apart executes the branch a declared P_eff decides over ``span`` (`branch`), recorded in
+    ``branched`` by (parameter, coefficient); refused (`OpenBranchConstants`, saying why) where none is."""
+    def read(value, ratios, what: str) -> Scale:
+        try:
+            return joint(value, ratios, what)
+        except OpenBranchConstants as error:
+            name, coefficient = what.rsplit(".", 1)
+            found = _decided(d, name, value, ratios, axis, what, span)
+            if isinstance(found, OpenBranchConstants):
+                raise found from error
+            branched.setdefault((name, coefficient), found)
+            return found.value
+    return read

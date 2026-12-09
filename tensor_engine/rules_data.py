@@ -8,25 +8,29 @@ import math
 from types import SimpleNamespace
 import typing
 
-from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
+from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Deduplicated, Propagation, Stated,
+                          supplied)
 from .capture import Capture, Law, Obligation, Outcome
+from .claims import CLAIMS
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
+from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
-from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
-from .errors import BoundedCopySum, CertificateValidationError, DerivationError
-from .provenance import across_overlaps, averages, coherent_at_init, memoized
+from .sde import BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
+from .errors import CoherentCopySum, CertificateValidationError, DerivationError
+from .provenance import across_overlaps, averages, coherent_at_init, memoized, scoped, zero_set
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
+from .primitives.route import SelectionTail
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 30
+SCHEMA_VERSION = 36
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -57,6 +61,21 @@ def _mono_data(value: Mono) -> dict:
     return {"kind": "mono", "exponents": {
         axis: str(power) for axis, power in value.powers
     }}
+
+
+def _tail(tail: SelectionTail) -> dict:
+    return {"tensor": tail.tensor, "why": tail.why, "blind": list(tail.blind), **{
+        what: {"base": None if base is None else str(base), "orders": {axis: str(order) for axis, order in orders}}
+        for what, (base, orders) in (("selected", tail.selected), ("positions", tail.positions),
+                                     ("members", tail.members))}}
+
+
+def _load_tail(data: dict) -> SelectionTail:
+    def count(item: dict):
+        return (None if item["base"] is None else Fraction(item["base"]),
+                tuple((axis, Fraction(order)) for axis, order in item["orders"].items()))
+    return SelectionTail(data["tensor"], *(count(data[what]) for what in ("selected", "positions", "members")),
+                         data["why"], tuple(data["blind"]))
 
 
 def _expression(value: Mono | Envelope) -> dict:
@@ -107,6 +126,32 @@ def _load_stated(item, where: str) -> Stated:
     return decided
 
 
+def _load_deduplicated(data, assumes: tuple[Stated, ...], name: str) -> tuple[Deduplicated, ...]:
+    """The parameter's deduplicated records, each with its parent among ``assumes`` and a claim declaring the pair
+    (`Stated.deduplicates`)."""
+    if not isinstance(data, list):
+        raise ValueError(f"{name}.deduplicated: expected a list")
+    records = []
+    for i, item in enumerate(data):
+        where = f"{name}.deduplicated[{i}]"
+        if not isinstance(item, Mapping) or not isinstance(item.get("claim"), str):
+            raise ValueError(f"{where}: expected child, parent and a claim name")
+        child, parent = (_load_stated(item.get(key), f"{where}.{key}") for key in ("child", "parent"))
+        if parent not in assumes:
+            raise ValueError(f"{where}: parent {parent.name!r} is not in the parameter's rests_on")
+        if child.name in {s.name for s in assumes}:
+            raise ValueError(f"{where}: child {child.name!r} is dropped yet in the parameter's rests_on")
+        claim = CLAIMS.get(item["claim"])
+        if claim is None or (parent.name, child.name) not in claim.entails:
+            raise ValueError(f"{where}: claim {item['claim']!r} does not declare that {parent.name!r} implies "
+                             f"{child.name!r}")
+        if not parent.reports(child):
+            raise ValueError(f"{where}: parent {parent.name!r} carries evidence that does not discharge "
+                             f"{child.name!r}, so the child would be reported nowhere")
+        records.append(Deduplicated(child, parent, item["claim"]))
+    return tuple(records)
+
+
 def _decided(item: Decided) -> dict:
     return {"name": item.name, "outcome": item.outcome.value, "reason": item.reason}
 
@@ -126,6 +171,14 @@ def _rational(value, field: str) -> Fraction:
 
 def _infinite(value):
     return "inf" if value == math.inf else value    # JSON has no infinity
+
+
+def _count_data(value):
+    return _rational_data(value) if isinstance(value, Fraction) else _infinite(value)
+
+
+def _load_count(value, field: str) -> float | Fraction | None:
+    return _load_rational_data(value, field) if isinstance(value, Mapping) else _load_infinite(value, field)
 
 
 def _rational_data(q: Fraction) -> dict:
@@ -231,8 +284,10 @@ def _ablations(derivation: Derivation):
     parameters = tuple(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
     from .primitives import of
+    with scoped(zero_set(derivation)):       # the graph read at the derivation's zero set
+        overlaps, coherent = across_overlaps(graph), coherent_at_init(graph, every=True)
     structural_items = {
-        "across_overlaps": across_overlaps(graph),
+        "across_overlaps": overlaps,
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
@@ -241,8 +296,7 @@ def _ablations(derivation: Derivation):
     member_key = {"across_overlaps": lambda pair: pair[0]}
     # init_coherent's members: a sum's summed dims (all of them, `coherent_at_init`), an average's averaged count
     # (`graph.AVERAGED`)
-    coherent_parts = (list(coherent_at_init(graph, every=True).items())
-                      + [(name, (AVERAGED,)) for name in averages(graph)])
+    coherent_parts = list(coherent.items()) + [(name, (AVERAGED,)) for name in averages(graph)]
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections and per-op activation alignments are a measurement's readings (the latter
@@ -341,16 +395,26 @@ def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
         for v in entry["violations"]) for entry in data}
 
 
+def _counts(counts) -> list[dict]:
+    return [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": _count_data(b.base),
+             "bound": b.bound} for b in counts]
+
+
+def _load_counts(data, field: str) -> tuple[BaseCount, ...]:
+    return tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], f"crossovers.{field}.size"),
+                           _load_count(b["base"], f"crossovers.{field}.base"), b["bound"]) for b in data)
+
+
 def _crossover(c: Crossover) -> dict:
     return {"tensor": c.tensor, "quantity": c.quantity, "axis": c.axis, "claim": c.claim, "kind": c.kind,
             "leading": str(c.leading), "dropped": str(c.dropped),
-            "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": _infinite(b.base),
-                      "bound": b.bound} for b in c.base],
+            "base": _counts(c.base), "others": _counts(c.others),
             "crossover": _infinite(c.crossover),
             "power": c.power, "constant": None if c.constant is None else _rational_data(c.constant),
             "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
-            "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span]}
+            "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span],
+            "held": [[axis, ratio] for axis, ratio in c.held]}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -362,13 +426,13 @@ def _load_crossover(c) -> Crossover:
     return Crossover(
         c["tensor"], c["quantity"], c["axis"], c["claim"], c["kind"], _rational(c["leading"], "crossovers.leading"),
         _rational(c["dropped"], "crossovers.dropped"),
-        tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
-                       _load_infinite(b["base"], "crossovers.base.base"), b["bound"]) for b in c["base"]),
+        _load_counts(c["base"], "base"),
         _load_infinite(c["crossover"], "crossovers.crossover"), c["power"],
         None if c["constant"] is None else _load_rational_data(c["constant"], "crossovers.constant"), tuple(c["unit"]),
         c["conservative"],
         tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"],
-        None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]))
+        None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]),
+        _load_counts(c["others"], "others"), tuple((axis, ratio) for axis, ratio in c["held"]))
 
 
 def _reading(item: Reading) -> dict:
@@ -421,7 +485,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             ablated = derive(derivation.source, assumptions, independent, init, optimizer)
         except CertificateValidationError:
             raise
-        except BoundedCopySum as error:         # the bounded coherent reading the gradients rest on: a dependency
+        except CoherentCopySum as error:        # the coherent reading the gradients rest on: a dependency
             geometry = param_geometry(derivation.graph)
             for name in error.params & rules.keys():
                 for coefficient in gradient_coefficients(derivation, optimizer, geometry, name):
@@ -462,7 +526,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
-                 include_provenance: bool = False, base_dims: Mapping[str, int] | None = None) -> dict:
+                 base: BaseHyperparameters | None = None, include_provenance: bool = False,
+                 base_dims: Mapping[str, int] | None = None) -> dict:
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted, but
     a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
     its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
@@ -473,7 +538,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run)
+    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run, base)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
@@ -481,6 +546,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")
+    if uncontracted := sorted(name for name, rule in rules.items()
+                              if _update(rule.contract) != _update(rendered[name].contract)):
+        raise ValueError(f"rules {uncontracted}: their optimizer contract is not the rendered one (`Rule.contract`'s "
+                         "update, compared apart from the rule's value)")
     if gauge.unit and base_dims is None:
         raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
     gains = base_gains(derivation.source, base_dims) if gauge.unit else {}
@@ -523,9 +592,14 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                                                           rule.update_identity)),
             "unit": rule.unit,
             "gradient_coupled_l2": rule.gradient_coupled_l2,
+            # the rendered contract: the rule's update (checked above), labelled by the exported optimizer
+            "contract": None if (contract := rendered[name].contract) is None else {
+                "optimizer": contract.optimizer, "update": list(contract.update)},
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
+            "deduplicated": [{"child": _stated(r.child), "parent": _stated(r.parent), "claim": r.claim}
+                             for r in rule.deduplicated],
             "decided": [_decided(item) for item in rule.decided],
             "premises": [_stated(item) for item in rule.qualified_by],
             "diagnostics": {
@@ -540,13 +614,14 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "capture": None if rule.capture is None else _capture(rule.capture),
             "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
                                 "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
-                                "limit": str(c.limit),
+                                "limit": None if c.limit is None else str(c.limit),
                                 "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
-                                "text": str(c)}
+                                "tail": None if c.tail is None else _tail(c.tail), "text": str(c)}
                                for c in rule.past_crossover],
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
+            "lr_crossovers": list(rule.lr_crossovers),
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
             "entries": entries,
@@ -626,11 +701,35 @@ def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update: tuple[str, 
     return value
 
 
+def _load_claims(data, where: str) -> tuple[str, ...]:
+    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
+        raise ValueError(f"{where}: expected a list of claim names")
+    return tuple(data)
+
+
 def _load_refused(value, name: str) -> tuple[str, ...]:
     """A rule's refusals: a list of nonempty strings."""
     if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
         raise ValueError(f"{name}.refused: expected a list of nonempty strings, got {value!r}")
     return tuple(value)
+
+
+def _update(contract: Contract | None) -> tuple[str, ...] | None:
+    """What a contract compares by (`contract.mismatch`): its update items; its optimizer name is a label."""
+    return None if contract is None else contract.update
+
+
+def _load_contract(value, name: str) -> Contract | None:
+    """A rule's optimizer contract (`Rule.contract`): null (`param_groups` then refuses to execute it) or its descriptor
+    name and update items."""
+    if value is None:
+        return None
+    if (not isinstance(value, Mapping) or set(value) != {"optimizer", "update"}
+            or not isinstance(value["optimizer"], str) or not value["optimizer"] or not isinstance(value["update"], list)
+            or not value["update"] or not all(isinstance(item, str) and item for item in value["update"])):
+        raise ValueError(f"{name}.contract: expected null, or an optimizer name and a nonempty list of nonempty update "
+                         f"items, got {value!r}")
+    return Contract(value["optimizer"], tuple(value["update"]))
 
 
 def _load_verification(level, links, where: str, *, undetermined: bool = False) -> Verification:
@@ -666,7 +765,8 @@ def _capture(c: Capture) -> dict:
             **{part: obligation(getattr(c, part)) for part in ("own", "population", "persistence", "depth")}}
 
 
-def _load_capture(data, name: str) -> Capture | None:
+def _load_capture(data, name: str, dropped: tuple[Stated, ...]) -> Capture | None:
+    """The certificate, without the premises in ``dropped`` (the parameter's deduplicated children)."""
     if data is None:
         return None
     where = f"{name}.capture"
@@ -698,9 +798,10 @@ def _load_capture(data, name: str) -> Capture | None:
         if not isinstance(data["law_rests_on"], list):
             raise ValueError(f"{where}: law_rests_on must be a list")
         law_stated = [_load_stated(item, f"{where}.law_rests_on") for item in data["law_rests_on"]]
-        return Capture(Law(data["law"]), data["position_null"], data["first_update"],
-                       *(obligation(data[part], part) for part in ("own", "population", "persistence")),
-                       obligation(data["depth"], "depth", optional=True), tuple(law_stated))
+        capture = Capture(Law(data["law"]), data["position_null"], data["first_update"],
+                          *(obligation(data[part], part) for part in ("own", "population", "persistence")),
+                          obligation(data["depth"], "depth", optional=True), tuple(law_stated))
+        return replace(capture, deduplicated=tuple(s for s in capture.stated if s in dropped))
     except (KeyError, TypeError) as error:
         raise ValueError(f"{where}: malformed certificate ({error!r})") from None
 
@@ -721,6 +822,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         if missing:
             raise ValueError(f"{name}: missing coefficients {sorted(missing)}")
         assumes = tuple(_load_stated(item, f"{name}.rests_on") for item in parameter["rests_on"])
+        deduplicated = _load_deduplicated(parameter["deduplicated"], assumes, name)
         kept = _load_premises(parameter, name)
         if not set(kept) <= set(assumes):
             raise ValueError(f"{name}.premises: not among its rests_on")
@@ -808,13 +910,16 @@ def load_rules(data: Mapping) -> LoadedRules:
                             memory_class=diagnostics["memory_class"],
                             response_source=diagnostics["response_source"],
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
-                            capture=_load_capture(parameter["capture"], name),
+                            contract=_load_contract(parameter["contract"], name),
+                            capture=_load_capture(parameter["capture"], name, tuple(r.child for r in deduplicated)),
+                            deduplicated=deduplicated,
                             past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
                                                                math.inf if c["at"] == "inf" else c["at"], c["branch"],
-                                                               Fraction(c["limit"]),
+                                                               None if c["limit"] is None else Fraction(c["limit"]),
                                                                tuple((axis, Fraction(order))
                                                                      for axis, order in c["orders"].items()),
-                                                               tuple(c["premise"]))
+                                                               tuple(c["premise"]),
+                                                               None if c["tail"] is None else _load_tail(c["tail"]))
                                                  for c in parameter["past_crossover"]),
                             exposure=exposure,
                             role=role,
@@ -829,7 +934,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                             decay_reading=(None if parameter["decay_reading"] is None
                                            else DecayReading(parameter["decay_reading"])),
                             decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
-                                                 for i, item in enumerate(parameter["decay_readings"])))
+                                                 for i, item in enumerate(parameter["decay_readings"])),
+                            lr_crossovers=_load_claims(parameter["lr_crossovers"], f"{name}.lr_crossovers"))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"

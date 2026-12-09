@@ -4,6 +4,7 @@ from __future__ import annotations
 import itertools
 import random
 import re
+import threading
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 from scipy.optimize import linprog
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, solve, validate
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, exponents, solve, validate
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, free, mono_max,
                                         mono_min, witness)
@@ -519,6 +520,29 @@ def _random_groups(rng, count, size, axes):
                        for _ in range(rng.randint(1, size))) for _ in range(count))
 
 
+def test_a_certificate_found_before_a_clear_is_not_published_under_reused_row_ids(monkeypatch):
+    """A search looks up its rows' ids, then another thread clears the empty-cone memo and its new rows take the same
+    ids before the search publishes its certificate of no ray: the stale certificate is dropped, so the new rows, which
+    have a ray, still find it."""
+    empty, other = (Mono.of(width=1), Mono.of(width=-1)), (Mono.of(depth=1), Mono.of(seq=1))
+    real, interleaved = exponents._positive_on, []
+
+    def clear_meanwhile(rows, ray):
+        if not interleaved:     # the other thread: past the cap, so it clears, and its rows take ids 0 and 1
+            interleaved.append(True)
+            monkeypatch.setattr(exponents, "_EMPTY_CONES_HELD", exponents._EMPTY_CONES_CAP + 1)
+            other_thread = threading.Thread(target=lambda: interleaved.append(_positive_ray.__wrapped__(other)))
+            other_thread.start()
+            other_thread.join()
+        return real(rows, ray)
+    monkeypatch.setattr(exponents, "_EMPTY_CONES", {})
+    monkeypatch.setattr(exponents, "_ROW_IDS", {})
+    monkeypatch.setattr(exponents, "_positive_on", clear_meanwhile)
+    assert _positive_ray.__wrapped__(empty) is None
+    assert interleaved[1] is not None and exponents._ROW_IDS == {(("depth", 1, 1),): 0, (("seq", 1, 1),): 1}
+    assert _positive_ray.__wrapped__(other) is not None
+
+
 @pytest.mark.parametrize("seed", range(20))
 def test_the_ray_search_is_exact_against_an_independent_lp(seed):
     rng = random.Random(seed)
@@ -702,7 +726,7 @@ def test_a_constant_classification_does_not_attain_a_folded_symbolic_alternative
     monkeypatch.setitem(positivity.ATTAINS,
                         ("spatial_transform", "forward", "passthrough", 0, "1"), "exact")
     symbolic = Affine.var(Var("F", "x"))
-    init = InitStructure(g, *zero_at_init(g))
+    init = InitStructure(g, *zero_at_init(g), Assumptions())
     found = Symbolic().run(op, "forward", None, Assumptions(), None, (True,))
     assert forward_attained(op, Affine(ONE), {"x0": symbolic}, found, attains_table(), init)
     assert not forward_attained(op, symbolic, {"x0": symbolic}, found, attains_table(), init)
@@ -750,7 +774,7 @@ def test_an_extra_forward_role_entry_neither_attains_nor_hides_a_term(monkeypatc
     symbolic = Affine.var(Var("F", "x"))
     found = Symbolic().run(z.producer, "forward", None, Assumptions(), None, (True,))
     assert [f.role for f in found] == ["x0"]
-    init = InitStructure(g, *zero_at_init(g))
+    init = InitStructure(g, *zero_at_init(g), Assumptions())
     assert not forward_attained(z.producer, symbolic, {"x0": symbolic}, found, attains_table(), init)
     monkeypatch.setitem(positivity.ATTAINS, ("spatial_transform", "forward", "passthrough", 0, "x0"), "exact")
     assert forward_attained(z.producer, symbolic, {"x0": symbolic}, found, attains_table(), init)
@@ -854,16 +878,21 @@ def test_a_stack_without_a_norm_after_a_readout_derives(optimizer, step):
 
 
 def _stack_gate(graph, optimizer, base, base_depth=None):
-    """Check each axis's forward and change at STACK_SIZES using one derivation at the measurement counts."""
+    """Check each axis's forward and change at STACK_SIZES using one derivation at the measurement counts; the only
+    rows without an exponent are the changes its first step's eps damping crosses (`validate.first_step_eps_crossed`)."""
     base_depth = base_depth or {}
     counted = validate.at_measurement(graph, base, base_depth, batch=validate.BATCH, seq=validate.SEQ)
     d = derive_for(counted, optimizer, init_independent_of=("depth",))
+    ratios = (1, 2, 4, 8)
 
     def gate(axis, deviations=()):
-        checks = validate.conformance(graph, optimizer, axis, ratios=(1, 2, 4, 8), base=base, base_depth=base_depth,
+        checks = validate.conformance(graph, optimizer, axis, ratios=ratios, base=base, base_depth=base_depth,
                                       seeds=STACK_SEEDS, derivation=d)
         checks = validate.expect([c for c in checks if c.quantity in ("delta", "forward")], deviations, axis)
-        assert validate.off(checks, STACK_SIZES) == []
+        changes = {(c.quantity, c.name) for c in checks if c.quantity == "delta"}
+        assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+            validate.first_step_eps_crossed(d, optimizer, axis, ratios).keys() & changes
+        assert validate.off([c for c in checks if c.undetermined is None], STACK_SIZES) == []
         return checks
 
     gate.derivation = d

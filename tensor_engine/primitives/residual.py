@@ -7,6 +7,8 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
+import weakref
+
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
@@ -20,11 +22,14 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from ..index_maps import position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
-                   Base, BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
+                   BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
-                   stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
+                   floor_read, identical_share, key_axis, mix, param_axes, passes, per_entry_support, rescaled,
+                   same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import ForwardSum, forward_accumulation
+
+
+_KEY_AXES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()   # by residual output: its operands' `key_axis`
 
 
 def _floored_end(branch):
@@ -241,6 +246,10 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         """
         from . import of
         graph._same(stream, branch)
+        keys = key_axis(stream), key_axis(branch)
+        if None not in keys and keys[0] != keys[1]:
+            held, lacking = (stream, branch) if keys[0] else (branch, stream)
+            raise ValueError(f"residual {name}: {held.name} has a key axis (`key_axis`) {lacking.name} lacks")
         start = graph.stream_of(stream)
         param = None
         if normalized is not None:
@@ -291,17 +300,17 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
             return None
         return measurable.weakest(measurable.jointly(rows.of(x, over), rows.of(b, over)), rows.fresh(b, [x], over))
 
-    def keeps_stream_moment(self, op):
-        """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2."""
-        return not _normalized(op) and centred_write(op.inputs[1], op.inputs[0]) is not None
+    def keeps_stream_moment(self, op, base):
+        """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2, and so for any
+        fixed mean of both (``mean_over``); centred where both terms are (the write's cross terms vanish)."""
+        write = None if _normalized(op) else centred_write(op.inputs[1], op.inputs[0])
+        if write is None or base.side not in (EXACT, AT_LEAST):
+            return None
+        return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
 
     def base_value(self, op, bases, graph):
-        """At least its stream input's where it keeps the stream's mean square (`keeps_stream_moment`); centred where
-        both terms are (the write's cross terms vanish)."""
-        x = bases[0]
-        if x is None or x.side not in (EXACT, AT_LEAST) or not self.keeps_stream_moment(op):
-            return None
-        return Base(x.value, AT_LEAST, centred=x.centred & centred_write(op.inputs[1], op.inputs[0]))
+        """Its stream input's, kept (`keeps_stream_moment`)."""
+        return None if bases[0] is None else self.keeps_stream_moment(op, bases[0])
 
     def floor_rows(self, op):
         return op.output.dims if _normalized(op) else None
@@ -467,6 +476,17 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
+        stream, branch = xs[0].shape, xs[1].shape
+        if op.output not in _KEY_AXES:
+            _KEY_AXES[op.output] = key_axis(op.inputs[0]), key_axis(op.inputs[1])
+        keys = _KEY_AXES[op.output]
+        # refused: at equal rank, a misfit or key axes that differ (one side's unknown included); else a longer branch
+        # or a trailing broadcast where either may have a key axis
+        if (any(b not in (1, s) for b, s in zip(branch, stream)) or keys[0] != keys[1]
+                if len(branch) == len(stream) else len(branch) > len(stream) or keys != (False, False)):
+            raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
+                                              f"{tuple(branch)} is not laid out as its stream "
+                                              f"{op.inputs[0].name} {tuple(stream)}")
         if _normalized(op):
             return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))

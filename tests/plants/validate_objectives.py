@@ -11,7 +11,7 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, derive, derive_for, parameterize
+from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine import validate as V
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import UnsupportedMeasurementError
@@ -167,7 +167,7 @@ def _traced(build, example=EXAMPLE, layout: str = "BF", axes: tuple | None = Non
     """(trace, derivation, Adam rules) of ``build`` over ``axes`` (items; None: width 16, 32) under ``law``."""
     traced = trace(build, example, None if axes is not None else (16, 32), {"x": layout},
                    axes=None if axes is None else dict(axes), objective=law)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
 
@@ -208,6 +208,26 @@ def _stream_start(moved: bool):
         return V._module_measure(FrozenEmbeddingPreNormStack, ONE_BLOCK_EXAMPLE, traced, d, parameterize(d, ADAM), ADAM,
                                  "depth", (1, 2, 4), base_lr=1e-3, base_eps=1e-8, base_betas=DEFAULT_BETAS, seeds=1,
                                  steps=1, device="cpu", stack_sizes={"depth": 1})
+
+
+def _slices_lost(lost: bool):
+    """`_module_measure` of `_FusedMHC` along depth, its row slices' gradients recorded at the first pass; with
+    ``lost``, missing at the second (forced), so null blocks would be left out at one pass and pooled at the other."""
+    from tests.test_mhc_depth import _FusedMHC
+    traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    real, passes = V._slices_unrecorded, []
+
+    def unrecorded(stepper, positions, changed_null, residues):
+        passes.append(None)
+        if lost and len(passes) > 1:
+            return frozenset(key[1] for key in changed_null if key[0] == "grad")
+        return real(stepper, positions, changed_null, residues)
+    with mock.patch.object(V, "_slices_unrecorded", unrecorded):
+        return V._module_measure(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d,
+                                 parameterize(d, ADAM), ADAM, "depth", (2, 4), base_lr=1e-3, base_eps=V.BASE_EPS,
+                                 base_betas=DEFAULT_BETAS, seeds=1, steps=1, device="cpu", stack_sizes={"depth": 2})
 
 
 def _biasless() -> tuple:
@@ -253,7 +273,8 @@ def _hidden(hidden: bool):
     empty; with ``hidden``, a trace hiding every quantity, its parameters' gradients included: an axis with no check;
     else every quantity missing. No real module was found that hides its parameter and output rows, so the injected
     reading is the fault."""
-    traced, d, _ = _biasless()
+    traced = _biasless()[0]
+    d = derive_for(traced.graph, SGD)
     real = V._module_measure
 
     def measure(*args, **kwargs):
@@ -271,7 +292,7 @@ def _hidden(hidden: bool):
 def _dropped():
     """`module_conformance` of SDPA with dropout (no reference path: its internals unobservable), not allowed."""
     traced = trace(DroppedAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"}, check=False)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, seeds=1)
 
 
@@ -316,7 +337,7 @@ PLANTS = {
                                                             lambda: _held()(LOGITS, 1, 2), raises=U),
     "tensor_engine.validate:_HeldObjective._draw": Plant(lambda: _held(MSE)._draw(LOGITS),
                                                          lambda: _held(MSE, TARGETS)._draw(LOGITS), raises=ValueError),
-    "tensor_engine.validate:_ModuleRecorder.__init__": Plant(lambda: _recorder(torch.relu, torch.relu),
+    "tensor_engine.validate:_stacks_of": Plant(lambda: _recorder(torch.relu, torch.relu),
                                                              lambda: _recorder(None, None), raises=U),
     "tensor_engine.validate:_ModuleRecorder.rows": guards(_rows, (), [(None, None), (1,)], U),
     "tensor_engine.validate:_ModuleRecorder.laid_out": guards(_laid_out, (ROLES,), [(("batch", "pos", "other"),)], U),
@@ -324,11 +345,12 @@ PLANTS = {
     "tensor_engine.validate:UserModule.surrogate": Plant(
         lambda: _module("repeated", logits=True, objective=replace(CROSS_ENTROPY, law=None)).surrogate(),
         lambda: _module("repeated", logits=True).surrogate()),
-    "tensor_engine.validate:_module_measure": (
+    "tensor_engine.validate:_module_measured": (
         *guards(lambda fault: _measured(fault=fault), (None,), {
             ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
         Plant(lambda: _measured(MeanReturned), _measured, raises=U),
-        Plant(lambda: _stream_start(True), lambda: _stream_start(False), raises=ValueError)),
+        Plant(lambda: _stream_start(True), lambda: _stream_start(False), raises=ValueError),
+        Plant(lambda: _slices_lost(True), lambda: _slices_lost(False), raises=ValueError)),
     "tensor_engine.validate:module_conformance": (
         Plant(lambda: _module_run(True), lambda: _module_run(False),
               fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),

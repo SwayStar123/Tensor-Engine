@@ -15,12 +15,13 @@ import pytest
 import torch
 from scipy import stats
 
+from tensor_engine.calculus import LION, transform_named, Chain
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere,
                            UnitInit, derive_for, parameterize, sde)
 from tensor_engine import calculus
 from tensor_engine import Envelope, solve
-from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
 from tensor_engine.param_geometry import is_vector
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
@@ -28,6 +29,7 @@ from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.relative import Relative
 from tests import bands
 from tests.patching import patch_claim
@@ -111,6 +113,8 @@ def negative_pole(monkeypatch):
 
     @dataclasses.dataclass(frozen=True)
     class AlternatingMomentum(calculus.Identity):
+        contract_key = "alternating_momentum@1"
+
         def momentum_filter(self, betas):
             return calculus.Momentum.HEAVY_BALL.filter(-betas[0])
 
@@ -141,7 +145,7 @@ def test_tangent_momentum_counts_the_coherence_once():
     K = (1 + a * beta) / (1 - a * beta)
     gen = torch.Generator().manual_seed(1)
     weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
-    opt = EngineOptimizer([{"betas": (float(beta), 0.99), "params": [weight], "lr": float(eta),
+    opt = EngineOptimizer([{"optimizer": SGD, "betas": (float(beta), 0.99), "params": [weight], "lr": float(eta),
                             "weight_decay": float((1 - a) / eta), "direction": "sgd"}])
     # truncation where a^n reaches machine epsilon (tail <= 2 eps beta / (1 - a beta)), plus n terms' rounding
     unit = 2.0 ** -53
@@ -229,7 +233,7 @@ def test_unbiased_noise_sign_teacher_refutes_width_independent_coherence(size):
     gen = torch.Generator().manual_seed(size)
     target = torch.full((size, size), size ** -0.5, dtype=torch.float64)
     weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
-    opt = EngineOptimizer([{"betas": (0.0, 0.5), "params": [weight], "lr": eta, "weight_decay": 1.0,
+    opt = EngineOptimizer([{"optimizer": LION, "betas": (0.0, 0.5), "params": [weight], "lr": eta, "weight_decay": 1.0,
                             "direction": "lion"}])
     assert decay_correlation_factor(opt.param_groups[0]["transform"], (0.0, 0.5), a, size, size) == 1.0
     radii, burn, steps, offset = [], 20 * size, 200 * size, 0.0
@@ -264,7 +268,7 @@ def test_iid_gradients_hold_the_radius_only_when_centred(a, law):
     g0, g1 = law
     paths = torch.arange(2 ** steps)
     weight = torch.zeros(1, 2 ** steps, dtype=torch.float64, requires_grad=True)
-    opt = EngineOptimizer([{"betas": (0.0, 0.99), "params": [weight], "lr": float(eta), "weight_decay": 1.0,
+    opt = EngineOptimizer([{"optimizer": SGD, "betas": (0.0, 0.99), "params": [weight], "lr": float(eta), "weight_decay": 1.0,
                             "direction": "sgd"}])
     for t in range(steps):
         weight.grad = torch.where((paths >> t) & 1 == 1, g1, g0).to(torch.float64).reshape(1, -1)
@@ -300,7 +304,7 @@ def test_adam_tangent_orbit_runs_on_the_shipped_step(eps):
     c, d = eta / (1 - a), eta * kappa / (1 + a)
     H, b = 2 * c / (1 + math.sqrt(1 + 4 * eps * c)), 2 * d / (1 + math.sqrt(1 + 4 * eps * d))
     weight = torch.zeros(1, 2, dtype=torch.float64, requires_grad=True)
-    opt = EngineOptimizer([{"betas": (beta1, beta2), "params": [weight], "lr": eta, "weight_decay": (1 - a) / eta,
+    opt = EngineOptimizer([{"optimizer": ADAM, "betas": (beta1, beta2), "params": [weight], "lr": eta, "weight_decay": (1 - a) / eta,
                             "direction": "adam", "eps": eps}])
     sign = lambda t: (-1.0) ** t
     point = lambda t: torch.tensor([[H, sign(t) * b]], dtype=torch.float64)
@@ -345,7 +349,21 @@ def test_init_reading_holds_the_init_radius(opt):
         if r.lr is None or r.weight_decay is None:
             continue
         radius = p.sigma if p.sigma is not None else p.mu
-        assert r.weight_decay == (p.mu - radius) * 2 - r.lr, name
+        assert r.weight_decay == (p.mu - radius).min(ONE) * 2 - r.lr, name
+
+
+@pytest.mark.parametrize("opt", [SGD, MUON], ids=lambda o: o.name)
+def test_init_reading_never_holds_a_radius_below_the_step(opt):
+    """No decay holds a radius below its step (claim `weight_decay_equilibrium` (a): r*^2 >= eta^2 U^2), so lr wd
+    never grows where a group steps above its init (a MoE's under SGD and Muon), which the init radius would make
+    grow."""
+    d, rules = _rules(opt, moe_block(), decay_radius="init")
+    grown = [name for name, p in d.params.items() if p.sigma is not None and p.mu is not None
+             and not (p.mu - p.sigma).le(ONE)]
+    assert grown, "no group steps above its init: the case is vacuous"
+    for name, r in rules.items():
+        if r.lr is not None and r.weight_decay is not None:
+            assert (r.lr + r.weight_decay).le(ONE), name
 
 
 def test_hidden_matrix_decays_weaker_under_the_init_reading():
@@ -399,17 +417,18 @@ def test_envelope_weight_decay_is_exact_on_every_ray(skew):
 
 def test_adam_with_positions_envelopes():
     """With a positions-dependent lr = min(n^-1/2, positions^1/2 n^-1) (a sampled envelope), the init reading gives
-    wd = lr - 2 sigma and the update reading -lr, exactly on every ray of the returned rule."""
+    wd = lr - 2 sigma where the step is at most the init (W_q) and -lr where it outgrows it (the unembedding, sigma =
+    n^-1: no decay holds a radius below the step), and the update reading -lr, exactly on every ray."""
     d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
     init = parameterize(d, ADAM, decay_radius="init")
     update = parameterize(d, ADAM)
     pos = Mono.of(positions=F(1, 2))
     assert init["W_q"].weight_decay == mono_min([n * F(1, 2), pos])
-    assert init["unembed"].weight_decay == mono_min([n * F(3, 2), pos + n])       # sigma = n^-1
+    assert init["unembed"].weight_decay == -init["unembed"].lr                   # sigma = n^-1, below the step
     for name in ("W_q", "W_down", "unembed"):
         assert isinstance(init[name].lr, Envelope) and f"mu[{name}]" in d.coupled
         assert update[name].weight_decay == -init[name].lr == mono_max([-t for t in init[name].lr.terms])
-        assert init[name].weight_decay == init[name].lr - 2 * d.params[name].sigma, name
+        assert init[name].weight_decay == (init[name].lr - d.params[name].sigma).min(ONE) * 2 - init[name].lr, name
 
 
 def test_budget_exhaustion_keeps_the_sampled_rule(monkeypatch):
@@ -430,8 +449,7 @@ def test_unknown_radius_is_rejected():
 
 # needs rule integration
 def test_weight_decay_comes_from_the_claim(monkeypatch):
-    patched = WEIGHT_DECAY_EQUILIBRIUM.__class__(**{**WEIGHT_DECAY_EQUILIBRIUM.__dict__,
-                                                   "terms": ((("ratio", F(1)), ("lr", F(-1))),)})
+    patched = dataclasses.replace(WEIGHT_DECAY_EQUILIBRIUM, terms=((("ratio", F(1)), ("lr", F(-1))),))
     patch_claim(monkeypatch, calculus, "WEIGHT_DECAY_EQUILIBRIUM", patched)
     _, rules = _rules(ADAM, decay_radius="init")
     assert rules["W_h1"].weight_decay == n * F(1, 2)          # (mu - sigma) - lr = -1/2 + 1
@@ -516,7 +534,7 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
         torch.manual_seed(1729 + run)
         weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
         betas, kwargs = ((momentum, 0.99), {}) if direction == "adam" else ((0.9, 0.99), {"momentum": momentum})
-        opt = EngineOptimizer([{"betas": betas, "params": [weight], "lr": eta, "eps": DEFAULT_EPS,
+        opt = EngineOptimizer([{"optimizer": Chain(transform_named(direction)), "betas": betas, "params": [weight], "lr": eta, "eps": DEFAULT_EPS,
                                 "weight_decay": wd, "direction": direction, "sphere": False, "out_ndim": 1}], **kwargs)
         radii, steps = [], []
         for t in range(3 * burn):
@@ -620,7 +638,7 @@ def test_decay_coherence_is_not_certified_through_a_spectral_ball_projection():
     plus = torch.tensor([[-math.sqrt(2 / 3)], [1 / math.sqrt(3)]], dtype=torch.float64)
     minus = plus * torch.tensor([[1.0], [-1.0]], dtype=torch.float64)
     weight = plus.clone().requires_grad_(True)
-    opt = EngineOptimizer([{"betas": (0.0, 0.5), "params": [weight], "lr": eta, "weight_decay": (1 - a) / eta,
+    opt = EngineOptimizer([{"optimizer": SGD, "betas": (0.0, 0.5), "params": [weight], "lr": eta, "weight_decay": (1 - a) / eta,
                             "direction": "sgd", "sphere": False, "step": "raw", "constraint": "spectral_ball"}])
     for expected in (minus, plus, minus):
         w = weight.detach().clone().requires_grad_(True)

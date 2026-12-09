@@ -31,11 +31,14 @@ from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.parameterization import Status
+from tensor_engine.primitives.route import Run
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
-from tensor_engine.validate import module_conformance
+from tensor_engine.torch_optim import ENGINE_OBJECT_KEYS
+from tensor_engine.validate import module_conformance, premised_locations
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
 TUNED_ROLES = tuple(role for role in ROLES if role != "other")      # "other" is the null role: no lr fit
@@ -61,10 +64,23 @@ def construct(cfg, *, fast=True, indexer_loss=False):
     )
 
 
+def run_model(cfg):
+    """``cfg``'s model as the trainer builds it (`construct`)."""
+    return construct(cfg, fast=not cfg.dense_moe_benchmark, indexer_loss=cfg.arch == "deepseek")
+
+
+def autocast(device):
+    """The context the trainer runs every forward in: BF16 autocast on CUDA, none elsewhere."""
+    return torch.autocast("cuda", dtype=torch.bfloat16, enabled=torch.device(device).type == "cuda")
+
+
 def initialize(cfg, model):
+    """Initialise ``model`` for ``cfg``'s arm. An engine arm draws and groups as though every premise its locations
+    rest on held (``confirmed``: they gate, setting no value); the trainer reads them on the run's own first forwards
+    and refuses its first step without them (`experiments.release.premises`)."""
     from experiments.nested_init import nest_    # nested_init uses this module's init stds
-    info = {}
     if cfg.arm in {"sp", "mup"}:
+        info = {}
         shapes = ordinary_shapes(cfg)
         with torch.no_grad():
             for name, parameter in model.named_parameters():
@@ -75,23 +91,39 @@ def initialize(cfg, model):
         if cfg.nested_init:
             nest_(cfg, model, info)
         return info
+    with torch.random.fork_rng(devices=[]):
+        every = premised(engine(cfg)[1])
+    return {**_draw(cfg, model, every), "reference_confirmed": every}
+
+
+def premised(derivation) -> frozenset[str]:
+    """The sites every location resting on a premise names (`validate.premised_locations`)."""
+    return frozenset(op.output.name for found in premised_locations(derivation).values() for op in found)
+
+
+def _draw(cfg, model, confirmed):
+    """``model`` initialised (nested where ``cfg`` says) and multiplied for ``cfg``'s target, its rules applied where
+    ``confirmed`` holds their premises (they gate, setting no value: a draw is the same under any); its info."""
+    from experiments.nested_init import nest_
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
     with reference_executors(model):
-        traced.init_(model, rules, scale)
-    info = {
-        "traced": traced,
-        "derivation": derivation,
-        "rules": rules,
-        "stated": [str(item) for item in derivation.stated],
-    }
-    if cfg.nested_init:
-        nest_(cfg, model, info)
-    with reference_executors(model):
-        traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation,
-                                 seq_len=cfg.seq)
+        traced.init_(model, rules, scale, confirmed=confirmed)
+    info = {"traced": traced, "derivation": derivation, "rules": rules,
+            "stated": [str(item) for item in derivation.stated], "confirmed": confirmed}
+    with reference_executors(model):    # the nested plan checks the build against the traced forward
+        if cfg.nested_init:
+            nest_(cfg, model, info)
+        traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation),
+                                 derivation=derivation, seq_len=cfg.seq, confirmed=confirmed)
     return info
+
+
+def param_dtype(cfg, world, device):
+    """The dtype the trainer's forward holds parameters in: BF16 under FSDP's mixed precision on CUDA; None: as
+    stored."""
+    return torch.bfloat16 if world > 1 and cfg.parallel == "fsdp" and torch.device(device).type == "cuda" else None
 
 
 @contextlib.contextmanager
@@ -119,13 +151,15 @@ def make_groups(cfg, model, info):
     with reference_executors(model):
         groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
-                                     reference=tuned_scale(cfg), stock=True, optimizer=ADAM)
+                                     reference=tuned_scale(cfg), stock=True, optimizer=ADAM,
+                                     base_steps=reference_run(cfg), confirmed=info["confirmed"],
+                                     reference_confirmed=info["reference_confirmed"])
     _require_adamw_executes_rules(rules, model, groups)
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)
     info["groups"] = [
-        {key: value for key, value in group.items() if key != "params"}
+        {key: value for key, value in group.items() if key not in ("params", *ENGINE_OBJECT_KEYS)}
         for group in groups
     ]
     return groups
@@ -149,6 +183,7 @@ def _require_adamw_executes_rules(rules, model, groups):
 
 
 def build(cfg, *, fast=True, indexer_loss=False):
+    """``cfg``'s model, groups and info as the trainer builds them before its premise read (`initialize`)."""
     model = construct(cfg, fast=fast, indexer_loss=indexer_loss)
     info = initialize(cfg, model)
     return model, make_groups(cfg, model, info), info
@@ -244,7 +279,19 @@ def tuned_scale(cfg):
     return {axis: cfg.reference[SCALE_FIELDS[axis]] for axis in target_scale(cfg)}
 
 
+EXECUTED = math.floor       # the trainer runs whole batches: floor(D / B) optimizer steps (`train.main`)
+
+
+def reference_run(cfg) -> Run:
+    """The reference run as the trainer executes it: `EXECUTED` of its D / B."""
+    return Run(Fraction(cfg.reference["tokens"], cfg.reference["batch_seqs"] * cfg.seq), EXECUTED)
+
+
+HELD = ("depth", "experts")     # sizes a config holds where the trace takes no such axis
+
+
 def _engine_key(cfg):
+    """What ``cfg``'s engine arm is derived from: a traced axis's size is the build's, not the config's."""
     return (
         cfg.arch,
         tuple(sorted(cfg.dims.items())),
@@ -252,11 +299,10 @@ def _engine_key(cfg):
         cfg.seq,
         cfg.head_dim,
         cfg.qk_norm,
-        cfg.experts,
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
         cfg.mixers,
-        None if "depth" in cfg.trace_axes else cfg.depth,
+        tuple((axis, getattr(cfg, axis)) for axis in HELD if axis not in cfg.trace_axes),
         cfg.reference.get("trace_seqs", TRACE_BATCH),
     )
 
@@ -283,16 +329,18 @@ TRACE_BATCH = 8    # the traced sequences of every stage but coord, whose refere
 
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them. The
-    builder takes the traced axes as keywords; an untraced depth is the config's."""
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, _, _, mixers, depth, sequences = key
-    held = {} if depth is None else {"depth": depth}
+    builder takes the traced axes as keywords; an untraced one's size is the config's (`HELD`)."""
+    arch, dims_items, vocab, seq, head_dim, qk_norm, _, _, mixers, held, sequences = key
+    held = dict(held)
     example = lambda model: (torch.randint(0, vocab, (sequences, seq)),)
     if arch == "llama":
+        if experts := held.pop("experts", 0):
+            raise EngineRefusal(f"a Llama build holds no experts, not {experts}")
         builder = lambda **sizes: Llama(**held, **sizes, vocab=vocab, seq=seq, head_dim=head_dim, qk_norm=qk_norm,
                                         mixers=mixers)
     else:
         dims = Dims(**dict(dims_items))
-        builder = lambda **sizes: DeepSeekV41(**{"experts": experts, **held, **sizes}, vocab=vocab, dims=dims,
+        builder = lambda **sizes: DeepSeekV41(**held, **sizes, vocab=vocab, dims=dims,
                                               sparse_moe=False)
     return builder, example
 
@@ -393,8 +441,7 @@ class EngineRefusal(RuntimeError):
 @lru_cache(maxsize=None)
 def _cached_engine(key):
     builder, example = _builders(key)
-    axes = dict(key[7])
-    batch, tokens = key[8]
+    axes, (batch, tokens) = dict(key[6]), key[7]     # `_engine_key`'s trace axes and reference
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
@@ -450,6 +497,13 @@ def _fast_switch(module):
     if isinstance(module, DeltaMixer):
         return "fast", module.wo.out_features, 2 * SCAN_CHUNK
     return None
+
+
+def executors(model) -> list[str]:
+    """The modules of ``model`` running a training executor in place of the traced path (`assert_fast_matches_reference`
+    checks it matches)."""
+    return [name for name, module in model.named_modules()
+            if (switch := _fast_switch(module)) is not None and getattr(module, switch[0])]
 
 
 def assert_fast_matches_reference(model):

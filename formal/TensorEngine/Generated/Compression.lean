@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Compression.lean. -/
 import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Ops
 open MeasureTheory
 open ProbabilityTheory
 
@@ -68,6 +69,12 @@ def convex_mean_plus_noise_scaling : Prop :=
     (N ^ μ) ^ 2 + (N ^ σ) ^ 2 / N ^ k
       = (N ^ ((1 : ℝ) * μ)) ^ 2 + (N ^ ((1 : ℝ) * σ + ((-1 : ℝ) / 2) * k)) ^ 2
 
+/-- Gibbs: for softmax weights w = softmax(z) over n slots, S = sum_j w_j z_j >= z_k - log n for every slot k (Jensen for exp: exp(sum_j w_j (z_k - z_j)) <= sum_j w_j exp(z_k - z_j) <= n); the pool's lower base value reads it as E S_+ >= E (z_k - log n)_+.
+    Used by: the pool primitive's base value (`Pool.base_value`): a lower bound on its output's RMS at init. -/
+def pooled_base_lower_identity : Prop :=
+  ∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n),
+    z k - Real.log n ≤ ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * z j
+
 /-- A softmax over n keys with a learned sink logit b in the denominator, p_k = exp(s_k) / (sum_j exp(s_j) + exp(b)), p_sink = exp(b) / (sum_j exp(s_j) + exp(b)): the key weights sum to 1 - p_sink with p_sink in (0, 1] (so an attention output sum_k p_k v_k is at most (1 - p_sink) max |v_k|: it can shrink to 0); the derivative of p_k in b is -p_k p_sink; the derivative in the scores is p_k (v_k - sum_j p_j v_j) for the weighted sum of any v (the block softmax derivative over the n keys and the sink slot, whose weight is discarded); at constant scores and b equal to them every weight is 1/(n + 1); scores and sink within a range 2M of each other give every key weight in [e^{-2M}/(n+1), e^{2M}/(n+1)]. Exponent reading with n = N^keys and a bounded sink logit: each weight (and p_sink) is N^-keys (spread attention; a dominant sink, p_sink -> 1, is the regime the rule does not cover).
     Used by: the sink_softmax primitive: forward (each key weight ~ 1/keys), the weights' change from the sink logit (-p_k p_sink db) and the sink's parameter gradient (-p_sink times a weighted mean).
     Read by (generated): primitives.sink_softmax.SinkSoftmax.rule_set.forward, primitives.sink_softmax.SinkSoftmax.rule_set.delta, primitives.sink_softmax.SinkSoftmax.rule_set.param_activation. -/
@@ -112,6 +119,40 @@ def keymask_restriction_identity : Prop :=
 def keymask_restriction_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     N ^ ξ = N ^ ((1 : ℝ) * ξ)
+
+/-- S = Ops.contract factor a a, a = Ops.linear m W x (a lookup: x one-hot ids), per pair q != k, given x (earlier maps make x). (1) E[W_ci W_c'j] = sigma^2 delta_cc' delta_ij: E[S_qk] = factor d m^2 sigma^2 <x_q, x_k> and, S_qk in L2, E[S_qk^2] |x_q|^2 |x_k|^2 >= E[S_qq] E[S_kk] <x_q, x_k>^2: the RMS is at least the diagonals' geometric mean times |C_qk|, C the normalised Gram. A lookup with i.i.d. entries, E W^2 = sigma^2: (2) distinct ids, mean 0: E[S_tt] = factor m^2 d sigma^2, E[S_qk^2] = E[S_qq] E[S_kk] / d; (3) one id, E W^4 = mu4: E[S_qk^2] = factor^2 m^4 (d mu4 + d (d - 1) sigma^4) = factor^2 m^4 d^2 sigma^4 (1 + (kappa - 1) / d), kappa = mu4 / sigma^4. Stated, not proved (provenance.GRAM_ACROSS_POSITIONS): the pair-averaged P the engine reads, Theta(1) for a dense input's Gram, Theta(pi + 1/d) for ids colliding with chance pi. Upper side: Cauchy-Schwarz (contract_self_diagonal). Exponent reading x + overlap (`overlap.gram`), a lower bound, exact for a lookup; the Lean scaling is only N^x N^o = N^(x + o).
+    Used by: the keymask forward (and `keymask.keeps_input_scale`) where it alone hides every query's own position from a self-contraction (`keymask.hidden_diagonal`): the visible scores sit P^1/2 below the diagonal (claims.CONTRACT_SELF_DIAGONAL).
+    Read by (generated): primitives.keymask.Keymask.rule_set.forward. -/
+def keymask_hidden_diagonal_identity : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (T n d : ℕ) (factor m σ : ℝ) (x : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ),
+      (∀ c c' i j, Integrable (fun ω => W c i ω * W c' j ω)) →
+      (∀ c c' i j, ∫ ω, W c i ω * W c' j ω = if c = c' ∧ i = j then σ ^ 2 else 0) →
+      ∀ q k : Fin T,
+        ∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k = factor * ((d : ℝ) * (m ^ 2 * σ ^ 2 * ∑ i, x q i * x k i)) ∧
+        (MemLp (fun ω => Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) 2 →
+          (∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q q) * (∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) k k) * (∑ i, x q i * x k i) ^ 2
+            ≤ (∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2) * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2))) ∧
+    (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (T n d : ℕ) (factor m σ : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
+      iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 2) →
+      (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
+      ∀ q k : Fin T, ids q ≠ ids k →
+        let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
+        (∀ t, ∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
+          ∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (T n d : ℕ) (factor m σ μ4 : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
+      iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 4) →
+      (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) → (∀ c i, ∫ ω, W c i ω ^ 4 = μ4) →
+      ∀ q k : Fin T, ids q = ids k →
+        let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
+        ∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * μ4 + (d : ℝ) * ((d : ℝ) - 1) * σ ^ 4)
+
+/-- Exponent reading of `keymask_hidden_diagonal_identity` (coefficients generated from the engine). -/
+def keymask_hidden_diagonal_scaling : Prop :=
+  ∀ (N ξ o : ℝ), 0 < N →
+    N ^ ξ * N ^ o = N ^ ((1 : ℝ) * ξ + (1 : ℝ) * o)
 
 /-- A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + 1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / r) > i, the entries of complete earlier blocks) shows query t < T exactly floor(t / r) entries: between 0 and T / r, about T / (2 r) for a typical query. Exponent reading with T = N^seq, r = N^ratio: seq - ratio (the window's count is its own size).
     Used by: the keymask primitive's builder: the number of keys a query sees, which the downstream softmax / attend rules read (block causality: T / r, i.e. seq - ratio in exponents).

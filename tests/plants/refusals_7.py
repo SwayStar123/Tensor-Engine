@@ -113,6 +113,14 @@ def _recorder(kind: str = "residual") -> _ModuleRecorder:
     return recorder
 
 
+def _unread_stream() -> _ModuleRecorder:
+    """A recorder whose first block's stream input the observed forward left unread."""
+    recorder = _recorder()
+    node = recorder.stream_inputs[("blocks", recorder.blocks["blocks"][0])]
+    recorder.unread[node] = f"{node}: planted unread"
+    return recorder
+
+
 def _at(recorder, node: str):
     return recorder.positions[node]
 
@@ -252,8 +260,9 @@ VALIDATE = {
     "tensor_engine.validate:UserModule._nodes": Plant(lambda: _nodes_of("output", ROLES), lambda: _nodes_of("x", ROLES),
                                                       raises=ValueError),
     "tensor_engine.validate:_ModuleRecorder.run_node": Plant(lambda: _recorder("int"), _recorder, raises=U),
-    "tensor_engine.validate:_ModuleRecorder.stream_nodes": Plant(lambda: _recorder("plain").stream_nodes("blocks"),
-                                                                 lambda: _recorder().stream_nodes("blocks"), raises=U),
+    "tensor_engine.validate:_ModuleRecorder.stream_nodes": (
+        Plant(lambda: _recorder("plain").stream_nodes("blocks"), lambda: _recorder().stream_nodes("blocks"), raises=U),
+        Plant(lambda: _unread_stream().stream_nodes("blocks"), lambda: _recorder().stream_nodes("blocks"), raises=U)),
     "tensor_engine.validate:_classes": Plant(
         lambda: V._classes(SimpleNamespace(loss_inputs=(_tensor(2),)), None),
         lambda: V._classes(M.mlp(), Shape(MLP_BASE, {}, {})), raises=U),
@@ -540,7 +549,8 @@ def _shrunk_coverage(shrunk: bool):
 ABOVE = {"holds": "above", "kind": "sum"}
 CROSSOVER = {
     "tensor_engine.crossover:Crossover.__post_init__": guards(lambda kw: _crossover(**kw), ({},), [
-        ({"holds": "sideways"},), ({"regime": "bogus"},), ({"kind": "sum"},), ({"span": (0.0, 1.0)},)]),
+        ({"holds": "sideways"},), ({"regime": "bogus"},), ({"kind": "sum"},), ({"span": (0.0, 1.0)},),
+        ({"held": (("depth", 2.0),)},)]),
     "tensor_engine.crossover:Crossover.applies": guards(lambda step: _crossover().applies(step), (1,), [(0,)]),
     "tensor_engine.crossover:Crossover.min_ratio": guards(
         lambda leading: _crossover(**ABOVE, leading=Fraction(leading), dropped=Fraction(0)).min_ratio(0.1), (1,),
@@ -579,6 +589,16 @@ def _geometry(*uses):
 
 
 VOCAB = Mono.of(vocab=1)
+
+
+def _step_uses(step_batch: Fraction):
+    g = Graph()
+    d = g.dim("d", width=1, base_size=2)
+    g.linear(g.input("x", d, encoding="dense"), d, "W", base_uses=3)
+    g.step_batch = step_batch
+    return PG.step_uses(g.ops[0], g)
+
+
 PARAM_GEOMETRY = {
     "tensor_engine.param_geometry:ParamGeometry._lookup_rows": guards(
         lambda uses: PG.ParamGeometry(VOCAB, ONE, lookup_only=True, uses=uses)._lookup_rows, (VOCAB,), [(SEQ,)],
@@ -592,6 +612,7 @@ PARAM_GEOMETRY = {
                                                         [(3, Fraction(1, 2), "w")], DerivationError),
     "tensor_engine.param_geometry:slice_bounds": guards(PG.slice_bounds, ((Fraction(1, 3), Fraction(2, 3)), 6),
                                                         [((Fraction(1, 3), Fraction(2, 3)), 4)]),
+    "tensor_engine.param_geometry:step_uses": guards(_step_uses, (Fraction(2),), [(Fraction(1, 2),)], DerivationError),
     "tensor_engine.param_geometry:spectral_factor": guards(
         lambda kind: PG.spectral_factor(_spectral(kind), 0, (4, 4)), ("spectral",), [(None,)], DerivationError),
     "tensor_engine.param_geometry:summed": guards(lambda *counts: PG.summed("uses", counts), ((WIDE, 1), (ONE, 1)),

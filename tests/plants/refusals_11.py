@@ -34,6 +34,7 @@ from tensor_engine.primitives import PRIMITIVES, install, traced_functions
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.unfold import _require_layouts
 from tensor_engine.rules import _PureForwardContext
+from tensor_engine.sde import BaseHyperparameters
 from tensor_engine.step_constants import Stat
 from tensor_engine.symbolic_betas import _divide
 from tensor_engine.torch_model import MissingBaseDepth, Shape
@@ -80,8 +81,9 @@ N, H1, H2 = Mono.of(n=1), Mono.of(h1=1), Mono.of(h2=1)
 
 
 def _ray(lies: bool):
-    """`_positive_ray` of n, uncached; ``lies``: every row's value on a ray read as 0, its LP's answer contradicted."""
-    with mock.patch.object(Mono, "at", lambda self, ray: Fraction(0)) if lies else contextlib.nullcontext():
+    """`_positive_ray` of n, uncached; ``lies``: every row read as not positive on its LP's ray, the answer
+    contradicted."""
+    with mock.patch.object(exponents, "_positive_on", lambda rows, ray: False) if lies else contextlib.nullcontext():
         return exponents._positive_ray.__wrapped__((N,))
 
 
@@ -177,15 +179,14 @@ def _arrangement() -> fixpoint._Cells:
 
 
 def _cell_ray(empty: bool, outside: bool):
-    """The first cell's ray; ``empty``: of signs no point has (a < b and a > 2b), ``outside``: the exact points
-    both roundings return lie off the cell."""
+    """The first cell's ray; ``empty``: of signs no point has (a < b and a > 2b), ``outside``: the LP's point lies
+    off the cell."""
     cells = _arrangement()
     if empty:
         cells.signs[0] = (-1, 1)
     with contextlib.ExitStack() as stack:
-        for name in ("rational_point", "vertex"):
-            if outside:
-                stack.enter_context(mock.patch.object(fixpoint, name, lambda *_: [Fraction(2)] * 3))
+        if outside:
+            stack.enter_context(mock.patch.object(fixpoint._Margin, "add", lambda *_: ((Fraction(2), Fraction(-1)), [])))
         return cells.ray(0)
 
 
@@ -465,11 +466,12 @@ REST = {
         Plant(lambda: _held_buffer(True), lambda: _held_buffer(False), raises=liveness.Unexecuted),),
     "tensor_engine.nondegeneracy:witnesses": guards(_witnesses, (), [(lambda *args: {},)], RuntimeError),
     "tensor_engine.parameterization:_rendered": guards(
-        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None: _rendered(
-            _adam_mlp(), optimizer, MultiplierFree(), training, radius, run), (ADAM,), [
+        lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None, base=None: _rendered(
+            _adam_mlp(), optimizer, MultiplierFree(), training, radius, run, base), (ADAM,), [
             (Chain(Elementwise(), "adam with coupled l2", gradient_coupled_l2=True),),
             (ADAM, DecayRadius.INIT, DecayRun(1e-2, 0.1, 40)),
-            (ADAM, DecayRadius.UPDATE, DecayRun(1e-2, 0.1, 40), ranged(Mono.of(tokens="-1/2")))]),
+            (ADAM, DecayRadius.UPDATE, DecayRun(1e-2, 0.1, 40), ranged(Mono.of(tokens="-1/2"))),
+            (ADAM, DecayRadius.UPDATE, None, None, BaseHyperparameters((0.9, 0.999), 1e-8))]),
 }
 
 

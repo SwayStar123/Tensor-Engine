@@ -4,13 +4,13 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, derive_for
+from tensor_engine import ADAM, CROSS_ENTROPY, Assumptions, Graph, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.solve import evaluate_resolved
+from tensor_engine.solve import evaluate_resolved, resolve_assumptions, unattained_paths
 
 
 @pytest.mark.parametrize("act, how, weak", [("gelu_tanh", "upper_only", {"W_in", "W_h1"}),
@@ -61,3 +61,43 @@ def test_an_independence_reading_needs_every_other_cut_of_its_reader_counted(act
         assert found[("grad", "B")].side == UPPER
     else:
         assert ("grad", "B") not in found
+
+
+@pytest.mark.parametrize("reader", ["stop_gradient", "act_then_stop_gradient"])
+def test_a_reader_sending_no_gradient_leaves_the_independence_reading_two_sided(reader):
+    """B's two-sided independence reading (above) is unchanged by a reader that sends B no gradient: one cutting its
+    input (a stop_gradient, `backward_cuts`) or one whose output gets none (`onset.gradient_reach`)."""
+    g = conformance_graph()
+    b = g.tensors["B"]
+    read = (g.act(g.stop_gradient(b, "sg_B"), "tanh", name="read_B") if reader == "stop_gradient"
+            else g.stop_gradient(g.act(b, "tanh", name="read_B"), "sg_B"))
+    g.loss(g.linear(read, g.dim("extra"), "W_extra"))
+    assert ("grad", "B") not in _init_width(g)
+
+
+def _readout(zero_init: bool) -> Graph:
+    """An MLP whose readout may be zero at init, beside a parameter no loss reads."""
+    g = Graph()
+    d_in, width = g.dim("in"), g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", d_in), width, "W_in"), "relu", name="h")
+    g.linear(g.input("x_dead", d_in), width, "W_dead")
+    g.loss(g.linear(h, g.dim("out"), "W_out", zero_init=zero_init), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("zero_init", [False, True])
+def test_unattained_paths_skip_what_no_gradient_reaches(zero_init):
+    """`unattained_paths` reads only what a gradient reaches (`onset.gradient_reach`): never the unreached W_dead or its
+    input. Upstream of a zero-init readout the gradient arrives once the readout grows: there it is a live bound, so
+    W_in keeps its lr and eps."""
+    g = _readout(zero_init)
+    d = derive_for(g, ADAM)
+    # on the whole graph, its assumptions resolved there (`d`'s are its stepped graph's, W_dead pruned)
+    paths = unattained_paths(g, resolve_assumptions(g, Assumptions()), {"W_out"} if zero_init else set())
+    weak = {"W_in"} if zero_init else set()
+    assert paths.weak == paths.unwitnessed == weak
+    assert {t.name for t in paths.tensors} == {t.name for t in paths.unreached} == ({"x", "h", "W_in"} if zero_init
+                                                                                    else set())
+    assert d.unattained_grads == (frozenset(weak), frozenset({t.name for t in paths.tensors}))
+    rule = parameterize(d, ADAM)["W_in"]
+    assert d.params["W_in"].mu is not None and rule.lr is not None and rule.eps is not None

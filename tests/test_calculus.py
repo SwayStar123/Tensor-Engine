@@ -264,6 +264,7 @@ def test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups(chain
     transform = transform_named(chain.transform.name)
     for g in gb:
         name = g["name"].rsplit("__", 1)[0]
+        g["optimizer"] = Chain(transform)
         g["transform"] = transform if g["params"][0].dim() > 1 else transform.vectors()
         g["out_ndim"] = len(graph.params[name].out_dims)
         g.setdefault("eps", 1e-8)
@@ -452,8 +453,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         return tuple(s for s in d.stated if s not in primitive | capture | crossover and s.name not in desiderata
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
-    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
-                                ATTAINED_STEP_MAGNITUDE)
+    # Muon's scale-free capture does not imply attainment: its matrices state it too (`attained_damping_floor`)
+    assert transforms(MUON) == (*orthogonal, ATTAINED_STEP_MAGNITUDE, POST_FILTER_NORMALISATION_MEMORY,
+                                CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
     # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one; its normalised step's
     # lr reads the full rank, which the mlp's undeclared counts leave stated
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
@@ -514,9 +516,9 @@ def test_optimizer_state_dicts_load_with_weights_only():
     for (name, p), q in zip(a.params.items(), b.params.values()):
         assert torch.equal(p, q), name
     w = torch.nn.Parameter(torch.randn(4, 3))
-    by_transform = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1,
+    by_transform = EngineOptimizer([{"optimizer": MUON, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1,
                                      "transform": transform_named("muon")}])
-    legacy = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "direction": "muon"}])
+    legacy = EngineOptimizer([{"optimizer": MUON, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "direction": "muon"}])
     for opt in (by_transform, legacy):
         torch.load(io.BytesIO(_saved(opt.state_dict())), weights_only=True)
 
@@ -530,17 +532,17 @@ def test_engine_optimizer_group_checks():
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
     with pytest.raises(ValueError, match="contradicts"):
-        EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(),
+        EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(),
                           "direction": "adam"}])
     with pytest.raises(ValueError, match="kind"):
-        EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "kind": "muon"}])
+        EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "kind": "muon"}])
     with pytest.raises(ValueError, match="names no transform.*transform=.*direction="):
-        EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "name": "layer1"}])
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "direction": "adam"}])
+        EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "name": "layer1"}])
+    opt = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "direction": "adam"}])
     assert opt.param_groups[0]["transform"] == Elementwise()
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
+    opt = EngineOptimizer([{"optimizer": MUON, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}],
+    opt = EngineOptimizer([{"optimizer": Chain(Orthogonal(momentum=0.8)), "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}],
                           momentum=None)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.8)
 
@@ -550,9 +552,9 @@ def test_engine_optimizer_default_keeps_the_transforms_own_momentum():
 
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}])
+    opt = EngineOptimizer([{"optimizer": Chain(Orthogonal(momentum=0.9)), "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}])
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.9)
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}],
+    opt = EngineOptimizer([{"optimizer": Chain(Orthogonal(momentum=0.9)), "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}],
                           momentum=0.5)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
 
@@ -566,9 +568,9 @@ def test_engine_optimizer_rejects_sparse_gradient_atomically_with_parameter_name
     parameter = torch.nn.Parameter(torch.randn(7, 4))
     output = dense.sum() + torch.nn.functional.embedding(torch.tensor([1, 2, 1]), parameter, sparse=True).sum()
     output.backward()
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [dense], "name": "dense", "lr": 0.1,
+    optimizer = EngineOptimizer([{"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [dense], "name": "dense", "lr": 0.1,
                                   "direction": "adam"},
-                                 {"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [parameter], "name": "embedding.weight", "lr": 0.1,
+                                 {"optimizer": ADAM, "betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [parameter], "name": "embedding.weight", "lr": 0.1,
                                   "direction": "adam"}])
     dense_before = dense.detach().clone()
     sparse_before = parameter.detach().clone()
@@ -676,7 +678,7 @@ def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
             pytest.fail(f"{name}: unexpected Muon transform {transform}")
 
 def test_manifold_names_are_str_enums():
-    from tensor_engine import Manifold, ManifoldPer, ManifoldStep
+    from tensor_engine.calculus import Manifold, ManifoldPer, ManifoldStep
 
     manifold = Manifold("row", "raw")
     assert manifold.per is ManifoldPer.ROW

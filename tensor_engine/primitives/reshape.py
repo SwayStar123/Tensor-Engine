@@ -12,7 +12,7 @@ import numpy as np
 from .. import coordinates, lineage, rulelang
 from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
-from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
+from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
@@ -21,7 +21,7 @@ from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
+                   Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -78,8 +78,8 @@ def _linked(op, before: tuple, after: tuple, pairs) -> list[list]:
     left, right = spans(before), spans(after)
     for p, q in pairs:
         if len(left[p]) != len(right[q]):
-            raise DerivationError(f"{op.output.name}: executed axis {p} of {before} becomes axis {q} of {after}, "
-                                  "packed on one side only")
+            raise UnlinkedAxes(f"{op.output.name}: executed axis {p} of {before} becomes axis {q} of {after}, "
+                               "packed on one side only")
     pairs = [(i, j) for p, q in pairs for i, j in zip(left[p], right[q])]
     before, after = expanded(before), expanded(after)
     x_at = _features(op.inputs[0], before)
@@ -87,8 +87,8 @@ def _linked(op, before: tuple, after: tuple, pairs) -> list[list]:
     links = []
     for p, q in pairs:
         if (p in x_at) != (q in y_at) or (p in x_at and before[p] != after[q]):
-            raise DerivationError(f"{op.output.name}: executed axis {p} ({before[p]}) becomes {q} ({after[q]}), "
-                                  "which the layouts do not record as one feature")
+            raise UnlinkedAxes(f"{op.output.name}: executed axis {p} ({before[p]}) becomes {q} ({after[q]}), "
+                               "which the layouts do not record as one feature")
         if p in x_at:
             links.append([("out", y_at[q]), ("in", 0, x_at[p])])
     return links
@@ -98,8 +98,14 @@ def _features(t, layout: tuple) -> dict[int, int]:
     """Executed axis -> feature axis of ``t``: the layout's feature entries are its dims in order (else refused)."""
     at = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if tuple(layout[i] for i in at) != t.dims:
-        raise DerivationError(f"{t.name}: layout {layout} does not hold its dims {t.dims} in order")
+        raise UnlinkedAxes(f"{t.name}: layout {layout} does not hold its dims {t.dims} in order")
     return {i: k for k, i in enumerate(at)}
+
+
+def _selected(op) -> tuple:
+    """A position selection's (axis, index); (None, None) for none, or a slice of every axis."""
+    selected = op.attrs.get("position_index")
+    return selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
 
 
 def _keeps_positions(op) -> bool:
@@ -143,11 +149,14 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
 
+    def odd_slots(self, op):
+        return (0,)                         # moves, selects or pads entries: -x maps to minus the same map
+
     def base_value(self, op, bases, graph):
         """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
         if bases[0] is None or {"select", "slice", "position_index", "physical_index"} & set(op.attrs):
             return None
-        return bases[0]._replace(centred=frozenset())
+        return bases[0]._replace(centred=frozenset(), mean_over=frozenset())      # a regroup may merge a copy axis
 
     def vanishing_order(self, op, orders, n):
         """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
@@ -169,7 +178,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major, a selected axis changed
             layout = x.physical_layout
             if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
-                raise DerivationError(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
+                raise UnlinkedAxes(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             selected = set(op.attrs.get("select") or ())
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
@@ -177,13 +186,13 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return self._executed_links(op, tuple(x.physical_layout))
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):      # which of two same dims is which is the layout's alone
-            raise DerivationError(f"{why}cannot tell its repeated dims apart")
+            raise UnlinkedAxes(f"{why}cannot tell its repeated dims apart")
         try:
             links = self._executed_links(op, ("batch", "position", *x.dims))
-        except DerivationError as error:
-            raise DerivationError(f"{why}contradicts it ({error})") from error
+        except UnlinkedAxes as error:
+            raise UnlinkedAxes(f"{why}contradicts it ({error})") from error
         if {s[2] for group in links for s in group if s[0] == "in"} != set(range(len(x.dims))):
-            raise DerivationError(f"{why}would not keep every feature (a conv's output, e.g., is not canonical)")
+            raise UnlinkedAxes(f"{why}would not keep every feature (a conv's output, e.g., is not canonical)")
         return links
 
     def _executed_links(self, op, before: tuple) -> list[list]:
@@ -192,7 +201,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if "order" in op.attrs:
             order = op.attrs["order"]
             if len(order) != len(before):
-                raise DerivationError(f"{y.name}: order {order} does not permute {before}")
+                raise UnlinkedAxes(f"{y.name}: order {order} does not permute {before}")
             after = tuple(before[i] for i in order)
             return _linked(op, before, after, [(order[m], m) for m in range(len(after))])
         if "physical_shape" in op.attrs:       # the output's executed layout: its feature entries are its axes
@@ -207,14 +216,26 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
+    def pairwise_key_inputs(self, op):
+        # of scores laid out (batch, queries, keys, ...), a selection along the queries (axis 1) or a slice of the
+        # keys (axis 2) keeps the key axis (`key_axis`)
+        axis, index = _selected(op)
+        return (0,) if axis == 1 or axis == 2 and not isinstance(index, Integral) else super().key_inputs(op)
+
+    def key_inputs(self, op):
+        return self.pairwise_key_inputs(op) if laid_out_pairwise(op.inputs[0]) else super().key_inputs(op)
+
+    def key_consumed(self, op):
+        axis, index = _selected(op)      # one key picked of scores laid out (batch, queries, keys, ...)
+        return (0,) if axis == 2 and isinstance(index, Integral) and laid_out_pairwise(op.inputs[0]) else ()
+
     def index_map(self, op):
         # a selection on the position axis (1): an integer removes the axis, a slice keeps the positions it picks; on
         # another lead axis, an unbind or an axis order over a known layout (its slot axes stay the input's slot axes):
         # each output slot holds entries of one input slot; any other regroup keeps every entry somewhere; a feature
         # select reads each selected dim's kept fraction
         attrs, x = op.attrs, op.inputs[0]
-        selected = attrs.get("position_index")      # (axis, index), or a slice of every axis
-        axis, index = selected if isinstance(selected, tuple) and len(selected) == 2 else (None, None)
+        axis, index = _selected(op)
         ordered = "order" in attrs and x.physical_layout is not None and len(attrs["order"]) == len(x.physical_layout)
         if axis == 1:       # an integer picks one, a slice keeps the positions it picks, a list gathers
             relation = Map(("pick", index) if isinstance(index, Integral) else ("slice", index)
@@ -223,7 +244,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             relation = Map()
         elif isinstance(axis, int) and axis >= 2:
             relation = Map(keys="gather")
-        elif selected is not None:
+        elif "position_index" in attrs:
             relation = Map("gather", "gather")
         elif "physical_index" in attrs or ordered:      # a feature unbind, an axis order
             relation = Map("regroup", "gather")
@@ -386,7 +407,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             if "physical_shape" in op.attrs:
                 _features(x, x.physical_layout)
                 _features(y, op.attrs["physical_shape"])
-        except DerivationError:
+        except UnlinkedAxes:
             return None                     # an executed layout the links cannot read: no exact map
         pairs = row_major_kept(x.dims, y.dims)
         lead = next((k for k, pair in enumerate(pairs) if pair != (k, k)), len(pairs))
@@ -423,7 +444,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         moved = {}
         try:
             links = self.axis_links(op) if before is None else self._executed_links(op, before)
-        except DerivationError:
+        except UnlinkedAxes:
             return None                     # an executed layout the links cannot read (`axis_links`'s reason)
         for group in links:
             outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))

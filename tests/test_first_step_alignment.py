@@ -160,7 +160,8 @@ def _wide_input():
 def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
     """Executed along width (16 to 64) on rows spanning the fan. At 4 rows per step the own rows are two-sided, stating
     the alignment; at 256 the overlaps lead (nu ~ 16 / ratio) and sqrt(1 + nu) moves the action beyond the allowance
-    along width: undetermined, naming it. The update rows are read either way."""
+    along width: undetermined, naming it, and failing `gate` as a refuted premise (`Check.refuted`), not unresolved. The
+    update rows are read either way."""
     checks = {(c.quantity, c.name): c for c in conformance(_wide_input(), optimizer, "width", (1, 2, 4),
                                                            {"d": 16, "out": 16}, batch=batch, seq=1, seeds=8,
                                                            gradient_scale="init")}
@@ -169,7 +170,9 @@ def test_a_refuted_first_step_leaves_the_own_row_undetermined(optimizer, batch):
         if batch == 4:
             assert own.undetermined is None and FIRST_STEP_ALIGNMENT in own.stated and math.isfinite(own.engine)
         else:
-            assert f"`{FIRST_STEP_ALIGNMENT.name}`, refuted" in own.undetermined
+            assert f"`{FIRST_STEP_ALIGNMENT.name}`, refuted" in own.undetermined and own.refuted
+            assert validate.gate([own], validate.SMALL_SIZES) == ([str(own)], [])
+            assert validate.fired([own], validate.SMALL_SIZES) == [str(own)]
         assert checks["update", name].undetermined is None
 
 

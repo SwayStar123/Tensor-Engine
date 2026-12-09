@@ -45,6 +45,7 @@ from tensor_engine.primitives.bias import Bias
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
+from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.torch_bridge import _stored_update_config
@@ -863,6 +864,8 @@ PRIMITIVE = {
         *guards(_spatial_run, ((("pad", (("add", -1, 0), 0), 0.0)), True), [(("pad", (("add", -5, 0), 0), 0.0),
                                                                               True)], UnsupportedMeasurementError),
         *guards(_spatial_run, (("pad", (1, 1), 0.0),), [(("twist",),)])),
+    "tensor_engine.primitives.spatial_transform:_moved_axes": guards(_moved_axes, (("roll", (1,), (1,)), 2),
+                                                                      [(("twist",), 2)]),
     "tensor_engine.primitives.bias:Bias.bias": _keyed(lambda **how: _bias(**how), [
         {"param_slice": (Fraction(0), Fraction(1, 2))},
         {"param_slice": (Fraction(1, 2), Fraction(0)), "param_dims": (Dim("e", Mono(), 8),)}]),

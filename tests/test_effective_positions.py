@@ -493,3 +493,38 @@ def test_the_ceilings_tail_sum_over_many_chunks_bounds_the_drawn_maximum():
     top = ep.ceiling(1, 4096, list(p)).bracket[1] * 4096
     drawn = np.random.default_rng(5).multinomial(4096, p, size=200_000).max(1)
     assert top >= drawn.mean() - 4 * drawn.std() / math.sqrt(drawn.size) and top >= 4096 * p.max() * (1 - 1e-12)
+
+
+@pytest.mark.parametrize("positions, top, members", [(1, 1, 4), (3, 1, 4), (16, 2, 8), (128, 2, 4), (7, 3, 3)])
+def test_a_routed_p_eff_is_the_mean_inverse_use_count(positions, top, members):
+    """`routed`'s 1/P_eff is E[1 / M] over M = 1 + Binomial(positions - 1, top / members) (the uses a tested use's member
+    sums, `BALANCED_EXPOSURE`), summed exactly (a dense read at q = 1: 1 / positions); tokens per member, positions q, is
+    P_eff times 1 - (1 - q)^positions; its premises are stated."""
+    from math import comb
+    from tensor_engine.effective_positions import routed
+    q, n = top / members, positions - 1
+    mean_inverse = sum(comb(n, x) * q ** x * (1 - q) ** (n - x) / (1 + x) for x in range(n + 1))
+    found = routed(positions, top / members)
+    assert found.inverse == pytest.approx(mean_inverse, rel=1e-12)
+    assert positions * q == pytest.approx((1 - (1 - q) ** positions) / found.inverse, rel=1e-12)
+    from tensor_engine.assumptions import BALANCED_EXPOSURE
+    from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, UNCORRELATED_INPUTS
+    assert {UNCORRELATED_INPUTS, INDEPENDENT_COTANGENTS} <= set(found.stated)    # its premises, stated
+    assert (BALANCED_EXPOSURE in found.stated) == (q < 1)                        # independent selection, if routed
+
+
+@pytest.mark.parametrize("uses, sources", [(1, 2), (16, 3), (128, 5)])
+def test_a_mixture_p_eff_is_bracketed_from_one_to_uses_times_sources_less_one(uses, sources):
+    """`mixture`: 1 <= P_eff <= uses (sources - 1), an uncertified midpoint deciding nothing but at its ends (the
+    meeting from pi / 2 - 1 to pi uses (sources - 1) / 2 - 1), the read's own row not covered."""
+    from tensor_engine.finite_width import SignAction
+    law = ep.mixture(uses, sources)
+    assert law.span == law.bracket == (1 / (uses * (sources - 1)), 1.0)
+    assert not law.certified and not law.own_row and not law.bounded
+    low, high = SignAction(law).ends
+    assert (low.meeting, high.meeting) == pytest.approx((math.pi / 2 - 1, math.pi * uses * (sources - 1) / 2 - 1))
+
+
+def test_a_mixture_of_one_source_has_no_p_eff():
+    with pytest.raises(ValueError, match="one source has no gradient"):
+        ep.mixture(16, 1)

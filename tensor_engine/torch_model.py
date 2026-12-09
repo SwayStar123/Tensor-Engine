@@ -29,6 +29,7 @@ from typing import Mapping
 import torch
 import torch.nn.functional as F
 
+from .assumptions import Assumptions
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -39,9 +40,10 @@ from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
-from .provenance import coherent_at_init, correlated_operands, init_provenance
+from .primitives.route import Run
+from .provenance import bounded_copy_sums, coherent_copy_sums, correlated_operands, init_provenance, scoped
 from .scalar_maps import ScalarMap, scalar_maps
-from .solve import Derivation, forward_scales
+from .solve import Derivation, forward_scales, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
 from .errors import DerivationError
 
@@ -168,18 +170,23 @@ class GraphModel(torch.nn.Module):
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
-        # the sums read coherent at init (`Assumptions.init_coherent`; unsupplied, the graph's default, as solve fills it)
-        supplied = None if derivation is None else derivation.assumptions.init_coherent
-        self.init_coherent = frozenset(coherent_at_init(graph) if supplied is None else (t.name for t, _ in supplied))
+        # the sums over copies read coherent at init, on the graph its assumptions are resolved on (a derivation's
+        # stepped graph: the uses it pruned pass no gradient; unsupplied: the graph's defaults): the first step's
+        # backward reads them so
+        read = graph if derivation is None else derivation.graph
+        with scoped(self.derivation_init):
+            assumptions = derivation.assumptions if derivation is not None else resolve_assumptions(graph, Assumptions())
+            self.coherent_copies = frozenset(c.site for c in coherent_copy_sums(read, assumptions))
+            self.bounded_copies = frozenset(c.site for c in bounded_copy_sums(read, assumptions))
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
-        if unit:
-            self.base_multiplier = {op: of(op).base_gain(op, self.ctx) for op in graph.ops if op.param is not None}
-        self.first_use = {}                 # parameter name -> the op it is created (and initialised) at
-        for op in graph.ops:
-            if op.param is not None:
-                self.first_use.setdefault(op.param.name, op)
+        if unit:        # an initialising use `Graph.reaching` pruned included (`Param.init_use`)
+            uses = [*(op for op in graph.ops if op.param is not None),
+                    *(p.init_use for p in graph.params.values() if p.init_use is not None)]
+            self.base_multiplier = {op: of(op).base_gain(op, self.ctx) for op in uses}
+        # parameter name -> the use it is created (and initialised) at
+        self.first_use = {name: p.init_use for name, p in graph.params.items() if p.init_use is not None}
         self.params = _Params()
         for key, value in self.initial_params().items():
             self.params[key] = value
@@ -424,7 +431,7 @@ class GraphModel(torch.nn.Module):
     def _key(self, op: Op, layer: int) -> str:
         """The stored parameter ``op`` reads at ``layer``: its layer's own copy, or the one shared by every layer
         (`Graph.tie_depth`)."""
-        return self.key(op.param.name, 0 if op.param.name in self.graph.depth_tied else layer)
+        return self.key(op.param.name, 0 if op.param.depth_tied else layer)
 
     def _init(self, op: Op) -> torch.nn.Parameter:
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
@@ -611,7 +618,7 @@ class GraphModel(torch.nn.Module):
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                  base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
-                 base_steps: float | None = None, confirmed: frozenset[str] = frozenset(),
+                 base_steps: float | Run | None = None, confirmed: frozenset[str] = frozenset(),
                  stock: bool = False) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``), for
@@ -626,7 +633,7 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
 
 def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                             base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
-                            base_steps: float | None = None, stock: bool = False) -> list[dict]:
+                            base_steps: float | Run | None = None, stock: bool = False) -> list[dict]:
     """`param_groups` for the engine's measuring executors only: they run sizes past a crossover to check the rules
     there (its rows are then undetermined, not compared), so the application guard is bypassed, never for training."""
     rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}

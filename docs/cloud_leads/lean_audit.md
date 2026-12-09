@@ -1,4 +1,4 @@
-# Lean statement audit (Codex Cloud, gpt-6.1-sol, read-only review)
+# Lean statement audit (read-only review)
 
 Lean checks proofs, not statements. Audit whether each claim in your group proves what the repo says it proves, and what
 the engine relies on. Read `CLAUDE.md` ("Theory-only engine", "Formal work verifies the engine") and

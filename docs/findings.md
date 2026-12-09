@@ -23,7 +23,7 @@ change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--t
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
-without a key axis is read and executed differently. Five live under-statements, found by the fuzzer ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)).
+without a key axis is read and executed differently. Five live under-statements, found by the fuzzer; since #641 a weight's own gradient along a copy axis is read as its prefix's copy sum (its change along the copies stays live) ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)).
 
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.
@@ -312,9 +312,10 @@ rows: a fixed norm ε the limit resolves and the engine assumed away (now a per-
 rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)).
 Step-0 forward rows are judged against the init-time forward (`onset.init_forward`: zero-init parameters, untrained ones included, at zero); "bound" rows remain only where its zeta limit refuses ([log](findings_log.md#2026-11-06--step-0-forward-rows-are-judged-against-the-init-time-forward)).
 A scalar gate's training-built common part is nonzero but below the limit's 32-particle floor (0.04 sd at width 16; resolved at 1024): stated per parameter, such rows are open "nondegeneracy" rows; the q/k-norm gains' mean is attained under SGD and not shown either way under Adam up to r = 64 (a candidate eps fault); the stated training-built means are now upper bounds ([log](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)).
-A fixed offset (ALiBi) or scalar scale between the scores and the softmax passes a key bias's key-constant shift (completep's b_k frozen, as the TP limit shows; CompleteP's lr for it is a recorded disagreement); a scale by a position-varying table no longer passes a position shift ([log](findings_log.md#2026-11-10--a-fixed-offset-or-scalar-scale-on-the-scores-kept-the-key-bias-live)).
+A fixed offset (ALiBi) or scalar scale between the scores and the softmax passes a key bias's key-constant shift (completep's b_k frozen, as the TP limit shows; CompleteP's lr for it is a recorded disagreement); a scale by a position-varying table no longer passes a position shift ([log](findings_log.md#2026-11-10--a-fixed-offset-or-scalar-scale-on-the-scores-kept-the-key-bias-live)). GQA's key repetition (`expand`) passes it too ([log](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)).
 The TP limit's series window is per coordinate, so a coordinate zero at the top order keeps its leading terms; no verdict changed ([log](findings_log.md#2026-11-10--the-series-window-is-per-coordinate-a-coordinate-zero-at-the-top-order-keeps-its-own-leading-terms)).
 The TP limit reads dims per index space (`spaces.split`), not per name: spaces come from each primitive's positional axis links (`Primitive.axis_links`) ([log](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)).
+A sharp feature softmax's change factor under its logits' own step agrees along the width with a conditional model whose cotangent premise a cross-entropy readout breaks (an empirical comparison, no gate); the whole step's gap is unexplained ([log](findings_log.md#2026-12-01--a-sharp-softmaxs-own-step-change-factor-agrees-with-a-conditional-model-along-the-width)).
 A depth read over one source has an exactly zero query gradient (a softmax over one entry); the engine and onset read its update nonzero (open, [log](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)).
 F11's hyper-connection deficit is an init copy deviation (r^-1/2) the transient orders read as trained, open ([log](findings_log.md#2026-11-06--hyper-connections-under-muon-f11-an-init-copy-deviation-the-transient-orders-read-as-trained)).
 The engine reads a feature reduction's coherence for all summed dims at once: a copied centred sum is LLN (n^0, truth n^-1/2) ([log](findings_log.md#2026-11-06--a-feature-reductions-coherence-is-per-summed-dim-the-engine-reads-it-for-all-of-them)).
@@ -331,7 +332,8 @@ depth-independent step (lr L^−½), resting on a stated pathwise tangent operat
 (`NORMALIZED_STREAM_TRANSPORT`, one clause along the interpolation, init included; its inverse branch RMS is that of the
 floored normaliser ending each branch). Init transport is proved at fixed
 width with numerical constants (width-uniformity up to n^o(1) is asymptotic and numerically useless); the trained case
-is open, its decoupling lemma refuted; the first-step movement's fall in L is a finite-depth correction on a heuristic
+is refuted as stated (findings 2026-11-18, P55) and open under separated inputs, its decoupling lemma refuted; the
+first-step movement's fall in L is a finite-depth correction on a heuristic
 width-first calculation (findings log 2026-10-29: init transport, trained transport, alpha-half drift).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
@@ -351,11 +353,11 @@ A generic batch criterion remains open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
 readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped
-update its transform's own assumptions do not entail. Muon's capture entails attainment; its rules A and B need the
-executed step to keep the Newton-Schulz row space, its flat branch (fan_in <= fan_out) does not. Grafts onto a
-non-Newton-Schulz direction and manifold parameters state the uncertified capture and rest on attainment; NorMuon and
-AdaMuon rest on it for their own post-moment eps, except a rows moment of full row rank decided by a strict exponent
-order (`unit_row_moment`). A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
+update its transform's own assumptions do not entail. Muon's capture does not entail it (capture is scale-free); its
+rules A and B need the executed step to keep the Newton-Schulz row space, its flat branch (fan_in <= fan_out) does not.
+Grafts onto a non-Newton-Schulz direction and manifold parameters state the uncertified capture and rest on attainment;
+NorMuon and AdaMuon rest on it for their own post-moment eps. Attainment carries the damping floor
+(`attained_damping_floor`). A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
 large where eps is a guard (`step falling with the gradient`).
 Step-one entry attainment is tr(A B_x) > 0, not a nonzero gradient ([log](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)). Trained attainment reduces to a nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
@@ -376,8 +378,15 @@ Where a log entry disagrees with this summary, the newer of the two wins. **Scal
 before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
+- Under a normalised top-k route at fixed k, i.i.d. Gaussian logits and the score maps analysed (sqrt-softplus, exp,
+  sigmoid), a router's gradient along the experts is its support factor times the selection's order-statistic factor
+  (the selected logits climb the tail: phi' / phi, the normaliser, the weights' spread), checked over N = 4 .. 16 (below
+  any power of N is the law's form, not checked asymptotically); its slope correction vanishes at low logit RMS (the
+  factor itself need not). Quadrature on the shipped route against 128 seeds in four normalised cases, three score maps
+  (the fourth is sqrt-softplus at a tenth of its logits); not yet an engine rule.
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
-  (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
+  (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes),
+  capped by the rank of a fixed span its inputs lie in ([log](findings_log.md#2026-12-08--a-routed-use-whose-inputs-lie-in-a-fixed-rank-span-takes-that-rank-as-its-p_eff-not-m)).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
@@ -551,9 +560,11 @@ before they are relied on.
     the parameter's lr nor removes the stated capture contract. Normalised residuals join the learned-step-scaled
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
-  - Fixed-K Newton–Schulz is polar below an absolute rank a^(2K) ≈ 2.4e5 and linear above (`branch="linear"`: lr
-    x r^1/2, only on a derived diffuse input law); momentum lifts a counted rank by L = Σ a_k² / a_0²
-    (`LAG_LIFT`; 187 at R = 1, μ = 0.95), derived and matched to execution (2026-11-04).
+  - Fixed-K Newton–Schulz has no universal rank cutoff (the spectrum decides; polar is asymptotically exact only
+    with K >~ log r / (2 log a)); linear needs every value below a^-K (`branch="linear"`: lr x r^1/2, only on a
+    derived diffuse input law) ([log](findings_log.md#2026-12-07--capture-does-not-entail-attainment)); momentum
+    lifts a counted rank by L = Σ a_k² / a_0² (`LAG_LIFT`; 187 at R = 1, μ = 0.95), derived and matched to execution
+    (2026-11-04).
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown. The
     dense-linear identity does not cover convolutional or shared-use gradients.
@@ -690,9 +701,16 @@ before they are relied on.
   CPU) without excluding ½; neither p23's cap nor its spectrum law is excluded (batch-256 q 0.55 [0.28, 0.82]);
   the SDE rules state the optimum-transfer assumption (todo P1.7, findings 2026-11-07).
 - **Rerun the key pre-fix results** with 3 seeds.
-- **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
+- **Paper conflicts (2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
   HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
   derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted.
+- **A use's change row led by its input's change** (2026-12-02): the replica routers' rows are their own step plus
+  W0 dx, an n^-1/2 term whose base amplitude (the input's relative change) is not derived, so where the row meets its
+  exponent is roughly extrapolated (~12x the base width), not predicted; nor is the router's P_eff (a lookup's
+  token-collision count fits post hoc; the declared count misses the own step by 2.6-8.9 SE).
+- **The routed gradients' order statistic** (2026-12-02): a candidate cause of #519's router eps rows, reproduced
+  only at the replica's measured logit RMS (the engine predicts none there); the unnormalised softmax's members (3 SE)
+  and granularity (router 3 SE, members' W_down 5 SE).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
@@ -701,12 +719,41 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M](findings_log.md#2026-12-08--a-routed-use-whose-inputs-lie-in-a-fixed-rank-span-takes-that-rank-as-its-p_eff-not-m)
+- [Capture does not entail attainment](findings_log.md#2026-12-07--capture-does-not-entail-attainment)
+- [Init coherence read sums over width only; shared means and rolled copies went unstated](findings_log.md#2026-12-07--init-coherence-read-sums-over-width-only-shared-means-and-rolled-copies-went-unstated)
+- [The init decay radius read a radius below the step](findings_log.md#2026-12-07--the-init-decay-radius-read-a-radius-below-the-step)
+- [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)
+- [The replica router's width slope is its own step plus its input's change through the init weight](findings_log.md#2026-12-02--the-replica-routers-width-slope-is-its-own-step-plus-its-inputs-change-through-the-init-weight)
+- [A routed router's gradient carries the selection's order statistic (proposed below any power of N; checked at N = 4 .. 16)](findings_log.md#2026-12-02--a-routed-routers-gradient-carries-the-selections-order-statistic-proposed-below-any-power-of-n-checked-at-n--4--16)
+- [Own rows: the per-row budget's basis](findings_log.md#2026-12-02--own-rows-the-per-row-budgets-basis)
+- [A Sinkhorn premise is checked on the stream values it places, not its logits alone](findings_log.md#2026-12-02--a-sinkhorn-premise-is-checked-on-the-stream-values-it-places-not-its-logits-alone)
+- [A pool's premise is checked on its executed output, not its inputs' RMS](findings_log.md#2026-12-02--a-pools-premise-is-checked-on-its-executed-output-not-its-inputs-rms)
+- [DeepSeek-V4.1's mHC-read norms are located: the compressor pool's lower base, a stream started from another's output](findings_log.md#2026-12-02--deepseek-v41s-mhc-read-norms-are-located-the-compressor-pools-lower-base-a-stream-started-from-anothers-output)
+- [A sharp softmax's own-step change factor agrees with a conditional model along the width](findings_log.md#2026-12-01--a-sharp-softmaxs-own-step-change-factor-agrees-with-a-conditional-model-along-the-width)
+- [An executed-Sinkhorn mHC stream keeps half its start's mean square under a checked logit bound](findings_log.md#2026-12-01--an-executed-sinkhorn-mhc-stream-keeps-half-its-starts-mean-square-under-a-checked-logit-bound)
+- [A gate whose row slice the loss ignores at a block's copies changes by propagation alone there](findings_log.md#2026-12-01--a-gate-whose-row-slice-the-loss-ignores-at-a-blocks-copies-changes-by-propagation-alone-there)
+- [A scalar gate on a width readout steps at n^0: the first step reads the readout at init, not trained](findings_log.md#2026-12-01--a-scalar-gate-on-a-width-readout-steps-at-n0-the-first-step-reads-the-readout-at-init-not-trained)
+- [PR #501's base_res and enc_collapse rows: doubly centred mixing cotangents, and float32 rounding](findings_log.md#2026-12-01--pr-501s-base_res-and-enc_collapse-rows-doubly-centred-mixing-cotangents-and-float32-rounding)
+- [An mHC stream keeps its mean's moment only under an exactly doubly stochastic mixing; gated reads get base values](findings_log.md#2026-12-01--an-mhc-stream-keeps-its-means-moment-only-under-an-exactly-doubly-stochastic-mixing-gated-reads-get-base-values)
+- [The replica's mHC gate misses split: alpha0 sets alpha_post's crossover, alpha's own lr is open](findings_log.md#2026-12-01--the-replicas-mhc-gate-misses-split-alpha0-sets-alpha_posts-crossover-alphas-own-lr-is-open)
+- [A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser](findings_log.md#2026-12-01--a-depth-reads-p_eff-lies-between-1-and-uses-x-sources---1-behind-its-normaliser)
+- [A depth read's pseudo-query has no derived P_eff: its sign meeting stays undeclared](findings_log.md#2026-12-01--a-depth-reads-pseudo-query-has-no-derived-p_eff-its-sign-meeting-stays-undeclared)
+- [A width target applies where its own build shows each divisor on its branch](findings_log.md#2026-12-01--a-width-target-applies-where-its-own-build-shows-each-divisor-on-its-branch)
 - [The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it](findings_log.md#2026-11-29--the-n-gram-gate-derives-its-copy-deviation-is-the-init-clt-scale-as-509-reads-it)
+- [vitmoe along depth: patch and moe.up rows contradict the derivation](findings_log.md#2026-11-29--vitmoe-along-depth-patch-and-moeup-rows-contradict-the-derivation)
+- [GQA's repeated keys kept the key bias live; a later first step lost its grown part; the fuzz referee judged unnulled rows](findings_log.md#2026-11-29--gqas-repeated-keys-kept-the-key-bias-live-a-later-first-step-lost-its-grown-part-the-fuzz-referee-judged-unnulled-rows)
+- [Slow-tier rot: metamorphic gaps (c), (e) closed, `sum([a, b])` lost its stream, replica routers' margins vanish](findings_log.md#2026-11-29--slow-tier-rot-metamorphic-gaps-c-e-closed-sumab-lost-its-stream-replica-routers-margins-vanish)
+- [Every sign read's P_eff declared: the replica's dense meetings sit inside its widths](findings_log.md#2026-11-28--every-sign-reads-p_eff-declared-the-replicas-dense-meetings-sit-inside-its-widths)
+- [A routed member's eps transfers inside its limiting member's tail bound; a tied use's base value is its draw's](findings_log.md#2026-11-28--a-routed-members-eps-transfers-inside-its-limiting-members-tail-bound-a-tied-uses-base-value-is-its-draws)
 - [A sharp softmax base moves its weights' change along an axis that shrinks its logits](findings_log.md#2026-11-28--a-sharp-softmax-base-moves-its-weights-change-along-an-axis-that-shrinks-its-logits)
 - [Setup-path review: a cached check, stock optimizers and numeric constants the setup let through](findings_log.md#2026-11-28--setup-path-review-a-cached-check-stock-optimizers-and-numeric-constants-the-setup-let-through)
+- [Coefficients execute only under their recorded optimizer contract](findings_log.md#2026-11-28--coefficients-execute-only-under-their-recorded-optimizer-contract)
 - [A feature softmax's joint growth is a growing sum computing its logits, not a present dim](findings_log.md#2026-11-27--a-feature-softmaxs-joint-growth-is-a-growing-sum-computing-its-logits-not-a-present-dim)
 - [Read-set overclaims after the index-map default: one-slot pools, feature scans, RoPE, causal keys](findings_log.md#2026-11-27--read-set-overclaims-after-the-index-map-default-one-slot-pools-feature-scans-rope-causal-keys)
 - [Primitive defaults, review of #505: hidden tables, a default derivative order, attribute defaults](findings_log.md#2026-11-27--primitive-defaults-review-of-505-hidden-tables-a-default-derivative-order-attribute-defaults)
+- [The replica's routed W_down lr is open along width until P_eff is declared](findings_log.md#2026-11-26--the-replicas-routed-w_down-lr-is-open-along-width-until-p_eff-is-declared)
+- [Quickstart trip-ups: groups and rules carry their optimizer; two limits stay](findings_log.md#2026-11-26--quickstart-trip-ups-groups-and-rules-carry-their-optimizer-two-limits-stay)
 - [Primitive constant defaults classified; sinkhorn's undeclared epsilon refuted by execution](findings_log.md#2026-11-26--primitive-constant-defaults-classified-sinkhorns-undeclared-epsilon-refuted-by-execution)
 - [The earliest layer is evaluated, not shifted: the queries' eps on joint rays and under partial depth coherence](findings_log.md#2026-11-26--the-earliest-layer-is-evaluated-not-shifted-the-queries-eps-on-joint-rays-and-under-partial-depth-coherence)
 - [GPT's residual-branch biases start at their own step, L^-1, in both written forms](findings_log.md#2026-11-26--gpts-residual-branch-biases-start-at-their-own-step-l-1-in-both-written-forms)
@@ -790,6 +837,7 @@ before they are relied on.
 - [A polar router step concentrates on its selected rows](findings_log.md#2026-11-19--a-polar-router-step-concentrates-on-its-selected-rows-the-unsplit-router-refusal-was-a-missing-nk12)
 - [Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)
 - [P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed](findings_log.md#2026-11-19--p60b-and-p60c-certify-product-scales-by-shape-or-within-a-query-budget-which-realistic-runs-exceed)
+- [Trained normalised-stream transport is refuted as stated (P55)](findings_log.md#2026-11-18--trained-normalised-stream-transport-is-refuted-as-stated-p55)
 - [The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime)
 - [Adam's batch and duration lr optima miss the engine's rule at the tiny-model operating point; the cause is open](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)
 - [A model-level loss-rate κ does not predict optimal-lr shifts](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)
@@ -852,6 +900,7 @@ before they are relied on.
 - [TP update cancellation and uncertainty states](findings_log.md#2026-11-12--tp-update-cancellation-and-uncertainty-states)
 - [TP selector uncertainty needs more than first-order errors](findings_log.md#2026-11-12--tp-selector-uncertainty-needs-more-than-first-order-errors)
 - [Particle-noise flags have no established calibration boundary](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)
+- [Llama's stream reaches are non-additive at width 128; the width trend is open](findings_log.md#2026-11-11--llamas-stream-reaches-are-non-additive-at-width-128-the-width-trend-is-open)
 - [The norm backward is conditional at init: parity certificates are unsound through contractions](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)
 - [The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term](findings_log.md#2026-11-11--the-particle-noise-test-is-anti-conservative-at-64-per-unit-its-o1n2-term)
 - [Copy-axis under-states removed: a broadcast bias, a fixed-head norm of copies, a contract of copies](findings_log.md#2026-11-13--copy-axis-under-states-removed-a-broadcast-bias-a-fixed-head-norm-of-copies-a-contract-of-copies)

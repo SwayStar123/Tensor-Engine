@@ -42,7 +42,9 @@ GATE = {
     "experiments.archfuzz.gate:gated": (
         Plant(lambda: gate.gated(_undetermined()), lambda: gate.gated(_checks(0.0)), fired=lambda found: not found),
         Plant(lambda: gate.gated(gate.Look({("heads", *KEY[1:]): _confirmed(0.0)})), lambda: gate.gated(_checks(0.0)),
-              fired=lambda found: not found)),
+              fired=lambda found: not found),
+        Plant(lambda: gate.gated(gate.Look({("width", "damped", "h"): replace(_confirmed(0.0), quantity="damped")})),
+              lambda: gate.gated(_checks(0.0)), fired=lambda found: not found)),
     "experiments.archfuzz.gate:excess": Plant(lambda: gate.excess(_confirmed(0.5)),
                                               lambda: gate.excess(_confirmed(0.0)), fired=lambda beyond: beyond > 0),
     "experiments.archfuzz.gate:suspects": Plant(lambda: gate.suspects(_checks(0.5, seeds=gate.PILOT), gate.BAND),

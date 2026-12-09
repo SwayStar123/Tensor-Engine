@@ -38,9 +38,9 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled,
-                   shown_values, weights_logits)
+from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
+                   UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
+                   passes, product_sum, rescaled, conditional_mean, shown_values, weights_logits)
 from .base import ForwardSum
 
 ORTHOGONAL_TERMS = Stated(
@@ -209,7 +209,7 @@ def mix(weights, values):
     return (w * values).sum(dim=weights.dim() - 1)
 
 
-class Mix(Primitive):
+class Mix(BaseValue, Primitive):
     kind = "mix"
     sums_operands = False
     unit_constant = False
@@ -265,6 +265,10 @@ class Mix(Primitive):
 
     sums = Sums.DECLARED
 
+    def key_inputs(self, op):
+        # with `keys`: per-query weights summed against per-pair values, the output keeps the values' keys
+        return super().key_inputs(op) if op.attrs.get("keys") is None else (1,)
+
     def index_map(self, op):
         # with `keys`, the values at the key positions a weights' row shows are read (all, unrestricted)
         if op.attrs.get("keys") is None:
@@ -317,6 +321,19 @@ class Mix(Primitive):
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies)
+
+    def base_value(self, op, bases, graph):
+        """One sum y = sum_i w_i x_i over n terms whose weights have a constant mean c given the values at init
+        (`conditional_mean`): E[y | x] = c n mean_i x_i, so E y^2 >= c^2 n^2 E (mean_i x_i)^2: at least |c| n times the
+        values' base where it bounds their mean over the summed dims (``Base.mean_over``); else not derived."""
+        w, x = op.inputs
+        over, base = op.attrs["over"], bases[1]
+        if (op.attrs["targets"] or op.attrs.get("keys") is not None or base is None
+                or base.side not in (EXACT, AT_LEAST) or not set(over) <= base.mean_over
+                or any(d.base_size is None for d in over)):
+            return None
+        c = conditional_mean(w, x)
+        return None if not c else Base(abs(c) * math.prod(d.base_size for d in over) * base.value, AT_LEAST)
 
     def capture_law(self, op, laws, scales):
         # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions

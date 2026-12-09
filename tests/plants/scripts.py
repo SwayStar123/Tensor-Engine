@@ -431,7 +431,7 @@ PLANTS = {
         Plant(lambda: hdit_transfer.check_trees(_hdit_runs("a"), "b"), lambda: hdit_transfer.check_trees(
             _hdit_runs("a"), "a"), raises=ValueError)),
     "experiments.hf_pergroup:check_inputs": tuple(
-        Plant(fault, _inputs, raises=ValueError)
+        Plant(fault, _inputs, raises=ValueError, corpus=True)
         for fault in (lambda: _inputs(out="ok"), lambda: _inputs(p=dataclasses.replace(P, steps=5)),
                       lambda: _inputs(model="llama"), lambda: _inputs(source="other"), lambda: _inputs("edge"))),
     "experiments.hf_pergroup:direction": (
@@ -463,8 +463,9 @@ PLANTS = {
         lambda: _tmp(lambda root: _members(root, {"in": ["a"]}, {"in": ["a"]})), raises=ValueError),
     "experiments.hf_transfer:_check_out": (
         Plant(lambda: _tmp(lambda root: _out(root, p=dataclasses.replace(P, steps=5))), lambda: _tmp(_out),
-              raises=ValueError),
-        Plant(lambda: _tmp(lambda root: _out(root, source="other")), lambda: _tmp(_out), raises=ValueError)),
+              raises=ValueError, corpus=True),
+        Plant(lambda: _tmp(lambda root: _out(root, source="other")), lambda: _tmp(_out), raises=ValueError,
+              corpus=True)),
     "experiments.hf_transfer:check_adamw_executable": (
         Plant(lambda: h.check_adamw_executable(_rules(MUON)), lambda: h.check_adamw_executable(_rules(ADAM)),
               raises=RuntimeError),

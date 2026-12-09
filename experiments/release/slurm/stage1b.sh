@@ -35,12 +35,15 @@ if $dry; then
         echo "bench n$nodes: $count array tasks"
     done
     echo "requeue: 1 two-node 20-minute job after the bench"
+    premise_jobs small "" bench requeue
 else
     env_job=$(sbatch --parsable --account="${ACCOUNT:?}" --partition=develbooster --nodes=2 \
         experiments/release/slurm/check_env.sbatch)
     env_job=${env_job%%;*}
     echo "environment: $env_job"
-    after_env=(--dependency=afterok:"$env_job" --kill-on-invalid-dep=yes)    # no GPU-hours before the environment passes; a failed one cancels them
+    premise_jobs small "afterok:$env_job" bench requeue    # the base and reference builds' runs read first
+    # no GPU-hours before the environment passes (a failed one cancels them), nor before the premise runs end
+    after_env=(--dependency=afterok:"$env_job${premise_ids:+,afterany:$premise_ids}" --kill-on-invalid-dep=yes)
     pairs=()
     for list in "${lists[@]}"; do
         nodes=${list##*-n}

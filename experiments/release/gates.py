@@ -640,19 +640,25 @@ def authorizer(root):
         return once(("rows", variant), lambda: [row for row in sweep.current(sweep._results(root / "runs"), root)
                                                 if sweep.in_variant(variant, row)])
 
+    def configs(variant, stage):
+        """The configs ``variant`` registers now for ``stage`` (`sweep.stage_configs`, `parity_recipes`)."""
+        return once(("configs", variant, stage), lambda: parity_recipes() if stage == "parity"
+                    else sweep.stage_configs(variant, stage, rows(variant)))
+
     def recipes(variant, stage):
-        """The recipes ``variant`` registers now for ``stage`` (`sweep.CURVE_PHASES` for W / L / D / P,
-        `sweep.registered_configs` for T, `parity_recipes`)."""
+        return once(("recipes", variant, stage), lambda: {sweep.recipe_id(c) for c in configs(variant, stage)})
+
+    def premise_recipes(variant, stage):
+        """The recipes of the premise runs (`sweep.premise_runs`) of the runs ``variant`` registers now for ``stage``,
+        as they train (`sweep.trained_configs`; a diagnostic stage's, any variant's)."""
         def compute():
-            if stage == "parity":
-                configs = parity_recipes()
-            elif stage in sweep.REGISTERED_PHASES:
-                configs = sweep.registered_configs(variant, stage, rows(variant))
+            if stage == "parity":     # its configs are `parity_recipes`, which the sweep does not list
+                runs = configs(variant, stage)
             else:
-                configs = [c for phase in sweep.CURVE_PHASES
-                           for c in sweep.derivable(lambda: sweep.phase_configs(variant, stage, phase, rows(variant)))]
-            return {sweep.recipe_id(c) for c in configs}
-        return once(("recipes", variant, stage), compute)
+                runs = sweep.trained_configs(root, variant, stage, [] if diagnostic else rows(variant))
+            return {sweep.recipe_id(run) for c in runs for run in sweep.premise_runs(c)}
+        diagnostic = stage in sweep.DIAGNOSTIC_PHASES
+        return once(("premise", stage) if diagnostic else ("premise", variant, stage), compute)
 
     def prerequisites(variant, stage):
         def compute():
@@ -673,6 +679,13 @@ def authorizer(root):
             names = once(("diagnostic", stage), lambda: {c["name"] for phase in sweep.DIAGNOSTIC_PHASES[stage]
                                                          for c in sweep.diagnostic_phase(root, phase)})
             return None if config["name"] in names else f"{config['name']} is no registered {stage} run"
+        if stage == sweep.PREMISE:
+            if broken := sweep.premise_breaches(config):
+                return f"{config['name']} is no one-step premise run: {broken}"
+            recipe = sweep.recipe_id(config)    # diagnostic stages first: they read no calibration
+            found = any(recipe in premise_recipes(variant, stage)
+                        for stage in (*sweep.DIAGNOSTIC_PHASES, *GATED_STAGES) for variant in STAGES)
+            return None if found else f"{config['name']} is the premise run of no run registered now"
         if stage not in GATED_STAGES:
             return f"{config['name']}: the release registers no {stage} run"
         variants = [v for v in STAGES if (v in PARITY_VARIANTS if stage == "parity" else sweep.in_variant(v, config))]

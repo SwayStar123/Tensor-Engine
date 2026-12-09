@@ -8,7 +8,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
@@ -16,7 +16,7 @@ from functools import cache
 import numpy as np
 
 from . import certified
-from .assumptions import Stated
+from .assumptions import PREMISE_CHECKS, Stated
 from .errors import DerivationError
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
@@ -40,12 +40,12 @@ REGIMES = ("any", "step one", "past step one")
 class BaseCount:
     """A count a primitive's rules pass to a claim as its argument ``input`` (`Primitive.base_counts`): ``what`` it is
     in graph terms, its scale ``size`` and its value at the trace's base build (None: unknown; a float: a declared
-    count, `finite_width.declare`, inf for none). ``bound``: the claim reads a quantity at most this count (a P_eff
-    bounded by the hard use count)."""
+    count, `finite_width.declare`, inf for none; a Fraction: an exact mean, a routed member's terms per step).
+    ``bound``: the claim reads a quantity at most this count (a P_eff bounded by the hard use count)."""
     input: str
     what: str
     size: Mono
-    base: float | None
+    base: float | Fraction | None
     bound: bool = False
 
     def reads(self, name: str, value) -> bool:
@@ -68,7 +68,9 @@ class Crossover:
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
-    before which are crossed (`crossed_by`)."""
+    before which are crossed (`crossed_by`); ``others``: the other counts its location reads (moving along ``axis``,
+    or of base 1; `located_by`); ``held``: the build its law's count was read at (`EffectivePositions.built`): the
+    span is that build's, unknown at another (`validate._held_located`)."""
     tensor: str
     quantity: str
     axis: str
@@ -86,6 +88,8 @@ class Crossover:
     holds: str = "above"
     regime: str = "any"
     span: tuple[float, float] | None = None
+    others: tuple[BaseCount, ...] = ()
+    held: tuple[tuple[str, float], ...] = ()
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
@@ -94,6 +98,8 @@ class Crossover:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
         if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
             raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
+        if self.held and self.span is None:
+            raise ValueError(f"{self.tensor} {self.quantity}: only a law's crossover is held at a build")
         if self.span is not None:
             low, high = self.span
             if (self.kind != "identity" or self.holds != "above" or self.regime != "step one" or self.unit
@@ -108,6 +114,17 @@ class Crossover:
     def exact(self) -> bool:
         """Whether a finite law places it at one value (`span` a point)."""
         return self.span is not None and self.span[0] == self.span[1]
+
+    @property
+    def located_by(self) -> tuple[BaseCount, ...]:
+        """Every count its location is computed from."""
+        return self.base + self.others
+
+    def unlocated(self) -> "Crossover":
+        """It with its location unknown (a law's: undetermined, `span` (0, inf))."""
+        if self.span is None:
+            return replace(self, crossover=None)
+        return replace(self, crossover=None, constant=None, span=(0.0, math.inf), conservative=True)
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
@@ -172,15 +189,19 @@ class Crossover:
         fades: a finite-size bias under an upper bound."""
         if self.holds == "below":
             return (high := self.max_ratio(tolerance)) is None or widest > high
+        return (low := self.past_ratio(tolerance)) is None or lowest < low
+
+    def past_ratio(self, tolerance: float | None = None) -> float | None:
+        """For an "above" one, the least ratio from which ratios no longer cross it (`crossed_by`; None: unknown): a
+        law's `min_ratio` at ``tolerance`` (no tolerance: its crossover), alternatives' crossover; 0 for any other."""
         if self.span is not None:
-            low = self.crossover if tolerance is None else self.min_ratio(tolerance)
-            return low is None or lowest < low
-        return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
+            return self.crossover if tolerance is None else self.min_ratio(tolerance)
+        return self.crossover if self.kind == "alternatives" else 0.0
 
     @property
     def premised(self) -> bool:
-        """Whether its location rests on `assumptions.floor_rows_above_eps` (upstream floored rows above eps)."""
-        return any(s.check == "upstream_floor_rows" for s in self.under)
+        """Whether its location rests on premised base values (`assumptions.lower_premise`)."""
+        return any(s.check in PREMISE_CHECKS for s in self.under)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -584,9 +605,10 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
                 found = [p for j, r in enumerate(rates) if r == top
                          if (p := _pair(claim, inputs, ray, j, k, top - rate, counts)) is not None]
                 if found:
-                    out.append(Crossover(tensor, quantity, axis, claim.name, claim.terms_kind, top, rate,
-                                         *min(found, key=lambda p: math.inf if p[1] is None else p[1]),
-                                         under=(claim.identity_under,) if claim.identity_under else ()))
+                    *located, others = min(found, key=lambda p: math.inf if p[1] is None else p[1])
+                    out.append(Crossover(tensor, quantity, axis, claim.name, claim.terms_kind, top, rate, *located,
+                                         under=(claim.identity_under,) if claim.identity_under else (),
+                                         others=others))
     return list(dict.fromkeys(out))
 
 
@@ -595,15 +617,23 @@ def _end(c, high: bool) -> Fraction:
     return Fraction(c) if isinstance(c, Fraction | int) else c.hi if high else c.lo
 
 
+def _read(claim, name: str, value, counts: tuple[BaseCount, ...]) -> BaseCount:
+    """The count ``claim``'s argument ``name`` of exponent ``value`` reads: the one the primitive gives, unknown where
+    none or several with different base values read it."""
+    found = [c for c in counts if c.reads(name, value)]
+    if len({c.base for c in found}) == 1:
+        return found[0]
+    why = "no base count from its primitive" if not found else f"read by {len(found)} counts of different base values"
+    return BaseCount(name, f"{claim.name}'s {name} ({why})", value, None)
+
+
 def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseCount, ...]):
-    """(base, crossover, power, constant, unit, conservative) of leading term j over dropped term k, or None where no
-    count fixed along ``ray`` sets it."""
+    """(base, crossover, power, constant, unit, conservative, others) of leading term j over dropped term k, or None
+    where no count fixed along ``ray`` sets it; ``others``: the rest of the counts the location reads."""
     lead, drop = dict(claim.terms[j]), dict(claim.terms[k])
     diff = {name: lead.get(name, 0) - drop.get(name, 0) for name in sorted(lead.keys() | drop.keys())}
     diff = {name: c for name, c in diff.items() if c}
-    read = {name: next((c for c in counts if c.reads(name, inputs[name])),
-                       BaseCount(name, f"{claim.name}'s {name} (no base count from its primitive)", inputs[name], None))
-            for name in diff if name in claim.counts}
+    read = {name: _read(claim, name, inputs[name], counts) for name in diff if name in claim.counts}
     fixed = tuple(c for name, c in read.items() if inputs[name].at(ray) == 0 and c.base != 1)
     if not fixed:
         return None
@@ -617,4 +647,5 @@ def _pair(claim, inputs, ray, j: int, k: int, gap: Fraction, counts: tuple[BaseC
         crossover = certified.bound([*terms, (constant or Fraction(1), -1 / (claim.power * gap))], True)
     conservative = (claim.terms_kind == "identity" and constant is not None and not unit
                     and all(diff[name] < 0 for name, c in read.items() if c.bound))
-    return fixed, crossover, claim.power, constant, unit, conservative
+    others = tuple(dict.fromkeys(c for c in read.values() if c not in fixed))
+    return fixed, crossover, claim.power, constant, unit, conservative, others

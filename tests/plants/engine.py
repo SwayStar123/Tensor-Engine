@@ -13,35 +13,39 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, derive_for, parts, solve, structural
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
+                           effective_positions, finite_width, parts, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
+from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
-from tensor_engine.errors import CertificateValidationError, DerivationError
+from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import Reduction
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets,
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
+from tensor_engine.primitives.depth_read import _whole
 from tensor_engine.primitives.norm import _not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.provenance import broadcast_parameter_means
+from tensor_engine.provenance import _routed_members, broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine import sde
 from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_clock_carrier, schedule,
                                transform_rule_data)
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
-from tests.plants import Plant
+from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
 from tests.test_batch_duration import DRIFT, FIXED_ADAM, GAUSSIAN_SCALE, _memory_refusal, _probe, with_innovations
@@ -129,10 +133,11 @@ def _uncopied_bias():
 
 
 def _two_copies():
-    """A bias over data copies along two growing dims, read out by a random W_out: one sum over (c1, c2)."""
+    """An expand's copies along two growing dims, read out by a random W_out: one sum over (c1, c2)."""
     g = Graph()
     c1, c2, features = g.dim("c1", width=1), g.dim("c2", width=1), g.dim("features")
-    output = g.bias(g.input("x", (c1, c2, features), encoding="dense"), "shifted", dims=(features,))
+    hidden = g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (features,), "W1")
+    output = g.expand(hidden, (c1, c2, features), "shifted", new=(0, 1))
     g.loss(g.linear(output, g.dim("out"), "W_out"))
     return g, output
 
@@ -153,6 +158,28 @@ def _two_contracted():
     s = g.contract(g.input("x", (a, b), encoding="dense"), g.input("y", (a, b), encoding="dense"), (a, b), "s")
     g.loss(s)
     return g, s
+
+
+def routed_group() -> tuple:
+    """tok -> E -> a broadcast group of G members (growing), routed to k = 2 of them by its own router -> a readout;
+    with its grouped use."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8)
+    members, h = g.dim("G", width=1, base_size=8), g.dim("h", base_size=8)
+    e = g.linear(g.input("tok", (vocab,), "one_hot"), (d,), "E")
+    y = g.grouped(e, members, (h,), "W_g")
+    scores = g.act(g.linear(e, members, "router"), "sigmoid", "scores")
+    g.loss(g.linear(g.route(scores, y, members, g.dim("top", base_size=2), "routed"),
+                    (g.dim("classes", base_size=8),), "W_out"), CROSS_ENTROPY)
+    return g, y.producer
+
+
+def _unrouted_group():
+    """A broadcast group of G members every gradient reaches: its grouped use."""
+    g = Graph()
+    y = g.grouped(g.input("x", (g.dim("d", base_size=8),), "dense"), g.dim("G", width=1), (g.dim("h"),), "W_g")
+    g.loss(y)
+    return y.producer
 
 
 def _coherent(build, entry):
@@ -186,6 +213,49 @@ def _copy_sums(resolved: bool):
                                   else Assumptions(init_coherent=()))
 
 
+def _identical_copies(site: str) -> Graph:
+    """Copies along a growing d (an expand's, or a bias's over dense x) averaged over d: identical."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    if site == "expand":
+        copies = g.expand(g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "W1"), (d, f),
+                          "copies", new=(0,))
+    else:
+        copies = g.bias(g.input("x", (d, f), "dense"), "b", dims=(f,))
+    copies.layout = ("batch", ONE, d, f)
+    g.loss(g.linear(g.feature_reduce(copies, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _identical_sums(site: str, **given):
+    """`_check_copy_sums` on `_identical_copies`' resolved assumptions with ``given`` in their place."""
+    g = _identical_copies(site)
+    return solve._check_copy_sums(g, replace(solve.resolve_assumptions(g, Assumptions()), **given))
+
+
+def _lerp_sums(tied: bool):
+    """`_check_copy_sums` given a below-coherent init mean of a lerp factor's copies over n, read by a matrix tied to
+    the one feeding the site (its operand moves with it: a bound) or by its own, which the site does not read
+    (`provenance.separated`: neither the site's value nor its Jacobian moves, so each copy is odd in it)."""
+    g = Graph()
+    n, k = g.dim("n", width=1), g.dim("classes", base_size=8)
+    h = g.linear(g.input("x", (n,), encoding="dense"), (n,), "W")
+    s = g.lerp(h, g.linear(g.act(h, "relu"), (n,), "W_mix"), "skip", "fac")
+    read = g.linear(s, (n,), "W_tied", shared="W") if tied else g.linear(s, (n,), "W_read")
+    g.loss(g.linear(g.act(read, "tanh"), (k,), "W_out"), CROSS_ENTROPY)
+    given = (("skip", BroadcastMean(Mono.of(width=-1))),)
+    return solve._check_copy_sums(g, replace(solve.resolve_assumptions(g, Assumptions()), broadcast_means=given))
+
+
+def _incomparable_span() -> Graph:
+    """W's inputs confined to U's span of rank n (`linear.span_rank`) at P_eff seq: incomparable."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    r, f, o, k = g.dim("r", width=1), g.dim("f", width=2), g.dim("o", width=1), g.dim("classes", base_size=8)
+    y = g.linear(g.linear(g.input("x", (r,), encoding="dense"), (f,), "U"), (o,), "W")
+    g.loss(g.linear(g.act(y, "tanh"), (k,), "W_out"), CROSS_ENTROPY)
+    return g
+
+
 def _averages(resolved: bool):
     g = _weighted_read("attend")
     return solve._check_averages(g, solve.resolve_assumptions(g, Assumptions()) if resolved
@@ -198,6 +268,43 @@ LEAST = {"s": {"a": Mono(), "b": Mono.of(width=-1)}}
 @cache
 def _adam_transformer():
     return derive_for(transformer(), ADAM)
+
+
+def _adam_contract() -> tuple[str, ...]:
+    """The update of Adam's contract on a transformer's hidden matrix."""
+    d = _adam_transformer()
+    return d.contract["W_q0"].update
+
+
+def _with_extra(extra):
+    """Adam's descriptor holding ``extra`` as a field of its own."""
+    out = copy.deepcopy(ADAM)
+    out.extra = extra
+    return out
+
+
+def _loop() -> dict:
+    """A dict containing itself."""
+    loop = {}
+    loop["loop"] = loop
+    return loop
+
+
+class _Undeclared(Chain):
+    """A user descriptor not declaring its identity."""
+
+
+class _Keyed(Chain):
+    """A user descriptor declaring its identity."""
+    contract_key = "keyed@1"
+
+
+def _contract_mismatch(recorded: bool, optimizer):
+    """`contract.mismatch` on one of Adam's transformer parameters: its recorded contract, or none."""
+    d = _adam_transformer()
+    name, update = next(iter(d.contract.items()))
+    r = d.params[name]
+    return contract.mismatch(update if recorded else None, optimizer, r.param, r.geometry)
 
 
 def _onset_claimed():
@@ -333,8 +440,18 @@ SOLVE = {
               lambda: _coherent(_two_contracted, lambda g, y: (y, ("a",))), raises=DerivationError),
         Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
               lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError)),
-    "tensor_engine.solve:_check_copy_sums": Plant(lambda: _copy_sums(False), lambda: _copy_sums(True),
-                                                  raises=DerivationError),
+    "tensor_engine.provenance:_routed_members": Plant(lambda: _routed_members(routed_group()[1]),
+                                                        lambda: _routed_members(_unrouted_group())),
+    "tensor_engine.solve:_check_copy_sums": (
+        Plant(lambda: _copy_sums(False), lambda: _copy_sums(True), raises=CoherentCopySum),
+        Plant(lambda: _identical_sums("expand", init_coherent=()), lambda: _identical_sums("expand"),
+              raises=CoherentCopySum),
+        Plant(lambda: _identical_sums("bias", broadcast_means=(("b", BroadcastMean(Mono.of(width=-1))),)),
+              lambda: _identical_sums("bias"), raises=CoherentCopySum),
+        Plant(lambda: _lerp_sums(True), lambda: _lerp_sums(False), raises=CoherentCopySum)),
+    "tensor_engine.solve:_check_sign_positions": Plant(lambda: derive_for(_incomparable_span(), ADAM),
+                                                       lambda: derive_for(_incomparable_span(), SGD),
+                                                       raises=DerivationError),
     "tensor_engine.solve:_check_averages": Plant(lambda: _averages(False), lambda: _averages(True),
                                                  raises=DerivationError),
     "tensor_engine.solve:_check_solved_streams": (
@@ -449,6 +566,26 @@ PARTS = {
     "tensor_engine.parts:_spanned": Plant(
         lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
         lambda: _spanned(Chain(Orthogonal(branch="linear")))),
+    "tensor_engine.contract:describe": guards(lambda extra: contract.describe(_with_extra(extra)), (1,),
+                                              [(1j,), (b"x",), (_loop(),)], contract.UndeclaredContract),
+    "tensor_engine.contract:_identity": guards(
+        contract.describe, (_Keyed(ADAM.transform),),
+        [(_Undeclared(ADAM.transform),), (_with_extra(lambda: 1),), (_with_extra(torch.zeros(1)),)],
+        contract.UndeclaredContract),
+    "tensor_engine.contract:describes": Plant(
+        lambda: contract.describes(_adam_contract(), "transform", MUON.transform),
+        lambda: contract.describes(_adam_contract(), "transform", ADAM.transform)),
+    "tensor_engine.contract:stock_mismatch": (
+        Plant(lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "SGD"),
+              lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "AdamW")),
+        Plant(lambda: contract.stock_mismatch(None, "AdamW"),
+              lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "AdamW"))),
+    "tensor_engine.contract:mismatch": (
+        Plant(lambda: _contract_mismatch(True, MUON), lambda: _contract_mismatch(True, Chain(Elementwise(), "adam2"))),
+        Plant(lambda: _contract_mismatch(False, ADAM), lambda: _contract_mismatch(True, ADAM))),
+    "tensor_engine.solve:structure_mismatch": Plant(
+        lambda: solve.structure_mismatch(_adam_transformer(), MUON),
+        lambda: solve.structure_mismatch(_adam_transformer(), Chain(Elementwise(), "adam_rebuilt"))),
     "tensor_engine.parts:row_steps_mismatch": Plant(
         lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), MUON),
         lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), ADAM)),
@@ -472,9 +609,9 @@ def _homogeneity(patched: str | None):
     stream = PRIMITIVES["stream"]
     with pytest.MonkeyPatch.context() as patch:
         if patched == "stale":
-            patch.setattr(stream, "rule_set", replace(stream.rule_set, forward_homogeneity="stale_theorem"))
+            patch.setitem(vars(stream), "rule_set", replace(stream.rule_set, forward_homogeneity="stale_theorem"))
         elif patched == "regime":
-            patch.setattr(stream, "regime_reads", lambda op: ("a read",))
+            patch.setitem(vars(stream), "regime_reads", lambda op: ("a read",))
         return forward_homogeneity_theorem(op)
 
 
@@ -751,7 +888,60 @@ CERTIFICATES = {
 }
 
 
-PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES
+@cache
+def _moe():
+    return derive_for(moe_block(), ADAM)
+
+
+def _moving_w_down(width: int):
+    d = _moe()
+    return finite_width.moving(d, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": 1},
+                                               "W_down.lr")
+
+
+def _counted_reads(exposures: tuple | None, ratios: dict | None = None) -> dict:
+    """A traced MoE's counted reads (`finite_width.counted`, at the build ``ratios``) with its down experts' uses at
+    ``exposures`` (None: its own)."""
+    from tests.test_frontend_moe import _trace
+    d = derive_for(_trace(dispatch="scattered", normalize=False, softmax=True).graph, ADAM)
+    if exposures is not None:
+        result = d.params["down"]
+        routed = tuple(Share(ONE, Fraction(e)) for e in exposures)
+        d = replace(d, params={**d.params, "down": replace(result, geometry=replace(result.geometry, routed=routed))})
+    return finite_width.counted(d, ratios)
+
+
+def _unlocated(positions) -> str | None:
+    """What a row across W_down's read's step-one sign crossover rests on, at ``positions`` declared."""
+    d = finite_width.declare(_moe(), ADAM, positions, damping=0.0)
+    (read,) = (op.output.name for op in d.graph.ops if op.param is not None and op.param.name == "W_down")
+    (first, *_) = (c for cs in d.crossovers.values() for c in cs if c.tensor == read and c.span is not None)
+    return finite_width.unlocated(first, d)
+
+
+# W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
+FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
+                                                                         OpenBranchConstants),
+                # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
+                # the graph; clean: their own, at the base
+                "tensor_engine.finite_width:counted": guards(_counted_reads, (None,),
+                                                             [(("1/2", "1/4"),), (None, {"deph": 2})], DerivationError),
+                # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
+                "tensor_engine.finite_width:unlocated": Plant(
+                    lambda: _unlocated({}),
+                    lambda: _unlocated(effective_positions.declared(16.0, "a plant's declared P_eff"))),
+                # a routed read of 128 positions at exposure 1/2, then no position, exposure 0, above 1
+                "tensor_engine.effective_positions:routed": guards(effective_positions.routed, (128, 0.5),
+                                                                   [(0, 0.5), (128, 0.0), (128, 1.25)]),
+                # a mixture of 16 uses of 3 sources, then one source (no gradient), no use
+                "tensor_engine.effective_positions:mixture": guards(effective_positions.mixture, (16, 3),
+                                                                    [(16, 1), (0, 3)]),
+                # a build's whole count, then half a block, none
+                "tensor_engine.primitives.depth_read:_whole": guards(_whole, (2.0, "blocks"),
+                                                                     [(1.5, "blocks"), (0.0, "blocks")],
+                                                                     DerivationError)}
+
+PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
 
 NOT_CHECKS = {
     "tensor_engine.solve:_read_by_every_rule": "rewrites a verdict's owners to every rule, the reason given; its "

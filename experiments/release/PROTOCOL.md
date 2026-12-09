@@ -52,6 +52,37 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 - lr grids are half-octave (×√2).
 - An engine run logs the derivation's stated assumptions. It refuses to start if `derivation.unresolved` is non-empty or
   any rule it uses is `Undetermined`.
+- **Premise reads** (`premises`, `tensor_engine.observed`). An engine run whose locations rest on premises reads them
+  on its own step-0 forwards, as trained, before its first step. A premise run reads them at a build another run needs
+  and fails loudly where a site is unread. The observer's contract:
+  - A site is read only if an op of the observer's table reads it, and its value reaches each op computing on it as
+    the very object taken, or through the views and one cast of the table. Every such op must be in the table, and
+    nothing may be written since: its version counter unmoved, and no op touching its memory changing it with the
+    counter unmoved (an alias by `set_` or DLPack, a write its schema omits). Hooks must deliver the very objects
+    passed.
+  - The observed calls must be the trace's: each call a site passes through, and each call a site is taken at, with
+    the same arguments by what made them (a call's output position, a parameter, an input; a tensor at several
+    positions has none).
+  - An exposure of memory outside dispatch through a torch function of `observed.EXPOSURES` (`untyped_storage`,
+    `storage`, `share_memory_`, `data_ptr`, `numpy`, `__array__`, `__dlpack__`, `__cuda_array_interface__`, `.data`)
+    leaves every site unread. The legacy `torch.utils.dlpack.to_dlpack` export is no torch function, so it is not
+    detected: a read-only export leaves a site readable. So does a module run on another thread, a call raising and its
+    caller going on, or the observer's modes off at a hook; a parameter is unread where a call runs under autocast
+    with its cast cache.
+  - Assumed: between hooks the forward runs on the observing thread with the modes on, and no memory handed out
+    before it, or through a DLPack capsule to code outside torch, is written during it. No DLPack capsule made during
+    the observed forward is written to (the honest-script threat model covers it).
+  - Not told: a write queued on another CUDA stream and synchronised after the byte comparison.
+  - Not told: a Python branch making other calls than the trace's with the same shapes and makers, or argument lists
+    that flatten the same. The frontend's graph-equals-model premise covers it: the trace ran the same forward.
+  - The observation covers the initial forward only: activation checkpointing recomputes the forward in the backward,
+    after the observer closes (`train.py`, the step-0 loop), unobserved.
+  - FSDP2 frees and regrows storages in the forward, so a sharded forward reads nothing. Every DeepSeek release run
+    (its locations rest on premises) is DDP; Llama's rest on none (`test_no_release_run_with_premise_sites_is_sharded`).
+  - BF16 autocast and activation checkpointing on a GPU are read as trained, but no GPU run has exercised them here
+    (`test_a_two_rank_cuda_ddp_premise_run_reads_its_premises_under_bf16_autocast`, skipped without two GPUs).
+    `test_the_observers_step0_cost_at_the_release_micro_batch` (opt-in, `RELEASE_COST_PROBE=1`) prints an estimate of
+    the observer's step-0 cost: one unwrapped micro-batch at the release size (64 × 1024), without and with it.
 
 ## Stages of evidence
 
@@ -1478,6 +1509,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   where structure certifies a Jacobian-only rescale (its rms closure omits use correlations, so equal alignment is
   never derived otherwise). U and the run condition follow: a match without a determined ratio is unconverted, and
   d-init runs only with at least one determined ratio, which Llama → DeepSeek does not have.
+- 2026-11-11, before any release stage ran (task 126; no rule change): `PATH_MIX`'s products stay; every mixed-reach pair
+  of Llama's block is non-additive at width 128 (`tests/test_stream_reaches_compose.py`); the width trend is open.
 - 2026-11-15, before any release stage ran (lack-of-fit certificate, a ~13 s search per rejecting draw): a certificate's
   shift now comes from K⁺'s certified slopes (`coord.family_slopes`: c·f / f_W = a w₀ + w₁ g is affine in the slope g,
   so one data-free search serves every draw) instead of a per-draw `polar_support` search. Same level argument; a
