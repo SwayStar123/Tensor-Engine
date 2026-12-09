@@ -27,6 +27,9 @@ theorem exists_matsCoupling_lt (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d
   have : IsProbabilityMeasure (matsLaw M n) := by
     unfold matsLaw
     infer_instance
+  have : IsProbabilityMeasure (Univ.prodLaw (E.law n)) := by
+    unfold Univ.prodLaw
+    infer_instance
   have hS : Measurable fun W : Idx M n → ℝ => matMulOutputs P K c (x₀, W) :=
     (measurable_matMulOutputs P K c n).comp (measurable_const.prodMk measurable_id)
   have hflat : Measurable (scaledFlat (n := n) (k := K)) :=
@@ -75,6 +78,9 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
   classical
   have : IsProbabilityMeasure (matsLaw M n) := by
     unfold matsLaw
+    infer_instance
+  have : IsProbabilityMeasure (Univ.prodLaw (E.law n)) := by
+    unfold Univ.prodLaw
     infer_instance
   -- Partition `x⁰` into countable `η`-grid cells and pick one representative per cell, preferring points off `B`.
   let idx : (Fin n → Fin V → ℝ) → Fin n → Fin V → ℤ := fun x α v => ⌊x α v / η⌋
@@ -175,7 +181,7 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
   refine ⟨π, r, hπprob, hr, hr_dist, hrB, hmarg₁, hmarg₂, fun hbound => ?_⟩
   -- Enlarge `Bᶜ` to the measurable cell union `G` where the chosen branch is active.
   let G : Set (Fin n → Fin V → ℝ) := idx ⁻¹' {k | ∃ y, idx y = k ∧ y ∉ B}
-  have hGmeas : MeasurableSet G := hidx (Set.to_countable _).measurableSet
+  have hGmeas : MeasurableSet G := hidx (Set.to_countable {k : Fin n → Fin V → ℤ | ∃ y, idx y = k ∧ y ∉ B}).measurableSet
   have hsub : (Prod.fst ⁻¹' Bᶜ : Set ((Fin n → Fin V → ℝ) × (Idx M n → ℝ) × (Idx M n → ℝ))) ⊆
       G ×ˢ Set.univ := fun z hz => ⟨⟨z.1, rfl, hz⟩, trivial⟩
   let F (z : (Fin n → Fin V → ℝ) × (Idx M n → ℝ) × (Idx M n → ℝ)) : ℝ≥0∞ :=
