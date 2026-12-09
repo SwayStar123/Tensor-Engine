@@ -192,12 +192,13 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
 
 
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs; 62 with the attained-change variable and its bound of each op whose
-    change rests on an upper-only row, `solve._build_rows`' ``partial``) and 38 / 198 (deep transformer, depth solve)."""
+    """The plan's prototype: 22 / 52 rows (MLPs; 66 with the attained-change variables and bounds of `solve._build_rows`'
+    ``partial`` ops, h1 among them: its relu change is attained (claims.ACT_RELU_CHANGE) on a partial input) and
+    38 / 198 (deep transformer, depth solve)."""
     for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 62 and len(used) <= 24
+        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 66 and len(used) <= 24
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40
