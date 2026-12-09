@@ -19,6 +19,7 @@ class Plant:
     silent: Callable[[Any], bool] | None = None
     raises: type[BaseException] | None = None
     slow: bool = False
+    corpus: bool = False      # needs `tests/requirements-corpus.txt` (the `corpus` mark)
 
 
 def merged(*areas: dict[str, Plant | tuple[Plant, ...]]) -> dict[str, tuple[Plant, ...]]:

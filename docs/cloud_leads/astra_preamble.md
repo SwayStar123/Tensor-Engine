@@ -1,4 +1,4 @@
-# Preamble for astra stretch tasks (Codex Cloud)
+# Preamble for astra stretch tasks
 
 You are proving a research result in Lean 4 + Mathlib for the Tensor Engine repo, a μP-family engine that derives
 per-parameter hyperparameter scaling rules. `CLAUDE.md` is binding: read its goal, theory-only rule, design principles

@@ -21,7 +21,7 @@ from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, Derivatio
                            UnitInit, derive_for, parameterize, sde)
 from tensor_engine import calculus
 from tensor_engine import Envelope, solve
-from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
 from tensor_engine.param_geometry import is_vector
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
@@ -29,6 +29,7 @@ from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.relative import Relative
 from tests import bands
 from tests.patching import patch_claim
@@ -348,7 +349,21 @@ def test_init_reading_holds_the_init_radius(opt):
         if r.lr is None or r.weight_decay is None:
             continue
         radius = p.sigma if p.sigma is not None else p.mu
-        assert r.weight_decay == (p.mu - radius) * 2 - r.lr, name
+        assert r.weight_decay == (p.mu - radius).min(ONE) * 2 - r.lr, name
+
+
+@pytest.mark.parametrize("opt", [SGD, MUON], ids=lambda o: o.name)
+def test_init_reading_never_holds_a_radius_below_the_step(opt):
+    """No decay holds a radius below its step (claim `weight_decay_equilibrium` (a): r*^2 >= eta^2 U^2), so lr wd
+    never grows where a group steps above its init (a MoE's under SGD and Muon), which the init radius would make
+    grow."""
+    d, rules = _rules(opt, moe_block(), decay_radius="init")
+    grown = [name for name, p in d.params.items() if p.sigma is not None and p.mu is not None
+             and not (p.mu - p.sigma).le(ONE)]
+    assert grown, "no group steps above its init: the case is vacuous"
+    for name, r in rules.items():
+        if r.lr is not None and r.weight_decay is not None:
+            assert (r.lr + r.weight_decay).le(ONE), name
 
 
 def test_hidden_matrix_decays_weaker_under_the_init_reading():
@@ -402,17 +417,18 @@ def test_envelope_weight_decay_is_exact_on_every_ray(skew):
 
 def test_adam_with_positions_envelopes():
     """With a positions-dependent lr = min(n^-1/2, positions^1/2 n^-1) (a sampled envelope), the init reading gives
-    wd = lr - 2 sigma and the update reading -lr, exactly on every ray of the returned rule."""
+    wd = lr - 2 sigma where the step is at most the init (W_q) and -lr where it outgrows it (the unembedding, sigma =
+    n^-1: no decay holds a radius below the step), and the update reading -lr, exactly on every ray."""
     d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
     init = parameterize(d, ADAM, decay_radius="init")
     update = parameterize(d, ADAM)
     pos = Mono.of(positions=F(1, 2))
     assert init["W_q"].weight_decay == mono_min([n * F(1, 2), pos])
-    assert init["unembed"].weight_decay == mono_min([n * F(3, 2), pos + n])       # sigma = n^-1
+    assert init["unembed"].weight_decay == -init["unembed"].lr                   # sigma = n^-1, below the step
     for name in ("W_q", "W_down", "unembed"):
         assert isinstance(init[name].lr, Envelope) and f"mu[{name}]" in d.coupled
         assert update[name].weight_decay == -init[name].lr == mono_max([-t for t in init[name].lr.terms])
-        assert init[name].weight_decay == init[name].lr - 2 * d.params[name].sigma, name
+        assert init[name].weight_decay == (init[name].lr - d.params[name].sigma).min(ONE) * 2 - init[name].lr, name
 
 
 def test_budget_exhaustion_keeps_the_sampled_rule(monkeypatch):
@@ -433,8 +449,7 @@ def test_unknown_radius_is_rejected():
 
 # needs rule integration
 def test_weight_decay_comes_from_the_claim(monkeypatch):
-    patched = WEIGHT_DECAY_EQUILIBRIUM.__class__(**{**WEIGHT_DECAY_EQUILIBRIUM.__dict__,
-                                                   "terms": ((("ratio", F(1)), ("lr", F(-1))),)})
+    patched = dataclasses.replace(WEIGHT_DECAY_EQUILIBRIUM, terms=((("ratio", F(1)), ("lr", F(-1))),))
     patch_claim(monkeypatch, calculus, "WEIGHT_DECAY_EQUILIBRIUM", patched)
     _, rules = _rules(ADAM, decay_radius="init")
     assert rules["W_h1"].weight_decay == n * F(1, 2)          # (mu - sigma) - lr = -1/2 + 1

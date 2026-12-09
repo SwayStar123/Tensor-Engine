@@ -35,7 +35,7 @@ def _desideratum(**fields):
 def _mlp_upper():
     """The MLP's first linear use and the reader of its claims' upper-only terms."""
     g = mlp()
-    structure = InitStructure(g, *zero_at_init(g, set()))
+    structure = InitStructure(g, *zero_at_init(g, set()), Assumptions())
     return g.ops[0], Unattained(g, lambda: structure)
 
 

@@ -97,10 +97,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
     - gpt-6-pro (pasted by the user) only when the user offers it.
     - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
   - Codex on this PC runs no pytest, `lake` or `lean`; Codex in a sandbox runs them there.
-  - Codex Cloud ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at light), so use
-    it only to run tests on a pushed branch (fast tier, full suites, Lean builds; raw summary lines in its reply):
-    `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> "<run these commands>"`, then `codex cloud
-    status|diff <id>`. Code and review with local Codex.
+  - Codex runs locally only. Without a Boat box, builds, tests and profiles run in a Claude cloud task (ccpool
+    `mode="cloud"`, on the pushed branch); a lead that needs them is dispatched in cloud mode.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
   - Local: `ccpool run -- codex.cmd exec -m gpt-6.2-sol -s workspace-write|read-only -C <worktree> -o <file>
     - < <prompt-file>` (the prompt on stdin: codex.cmd truncates multi-line arguments)
@@ -134,10 +132,18 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   Boat API key. Never print any of them.
 - **One sandbox per lead, shared with its workers.** The lead creates it, puts its id in every worker's prompt, and
   decides how many heavy jobs run at once on it.
+- **Boat time is paid** (the $100 plan went in two days on 2026-12-06/07, 65% on a 17-box train fleet left up ~20 h).
+  One box per lead, never a fleet; stop it the moment it idles. **A change's verification fits 15 min on one box;
+  the full suite (once per train and at the release) fits 1 h** (~$0.20); never sharded across boxes. Cost comes from
+  idle boxes, not runs: never cut coverage to save minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
+  box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a second box, another
+  session's box, fork/run/rename, more than 3 boxes up, a $3.50 rolling-24 h budget, extends past 2 h and disabled
+  auto-stop. Never route around it (scripts calling the CLI included).
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.
 - Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
-  the repo at master; set the lifetime with `boat extend "$id" --hours N`.
+  the repo at master; it auto-stops 1 h after create or resume. Extend by 2 h at most, and only while a job still
+  runs.
 - Codex worker: `boat prompt "$id" --provider codex --model gpt-6.2-sol --reasoning-effort high --new "<prompt>"`
   (streams until the turn ends; `--json` for events). Each `--new` is its own conversation, and several run in parallel
   on one box. `boat conversations "$id"` lists them, `boat events "$id"` follows one, `--resume <id>` continues one.

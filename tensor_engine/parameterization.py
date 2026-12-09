@@ -19,7 +19,8 @@ from fractions import Fraction
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, NotDerived, Stated)
+                          UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Deduplicated,
+                          NotDerived, Stated)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -31,8 +32,8 @@ from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
-from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
-                  parameter_exposures, parameter_schedules)
+from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
+                  TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
@@ -191,8 +192,10 @@ def inherited_premises(d: Derivation) -> dict[Crossover, frozenset]:
     return {c: premises(c) for c in divisors}
 
 
-def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tuple[PastCrossover, ...]:
-    """The floored divisors' crossovers recorded on ``rows``, each with the fields of the rows it sits on."""
+def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]],
+          inherited: Mapping[Crossover, frozenset]) -> tuple[PastCrossover, ...]:
+    """The floored divisors' crossovers recorded on ``rows``, each with the fields of the rows it sits on
+    (``inherited``: `inherited_premises` of ``d``)."""
     found: dict[Crossover, tuple[str, ...]] = {}
     for key, fields in rows.items():
         for c in d.crossovers.get(key, ()):
@@ -206,8 +209,6 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
         moment = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs))[0]
         return tuple((axis, moment.get(axis)) for axis in sorted(moment.axes))
 
-    inherited = inherited_premises(d)
-
     def premise(c: Crossover) -> tuple[str, ...]:
         return tuple(sorted({p.source for p in inherited[c]}))
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
@@ -217,14 +218,14 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]]) -> tup
                  for c, fields in found.items())
 
 
-def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
+def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor], inherited: Mapping[Crossover, frozenset],
                     selections: Sequence[SelectionTail] = ()) -> tuple[PastCrossover, ...]:
     """The floored divisors' crossovers on whose far side parameter ``name``'s coefficients are undetermined: the
     forward rows its ``uses`` (their outputs) feed (the multiplier and init the solve reads off them, `rests_on`'s
     closure) and their change rows' and its own gradient row's (the step's coefficients); and its eps operand's
-    ``selections`` (`route.eps_selections`), each once."""
+    ``selections`` (`route.eps_selections`), each once. ``inherited``: `inherited_premises` of ``d``."""
     rows = {("forward", t.name): ("multiplier", "init_std") for t in _downstream(d, uses)}
-    return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS})
+    return (_past(d, rows | {("delta", t.name): STEP_FIELDS for t in uses} | {("param", name): STEP_FIELDS}, inherited)
             + tuple(PastCrossover(("eps",), tail.tensor, ", ".join(tail.axes), "selection", None, "unselected members",
                                   None, tail.selected[1], tail=tail)
                     for tail in dict.fromkeys(selections)))
@@ -233,7 +234,9 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor],
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
     """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds: what
     applying it is checked against (`require_factor_branch`); data, as `Rule.past_crossover` is."""
-    return {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])})
+    inherited = inherited_premises(d)
+    return {name: _past(d, {("forward", t.name): ("factor",) for t in _downstream(d, [d.graph.tensors[name]])},
+                        inherited)
             for name in d.factors}
 
 
@@ -297,6 +300,7 @@ class Rule:
     one_minus_beta2: Mono | Envelope | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
+    deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
     decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
@@ -417,7 +421,8 @@ def refusal(d: Derivation, optimizer: Optimizer,
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
-                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None) -> dict[str, Rule]:
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
+                 base: BaseHyperparameters | None = None) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
 
     Args:
@@ -428,6 +433,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
         run: The declared base run, whose horizon c chooses the decay reading of groups whose step share is below 1.
+        base: The groups' base betas and eps, at which ``training``'s schedules decide the moving-beta step bound
+            (`sde.parameter_schedules`; `param_groups` must render at them).
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,
@@ -436,7 +443,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and lr wd is one horizon for every group; "init" holds the random-walk radius. A
-    zero-init weight under "init" falls back to "update".
+    zero-init weight, or a step above its init, under "init" holds the step's scale as "update" does.
     Under "update", a group whose step share is below 1 keeps the horizon reading and states its box without ``run``;
     with it, `decay_reading.readings` chooses. Weight-relative steps and gradient-coupled L2 keep their own decay.
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
@@ -452,7 +459,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
-        rules = _rendered(d, optimizer, gauge, training, decay_radius, run)
+        rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
@@ -466,7 +473,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     return rules
 
 
-def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
+def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
+              base) -> dict[str, Rule]:
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value
@@ -476,6 +484,9 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     if run is not None and training is not None:
         raise ValueError("a declared decay run reads the base recurrence (1 - lr wd)^steps; batch / duration "
                          "schedules hold lr wd steps, not that retention, so the transferred readings are not derived")
+    if base is not None and training is None:
+        raise ValueError("base betas and eps decide only the batch / duration schedules' moving-beta step bound; "
+                         "pass training")
     d = eps_sized_for(d, optimizer)
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
@@ -486,13 +497,14 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
     schedules = {} if training is None else parameter_schedules(
-        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()}, base)
     descriptors = update_descriptors(optimizer, d.params)
     selections, outputs = eps_selections(d, optimizer), {}
     for op in d.graph.ops:
         if op.param is not None:
             outputs.setdefault(op.param.name, []).append(op.output)
     premises = coefficient_premises(d)
+    inherited = inherited_premises(d)
     shares = step_shares(d)
     unruled = [name for name in d.unstepped if name not in d.params]
     source_roles = parameter_roles(d.source) if unruled else {}
@@ -507,7 +519,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         init = None if r.sigma is None else r.sigma - alpha
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
-            past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name])
+            past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name], inherited)
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
@@ -576,7 +588,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             decay = (DECAY_STEP_STATIONARITY,) + equilibrium
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
-                           decided=decided,
+                           decided=decided, deduplicated=d.deduplicated.get(name, ()),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,
@@ -590,7 +602,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            status=Status.STEPPED,
                            unit=gauge.unit, update=descriptors[name],
                            update_identity=update_identity(descriptors[name]), step_share=share,
-                           past_crossover=past_crossovers(d, name, outputs[name], selections.get(name, ())),
+                           past_crossover=past_crossovers(d, name, outputs[name], inherited,
+                                                           selections.get(name, ())),
                            decay_reading=reading,
                            decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}

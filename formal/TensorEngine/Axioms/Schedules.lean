@@ -37,5 +37,6 @@ namespace TensorEngine
 #print axioms gradient_noise_scale_scaling_holds
 #print axioms weight_decay_equilibrium_identity_holds
 #print axioms weight_decay_equilibrium_scaling_holds
+#print axioms weight_decay_equilibrium_nonvacuous
 
 end TensorEngine

@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Capture
 namespace TensorEngine
 
 #print axioms capture_frame_identity_holds
+#print axioms attained_damping_floor_identity_holds
 #print axioms capture_descent_identity_holds
 #print axioms linear_mean_decomposition_identity_holds
 #print axioms momentum_ledger_identity_holds

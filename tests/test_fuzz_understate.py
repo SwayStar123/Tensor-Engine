@@ -548,7 +548,7 @@ def test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_i
     """Ops seed 175 (a weight applied along a copy axis) on master, and again with the copy_axis_clt plant: the
     confirmed set is `KNOWN_FAST`, and every row the plant adds is where its pattern places the bug."""
     master = hunted_records(tmp_path / "master", (175,), "ops")
-    assert KNOWN_FAST and standing(understate.confirmed(*master), KNOWN_FAST) == (set(), set())
+    assert standing(understate.confirmed(*master), KNOWN_FAST) == (set(), set())
     planted = hunted_records(tmp_path / "planted", (175,), "ops", plant="copy_axis_clt")
     found = controls.detected(planted, master)
     control = next(c for c in controls.CONTROLS if c.name == "copy_axis_clt")
