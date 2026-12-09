@@ -166,14 +166,13 @@ def test_an_engine_run_off_its_base_build_registers_its_premise_runs():
 
 
 def _registered(variant):
-    """Every engine run ``variant`` registers before any result (`sweep.stage_configs`), and its T, X and XT runs (their
-    phases need P's rows: one per target shape)."""
+    """Every engine run ``variant`` registers before any result (`sweep.stage_configs`), and its T runs (their phases
+    need P's rows: one per target shape)."""
     for stage in ("smoke", "bench", "requeue", "W", "L", "D", "P"):
         yield from (c for c in sweep.stage_configs(variant, stage, []) if c["arm"] == "engine")
-    for stage in ("T", "X", "XT"):
-        for arch in ("llama", "deepseek"):
-            yield from (sweep.base_config(variant, stage, arch, "engine", *shape, -8.0, 1)
-                        for shape in sweep._shape(stage, arch, variant))
+    for arch in ("llama", "deepseek"):
+        yield from (sweep.base_config(variant, "T", arch, "engine", *shape, -8.0, 1)
+                    for shape in sweep._shape("T", arch, variant))
 
 
 @pytest.mark.parametrize("variant", ["small", "medium"])
@@ -181,10 +180,10 @@ def test_every_prerequisite_run_is_a_runnable_config(variant, tmp_path, monkeypa
     """Codex's and the reviewer's cases, as a dry run of the launch: every premise run of every registered engine run is a
     valid `RunConfig` (a bench run's controls were refused at stage premise), one step whose batch splits into whole
     micro-batches on its ranks, and what it records is what its target looks up (`premises.evidence`): the base or
-    the reference build's evidence on its batch (the reference's on the reference's: T and XT's targets trained on
-    another), read as the target reads (`premises.read_as`) and split into forwards as it splits them. Builds are
-    taken on the traced axes (`premises.built` filters both sides alike to the builder's; deriving every registered
-    engine would not fit in memory)."""
+    the reference build's evidence on its batch (the reference's on the reference's: T's targets trained on another),
+    read as the target reads (`premises.read_as`) and split into forwards as it splits them. Builds are taken on the
+    traced axes (`premises.built` filters both sides alike to the builder's; deriving every registered engine would
+    not fit in memory)."""
     monkeypatch.setattr(premises, "built", lambda cfg, scale: {axis: scale[axis] for axis in cfg.trace_axes})
     monkeypatch.setattr(premises, "base_build", lambda cfg: sweep.trace_base(vars(cfg)))
     checked = 0
@@ -210,7 +209,7 @@ def test_a_grids_runs_share_their_premise_runs():
     of the batch into forwards, is another run."""
     config = _deepseek()
     names = lambda c: [sweep.run_name(run) for run in sweep.premise_runs(c)]
-    trained = [{"log2_lr": -10.0, "role_lr": {"embed": 1.0}}, {"betas": [0.8, 0.9], "eps": 1e-6},
+    trained = [{"log2_lr": -10.0}, {"betas": [0.8, 0.9], "eps": 1e-6},
                {"weight_decay": 0.3, "clip": 0.5, "warmup_frac": 0.2, "final_lr_frac": 0.5},
                {"eval_tokens": 1024, "final_eval_tokens": 2048, "engine_hold_betas": True, "ckpt_minutes": 5}]
     assert all(names({**config, **controls}) == names(config) for controls in trained)
