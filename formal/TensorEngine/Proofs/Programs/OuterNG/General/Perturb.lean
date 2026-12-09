@@ -646,8 +646,8 @@ private lemma norm_stepValue_sub_le (s : PrimitiveStep M V) {n : ℕ} {x x' : Pr
     have hα : ‖stepValue (.input v) x h α - stepValue (.input v) x' h' α‖ ≤ ‖x.1 - x'.1‖ := by
       change ‖(x.1 - x'.1) α v‖ ≤ ‖x.1 - x'.1‖
       exact (norm_le_pi_norm ((x.1 - x'.1) α) v).trans (norm_le_pi_norm (x.1 - x'.1) α)
-    have h2 : 0 ≤ stepScale (.input v) * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
-      have hs := stepScale_nonneg (.input v)
+    have h2 : 0 ≤ stepScale (.input v : PrimitiveStep M V) * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
+      have hs := stepScale_nonneg (.input v : PrimitiveStep M V)
       have hop := sumOpNorm_nonneg x
       positivity
     exact hα.trans (le_add_of_nonneg_right h2)
@@ -658,14 +658,14 @@ private lemma norm_stepValue_sub_le (s : PrimitiveStep M V) {n : ℕ} {x x' : Pr
         (he : ∀ α, stepValue (.matMul w t σ) x h α - stepValue (.matMul w t σ) x' h' α =
           σ * ∑ j, A α j * (h - h') j) :
         ‖stepValue (.matMul w t σ) x h - stepValue (.matMul w t σ) x' h'‖ ≤
-          ‖x.1 - x'.1‖ + stepScale (.matMul w t σ) * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
+          ‖x.1 - x'.1‖ + stepScale (.matMul w t σ : PrimitiveStep M V) * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
       refine (pi_norm_le_iff_of_nonneg hRHS).2 fun α => ?_
       rw [Pi.sub_apply, Real.norm_eq_abs, he α, abs_mul]
       have h1 : |σ| * |∑ j, A α j * (h - h') j| ≤
           |σ| * (Univ.opNorm A * ((n : ℝ) + 1) * ‖h - h'‖) :=
         mul_le_mul_of_nonneg_left (abs_matVec_le A (h - h') α) (abs_nonneg σ)
       have h2 : |σ| * (Univ.opNorm B * ((n : ℝ) + 1) * ‖h - h'‖) ≤
-          stepScale (.matMul w t σ) * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
+          stepScale (.matMul w t σ : PrimitiveStep M V) * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
         simp only [stepScale]
         rw [← mul_assoc, ← mul_assoc]
         exact mul_le_mul_of_nonneg_right
