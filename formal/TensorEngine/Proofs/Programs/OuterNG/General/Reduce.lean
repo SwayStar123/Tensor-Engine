@@ -234,9 +234,9 @@ lemma degenerateAt_of_not {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d → 
     have huk : u k = 0 := by
       by_contra hne
       exact hnot (Finset.mem_filter.2 ⟨Finset.mem_univ k, hne⟩)
-    rw [huk, mul_zero]
+    simp only [huk, mul_zero]
   · refine ⟨w, t, fun k hk => hsupp k fun huk => hk ?_⟩
-    rw [huk, mul_zero]
+    simp only [huk, mul_zero]
   · have heq (ξ : Fin L → ℝ) :
         (∑ k : Fin L, ((u a)⁻¹ * u k) * Q.encoded.ketIn c ξ k) ^ 2 =
           (u a)⁻¹ ^ 2 * (∑ k : Fin L, u k * Q.encoded.ketIn c ξ k) ^ 2 := by
@@ -609,7 +609,7 @@ lemma ketComb_gaussian_otilde {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d 
     Real.continuous_sqrt.comp ((continuous_finsetSum _ fun α _ =>
       (hcomb_cont.comp (continuous_apply α)).pow 2).div_const _)
   have hae_Γ : ∀ᵐ v ∂Γ, ∀ α : Fin n, combRow (v.2 α) = 0 := by
-    refine ae_of_ae_map measurable_snd.aemeasurable ?_
+    refine ae_of_ae_map (p := fun B : Rows n (L + L) => ∀ α : Fin n, combRow (B α) = 0) measurable_snd.aemeasurable ?_
     rw [hΓ₂]
     exact hae_pi n
   have hle_Γ : ∀ᵐ v ∂Γ, ‖Real.sqrt (Stab.ms (ketComb Q u v.1))‖ ≤ Cu * traceDistance v.1 v.2 := by
@@ -667,7 +667,7 @@ lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c
     dsimp only [ketComb, F]
     rw [sum_fin_eq_add_sum_lt (a := a)
       (fun k : Fin L => u k * Q.encoded.scale k * Q.rows L c x α (Fin.natAdd L k))
-      (fun k hk => by rw [hu.top k hk, zero_mul, zero_mul])]
+      (fun k hk => by simp only [hu.top k hk, zero_mul])]
     congr 1
     · rw [rows_reg_slot Q c x a α]
     · refine Finset.sum_congr rfl fun b _ => ?_
@@ -1224,7 +1224,7 @@ private lemma traceDistance_reduceAt_succ_a {Q : PrimitiveProgram M V d} {L : �
       have hsc : Q.encoded.scale k = s_k := by
         simp only [PrimitiveProgram.encoded, hsk]
       rw [hsk, hsc]
-      rcases Bool.eq_false_or_eq_true t with ht | ht
+      rcases (Bool.eq_false_or_eq_true t).symm with ht | ht
       · simp only [A_mat, B, stepValue, ht, Bool.false_eq_true, ↓reduceIte, Ops.linear_apply]
         rw [Finset.sum_mul, Finset.mul_sum]
         refine Finset.sum_congr rfl fun β _ => ?_
@@ -1265,7 +1265,7 @@ private lemma traceDistance_reduceAt_succ_a {Q : PrimitiveProgram M V d} {L : �
     rw [h1, h2, sub_neg_eq_add,
       ← sum_fin_eq_add_sum_lt (a := a)
         (fun k : Fin L => u k * stepValue (Q.step k) x (fun β => Q.rows L c x β (Fin.natAdd L k)) α)
-        (fun k hk => by rw [hu.top k hk, zero_mul]),
+        (fun k hk => by simp only [hu.top k hk, zero_mul]),
       one_mul]
     simp_rw [hterm]
     rw [Finset.sum_comm]
@@ -1282,7 +1282,7 @@ private lemma traceDistance_reduceAt_succ_a {Q : PrimitiveProgram M V d} {L : �
     simp only [hcol_eq j hj, sub_self, Stab.ms, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow,
       Finset.sum_const_zero, zero_div]
   have hA_op : Univ.opNorm A_mat = matOpNorm x w := by
-    rcases Bool.eq_false_or_eq_true t with ht | ht
+    rcases (Bool.eq_false_or_eq_true t).symm with ht | ht
     · simp only [A_mat, ht, Bool.false_eq_true, ↓reduceIte, B, matOpNorm]
     · simp only [A_mat, ht, ↓reduceIte, B, matOpNorm]
       exact Univ.opNorm_transpose _
