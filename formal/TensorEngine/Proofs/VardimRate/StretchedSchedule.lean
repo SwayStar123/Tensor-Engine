@@ -17,7 +17,10 @@ variable {C : Type} [Fintype C] [Nonempty C]
 theorem StretchedBound.tsum_ne_top {β : ℝ} {bad : (C → ℕ) → ℝ≥0∞} (hb : StretchedBound β bad) (n : ℕ → C → ℕ)
     (hpos : ∀ m c, 0 < n m c) (hw : ∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * (minDim (n m) : ℝ) ^ β))) :
     (∑' m, bad (n m)) ≠ ∞ := by
-  sorry
+  obtain ⟨a, ha, K, hK⟩ := hb
+  refine ne_top_of_le_ne_top ?_ (ENNReal.tsum_le_tsum fun m => hK (n m) (hpos m))
+  rw [ENNReal.tsum_mul_left]
+  exact ENNReal.mul_ne_top ENNReal.coe_ne_top (hw a ha).tsum_ofReal_ne_top
 
 /-- On a ratio schedule `n / w → ρ > 0`, summable `exp (-a w^β)` for every `a > 0` give summable
     `exp (-a (min n)^β)` for every `a > 0` along the eventually positive tail of the schedule. -/
@@ -26,7 +29,20 @@ theorem summable_minDim_of_ratio {β : ℝ} (hβ : 0 < β) {ρ : C → ℝ} (hρ
     (hw : ∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m ^ β))) :
     ∃ N : ℕ, (∀ m c, 0 < n (m + N) c) ∧
       ∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * (minDim (n (m + N)) : ℝ) ^ β)) := by
-  sorry
+  obtain ⟨_, κ, hκ, hev⟩ := eventually_balanced_minDim hρ hn
+  obtain ⟨N, hN⟩ := eventually_atTop.1 hev
+  refine ⟨N, fun m c => (hN (m + N) (Nat.le_add_left N m)).1.pos c, fun a ha => ?_⟩
+  -- Pull back the shifted schedule bound along `κ w ≤ minDim n`.
+  have hsum : Summable fun m => Real.exp (-(a * κ ^ β * w (m + N) ^ β)) :=
+    (summable_nat_add_iff N).2 (hw (a * κ ^ β) (mul_pos ha (Real.rpow_pos_of_pos hκ β)))
+  refine Summable.of_nonneg_of_le (fun _ => (Real.exp_pos _).le) (fun m => ?_) hsum
+  obtain ⟨_, hwm, hmin⟩ := hN (m + N) (Nat.le_add_left N m)
+  refine Real.exp_le_exp.2 (neg_le_neg ?_)
+  calc
+    a * κ ^ β * w (m + N) ^ β = a * (κ * w (m + N)) ^ β := by
+      rw [Real.mul_rpow hκ.le hwm.le, mul_assoc]
+    _ ≤ a * (minDim (n (m + N)) : ℝ) ^ β :=
+      mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (mul_nonneg hκ.le hwm.le) hmin hβ.le) ha.le
 
 variable [DecidableEq C] (S : Spec C) {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
 
@@ -38,8 +54,9 @@ theorem vardim_forward_stretched_as (P : PLProgram S T L p) (hf : S.Forward T) (
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ)
     (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = law S (n m)) :
     ∀ᵐ ω ∂μ, Tendsto (fun m => empiricalAverage S (n m) (execute S (n m) (W m ω) T) c ψ)
-      atTop (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
-  sorry
+      atTop (𝓝 (S.realLimit (fun _ => 1) c ψ)) :=
+  ProgramsAS.ae_tendsto_of_summable (X := fun m w => empiricalAverage S (n m) (execute S (n m) w T) c ψ)
+    (fun ε hε => (vardim_forward_stretched_rate S P hf c ψ hψ ε hε).tsum_ne_top n hpos hw) μ W hW hlaw
 
 /-- The ratio-schedule form: `Σ exp (-a w^β) < ∞` for every `a > 0`, no monotonicity. -/
 theorem vardim_forward_stretched_as_of_ratio (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
@@ -50,6 +67,11 @@ theorem vardim_forward_stretched_as_of_ratio (P : PLProgram S T L p) (hf : S.For
     (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = law S (n m)) :
     ∀ᵐ ω ∂μ, Tendsto (fun m => empiricalAverage S (n m) (execute S (n m) (W m ω) T) c ψ)
       atTop (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
-  sorry
+  obtain ⟨N, hpos, hmin⟩ := summable_minDim_of_ratio (forwardExponent_pos T p pψ) hρ n hn hw
+  -- Apply the stretched profile theorem to the eventually positive tail and shift the limit back.
+  have hshift := vardim_forward_stretched_as S P hf c ψ hψ (fun m => n (m + N)) hpos hmin μ
+    (fun m => W (m + N)) (fun m => hW (m + N)) (fun m => hlaw (m + N))
+  filter_upwards [hshift] with ω hω
+  exact (Filter.tendsto_add_atTop_iff_nat N).1 hω
 
 end TensorEngine.VardimReal
