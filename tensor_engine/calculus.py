@@ -1653,14 +1653,14 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
     "(claims.FLAT_SINGULAR_VALUE), which Shampoo maps (s -> s^p, p != 0); a decaying gradient spectrum breaks it like "
     "Muon's flat spectrum.",
-    consequence=("flat_singular_value",), gradient_rank=True)
+    consequence=("flat_singular_value", "spectral_entry_scale"), gradient_rank=True)
 SPECTRUM_SIZED_EPS = Stated(
     "spectrum_sized_eps",
     "A step mapping every undamped singular value to one (two-sided SOAP, U diag(s / (s + eps)) V^T; Shampoo at "
     "e_left + e_right = 1/2) reads no spectrum, but its eps is sized at the singular value of a gradient block whose "
     "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
     "which singular values it damps (tests/test_soap_premises.py).",
-    consequence=("flat_singular_value",))
+    consequence=("flat_singular_value", "spectral_entry_scale"))
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "

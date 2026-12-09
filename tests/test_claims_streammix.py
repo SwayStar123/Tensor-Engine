@@ -154,8 +154,7 @@ def test_sinkhorn_step_derivative(eps):
     h = 1e-6
     step = lambda v: v / (v.sum() + eps)
     fd = (step(x * (1 + h * w)) - step(x * (1 - h * w))) / (2 * h)
-    if eps == 0:
-        assert torch.allclose(fd, want, atol=1e-8)
+    assert torch.allclose(fd, want, atol=1e-8)
     ymax = y.max().item()
     m = (y * w).sum()
     assert (w - m).pow(2).sum() <= 2 * (1 + n * ymax) * w.pow(2).sum()

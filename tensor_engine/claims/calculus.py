@@ -79,7 +79,9 @@ SPECTRAL_ENTRY_SCALE = Claim(
              "(two-sided SOAP, full rank: U V^T)"),
     statement=("A matrix Q = U diag(sigma) V^T with U (m x r) and V (n x r) having orthonormal columns (U^T U = V^T V "
                "= 1) has ||Q||_F^2 = sum_k sigma_k^2 (exact) = r s^2 for s the RMS of the sigma_k (the rule's sing; "
-               "for equal singular values their value), so the RMS of the m n entries is exactly s sqrt(r / (m n)). "
+               "for equal singular values their value), so the RMS of the m n entries is exactly s sqrt(r / (m n)); the "
+               "rule reads s at the singular values' common scale, so it rests on their being comparable (stated: "
+               "`orthogonal_flat_spectrum`, `flat_gradient_spectrum`, `spectrum_sized_eps`). "
                "Muon's Q = U V^T has s = 1; the 'flat' assumption of the rule is that the entries are all of this RMS "
                "scale (the identity fixes only the RMS). With m = N^fan_out, n = "
                "N^fan_in, r = N^rank and s = N^sing the entry exponent is sing + (rank - fan_in - fan_out)/2: for r = "
