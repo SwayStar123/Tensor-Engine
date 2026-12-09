@@ -3,10 +3,12 @@
 Float64 values and autograd derivatives on a grid of step 2 SPAN / (POINTS - 1) over [-SPAN, SPAN] and SPAN past each
 declared point. An interval jumps where phi' at an inner point (SPLIT of the way, not a dyadic point) leaves the line
 through its ends' by more than BAND of a jump at that split, or phi's change leaves the trapezoid's by more than BAND
-(relative; a smooth piece's shrink with the width squared, a jump's do not); its jumping parts are split again, all
-at once, down to WIDTH. Seen: a jump of phi or phi' above BAND, a non-finite phi' inside phi's domain (finite values). Not seen:
-smaller jumps, two jumps cancelling within one interval, anything past the span or within one grid step of the
-domain's edge. A smooth piece with |phi'''| above ~BAND / WIDTH^2 reads as a jump."""
+(both against max(1, |values|); a smooth piece's shrink with the width squared, a jump's do not); its jumping parts
+are split again, all at once, down to WIDTH. Seen: a jump of phi or phi' above BAND, a non-finite phi' inside phi's
+domain (finite phi). A declared kink needs finite phi and phi' on both sides. Not seen: jumps below BAND (absolute
+where values are under 1), two jumps cancelling within one interval, anything past the span or within two grid steps
+of the domain's edge (a pole on a grid point is an edge). A smooth piece with |phi'''| above ~BAND / WIDTH^2 reads as
+a jump; a fast-oscillating one (sin(500 x): seconds) is slow."""
 from __future__ import annotations
 
 import math
@@ -121,8 +123,8 @@ def check_kinks(fn: Callable, declared: tuple[float, ...]) -> list[str]:
 
 
 def null_residual(fn: Callable, declared: tuple[float, ...]) -> float:
-    """The largest relative quantity `_jumps` reads on a `WIDTH` interval at each grid interval's start, off the
-    declared kinks and the domain's edges (over its threshold, times BAND): the band's null."""
+    """The largest relative quantity `_jumps` compares with BAND, on a `WIDTH` interval at each scanned interval's
+    start (where jumps are reported): the band's null."""
     spans, _ = _spans(fn, declared)
     xs = [x for a, _, _ in spans for x in (a[0], _inner(a[0], a[0] + WIDTH), a[0] + WIDTH)]
     points = _evaluate(fn, xs)

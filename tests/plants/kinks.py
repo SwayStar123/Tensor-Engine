@@ -1,5 +1,6 @@
 """Plants of the kink check (`kinks.check_kinks`): undeclared jumps of phi' and phi, a non-finite phi', a jump just
-above the band, a kink past an off-grid domain edge, no domain, and a declared kink where nothing jumps."""
+above the band, a kink past an off-grid domain edge, no domain, a declared kink at the domain's edge or where
+nothing jumps."""
 from __future__ import annotations
 
 import torch
@@ -37,5 +38,6 @@ PLANTS = {
         Plant(lambda: kinks.check_kinks(_signed_sqrt, ()), lambda: kinks.check_kinks(torch.sqrt, ())),  # a domain edge
         Plant(lambda: kinks.check_kinks(_edged, ()), lambda: kinks.check_kinks(_edged, (1.0,))),
         Plant(lambda: kinks.check_kinks(_nowhere, ()), lambda: kinks.check_kinks(torch.tanh, ())),
+        Plant(lambda: kinks.check_kinks(torch.sqrt, (0.0,)), lambda: kinks.check_kinks(torch.sqrt, ())),  # its edge
         Plant(lambda: kinks.check_kinks(torch.tanh, (0.0,)), lambda: kinks.check_kinks(torch.tanh, ()))),
 }
