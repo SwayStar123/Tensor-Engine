@@ -121,3 +121,276 @@ def test_spread_routing_control_relu_scores_can_select_a_zero_normaliser():
         assert abs(nan.mean().item() - 0.25) <= _nan_share_band(n, vocab, nan.numel(), tests=2), (n, nan.mean().item())
     route = next(op for op in graph().ops if op.kind == "route")
     assert SPREAD_ROUTING in of(route).stated(route)
+
+
+def _late_contract(read_start: bool):
+    """A stream s, its write b = W norm(s) and update h; after the block, contract(s or h, b) feeds an attention."""
+    from tensor_engine import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "A", depth=Mono.of(depth=1))
+    b = g.linear(g.norm(s, "n1", gain=False), d, "W")
+    h = g.residual(s, b, "res", scale=Mono.of(depth=-1))
+    scores = g.contract(s if read_start else h, b, over=d, name="sb", scale=None)
+    o = g.attend(g.softmax(scores, "p"), g.linear(g.norm(h, "nh", gain=False), d, "Wv"), "att")
+    g.loss(g.linear(g.add(g.norm(h, "nh2", gain=False), o, "o"), g.dim("out"), "W_out"))
+    return g
+
+
+def test_a_stream_start_read_after_its_block_is_its_final_stream():
+    """contract(s, b) after the block executes as contract(h, b) (`GraphModel` runs every layer first), coherent: the
+    last write b is a part of the final stream, so E(s.b)^2 / (n Es^2 Eb^2) grows ~n (a CLT sum would read 1). The
+    engine reads the executed graph (`Graph.executed`): the late read derives what the final stream's read derives."""
+    from tensor_engine import Mono, provenance
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.solve import Assumptions, ParamScales, evaluate
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    late, final = (_late_contract(read) for read in (True, False))
+    d_late, d_final = derive_for(late, ADAM), derive_for(final, ADAM)
+    assert d_late.forward["sb"] == d_final.forward["sb"] == Mono()
+    coherent = [[bool(c.coherent) for c in provenance.init_provenance(g).contractions if c.op == "sb"]
+                for g in (late, final)]
+    assert coherent == [[True], [True]]
+    assert sorted(x.name for x in d_late.decided) == sorted(x.name for x in d_final.decided)
+    assert sorted(x.name for x in d_late.stated) == sorted(x.name for x in d_final.stated)
+    scales = {n: ParamScales(r.sigma, r.mu) for n, r in d_late.params.items()}
+    assert evaluate(late, scales, Assumptions(), d_late.evaluated_factors).forward["sb"] == Mono()
+    ratios = []
+    for width in (64, 256):
+        shape = Shape({"in": 8, "d": width, "out": 8}, AxisRatios({}), {"A": 2})
+        num = 0.0
+        for seed in range(4):
+            torch.manual_seed(seed)
+            m = GraphModel(late, d_late, parameterize(d_late, ADAM), shape).double()
+            m.tape = []
+            with torch.no_grad():
+                m(None, inputs={k: v.double() for k, v in _inputs(late, shape, 8, 4).items()})
+            (xs,) = [xs for op, _, xs, out in m.tape if op.output.name == "sb"]
+            num += ((xs[0] * xs[1]).sum(-1).pow(2).mean() / (width * xs[0].pow(2).mean() * xs[1].pow(2).mean())).item()
+        ratios.append(num / 4)
+    assert ratios[0] > 5 and ratios[1] > 3 * ratios[0], ratios      # coherent: ~n
+
+
+def _stream_loss(read_start: bool):
+    """A stream s with its write W norm(s) and update h, the loss on s or on h."""
+    from tensor_engine import Mono
+    from tensor_engine.graph import Graph
+    from tensor_engine.objectives import CROSS_ENTROPY
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "A", depth=Mono.of(depth=1))
+    h = g.residual(s, g.linear(g.norm(s, "n1", gain=False), d, "W"), "res", scale=Mono.of(depth=-1))
+    g.loss(s if read_start else h, CROSS_ENTROPY)
+    return g
+
+
+def _rules(d) -> dict:
+    """Each parameter's derived rule, every field but its graph's `Param`."""
+    from dataclasses import fields
+    return {name: [(f.name, getattr(r, f.name)) for f in fields(r) if f.name != "param"] for name, r in d.params.items()}
+
+
+def test_a_loss_on_a_stream_start_is_its_final_stream():
+    """`GraphModel` returns a loss on the stream start after every layer ran: the final stream h. The engine reads the
+    executed graph (`Graph.executed` rewrites the loss too): the block's weight is live and the rules equal h's."""
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    late, final = (_stream_loss(read) for read in (True, False))
+    d_late, d_final = derive_for(late, ADAM), derive_for(final, ADAM)
+    assert "W" in d_late.params and _rules(d_late) == _rules(d_final)
+    shape = Shape({"in": 8, "d": 64, "out": 8}, AxisRatios({}), {"A": 3})
+    torch.manual_seed(0)
+    m = GraphModel(late, d_late, parameterize(d_late, ADAM), shape).double()
+    with torch.no_grad():
+        (logits,), rec = m(None, inputs={k: v.double() for k, v in _inputs(late, shape, 8, 4).items()}, record=True)
+    assert torch.equal(logits, rec["res"][-1])
+
+
+def test_executed_holds_no_graph_alive():
+    """`Graph.executed` caches only whether it copies: a graph is collected once dropped, whether or not it copied."""
+    import gc
+    import weakref
+    for late in (False, True):
+        g = _stream_loss(late)
+        assert (g.executed() is g) is not late
+        alive = weakref.ref(g)
+        del g
+        gc.collect()
+        assert alive() is None, late
+
+
+def test_executed_reads_the_graph_as_it_is_now():
+    """A loss moved onto the stream start makes `Graph.executed` copy; each call hands out a fresh copy, carrying the
+    graph's current objectives, so a caller mutating one (`absorption.refresh` marks op attributes) leaves the next
+    derivation unchanged."""
+    from dataclasses import replace
+    from tensor_engine import Assumptions
+    from tensor_engine.assumptions import Structure
+    from tensor_engine.objectives import MSE
+    g = _stream_loss(False)
+    assert g.executed() is g
+    (h,) = g.loss_inputs
+    start = g.tensors["A"]
+    g.objectives[start] = g.objectives.pop(h)
+    g.loss_inputs = [start]
+    first = g.executed()
+    assert first is not g and first.loss_inputs == [first.tensors["res"]]
+    first.ops[-1].attrs["planted"] = True
+    g.objectives[start] = replace(g.objectives[start], law=MSE.law)
+    second = g.executed()
+    assert second is not first and "planted" not in second.ops[-1].attrs
+    assert second.objectives[second.tensors["res"]].law == MSE.law
+    flat, late = Assumptions(update_alignment=Structure.FLAT), _stream_loss(True)
+    derive_for(late, ADAM)
+    assert _rules(derive_for(late, ADAM, flat)) == _rules(derive_for(_stream_loss(True), ADAM, flat))
+
+
+def _read_past_bias(biased: bool, n: int, seeds: range):
+    """x -> W1 (+ b, zero-init, if ``biased``) -> W2, its derivation and the executed ms(W2 h) over the CLT reading
+    k^2 s^2 n ms(h), pooled over seeds, after the bias steps once along its gradient (W2^T g summed over the batch) to
+    the size of h at init (the grown size the rules read it at: `Facts.grown`)."""
+    from tensor_engine.calculus import SGD
+    from tensor_engine.graph import Graph
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    din, w, out = g.dim("din", width=1), g.dim("w", width=1), g.dim("out")
+    h = g.linear(g.input("x", din, encoding="dense"), w, "W1")
+    h = g.bias(h, "b") if biased else h
+    y = g.linear(h, out, "W2")
+    g.loss(y)
+    d = derive_for(g, SGD)
+    num = den = 0.0
+    for seed in seeds:
+        torch.manual_seed(seed)
+        m = GraphModel(g, d, parameterize(d, SGD), Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
+        xs = torch.randn(8, 1, n, dtype=torch.float64)
+        logits, rec = m(None, inputs={"x": xs}, record=True)
+        (logits[0] * torch.randn_like(logits[0])).sum().backward()
+        if biased:
+            with torch.no_grad():
+                b = dict(m.named_parameters())["params.b__0"]
+                b -= b.grad * rec[h.name][0].pow(2).mean().sqrt() / b.grad.pow(2).mean().sqrt()
+        with torch.no_grad():
+            _, rec = m(None, inputs={"x": xs}, record=True)
+        num += rec["W2"][0].pow(2).mean().item()
+        den += m.factor(y.producer) ** 2 * m.weight_std(y.producer) ** 2 * n * rec[h.name][0].pow(2).mean().item()
+    return d, num / den
+
+
+def test_a_zero_init_bias_keeps_the_next_weights_forward_premises_stated():
+    """x -> W1 -> + b (zero init) -> W2: b is read at the size it grows to, built through W2^T, so W2 h is not a CLT sum:
+    executed after one step, ms(W2 h) over the CLT reading grows ~n / 8. W2 is not independent of its input where the
+    rules read it (`measurable.independent_of_weight` refuses a grown input): `random forward independence` and
+    `vanishing Z-dot` stay stated. Control: without the bias both are decided and the statistic reads 1."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    premises = {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name}
+    for biased in (True, False):
+        d, _ = _read_past_bias(biased, 32, range(1))
+        assert (premises <= {s.name for s in d.stated}) is biased, biased
+        assert (premises <= {x.name for x in d.decided if "W2" in x.reason}) is not biased, biased
+    small, large = (_read_past_bias(True, n, range(5))[1] for n in (32, 256))
+    assert small > 2 and large > 4 * small, (small, large)
+    for n in (32, 256):
+        ratio = _read_past_bias(False, n, range(20))[1]
+        assert abs(ratio - 1) < 0.3, (n, ratio)
+
+
+def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
+    """x -> W1 -> W2, W1 drawn at sigma n^-3/2, below its update: a drawn weight's forward reads its draw (zero-init ones
+    read their grown size: the bias's ``Else(sigma, grown)``), its grown part a change (h's delta outgrows its forward),
+    so W2's forward premises are read at init, where `measurable.independent_where_read` decides them. On GraphModel
+    every reading holds within the conformance gate at init-scale gradients (what a first step measures): W2's forward
+    at init and its change after the step that grows h."""
+    from fractions import Fraction
+    from tensor_engine import Mono
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    from tensor_engine.bounds import UPPER
+    from tensor_engine.calculus import SGD
+    from tensor_engine.graph import Graph
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.validate import conformance, off
+    from tests.test_conformance import MLP_SIZES
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("hidden", width=1), "W1")
+    g.loss(g.linear(h, g.dim("out"), "W2"), CROSS_ENTROPY)
+    d = derive_for(g, SGD, init={"W1": Mono.of(width=Fraction(-3, 2))})
+    assert {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name} <= {x.name for x in d.decided if "W2" in x.reason}
+    assert d.forward["W1"].le(d.delta["W1"]) and not d.delta["W1"].le(d.forward["W1"]), (d.forward, d.delta)
+    checks = conformance(g, SGD, "width", derivation=d, ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=16, gradient_scale="init")
+    rows = {(c.quantity, c.name): c for c in checks}
+    # W2's delta passes as the derivation's upper bound, not inside the two-sided allowance
+    assert rows["delta", "W2"].side == UPPER and rows["forward", "W2"].side is None
+    # h's growth over its forward (n^1) is gated two-sided: W1's delta at the engine's 0, its forward at -1
+    assert rows["delta", "W1"].side is None and rows["forward", "W1"].side is None
+    assert rows["delta", "W1"].engine - rows["forward", "W1"].engine == 1
+    assert off(checks, MLP_SIZES) == []
+
+
+def test_evaluate_reads_a_parameter_given_no_init_scale_as_zero():
+    """`solve.evaluate` with W1's sigma None evaluates W1 zero at init, as its rows read it: h = W1 x is then grown, and
+    W2's forward premises stay stated, as they do in the derivation of W1 zero-initialised."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    from tensor_engine.graph import Graph
+    from tensor_engine.solve import Assumptions, ParamScales, evaluate
+    premises = {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name}
+    stated = []
+    for zero_init in (False, True):
+        g = Graph()
+        din, w, out = g.dim("din", width=1), g.dim("w", width=1), g.dim("out")
+        g.loss(g.linear(g.linear(g.input("x", din, encoding="dense"), w, "W1", zero_init=zero_init), out, "W2"))
+        d = derive_for(g, ADAM)
+        scales = {n: ParamScales(None if n == "W1" else r.sigma, r.mu) for n, r in d.params.items()}
+        stated.append(({s.name for s in d.stated}, {s.name for s in evaluate(g, scales, Assumptions(),
+                                                                              d.evaluated_factors).stated}))
+    assert not premises & stated[0][0] and premises <= stated[1][0] and premises <= stated[0][1], stated
+
+
+def _score_ratio(zero_query: bool, n: int, seeds: range):
+    """scores = contract(Wq x, Wk x) under SGD (Wq zero-init and stepped once if ``zero_query``): the derivation, and
+    the executed ms(scores) over the product-law reading k^2 n ms(q) ms(k), pooled over seeds."""
+    from tensor_engine.calculus import SGD
+    from tensor_engine.graph import Graph
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd", width=1)
+    x = g.input("x", d, encoding="dense")
+    q, k = g.linear(x, hd, "Wq", zero_init=zero_query), g.linear(x, hd, "Wk")
+    scores = g.contract(q, k, over=hd, name="scores", scale=None)
+    g.loss(scores)
+    derived = derive_for(g, SGD)
+    num = den = 0.0
+    for seed in seeds:
+        torch.manual_seed(seed)
+        m = GraphModel(g, derived, parameterize(derived, SGD), Shape({"d": n, "hd": n}, {"width": 1.0}, {})).double()
+        xs = torch.randn(4, 8, n, dtype=torch.float64)
+        if zero_query:
+            out = m(None, inputs={"x": xs})[0]
+            out = out[0] if isinstance(out, (tuple, list)) else out
+            (out * torch.randn_like(out)).sum().backward()
+            with torch.no_grad():
+                dict(m.named_parameters())["params.Wq__0"].sub_(0.1 * dict(m.named_parameters())["params.Wq__0"].grad)
+        with torch.no_grad():
+            _, rec = m(None, inputs={"x": xs}, record=True)
+        num += rec["scores"][0].pow(2).mean().item()
+        den += m.factor(scores.producer) ** 2 * n * rec["Wq"][0].pow(2).mean().item() * rec["Wk"][0].pow(2).mean().item()
+    return derived, num / den
+
+
+def test_a_grown_operand_keeps_the_contraction_product_law_stated():
+    """A zero-init query is read at the size it grows to, built through the key's weights, so the scores are not the
+    product-law CLT sum: after one step ms(scores) / k^2 n ms(q) ms(k) grows ~n / 8. The premise stays stated there
+    (`contract._distinct_sources` refuses a grown operand). Control: with Wq a fresh draw it is decided and reads 1."""
+    from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW as LAW
+    (d, small), (_, large) = (_score_ratio(True, n, range(5)) for n in (32, 256))
+    assert LAW.name in {s.name for s in d.stated} and LAW.name not in {x.name for x in d.decided}
+    assert small > 2 and large > 4 * small, (small, large)
+    for n in (32, 256):
+        d, ratio = _score_ratio(False, n, range(20))
+        assert LAW.name in {x.name for x in d.decided} and LAW.name not in {s.name for s in d.stated}
+        assert abs(ratio - 1) < 0.3, (n, ratio)

@@ -661,6 +661,11 @@ def _backward_entries(op, init) -> bool:
 
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
+def _keeps_input_scale(op, init) -> bool:
+    from ..primitives.keymask import keeps_input_scale  # Import cycle: primitives -> rules -> claims -> positivity.
+    return keeps_input_scale(op, init.assumptions)
+
+
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
@@ -670,6 +675,7 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
+    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): {"visible scores kept": _keeps_input_scale},
 }
 
 CLAIMS: tuple[Claim, ...] = (
@@ -1167,7 +1173,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'backward', 'sign_update_coherence', 1, 'in0: factor+g+gain+grown'):
         ('upper_only: grown part acting on the gradient: '
          + _GROWN),
-    ('linear', 'param_activation', 'passthrough', 0, 'factor+x0'): 'exact',
+    ('linear', 'param_activation', 'broadcast_backward_sum', 0, 'factor+x0'):
+        'upper_only: the coherent sum over the prefix rests on identical terms or a mean read at its largest order',
+    ('linear', 'param_activation', 'broadcast_backward_sum', 1, 'factor+x0'): 'exact',
     ('linear', 'param_activation', 'linear_lookup_rows', 0, 'factor+x0'):
         ('upper_only: a row\'s share of the uses holding its id is reached only when those uses carry aligned '
          'gradients (the training reading); linear_lookup_rows proves the bound'),
