@@ -2201,6 +2201,22 @@ def test_a_read_of_copies_records_their_correlation_unless_the_axis_has_one_entr
     assert any(c.op == "read" for c in provenance.correlated_operands(g)[0]) == recorded
 
 
+def test_a_scope_is_reused_only_at_its_own_zero_set():
+    """`provenance.scoped` keeps an open memo at the same zero set and opens its own at another (a nested derive's
+    readers never see the enclosing one's); `solve._scoped` (an evaluation) keeps any open one."""
+    from tensor_engine import provenance, solve
+    with provenance.memoized({"W": "zero"}):
+        outer = provenance.memoized_state()
+        with provenance.scoped({"W": "zero"}):
+            assert provenance.memoized_state() is outer
+        with provenance.scoped({}):
+            assert provenance.memoized_state()["init"] == {}
+        with solve._scoped({}):
+            assert provenance.memoized_state() is outer
+    with solve._scoped({"V": "zero"}):
+        assert provenance.memoized_state()["init"] == {"V": "zero"}
+
+
 @pytest.mark.parametrize("zero", [True, False])
 def test_a_broadcast_mean_is_an_exact_zero_only_where_a_normaliser_its_eps_sets_keeps_no_invariance(zero):
     """A scalar gain before an rms norm: scale invariance makes its gradient zero, but not where the norm's input is

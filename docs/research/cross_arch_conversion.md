@@ -1,5 +1,9 @@
 # Converting per-group base constants across architectures (internal analysis, 2026-10-22)
 
+Status (2026-12-01): the cross-architecture claim is dropped (owner). The theory stands; the code it cites
+(`cross_arch.architecture_part`, `tp.kappa`, `roles.shares`, arm (d), `kappa_check.py`) is removed, so §2's
+engine paragraphs, §5's table and §6's recipe are historical.
+
 Follows `cross_arch_constants.md` (same model (Q), notation, role matching $\pi$). Target: write each group's optimal
 constant as $c^*_{B,h}=F_h(\mathrm{arch}_A,\mathrm{arch}_B,\theta_{\rm data})$ with $\theta_{\rm data}$ a few data
 statistics measured once, so that B needs no sweep. Proved statements are in (Q); numbers come from
@@ -279,11 +283,11 @@ dominates. The measurement that closes the gap is open; what the result excludes
   $c_1^*c_g\approx2.0\cdot10^{-4}$ over a decade ($1.86,2.05,2.04\cdot10^{-4}$), an empirical law of this toy with no
   derivation. Multiplicative gates are in the residual set.
 
-## 5. Llama → V4.1 conversion rule: what the engine has
+## 5. Llama → V4.1 conversion rule: what the engine had (historical)
 
-| Quantity | Available today | Missing |
+| Quantity | Available then (removed 2026-12-01) | Missing |
 |---|---|---|
-| Role matching $\pi$ | `cross_arch.architecture_part` matches structural roles and factor chains under `FACTORISED_RATE_SPLIT`; see the [module docstring](../../tensor_engine/cross_arch.py). | deep models with non-identical layers lose per-layer matching: layers alike by structure pair only when each side's layers are equivalent in everything, first steps included, which depth breaks (even between identical models); unreachable today: a gated MLP vs an ungated one and an attention block that gains an output gate (the structure feeding the output map differs, `mul[0]` vs the activation or `attend[0]`, is in every path's destination: no group of the block has a candidate); heads vs experts are told apart only by axis name, so only where both models scale the axis; a latent read by several maps (V4.1's shared KV latent for Llama's K and V) is no factorisation: left unmatched, not split; a symmetric product cannot tell value from gate, so an embedded path through one may match a gate (reported as a difference; arm (d) puts every gated group in $U$, unconverted) |
+| Role matching $\pi$ | `cross_arch.architecture_part` matched structural roles and factor chains under `FACTORISED_RATE_SPLIT`. | deep models with non-identical layers lose per-layer matching: layers alike by structure pair only when each side's layers are equivalent in everything, first steps included, which depth breaks (even between identical models); unreachable today: a gated MLP vs an ungated one and an attention block that gains an output gate (the structure feeding the output map differs, `mul[0]` vs the activation or `attend[0]`, is in every path's destination: no group of the block has a candidate); heads vs experts are told apart only by axis name, so only where both models scale the axis; a latent read by several maps (V4.1's shared KV latent for Llama's K and V) is no factorisation: left unmatched, not split; a symmetric product cannot tell value from gate, so an embedded path through one may match a gate (reported as a difference; arm (d) puts every gated group in $U$, unconverted) |
 | Exposure $e_h$ | `Rule.exposure` (Mono + exact constant), from the routed support used by the clocks; the ratio $e_h/e_g$ per match | — |
 | Jacobian factor $s_h$ or $\kappa_h$ | κ = b / a per group at init (an approximation, section 2); the ratio $\kappa_g/\kappa_h$ only where structure certifies a Jacobian-only rescale, else undetermined with why; undetermined with the refusal where the first-step rules refuse | the ratio off a Jacobian-only rescale (exact $\|\Delta f\|$); κ at a trained checkpoint (section 2) |
 | Shared-mode taring | `roles.shares(h)`: the groups writing an output mode additively (a stream is one mode; gates excluded) | the split needs measurement |
@@ -293,7 +297,7 @@ dominates. The measurement that closes the gap is open; what the result excludes
 The architecture inventory (which init scalars sit on which output path) belongs in the JUPITER configuration, checked
 against the actual model.
 
-## 6. JUPITER arm (d): recipe and pre-registered prediction
+## 6. JUPITER arm (d): recipe and pre-registered prediction (historical, removed 2026-12-01)
 
 Recipe. From arm (a)'s Llama sweep: (1) $c^*_{A,g}$ per matched role; (2) $\hat\alpha$ from the Llama two-horizon
 sweep (one global value if per-role is noisy; report the schedule). On both models: (3) $\kappa_g$, $\kappa_h$ as

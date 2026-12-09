@@ -1,0 +1,186 @@
+/- The read ops' protocol (`Core/Api.lean` dispatches `reads.*` here; `tensor_engine/index_maps.py` writes them).
+
+   Tokens: an int is decimal; a rational `<num> <den>`; an optional int `_` or an int; ids (leaves, dims) are tokens
+   without whitespace. A count expression is `c <n>`, `d <id> <extent>`, `l <id>`, `+ <k> e…`, `* <k> e…`, `/ e e`,
+   `s e <start> <stop> <step>`, `M <k> e…` (max), `m <k> e…` (min), `o <kind> <exact> <k> e…`, and in a floor
+   `B e` for `bound e`. A span is `F` (free), `N` (not derived) or `E e`; a floor `_` or a count expression. A flat
+   read is `<must> <may> <anyRead 0|1> <k> (<dim> <j> (<lo> <hi>)…)… <missing>`, a position set `_` (every one) or
+   `<k> <int>…`; a read is a flat read then `<k>` blocks. A map is its relation (`identity`, `pfx`, `across`, `all`,
+   `permute`, `gather`, `regroup`, `top`, `reduce`, `block`, `pick <k>`, `slice <b> <b> <b>` with a bound `_`, `i <n>`
+   or `?`, `part <i>`, `table <k> (<j> <int>…)…`, `window 0|1`), `<k>` features `<kind> <out> <in> <lo> <hi>`, then
+   `<passes> <detached> <lag> <unsure>`. An input is `<map> <span> <floor> <k> <dim>…`.
+
+   Ops: `reads.pull <ev> <F> <k> <input>… <span> <k> <dim>… <read>` answers `<k> <read>…` (`pullAt`);
+   `reads.pullev <k> <input>… <span> <k> <dim>… <read>` answers the reads and the thresholds `<k> (<k> <id>… <F>)…`
+   (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
+   `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`). -/
+import TensorEngine.Core.Reads
+import TensorEngine.Core.Protocol
+
+namespace TensorEngine.Core.ReadsApi
+
+open TensorEngine.Core.Protocol TensorEngine.Core.Reads
+
+def bit : Parser Bool := do
+  match ← token with
+  | "0" => pure false
+  | "1" => pure true
+  | t => throw s!"expected 0 or 1, got '{t}'"
+
+def optInt : Parser (Option Int) := do
+  match ← get with
+  | "_" :: ts => set ts; pure none
+  | _ => some <$> int
+
+def rat : Parser Rat := do
+  let num ← int
+  let den ← nat
+  if den == 0 then throw "a zero denominator"
+  pure (mkRat num den)
+
+partial def cexpr : Parser CExpr := do
+  match ← token with
+  | "c" => .const <$> int
+  | "d" => do let i ← token; .dim i <$> int
+  | "l" => .leaf <$> token
+  | "+" => .add <$> (repeatP cexpr (← nat))
+  | "*" => .mul <$> (repeatP cexpr (← nat))
+  | "/" => do let a ← cexpr; .floordiv a <$> cexpr
+  | "s" => do let e ← cexpr; let a ← optInt; let b ← optInt; .slice e a b <$> optInt
+  | "M" => .max <$> (repeatP cexpr (← nat))
+  | "m" => .min <$> (repeatP cexpr (← nat))
+  | "o" => do let k ← token; let v ← optInt; .other k v <$> (repeatP cexpr (← nat))
+  | "B" => bound <$> cexpr
+  | t => throw s!"expected a count expression, got '{t}'"
+
+def span : Parser Span := do
+  match ← token with
+  | "F" => pure .free
+  | "N" => pure .none
+  | "E" => .expr <$> cexpr
+  | t => throw s!"expected a span, got '{t}'"
+
+def floor : Parser (Option CExpr) := do
+  match ← get with
+  | "_" :: ts => set ts; pure none
+  | _ => some <$> cexpr
+
+def positions : Parser (Option (List Int)) := do
+  match ← get with
+  | "_" :: ts => set ts; pure none
+  | _ => some <$> (norm <$> repeatP int (← nat))
+
+def flat : Parser Flat := do
+  let must ← positions
+  let may ← positions
+  let anyRead ← bit
+  let features ← repeatP (do let d ← token; pure (d, ← repeatP (do let lo ← rat; pure (lo, ← rat)) (← nat))) (← nat)
+  let missing ← repeatP nat (← nat)
+  pure ⟨must, may, anyRead, features, normNat missing⟩
+
+def reads : Parser Reads := do
+  let f ← flat
+  pure { f with blocks := ← repeatP flat (← nat) }
+
+def bound_ : Parser Bound := do
+  match ← token with
+  | "_" => pure .none
+  | "i" => .lit <$> int
+  | "?" => pure .other
+  | t => throw s!"expected a slice bound, got '{t}'"
+
+def rel : Parser Rel := do
+  match ← token with
+  | "identity" => pure .identity
+  | "pfx" => pure .pfx
+  | "across" => pure .across
+  | "all" => pure .all
+  | "permute" => pure .permute
+  | "gather" => pure .gather
+  | "regroup" => pure .regroup
+  | "top" => pure .top
+  | "reduce" => pure .reduce
+  | "block" => pure .block
+  | "pick" => .pick <$> int
+  | "slice" => do let a ← bound_; let b ← bound_; .slice a b <$> bound_
+  | "part" => .part <$> nat
+  | "table" => .table <$> repeatP (do repeatP int (← nat)) (← nat)
+  | "window" => .window <$> bit
+  | t => throw s!"expected a relation, got '{t}'"
+
+def map : Parser Map := do
+  let r ← rel
+  let features ← repeatP (do
+    let kind ← token
+    let out ← token
+    let inn ← token
+    let lo ← rat
+    pure (⟨kind, out, inn, lo, ← rat⟩ : Feature)) (← nat)
+  let passes ← bit
+  let detached ← bit
+  let lag ← nat
+  pure ⟨r, features, passes, detached, lag, ← bit⟩
+
+def input : Parser Input := do
+  let m ← map
+  let s ← span
+  let f ← floor
+  pure ⟨m, s, f, ← repeatP token (← nat)⟩
+
+def showInt (n : Int) : String := toString n
+
+def showPositions : Option (List Int) → String
+  | none => "_"
+  | some ks => " ".intercalate (toString ks.length :: ks.map showInt)
+
+def showRat (q : Rat) : String := s!"{q.num} {q.den}"
+
+def showFlat (f : Flat) : String :=
+  " ".intercalate [showPositions f.must, showPositions f.may, if f.anyRead then "1" else "0",
+    " ".intercalate (toString f.features.length :: f.features.map fun (d, ps) =>
+      " ".intercalate (d :: toString ps.length :: ps.map fun (lo, hi) => showRat lo ++ " " ++ showRat hi)),
+    " ".intercalate (toString f.missing.length :: f.missing.map toString)]
+
+def showReads (r : Reads) : String :=
+  " ".intercalate (showFlat r.toFlat :: toString r.blocks.length :: r.blocks.map showFlat)
+
+def showThresholds (ts : List Threshold) : String :=
+  " ".intercalate (toString ts.length :: ts.map fun (ls, F) =>
+    " ".intercalate (toString ls.length :: ls ++ [toString F]))
+
+def showList {α : Type} (show_ : α → String) (xs : List α) : String :=
+  " ".intercalate (toString xs.length :: xs.map show_)
+
+def op : Parser String := do
+  match ← token with
+  | "reads.pull" =>
+      let ev ← bit
+      let F ← nat
+      let ins ← repeatP input (← nat)
+      let s ← span
+      let ys ← repeatP token (← nat)
+      pure (showList showReads (pullAt ev (fun _ => F) ins s ys (← reads)))
+  | "reads.pullev" =>
+      let ins ← repeatP input (← nat)
+      let s ← span
+      let ys ← repeatP token (← nat)
+      let (rs, ts) := pullEventually ins s ys (← reads)
+      pure (showList showReads rs ++ " " ++ showThresholds ts)
+  | "reads.join" => do let a ← reads; pure (showReads (join a (← reads)))
+  | "reads.seed" => do let F ← nat; pure (showFlat (seedAt (fun _ => F) (← floor)))
+  | "reads.combine" => do let p ← reads; pure (showReads (combine p (← reads)))
+  | "reads.seedev" =>
+      let (f, ts) := seedEventually (← floor)
+      pure (showFlat f ++ " " ++ showThresholds ts)
+  | "reads.atleast" => do
+      let F ← nat
+      let e ← cexpr
+      pure (toString (atLeastAt F e (← int)))
+  | t => throw s!"unknown op '{t}'"
+
+def run : Parser String := do
+  let answer ← op
+  if !(← get).isEmpty then throw "trailing input"
+  pure answer
+
+end TensorEngine.Core.ReadsApi
