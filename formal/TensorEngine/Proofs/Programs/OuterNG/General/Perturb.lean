@@ -567,6 +567,126 @@ theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
           rw [pow_add]
           ring
 
+/-- One more line moves the rows in sup norm by at most the previous move plus its new G-var and register moves. -/
+private lemma norm_next_sub_le {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ}
+    (x x' : PrimitiveDraw M V n) (X X' : Fin n → Fin (k + k) → ℝ) :
+    ‖ℓ.next c x X - ℓ.next c x' X'‖ ≤
+      ‖X - X'‖ + ‖stepValue ℓ.step x (ℓ.reg c X) - stepValue ℓ.step x' (ℓ.reg c X')‖ +
+        ‖ℓ.reg c X - ℓ.reg c X'‖ := by
+  have h₀ : 0 ≤ ‖X - X'‖ := norm_nonneg _
+  have h₁ : 0 ≤ ‖stepValue ℓ.step x (ℓ.reg c X) - stepValue ℓ.step x' (ℓ.reg c X')‖ := norm_nonneg _
+  have h₂ : 0 ≤ ‖ℓ.reg c X - ℓ.reg c X'‖ := norm_nonneg _
+  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun α =>
+    (pi_norm_le_iff_of_nonneg (by positivity)).2 fun j => ?_
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) j
+  · refine Fin.lastCases ?_ (fun j => ?_) j
+    · simp only [Pi.sub_apply, Line.next, Fin.append_left, Fin.snoc_last]
+      have hle : ‖stepValue ℓ.step x (ℓ.reg c X) α - stepValue ℓ.step x' (ℓ.reg c X') α‖ ≤
+          ‖stepValue ℓ.step x (ℓ.reg c X) - stepValue ℓ.step x' (ℓ.reg c X')‖ :=
+        norm_le_pi_norm (stepValue ℓ.step x (ℓ.reg c X) - stepValue ℓ.step x' (ℓ.reg c X')) α
+      linarith
+    · simp only [Pi.sub_apply, Line.next, Fin.append_left, Fin.snoc_castSucc]
+      have hle : ‖X α (Fin.castAdd k j) - X' α (Fin.castAdd k j)‖ ≤ ‖X - X'‖ :=
+        (norm_le_pi_norm ((X - X') α) (Fin.castAdd k j)).trans (norm_le_pi_norm (X - X') α)
+      linarith
+  · refine Fin.lastCases ?_ (fun j => ?_) j
+    · simp only [Pi.sub_apply, Line.next, Fin.append_right, Fin.snoc_last]
+      have hle : ‖ℓ.reg c X α - ℓ.reg c X' α‖ ≤ ‖ℓ.reg c X - ℓ.reg c X'‖ :=
+        norm_le_pi_norm (ℓ.reg c X - ℓ.reg c X') α
+      linarith
+    · simp only [Pi.sub_apply, Line.next, Fin.append_right, Fin.snoc_castSucc]
+      have hle : ‖X α (Fin.natAdd k j) - X' α (Fin.natAdd k j)‖ ≤ ‖X - X'‖ :=
+        (norm_le_pi_norm ((X - X') α) (Fin.natAdd k j)).trans (norm_le_pi_norm (X - X') α)
+      linarith
+
+/-- Each coordinate of a matrix-vector product is at most `‖A‖_op · (n + 1) · ‖v‖`. -/
+private lemma abs_matVec_le {n : ℕ} (A : Fin n → Fin n → ℝ) (v : Fin n → ℝ) (α : Fin n) :
+    |∑ j, A α j * v j| ≤ Univ.opNorm A * ((n : ℝ) + 1) * ‖v‖ := by
+  have hsq : (∑ j, A α j * v j) ^ 2 ≤ (Univ.opNorm A * ((n : ℝ) + 1) * ‖v‖) ^ 2 := by
+    have hv : ∑ j, v j ^ 2 ≤ (n : ℝ) * ‖v‖ ^ 2 := by
+      calc ∑ j, v j ^ 2 ≤ ∑ _j : Fin n, ‖v‖ ^ 2 := Finset.sum_le_sum fun j _ => by
+            have hj : |v j| ≤ ‖v‖ := by
+              rw [← Real.norm_eq_abs]
+              exact norm_le_pi_norm v j
+            rw [← sq_abs (v j)]
+            exact pow_le_pow_left₀ (abs_nonneg _) hj 2
+        _ = (n : ℝ) * ‖v‖ ^ 2 := by
+            rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    have hn : (n : ℝ) ≤ ((n : ℝ) + 1) ^ 2 := by
+      nlinarith [sq_nonneg (n : ℝ), Nat.cast_nonneg (α := ℝ) n]
+    calc (∑ j, A α j * v j) ^ 2
+        ≤ ∑ i, (∑ j, A i j * v j) ^ 2 :=
+          Finset.single_le_sum (f := fun i => (∑ j, A i j * v j) ^ 2)
+            (fun _ _ => sq_nonneg _) (Finset.mem_univ α)
+      _ ≤ Univ.opNorm A ^ 2 * ∑ j, v j ^ 2 := Univ.opNormLe_opNorm A v
+      _ ≤ Univ.opNorm A ^ 2 * ((n : ℝ) * ‖v‖ ^ 2) :=
+          mul_le_mul_of_nonneg_left hv (sq_nonneg _)
+      _ ≤ Univ.opNorm A ^ 2 * (((n : ℝ) + 1) ^ 2 * ‖v‖ ^ 2) :=
+          mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hn (sq_nonneg _)) (sq_nonneg _)
+      _ = (Univ.opNorm A * ((n : ℝ) + 1) * ‖v‖) ^ 2 := by ring
+  refine (Real.abs_le_sqrt hsq).trans_eq ?_
+  exact Real.sqrt_sq (mul_nonneg (mul_nonneg (Univ.opNorm_nonneg A) (by positivity)) (norm_nonneg v))
+
+/-- Across draws sharing the matrices, a step's G-var moves in sup norm by at most
+    `‖x.1 - x'.1‖ + stepScale s * sumOpNorm x * (n + 1) * ‖h - h'‖`. -/
+private lemma norm_stepValue_sub_le (s : PrimitiveStep M V) {n : ℕ} {x x' : PrimitiveDraw M V n}
+    (hx : x.2 = x'.2) (h h' : Fin n → ℝ) :
+    ‖stepValue s x h - stepValue s x' h'‖ ≤
+      ‖x.1 - x'.1‖ + stepScale s * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
+  have hRHS : 0 ≤ ‖x.1 - x'.1‖ + stepScale s * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
+    have hs := stepScale_nonneg s
+    have hop := sumOpNorm_nonneg x
+    positivity
+  cases s with
+  | register =>
+    simpa only [stepValue, sub_self, norm_zero] using hRHS
+  | input v =>
+    refine (pi_norm_le_iff_of_nonneg hRHS).2 fun α => ?_
+    rw [Pi.sub_apply]
+    have hα : ‖stepValue (.input v) x h α - stepValue (.input v) x' h' α‖ ≤ ‖x.1 - x'.1‖ := by
+      change ‖(x.1 - x'.1) α v‖ ≤ ‖x.1 - x'.1‖
+      exact (norm_le_pi_norm ((x.1 - x'.1) α) v).trans (norm_le_pi_norm (x.1 - x'.1) α)
+    have h2 : 0 ≤ stepScale (.input v) * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
+      have hs := stepScale_nonneg (.input v)
+      have hop := sumOpNorm_nonneg x
+      positivity
+    exact hα.trans (le_add_of_nonneg_right h2)
+  | matMul w t σ =>
+    let B : Fin n → Fin n → ℝ := fun i j => blk x.2 w i j / Real.sqrt n
+    have hB : Univ.opNorm B ≤ sumOpNorm x := matOpNorm_le_sumOpNorm x w
+    have hfin (A : Fin n → Fin n → ℝ) (hA : Univ.opNorm A = Univ.opNorm B)
+        (he : ∀ α, stepValue (.matMul w t σ) x h α - stepValue (.matMul w t σ) x' h' α =
+          σ * ∑ j, A α j * (h - h') j) :
+        ‖stepValue (.matMul w t σ) x h - stepValue (.matMul w t σ) x' h'‖ ≤
+          ‖x.1 - x'.1‖ + stepScale (.matMul w t σ) * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
+      refine (pi_norm_le_iff_of_nonneg hRHS).2 fun α => ?_
+      rw [Pi.sub_apply, Real.norm_eq_abs, he α, abs_mul]
+      have h1 : |σ| * |∑ j, A α j * (h - h') j| ≤
+          |σ| * (Univ.opNorm A * ((n : ℝ) + 1) * ‖h - h'‖) :=
+        mul_le_mul_of_nonneg_left (abs_matVec_le A (h - h') α) (abs_nonneg σ)
+      have h2 : |σ| * (Univ.opNorm B * ((n : ℝ) + 1) * ‖h - h'‖) ≤
+          stepScale (.matMul w t σ) * sumOpNorm x * ((n : ℝ) + 1) * ‖h - h'‖ := by
+        simp only [stepScale]
+        rw [← mul_assoc, ← mul_assoc]
+        exact mul_le_mul_of_nonneg_right
+          (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hB (abs_nonneg σ)) (by positivity))
+          (norm_nonneg _)
+      rw [hA] at h1
+      exact (h1.trans h2).trans (le_add_of_nonneg_left (norm_nonneg _))
+    cases t
+    · refine hfin B rfl fun α => ?_
+      simp only [stepValue, hx, Bool.false_eq_true, ↓reduceIte, Ops.linear_apply, Pi.sub_apply]
+      rw [← sub_mul, ← Finset.sum_sub_distrib, Finset.mul_sum, Finset.sum_mul]
+      refine Finset.sum_congr rfl fun j _ => ?_
+      simp only [B, hx]
+      ring
+    · refine hfin (fun i j => B j i) (Univ.opNorm_transpose B) fun α => ?_
+      simp only [stepValue, hx, ↓reduceIte, Ops.linearT_apply, Pi.sub_apply]
+      rw [← sub_mul, ← Finset.sum_sub_distrib, Finset.mul_sum, Finset.sum_mul]
+      refine Finset.sum_congr rfl fun j _ => ?_
+      simp only [B, hx]
+      ring
+
 /-- **Lemma TRUNC(x⁰)** (Part I §8, Theorem T gluing): across two draws sharing the matrices, rows move in sup norm
     by at most a width polynomial times a polynomial in one endpoint's `Λ` times the `x⁰` move, if that is `≤ 1`. -/
 theorem lemma_trunc_x0 (P : PrimitiveProgram M V d) (K : ℕ) :
@@ -574,17 +694,235 @@ theorem lemma_trunc_x0 (P : PrimitiveProgram M V d) (K : ℕ) :
       ∀ (c : Fin d → ℝ) {n : ℕ} (x x' : PrimitiveDraw M V n), x.2 = x'.2 → ‖x.1 - x'.1‖ ≤ 1 →
         ‖P.rows K c x - P.rows K c x'‖ ≤
           A * ((n : ℝ) + 1) ^ D * (1 + ‖c‖ + Lambda P K c x) ^ D * ‖x.1 - x'.1‖ := by
-  sorry
+  induction K with
+  | zero =>
+    refine ⟨0, 0, le_rfl, fun c n x x' _ _ => ?_⟩
+    have h0 : P.rows 0 c x = P.rows 0 c x' := funext fun _ => funext fun j => Fin.elim0 j
+    rw [h0, sub_self, norm_zero, zero_mul, zero_mul, zero_mul]
+  | succ k ih =>
+    obtain ⟨A₀, D₀, hA₀, hih⟩ := ih
+    obtain ⟨L, hL, p, hreg⟩ := abs_reg_sub_le (P.line k)
+    let s := stepScale (P.step k)
+    have hs : 0 ≤ s := stepScale_nonneg (P.step k)
+    let B : ℝ := 2 + A₀
+    have hB0 : 0 ≤ B := by
+      dsimp only [B]
+      positivity
+    let Creg : ℝ := L * B ^ p * (1 + (P.line k).order)
+    have hCreg0 : 0 ≤ Creg := by
+      dsimp only [Creg]
+      positivity
+    let A : ℝ := A₀ + 1 + (s + 1) * (Creg * A₀)
+    have hA : 0 ≤ A := by
+      dsimp only [A]
+      positivity
+    let D : ℕ := (D₀ + 1) * p + D₀ + 1
+    refine ⟨A, D, hA, fun c n x x' hx hε => ?_⟩
+    set X := P.rows k c x
+    set X' := P.rows k c x'
+    set N : ℝ := (n : ℝ) + 1
+    set U := 1 + ‖c‖ + Lambda P (k + 1) c x
+    set U₀ := 1 + ‖c‖ + Lambda P k c x
+    set ε := ‖x.1 - x'.1‖
+    have hN1 : 1 ≤ N := by
+      dsimp only [N]
+      linarith [Nat.cast_nonneg (α := ℝ) n]
+    have hN0 : 0 ≤ N := zero_le_one.trans hN1
+    have hU₀1 : 1 ≤ U₀ := by
+      dsimp only [U₀]
+      linarith [norm_nonneg c, one_le_Lambda P k c x]
+    have hUle : U₀ ≤ U := by
+      dsimp only [U₀, U, Lambda]
+      linarith [norm_rows_mono P c k.le_succ x]
+    have hU1 : 1 ≤ U := hU₀1.trans hUle
+    have hU0 : 0 ≤ U := zero_le_one.trans hU1
+    have hε0 : 0 ≤ ε := norm_nonneg _
+    have hΔ : ‖X - X'‖ ≤ A₀ * N ^ D₀ * U ^ D₀ * ε :=
+      (hih c x x' hx hε).trans (mul_le_mul_of_nonneg_right
+        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (zero_le_one.trans hU₀1) hUle D₀)
+          (mul_nonneg hA₀ (pow_nonneg hN0 D₀))) hε0)
+    have hΔ1 : ‖X - X'‖ ≤ A₀ * N ^ D₀ * U ^ D₀ := by
+      calc ‖X - X'‖ ≤ A₀ * N ^ D₀ * U ^ D₀ * ε := hΔ
+        _ ≤ A₀ * N ^ D₀ * U ^ D₀ * 1 :=
+          mul_le_mul_of_nonneg_left hε (mul_nonneg (mul_nonneg hA₀ (pow_nonneg hN0 D₀)) (pow_nonneg hU0 D₀))
+        _ = A₀ * N ^ D₀ * U ^ D₀ := mul_one _
+    -- Control the second endpoint's row norm by `‖X‖ + ‖X - X'‖`.
+    have hbase : 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖ ≤ B * N ^ (D₀ + 1) * U ^ (D₀ + 1) := by
+      have hX' : ‖X'‖ ≤ ‖X‖ + ‖X - X'‖ := norm_le_insert X X'
+      have h2U : 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X‖ ≤ 2 * U := by
+        dsimp only [U, Lambda, X]
+        linarith [sumOpNorm_nonneg x, norm_rows_mono P c k.le_succ x]
+      have hUterm : 2 * U ≤ 2 * N ^ (D₀ + 1) * U ^ (D₀ + 1) := by
+        have h1N : 1 ≤ N ^ (D₀ + 1) := one_le_pow₀ hN1
+        have hUU : U ≤ U ^ (D₀ + 1) := le_self_pow₀ hU1 (Nat.succ_ne_zero D₀)
+        calc 2 * U = 2 * 1 * U := by ring
+          _ ≤ 2 * N ^ (D₀ + 1) * U ^ (D₀ + 1) :=
+            mul_le_mul (mul_le_mul_of_nonneg_left h1N (by norm_num : (0 : ℝ) ≤ 2)) hUU hU0
+              (mul_nonneg (by norm_num : (0 : ℝ) ≤ 2) (pow_nonneg hN0 _))
+      have hΔterm : A₀ * N ^ D₀ * U ^ D₀ ≤ A₀ * N ^ (D₀ + 1) * U ^ (D₀ + 1) :=
+        mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hN1 D₀.le_succ) hA₀)
+          (pow_le_pow_right₀ hU1 D₀.le_succ) (pow_nonneg hU0 D₀) (mul_nonneg hA₀ (pow_nonneg hN0 _))
+      calc 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖
+          ≤ 1 + ‖c‖ + ‖c‖ + ‖X‖ + (‖X‖ + ‖X - X'‖) := by linarith
+        _ ≤ 2 * U + A₀ * N ^ D₀ * U ^ D₀ := by linarith
+        _ ≤ 2 * N ^ (D₀ + 1) * U ^ (D₀ + 1) + A₀ * N ^ (D₀ + 1) * U ^ (D₀ + 1) :=
+          add_le_add hUterm hΔterm
+        _ = B * N ^ (D₀ + 1) * U ^ (D₀ + 1) := by
+          dsimp only [B]
+          ring
+    -- Register difference in sup norm via `abs_reg_sub_le`.
+    set R := ‖(P.line k).reg c X - (P.line k).reg c X'‖
+    have hR0 : 0 ≤ R := norm_nonneg _
+    have hR : R ≤ Creg * N ^ ((D₀ + 1) * p) * U ^ ((D₀ + 1) * p) * ‖X - X'‖ := by
+      have hRHS : 0 ≤ Creg * N ^ ((D₀ + 1) * p) * U ^ ((D₀ + 1) * p) * ‖X - X'‖ := by
+        have hΔ0 := norm_nonneg (X - X')
+        positivity
+      refine (pi_norm_le_iff_of_nonneg hRHS).2 fun α => ?_
+      rw [Pi.sub_apply, Real.norm_eq_abs]
+      have hn : (0 : ℝ) < n := by exact_mod_cast Fin.pos α
+      have hα : ‖X α - X' α‖ ≤ ‖X - X'‖ := norm_le_pi_norm (X - X') α
+      have hmean : (∑ γ : Fin n, ‖X γ - X' γ‖) / n ≤ ‖X - X'‖ := by
+        rw [div_le_iff₀ hn]
+        calc ∑ γ : Fin n, ‖X γ - X' γ‖
+            ≤ ∑ _γ : Fin n, ‖X - X'‖ := Finset.sum_le_sum fun γ _ => norm_le_pi_norm (X - X') γ
+          _ = ‖X - X'‖ * n := by
+              rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_comm]
+      have hLle : L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p ≤
+          L * B ^ p * N ^ ((D₀ + 1) * p) * U ^ ((D₀ + 1) * p) := by
+        calc L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p
+            ≤ L * (B * N ^ (D₀ + 1) * U ^ (D₀ + 1)) ^ p :=
+              mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p) hL
+          _ = L * B ^ p * N ^ ((D₀ + 1) * p) * U ^ ((D₀ + 1) * p) := by
+              rw [mul_pow, mul_pow, ← pow_mul, ← pow_mul]
+              ring
+      have hsum : ‖X α - X' α‖ + (P.line k).order * ((∑ γ : Fin n, ‖X γ - X' γ‖) / n) ≤
+          (1 + (P.line k).order) * ‖X - X'‖ := by
+        calc ‖X α - X' α‖ + (P.line k).order * ((∑ γ : Fin n, ‖X γ - X' γ‖) / n)
+            ≤ ‖X - X'‖ + (P.line k).order * ‖X - X'‖ :=
+              add_le_add hα (mul_le_mul_of_nonneg_left hmean (Nat.cast_nonneg _))
+          _ = (1 + (P.line k).order) * ‖X - X'‖ := by ring
+      have hsum0 : 0 ≤ ‖X α - X' α‖ + (P.line k).order * ((∑ γ : Fin n, ‖X γ - X' γ‖) / n) := by
+        have h1 : 0 ≤ ‖X α - X' α‖ := norm_nonneg _
+        have h2 : 0 ≤ ∑ γ : Fin n, ‖X γ - X' γ‖ := Finset.sum_nonneg fun _ _ => norm_nonneg _
+        positivity
+      refine (hreg c c X X' α).trans ?_
+      rw [sub_self, norm_zero, zero_add]
+      calc L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p *
+            (‖X α - X' α‖ + (P.line k).order * ((∑ γ : Fin n, ‖X γ - X' γ‖) / n))
+          ≤ (L * B ^ p * N ^ ((D₀ + 1) * p) * U ^ ((D₀ + 1) * p)) *
+              ((1 + (P.line k).order) * ‖X - X'‖) :=
+            mul_le_mul hLle hsum hsum0 (by positivity)
+        _ = Creg * N ^ ((D₀ + 1) * p) * U ^ ((D₀ + 1) * p) * ‖X - X'‖ := by
+            dsimp only [Creg]
+            ring
+    have hRε : R ≤ Creg * A₀ * N ^ ((D₀ + 1) * p + D₀) * U ^ ((D₀ + 1) * p + D₀) * ε := by
+      calc R ≤ Creg * N ^ ((D₀ + 1) * p) * U ^ ((D₀ + 1) * p) * ‖X - X'‖ := hR
+        _ ≤ Creg * N ^ ((D₀ + 1) * p) * U ^ ((D₀ + 1) * p) * (A₀ * N ^ D₀ * U ^ D₀ * ε) :=
+            mul_le_mul_of_nonneg_left hΔ (by positivity)
+        _ = Creg * A₀ * N ^ ((D₀ + 1) * p + D₀) * U ^ ((D₀ + 1) * p + D₀) * ε := by
+            rw [pow_add, pow_add]
+            ring
+    -- G-var difference in sup norm via `norm_stepValue_sub_le`.
+    have hsumU : sumOpNorm x ≤ U := by
+      dsimp only [U, Lambda]
+      linarith [norm_nonneg c, norm_nonneg (P.rows (k + 1) c x)]
+    have hG : ‖stepValue (P.line k).step x ((P.line k).reg c X) -
+        stepValue (P.line k).step x' ((P.line k).reg c X')‖ ≤ ε + s * U * N * R := by
+      refine (norm_stepValue_sub_le (P.step k) hx _ _).trans (add_le_add le_rfl ?_)
+      exact mul_le_mul_of_nonneg_right
+        (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hsumU hs) hN0) hR0
+    -- Combine previous rows, G-var, and register bounds at common exponent `D`.
+    have hΔD : ‖X - X'‖ ≤ A₀ * N ^ D * U ^ D * ε := by
+      have hD₀D : D₀ ≤ D := (Nat.le_add_left D₀ ((D₀ + 1) * p)).trans (Nat.le_succ _)
+      refine hΔ.trans (mul_le_mul_of_nonneg_right ?_ hε0)
+      exact mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hN1 hD₀D) hA₀)
+        (pow_le_pow_right₀ hU1 hD₀D) (pow_nonneg hU0 D₀) (mul_nonneg hA₀ (pow_nonneg hN0 D))
+    have hεD : ε ≤ 1 * N ^ D * U ^ D * ε := by
+      have h1ND : 1 ≤ N ^ D := one_le_pow₀ hN1
+      have h1UD : 1 ≤ U ^ D := one_le_pow₀ hU1
+      have h1NU : 1 ≤ 1 * N ^ D * U ^ D := by
+        rw [one_mul]
+        exact one_le_mul_of_one_le_of_one_le h1ND h1UD
+      exact le_mul_of_one_le_left hε0 h1NU
+    have h1sNU : s * U * N + 1 ≤ (s + 1) * N * U := by
+      have h1NU : 1 ≤ N * U := one_le_mul_of_one_le_of_one_le hN1 hU1
+      calc s * U * N + 1 ≤ s * U * N + N * U := add_le_add le_rfl h1NU
+        _ = (s + 1) * N * U := by ring
+    have hRD : (s * U * N + 1) * R ≤ (s + 1) * (Creg * A₀) * N ^ D * U ^ D * ε := by
+      calc (s * U * N + 1) * R
+          ≤ ((s + 1) * N * U) * R := mul_le_mul_of_nonneg_right h1sNU hR0
+        _ ≤ ((s + 1) * N * U) * (Creg * A₀ * N ^ ((D₀ + 1) * p + D₀) * U ^ ((D₀ + 1) * p + D₀) * ε) :=
+            mul_le_mul_of_nonneg_left hRε (by positivity)
+        _ = (s + 1) * (Creg * A₀) * N ^ D * U ^ D * ε := by
+            dsimp only [D]
+            rw [pow_succ, pow_succ]
+            ring
+    rw [rows_succ, rows_succ]
+    calc ‖(P.line k).next c x X - (P.line k).next c x' X'‖
+        ≤ ‖X - X'‖ + ‖stepValue (P.line k).step x ((P.line k).reg c X) -
+            stepValue (P.line k).step x' ((P.line k).reg c X')‖ + R :=
+          norm_next_sub_le (P.line k) c x x' X X'
+      _ ≤ ‖X - X'‖ + (ε + s * U * N * R) + R := add_le_add (add_le_add le_rfl hG) le_rfl
+      _ = ‖X - X'‖ + ε + (s * U * N + 1) * R := by ring
+      _ ≤ A₀ * N ^ D * U ^ D * ε + 1 * N ^ D * U ^ D * ε + (s + 1) * (Creg * A₀) * N ^ D * U ^ D * ε :=
+          add_le_add (add_le_add hΔD hεD) hRD
+      _ = A * N ^ D * U ^ D * ε := by
+          dsimp only [A]
+          ring
 
 /-- MatMul outputs are columns of the rows, so their sup norm is at most the rows'. -/
 lemma norm_matMulOutputs_le (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
     (x : PrimitiveDraw M V n) : ‖matMulOutputs P K c x‖ ≤ ‖P.rows K c x‖ := by
-  sorry
+  refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun α =>
+    (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun k => ?_
+  dsimp only [matMulOutputs]
+  cases P.step k with
+  | register =>
+    dsimp only
+    rw [norm_zero]
+    exact norm_nonneg _
+  | input _ =>
+    dsimp only
+    rw [norm_zero]
+    exact norm_nonneg _
+  | matMul _ _ _ =>
+    dsimp only
+    exact (norm_le_pi_norm (P.rows K c x α) (Fin.castAdd K k)).trans (norm_le_pi_norm (P.rows K c x) α)
 
 /-- `traceDistance` of MatMul outputs is at most `√K` times the sup-norm distance of the rows. -/
 lemma traceDistance_matMulOutputs_le (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
     (x x' : PrimitiveDraw M V n) :
     traceDistance (matMulOutputs P K c x) (matMulOutputs P K c x') ≤ Real.sqrt K * ‖P.rows K c x - P.rows K c x'‖ := by
-  sorry
+  have hcol (k : Fin K) :
+      Stab.ms (fun α => matMulOutputs P K c x α k - matMulOutputs P K c x' α k) ≤
+        ‖P.rows K c x - P.rows K c x'‖ ^ 2 := by
+    have hv : ‖fun α => matMulOutputs P K c x α k - matMulOutputs P K c x' α k‖ ≤
+        ‖P.rows K c x - P.rows K c x'‖ := by
+      refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun α => ?_
+      dsimp only [matMulOutputs]
+      cases P.step k with
+      | register =>
+        dsimp only
+        rw [sub_self, norm_zero]
+        exact norm_nonneg _
+      | input _ =>
+        dsimp only
+        rw [sub_self, norm_zero]
+        exact norm_nonneg _
+      | matMul _ _ _ =>
+        dsimp only
+        change ‖(P.rows K c x - P.rows K c x') α (Fin.castAdd K k)‖ ≤ _
+        exact (norm_le_pi_norm ((P.rows K c x - P.rows K c x') α) (Fin.castAdd K k)).trans
+          (norm_le_pi_norm (P.rows K c x - P.rows K c x') α)
+    have hsq : Real.sqrt (Stab.ms fun α => matMulOutputs P K c x α k - matMulOutputs P K c x' α k) ≤
+        ‖P.rows K c x - P.rows K c x'‖ := (sqrt_ms_le_norm _).trans hv
+    calc Stab.ms (fun α => matMulOutputs P K c x α k - matMulOutputs P K c x' α k)
+        = Real.sqrt (Stab.ms fun α => matMulOutputs P K c x α k - matMulOutputs P K c x' α k) ^ 2 :=
+          (Real.sq_sqrt (Stab.ms_nonneg _)).symm
+      _ ≤ ‖P.rows K c x - P.rows K c x'‖ ^ 2 := pow_le_pow_left₀ (Real.sqrt_nonneg _) hsq 2
+  unfold traceDistance
+  rw [← Real.sqrt_sq (norm_nonneg (P.rows K c x - P.rows K c x')), ← Real.sqrt_mul (Nat.cast_nonneg K)]
+  refine Real.sqrt_le_sqrt ((Finset.sum_le_sum fun k _ => hcol k).trans_eq ?_)
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
 end TensorEngine.Programs.OuterNG

@@ -84,7 +84,11 @@ theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A B ≤ Re
 /-- The tensor distance satisfies the triangle inequality (it is a scaled Euclidean distance). -/
 theorem traceDistance_triangle {n k : ℕ} (A B C : Rows n k) :
     traceDistance A C ≤ traceDistance A B + traceDistance B C := by
-  sorry
+  have hAB : 0 ≤ traceDistance A B := Real.sqrt_nonneg _
+  have hBC : 0 ≤ traceDistance B C := Real.sqrt_nonneg _
+  rw [← ENNReal.ofReal_le_ofReal_iff (add_nonneg hAB hBC), ENNReal.ofReal_add hAB hBC,
+    ← rowDistance_scaledFlat A C, ← rowDistance_scaledFlat A B, ← rowDistance_scaledFlat B C]
+  exact edist_triangle _ _ _
 
 /-- Selecting m columns, repeats allowed, stretches the tensor distance by at most √m. -/
 theorem traceDistance_cols_le {n k m : ℕ} (σ : Fin m → Fin k) (A B : Rows n k) :
