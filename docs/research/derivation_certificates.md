@@ -46,4 +46,4 @@ checked beyond the desideratum's complete calls). Unproved: replays through `max
 they replay syntactically. Python decided facts have no core checker yet; `parameterize` is not certified; credit does
 not follow certification yet.
 
-Coverage: findings 2026-12-09 "Strict derivation certificates certify 2 of 326 coefficients; decided reads block most"; plan: todo R0.
+Coverage: findings 2026-12-09 "Strict derivation certificates certify 0 of 326 coefficients; decided reads block most"; plan: todo R0.

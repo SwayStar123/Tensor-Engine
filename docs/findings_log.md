@@ -3,15 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-09 — Strict derivation certificates certify 2 of 326 coefficients; decided reads block most
+## 2026-12-09 — Strict derivation certificates certify 0 of 326 coefficients; decided reads block most
 
-Phase 2b checker (graph-bound, decided reads rejected, rows rebuilt), Adam, width. Certified / solved per solve:
-dense Llama 0/78 (rows justified 609/1186; first blockers 48 decided read, 30 frozen read); mlp 1/9; lookup_mlp 0/6;
-prenorm_mlp_stack 0/9, 0/9, 0/5; transformer 0/40; gpt 1/57; deep_transformer 0/28, 0/29, 0/15; attention_block 0/16,
-0/17, 0/8. Phase 2a's 5/78 on Llama (and 3/9 .. 15/29 on the zoo) rested on reads Python decided (init coherence,
-floor bound, lookup input), now rejected naming the decider. What-if accepting decided reads (not a verdict): Llama 5;
-mlp 3, lookup_mlp 3, prenorm 2/2/2, transformer 3, gpt 3, deep_transformer 12/14/7, attention_block 4/1/1. Next
-blockers: frozen reads (chain solves), union pieces, then core fact checkers per decider.
+Phase 2b checker (bound lines digested, decided reads rejected, rows rebuilt, attained rows under the update-attained
+decision), Adam, width. Certified / solved per solve: dense Llama 0/78 (rows justified 609/1186; first blockers 48
+decided read, 30 frozen read); mlp 0/9 (41/69; 4 decided read, 3 attained update, 2 union piece); lookup_mlp 0/6;
+prenorm_mlp_stack 0/9, 0/9, 0/5; transformer 0/40; gpt 0/57 (310/579; 28 frozen read, 9 union piece, 8 premise not
+stated); deep_transformer 0/28, 0/29, 0/15; attention_block 0/16, 0/17, 0/8. Phase 2a's 5/78 on Llama rested on reads
+Python decided (init coherence, floor bound, lookup input, update attained), now rejected naming the decider. What-if
+accepting decided reads (not a verdict): Llama 5; mlp 3, lookup_mlp 3, prenorm 2/2/2, transformer 3, gpt 3,
+deep_transformer 12/14/7, attention_block 4/1/1. Next: core fact checkers per decider, chained solves for frozen
+reads and pins, union pieces.
 
 ## 2026-12-08 — A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M
 

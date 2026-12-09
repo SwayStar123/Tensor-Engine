@@ -28,7 +28,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
   certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
   (findings 2026-12-09). Next, in order: core fact checkers for the decided reads (init coherence, floor bound, lookup
-  input: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
+  input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
   lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
   (per-coefficient attribution by `closure`, each row replayed from its call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
