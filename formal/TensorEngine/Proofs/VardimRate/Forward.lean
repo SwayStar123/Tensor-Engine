@@ -31,7 +31,29 @@ omit [Fintype C] [Nonempty C] in
 /-- A Gram test is a product of two inputs of degree `p`, so it has degree `2p + 1`. -/
 theorem gramTest_pl (P : PLProgram S T L p) (k a b : ℕ) :
     ∃ Lf : ℝ, Limits.PseudoLipschitz (gramTest S T k a b) Lf (2 * p + 1) := by
-  sorry
+  -- Each prefix input is either a restricted gate of degree p or identically zero.
+  have hinp (j : ℕ) : Limits.PseudoLipschitz (inp (fun _ => 1) (rowGate S T) k j) |L| p := by
+    intro u u'
+    by_cases hjk : j ≤ k
+    · by_cases hjT : j < T
+      · simp only [inp, dif_pos hjk, one_mul, rowGate, if_pos hjT]
+        let r (w : Fin k → ℝ) : Fin j → ℝ := fun i => w (Fin.castLE hjk i)
+        have hb := (S.rowInput_pseudoLipschitz P hjT j).abs_const (r u) (r u')
+        have hd : ‖r u - r u'‖ ≤ ‖u - u'‖ := norm_comp_castLE_le hjk (u - u')
+        calc
+          |S.rowInput (r u) j - S.rowInput (r u') j|
+              ≤ |L| * (1 + ‖r u‖ + ‖r u'‖) ^ p * ‖r u - r u'‖ := hb
+          _ ≤ |L| * (1 + ‖u‖ + ‖u'‖) ^ p * ‖u - u'‖ := by
+            gcongr
+            · exact norm_comp_castLE_le hjk u
+            · exact norm_comp_castLE_le hjk u'
+      · simp only [inp, dif_pos hjk, rowGate, if_neg hjT, mul_zero, sub_self, abs_zero]
+        positivity
+    · simp only [inp, dif_neg hjk, sub_self, abs_zero]
+      positivity
+  refine ⟨_, ?_⟩
+  rw [two_mul]
+  exact Programs.PseudoLipschitz.mul' (hinp a) (hinp b)
 
 omit [Nonempty C] in
 /-- Each within-matrix Gram entry is a class average at its original source width, of the Gram test with the
@@ -142,7 +164,9 @@ theorem linearAverage_tendsto_of {d : ℕ}
     {k : ℕ} (hk : k ≤ T) (c : C) {f : (Fin k → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf)
     (hd : k = 0 ∨ pf ≤ d) {Λ : ι → Fin k → Fin k → ℝ} {A₀ : Fin k → Fin k → ℝ} (hΛ : Tendsto Λ l (𝓝 A₀)) :
     Tendsto (fun z => linearAverage (n z) c f (Λ z) (E z)) l (𝓝 (∫ ξ, f (mv A₀ ξ) ∂stdPi k)) := by
-  sorry
+  obtain ⟨w, Lw, hw, hrow⟩ := linear_test_envelope A₀ hf
+  exact linearAverage_tendsto (Λ := Λ) c n E hrow hΛ (hfix k hk c w Lw pf hw hd)
+    (hfix k hk c _ _ _ (Programs.PseudoLipschitz.comp_mv hf A₀) hd)
 
 /-- The coefficient factors converge stage by stage along any filter with fixed PL averages of degree at most `d`
 (Gram tests have degree `2p + 1` and arise from stage 1 only with two MatMuls), eventual positivity and exact zero

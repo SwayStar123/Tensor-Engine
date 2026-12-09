@@ -279,7 +279,42 @@ lemma linear_test_envelope {k : ℕ} (A₀ : Fin k → Fin k → ℝ)
     ∃ (w : (Fin k → ℝ) → ℝ) (Lw : ℝ), Limits.PseudoLipschitz w Lw p ∧
       ∀ (D : Fin k → Fin k → ℝ) (u : Fin k → ℝ), ‖D - A₀‖ ≤ 1 →
         |f (mv D u) - f (mv A₀ u)| ≤ ‖D - A₀‖ * w u := by
-  sorry
+  -- Bound the sup norm of any matrix-vector product by k times the matrix and vector norms.
+  have hmv (Λ : Fin k → Fin k → ℝ) (u : Fin k → ℝ) : ‖mv Λ u‖ ≤ k * ‖Λ‖ * ‖u‖ := by
+    refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun a => ?_
+    calc
+      ‖mv Λ u a‖ ≤ ∑ b, ‖Λ a b * u b‖ := norm_sum_le _ _
+      _ ≤ ∑ _b : Fin k, ‖Λ‖ * ‖u‖ := sum_le_sum fun b _ => by
+        rw [norm_mul]
+        exact mul_le_mul ((norm_le_pi_norm (Λ a) b).trans (norm_le_pi_norm Λ a)) (norm_le_pi_norm u b)
+          (norm_nonneg _) (norm_nonneg _)
+      _ = k * ‖Λ‖ * ‖u‖ := by
+        rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_assoc]
+  let R : ℝ := k * (‖A₀‖ + 1)
+  have hR : 0 ≤ R := mul_nonneg (Nat.cast_nonneg k) (by positivity)
+  let H : ℝ := |L| * k * (1 + 2 * R) ^ p
+  let w (u : Fin k → ℝ) : ℝ := H * (1 + ‖u‖) ^ (p + 1)
+  refine ⟨w, _, (Limits.pseudoLipschitz_one_add_norm_pow (k := k) p).const_mul H, fun D u hD => ?_⟩
+  have hDn : ‖D‖ ≤ ‖A₀‖ + 1 := by linarith [norm_sub_norm_le D A₀]
+  have h1 : ‖mv D u‖ ≤ R * ‖u‖ :=
+    (hmv D u).trans (mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left hDn (Nat.cast_nonneg k)) (norm_nonneg u))
+  have h2 : ‖mv A₀ u‖ ≤ R * ‖u‖ :=
+    (hmv A₀ u).trans (mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left (by linarith : ‖A₀‖ ≤ ‖A₀‖ + 1) (Nat.cast_nonneg k)) (norm_nonneg u))
+  have h3 : ‖mv D u - mv A₀ u‖ ≤ k * ‖D - A₀‖ * (1 + ‖u‖) := by
+    rw [mv_sub_left]
+    exact (hmv (D - A₀) u).trans (mul_le_mul_of_nonneg_left (by linarith) (by positivity))
+  have hb1 : 1 + ‖mv D u‖ + ‖mv A₀ u‖ ≤ (1 + 2 * R) * (1 + ‖u‖) := by
+    nlinarith [norm_nonneg u]
+  calc
+    |f (mv D u) - f (mv A₀ u)| ≤ |L| * (1 + ‖mv D u‖ + ‖mv A₀ u‖) ^ p * ‖mv D u - mv A₀ u‖ :=
+      hf.abs_const (mv D u) (mv A₀ u)
+    _ ≤ |L| * ((1 + 2 * R) * (1 + ‖u‖)) ^ p * (k * ‖D - A₀‖ * (1 + ‖u‖)) := by gcongr
+    _ = ‖D - A₀‖ * w u := by
+      dsimp only [w, H]
+      rw [mul_pow]
+      ring
 
 open Filter Topology
 
