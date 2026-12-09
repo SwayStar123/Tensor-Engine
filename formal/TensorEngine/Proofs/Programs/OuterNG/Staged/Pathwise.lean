@@ -195,6 +195,33 @@ lemma abs_reg_sub_le {k : ℕ} (ℓ : Line M V d k) : ∃ L : ℝ, 0 ≤ L ∧ �
       simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, hE, g]
       ring
 
+/-- Root-mean-square register move: at most `Env · (‖Δc‖ + (1 + r) · Δ)`. -/
+lemma sqrt_ms_reg_sub_le {k : ℕ} (ℓ : Line M V d k) : ∃ L : ℝ, 0 ≤ L ∧ ∃ p : ℕ,
+    ∀ (c c' : Fin d → ℝ) {n : ℕ} (X X' : Fin n → Fin (k + k) → ℝ),
+      Real.sqrt (Stab.ms fun α => ℓ.reg c X α - ℓ.reg c' X' α) ≤
+        L * (1 + ‖c‖ + ‖c'‖ + ‖X‖ + ‖X'‖) ^ p * (‖c - c'‖ + (1 + ℓ.order) * traceDistance X X') := by
+  obtain ⟨L, hL, p, hreg⟩ := abs_reg_sub_le ℓ
+  refine ⟨L, hL, p, fun c c' n X X' => ?_⟩
+  let u : Fin n → ℝ := fun α => ‖X α - X' α‖
+  have hu : Real.sqrt (Stab.ms u) ≤ traceDistance X X' := sqrt_ms_norm_le X X'
+  have hmean : (∑ γ, u γ) / n ≤ traceDistance X X' := (mean_le_sqrt_ms u).trans hu
+  have hmean₀ : 0 ≤ (∑ γ, u γ) / n := div_nonneg (Finset.sum_nonneg fun γ _ => norm_nonneg _) (Nat.cast_nonneg n)
+  obtain ⟨Env, hEnv⟩ : ∃ Env : ℝ, Env = L * (1 + ‖c‖ + ‖c'‖ + ‖X‖ + ‖X'‖) ^ p := ⟨_, rfl⟩
+  have hEnv₀ : 0 ≤ Env := by
+    rw [hEnv]
+    positivity
+  have h := sqrt_ms_le (A := Env * (‖c - c'‖ + ℓ.order * ((∑ γ, u γ) / n))) (B := Env) (u := u)
+    (by positivity) hEnv₀ (fun α => norm_nonneg _) fun α => (hreg c c' X X' α).trans_eq (by
+      rw [hEnv]
+      ring)
+  calc Real.sqrt (Stab.ms fun α => ℓ.reg c X α - ℓ.reg c' X' α) ≤ _ := h
+    _ ≤ Env * (‖c - c'‖ + ℓ.order * traceDistance X X') + Env * traceDistance X X' :=
+      add_le_add (mul_le_mul_of_nonneg_left (add_le_add le_rfl (mul_le_mul_of_nonneg_left hmean
+        (Nat.cast_nonneg _))) hEnv₀) (mul_le_mul_of_nonneg_left hu hEnv₀)
+    _ = _ := by
+      rw [hEnv]
+      ring
+
 /-- The G-var's operator-norm factor: |s|‖W/√n‖_op for a MatMul, 0 otherwise. -/
 def opFactor (s : PrimitiveStep M V) (x : PrimitiveDraw M V n) : ℝ :=
   match s with
@@ -289,7 +316,7 @@ lemma traceDistance_rows_succ_le (P : PrimitiveProgram M V d) (k : ℕ) : ∃ L 
         (1 + opFactor (P.step k) x') * (L * (1 + 2 * ‖c'‖ + ‖c - c'‖ + 2 * ‖P.rows k c' x'‖ +
           Real.sqrt n * traceDistance (P.rows k c x) (P.rows k c' x')) ^ (p + 1)) *
         (‖c - c'‖ + (1 + (P.line k).order) * traceDistance (P.rows k c x) (P.rows k c' x')) := by
-  obtain ⟨L, hL, p, hreg⟩ := abs_reg_sub_le (P.line k)
+  obtain ⟨L, hL, p, hreg⟩ := sqrt_ms_reg_sub_le (P.line k)
   refine ⟨L, hL, p, fun c c' n x x' => ?_⟩
   rw [rows_succ, rows_succ]
   set X := P.rows k c x
@@ -298,21 +325,11 @@ lemma traceDistance_rows_succ_le (P : PrimitiveProgram M V d) (k : ℕ) : ∃ L 
     stepValue (P.step k) x' ((P.line k).reg c X) α)
   set T := traceDistance X X'
   have hT : 0 ≤ T := Real.sqrt_nonneg _
-  let u : Fin n → ℝ := fun α => ‖X α - X' α‖
-  have hu : Real.sqrt (Stab.ms u) ≤ T := sqrt_ms_norm_le X X'
-  have hmean : (∑ γ, u γ) / n ≤ T := (mean_le_sqrt_ms u).trans hu
-  have hmean₀ : 0 ≤ (∑ γ, u γ) / n := div_nonneg (Finset.sum_nonneg fun γ _ => norm_nonneg _) (Nat.cast_nonneg n)
   obtain ⟨Env, hEnv⟩ : ∃ Env : ℝ, Env = L * (1 + ‖c‖ + ‖c'‖ + ‖X‖ + ‖X'‖) ^ p := ⟨_, rfl⟩
-  have hEnv₀ : 0 ≤ Env := by rw [hEnv]; positivity
   set R := Real.sqrt (Stab.ms fun α => (P.line k).reg c X α - (P.line k).reg c' X' α)
   have hR : R ≤ Env * (‖c - c'‖ + (1 + (P.line k).order) * T) := by
-    have h := sqrt_ms_le (A := Env * (‖c - c'‖ + (P.line k).order * ((∑ γ, u γ) / n))) (B := Env) (u := u)
-      (by positivity) hEnv₀ (fun α => norm_nonneg _) fun α => (hreg c c' X X' α).trans_eq (by rw [hEnv]; ring)
-    calc R ≤ _ := h
-      _ ≤ Env * (‖c - c'‖ + (P.line k).order * T) + Env * T :=
-        add_le_add (mul_le_mul_of_nonneg_left (add_le_add le_rfl (mul_le_mul_of_nonneg_left hmean
-          (Nat.cast_nonneg _))) hEnv₀) (mul_le_mul_of_nonneg_left hu hEnv₀)
-      _ = _ := by ring
+    rw [hEnv]
+    exact hreg c c' X X'
   have hG : Real.sqrt (Stab.ms fun α => stepValue (P.line k).step x ((P.line k).reg c X) α -
       stepValue (P.line k).step x' ((P.line k).reg c' X') α) ≤ D + opFactor (P.step k) x' * R :=
     sqrt_ms_stepValue_sub_le_two (P.step k) x x' _ _

@@ -50,19 +50,9 @@ private lemma tensorWasserstein_self {n k : ℕ} {q : ℝ} (hq : 0 < q) (ν : Me
     exact Measure.map_id
   refine (tensorWasserstein_le hq h1 h2).trans ?_
   rw [eLpNorm_map_measure measurable_traceDistance.aestronglyMeasurable hdiag.aemeasurable]
-  have h0 : (fun v : Rows n k × Rows n k => traceDistance v.1 v.2) ∘ diag = fun _ => 0 := by
-    funext R
-    simp only [Function.comp_apply, diag, traceDistance, sub_self, Stab.ms, ne_eq, OfNat.ofNat_ne_zero,
-      not_false_eq_true, zero_pow, Finset.sum_const_zero, zero_div, Real.sqrt_zero]
+  have h0 : (fun v : Rows n k × Rows n k => traceDistance v.1 v.2) ∘ diag = fun _ => 0 :=
+    funext fun R => traceDistance_self R
   rw [h0, eLpNorm_fun_zero]
-
-private lemma traceDistance_symm {n k : ℕ} (A B : Rows n k) : traceDistance A B = traceDistance B A := by
-  unfold traceDistance Stab.ms
-  congr 1
-  refine Finset.sum_congr rfl fun j _ => ?_
-  congr 1
-  refine Finset.sum_congr rfl fun α _ => ?_
-  ring
 
 /-- **Corollary G10, base case** (Part I §8): with no MatMul lines below `K`, the Setup 2.6.4 and Setup 2.6.3
     laws coincide identically. -/
@@ -114,7 +104,9 @@ theorem theorem_T_cond {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : 
         ((Univ.prodLaw (E.law n)).map fun W => matMulOutputs P K c (x₀, W))
         ((matsLaw M n).map fun G => matMulOutputs P K c (x₀, G)) ≤
           ENNReal.ofReal (C * (n : ℝ) ^ (-(1 / 2 : ℝ) + δ))) := by
-  -- Remaining: Malliavin divergence / Meyer inequalities, AGS Thm 8.3.1, and Talagrand / Latała concentration.
+  -- Missing (not in Mathlib): the smooth-case continuity-equation bound W_q(μ₀^ε, μ₁^ε) ≤ ∫₀¹ sup_φ E⟨Ṡ_s, φ(S_s+εZ)⟩ ds
+  -- (AGS 8.3.1), a Gaussian divergence with a Meyer-type moment bound for the iterated IBP (F1 8.7), and the LOC
+  -- cutoff with the main-term bounds (Part I §§3–7); route and sizes: g10_nongaussian_vector_rate.md, Lean routes.
   sorry
 
 /-- Raw carrier space `(x⁰, W, G)` of `exists_cell_coupling`. -/

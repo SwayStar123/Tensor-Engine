@@ -69,18 +69,18 @@ lemma norm_rows_mono (P : PrimitiveProgram M V d) (c : Fin d → ℝ) {n k K : �
   exact (norm_le_pi_norm (P.rows K c x α) _).trans (norm_le_pi_norm (P.rows K c x) α)
 
 /-- The scalar multiplier of a step: `|σ|` for a MatMul, `0` otherwise. -/
-private def stepScale (s : PrimitiveStep M V) : ℝ :=
+def stepScale (s : PrimitiveStep M V) : ℝ :=
   match s with
   | .matMul _ _ σ => |σ|
   | _ => 0
 
-private lemma stepScale_nonneg (s : PrimitiveStep M V) : 0 ≤ stepScale s := by
+lemma stepScale_nonneg (s : PrimitiveStep M V) : 0 ≤ stepScale s := by
   cases s with
   | register => exact le_rfl
   | matMul _ _ σ => exact abs_nonneg σ
   | input _ => exact le_rfl
 
-private lemma opFactor_le_stepScale_mul (s : PrimitiveStep M V) {n : ℕ} (x : PrimitiveDraw M V n) :
+lemma opFactor_le_stepScale_mul (s : PrimitiveStep M V) {n : ℕ} (x : PrimitiveDraw M V n) :
     opFactor s x ≤ stepScale s * sumOpNorm x := by
   cases s with
   | register => simp [opFactor, stepScale]
@@ -147,7 +147,7 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
     rw [traceDistance, Finset.sum_eq_zero fun j _ => Fin.elim0 j, Real.sqrt_zero, zero_mul, zero_mul]
   | succ k ih =>
     obtain ⟨A₀, D₀, hA₀, hih⟩ := ih
-    obtain ⟨L, hL, p, hreg⟩ := abs_reg_sub_le (P.line k)
+    obtain ⟨L, hL, p, hreg⟩ := sqrt_ms_reg_sub_le (P.line k)
     let s := stepScale (P.step k)
     have hs : 0 ≤ s := stepScale_nonneg (P.step k)
     let C₁ : ℝ := 1 + (1 + s) * (L * (2 : ℝ) ^ p * (1 + (P.line k).order))
@@ -176,42 +176,24 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
       (hih c x x' hx).trans (mul_le_mul_of_nonneg_right
         (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (zero_le_one.trans hU₀1) hUle D₀) hA₀)
         (maxOpNormDiff_nonneg x x'))
-    -- Register move R via `abs_reg_sub_le` at equal scalars.
-    let u : Fin n → ℝ := fun α => ‖X α - X' α‖
-    have hu : Real.sqrt (Stab.ms u) ≤ traceDistance X X' := sqrt_ms_norm_le X X'
-    have hmean : (∑ γ, u γ) / n ≤ traceDistance X X' := (mean_le_sqrt_ms u).trans hu
+    -- Register move R via `sqrt_ms_reg_sub_le` at equal scalars.
     have hbase : 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖ ≤ 2 * U := by
       dsimp only [U, Lambda, X, X']
       linarith [norm_nonneg c, sumOpNorm_nonneg x, sumOpNorm_nonneg x',
         norm_rows_mono P c k.le_succ x, norm_rows_mono P c k.le_succ x']
     set E := L * (2 * U) ^ p
-    have hE₀ : 0 ≤ E := by
-      dsimp only [E]
-      positivity
     set R := Real.sqrt (Stab.ms fun α => (P.line k).reg c X α - (P.line k).reg c X' α)
     have hR : R ≤ E * (1 + (P.line k).order) * traceDistance X X' := by
-      have hpt (α : Fin n) : |(P.line k).reg c X α - (P.line k).reg c X' α| ≤
-          E * ((P.line k).order * ((∑ γ, u γ) / n)) + E * u α := by
-        refine (hreg c c X X' α).trans ?_
-        rw [sub_self, norm_zero, zero_add]
-        have hLle : L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p ≤ E :=
-          mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p) hL
-        have hsum0 : 0 ≤ u α + (P.line k).order * ((∑ γ, u γ) / n) := by
-          have : 0 ≤ u α := norm_nonneg _
-          have : 0 ≤ ∑ γ, u γ := Finset.sum_nonneg fun _ _ => norm_nonneg _
-          positivity
-        calc _ ≤ E * (u α + (P.line k).order * ((∑ γ, u γ) / n)) := mul_le_mul_of_nonneg_right hLle hsum0
-          _ = _ := by ring
-      have hms := sqrt_ms_le (A := E * ((P.line k).order * ((∑ γ, u γ) / n))) (B := E) (u := u)
-        (by
-          have : 0 ≤ ∑ γ, u γ := Finset.sum_nonneg fun _ _ => norm_nonneg _
-          positivity)
-        hE₀ (fun _ => norm_nonneg _) hpt
-      calc R ≤ _ := hms
-        _ ≤ E * ((P.line k).order * traceDistance X X') + E * traceDistance X X' :=
-          add_le_add (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hmean (Nat.cast_nonneg _)) hE₀)
-            (mul_le_mul_of_nonneg_left hu hE₀)
-        _ = _ := by ring
+      have hLle : L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p ≤ E :=
+        mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p) hL
+      calc R ≤ L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p *
+              (‖c - c‖ + (1 + (P.line k).order) * traceDistance X X') := hreg c c X X'
+        _ = L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p * ((1 + (P.line k).order) * traceDistance X X') := by
+            rw [sub_self, norm_zero, zero_add]
+        _ ≤ E * ((1 + (P.line k).order) * traceDistance X X') :=
+            mul_le_mul_of_nonneg_right hLle
+              (mul_nonneg (by positivity) (show 0 ≤ traceDistance X X' from Real.sqrt_nonneg _))
+        _ = E * (1 + (P.line k).order) * traceDistance X X' := (mul_assoc _ _ _).symm
     -- Register sup norm is bounded by ‖P.rows (k + 1) c x‖ ≤ U.
     have hregNorm : ‖(P.line k).reg c X‖ ≤ U := by
       have h1 : ‖(P.line k).reg c X‖ ≤ ‖P.rows (k + 1) c x‖ := by
@@ -324,7 +306,7 @@ lemma measurable_matMulOutputs (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d
     exact (measurable_pi_apply _).comp ((measurable_pi_apply α).comp (measurable_rows P K c n))
 
 /-- A line's register is a continuous function of the earlier rows. -/
-private lemma continuous_line_reg {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) (n : ℕ) (α : Fin n) :
+lemma continuous_line_reg {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) (n : ℕ) (α : Fin n) :
     Continuous fun X : Rows n (k + k) => ℓ.reg c X α := by
   obtain ⟨L, p₀, hpl⟩ := ℓ.regular
   refine (continuous_finsetSum _ fun β _ => ?_).div_const _
@@ -474,7 +456,7 @@ theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
   | succ k ih =>
     have hkK : k < K := hk
     obtain ⟨A₀, D₀, hA₀, hih⟩ := ih hkK.le
-    obtain ⟨L, hL, p, hreg⟩ := abs_reg_sub_le (P.line k)
+    obtain ⟨L, hL, p, hreg⟩ := sqrt_ms_reg_sub_le (P.line k)
     let C₁ : ℝ := 1 + L * (2 : ℝ) ^ p * (1 + (P.line k).order)
     have hC₁0 : 0 ≤ C₁ := by
       dsimp only [C₁]
@@ -500,40 +482,22 @@ theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
     have hΔ : traceDistance X X' ≤ A₀ * U ^ D₀ * traceDistance S S' :=
       (hih c x₀ S S').trans (mul_le_mul_of_nonneg_right
         (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (zero_le_one.trans hU₀1) hUle D₀) hA₀) (Real.sqrt_nonneg _))
-    let u : Fin n → ℝ := fun α => ‖X α - X' α‖
-    have hu : Real.sqrt (Stab.ms u) ≤ traceDistance X X' := sqrt_ms_norm_le X X'
-    have hmean : (∑ γ, u γ) / n ≤ traceDistance X X' := (mean_le_sqrt_ms u).trans hu
     have hbase : 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖ ≤ 2 * U := by
       dsimp only [U, X, X']
       linarith [norm_nonneg c, norm_wFreeRows_succ_le P K c x₀ S k, norm_wFreeRows_succ_le P K c x₀ S' k]
     set E := L * (2 * U) ^ p
-    have hE₀ : 0 ≤ E := by
-      dsimp only [E]
-      positivity
     set R := Real.sqrt (Stab.ms fun α => (P.line k).reg c X α - (P.line k).reg c X' α)
     have hR : R ≤ E * (1 + (P.line k).order) * traceDistance X X' := by
-      have hpt (α : Fin n) : |(P.line k).reg c X α - (P.line k).reg c X' α| ≤
-          E * ((P.line k).order * ((∑ γ, u γ) / n)) + E * u α := by
-        refine (hreg c c X X' α).trans ?_
-        rw [sub_self, norm_zero, zero_add]
-        have hLle : L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p ≤ E :=
-          mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p) hL
-        have hsum0 : 0 ≤ u α + (P.line k).order * ((∑ γ, u γ) / n) := by
-          have : 0 ≤ u α := norm_nonneg _
-          have : 0 ≤ ∑ γ, u γ := Finset.sum_nonneg fun _ _ => norm_nonneg _
-          positivity
-        calc _ ≤ E * (u α + (P.line k).order * ((∑ γ, u γ) / n)) := mul_le_mul_of_nonneg_right hLle hsum0
-          _ = _ := by ring
-      have hms := sqrt_ms_le (A := E * ((P.line k).order * ((∑ γ, u γ) / n))) (B := E) (u := u)
-        (by
-          have : 0 ≤ ∑ γ, u γ := Finset.sum_nonneg fun _ _ => norm_nonneg _
-          positivity)
-        hE₀ (fun _ => norm_nonneg _) hpt
-      calc R ≤ _ := hms
-        _ ≤ E * ((P.line k).order * traceDistance X X') + E * traceDistance X X' :=
-          add_le_add (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hmean (Nat.cast_nonneg _)) hE₀)
-            (mul_le_mul_of_nonneg_left hu hE₀)
-        _ = _ := by ring
+      have hLle : L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p ≤ E :=
+        mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p) hL
+      calc R ≤ L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p *
+              (‖c - c‖ + (1 + (P.line k).order) * traceDistance X X') := hreg c c X X'
+        _ = L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p * ((1 + (P.line k).order) * traceDistance X X') := by
+            rw [sub_self, norm_zero, zero_add]
+        _ ≤ E * ((1 + (P.line k).order) * traceDistance X X') :=
+            mul_le_mul_of_nonneg_right hLle
+              (mul_nonneg (by positivity) (show 0 ≤ traceDistance X X' from Real.sqrt_nonneg _))
+        _ = E * (1 + (P.line k).order) * traceDistance X X' := (mul_assoc _ _ _).symm
     have hS : Real.sqrt (Stab.ms fun α =>
         (if h : k < K then S α ⟨k, h⟩ else 0) - (if h : k < K then S' α ⟨k, h⟩ else 0)) ≤ traceDistance S S' := by
       simp only [dif_pos hkK]

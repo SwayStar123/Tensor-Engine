@@ -5,7 +5,7 @@ import TensorEngine.Proofs.Blocks.UniversalRegularity
 import TensorEngine.Proofs.Programs.OuterNG.Concentration
 import TensorEngine.Proofs.Programs.OuterNG.General.Moments
 import TensorEngine.Proofs.Programs.OuterNG.General.Perturb
-import TensorEngine.Proofs.Programs.OuterNG.PLWasserstein
+import TensorEngine.Proofs.Programs.OuterNG.Gluing
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal
@@ -427,67 +427,6 @@ private lemma sum_fin_eq_add_sum_lt {L : ℕ} {a : Fin L} (f : Fin L → ℝ)
     change (a : ℕ) < ((a : ℕ) + 1) + (j : ℕ)
     omega
 
-/-- A strict upper bound on `tensorWasserstein q` at positive width yields a coupling of the two row laws with
-    `L^q` trace-distance cost strictly below the same bound. -/
-private lemma exists_rowsCoupling_lt {n k : ℕ} (hn : 0 < n) {q : ℝ} (hq : 0 < q)
-    {μ ν : Measure (Rows n k)} {b : ℝ≥0∞} (h : tensorWasserstein q μ ν < b) :
-    ∃ Γ : Measure (Rows n k × Rows n k), Γ.map Prod.fst = μ ∧ Γ.map Prod.snd = ν ∧
-      eLpNorm (fun v => traceDistance v.1 v.2) (ENNReal.ofReal q) Γ < b := by
-  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  have hsqrt : Real.sqrt n ≠ 0 := (Real.sqrt_pos.2 hn').ne'
-  have hflat : Measurable (scaledFlat (n := n) (k := k)) :=
-    measurable_pi_iff.2 fun j => ((measurable_pi_apply _).comp (measurable_pi_apply _)).div_const _
-  let unscale : (Fin (n * k) → ℝ) → Rows n k := fun v α c => Real.sqrt n * v (finProdFinEquiv (α, c))
-  have hunscale : Measurable unscale :=
-    measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun c =>
-      measurable_const.mul (measurable_pi_apply (finProdFinEquiv (α, c)))
-  have hleft : unscale ∘ scaledFlat = id := by
-    funext A α c
-    simp only [Function.comp_apply, id_eq, unscale, scaledFlat, Equiv.symm_apply_apply]
-    rw [div_eq_mul_inv, mul_left_comm, mul_inv_cancel₀ hsqrt, mul_one]
-  have hright : scaledFlat ∘ unscale = id := by
-    funext v j
-    simp only [Function.comp_apply, id_eq, scaledFlat, unscale, Prod.mk.eta, Equiv.apply_symm_apply]
-    rw [div_eq_mul_inv, mul_comm (Real.sqrt n), mul_assoc, mul_inv_cancel₀ hsqrt, mul_one]
-  unfold tensorWasserstein wasserstein at h
-  rw [iInf_lt_iff] at h
-  obtain ⟨γ, h⟩ := h
-  rw [iInf_lt_iff] at h
-  obtain ⟨h₁, h⟩ := h
-  rw [iInf_lt_iff] at h
-  obtain ⟨h₂, hcost⟩ := h
-  let Γ : Measure (Rows n k × Rows n k) := γ.map (Prod.map unscale unscale)
-  have hU : Measurable (Prod.map unscale unscale) := hunscale.prodMap hunscale
-  have hΓ₁ : Γ.map Prod.fst = μ := by
-    dsimp only [Γ]
-    rw [Measure.map_map measurable_fst hU,
-      show Prod.fst ∘ Prod.map unscale unscale = unscale ∘ Prod.fst from rfl,
-      ← Measure.map_map hunscale measurable_fst]
-    change γ.fst.map unscale = μ
-    rw [h₁, Measure.map_map hunscale hflat, hleft, Measure.map_id]
-  have hΓ₂ : Γ.map Prod.snd = ν := by
-    dsimp only [Γ]
-    rw [Measure.map_map measurable_snd hU,
-      show Prod.snd ∘ Prod.map unscale unscale = unscale ∘ Prod.snd from rfl,
-      ← Measure.map_map hunscale measurable_snd]
-    change γ.snd.map unscale = ν
-    rw [h₂, Measure.map_map hunscale hflat, hleft, Measure.map_id]
-  have hnorm : eLpNorm (fun v : Rows n k × Rows n k => traceDistance v.1 v.2) (ENNReal.ofReal q) Γ =
-      (∫⁻ z, rowDistance z.1 z.2 ^ q ∂γ) ^ (1 / q) := by
-    rw [eLpNorm_eq_lintegral_rpow_enorm_toReal (ENNReal.ofReal_pos.2 hq).ne' ENNReal.ofReal_ne_top
-      measurable_traceDistance.aestronglyMeasurable, ENNReal.toReal_ofReal hq.le]
-    dsimp only [Γ]
-    rw [lintegral_map (measurable_traceDistance.enorm.pow_const q) hU]
-    congr 1
-    refine lintegral_congr fun z => ?_
-    rw [Prod.map_fst, Prod.map_snd, Real.enorm_eq_ofReal_abs,
-      abs_of_nonneg (show 0 ≤ traceDistance (unscale z.1) (unscale z.2) from Real.sqrt_nonneg _),
-      ← rowDistance_scaledFlat (unscale z.1) (unscale z.2)]
-    have h1 : scaledFlat (unscale z.1) = z.1 := congrFun hright z.1
-    have h2 : scaledFlat (unscale z.2) = z.2 := congrFun hright z.2
-    rw [h1, h2]
-  exact ⟨Γ, hΓ₁, hΓ₂, hnorm.trans_lt hcost⟩
-
 /-- An `Õ(n^(-1/2))` `Tendsto` rate implies the eventual strict power bound `f n < n^(-1/2 + δ)`. -/
 private lemma eventually_lt_of_tendsto_rpow {f : ℕ → ℝ≥0∞} {δ : ℝ}
     (h : Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - δ) * f n) atTop (𝓝 0)) :
@@ -503,20 +442,6 @@ private lemma eventually_lt_of_tendsto_rpow {f : ℕ → ℝ≥0∞} {δ : ℝ}
         (ENNReal.ofReal ((n : ℝ) ^ ((1 / 2 : ℝ) - δ)))⁻¹ :=
         (ENNReal.mul_inv_cancel (ENNReal.ofReal_pos.2 hpos).ne' ENNReal.ofReal_ne_top).symm
     _ ≤ ENNReal.ofReal ((n : ℝ) ^ ((1 / 2 : ℝ) - δ)) * f n := mul_le_mul' le_rfl hge
-
-/-- A line's register is a continuous function of the earlier rows. -/
-private lemma continuous_line_reg' {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) (n : ℕ) (α : Fin n) :
-    Continuous fun X : Rows n (k + k) => ℓ.reg c X α := by
-  obtain ⟨L, p₀, hpl⟩ := ℓ.regular
-  refine (continuous_finsetSum _ fun β _ => ?_).div_const _
-  cases ℓ.step with
-  | input _ => exact continuous_const
-  | register =>
-    exact hpl.continuous.comp (continuous_const.prodMk ((continuous_apply α).prodMk
-      (continuous_pi fun l => continuous_apply (β l))))
-  | matMul _ _ _ =>
-    exact hpl.continuous.comp (continuous_const.prodMk ((continuous_apply α).prodMk
-      (continuous_pi fun l => continuous_apply (β l))))
 
 /-- Gaussian draws: rows are `Õ(n^(-1/2))` from iid ket rows (`rows_wasserstein`), on which the combination
     vanishes a.s. (`DegenerateAt.ket`), so the combination's root mean square is `Õ(n^(-1/2))`. -/
@@ -603,8 +528,19 @@ lemma ketComb_gaussian_otilde {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d 
     simp only [hid, Measure.map_id]
   simp_rw [hmap1, hmap2] at hW
   refine ⟨Cu, ?_⟩
-  filter_upwards [eventually_lt_of_tendsto_rpow hW, eventually_ge_atTop 1] with n hWn hn₁
-  obtain ⟨Γ, hΓ₁, hΓ₂, hΓcost⟩ := exists_rowsCoupling_lt hn₁ (zero_lt_one.trans_le hq) hWn
+  filter_upwards [eventually_lt_of_tendsto_rpow hW] with n hWn
+  haveI : IsProbabilityMeasure ((primitiveLaw M V n).map (Q.rows L c)) :=
+    (Measure.isProbabilityMeasure_map_iff (measurable_rows Q L c n).aemeasurable).2 inferInstance
+  have hWn' : tensorWasserstein q (((primitiveLaw M V n).map (Q.rows L c)).map id)
+      ((Measure.pi fun _ : Fin n => ketLaw Q.encoded c L).map id) <
+      ENNReal.ofReal ((n : ℝ) ^ (-(1 / 2 : ℝ) + ε)) := by
+    simp only [Measure.map_id]
+    exact hWn
+  obtain ⟨Γ, hΓ₁, hΓ₂, hΓcost⟩ := exists_coupling_lt measurable_id measurable_id (zero_lt_one.trans_le hq) hWn'
+  change Γ.map Prod.fst = (primitiveLaw M V n).map (Q.rows L c) at hΓ₁
+  change Γ.map Prod.snd = Measure.pi fun _ : Fin n => ketLaw Q.encoded c L at hΓ₂
+  change eLpNorm (fun v => traceDistance v.1 v.2) (ENNReal.ofReal q) Γ <
+    ENNReal.ofReal ((n : ℝ) ^ (-(1 / 2 : ℝ) + ε)) at hΓcost
   have hcont_g : Continuous fun A : Rows n (L + L) => Real.sqrt (Stab.ms (ketComb Q u A)) :=
     Real.continuous_sqrt.comp ((continuous_finsetSum _ fun α _ =>
       (hcomb_cont.comp (continuous_apply α)).pow 2).div_const _)
@@ -651,7 +587,7 @@ lemma ketComb_gaussian_otilde {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d 
         (ENNReal.ofReal_mul hCu).symm
 
 /-- Setup 2.6.4 draws: the combination is a polynomially Lipschitz function of the rows at `a`
-    (`abs_reg_sub_le`), so `FrozenG10` at `a`, Hölder and `smooth_maxRow` transfer the Gaussian rate. -/
+    (`sqrt_ms_reg_sub_le`), so `FrozenG10` at `a`, Hölder and `smooth_maxRow` transfer the Gaussian rate. -/
 lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d → ℝ} {u : Fin L → ℝ}
     {a : Fin L} (hih : FrozenG10 E V d a) (hs : SmoothPrefix Q.encoded L) (hu : DegenerateAt Q L c u a)
     (hG : OTilde (fun n => primitiveLaw M V n) (-(1 / 2))
@@ -679,11 +615,11 @@ lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c
       rfl
   have hg_cont (n : ℕ) : Continuous (g (n := n)) := by
     refine Real.continuous_sqrt.comp ((continuous_finsetSum _ fun α _ => ?_).div_const _)
-    refine ((continuous_const.mul (continuous_line_reg' (Q.line a) c n α)).add
+    refine ((continuous_const.mul (continuous_line_reg (Q.line a) c n α)).add
       (continuous_finsetSum _ fun b _ => continuous_const.mul
         ((continuous_apply (Fin.natAdd a b)).comp (continuous_apply α)))).pow 2
-  -- Polynomial Lipschitz bound for `g` in `traceDistance` via `abs_reg_sub_le`.
-  obtain ⟨L_a, hLa, p_a, hreg_a⟩ := abs_reg_sub_le (Q.line a)
+  -- Polynomial Lipschitz bound for `g` in `traceDistance` via `sqrt_ms_reg_sub_le`.
+  obtain ⟨L_a, hLa, p_a, hreg_a⟩ := sqrt_ms_reg_sub_le (Q.line a)
   let c_a : ℝ := |u a * Q.encoded.scale a|
   let c_lt : ℝ := ∑ b : Fin a, |u (Fin.castLT b (b.isLt.trans a.isLt)) * Q.encoded.scale b|
   have hca : 0 ≤ c_a := abs_nonneg _
@@ -705,35 +641,20 @@ lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c
       linarith [norm_nonneg c, norm_nonneg X, norm_nonneg X']
     let w : Fin n → ℝ := fun α => ‖X α - X' α‖
     have hw : Real.sqrt (Stab.ms w) ≤ traceDistance X X' := sqrt_ms_norm_le X X'
-    have hmean : (∑ γ, w γ) / n ≤ traceDistance X X' := (mean_le_sqrt_ms w).trans hw
     set E_reg := L_a * (2 * b) ^ p_a
-    have hE₀ : 0 ≤ E_reg := by
-      dsimp only [E_reg]
-      positivity
     have hR : Real.sqrt (Stab.ms fun α => (Q.line a).reg c X α - (Q.line a).reg c X' α) ≤
         E_reg * (1 + (Q.line a).order) * traceDistance X X' := by
-      have hpt (α : Fin n) : |(Q.line a).reg c X α - (Q.line a).reg c X' α| ≤
-          E_reg * ((Q.line a).order * ((∑ γ, w γ) / n)) + E_reg * w α := by
-        refine (hreg_a c c X X' α).trans ?_
-        rw [sub_self, norm_zero, zero_add]
-        have hLle : L_a * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p_a ≤ E_reg :=
-          mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p_a) hLa
-        have hsum0 : 0 ≤ w α + (Q.line a).order * ((∑ γ, w γ) / n) := by
-          have : 0 ≤ w α := norm_nonneg _
-          have : 0 ≤ ∑ γ, w γ := Finset.sum_nonneg fun _ _ => norm_nonneg _
-          positivity
-        calc _ ≤ E_reg * (w α + (Q.line a).order * ((∑ γ, w γ) / n)) := mul_le_mul_of_nonneg_right hLle hsum0
-          _ = _ := by ring
-      have hms := sqrt_ms_le (A := E_reg * ((Q.line a).order * ((∑ γ, w γ) / n))) (B := E_reg) (u := w)
-        (by
-          have : 0 ≤ ∑ γ, w γ := Finset.sum_nonneg fun _ _ => norm_nonneg _
-          positivity)
-        hE₀ (fun _ => norm_nonneg _) hpt
-      calc _ ≤ _ := hms
-        _ ≤ E_reg * ((Q.line a).order * traceDistance X X') + E_reg * traceDistance X X' :=
-          add_le_add (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hmean (Nat.cast_nonneg _)) hE₀)
-            (mul_le_mul_of_nonneg_left hw hE₀)
-        _ = _ := by ring
+      have hLle : L_a * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p_a ≤ E_reg :=
+        mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p_a) hLa
+      calc Real.sqrt (Stab.ms fun α => (Q.line a).reg c X α - (Q.line a).reg c X' α)
+          ≤ L_a * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p_a *
+              (‖c - c‖ + (1 + (Q.line a).order) * traceDistance X X') := hreg_a c c X X'
+        _ = L_a * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p_a * ((1 + (Q.line a).order) * traceDistance X X') := by
+            rw [sub_self, norm_zero, zero_add]
+        _ ≤ E_reg * ((1 + (Q.line a).order) * traceDistance X X') :=
+            mul_le_mul_of_nonneg_right hLle
+              (mul_nonneg (by positivity) (show 0 ≤ traceDistance X X' from Real.sqrt_nonneg _))
+        _ = E_reg * (1 + (Q.line a).order) * traceDistance X X' := (mul_assoc _ _ _).symm
     have hS : Real.sqrt (Stab.ms fun α =>
         ∑ k : Fin a, u (Fin.castLT k (k.isLt.trans a.isLt)) * Q.encoded.scale k *
           (X α (Fin.natAdd a k) - X' α (Fin.natAdd a k))) ≤ c_lt * traceDistance X X' := by
@@ -835,9 +756,20 @@ lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c
       n hWn hCGn hCEn hCMGn hn₁
   have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
   have hn1R : (1 : ℝ) ≤ n := by exact_mod_cast hn₁
-  obtain ⟨Γ, hΓ₁, hΓ₂, hΓcost⟩ := exists_rowsCoupling_lt hn₁ (by linarith : (0 : ℝ) < 2 * q) hWn
+  haveI : IsProbabilityMeasure ((drawLaw E V n).map (Q.rows a c)) :=
+    (Measure.isProbabilityMeasure_map_iff (measurable_rows Q a c n).aemeasurable).2 inferInstance
+  haveI : IsProbabilityMeasure ((primitiveLaw M V n).map (Q.rows a c)) :=
+    (Measure.isProbabilityMeasure_map_iff (measurable_rows Q a c n).aemeasurable).2 inferInstance
+  have hWn' : tensorWasserstein (2 * q) (((drawLaw E V n).map (Q.rows a c)).map id)
+      (((primitiveLaw M V n).map (Q.rows a c)).map id) <
+      ENNReal.ofReal ((n : ℝ) ^ (-(1 / 2 : ℝ) + ε / 2)) := by
+    simp only [Measure.map_id]
+    exact hWn
+  obtain ⟨Γ, hΓ₁, hΓ₂, hΓcost⟩ := exists_coupling_lt measurable_id measurable_id (by linarith : (0 : ℝ) < 2 * q) hWn'
   change Γ.map Prod.fst = (drawLaw E V n).map (Q.rows a c) at hΓ₁
   change Γ.map Prod.snd = (primitiveLaw M V n).map (Q.rows a c) at hΓ₂
+  change eLpNorm (fun v => traceDistance v.1 v.2) (ENNReal.ofReal (2 * q)) Γ <
+    ENNReal.ofReal ((n : ℝ) ^ (-(1 / 2 : ℝ) + ε / 2)) at hΓcost
   haveI : IsProbabilityMeasure Γ :=
     (Measure.isProbabilityMeasure_map_iff measurable_fst.aemeasurable).1 (by
       rw [hΓ₁]
@@ -1147,16 +1079,6 @@ private lemma rows_reduceCol_eq_substRow (Q : PrimitiveProgram M V d) {L a : ℕ
   · rw [if_pos hja, if_pos ⟨hja, haL⟩, next_last_reg, combLine_reg]
   · rw [if_neg hja, if_neg fun h => hja h.1, next_mapSlot]
 
-private lemma opFactor_le_mul_sumOpNorm (s : PrimitiveStep M V) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ {n : ℕ} (x : PrimitiveDraw M V n), opFactor s x ≤ C * sumOpNorm x := by
-  cases s with
-  | register => exact ⟨0, le_rfl, fun x => by simp [opFactor]⟩
-  | input _ => exact ⟨0, le_rfl, fun x => by simp [opFactor]⟩
-  | matMul w _ σ =>
-    refine ⟨|σ|, abs_nonneg σ, fun x => ?_⟩
-    simp only [opFactor]
-    exact mul_le_mul_of_nonneg_left (matOpNorm_le_sumOpNorm x w) (abs_nonneg σ)
-
 /-- At stage `a + 1`, only G-var `a` differs between `Q` and the substituted reduced program, and its gap is
     `W^(t) · ketComb / √n`. -/
 private lemma traceDistance_reduceAt_succ_a {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d → ℝ}
@@ -1320,9 +1242,7 @@ lemma traceDistance_reduceAt_le {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin 
     refine ⟨0, 0, le_rfl, fun x => ?_⟩
     have h0 : Q.rows 0 c x = fun α => substRow a coef (Q'.rows 0 c x α) :=
       funext fun _ => funext fun j => Fin.elim0 j
-    rw [h0]
-    simp only [traceDistance, sub_self, Stab.ms, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow,
-      Finset.sum_const_zero, zero_div, Real.sqrt_zero, zero_mul, le_refl]
+    rw [h0, traceDistance_self, zero_mul, zero_mul]
   | succ k ih =>
     have hk_lt : k < L := hkL
     by_cases hka : k + 1 ≤ (a : ℕ)
@@ -1330,9 +1250,7 @@ lemma traceDistance_reduceAt_le {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin 
       have h0 : Q.rows (k + 1) c x = fun α => substRow a coef (Q'.rows (k + 1) c x α) := by
         funext α
         rw [substRow_of_le hka, reduceAt_rows_of_le Q a.isLt hka coef c x]
-      rw [h0]
-      simp only [traceDistance, sub_self, Stab.ms, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow,
-        Finset.sum_const_zero, zero_div, Real.sqrt_zero, zero_mul, le_refl]
+      rw [h0, traceDistance_self, zero_mul, zero_mul]
     · by_cases heq : k = (a : ℕ)
       · clear ih hk_lt hka hkL
         subst heq
@@ -1343,8 +1261,9 @@ lemma traceDistance_reduceAt_le {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin 
         linarith [norm_nonneg c, sumOpNorm_nonneg x, norm_nonneg (Q.rows L c x), norm_nonneg (Q'.rows (L + 1) c x)]
       · have hak : (a : ℕ) < k := by omega
         obtain ⟨A₀, D₀, hA₀, hih⟩ := ih hk_lt.le
-        obtain ⟨L_k, hLk, p_k, hreg_k⟩ := abs_reg_sub_le (Q.line k)
-        obtain ⟨C_s, hCs, hop_k⟩ := opFactor_le_mul_sumOpNorm (Q.step k)
+        obtain ⟨L_k, hLk, p_k, hreg_k⟩ := sqrt_ms_reg_sub_le (Q.line k)
+        let C_s := stepScale (Q.step k)
+        have hCs : 0 ≤ C_s := stepScale_nonneg (Q.step k)
         let M_coef : ℝ := 1 + ∑ b : Fin a, |coef b|
         have hM1 : 1 ≤ M_coef := by
           dsimp only [M_coef]
@@ -1394,41 +1313,23 @@ lemma traceDistance_reduceAt_le {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin 
           have h2 : ‖Y‖ ≤ M_coef * U := hY_norm.trans (mul_le_mul_of_nonneg_left hQ'_le hM0)
           dsimp only [B_base]
           linarith
-        -- Register difference R via `abs_reg_sub_le`.
-        let w : Fin n → ℝ := fun α => ‖X α - Y α‖
-        have hw : Real.sqrt (Stab.ms w) ≤ traceDistance X Y := sqrt_ms_norm_le X Y
-        have hmean : (∑ γ, w γ) / n ≤ traceDistance X Y := (mean_le_sqrt_ms w).trans hw
+        -- Register difference R via `sqrt_ms_reg_sub_le`.
         set E_reg := L_k * (B_base * U) ^ p_k
-        have hE₀ : 0 ≤ E_reg := by
-          dsimp only [E_reg]
-          positivity
         set R := Real.sqrt (Stab.ms fun α => (Q.line k).reg c X α - (Q.line k).reg c Y α)
         have hR : R ≤ E_reg * (1 + (Q.line k).order) * traceDistance X Y := by
-          have hpt (α : Fin n) : |(Q.line k).reg c X α - (Q.line k).reg c Y α| ≤
-              E_reg * ((Q.line k).order * ((∑ γ, w γ) / n)) + E_reg * w α := by
-            refine (hreg_k c c X Y α).trans ?_
-            rw [sub_self, norm_zero, zero_add]
-            have hLle : L_k * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖Y‖) ^ p_k ≤ E_reg :=
-              mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p_k) hLk
-            have hsum0 : 0 ≤ w α + (Q.line k).order * ((∑ γ, w γ) / n) := by
-              have : 0 ≤ w α := norm_nonneg _
-              have : 0 ≤ ∑ γ, w γ := Finset.sum_nonneg fun _ _ => norm_nonneg _
-              positivity
-            calc _ ≤ E_reg * (w α + (Q.line k).order * ((∑ γ, w γ) / n)) := mul_le_mul_of_nonneg_right hLle hsum0
-              _ = _ := by ring
-          have hms := sqrt_ms_le (A := E_reg * ((Q.line k).order * ((∑ γ, w γ) / n))) (B := E_reg) (u := w)
-            (by
-              have : 0 ≤ ∑ γ, w γ := Finset.sum_nonneg fun _ _ => norm_nonneg _
-              positivity)
-            hE₀ (fun _ => norm_nonneg _) hpt
-          calc R ≤ _ := hms
-            _ ≤ E_reg * ((Q.line k).order * traceDistance X Y) + E_reg * traceDistance X Y :=
-              add_le_add (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hmean (Nat.cast_nonneg _)) hE₀)
-                (mul_le_mul_of_nonneg_left hw hE₀)
-            _ = _ := by ring
+          have hLle : L_k * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖Y‖) ^ p_k ≤ E_reg :=
+            mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hbase p_k) hLk
+          calc R ≤ L_k * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖Y‖) ^ p_k *
+                  (‖c - c‖ + (1 + (Q.line k).order) * traceDistance X Y) := hreg_k c c X Y
+            _ = L_k * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖Y‖) ^ p_k * ((1 + (Q.line k).order) * traceDistance X Y) := by
+                rw [sub_self, norm_zero, zero_add]
+            _ ≤ E_reg * ((1 + (Q.line k).order) * traceDistance X Y) :=
+                mul_le_mul_of_nonneg_right hLle
+                  (mul_nonneg (by positivity) (show 0 ≤ traceDistance X Y from Real.sqrt_nonneg _))
+            _ = E_reg * (1 + (Q.line k).order) * traceDistance X Y := (mul_assoc _ _ _).symm
         -- G-var difference via `sqrt_ms_stepValue_sub_le`.
         have hop : opFactor (Q.step k) x ≤ C_s * U := by
-          refine (hop_k x).trans (mul_le_mul_of_nonneg_left ?_ hCs)
+          refine (opFactor_le_stepScale_mul (Q.step k) x).trans (mul_le_mul_of_nonneg_left ?_ hCs)
           dsimp only [U, Lambda]
           linarith [norm_nonneg c, sumOpNorm_nonneg x, norm_nonneg (Q.rows L c x), norm_nonneg (Q'.rows (L + 1) c x)]
         have hG : Real.sqrt (Stab.ms fun α => stepValue (Q.line k).step x ((Q.line k).reg c X) α -
@@ -1568,11 +1469,6 @@ lemma lambda_pow_otilde {Q Q' : PrimitiveProgram M V d} {L L' : ℕ} (hs : Smoot
     rw [heq] at hpow
     exact hpow
 
-/-- The tensor distance vanishes on the diagonal. -/
-private lemma traceDistance_self_eq_zero {n k : ℕ} (A : Rows n k) : traceDistance A A = 0 := by
-  simp only [traceDistance, sub_self, Stab.ms, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow,
-    Finset.sum_const_zero, zero_div, Real.sqrt_zero]
-
 /-- `(Q, L, ι)` reproduces the columns of `(P, K)` up to `Õ(n^(-1/2))` under both laws, with smooth prefix and
     every MatMul line below `K`. -/
 structure Reduces (E : EntryLaws M) (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ)
@@ -1589,7 +1485,7 @@ lemma reduces_self {P : PrimitiveProgram M V d} {K : ℕ} (hs : SmoothPrefix P.e
     (c : Fin d → ℝ) : Reduces E P K c P K id := by
   have h0 : (fun (n : ℕ) (x : PrimitiveDraw M V n) => traceDistance (P.rows K c x) fun α j => P.rows K c x α (id j)) =
       fun _ _ => 0 :=
-    funext fun _ => funext fun x => traceDistance_self_eq_zero (P.rows K c x)
+    funext fun _ => funext fun x => traceDistance_self (P.rows K c x)
   refine ⟨hs, fun k hk _ => hk, ?_, ?_⟩
   · rw [h0]
     exact OTilde.zero

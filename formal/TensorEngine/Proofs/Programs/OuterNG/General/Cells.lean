@@ -1,5 +1,5 @@
 /- Theorem T's glued coupling without measurable selection (Part I §8): near-optimal S-couplings at countably many
-   x⁰-cell representatives, lifted to matrix couplings (`exists_matsCoupling_lt`) and glued over x⁰ by a countable
+   x⁰-cell representatives, lifted to matrix couplings (`exists_coupling_lt`) and glued over x⁰ by a countable
    kernel (`exists_cell_coupling`). -/
 import Mathlib.MeasureTheory.Function.Floor
 import TensorEngine.Proofs.Programs.OuterNG.General.Perturb
@@ -15,53 +15,6 @@ namespace TensorEngine.Programs.OuterNG
 open OuterAS OuterRate
 
 variable {M V d : ℕ}
-
-/-- A strict bound on the conditional tensor `W_p` of `S(x⁰, W)` and `S(x⁰, G)` gives a coupling of the matrix laws
-    with `L^p` cost of `traceDistance (S(x⁰, W)) (S(x⁰, G))` below the same bound. -/
-theorem exists_matsCoupling_lt (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) (E : EntryLaws M) {p : ℝ}
-    (hp : 0 < p) {n : ℕ} (x₀ : Fin n → Fin V → ℝ) {b : ℝ≥0∞}
-    (h : tensorWasserstein p ((Univ.prodLaw (E.law n)).map fun W => matMulOutputs P K c (x₀, W))
-      ((matsLaw M n).map fun G => matMulOutputs P K c (x₀, G)) < b) :
-    ∃ Γ : Measure ((Idx M n → ℝ) × (Idx M n → ℝ)), Γ.fst = Univ.prodLaw (E.law n) ∧ Γ.snd = matsLaw M n ∧
-      eLpNorm (fun z => traceDistance (matMulOutputs P K c (x₀, z.1)) (matMulOutputs P K c (x₀, z.2)))
-        (ENNReal.ofReal p) Γ < b := by
-  have : IsProbabilityMeasure (matsLaw M n) := by
-    unfold matsLaw
-    infer_instance
-  have : IsProbabilityMeasure (Univ.prodLaw (E.law n)) := by
-    unfold Univ.prodLaw
-    infer_instance
-  have hS : Measurable fun W : Idx M n → ℝ => matMulOutputs P K c (x₀, W) :=
-    (measurable_matMulOutputs P K c n).comp (measurable_const.prodMk measurable_id)
-  have hflat : Measurable (scaledFlat (n := n) (k := K)) :=
-    measurable_pi_iff.2 fun j => ((measurable_pi_apply _).comp (measurable_pi_apply _)).div_const _
-  have hf : Measurable (scaledFlat ∘ fun W : Idx M n → ℝ => matMulOutputs P K c (x₀, W)) := hflat.comp hS
-  unfold tensorWasserstein wasserstein at h
-  rw [Measure.map_map (μ := Univ.prodLaw (E.law n)) hflat hS,
-    Measure.map_map (μ := matsLaw M n) hflat hS] at h
-  rw [iInf_lt_iff] at h
-  obtain ⟨γ, h⟩ := h
-  rw [iInf_lt_iff] at h
-  obtain ⟨h₁, h⟩ := h
-  rw [iInf_lt_iff] at h
-  obtain ⟨h₂, hcost⟩ := h
-  obtain ⟨Γ, hΓ₁, hΓ₂, hΓmap⟩ := exists_lift_coupling hf hf h₁ h₂
-  have htd : Measurable fun z : (Idx M n → ℝ) × (Idx M n → ℝ) =>
-      traceDistance (matMulOutputs P K c (x₀, z.1)) (matMulOutputs P K c (x₀, z.2)) :=
-    measurable_traceDistance.comp (hS.prodMap hS)
-  have hnorm : eLpNorm (fun z => traceDistance (matMulOutputs P K c (x₀, z.1)) (matMulOutputs P K c (x₀, z.2)))
-      (ENNReal.ofReal p) Γ = (∫⁻ z, rowDistance z.1 z.2 ^ p ∂γ) ^ (1 / p) := by
-    rw [← hΓmap, lintegral_map (measurable_rowDistance.pow_const p) (hf.prodMap hf),
-      eLpNorm_eq_lintegral_rpow_enorm_toReal (ENNReal.ofReal_pos.2 hp).ne' ENNReal.ofReal_ne_top
-        htd.aestronglyMeasurable, ENNReal.toReal_ofReal hp.le]
-    congr 1
-    refine lintegral_congr fun z => ?_
-    rw [Prod.map_fst, Prod.map_snd]
-    change ‖traceDistance (matMulOutputs P K c (x₀, z.1)) (matMulOutputs P K c (x₀, z.2))‖ₑ ^ p =
-      rowDistance (scaledFlat (matMulOutputs P K c (x₀, z.1)))
-        (scaledFlat (matMulOutputs P K c (x₀, z.2))) ^ p
-    rw [rowDistance_scaledFlat, Real.enorm_of_nonneg (show 0 ≤ traceDistance _ _ from Real.sqrt_nonneg _)]
-  exact ⟨Γ, hΓ₁, hΓ₂, hnorm.trans_lt hcost⟩
 
 /-- **Cell gluing** at one width: a coupling of `(x⁰, W, G)` with the Setup 2.6.4 and Setup 2.6.3 draws as marginals
     and a measurable `η`-close representative map `r`, such that a strict conditional bound `b` off `B` bounds the
@@ -109,21 +62,23 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
     rw [← sub_div, abs_div, abs_of_pos hη, div_lt_iff₀ hη, one_mul] at hlt
     exact hlt.le
   -- Per-cell matrix coupling: lifted near-optimal coupling when `W_p < b` at `rep k`, independent otherwise.
+  have hSk (k : Fin n → Fin V → ℤ) : Measurable fun W : Idx M n → ℝ => matMulOutputs P K c (rep k, W) :=
+    (measurable_matMulOutputs P K c n).comp (measurable_const.prodMk measurable_id)
   let cond (k : Fin n → Fin V → ℤ) : Prop :=
     tensorWasserstein p ((Univ.prodLaw (E.law n)).map fun W => matMulOutputs P K c (rep k, W))
       ((matsLaw M n).map fun G => matMulOutputs P K c (rep k, G)) < b
   let Γ (k : Fin n → Fin V → ℤ) : Measure ((Idx M n → ℝ) × (Idx M n → ℝ)) :=
-    if hk : cond k then (exists_matsCoupling_lt P K c E hp (rep k) hk).choose
+    if hk : cond k then (exists_coupling_lt (hSk k) (hSk k) hp hk).choose
     else (Univ.prodLaw (E.law n)).prod (matsLaw M n)
   have hΓ₁ (k : Fin n → Fin V → ℤ) : (Γ k).fst = Univ.prodLaw (E.law n) := by
     dsimp only [Γ]
     split_ifs with hk
-    · exact (exists_matsCoupling_lt P K c E hp (rep k) hk).choose_spec.1
+    · exact (exists_coupling_lt (hSk k) (hSk k) hp hk).choose_spec.1
     · exact Measure.fst_prod
   have hΓ₂ (k : Fin n → Fin V → ℤ) : (Γ k).snd = matsLaw M n := by
     dsimp only [Γ]
     split_ifs with hk
-    · exact (exists_matsCoupling_lt P K c E hp (rep k) hk).choose_spec.2.1
+    · exact (exists_coupling_lt (hSk k) (hSk k) hp hk).choose_spec.2.1
     · exact Measure.snd_prod
   have hΓprob (k : Fin n → Fin V → ℤ) : IsProbabilityMeasure (Γ k) :=
     ⟨by rw [← Measure.fst_univ, hΓ₁ k, measure_univ]⟩
@@ -132,7 +87,7 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
         (ENNReal.ofReal p) (Γ k) < b := by
     dsimp only [Γ]
     rw [dif_pos hk]
-    exact (exists_matsCoupling_lt P K c E hp (rep k) hk).choose_spec.2.2
+    exact (exists_coupling_lt (hSk k) (hSk k) hp hk).choose_spec.2.2
   -- Glue over `x⁰` through the countable-domain kernel `idx ↦ Γ (idx x)`.
   let μ₀ : Measure (Fin n → Fin V → ℝ) := Measure.pi fun _ : Fin n => stdPi V
   have : IsProbabilityMeasure μ₀ := by

@@ -149,6 +149,42 @@ theorem exists_lift_coupling {X Y R : Type*} [MeasurableSpace X] [MeasurableSpac
     exact Prod.ext rfl hp
   exact ⟨Γ, hΓ_fst, hΓ_snd, hΓ_map⟩
 
+/-- A strict bound on `tensorWasserstein p (μ.map f) (ν.map g)` lifts to a coupling with `L^p` cost below it. -/
+theorem exists_coupling_lt {X Y : Type*} [MeasurableSpace X] [MeasurableSpace Y]
+    [StandardBorelSpace Y] [Nonempty Y] {μ : Measure X} {ν : Measure Y}
+    [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] {n k : ℕ} {f : X → Rows n k} {g : Y → Rows n k}
+    (hf : Measurable f) (hg : Measurable g) {p : ℝ} (hp : 0 < p) {b : ℝ≥0∞}
+    (h : tensorWasserstein p (μ.map f) (ν.map g) < b) :
+    ∃ Γ : Measure (X × Y), Γ.fst = μ ∧ Γ.snd = ν ∧
+      eLpNorm (fun z => traceDistance (f z.1) (g z.2)) (ENNReal.ofReal p) Γ < b := by
+  have hflat : Measurable (scaledFlat (n := n) (k := k)) :=
+    measurable_pi_iff.2 fun j => ((measurable_pi_apply _).comp (measurable_pi_apply _)).div_const _
+  have hf' : Measurable (scaledFlat ∘ f) := hflat.comp hf
+  have hg' : Measurable (scaledFlat ∘ g) := hflat.comp hg
+  unfold tensorWasserstein wasserstein at h
+  rw [Measure.map_map (μ := μ) hflat hf, Measure.map_map (μ := ν) hflat hg] at h
+  rw [iInf_lt_iff] at h
+  obtain ⟨γ, h⟩ := h
+  rw [iInf_lt_iff] at h
+  obtain ⟨h₁, h⟩ := h
+  rw [iInf_lt_iff] at h
+  obtain ⟨h₂, hcost⟩ := h
+  obtain ⟨Γ, hΓ₁, hΓ₂, hΓmap⟩ := exists_lift_coupling hf' hg' h₁ h₂
+  have htd : Measurable fun z : X × Y => traceDistance (f z.1) (g z.2) :=
+    measurable_traceDistance.comp (hf.prodMap hg)
+  have hnorm : eLpNorm (fun z => traceDistance (f z.1) (g z.2)) (ENNReal.ofReal p) Γ =
+      (∫⁻ z, rowDistance z.1 z.2 ^ p ∂γ) ^ (1 / p) := by
+    rw [← hΓmap, lintegral_map (measurable_rowDistance.pow_const p) (hf'.prodMap hg'),
+      eLpNorm_eq_lintegral_rpow_enorm_toReal (ENNReal.ofReal_pos.2 hp).ne' ENNReal.ofReal_ne_top
+        htd.aestronglyMeasurable, ENNReal.toReal_ofReal hp.le]
+    congr 1
+    refine lintegral_congr fun z => ?_
+    rw [Prod.map_fst, Prod.map_snd]
+    change ‖traceDistance (f z.1) (g z.2)‖ₑ ^ p =
+      rowDistance (scaledFlat (f z.1)) (scaledFlat (g z.2)) ^ p
+    rw [rowDistance_scaledFlat, Real.enorm_of_nonneg (show 0 ≤ traceDistance _ _ from Real.sqrt_nonneg _)]
+  exact ⟨Γ, hΓ₁, hΓ₂, hnorm.trans_lt hcost⟩
+
 /-- W_q is a metric on probability laws: the triangle inequality, q ≥ 1. -/
 theorem wasserstein_triangle {q : ℝ} (hq : 1 ≤ q) (μ ρ ν : Measure (Fin j → ℝ)) [IsProbabilityMeasure ρ] :
     wasserstein q μ ν ≤ wasserstein q μ ρ + wasserstein q ρ ν := by

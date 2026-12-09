@@ -81,6 +81,20 @@ theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A B ≤ Re
   refine Real.sqrt_le_sqrt ((Finset.sum_le_sum fun c _ => hms c).trans_eq ?_)
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
+/-- The tensor distance vanishes on the diagonal. -/
+theorem traceDistance_self {n k : ℕ} (A : Rows n k) : traceDistance A A = 0 := by
+  simp only [traceDistance, sub_self, Stab.ms, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow,
+    Finset.sum_const_zero, zero_div, Real.sqrt_zero]
+
+/-- The tensor distance is symmetric. -/
+theorem traceDistance_symm {n k : ℕ} (A B : Rows n k) : traceDistance A B = traceDistance B A := by
+  unfold traceDistance Stab.ms
+  congr 1
+  refine Finset.sum_congr rfl fun j _ => ?_
+  congr 1
+  refine Finset.sum_congr rfl fun α _ => ?_
+  ring
+
 /-- The tensor distance satisfies the triangle inequality (it is a scaled Euclidean distance). -/
 theorem traceDistance_triangle {n k : ℕ} (A B C : Rows n k) :
     traceDistance A C ≤ traceDistance A B + traceDistance B C := by
