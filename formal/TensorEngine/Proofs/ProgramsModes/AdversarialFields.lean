@@ -1,4 +1,6 @@
 import TensorEngine.Proofs.ProgramsAS.Coupling
+import TensorEngine.Proofs.ProgramsModes.RowLimits
+import TensorEngine.Proofs.VardimRate.BalancedTracking
 import TensorEngine.Proofs.VardimRate.SharedWitness
 
 /-! P444 Prop T2.CE: a.s. convergence does not give a.s. convergence of conditional means given varying two-atom
@@ -548,6 +550,23 @@ private lemma integrable_slowMinShared (n : Bool → ℕ) (hn : ∀ b, 0 < n b) 
     ⟨(measurable_slowMinShared n).aemeasurable, hZ_meas.aemeasurable, hlaw⟩
   exact hid.integrable_iff.2 hZ_int
 
+/-- At every positive profile a deviation of the shared average has the probability of the native one. -/
+private lemma shared_deviation_eq (n : Bool → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
+    Forward.sharedLaw (slowMinInputs.d + 2) {E | ε ≤ |slowMinShared n E - a|} =
+      slowMinInputs.inputLaw slowMinTwoSpec n
+        {q | ε ≤ |slowMinInputs.inputAverage slowMinTwoSpec slowMinTwoGate n (T := 2) false
+          (fun u => u 2 ^ 2) q - a|} := by
+  have hP : PLProgram slowMinTwoSpec 2 1 0 :=
+    ⟨zero_le_one, fun _ _ _ _ _ => rfl, reluGramSpec_pl.pl⟩
+  have havg_meas : Measurable
+      (slowMinInputs.inputAverage slowMinTwoSpec slowMinTwoGate n (T := 2) false (fun u => u 2 ^ 2)) :=
+    ((continuous_empiricalAverage slowMinTwoSpec (N := n) hP ((continuous_apply 1).pow 2) false).measurable).comp
+      measurable_snd
+  have hB : MeasurableSet {x : ℝ | ε ≤ |x - a|} :=
+    measurableSet_le measurable_const (measurable_id.sub_const a).abs
+  have h := congrArg (· {x : ℝ | ε ≤ |x - a|}) (vardim_shared_vs_product.2.1 n hn)
+  rwa [Measure.map_apply (measurable_slowMinShared n) hB, Measure.map_apply havg_meas hB] at h
+
 /-- Along `logProfile`, the all-nonpositive hidden event makes the 1/2-deviation series diverge. -/
 private lemma slowMinShared_logProfile_diverges :
     ∑' k, Forward.sharedLaw (slowMinInputs.d + 2)
@@ -602,10 +621,6 @@ private lemma slowMinShared_logProfile_diverges :
       Fintype.card_fin, ENNReal.ofReal_pow (by norm_num : (0 : ℝ) ≤ 1 / 2)]
   have hm (d : ℕ) : MeasurableSet (orthant d) :=
     MeasurableSet.pi Set.countable_univ fun _ _ => measurableSet_Iic
-  have hB : MeasurableSet {x : ℝ | 1 / 2 ≤ |x - 1 / 2|} :=
-    measurableSet_le measurable_const (measurable_id.sub_const (1 / 2)).abs
-  have hP : PLProgram slowMinTwoSpec 2 1 0 :=
-    ⟨zero_le_one, fun _ _ _ _ _ => rfl, reluGramSpec_pl.pl⟩
   refine tsum_eq_top_of_slowMin_harmonic (b := 1) zero_lt_one fun k => ?_
   let n := logProfile k
   let m : ℝ := (k + 3 : ℕ)
@@ -617,16 +632,6 @@ private lemma slowMinShared_logProfile_diverges :
     _ ≤ (Real.exp 1) ^ d := pow_le_pow_left₀ (by norm_num) Real.exp_one_gt_two.le d
     _ = Real.exp d := by rw [← Real.exp_nat_mul, mul_one]
     _ ≤ m := (Real.exp_le_exp.mpr hd).trans_eq (Real.exp_log hpos)
-  have havg_meas : Measurable
-      (slowMinInputs.inputAverage slowMinTwoSpec slowMinTwoGate n (T := 2) false (fun u => u 2 ^ 2)) :=
-    ((continuous_empiricalAverage slowMinTwoSpec (N := n) hP ((continuous_apply 1).pow 2) false).measurable).comp
-      measurable_snd
-  have htransport : Forward.sharedLaw (slowMinInputs.d + 2) {E | 1 / 2 ≤ |slowMinShared n E - 1 / 2|} =
-      slowMinInputs.inputLaw slowMinTwoSpec n
-        {q | 1 / 2 ≤ |slowMinInputs.inputAverage slowMinTwoSpec slowMinTwoGate n (T := 2) false
-          (fun u => u 2 ^ 2) q - 1 / 2|} := by
-    have h := congrArg (· {x : ℝ | 1 / 2 ≤ |x - 1 / 2|}) (vardim_shared_vs_product.2.1 n (logProfile_pos k))
-    rwa [Measure.map_apply (measurable_slowMinShared n) hB, Measure.map_apply havg_meas hB] at h
   have hsub : hidden n ⁻¹' orthant d ⊆
       {q | 1 / 2 ≤ |slowMinInputs.inputAverage slowMinTwoSpec slowMinTwoGate n (T := 2) false
         (fun u => u 2 ^ 2) q - 1 / 2|} := by
@@ -644,20 +649,91 @@ private lemma slowMinShared_logProfile_diverges :
     _ ≤ slowMinInputs.inputLaw slowMinTwoSpec n
         {q | 1 / 2 ≤ |slowMinInputs.inputAverage slowMinTwoSpec slowMinTwoGate n (T := 2) false
           (fun u => u 2 ^ 2) q - 1 / 2|} := measure_mono hsub
-    _ = Forward.sharedLaw (slowMinInputs.d + 2) {E | 1 / 2 ≤ |slowMinShared n E - 1 / 2|} := htransport.symm
+    _ = Forward.sharedLaw (slowMinInputs.d + 2) {E | 1 / 2 ≤ |slowMinShared n E - 1 / 2|} :=
+      (shared_deviation_eq n (logProfile_pos k) (1 / 2) (1 / 2)).symm
 
-/-- The two-layer witness of `vardim_shared_vs_product` on P72's shared innovations along `logProfile`: Σ w⁻ˢ
-    diverges at every s, the class average is integrable and converges a.s. to 1/2, yet two-atom fields keep its
-    conditional means a fixed distance from 1/2 infinitely often, a.s. -/
+/-- The witness program without its (zero) moment maps. -/
+abbrev slowMinSpec : Spec Bool := (slowMinInputs.encoded slowMinTwoSpec slowMinTwoGate).dropMoments
+
+/-- One independent weight draw per `logProfile` experiment: the product coupling's sample space. -/
+private abbrev LogDraws := ∀ k, WIdx slowMinSpec (logProfile k) → ℝ
+
+/-- The witness is jointly PL with moment feedback, and its encoded squared-output test is pseudo-Lipschitz. -/
+private lemma slowMinSpec_regular :
+    (∃ L p, PLProgram (slowMinInputs.encoded slowMinTwoSpec slowMinTwoGate) (slowMinInputs.d + 2) L p) ∧
+      ∃ L p, Limits.PseudoLipschitz (slowMinInputs.encodedTest (T := 2) false
+        (fun u : Fin (slowMinInputs.d + 2) → ℝ => u 2 ^ 2)) L p :=
+  (slowMinInputs.encoded_regular slowMinTwoSpec slowMinTwoGate slowMin_two_controlled.1 slowMinTwo_gate_pl false
+    (fun u => u 2 ^ 2) (by simpa only [pow_two] using
+      pseudoLipschitz_mul_coord (2 : Fin (slowMinInputs.d + 2)) 2)).2
+
+/-- Along `logProfile` TP3's a.s. conditional mode fails for the witness: under the product coupling with the
+    full σ-algebra the conditional means are the class averages, and their 1/2-deviation series diverges, so
+    the second Borel–Cantelli lemma rules out a.s. convergence. -/
+private lemma not_modes_logProfile :
+    ¬ RowModel.Modes.{0} (classRowModel slowMinSpec (slowMinInputs.d + 2) false (fun _ => 1) logProfile) := by
+  intro h
+  obtain ⟨⟨Lp, pp, P⟩, ⟨Lψ, pψ, hψ⟩⟩ := slowMinSpec_regular
+  let D := classRowModel slowMinSpec (slowMinInputs.d + 2) false (fun _ => 1) logProfile
+  let ψ := slowMinInputs.encodedTest (T := 2) false (fun u : Fin (slowMinInputs.d + 2) → ℝ => u 2 ^ 2)
+  let f : (Fin ((slowMinInputs.d + 2) + (slowMinInputs.d + 2)) → ℝ) → ℝ :=
+    fun v => ψ fun t => v (Fin.natAdd (slowMinInputs.d + 2) t)
+  have hf : f ∈ plTests _ := ⟨_, _, pseudoLipschitz_comp_natAdd hψ.abs_const (abs_nonneg Lψ)⟩
+  have hX (k : ℕ) : Measurable (D.average f k) :=
+    D.measurable_average hf.choose_spec.choose_spec.continuous.measurable k (h.measurable_row k)
+  have hℓ : D.expectation f = 1 / 2 :=
+    (P.classRowLimit_dropMoments _ (fun _ => 1) false).trans (slowMin_two_realLimit _ fun _ => one_pos)
+  have : ∀ k, IsProbabilityMeasure (D.law k) := D.law_prob
+  have hint : ∀ᶠ k in atTop, Integrable (D.average f k) (D.law k) :=
+    (h.averages f hf 1 le_rfl).1.mono fun k hk => by
+      have h1 : Integrable (fun a => D.average f k a - D.expectation f) (D.law k) :=
+        (integrable_norm_iff ((hX k).sub_const _).aestronglyMeasurable).1
+          (by simpa only [pow_one, Real.norm_eq_abs] using hk)
+      exact (h1.add (integrable_const (D.expectation f))).congr
+        (Eventually.of_forall fun a => sub_add_cancel (D.average f k a) (D.expectation f))
+  have hW (k : ℕ) : MeasurePreserving (fun ω : LogDraws => ω k) (Measure.infinitePi D.law) (D.law k) :=
+    ⟨measurable_pi_apply k, Measure.infinitePi_map_eval D.law k⟩
+  have has := h.conditionalAS f hf (Measure.infinitePi D.law) (fun k ω => ω k) hW
+    (fun _ => (inferInstance : MeasurableSpace LogDraws)) fun _ => le_rfl
+  -- The full σ-algebra leaves each integrable class average unchanged.
+  have hprod : ∀ᵐ ω ∂Measure.infinitePi D.law, Tendsto (fun k => D.average f k (ω k)) atTop (𝓝 (1 / 2)) := by
+    filter_upwards [has] with ω hω
+    rw [← hℓ]
+    refine hω.congr' (hint.mono fun k hk => ?_)
+    rw [condExp_of_stronglyMeasurable le_rfl ((hX k).comp (measurable_pi_apply k)).stronglyMeasurable
+      ((hW k).integrable_comp_of_integrable hk)]
+    rfl
+  have hfin := (ProgramsAS.ae_tendsto_product_iff (μ := D.law) hX).1 hprod (1 / 2) (by norm_num)
+  -- The executed average is the native one in law, so the deviation series is the shared one.
+  have hφ : ∀ k < 2, Measurable fun u => slowMinTwoSpec.σ k * slowMinTwoGate k u := fun k hk =>
+    (slowMinTwo_gate_pl k hk).choose_spec.choose_spec.continuous.measurable
+  have hterm (k : ℕ) : D.law k {a | 1 / 2 ≤ |D.average f k a - 1 / 2|} =
+      Forward.sharedLaw (slowMinInputs.d + 2) {E | 1 / 2 ≤ |slowMinShared (logProfile k) E - 1 / 2|} := by
+    rw [shared_deviation_eq _ (logProfile_pos k), slowMinInputs.input_deviation_eq slowMinTwoSpec slowMinTwoGate
+      slowMin_two_controlled.1 hφ false ((measurable_pi_apply 2).pow_const 2) _ (logProfile_pos k)]
+    refine congrArg (D.law k) (Set.ext fun W => ?_)
+    change 1 / 2 ≤ |classAverage slowMinSpec (slowMinInputs.d + 2) false (logProfile k) f W - 1 / 2| ↔ _
+    rw [P.classAverage_dropMoments]
+    exact Iff.rfl
+  exact hfin (by simpa only [hterm] using slowMinShared_logProfile_diverges)
+
+/-- The two-layer witness of `vardim_shared_vs_product` along `logProfile`, a ratio schedule (ρ = 1) with Σ w⁻ˢ = ∞
+    at every s. On P72's shared innovations the class average is integrable and converges a.s. to 1/2, yet two-atom
+    fields keep its conditional means a fixed distance from 1/2 infinitely often, a.s. The witness is a jointly PL
+    moment-feedback program and its class rows fail TP3's a.s. conditional mode (`RowModel.Modes`). -/
 theorem vardim_shared_adversarial_fields :
     (∀ s : ℕ, ¬ Summable fun k => ((logProfile k true : ℝ))⁻¹ ^ s) ∧
     (∀ k, Integrable (slowMinShared (logProfile k)) (Forward.sharedLaw (slowMinInputs.d + 2))) ∧
     (∀ᵐ E ∂Forward.sharedLaw (slowMinInputs.d + 2),
       Tendsto (fun k => slowMinShared (logProfile k) E) atTop (𝓝 (1 / 2))) ∧
-    ∃ δ > (0 : ℝ), ∃ D : ℕ → Set (ℕ → Fin (slowMinInputs.d + 2) → ℝ), (∀ k, MeasurableSet (D k)) ∧
+    (∃ δ > (0 : ℝ), ∃ D : ℕ → Set (ℕ → Fin (slowMinInputs.d + 2) → ℝ), (∀ k, MeasurableSet (D k)) ∧
       ∀ᵐ E ∂Forward.sharedLaw (slowMinInputs.d + 2), ∃ᶠ k in atTop,
         δ ≤ |condExp (MeasurableSpace.generateFrom {D k}) (Forward.sharedLaw (slowMinInputs.d + 2))
-          (slowMinShared (logProfile k)) E - 1 / 2| := by
+          (slowMinShared (logProfile k)) E - 1 / 2|) ∧
+    (∃ L p, FeedbackPLProgram slowMinSpec (slowMinInputs.d + 2) L p) ∧
+    (∀ b, Tendsto (fun k => (logProfile k b : ℝ) / (logProfile k true : ℝ)) atTop (𝓝 1)) ∧
+    Tendsto (fun k => (logProfile k true : ℝ)) atTop atTop ∧
+    ¬ RowModel.Modes.{0} (classRowModel slowMinSpec (slowMinInputs.d + 2) false (fun _ => 1) logProfile) := by
   have hprof : Tendsto logProfile atTop (profileAtTop Bool) := by
     refine tendsto_comap_iff.2 (tendsto_atTop_mono (fun k => ?_)
       (tendsto_atTop_mono (fun k => min_le_right _ _) slowMin_min_tendsto))
@@ -682,8 +758,15 @@ theorem vardim_shared_adversarial_fields :
     (fun k => measurable_slowMinShared (logProfile k))
     (fun k => integrable_slowMinShared (logProfile k) (logProfile_pos k))
     (show (0 : ℝ) < 1 / 2 by norm_num) hconv slowMinShared_logProfile_diverges hY
+  obtain ⟨⟨Lp, pp, P⟩, -⟩ := slowMinSpec_regular
+  have hratio (b : Bool) :
+      Tendsto (fun k => (logProfile k b : ℝ) / (logProfile k true : ℝ)) atTop (𝓝 1) :=
+    tendsto_const_nhds.congr fun k => (div_self (Nat.cast_pos.2 (logProfile_pos k true)).ne').symm
+  have hwidth : Tendsto (fun k => (logProfile k true : ℝ)) atTop atTop :=
+    tendsto_natCast_atTop_atTop.comp (tendsto_atTop_mono (fun k => min_le_right _ _) slowMin_min_tendsto)
   exact ⟨logProfile_not_summable, fun k => integrable_slowMinShared (logProfile k) (logProfile_pos k),
-    hconv, (1 / 2) / 6, by norm_num, D, hDm, hfreq⟩
+    hconv, ⟨(1 / 2) / 6, by norm_num, D, hDm, hfreq⟩, ⟨Lp, pp, P.dropMoments⟩, hratio, hwidth,
+    not_modes_logProfile⟩
 
 #print axioms exists_twoAtom_fields_frequently_far
 #print axioms vardim_shared_adversarial_fields
