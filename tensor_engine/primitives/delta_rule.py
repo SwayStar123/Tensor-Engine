@@ -158,8 +158,9 @@ INTEGRABLE_READ = Stated(
 CONTRACTION_PREMISE = Stated(
     "erasure within its contraction",
     "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
-    "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: derived only for a unit-L2 key, "
-    "not read through a stream start or a unit-scaled op, and no write strength (`_erasure_contracts`)",
+    "the rule's beta ||k||^2 = O(1) alone does not give it; a capped write strength's short memory rests on it), "
+    "taken without proof: derived only for a unit-L2 key, not read through a stream start or a unit-scaled op, and "
+    "no write strength (`_erasure_contracts`)",
     consequence=("delta_rule_contraction",))
 
 
@@ -390,7 +391,7 @@ def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _upstream(tensor: Tensor, fact):
+def _upstream(tensor: Tensor, fact, unit_scaled: bool = False):
     """Follow value-preserving rules (`_kept`) to the first producer whose ``fact(primitive, op)`` is not None."""
     from . import of
     producer = tensor.producer
@@ -400,8 +401,8 @@ def _upstream(tensor: Tensor, fact):
     found = fact(primitive, producer)
     if found is not None:
         return found
-    return next((found for index in _kept(producer)
-                 if (found := _upstream(producer.inputs[index], fact)) is not None), None)
+    return next((found for index in _kept(producer, unit_scaled)
+                 if (found := _upstream(producer.inputs[index], fact, unit_scaled)) is not None), None)
 
 
 def _kept(op, unit_scaled: bool = False) -> tuple[int, ...]:
@@ -457,11 +458,22 @@ def _erasure_contracts(op) -> bool:
     return "beta" not in slots and _unit_key(op.inputs[slots.index("k")]) is not None
 
 
+def _capped_write(op) -> bool:
+    """No write strength, or one a capped activation bounds in [0, 2] as executed before any unit-scaled op (the unit
+    gauge's constant on it is the stated `CONTRACTION_PREMISE`'s)."""
+    slots = op.attrs["slots"]
+    if "beta" not in slots:
+        return True
+    bounds = _upstream(op.inputs[slots.index("beta")], lambda primitive, p: primitive.value_bounds(p), unit_scaled=True)
+    return bounds is not None and bounds[0] >= 0 and bounds[1] <= 2
+
+
 def _short_memory(op) -> bool:
-    """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
+    """Whether the whole transition contracts: a gate with a contraction gap and, erasing, a unit-L2 key and a capped
+    write strength (`_capped_write`): derived without one (`_erasure_contracts`), else on `CONTRACTION_PREMISE`."""
     slots = op.attrs["slots"]
     return ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
-            and (not op.attrs["erase"] or _erasure_contracts(op)))
+            and (not op.attrs["erase"] or (_unit_key(op.inputs[slots.index("k")]) is not None and _capped_write(op))))
 
 
 def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
@@ -660,9 +672,8 @@ class DeltaRule(Primitive):
         return self._self_read_issues(op) + self._decay_issues(op)
 
     def forward_sums(self, op):
-        # the memory's positions where the whole transition contracts: a gate with a contraction gap and, erasing, an
-        # erasure of norm at most 1 (`_erasure_contracts`); else every position, which a transition of norm 1 keeps (the
-        # erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
+        # the memory's positions where the whole transition contracts (`_short_memory`); else every position, which a
+        # transition of norm 1 keeps (the erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
         key = semantics.quantity(KEY_SIZE, op)
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False))

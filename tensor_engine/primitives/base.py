@@ -679,6 +679,11 @@ class Primitive:
         Top: the decay is reported uncertified."""
         return None
 
+    def value_bounds(self, op: Op) -> tuple[float, float] | None:
+        """(low, high) containing every executed output entry, or None.
+        Top: unbounded."""
+        return None
+
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
         """Scale of this stream op's contribution to its stream fixed point."""
         return scales[op.output.name]

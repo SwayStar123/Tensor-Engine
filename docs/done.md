@@ -2407,7 +2407,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION`, the concat slice on its own premises. `concat_forward` is k-ary;
   `step_first_order_gain` is exact for G = 0.
 - **O6 b4 ported (#292, 2026-12-08).** `delta_rule_contraction` exact; its premise `erasure within its contraction`
-  is derived (`Decided`) only for a unit-L2 key and no write strength, else stated. `residual_depth_bound` two-sided;
+  is derived (`Decided`) only for a unit-L2 key and no write strength, else stated; a capped write strength's short
+  memory rests on it. `residual_depth_bound` two-sided;
   the depth Stateds (`depth-tied blocks` included) link it or `residual_forward`.
   `REPRESENTATIVE_SELECTION` (concat's slices of g included) / `REPEATED_SELECTION` (not for a dims-keeping slice).
   `concat_forward` is k-ary; `step_first_order_gain` is exact for G = 0.
