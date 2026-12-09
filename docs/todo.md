@@ -219,7 +219,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
-  - **O8 Unowned soundness backlog.** Unattributed failed requirements.
+  - **O8 Unowned soundness backlog.** Unattributed failed requirements; a tied W^T W h over a dim growing off width
+    reads its Z-dot part at the width ratio (fx^-1/2 against Theta(1), findings 2026-12-07).
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.
@@ -447,8 +448,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reaches of llama's stream change, vs (−0.0017, 0) at one) and held the decayed means at the old design (8 × 128
     uses); task 125's design puts every reaching crossover below width 128 and certifies d⊙K ∩ K = {0} per row
     (`design.certificate`), so the gap is the decay test's seeds, not its null. A 136.7 s `polar_support` run certified
-    no departure at numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose
-    multiplicatively on a path (option iii) is a separate task. Certificate exhaustion is inside the level since the
+    no departure at numerical D² 6476 vs threshold 11.39. Path composition (task 126) does not close it at width 128
+    (every mixed-reach pair non-additive, `tests/test_stream_reaches_compose.py`); the width trend (~n^-0.4) is open. Certificate exhaustion is inside the level since the
     screen reads a certified outer wedge (change log 2026-11-11, outer wedge); it costs power only (four tied reaches
     of integer exponents: a row at exact T± 108, threshold 5.1, undetermined). Both readings are ad hoc runs (no
     script) on the old per-draw certificate; re-check on `coord.family_slopes` (change log 2026-11-15).
@@ -687,11 +688,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `--write-file-times` train run; until then their split units are even-share guesses.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
+  Scaling design (measured curves, cache, ranking): `docs/research/engine_speed.md`, "Derivation cost against
+  distinct structure".
   Release conformance (lead ae65z5): the checker's symbolic work is now under half of a DeepSeek-V4.1 axis; module
   measurement leads (depth 2.3 h of 3.0 h, width 3.5 h of 3.9 h: class probes, the fused-reference float64 checks,
   re-traces per build), then the embedding's own reading (~1-2 h: 300k-700k-cell arrangements, the experts axis's
   critical path). Next: a paired first-step seed design (fewer seeds, its band re-calibrated at the operating point),
   one trace per build size.
+  Derivations 1.47x faster, byte-identical (2026-12-07); left: per-ray evaluations (`_couplings`, `_sampled_readers`;
+  80 % of Kimi hyperp, no two rays' `Graph.along` copies equal: a cross-ray memo needs each rule's graph reads
+  recorded), HiGHS (18 % of DeepSeek, cold by design), the replica trace (~10 s a shard, its graph does not pickle).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).
@@ -733,6 +739,36 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Muon: the momentum history's directions beyond one gradient.** Derive in the engine's spectrum theory when they
+  fall below the polar edge (O(lr) span move?), replacing `test_tp_grouped._beyond_one_gradient`'s lr-bound assumption.
+- **TP limit: the mHC head pre-gate's step-1 gradient.** Finite width has it (r^-1) in every seed; the limit agrees,
+  zeroes or refuses it by draw (`known_misses` "tp limit hyper residual"). Diagnose and decide it in every draw.
+- **TP limit: a normalised output's series RMS.** `ln_f`'s limit RMS sits above its finite 1 by O(r^-2)
+  (`known_misses` "tp limit expand over"); diagnose (truncated series' top order squared?) and fix the comparison.
+- **Rescue queue: unlanded PRs, triaged 2026-12-07.** Port by hand; plans and master-failing tests in PR #634's body.
+  Soundness first:
+  - #301: grown check for independence and symmetric-input reads.
+  - #313: use-site premise for add / residual forward reads.
+  - #318, then #321: init coherence beyond width growth; rotated operands.
+  - #330: a keymask hiding a self-contraction's diagonal.
+  - #319: Muon capture entails attained step magnitude.
+  - #328: base betas and eps on the optimizer.
+  - #326: EXACT claims' upper-only rows; sde, rounding and lerp premises.
+  - #262, #274, #278, #292, #310, #327: O6 claim credit.
+  - #314: Lean forward split.
+  - #315: routed first step.
+  - #320: clamped L2 first step, per-use refusals.
+  - #347: mHC lost directions, after #320.
+  - #317: latent interval.
+  - cl-revive-203: Muon Frobenius bound.
+  - cl-revive-232: research Lean, read by no rule.
+
+- **Symbolic explorer: invalid atlases above the default budget** (correctness; one graph so far). On the 2-block,
+  4-axis stack (`stack:2:distinct:width+depth+positions+ffn`, Adam; `probe/run.py` on `cl-derive-scaling-probe`),
+  `PARAMETRIC_REGION_BUDGET` 2048 returns "invalid explored symbolic atlas: region 0: active piece is not guarded
+  throughout the region" (inits floated: sampled instead), and 16384 raises it as `AtlasUncertified` for the held
+  family, failing the derivation. At 256 the budget runs out first and hides it. Fix `explore` and turn the repro
+  into a test.
 - **`test_eps_gated` fac along width is underpowered** since #469's derived bands (band 0.686 > 0.25 at 8 seed sets,
   ~60 needed): size its seed sets by the power rule (a strict xfail until then).
 - **#484's slow-tier fallout, failing on master 33432264b (found by the slow-tier repair, 2026-11-29).** Adjudicate
@@ -852,11 +888,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   step-constant Stateds.
   The norm backward is conditional on its stated share at init everywhere (init parities are no exact symmetry
   through contractions; findings 2026-11-11); the coefficient certificate and first-step constant still read an uncorrelated gradient.
-  Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
-  alone. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
-  (split each into an init reading the facts discharge and a trained one); trained and cotangent dependence; per-position
-  atoms; slices through a chunking reshape (fused gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random
-  bias: the UNet); the 26 Z-dot uses read a tied, depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
+  Dependence and sign-flip symmetry (tasks 113, 122, `measurable`) are init only and discharge only readings read at
+  init alone. Open: certifying uncorrelated coordinates through entry copies, row-major regroups (a reshape into heads)
+  and a clamped l2 norm (#321's grids, to redo on `index_maps`); uncorrelated selected members and LayerNorm
+  uncorrelated coordinates are also read at trained scale (split each into an init reading the facts discharge and a
+  trained one); trained and cotangent dependence; per-position atoms; slices through a chunking reshape (fused
+  gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random bias: the UNet); the 26 Z-dot uses read a tied,
+  depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
   Spread routing over fixed members needs a score floor at a positive constant; a softmax or a sigmoid of unbounded
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
@@ -1000,6 +1038,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - Muon's flat spectrum and saturated branch at a fixed fan: capture cannot entail them (scale-free); a claim
+    proving a reading-level pair (comparable singular values, band fraction) from a sound parent would deduplicate them.
   - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
     Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,
@@ -1007,9 +1047,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - b1 > b2 with b1² < b2 (1 < κ < 2) on the step clock: decided by `adam_horizon_bound` under `RUN_WITHIN_STEPS`,
     though `adam_clock_bound`'s all-time K bound needs no run shape and has an O(1) constant; route it there.
   - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` and `adam_horizon_bound` discharges are
-    reachable only via
-    `schedule(betas=, eps=)`, conditional on `representable second moment` at rendered coefficients and state dtype
-    (`parameter_schedules` and the optimizer descriptor carry no base betas or eps), and `ademamix
+    reachable via
+    `parameterize(base=)` (checked at render), conditional on `representable second moment` at rendered coefficients
+    and state dtype; open: the base on the optimizer descriptor and `Rule` so `param_groups` renders only from the
+    rule (rest of #328), and `ademamix
     slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
     `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
     (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.
@@ -1088,7 +1129,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - p30: the decay horizon is invariant to its claim at a fixed gap; the aligned count and the trained-key lower
     bound are read from `EFFECTIVE_MEMORY`, not derived (the state cap bounds the weights' energy, not their sum); the
     aligned count: P54.
-  - p31 / p32: trained transport along executed streams: P55.
+  - p31 / p32: trained transport along executed streams: refuted as stated (P55, findings 2026-11-18);
+    separated inputs open.
   - p33: explicit-parameter Adam / Muon read the gradient's leading order without a cancellation check; the Lipschitz
     noise bound uses sup|φ'| (conservative); a shared-matrix pair's CLT is refused, not computed (P56), and its Lean
     joint CLT is open beyond the second moment; the particle-noise flags' boundary level is anti-conservative (11 of 120

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
@@ -16,7 +16,7 @@ from .spatial_pool import _pair
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
-def _require_layouts(op, *layouts, refusal=DerivationError):
+def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
     if any(layout is None for layout in layouts):
         raise refusal(f"{op.output.name}: the unfold's executed layouts are not recorded")
 
