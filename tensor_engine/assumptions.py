@@ -8,6 +8,7 @@ selecting another branch.
 """
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
@@ -16,6 +17,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
+from .checks import Passed
 from .exponents import ONE, Envelope, Mono, Var, is_mono
 
 if TYPE_CHECKING:
@@ -224,9 +226,10 @@ class Stated:
     ``consequence``: claims (`Claim.name`) whose engine reading rests on this assumption (as a hypothesis, or as the
     value of a parameter the claim leaves free). ``special_cases``: claims proving the
     assumption itself in a narrower setting their statements name. Neither discharges it;
-    `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
-    says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
-    rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
+    `tools/formalization_map.py` reports both with the flag. ``entails``: (child, claim) pairs, the claim declaring
+    in `Claim.entails` that it proves this implies the child (`deduplicates`); not part of its identity. ``rise``: for
+    a finite-size factor the rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor
+    (`crossover.Rise`).
     ``gradient_rank``: it is a premise on the gradient's rank or spectrum (what a flat update's operator reads,
     `solve._descriptor_operators`); not part of its identity. ``counted_rank``: it premises the gradient's counted
     rank itself, so a flat step reading that rank adds no counted-rank premise (`calculus.with_rank_premise`); not
@@ -247,7 +250,7 @@ class Stated:
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
-    entails: tuple = field(default=(), compare=False, repr=False)
+    entails: tuple[tuple[Stated, str], ...] = field(default=(), compare=False, repr=False)
     trained: Stated | None = field(default=None, compare=False, repr=False)
     summed: Stated | None = field(default=None, compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
@@ -282,6 +285,33 @@ class Stated:
                              "assumption")
         if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
             raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not irreducible")
+        for child, _ in self.entails:
+            self.entailment(child)
+
+    def entailment(self, child: Stated) -> str | None:
+        """The claim proving this implies ``child`` (`entails`); None: none is declared. ValueError if the named claim
+        is not registered or does not declare the pair."""
+        from .claims import CLAIMS
+        name = next((name for entailed, name in self.entails if entailed == child), None)
+        if name is not None and (name not in CLAIMS or (self.name, child.name) not in CLAIMS[name].entails):
+            raise ValueError(f"{self.name}: its entailment of {child.name!r} names {name!r}, not a registered claim "
+                             "declaring that it proves the pair")
+        return name
+
+    def deduplicates(self, child: Stated) -> bool:
+        """Whether ``child``, stated beside this at one use, need not be: a claim proves this implies it and dropping
+        the child leaves it reported (`reports`)."""
+        return self.entailment(child) is not None and self.reports(child)
+
+    def reports(self, child: Stated) -> Passed:
+        """Whether ``child``, dropped beside this, stays reported: this is stated (rung STATED) or its referenced claims
+        also discharge the child (else the child would be orphaned). ValueError on an unregistered reference."""
+        from .claims import CLAIMS
+        if not self.references:
+            return not (self.check or self.irreducible)
+        if missing := [name for name in self.references if name not in CLAIMS]:
+            raise ValueError(f"{self.name}: references {missing}, not registered claims")
+        return any(child.name in CLAIMS[name].discharges for name in self.references)
 
     @property
     def rung(self) -> Rung:
@@ -304,6 +334,13 @@ def beside(items: tuple) -> tuple:
         if isinstance(item, Stated) and item.remainder is not None and item.remainder not in (*items, *out):
             out.append(item.remainder)
     return tuple(out)
+
+
+class Deduplicated(NamedTuple):
+    """A stated assumption dropped beside one that provably implies it at the same use (`calculus.deduplicated`)."""
+    child: Stated
+    parent: Stated
+    claim: str
 
 
 class Decision(Choice):
@@ -429,7 +466,7 @@ def consumer_sum_noncancellation(sums) -> Stated:
 # why a gradient is only an upper bound (`Derivation.unattained_grads`)
 UNREACHED_GRADIENT = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests "
                       "on an unattained claim reading (`attainment.Unattained`), a sum over copies read coherent as a "
-                      "bound (`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the "
+                      "bound (`provenance.bounded_copy_sums`) or passes a weight that is exactly zero at init, or the "
                       "attained part's envelope is incomparable with it (read unattained)")
 
 
@@ -631,7 +668,7 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     "The exact init moment of W x requires the weight row to be independent of its input vector (or the joint "
     "second products to factorise). A noncoherent contraction proves neither this independence nor CLT-sized "
     "fluctuations: even functions of a reused weight can retain dependence. Decided at a use whose W is a random "
-    "draw x does not depend on (`measurable.independent_of_weight`).",
+    "draw x does not depend on, x not grown from a zero init (`measurable.independent_where_read`).",
     consequence=("linear_init_forward",),
 )
 
@@ -647,8 +684,8 @@ UNBUILT_CHANGE_INDEPENDENCE = Stated(
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: E ∂Z^x/∂Ẑ^{Wᵀy} = 0 "
-    "(`docs/papers/tp3.md` 9b). Decided at a use whose W is a random draw x does not depend on "
-    "(`measurable.independent_of_weight`): there the reading is exact.",
+    "(`docs/papers/tp3.md` 9b). Decided at a use whose W is a random draw x does not depend on, x not grown from a "
+    "zero init (`measurable.independent_where_read`): there the reading is exact.",
     consequence=("linear_init_forward",),
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
@@ -841,13 +878,21 @@ UNDERIVED_DEPTH_SUM = Stated(
     "sees only the writes: not derived.",
 )
 
+FINITE_PRODUCT_MOMENTS = Stated(
+    "finite init product moments",
+    "A sign-flip certificate (`measurable.uncorrelated_along`) reads zero raw cross moments where `operand coordinates "
+    "uncorrelated` would otherwise be stated; the certified coordinates' products are presumed to have finite second "
+    "moments at init (not checked).",
+    consequence=("slice_flip_zero_cross_moment", "rope_pair_zero_cross_moment"))
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
-    "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2. Identical copies are derived "
+    "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2: each is odd in its own draw "
+    "only up to the r^-1/2 Stein term of the readout it moves, which is dropped. Identical copies are derived "
     "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no readout reads "
     "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
-    consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
+    consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise",
+                 "grouped_member_sum"),
 )
 
 BACKWARD_ALIGNMENT = Stated(
@@ -1384,7 +1429,8 @@ MOVING_BETA_STEP_BOUND = Stated(
     "duration rules and b1 differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under "
     "the separate representable second moment premise), for the gradients training produces. Proved over every "
     "gradient history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base "
-    "eps > 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
+    "eps > 0 given to `parameterize(base=)` (`sde.parameter_schedules`, which `param_groups` must render at), "
+    "conditional on the separate representable second moment premise "
     "(at eps = 0 a zero state and gradient step by 0/0); and through the run's own steps (`adam_horizon_bound`: "
     "|step| <= (1 + c1) e^(c2), c_i = (1 - b_i) x steps) when both betas run on the step clock 1 - beta ~ B/D from "
     "base and rendered betas in [1/2, 1), under the same eps and premise and the stated run shape (`run within its "
@@ -1395,9 +1441,12 @@ MOVING_BETA_STEP_BOUND = Stated(
 
 REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
-    "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
-    "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
-    "it after the clock transfer).",
+    "The executed second-moment recursion tracks the real one at the rendered betas, eps and state dtype: g^2 does not "
+    "underflow to zero and relative rounding does not stall the update (b2 v + (1 - b2) g^2 rounding back to v). "
+    "Stated, neither checked at execution nor derived. No eps floor sqrt(tiny) / (1 - b2), at the base or the rendered "
+    "beta2, discharges it (tests/test_representable_second_moment.py): float16's v still underflows at twice the floor "
+    "(the floor bounds that step instead), above it a bfloat16 step leaves every real history's reach at its step, "
+    "and float16's floor (0.78 at b2 = 0.99) swamps the gradients `attained step magnitude` needs above eps.",
 )
 
 RUN_WITHIN_STEPS = Stated(
@@ -1407,15 +1456,29 @@ RUN_WITHIN_STEPS = Stated(
     "unbounded past them when b2 <= b1^2. Neither the schedule nor the rendered groups can check it.",
 )
 
+NORMALISATION_FLOOR = Stated(
+    "damped normalisation floor",
+    "The gradient Y Newton-Schulz normalises, through any linear filter (taps and tails: MARS's correction), keeps "
+    "||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the Newton-Schulz damping part of `attained step "
+    "magnitude`, which implies it (claim `attained_damping_floor`; dropped beside it, `Stated.deduplicates`) and which "
+    "every capture bound carries (claim `capture_frame`). With eps = e c_n, e > 0, on the scale "
+    "c_n of Y's relative Frobenius scale s = lim ||Y||_F / c_n (if that limit exists), it holds exactly when s > 0 "
+    "(eventually v0 = s / (s + 2 e); at s = 0 the ratio tends to 0; claim `damping_floor_limit`; zero damping has no "
+    "such converse); it says nothing of the frame, filter or overlap premises.",
+    consequence=("capture_frame",), special_cases=("damping_floor_limit",))
+
 ATTAINED_STEP_MAGNITUDE = Stated(
     "attained step magnitude",
     "A damped or gradient-free (sign, normalised) update's derived change reads its step bound as attained: writing "
     "the update over its normalisation basis (entries, a column's or row's norm, eigen- or singular-vector pairs "
     "q p^T), on elements carrying a fixed share of the input energy they act on (x_j^2 for an entry or column j, "
-    "(p.x)^2 for a pair; uniform where only the update's norm is used, as in a graft), the damped quantity is not "
-    "below its damping and the numerator keeps a fixed share of it (a coefficient-level `momentum numerator "
-    "noncancellation`); a sign or normalised argument is not below a fixed share of its scale (no cancellation to "
-    "zero). A normalised step (sphere, update RMS) has an exact total size but needs the same share. Otherwise the "
+    "(p.x)^2 for a pair; uniform where only the update's norm is used, as in a graft), every damped quantity of the "
+    "executed step (each graft part's own, a wrapper's inner and own: a post-moment's eps; the Newton-Schulz "
+    "normaliser's buffer Y through any linear filter, taps and tails such as MARS's correction, read at its Frobenius "
+    "norm: ||Y||_F > 0 and ||Y||_F >= c eps) is nonzero "
+    "(an attained step is Theta(its bound) > 0) and not below a fixed share of its damping, and the numerator keeps a "
+    "fixed share of it (a coefficient-level `momentum numerator noncancellation`); a sign or normalised argument is "
+    "not below a fixed share of its scale (no cancellation to zero). A normalised step (sphere, update RMS) has an exact total size but needs the same share. Otherwise the "
     "derived change is an upper bound only (`docs/research/gain_cotangent_nondegeneracy.md`). At step one (G_ij = "
     "u_i.v_j over the uses, A = E u u^T, B_x = E x^2 v v^T, F the limiting CDF of |G_ij| / rms(G), "
     "weighted by x_j^2 / E x^2) the width-limit entry share 1 - F(0) is positive exactly "
@@ -1427,7 +1490,8 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "(P40's reconciliation). A share eta of entries with |g| >= c rms(G), eps <= d rms(G), gives the damped magnitude "
     "eta (c / (c + d))^2 (`damped_entry_share`).",
     consequence=("adam_step_bound",),
-    special_cases=("entry_attainment_criterion", "damped_entry_share"))
+    special_cases=("entry_attainment_criterion", "damped_entry_share"),
+    entails=((NORMALISATION_FLOOR, "attained_damping_floor"),))
 
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
@@ -1549,6 +1613,19 @@ USE_EFFECTIVE_POSITIONS = Stated(
     "(`counts.positions_at`) sums its weight gradient over the graph's P_eff (`Graph.positions`), capped by its count "
     "(correlated positions in contiguous groups): not derived, so its batch and duration coherence rests on it.")
 
+COMMON_PART_POSITIONS = Stated(
+    "common part along a position axis",
+    "A matrix use's weight gradient sums coherently over a growing prefix axis (identical copies, or a bound: "
+    "`provenance.copy_sums`): the axis is read as one position of its update. Exact for identical copies; for a bound, "
+    "an upper bound on the update's gain (a smaller learning rate than maximal).")
+
+SPAN_RANK_POSITIONS = Stated(
+    "positions confined to a span",
+    "A matrix use's inputs lie in the column span of the weight U producing them (`linear.span_rank`): its gradient "
+    "sum_p g_p (U v_p)^T is exactly r = rank U rank-one terms, so a sign step reads r positions "
+    "(claims.SIGN_UPDATE_COHERENCE). Reading U's columns as the claim's independent Gaussian inputs is the P_eff "
+    "hypothesis (`declared_positions`).")
+
 USE_POSITIONS = Stated(
     "use positions",
     "A parameter's uses sit at as many positions per example as each loss input averages over (each its own mean): "
@@ -1630,7 +1707,7 @@ ROUTER_OWN_DESCENT = Stated(
     "with per-member rates, and values centred at their mean under uniform weights (k - 1 members' worth). Other "
     "router updates read the same exponents as a bound (`summed router update`, `fixed-count router update`) or not "
     "at all (their coefficients not derived)",
-    consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
+    consequence=("route_weights_split",))
 
 # decided, never stated (`Derivation.decided`): the flip term's lower sides, which no rule reads
 ROUTE_CROSSING = Stated(
@@ -2084,12 +2161,12 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "least 1/K. K is free of depth at each fixed width, with high probability over a random initialization and "
     "uniformly over a bounded range of the base learning rate, and grows at most subpolynomially in width. Special "
     "case: at alpha = 1 the transport bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); "
-    "that average is open. Risks: over the whole sphere, or trained, the bound can fail polynomially in width for "
-    "activations whose derivative grows polynomially (p32, unverified gpt-pro answer, Thm 4.1, Thm 5.1: auxiliary "
-    "loss, one Adam step, fixed large L). That answer's section 9 plausibility discussion covers only a depth-first "
-    "limit with bounded phi' and phi'' "
-    "and a final-output loss; it establishes no transport bound and gives no plausibility argument for ReLU or "
-    "joint width-depth limits. The engine enforces none of these restrictions",
+    "that average is open. Risks: over the whole sphere the bound can fail polynomially in width for activations whose "
+    "derivative grows polynomially. Trained it is refuted as stated (P55, findings 2026-11-18), asymptotically: one "
+    "Adam step, a specific C^3 activation (not every smooth one), a readout and loss fixed before the init, and inputs "
+    "within O(1/n) of each other give S >~ sqrt(n), V >~ n with probability bounded below in n; the width threshold is "
+    "~1e190 at the proof's constants, the mechanism checked at larger constants in 320-bit arithmetic. The engine "
+    "enforces none of these restrictions",
     special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
@@ -2606,6 +2683,7 @@ class NamedField(NamedTuple):
     fallback: str | None         # sibling attribute read for an unlisted name
 
 
+@functools.cache          # pure in the class declarations
 def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[NamedField, ...]:
     """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
     ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-from .. import provenance, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, FORWARD_WRITE_ORTHOGONALITY, PRODUCT_CHANGE_MOMENTS,
                            SINKHORN_RANGE_CHECK, Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
@@ -394,6 +394,10 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
     def carried(self, op):
         return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
+
+    def lineage(self, op, ins, sweep):
+        # X'_k = sum_j M_jk X_j: every stream reads every other's entries
+        return lineage.merged(lineage.spread(read, op.output.dims) for read in ins)
 
     def forward_sums(self, op):
         # the mixing over the streams, and one write per block over the depth

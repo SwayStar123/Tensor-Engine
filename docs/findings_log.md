@@ -53,6 +53,43 @@ certified at any dimension (Bakhvalov), and interval evaluation of every op on t
 - **Sampled:** the integral over the common draws, by RQMC; its error a 95% t-interval over 8 scramblings (refused above
   `HALF_WIDTH` = 7.5%), replacing the 3% standard-error policy. That loosens it: the old policy's interval was
   2.36 x 3% = 7.08%; 7.5% is half the 15% sign-gain budget, the stated reason, not a derived value.
+## 2026-12-08 — A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M
+
+x (a fixed dim) -> B -> routed W, positions growing. Master read W's sign-step P_eff as its routed count M and stated
+routed sign coherence at W, and at B where W's member fan-out grows. W's inputs B x lie in B's column span, of rank at
+most dim(x), fixed: a sign step summed over the positions meets at most that many directions, so P_eff is the rank
+(`SPAN_RANK_POSITIONS`, stated) and no routed sign coherence is read. Executed for the unrouted prefix (#332's case:
+master's delta W slope +0.00 against a measured +0.31); the routed case is derived, not executed. A nonlinearity
+between B and W (tanh) spans no fixed rank and keeps M.
+## 2026-12-08 — Muon's step-2 history directions below the polar edge: a test assumption
+
+`test_tp_grouped._beyond_one_gradient` expects a kind below the polar edge at step 2 iff its history spans more
+directions than one gradient (grown 24 vs 12, explicit 15 vs 12; member 8 vs 8 stays polar). The extra directions sit
+at 1e-6..1e-4 against the edge's 1.5e-3 at lr 0.02. Unproven and lr-dependent; todo 'Muon: the momentum history's
+directions beyond one gradient'.
+
+## 2026-12-07 — Init coherence read sums over width only; shared means and rolled copies went unstated
+
+`provenance.grows` counted width alone, so a sum over a dim growing along another axis (fx, depth, heads, experts) was
+read CLT, and a contraction over a fixed dim stated nothing for terms sharing a nonzero mean (port of #318). On master
+(`tests/test_shared_mean.py`, float64, RMS slope fx 4 -> 16): q . k over F ~ fx of relu / abs / square operands derives
+fx^-1/2 and executes about 0, as does a feature sum of them; the zero-mean control executes -1/2. Over a fixed F their
+cross moments execute far past the null (t 31 to 60). Now `grows` reads every axis and a shared mean is stated.
+A feature roll kept its lineage in place, hiding y + roll(y)'s repeated source; a moving roll, pad or resize, and
+hyper_residual's mixing, now spread it. Sign flips certify what lineage cannot (port of #321): RoPE's rms-normed q, k
+and GQA's normed repeated keys execute at their null and state only `finite init product moments`; copies, head
+regroups and a clamped l2 norm stay stated.
+
+Open, on master too: a tied W^T W h over f ~ fx derives fx^-1/2 and executes slope -0.01 (fx 64 -> 256); its Z-dot
+part, f/d of the CLT part, grows when f and d grow along different axes.
+
+## 2026-12-07 — Capture does not entail attainment
+
+Row-space capture is scale-free: on fixed-fan matrices whose spectrum spreads, executed Muon's ||U||_F^2 falls below
+0.01 r while capture stays above 0.9 n/r (`tests/test_entailment.py`), so capture entails neither attainment nor the
+saturated branch's Frobenius reading; both stay stated. Fixed-K Newton–Schulz has no universal rank cutoff: (1, r^-2,
+..., r^-2) keeps a nonlinear leading direction at any rank. No eps floor makes an executed second moment representable
+(`tests/test_representable_second_moment.py`); that statement stays.
 
 ## 2026-12-07 — The init decay radius read a radius below the step
 
@@ -2203,6 +2240,20 @@ d ln g / d ln D is not graph-determined, and loss or noise-growth power laws do 
 - A mean-dominated drift-only rule and a declared response read their own D power: no premise, and an asserted γ_D is
   refused (`UNREAD_DURATION_EXPONENT`). Open: O19.
 
+## 2026-11-18 — Trained normalised-stream transport is refuted as stated (P55)
+
+**Claim.** The trained clause of `NORMALIZED_STREAM_TRANSPORT` fails asymptotically: one Adam step, a specific C³
+activation, a readout and loss fixed before the init, and inputs within O(1/n) of each other give S ≳ √n, V ≳ n with
+probability bounded below in n.
+
+**Evidence.** Astra Theorem 2 (`results/codex62/p55/gpt-6.2-astra.md`), refereed (`verify/codex62_p55.md`). At the
+proof's constants the width threshold is ~10¹⁹⁰. The referee checked the mechanism at larger constants in 320-bit
+arithmetic (S ~ √n, V ~ n over n = 64–4096). P55b (`verify/p55b.md`): only g_n/ε_A matters (g_n the largest
+tangential output gradient), so a width-uniform Lipschitz output gradient is no premise. Sufficient only near init
+(tN·g_n/ε_A small), which the engine's ε rule leaves. Z ≤ exp(S + 8(1+D_a)²V) still holds.
+
+**Open.** Whether separated inputs suffice.
+
 ## 2026-11-18 — The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime
 
 Refines the entry below. Pre-registered regime test, `cl-batch-duration-regime`, `research/batch_duration_regime/REPORT.md`
@@ -3404,6 +3455,18 @@ neither that draw nor a larger particle count bounds the unidentified u/N^2 rema
 The former 128-per-unit cutoff is removed. `compare` retains the diagnostic statistics and flags, but every flag
 is `unresolved (particle_noise_uncalibrated: ...)`. Regressions: `test_particle_noise_calls_remain_unresolved_without_a_remainder_bound`
 and `test_a_positive_limit_term_with_two_count_bias_is_not_certified_as_noise`. No new measurements were run locally.
+
+## 2026-11-11 — Llama's stream reaches are non-additive at width 128; the width trend is open
+
+**Claim.** At width 128 every pair of the 5 mixed reaches of Llama's block output is non-additive, so `PATH_MIX`'s
+products stay for gate 1a.1 at that width (task 126).
+
+**Evidence.** `tests/test_stream_reaches_compose.py` (shipped Llama, one block, AdamW, one seed, task 125's 1 × 32
+design): the second difference D({a,b}) − D({a}) − D({b}) relative to D({a,b}) is at least 1.2e-2 at one step (wo·w2)
+and 0.22 at ten; the same pipeline reads ≤ 1e-15 on a pair additive by construction.
+
+**Open.** The second difference falls with width (about n^-0.4, ad hoc, pre-#238); whether it stays above the gate's
+detection scale at the widths gate 1a.1 uses is unmeasured.
 
 ## 2026-11-11 — The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term
 

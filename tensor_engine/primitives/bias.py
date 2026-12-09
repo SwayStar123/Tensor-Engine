@@ -188,6 +188,7 @@ class AddedParameter(Primitive):
 class Bias(AddedParameter):
     kind = "bias"
     reads_moments = True
+    keeps_span = True         # its vector added: one direction, below `linear.span_rank`'s exponent
     assumes = ()
     sums_operands = False
     unit_constant = False

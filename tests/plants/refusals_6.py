@@ -32,7 +32,7 @@ from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendErro
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.graph import POSITION_INDEX, IdMap
-from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack
+from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack, transformer
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -52,6 +52,7 @@ from tensor_engine.use_kernels import Uses, _variance
 from tests.plants import Plant, calls, guards
 from tests.plants.refusals_3 import context
 from tests.step_constants_cases import _contract_head, _law as case_law, predict
+from tests.derivation_grid import BASE as TRANSFORMER_BASE
 
 NOT_CHECKS = {
     f"tensor_engine.symbolic_betas:Gaps.{name}": "unplantable: a gap function refuses unconditionally, so no clean "
@@ -716,6 +717,18 @@ def _clean_step():
     return _step(*_readout())
 
 
+def _identical_bias_copies():
+    """A bias over d copies of a dense input, averaged over d: identical copies (`provenance.copy_sums`), read
+    coherent, which the first step's gradient law cannot read."""
+    g = Graph()
+    d, f, one = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1)
+    copies = g.bias(g.input("x", (d, f), "dense"), "b", dims=(f,))
+    copies.layout = ("batch", ONE, d, f)
+    out = g.feature_reduce(copies, d, (one, f), "mean", "mean", (2,), True)
+    g.loss(g.linear(out, (g.dim("classes", base_size=8),), "W_out"), CROSS_ENTROPY)
+    return g, {"d": 8, "f": 8, "one": 1, "classes": 8}
+
+
 def _two_losses():
     g = Graph()
     x = g.input("x", g.dim("in"), encoding="dense")
@@ -925,7 +938,10 @@ STEP = {
         guards(_selected, (False,), [(True,)], FirstStepRefused)
         + tuple(Plant(lambda f=fault: f()._selected(None), lambda: _selected(False), raises=FirstStepRefused)
                 for fault in (lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon))),
-    "tensor_engine.step_constants:_rule": guards(_scaled_probs, (1.0,), [(2.0,)], FirstStepRefused),
+    "tensor_engine.step_constants:_rule": (
+        *guards(_scaled_probs, (1.0,), [(2.0,)], FirstStepRefused),
+        Plant(lambda: _step(*_identical_bias_copies())._selected(None),
+              lambda: _step(transformer(), TRANSFORMER_BASE)._selected(None), raises=UnsupportedFirstStepError)),
     "tensor_engine.step_constants:_input_positions": Plant(lambda: _projected("BHWF"), lambda: _projected("BTF"),
                                                            raises=FirstStepRefused),
     "tensor_engine.step_constants:_input_stat": Plant(lambda: _vocabulary_step((0.5, 0.5)), _vocabulary_step,

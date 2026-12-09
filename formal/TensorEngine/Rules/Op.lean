@@ -83,6 +83,7 @@ structure OpInfo where
   memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)
   selectsAll : Bool := false         -- route: k = N at every size (`route._exposure`)
   privateInput : Bool := false       -- linear / grouped: routed, its input member-private (`route.member_private`)
+  coherentMembers : Bool := false    -- grouped: its members' input-gradient sum read coherent (`linear.refresh_use_attrs`)
   -- act: reads its input under assumptions.subgaussian_input (`act.subgaussian_read`)
   subgaussianInput : Bool := false
   -- act: reads its input under assumptions.nonpositive_input (`act.nonpositive_read`)
@@ -97,6 +98,7 @@ structure OpInfo where
   selects : Bool := false            -- op.inputs[0] is a one-hot graph input (a linear map of it: a column lookup)
   readShare : Option Exp := none     -- a lookup row's share of the uses (`linear.read_share`)
   meanCollision : Option Exp := none -- certified shared lookup's mean-square floor (`overlap.mean_collision`)
+  hiddenDiagonal : Option Exp := none -- keymask: P^1/2 below a hidden self-contraction diagonal (`keymask.hidden_diagonal`)
   slots : List String := []          -- attrs["slots"], in input order
   memory : Option Exp := none        -- attrs.get("memory")
   erase : Bool := false              -- attrs.get("erase")

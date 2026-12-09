@@ -294,7 +294,7 @@ def _carried(x) -> set[str]:
     return {a for g in _groups(x) for m in g for a, _ in m._powers} if isinstance(x, (Mono, Envelope)) else set()
 
 
-def _cached_hash(cls):
+def cached_hash(cls):
     """Compute the hash once per instance (frozen values never change); the cache stays out of copies and pickles."""
     compute = cls.__hash__
 
@@ -312,7 +312,7 @@ def _cached_hash(cls):
     return cls
 
 
-@_cached_hash
+@cached_hash
 @dataclass(frozen=True)
 class Mono:
     """A monomial in the scaling axes, e.g. width^(1/2). Zero exponents are dropped."""
@@ -489,7 +489,7 @@ def _scaled(powers, k: Fraction) -> Mono:
     return Mono(tuple((a, p * k) for a, p in powers))
 
 
-@_cached_hash
+@cached_hash
 @dataclass(frozen=True, eq=False)
 class Envelope:
     """A piecewise exponent represented as a max of minima of monomials."""
@@ -974,7 +974,7 @@ def _positive_on(rows: list[list[int]], ray: list[int]) -> bool:
     return all(sum(a * x for a, x in zip(row, ray)) > 0 for row in rows)
 
 
-@_cached_hash
+@cached_hash
 @dataclass(frozen=True)
 class Var:
     """An unknown exponent, e.g. ``Var("sigma", "W_in")``."""
@@ -991,7 +991,7 @@ class Var:
 _VAR_ORDER = attrgetter("kind", "owner")
 
 
-@_cached_hash
+@cached_hash
 @dataclass(frozen=True)
 class Affine:
     """``const + sum(coeff * var)``, with a scale-valued (`Mono` or `Envelope`) constant and variables."""

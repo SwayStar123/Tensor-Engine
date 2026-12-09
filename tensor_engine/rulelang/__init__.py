@@ -432,14 +432,13 @@ def pick(e: Expr, also: Cond | None = None, stated: tuple[Stated, ...] = (), ove
 
 
 def broadcast_pick(e: Expr, stated: tuple[Stated, ...] = (), over: Expr = COPIES) -> If:
-    """Of a broadcast sum's coherent and independent terms: the coherent one where the sum is coherent at init
-    (`INIT_COHERENT`: identical copies, or an upper bound), else the independent one when the use's mean vanishes (or
-    is not yet built, at init), else the larger of it and the coherent one shifted by that mean; ``stated``, ``over``:
-    as `pick`'s."""
+    """Of a parameter use's broadcast sum's coherent and independent terms: the independent one when the use's mean
+    vanishes (or is not yet built, at init), else the larger of it and the coherent one shifted by that mean
+    (`provenance.broadcast_parameter_means`: identical copies, a bound, a training-built or a given mean); ``stated``,
+    ``over``: as `pick`'s."""
     mean = Var("broadcast_mean")
     independent = _independent(e, stated, over)
-    return If(INIT_COHERENT, Term(e, 0),
-              If(Absent(mean), independent, MaxOf(Cat(Sum(Term(e, 0), mean), independent))))
+    return If(Absent(mean), independent, MaxOf(Cat(Sum(Term(e, 0), mean), independent)))
 
 
 def common_part(size: Expr, how) -> Expr:
