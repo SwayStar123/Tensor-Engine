@@ -1,7 +1,7 @@
 /- Class 𝒜 (P447 T1): the semantic class of the corrected parameter-controlled NETSOR⊤+ master theorem. A map is in
    𝒜 at a limit point when it is jointly Borel, polynomially bounded and continuous at the limit point for a.e.
-   Gaussian row. Parameter-controlled maps whose frozen map is a.e. continuous at the limit, piecewise expressions
-   without kink atoms and jointly pseudo-Lipschitz maps are in 𝒜. Definitions only. -/
+   Gaussian row. Jointly polynomially bounded parameter-controlled maps whose frozen map is a.e. continuous at the
+   limit, piecewise expressions without kink atoms and jointly pseudo-Lipschitz maps are in 𝒜. Definitions only. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MDefs
 

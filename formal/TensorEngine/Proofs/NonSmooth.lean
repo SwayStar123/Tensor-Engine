@@ -59,7 +59,7 @@ open Programs.GenX.NonSmooth in
 theorem netsor_param_controlled_master_identity_holds : netsor_param_controlled_master_identity :=
   ⟨fun mat tr σ _ _ _ hA hRS => ⟨fun _ hfm hf ε hε => netsorA_master mat tr σ hA hRS hfm hf ε hε,
     fun b hb ε hε => netsorA_moments mat tr σ hA hRS b hb ε hε⟩,
-   fun hf0 hf hbar hctrl hu => continuousAt_stacked_of_paramCtrl hf0 hf hbar hctrl hu,
+   @continuousAt_stacked_of_paramCtrl,
    fun mat tr σ _ _ hφ hψ _ hKO => classA_of_pw mat tr σ hφ hψ hKO⟩
 
 end TensorEngine
