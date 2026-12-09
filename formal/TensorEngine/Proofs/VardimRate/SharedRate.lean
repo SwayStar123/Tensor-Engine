@@ -113,8 +113,8 @@ theorem vardim_shared_innovations_rate (P : Forward.MeasProgram S T) (hf : S.For
   have htyp (k : ℕ) (hk : k ≤ T) (b : C) : Forward.TypicalAlong k l (fun z => z.2) fun z => z.1 b :=
     ⟨fun q w => hfix k hk b _ (measurable_one.indicator (Forward.measurableSet_cell q w))
       ((controlled_const 1).of_abs_le fun u => by
-        rw [abs_of_nonneg (Set.indicator_nonneg (fun _ _ => zero_le_one) u)]
-        exact Set.indicator_le_self' (fun _ _ => zero_le_one) u),
+        simp only [Set.indicator_apply]
+        split_ifs <;> simp),
      fun m j => hfix k hk b _ (Forward.continuous_expEnv m j).measurable
       (controlled_exp _ (zero_lt_one.trans_le (Forward.one_le_envExp j)) (Forward.envExp_lt_two j))⟩
   have hpos : ∀ᶠ z in l, ∀ b, 0 < z.1 b := by

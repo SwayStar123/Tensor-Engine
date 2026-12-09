@@ -1193,7 +1193,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     Under P72's shared-innovation coupling (extension to a.e.-continuous Borel 𝒞 ours) `vardim_shared_innovations_as`
     is a.s. on the whole width lattice, rank-free (witness `vardim_shared_step_witness`: discontinuous gate and test).
     `vardim_shared_innovations_rate` gives a K N⁻ˢ maximal deviation for the same Borel class, pivot-free: the
-    innovation prefixes are typical along the rate filter (`TypicalAlong`, P444).
+    innovation prefixes are typical along the rate filter (`TypicalAlong`).
     `vardim_gaussian_shared_innovations_as` adds Gaussian initial rows; `vardim_shared_vs_product` fails a.s. under
     the product coupling; `vardim_unbalanced_transpose_not_prob` shows why TP3 [A:311] needs ratio control (CE 21).
   - **Rank-free a.s. feedback.** Proportional schedules (`classAverage_complete`, `vardim_modes`: complete, the w = m

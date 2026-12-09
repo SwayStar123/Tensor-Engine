@@ -88,7 +88,18 @@ lemma _root_.TensorEngine.Programs.Measurable.Controlled.memLp_two {f : (Fin k �
 /-- Borel controlled functions have Gaussian moments of every order. -/
 lemma _root_.TensorEngine.Programs.Measurable.Controlled.memLp_nat {f : (Fin k → ℝ) → ℝ} (hf : Controlled f)
     (hm : Measurable f) (q : ℕ) : MemLp f q (stdPi k) := by
-  sorry
+  have hpow (r : ℕ) : Controlled fun u => |f u| ^ r := by
+    induction r with
+    | zero => simpa only [pow_zero] using controlled_const (k := k) 1
+    | succ r ih =>
+      have habs : Controlled fun u => |f u| := hf.of_abs_le fun u => (abs_abs (f u)).le
+      simpa only [pow_succ] using ih.mul habs
+  rcases Nat.eq_zero_or_pos q with rfl | hq
+  · simpa using hm.aestronglyMeasurable
+  refine (integrable_norm_rpow_iff hm.aestronglyMeasurable (by exact_mod_cast hq.ne')
+    (ENNReal.natCast_ne_top q)).1 ?_
+  simp only [ENNReal.toReal_natCast, Real.rpow_natCast, Real.norm_eq_abs]
+  exact TPCor.RowProgram.controlled_integrable_stdPi (hm.abs.pow_const q) (hpow q)
 
 /-- (1 + ‖u‖)^q is controlled. -/
 lemma controlled_one_add_norm_pow (q : ℕ) : Controlled fun u : Fin k → ℝ => (1 + ‖u‖) ^ q := by

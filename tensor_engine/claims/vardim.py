@@ -1523,8 +1523,7 @@ VARDIM_SHARED_INNOVATIONS_RATE = Claim(
         "each continuous at almost every point of the limit law of the rows it reads, and a Borel controlled test ψ "
         "continuous a.e. under the class limit row. For each class, ψ, ε > 0 and s, the outer probability (no "
         "measurability asserted) that some profile with min n ≥ N deviates by ≥ ε is ≤ K N⁻ˢ for all N ≥ 1; K exists, "
-        "not explicit. No pivot or rank condition: the proof shows the innovation prefixes typical along the rate "
-        "filter and reuses the a.s. theorem's rank-free sandwich."
+        "not explicit. No pivot or rank condition."
     ),
     terms=(),
     lean_identity="""
