@@ -54,11 +54,6 @@ experiments/decay_regime.py
 experiments/demos/PROTOCOL.md
 experiments/demos/__init__.py
 experiments/demos/analyze.py
-experiments/demos/architecture_part.py
-experiments/demos/arm_d.py
-experiments/demos/arm_d_inputs.json
-experiments/demos/kappa_check.py
-experiments/demos/kappa_ratios.py
 experiments/demos/plan.py
 experiments/demos/power.py
 experiments/demos/predictions.json
@@ -3459,7 +3454,6 @@ tensor_engine/coordinates.py
 tensor_engine/copies.py
 tensor_engine/counts.py
 tensor_engine/coverage.py
-tensor_engine/cross_arch.py
 tensor_engine/crossover.py
 tensor_engine/damped.py
 tensor_engine/dataflow.py
@@ -3622,7 +3616,6 @@ tensor_engine/tp/claim_bridge.py
 tensor_engine/tp/compare.py
 tensor_engine/tp/finite.py
 tensor_engine/tp/gaussian.py
-tensor_engine/tp/kappa.py
 tensor_engine/tp/limits.py
 tensor_engine/tp/nulltest.py
 tensor_engine/tp/program.py
@@ -3634,7 +3627,6 @@ tensor_engine/tp/spaces.py
 tensor_engine/tp/subleading.py
 tensor_engine/tp/tape.py
 tensor_engine/tp/updates.py
-tensor_engine/tp/width.py
 tensor_engine/uniform_value.py
 tensor_engine/uniqueness.py
 tensor_engine/unit_ball.py
@@ -3655,8 +3647,6 @@ tests/conftest.py
 tests/copy_deviation_audit.py
 tests/corpus_blocker.py
 tests/coverage_replica.py
-tests/cross_arch_gpt.py
-tests/cross_arch_matching.py
 tests/delta_mixer_helpers.py
 tests/depth_read_coherence.py
 tests/derivation_grid.py
@@ -3765,7 +3755,6 @@ tests/plants/scripts.py
 tests/plants/setup.py
 tests/plants/softmax_change.py
 tests/plants/streams.py
-tests/plants/tp_rows.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
 tests/prebuild.py
@@ -3954,8 +3943,6 @@ tests/test_coupled_gate_level_parabolas.py
 tests/test_coupled_gate_level_parabolas_negative.py
 tests/test_coupling_stats.py
 tests/test_coverage_misses.py
-tests/test_cross_arch.py
-tests/test_cross_arch_attention.py
 tests/test_cross_arch_toys.py
 tests/test_crossover.py
 tests/test_crossovers.py
@@ -4119,9 +4106,6 @@ tests/test_init_coherence.py
 tests/test_init_law.py
 tests/test_input_set.py
 tests/test_intervals.py
-tests/test_kappa_breakit.py
-tests/test_kappa_limit_readout.py
-tests/test_kappa_radial.py
 tests/test_knorm_attained.py
 tests/test_known_misses.py
 tests/test_lag_count.py
@@ -4371,10 +4355,6 @@ tests/test_tp_exact_zeros.py
 tests/test_tp_finite_slopes.py
 tests/test_tp_frontier_check.py
 tests/test_tp_grouped.py
-tests/test_tp_kappa.py
-tests/test_tp_kappa_architecture.py
-tests/test_tp_kappa_conformance.py
-tests/test_tp_kappa_rescale_adam.py
 tests/test_tp_limit.py
 tests/test_tp_lora.py
 tests/test_tp_parity.py
@@ -4388,7 +4368,6 @@ tests/test_tp_review_regressions.py
 tests/test_tp_selector_uncertainty.py
 tests/test_tp_trained_reader.py
 tests/test_tp_transpose_reuse.py
-tests/test_tp_width.py
 tests/test_trace_reference.py
 tests/test_transformer_width.py
 tests/test_transpose_bounds.py
@@ -4417,7 +4396,6 @@ tests/test_working_precision.py
 tests/test_xarch_smoke.py
 tests/tp_checks.py
 tests/tp_helpers.py
-tests/tp_kappa_helpers.py
 tests/tp_models.py
 tests/vardim_stats.py
 tests/vitmoe_model.py
