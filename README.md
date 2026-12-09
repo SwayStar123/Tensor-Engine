@@ -640,7 +640,7 @@ percentage is a fraction of engine behavior proved.
 ```bash
 pip install -e ".[dev,torch]"          # pytest, pytest-xdist, mpmath; torch
 pip install -e ".[experiments]"        # also matplotlib, for the experiments that plot
-python tools/build_core.py             # the verified core: elan, cmake, a C++ compiler, gmp and libuv headers
+python tools/build_core.py             # the verified core (needs elan; prerequisites in its docstring)
 ```
 
 Contributors: read `CONTRIBUTING.md` first.
