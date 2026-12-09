@@ -42,7 +42,7 @@ private lemma condExp_generateFrom_singleton_ae {Ω : Type*} [mΩ : MeasurableSp
     have hcongr : ∫ x in F, g x ∂P = ∫ _ in F, a ∂P :=
       setIntegral_congr_fun hF fun ω hω => by
         simp only [g, Set.indicator_of_mem hω,
-          Set.indicator_of_notMem (fun h => Set.mem_compl_iff.1 h hω), add_zero]
+          Set.indicator_of_notMem (fun h => (Set.mem_compl_iff _ _).1 h hω), add_zero]
     rw [hcongr, setIntegral_const, smul_eq_mul]
     by_cases h0 : P.real F = 0
     · rw [h0, zero_mul,
@@ -52,7 +52,7 @@ private lemma condExp_generateFrom_singleton_ae {Ω : Type*} [mΩ : MeasurableSp
   have hFc_int : ∫ x in Fᶜ, g x ∂P = ∫ x in Fᶜ, f x ∂P := by
     have hcongr : ∫ x in Fᶜ, g x ∂P = ∫ _ in Fᶜ, b ∂P :=
       setIntegral_congr_fun hF.compl fun ω hω => by
-        simp only [g, Set.indicator_of_notMem (Set.mem_compl_iff.1 hω),
+        simp only [g, Set.indicator_of_notMem ((Set.mem_compl_iff _ _).1 hω),
           Set.indicator_of_mem hω, zero_add]
     rw [hcongr, setIntegral_const, smul_eq_mul]
     by_cases h0 : P.real Fᶜ = 0
@@ -89,7 +89,7 @@ private lemma exists_typewriter_sets {p : ℕ → ℝ} (hp0 : ∀ n, 0 ≤ p n) 
   have hS_unbdd : ∀ M : ℝ, ∃ m : ℕ, M < S m := by
     intro M
     by_contra h
-    push_neg at h
+    push Not at h
     have hbdd : BddAbove (Set.range S) := ⟨M, by rintro _ ⟨m, rfl⟩; exact h m⟩
     have hlim : Tendsto S atTop (𝓝 (⨆ m, S m)) := tendsto_atTop_ciSup hS_mono hbdd
     exact hdiv ⟨⨆ m, S m, (hasSum_iff_tendsto_nat_of_nonneg hp0 _).2 hlim⟩
@@ -204,7 +204,7 @@ theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Mea
     ∀ δ > 0, Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n) := by
   intro δ hδ
   let P : Measure (Ω₀ × unitInterval) := P₀.prod (volume : Measure unitInterval)
-  haveI : IsProbabilityMeasure P := inferInstance
+  have : IsProbabilityMeasure P := inferInstance
   let Y₀ : ℕ → Ω₀ → ℝ := fun n ω₀ => X n (W n ω₀) - c
   have hY₀m : ∀ n, Measurable (Y₀ n) := fun n =>
     ((hX n).comp (hW n).measurable).sub measurable_const
@@ -238,7 +238,7 @@ theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Mea
     filter_upwards [hfull₀] with ω₀ hω₀
     obtain ⟨N, hN⟩ := Metric.tendsto_atTop.1 hω₀ (δ / 4) (by linarith)
     refine eventually_atTop.2 ⟨N, fun n hn => ?_⟩
-    simp only [E₀, Set.mem_setOf_eq, not_lt, id_eq, Y₀]
+    simp only [E₀, Set.mem_ofPred_eq, not_lt, id_eq, Y₀]
     exact (Real.dist_eq _ _ ▸ hN n hn).le
   obtain ⟨n₀, hn₀⟩ := eventually_atTop.1
     (hE₀_lim.eventually_lt_const (ENNReal.ofReal_pos.2 (by norm_num : (0 : ℝ) < 1 / 4)))
@@ -265,18 +265,18 @@ theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Mea
     have hsPos : MeasurableSet sPos := measurableSet_le measurable_const (hY₀m n)
     have hsNeg : MeasurableSet sNeg := measurableSet_le measurable_const (hY₀m n).neg
     have hdisj : Disjoint sPos sNeg := Set.disjoint_left.2 fun ω₀ h1 h2 => by
-      dsimp only [sPos, sNeg, Set.mem_setOf_eq] at h1 h2
+      dsimp only [sPos, sNeg, Set.mem_ofPred_eq] at h1 h2
       linarith
     have hunion : {ω₀ | δ ≤ |Y₀ n ω₀|} = sPos ∪ sNeg := by
       ext ω₀
-      simp only [sPos, sNeg, Set.mem_union, Set.mem_setOf_eq, le_abs]
+      simp only [sPos, sNeg, Set.mem_union, Set.mem_ofPred_eq, le_abs]
     rw [hpull, hunion,
       setIntegral_union hdisj hsNeg (hY₀i n).abs.integrableOn (hY₀i n).abs.integrableOn]
     congr 1
     · exact setIntegral_congr_fun hsPos fun ω₀ hω₀ =>
-        abs_of_nonneg (by dsimp only [sPos, Set.mem_setOf_eq] at hω₀; linarith)
+        abs_of_nonneg (by dsimp only [sPos, Set.mem_ofPred_eq] at hω₀; linarith)
     · exact setIntegral_congr_fun hsNeg fun ω₀ hω₀ =>
-        abs_of_nonpos (by dsimp only [sNeg, Set.mem_setOf_eq] at hω₀; linarith)
+        abs_of_nonpos (by dsimp only [sNeg, Set.mem_ofPred_eq] at hω₀; linarith)
   -- Each signed tail must be summable; otherwise rotating sets on `unitInterval` break a.s. convergence.
   have hsign : ∀ η : ℝ, (η = 1 ∨ η = -1) →
       Summable (fun n => ∫ ω₀ in {ω₀ | δ ≤ η * Y₀ n ω₀}, η * Y₀ n ω₀ ∂P₀) := by
@@ -290,7 +290,7 @@ theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Mea
     let I : ℕ → ℝ := fun n => ∫ ω₀ in A₀ n, Z₀ n ω₀ ∂P₀
     have hI_nonneg : ∀ n, 0 ≤ I n := fun n =>
       setIntegral_nonneg (hA₀m n) fun ω₀ hω₀ => by
-        dsimp only [A₀, Set.mem_setOf_eq] at hω₀
+        dsimp only [A₀, Set.mem_ofPred_eq] at hω₀
         linarith
     by_contra hnot
     let p : ℕ → ℝ := fun n => min (I n / δ) 1
@@ -305,7 +305,7 @@ theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Mea
         filter_upwards [hsmall] with n hn
         have hlt : I n / δ < 1 := by
           by_contra hge
-          push_neg at hge
+          push Not at hge
           have : p n = 1 := min_eq_right hge
           linarith
         have hpeq : p n = I n / δ := min_eq_left hlt.le
@@ -426,7 +426,7 @@ theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Mea
       refine ae_all_iff.2 fun n => ?_
       filter_upwards [hce1 n, hce2 n] with ω h1 h2 hωF
       rw [← h2, h1, Set.indicator_of_mem hωF,
-        Set.indicator_of_notMem (fun h => Set.mem_compl_iff.1 h hωF), add_zero]
+        Set.indicator_of_notMem (fun h => (Set.mem_compl_iff _ _).1 h hωF), add_zero]
     have hu_lt : ∀ᵐ ω ∂P, (ω.2 : ℝ) < 1 := by
       have hzero : P (Set.univ ×ˢ ({⟨1, unitInterval.one_mem⟩} : Set unitInterval)) = 0 := by
         dsimp only [P]
@@ -434,8 +434,7 @@ theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Mea
       have hset : {ω : Ω₀ × unitInterval | ¬ (ω.2 : ℝ) < 1} =
           Set.univ ×ˢ ({⟨1, unitInterval.one_mem⟩} : Set unitInterval) := by
         ext ⟨ω₀, u⟩
-        dsimp only
-        simp only [Set.mem_setOf_eq, Set.mem_prod, Set.mem_univ, Set.mem_singleton_iff, true_and,
+        simp only [Set.mem_ofPred_eq, Set.mem_prod, Set.mem_univ, Set.mem_singleton_iff, true_and,
           not_lt]
         constructor
         · intro h
@@ -493,7 +492,7 @@ private lemma meanPower_one_of_tails [∀ n, IsProbabilityMeasure (μ n)]
     calc
       (∫ a in sᶜ, |X n a - c| ∂μ n) ≤ ∫ _ in sᶜ, (ε / 2) ∂μ n :=
         setIntegral_mono_on (habs n).integrableOn (integrable_const _).integrableOn hs.compl
-          fun a ha => le_of_lt (lt_of_not_ge (Set.mem_compl_iff.1 ha))
+          fun a ha => le_of_lt (lt_of_not_ge ((Set.mem_compl_iff _ _).1 ha))
       _ = (μ n).real sᶜ * (ε / 2) := by rw [setIntegral_const, smul_eq_mul]
       _ ≤ 1 * (ε / 2) := mul_le_mul_of_nonneg_right measureReal_le_one (half_pos hε).le
       _ = ε / 2 := one_mul _
@@ -617,7 +616,7 @@ theorem tails_iff_complete_of_bounded [∀ n, IsProbabilityMeasure (μ n)] (hX :
 
 /-- P449d Cor 8.3: a uniform Lʳ bound (r > 1) and summable tail probabilities to the power 1 − 1/r give summable
 L¹ tails. -/
-theorem tails_of_eLpNorm_le (hX : ∀ n, Measurable (X n)) {r : ℝ} (hr : 1 < r) {M : ℝ≥0}
+theorem tails_of_eLpNorm_le {r : ℝ} (hr : 1 < r) {M : ℝ≥0}
     (hM : ∀ n, eLpNorm (fun a => X n a - c) (ENNReal.ofReal r) (μ n) ≤ M)
     (hP : ∀ ε > 0, Summable (fun n => (μ n).real {a | ε ≤ |X n a - c|} ^ (1 - 1 / r))) :
     ∀ δ > 0, Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n) := by
@@ -639,12 +638,12 @@ theorem tails_of_eLpNorm_le (hX : ∀ n, Measurable (X n)) {r : ℝ} (hr : 1 < r
     have hδ₀ : δ₀ ≠ 0 := NNReal.ne_iff.1 hδ.ne'
     have hset : s = {a | δ₀ ≤ ‖f a‖₊} := by
       ext a
-      simp only [s, Set.mem_setOf_eq]
+      simp only [s, Set.mem_ofPred_eq]
       rw [← NNReal.coe_le_coe, coe_nnnorm, Real.norm_eq_abs]
       rfl
     rw [hset]
     exact hf_lp.meas_ge_lt_top hp0 ENNReal.ofReal_ne_top hδ₀
-  haveI : IsFiniteMeasure ((μ n).restrict s) := ⟨by rw [Measure.restrict_apply_univ]; exact hs_lt⟩
+  have : IsFiniteMeasure ((μ n).restrict s) := ⟨by rw [Measure.restrict_apply_univ]; exact hs_lt⟩
   have hf_res : MemLp f (ENNReal.ofReal r) ((μ n).restrict s) := hf_lp.restrict s
   -- Apply Hölder against `1` on the restricted measure, then bound the `L^r` factor by `M`.
   have hH := integral_mul_norm_le_Lp_mul_Lq (μ := (μ n).restrict s) hpq hf_res (memLp_const (1 : ℝ))

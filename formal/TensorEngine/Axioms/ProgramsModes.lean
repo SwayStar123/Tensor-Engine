@@ -15,5 +15,7 @@ namespace TensorEngine
 #print axioms vardim_moment_free_modes_reindex_identity_holds
 #print axioms netsor_measurable_modes_identity_holds
 #print axioms netsor_measurable_modes_witness_identity_holds
+#print axioms conditional_tails_identity_holds
+#print axioms conditional_tails_bounded_identity_holds
 
 end TensorEngine
