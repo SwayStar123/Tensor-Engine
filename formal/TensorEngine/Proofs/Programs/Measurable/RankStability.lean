@@ -31,7 +31,7 @@ theorem netsor_measurable_zero_stability (hφm : ∀ a, Measurable (φ a)) (hφ 
   have hSm : MeasurableSet S := MeasurableSet.iUnion fun i => (measurable_pi_apply i) hBm
   have hsub : {Ws | ∃ i, f (gvarsT mat tr σ φ n K Ws i) ≠ 0} ⊆ gvarsT mat tr σ φ n K ⁻¹' S := by
     intro Ws ⟨i, hi⟩
-    exact Set.mem_iUnion.2 ⟨i, subset_toMeasurable (limLaw mat tr σ φ 1 K) {u | f u ≠ 0} hi⟩
+    exact Set.mem_preimage.2 (Set.mem_iUnion.2 ⟨i, subset_toMeasurable (limLaw mat tr σ φ 1 K) {u | f u ≠ 0} hi⟩)
   have hzero : Limits.weightLaw n K (Ω ⟨n, hn⟩ ∩ GenX.resGen mat tr (rowX σ φ) K ⁻¹' S) = 0 := by
     have heq : Ω ⟨n, hn⟩ ∩ GenX.resGen mat tr (rowX σ φ) K ⁻¹' S
         = ⋃ i : Fin n, Ω ⟨n, hn⟩ ∩ (fun E => GenX.resGen mat tr (rowX σ φ) K E i) ⁻¹' B := by

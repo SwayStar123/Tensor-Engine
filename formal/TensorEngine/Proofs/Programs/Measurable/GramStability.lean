@@ -19,7 +19,7 @@ private lemma orthonormal_dotProduct {l : ℕ} (b : OrthonormalBasis (Fin l) ℝ
   have h := orthonormal_iff_ite.1 b.orthonormal j k
   simp only [PiLp.inner_apply, RCLike.inner_apply, conj_trivial] at h
   rw [dotProduct]
-  exact (Finset.sum_congr rfl fun i _ => mul_comm _ _).trans h
+  exact (Finset.sum_congr rfl fun i _ => mul_comm (WithLp.ofLp (b j) i) (WithLp.ofLp (b k) i)).trans h
 
 /-- Expand a vector in `Fin l → ℝ` in an orthonormal basis of `EuclideanSpace ℝ (Fin l)`. -/
 private lemma sum_repr_ofLp {l : ℕ} (b : OrthonormalBasis (Fin l) ℝ (EuclideanSpace ℝ (Fin l)))
@@ -54,7 +54,7 @@ private lemma ker_le_of_zero_eigenvectors {l : ℕ} {A B : Matrix (Fin l) (Fin l
   set b := hH.eigenvectorBasis
   set lam := hH.eigenvalues
   set e : Fin l → Fin l → ℝ := fun j => WithLp.ofLp (b j)
-  have he : ∀ j, A *ᵥ e j = lam j • e j := fun j => by simpa [e, lam] using hH.mulVec_eigenvectorBasis j
+  have he : ∀ j, A *ᵥ e j = lam j • e j := fun j => hH.mulVec_eigenvectorBasis j
   intro x hx
   rw [LinearMap.mem_ker, Matrix.toLin'_apply] at hx
   set c : Fin l → ℝ := fun j => b.repr (WithLp.toLp 2 x) j
@@ -91,7 +91,7 @@ private lemma gram_ker_eq_of_close {l : ℕ} {A : Matrix (Fin l) (Fin l) ℝ} (h
   set b := hH.eigenvectorBasis
   set lam := hH.eigenvalues
   set e : Fin l → Fin l → ℝ := fun j => WithLp.ofLp (b j)
-  have he : ∀ j, A *ᵥ e j = lam j • e j := fun j => by simpa [e, lam] using hH.mulVec_eigenvectorBasis j
+  have he : ∀ j, A *ᵥ e j = lam j • e j := fun j => hH.mulVec_eigenvectorBasis j
   have hlam : ∀ j, 0 ≤ lam j := fun j => by
     have h1 : 0 ≤ e j ⬝ᵥ (A *ᵥ e j) := by simpa using hA.dotProduct_mulVec_nonneg (e j)
     have hjj : e j ⬝ᵥ e j = 1 := by simpa [e] using orthonormal_dotProduct b j j
@@ -248,7 +248,7 @@ theorem netsor_measurable_gram_rank_stability_rate (hφm : ∀ a, Measurable (φ
   set b := hH.eigenvectorBasis
   set lam := hH.eigenvalues
   set e : Fin l → Fin l → ℝ := fun j => WithLp.ofLp (b j)
-  have he : ∀ j, Kstar *ᵥ e j = lam j • e j := fun j => by simpa [e, lam] using hH.mulVec_eigenvectorBasis j
+  have he : ∀ j, Kstar *ᵥ e j = lam j • e j := fun j => hH.mulVec_eigenvectorBasis j
   set f : (Fin K → ℝ) → ℝ := fun u =>
     ∑ j : Fin l, if lam j = 0 then (∑ a : Fin l, e j a * ψ a u) ^ 2 else 0
   have hf_nonneg : ∀ u, 0 ≤ f u := fun u => by
@@ -329,7 +329,7 @@ theorem netsor_measurable_gram_rank_stability_rate (hφm : ∀ a, Measurable (φ
           ker_le_of_zero_eigenvectors hH fun j hj => he_ker n Ws hzero j hj
         have hlt : ∀ a b' : Fin l, |Kn n Ws a b' - Kstar a b'| < δ := fun a b' => by
           by_contra hge
-          exact h1 ⟨(a, b'), by simpa [badE, Kn, Kstar] using not_lt.1 hge⟩
+          exact h1 ⟨(a, b'), not_lt.1 hge⟩
         exact hWs (hclose (Kn n Ws) hker hlt)
   have hmeas_le : ∀ n, matsLaw M n (bad n)
       ≤ matsLaw M n (bad0 n) + ∑ p : Fin l × Fin l, matsLaw M n (badE p n) := fun n =>
