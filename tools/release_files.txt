@@ -482,6 +482,7 @@ formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/Linear.lean
+formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Reads.lean
@@ -1208,6 +1209,7 @@ formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
+formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
