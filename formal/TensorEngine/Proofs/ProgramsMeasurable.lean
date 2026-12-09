@@ -37,7 +37,7 @@ theorem netsor_measurable_pl_limit_identity_holds : netsor_measurable_pl_limit_i
 
 theorem netsor_measurable_rank_stability_identity_holds : netsor_measurable_rank_stability_identity :=
   fun _ _ _ _ hφm hφ K => ⟨fun s => Programs.Measurable.netsor_measurable_zero_stability hφm hφ K s,
-    fun _ hf P W hW hlaw => Programs.Measurable.netsor_measurable_rank_stability hφm hφ hf P W hW hlaw⟩
+    fun _ hf _ _ P W hW hlaw => Programs.Measurable.netsor_measurable_rank_stability hφm hφ hf P W hW hlaw⟩
 
 theorem netsor_measurable_gram_rank_stability_identity_holds : netsor_measurable_gram_rank_stability_identity :=
   fun _ _ _ _ hφm hφ _ _ _ hψm hψ =>
