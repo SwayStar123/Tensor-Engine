@@ -7934,8 +7934,21 @@ class _Builder:
                     self.broadcast(n, b, n.args[1], "_operand1", against=a))
         if self.feat_dims(a.axes) != self.feat_dims(b.axes):
             raise FrontendError(f"{n.name}: adding tensors with different features")
-        axes = a.axes if len(a.axes) >= len(b.axes) else b.axes
-        return replace(a, tensor=self.g.add(a.tensor, b.tensor, n.name), axes=axes)
+        return replace(a, tensor=self.g.add(a.tensor, b.tensor, n.name), axes=self.broadcast_result(n, a, b))
+
+    def broadcast_result(self, n, a: Value, b: Value) -> list[Axis]:
+        """The axes of an elementwise ``n`` of ``a`` and ``b`` (its first two arguments), aligned from the right: at
+        each, the operand's torch does not broadcast there (its extent's lineage), else the longer's."""
+        (longer, i), (shorter, j) = sorted(((a, 0), (b, 1)), key=lambda vi: -len(vi[0].axes))
+        axes, out = list(longer.axes), self.shapes(n)
+        shapes = [self.shapes(n.args[k]) for k in (i, j)]
+        if any(len(s) != len(x.axes) for x, records in zip((longer, shorter), shapes) for s in records):
+            return axes
+        for k in range(1, len(shorter.axes) + 1):
+            if all(s[-k] == 1 != o[-k] for s, o in zip(shapes[0], out)) and all(
+                    s[-k] == o[-k] for s, o in zip(shapes[1], out)):
+                axes[-k] = shorter.axes[-k]
+        return axes
 
     def materialize_virtual_broadcast(self, n, a: Value, b: Value) -> tuple[Value, Value]:
         """Expose differently aligned metadata-only axes before torch broadcasts two graph tensors."""
@@ -8594,7 +8607,8 @@ class _Builder:
                 # a size-1 feature axis broadcasts as copies (e.g. a per-token gate); the backward sums over them
                 a, b = (self.broadcast(n, a, n.args[0], "_operand0", against=b),
                         self.broadcast(n, b, n.args[1], "_operand1", against=a))
-            return replace(a, tensor=self.g.mul(a.tensor, b.tensor, n.name))
+            return replace(a, tensor=self.g.mul(a.tensor, b.tensor, n.name),
+                           axes=self.broadcast_result(n, a, b))
         k = 1 if isinstance(a, Value) else 0           # the constant's argument position
         x, c = (a, b) if k == 1 else (b, a)
         if divide and k == 0:
