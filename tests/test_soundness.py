@@ -348,8 +348,8 @@ PLANTED = [
     ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
-    ("dead_entries", "act", "dead_entries", _plant(False)),                 # relu's off piece
-    ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
+    ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
+    ("projects_backward", "norm", "projects_backward", Primitive.projects_backward),      # the norm's y <y, g> / n
     ("noncancelling", "linear", "noncancelling", _plant(True)),
     ("entry_floor", "linear", "entry_floor", _plant(POSITIVE)),
     ("entry_ceiling", "linear", "entry_ceiling", _plant(NONPOSITIVE)),
