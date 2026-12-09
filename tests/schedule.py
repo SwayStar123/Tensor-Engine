@@ -3,7 +3,8 @@
 `file_times.json`: per unit ``[seconds, items]`` on the recording box; ``factor``, reference-box seconds per
 recording-box second, derived in the recording run from the ``calibration`` units' reference seconds (units that derive
 nothing, so no cache the suite shares changes their work).
-`file_memory.json`: per unit ``[increase, retained]`` in GiB (peak RSS and end RSS over start RSS) and ``fresh``, a
+`file_memory.json`: per unit ``[increase, retained]`` in GiB (peak RSS and end RSS over start RSS of the worker's
+process tree: a unit's subprocesses are its own, one still running at its end its leftover) and ``fresh``, a
 worker's RSS at its first unit in a run collecting the whole suite.
 """
 import heapq

@@ -10,15 +10,19 @@ from tests.schedule import (FILE_MEMORY, FILE_TIMES, MARGIN_GIB, REFERENCE_GIB, 
                             projected_run, read, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
-# a synthetic suite on two workers and a 20 GiB budget: (seconds, tests, increase in GiB) per unit. The two 12 GiB units
-# never fit together, whatever the workers' live RSS; a one-test unit is offered its successor at once. Both change the
-# decisions (replayed with every unit as two tests, or without a budget, the workers' sequences differ); events are
-# >= 0.6 s apart.
-SYNTHETIC = {"test_a.py": (1.5, 1, 12.0), "test_b.py": (5.4, 3, 1.0), "test_c.py": (3.6, 3, 12.0),
-             "test_d.py": (6.0, 2, 1.0)}
+# a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
+# test_e.py starts a subprocess holding `HELD` GiB that lives as long as its worker: its retained memory. Counted in
+# the worker's live RSS, it changes the decisions (so does replaying it at 0 retained, the run ignoring children); so
+# do the budget (replayed without one) and the item counts (replayed with every unit as two tests). The decisions hold
+# for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart.
+HELD = 2.0
+SYNTHETIC = {"test_e.py": (6.0, 1, 2.3, HELD), "test_x.py": (1.8, 1, 5.0, 0.0), "test_y.py": (2.4, 2, 5.0, 0.0),
+             "test_s.py": (1.8, 3, 0.5, 0.0), "test_t.py": (2.4, 2, 0.5, 0.0)}
 SYNTHETIC_CONFTEST = """
 import os
 from pathlib import Path
+
+import psutil
 
 from tests import conftest as suite, schedule
 from tests.conftest import (pytest_addoption, pytest_runtest_protocol, pytest_runtest_teardown,
@@ -26,24 +30,39 @@ from tests.conftest import (pytest_addoption, pytest_runtest_protocol, pytest_ru
 
 schedule.FILE_TIMES = Path(os.environ["SCHEDULE_TIMES"])
 schedule.FILE_MEMORY = Path(os.environ["SCHEDULE_MEMORY"])
+if os.environ.get("PLANT_CHILDLESS"):      # the planted fault: a worker's own RSS, its children ignored
+    suite.tree_gib = lambda: psutil.Process().memory_info().rss / 2**30
 
 
 def pytest_configure(config):
     config.stash[suite.FREEZING] = False
+    if config.getoption("record_times") and not hasattr(config, "workerinput"):
+        config.pluginmanager.register(schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only")), "record times")
 """
 SYNTHETIC_TEST = """
 import os
+import subprocess
+import sys
 import time
 
 import pytest
 
+HELD = []   # the child lives while this worker does: it reads its stdin until the worker's end closes it
+
 
 @pytest.mark.parametrize("index", range({tests}))
 def test_part(index):
+    start = time.monotonic()
     if index == 0:
         with open(os.environ["SCHEDULE_LOG"], "a") as log:
             log.write(os.environ["PYTEST_XDIST_WORKER"] + " " + os.path.basename(__file__) + "\\n")
-    time.sleep({seconds})
+        if {held}:
+            child = subprocess.Popen([sys.executable, "-c", "import sys; held = b'x' * int({held} * 2**30); "
+                                      "print(flush=True); sys.stdin.read()"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE)
+            child.stdout.readline()
+            HELD.append(child)
+    time.sleep(max({seconds} - (time.monotonic() - start), 0))
 """
 
 
@@ -71,31 +90,48 @@ def by_worker(decisions):
     return sorted(sequences.values())
 
 
-def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
-    times = {"calibration": {}, "factor": 1.0,
-             "seconds": {unit: [seconds, tests] for unit, (seconds, tests, _) in SYNTHETIC.items()}}
-    memory = {"fresh": 0.6, "units": {unit: [increase, 0.0] for unit, (_, _, increase) in SYNTHETIC.items()}}
+def _real_run(tmp_path, times, memory, *options, **env):
+    """The synthetic suite under xdist on two workers at the 12.25 GiB budget: each worker's units in order."""
     for name, table in (("times.json", times), ("memory.json", memory)):
         (tmp_path / name).write_text(json.dumps(table))
     suite = tmp_path / "suite"
-    suite.mkdir()
+    suite.mkdir(exist_ok=True)
     (suite / "pytest.ini").write_text("[pytest]\n")
     (suite / "conftest.py").write_text(SYNTHETIC_CONFTEST)
-    for unit, (seconds, tests, _) in SYNTHETIC.items():
+    for unit, (seconds, tests, _, held) in SYNTHETIC.items():
         body = SYNTHETIC_TEST.replace("{tests}", str(tests)).replace("{seconds}", str(seconds / tests))
-        (suite / unit).write_text(body)
+        (suite / unit).write_text(body.replace("{held}", str(held)))
     log = tmp_path / "decisions.log"
-    env = os.environ | {"PYTHONPATH": str(ROOT), "SCHEDULE_TIMES": str(tmp_path / "times.json"),
-                        "SCHEDULE_MEMORY": str(tmp_path / "memory.json"), "SCHEDULE_LOG": str(log)}
-    run = subprocess.run([sys.executable, "-m", "pytest", "-n", "2", "--dist", "loadfile", "--memory-budget", "20",
-                          "-p", "no:cacheprovider", "-q", str(suite)], cwd=suite, env=env, capture_output=True,
-                         text=True, timeout=600)
+    log.unlink(missing_ok=True)
+    env = os.environ | env | {"PYTHONPATH": str(ROOT), "SCHEDULE_TIMES": str(tmp_path / "times.json"),
+                              "SCHEDULE_MEMORY": str(tmp_path / "memory.json"), "SCHEDULE_LOG": str(log)}
+    run = subprocess.run([sys.executable, "-m", "pytest", "-n", "2", "--dist", "loadfile", "--memory-budget", "12.25",
+                          "-p", "no:cacheprovider", "-q", *options, str(suite)], cwd=suite, env=env,
+                         capture_output=True, text=True, timeout=600)
     assert run.returncode == 0, run.stdout + run.stderr
     real = {}
     for line in log.read_text().splitlines():
         worker, unit = line.split()
         real.setdefault(worker, []).append(unit)
-    _, replayed = projected_run(times, memory, 2, 20.0)
-    assert sorted(real.values()) == by_worker(replayed)
-    _, ungated = projected_run(times, memory, 2, float("inf"))
-    assert by_worker(ungated) != by_worker(replayed)     # the budget decided something
+    return sorted(real.values())
+
+
+def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
+    """The real run, its children counted, decides as the replay; it records the child as its unit's increase and
+    leftover. Ignoring children (the planted fault) it decides otherwise."""
+    times = {"calibration": {}, "factor": 1.0,
+             "seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in SYNTHETIC.items()}}
+    memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in SYNTHETIC.items()}}
+    _, replayed = projected_run(times, memory, 2, 12.25)
+    assert _real_run(tmp_path, times, memory, "--record-times", str(tmp_path / "record.jsonl"),
+                      "--record-only", "memory") == by_worker(replayed)
+    recorded = read(tmp_path / "memory.json")["units"]
+    assert recorded["test_e.py"][0] >= HELD - 0.1 and recorded["test_e.py"][1] >= HELD - 0.1
+    assert all(increase < 0.5 and retained < 0.5 for unit, (increase, retained) in recorded.items()
+               if unit != "test_e.py")
+    assert _real_run(tmp_path, times, memory, PLANT_CHILDLESS="1") != by_worker(replayed)
+    childless = {**memory, "units": {**memory["units"], "test_e.py": [2.3, 0.0]}}
+    two_items = {**times, "seconds": {unit: [seconds, 2] for unit, (seconds, _) in times["seconds"].items()}}
+    for other in (projected_run(times, memory, 2, float("inf")), projected_run(times, childless, 2, 12.25),
+                  projected_run(two_items, memory, 2, 12.25)):
+        assert by_worker(other[1]) != by_worker(replayed)

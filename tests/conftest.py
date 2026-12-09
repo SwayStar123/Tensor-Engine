@@ -12,8 +12,8 @@ aborts the run without `lake`; ``TE_REQUIRE_LEAN=0`` skips it instead.
 
 Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the tests of each first parameter of a
 `BY_FIRST_PARAMETER` file) go out longest first (`tests/schedule.py`: `file_times.json`), each only while every worker's
-live RSS plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux default: MemTotal,
-or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere).
+live RSS (its process tree's) plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux
+default: MemTotal, or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere).
 `--record-times LOG` appends each report's unit, seconds and RSS readings to LOG as the run goes, so a killed run keeps
 them; at the end of a run of whole files it rewrites the rows of each unit that ran without a failure (`--record-only`
 limits that to one table).
@@ -25,6 +25,7 @@ import math
 import os
 import platform
 import sys
+import threading
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -36,6 +37,7 @@ if "PYTEST_XDIST_WORKER" in os.environ:
     share = max(1, cores() // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
     os.environ.setdefault("OMP_NUM_THREADS", str(share))
 
+import psutil
 import pytest
 import torch
 from packaging.requirements import Requirement
@@ -48,7 +50,7 @@ ROOT = Path(__file__).parent.parent
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
 UNIT = pytest.StashKey[str]()      # the unit a worker runs
-PEAK_RESET = pytest.StashKey[bool]()  # the peak RSS was reset at the unit's start
+PEAK = pytest.StashKey["TreePeak"]()  # the running unit's peak watch (`--record-times`)
 CLEAR_REFS = Path("/proc/self/clear_refs")
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
@@ -108,15 +110,15 @@ def pytest_configure(config):
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
-    """On Linux a unit's first item reports the worker's RSS (`schedule.START_RSS`, the live memory `Budgeted` gates
-    on); under `--record-times` it also resets the peak RSS."""
+    """On Linux a unit's first item reports its worker's process tree's RSS (`schedule.START_RSS`, the live memory
+    `Budgeted` gates on); under `--record-times` it also starts watching the tree's peak (`TreePeak`)."""
     config = item.config
     unit = unit_of(item.nodeid)
     if sys.platform == "linux" and config.stash.get(UNIT, None) != unit:
         config.stash[UNIT] = unit
         if config.getoption("record_times"):
-            config.stash[PEAK_RESET] = reset_peak()
-        item.user_properties.append((schedule.START_RSS, proc_gib("/proc/self/status", "VmRSS:")))
+            config.stash[PEAK] = TreePeak()
+        item.user_properties.append((schedule.START_RSS, tree_gib()))
     return (yield)
 
 
@@ -124,18 +126,57 @@ def pytest_runtest_protocol(item, nextitem):
 def pytest_runtest_teardown(item, nextitem):
     """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
     later collections walking them: ~9 % of a derivation-heavy file's time). Then a unit's last item reports the
-    worker's RSS (`schedule.END_RSS`) and, after a reset, its peak."""
+    worker's process tree's RSS (`schedule.END_RSS`) and, under `--record-times`, its peak."""
     try:
         return (yield)
     finally:
         if nextitem is None or nextitem.module is not item.module:
             module_boundary(item.config)
         if sys.platform == "linux" and (nextitem is None or unit_of(nextitem.nodeid) != unit_of(item.nodeid)):
-            item.user_properties.append((schedule.END_RSS, proc_gib("/proc/self/status", "VmRSS:")))
-            if PEAK_RESET in item.config.stash:
-                reset = item.config.stash[PEAK_RESET]
-                item.user_properties.append((schedule.PEAK_RSS,
-                                             proc_gib("/proc/self/status", "VmHWM:") if reset else None))
+            item.user_properties.append((schedule.END_RSS, tree_gib()))
+            if PEAK in item.config.stash:
+                item.user_properties.append((schedule.PEAK_RSS, item.config.stash[PEAK].stop()))
+                del item.config.stash[PEAK]
+
+
+def tree_gib() -> float:
+    """The RSS of this process and every process it started, still running (a unit's subprocesses, a shared build)."""
+    tree = psutil.Process()
+    total = tree.memory_info().rss
+    for child in tree.children(recursive=True):
+        try:
+            total += child.memory_info().rss
+        except psutil.NoSuchProcess:     # it ended since the listing
+            continue
+    return total / 2**30
+
+
+class TreePeak:
+    """The peak RSS of this process's tree over a unit: this process's own (VmHWM, reset at the start) plus the most
+    its descendants held at once (sampled every `INTERVAL` s; one that ended between samples by its own peak when it set
+    a new `RUSAGE_CHILDREN` maximum). The sum of the two peaks bounds the tree's. None when VmHWM did not reset."""
+    INTERVAL = 0.05
+
+    def __init__(self):
+        import resource     # POSIX only: Linux reports this
+        self.resource = resource
+        self.reset = reset_peak()
+        self.ended = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+        self.held = 0.0
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self._watch, daemon=True)
+        self.thread.start()
+
+    def _watch(self):
+        while not self.done.wait(self.INTERVAL):
+            self.held = max(self.held, tree_gib() - psutil.Process().memory_info().rss / 2**30)
+
+    def stop(self) -> float | None:
+        self.done.set()
+        self.thread.join()
+        ended = self.resource.getrusage(self.resource.RUSAGE_CHILDREN).ru_maxrss
+        children = max(self.held, ended / 2**20 if ended > self.ended else 0.0)     # ru_maxrss is in KiB
+        return proc_gib("/proc/self/status", "VmHWM:") + children if self.reset else None
 
 
 def reset_peak():
