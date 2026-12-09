@@ -2007,11 +2007,12 @@ def read_by_pytest(project: Project, src: Source, alias: ast.alias) -> bool:
         return True
     name = registered(project, hit, alias.asname or alias.name)
     return name is not None and any(
-        name in {a.arg for a in all_args(fn.args)} for fn in src.own if isinstance(fn, DEFS) and requests(project, src, fn))
+        name in {a.arg for a in all_args(fn.args)}
+        for fn in src.own if isinstance(fn, DEFS) and requests(project, src, fn))
 
 
 def fixture_request(project: Project, src: Source, line: int, column: int) -> bool:
-    """A collected request's parameter at (``line``, ``column``) that the same-named import of a fixture def registers."""
+    """A collected request's parameter at (``line``, ``column``) naming a fixture its same-named import registers."""
     arg = node_at(src, ast.arg, line, column)
     args = src.parent[arg] if arg else None
     fn = src.parent[args] if isinstance(args, ast.arguments) else None
@@ -2038,17 +2039,26 @@ def _imported_def(project: Project, src: Source, alias: ast.alias):
 
 
 def registered(project: Project, hit, binding: str) -> str | None:
-    """The name pytest registers the imported fixture def ``hit`` under, None if it is no fixture or the name is unknown."""
-    for decorator in hit[1].node.decorator_list:
-        if fixture(project, hit[0], decorator):
-            keys = [k for k in getattr(decorator, "keywords", ()) if k.arg in (None, "name")]
-            if not keys:
-                return binding
-            # `**kw`, a computed `name=` or `name=None` is unresolved: the request fires
-            value = keys[0].value
-            return value.value if len(keys) == 1 and keys[0].arg and isinstance(value, ast.Constant) \
-                and isinstance(value.value, str) else None
-    return None
+    """The name pytest registers the imported def ``hit`` under; None if no fixture or the name is unresolved."""
+    decorator = next((d for d in hit[1].node.decorator_list if fixture(project, hit[0], d)), None)
+    return None if decorator is None else _fixture_name(project, hit[0], decorator, binding)
+
+
+def _fixture_name(project: Project, src: Source, decorator, binding: str, seen: frozenset = frozenset()) -> str | None:
+    """The name ``decorator`` registers, from the `pytest.fixture` call it makes (through wrappers)."""
+    name = project.qualified(src, decorator.func if isinstance(decorator, ast.Call) else decorator)
+    if name != "pytest.fixture":    # a wrapper: its own keywords reach pytest only through the call it returns
+        hit = project.follow(name) if name and name not in seen else None
+        names = {_fixture_name(project, hit[0], call.func, binding, seen | {name})
+                 for call in _wrapping_returns(hit[1].node) if fixture(project, hit[0], call.func)} if hit else set()
+        return names.pop() if len(names) == 1 else None
+    keys = [k for k in getattr(decorator, "keywords", ()) if k.arg in (None, "name")]
+    if not keys:
+        return binding
+    # `**kw`, a computed `name=` or `name=None` is unresolved: the request fires
+    value = keys[0].value
+    return value.value if len(keys) == 1 and keys[0].arg and isinstance(value, ast.Constant) \
+        and isinstance(value.value, str) else None
 
 
 def requests(project: Project, src: Source, fn) -> bool:

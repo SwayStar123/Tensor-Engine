@@ -792,7 +792,17 @@ def test_a_redefinition_is_a_violation_unless_a_test_or_fixture_parameter_reques
 
 
 FX = "import pytest\n@pytest.fixture\ndef lean():\n    return 1\ndef plain():\n    return 1\n"
-WRAP = "import pytest\ndef w(**k):\n    def deco(f):\n        return pytest.fixture(**k)(f)\n    return deco\n"
+def wrapper(keywords: str) -> str:
+    """A module defining decorator ``w``, which returns ``pytest.fixture(<keywords>)(f)``."""
+    return (f"import pytest\ndef w(**k):\n    def deco(f):\n        return pytest.fixture({keywords})(f)\n"
+            "    return deco\n")
+
+
+WRAP, SESSION, NAMED = wrapper("**k"), wrapper("scope='session'"), wrapper("name='zz'")
+DEF_C = "def c():\n    return 1\n"
+REQUEST_C = {"tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"}
+REQUEST_ZZ = {"tests/test_a.py": "from tests.fx import c\ndef test_x(zz):\n    assert zz\n"}
+SHADOWS = [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]
 RESOLUTION_CASES = {
     "unresolvable source": ({"tests/test_a.py": "from missing.mod import lean\ndef test_x(lean):\n    assert lean\n"},
                             [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
@@ -801,7 +811,8 @@ RESOLUTION_CASES = {
     "aliased non-fixture": ({"tests/fx.py": FX,
                              "tests/test_a.py": "from tests.fx import plain as g\ndef test_x(g):\n    assert g\n"},
                             [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "re-export": ({"tensor_engine/fx.py": FX, "tensor_engine/hub.py": "from tensor_engine.fx import lean\n__all__ = ['lean']\n",
+    "re-export": ({"tensor_engine/fx.py": FX,
+                   "tensor_engine/hub.py": "from tensor_engine.fx import lean\n__all__ = ['lean']\n",
                    "tests/test_a.py": "from tensor_engine.hub import lean\ndef test_x(lean):\n    assert lean\n"}, []),
     "fixture with arguments": ({"tests/fx.py": "import pytest\n@pytest.fixture(scope='session')\ndef lean():\n"
                                                 "    return 1\n",
@@ -840,8 +851,11 @@ RESOLUTION_CASES = {
     "wrapper renaming the fixture": ({"tests/fx.py": WRAP + "@w(name='zz')\ndef c():\n    return 1\n",
                                       "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"},
                                      [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
-    "wrapper without keywords": ({"tests/fx.py": WRAP + "@w()\ndef c():\n    return 1\n",
-                                  "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"}, []),
+    "wrapper forwarding unpacked keywords": ({"tests/fx.py": WRAP + "@w()\n" + DEF_C, **REQUEST_C}, SHADOWS),
+    "wrapper with constant keywords": ({"tests/fx.py": SESSION + "@w()\n" + DEF_C, **REQUEST_C}, []),
+    "wrapper ignoring its name keyword": ({"tests/fx.py": SESSION + "@w(name='zz')\n" + DEF_C, **REQUEST_ZZ},
+                                          [("tests/test_a.py", 1, "ruff-F401")]),
+    "wrapper naming the fixture": ({"tests/fx.py": NAMED + "@w()\n" + DEF_C, **REQUEST_ZZ}, []),
     "fixture with unpacked keywords": ({"tests/fx.py": "import pytest\nKW = {}\n@pytest.fixture(**KW)\ndef c():\n"
                                                        "    return 1\n",
                                         "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"},
@@ -851,7 +865,8 @@ RESOLUTION_CASES = {
                            [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
     "nested test function": ({"tests/fx.py": FX,
                               "tests/test_a.py": "from tests.fx import lean\ndef helper():\n"
-                                                 "    def test_inner(lean):\n        return lean\n    return test_inner\n"},
+                                                 "    def test_inner(lean):\n        return lean\n"
+                                                 "    return test_inner\n"},
                              [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 3, "ruff-F811")]),
     "test method of a helper class": ({"tests/fx.py": FX,
                                        "tests/test_a.py": "from tests.fx import lean\nclass Helper:\n"
@@ -867,7 +882,8 @@ RESOLUTION_CASES = {
 
 
 @pytest.mark.parametrize("files, expected", RESOLUTION_CASES.values(), ids=RESOLUTION_CASES)
-def test_a_fixture_request_is_clean_only_when_the_import_resolves_to_a_fixture_under_that_name(tmp_path, files, expected):
+def test_a_fixture_request_is_clean_only_when_the_import_resolves_to_a_fixture_under_that_name(tmp_path, files,
+                                                                                                    expected):
     files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
              "tests/__init__.py": "", **files}
     for path, text in files.items():
