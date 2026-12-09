@@ -190,7 +190,7 @@ variable (mat tr σ)
 /-- The empirical Gram matrix of the inputs converges with bad events in I (stage u ≤ K, under `PivotsOKI I K u`):
     by exact resampling it has the law of the row map's empirical Gram matrix with the empirical parameters, an
     average of a LocPL function (the LLN with a random parameter). -/
-lemma empGram_cvI {I : (ℕ → ℝ≥0∞) → Prop} (hI : Rate.RateIdeal I) (hφ : JointPL φ) (hψ : JointPL ψ) {K u : ℕ}
+lemma empGram_cvI {I : (ℕ → ℝ≥0∞) → Prop} (hI : Rate.RateIdeal I 2) (hφ : JointPL φ) (hψ : JointPL ψ) {K u : ℕ}
     (hu : u ≤ K) (hOK : Rate.PivotsOKI I mat tr σ φ ψ K u) (a b : ℕ) :
     Rate.CvI I (fun n => matsLaw M n) (fun n Ws => empGram (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws) a b)
       (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) a b) := by

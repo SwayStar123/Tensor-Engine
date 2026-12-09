@@ -1,9 +1,9 @@
 /- The limit of the initial vectors: the first d coordinates of the encoding's limit row map are the Gaussian row
    itself (`zG_enc_init`: a fresh matrix on the input 1 has limit pivot 1 and no other use of its classes), so
    the limit row of the initial vectors is μ + A ξ_(<d), ξ ~ N(0, I) (`zV_init`), and the limit row reads ξ_(<d)
-   only through it (`zV_congr`). -/
+   only through it (`zV_congr`). The terminal moment is E ψ_K(θ̊_(<K); Z) (`momLimV_top`, TP4 ZMoment). -/
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
-import TensorEngine.Proofs.Programs.Initial.Defs
+import TensorEngine.Proofs.Programs.Initial.Encode
 
 open MeasureTheory Finset Matrix
 
@@ -241,5 +241,16 @@ theorem zV_congr (K : ℕ) (ξ ξ' : Fin (d + K) → ℝ) (h1 : ∀ i : Fin K, �
       simp only [sg, dif_pos hck] at this
       exact this
     · rfl
+
+/-- ZMoment at the horizon: θ̊_K = E ψ_K(θ̊_(<K); Z). -/
+theorem momLimV_top (K : ℕ) :
+    momLimV mat tr σ φ ψ μ A K K
+      = ∫ ξ, ψ K (fun j : Fin K => momLimV mat tr σ φ ψ μ A K j) (zV mat tr σ φ ψ μ A K ξ) ∂(stdPi (d + K)) := by
+  rw [momLimV]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+  refine (encPsi_add (ψ := ψ) μ A K _ _).trans
+    (congrArg (fun m => ψ K m (zV mat tr σ φ ψ μ A K ξ)) (funext fun j => ?_))
+  rw [eg, dif_pos (by omega)]
+  exact GenX.momStar_eq _ _ _ _ _ (by omega)
 
 end TensorEngine.Programs.IV

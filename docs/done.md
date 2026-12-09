@@ -2301,6 +2301,19 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **R3 Tensor Programs Master Theorems (task 136, 2026-12-05 to 12-08; `formalization.md` "Master Theorem coverage").**
+  - P71 Lemma 8 proved once (`ClipMom`); the VarDim and `OuterAS` clipping are its instances.
+  - G5a: Borel master theorems at every rate n⁻ˢ with the papers' limits (TP1/TP2 N(μ, Σ), TP3's Z with Gaussian 𝒱);
+    TP3's Borel modes conjecture (`netsor_measurable_modes`); Borel VarDim, forward and with transposes
+    (`vardim_borel_*`).
+  - G1: `Program.limit` is TP4 Def 7.3's Z; random initial scalars with Gaussian 𝒱 at VarDim
+    (`vardim_initial_scalars_*`).
+  - G9: VarDim⁺ a.s. and Ż with Gaussian 𝒱; rank-free feedback beyond proportional schedules (`vardim_feedback_*`);
+    P72's shared innovations (answer not in the repository), Borel and with feedback (`vardim_shared_*`).
+  - G10: TP4b Thm 2.6.10 for Def 2.6.1's syntax and the ket law (`nexort_master_theorem`, `nexort_ket_law`);
+    Lemmas 4.9.2–3 with feedback, uniform over families; Rem 2.6.11's W_q rate under an Lᵖ initial rate (scalars,
+    PL vectors, non-Gaussian staged vectors); its literal a.s.-Õ reading fails (`nexort_wasserstein_witness`).
+  - Open: todo R3.
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).

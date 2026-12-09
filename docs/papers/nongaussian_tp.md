@@ -49,6 +49,11 @@ Lindeberg Replacement Trick" and leaves it to future work [tex: semicircleLaw.te
   the Small Moment Condition lemma (I.4: E X_P ≤ C n^{-|uniq P|} for all multisets P ⇒ E|Σ_β x_β|^p = O(1)) [pdf:
   appendix.txt:1165-1180, 1574-1706]. Lemma K.6 (via the backpropagation program, Prop. K.5): E|∂^P c|^p = O(n^{-p})
   for nonempty P [pdf: appendix.txt:1856-1889].
+- Definition J.1 (oblivious constants; TP4b cites it as "Defn I.1" of tp3b [tex: TP4b.tex:5457]): C does not
+  depend on n, depends on each multiset P only through |P|, and for some K depends (3a) on the entry laws only
+  through ν₂, …, ν_K (E|a|^k ≤ ν_k n^{-k/2}), (3b) on the nonlinearities only through a profile (C₀, p₀), …,
+  (C_K, p_K), (3c) on the initial scalars only through moment bounds R₁, …, R_K, and (3d) obliviously on these
+  [pdf: appendix.txt:1230-1253].
 - Limitations stated: smooth nonlinearities only for the main theorem; ReLU backward passes are not covered
   [pdf: paper.txt:602-608].
 

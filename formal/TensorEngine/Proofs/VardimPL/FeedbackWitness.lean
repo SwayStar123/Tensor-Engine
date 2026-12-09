@@ -94,13 +94,14 @@ theorem rmsSpec_feedback : FeedbackPLProgram rmsSpec 3 2 1 where
       simp only [rmsSpec, rmsMoment, sub_self, abs_zero]
       positivity
 
-/-- The third input reads the moment μ₁: the program is not moment-free. -/
-theorem rmsSpec_reads_moment : rmsSpec.φ 2 (fun _ => 0) (fun _ => 1) ≠ rmsSpec.φ 2 (fun _ => 3) (fun _ => 1) := by
-  have h4 : Real.sqrt 4 = 2 := by
-    rw [show (4 : ℝ) = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+/-- The third input reads the moment μ₁ at its realised limit μ₁ = 1: the program is not moment-free there. -/
+theorem rmsSpec_reads_moment : rmsSpec.φ 2 (fun _ => 1) (fun _ => 1) ≠ rmsSpec.φ 2 (fun _ => 0) (fun _ => 1) := by
+  have h2 : Real.sqrt 2 ≠ 1 := by
+    rw [Ne, Real.sqrt_eq_one]
+    norm_num
   simp only [rmsSpec, rmsGate, one_mul, max_self, zero_add, Real.sqrt_one, ne_eq]
-  rw [show max (3 : ℝ) 0 + 1 = 4 by norm_num, h4]
-  norm_num
+  rw [show max (1 : ℝ) 0 + 1 = 2 by norm_num]
+  simp [h2]
 
 /-- P71 Proposition 9 for the RMSNorm-type witness: its vectors' and its scalars' moments. -/
 theorem rmsSpec_uniform_moments (R : ℝ) :

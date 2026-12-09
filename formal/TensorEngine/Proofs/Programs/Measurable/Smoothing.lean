@@ -2,7 +2,7 @@
 
    For |f(u, y)| ≤ A(1 + ‖u‖ + |y|)^p, ‖v(u)‖ ≤ V(1 + ‖u‖)^d (d ≥ 1), ‖a‖ ≤ B and 0 ≤ s ≤ S, with R₀ = 1 + BV + S
    and m_j = E(1 + |N|)^j: 1 + ‖u‖ + |⟪a, v(u)⟫ + sN| ≤ R₀(1 + ‖u‖)^d(1 + |N|) (`smoothing_arg_le`), so
-   E|f(u, ⟪a, v(u)⟫ + sN)|¹² ≤ H_f(u) = A¹²R₀^{12p} m_{12p}(1 + ‖u‖)^{12dp} (`smoothing_moment_le`) and
+   E|f(u, ⟪a, v(u)⟫ + sN)|^r ≤ H_f(u) = A^r R₀^{rp} m_{rp}(1 + ‖u‖)^{rdp} (`smoothing_moment_le`) and
    |K_f(a, s; u)| ≤ A R₀^p m_p (1 + ‖u‖)^{dp} (`abs_smoothK_le`). For s, s' ∈ [s₀, S] (s₀ > 0), (4.14) holds with
    L_f(u) = A R₀^p (V + 1) m_{p+2} (1 + ‖u‖)^{d(p+1)}/s₀ (`abs_smoothK_sub_le`, from `abs_gauss_affine_sub_le`), and
    K_f(a, s; ·) is Borel (`measurable_smoothK`). -/
@@ -65,19 +65,19 @@ lemma abs_smoothing_integrand_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |
           (smoothing_arg_le hd hV hv ha hs0 hsS u x) p) hA
     _ = _ := by rw [mul_pow, mul_pow, ← pow_mul, mul_assoc, mul_assoc, mul_assoc]
 
-/-- P76 (4.13): E|f(u, ⟪a, v(u)⟫ + sN)|¹² ≤ H_f(u) = A¹²R₀^{12p} m_{12p}(1 + ‖u‖)^{12dp}. -/
+/-- P76 (4.13) at order r: E|f(u, ⟪a, v(u)⟫ + sN)|^r ≤ H_f(u) = A^r R₀^{rp} m_{rp}(1 + ‖u‖)^{rdp}. -/
 theorem smoothing_moment_le (hf : ∀ u y, |f u y| ≤ A * (1 + ‖u‖ + |y|) ^ p)
     (hd : 1 ≤ d) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * (1 + ‖u‖) ^ d) {a : H} (ha : ‖a‖ ≤ B) {s : ℝ}
-    (hs0 : 0 ≤ s) (hsS : s ≤ S) (u : U) :
-    ∫ x, |f u (⟪a, v u⟫ + s * x)| ^ 12 ∂gaussianReal 0 1 ≤
-      A ^ 12 * (1 + B * V + S) ^ (12 * p) * gaussAbsMoment (12 * p) * (1 + ‖u‖) ^ (12 * d * p) := by
-  have hpt : ∀ x, |f u (⟪a, v u⟫ + s * x)| ^ 12 ≤
-      A ^ 12 * (1 + B * V + S) ^ (12 * p) * (1 + ‖u‖) ^ (12 * d * p) * (1 + |x|) ^ (12 * p) := fun x => by
-    refine (pow_le_pow_left₀ (abs_nonneg _) (abs_smoothing_integrand_le hf hd hV hv ha hs0 hsS u x) 12).trans_eq ?_
-    rw [mul_pow, mul_pow, mul_pow, ← pow_mul, ← pow_mul, ← pow_mul, mul_comm p 12, mul_comm (d * p) 12,
+    (hs0 : 0 ≤ s) (hsS : s ≤ S) (r : ℕ) (u : U) :
+    ∫ x, |f u (⟪a, v u⟫ + s * x)| ^ r ∂gaussianReal 0 1 ≤
+      A ^ r * (1 + B * V + S) ^ (r * p) * gaussAbsMoment (r * p) * (1 + ‖u‖) ^ (r * d * p) := by
+  have hpt : ∀ x, |f u (⟪a, v u⟫ + s * x)| ^ r ≤
+      A ^ r * (1 + B * V + S) ^ (r * p) * (1 + ‖u‖) ^ (r * d * p) * (1 + |x|) ^ (r * p) := fun x => by
+    refine (pow_le_pow_left₀ (abs_nonneg _) (abs_smoothing_integrand_le hf hd hV hv ha hs0 hsS u x) r).trans_eq ?_
+    rw [mul_pow, mul_pow, mul_pow, ← pow_mul, ← pow_mul, ← pow_mul, mul_comm p r, mul_comm (d * p) r,
       ← mul_assoc]
   refine (integral_mono_of_nonneg (Eventually.of_forall fun _ => by positivity)
-    ((Limits.integrable_one_add_abs_pow (12 * p) 1).const_mul _) (Eventually.of_forall hpt)).trans_eq ?_
+    ((Limits.integrable_one_add_abs_pow (r * p) 1).const_mul _) (Eventually.of_forall hpt)).trans_eq ?_
   rw [integral_const_mul, gaussAbsMoment]
   ring
 

@@ -16,17 +16,20 @@ variable {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
 
 namespace Forward
 
-/-- P72 (25) reads each within-matrix Gram entry at its original source width. -/
-theorem gram_tracks (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ} (hk : k < T)
-    (hA : Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k))
-    {a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) (hm : S.mat a = S.mat b) :
-    Tracks T (fun n E => sampleGram S n T k E a b) (refGram S T k a b) := by
-  -- Both forward uses read the source class of their common matrix.
-  let c := S.inputClass a
-  have hbc : S.inputClass b = c := by
-    simp [c, Spec.inputClass, hf a (ha.trans_lt hk), hf b (hb.trans_lt hk), hm]
-  let x := inp (fun _ => 1) (rowGate S T) k
-  let f (u : Fin k → ℝ) := x a u * x b u
+/-- The product of two prefix inputs, whose class average is a within-matrix Gram entry. -/
+def gramTest (T k a b : ℕ) (u : Fin k → ℝ) : ℝ :=
+  inp (fun _ => 1) (rowGate S T) k a u * inp (fun _ => 1) (rowGate S T) k b u
+
+omit [Fintype C] [Nonempty C] in
+/-- A moment-free program's Gram tests ignore frozen moments. -/
+theorem gramTest_freeze (hmf : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) (α : ℕ → ℝ) :
+    gramTest (S.freeze α) T = gramTest S T := by
+  unfold gramTest
+  rw [rowGate_freeze S hmf]
+
+omit [Fintype C] [Nonempty C] in
+theorem gramTest_pl (P : PLProgram S T L p) (k a b : ℕ) :
+    ∃ (Lf : ℝ) (pf : ℕ), Limits.PseudoLipschitz (gramTest S T k a b) Lf pf := by
   -- The prefix-input product is the test in the definition of the reference Gram.
   have hgate (j : ℕ) : ∃ (Lj : ℝ) (pj : ℕ), Limits.PseudoLipschitz (rowGate S T j) Lj pj := by
     by_cases hj : j < T
@@ -34,152 +37,156 @@ theorem gram_tracks (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ} (hk : k
       simpa only [rowGate, if_pos hj] using S.rowInput_pseudoLipschitz P hj j u v
     · refine ⟨0, 0, fun u v => ?_⟩
       simp [rowGate, hj]
-  obtain ⟨Lf, pf, hpl⟩ := pseudoLipschitz_gram (fun _ => 1) (rowGate S T) hgate k a b
-  have havg : Tracks T (fun n E => linearAverage n c f (sampleFactor S n T k E) E)
-      (refGram S T k a b) :=
-    class_average_tracks hk.le c (fun n E => sampleFactor S n T k E) (refFactor S T k) hA f hpl
-  intro ε hε s
-  obtain ⟨K, hK⟩ := havg ε hε s
-  refine ⟨K, fun n hn => ?_⟩
+  exact pseudoLipschitz_gram (fun _ => 1) (rowGate S T) hgate k a b
+
+omit [Nonempty C] in
+/-- Each within-matrix Gram entry is a class average at its original source width, of the Gram test with the
+    moments of the cropped history frozen. -/
+theorem sampleGram_eq_linearAverage (hf : S.Forward T) {k : ℕ} (hk : k < T) {a b : ℕ} (ha : a ≤ k)
+    (hb : b ≤ k) (hm : S.mat a = S.mat b) (n : C → ℕ) (hn : ∀ c, 0 < n c) (E : Seeds n T) :
+    sampleGram S n T k E a b = linearAverage n (S.inputClass a)
+      (gramTest (S.freeze fun t => moments S n (cropHistory S n (resampled S (fun _ => false) n T k E)) t) T k a b)
+      (sampleFactor S n T k E) E := by
+  -- Both forward uses read the source class of their common matrix.
+  let c := S.inputClass a
+  have hbc : S.inputClass b = c := by
+    simp [c, Spec.inputClass, hf a (ha.trans_lt hk), hf b (hb.trans_lt hk), hm]
+  let G := resampled S (fun _ => false) n T k E
+  let β : ℕ → ℝ := fun t => moments S n (cropHistory S n G) t
+  let x := inp (fun _ => 1) (rowGate (S.freeze β) T) k
   have hwidth : n c ≤ outerWidth n := Finset.le_sup (Finset.mem_univ c)
   have hq : (outerWidth n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr ((hn c).trans_le hwidth).ne'
   let r := Real.sqrt (outerWidth n) / Real.sqrt (n c)
   have hr : r ^ 2 = (outerWidth n : ℝ) / n c := by
     simp only [r, div_pow, Real.sq_sqrt (Nat.cast_nonneg (outerWidth n)),
       Real.sq_sqrt (Nat.cast_nonneg (n c))]
-  have hgram (E : Seeds n T) :
-      sampleGram S n T k E a b = linearAverage n c f (sampleFactor S n T k E) E := by
-    let G := resampled S n T k E
-    -- Each padded input carries one width factor on the active rows.
-    have hx (j : ℕ) (hj : j ≤ k) (hc : S.inputClass j = c) (i : Fin (outerWidth n)) :
-        GenX.xin (paddedInput S T n) G j i = if i.val < n c then r * x j (G i) else 0 := by
-      simp only [GenX.xin, dif_pos hj, paddedInput, hc, r, x, inp, one_mul]
-    have hprod (i : Fin (outerWidth n)) :
-        GenX.xin (paddedInput S T n) G a i * GenX.xin (paddedInput S T n) G b i =
-          if i.val < n c then r ^ 2 * f (G i) else 0 := by
-      rw [hx a ha rfl, hx b hb hbc]
-      by_cases hi : i.val < n c
-      · simp only [if_pos hi, f]
-        ring
-      · simp only [if_neg hi, zero_mul]
-    calc
-      sampleGram S n T k E a b =
-          (∑ i : Fin (outerWidth n), if i.val < n c then r ^ 2 * f (G i) else 0) / outerWidth n := by
-        change (∑ i, GenX.xin (paddedInput S T n) G a i * GenX.xin (paddedInput S T n) G b i) /
-          (outerWidth n : ℝ) = _
-        simp only [hprod]
-      -- Drop the zero padding and cancel its squared scale against the outer width.
-      _ = (r ^ 2 * ∑ i : Fin (n c), f (G (rowIndex n c i))) / outerWidth n := by
-        simp only [sum_pad hwidth (fun i => r ^ 2 * f (G i)), rowIndex, Finset.mul_sum]
-      _ = (∑ i : Fin (n c), f (G (rowIndex n c i))) / n c := by
-        rw [hr, div_mul_comm, mul_div_cancel_right₀ _ hq]
-      -- On each retained row the resampled history is the sample factor applied to its innovations.
-      _ = linearAverage n c f (sampleFactor S n T k E) E := by
-        simp only [linearAverage, G, resampled_row S n hk.le E]
-  simpa only [hgram] using hK n hn
+  -- Each padded input carries one width factor on the active rows.
+  have hx (j : ℕ) (hj : j ≤ k) (hc : S.inputClass j = c) (i : Fin (outerWidth n)) :
+      GenX.xin (paddedInput S T n) G j i = if i.val < n c then r * x j (G i) else 0 := by
+    have hs : S.source (S.mat j) = c := by
+      rw [← hc]
+      simp [Spec.inputClass, hf j (hj.trans_lt hk)]
+    -- The prefix's moments below j are those of the whole history.
+    have hβ : rowGate (S.freeze fun t => moments S n (natRows fun i (s : Fin j) => G i (Fin.castLE hj s)) t) T j =
+        rowGate (S.freeze β) T j := rowGate_freeze_congr S T fun t ht => by
+      rw [moments_natRows]
+      exact moments_congr S n _ _ t ht.le (ht.le.trans hj) fun _ => rfl
+    simp only [GenX.xin, dif_pos hj, paddedInput, hc, hs, r, x, inp, one_mul, hβ]
+  have hprod (i : Fin (outerWidth n)) :
+      GenX.xin (paddedInput S T n) G a i * GenX.xin (paddedInput S T n) G b i =
+        if i.val < n c then r ^ 2 * gramTest (S.freeze β) T k a b (G i) else 0 := by
+    rw [hx a ha rfl, hx b hb hbc]
+    by_cases hi : i.val < n c
+    · simp only [if_pos hi, gramTest]
+      ring
+    · simp only [if_neg hi, zero_mul]
+  calc
+    sampleGram S n T k E a b = (∑ i : Fin (outerWidth n),
+        if i.val < n c then r ^ 2 * gramTest (S.freeze β) T k a b (G i) else 0) / outerWidth n := by
+      change (∑ i, GenX.xin (paddedInput S T n) G a i * GenX.xin (paddedInput S T n) G b i) /
+        (outerWidth n : ℝ) = _
+      simp only [hprod]
+    -- Drop the zero padding and cancel its squared scale against the outer width.
+    _ = (r ^ 2 * ∑ i : Fin (n c), gramTest (S.freeze β) T k a b (G (rowIndex n c i))) / outerWidth n := by
+      simp only [sum_pad hwidth (fun i => r ^ 2 * gramTest (S.freeze β) T k a b (G i)), rowIndex, Finset.mul_sum]
+    _ = (∑ i : Fin (n c), gramTest (S.freeze β) T k a b (G (rowIndex n c i))) / n c := by
+      rw [hr, div_mul_comm, mul_div_cancel_right₀ _ hq]
+    -- On each retained row the resampled history is the sample factor applied to its innovations.
+    _ = _ := by
+      simp only [linearAverage, G, resampled_row S n hk.le E]
+      rfl
 
+omit [Nonempty C] in
+/-- Appending an instruction leaves the earlier Gram entries unchanged. -/
+theorem sampleGram_succ (n : C → ℕ) {k : ℕ} (E : Seeds n T) {a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) :
+    sampleGram S n T (k + 1) E a b = sampleGram S n T k E a b := by
+  -- Dropping the last innovation column recovers the same prefix of E.
+  have hx (c : ℕ) (hc : c ≤ k) :
+      GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T (k + 1) E) c =
+        GenX.xin (paddedInput S T n) (resampled S (fun _ => false) n T k E) c :=
+    StableDeg.xin_resGen_succ S.mat (fun _ => false) (X := paddedInput S T n) hc (prefixRows (n := n) (k + 1) E)
+  exact congrArg₂ (ip (n := outerWidth n)) (hx a ha) (hx b hb)
+
+omit [Nonempty C] in
 private theorem sampleFactor_succ_entry (n : C → ℕ) {k : ℕ} (E : Seeds n T) (a t : Fin (k + 1)) :
     sampleFactor S n T (k + 1) E a t = cholRec S.mat (sampleGram S n T k E) a t := by
-  -- Dropping the last innovation column recovers the same prefix of E.
-  have hx (b : ℕ) (hb : b ≤ k) :
-      GenX.xin (paddedInput S T n) (resampled S n T (k + 1) E) b =
-        GenX.xin (paddedInput S T n) (resampled S n T k E) b :=
-    StableDeg.xin_resGen_succ S.mat (fun _ => false) (X := paddedInput S T n)
-      hb (prefixRows (n := n) (k + 1) E)
   -- Row a reads only inner products of inputs through a, including the case a = k.
   have ha : (a : ℕ) ≤ k := Nat.le_of_lt_succ a.isLt
-  refine cholRec_congr S.mat (Γ := sampleGram S n T (k + 1) E) (Γ' := sampleGram S n T k E)
-    a (fun c d hc hd => ?_) t
-  exact congrArg₂ (ip (n := outerWidth n)) (hx c (hc.trans ha)) (hx d (hd.trans ha))
+  exact cholRec_congr S.mat a (fun c d hc hd => sampleGram_succ S n E (hc.trans ha) (hd.trans ha)) t
 
-/-- Assemble an appended coefficient row and the previous block in the finite sup norm. -/
-theorem factor_tracks_succ (P : PLProgram S T L p) {k : ℕ} (hk : k < T)
-    (hA : Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k))
-    (hrow : ∀ t : Fin (k + 1), Tracks T
-      (fun n E => cholRec S.mat (sampleGram S n T k E) k t)
-      (cholRec S.mat (refGram S T k) k t)) :
-    Tracks T (fun n E => sampleFactor S n T (k + 1) E) (refFactor S T (k + 1)) := by
-  classical
-  intro ε hε s
-  obtain ⟨K, hK⟩ := hA ε hε s
-  choose R hR using fun t : Fin (k + 1) => hrow t ε hε s
-  refine ⟨K + ∑ t, R t, fun n hn => ?_⟩
-  let old : Set (Seeds n T) := {E | ε ≤ ‖sampleFactor S n T k E - refFactor S T k‖}
-  let rowBad (t : Fin (k + 1)) : Set (Seeds n T) :=
-    {E | ε ≤ ‖cholRec S.mat (sampleGram S n T k E) k t - cholRec S.mat (refGram S T k) k t‖}
-  -- Outside these events the finite sup norm is small in every row and column.
-  have hsub : {E : Seeds n T | ε ≤ ‖sampleFactor S n T (k + 1) E - refFactor S T (k + 1)‖}
-      ⊆ old ∪ ⋃ t, rowBad t := by
-    intro E hE
-    -- Read membership in the deviation event as the norm inequality used below.
-    change ε ≤ ‖sampleFactor S n T (k + 1) E - refFactor S T (k + 1)‖ at hE
-    by_contra hgood
-    simp only [old, rowBad, Set.mem_union, Set.mem_iUnion, Set.mem_setOf_eq,
-      not_or, not_exists, not_le] at hgood
-    have hsmall : ‖sampleFactor S n T (k + 1) E - refFactor S T (k + 1)‖ < ε := by
-      refine (pi_norm_lt_iff hε).2 fun a => (pi_norm_lt_iff hε).2 fun t => ?_
-      change ‖sampleFactor S n T (k + 1) E a t - refFactor S T (k + 1) a t‖ < ε
-      rw [sampleFactor_succ_entry S n E a t]
-      refine Fin.lastCases ?_ (fun i => ?_) a
-      · -- The last reference row is the Cholesky row of the previous Gram matrix.
-        simpa only [refFactor, limStage, Fin.lastCases_last, Fin.val_last] using hgood.2 t
-      · by_cases ht : (t : ℕ) < k
-        · -- Restrict the old block's norm bound to this entry.
-          let D := sampleFactor S n T k E - refFactor S T k
-          have hi : ‖D i‖ ≤ ‖D‖ := norm_le_pi_norm D i
-          have hij : ‖D i ⟨t, ht⟩‖ < ε :=
-            (norm_le_pi_norm (D i) ⟨t, ht⟩).trans_lt (hi.trans_lt hgood.1)
-          simpa only [D, Pi.sub_apply, sampleFactor, refFactor, limStage, Fin.lastCases_castSucc,
-            Fin.coe_castSucc, dif_pos ht] using hij
-        · -- The extra column of every earlier row is zero in both factors.
-          have hit : (i : ℕ) < (t : ℕ) := i.isLt.trans_le (le_of_not_gt ht)
-          simpa only [refFactor, limStage, Fin.lastCases_castSucc, Fin.coe_castSucc, dif_neg ht,
-            cholRec_gt S.mat (sampleGram S n T k E) hit, sub_zero, norm_zero] using hε
-    exact (not_le.mpr hsmall) hE
-  -- The finite union adds the constants, with the same width factor in every term.
-  let μ := Limits.weightLaw (outerWidth n) T
-  let w : ℝ≥0∞ := ((minDim n : ℝ≥0∞)⁻¹) ^ s
-  calc
-    _ ≤ μ (old ∪ ⋃ t, rowBad t) := measure_mono hsub
-    _ ≤ μ old + ∑ t, μ (rowBad t) :=
-      (measure_union_le _ _).trans (add_le_add le_rfl (measure_iUnion_fintype_le μ rowBad))
-    _ ≤ (K : ℝ≥0∞) * w + ∑ t, (R t : ℝ≥0∞) * w :=
-      add_le_add (hK n hn) (Finset.sum_le_sum fun t _ => hR t n hn)
-    _ = ((K + ∑ t, R t : ℝ≥0) : ℝ≥0∞) * w := by
-      rw [ENNReal.coe_add, ENNReal.ofNNReal_finsetSum, add_mul, Finset.sum_mul]
+/-- Assemble an appended coefficient row and the previous block along any filter. -/
+theorem sampleFactor_succ_tendsto {ι : Type*} {l : Filter ι} {k : ℕ} (n : ι → C → ℕ)
+    (E : (z : ι) → Seeds (n z) T)
+    (hA : Tendsto (fun z => sampleFactor S (n z) T k (E z)) l (𝓝 (refFactor S T k)))
+    (hrow : ∀ t : Fin (k + 1), Tendsto (fun z => cholRec S.mat (sampleGram S (n z) T k (E z)) k t) l
+      (𝓝 (cholRec S.mat (refGram S T k) k t))) :
+    Tendsto (fun z => sampleFactor S (n z) T (k + 1) (E z)) l (𝓝 (refFactor S T (k + 1))) := by
+  refine tendsto_pi_nhds.2 fun a => tendsto_pi_nhds.2 fun t => ?_
+  simp only [sampleFactor_succ_entry S (n _) (E _) a t]
+  refine Fin.lastCases ?_ (fun i => ?_) a
+  · -- The last reference row is the Cholesky row of the previous Gram matrix.
+    simpa only [refFactor, limStage, Fin.lastCases_last, Fin.val_last] using hrow t
+  · by_cases ht : (t : ℕ) < k
+    · -- An earlier row agrees with an entry of the previous block.
+      simpa only [sampleFactor, refFactor, limStage, Fin.lastCases_castSucc, Fin.coe_castSucc, dif_pos ht]
+        using (tendsto_pi_nhds.1 (tendsto_pi_nhds.1 hA i) ⟨t, ht⟩)
+    · -- The extra column of every earlier row is zero in both factors.
+      have hit : (i : ℕ) < (t : ℕ) := i.isLt.trans_le (le_of_not_gt ht)
+      simpa only [refFactor, limStage, Fin.lastCases_castSucc, Fin.coe_castSucc, dif_neg ht,
+        fun z => cholRec_gt S.mat (sampleGram S (n z) T k (E z)) hit] using tendsto_const_nhds
 
-/-- P72 Lemma 5 applied to the finite forward recursion, with no rank-failure term. -/
-theorem factor_tracks (P : PLProgram S T L p) (hf : S.Forward T) :
-    ∀ k ≤ T, Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k) := by
+section Generic
+
+variable {ι : Type*} {l : Filter ι} (n : ι → C → ℕ) (E : (z : ι) → Seeds (n z) T)
+
+omit [Nonempty C] [DecidableEq C] in
+/-- A class average with converging linear row coefficients, along any filter with fixed PL averages. -/
+theorem linearAverage_tendsto_of
+    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
+      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
+    {k : ℕ} (hk : k ≤ T) (c : C) {f : (Fin k → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf)
+    {Λ : ι → Fin k → Fin k → ℝ} {A₀ : Fin k → Fin k → ℝ} (hΛ : Tendsto Λ l (𝓝 A₀)) :
+    Tendsto (fun z => linearAverage (n z) c f (Λ z) (E z)) l (𝓝 (∫ ξ, f (mv A₀ ξ) ∂stdPi k)) := by
+  obtain ⟨w, Lw, q, hw, hrow⟩ := linear_test_envelope A₀ hf
+  exact linearAverage_tendsto (Λ := Λ) c n E hrow hΛ (hfix k hk c w Lw q hw)
+    (hfix k hk c _ _ _ (PseudoLipschitz.comp_mv hf A₀))
+
+/-- The coefficient factors converge stage by stage along any filter with fixed PL averages, eventual
+positivity and exact zero pivots. -/
+theorem sampleFactor_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
+    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
+      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
+    (hpos : ∀ᶠ z in l, ∀ c, 0 < n z c)
+    (hzero : ∀ k ≤ T, ∀ u < k, cholRec S.mat (refGram S T k) u u = 0 →
+      ∀ᶠ z in l, cholRec S.mat (sampleGram S (n z) T k (E z)) u u = 0) :
+    ∀ k ≤ T, Tendsto (fun z => sampleFactor S (n z) T k (E z)) l (𝓝 (refFactor S T k)) := by
   intro k
   induction k with
-  | zero =>
-    intro _ ε hε s
-    refine ⟨0, fun n _ => ?_⟩
-    -- The factor difference has no entries at stage zero.
-    have hnorm (E : Seeds n T) : ‖sampleFactor S n T 0 E - refFactor S T 0‖ = 0 := by
-      have hdiff : sampleFactor S n T 0 E - refFactor S T 0 = (0 : Fin 0 → Fin 0 → ℝ) :=
-        Subsingleton.elim _ _
-      rw [hdiff, norm_zero]
-    -- A positive threshold makes the deviation event empty.
-    have hempty : {E : Seeds n T | ε ≤ ‖sampleFactor S n T 0 E - refFactor S T 0‖} = ∅ := by
-      refine Set.eq_empty_iff_forall_notMem.mpr fun E hE => ?_
-      change ε ≤ ‖sampleFactor S n T 0 E - refFactor S T 0‖ at hE
-      rw [hnorm E] at hE
-      exact (not_le.mpr hε) hE
-    calc
-      Limits.weightLaw (outerWidth n) T {E | ε ≤ ‖sampleFactor S n T 0 E - refFactor S T 0‖} = 0 := by
-        rw [hempty, measure_empty]
-      _ ≤ (↑(0 : ℝ≥0) : ℝ≥0∞) * ((minDim n : ℝ≥0∞)⁻¹) ^ s := zero_le
+  | zero => exact fun _ => tendsto_const_nhds.congr fun _ => Subsingleton.elim _ _
   | succ k ih =>
     intro hk
-    have hlt : k < T := Nat.lt_of_succ_le hk
+    have hlt : k < T := hk
     have hA := ih hlt.le
-    apply factor_tracks_succ S P hlt hA
-    intro t
-    apply chol_tracks S.mat k (fun n E => sampleGram S n T k E) (refGram S T k)
-    · exact fun a ha b hb hm => gram_tracks S P hf hlt hA ha hb hm
-    · exact fun u hu _ hz n hn => ae_sample_zero_pivot S P hf hu hlt.le hz n hn
+    refine sampleFactor_succ_tendsto S n E hA fun t => ?_
+    refine cholRec_tendsto S.mat k (fun z => sampleGram S (n z) T k (E z)) (refGram S T k)
+      (fun a ha b hb hm => ?_) (fun u hu _ h0 => hzero k hlt.le u hu h0) t
+    -- Each Gram entry is a class average along the converging factors.
+    obtain ⟨Lf, pf, hpl⟩ := gramTest_pl S P k a b
+    refine (linearAverage_tendsto_of n E hfix hlt.le (S.inputClass a) hpl hA).congr' ?_
+    filter_upwards [hpos] with z hz
+    rw [sampleGram_eq_linearAverage S hf hlt ha hb hm (n z) hz, gramTest_freeze S P.momentFree]
+
+end Generic
+
+/-- The finite forward recursion tracks its reference factors, with no rank-failure term. -/
+theorem factor_tracks (P : PLProgram S T L p) (hf : S.Forward T) :
+    ∀ k ≤ T, Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k) := by
+  refine fun k hk => tracks_of_tendsto fun s l hl => sampleFactor_tendsto_of S (ι := Σ n : C → ℕ, Seeds n T)
+    (fun z => z.1) (fun z => z.2) P hf (fun k hk c g L p hg => (fixed_class_average_tracks hk c g hg).tendsto hl)
+    ((hl _).2 ⟨0, fun n hn => ?_⟩) (fun k hk u hu h0 => (hl _).2 ⟨0, fun n hn => ?_⟩) k hk
+  · exact (measure_mono_null (fun E hE => (hE hn).elim) measure_empty).le.trans zero_le
+  -- The exact zero-pivot event has full measure at every positive profile.
+  · simpa only [ENNReal.coe_zero, zero_mul] using (ae_iff.mp (ae_sample_zero_pivot S P hf hu hk h0 n hn)).le
 
 theorem classTest_pl (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
     Limits.PseudoLipschitz (classTest S c ψ) |Lψ| pψ := by
@@ -198,30 +205,14 @@ theorem classTest_pl (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.Pseudo
   gcongr
   exacts [hm u, hm v, hm _]
 
-private theorem measurable_cropped_resampled (P : PLProgram S T L p) (n : C → ℕ) :
-    Measurable (fun E : Seeds n T => cropHistory S n (resampled S n T T E)) := by
-  have hX : GenX.Meas (paddedInput S T n) := by
-    intro q k
-    -- The row gate is continuous before the horizon and zero afterwards.
-    have hgate : Measurable (rowGate S T k) := by
-      change Measurable (fun u : Fin k → ℝ => if k < T then S.rowInput u k else 0)
-      by_cases hk : k < T
-      · simpa only [if_pos hk] using (S.rowInput_pseudoLipschitz P hk k).continuous.measurable
-      · simpa only [if_neg hk] using
-          (measurable_const : Measurable (fun _ : Fin k → ℝ => (0 : ℝ)))
-    refine measurable_pi_iff.mpr fun i => ?_
-    -- The coordinate determines whether the input is scaled or padded with zero.
-    by_cases hi : i.val < n (S.inputClass k)
-    · simp only [paddedInput, ite_eq_left hi]
-      exact (hgate.comp (measurable_pi_apply i)).const_mul _
-    · simp only [paddedInput, ite_eq_right hi]
-      exact measurable_const
+theorem measurable_cropped_resampled {n : C → ℕ} (hX : GenX.Meas (paddedInput S T n)) (tr : ℕ → Bool) :
+    Measurable (fun E : Seeds n T => cropHistory S n (resampled S tr n T T E)) := by
   -- Restrict the innovations to the prefix expected by the resampling map.
   have hpref : Measurable (prefixRows (T := T) (n := n) T) :=
     measurable_pi_iff.mpr fun i => measurable_pi_iff.mpr fun t =>
       (continuous_eg (k := T) t).measurable.comp (measurable_pi_apply i)
-  have hres : Measurable (resampled S n T T) :=
-    (GenX.measurable_resGen S.mat (fun _ => false) (paddedInput S T n) hX T).comp hpref
+  have hres : Measurable (resampled S tr n T T) :=
+    (GenX.measurable_resGen S.mat tr (paddedInput S T n) hX T).comp hpref
   refine measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i => ?_
   -- On an active output row the width bound supplies the index for the projection.
   by_cases hi : i < n (S.outputClass t)
@@ -231,48 +222,65 @@ private theorem measurable_cropped_resampled (P : PLProgram S T L p) (n : C → 
   · simp only [cropHistory, dite_eq_right hi]
     exact measurable_const
 
+omit [Nonempty C] in
+/-- On each class row, cropping keeps exactly the coordinates selected by the test. -/
+theorem empiricalAverage_crop_resampled (n : C → ℕ) {k : ℕ} (hk : k ≤ T) (E : Seeds n T) (c : C)
+    (ψ : (Fin k → ℝ) → ℝ) :
+    empiricalAverage S n (cropHistory S n (resampled S (fun _ => false) n T k E)) c ψ =
+      linearAverage n c (classTest S c ψ) (sampleFactor S n T k E) E := by
+  unfold empiricalAverage linearAverage
+  apply congrArg (fun x : ℝ => x / n c)
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [← resampled_row S n hk E (rowIndex n c i)]
+  unfold classTest
+  apply congrArg ψ
+  funext t
+  by_cases ht : S.outputClass t = c
+  · have hi : (i : ℕ) < n (S.outputClass t) := by simpa only [ht] using i.isLt
+    -- Both embeddings select the same natural coordinate in the padded array.
+    have hrow : rowIndex n (S.outputClass t) ⟨i, hi⟩ = rowIndex n c i := Fin.ext rfl
+    simpa only [history, if_pos ht, cropHistory, dif_pos hi] using
+      congrArg (fun j : Fin (outerWidth n) => resampled S (fun _ => false) n T k E j t) hrow
+  · simp only [history, if_neg ht]
+
+omit [Fintype C] [Nonempty C] in
+/-- The class average of a Borel test is measurable in the history. -/
+theorem measurable_empiricalAverage_history (n : C → ℕ) (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : Measurable ψ) :
+    Measurable fun H : Fin T → ℕ → ℝ => empiricalAverage S n H c ψ := by
+  unfold empiricalAverage
+  refine (Finset.measurable_sum _ fun i _ => hψ.comp (measurable_pi_iff.2 fun t => ?_)).div_const _
+  unfold history
+  split_ifs
+  · exact (measurable_pi_apply (i : ℕ)).comp (measurable_pi_apply t)
+  · exact measurable_const
+
+omit [Fintype C] [Nonempty C] in
+/-- The class average is continuous in the history because its mask is fixed. -/
+theorem continuous_empiricalAverage_history (n : C → ℕ) (c : C) {ψ : (Fin T → ℝ) → ℝ} (hψ : Continuous ψ) :
+    Continuous fun H : Fin T → ℕ → ℝ => empiricalAverage S n H c ψ := by
+  unfold empiricalAverage
+  refine (continuous_finsetSum _ fun i _ => hψ.comp (continuous_pi fun t => ?_)).div_const _
+  unfold history
+  split_ifs
+  · exact (continuous_apply (i : ℕ)).comp (continuous_apply t)
+  · exact continuous_const
+
 /-- P72 (21)–(22) give the deviation event of the executed row test at every profile. -/
-theorem executed_deviation_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
-    (ψ : (Fin T → ℝ) → ℝ) (hψ : Continuous ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
+theorem executed_deviation_eq (P : MeasProgram S T) (hf : S.Forward T) (c : C)
+    (ψ : (Fin T → ℝ) → ℝ) (hψ : Measurable ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
     law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ - a|} =
       Limits.weightLaw (outerWidth n) T {E |
         ε ≤ ‖linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E - a‖} := by
   let B : Set (Fin T → ℕ → ℝ) := {H | ε ≤ |empiricalAverage S n H c ψ - a|}
-  -- The class average is continuous in the history because its mask is fixed.
-  have hB : MeasurableSet B := by
-    have havg : Continuous (fun H : Fin T → ℕ → ℝ => empiricalAverage S n H c ψ) := by
-      unfold empiricalAverage
-      refine (continuous_finsetSum _ fun i _ => hψ.comp (continuous_pi fun t => ?_)).div_const _
-      unfold history
-      split_ifs
-      · exact (continuous_apply (i : ℕ)).comp (continuous_apply t)
-      · exact continuous_const
-    exact measurableSet_le measurable_const (havg.measurable.sub_const a).abs
-  have hexec : Measurable (fun W => execute S n W T) :=
-    measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i =>
-      (continuous_execute S n P.momentFree (fun k hk => (P.pl k hk).continuous) T le_rfl t i).measurable
-  -- On each class row, cropping keeps exactly the coordinates selected by the test.
-  have havg (E : Seeds n T) : empiricalAverage S n (cropHistory S n (resampled S n T T E)) c ψ =
-      linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E := by
-    unfold empiricalAverage linearAverage
-    apply congrArg (fun x : ℝ => x / n c)
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [← resampled_row S n le_rfl E (rowIndex n c i)]
-    unfold classTest
-    apply congrArg ψ
-    funext t
-    by_cases ht : S.outputClass t = c
-    · have hi : (i : ℕ) < n (S.outputClass t) := by simpa only [ht] using i.isLt
-      -- Both embeddings select the same natural coordinate in the padded array.
-      have hrow : rowIndex n (S.outputClass t) ⟨i, hi⟩ = rowIndex n c i := Fin.ext rfl
-      simpa only [history, if_pos ht, cropHistory, dif_pos hi] using
-        congrArg (fun j : Fin (outerWidth n) => resampled S n T T E j t) hrow
-    · simp only [history, if_neg ht]
+  have hB : MeasurableSet B := measurableSet_le measurable_const
+    ((measurable_empiricalAverage_history S n c hψ).sub_const a).abs
   -- Evaluate the common history law on the deviation set and identify its seed preimage.
   change law S n ((fun W => execute S n W T) ⁻¹' B) = _
-  rw [← Measure.map_apply hexec hB, resampled_law S P hf le_rfl n hn,
-    Measure.map_apply (measurable_cropped_resampled S P n) hB]
-  simp only [B, Set.preimage_ofPred_eq, havg, Real.norm_eq_abs]
+  have hX := P.measurable_paddedInput n
+  rw [← Measure.map_apply (measurable_execute S hX hn le_rfl) hB,
+    resampled_law S hX (tr := fun _ => false) (fun k hk => (hf k hk).symm) le_rfl hn,
+    Measure.map_apply (measurable_cropped_resampled S hX _) hB]
+  simp only [B, Set.preimage_ofPred_eq, empiricalAverage_crop_resampled S n le_rfl, Real.norm_eq_abs]
 
 /-- P72 (26) for the executed test against the triangular Gaussian reference. -/
 theorem executed_reference_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
@@ -289,7 +297,7 @@ theorem executed_reference_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : 
     law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ - referenceMean S c ψ|} =
         Limits.weightLaw (outerWidth n) T {E |
           ε ≤ ‖linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E - referenceMean S c ψ‖} :=
-      executed_deviation_eq S P hf c ψ hψ.continuous n hn ε (referenceMean S c ψ)
+      executed_deviation_eq S P.toMeas hf c ψ hψ.continuous.measurable n hn ε (referenceMean S c ψ)
     _ ≤ (K : ℝ≥0∞) * ((minDim n : ℝ≥0∞)⁻¹) ^ s := hK n hn
 
 /-- Identify the unit-ratio limit on the diagonal sequence of widths. -/
@@ -341,6 +349,13 @@ theorem stage_eq_one (hf : S.Forward T) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
       · simp only [if_neg hij]
     · rw [hcoef]
 
+/-- A forward program's limit does not depend on the ratios, whatever its nonlinearities. -/
+theorem realLimit_eq_one (hf : S.Forward T) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (c : C) (ψ : (Fin T → ℝ) → ℝ) :
+    S.realLimit ρ c ψ = S.realLimit (fun _ => 1) c ψ := by
+  -- Expose the stage in both the integrand and the Gaussian covariance.
+  unfold Spec.realLimit Spec.realRow
+  rw [stage_eq_one S hf ρ hρ]
+
 end Forward
 
 /-- P72 Theorem 1(2), the forward Gaussian reference at every ratio (TP1 [L:3774], [L:3806]). -/
@@ -348,13 +363,9 @@ theorem forward_realLimit_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) :
     S.realLimit ρ c ψ = Forward.referenceMean S c ψ := by
-  calc
-    _ = S.realLimit (fun _ => 1) c ψ := by
-      -- Expose the stage in both the integrand and the Gaussian covariance.
-      unfold Spec.realLimit Spec.realRow
-      rw [Forward.stage_eq_one S hf ρ hρ]
-    _ = _ := Forward.unit_realLimit_eq_of_profile_rate S P c ψ hψ _ (fun ε hε =>
-      Forward.executed_reference_rate S P hf c ψ hψ ε hε 1)
+  rw [Forward.realLimit_eq_one S hf hρ]
+  exact Forward.unit_realLimit_eq_of_profile_rate S P c ψ hψ _ (fun ε hε =>
+    Forward.executed_reference_rate S P hf c ψ hψ ε hε 1)
 
 /-- P72 Theorem 1(2), the PL rate for TP1 `thm:netsorMasterTheoremVarDim` [L:3771], [L:3774]. -/
 theorem vardim_forward_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)

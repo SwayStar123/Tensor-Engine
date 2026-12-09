@@ -77,6 +77,11 @@ theorem sum_abs_append_sub {a : ℕ} (μ μ' u u' : Fin a → ℝ) :
 
 variable {S}
 
+/-- A feedback program over a horizon T has the same assumptions over every shorter horizon. -/
+theorem FeedbackPLProgram.mono {T T' : ℕ} {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p) (h : T' ≤ T) :
+    FeedbackPLProgram S T' L p :=
+  ⟨P.L_nonneg, fun k hk => P.input_pl k (hk.trans_le h), fun b hb => P.moment_pl b (hb.trans_le h)⟩
+
 /-- Joint pseudo-Lipschitz maps are jointly continuous. -/
 theorem FeedbackPLProgram.continuous_input {T : ℕ} {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p) {k : ℕ}
     (hk : k < T) : Continuous fun x : (Fin k → ℝ) × (Fin k → ℝ) => S.σ k * S.φ k x.1 x.2 :=

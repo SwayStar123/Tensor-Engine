@@ -12,6 +12,38 @@ open VardimReal
 
 variable {C : Type} [DecidableEq C]
 
+/-- A spec's execution as a profile run. -/
+def specRun (S : Spec C) (N : C → ℕ) : ProfileRun S N where
+  input := fun _ G => input S N G
+  col := fun W k i => outVec S N W k i
+
+/-- P71 (4.4): the `K`-clipped execution on the same seed, every moment recomputed with both reads clipped. -/
+def clipRun (S : Spec C) (N : C → ℕ) (K : ℝ) : ProfileRun S N where
+  input := fun _ G => input (S.clipped K) N G
+  col := fun W k i => outVec (S.clipped K) N W k i
+
+section Executes
+
+variable {S : Spec C} {T : ℕ} {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p) (N : C → ℕ)
+include P
+
+/-- Source-normalised matrix multiplication of the native prefix gives the observed column. -/
+theorem specRun_executes : (specRun S N).Executes T := by
+  refine ⟨fun W k _ i => ?_, fun k hk i => (continuous_outVec_of N (fun _ hj => P.continuous_input hj)
+    (fun _ hb => P.continuous_moment hb) hk i).measurable⟩
+  have hh : (specRun S N).paddedHistory W k = execute S N W k := funext fun j => (execute_eq_outVec S W j).symm
+  exact congrArg (fun G => applyOp S N W k (input S N G) i) hh.symm
+
+theorem clipRun_executes {K : ℝ} (hK : 0 ≤ K) : (clipRun S N K).Executes T := by
+  have hc := P.clipped hK
+  refine ⟨fun W k _ i => ?_, fun k hk i => (continuous_outVec_of (S := S.clipped K) N
+    (fun _ hj => hc.continuous_input hj) (fun _ hj => hc.continuous_moment hj) hk i).measurable⟩
+  have hh : (clipRun S N K).paddedHistory W k = execute (S.clipped K) N W k :=
+    funext fun j => (execute_eq_outVec (S.clipped K) W j).symm
+  exact congrArg (fun G => applyOp (S.clipped K) N W k (input (S.clipped K) N G) i) hh.symm
+
+end Executes
+
 /-- A member of the family sharing the constants of P71 (2.1) and the balance box. -/
 structure FeedbackCase (C : Type) (T J p : ℕ) (L B R : ℝ) where
   spec : Spec C
@@ -27,25 +59,6 @@ namespace FeedbackCase
 variable {T J p : ℕ} {L B R : ℝ}
 
 local notation "Case" => FeedbackCase C T J p L B R
-
-/-- P71 uses the actual feedback execution under the rectangular matrix law. -/
-def run (z : Case) : ProfileRun z.spec z.width where
-  input := fun _ G => input z.spec z.width G
-  col := fun W k i => outVec z.spec z.width W k i
-
-/-- P71 (4.4) recomputes every moment with both scalar and row reads clipped. -/
-def clippedRun (z : Case) (K : ℝ) : ProfileRun z.spec z.width where
-  input := fun _ G => input (z.spec.clipped K) z.width G
-  col := fun W k i => outVec (z.spec.clipped K) z.width W k i
-
-/-- Source-normalised matrix multiplication of the native prefix gives the observed column. -/
-theorem run_executes (z : Case) : z.run.Executes T := by
-  refine ⟨?_, fun k hk i => (continuous_outVec_of z.width (fun _ hj => z.regular.continuous_input hj)
-    (fun _ hb => z.regular.continuous_moment hb) hk i).measurable⟩
-  intro W k _ i
-  have hh : z.run.paddedHistory W k = execute z.spec z.width W k :=
-    funext fun j => (execute_eq_outVec z.spec W j).symm
-  exact congrArg (fun G => applyOp z.spec z.width W k (z.run.input k G) i) hh.symm
 
 /-- Use the radius bound `1 + 2K ≤ 3K` at each iteration of the scalar recurrence. -/
 private theorem clipped_slope_pow_le (hL : 0 ≤ L) {K : ℝ} (hK : 1 ≤ K) (q : ℕ) :
@@ -125,7 +138,7 @@ private theorem clipped_moment_lip_prefix (z : Case) {K : ℝ} (hK : 1 ≤ K) {k
 
 /-- P71 (4.1), (4.4)–(4.6) give bounded Lipschitz inputs after folding the scalar recursion. -/
 theorem clipped_boundedLip :
-    ∃ (Λ : ℝ) (d : ℕ), ∀ (z : Case) (K : ℝ), 1 ≤ K → (z.clippedRun K).BoundedLip T (Λ * K ^ d) := by
+    ∃ (Λ : ℝ) (d : ℕ), ∀ (z : Case) (K : ℝ), 1 ≤ K → (clipRun z.spec z.width K).BoundedLip T (Λ * K ^ d) := by
   let U : ℝ := 1 + |L| * 3 ^ p
   let amp : ℝ := (|B| + |L|) * 2 ^ (p + 1)
   let lip : ℝ := (Real.sqrt R * (T : ℝ) + 1) * U ^ (T + 1)
@@ -148,20 +161,13 @@ theorem clipped_boundedLip :
   have hbound (A : ℝ) (a : ℕ) (hA : A ≤ Λ) (ha : a ≤ d) : A * K ^ a ≤ Λ * K ^ d :=
     mul_le_mul hA (pow_le_pow_right₀ hK ha) (pow_nonneg hK0 _) hΛ
   have hnonneg := mul_nonneg hΛ (pow_nonneg hK0 d)
-  refine ⟨⟨?_, ?_⟩, hnonneg, hnonneg, ?_, ?_, ?_⟩
-  · intro W k _ i
-    have hh : (z.clippedRun K).paddedHistory W k = execute S z.width W k :=
-      funext fun j => (execute_eq_outVec S W j).symm
-    exact congrArg (fun G => applyOp S z.width W k (input S z.width G) i) hh.symm
-  · intro k hk i
-    exact (continuous_outVec_of (S := S) z.width (fun _ hj => hc.continuous_input hj)
-      (fun _ hj => hc.continuous_moment hj) hk i).measurable
+  refine ⟨clipRun_executes z.regular z.width hK0, hnonneg, hnonneg, ?_, ?_, ?_⟩
   · intro k hk G i
     -- Both kinds of reads lie in the same sup-norm ball after clipping.
     let x := Fin.append (fun a : Fin k => moments S z.width G a) (history S (S.inputClass k) G i)
     let y : Fin (k + k) → ℝ := fun a => Limits.clip K (x a)
     have hy : ‖y‖ ≤ K := Limits.norm_clip_le hK0 x
-    have hg : |(z.clippedRun K).input k G i| ≤
+    have hg : |(clipRun z.spec z.width K).input k G i| ≤
         (|z.spec.σ k * z.spec.φ k 0 0| + |L|) * (1 + ‖y‖) ^ (p + 1) := by
       -- The two halves of the clipped joint vector are the evaluator's scalar and history reads.
       change |z.spec.σ k * z.spec.φ k (fun b => Limits.clip K (moments S z.width G b))
@@ -205,7 +211,7 @@ theorem clipped_boundedLip :
       _ = Real.sqrt R * (Real.sqrt z.floor * m) := mul_assoc _ _ _
       _ ≤ _ := mul_le_mul_of_nonneg_left hsum (Real.sqrt_nonneg _)
     have hrows : (∑ a, w a) ≤ V := sum_le_sum fun a _ => norm_history_sub_le S (N := z.width) c G G' a
-    have hrow : rowNorm z.width c ((z.clippedRun K).input k G - (z.clippedRun K).input k G') ≤
+    have hrow : rowNorm z.width c ((clipRun z.spec z.width K).input k G - (clipRun z.spec z.width K).input k G') ≤
         D * (Real.sqrt (z.width c) * m) + D * ∑ a, w a :=
       norm_rowMap_sub_le (f := fun m x => S.σ k * S.φ k m x) hD hD (hc.input_lip k hk)
         (μ G) (μ G') (u G) (u G')
