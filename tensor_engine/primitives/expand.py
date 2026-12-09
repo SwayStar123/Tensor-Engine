@@ -26,6 +26,7 @@ from .dependence import Gather
 class Expand(BaseValue, Gather, Primitive):
     first_step_requires_lost = True
     kind = "expand"
+    reads_moments = True
     assumes = ()
     sums_operands = False
     unit_constant = False
@@ -192,7 +193,8 @@ class Expand(BaseValue, Gather, Primitive):
 
     def first_step(self, op, xs, y, sc):
         from .. import lost
-        from ..step_constants import StepRule, fixed_values, scaled, summed_gradient, varies
+        from ..step_constants import (GaussianProduct, StepRule, fixed_values, gaussian_factors, scaled,
+                                      summed_gradient, varies)
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
         sources = op.attrs["sources"]
         axes = tuple(j for j, (d, i) in enumerate(zip(op.output.dims, sources))
@@ -269,7 +271,10 @@ class Expand(BaseValue, Gather, Primitive):
             return (summed_gradient(sc, op.inputs[0], out, axes, axis_map),)
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
+        # copies along fixed axes keep each entry's law and the growing dims' independence (`GaussianProduct`)
+        factors = gaussian_factors(xs[0]) if not copied and along is not None else None
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
+                        row=None if factors is None else GaussianProduct(factors),
                         fixed_directions=projects,
                         gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
                         value=values[entries[:, 0]] if values is not None else None,

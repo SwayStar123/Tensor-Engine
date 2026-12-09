@@ -275,11 +275,11 @@ def _norm_limit(groups: int):
                         (1, 1, 8), virtual=2)
 
 
-def _first_step(kind: str = "rms", groups: int = 1, gaussian: bool = False):
-    """`Norm.first_step` on fixed-statistic rows, or on Gaussian rows over a fixed pair (``gaussian``)."""
-    _, op = _normed(kind, groups, fixed=gaussian)
-    x = Stat(1.0, row=GAUSSIAN_ROWS if gaussian else frozenset(op.inputs[0].dims))
-    sc = StepContext(context(size=lambda d: 2 if gaussian else 4), 2, 4, frozenset())
+def _first_step(kind: str = "rms", groups: int = 1):
+    """`Norm.first_step` on fixed-statistic rows."""
+    _, op = _normed(kind, groups)
+    x = Stat(1.0, row=frozenset(op.inputs[0].dims))
+    sc = StepContext(context(size=lambda d: 4), 2, 4, frozenset())
     return primitives.of(op).first_step(op, [x], None, sc)
 
 
@@ -287,9 +287,11 @@ def _stat(**fields):
     return Stat(1.0, **fields)
 
 
-def _concentrates(fixed: bool = False, fields=None):
+def _concentrates(fixed: bool = False, fields=None, clamp: bool = False):
+    """``Norm._concentrates`` at E m = 1, floor 0 (a ``clamp`` at 1)."""
     _, op = _normed(fixed=fixed)
-    return primitives.of(op)._concentrates(op, _stat(**fields or {}), frozenset(op.inputs[0].dims), 0.0, 1.0, 4, "rms")
+    return primitives.of(op)._concentrates(op, _stat(**fields or {}), frozenset(op.inputs[0].dims), float(clamp), 1.0,
+                                           4, "rms", clamp)
 
 
 def _grouped_first_step(case: str):
@@ -326,12 +328,13 @@ NORM = {
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
-    "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [
-        ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError))
+    "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [("rms", 3)], FirstStepRefused)
     + guards(_grouped_first_step, ("clean",), [("zero",), ("zero_group",), ("gaussian",)], UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
-        (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
-        (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError)),
+        (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {}),
+        (False, {}, True)],
+        (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError,
+         UnsupportedFirstStepError)),
     "tensor_engine.primitives.norm:Norm._profile_floor": guards(_profile_floor, (1,), [(3,)],
                                                                 UnsupportedFirstStepError),
 }

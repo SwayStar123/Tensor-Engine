@@ -187,6 +187,7 @@ class AddedParameter(Primitive):
 
 class Bias(AddedParameter):
     kind = "bias"
+    reads_moments = True
     assumes = ()
     sums_operands = False
     unit_constant = False

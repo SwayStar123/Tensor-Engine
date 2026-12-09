@@ -24,7 +24,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 from tests.cached import cache
-from tests.step_constants_cases import hashed_seeds
+from tests.step_constants_cases import hashed_seeds, refused
 from tests.test_feature_softmax import JOINT
 
 SEED_BLOCK = 17                     # `hashed_seeds` block of this file
@@ -144,10 +144,9 @@ CASES = tuple(CONCENTRATES)
 # sigmoid's) keeps its removed directions opaque, and ln_m reads them through the sigmoid (master read them as
 # isotropic: alpha 0.163 against an executed 0 in `test_a_later_read_of_a_norm_s_underived_directions_refuses_even_
 # behind_a_map`); behind a final norm the gated statistic refuses first
-LOST = {("sigmoid_layer", False): r"ln_m: a gradient whose lost directions or row moments for the normalisation are "
-                                  r"not derived \(LayerNorm centres rows with nonzero or underived means\)",
-        ("sigmoid_layer", True): GATED}
-GATE_CASES = tuple(case for case in CASES if (case, False) not in LOST)
+LOST = {"sigmoid_layer": r"op kind 'act'.*: lost directions are not derived "
+                         r"\(LayerNorm centres rows with nonzero or underived means\)"}
+GATE_CASES = tuple(case for case in CASES if case not in LOST)
 
 
 @cache
@@ -204,10 +203,16 @@ def test_the_weights_gate_exactly_where_the_executed_statistic_does_not_concentr
     assert verdict(case) is not CONCENTRATES[case]
 
 
-@pytest.mark.parametrize(("case", "final_norm"), sorted(LOST))
-def test_a_read_of_a_layer_norm_s_opaque_directions_refuses_before_the_gate(case, final_norm):
-    with pytest.raises(UnsupportedFirstStepError, match=LOST[case, final_norm]):
-        step_constants(model(case, 1.0, final_norm), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
+@pytest.mark.parametrize("case", sorted(LOST))
+def test_a_layer_norm_s_opaque_directions_refuse_every_parameter_behind_them(case):
+    constants = step_constants(model(case, 1.0, final_norm=False), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
+    assert refused(constants, LOST[case]) == {"embed", "up", "down"} == {key[0] for key in constants.refused}
+
+
+@pytest.mark.parametrize("case", sorted(LOST))
+def test_behind_a_final_norm_the_gate_refuses_first(case):
+    with pytest.raises(UnsupportedFirstStepError, match=GATED):
+        step_constants(model(case, 1.0, final_norm=True), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
 
 
 @pytest.mark.parametrize("case", GATE_CASES)

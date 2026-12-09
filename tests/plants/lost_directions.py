@@ -78,8 +78,10 @@ def _norm(case):
     groups = graph.dim("groups", width=1) if case == "growing_groups" else graph.dim("groups")
     d = graph.dim("d", width=1)
     y = graph.norm(graph.input("x", (groups, d), encoding="dense"), "n", gain=False, eps=0.0, over=(d,))
-    sc = _local({groups: 2, d: 8}, graph)
+    sc = _local({groups: 2, d: 2 if case == "unbounded" else 8}, graph)
     x, g = NORMAL, _normalised(key=("upstream", 0))
+    if case == "unbounded":     # chi^2 over 2 Gaussian entries without eps: E 1/m infinite
+        x, g = dataclasses.replace(NORMAL, row=GAUSSIAN_ROWS), NORMAL
     if case == "flat":
         g = dataclasses.replace(g, lost=dataclasses.replace(g.lost, flat=True))
     elif case == "stored":
@@ -160,14 +162,15 @@ def _summands(shared):
 
 
 def _sweep(heads):
-    """A sum over ``heads`` fixed rows read by a per-row norm (`_compose`'s sweep): past `lost.supported` rows the
-    norm's probe covariance is underived, so the add's summands have no derived lost directions."""
+    """A sum over ``heads`` fixed rows read by a per-row norm (`_compose`'s backward through an op): past
+    `lost.supported` rows the norm's probe covariance is underived, so the add's summands have no derived lost
+    directions, refusing the embeddings (`StepConstants._selected`)."""
     from tests.step_constants_cases import predict
     graph = Graph()
     vocab, d, h = graph.dim("vocab"), graph.dim("d", width=1), graph.dim("h", base_size=heads)
     parts = (graph.linear(graph.input(f"tokens{i}", vocab), (h, d), f"embed{i}") for i in range(2))
     graph.loss(graph.linear(graph.norm(graph.add(*parts, "sum"), "ln", over=(d,)), vocab, "head"), CROSS_ENTROPY)
-    return predict(graph, ADAM, {"vocab": 16, "d": 32, "h": heads}, {"width": 1.0}, 2, 4)
+    return predict(graph, ADAM, {"vocab": 16, "d": 32, "h": heads}, {"width": 1.0}, 2, 4)._selected(None)
 
 
 def _opaque_sweep(kind):
@@ -180,7 +183,7 @@ def _opaque_sweep(kind):
              for i in range(2))
     graph.loss(graph.linear(graph.norm(graph.add(*parts, "sum"), "ln", kind=kind, gain=False), vocab, "head"),
                CROSS_ENTROPY)
-    return predict(graph, ADAM, {"vocab": 16, "d": 32}, {"width": 1.0}, 2, 4)
+    return predict(graph, ADAM, {"vocab": 16, "d": 32}, {"width": 1.0}, 2, 4)._selected(None)
 
 
 def _fixed_lost(mismatched):
@@ -240,7 +243,7 @@ PLANTS = {
     "tensor_engine.primitives.norm:Norm._lost_shares": guards(_lost_shares, (Lost(),), [(None,)],
                                                                raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm.first_step.<locals>.backward": guards(_norm, ("clean",), [
-        ("flat",), ("growing_groups",), ("stored",), ("row_scale",)], raises=UnsupportedFirstStepError),
+        ("flat",), ("growing_groups",), ("stored",), ("row_scale",), ("unbounded",)], raises=UnsupportedFirstStepError),
     "tensor_engine.step_constants:_loss_hit_l1": guards(_loss_hits, (0.5,), [
         (2.0,), (0.5, (math.nan, 0.0, {}))], raises=FirstStepRefused),
     "tensor_engine.step_constants:broadcast_gain_probe": guards(
@@ -248,7 +251,8 @@ PLANTS = {
         raises=UnsupportedFirstStepError),
     "tensor_engine.step_constants:summand_gradients": guards(_summands, (False,), [(True,)],
                                                               raises=UnsupportedFirstStepError),
-    "tensor_engine.step_constants:_compose.<locals>.sweep": guards(_sweep, (4,), [(65,)],
-                                                                    raises=UnsupportedFirstStepError)
-    + guards(_opaque_sweep, ("rms",), [("layer",)], raises=UnsupportedFirstStepError),
+    "tensor_engine.step_constants:_compose.<locals>.through": guards(_sweep, (4,), [(65,)],
+                                                                      raises=UnsupportedFirstStepError),
+    "tensor_engine.step_constants:_compose.<locals>.total": guards(_opaque_sweep, ("rms",), [("layer",)],
+                                                                    raises=UnsupportedFirstStepError),
 }

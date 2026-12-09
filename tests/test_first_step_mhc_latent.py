@@ -556,7 +556,7 @@ def test_latent_partial_zero_requires_every_live_gain_to_be_unresolved():
         return _Entry(op, law, SGD.transform, DEFAULT_BETAS, 1.0, False, 1.0, False, 1.0, 1.0, False)
 
     large, residue = entry(1.0), entry(PREDICTED_ZERO / 2, Along(0.0, np.diag([0.0, 2.0])))
-    draws = [SimpleNamespace(entries=entries, sc=sc)
+    draws = [SimpleNamespace(entries=entries, sc=sc, refused={})
              for entries in ({live: large}, {live: large, partial: residue})]
     entries = latent_module._entries(draws)
     assert entries[live] == [large, large]
@@ -565,7 +565,7 @@ def test_latent_partial_zero_requires_every_live_gain_to_be_unresolved():
         step_constants_module._law_entries(e.op, e.law, e.transform.entrywise)
         assert e.step(partial, e.law, sc).gain == e.law.nonzero() == 0.0
     assert LATENT_ROUNDING in sc.stated
-    draws.append(SimpleNamespace(entries={live: large, partial: entry(2 * PREDICTED_ZERO)}, sc=sc))
+    draws.append(SimpleNamespace(entries={live: large, partial: entry(2 * PREDICTED_ZERO)}, sc=sc, refused={}))
     refusal = "^partial: a gradient that vanishes at some of the latent's draws only$"
     with pytest.raises(FirstStepRefused, match=refusal):
         latent_module._entries(draws)
@@ -720,6 +720,31 @@ def test_loss_hits_for_nearly_unit_mean_mix_neighbouring_integer_counts():
     law = GradientLaw(2, dense_columns(1, n, x), 1.0, Stat(1.0, kurt=1.0), n, x=x, loss_hits=(2, None))
     # Two fair target hits give E|H - 1| = 1/2; three give E|H - 3/2| = 3/4 before normalising by the signal RMS.
     assert law.grad_l1() / law.numel == pytest.approx((1 / 2 + 3 / 4) / 2 / 0.5)
+
+
+@pytest.mark.parametrize(("kurt", "mean"), [(1.0, 0.0), (2.0, 0.0), (2.0, 0.4)])
+def test_loss_hits_on_a_lighter_tailed_input_read_a_coin_plus_gaussian_matched_to_its_kurtosis(kurt, mean):
+    """A loss-hit sum over 32 uses of 16 classes on inputs mean + a fair coin + a Gaussian of central kurtosis 3 - 2 f^2
+    (f the coin's variance share; kurtosis 1: the input is exactly two-point) matches its Monte Carlo E|sum|; the
+    Gaussian reading it replaces is outside the band."""
+    classes, uses, draws = 16, 32, 64
+    variance = 1 - mean * mean
+    x = Stat(1.0, kurt=mean ** 4 + 6 * mean * mean * variance + kurt * variance ** 2, along=Along(mean))
+    law = GradientLaw(1, dense_columns(1, uses, x), 1.0, Stat(1.0), uses, x=x, loss_hits=(classes, None))
+    miss = 1 / classes
+    coin = math.sqrt((3 - kurt) / 2)
+    rng = np.random.default_rng(0)
+    blocks = []
+    for _ in range(draws):
+        atoms = miss - (rng.integers(0, classes, (8192, uses)) == 0)
+        inputs = mean + math.sqrt(variance) * (math.sqrt(coin) * rng.choice([-1.0, 1.0], (8192, uses))
+                                               + math.sqrt(1 - coin) * rng.standard_normal((8192, uses)))
+        blocks.append(np.abs((atoms * inputs).sum(axis=1)).mean() / math.sqrt(miss * (1 - miss)))
+    band = bands.mean(blocks, tests=3)
+    assert abs(law.grad_l1() - np.mean(blocks)) <= band
+    if mean == 0.0:
+        gaussian = dataclasses.replace(law, x=dataclasses.replace(x, kurt=3.0))
+        assert abs(gaussian.grad_l1() - np.mean(blocks)) > band
 
 
 @pytest.mark.parametrize("case", ["gated_residual", "gated_residual_loud", "gated_residual_loud_layer"])

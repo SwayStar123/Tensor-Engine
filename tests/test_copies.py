@@ -336,7 +336,7 @@ def test_sinkhorn_first_step_annihilates_only_an_exactly_row_constant_cotangent(
     cols_cov = root @ root.T / np.mean(np.diag(root @ root.T))
     copied = np.kron(np.ones((n, n)), cols_cov)
     (annihilated,) = backward(Stat(1.0, along=Along(0.0, copied)))
-    assert annihilated.rms == 0.0 and not annihilated.projected
+    assert annihilated.rms == 0.0 and annihilated.lost.empty
     values, vectors = np.linalg.eigh(copied)
     rebuilt = (vectors * values) @ vectors.T
     assert not np.array_equal(rebuilt, copied)
@@ -374,7 +374,7 @@ def test_sinkhorn_first_step_at_uniform_logits_annihilates_double_centred_cotang
     along_columns, along_rows = np.kron(np.eye(2), np.ones((2, 2))), np.kron(np.ones((2, 2)), np.eye(2))
     for cov in (along_columns, along_rows):
         (annihilated,) = uniform(Stat(1.0, along=Along(0.0, cov)))
-        assert annihilated.rms == 0.0 and not annihilated.projected
+        assert annihilated.rms == 0.0 and annihilated.lost.empty
     (passed,) = _sinkhorn_backward(2)(Stat(1.0, along=Along(0.0, along_columns)))
     assert passed.rms > 0
     for backward in (uniform, _sinkhorn_backward(2)):

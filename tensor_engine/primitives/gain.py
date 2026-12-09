@@ -39,6 +39,7 @@ def _map_sign(op) -> int | None:
 
 class Gain(BaseValue, Primitive):
     kind = "gain"
+    reads_moments = True
     sums_operands = False
     unit_constant = False
     gradient_order = first_order

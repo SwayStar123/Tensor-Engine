@@ -24,6 +24,7 @@ from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
+    reads_moments = True
     gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
     assumes = ()
     sums_operands = False

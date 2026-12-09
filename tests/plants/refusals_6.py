@@ -749,6 +749,26 @@ def _correlated_product():
     return step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
+def _refused_logits():
+    """A tanh of a norm's coordinates over one Gaussian entry (`Stat.direction`) read out: the logits' law refused."""
+    g = Graph()
+    heads, head = g.dim("heads"), g.dim("head", base_size=1)
+    q = g.act(g.norm(g.input("x", (heads, head), encoding="dense"), "norm", over=(head,), gain=False, eps=1e-12),
+              "tanh", "t")
+    g.loss(g.linear(q, g.dim("out"), "W_out", over=(heads, head)), CROSS_ENTROPY)
+    return _step(g, {"heads": 8, "head": 1, "out": 4})
+
+
+def _read_as_gaussian(dof):
+    sc = StepContext(context(), 2, 4, frozenset())
+    return sc_module._read_as_gaussian("act", None, dof, "an input", sc)
+
+
+def _selected(refused):
+    constants = _clean_step()
+    return replace(constants, refused={("W_out", 0): FirstStepRefused("refused")} if refused else {})._selected(None)
+
+
 def _own_rows():
     return step_constants(_tied_heads()[0], ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
@@ -897,8 +917,14 @@ STEP = {
         Plant(lambda: _step(_contract_head(), {"in": 8, "head": 16}), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
     "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
-        _own_rows, _correlated_product, lambda: _step(*_series()),
-        lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon)),
+        _own_rows, _correlated_product, lambda: _step(*_series()), _refused_logits)),
+    "tensor_engine.step_constants:_read_as_gaussian": guards(_read_as_gaussian, (3.0,), [(2.0,)],
+                                                             UnsupportedFirstStepError),
+    # a use's own refusals (a tangent step, a coupled gradient under Muon), refused at a total over every use
+    "tensor_engine.step_constants:StepConstants._selected": (
+        guards(_selected, (False,), [(True,)], FirstStepRefused)
+        + tuple(Plant(lambda f=fault: f()._selected(None), lambda: _selected(False), raises=FirstStepRefused)
+                for fault in (lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon))),
     "tensor_engine.step_constants:_rule": guards(_scaled_probs, (1.0,), [(2.0,)], FirstStepRefused),
     "tensor_engine.step_constants:_input_positions": Plant(lambda: _projected("BHWF"), lambda: _projected("BTF"),
                                                            raises=FirstStepRefused),

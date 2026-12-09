@@ -54,6 +54,7 @@ def _multiplier_sign(op) -> int | None:
 
 class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
+    reads_moments = True
     assumes = ()
     sums_operands = False
     unit_constant = False

@@ -3,6 +3,31 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-08 — L2 norms, confined first-step refusals, a direction's coordinates and a norm's row law
+
+- **L2 norms derive.** `F.normalize` is the general norm rule with divisor n max(m, eps^2/n) (a clamp, linear off its
+  branch) or n (m + eps/n); `test_first_step_l2_norm` matches the executed normalize and its radial moment. An at-mean
+  statistic whose clamp neither binds nor stays clear is refused.
+- **Refusals are confined.** A refused rule refuses only the uses whose first step reads it (forward: everything
+  downstream; backward: the uses upstream up to a cut input); a refusal at the logits, or under the latent
+  quadrature, stays global (`StepConstants.refused`).
+- **A norm's coordinates are not Gaussian** (`Stat.direction`, a forward entry law, separate from the backward's
+  `Stat.lost`): kept through orthonormal rows and rope inside its group; a Gaussian reading is refused at <= 2 degrees
+  of freedom and stated above (`NORMALISED_COORDINATES`; n = 4: a readout's SGD gain 0.85 of the executed step).
+- **Per-token norm scales.** Given a latent draw, Gaussian rows times a realised constant and sums of independent
+  Gaussian rows keep Gaussian rows, so a final norm over E y + c(z) W x reads chi^2 per draw, not its mean. Executed
+  (32 seeds, pred/meas): SGD W 1.011 ± 0.021, W_g 1.093 ± 0.074, E 0.978 ± 0.018, readout 0.953 ± 0.015; Adam 1.025 ±
+  0.011, 1.043 ± 0.035, 1.005 ± 0.010, 0.987 ± 0.007. The at-mean reading differs by 1.6-3.2%, unresolved at this
+  count. Still read at the mean (stated): a linear map of Gaussian rows (`SCALED_ROWS`, its scale chi^2_k / k is
+  derivable, not wired), products of two random tensors, nonlinear parts. Top-k routing is first-step excluded
+  (`Route.first_step_excluded`), so a routed MoE's per-token scale never reaches the latent.
+- **A norm reads its row law over distinct entries.** Copies along fixed rows (`Stat.along` correlations 0 or ±1,
+  equal class power) are read once, and products of independent Gaussian rows (`GaussianProduct`) read m's exact law
+  by Laplace: E 1/m, the output kurtosis E z^4/m^2 and E|z|/m^1/2 (k = 2 over 32 entries: 1.261, 5.96, 0.662; Monte
+  Carlo 5.93-5.97). `gated_mix_normalised`'s head was 0.814 of the executed step reading the input kurtosis 9 through;
+  now Adam 0.975 ± 0.006 (E_gate 1.089, embed 1.078), SGD 0.991 ± 0.005. `written_shared`'s 1.64 Adam head miss is
+  not this term: its ny reads the same law and the head moves 0.06% (128 uses: the head's gradient is CLT-Gaussian).
+
 ## 2026-12-08 — The lost-direction moments ported onto the objective-aware engine
 
 The 2026-11-19 entries' `Stat.lost`, population gradient and `init_direction` channel, ported onto master's objectives

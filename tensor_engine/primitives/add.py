@@ -17,6 +17,7 @@ from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED
 class Add(BaseValue, InitRows, Primitive):
     first_step_requires_lost = True
     kind = "add"
+    reads_moments = True
     assumes = ()
     unit_constant = False
     gradient_order = first_order
@@ -166,8 +167,8 @@ class Add(BaseValue, InitRows, Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import elementwise_size, sum_rms, summand_projections, summed
-        from ..step_constants import (StepRule, mix_uses, sum_flags, sum_kurtosis, summand_energy, summand_gradients,
-                                      summand_scales)
+        from ..step_constants import (GAUSSIAN_ROWS, StepRule, mix_uses, sum_flags, sum_kurtosis, summand_energy,
+                                      summand_gradients, summand_scales)
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
         # independent operands over the output's dims: second moments along fixed axes add (else not derived)
         parts = [(x.along, x.rms) for x in xs]
@@ -180,8 +181,12 @@ class Add(BaseValue, InitRows, Primitive):
         def backward(g):                                    # claims.ADD_BACKWARD
             return summand_gradients(op, g, projections, sc, op.inputs[:1], op.inputs[1:], values=xs)
         scales = summand_scales(sc.ctx, [x.name for x in op.inputs]) if any(x.random_gram for x in xs) else None
+        # independent (the premise `sum_kurtosis` reads; correlated operands are refused) Gaussian rows of fixed
+        # variances sum to Gaussian rows
+        rows = all(x.row == GAUSSIAN_ROWS for x in xs if x.rms > 0) and any(x.rms > 0 for x in xs)
         return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, fixed_directions=True,
-                        along=along, rms=rms, **summand_energy(sc, (op.inputs[:1], op.inputs[1:]), (1.0, 1.0)),
+                        along=along, rms=rms, row=GAUSSIAN_ROWS if rows else None,
+                        **summand_energy(sc, (op.inputs[:1], op.inputs[1:]), (1.0, 1.0)),
                         **sum_flags(xs, scales, sc.ctx))
 
     def limit(self, op, model, xs, layer, name):

@@ -31,7 +31,7 @@ from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
-from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule,
+from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Refusal, Stat, StepContext, StepRule,
                              _unit_diagonal, dense_columns, gamma_ratio, scaled)
 from .use_kernels import Block, Coherence, Template, Uses
 
@@ -512,6 +512,7 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
     torch.set_num_threads(1)                # the executed ops are tiny: a thread pool only adds its overhead
     try:
         probe, first = _probe(instances, model.ctx, compose, refused)
+        _unconfined([first])
         for key, entry in first.entries.items():
             if not entry.transform.entrywise:
                 raise FirstStepRefused(f"{key[0]}: a step that is not entrywise ({entry.transform.name}) on a gradient "
@@ -556,9 +557,13 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
                             **{f: float(np.mean([getattr(e, f) for e in samples]))
                                for f in ("jacobian", "share", "logit_moment")})
                for key, samples in held.items()}
-    forward = {name: [mixed_stat([c.forward[name][i] for c in draws]) for i in range(len(stats))]
+    def over_draws(f, read):        # a statistic refused at any draw (one reaching no use) stays refused
+        values = [read(c) for c in draws]
+        return next((v for v in values if isinstance(v, Refusal)), None) or f(values)
+    forward = {name: [over_draws(mixed_stat, lambda c, n=name, i=i: c.forward[n][i]) for i in range(len(stats))]
                for name, stats in first.forward.items()}
-    backward = {name: [mean(lambda c, n=name, i=i: c.backward[n][i]) for i in range(len(values))]
+    backward = {name: [over_draws(lambda v: float(np.mean(v)), lambda c, n=name, i=i: c.backward[n][i])
+                       for i in range(len(values))]
                 for name, values in first.backward.items()}
     composed = replace(first, forward=forward, backward=backward, entries=entries, loss_ms=mean(lambda c: c.loss_ms))
     return composed, laws, errors
@@ -580,13 +585,22 @@ def _resized(points: int, errors: dict) -> int:
     return min(MAX_POINTS, points * 2 ** max(1, math.ceil(math.log2(ratio ** 2))))
 
 
+def _unconfined(compositions) -> None:
+    """Raise the first use refused in any of ``compositions``: refusals are not confined under the latent, whose
+    mixture reads every use at every draw."""
+    if refused := next((error for c in compositions for error in c.refused.values()), None):
+        raise refused
+
+
 def _within(errors: dict, tolerance: float | None = None) -> bool:
     """Every error within ``tolerance`` (default `HALF_WIDTH`; a NaN is not)."""
     return all(e <= (HALF_WIDTH if tolerance is None else tolerance) for e in errors.values())
 
 
 def _entries(draws) -> dict:
-    """Keep uses present at every draw and resolve partial zeros at the composition's rounding scale."""
+    """Keep uses present at every draw and resolve partial zeros at the composition's rounding scale; a use refused
+    at any draw refuses (`_unconfined`)."""
+    _unconfined(draws)
     keys = dict.fromkeys(key for c in draws for key in c.entries)
     partial = {key for key in keys if any(key not in c.entries for c in draws)}
     if partial:

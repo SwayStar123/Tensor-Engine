@@ -798,6 +798,9 @@ class Primitive:
     # sets each input's); None: a profiled gradient is refused
     first_step_profile: str | None = None   # Top: `step_constants` refuses a profiled gradient
     first_step_requires_lost: bool = False  # Top: an underived adjoint probe is dropped, read as uncorrelated
+    # its first-step rule reads its inputs only through their moments and carries `Stat.direction`; any other reads
+    # entries as Gaussian (`step_constants._rule` checks a marked input, and a marked output left a Gaussian's E|y|)
+    reads_moments: bool = False     # Top: a marked input is read as Gaussian (refused at <= 2 dof, else stated)
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip

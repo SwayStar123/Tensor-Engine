@@ -11,14 +11,13 @@ from tensor_engine import ADAM, Graph
 from tensor_engine.along import Along
 from tensor_engine.latent import Latent, valued
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.step_constants import GAUSSIAN_ROWS, SCALED_ROWS, Stat, StepContext
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.torch_ops import act
 from tests import bands
 from tests.first_step_mhc_cases import (BASE, BATCH, BUDGET, LOST_DIRECTIONS, SEED_BLOCK, SEQ, _assert_listed_misses,
                                         _back, _latent_rule, _local, _misses, _model, _predict)
-from tests.step_constants_cases import hashed_seeds
+from tests.step_constants_cases import hashed_seeds, refused
 
 step_constants_module = importlib.import_module("tensor_engine.step_constants")
 
@@ -150,9 +149,14 @@ def test_the_at_mean_reading_misses_the_sharpened_gate_step(name):
 @pytest.mark.parametrize("case", ["summed_sigmoids", "summed_sigmoids_shifted"])
 @pytest.mark.parametrize("name", ["sgd", "adam"])
 def test_shared_nonlinear_summands_refuse_normalisation_orthogonality(case, name):
-    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'add'.*lost directions for shared summands "
-                       r"are not derived \(summand freshness is not established\)$"):
-        _predict(case, name)
+    """Every use before the add is refused; the head after it is derived."""
+    _refuses_all_but_the_head(_predict(case, name), r"op kind 'add'.*lost directions for shared summands are not "
+                              r"derived \(summand freshness is not established\)$")
+
+
+def _refuses_all_but_the_head(constants, reason):
+    assert {key[0] for key in constants.refused} == refused(constants, reason) != set()
+    assert set(constants.params) == {("head", 0)}
 
 
 @pytest.mark.parametrize(("case", "batch", "seq"), [
@@ -166,5 +170,4 @@ def test_an_at_mean_norm_cannot_supply_conditioned_directions(case, batch, seq, 
     _at_mean(monkeypatch)
     reason = (r"op kind 'act'.*lost directions are not derived \(the activation's per-use factors are unconditioned\)$"
               if case == "written_tanh_relu" else LOST_DIRECTIONS)
-    with pytest.raises(UnsupportedFirstStepError, match=reason):
-        _predict(case, name, batch, seq)
+    _refuses_all_but_the_head(_predict(case, name, batch, seq), reason)

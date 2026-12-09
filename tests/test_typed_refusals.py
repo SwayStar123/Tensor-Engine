@@ -184,7 +184,8 @@ def test_a_parameter_map_that_is_not_uniform_at_init_is_a_derivation_error():
     from tensor_engine.primitives.gain import Gain
 
     op = next(op for op in _traced_gain(lambda m: m.gain + m.ramp).graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0)
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0,
+                          init_constants={})
     with pytest.raises(DerivationError, match="uniform finite values and derivatives at initialization"):
         Gain().predict(op, [(1.0, 0.0)], ctx)
 

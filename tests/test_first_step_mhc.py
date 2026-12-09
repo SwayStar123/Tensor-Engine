@@ -34,7 +34,7 @@ from tests import bands
 from tests.first_step_mhc_cases import (BASE, BATCH, CASES, LOST_DIRECTIONS, SEED_BLOCK, SEQ, _assert_listed_misses,
                                         _back, _copies, _drop_mix_moments, _fixed_model, _latent_rule, _local, _misses,
                                         _mixed_biased_written, _mixed_copies, _model, _predict)
-from tests.step_constants_cases import hashed_seeds, predict
+from tests.step_constants_cases import hashed_seeds, predict, refused
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -55,15 +55,23 @@ def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkey
 
 
 # `mix.mixed_stream`'s backward refusals, each by its own text
-@pytest.mark.parametrize(("case", "missing", "refusal"), [
-    ("gated_mix_reshaped", "along", r"output gradient's correlation along fixed axes is not derived"),
-    ("gated_mix_normalised", "lost", LOST_DIRECTIONS),
+@pytest.mark.parametrize(("case", "missing", "refusal", "uses"), [
+    ("gated_mix_reshaped", "along", r"output gradient's correlation along fixed axes is not derived",
+     {"S_res", "W_res", "embed"}),
+    ("gated_mix_normalised", "lost", LOST_DIRECTIONS, None),
 ])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(monkeypatch, case, missing, refusal, name):
+def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(monkeypatch, case, missing, refusal, uses, name):
+    """A missing along refuses the ``uses`` whose gradients pass the mix (the gate's and the head's are derived);
+    missing lost directions, met under the latent quadrature (whose refusals are not confined), refuse all (None)."""
     _drop_mix_moments(monkeypatch, missing, lambda op: op.kind == "mix")
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{refusal}"):
-        _predict(case, name)
+    if uses is None:
+        with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{refusal}"):
+            _predict(case, name)
+        return
+    constants = _predict(case, name)
+    assert refused(constants, rf"op kind 'mix'.*{refusal}") == uses == {key[0] for key in constants.refused}
+    assert set(constants.params) == {("head", 0), ("E_gate", 0)}
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -285,7 +293,8 @@ def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
 
 
 def test_a_profiled_gradient_reaching_a_read_of_copies_is_refused():
-    """A feature slice after the read pads its gradient (`Stat.profile`): the mix declares no map of it."""
+    """A feature slice after the read pads its gradient (`Stat.profile`): the mix declares no map of it, refusing the
+    uses before it; the head after it is derived."""
     g = Graph()
     vocab, d, n, x = _copies(g)
     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
@@ -294,8 +303,9 @@ def test_a_profiled_gradient_reaching_a_read_of_copies_is_refused():
     g.loss(g.linear(kept, vocab, "head"), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1}), {}))
-    with pytest.raises(UnsupportedFirstStepError, match="mix.*declares no map of a gradient's per-coordinate scale"):
-        step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    constants = step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    assert refused(constants, "mix.*declares no map of a gradient's per-coordinate scale") == {"W_pre", "embed"}
+    assert set(constants.refused) == {("W_pre", 0), ("embed", 0)} and set(constants.params) == {("head", 0)}
 
 
 def _undeclared_copies(g, through):
@@ -937,11 +947,12 @@ def test_copies_through_a_concat_refuse_a_non_entrywise_step(downstream_norm):
 
 
 def test_a_norm_of_copies_through_a_concat_refuses_its_underived_directions():
-    """A norm of the concat's copies, whose rows' Gram is underived, keeps its lost directions opaque: the copies'
-    expand, which reads them, refuses."""
-    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'expand'.*not derived \(the normalisation's row "
-                                                      r"Gram is underived\)"):
-        _step(_concat_read(True, False), MUON)
+    """A norm of the concat's copies, whose rows' Gram is underived, keeps its lost directions opaque: every parameter
+    behind it, which reads them, refuses; those after it derive."""
+    constants = _step(_concat_read(True, False), ADAM)
+    assert refused(constants, r"op kind 'concat'.*not derived \(the normalisation's row Gram is underived\)") == {
+        "embed", "embed2"} == {key[0] for key in constants.refused}
+    assert {key[0] for key in constants.params} == {"W_read", "head"}
 
 
 def test_feature_concat_preserves_empty_lost_moments_and_explains_unsupported_ones():
@@ -979,17 +990,19 @@ def test_a_norm_whose_probes_are_no_derived_rows_keeps_only_their_removed_mean_s
 @pytest.mark.parametrize("behind_a_map", [False, True])
 def test_a_later_read_of_a_norm_s_underived_directions_refuses_even_behind_a_map(behind_a_map):
     """A per-row gain before a LayerNorm of nonzero-mean rows reads the centred directions the norm removed (its
-    executed gain is exactly 0 right before the norm, the norm being scale-invariant per row): refused, and so behind a
-    sigmoid, which does not carry them (read as the isotropic share there its SGD gain was 6 times the executed)."""
+    executed gain is exactly 0 right before the norm, the norm being scale-invariant per row): it and the embedding
+    behind it refuse, and so behind a sigmoid, which does not carry them (read as the isotropic share, alpha's SGD gain
+    was 6 times the executed and the embedding's a seventh)."""
     g = Graph()
     vocab, n, d = g.dim("vocab"), g.dim("n"), g.dim("d", width=1)
     h = g.linear(g.input("tokens", vocab), (n, d), "embed")
     h = g.act(g.gain(h, "alpha", dims=(n,)), "sigmoid", name="r") if behind_a_map else g.gain(
         g.act(h, "sigmoid", name="r"), "alpha", dims=(n,))
     g.loss(g.linear(g.norm(h, "ln", kind="layer", eps=0.0, gain=False, over=(d,)), vocab, "head"), CROSS_ENTROPY)
-    reason = "LayerNorm centres rows with nonzero or underived means"
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'gain'.*not derived \({reason}\)"):
-        predict(g, SGD, {"vocab": 16, "d": 32, "n": 4}, {"width": 1.0}, 2, 4)
+    constants = predict(g, SGD, {"vocab": 16, "d": 32, "n": 4}, {"width": 1.0}, 2, 4)
+    found = refused(constants, r"not derived \(LayerNorm centres rows with nonzero or underived means\)")
+    assert found == {"alpha", "embed"} == {key[0] for key in constants.refused}
+    assert {key[0] for key in constants.params} == {"head"}
 
 
 @pytest.mark.parametrize("eps", [0.0, 1 / 1023])

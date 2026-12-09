@@ -2359,3 +2359,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
+- **#320 ported: L2 norms, confined refusals, `Stat.direction` (2026-12-08).** The general norm rule covers
+  `F.normalize` (clamp floor); a first-step refusal refuses only the uses reading it; a norm's coordinates carry their
+  degrees of freedom, read as Gaussian only above 2 (stated). Per-token norm scales from a latent-conditioned gate read
+  chi^2 per draw (findings 2026-12-08).

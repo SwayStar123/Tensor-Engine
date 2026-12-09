@@ -51,8 +51,10 @@ spread with a largest weight keys^(-1+o(1)); converged scores need not spread: a
 Gate 2.1's compared seeds run in weighted-Bonferroni looks (8 / 16 / 24 / 40): fewer seeds where noise is low at the same
 level; shape-reading estimators and a 3-seed blinded pilot fail the double-well or divergence laws ([log](findings_log.md#2026-11-13--gate-21s-seeds-weighted-bonferroni-looks-beat-a-blinded-pilot-shape-reading-estimators-fail-the-double-well)).
 
-A norm's first-step backward averages 1/(m + eps) over chi² where its rows are derived i.i.d. Gaussian (n/(n − 2)
-more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
+A norm's first-step backward (RMS, LayerNorm or L2, an added or clamped floor) averages 1/(m + eps) over chi² where
+its rows are derived i.i.d. Gaussian (copies read once; products of Gaussians by their exact law), per latent draw
+included (n/(n − 2) more energy, which flipped QK-norm's κ ratio
+at head_dim 8; [L2](findings_log.md#2026-12-08--l2-norms-confined-first-step-refusals-a-directions-coordinates-and-a-norms-row-law)), reads a normalised row's fixed m exactly, and
 reads m at its mean only over a growing group free of per-use factors and low atoms, else refuses (attention weights are
 such factors where their noise or the values' Gram stays random); per-use gate factors that cannot cancel are read
 conditioned on the gates' latent (shared and per-use parts), RQMC with a 95% t-interval, no certified bound
@@ -717,6 +719,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [L2 norms, confined first-step refusals, a direction's coordinates and a norm's row law](findings_log.md#2026-12-08--l2-norms-confined-first-step-refusals-a-directions-coordinates-and-a-norms-row-law)
 - [The lost-direction moments ported onto the objective-aware engine](findings_log.md#2026-12-08--the-lost-direction-moments-ported-onto-the-objective-aware-engine)
 - [The init decay radius read a radius below the step](findings_log.md#2026-12-07--the-init-decay-radius-read-a-radius-below-the-step)
 - [Noncancellation gives a change row led by its input's change no finite-window floor](findings_log.md#2026-12-03--noncancellation-gives-a-change-row-led-by-its-inputs-change-no-finite-window-floor)
