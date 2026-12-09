@@ -1959,8 +1959,8 @@ VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
         "steps r (same matrix, opposite orientation) and h^t reads G-vars g^r with r ≤ t. If each G-var's degree is "
         "at most max(1, the refocused H-var degrees), each H-var's at most (p + 1) times the largest G-var degree it "
         "reads, and h⁰ is constant (degree 0), then g^t has degree at most (p+1)^⌊(t-1)/2⌋ and h^t at most "
-        "(p+1)^⌊(t+1)/2⌋: amplification costs two MatMuls, so the class exponent is "
-        "min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋))."),
+        "(p+1)^⌊(t+1)/2⌋: amplification costs two MatMuls. These are the degrees behind "
+        "β* = min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋))."),
     terms=(),
     lean_identity="""
 ∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
@@ -1976,15 +1976,20 @@ VARDIM_TRANSPOSE_REFOCUS = Claim(
     used_by="Refocusing step of the sharp transpose witnesses (P444 Thm 1.7, P445 (3.1), G9); no rule consumes it.",
     statement=(
         "Row 1 of A Aᵀ h is ‖v‖² h₁ + ⟨v, w⟩ with v the first row of A and w = Σ_{i ≠ 1} h_i (row i of A). If v has a "
-        "sign-symmetric law and is independent of w, then ⟨v, w⟩ ≥ 0 on at least half of the event ‖v‖² ≥ a, so a "
-        "spike h₁ ≥ 0 comes back as (A Aᵀ h)₁ ≥ a h₁ with no control of the bulk."),
+        "sign-symmetric law and is independent of Y, then ⟨v, f Y⟩ ≥ 0 on at least half of the event "
+        "{Y ∈ B, ‖v‖² ≥ a}; a row of an N(0, 1/N) matrix has ‖v‖² ≥ 1/2 with probability at least 1/2 once N ≥ 16. "
+        "On these events h₁ ≥ 0 gives (A Aᵀ h)₁ ≥ h₁/2 with no control of the bulk."),
     terms=(),
     lean_identity="""
 (∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),
   (A * A.transpose).mulVec h 0 = (∑ j, A 0 j ^ 2) * h 0 + ∑ j, A 0 j * ∑ i ∈ Finset.univ.erase 0, A i j * h i) ∧
-∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] {N : ℕ} {v w : Ω → Fin N → ℝ},
-  Measurable v → Measurable w → ProbabilityTheory.IndepFun v w P → P.map (fun ω => -v ω) = P.map v →
-  ∀ a : ℝ, P {ω | a ≤ ∑ i, v ω i ^ 2} ≤ 2 * P {ω | 0 ≤ ∑ i, v ω i * w ω i ∧ a ≤ ∑ i, v ω i ^ 2}
+(∀ {Ω β : Type*} [MeasurableSpace Ω] [MeasurableSpace β] (P : Measure Ω) [IsProbabilityMeasure P] {N : ℕ}
+  {v : Ω → Fin N → ℝ} {Y : Ω → β} {f : β → Fin N → ℝ} {B : Set β},
+  Measurable v → Measurable Y → Measurable f → MeasurableSet B → ProbabilityTheory.IndepFun v Y P →
+  P.map (fun ω => -v ω) = P.map v → ∀ a : ℝ, P {ω | Y ω ∈ B ∧ a ≤ ∑ i, v ω i ^ 2} ≤
+    2 * P {ω | Y ω ∈ B ∧ 0 ≤ ∑ i, v ω i * f (Y ω) i ∧ a ≤ ∑ i, v ω i ^ 2}) ∧
+∀ {N : ℕ}, 16 ≤ N →
+  1 / 2 ≤ (Measure.pi fun _ : Fin N => ProbabilityTheory.gaussianReal 0 (1 / N : NNReal)) {x | 1 / 2 ≤ ∑ i, x i ^ 2}
 """,
 )
 

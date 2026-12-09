@@ -320,6 +320,6 @@ theorem vardim_transpose_spike_degree_identity_holds : vardim_transpose_spike_de
   VardimRate.spikeDegree_le
 
 theorem vardim_transpose_refocus_identity_holds : vardim_transpose_refocus_identity :=
-  ⟨VardimRate.aat_row_eq, VardimRate.reflection_half⟩
+  ⟨VardimRate.aat_row_eq, VardimRate.reflection_half, VardimRate.gaussian_sqnorm_half⟩
 
 end TensorEngine
