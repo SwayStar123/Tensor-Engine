@@ -1,13 +1,13 @@
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import TensorEngine.Proofs.Blocks.MqaG
-import TensorEngine.Proofs.Limits.PLMono
 import TensorEngine.Proofs.Programs.Outer.Vstat
 import TensorEngine.Proofs.Programs.Univ.Lindeberg.Moment
 import TensorEngine.Proofs.Programs.Univ.Markov
+import TensorEngine.Proofs.VardimRate.Defs
 import TensorEngine.Proofs.VardimRate.Resampling
 
 open MeasureTheory Finset
-open scoped ENNReal
+open scoped NNReal ENNReal
 
 noncomputable section
 
@@ -199,7 +199,11 @@ def linearAverage {k : ℕ} (n : C → ℕ) (c : C) (f : (Fin k → ℝ) → ℝ
     (A : Fin k → Fin k → ℝ) (E : Seeds n T) : ℝ :=
   (∑ i : Fin (n c), f (mv A (prefixRows (n := n) k E (rowIndex n c i)))) / n c
 
-private lemma memLp_nat_of_pl {k q : ℕ} (hq : 0 < q) {f : (Fin k → ℝ) → ℝ}
+/-- The class average of a fixed test of the first k innovation columns. -/
+def rowAverage {k : ℕ} (n : C → ℕ) (c : C) (g : (Fin k → ℝ) → ℝ) (E : Seeds n T) : ℝ :=
+  (∑ i : Fin (n c), g (prefixRows (n := n) k E (rowIndex n c i))) / n c
+
+lemma memLp_nat_of_pl {k q : ℕ} (hq : 0 < q) {f : (Fin k → ℝ) → ℝ}
     {L : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f L p) : MemLp f (q : ℝ≥0∞) (stdPi k) := by
   refine (integrable_norm_rpow_iff hf.continuous.aestronglyMeasurable
     (by exact_mod_cast hq.ne') (ENNReal.natCast_ne_top q)).1 ?_
@@ -210,6 +214,17 @@ private lemma memLp_nat_of_pl {k q : ℕ} (hq : 0 < q) {f : (Fin k → ℝ) → 
   rw [abs_of_nonneg (pow_nonneg (abs_nonneg (f x)) q), pow_mul, ← mul_pow]
   exact pow_le_pow_left₀ (abs_nonneg _) (hf.growth x) q
 
+omit [Fintype C] [Nonempty C] in
+/-- The first k innovation columns of one N(0, I_T) row are N(0, I_k). -/
+theorem prefix_measurePreserving {k : ℕ} (hk : k ≤ T) :
+    MeasurePreserving (fun (x : Fin T → ℝ) (j : Fin k) => eg x j) (stdPi T) (stdPi k) := by
+  -- On the selected columns, the zero-extended lookup agrees with ordinary restriction.
+  have heq : (fun (x : Fin T → ℝ) (j : Fin k) => eg x j) = fun x j => x (Fin.castLE hk j) := by
+    funext x j
+    exact eg_of_lt x (Fin.castLE hk j)
+  rw [heq]
+  exact ⟨measurable_restrict_castLE hk, stdPi_map_castLE T k hk⟩
+
 private lemma classPrefix_measurePreserving {k : ℕ} (hk : k ≤ T) (n : C → ℕ) (c : C) :
     MeasurePreserving (fun (E : Seeds n T) (i : Fin (n c)) => prefixRows (n := n) k E (rowIndex n c i))
       (Limits.weightLaw (outerWidth n) T) (Limits.weightLaw (n c) k) := by
@@ -219,16 +234,8 @@ private lemma classPrefix_measurePreserving {k : ℕ} (hk : k ≤ T) (n : C → 
       (Limits.weightLaw (outerWidth n) T) (Limits.weightLaw (n c) T) :=
     ⟨measurable_pi_iff.2 fun i => measurable_pi_apply (rowIndex n c i),
       Blocks.pi_map_inj (stdPi T) (e := rowIndex n c) (Fin.castLE_injective hwidth)⟩
-  -- On the selected columns, the zero-extended lookup agrees with ordinary restriction.
-  have hcol : MeasurePreserving (fun (x : Fin T → ℝ) (j : Fin k) => eg x j) (stdPi T) (stdPi k) := by
-    have heq : (fun (x : Fin T → ℝ) (j : Fin k) => eg x j) =
-        fun x j => x (Fin.castLE hk j) := by
-      funext x j
-      exact eg_of_lt x (Fin.castLE hk j)
-    rw [heq]
-    exact ⟨measurable_restrict_castLE hk, stdPi_map_castLE T k hk⟩
   exact (measurePreserving_pi (fun _ : Fin (n c) => stdPi T) (fun _ => stdPi k)
-    (f := fun _ x j => eg x j) (fun _ => hcol)).comp hrows
+    (f := fun _ x j => eg x j) (fun _ => prefix_measurePreserving hk)).comp hrows
 
 /-- P72 (16) for one fixed PL witness on the rows of its own class. -/
 theorem fixed_class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C) (f : (Fin k → ℝ) → ℝ)
@@ -267,7 +274,7 @@ theorem fixed_class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C) (f : (Fin k 
   exact mul_le_mul_right (pow_le_pow_left' (ENNReal.inv_le_inv.2 (Nat.cast_le.2 hmin)) s) _
 
 /-- A fixed polynomial envelope controls coefficient perturbations on the reference unit ball. -/
-private lemma linear_test_envelope {k : ℕ} (A₀ : Fin k → Fin k → ℝ)
+lemma linear_test_envelope {k : ℕ} (A₀ : Fin k → Fin k → ℝ)
     {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f L p) :
     ∃ (w : (Fin k → ℝ) → ℝ) (Lw : ℝ) (q : ℕ), Limits.PseudoLipschitz w Lw q ∧
       ∀ (D : Fin k → Fin k → ℝ) (u : Fin k → ℝ), ‖D - A₀‖ ≤ 1 →
@@ -306,107 +313,108 @@ private lemma linear_test_envelope {k : ℕ} (A₀ : Fin k → Fin k → ℝ)
       dsimp only [w]
       ring
 
-/-- P72 Lemma 5, one class average with random linear row coefficients as in (22). -/
-theorem class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C)
-    (A : (n : C → ℕ) → Seeds n T → Fin k → Fin k → ℝ) (A₀ : Fin k → Fin k → ℝ)
-    (hA : Tracks T A A₀) (f : (Fin k → ℝ) → ℝ) {L : ℝ} {p : ℕ}
-    (hf : Limits.PseudoLipschitz f L p) :
-    Tracks T (fun n E => linearAverage n c f (A n E) E)
-      (∫ ξ, f (mv A₀ ξ) ∂stdPi k) := by
-  intro ε hε s
-  obtain ⟨w, Lw, q, hw, hrow⟩ := linear_test_envelope A₀ hf
-  let a := ∫ ξ, f (mv A₀ ξ) ∂stdPi k
-  let b := ∫ ξ, w ξ ∂stdPi k
+open Filter Topology
+
+omit [Nonempty C] in
+/-- Pathwise step for linear row coefficients: converging coefficients and two fixed averages, any filter. -/
+theorem linearAverage_tendsto {ι : Type*} {l : Filter ι} {k : ℕ} (c : C) (n : ι → C → ℕ)
+    (E : (z : ι) → Seeds (n z) T) {Λ : ι → Fin k → Fin k → ℝ} {A₀ : Fin k → Fin k → ℝ}
+    {f w : (Fin k → ℝ) → ℝ} {a b : ℝ}
+    (hrow : ∀ D u, ‖D - A₀‖ ≤ 1 → |f (mv D u) - f (mv A₀ u)| ≤ ‖D - A₀‖ * w u)
+    (hΛ : Tendsto Λ l (𝓝 A₀)) (hw : Tendsto (fun z => rowAverage (n z) c w (E z)) l (𝓝 b))
+    (hf : Tendsto (fun z => rowAverage (n z) c (fun u => f (mv A₀ u)) (E z)) l (𝓝 a)) :
+    Tendsto (fun z => linearAverage (n z) c f (Λ z) (E z)) l (𝓝 a) := by
+  refine Metric.tendsto_nhds.2 fun ε hε => ?_
   -- Reserve half the tolerance for moving the coefficients while the envelope average is bounded.
   let δ := min 1 ((ε / 2) / (|b| + 1))
   have hb : 0 < |b| + 1 := by positivity
   have hδ : 0 < δ := lt_min one_pos (div_pos (half_pos hε) hb)
   have hbudget : δ * (|b| + 1) ≤ ε / 2 := (le_div_iff₀ hb).mp (min_le_right _ _)
-  obtain ⟨KA, hKA⟩ := hA δ hδ s
-  obtain ⟨Kw, hKw⟩ := fixed_class_average_tracks hk c w hw 1 one_pos s
-  obtain ⟨Kf, hKf⟩ := fixed_class_average_tracks hk c (fun u => f (mv A₀ u))
-    (Programs.PseudoLipschitz.comp_mv hf A₀) (ε / 2) (half_pos hε) s
-  refine ⟨KA + Kw + Kf, fun n hn => ?_⟩
-  let row (E : Seeds n T) (i : Fin (n c)) := prefixRows (n := n) k E (rowIndex n c i)
-  let wAvg (E : Seeds n T) := (∑ i, w (row E i)) / n c
-  let badA : Set (Seeds n T) := {E | δ ≤ ‖A n E - A₀‖}
-  let badW : Set (Seeds n T) := {E | 1 ≤ ‖wAvg E - b‖}
-  let badF : Set (Seeds n T) := {E | ε / 2 ≤ ‖linearAverage n c f A₀ E - a‖}
-  -- Outside these three events, average the rowwise bound over exactly the rows of class c.
-  have hsub : {E : Seeds n T | ε ≤ ‖linearAverage n c f (A n E) E - a‖} ⊆
-      (badA ∪ badW) ∪ badF := by
-    intro E hE
-    by_contra hout
-    simp only [badA, badW, badF, Set.mem_union, Set.mem_ofPred_eq, not_or, not_le, Real.norm_eq_abs] at hout
-    obtain ⟨⟨hcoeff, hwavg⟩, hfavg⟩ := hout
-    have hupper : wAvg E ≤ |b| + 1 := by linarith [(abs_lt.mp hwavg).2, le_abs_self b]
-    have hdiff : |linearAverage n c f (A n E) E - linearAverage n c f A₀ E| ≤ ε / 2 := by
-      calc
-        _ ≤ ‖A n E - A₀‖ * wAvg E :=
-          Outer.avg_sub_le_mul (fun i => f (mv (A n E) (row E i))) (fun i => f (mv A₀ (row E i)))
-            (fun i => w (row E i)) (fun i => hrow _ _ (hcoeff.le.trans (min_le_left _ _)))
-        _ ≤ ‖A n E - A₀‖ * (|b| + 1) := mul_le_mul_of_nonneg_left hupper (norm_nonneg _)
-        _ ≤ δ * (|b| + 1) := mul_le_mul_of_nonneg_right hcoeff.le hb.le
-        _ ≤ ε / 2 := hbudget
-    change ε ≤ |linearAverage n c f (A n E) E - a| at hE
-    linarith only [hE, hdiff, hfavg, abs_sub_le (linearAverage n c f (A n E) E) (linearAverage n c f A₀ E) a]
-  -- Finite subadditivity adds the three constants at the same profile and order.
-  let μ := Limits.weightLaw (outerWidth n) T
-  calc
-    _ ≤ μ ((badA ∪ badW) ∪ badF) := measure_mono hsub
-    _ ≤ (μ badA + μ badW) + μ badF :=
-      (measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl)
-    _ ≤ _ := by
-      simp only [ENNReal.coe_add, add_mul]
-      exact add_le_add (add_le_add (hKA n hn) (hKw n hn)) (hKf n hn)
+  filter_upwards [Metric.tendsto_nhds.1 hΛ δ hδ, Metric.tendsto_nhds.1 hw 1 one_pos,
+    Metric.tendsto_nhds.1 hf (ε / 2) (half_pos hε)] with z hcoeff hwavg hfavg
+  rw [dist_eq_norm] at hcoeff
+  rw [Real.dist_eq] at hwavg hfavg ⊢
+  let row (i : Fin (n z c)) := prefixRows (n := n z) k (E z) (rowIndex (n z) c i)
+  have hupper : rowAverage (n z) c w (E z) ≤ |b| + 1 := by linarith [(abs_lt.mp hwavg).2, le_abs_self b]
+  have hdiff : |linearAverage (n z) c f (Λ z) (E z) - rowAverage (n z) c (fun u => f (mv A₀ u)) (E z)| ≤
+      ε / 2 := by
+    calc
+      _ ≤ ‖Λ z - A₀‖ * rowAverage (n z) c w (E z) :=
+        Outer.avg_sub_le_mul (fun i => f (mv (Λ z) (row i))) (fun i => f (mv A₀ (row i)))
+          (fun i => w (row i)) (fun i => hrow _ _ (hcoeff.le.trans (min_le_left _ _)))
+      _ ≤ ‖Λ z - A₀‖ * (|b| + 1) := mul_le_mul_of_nonneg_left hupper (norm_nonneg _)
+      _ ≤ δ * (|b| + 1) := mul_le_mul_of_nonneg_right hcoeff.le hb.le
+      _ ≤ ε / 2 := hbudget
+  have h1 := abs_sub_lt_iff.mp hfavg
+  have h2 := abs_le.mp hdiff
+  rw [abs_sub_lt_iff]
+  constructor <;> linarith [h1.1, h1.2, h2.1, h2.2]
 
-open Filter Topology
+/-- Events whose complements' masses obey one bound up to a constant form a filter. -/
+theorem exists_bound_filter {Z J : Type*} (valid : J → Prop) (w : J → ℝ≥0∞) (mass : J → Set Z → ℝ≥0∞)
+    (hempty : ∀ j, mass j ∅ = 0) (hmono : ∀ j ⦃U V : Set Z⦄, U ⊆ V → mass j U ≤ mass j V)
+    (hunion : ∀ j U V, mass j (U ∪ V) ≤ mass j U + mass j V) :
+    ∃ l : Filter Z, ∀ p : Z → Prop,
+      (∀ᶠ z in l, p z) ↔ ∃ K : ℝ≥0, ∀ j, valid j → mass j {z | ¬ p z} ≤ K * w j := by
+  refine ⟨Filter.comk (fun U => ∃ K : ℝ≥0, ∀ j, valid j → mass j U ≤ K * w j) ⟨0, fun j _ => by simp [hempty j]⟩
+    (fun V ⟨K, hK⟩ U hUV => ⟨K, fun j hj => (hmono j hUV).trans (hK j hj)⟩) (fun U ⟨K, hK⟩ V ⟨K', hK'⟩ => ?_),
+    fun _ => Iff.rfl⟩
+  -- The same weight multiplies both constants in the union bound.
+  exact ⟨K + K', fun j hj => (hunion j U V).trans
+    (by simpa only [ENNReal.coe_add, add_mul] using add_le_add (hK j hj) (hK' j hj))⟩
 
 /-- At fixed order, events whose complements have the profile bound form a filter. -/
 private lemma exists_profile_filter (s : ℕ) :
     ∃ l : Filter (Σ n : C → ℕ, Seeds n T), ∀ p : (Σ n : C → ℕ, Seeds n T) → Prop,
       (∀ᶠ z in l, p z) ↔ ProfileBound s (fun n =>
         Limits.weightLaw (outerWidth n) T {E | ¬ p ⟨n, E⟩}) := by
-  let mass (U : Set (Σ n : C → ℕ, Seeds n T)) (n : C → ℕ) :=
-    Limits.weightLaw (outerWidth n) T {E | ⟨n, E⟩ ∈ U}
-  refine ⟨Filter.comk (fun U => ProfileBound s (mass U)) ?_ ?_ ?_, fun _ => Iff.rfl⟩
-  · refine ⟨0, fun n _ => ?_⟩
-    simp [mass]
-  · intro V hV U hUV
-    obtain ⟨K, hK⟩ := hV
-    refine ⟨K, fun n hn => (measure_mono ?_).trans (hK n hn)⟩
-    exact fun E hE => hUV hE
-  · intro U hU V hV
-    obtain ⟨K, hK⟩ := hU
-    obtain ⟨L, hL⟩ := hV
-    refine ⟨K + L, fun n hn => ?_⟩
-    -- The same profile factor multiplies both constants in the union bound.
-    have hle : mass (U ∪ V) n ≤ mass U n + mass V n := measure_union_le _ _
-    exact hle.trans (by simpa only [ENNReal.coe_add, add_mul] using add_le_add (hK n hn) (hL n hn))
+  refine exists_bound_filter (fun n : C → ℕ => ∀ c, 0 < n c) (fun n => ((minDim n : ℝ≥0∞)⁻¹) ^ s)
+    (fun n (U : Set (Σ n : C → ℕ, Seeds n T)) => Limits.weightLaw (outerWidth n) T {E : Seeds n T | Sigma.mk n E ∈ U})
+    (fun _ => by simp) (fun _ _ _ h => measure_mono fun _ hE => ?_) (fun _ _ _ => measure_union_le _ _)
+  exact h hE
 
-/-- Local continuity of the singular Cholesky recursion on its exact zero-pivot branch. -/
-theorem chol_tracks {M : ℕ} (mat : ℕ → Fin M) (k : ℕ)
-    (Γ : (n : C → ℕ) → Seeds n T → ℕ → ℕ → ℝ) (Γ₀ : ℕ → ℕ → ℝ)
-    (hΓ : ∀ a ≤ k, ∀ b ≤ k, mat a = mat b →
-      Tracks T (fun n E => Γ n E a b) (Γ₀ a b))
-    (hz : ∀ u < k, mat u = mat k → cholRec mat Γ₀ u u = 0 →
-      ∀ n : C → ℕ, (∀ c, 0 < n c) → ∀ᵐ E ∂Limits.weightLaw (outerWidth n) T,
-        cholRec mat (Γ n E) u u = 0) (t : ℕ) :
-    Tracks T (fun n E => cholRec mat (Γ n E) k t) (cholRec mat Γ₀ k t) := by
-  classical
+/-- A tracked statistic converges along each fixed-order profile filter. -/
+theorem Tracks.tendsto {V : Type*} [SeminormedAddCommGroup V] {X : (n : C → ℕ) → Seeds n T → V} {x : V}
+    (hX : Tracks T X x) {s : ℕ} {l : Filter (Σ n : C → ℕ, Seeds n T)}
+    (hl : ∀ p : (Σ n : C → ℕ, Seeds n T) → Prop,
+      (∀ᶠ z in l, p z) ↔ ProfileBound s (fun n => Limits.weightLaw (outerWidth n) T {E | ¬ p ⟨n, E⟩})) :
+    Tendsto (fun z => X z.1 z.2) l (𝓝 x) :=
+  Metric.tendsto_nhds.mpr fun δ hδ => (hl _).2 (by simpa only [dist_eq_norm, not_lt] using hX δ hδ s)
+
+/-- Convergence along every fixed-order profile filter is profile tracking. -/
+theorem tracks_of_tendsto {V : Type*} [SeminormedAddCommGroup V] {X : (n : C → ℕ) → Seeds n T → V} {x : V}
+    (h : ∀ (s : ℕ) (l : Filter (Σ n : C → ℕ, Seeds n T)), (∀ p : (Σ n : C → ℕ, Seeds n T) → Prop,
+      (∀ᶠ z in l, p z) ↔ ProfileBound s (fun n => Limits.weightLaw (outerWidth n) T {E | ¬ p ⟨n, E⟩})) →
+        Tendsto (fun z => X z.1 z.2) l (𝓝 x)) :
+    Tracks T X x := by
   intro ε hε s
   obtain ⟨l, hl⟩ := exists_profile_filter (C := C) (T := T) s
-  let G (z : Σ n : C → ℕ, Seeds n T) := Γ z.1 z.2
-  -- The Gram tail bound puts every ball around the reference entry in this filter.
-  have gram (a : ℕ) (ha : a ≤ k) (b : ℕ) (hb : b ≤ k) (hm : mat a = mat b) :
-      Tendsto (fun z => G z a b) l (𝓝 (Γ₀ a b)) := by
-    refine Metric.tendsto_nhds.mpr fun δ hδ => (hl _).2 ?_
-    simpa only [G, dist_eq_norm, not_lt] using hΓ a ha b hb hm δ hδ s
-  have pivot (u : ℕ) (hu : u < k) (hm : mat u = mat k) (h0 : cholRec mat Γ₀ u u = 0) :
-      ∀ᶠ z in l, cholRec mat (G z) u u = 0 := by
-    apply (hl _).2
-    refine ⟨0, fun n hn => ?_⟩
-    simpa only [ENNReal.coe_zero, zero_mul] using (ae_iff.mp (hz u hu hm h0 n hn)).le
+  simpa only [dist_eq_norm, not_lt] using (hl _).1 (Metric.tendsto_nhds.mp (h s l hl) ε hε)
+
+/-- One class average with random linear row coefficients tracks its Gaussian limit. -/
+theorem class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C)
+    (A : (n : C → ℕ) → Seeds n T → Fin k → Fin k → ℝ) (A₀ : Fin k → Fin k → ℝ)
+    (hA : Tracks T A A₀) (f : (Fin k → ℝ) → ℝ) {L : ℝ} {p : ℕ}
+    (hf : Limits.PseudoLipschitz f L p) :
+    Tracks T (fun n E => linearAverage n c f (A n E) E)
+      (∫ ξ, f (mv A₀ ξ) ∂stdPi k) := by
+  obtain ⟨w, Lw, q, hw, hrow⟩ := linear_test_envelope A₀ hf
+  refine tracks_of_tendsto fun s l hl => ?_
+  have hw' : Tendsto (fun z : Σ n : C → ℕ, Seeds n T => rowAverage z.1 c w z.2) l
+      (𝓝 (∫ ξ, w ξ ∂stdPi k)) := (fixed_class_average_tracks hk c w hw).tendsto hl
+  have hf' : Tendsto (fun z : Σ n : C → ℕ, Seeds n T => rowAverage z.1 c (fun u => f (mv A₀ u)) z.2) l
+      (𝓝 (∫ ξ, f (mv A₀ ξ) ∂stdPi k)) :=
+    (fixed_class_average_tracks hk c _ (Programs.PseudoLipschitz.comp_mv hf A₀)).tendsto hl
+  exact linearAverage_tendsto (ι := Σ n : C → ℕ, Seeds n T) (Λ := fun z => A z.1 z.2) c (fun z => z.1)
+    (fun z => z.2) hrow (hA.tendsto hl) hw' hf'
+
+/-- Local continuity of the singular Cholesky recursion on its exact zero-pivot branch, along any filter. -/
+theorem cholRec_tendsto {M : ℕ} (mat : ℕ → Fin M) (k : ℕ) {ι : Type*} {l : Filter ι}
+    (G : ι → ℕ → ℕ → ℝ) (Γ₀ : ℕ → ℕ → ℝ)
+    (gram : ∀ a ≤ k, ∀ b ≤ k, mat a = mat b → Tendsto (fun z => G z a b) l (𝓝 (Γ₀ a b)))
+    (pivot : ∀ u < k, mat u = mat k → cholRec mat Γ₀ u u = 0 → ∀ᶠ z in l, cholRec mat (G z) u u = 0)
+    (t : ℕ) : Tendsto (fun z => cholRec mat (G z) k t) l (𝓝 (cholRec mat Γ₀ k t)) := by
+  classical
   -- Earlier rows are needed only for the queried matrix, earlier columns within each row.
   have row : ∀ a, a ≤ k → mat a = mat k → ∀ b,
       Tendsto (fun z => cholRec mat (G z) a b) l (𝓝 (cholRec mat Γ₀ a b)) := by
@@ -451,7 +459,6 @@ theorem chol_tracks {M : ℕ} (mat : ℕ → Fin M) (k : ℕ)
         exact tendsto_const_nhds
     · simp only [fun B => cholRec_gt mat B hab]
       exact tendsto_const_nhds
-  have hev := Metric.tendsto_nhds.mp (row k le_rfl rfl t) ε hε
-  simpa only [G, dist_eq_norm, not_lt] using (hl _).1 hev
+  exact row k le_rfl rfl t
 
 end TensorEngine.VardimReal.Forward

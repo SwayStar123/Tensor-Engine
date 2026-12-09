@@ -62,7 +62,7 @@ theorem feedbackRows_symmetric : (feedbackRowModel mat tr σ φ ψ K).SymmetricR
   refine ⟨hm, ?_, ?_, ?_⟩
   · have hz := GenX.continuous_zGM mat tr σ hφ θ
     exact ((Fin.continuous_append K K).comp ((continuous_const (y := μ)).prodMk hz)).measurable
-  · intro f Lf pf hf
+  · rintro f ⟨Lf, pf, hf⟩
     -- Freeze the terminal moments, then test the square Gaussian row at its limit parameters.
     let g (v u : Fin K → ℝ) := f (Fin.append v u)
     have hg := VardimReal.pseudoLipschitz_freeze (f := g) (L := |Lf|) (p := pf)
@@ -79,10 +79,10 @@ theorem feedbackRows_symmetric : (feedbackRowModel mat tr σ φ ψ K).SymmetricR
 open VardimReal in
 /-- The square seed equivalence transfers PL integrability at each width. -/
 theorem feedbackRows_integrable : (feedbackRowModel mat tr σ φ ψ K).IntegrableRows := by
-  intro f L p hf n i
+  rintro f ⟨L, p, hf⟩ n i
   let S := sqSpec mat tr σ φ ψ
   obtain ⟨_, _, hP⟩ := NoRank.feedbackPL_sq mat tr σ φ ψ hφ hψ K
-  have hi := classRows_integrable (ρ := fun _ => 1) (n := wd) () hP f L p hf n i
+  have hi := classRows_integrable (ρ := fun _ => 1) (n := wd) () hP f ⟨L, p, hf⟩ n i
   apply ((toIdx_measurePreserving S n).integrable_comp_emb (toIdx_measurableEmbedding S n)
     (g := fun Ws => f ((feedbackRowModel mat tr σ φ ψ K).row n Ws i))).mp
   change Integrable (fun W => f (classRows S K () (wd n) W i)) (law S (wd n)) at hi
@@ -91,7 +91,7 @@ theorem feedbackRows_integrable : (feedbackRowModel mat tr σ φ ψ K).Integrabl
 open VardimReal in
 /-- The one-class P71 mean powers have the square program's Z and moment limits. -/
 theorem feedbackAverage_powerMeans : (feedbackRowModel mat tr σ φ ψ K).PowerMeans := by
-  intro f L p hf r hr
+  rintro f ⟨L, p, hf⟩ r hr
   let S := sqSpec mat tr σ φ ψ
   let C := classRowModel S K () (fun _ => 1) wd
   let D := feedbackRowModel mat tr σ φ ψ K
@@ -104,7 +104,7 @@ theorem feedbackAverage_powerMeans : (feedbackRowModel mat tr σ φ ψ K).PowerM
   have hc : CvP C.law (C.average f) (C.expectation f) :=
     classAverage_cvp (ρ := fun _ => 1) (n := wd) () hP (fun _ => one_pos) hn f L p hf
   have hp : MeanPower C.law (C.average f) (C.expectation f) r :=
-    classAverage_powerMeans (ρ := fun _ => 1) (n := wd) () hP (fun _ => one_pos) hn f L p hf r hr
+    classAverage_powerMeans (ρ := fun _ => 1) (n := wd) () hP (fun _ => one_pos) hn f ⟨L, p, hf⟩ r hr
   -- Relabelling the seed identifies every tested row and hence its empirical average.
   have hav (n : ℕ) (W : WIdx S (wd n) → ℝ) :
       C.average f n W = D.average f n (toIdx S n W) :=
@@ -140,13 +140,13 @@ theorem feedbackAverage_powerMeans : (feedbackRowModel mat tr σ φ ψ K).PowerM
 theorem feedbackAverage_complete : (feedbackRowModel mat tr σ φ ψ K).CompleteAverages := by
   have hb := NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
   have hc := (ProgramsAS.master_complete_of_momBdd mat tr σ φ ψ hφ hψ K hb).2.1
-  intro f L p hf
+  rintro f ⟨L, p, hf⟩
   apply hc (fun m u => f (Fin.append m u)) L p
   simpa only [Fin.append_castAdd_natAdd] using hf
 
 /-- PL NETSOR⊤⁺ modes with moment feedback (P67 Theorem 1, P68 (4)–(5), TP3 [X:103-116], [X:148-161]). -/
 theorem netsor_plus_modes.{u} : RowModel.Modes.{u} (feedbackRowModel mat tr σ φ ψ K) :=
-  (feedbackRowModel mat tr σ φ ψ K).modes_of_estimates tendsto_id
+  (feedbackRowModel mat tr σ φ ψ K).modes_of_estimates (plTests_testClass _) tendsto_id
     (feedbackRows_symmetric mat tr σ K hφ hψ) (feedbackRows_integrable mat tr σ K hφ hψ)
     (feedbackAverage_powerMeans mat tr σ K hφ hψ)
     (feedbackAverage_complete mat tr σ K hφ hψ)

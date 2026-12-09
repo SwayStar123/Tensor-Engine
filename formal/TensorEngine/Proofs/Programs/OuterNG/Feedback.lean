@@ -54,6 +54,16 @@ private lemma scalarMoments_cons {v : ℕ → S → Fin r → ℝ} {y : ℕ → 
       rw [integral_add hi hj]
       exact add_le_add ha hb
 
+/-- A prepended coordinate adds at most its own error to the sup-norm error. -/
+theorem norm_cons_sub_le (y a : ℝ) (v b : Fin r → ℝ) :
+    ‖Fin.cons (α := fun _ => ℝ) y v - Fin.cons a b‖ ≤ |y - a| + ‖v - b‖ := by
+  have heq : Fin.cons (α := fun _ => ℝ) y v - Fin.cons a b = Fin.cons (y - a) (v - b) := by
+    funext i
+    exact Fin.cases rfl (fun _ => rfl) i
+  rw [heq]
+  exact (norm_cons_le _ _).trans (max_le
+    (le_add_of_nonneg_right (norm_nonneg _)) (le_add_of_nonneg_left (abs_nonneg _)))
+
 private lemma asRootRate_cons {v : ℕ → S → Fin r → ℝ} {b : Fin r → ℝ} {y : ℕ → S → ℝ} {a : ℝ}
     (hv : ASRootRate μ (fun n ω => ‖v n ω - b‖)) (hy : ASRootRate μ (fun n ω => y n ω - a)) :
     ASRootRate μ (fun n ω => ‖Fin.cons (α := fun _ => ℝ) (y n ω) (v n ω) - Fin.cons a b‖) := by
@@ -65,13 +75,26 @@ private lemma asRootRate_cons {v : ℕ → S → Fin r → ℝ} {b : Fin r → �
     simpa only [abs_zero, zero_add] using ((hyω ε hε).abs.add (hvω ε hε))
   refine squeeze_zero (fun n => mul_nonneg (hw n) (norm_nonneg _)) ?_ hsum
   intro n
-  have heq : Fin.cons (α := fun _ => ℝ) (y n ω) (v n ω) - Fin.cons a b =
-      Fin.cons (y n ω - a) (v n ω - b) := by
-    funext i
-    exact Fin.cases rfl (fun _ => rfl) i
-  rw [heq, abs_mul, abs_of_nonneg (hw n), ← mul_add]
-  exact mul_le_mul_of_nonneg_left ((norm_cons_le _ _).trans (max_le
-    (le_add_of_nonneg_right (norm_nonneg _)) (le_add_of_nonneg_left (abs_nonneg _)))) (hw n)
+  rw [abs_mul, abs_of_nonneg (hw n), ← mul_add]
+  exact mul_le_mul_of_nonneg_left (norm_cons_sub_le _ _ _ _) (hw n)
+
+/-- A space carried onto a probability law by a measure-preserving draw is a probability space. -/
+theorem isProbabilityMeasure_of_preserving {T : Type*} [MeasurableSpace T] {ν : Measure T}
+    [IsProbabilityMeasure ν] {g : S → T} (hg : MeasurePreserving g μ ν) : IsProbabilityMeasure μ :=
+  (Measure.isProbabilityMeasure_map_iff hg.measurable.aemeasurable).1 (hg.map_eq ▸ inferInstance)
+
+/-- Each Avg is a measurable readout of the draw and the earlier scalars. -/
+theorem aemeasurable_history (H : ScalarHistory M V d r) (hX : ∀ n, Measurable (X n))
+    (hm : ∀ n, AEMeasurable (θ n) μ) (n : ℕ) : AEMeasurable (fun ω => H.eval (X n ω) (θ n ω)) μ := by
+  induction H with
+  | inputs => exact hm n
+  | @avg r k H P i ih =>
+    have hc : Continuous (fun z : ℝ × (Fin r → ℝ) => Fin.cons (α := fun _ => ℝ) z.1 z.2) :=
+      Continuous.finCons (A := fun _ => ℝ) continuous_fst continuous_snd
+    have hy : AEMeasurable (fun ω => P.avg (fun u => u i) (H.eval (X n ω) (θ n ω)) (X n ω)) μ :=
+      (measurable_readout (K := k) P (continuous_apply i) n).comp_aemeasurable
+        (f := fun ω => ((X n ω, H.eval (X n ω) (θ n ω)) : VectorInput M V r n)) ((hX n).aemeasurable.prodMk ih)
+    exact hc.measurable.comp_aemeasurable (hy.prodMk ih)
 
 /-- On the supplied Gaussian space every Avg of the history converges a.s. to its ket value. -/
 theorem gaussian_history_ae (H : ScalarHistory M V d r)
@@ -116,7 +139,7 @@ private lemma pln_translate {E : Type*} [SeminormedAddCommGroup E] {g : E → �
       ring
 
 /-- Every kernel reads its scalars at c + c₀, so the scalar limit c₀ moves to the origin. -/
-private def shiftPrefix (P : PrimitiveProgram M V r) (c₀ : Fin r → ℝ) : PrimitiveProgram M V r where
+def shiftPrefix (P : PrimitiveProgram M V r) (c₀ : Fin r → ℝ) : PrimitiveProgram M V r where
   step := P.step
   order := P.order
   kernel := fun c => P.kernel (c + c₀)
@@ -127,72 +150,66 @@ private def shiftPrefix (P : PrimitiveProgram M V r) (c₀ : Fin r → ℝ) : Pr
     convert pln_translate hp a using 2 with x
     simp only [a, Prod.fst_add, Prod.snd_add, add_zero]
 
-private lemma shiftPrefix_agrees (P : PrimitiveProgram M V r) (c₀ c : Fin r → ℝ) (K : ℕ)
-    (f : (Fin (K + K) → ℝ) → ℝ) :
-    (∀ n (x : PrimitiveDraw M V n), (shiftPrefix P c₀).avg f c x = P.avg f (c + c₀) x) ∧
-      (shiftPrefix P c₀).encoded.ketAvg f c = P.encoded.ketAvg f (c + c₀) := by
-  have hk : (shiftPrefix P c₀).lineKernel c = P.lineKernel (c + c₀) := by
-    funext k
-    cases h : P.step k <;> simp [PrimitiveProgram.lineKernel, shiftPrefix, h]
-  constructor
-  · intro n x
-    obtain ⟨lift, _, hc⟩ := gaussian_completion M V n
-    have hrows : (shiftPrefix P c₀).rows K c x = P.rows K (c + c₀) x :=
-      calc
-        _ = (shiftPrefix P c₀).encoded.rows K c n (lift (x, 0)) :=
-          (rows_of_completion (shiftPrefix P c₀) (hc x 0) K c).symm
-        _ = P.encoded.rows K (c + c₀) n (lift (x, 0)) :=
-          congrArg (fun ψ => Outer.exRows P.encoded.mat P.encoded.tr P.encoded.scale P.order ψ K n
-            (lift (x, 0))) hk
-        _ = _ := rows_of_completion P (hc x 0) K (c + c₀)
-    simp only [PrimitiveProgram.avg, hrows]
-  · unfold ScalarProgram.ketAvg ScalarProgram.ketRow
-    exact congrArg (fun ψ => ∫ ξ, f (Outer.ket P.encoded.mat P.encoded.tr P.encoded.scale P.order ψ K K ξ)
-      ∂stdPi K) hk
+private lemma shiftPrefix_lineKernel (P : PrimitiveProgram M V r) (c₀ c : Fin r → ℝ) :
+    (shiftPrefix P c₀).lineKernel c = P.lineKernel (c + c₀) := by
+  funext k
+  cases h : P.step k <;> simp [PrimitiveProgram.lineKernel, shiftPrefix, h]
+
+/-- The shifted prefix executes at c the rows of the original at c + c₀. -/
+theorem shiftPrefix_rows (P : PrimitiveProgram M V r) (c₀ c : Fin r → ℝ) (K : ℕ) {n : ℕ}
+    (x : PrimitiveDraw M V n) : (shiftPrefix P c₀).rows K c x = P.rows K (c + c₀) x := by
+  obtain ⟨lift, _, hc⟩ := gaussian_completion M V n
+  calc
+    _ = (shiftPrefix P c₀).encoded.rows K c n (lift (x, 0)) :=
+      (rows_of_completion (shiftPrefix P c₀) (hc x 0) K c).symm
+    _ = P.encoded.rows K (c + c₀) n (lift (x, 0)) :=
+      congrArg (fun ψ => Outer.exRows P.encoded.mat P.encoded.tr P.encoded.scale P.order ψ K n
+        (lift (x, 0))) (shiftPrefix_lineKernel P c₀ c)
+    _ = _ := rows_of_completion P (hc x 0) K (c + c₀)
+
+/-- The shifted prefix's kets at c are the original's at c + c₀. -/
+theorem shiftPrefix_ketRow (P : PrimitiveProgram M V r) (c₀ c : Fin r → ℝ) (K : ℕ) :
+    (shiftPrefix P c₀).encoded.ketRow c K K = P.encoded.ketRow (c + c₀) K K :=
+  congrArg (fun ψ => Outer.ket P.encoded.mat P.encoded.tr P.encoded.scale P.order ψ K K)
+    (shiftPrefix_lineKernel P c₀ c)
 
 /-- Recentre `nexort_scalar_rate_as` at the scalar limit c₀ by shifting every kernel's scalar slots. -/
 private theorem nexort_scalar_rate_at [IsProbabilityMeasure μ] (P : PrimitiveProgram M V r)
     {c₀ : Fin r → ℝ} {θ : ℕ → S → Fin r → ℝ} {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hf : Limits.PseudoLipschitz f L p) (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n))
-    (hm : ∀ n, Measurable (θ n)) (hθ : ASRootRate μ (fun n ω => ‖θ n ω - c₀‖)) :
+    (hm : ∀ n, AEMeasurable (θ n) μ) (hθ : ASRootRate μ (fun n ω => ‖θ n ω - c₀‖)) :
     ASRootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀) := by
-  let Y (n : ℕ) (ω : S) : VectorInput M V r n := (X n ω, θ n ω - c₀)
-  have hY (n : ℕ) : Measurable (Y n) := (hX n).measurable.prodMk ((hm n).sub_const c₀)
+  -- Replace θ by a measurable version; countably many widths agree off one null set.
+  let θ' (n : ℕ) := (hm n).mk
+  have hsame : ∀ᵐ ω ∂μ, ∀ n, θ n ω = θ' n ω := ae_all_iff.2 fun n => (hm n).ae_eq_mk
+  have hθ' : ASRootRate μ (fun n ω => ‖θ' n ω - c₀‖) := by
+    filter_upwards [hθ, hsame] with ω h hs
+    simpa only [hs] using h
+  let Y (n : ℕ) (ω : S) : VectorInput M V r n := (X n ω, θ' n ω - c₀)
+  have hY (n : ℕ) : Measurable (Y n) := (hX n).measurable.prodMk ((hm n).measurable_mk.sub_const c₀)
   have hlaw (n : ℕ) : (μ.map (Y n)).map Prod.fst = primitiveLaw M V n := by
     rw [Measure.map_map measurable_fst (hY n)]
     exact (hX n).map_eq
   have hg : Limits.PLn (fun q : (Fin r → ℝ) × (Fin (K + K) → ℝ) => f q.2) |L| p :=
     Limits.PLn.comp_hom (E := Fin (K + K) → ℝ) hf (AddMonoidHom.snd (Fin r → ℝ) (Fin (K + K) → ℝ))
       (fun q => norm_snd_le q)
-  have h := nexort_scalar_rate_as (shiftPrefix P c₀) μ Y hY hlaw hθ K hg
-  filter_upwards [h] with ω hω ε hε
+  have h := nexort_scalar_rate_as (shiftPrefix P c₀) μ Y hY hlaw hθ' K hg
+  filter_upwards [h, hsame] with ω hω hs ε hε
   refine (hω ε hε).congr fun n => ?_
-  obtain ⟨havg, _⟩ := shiftPrefix_agrees P c₀ (θ n ω - c₀) K f
-  obtain ⟨_, hket⟩ := shiftPrefix_agrees P c₀ 0 K f
-  change _ * ((shiftPrefix P c₀).avg f (θ n ω - c₀) (X n ω) - (shiftPrefix P c₀).encoded.ketAvg f 0) = _
-  rw [havg, hket, sub_add_cancel, zero_add]
+  change _ * ((shiftPrefix P c₀).avg f (θ' n ω - c₀) (X n ω) - (shiftPrefix P c₀).encoded.ketAvg f 0) = _
+  simp only [PrimitiveProgram.avg, ScalarProgram.ketAvg, shiftPrefix_rows, shiftPrefix_ketRow, sub_add_cancel,
+    zero_add, hs n]
 
-private theorem gaussian_history_rate [IsProbabilityMeasure μ] (H : ScalarHistory M V d r)
-    (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) (hm : ∀ n, Measurable (θ n))
+/-- The Gaussian a.s. Õ(n^-1/2) rate of the whole scalar history [TP4b:1219-1239]. -/
+theorem gaussian_history_rate [IsProbabilityMeasure μ] (H : ScalarHistory M V d r)
+    (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
     (hθ : ASRootRate μ (fun n ω => ‖θ n ω - c₀‖)) :
-    (∀ n, Measurable fun ω => H.eval (X n ω) (θ n ω)) ∧
-      ASRootRate μ (fun n ω => ‖H.eval (X n ω) (θ n ω) - H.limit c₀‖) := by
+    ASRootRate μ (fun n ω => ‖H.eval (X n ω) (θ n ω) - H.limit c₀‖) := by
   induction H with
-  | inputs => exact ⟨hm, hθ⟩
+  | inputs => exact hθ
   | @avg r k H P i ih =>
-    obtain ⟨hmv, hrv⟩ := ih
-    refine ⟨fun n => ?_, asRootRate_cons hrv
-      (nexort_scalar_rate_at P (pseudoLipschitz_coord i) hX hmv hrv)⟩
-    have hy : Measurable fun ω => P.avg (fun u => u i) (H.eval (X n ω) (θ n ω)) (X n ω) :=
-      (measurable_readout (K := k) P (continuous_apply i) n).comp
-        (f := fun ω => ((X n ω, H.eval (X n ω) (θ n ω)) : VectorInput M V r n))
-        ((hX n).measurable.prodMk (hmv n))
-    have hc : Continuous (fun z : ℝ × (Fin r → ℝ) => Fin.cons (α := fun _ => ℝ) z.1 z.2) :=
-      Continuous.finCons (A := fun _ => ℝ) continuous_fst continuous_snd
-    have hj : Measurable fun ω => Fin.cons (α := fun _ => ℝ)
-        (P.avg (fun u => u i) (H.eval (X n ω) (θ n ω)) (X n ω)) (H.eval (X n ω) (θ n ω)) :=
-      hc.measurable.comp (hy.prodMk (hmv n))
-    exact hj
+    exact asRootRate_cons ih (nexort_scalar_rate_at P (pseudoLipschitz_coord i) hX
+      (aemeasurable_history H (fun n => (hX n).measurable) hm) ih)
 
 /-- The Gaussian a.s. Õ(n^-1/2) clause of Thm 2.6.10 with all earlier averages available [TP4b:1219-1239]. -/
 theorem nexort_feedback_rate_as (H : ScalarHistory M V d r) (P : PrimitiveProgram M V r) (K : ℕ)
@@ -201,19 +218,9 @@ theorem nexort_feedback_rate_as (H : ScalarHistory M V d r) (P : PrimitiveProgra
     {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f L p) :
     ASRootRate μ (fun n ω => P.avg f (H.eval (X n ω) (θ n ω)) (X n ω) -
       P.encoded.ketAvg f (H.limit c₀)) := by
-  have : IsProbabilityMeasure μ := by
-    apply (Measure.isProbabilityMeasure_map_iff (hX 0).measurable.aemeasurable).1
-    rw [(hX 0).map_eq]
-    infer_instance
-  -- Replace θ by a measurable version; countably many widths agree off one null set.
-  have hsame : ∀ᵐ ω ∂μ, ∀ n, θ n ω = (hm n).mk _ ω := ae_all_iff.2 fun n => (hm n).ae_eq_mk
-  have hθ' : ASRootRate μ (fun n ω => ‖(hm n).mk _ ω - c₀‖) := by
-    filter_upwards [hθ, hsame] with ω h hs
-    simpa only [hs] using h
-  obtain ⟨hmv, hrv⟩ := gaussian_history_rate H hX (fun n => (hm n).measurable_mk) hθ'
-  have h := nexort_scalar_rate_at P hf hX hmv hrv
-  filter_upwards [h, hsame] with ω hω hs
-  simpa only [hs] using hω
+  have := isProbabilityMeasure_of_preserving (hX 0)
+  exact nexort_scalar_rate_at P hf hX (aemeasurable_history H (fun n => (hX n).measurable) hm)
+    (gaussian_history_rate H hX hm hθ)
 
 variable [IsProbabilityMeasure μ]
 
@@ -233,29 +240,18 @@ theorem nongaussian_history_ae (H : ScalarHistory M V d r) (E : EntryLaws M)
     filter_upwards [hav, nongaussian_scalar_ae P E hs.2 hf hX hav] with ω hprev hnew
     exact hnew.finCons hprev
 
-/-- The induction invariant re-establishes uniform moments after every dependent Avg. -/
-private theorem nongaussian_history_moments (H : ScalarHistory M V d r) (E : EntryLaws M)
+/-- Uniform moments propagate through every Avg of a Setup 2.6.4 history. -/
+theorem nongaussian_history_moments (H : ScalarHistory M V d r) (E : EntryLaws M)
     (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n))
     (hm : ∀ n, AEMeasurable (θ n) μ) (hM : ScalarMoments (fun _ => μ) θ) (hs : H.Smooth) :
-    (∀ n, AEMeasurable (fun ω => H.eval (X n ω) (θ n ω)) μ) ∧
-      ScalarMoments (fun _ => μ) (fun n ω => H.eval (X n ω) (θ n ω)) := by
+    ScalarMoments (fun _ => μ) (fun n ω => H.eval (X n ω) (θ n ω)) := by
   induction H with
-  | inputs => exact ⟨hm, hM⟩
+  | inputs => exact hM
   | @avg r k H P i ih =>
-    obtain ⟨hmv, hMv⟩ := ih hs.1
-    let v := fun n ω => H.eval (X n ω) (θ n ω)
-    let f := fun u : Fin (k + k) → ℝ => u i
-    let y := fun n ω => P.avg f (v n ω) (X n ω)
-    have hf : Univ.PolySmooth f := Univ.polySmooth_coord i
-    have hmy (n : ℕ) : AEMeasurable (y n) μ :=
-      (measurable_readout (K := k) P hf.1.continuous n).comp_aemeasurable
-        (f := fun ω => ((X n ω, v n ω) : VectorInput M V r n))
-        ((hX n).measurable.aemeasurable.prodMk (hmv n))
-    have hjoin (n : ℕ) : AEMeasurable (fun ω => Fin.cons (α := fun _ => ℝ) (y n ω) (v n ω)) μ := by
-      have hc : Continuous (fun z : ℝ × (Fin r → ℝ) => Fin.cons (α := fun _ => ℝ) z.1 z.2) :=
-        Continuous.finCons (A := fun _ => ℝ) continuous_fst continuous_snd
-      exact hc.measurable.comp_aemeasurable ((hmy n).prodMk (hmv n))
-    exact ⟨hjoin, scalarMoments_cons hjoin hMv (readout_moment_bound P E hs.2 hf hX hmv hMv)⟩
+    have hMv := ih hs.1
+    exact scalarMoments_cons (aemeasurable_history (.avg H P i) (fun n => (hX n).measurable) hm) hMv
+      (readout_moment_bound P E hs.2 (Univ.polySmooth_coord i) hX
+        (aemeasurable_history H (fun n => (hX n).measurable) hm) hMv)
 
 /-- The scalar conclusions of Thm 2.6.10 with all earlier averages available [TP4b:1219-1239];
     only the L^p clause reads the scalar moments. -/
@@ -274,8 +270,9 @@ theorem nongaussian_master (H : ScalarHistory M V d r) (P : PrimitiveProgram M V
   obtain ⟨hav, hrv⟩ := nongaussian_history_ae H E hX hθ hs
   refine ⟨nongaussian_scalar_ae P E hP hf hX hav,
     fun h => nongaussian_scalar_rate_as P E hP hf hX (hrv h), fun hm hM p hp => ?_⟩
-  obtain ⟨hmv, hMv⟩ := nongaussian_history_moments H E hX hm hM hs
-  refine nongaussian_scalar_lp P E hP hf hX hmv hMv (fun a => ?_) hp
+  have hmv := aemeasurable_history H (fun n => (hX n).measurable) hm
+  refine nongaussian_scalar_lp P E hP hf hX hmv (nongaussian_history_moments H E hX hm hM hs)
+    (fun a => ?_) hp
   have ht : TendstoInMeasure μ (fun n ω => H.eval (X n ω) (θ n ω) a) atTop
       (fun _ => H.limit c₀ a) :=
     tendstoInMeasure_of_tendsto_ae

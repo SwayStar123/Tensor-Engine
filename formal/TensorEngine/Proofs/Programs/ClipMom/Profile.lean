@@ -1,4 +1,5 @@
 /- Execution, seed sensitivity and clipping-gap propagation on balanced width profiles. -/
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.StableDegree.Moments.Alg
 import TensorEngine.Proofs.VardimPL.Energy
@@ -6,6 +7,50 @@ import TensorEngine.Proofs.VardimPL.Energy
 open MeasureTheory Finset
 
 noncomputable section
+
+namespace TensorEngine.VardimReal
+
+/-- `(Σ f)^(q+1) ≤ |s|^q Σ f^(q+1)` for nonnegative `f`. -/
+theorem sum_pow_le {ι : Type*} (s : Finset ι) {f : ι → ℝ} (hf : ∀ i ∈ s, 0 ≤ f i) (q : ℕ) :
+    (∑ i ∈ s, f i) ^ (q + 1) ≤ (s.card : ℝ) ^ q * ∑ i ∈ s, f i ^ (q + 1) := by
+  rcases s.eq_empty_or_nonempty with rfl | hs
+  · simp
+  · have h := pow_sum_div_card_le_sum_pow hf q
+    rwa [div_le_iff₀' (pow_pos (Nat.cast_pos.2 hs.card_pos) q)] at h
+
+section Integrals
+
+variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+
+theorem lintegral_ofReal_mul_le {f : Ω → ℝ} {b c : ℝ} (hc : 0 ≤ c)
+    (h : ∫⁻ ω, ENNReal.ofReal (f ω) ∂μ ≤ ENNReal.ofReal b) :
+    ∫⁻ ω, ENNReal.ofReal (c * f ω) ∂μ ≤ ENNReal.ofReal (c * b) := by
+  simp_rw [ENNReal.ofReal_mul hc]
+  rw [lintegral_const_mul' _ _ ENNReal.ofReal_ne_top]
+  gcongr
+
+theorem lintegral_ofReal_add_le {f g : Ω → ℝ} {a b : ℝ} (hf : Measurable f) (hf0 : ∀ ω, 0 ≤ f ω)
+    (hg0 : ∀ ω, 0 ≤ g ω) (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (h1 : ∫⁻ ω, ENNReal.ofReal (f ω) ∂μ ≤ ENNReal.ofReal a)
+    (h2 : ∫⁻ ω, ENNReal.ofReal (g ω) ∂μ ≤ ENNReal.ofReal b) :
+    ∫⁻ ω, ENNReal.ofReal (f ω + g ω) ∂μ ≤ ENNReal.ofReal (a + b) := by
+  simp_rw [ENNReal.ofReal_add (hf0 _) (hg0 _)]
+  rw [lintegral_add_left hf.ennreal_ofReal, ENNReal.ofReal_add ha hb]
+  exact add_le_add h1 h2
+
+theorem lintegral_ofReal_sum_le {ι : Type*} (s : Finset ι) {f : ι → Ω → ℝ} {b : ι → ℝ}
+    (hf : ∀ i ∈ s, Measurable (f i)) (hf0 : ∀ i ∈ s, ∀ ω, 0 ≤ f i ω) (hb : ∀ i ∈ s, 0 ≤ b i)
+    (h : ∀ i ∈ s, ∫⁻ ω, ENNReal.ofReal (f i ω) ∂μ ≤ ENNReal.ofReal (b i)) :
+    ∫⁻ ω, ENNReal.ofReal (∑ i ∈ s, f i ω) ∂μ ≤ ENNReal.ofReal (∑ i ∈ s, b i) := by
+  have e : ∀ ω, ENNReal.ofReal (∑ i ∈ s, f i ω) = ∑ i ∈ s, ENNReal.ofReal (f i ω) :=
+    fun ω => ENNReal.ofReal_sum_of_nonneg fun i hi => hf0 i hi ω
+  simp_rw [e]
+  rw [lintegral_finsetSum s fun i hi => (hf i hi).ennreal_ofReal, ENNReal.ofReal_sum_of_nonneg hb]
+  exact sum_le_sum h
+
+end Integrals
+
+end TensorEngine.VardimReal
 
 namespace TensorEngine.Programs.ClipMom
 
@@ -63,6 +108,14 @@ structure Clipping (Fc : ℝ → ProfileRun S N) (T : ℕ) (Λ : ℝ) (P : ℕ)
   defect : ∀ s (K : ℝ), 1 ≤ K → ∀ k < T, ∀ W,
     rowSize N (S.inputClass k) (F.input k (F.paddedHistory W k) - (Fc K).input k (F.paddedHistory W k)) ^ 4 ≤
       D s / K ^ s * (1 + ∑ b : Fin k, StableDeg.mom (m s) (F.col W b))
+
+/-- P71 (4.18)–(4.19) at seed `W`: input and scalar gaps are a defect `τ` plus `ℓ` times the earlier gaps. -/
+structure GapRec (Y : ProfileRun S N) (W : WIdx S N → ℝ) (ν ℓ : ℝ) (τ g : ℕ → ℝ) (k : ℕ) : Prop where
+  τ_nonneg : ∀ j, 0 ≤ τ j
+  g_nonneg : ∀ j, 0 ≤ g j
+  input : ∀ j ≤ k, rowNorm N (S.inputClass j) (F.input j (F.paddedHistory W j) - Y.input j (Y.paddedHistory W j)) /
+    Real.sqrt ν ≤ τ j + ℓ * ∑ l ∈ range j, (vn (F.col W l - Y.col W l) / Real.sqrt ν + g l)
+  scalar : ∀ j ≤ k, g j ≤ τ j + ℓ * ∑ l ∈ range j, (vn (F.col W l - Y.col W l) / Real.sqrt ν + g l)
 
 variable {F} {T : ℕ} {ℓ β R ν : ℝ}
 
@@ -209,30 +262,20 @@ theorem BoundedLip.eventMean_col (h : F.BoundedLip T ℓ β) (hB : Balanced N R 
   · rw [abs_div, abs_of_pos hpos, div_le_iff₀ hpos]
     exact hI
 
-/-- P71 (4.18)–(4.20) propagate input defects measured on the original prefix under the same seed. -/
-theorem BoundedLip.col_gap_sq {Y : ProfileRun S N} (hy : Y.BoundedLip T ℓ β) (hx : F.Executes T)
-    (hB : Balanced N R ν) {k : ℕ} (hk : k < T) (W : WIdx S N → ℝ) :
-    StableDeg.mom 2 (F.col W k - Y.col W k) ≤
-      R * (k + 1) * (1 + ℓ) ^ (2 * k) * (1 + opNormMax S N W) ^ (2 * (k + 1)) *
-        ∑ l ∈ range (k + 1), rowSize N (S.inputClass l)
-          (F.input l (F.paddedHistory W l) - Y.input l (F.paddedHistory W l)) ^ 2 := by
-  let V := opNormMax S N W
-  let I := range (k + 1)
-  let δ (j : ℕ) := F.input j (F.paddedHistory W j) - Y.input j (F.paddedHistory W j)
-  let d (j : ℕ) := rowNorm N (S.inputClass j) (δ j)
-  let rms (j : ℕ) := rowSize N (S.inputClass j) (δ j)
-  let e (j : ℕ) := vn (F.col W j - Y.col W j)
+/-- P71 (4.18)–(4.20), pathwise: the column gap is `(1 + V)^(k+2) (1 + ℓ)^(k+1)` times the summed defects. -/
+theorem Executes.col_gap_le {Y : ProfileRun S N} (hx : F.Executes T) (hy : Y.Executes T) {k : ℕ} (hk : k < T)
+    {W : WIdx S N → ℝ} {τ g : ℕ → ℝ} (hℓ : 0 ≤ ℓ) (h : F.GapRec Y W ν ℓ τ g k) :
+    vn (F.col W k - Y.col W k) / Real.sqrt ν ≤
+      (1 + opNormMax S N W) ^ (k + 2) * (1 + ℓ) ^ (k + 1) * ∑ j ∈ range (k + 1), τ j := by
+  set V := opNormMax S N W
+  let a (j : ℕ) := vn (F.col W j - Y.col W j) / Real.sqrt ν
   have hV : 0 ≤ V := opNormMax_nonneg S N W
-  have hℓ := hy.nonneg
-  have hd (j : ℕ) : 0 ≤ d j := norm_nonneg _
-  -- Propagate the unnormalised gaps so intermediate width ratios never enter the recursion.
-  have hrec : e k ≤ (V * ∑ l ∈ I, d l) * (1 + V * ℓ) ^ k := by
-    refine rec_bound (e := e) (mul_nonneg hV hℓ) fun j hj => ?_
-    have hjT : j < T := lt_of_le_of_lt hj hk
+  have ha (j : ℕ) : 0 ≤ a j := div_nonneg (vn_nonneg _) (Real.sqrt_nonneg _)
+  -- With the same seed, the column gap is the operator at `W` applied to the input gap.
+  have hop (j : ℕ) (hj : j < T) : a j ≤ V * (rowNorm N (S.inputClass j)
+      (F.input j (F.paddedHistory W j) - Y.input j (Y.paddedHistory W j)) / Real.sqrt ν) := by
     let x := F.input j (F.paddedHistory W j)
-    let z := Y.input j (F.paddedHistory W j)
     let y := Y.input j (Y.paddedHistory W j)
-    -- With the same seed, the difference of the two matrix actions is the action on x - y.
     have hzero : applyOp S N (W - W) j y = 0 := by
       funext i
       unfold applyOp eg
@@ -243,78 +286,34 @@ theorem BoundedLip.col_gap_sq {Y : ProfileRun S N} (hy : Y.BoundedLip T ℓ β) 
         fun i : Fin (N (S.outputClass j)) => applyOp S N W j (x - y) i := by
       funext i
       change F.col W j i - Y.col W j i = _
-      rw [hx.step W j hjT i, hy.step W j hjT i]
+      rw [hx.step W j hj i, hy.step W j hj i]
       exact congrFun hsub (i : ℕ)
-    have hop : e j ≤ V * rowNorm N (S.inputClass j) (x - y) := by
-      change vn (F.col W j - Y.col W j) ≤ _
+    have he : vn (F.col W j - Y.col W j) ≤ V * rowNorm N (S.inputClass j) (x - y) := by
       rw [hcol]
-      exact oriented_operator_bound S W j (x - y) hV
-        (((mem_operatorEvent_iff S N hV).2 le_rfl) (S.mat j))
-    -- Restricting a padded history to its own class recovers that column exactly.
-    have hhist (b : Fin j) : rowNorm N (S.outputClass b)
-        (F.paddedHistory W j b - Y.paddedHistory W j b) = e b := by
-      change vn (fun i : Fin (N (S.outputClass b)) => eg (F.col W b) i - eg (Y.col W b) i) =
-        vn (F.col W b - Y.col W b)
-      apply congrArg vn
-      funext i
-      simp only [eg, dif_pos i.isLt, Pi.sub_apply]
-    have hlip : rowNorm N (S.inputClass j) (z - y) ≤ ℓ * ∑ l ∈ range j, e l := by
-      rw [← Fin.sum_univ_eq_sum_range e]
-      simpa only [hhist] using hy.lip j hjT (F.paddedHistory W j) (Y.paddedHistory W j)
-    -- Split at the clipped input on the original prefix, as in (4.18).
-    have hsplit : rowNorm N (S.inputClass j) (x - y) ≤ d j + rowNorm N (S.inputClass j) (z - y) :=
-      vn_sub_le (fun i : Fin (N (S.inputClass j)) => x i) (fun i => z i) (fun i => y i)
-    have hjd : d j ≤ ∑ l ∈ I, d l :=
-      single_le_sum (fun l _ => hd l) (mem_range.2 (Nat.lt_succ_of_le hj))
-    calc e j ≤ V * rowNorm N (S.inputClass j) (x - y) := hop
-      _ ≤ V * ((∑ l ∈ I, d l) + ℓ * ∑ l ∈ range j, e l) :=
-        mul_le_mul_of_nonneg_left (hsplit.trans (add_le_add hjd hlip)) hV
+      exact oriented_operator_bound S W j (x - y) hV (((mem_operatorEvent_iff S N hV).2 le_rfl) (S.mat j))
+    rw [mul_div_assoc']
+    exact div_le_div_of_nonneg_right he (Real.sqrt_nonneg _)
+  -- The vector and scalar gaps together grow by at most (1 + V) ℓ per earlier instruction.
+  have hr : ∀ j < k + 1, a j + g j ≤ (1 + V) * ℓ * ∑ l ∈ range j, (a l + g l) + (1 + V) * τ j := by
+    intro j hj
+    let s := ℓ * ∑ l ∈ range j, (a l + g l)
+    calc a j + g j ≤ V * (τ j + s) + (τ j + s) :=
+          add_le_add ((hop j (by omega)).trans (mul_le_mul_of_nonneg_left (h.input j (by omega)) hV))
+            (h.scalar j (by omega))
       _ = _ := by ring
-  -- Separate the Lipschitz and operator factors before squaring the recurrence.
-  have hbase : 1 + V * ℓ ≤ (1 + ℓ) * (1 + V) := by nlinarith only [hV, hℓ]
-  have hfac : V * (1 + V * ℓ) ^ k ≤ (1 + ℓ) ^ k * (1 + V) ^ (k + 1) := calc
-    V * (1 + V * ℓ) ^ k ≤ (1 + V) * ((1 + ℓ) * (1 + V)) ^ k :=
-      mul_le_mul (by linarith) (pow_le_pow_left₀ (by positivity) hbase k)
-        (by positivity) (by positivity)
+  have hsum := sum_recursion_bound (mul_nonneg (by linarith) hℓ)
+    (fun j _ => mul_nonneg (by linarith) (h.τ_nonneg j)) hr (k + 1) le_rfl
+  have hak : a k ≤ ∑ j ∈ range (k + 1), (a j + g j) :=
+    (le_add_of_nonneg_right (h.g_nonneg k)).trans (single_le_sum (f := fun j => a j + g j)
+      (fun j _ => add_nonneg (ha j) (h.g_nonneg j)) (mem_range.2 k.lt_succ_self))
+  have hgrow : 1 + (1 + V) * ℓ ≤ (1 + V) * (1 + ℓ) := by nlinarith only [hV, hℓ]
+  calc a k ≤ (1 + (1 + V) * ℓ) ^ (k + 1) * ∑ j ∈ range (k + 1), (1 + V) * τ j := hak.trans hsum
+    _ ≤ ((1 + V) * (1 + ℓ)) ^ (k + 1) * ((1 + V) * ∑ j ∈ range (k + 1), τ j) := by
+      rw [← mul_sum]
+      exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity) hgrow _)
+        (mul_nonneg (by linarith) (sum_nonneg fun j _ => h.τ_nonneg j))
     _ = _ := by
-      rw [mul_pow, pow_succ (1 + V)]
-      ring
-  let Q := (1 + ℓ) ^ k * (1 + V) ^ (k + 1)
-  have he : e k ≤ Q * ∑ l ∈ I, d l := calc
-    _ ≤ (V * ∑ l ∈ I, d l) * (1 + V * ℓ) ^ k := hrec
-    _ = (V * (1 + V * ℓ) ^ k) * ∑ l ∈ I, d l := by ring
-    _ ≤ _ := mul_le_mul_of_nonneg_right hfac (sum_nonneg fun l _ => hd l)
-  let n : ℝ := N (S.outputClass k)
-  have hn : 0 < n := Nat.cast_pos.mpr (hB.pos _)
-  have hR : 0 ≤ R := zero_le_one.trans hB.R_one_le
-  -- Each squared Euclidean defect costs its input width, at most R times the final output width.
-  have hwidth (l : ℕ) : d l ^ 2 ≤ R * n * rms l ^ 2 := by
-    have hi : (0 : ℝ) < N (S.inputClass l) := Nat.cast_pos.mpr (hB.pos _)
-    have hratio : (N (S.inputClass l) : ℝ) ≤ R * n :=
-      (hB.upper _).trans (mul_le_mul_of_nonneg_left (hB.lower (S.outputClass k)) hR)
-    calc d l ^ 2 = (N (S.inputClass l) : ℝ) * rms l ^ 2 := by
-            change d l ^ 2 = (N (S.inputClass l) : ℝ) * (d l / Real.sqrt (N (S.inputClass l))) ^ 2
-            rw [div_pow, Real.sq_sqrt hi.le, mul_comm (N (S.inputClass l) : ℝ), div_mul_cancel₀ _ hi.ne']
-      _ ≤ _ := mul_le_mul_of_nonneg_right hratio (sq_nonneg _)
-  -- Cauchy–Schwarz charges one term for each of the k + 1 local defects.
-  have hsum : (∑ l ∈ I, d l) ^ 2 ≤ (k + 1) * (R * n * ∑ l ∈ I, rms l ^ 2) := by
-    have hcs : (∑ l ∈ I, d l) ^ 2 ≤ (k + 1) * ∑ l ∈ I, d l ^ 2 := by
-      simpa [I] using sum_mul_sq_le_sq_mul_sq (range (k + 1)) (fun _ => (1 : ℝ)) d
-    refine hcs.trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
-    rw [mul_sum]
-    exact sum_le_sum fun l _ => hwidth l
-  -- Divide the squared column gap by its positive output width to obtain the empirical moment.
-  have hm : StableDeg.mom 2 (F.col W k - Y.col W k) = e k ^ 2 / n := by
-    simp only [StableDeg.mom, sq_abs, e, vn_sq, n]
-  rw [hm, div_le_iff₀ hn]
-  change e k ^ 2 ≤ R * (k + 1) * (1 + ℓ) ^ (2 * k) * (1 + V) ^ (2 * (k + 1)) *
-    (∑ l ∈ I, rms l ^ 2) * n
-  calc e k ^ 2 ≤ (Q * ∑ l ∈ I, d l) ^ 2 := pow_le_pow_left₀ (vn_nonneg _) he 2
-    _ = Q ^ 2 * (∑ l ∈ I, d l) ^ 2 := mul_pow _ _ _
-    _ ≤ Q ^ 2 * ((k + 1) * (R * n * ∑ l ∈ I, rms l ^ 2)) :=
-      mul_le_mul_of_nonneg_left hsum (sq_nonneg Q)
-    _ = _ := by
-      simp only [Q, mul_pow, ← pow_mul, Nat.cast_add, Nat.cast_one]
+      rw [mul_pow]
       ring
 
 end ProfileRun

@@ -730,6 +730,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-355-coefficients-the-row-set-is-unchecked)
+- [Strict derivation certificates certify 0 of 326 coefficients; decided reads block most](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-326-coefficients-decided-reads-block-most)
 - [A sound per-derive manifest cache does not pay in this suite](findings_log.md#2026-12-09--a-sound-per-derive-manifest-cache-does-not-pay-in-this-suite)
 - [L2 norms, confined first-step refusals, a direction's coordinates and a norm's row law](findings_log.md#2026-12-08--l2-norms-confined-first-step-refusals-a-directions-coordinates-and-a-norms-row-law)
 - [The lost-direction moments ported onto the objective-aware engine](findings_log.md#2026-12-08--the-lost-direction-moments-ported-onto-the-objective-aware-engine)

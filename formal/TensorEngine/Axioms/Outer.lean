@@ -38,12 +38,25 @@ namespace TensorEngine
 #print axioms nongaussian_empirical_ae_identity_holds
 #print axioms complete_order_iff_subpower_envelope_identity_holds
 #print axioms gaussian_quantization_floor_identity_holds
+#print axioms nexort_master_theorem_identity_holds
+#print axioms nexort_ket_clauses_identity_holds
+#print axioms nexort_ket_law_identity_holds
+#print axioms nexort_wasserstein_witness_identity_holds
+#print axioms nexort_scalar_wasserstein_identity_holds
+#print axioms nexort_pl_wasserstein_identity_holds
+#print axioms nexort_vector_wasserstein_identity_holds
+#print axioms nexort_scalar_partials_identity_holds
+#print axioms nexort_scalar_partials_random_identity_holds
+#print axioms nexort_vector_partials_random_identity_holds
+#print axioms nexort_vector_partials_identity_holds
+#print axioms nexort_vector_wasserstein_nongaussian_identity_holds
+#print axioms nexort_vector_wasserstein_nongaussian_witness_identity_holds
 #print axioms Programs.OuterAS.copy_values
 #print axioms Programs.OuterAS.complete_inputs_of_all_programs
 #print axioms Programs.OuterAS.nexort_as_init_not_complete
 #print axioms Programs.OuterAS.nexort_copy_product_diverges
-#print axioms Programs.OuterNG.replayPrefix_agrees
-#print axioms Programs.OuterNG.replayPrefix_smooth
+#print axioms Programs.OuterNG.Nexort.compile_exec
+#print axioms Programs.OuterNG.copied_entry_partial
 #print axioms Programs.OuterNG.logCopy_scaled_moments
 #print axioms Programs.OuterNG.wasserstein_sampling_comparison
 

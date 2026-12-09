@@ -102,10 +102,10 @@ theorem graph_sound (q : Nat → ℝ → ℝ) :
 theorem forward_of_noGrown {p : Option ParamScales} (h : pretrainedShape p = false) (op : OpInfo) (xs : List Exp)
     (ctx : Ctx) : forward op xs p ctx = forwardPrim op xs p ctx := by
   cases p with
-  | none => simp [forward]
+  | none => simp [forward, grownRun]
   | some q =>
     obtain ⟨σ, μ, g⟩ := q
-    cases σ <;> cases μ <;> cases g <;> simp_all [forward, pretrainedShape]
+    cases σ <;> cases μ <;> cases g <;> simp_all [forward, grownRun, pretrainedShape]
 
 /-- The node of an op's forward rule (the model of `rules.forward`): the max of its terms, provided every
     `require_le` check it made holds (componentwise `≤`). -/

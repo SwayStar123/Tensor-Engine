@@ -240,51 +240,62 @@ def lipD (R B L K : ℝ) (k : ℕ) : ℝ := (k + 1) * Real.sqrt R * B * ((1 + K)
 omit [DecidableEq C] in
 private theorem rowVec_sub (c : C) (x y : ℕ → ℝ) : rowVec N c x - rowVec N c y = rowVec N c (x - y) := rfl
 
-/-- One step of (3.8): `h - h' = A(x - x') + (A - A')x'`. -/
-private theorem outVec_sub_step (hK0 : 0 ≤ K) {W W' : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) (k : ℕ) :
-    ‖outVec S N W k - outVec S N W' k‖ ≤
-      K * ‖inputE S N (execute S N W k) - inputE S N (execute S N W' k)‖ +
-        factor S N (S.mat k) * Real.sqrt (∑ x, (W x - W' x) ^ 2) * ‖inputE S N (execute S N W' k)‖ := by
+omit [DecidableEq C] in
+private theorem rowNorm_sub_comm (c : C) (x y : ℕ → ℝ) : rowNorm N c (x - y) = rowNorm N c (y - x) := by
+  simp only [rowNorm, ← rowVec_sub]
+  exact norm_sub_rev _ _
+
+/-- One step of (3.8) against an execution with moment maps `ψ'`: `h' - h = A'(x' - x) + (A' - A)x`. -/
+private theorem outVec_sub_step (hK0 : 0 ≤ K) (ψ' : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+    {W W' : WIdx S N → ℝ} (hW' : W' ∈ operatorEvent S N K) (k : ℕ) :
+    rowNorm N (S.outputClass k)
+        (next S N W (execute S N W k) - next { S with ψ := ψ' } N W' (execute { S with ψ := ψ' } N W' k)) ≤
+      K * rowNorm N (S.inputClass k)
+        (input S N (execute S N W k) - input { S with ψ := ψ' } N (execute { S with ψ := ψ' } N W' k)) +
+        factor S N (S.mat k) * Real.sqrt (∑ x, (W x - W' x) ^ 2) * ‖inputE S N (execute S N W k)‖ := by
+  set x := input S N (execute S N W k)
+  set x' := input { S with ψ := ψ' } N (execute { S with ψ := ψ' } N W' k)
   have hf : 0 ≤ factor S N (S.mat k) := one_div_nonneg.2 (Real.sqrt_nonneg _)
   have hF : 0 ≤ factor S N (S.mat k) * Real.sqrt (∑ x, (W x - W' x) ^ 2) :=
     mul_nonneg hf (Real.sqrt_nonneg _)
-  have hD : ∀ v, ‖linearE (factor S N (S.mat k)) (matrix S (W - W') (S.mat k)) v‖ ≤
+  have hd : ∑ i, (W' - W) i ^ 2 = ∑ i, (W i - W' i) ^ 2 := sum_congr rfl fun i _ => by
+    rw [Pi.sub_apply]
+    ring
+  have hD : ∀ v, ‖linearE (factor S N (S.mat k)) (matrix S (W' - W) (S.mat k)) v‖ ≤
       factor S N (S.mat k) * Real.sqrt (∑ x, (W x - W' x) ^ 2) * ‖v‖ := fun v =>
-    (linearE_frobenius hf _ v).trans (mul_le_mul_of_nonneg_right
-      (mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (matrix_sq_le S (W - W') _)) hf) (norm_nonneg _))
-  have h1 : rowNorm N (S.outputClass k) (applyOp S N W k (input S N (execute S N W k) -
-      input S N (execute S N W' k))) ≤
-      K * rowNorm N (S.inputClass k) (input S N (execute S N W k) - input S N (execute S N W' k)) :=
-    oriented_operator_bound S W k _ hK0 (hW (S.mat k))
-  have h2 : rowNorm N (S.outputClass k) (applyOp S N (W - W') k (input S N (execute S N W' k))) ≤
-      factor S N (S.mat k) * Real.sqrt (∑ x, (W x - W' x) ^ 2) *
-        rowNorm N (S.inputClass k) (input S N (execute S N W' k)) :=
-    oriented_operator_bound S (W - W') k _ hF hD
-  have he : outVec S N W k - outVec S N W' k =
-      rowVec N (S.outputClass k) (applyOp S N W k (input S N (execute S N W k))) -
-        rowVec N (S.outputClass k) (applyOp S N W' k (input S N (execute S N W' k))) := rfl
-  calc ‖outVec S N W k - outVec S N W' k‖
-      ≤ rowNorm N (S.outputClass k) (applyOp S N W k (input S N (execute S N W k) -
-          input S N (execute S N W' k))) +
-        rowNorm N (S.outputClass k) (applyOp S N (W - W') k (input S N (execute S N W' k))) := by
-        rw [he, rowVec_sub, applyOp_sub]
-        exact norm_add_le (rowVec N (S.outputClass k) _) (rowVec N (S.outputClass k) _)
-    _ ≤ _ := add_le_add h1 h2
+    (linearE_frobenius hf _ v).trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+      (Real.sqrt_le_sqrt ((matrix_sq_le S (W' - W) _).trans_eq hd)) hf) (norm_nonneg _))
+  have h1 : rowNorm N (S.outputClass k) (applyOp S N W' k (x' - x)) ≤ K * rowNorm N (S.inputClass k) (x' - x) :=
+    oriented_operator_bound S W' k _ hK0 (hW' (S.mat k))
+  have h2 : rowNorm N (S.outputClass k) (applyOp S N (W' - W) k x) ≤
+      factor S N (S.mat k) * Real.sqrt (∑ x, (W x - W' x) ^ 2) * rowNorm N (S.inputClass k) x :=
+    oriented_operator_bound S (W' - W) k _ hF hD
+  have he : next { S with ψ := ψ' } N W' (execute { S with ψ := ψ' } N W' k) - next S N W (execute S N W k) =
+      applyOp S N W' k x' - applyOp S N W k x := rfl
+  rw [rowNorm_sub_comm, rowNorm_sub_comm (S.inputClass k), he, applyOp_sub]
+  exact (norm_add_le (rowVec N (S.outputClass k) _) (rowVec N (S.outputClass k) _)).trans (add_le_add h1 h2)
 
-/-- P71 Lemma 6 controls the vector gap and the scaled moment gap in the same induction. -/
-theorem outVec_outMoment_sub_le (P : FeedbackLipProgram S T L Lm)
+/-- P71 Lemma 6 against an execution at seed `W'` with moment maps `ψ'` within `e` of `ψ`: the vector gap and the
+    scaled moment gap grow from the seed gap and from `e`. -/
+theorem outVec_outMoment_sub_le_with (P : FeedbackLipProgram S T L Lm)
     (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
+    (ψ' : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {e : ℝ} (he : ∀ k < T, ∀ μ u, |S.ψ k μ u - ψ' k μ u| ≤ e)
     {W W' : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) (hW' : W' ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
-    ‖outVec S N W k - outVec S N W' k‖ + Real.sqrt ν * |outMoment S N W k - outMoment S N W' k| ≤
-      lipD R B (max L (Real.sqrt R * Lm)) K k * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
+    rowNorm N (S.outputClass k)
+        (next S N W (execute S N W k) - next { S with ψ := ψ' } N W' (execute { S with ψ := ψ' } N W' k)) +
+        Real.sqrt ν * |outMoment S N W k - outMoment { S with ψ := ψ' } N W' k| ≤
+      (k + 1) * (Real.sqrt R * B * Real.sqrt (∑ x, (W x - W' x) ^ 2) + Real.sqrt ν * e) *
+        ((1 + K) * (1 + max L (Real.sqrt R * Lm))) ^ k := by
   have hL := P.L_nonneg
   have hB0 : 0 ≤ B := (abs_nonneg _).trans (hb 0 (Nat.zero_lt_of_lt hk)).1
+  have he0 : 0 ≤ e := (abs_nonneg _).trans (he 0 (Nat.zero_lt_of_lt hk) 0 0)
   have hR1 : 1 ≤ Real.sqrt R := Real.one_le_sqrt.2 hB.R_one_le
   have hν : 0 < Real.sqrt ν := Real.sqrt_pos.2 (by linarith [hB.one_le])
+  set S' := { S with ψ := ψ' }
   set L' := max L (Real.sqrt R * Lm)
   set Q := (1 + K) * (1 + L')
   set d := Real.sqrt (∑ x, (W x - W' x) ^ 2)
-  set c := Real.sqrt R * B * d
+  set c := Real.sqrt R * B * d + Real.sqrt ν * e with hcdef
   have hLm := P.Lm_nonneg
   have hLL : L ≤ L' := le_max_left _ _
   have hRm : Real.sqrt R * Lm ≤ L' := le_max_right _ _
@@ -293,17 +304,15 @@ theorem outVec_outMoment_sub_le (P : FeedbackLipProgram S T L Lm)
   have hd : 0 ≤ d := Real.sqrt_nonneg _
   have hc : 0 ≤ c := by positivity
   have hQ1 : 1 ≤ Q := by nlinarith
-  suffices h : ∀ k < T, ‖outVec S N W k - outVec S N W' k‖ +
-      Real.sqrt ν * |outMoment S N W k - outMoment S N W' k| ≤ (k + 1) * c * Q ^ k from
-    (h k hk).trans_eq (by
-      unfold lipD
-      ring)
+  let g (j : ℕ) := rowNorm N (S.outputClass j) (next S N W (execute S N W j) - next S' N W' (execute S' N W' j))
+  suffices h : ∀ k < T, g k + Real.sqrt ν * |outMoment S N W k - outMoment S' N W' k| ≤ (k + 1) * c * Q ^ k from
+    h k hk
   intro k
   induction k using Nat.strong_induction_on with
   | _ k ih =>
     intro hk
-    set Dh := ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖
-    set Dμ := ∑ b : Fin k, |outMoment S N W b - outMoment S N W' b|
+    set Dh := ∑ j : Fin k, g j
+    set Dμ := ∑ b : Fin k, |outMoment S N W b - outMoment S' N W' b|
     have hDh : 0 ≤ Dh := sum_nonneg fun _ _ => norm_nonneg _
     have hDμ : 0 ≤ Dμ := sum_nonneg fun _ _ => abs_nonneg _
     -- the earlier gaps
@@ -313,50 +322,66 @@ theorem outVec_outMoment_sub_le (P : FeedbackLipProgram S T L Lm)
       refine sum_le_sum fun j _ => (ih j j.isLt (j.isLt.trans hk)).trans ?_
       have hj : (j : ℝ) + 1 ≤ k := by exact_mod_cast Nat.succ_le_of_lt j.isLt
       exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hj hc) (by positivity)
-    -- the input gap and the moment gap, both at most `L' (Dh + √ν Dμ)`
+    -- the input gap is at most `L' (Dh + √ν Dμ)`, the moment gap at most `√ν e` more
     have hin : Real.sqrt (N (S.inputClass k)) ≤ Real.sqrt R * Real.sqrt ν := by
       rw [← Real.sqrt_mul (by linarith [hB.R_one_le])]
       exact Real.sqrt_le_sqrt (hB.upper _)
-    have hx : ‖inputE S N (execute S N W k) - inputE S N (execute S N W' k)‖ ≤ L' * (Dh + Real.sqrt ν * Dμ) :=
-      calc _ ≤ Lm * (Real.sqrt (N (S.inputClass k)) * Dμ) + L * Dh := P.inputE_execute_sub_le hk W W'
+    have hx : rowNorm N (S.inputClass k) (input S N (execute S N W k) - input S' N (execute S' N W' k)) ≤
+        L' * (Dh + Real.sqrt ν * Dμ) :=
+      calc _ ≤ Lm * (Real.sqrt (N (S.inputClass k)) * Dμ) + L * Dh := P.inputE_execute_sub_le ψ' hk W W'
         _ ≤ Lm * (Real.sqrt R * Real.sqrt ν * Dμ) + L * Dh := by gcongr
         _ ≤ L' * (Dh + Real.sqrt ν * Dμ) := by
           nlinarith [mul_le_mul_of_nonneg_right hLL hDh,
             mul_le_mul_of_nonneg_right hRm (mul_nonneg hν.le hDμ)]
     have hn := hB.pos (S.momentClass k)
     have hsn : Real.sqrt ν ≤ Real.sqrt (N (S.momentClass k)) := Real.sqrt_le_sqrt (hB.lower _)
-    have hdiv : Real.sqrt ν * ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖ /
-        Real.sqrt (N (S.momentClass k)) ≤ Dh := by
+    have hdiv : Real.sqrt ν * ∑ j : Fin k, g j / Real.sqrt (N (S.momentClass k)) ≤ Dh := by
       rw [← sum_div, mul_div_assoc', div_le_iff₀ (hν.trans_le hsn), mul_comm]
       exact mul_le_mul_of_nonneg_left hsn hDh
-    have hμ : Real.sqrt ν * |outMoment S N W k - outMoment S N W' k| ≤ L' * (Dh + Real.sqrt ν * Dμ) :=
-      calc _ ≤ Real.sqrt ν * (Lm * (Dμ + ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖ /
-            Real.sqrt (N (S.momentClass k)))) := by
+    have hμ : Real.sqrt ν * |outMoment S N W k - outMoment S' N W' k| ≤
+        Real.sqrt ν * e + L' * (Dh + Real.sqrt ν * Dμ) :=
+      calc _ ≤ Real.sqrt ν * (e + Lm * (Dμ + ∑ j : Fin k, g j / Real.sqrt (N (S.momentClass k)))) := by
             gcongr
-            exact P.abs_outMoment_sub_le hk hn W W'
-        _ = Lm * (Real.sqrt ν * Dμ) + Lm * (Real.sqrt ν * ∑ j : Fin k, ‖outVec S N W j - outVec S N W' j‖ /
-            Real.sqrt (N (S.momentClass k))) := by ring
-        _ ≤ Lm * (Real.sqrt ν * Dμ) + Lm * Dh := by gcongr
-        _ ≤ L' * (Dh + Real.sqrt ν * Dμ) := by
+            exact P.abs_outMoment_sub_le ψ' hk hn (he k hk) W W'
+        _ = Real.sqrt ν * e + Lm * (Real.sqrt ν * Dμ) +
+            Lm * (Real.sqrt ν * ∑ j : Fin k, g j / Real.sqrt (N (S.momentClass k))) := by ring
+        _ ≤ Real.sqrt ν * e + Lm * (Real.sqrt ν * Dμ) + Lm * Dh := by gcongr
+        _ ≤ Real.sqrt ν * e + L' * (Dh + Real.sqrt ν * Dμ) := by
           nlinarith [mul_le_mul_of_nonneg_right hmL (add_nonneg hDh (mul_nonneg hν.le hDμ))]
-    -- the forcing `factor · ‖ΔW‖ · ‖x'‖ ≤ c Q^k`
-    have hI := (energy_step S P hb hB hK0 W' hk fun j hj =>
-      energy_le S P hb hB hK0 hW' j (hj.trans hk)).1
+    -- the forcing `factor · ‖ΔW‖ · ‖x‖ ≤ √R B d Q^k`
+    have hI := (energy_step S P hb hB hK0 W hk fun j hj =>
+      energy_le S P hb hB hK0 hW j (hj.trans hk)).1
     have hf : 0 ≤ factor S N (S.mat k) := one_div_nonneg.2 (Real.sqrt_nonneg _)
-    have hforce : factor S N (S.mat k) * d * ‖inputE S N (execute S N W' k)‖ ≤ c * Q ^ k :=
+    have hforce : factor S N (S.mat k) * d * ‖inputE S N (execute S N W k)‖ ≤ Real.sqrt R * B * d * Q ^ k :=
       calc _ ≤ factor S N (S.mat k) * d * (Real.sqrt (R * ν) * B * Q ^ k) :=
             mul_le_mul_of_nonneg_left hI (mul_nonneg hf hd)
         _ = factor S N (S.mat k) * Real.sqrt (R * ν) * (B * d * Q ^ k) := by ring
         _ ≤ Real.sqrt R * (B * d * Q ^ k) :=
             mul_le_mul_of_nonneg_right (factor_mul_sqrt_le S hB (S.mat k)) (by positivity)
-        _ = c * Q ^ k := by ring
-    have hs := outVec_sub_step S hK0 hW k (W' := W')
+        _ = Real.sqrt R * B * d * Q ^ k := by ring
+    have hs : g k ≤ K * rowNorm N (S.inputClass k) (input S N (execute S N W k) - input S' N (execute S' N W' k)) +
+        factor S N (S.mat k) * d * ‖inputE S N (execute S N W k)‖ := outVec_sub_step S hK0 ψ' hW' k
     have hG := geom_sum_mul Q k
     have hKL : (1 + K) * L' ≤ Q - 1 := by nlinarith
     have hY0 : 0 ≤ Dh + Real.sqrt ν * Dμ := by positivity
     have hkc : 0 ≤ (k : ℝ) * c := by positivity
+    have hcQ : c * Q ^ k = Real.sqrt R * B * d * Q ^ k + Real.sqrt ν * e * Q ^ k := by
+      rw [hcdef]
+      ring
+    have he' : Real.sqrt ν * e ≤ Real.sqrt ν * e * Q ^ k :=
+      le_mul_of_one_le_right (mul_nonneg hν.le he0) (one_le_pow₀ hQ1)
     nlinarith [mul_le_mul_of_nonneg_left hx hK0, mul_le_mul_of_nonneg_right hKL hY0,
       mul_le_mul_of_nonneg_left hsum (by linarith : 0 ≤ Q - 1)]
+
+/-- P71 Lemma 6 controls the vector gap and the scaled moment gap in the same induction. -/
+theorem outVec_outMoment_sub_le (P : FeedbackLipProgram S T L Lm)
+    (hb : ∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) (hB : Balanced N R ν) (hK0 : 0 ≤ K)
+    {W W' : WIdx S N → ℝ} (hW : W ∈ operatorEvent S N K) (hW' : W' ∈ operatorEvent S N K) {k : ℕ} (hk : k < T) :
+    ‖outVec S N W k - outVec S N W' k‖ + Real.sqrt ν * |outMoment S N W k - outMoment S N W' k| ≤
+      lipD R B (max L (Real.sqrt R * Lm)) K k * Real.sqrt (∑ x, (W x - W' x) ^ 2) :=
+  (outVec_outMoment_sub_le_with S P hb hB hK0 S.ψ (e := 0) (fun _ _ _ _ => by simp) hW hW' hk).trans_eq (by
+    unfold lipD
+    ring)
 
 /-- On the operator event the vector output is `lipD`-Lipschitz in the raw Gaussian entries. -/
 theorem outVec_sub_norm_le (P : FeedbackLipProgram S T L Lm)

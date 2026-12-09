@@ -54,6 +54,28 @@ certified at any dimension (Bakhvalov), and interval evaluation of every op on t
 - **Sampled:** the integral over the common draws, by RQMC; its error a 95% t-interval over 8 scramblings (refused above
   `HALF_WIDTH` = 7.5%), replacing the 3% standard-error policy. That loosens it: the old policy's interval was
   2.36 x 3% = 7.08%; 7.5% is half the 15% sign-gain budget, the stated reason, not a derived value.
+## 2026-12-09 — Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked
+
+Recount of the entry below after the #663 reviews: the 326 left out 29 exponents pinned to a previous solve (prenorm
+4, deep_transformer 15, attention_block 10), which now get an explicit uncertified verdict. Solved or pinned per
+solve: Llama 0/78, mlp 0/9, lookup_mlp 0/6, prenorm 0/9 ×3, transformer 0/40, gpt 0/57, deep_transformer 0/29 ×3,
+attention_block 0/17 ×3. First blockers: 203 decided read, 77 frozen read, 29 pinned, 15 reads a pinned variable, 12
+union piece, 8 premise not stated, 4 attained update, 7 other. What-ifs unchanged. A step weighing only rows that
+read no decided fact does certify strictly (mlp `mu[b_h1]` with its change bound's term and recipe bound): the
+emitter's duals, not the checker, pick the decided rows. Not checked: that the rows are all the derivation's; mlp
+without two `act_lipschitz` rows certifies `sigma[W_out]` at -1/2, the derivation's -1 (strict failing test).
+
+## 2026-12-09 — Strict derivation certificates certify 0 of 326 coefficients; decided reads block most
+
+Phase 2b checker (bound lines digested, decided reads rejected, rows rebuilt, attained rows under the update-attained
+decision), Adam, width. Certified / solved per solve: dense Llama 0/78 (rows justified 609/1186; first blockers 48
+decided read, 30 frozen read); mlp 0/9 (41/69; 4 decided read, 3 attained update, 2 union piece); lookup_mlp 0/6;
+prenorm_mlp_stack 0/9, 0/9, 0/5; transformer 0/40; gpt 0/57 (310/579; 28 frozen read, 9 union piece, 8 premise not
+stated); deep_transformer 0/28, 0/29, 0/15; attention_block 0/16, 0/17, 0/8. Phase 2a's 5/78 on Llama rested on reads
+Python decided (init coherence, floor bound, lookup input, update attained), now rejected naming the decider. What-if
+accepting decided reads (not a verdict): Llama 5; mlp 3, lookup_mlp 3, prenorm 2/2/2, transformer 3, gpt 3,
+deep_transformer 12/14/7, attention_block 4/1/1. Next: core fact checkers per decider, chained solves for frozen
+reads and pins, union pieces.
 ## 2026-12-05 — A read is certain over a closed count class from a derived length L0, possible at every length
 
 `index_maps.Reads` is sound by construction (reviews of 8edd71a and b1796a3). `may` holds what is read at some length.

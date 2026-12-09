@@ -3,7 +3,7 @@
    With one orientation per matrix no input is retained in the opposite class, so the regressors are the retained
    same-class G-vars and ‖v(u)‖ ≤ V‖u‖ (`norm_regVec_le`). The limit law then has every moment E e^{a‖u‖^β}
    (`integrable_exp_limLaw`, by (6.10) along the recursion (6.6)), so Borel controlled tests are μ_k-integrable;
-   F_* is controlled by (6.16); and a controlled f at k + 1 has the controlled envelopes H_f = A¹²e^{12D‖u‖^β}M₀(12E, β)
+   F_* is controlled by (6.16); and a controlled f at k + 1 has the controlled envelopes H_f = A^r e^{rD‖u‖^β}M₀(rE, β)
    and L_f = A e^{D‖u‖^β}(V‖u‖M₁ + M₀ + M₂)/s₀ of (6.11)–(6.14) (`ctrlClass`). -/
 import TensorEngine.Proofs.Programs.Measurable.TestClass
 import TensorEngine.Proofs.Programs.Measurable.Controlled
@@ -21,14 +21,14 @@ open TensorEngine.Programs
 /-- Each matrix is used in one orientation only. -/
 def OneOrientation {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) : Prop := ∀ j k, mat j = mat k → tr j = tr k
 
-/-- A Borel g with |g(x)| ≤ C e^{E|x|^β} (E ≥ 0, 0 < β < 2) is in L¹²(N(0, 1)). -/
-lemma memLp_twelve_of_ctrl {g : ℝ → ℝ} (hg : Measurable g) {C E β : ℝ} (hE : 0 ≤ E) (hβ0 : 0 < β) (hβ2 : β < 2)
-    (h : ∀ x, |g x| ≤ C * exp (E * |x| ^ β)) : MemLp g 12 (gaussianReal 0 1) := by
+/-- A Borel g with |g(x)| ≤ C e^{E|x|^β} (E ≥ 0, 0 < β < 2) is in L^r(N(0, 1)). -/
+lemma memLp_of_ctrl {g : ℝ → ℝ} (hg : Measurable g) {C E β : ℝ} (hE : 0 ≤ E) (hβ0 : 0 < β) (hβ2 : β < 2) (r : ℕ)
+    (h : ∀ x, |g x| ≤ C * exp (E * |x| ^ β)) : MemLp g r (gaussianReal 0 1) := by
   have habs : ∀ x : ℝ, |exp (E * |x| ^ β)| = exp (E * |x| ^ β) := fun x => abs_of_pos (exp_pos _)
-  refine memLp_twelve_of_abs_le (b := fun x => exp (E * |x| ^ β)) hg (continuous_exp.comp (continuous_const.mul
-    (continuous_abs.rpow_const fun _ => Or.inr hβ0.le))) ((integrable_subquad 0 (by positivity : 0 ≤ 12 * E) hβ0
+  refine memLp_of_abs_le (b := fun x => exp (E * |x| ^ β)) hg (continuous_exp.comp (continuous_const.mul
+    (continuous_abs.rpow_const fun _ => Or.inr hβ0.le))) ((integrable_subquad 0 (by positivity : 0 ≤ r * E) hβ0
     hβ2).congr (Eventually.of_forall fun x => ?_)) fun x => (habs x).symm ▸ h x
-  show |x| ^ 0 * exp (12 * E * |x| ^ β) = |exp (E * |x| ^ β)| ^ 12
+  show |x| ^ 0 * exp (r * E * |x| ^ β) = |exp (E * |x| ^ β)| ^ r
   rw [pow_zero, one_mul, habs, ← exp_nat_mul]
   ring_nf
 
@@ -46,7 +46,7 @@ lemma abs_snoc_ctrl_le {k : ℕ} {f : (Fin (k + 1) → ℝ) → ℝ} {A B β : �
     gcongr
     exact norm_snoc_le u y)
 
-variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
+variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ}
   (h1 : OneOrientation mat tr)
 include h1
 
@@ -74,7 +74,7 @@ include hφm
 
 /-- **Subquadratic-exponential moments of the limit law**: E_μ_k e^{a‖u‖^β} < ∞ for a ≥ 0 and 0 < β < 2. -/
 theorem integrable_exp_limLaw (k : ℕ) : ∀ {a β : ℝ}, 0 ≤ a → 0 < β → β < 2 →
-    Integrable (fun u => exp (a * ‖u‖ ^ β)) (limLaw mat tr σ φ k) := by
+    Integrable (fun u => exp (a * ‖u‖ ^ β)) (limLaw mat tr σ φ θ k) := by
   induction k with
   | zero =>
     intro a β _ _ _
@@ -84,8 +84,8 @@ theorem integrable_exp_limLaw (k : ℕ) : ∀ {a β : ℝ}, 0 ≤ a → 0 < β �
     exact integrable_const _
   | succ k ih =>
     intro a β ha hβ0 hβ2
-    set ν := limLaw mat tr σ φ k
-    set a₀ := regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ ν)
+    set ν := limLaw mat tr σ φ θ k
+    set a₀ := regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ θ ν)
     set s := √(qStar mat tr σ φ ν)
     have hc : ∀ m, Continuous fun y : Fin m → ℝ => exp (a * ‖y‖ ^ β) := fun m =>
       continuous_exp.comp (continuous_const.mul (continuous_norm.rpow_const fun _ => Or.inr hβ0.le))
@@ -106,7 +106,7 @@ theorem integrable_exp_limLaw (k : ℕ) : ∀ {a β : ℝ}, 0 ≤ a → 0 < β �
     exact hb
 
 /-- **Controlled tests form a test class** for Borel controlled φ with one orientation per matrix. -/
-theorem ctrlClass (hφ : ∀ a, Controlled (φ a)) : TestClass mat tr σ φ fun _ => Controlled where
+theorem ctrlClass (hφ : ∀ a, Controlled (φ a)) : TestClass mat tr σ φ θ fun _ => Controlled where
   const_mem := controlled_const
   add_mem := Controlled.add
   mul_mem := Controlled.mul
@@ -125,24 +125,25 @@ theorem ctrlClass (hφ : ∀ a, Controlled (φ a)) : TestClass mat tr σ φ fun 
   smoothStar_mem {k f} _ hfc := by
     obtain ⟨β, h0, h2, hb⟩ := hfc.exists_bound
     obtain ⟨A, Bf, hA, hBf, h⟩ := hb β le_rfl
-    exact ⟨A * subquadM 0 (Bf * cBeta β * √(qStar mat tr σ φ (limLaw mat tr σ φ k)) ^ β) β, _, β, h0, h2,
+    exact ⟨A * subquadM 0 (Bf * cBeta β * √(qStar mat tr σ φ (limLaw mat tr σ φ θ k)) ^ β) β, _, β, h0, h2,
       fun u => (abs_smoothK_ctrl_le (abs_snoc_ctrl_le hA hBf h0.le h) hBf h0 h2 (Nat.cast_nonneg _)
         (norm_regVec_le h1 _) le_rfl (Real.sqrt_nonneg _) le_rfl u).trans_eq (by ring)⟩
-  envelope {k f} hf hfc B s₀ S hs₀ := by
+  comp_mem hf r hr := hf.comp r hr
+  envelope {k f} hf hfc r B s₀ S hs₀ := by
     obtain ⟨β, h0, h2, hb⟩ := hfc.exists_bound
     obtain ⟨A, Bf, hA, hBf, h⟩ := hb β le_rfl
     have hf' := abs_snoc_ctrl_le hA hBf h0.le h
     have hfm : ∀ u : Fin k → ℝ, Measurable fun y => f (Fin.snoc (α := fun _ => ℝ) u y) := fun u =>
       hf.comp ((measurable_snoc k).comp (measurable_const.prodMk measurable_id))
-    have hV : (0 : ℝ) ≤ Fintype.card (RegIdx mat tr σ φ (limLaw mat tr σ φ k)) := Nat.cast_nonneg _
-    have hv := norm_regVec_le (σ := σ) (φ := φ) h1 (limLaw mat tr σ φ k)
-    set V : ℝ := (Fintype.card (RegIdx mat tr σ φ (limLaw mat tr σ φ k)) : ℝ)
+    have hV : (0 : ℝ) ≤ Fintype.card (RegIdx mat tr σ φ (limLaw mat tr σ φ θ k)) := Nat.cast_nonneg _
+    have hv := norm_regVec_le (σ := σ) (φ := φ) h1 (limLaw mat tr σ φ θ k)
+    set V : ℝ := (Fintype.card (RegIdx mat tr σ φ (limLaw mat tr σ φ θ k)) : ℝ)
     set D := Bf * cBeta β * (1 + B * V) ^ β
     set E := Bf * cBeta β * S ^ β
     have hM : ∀ j c, 0 ≤ subquadM j c β := fun j c => integral_nonneg fun x => by positivity
     have hn : Measurable fun u : Fin k → ℝ => exp (D * ‖u‖ ^ β) :=
       (continuous_exp.comp (continuous_const.mul (continuous_norm.rpow_const fun _ => Or.inr h0.le))).measurable
-    refine ⟨fun u => A ^ 12 * exp (12 * D * ‖u‖ ^ β) * subquadM 0 (12 * E) β,
+    refine ⟨fun u => A ^ r * exp (r * D * ‖u‖ ^ β) * subquadM 0 (r * E) β,
       fun u => A / s₀ * exp (D * ‖u‖ ^ β) * (V * subquadM 1 E β * ‖u‖ + (subquadM 0 E β + subquadM 2 E β)),
       (measurable_const.mul ((continuous_exp.comp (continuous_const.mul (continuous_norm.rpow_const
         fun _ => Or.inr h0.le))).measurable)).mul measurable_const,
@@ -152,10 +153,10 @@ theorem ctrlClass (hφ : ∀ a, Controlled (φ a)) : TestClass mat tr σ φ fun 
         (((controlled_const _).mul controlled_norm).add (controlled_const _)),
       fun u => mul_nonneg (mul_nonneg (div_nonneg hA hs₀.le) (exp_pos _).le)
         (add_nonneg (mul_nonneg (mul_nonneg hV (hM 1 E)) (norm_nonneg u)) (add_nonneg (hM 0 E) (hM 2 E))),
-      fun u a s ha hs hsS => ⟨?_, ctrl_moment_le hf' hBf h0 h2 hV hv ha (hs₀.le.trans hs) hsS u,
+      fun u a s ha hs hsS => ⟨?_, ctrl_moment_le hf' hBf h0 h2 hV hv ha (hs₀.le.trans hs) hsS r u,
         fun a' s' ha' hs' hs'S => ?_⟩⟩
     · have hE : 0 ≤ E := mul_nonneg (mul_nonneg hBf (cBeta_nonneg β)) (rpow_nonneg (by linarith) _)
-      exact memLp_twelve_of_ctrl ((hfm u).comp (by fun_prop)) hE h0 h2
+      exact memLp_of_ctrl ((hfm u).comp (by fun_prop)) hE h0 h2 r
         (abs_ctrl_integrand_le hf' hBf h0.le hV hv ha (hs₀.le.trans hs) hsS u)
     · exact (abs_smoothK_ctrl_sub_le hf' hfm hBf h0 h2 hV hv ha ha' hs₀ hs hsS hs' hs'S u).trans_eq (by ring)
 

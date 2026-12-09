@@ -1,7 +1,8 @@
 /- Rank stability with rate: `RankStableI ProbRate` is `RankStableG`; non-degeneracy
    and degenerate-use moment-freeness give `RankStableI I` for every rate ideal (the pivot events are empty, hence
-   in I by `RateIdeal.zero`), and `RankStableI I` gives `RankStableG` (rate ideals are null). -/
-import TensorEngine.Proofs.Programs.Degenerate.Rank
+   in I by `RateIdeal.zero`), and `RankStableI I` gives `RankStableG` (rate ideals are null); the general NETSOR⊤
+   master theorem at rate n⁻² (`netsor_general_master_invSq`). -/
+import TensorEngine.Proofs.Programs.Degenerate.Bridge
 
 open MeasureTheory
 
@@ -17,19 +18,32 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 lemma rankStableI_of_nonDegenerate {K : ℕ} (h : NonDegenerateG mat tr σ φ ψ K) : RankStableI I mat tr σ φ ψ K :=
   fun u j huj hjK hm h0 => absurd h0 (h u j huj hjK hm)
 
-lemma rankStableI_of_degMomentFree (hI : RateIdeal I) (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ}
+lemma rankStableI_of_degMomentFree (hI : RateIdeal I 2) (hφ : JointPL φ) (hψ : JointPL ψ) {K : ℕ}
     (hMF : DegMomentFree mat tr σ φ ψ K) : RankStableI I mat tr σ φ ψ K := by
   intro u j huj hjK _ h0
   obtain ⟨β, hβ⟩ := exact_of_momentFree mat tr σ hφ hψ hMF u (huj.trans hjK) h0
-  refine hI.measure_zero fun n => ?_
+  refine hI.of_eq_zero fun n => ?_
   have he : {Ws : Idx M n → ℝ | empPivot mat tr σ φ ψ n u Ws ≠ 0} = ∅ := by
     ext Ws
     simp only [Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_not]
     exact empPivot_eq_zero_of_rel mat tr σ φ ψ Ws β (hβ n Ws)
   rw [he, measure_empty]
 
-lemma rankStableG_of_rankStableI (hI : RateIdeal I) {K : ℕ} (h : RankStableI I mat tr σ φ ψ K) :
+lemma rankStableG_of_rankStableI (hI : RateIdeal I 2) {K : ℕ} (h : RankStableI I mat tr σ φ ψ K) :
     RankStableG mat tr σ φ ψ K :=
   fun u j huj hjK hm h0 => hI.null (h u j huj hjK hm h0)
+
+/-- **General NETSOR⊤ master theorem at rate n⁻²** for pseudo-Lipschitz φ and ψ. -/
+theorem netsor_general_master_invSq {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
+    (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) (K : ℕ) {ψ : (Fin K → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+    (hψ : Limits.PseudoLipschitz ψ L p) (ε : ℝ) (hε : 0 < ε) :
+    InvSqRate fun n => matsLaw M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n
+      - ∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K)|} := by
+  have hφ' := jointPL_phiMF φ hφ
+  have hOK := pivotsOKI_of_rankStableI mat tr σ
+    (rankStableI_of_degMomentFree (I := InvSqRate) mat tr σ rateIdeal_invSqRate hφ' jointPL_psi0
+      (degMomentFree_of_momentFree mat tr σ _ _ (momentFree_phiMF φ) K)) K
+  simp_rw [gvarsT_eq_genX mat tr σ φ, zG_eq_genX mat tr σ φ K]
+  exact netsorGenM_master_I mat tr σ rateIdeal_invSqRate hφ' jointPL_psi0 le_rfl hOK ψ L p hψ ε hε
 
 end TensorEngine.Rate

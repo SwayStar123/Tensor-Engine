@@ -125,6 +125,11 @@ class _Call:
     values: dict
     ctx: object = field(compare=False)
 
+    @property
+    def feeds(self) -> int:
+        """The id of the rows its terms bound (`solve.RowLog.keep`)."""
+        return id(self.ctx.feeds)
+
 
 def _call(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> _Call:
     names = attainment.operand_names(op)        # a delta's xs are its operands (`rules.operands`)

@@ -1,12 +1,13 @@
 /- Regression form of one Gram–Schmidt step (the algebra behind P76 (2.9)–(2.10), note N1; gap G5a).
 
    For inputs x_t with classes c, L = Cholesky coefficients of ⟨x_a, x_b⟩_n (`gsL`) and e_s the Gram–Schmidt
-   directions: x_t = Σ_{s ≤ t} L_ts e_s (`eq_sum_gsDir`), and a lower-triangular system with the Gram–Schmidt norms
-   on its diagonal vanishes on the nondegenerate directions (`tri_zero`). If Σ_j c_j x_j is the projection of x_k on
-   the earlier same-class inputs, then Σ_{s<k} L_ks y_s = Σ_j c_j Σ_{s ≤ j} L_js y_s for every transport y of the
-   directions (`sum_gsL_transport`) and x_k − Σ_j c_j x_j is the Gram–Schmidt residual (`resid_eq_gsRes`). A
-   combination of earlier inputs of one class with prescribed inner products against them is a fixed combination of
-   their directions (`sum_eq_sum_gsDir`). -/
+   directions: x_t = Σ_{s ≤ t} L_ts e_s (`eq_sum_gsDir`). A triangular system in any Cholesky factor vanishes on its
+   nonzero pivots (`cholRec_tri_zero`; a zero pivot zeroes its column, `cholRec_of_pivot_zero`), so one with the
+   Gram–Schmidt norms on its diagonal vanishes on the nondegenerate directions (`tri_zero`). If Σ_j c_j x_j is the
+   projection of x_k on the earlier same-class inputs, then Σ_{s<k} L_ks y_s = Σ_j c_j Σ_{s ≤ j} L_js y_s for every
+   transport y of the directions (`sum_gsL_transport`) and x_k − Σ_j c_j x_j is the Gram–Schmidt residual
+   (`resid_eq_gsRes`). A combination of earlier inputs of one class with prescribed inner products against them is a
+   fixed combination of their directions (`sum_eq_sum_gsDir`). -/
 import TensorEngine.Proofs.Programs.GS
 
 open Finset
@@ -16,6 +17,40 @@ noncomputable section
 namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
+
+section Chol
+
+variable {N : ℕ} {c : ℕ → Fin N} {Γ : ℕ → ℕ → ℝ}
+
+/-- A zero pivot zeroes its column. -/
+lemma cholRec_of_pivot_zero {s : ℕ} (h0 : cholRec c Γ s s = 0) (a : ℕ) : cholRec c Γ a s = 0 := by
+  rcases lt_trichotomy s a with h | rfl | h
+  · by_cases hm : c s = c a
+    · rw [cholRec_lt_same c Γ h hm, h0, div_zero]
+    · exact cholRec_lt_ne c Γ h hm
+  · exact h0
+  · exact cholRec_gt c Γ h
+
+/-- A lower-triangular system in a Cholesky factor vanishes on its nonzero pivots. -/
+lemma cholRec_tri_zero {k : ℕ} {w : Fin N} {γ : ℕ → ℝ}
+    (h : ∀ t < k, c t = w → cholRec c Γ t t ≠ 0 → ∑ u ∈ range (t + 1), cholRec c Γ t u * γ u = 0) :
+    ∀ u < k, c u = w → cholRec c Γ u u ≠ 0 → γ u = 0 := by
+  intro u
+  induction u using Nat.strong_induction_on with
+  | _ u ih =>
+  intro hu hw hn
+  have h0 : ∑ u' ∈ range u, cholRec c Γ u u' * γ u' = 0 := sum_eq_zero fun u' hu' => by
+    have hlt := mem_range.1 hu'
+    by_cases hm : c u' = c u
+    · by_cases hn' : cholRec c Γ u' u' = 0
+      · rw [cholRec_of_pivot_zero hn', zero_mul]
+      · rw [ih u' hlt (hlt.trans hu) (hm.trans hw) hn', mul_zero]
+    · rw [cholRec_eq_zero_of_ne c Γ hm, zero_mul]
+  have := h u hu hw hn
+  rw [sum_range_succ, h0, zero_add] at this
+  exact (mul_eq_zero.1 this).resolve_left hn
+
+end Chol
 
 variable {N n : ℕ} (c : ℕ → Fin N) (x : ℕ → Fin n → ℝ)
 
@@ -35,14 +70,8 @@ lemma gsL_diag (t : ℕ) : gsL c x t t = gsNrm c x t := (gs_chol c x t).2.symm
 
 lemma gsL_of_lt {t s : ℕ} (h : s < t) : gsL c x t s = gsCoef c x t s := ((gs_chol c x t).1 s h).symm
 
-lemma gsL_of_nrm_zero {s : ℕ} (h : gsNrm c x s = 0) (t : ℕ) : gsL c x t s = 0 := by
-  rcases lt_trichotomy s t with hst | rfl | hts
-  · rw [gsL_of_lt c x hst]
-    by_cases hm : c s = c t
-    · rw [gsCoef_of_lt c x hst hm, gsDir_of_nrm_zero c x h, ip_zero_right]
-    · exact gsCoef_of_ne c x hm
-  · rw [gsL_diag, h]
-  · exact gsL_gt c x hts
+lemma gsL_of_nrm_zero {s : ℕ} (h : gsNrm c x s = 0) (t : ℕ) : gsL c x t s = 0 :=
+  cholRec_of_pivot_zero ((gsL_diag c x s).trans h) t
 
 /-- Row j of L reads x_0, ..., x_j only. -/
 lemma gsL_congr {x' : ℕ → Fin n → ℝ} {j : ℕ} (hx : ∀ a ≤ j, x a = x' a) (s : ℕ) : gsL c x j s = gsL c x' j s := by
@@ -85,21 +114,8 @@ lemma ip_eq_gsL {j t : ℕ} (hc : c t = c j) (ht : gsNrm c x t ≠ 0) : ip (x j)
 /-- A lower-triangular system with diagonal the Gram–Schmidt norms vanishes on the nondegenerate directions. -/
 lemma tri_zero {k : ℕ} {w : Fin N} {γ : ℕ → ℝ}
     (h : ∀ t < k, c t = w → ∑ u ∈ range (t + 1), gsL c x t u * γ u = 0) :
-    ∀ u < k, c u = w → gsNrm c x u ≠ 0 → γ u = 0 := by
-  intro u
-  induction u using Nat.strong_induction_on with
-  | _ u ih =>
-  intro hu hw hn
-  have h0 : ∑ u' ∈ range u, gsL c x u u' * γ u' = 0 := sum_eq_zero fun u' hu' => by
-    have hlt := mem_range.1 hu'
-    by_cases hm : c u' = c u
-    · by_cases hn' : gsNrm c x u' = 0
-      · rw [gsL_of_nrm_zero c x hn', zero_mul]
-      · rw [ih u' hlt (hlt.trans hu) (hm.trans hw) hn', mul_zero]
-    · rw [gsL_of_ne c x hm, zero_mul]
-  have := h u hu hw
-  rw [sum_range_succ, h0, zero_add, gsL_diag] at this
-  exact (mul_eq_zero.1 this).resolve_left hn
+    ∀ u < k, c u = w → gsNrm c x u ≠ 0 → γ u = 0 :=
+  fun u hu hw hn => cholRec_tri_zero (fun t ht htw _ => h t ht htw) u hu hw ((gsL_diag c x u).trans_ne hn)
 
 variable {k : ℕ} {cf : ℕ → ℝ}
 

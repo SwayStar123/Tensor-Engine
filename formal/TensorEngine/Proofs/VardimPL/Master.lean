@@ -2,6 +2,7 @@
    Lipschitz, so the Lipschitz master theorem applies; the clipping error is O(1/K) in L¹, closing an ε/3 split. -/
 import TensorEngine.Proofs.VardimPL.Truncation
 import TensorEngine.Proofs.VardimReal.Identified
+import TensorEngine.Proofs.VardimRate.Defs
 
 open MeasureTheory Filter Topology Finset
 
@@ -233,36 +234,53 @@ end Moments
 
 /-! ### Eventual balance (p7c (9.6)) -/
 
+/-- Ratios `n_c / w → ρ_c > 0` eventually put the schedule in a box whose minimum is at least `a w`. -/
+theorem eventually_balanced_minDim {C : Type} [Fintype C] [Nonempty C] {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c)
+    {n : ℕ → C → ℕ} {w : ℕ → ℝ}
+    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) :
+    ∃ R a : ℝ, 0 < a ∧
+      ∀ᶠ m in atTop, Balanced (n m) R (minDim (n m)) ∧ 0 < w m ∧ a * w m ≤ minDim (n m) := by
+  obtain ⟨lo, _, hlo⟩ := Finset.exists_min_image Finset.univ ρ Finset.univ_nonempty
+  obtain ⟨hi, _, hhi⟩ := Finset.exists_max_image Finset.univ ρ Finset.univ_nonempty
+  have hlohi : ρ lo ≤ ρ hi := hhi lo (Finset.mem_univ _)
+  refine ⟨4 * ρ hi / ρ lo, ρ lo / 2, half_pos (hρ lo), ?_⟩
+  have hev : ∀ᶠ m in atTop, ∀ c, (n m c : ℝ) / w m ∈ Set.Ioo (ρ c / 2) (2 * ρ c) :=
+    eventually_all.2 fun c => (hn c).eventually (Ioo_mem_nhds (by linarith [hρ c]) (by linarith [hρ c]))
+  filter_upwards [hev] with m h
+  obtain ⟨c₀, _, hc₀⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty (n m)
+  have hmin : (minDim (n m) : ℝ) = n m c₀ := congrArg Nat.cast hc₀
+  -- A positive ratio forces a positive denominator.
+  have hw : 0 < w m := by
+    by_contra! hw
+    linarith [(h c₀).1, hρ c₀, div_nonpos_of_nonneg_of_nonpos (Nat.cast_nonneg (n m c₀)) hw]
+  have hlow (c : C) : ρ c / 2 * w m < n m c := (lt_div_iff₀ hw).1 (h c).1
+  have ha : ρ lo / 2 * w m ≤ minDim (n m) := by
+    rw [hmin]
+    refine le_trans (mul_le_mul_of_nonneg_right ?_ hw.le) (hlow c₀).le
+    linarith [hlo c₀ (Finset.mem_univ _)]
+  have hpos : 0 < n m c₀ := by exact_mod_cast (mul_pos (half_pos (hρ c₀)) hw).trans (hlow c₀)
+  refine ⟨⟨?_, ?_, fun c => ?_, fun c => ?_⟩, hw, ha⟩
+  · rw [hmin]
+    exact_mod_cast hpos
+  · rw [le_div_iff₀ (hρ lo)]
+    linarith [hρ lo]
+  · exact_mod_cast (Finset.inf'_le (n m) (Finset.mem_univ c) : minDim (n m) ≤ n m c)
+  · calc
+      (n m c : ℝ) ≤ 2 * ρ hi * w m := ((div_lt_iff₀ hw).1 (h c).2).le.trans
+        (mul_le_mul_of_nonneg_right (by linarith [hhi c (Finset.mem_univ _)]) hw.le)
+      _ = 4 * ρ hi / ρ lo * (ρ lo / 2 * w m) := by
+        field_simp [(hρ lo).ne']
+        ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left ha (div_pos (by linarith [hρ lo]) (hρ lo)).le
+
 /-- Widths with `n_c(m) / m → ρ_c > 0` are eventually balanced with a fixed ratio. -/
 theorem eventually_balanced {C : Type} [Fintype C] {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) {n : ℕ → C → ℕ}
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
     ∃ R : ℝ, ∀ᶠ m in atTop, ∃ ν, Balanced (n m) R ν := by
-  have hs : 0 ≤ ∑ c, (ρ c)⁻¹ := sum_nonneg fun c _ => (inv_pos.2 (hρ c)).le
-  set a := (∑ c, (ρ c)⁻¹ + 1)⁻¹
-  have ha : 0 < a := by positivity
-  have hal : ∀ c, a ≤ ρ c := fun c => by
-    rw [inv_le_comm₀ (by positivity) (hρ c)]
-    linarith [single_le_sum (f := fun c => (ρ c)⁻¹) (fun c _ => (inv_pos.2 (hρ c)).le) (mem_univ c)]
-  set b := ∑ c, ρ c + a
-  have hb : a ≤ b := le_add_of_nonneg_left (sum_nonneg fun c _ => (hρ c).le)
-  have hbu : ∀ c, ρ c ≤ b := fun c => by
-    linarith [single_le_sum (f := ρ) (fun c _ => (hρ c).le) (mem_univ c)]
-  refine ⟨4 * b / a, ?_⟩
-  have hev : ∀ᶠ m in atTop, ∀ c, (n m c : ℝ) / m ∈ Set.Ioo (ρ c / 2) (2 * ρ c) :=
-    eventually_all.2 fun c => (hn c).eventually (Ioo_mem_nhds (by linarith [hρ c]) (by linarith [hρ c]))
-  filter_upwards [hev, tendsto_natCast_atTop_atTop.eventually_ge_atTop (2 / a), eventually_gt_atTop 0]
-    with m h hm hm0
-  have hm0' : (0 : ℝ) < m := Nat.cast_pos.2 hm0
-  refine ⟨m * a / 2, ⟨?_, ?_, fun c => ?_, fun c => ?_⟩⟩
-  · rw [div_le_iff₀ ha] at hm
-    linarith
-  · rw [le_div_iff₀ ha]
-    linarith
-  · have := (div_lt_div_iff₀ two_pos hm0').1 (h c).1
-    nlinarith [hal c]
-  · have := (div_lt_iff₀ hm0').1 (h c).2
-    rw [show 4 * b / a * (m * a / 2) = 2 * b * m by field_simp; ring]
-    nlinarith [hbu c]
+  rcases isEmpty_or_nonempty C with hC | hC
+  · exact ⟨1, Eventually.of_forall fun _ => ⟨1, ⟨le_rfl, le_rfl, isEmptyElim, isEmptyElim⟩⟩⟩
+  obtain ⟨R, _, -, h⟩ := eventually_balanced_minDim (w := fun m : ℕ => (m : ℝ)) hρ hn
+  exact ⟨R, h.mono fun m hm => ⟨_, hm.1⟩⟩
 
 /-- p7c (9.8) for a class average: convergence in probability, continuity in the weights and empirical moments
     bounded uniformly over balanced profiles give `Lʳ` convergence, `r ∈ ℕ≥1`. -/
@@ -388,6 +406,7 @@ theorem netsor_master_vardim_real_pl {C : Type} [DecidableEq C] [Fintype C] (S :
 #print axioms limit_clip_bias
 #print axioms tendsto_integral_pow_of_cvp
 #print axioms pow_abs_empiricalAverage_sub_le
+#print axioms eventually_balanced_minDim
 #print axioms eventually_balanced
 #print axioms pseudoLipschitz_comp_clip
 #print axioms PLProgram.clip_pl
