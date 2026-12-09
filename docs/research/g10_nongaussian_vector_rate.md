@@ -29,27 +29,21 @@ OuterNonlin and Avg feedback are all allowed. No non-degeneracy hypothesis is ne
 
 W_q(Law V_n, Law(n iid rows of the joint ket at c₀)) = Õ(n^{-1/2}).
 
-- **The exponent ½ is optimal.** W_∞ = ∞, so q must be finite.
-- **Fixed program length, uniform moments and the scalar rate are all necessary.**
 - **Proof.** F4_general.md, Corollary G10, via Theorem T. It builds on F1_stein.md, Theorem V′.
-- **Review.**
-  - Two independent adversarial referees went through two rounds; their final verdict is "proved within scope".
-  - A third checker verified the last two fix rounds (REF_F4_fix2check.md), including the final hole: derivative
-    bounds where two or more arguments come from the Gaussian part.
+- [fix4 R1 S1] **Scope of this bundle.** Optimality/necessity/empirical-law claims (Theorems 5–7), EQ (F3_reduction.md), Theorem 4 (D_dependent_both.md), earlier referee logs (REF_*.md), and external check logs (CITATIONS.md, TP4B_CHECK.md) reside in files not included in this bundle; none of them is used by G10's proof in Part I.
 
 **What it rests on.**
-- The givens G1 and G2 in the L^p form stated in PROBLEM.md. TP4b's own text states the rates almost surely (see
-  §3).
-- TP4b Lemma 4.9.2, checked against the TeX.
-- Classical results whose numbering was checked against citing sources (CITATIONS.md):
-  - Meyer's inequalities: Nualart 2006, Thm 1.5.1, Props 1.5.4 and 1.5.7;
-  - Ambrosio–Gigli–Savaré, Thm 8.3.1;
-  - Villani 2009, Cor 5.22, and Villani 2003, Lemma 7.6 (gluing);
-  - Latała 2005;
-  - Talagrand's inequality, via Ledoux 2001;
-  - Horn–Johnson, Thm 4.5.9.
+- The givens G1 and G2 in the L^p form stated in PROBLEM.md (PROMPT §3). TP4b's own text states the rates almost surely (see §3).
+- TP4b Lemma 4.9.2 (𝒫 = ∅, a priori coordinate moments), taken as a given (PROMPT §3; see §3 below for the r ≥ 2 caveat).
+- [fix4 R1 S1, R3 G-5] Classical results (exact book/paper numbering unverified against the original texts except where noted):
+  - Meyer's inequalities (continuity of the Skorokhod divergence δ : 𝔻^{i+1,q}(H) → 𝔻^{i,q}, q > 1, dimension-free): Nualart 2006, §1.5 (cited as Thm 1.5.1, Props 1.5.4 and 1.5.7; numbering unverified);
+  - Ambrosio–Gigli–Savaré 2008, Thm 8.3.1 (converse part; hypotheses checked in F1 8.4a);
+  - Villani 2009, Cor 5.22 (measurable selection of optimal plans), and Villani 2003, Lemma 7.6 (gluing) (numbering unverified);
+  - Latała 2005, Thm 2 (numbering unverified);
+  - Talagrand's convex concentration inequality, via Ledoux 2001, Cor 4.10 (numbering unverified);
+  - Horn–Johnson (2nd ed.), Thm 4.5.9 (Ostrowski's theorem; numbering unverified).
 - **The proof of G10 does not use FSWW** (arXiv:2610.35354, unrefereed). FSWW is needed only by the earlier
-  alternative proofs, which give explicit couplings: Theorems 1 and 4 and files B, C and D.
+  alternative proofs, which give explicit couplings: Theorems 1 and 4 and Appendices B and C (and external note D).
 
 Status tags:
 - [proved]: follows from the givens plus classical facts, and has been refereed.
@@ -61,23 +55,23 @@ Status tags:
 |---|---|---|---|
 | **G10** | **Every program.** W_q(Law V_n, iid ket rows) = Õ(n^{-1/2}). The proof has three steps. (1) Freeze the scalars. (2) Reduce linearly dependent MatMul inputs (Lemma RED, strong induction on program length). (3) Transport all MatMul outputs jointly along Y_s = √sW + √(1−s)G, conditionally on x⁰ (Theorem T: conditional Euclidean W_q(S(W), S(G)) ≤ Cn^δ). | [proved] | F4_general.md §8 |
 | V′ | **WᵀWx, and backprop through the same W** (T1: z = Wᵀψ(Wx,e); T2 transposed). Full rate. ±1 and other lattice entries are allowed. The F1-only version needs (H_ψ′) and σ_ψ > 0; F4 removes both. | [proved] | F1_stein.md (statement block), F4 §0 |
-| 1 | **Combined class.** Each non-Gaussian W is (S) single-orientation or (T) stage-wise; Gaussian matrices are unrestricted. Full rate, with explicit row-completion and Stein couplings. Superseded by G10. | [FSWW] | REF_B.md "Combined theorem", B, C |
-| EQ | **Structural reduction.** G10 ⟺ L*_G: one leave-one-out Gaussian approximation of the Onsager-subtracted statistics (two-sided cavity expansion, Theorem SL). L* needs universal, self-averaging inputs; the counterexamples are in §8.5. With G10 proved, L*_G holds. | [proved] | F3_reduction.md |
+| 1 | **Combined class.** Each non-Gaussian W is (S) single-orientation or (T) stage-wise; Gaussian matrices are unrestricted. Full rate, with explicit row-completion and Stein couplings. Superseded by G10. | [FSWW] | B, C (combined note REF_B.md not in bundle; not used by G10) |
+| EQ | **Structural reduction** (external note, not in this bundle; not used by G10). G10 ⟺ L*_G. | [external, not in bundle] | F3_reduction.md |
 | 2 | **Every program, elementary route.** Lindeberg: W_1 = Õ(n^{-(1/2−1/k*)}) and W_q = Õ(n^{-(1/2−1/k*)/q}). | [proved] | A_lindeberg.md |
 | 3 | **Smooth observables, every program**, at Õ(n^{-1/2}) (class 𝓕(L), which includes row averages). | [proved] | A_lindeberg.md Thm B |
-| 4 | **Backprop through the same W**, n^{-1/6} via a column-block coupling. Superseded by V′. | [FSWW] | D_dependent_both.md |
-| 5 | **Optimality.** W_q ≥ c·n^{-1/2} already for y = Wx with Gaussian W; W_∞ = ∞. | [proved] | O_obstructions.md §1 |
-| 6 | **Necessity.** Uniform ν_k, the scalar initial rate, Lipschitz-type scalar dependence and fixed program length are all needed (repeated squaring has constant ≥ 2^{length}). | [proved] | O_obstructions.md §5 |
-| 7 | **Empirical law of rows.** No n^{-1/2} rate; the floor is ≍ n^{-1/a}. For row-exchangeable laws, G10's distance equals the empirical-measure coupling distance. | [proved] | O_obstructions.md §2 |
+| 4 | **Backprop through the same W**, n^{-1/6} via a column-block coupling. Superseded by V′ (external note, not in bundle; not used by G10). | [FSWW; external] | D_dependent_both.md |
+| 5 | **Optimality** (external note, not in bundle; not used by G10). | [external, not in bundle] | O_obstructions.md §1 |
+| 6 | **Necessity** (external note, not in bundle; not used by G10). | [external, not in bundle] | O_obstructions.md §5 |
+| 7 | **Empirical law of rows** (external note, not in bundle; not used by G10). | [external, not in bundle] | O_obstructions.md §2 |
 
 ### 2. How the full proof works, and why the earlier routes stopped
 
-**Earlier routes and where they stopped.**
+**Earlier routes and where they stopped** ([fix4 R1 S1] items marked D or F2 refer to external notes not in this bundle and not used by G10).
 - **Lindeberg (Theorem 2)** loses the order-k* term against a Lipschitz test function in dimension na.
-- **Adapted couplings** cost √n (D, Lemma 4).
-- **For ±1 entries, W is determined by Wx** (D, O-c), which kills condition-then-couple schemes.
-- **Stein's method conditioned on W** meets a Wishart fluctuation of HS size √n (D, O-b).
-- **No martingale structure** exists for the hybrid chain (F2).
+- **Adapted couplings** cost √n (external note D, not in bundle).
+- **For ±1 entries, W is determined by Wx** (external note D, not in bundle), which kills condition-then-couple schemes.
+- **Stein's method conditioned on W** meets a Wishart fluctuation of HS size √n (F1 §2.1; external note D).
+- **No martingale structure** exists for the hybrid chain (external note F2, not in bundle).
 
 **What the transport route does.**
 - **Interpolation.** It interpolates the matrix itself, Y_s = √sW + √(1−s)G. The velocity field is v_s = E[Ṡ_s | S_s],
@@ -103,23 +97,15 @@ Status tags:
 - TP4b states its Õ almost surely (tex:433–435, 1227–1233). The L^p rate is the problem's given, not a literal
   TP4b statement. TP3b's interpolation bound gives L^p rates for the non-Gaussian-to-Gaussian step.
 
-**TP4b Lemma 4.9.2** is checked against the arXiv TeX (TP4B_CHECK.md; tex:5447–5469).
-- It holds under Setup 4.9.1 (variance ≤ ν₂/n), so it covers every Setup 2.6.4 sequence, zero-filled hybrids and
-  cavities.
-- Its constant is oblivious, i.e. it depends only on (ν_k), so the diagonal arguments are valid but not needed.
-- O_obstructions Cor 3.3 is now unconditional.
-- Caveat: TP4b proves the lemma by a three-line adaptation of TP3b. For OuterNonlin of order ≥ 2 it rests on that
-  sketch.
+**TP4b Lemma 4.9.2** [fix4 R1 S1, R4 N1] is taken as a given of the problem statement (PROMPT §3; used in the form 𝒫 = ∅: sup_n sup_α E|x_α|^p < ∞ for any Setup 2.6.4 sequence).
+- Caveat: TP4b proves Lemma 4.9.2 by a brief adaptation of TP3b, so OuterNonlin of order r ≥ 2 rests on that sketch in TP4b (relative to the givens of PROMPT §3, the proof here is complete). The exact TP4b TeX is not included in this bundle.
+- The diagonal arguments in A Lemma 2 and Part I LOC(ii) do not assume Lemma 4.9.2's constant is oblivious across entry-law sequences (only that it holds for every Setup 2.6.4 sequence).
 
-**Other TeX checks** (TP4b): Setup 2.6.4 (tex:1073–1090) and Def 2.6.5 (tex:1097–1130) match our readings. F3's
-Lemma ID uses two clauses that are explicit in TP3's ZHat rule; no theorem depends on Lemma ID.
-
-**Citations** (CITATIONS.md):
-- **Gluing lemma:** it is Villani 2003, *Topics*, Lemma 7.6, not Villani 2009; corrected in F3, D and F4.
-- **Meyer:** cited as Nualart Thm 1.5.1, Prop 1.5.4 and Prop 1.5.7.
-- **AGS 8.3.1:** its converse needs narrow continuity, which F1 8.4a checks.
-- **Remaining limits:** the Latała Thm 2 number and Ledoux's exact normalisation were confirmed only through citing
-  papers. Kallenberg's freezing and transfer lemmas (used in B, C and F3, not in F4) are cited from memory.
+**Citations** [fix4 R1 S1, R3 G-5] (original books/papers not included in this bundle; numbering unverified except where stated):
+- **Gluing lemma:** Villani 2003, *Topics*, Lemma 7.6 (numbering unverified), and Villani 2009, Cor 5.22 (measurable selection; numbering unverified).
+- **Meyer:** Nualart 2006, §1.5 — continuity of δ : 𝔻^{i+1,q}(H) → 𝔻^{i,q} (q > 1, dimension-free), cited as Thm 1.5.1, Prop 1.5.4 and Prop 1.5.7 (numbering unverified).
+- **AGS 8.3.1:** converse part needs narrow continuity and L^1(L^q) velocity integrability, which F1 8.4a checks explicitly.
+- **Other classical results:** Latała 2005 Thm 2, Ledoux 2001 Cor 4.10 (Talagrand), Horn–Johnson Thm 4.5.9 (Ostrowski), and (in Appendices B and C only, not used by G10) Kallenberg FMP Lemma 3.22 / Thm 6.4 — all numbering unverified against the original books/papers.
 
 ### 4. Priority 2 map
 
@@ -132,10 +118,10 @@ All three cases are covered by G10. Explicit alternative couplings:
 
 **Already done.**
 - **Non-identical entry laws:** handled everywhere (independence plus ν_k).
-- **Empirical law of rows:** Theorem 7.
+- **Empirical law of rows:** Theorem 7 (in external note O_obstructions.md, not in this bundle; not used by G10) [fix4 R1 S1].
 - **Uniformity:** constants name their dependencies (F4 §8: q, δ, K, (ν_k)_{k ≤ k₀}, the ψ-profile up to 2P+3, the
-  program). Uniformity over all entry laws with the same (ν_k) holds for Lemma 4.9.2. For the whole proof it needs
-  G2 to be uniform in that sense too.
+  program, and the entry-law sequence via G2 and A Lemma 2). Uniformity over all entry laws with the same (ν_k) would
+  need both G2 and Lemma 4.9.2 to be uniform in that sense.
 
 **Next results, most valuable first.**
 1. **Lean formalisation.** Start with F4's finite-dimensional lemmas (NF, B-HS/B-HS′, TRUNC, RED), then F1's
@@ -144,25 +130,21 @@ All three cases are covered by G10. Explicit alternative couplings:
    it.
 3. **Extend to Setup 4.9.1** (variances ≤ ν₂/n). This needs G1/G2 there, and Hat covariances that depend on the
    variance profile.
-4. **Program length growing with n.** Prop 5.1 shows that the constant must blow up. Quantify the length ≍ c·log n
-   threshold.
+4. **Program length growing with n.** Quantify the length ≍ c·log n threshold where constants blow up (noted in external note O_obstructions.md, not in bundle) [fix4 R1 S1].
 5. **Make the TP4b givens explicit.** State and prove G2 in L^p form, and Lemma 4.9.2 for OuterNonlin of order ≥ 2,
    rather than relying on the TP3b sketch.
 
 ### Files
 
-| file | content | referee files |
+[fix4 R1 S1] Only F4, F1, A, B and C are included in this bundle; all other files listed below are historical external notes not in the bundle and not used by G10.
+
+| file | content | in this bundle? |
 |---|---|---|
-| PROBLEM.md, PHASE2.md | briefs | |
-| F4_general.md | **G10 for every program** | REF_F4a.md, REF_F4b.md, REF_F4_fix2check.md |
-| F1_stein.md | Theorem V′ (WᵀWx, T1, T2) | REF_F1.md, REF_F1b.md |
-| F3_reduction.md | SL, EQ (G10 ⟺ L*) | REF_F3.md |
-| F2_pieces.md | n^{-1/6} for WᵀWx; obstructions to the martingale and hybrid routes | unrefereed, superseded |
-| A_lindeberg.md | Theorems 2 and 3 | REF_A.md |
-| B, C, D | the (S), (T) and backprop-n^{-1/6} results | REF_B.md, REF_C.md, REF_D.md |
-| O_obstructions.md | lower bounds, necessity, empirical law | REF_O.md |
-| SOURCES.md, CITATIONS.md, TP4B_CHECK.md | literature and citation checks | |
-| 00_SUMMARY.phase1.md | the phase-1 summary (before G10 was proved) | |
+| F4_general.md | **G10 for every program** | Part I |
+| F1_stein.md | Theorem V′ (WᵀWx, T1, T2) | Part II |
+| A_lindeberg.md | Theorems 2 and 3; Lemmas 1–8 | Appendix A |
+| B_single_orientation.md, C_both_orientations.md | (S) and (T) alternative routes [FSWW]; B Lemma F | Appendices B, C |
+| F3_reduction.md, F2_pieces.md, D_dependent_both.md, O_obstructions.md, REF_*.md, CITATIONS.md, TP4B_CHECK.md | external notes / logs | no (not used by G10) |
 
 ---
 
@@ -203,10 +185,7 @@ The three open items of F1 §8.11 are closed as follows.
 | Theorem T (§8): conditional W_q^{Eucl}(S(W), S(G)) ≤ Cn^δ | F1 §8 assembled with the above. Remainders use the cutoff at the displaced point (Lemma DISP), so no exponential moments are needed. | proved (inputs listed in §8) |
 | Corollary G10 (§8) | Theorem T, then RED, freezing, Π-Lipschitz post-processing and G1, by strong induction on program length | proved |
 
-**Referee rounds** (REF_F4a, REF_F4b). Round 1 found nothing fatal, and every item is fixed in place (tags "[fix …]",
-§9.1). Round 2 accepted every round-1 fix. Its one must-fix (R1, (c′) at every order) and its wording items are fixed
-(tags "[fix2 …]", §9.2). Both referees find Theorem T and G10 proved in their scope, given the external inputs listed in
-§9.
+**Referee rounds** [fix4 R1 S1] (earlier logs REF_F4a, REF_F4b are historical notes not included in this bundle and carry no evidential weight here). Round 1–2 tags `[fix …]`, `[fix2 …]`, `[fix3 …]` are logged in §9.1–§9.3; round 3 (P443 five-referee repair) tags `[fix4 …]` are logged in §9.4.
 
 Round 1's main changes:
 - Lemma TRUNC replaces F1's withdrawn truncation event;
@@ -232,7 +211,9 @@ z = W_ℓᵀu), Avg, and OuterNonlin y_α = n^{-r}Σ_{β∈[n]^r}ψ(x_α; x_{β_
   E|√nW_e|^k ≤ ν_k. Entries need not be identically distributed; lattice laws are included.
   G = (G_ℓ) has iid N(0, 1/n) entries and is independent of everything.
 - **(H2)** The initial vectors x⁰ have iid N(0, Σ⁰) rows and are independent of 𝒲 and G. The initial scalars are
-  deterministic; random ones are handled by A Lemma 8.
+  deterministic; random ones are handled by A Lemma 8. [fix4 R5 (H2)] Writing x⁰ = x̃⁰(Σ⁰)^{1/2} (a linear Nonlin on iid
+  N(0, 1) initial vectors x̃⁰) reduces (H2) to Setup 2.6.4's iid N(0, 1) initial vectors, so G1, G2, TP4b Lemma 4.9.2,
+  A Lemma 2 and B Lemma F apply directly.
 - **(H3)** [fix b-m4] Every ψ is C^∞ with polynomially bounded partials (as G1, G2 require). The constants of
   this file use only the profile up to order K₀ := 2P + 3 (P is fixed in §8):
   |∂^γψ(u)| ≤ C_{K₀}(1 + |u|)^{d_{K₀}} for |γ| ≤ K₀.
@@ -247,7 +228,7 @@ z = W_ℓᵀu), Avg, and OuterNonlin y_α = n^{-r}Σ_{β∈[n]^r}ψ(x_α; x_{β_
 [fix a-M7] Its vector part `Λ_vec := 1 + max_{x∈𝐱}‖x‖_∞` (initial vectors included) is a function of (x⁰, S) alone;
 Λ is not, because of Σ‖Y_ℓ‖_op.
 
-**Frozen program 𝒫̊** (B Lemma F, F3 R1). Every Avg-scalar is replaced by its deterministic limit c̊. Then:
+**Frozen program 𝒫̊** (B Lemma F) [fix4 R1 S1]. Every Avg-scalar is replaced by its deterministic limit c̊. Then:
 - ‖V − V̊‖_F = Õ(1) [B Lemma F; G2];
 - 𝒫̊ has the same kets as 𝒫;
 - 𝒫̊ consists of MatMul, Nonlin and OuterNonlin only.
@@ -317,8 +298,9 @@ same for the transposed orientation.
 
 **Lemma RED [proved].**
 
-(a) 𝒫_red is a non-degenerate frozen program with at most as many instructions as 𝒫̊. Every vector of 𝒫_red has the
-same ket as the corresponding vector of 𝒫̊.
+(a) 𝒫_red is a non-degenerate frozen program with at most as many instructions as 𝒫̊ and the **same number of vectors a**
+(each redundant MatMul is replaced by one linear Nonlin; freezing removed only Avg scalars) [fix4 R2 m4]. Every vector
+of 𝒫_red has the same ket as the corresponding vector of 𝒫̊.
 
 (b) Assume G10 for every program with fewer instructions than 𝒫̊, under (H1)–(H3) with the same (ν_k). Then for M = W
 and for M = G:
@@ -351,9 +333,13 @@ then shows that every vector has the same ket in both programs.
 - Non-redundancy holds by construction.
 
 (b) Let d_a := x_a − Σ_b c_abx_b, computed in 𝒫̊. The prefix 𝒫̊_{<a} (the instructions before y_a) has fewer
-instructions and contains x_a and the x_b. By hypothesis there is a coupling of V_{<a}(M) with iid ket rows V′ such
-that ‖V_{<a}(M) − V′‖_F = Õ(1). The d_a-combination of V′'s columns vanishes a.s., so
-`|d_a| ≤ (1 + Σ|c_ab|)‖V_{<a} − V′‖_F = Õ(1)`.
+instructions and contains x_a and the x_b. [fix4 R1 R-1] Since |d_a| is a deterministic function of V_{<a}(M) alone,
+fix any finite p ≥ 1 and apply the prefix G10 hypothesis at exponent p to get a (p-dependent) coupling of V_{<a}(M)
+with iid ket rows V′ such that ‖‖V_{<a}(M) − V′‖_F‖_{L^p} = Õ(1). Because the d_a-combination of V′'s columns vanishes
+a.s., |d_a| ≤ (1 + Σ_b|c_ab|)‖V_{<a}(M) − V′‖_F on that coupling, hence
+`‖ |d_a| ‖_{L^p} ≤ (1 + Σ_b|c_ab|)‖‖V_{<a}(M) − V′‖_F‖_{L^p} = Õ(1)` for every finite p ≥ 1.
+(No simultaneous coupling across p or across a is needed: the Hölder step below uses only the marginal L^p norms of
+|d_a|, ‖M‖_op and Λ on the common probability space of M and x⁰.)
 
 For M = G this is G1, so the hypothesis is only used for M = W.
 
@@ -441,12 +427,26 @@ along the path gives ‖c(Y_s) − c̊‖_{L^p} ≤ C_pn^{-1/2+δ}, uniformly in
 
 Markov's inequality concludes.
 
-(iii) *c_op.* ∂_e^jc_op is a sum of at most (2k)^j terms n^{-1}(A_0E_eA_1⋯E_eA_j)_{ii}, where the A's are products of
-Y's and Yᵀ's. Each term is bounded by n^{-1}‖Y‖^{2k−j} ≤ n^{-1}(2nθ_op)^{(2k−j)/(2k)} ≤ Cθ_op.
-
-For one more f-derivative, each resulting term has the form (AE_fB)_{pq} with ‖A‖‖B‖ ≤ ‖Y‖^{2k−j−1}, and
-Σ_f(AE_fB)_{pq}² ≤ ‖A‖²‖B‖². So Σ_f(∂_f∂_e^jc_op)² ≤ Cn^{-2}(2nθ_op)^{2−(j+1)/k} ≤ Cθ_op², and
-‖D∂_e^jc_op‖_H ≤ σ_sCθ_op. Higher i are the same.
+(iii) *c_op* [fix4 R1 L-1]. Fix a matrix ℓ and put Y := Y_ℓ, f(Y) := n^{-1}tr((YYᵀ)^k). On supp χ, tr((YYᵀ)^k) ≤ 2nθ_op
+and ‖Y‖_op^{2k} ≤ 2nθ_op. For i, j ≥ 0 with 1 ≤ m := i + j ≤ 2k (for m > 2k the derivative vanishes; for m = 0,
+c_op ≤ 2θ_op), ∂_{f_1}⋯∂_{f_i}∂_e^jf(Y) vanishes unless e (when j ≥ 1) and f_1..f_i belong to matrix ℓ, and is a sum
+of at most (2k)^m terms of the form T = n^{-1}tr(B_1M_1B_2M_2⋯B_mM_m), where {M_1..M_m} consists of j copies of E_e^#
+and one copy of each E_{f_l}^# (E^# ∈ {E, Eᵀ}), and each B_r is a product of Y, Yᵀ of degree d_r ≥ 0 with Σ_{r=1}^md_r
+= 2k − m. Writing M_r = e_{a_r}e_{b_r}ᵀ gives the exact product
+`T = n^{-1}Π_{r=1}^m(B_r)_{b_{r−1},a_r}` (indices mod m, b_0 := b_m).
+- *i = 0, j ≥ 1:* every index is fixed, so |T| ≤ n^{-1}Π_r‖B_r‖_op ≤ n^{-1}‖Y‖_op^{2k−j} ≤ n^{-1}(2nθ_op)^{1−j/(2k)}
+  = n^{-j/(2k)}(2θ_op)^{1−j/(2k)} ≤ 2θ_op.
+- *i ≥ 1, j ≥ 0:* the 2i free summation indices (row and column of each f_1..f_i) are partitioned into disjoint pairs
+  across the m factors (B_r)_{b_{r−1},a_r} (even at m = 1, where b_0 = b_1 and a_1 are the two indices of f_1). Hence
+  `Σ_{f_1..f_i}T² = n^{-2}Π_{r=1}^m S_r`, where:
+  - if both (b_{r−1}, a_r) are free (s_2 such factors, with s_2 ≤ i): S_r = ‖B_r‖_F² ≤ n‖B_r‖_op² ≤ n‖Y‖_op^{2d_r}
+    (at j = 0, i = 1, the sharper trace bound S_1 = tr((YYᵀ)^{2k−1}) ≤ ‖Y‖_op^{2k−2}tr((YYᵀ)^k) ≤ (2nθ_op)^{2−1/k}
+    even saves a factor n);
+  - if one or neither index is free: S_r ≤ ‖B_r‖_op² ≤ ‖Y‖_op^{2d_r} (squared row/column norm or entry square).
+  Multiplying over r gives Σ_{f_1..f_i}T² ≤ n^{-2+s_2}‖Y‖_op^{2(2k−m)} ≤ n^{-2+s_2}(2nθ_op)^{2−m/k}
+  = n^{s_2−m/k}(2θ_op)^{2−m/k}. Multiplying by σ_s^{2i} = (1 − s)^i n^{-i} yields
+  `σ_s^{2i}Σ_{f_1..f_i}T² ≤ (1 − s)^i n^{(s_2−i)−m/k}(2θ_op)^{2−m/k} ≤ (1 − s)^i(2θ_op)²`,
+  since s_2 ≤ i and m ≥ 1. Thus ‖D^i∂_e^jc_op‖_{H^{⊗i}} ≤ (1 − s)^{i/2}C(k, i, j, L)θ_op (M-exponent 0).
 
 *c_∞ and κ: one bound for all (i, j)* [fix a-M9]. By the Ĝ-trick of §5.2,
 `‖D^i∂_e^jc‖²_{H^{⊗i}} = (1−s)^iE_Ĝ(∇^{i+j}c[E_e^{⊗j}, Ĝ_1..Ĝ_i])²`.
@@ -470,11 +470,14 @@ supp χ, using Σ_αx_α^{2k} ≤ 2nθ_∞ and ‖x‖_∞ ≤ (2nθ_∞)^{1/(2k
 
 So n^{-2}|w|² ≤ C(1 + θ_∞)²n^{-m/k} if m ≤ k, and ≤ C(1 + θ_∞)²n^{1−m/k} if m > k; both are ≤ C(1 + θ_∞)².
 Hence |∂_e^jc_∞| ≤ CΩ^c (i = 0, t_B deterministic)
-and ‖D^i∂_e^jc_∞‖ ≤ CΩ^c, with Ω^c ≤ CM^c on supp χ.
+and ‖D^i∂_e^jc_∞‖ ≤ (1 − s)^{i/2}CΩ^c, with Ω^c ≤ CM^c on supp χ.
 
-For κ the same computation applies with w ∈ {x_b, 1-weights}, |w|² ≤ nM², giving n^{-2}|w|²Ω^c ≤ n^{-1}M^c.
+For κ the same computation applies with w ∈ {x_b, 1-weights}, |w|² ≤ nM², giving n^{-2}|w|²Ω^c ≤ n^{-1}M^c and
+‖D^i∂_e^jκ‖ ≤ (1 − s)^{i/2}Cn^{-1/2}M^c.
 
-*χ.* Faà di Bruno. Every M^c above absorbs the powers of θ_op and of Λ. ∎
+*χ.* Faà di Bruno. Every M^c above absorbs the powers of Λ (while θ_op, θ_∞, η and C_k are n-independent constants;
+the M-exponent of χ-derivatives depends only on (𝒫, P), not on k). In particular, for i ≥ 1, ‖D^i∂_e^jχ‖ ≤
+(1 − s)^{i/2}CM^c. ∎
 
 **Lemma DISP (displaced points) [proved].** Let Y′ ∈ supp χ, and let Y differ from Y′ only in entry e, by
 |t| ≤ n^{-1/2+δ₃}. Then:
@@ -502,6 +505,7 @@ such that for j ≥ 1 and all vectors h_l:
 - (B∞) `‖∇^jG[h_1..h_j]‖_∞ ≤ CΛ^dΠ_l‖h_l‖_∞`;
 - (B2) `‖∇^jG[h_1..h_j]‖_2 ≤ CΛ^d|h_1|Π_{l≥2}‖h_l‖_∞`;
 - (B1) `‖∇^jG[h_1..h_j]‖_1 ≤ CΛ^d|h_1||h_2|Π_{l≥3}‖h_l‖_∞` for j ≥ 2, and `‖∇G[h]‖_1 ≤ CΛ^d‖h‖_1`.
+- (B1′) [fix4 R1 ℓ-1] `‖∇^jG[h_1..h_j]‖_1 ≤ CΛ^d‖h_1‖_1Π_{l≥2}‖h_l‖_∞` for every j ≥ 1.
 - The transposed Jacobian maps sup to sup: `‖(∇G)ᵀw‖_∞ ≤ CΛ^d‖w‖_∞`.
 - (B-HS) [fix2 R1] For a common vector y with ‖y‖_∞ ≤ Λ and j ≥ 1, the weighted tensor ∇^j⟨y, G⟩ and, for j ≥ 2, the
   slot tensor Σ_αe_α ⊗ ∇^{j−1}G_α satisfy `‖·‖²_HS ≤ CnΛ^d`. Here ‖·‖_HS is the Euclidean norm of all entries.
@@ -521,10 +525,13 @@ such that for j ≥ 1 and all vectors h_l:
 - **Nonlin.** Coordinatewise: (∇^jψ[h..])_α = ∂^jψ·Πh_{l,α}.
 - **OuterNonlin.** Every term is n^{-r}Σ_βa_{αβ}Π_l(products of h's at α or at β-coordinates), with |a| ≤ CΛ^d. Each
   coordinate placed at a β costs n^{-1}‖·‖_1 ≤ n^{-1/2}|·|. Summing over α with the remaining weights gives (B2),
-  (B1) and (B∞) exactly as in A Lemma 4's case list.
+  (B1) and (B∞) exactly as in A Lemma 4's case list. [fix4 R1 ℓ-1] For (B1′), bound h_l (l ≥ 2) by ‖h_l‖_∞ and sum
+  |h_{1,γ_1}| over (α, β) with weight n^{-r}: whether γ_1 = α or γ_1 = β_m, the sum equals ‖h_1‖_1.
 - **Transpose.** The diagonal part is trivial, and the dense part has entries ≤ CΛ^d n^{-1}.
-- **Compositions.** Faà di Bruno, inducting on depth. If v₁ and v₂ fall in one inner block, apply (B1) to the outer
-  map in the form ‖∇^{|π|}G[g_1..]‖_1 ≤ CΛ^d‖g_1‖_1Π‖g‖_∞, and use the inner (B1).
+- **Compositions.** Faà di Bruno, inducting on depth. For (B1′), apply (B1′) to the outer map on the inner block
+  containing h_1, (B1′) to that inner block, and (B∞) to the other blocks. For (B1), if h_1 and h_2 fall in one inner
+  block, apply (B1′) to the outer map and (B1) to that inner block; if they fall in two different blocks, apply (B1) to
+  the outer map and (B2) to each of those two blocks [fix4 R1 ℓ-1].
 - **Instruction types** [fix3 3]. G and Q_r are functions of S; the W-free maps inside them are compositions of the
   following, and the counts below cover all of them:
   - Nonlin, including linear combinations, is r = 0;
@@ -547,8 +554,15 @@ such that for j ≥ 1 and all vectors h_l:
   - These flattened norms are ≤ CΛ^d:
     - for |B| = 1, this is (B2) with j = 1;
     - for |B| ≥ 2, a Nonlin factor is a diagonal selection with norm ≤ max|∂^{|B|}ψ|;
-    - an OuterNonlin factor has flattened Frobenius norm ≤ CΛ^d, by the slot-shape count with the own-diagonal pattern
-      treated as a selection;
+    - [fix4 R1 ℓ-2] for an OuterNonlin factor A_B = ∇^{|B|}u (|B| ≥ 2), split patterns into three types (d′ = number of
+      distinct β-positions used; tuple arguments multiply the pattern count by a constant):
+      - *own-only* (d′ = 0, only α used): diagonal selection with coefficient |ā_α| ≤ CΛ^d, so ‖A_pat‖_op ≤ CΛ^d;
+      - *β-only* (α unused, d′ ≥ 1): each of the n rows has ≤ n^{d′} entries ≤ CΛ^dn^{-d′}, so
+        ‖A_pat‖_op² ≤ ‖A_pat‖_F² ≤ CΛ^dn^{1−d′} ≤ CΛ^d;
+      - *mixed* (both α and d′ ≥ 1 β-positions used): for each α, (A_pat[T])_α reads only the α-slice T^{(α)} (slots at
+        position α fixed to α), which are disjoint across α; Cauchy–Schwarz over the n^{d′} β-tuples (coefficients
+        ≤ CΛ^dn^{-d′}) gives |(A_pat[T])_α|² ≤ CΛ^dn^{-d′}‖T^{(α)}‖_F², and summing over α gives
+        ‖A_pat[T]‖_2² ≤ CΛ^dn^{-d′}‖T‖_F² ≤ CΛ^d‖T‖_F² (its squared Frobenius norm is also ≤ CΛ^dn^{1−d′} ≤ CΛ^d);
     - compositions multiply.
 - **(B-HS′), one instruction** [fix3 1]. Use the same patterns, with the slot γ_1 contracted against h, at position
   p_1. Bound a sum Σ_ph_pa_p by ‖a‖_∞‖h‖_1 ≤ √n‖a‖_∞|h|.
@@ -621,8 +635,11 @@ So N₀ᵀN₀ = n(K^U ⊗ I_k + I_m ⊗ K^X) (a Kronecker sum) blockwise in ℓ
 The sup bound uses the formula ∇Q = (∇u_b)ᵀy_a ⊕ u_b|_{y_a} − (∇x_a)ᵀz_b ⊕ −x_a|_{z_b} directly in S, together with the
 transposed-Jacobian bound of Lemma ℓ¹. (Going through 𝓛^{-T}, which contains Yᵀ, would lose the sup bound.)
 
-(d) ∇^jQ consists of terms ⟨∇^ju_b[h..], y_a⟩ (bounded by ‖y_a‖_∞‖∇^ju_b[h..]‖_1, then (B1)) and terms
-⟨∇^{j−1}u_b[h_{−l}], h_{l,y_a}⟩ (Cauchy–Schwarz and (B2)), plus the symmetric x/z terms.
+(d) ∇^jQ consists of terms ⟨∇^ju_b[h..], y_a⟩ (bounded by ‖y_a‖_∞‖∇^ju_b[h..]‖_1, then (B1)) and bare terms
+⟨∇^{j−1}u_b[h_{−l}], h_{l,y_a}⟩ (1 ≤ l ≤ j), plus the symmetric x/z terms. [fix4 R1 N-1] For l ∈ {1, 2}, Cauchy–Schwarz
+and (B2) (putting the other of {h_1, h_2} in the ℓ² slot) give CΛ^d|h_1||h_2|Π_{r≥3}‖h_r‖_∞. For l ≥ 3 (so j − 1 ≥ 2),
+ℓ¹/ℓ^∞ Hölder gives ‖∇^{j−1}u_b[h_{−l}]‖_1‖h_{l,y_a}‖_∞, and (B1) at order j − 1 ≥ 2 (with h_1, h_2 in the two ℓ² slots)
+gives the same bound.
 
 (e) Apply ∇_Y^a in the directions F_1..F_a to Q(S(Y)) ≡ 0 (Faà di Bruno):
 `⟨∇Q, V⟩ = −Σ_{π, |π|≥2}∇^{|π|}Q[(∇^{|B|}S[F_B])_{B∈π}]`.
@@ -630,14 +647,19 @@ Every h_B = ∇^{|B|}S[F_B] satisfies |h_B| ≤ Ω^c (Lemma PV(i) below; this is
 
 For a = 1 the sum is empty. Finally |ÑᵀV| ≤ ‖(NᵀN)^{-1/2}‖√R max_r|⟨∇Q_r, V⟩| ≤ n^{-1/2}Ω^c.
 
-(f) We have ∇^jN[h..] = ∇^{j+1}Q[h.., ·], bounded by (d). For G ↦ G^{-1/2} on G ⪰ g := nΩ^{-c}, use
-G^{-1/2} = π^{-1}∫_0^∞t^{-1/2}(G + t)^{-1}dt. This gives ‖d^iG^{-1/2}‖ ≤ C_ig^{-1/2−i}. Also
-‖∇^i(NᵀN)[h..]‖ ≤ C√nΩ^cΠ|h|, since every term has at least one undifferentiated N, of norm ≤ √nΩ, or two
-differentiated ones.
+(f) We have ∇^jN[h..] = ∇^{j+1}Q[h.., ·], bounded by (d) (‖∇^jN[h_1..h_j]‖ ≤ CΛ^dΠ|h_l| for j ≥ 1). For
+g(G) := G^{-1/2} on G ⪰ g_0I with g_0 := nΩ^{-c} (by (c)), G^{-1/2} = π^{-1}∫_0^∞t^{-1/2}(G + tI)^{-1}dt gives
+‖d^qg(G)‖ ≤ C_qg_0^{-1/2−q} ≤ C_qn^{-1/2−q}Ω^c for all q ≥ 0. Also ‖∇^i(NᵀN)[h_1..h_i]‖ ≤ C√nΩ^cΠ|h_l| for all i ≥ 1,
+since every Leibniz term of ∇^i(NᵀN) has at most one undifferentiated N (norm ≤ √nΩ) and at least one differentiated
+∇^{≥1}N.
 
-So ∇^b(NᵀN)^{-1/2} = O(n^{-1/2−b/2}Ω^c), and Leibniz gives ‖∇^bÑ‖ ≤ n^{-1/2}Ω^c. For the Malliavin derivative,
-D_fÑ = ∇Ñ[σ_s∂_fS]. Hence Σ_f|⟨∇Ñ[σ_s∂_fS], w⟩|² ≤ σ_s²‖J‖²‖∇Ñ‖²_op|w|². Only the operator norm of ∇Ñ enters, because
-w is a single vector. ∎
+[fix4 R1 N-2] By Faà di Bruno, for every b ≥ 1 each partition π of [b] with q = |π| ∈ {1..b} blocks contributes
+‖d^qg(NᵀN)‖Π_{B∈π}‖∇^{|B|}(NᵀN)[h_B]‖ ≤ C n^{-1/2−q}Ω^c·(√nΩ^c)^qΠ|h_l| = C n^{-1/2−q/2}Ω^cΠ|h_l| ≤ C n^{-1}Ω^cΠ|h_l|
+(attained at q = 1). Hence ‖∇^b((NᵀN)^{-1/2})[h_1..h_b]‖ ≤ n^{-1}Ω^cΠ|h_l| for all b ≥ 1 (and ‖(NᵀN)^{-1/2}‖ ≤
+n^{-1/2}Ω^c for b = 0). Leibniz on Ñ = N(NᵀN)^{-1/2} then gives, for every b ≥ 1:
+‖∇^bÑ[h_1..h_b]‖ ≤ ‖N‖·n^{-1}Ω^cΠ|h_l| + Σ_{a≥1}(CΛ^d)(n^{-1/2}Ω^c)Π|h_l| ≤ n^{-1/2}Ω^cΠ|h_l|.
+For the Malliavin derivative, D_fÑ = ∇Ñ[σ_s∂_fS]. Hence Σ_f|⟨∇Ñ[σ_s∂_fS], w⟩|² ≤ σ_s²‖J‖²‖∇Ñ‖²_op|w|². Only the
+operator norm of ∇Ñ enters, because w is a single vector. ∎
 
 **[num] f4/chk.py.** Program: y₁ = Yx, h₁ = tanh y₁, z₁ = Yᵀh₁, h₂ = tanh z₁ + x, y₂ = Yh₂, h₃ = sin(y₂)h₁, z₂ = Yᵀh₃.
 This is a chain in both orientations and not row-local; k = m = 2, R = 4.
@@ -667,10 +689,14 @@ is *admissible for c* if max_e|s_e||c| ≤ Ω^c, ‖c‖_∞²Σ_es_e² ≤ nΩ^
 For each r, each of a_r and b_r is either a bounded common vector or a family in 𝔉, **and at least one of a_r, b_r is
 a family in 𝔉** [fix a-M5 = b-M1].
 
-*Why the requirement holds for every direction that occurs.* σ_sAv_e = n^{-1}Σ_ap_{a,e}x_aᵀ + n^{-1}Σ_bu_bq_{b,e}ᵀ with
-(p_e, q_e) = 𝓛ᵀΓ̄^{-1}v_e. This is *linear in the family v_e*, so every rank-one term carries a factor linear in v_e,
-which is in 𝔉 by rule 1. Every Y-derivative of it (Lemma PB(c)) is again linear in v_e or in a Y-derivative of v_e, and
-the derivative of a family along a matrix unit or frame direction is a family (PV). So the requirement is preserved.
+*Why the requirement holds for every direction that occurs (induction on IBP-step depth).* At depth 0, the initial slots
+from F1 3.4 are ∂_e^mS, which use only E_e (no frame directions) and lie in 𝔉 by PV(i) (rules 1, 2, 7 only). Inducting
+on depth d: if v_e ∈ 𝔉 has depth ≤ d (pure of depth ≤ d, or ν-derived via TC rule 8), then
+σ_sAv_e = n^{-1}Σ_ap_{a,e}x_aᵀ + n^{-1}Σ_bu_bq_{b,e}ᵀ with (p_e, q_e) = 𝓛ᵀΓ̄^{-1}v_e is *linear in v_e*, so every
+rank-one term carries a factor linear in v_e (in 𝔉 by rule 1), making σ_sAv_e a frame direction of depth d + 1. Every
+Y-derivative of it along E_e or a frame direction of depth ≤ d (Lemma PB(c)) is again a frame direction (using PV(ii) and
+TC rules 1, 2, 3, 3ᵀ, 7, 7ᵀ, 8 at depth ≤ d), and PV(i)–(ii) then places the resulting depth-(d + 1) pure and
+direction-only families in 𝔉. So the induction is well-founded and the requirement is preserved at every IBP step.
 
 *Consequence.* ‖F^{(e)}‖_op ≤ n^{-1}·max|a||b| ≤ n^{-1}·Ω^c·√nΩ^c = n^{-1/2}Ω^c. Without the requirement (two common
 factors) ‖F‖_op ≍ 1 and |∇S[F]| ≍ √n, and rule 3, PV(ii), GF(b) and NF(e) would all fail.
@@ -763,10 +789,11 @@ A *mixed tangent* is ∇^b_Y(·)[directions], where the directions are drawn fro
 
 **Lemma GF [proved].** For every configuration Y (deterministically):
 
-(a) **(G)-tangents u of program vectors** satisfy `‖E_Ĝ[uuᵀ]‖_op ≤ Ω^c`. Hence max_αE u_α² ≤ Ω^c and E|u|² ≤ nΩ^c.
+(a) **(G)-tangents u of program vectors and W-free maps G(S)** (in particular ψ-partials evaluated along the program)
+[fix4 R1 G-2] satisfy `‖E_Ĝ[uuᵀ]‖_op ≤ Ω^c`. Hence max_αE u_α² ≤ Ω^c and E|u|² ≤ nΩ^c.
 
-(b) **(E)-tangents u** (vectors of S or of the program, in frame or matrix-unit directions plus Ĝ's) satisfy
-`E_Ĝ|u|² ≤ Ω^c`.
+(b) **(E)-tangents u** (vectors of S, of the program, or of W-free maps G(S), in frame or matrix-unit directions plus
+Ĝ's) [fix4 R1 G-2] satisfy `E_Ĝ|u|² ≤ Ω^c`.
 
 (c) **ℓ¹-forms** [fix b-M4: hypothesis added; fix3 1: j ≥ 2]. Let T = ∇^jQ_r or ⟨∇^jG[·], w⟩ with j ≥ 2 (w bounded
 common, G W-free),
@@ -807,7 +834,11 @@ E|·|² ≤ Ω^cΠ(E|h|²) if at least one of h_1..h_{j−1} is deterministic or
   - *Range of i.* The Malliavin order used is ≤ P: D^iA in PB(d), and D^c in Cor 5.3(i) and (iii). With the mixed
     directions, the total argument count of ∇^kÑ is ≤ 2P + 1, at ψ-order ≤ 2P + 2 ≤ K₀. So i ≤ 2P + 2 covers both
     counts.
-  - With at least one deterministic or (E) argument among the arguments, the scale is n^{-1/2}Ω^c, as in NF(f) and (c).
+  - With at least one deterministic or (E) argument among the arguments, the scale is n^{-1/2}Ω^c, as in NF(f) and (c):
+    in Leibniz on ∇^i(N·g(NᵀN)), if the non-(G) argument sits in ∇^aN (a ≥ 1), GF(c) gives O(Ω^c) instead of O(√nΩ^c),
+    times O(n^{-1/2}Ω^c) from g; if it sits in a block B_0 of ∇^l(g∘NᵀN) (with q ≥ 1 blocks), one of B_0's two N-factors
+    contains it and is O(Ω^c) by GF(c) while the other is O(√nΩ^c), making that block O(√nΩ^c) instead of O(nΩ^c), so
+    the product is √n·n^{-1/2−q}·√n·n^{q−1} = n^{-1/2}Ω^c.
   - [num] REF_F4a's dn.py (y = Yx, z = Yᵀtanh y) and REF_F4b's chk3.py and chk4.py (an OuterNonlin Y,Yᵀ,Y,Yᵀ chain)
     find ‖D^iP_N[Ĝ..]‖ flat in n for i = 1, 2, 3, and O(n^{-1/2}) with one matrix-unit direction.
 
@@ -828,7 +859,7 @@ E|·|² ≤ Ω^cΠ(E|h|²) if at least one of h_1..h_{j−1} is deterministic or
 - [fix b-M5] P_N = ÑÑᵀ (equivalently Ñ), with its Ĝ-derivatives of every order i ≤ 2P + 2 bounded at the O(1) scale by
   (c′)'s consequence for Ñ [fix2 R1];
 - [fix b-M5] the maps v ↦ (∇J[E])ᵀv and v ↦ ∇J[E]·F, given explicitly by the identity (∗) below;
-- inverses of such expressions with λ_min ≥ Ω^{-c}: 𝓛, Γ̄^{-1}, (NᵀN)^{-1/2}.
+- inverses of such expressions with σ_min ≥ Ω^{-c} (i.e. ‖M^{-1}‖_op ≤ Ω^c) [fix4 R1 G-3]: 𝓛, Γ̄^{-1}, (NᵀN)^{-1/2}.
 
 **Identity (∗)** [fix b-M5]. Differentiating S = F(S, Y) twice, with S^E := ∇S[E] = 𝓛J_dE, x′_a := ∇_Sx_a,
 x″_a := ∇²_Sx_a and (p, q) := 𝓛ᵀv:
@@ -884,13 +915,19 @@ The three cases:
    ≤ CΛ^{2d}‖Eppᵀ‖.
 3. **Own blocks, L′ ≠ ∅.** p ⊥ 𝒜, so E[(p⊙𝒜)(p⊙𝒜)ᵀ] = E[ppᵀ] ⊙ E[𝒜𝒜ᵀ], with norm ≤ ‖Eppᵀ‖·max_αE𝒜_α² ≤ Ω^c.
 
-(b) The same induction. The new steps are as follows.
+[fix4 R1 G-2] *W-free maps G(S).* Any W-free map (e.g. a ψ-partial evaluated along the program) is a finite composition
+of Nonlin and OuterNonlin instructions applied to (x⁰, S), so the Nonlin and OuterNonlin induction steps above apply to
+it verbatim.
+
+(b) The same induction (also covering W-free maps G(S) by the same Nonlin/OuterNonlin steps) [fix4 R1 G-2]. The new
+steps are as follows.
 - E_ew with w a (G)-tangent: E|e_iw_j|² = Ew_j² ≤ Ω^c by (a).
 - F^{(e)}w with w a (G)-tangent: E|F^{(e)}w|² ≤ ‖F‖²_op E|w|² ≤ n^{-1}Ω^c·nΩ^c.
 - Ĝ_lw with w an (E)-tangent: E|Ĝ_lw|² = E|w|².
 - Hadamard products of an (E)- and a (G)-factor (independent): Σ_αE v_α²E w_α² ≤ E|v|²·max_αEw_α².
-- Hadamard products of two (E)-factors: use the deterministic sup bounds of the Ĝ-free one (Lemma PV) and condition
-  on the other.
+- [fix4 R1 G-1] Hadamard products of two (E)-factors: the two factors have disjoint Ĝ-sets (one or both may contain Ĝ's,
+  or be deterministic), hence are independent given Y, so
+  `E|v ⊙ w|² = Σ_α Ev_α² Ew_α² ≤ (Σ_α Ev_α²)(Σ_α Ew_α²) = E|v|² · E|w|² ≤ Ω^c`.
 - OuterNonlin: as in (a), with tr M^{(l)} = E|v^{(l)}|² ≤ Ω^c replacing ‖M^{(l)}‖ in the (E)-slot. The same
   computation gives E|𝒜|² ≤ n^{1−|L′|}Ω^c.
 
@@ -911,23 +948,46 @@ The proof now uses Lemma HS-cov (stated under (c′) below; it does not use (c))
 - (j = 1 is never used as an ℓ¹-form: ⟨∇Q_r, h⟩ is the tangency pairing.)
 - m = 0 is the deterministic bound of (B-HS′).
 
-(d) Induct on the expression.
-- ∇(MM′) = ∇M·M′ + M∇M′, and ∇(M^{-1}) = −M^{-1}(∇M)M^{-1}, with ‖M^{-1}‖ ≤ Ω^c.
-- ∇Y[Ĝ] = Ĝ, with E|Ĝv|² = |v|².
-- ∇diag(c(S))[Ĝ]v = diag(∇c[∇S[Ĝ]])v, so E|·|² = Σ_αv_α²E(∇c[∇S[Ĝ]])_α² ≤ Ω^c|v|² by (a).
-- ∇(n^{-1}abᵀ)[Ĝ]v = n^{-1}(∇a[Ĝ])⟨b, v⟩ + n^{-1}a⟨∇b[Ĝ], v⟩. Since |b| ≤ √nΩ^c and E|∇a[Ĝ]|² ≤ nΩ^c by (a), the
-  first term is ≤ Ω^c|v|² in L²; the second is n^{-1}|a|·(E⟨∇b[Ĝ], v⟩²)^{1/2} ≤ n^{-1/2}Ω^c|v|.
-- P_N: ∇P_N[Ĝ]v = ∇Ñ[S^Ĝ]Ñᵀv + Ñ⟨∇Ñ[S^Ĝ], v⟩, which is O(1)·|v| in L² by the consequence for Ñ under (c′) [fix3 2].
-  At higher order, products of Ñ-derivatives with disjoint Ĝ-sets multiply in L².
-- (∇J[Ĝ])ᵀv via (∗) with E = Ĝ, applied to a Ĝ-free vector w′:
+(d) Induct on the expression (first for all-Ĝ directions; the mixed case with some E_e or frame directions is checked
+alongside).
+- *Products and inverses.* For M_1, M_2 ∈ 𝔐, Leibniz gives ∇^c(M_1M_2)[Ĝ_{1..c}]v = Σ_{A⊂[c]}(∇^{|A|}M_1[Ĝ_A])(∇^{|A^c|}M_2[Ĝ_{A^c}]v).
+  Conditioning on Ĝ_{A^c} (independent of Ĝ_A) gives E|·|² ≤ Ω^{c_1}E|∇^{|A^c|}M_2[Ĝ_{A^c}]v|² ≤ Ω^{c_1+c_2}|v|².
+  For M^{-1} with ‖M^{-1}‖_op ≤ Ω^c, Faà di Bruno writes ∇^c(M^{-1})[Ĝ_{1..c}]v as a sum of chains
+  ±M^{-1}(∇^{|B_1|}M[Ĝ_{B_1}])M^{-1}⋯(∇^{|B_q|}M[Ĝ_{B_q}])M^{-1}v with disjoint Ĝ-sets; conditioning right to left
+  gives E|·|² ≤ Ω^{c′}|v|².
+- *Y_ℓ, Y_ℓᵀ.* ∇Y[Ĝ] = Ĝ (E|Ĝv|² = |v|²); ∇Y[E_e] = E_e (‖E_e‖_op = 1); ∇Y[F^{(e)}] = F^{(e)} (‖F^{(e)}‖_op ≤
+  n^{-1/2}Ω^c); higher derivatives vanish.
+- *diag(c(S))* (c(S) a W-free vector, e.g. a ψ-partial). ∇^k(diag(c(S)))[dirs]v = diag(u)v where u := ∇^k(c∘S)[dirs] is
+  a (G)- or (E)-tangent of a W-free map; by (a) and (b) [fix4 R1 G-2], max_αEu_α² ≤ Ω^c, so E|diag(u)v|² = Σ_αv_α²Eu_α²
+  ≤ Ω^c|v|².
+- [fix4 R1 G-2] *OuterNonlin Jacobians ∇_SG(S) and their transposes (∇_SG(S))ᵀ* (any W-free map G : ℝ^{n_S} → ℝ^n).
+  By Faà di Bruno over S, for any order c ≥ 1 and deterministic v:
+  - `∇_Y^c(∇_SG(S))[dirs]v = Σ_π ∇_S^{|π|+1}G(S)[v, (h_B)_{B∈π}]`, with h_B := ∇_Y^{|B|}S[dirs_B];
+  - `∇_Y^c((∇_SG(S))ᵀv)[dirs] = Σ_π ∇_S^{|π|+1}⟨v, G⟩[(h_B)_{B∈π}, ·]`.
+  For all-Ĝ directions, the h_B are independent (G)-tangents with ‖Eh_Bh_Bᵀ‖_op ≤ Ω^c by (a). Applying Lemma HS-cov
+  (under (c′)) to the (|π| + 1)-tensors T_v := ∇_S^{|π|+1}G(S)[v, ·, …, ·] and T′_v := ∇_S^{|π|+1}⟨v, G⟩ (independent of
+  Ĝ) together with (B-HS′) of Lemma ℓ¹ (‖T_v‖_HS ≤ CΛ^d|v| and ‖T′_v‖_HS ≤ CΛ^d|v| at order |π| + 1 ≥ 2) yields
+  `E_Ĝ|∇_Y^c(∇_SG(S))[Ĝ_{1..c}]v|² ≤ Ω^{c′}|v|²` and `E_Ĝ|∇_Y^c((∇_SG(S))ᵀv)[Ĝ_{1..c}]|² ≤ Ω^{c′}|v|²`.
+  If some directions are E_e or frame directions, the blocks B containing them are deterministic or (E)-class (with
+  E|h_B|² ≤ Ω^c by PV/(b)) and independent of the remaining (G)-blocks; conditioning on the non-(G) blocks and
+  contracting them into T_v or T′_v via Cauchy–Schwarz bounds the residual HS norm by CΛ^d|v|Π_{non-(G)}|h_B|, after
+  which HS-cov over the (G)-blocks and averaging over the independent non-(G) blocks give ≤ Ω^{c′}|v|².
+- *n^{-1}abᵀ and Gram blocks K_{aa′}I = (n^{-1}⟨x_a, x_{a′}⟩)I.* For n^{-1}abᵀ, Leibniz gives
+  n^{-1}(∇^{|A|}a)(∇^{|A^c|}b)ᵀv with disjoint (independent) direction sets; using |b| ≤ √nΩ^c, E|∇^{≥1}a|² ≤ nΩ^c
+  (by (a)/(b)), and E⟨∇^{≥1}b, v⟩² ≤ Ω^c|v|² (by (a)/(b)) gives E|·|² ≤ Ω^c|v|². For the scalar Gram block
+  (n^{-1}⟨x_a, x_{a′}⟩)I of C, Leibniz gives terms n^{-1}⟨u_A, u_{A^c}⟩ with disjoint direction sets: if one block is
+  empty, E⟨x_a, u⟩² ≤ |x_a|²Ω^c ≤ nΩ^c; if both are nonempty, independence gives E⟨u_A, u_{A^c}⟩² =
+  tr(E[u_Au_Aᵀ]E[u_{A^c}u_{A^c}ᵀ]) ≤ nΩ^c; dividing by n² gives E|·|² ≤ n^{-1}Ω^c ≤ Ω^c.
+- *P_N.* ∇^cP_N[dirs]v = Σ_{A⊂[c]}(∇^{|A|}Ñ[dirs_A])(∇^{|A^c|}Ñ[dirs_{A^c}])ᵀv; disjoint Ĝ-sets are independent, and
+  each factor has L² norm ≤ Ω^c (or ≤ n^{-1/2}Ω^c when a deterministic/(E) direction enters) by the consequence for Ñ
+  under (c′) [fix3 2].
+- *(∇J[Ĝ])ᵀv via (∗)* with E = Ĝ, applied to a Ĝ-free vector w′:
   - n^{-1}p_a⟨x′_a[S^Ĝ], w′⟩ has L² size ≤ n^{-1}|p|Ω^c|w′|, using GF(a) on the (G)-tangent x′_a[S^Ĝ];
   - n^{-1}J_dᵀ𝓛ᵀw_Ĝ applied to w′ is n^{-1}Σ_a(𝓛ᵀw_Ĝ)_{y_a}⟨x_a, w′⟩ + …, with E|w_Ĝ|² ≤ Ω^c|p|² by E|Ĝᵀp|² = |p|²
     and (c) (deterministic argument Yᵀp; see the uses of (c)) [fix3 1];
   - so its L² size is ≤ n^{-1}·Ω^c|v|·√nΛ|w′|.
-  Hence `E_Ĝ|n^{-1}(∇J[Ĝ])ᵀv·w′|² ≤ n^{-1}Ω^c|v|²|w′|²`. This is what "differentiating a frame direction along Ĝ" costs
-  (used in Corollary 5.3(i)).
-
-Higher c is the same with Faà di Bruno, using independence across Ĝ_l. ∎
+  Hence `E_Ĝ|n^{-1}(∇J[Ĝ])ᵀv·w′|² ≤ n^{-1}Ω^c|v|²|w′|²`. (The same holds for higher c via Faà di Bruno on (∗) and
+  independence across Ĝ_l.) This is what "differentiating a frame direction along Ĝ" costs (used in Corollary 5.3(i)). ∎
 
 **[num] f4/chk.py** (Monte Carlo over 300 draws of Ĝ, same program; the operator norm of a 300-sample covariance is
 biased upward):
@@ -947,26 +1007,48 @@ requires. Row-local programs give this trivially; this program is not row-local.
 **Corollary 5.3 [proved].** For every configuration in supp χ (so Ω ≤ CM^{c₁}):
 
 (i) F1 8.5′(iv) for pure vectors: `‖D^cV_e‖_HS ≤ (1−s)^{c/2}Ω^c` for c ≤ P. This is the identity of §5.2 plus GF(b),(d).
-[fix b-M5, re-checked against (∗)] ∇^cV_e[Ĝ..] contains terms ∇^aS[.., ∇^{c′}F^{(e)}[Ĝ..], ..], in which a Ĝ-derivative
-of a frame direction F^{(e)} = n^{-1}JᵀΓ̄^{-1}V′_e acts on a Ĝ-free tangent w′. These three pieces are bounded as
-follows:
-- ∇J[Ĝ]ᵀ by (∗) and the bound below it: n^{-1}Ω^c|w′|² in L²;
-- ∇Γ̄^{-1}[Ĝ] by E|∇Γ̄[Ĝ]v|² ≤ Ω^c|v|² (PB(d));
-- ∇V′_e[Ĝ] by (b).
+[fix b-M5, re-checked against (∗)] ∇^cV_e[Ĝ..] contains terms ∇^aS[.., ∇^{c′}F^{(e)}[Ĝ_I], ..], in which a Ĝ-derivative
+of a frame direction F^{(e)} = n^{-1}JᵀΓ̄^{-1}V′_e acts on an independent tangent w′ (common, (E), or (G), with disjoint
+Ĝ-set from I). Its three Leibniz pieces satisfy E_{Ĝ_I}|(∇^{c′}F^{(e)}[Ĝ_I])w′|² ≤ n^{-1}Ω^c|w′|²:
+- ∇^{c_1}J[Ĝ]ᵀ by (∗) and GF(d): n^{-1}Ω^c|v|²|w′|² in L²;
+- ∇^{c_2}Γ̄^{-1}[Ĝ] by GF(d) (since Γ̄ = 𝓛C𝓛ᵀ + P_N ∈ 𝔐 and σ_min(Γ̄) ≥ λ̄ by PB(a), using no PB(d)) and
+  n^{-1}|Jᵀu·w′| ≤ n^{-1/2}‖Γ₀‖^{1/2}|u||w′|;
+- ∇^{c_3}V′_e[Ĝ] by induction on (i) / GF(b) and the same n^{-1}|Jᵀu·w′| bound.
 
-Since |w′| ≤ √nΛ (common vector) or ≤ Ω^c (family), each such term is (E)-class with E|·|² ≤ Ω^c. So GF(b)'s induction
-covers it.
+Conditioning on w′ and averaging over w′ (using E|w′|² ≤ nΩ^c for common or (G)-class w′, or ≤ Ω^c for (E)-class w′,
+by GF(a)/(b)) gives E|(∇^{c′}F^{(e)}[Ĝ_I])w′|² ≤ Ω^c. So each such term is (E)-class with E|·|² ≤ Ω^c, and GF(b)'s
+induction covers it.
 
 (ii) (MF): `Σ_{e,f}⟨∂_e∂_fS, w⟩² = n²E⟨∇²S[Ĝ_1, Ĝ_2], w⟩² ≤ n²Ω^c|w|²`, by GF(a). Higher orders are analogous.
 
-(iii) Normal coefficients and their derivatives: for pure V_e and i ≤ P,
+(iii) Normal coefficients and their derivatives: for pure V_e = ∇_Y^aS[F_1, …, F_a] (F_1 = E_e, F_l ∈ {E_e, frame
+directions}) and 0 ≤ i ≤ P,
 `‖D^i⟨ν̃_r, V_e⟩‖_{H^{⊗i}} ≤ n^{-1/2}Ω^c`.
-- Write D⟨ν̃, V⟩ = ⟨Dν̃, V⟩ + ⟨ν̃, DV⟩. The first term is bounded by NF(f).
-- For the second, ‖⟨Ñ, DV_e⟩‖² = (1−s)E|Ñᵀ∇V_e[Ĝ]|² ≤ (1−s)‖(NᵀN)^{-1/2}‖²·R·max_rE⟨∇Q_r, ∇V_e[Ĝ]⟩². Apply Faà di
-  Bruno to Q(S(Y)) ≡ 0 with the extra direction Ĝ. Every term is a ∇^jQ (j ≥ 2) containing the block of index 1 (E_e),
-  which is deterministic or (E), so GF(c) applies (its hypothesis holds) and gives ≤ Ω^c. Then
-  ‖(NᵀN)^{-1/2}‖² ≤ n^{-1}Ω^c [fix b-§4: "divide by |∇Q_r|²" replaced].
-- Higher i are the same.
+[fix4 R1 C-1] *Proof.* i = 0 is NF(e). For 1 ≤ i ≤ P, the Ĝ-trick on ÑᵀV_e = (NᵀN)^{-1/2}(NᵀV_e) gives
+`‖D^i(ÑᵀV_e)‖²_{H^{⊗i}⊗ℝ^R} = (1 − s)^i E_Ĝ|∇_Y^i((NᵀN)^{-1/2}NᵀV_e)[Ĝ_1..Ĝ_i]|²`.
+Expand by Leibniz into a sum over ordered partitions (A, B, C) of [i] of
+`(∇_Y^{|A|}((NᵀN)^{-1/2})[Ĝ_A]) · W_{B,C}`, where `W_{B,C} := (∇_Y^{|B|}Nᵀ[Ĝ_B])(∇_Y^{|C|}V_e[Ĝ_C])`.
+The sets A, B, C are pairwise disjoint, so the two factors are independent given Y.
+1. *First factor.* By the proof of GF(c′)'s consequence for Ñ, E_Ĝ‖∇_Y^{|A|}((NᵀN)^{-1/2})[Ĝ_A]‖² ≤ n^{-1}Ω^c for
+   every |A| ≥ 0.
+2. *Second factor W_{B,C}, case B = ∅.* Here W_{∅,C} = Nᵀ∇_Y^{|C|}V_e[Ĝ_C]. Differentiating both S and the Y-dependent
+   frame directions F_2..F_a (F_1 = E_e is constant) expands ∇_Y^{|C|}V_e[Ĝ_C] as a sum of terms
+   `∇_Y^{a+|I_0|}S[E_e, ∇^{|I_2|}F_2[Ĝ_{I_2}], …, ∇^{|I_a|}F_a[Ĝ_{I_a}], Ĝ_{I_0}]`
+   over partitions (I_0, I_2, …, I_a) of C (with ∇^0F_l = F_l). Since Q_r(S(Y)) ≡ 0 holds identically in Y, holding the
+   matrix arguments H_1 = E_e, H_l = ∇^{|I_l|}F_l[Ĝ_{I_l}] (l ≥ 2), and Ĝ_{I_0} fixed during Y-differentiation gives the
+   deterministic Faà di Bruno identity
+   `⟨∇Q_r, ∇_Y^{a+|I_0|}S[H_1..H_a, Ĝ_{I_0}]⟩ = −Σ_{π, |π|≥2} ∇_S^{|π|}Q_r[(h_D)_{D∈π}]`,
+   with h_D := ∇_Y^{|D|}S[arguments in D]. Because I_0, I_2, …, I_a are disjoint, distinct blocks D carry disjoint
+   Ĝ-sets and are independent given Y. The block containing H_1 = E_e is deterministic or (E)-class (and every block
+   containing any ∇^{|I_l|}F_l[Ĝ_{I_l}] is deterministic or (E)-class with E|h_D|² ≤ Ω^c, by PV(i)–(ii) and part (i)
+   above), while any block containing only indices from I_0 is a (G)-tangent. Since |π| ≥ 2 and at least one block (that
+   of H_1 = E_e) is deterministic or (E)-class, GF(c) gives E_Ĝ|W_{∅,C}|² ≤ Ω^c (for C = ∅ this is NF(e)).
+3. *Second factor W_{B,C}, case B ≠ ∅.* Condition on U := ∇_Y^{|C|}V_e[Ĝ_C], which is independent of Ĝ_B and satisfies
+   E|U|² ≤ Ω^c by part (i). The r-th coordinate of W_{B,C} is
+   `∇_Y^{|B|}⟨∇Q_r(S(Y)), U⟩[Ĝ_B] = Σ_{π of B} ∇_S^{|π|+1}Q_r(S)[U, (h_D)_{D∈π}]`.
+   Since |B| ≥ 1 we have |π| + 1 ≥ 2, the h_D are independent (G)-tangents, and U acts as a deterministic argument given
+   Ĝ_C, so GF(c) gives E_{Ĝ_B}|W_{B,C}|² ≤ Ω^c|U|²; averaging over U gives E_Ĝ|W_{B,C}|² ≤ Ω^c.
+4. Multiplying the independent factors gives E_Ĝ|∇_Y^i(ÑᵀV_e)[Ĝ_1..Ĝ_i]|² ≤ n^{-1}Ω^c, hence the claim [fix b-§4].
 
 This proves for all programs the "[calc]" item of F1 8.7c, the derivative bound on split coefficients.
 
@@ -985,8 +1067,11 @@ Put `Γ̄ := Γ₀ + P_N` and `A := (n(1−s))^{-1/2}χ̃JᵀΓ̄^{-1}`.
 - Hence X_ℓ and U_ℓ have full rank on the open set {λ_min K > 0.3λ̊} ⊃ supp χ̃. There N has full rank, NᵀN is
   invertible, Γ̄ is invertible, and P_N, Γ̄^{-1} are C^∞.
 - So χ̃JᵀΓ̄^{-1} (extended by 0) is C^∞ on all of configuration space, with λ̄ ≥ cλ̊M^{-c} on its support.
-- Every use of A below is multiplied by a factor supported in supp χ, where χ̃ and all its derivatives are 1 and 0.
-  So χ̃ never contributes derivative terms; it only makes A globally smooth.
+- [fix4 R2 m1] Every use of A below is multiplied by a factor ζ_e supported in supp χ ⊂ U_1, where χ̃ ≡ 1 and all its
+  derivatives vanish. Because the finite-dimensional divergence δ(u) = Σ_f(u_fγ_f − D_fu_f) is local (F1 8.7e) and
+  Meyer's inequality is always applied to u = ζ_eAV_e (and its iterated products, never to AV_e without the ζ_e factor),
+  u and all its D-derivatives vanish outside supp χ, so χ̃ never contributes derivative terms; it only makes A globally
+  smooth.
 
 **Lemma PB.**
 
@@ -1016,27 +1101,45 @@ bounded common vectors, and each rank-one term has the 𝔉-factor p_{a,e} or q_
 This is the "Closure" paragraph of F1 8.7c for every program. The earlier wording ("GF(d) and rules 1–7") did not
 cover the ∇J[E]ᵀ term; (∗) and rule 7ᵀ do.
 
-(d) For 1 ≤ i ≤ P: ‖D^iA‖_op ≤ Ω^c, with no factor (1−s)^{-1/2}.
+(d) [fix4 R2 m2] For 1 ≤ i ≤ P and every configuration in U_1 ⊃ supp χ (where χ̃ ≡ 1): `‖D^iA‖_op ≤ Ω^c`, with no factor
+(1 − s)^{-1/2}. (The same bound also holds on all of supp χ̃, since LOC(iii) at thresholds 3θ gives
+‖D^jχ̃‖ ≤ (1 − s)^{j/2}CM^c for j ≥ 1, whose (1 − s)^{j/2} cancels the (1 − s)^{-1/2} in A.)
 
-*Proof of (d), i = 1.* D_fA = (n(1−s))^{-1/2}[σ_s(∂_fJ)ᵀΓ̄^{-1} − JᵀΓ̄^{-1}(D_fΓ̄)Γ̄^{-1}].
+*Proof of (d).*
 
-*First part.* (n(1−s))^{-1/2}σ_s = n^{-1}, and (Σ_{e,f}⟨∂_f∂_eS, Γ̄^{-1}u⟩²)^{1/2} ≤ nΩ^c|u| by Corollary 5.3(ii).
+*Explicit verification at i = 1.* On U_1 (χ̃ ≡ 1), D_fA = (n(1 − s))^{-1/2}[σ_s(∂_fJ)ᵀΓ̄^{-1} − JᵀΓ̄^{-1}(D_fΓ̄)Γ̄^{-1}].
+- *First part.* (n(1 − s))^{-1/2}σ_s = n^{-1}, and (Σ_{e,f}⟨∂_f∂_eS, Γ̄^{-1}u⟩²)^{1/2} ≤ nΩ^c|u| by Corollary 5.3(ii).
+- *Second part.* (n(1 − s))^{-1/2}‖Jᵀ‖ ≤ (1 − s)^{-1/2}‖Γ₀‖^{1/2}, so it suffices to show
+  sup_{|v|≤1}(Σ_f|D_fΓ̄v|²)^{1/2} ≤ √(1 − s)Ω^c. Write D_fΓ₀v = σ_sn^{-1}[(∂_fJ)(Jᵀv) + J(∂_fJᵀv)].
+  - Jᵀv = n·F_v as a matrix, where F_v = n^{-1}Jᵀv satisfies ‖F_v‖_F ≤ n^{-1/2}‖Γ₀‖^{1/2}|v|. So
+    Σ_f|(∂_fJ)Jᵀv|² = n²·nE|∇²S[Ĝ, F_v]|² ≤ n³Ω^c|v|² by GF(b).
+  - Σ_f|J∂_fJᵀv|² ≤ ‖J‖²Σ_{e,f}⟨∂_f∂_eS, v⟩² ≤ nΩ^c·n²Ω^c|v|².
+  - Both are multiplied by σ_s²n^{-2} = (1 − s)n^{-3}.
+  - D_fP_N [fix b-m1; fix4 R2 m2]. D_fP_Nv = ∇Ñ[σ_s∂_fS]Ñᵀv + Ñ⟨∇Ñ[σ_s∂_fS], v⟩. So
+    (Σ_f|D_fP_Nv|²)^{1/2} ≤ σ_s‖J‖_op·(‖h ↦ ∇Ñ[h]c‖_HS + ‖h ↦ Ñ⟨∇Ñ[h], v⟩‖_HS), with c := Ñᵀv (|c| ≤ |v|).
+    - Expand ∇Ñ[h]c = Σ_r(∇²Q_rh)((NᵀN)^{-1/2}c)_r + N·∇((NᵀN)^{-1/2})[h]c:
+      - First term: ‖∇²Q_r‖_HS ≤ √nΛ^d (Lemma ℓ¹ (B-HS), j = 2) and ‖(NᵀN)^{-1/2}‖ ≤ n^{-1/2}Ω^c (NF(c)), so its HS
+        norm is ≤ √R·√nΛ^d·n^{-1/2}Ω^c|c| ≤ Ω^c|v|.
+      - Second term: with g(G) = G^{-1/2}, ∇((NᵀN)^{-1/2})[h] = dg(NᵀN)[∇(NᵀN)[h]]. Each entry of ∇(NᵀN)[h] is
+        ⟨∇Q_r, ∇²Q_{r′}h⟩ + ⟨∇²Q_rh, ∇Q_{r′}⟩, so ‖h ↦ ∇(NᵀN)[h]‖_HS ≤ 2‖N‖Σ_r‖∇²Q_r‖_HS ≤ nΩ^c (even ≤ √nΩ^c using
+        ‖∇²Q_r‖_op ≤ CΛ^d from NF(d)). With ‖dg(NᵀN)‖ ≤ Cλ_min(NᵀN)^{-3/2} ≤ n^{-3/2}Ω^c (NF(c),(f)) and ‖N‖ ≤ √nΩ,
+        the HS norm of h ↦ N·∇((NᵀN)^{-1/2})[h]c is ≤ (√nΩ)(n^{-3/2}Ω^c)(nΩ^c)|c| ≤ Ω^c|v|.
+    - The second piece h ↦ Ñ⟨∇Ñ[h], v⟩ has rank ≤ R (image in range Ñ), so its HS norm is ≤ √R‖∇Ñ‖_op|v| ≤
+      √Rn^{-1/2}Ω^c|v| ≤ Ω^c|v| by NF(f).
+    - Multiplying by σ_s‖J‖_op = √(1 − s)‖Γ₀‖^{1/2} gives ≤ √(1 − s)Ω^c|v|.
 
-*Second part.* (n(1−s))^{-1/2}‖Jᵀ‖ ≤ (1−s)^{-1/2}‖Γ₀‖^{1/2}, so it suffices to show
-sup_{|v|≤1}(Σ_f|D_fΓ̄v|²)^{1/2} ≤ √(1−s)Ω^c. Write D_fΓ₀v = σ_sn^{-1}[(∂_fJ)(Jᵀv) + J(∂_fJᵀv)].
-- Jᵀv = n·F_v as a matrix, where F_v = n^{-1}Jᵀv is a frame direction with ‖F_v‖_F ≤ n^{-1/2}‖Γ₀‖^{1/2}|v|. So
-  Σ_f|(∂_fJ)Jᵀv|² = n²·nE|∇²S[Ĝ, F_v]|² ≤ n³Ω^c|v|² by GF(b).
-- Σ_f|J∂_fJᵀv|² ≤ ‖J‖²Σ_{e,f}⟨∂_f∂_eS, v⟩² ≤ nΩ^c·n²Ω^c|v|².
-- Both are multiplied by σ_s²n^{-2} = (1−s)n^{-3}.
-- D_fP_N [fix b-m1: HS norm, not operator norm]. D_fP_Nv = ∇Ñ[σ_s∂_fS]Ñᵀv + Ñ⟨∇Ñ[σ_s∂_fS], v⟩. So
-  (Σ_f|D_fP_Nv|²)^{1/2} ≤ σ_s‖J‖_op·(‖h ↦ ∇Ñ[h]Ñᵀv‖_HS + ‖h ↦ ⟨∇Ñ[h], v⟩‖_HS).
-  - ∇Ñ[h]c = Σ_r(∇²Q_r h)((NᵀN)^{-1/2}c)_r + N∇(NᵀN)^{-1/2}[h]c, with ‖∇²Q_r‖_HS ≤ √nΛ^d (diagonal Nonlin parts,
-    Jacobian blocks with HS ≤ √nΛ^d, n^{-1}-dense OuterNonlin parts) and ‖(NᵀN)^{-1/2}‖ ≤ n^{-1/2}Ω^c. So the first HS
-    norm is ≤ Ω^c|v|.
-  - The second is a linear functional per r, with HS = norm ≤ ‖∇Ñ‖_op|v| ≤ n^{-1/2}Ω^c|v|.
-  - With σ_s‖J‖_op = √(1−s)‖Γ₀‖^{1/2} this gives ≤ √(1−s)Ω^c|v|.
-
-Higher i: product rule, GF(d) and Corollary 5.3(ii) at higher order. ∎
+*Complete proof for all 1 ≤ i ≤ P* [fix4 R2 m2]. Fix a configuration in U_1 (so χ̃ ≡ 1 on a neighbourhood) and |u| ≤ 1.
+By the Ĝ-trick (§5.2) and the identity ‖v‖_H² = nE_{Ĝ_0}⟨v, Ĝ_0⟩² (for an independent copy Ĝ_0 of Ĝ_1..Ĝ_i),
+`‖D^i(Au)‖²_{H^{⊗(i+1)}} = (1 − s)^i·(n(1 − s))^{-1}·n·E_{Ĝ_0..Ĝ_i}⟨∇_Y^i(JᵀΓ̄^{-1}u)[Ĝ_1..Ĝ_i], Ĝ_0⟩²`.
+Since ⟨J(Y)ᵀw, Ĝ_0⟩ = ⟨∇_YS(Y)[Ĝ_0], w⟩, differentiating |A| times along Ĝ_A (with w, Ĝ_0 fixed) gives
+⟨(∇_Y^{|A|}Jᵀ[Ĝ_A])w, Ĝ_0⟩ = ⟨∇_Y^{|A|+1}S[Ĝ_0, Ĝ_A], w⟩. Expanding by Leibniz yields
+`⟨∇_Y^i(JᵀΓ̄^{-1}u)[Ĝ_1..Ĝ_i], Ĝ_0⟩ = Σ_{A⊂[i]} ⟨∇_Y^{|A|+1}S[Ĝ_0, Ĝ_A], ∇_Y^{|A^c|}(Γ̄^{-1})[Ĝ_{A^c}]u⟩`.
+For each A ⊂ [i], w := ∇_Y^{|A^c|}(Γ̄^{-1})[Ĝ_{A^c}]u is independent of (Ĝ_0, Ĝ_A), and u_A := ∇_Y^{|A|+1}S[Ĝ_0, Ĝ_A]
+is a (G)-tangent of S of order |A| + 1 ≤ P + 1. Conditioning on Ĝ_{A^c} and applying GF(a) gives
+E_{Ĝ_0,Ĝ_A}⟨u_A, w⟩² ≤ ‖Eu_Au_Aᵀ‖_op|w|² ≤ Ω^c|w|². Next, Γ̄ = 𝓛C𝓛ᵀ + P_N ∈ 𝔐 and σ_min(Γ̄) = λ_min(Γ̄) ≥ λ̄ ≥ Ω^{-c}
+by PB(a) (no PB(d) used), so Γ̄^{-1} ∈ 𝔐 and GF(d) gives E_{Ĝ_{A^c}}|w|² ≤ Ω^{c′}|u|². Summing over the 2^i subsets by
+Cauchy–Schwarz gives `‖D^i(Au)‖²_{H^{⊗(i+1)}} ≤ 2^i(1 − s)^{i−1}Ω^{c″}|u|² ≤ C_iΩ^{c″}|u|²` (since i ≥ 1, no negative
+power of 1 − s appears). ∎
 
 ### 7. The main terms with the cutoff [proved, given the cited F1 lemmas]
 
@@ -1049,10 +1152,13 @@ The last term is ≤ ‖Ṡ_s‖_{L^{2q}(·|x⁰)}P(χ(Y_s) < 1 | x⁰)^{1/(2q)}
 with Ξ_s := CΛ(Y_s)^c(‖W̃‖_op + ‖G‖_op). This involves no λ̄. Its x⁰-conditional moments are controlled off the event 𝓑_Λ
 of §8 [fix a-M2 = b-m6].
 
-**7.2 Expansion.** F_e is C^∞ with polynomially bounded derivatives (χ is smooth, and A is not involved). So F1
-Lemma 3.3 / A Lemma 7 apply verbatim, with the G-part by exact Stein and the W-part by the cumulant expansion to order
-P. The second cumulants cancel. This gives:
-- main terms Σ_{p=3}^PΣ_eξ_{e,p}E∂_e^{p−1}F_e(Y_s), with |ξ_{e,p}| ≤ Cn^{-p/2+Pδ₃} deterministic;
+**7.2 Expansion.** [fix4 R4 GAP-1, GAP-2] F_e := χ⟨∂_eS, φ_ε(S)⟩ is a C^∞ function of Y with polynomially bounded
+derivatives (χ is smooth, φ_ε ∈ C_b^∞, and A is not involved). Applying A Lemma 7 in its general-family form (with W̃
+satisfying Setup 2.6.4 and |√nW̃_e| ≤ n^{δ₃} a.s.; G-part by exact Stein, W̃-part by cumulant expansion to order P; the
+second cumulants cancel identically because Var W̃_e = 1/n) gives:
+- main terms `Σ_{p=3}^P Σ_e E[ξ_{e,p} ∂_e^{p−1}F_e(Y_s)]`, where ξ_{e,p} is W̃_e-measurable (deterministic given W̃, so
+  Dξ_{e,p} = 0 in the γ-Malliavin calculus, and purely deterministic for p = 3) and obeys the deterministic bound
+  |ξ_{e,p}| ≤ Cn^{-p/2+Pδ₃} a.s. by truncation;
 - remainders R_e at the displaced points Y′ = Ŷ^{(e)}(a_e + r′b_e) (A Lemma 7).
 
 **7.3 Main terms.** By Leibniz, ∂_e^{p−1}F_e = Σ_jbinom(p−1, j)(∂_e^jχ)·∂_e^{p−1−j}⟨∂_eS, φ_ε(S)⟩. The second factor
@@ -1070,29 +1176,33 @@ Run F1 Lemma 8.7c's procedure with these substitutions:
 - the closure of directions becomes PB(c);
 - the final pairing (8.4b with Δ = 0 and hypercontractivity) is unchanged: |w| = |Σ_eζ^{fin}_eV^{fin}_e| ≤ √nΩ^c‖ζ^{fin}‖₂ by PV(i).
 
-[fix a-C1] *Why χ-derivative coefficients lose nothing.* Unlike F1's split coefficients, Dζ_e carries no n^{-1/2}.
-This is harmless:
-- Every δ-step of 8.7c is per e: δ(ζ_eAV_e) = ζ_eδ(AV_e) − ⟨Dζ_e, AV_e⟩_H.
-- LOC(iii) gives ‖D^iζ_e‖ ≤ Cn^{-p/2+Pδ₃}M^c per e, the same size as |ζ_e|.
-- So every per-e coefficient keeps the size n^{-p/2}M^c(1−s)^{-(#δ-steps)/2}.
+[fix a-C1; fix4 R2 m1] *Why χ-derivative coefficients lose nothing, and why Dχ̃ never appears.* Unlike F1's split
+coefficients, Dζ_e carries no n^{-1/2}. This is harmless:
+- Every δ-step of 8.7c is per e: δ(u) = ζ_eδ(AV_e) − ⟨Dζ_e, AV_e⟩_H with u := ζ_eAV_e. Because δ is local in finite
+  dimensions (F1 8.7e) and Meyer's inequality is applied directly to u = ζ_eAV_e (supported in supp χ ⊂ U_1, where
+  χ̃ ≡ 1 and D^kχ̃ ≡ 0), no Dχ̃ term ever enters.
+- Since Dξ_{e,p} = 0 (ξ_{e,p} is W̃-measurable) and |ξ_{e,p}| ≤ Cn^{-p/2+Pδ₃}, LOC(iii) gives
+  ‖D^iζ_e‖ ≤ Cn^{-p/2+Pδ₃}M^c per e, the same size as |ζ_e|.
+- So every per-e coefficient keeps the size n^{-p/2+Pδ₃}M^c(1−s)^{-(#δ-steps)/2}.
 - The *only* sum over e is the final slot-0 frame bound |Σ_eζ^{fin}_eV^{fin}_e| ≤ √nΩ^c‖ζ^{fin}‖₂, with
-  ‖‖ζ^{fin}‖₂‖_{L^q} ≤ n·max_e‖ζ^{fin}_e‖_{L^q} by Minkowski (q ≥ 2).
-- A √n loss would arise only from summing per-e absolute values without the slot-0 frame bound, which 8.7c never does
-  (REF_F4b §5).
+  ‖‖ζ^{fin}‖₂‖_{L^q} ≤ n·max_e‖ζ^{fin}_e‖_{L^q} by Minkowski in L^{q/2} (q ≥ 2).
+- A √n loss would arise only from summing per-e absolute values without the slot-0 frame bound, which 8.7c never does.
 
 [fix b-m2] Directions generated from ν-derived slots, σ_sAW_e with W_e = ∇ν̃_r[P_TV_e] (and derivatives), are frame
 directions. Any family with per-entry size ≤ n^{-1/2}Ω^c is in 𝔉 (TC rule 8), and |W_e| ≤ n^{-1/2}Ω^c by NF(f).
 
-The "Conditioning" paragraph of 8.7c, which needed conditional negative moments of Γ̄^{-1} given W, is replaced by
-LOC(i). Every functional is (smooth, supported in supp χ) × (smooth on a neighbourhood of supp χ), hence in 𝔻^∞ given
-W. All its 𝔻-norms are deterministic multiples of M^c, except the divergences, which Meyer bounds in L^q.
+[fix4 R3 G-5] The domain/regularisation step of F1 8.7e, which needed conditional negative moments of Γ̄^{-1} given W,
+is replaced by LOC(i). Every functional is (smooth, supported in supp χ) × (smooth on a neighbourhood U_1 of supp χ),
+hence in 𝔻^∞ given W̃. All its 𝔻-norms are deterministic multiples of M^c, except the divergences, which Meyer bounds
+in L^q.
 
-The result is the analogue of F1 Proposition 8.8′:
-`|Σ_eξ_{e,p}E∂_e^{p−1}F_e(Y_s)| ≤ Cn^{(3−p)/2+Pδ₃+cδ′+δ/4}Σ_{k≤p−1}(1−s)^{-k/2}·Σ_{j}(n^{-δ₂}M^c)^j`.
-Each normal slot costs ε^{-1}·n^{-1/2}Ω^c = n^{-δ₂}M^c ≤ 1 once c₁δ′ < δ₂.
+The result is the analogue of F1 Proposition 8.8′ [fix4 R4 GAP-2]:
+`|Σ_e E[ξ_{e,p} ∂_e^{p−1}F_e(Y_s)]| ≤ Cn^{(3−p)/2+Pδ₃+cδ′}Σ_{k≤p−1}(1−s)^{-k/2}·Σ_{j}(n^{-δ₂}M^c)^j`.
+(Minkowski in L^{q/2} at q ≥ 2 gives n·max_e‖ζ^{fin}_e‖_{L^q} with no extra n^{δ/4} loss, and §8 sets
+Pδ₃ + c_*δ′ ≤ δ/4.) Each normal slot costs ε^{-1}·n^{-1/2}Ω^c = n^{-δ₂}M^c ≤ 1 once c_*δ′ < δ₂.
 
 Terms with j ≥ 1 χ-derivatives have fewer derivatives on ⟨∂_eS, φ_ε⟩ and the same coefficient size, so the same bound
-holds. The k = 0 case uses only PV(i) (F3).
+holds. The k = 0 case uses only PV(i) (F1 Lemma 8.8, condition (F3)) [fix4 R2 m6].
 
 **7.4 Remainders.** R_e = η∫w(r)∂_e^PF_e(Y′)dr, with |η| ≤ Cn^{-(P+1)/2+(P+1)δ₃}. Each term of ∂_e^PF_e(Y′) carries a
 factor ∂^jχ(Y′), which is supported in supp χ(Y′). On that set Lemma DISP gives:
@@ -1108,7 +1218,11 @@ F1 8.4b (Girsanov in Z, D1) then gives |E R_e| ≤ Cε^{-P}n^{-(P+1)/2+(P+1)δ�
 - δ₂ := δ/2, τ := n^{-1+δ};
 - P := ⌈12/δ⌉ (so Pδ₂ ≥ 6);
 - δ₃ := δ/(8P);
-- δ′ := δ/(8P·c_*), where c_* ≥ max(c₁, c) collects the M-exponents of §§3–7. These depend only on (𝒫, P).
+- δ′ := δ/(8P·c_*), where c_* ≥ max(c₁, c) collects the M-exponents of §§3–7. [fix4 R2 m3] **Non-circularity (c_* is
+  independent of k):** in LOC(i), Λ ≤ CM has M-exponent 1 (only the n-independent prefactor C depends on k), so
+  Ω ≤ CM^{c₁} with c₁ depending only on 𝒫; in LOC(iii), c_op-derivatives have M-exponent 0 (their C(k, i, j, L)θ_op
+  prefactor depends on k, not the M-power), and c_∞- and κ-derivatives inherit M-exponents only from Ω^c. Thus c_*
+  depends only on (𝒫, P), and the parameters are chosen in the non-circular order P → c_* → (δ₃, δ′) → k.
 
 Then P(δ₂ − δ₃) − δ₃ − c_*δ′ ≥ 5/2, the main terms carry n^{Pδ₃ + c_*δ′} ≤ n^{δ/4}, and n^{-δ₂}M^{c_*} ≤ 1.
 
@@ -1140,10 +1254,13 @@ with Q a polynomial depending on (𝒫, profile of order 1).
   as in A Lemma 3(a).
 - No bootstrap is needed, since both endpoints' sup norms enter.
 
-(b) F1 8.2's construction gives ‖W − W̃‖_F² ≤ Σ_e(2|W_e|²1_{B_e} + 2|W̃_e − T_e|²) with P(B_e) ≤ ν_kn^{-kδ₃}. Hölder per
-entry gives
-`E[(Σ_e|W_e|²1_{B_e})^{p}] ≤ n^{2p}(E|W_e|^{4p})^{1/2}P(B_e)^{1/2} ≤ Cn^{p − kδ₃/2}`.
-The recentring and rescaling term is O(n^{-kδ₃/2+1}) in every L^p (F1 8.2). So, with p = 2q, ‖‖W − W̃‖_F‖_{L^{4q}} ≤ Cn^{1/2−kδ₃/(8q)}.
+(b) [fix4 R2 g1] F1 8.2's construction has W_e − W̃_e = (W_e − T_e)1_{B_e} + (T_e − W̃_e), with |T_e| ≤ n^{-1/2+δ₃} < |W_e|
+a.s. on B_e and P(B_e) ≤ ν_kn^{-kδ₃}. Hence
+`‖W − W̃‖_F² ≤ Σ_{e∈𝓔}(4(|W_e|² + |T_e|²)1_{B_e} + 2|W̃_e − T_e|²) ≤ Σ_{e∈𝓔}(8|W_e|²1_{B_e} + 2|W̃_e − T_e|²)`.
+Hölder per entry (with L := |𝒲|, so |𝓔| = Ln²) gives
+`E[(Σ_{e∈𝓔}|W_e|²1_{B_e})^{p}] ≤ (Ln²)^p max_e (E|W_e|^{4p})^{1/2} P(B_e)^{1/2} ≤ L^p ν_{4p}^{1/2} ν_k^{1/2} n^{p − kδ₃/2}`.
+The recentring and rescaling term satisfies |W̃_e − T_e| ≤ Cn^{-1/2−(k−3)δ₃} deterministically (F1 8.2), contributing
+O(n^{1/2−(k−3)δ₃}) in every L^p. So, with p = 2q (4p = 8q ≤ k), ‖‖W − W̃‖_F‖_{L^{4q}} ≤ Cn^{1/2−kδ₃/(8q)}.
 Then (a), Hölder, and A Lemma 2 for Λ(W), Λ(W̃) give ‖|S(W) − S(W̃)|‖_{L^{2q}} ≤ Cn^{1+δ−kδ₃/(8q)} ≤ Cn^{-K}. ∎
 
 This replaces the claim "W = W̃ off an event of probability n^{-K}", which F1 withdrew (Phase 4, D5). F1 proved the L^p
@@ -1238,12 +1355,18 @@ d = n^{-1/2}‖·‖_F.
   - Freeze: d(V, V̊) = Õ(n^{-1/2}) (B Lemma F).
   - Reduce 𝒫̊ to 𝒫_red: Õ(1) in Frobenius, hence Õ(n^{-1/2}) in d. This uses the induction hypothesis on prefixes
     (Lemma RED(b)).
-  - Apply Theorem T to 𝒫_red, which is non-degenerate (RED(a)). Every vector of 𝒫_red is Φ(x⁰, S) with Φ W-free, and
+  - [fix4 R2 m4] *Column count preserved.* Freezing removes only Avg instructions (which produce scalars, not vectors),
+    and RED replaces each redundant MatMul by one linear Nonlin. Hence V_𝒫, V_{𝒫̊}, V_{𝒫_red} and V′ all have the same
+    number of columns a (in one-to-one correspondence), so all four laws live on ℝ^{n×a} with the same metric d.
+  - [fix4 R2 m4] *Quantifier order and post-processing.* Given target q ≥ 1 and δ > 0, apply Theorem T to the
+    non-degenerate program 𝒫_red (RED(a)) at exponent **2q** (in place of q, with r = 2q over x⁰ and δ/2 in place of δ)
+    to obtain one glued coupling of (x⁰, S(W), S(G)) with ‖|S(W) − S(G)|‖_{L^{2q}} ≤ Cn^{δ/2}. Every vector of 𝒫_red is
+    Φ(x⁰, S) with Φ W-free, and
     [fix a-M7] `|Φ(x⁰, S) − Φ(x⁰, S′)| ≤ Q(Λ_vec(x⁰, S) + Λ_vec(x⁰, S′))|S − S′|`.
     This is the coordinatewise mean value theorem, with OuterNonlin cross terms costing n^{-1/2}·√n (A Lemma 3(a)).
     The constant involves only Λ_vec, a function of (x⁰, S), since T's coupling lives on the S-space. Λ_vec has Õ(1)
-    moments under each marginal (A Lemma 2), so Hölder with T in L^{2q} gives d(V_red(W), V_red(G)) = Õ(n^{-1/2})
-    under the glued coupling of §8, in L^r(x⁰).
+    moments under each marginal (A Lemma 2, applied at exponent δ/2), so Cauchy–Schwarz on that fixed 2q-coupling gives
+    ‖d(V_red(W), V_red(G))‖_{L^q} = n^{-1/2}‖|Φ(x⁰, S(W)) − Φ(x⁰, S(G))|‖_{L^q} ≤ Cn^{-1/2+δ}.
   - G1 for 𝒫_red (Gaussian matrices) against iid ket rows. These are 𝒫̊'s and 𝒫's ket rows (RED(a), freezing).
   - Conclude by the W_q triangle inequality. ∎
 
@@ -1266,18 +1389,30 @@ This covers, for example, ψ that vanish on an interval, which F1 8.9a excludes.
 | Lemma TC (frame-family closure); Lemma PV (pure families, frame directions) | proved; [num] chk2.py |
 | Lemma GF (Gaussian-tangent covariance (a), mixed (b), ℓ¹-forms (c), tame operators (d)); Corollary 5.3 | proved; [num] chk.py, chk2.py |
 | Lemma PB (pull-back, ‖D^iA‖_op ≤ Ω^c for every program) | proved |
-| §7 main terms and remainders with cutoff | proved, given F1 3.3, 8.4a/b, 8.7a/b/c as stated in F1 (Phase-4 text) |
+| §7 main terms and remainders with cutoff | proved, given F1 3.3, 3.4, 8.4a, 8.4b, 8.7a, 8.7c (procedure), 8.7e [fix4 R3 G-5] |
 | Lemma TRUNC (full-matrix perturbation; L^p truncation for every program) | proved |
 | Theorem T; Corollary G10; T1/T2 without (H_ψ′) | proved from the above and the inputs below |
 
-**Inputs.**
-- The givens G1 and G2 (including TP4b Lemma 4.9.2, used through them). G2 is used along Y_s uniformly in s, by the diagonal argument (A Lemma 2), and for augmented
-  programs. G3 is used only optionally, in the T1 corollary.
-- A Lemmas 1–4 and 7–8; B Lemma F and Lemma P; C Lemma 3.1; F1 Prop 8.11 and §§3.1–3.4, 8.2 (its L^p coupling form
-  only), 8.4a–b, 8.7a–c.
-- Nualart (2006) Props 1.3.2/1.3.3, Thm 1.5.1 (Meyer) with Props 1.5.4/1.5.7 (continuity of δ) and Thm 1.4.1 (hypercontractivity); AGS (2008) Thm 8.3.1 (converse part; narrow continuity checked in F1 8.4a).
-- Latała (2005) Thm 2; Talagrand (Ledoux 2001, Cor 4.10); Horn–Johnson Thm 4.5.9; Villani (2009) Cor 5.22 and
-  Villani (2003) Lemma 7.6 (gluing).
+**Inputs** [fix4 R2 m5, R3 G-5, R4 N1, R5 Lemma P].
+- **Givens (PROMPT §3):** G1 (Gaussian W_q rate), G2 (L^p scalar rate, used along Y_s uniformly in s via the diagonal
+  argument of A Lemma 2 and for augmented programs), and TP4b Lemma 4.9.2 (𝒫 = ∅, a priori coordinate moments, used via
+  A Lemma 2 and B Lemma F; caveat: TP4b proves Lemma 4.9.2 for OuterNonlin of order r ≥ 2 via a brief adaptation of
+  TP3b, while PROMPT §3 lists it as a given). G3 is mentioned only optionally in the T1 corollary.
+- **Internal lemmas (all included in this bundle):** A Lemmas 1–4, 7 (general-family form), 8; B Lemma F (general
+  programs; B Lemma P is not used by Part I, and C Lemma 3.1 is illustrative only — NF(b) proves the kernel/spectral
+  bound directly); Part II (F1) Prop 8.11, Lemmas 3.3, 3.4, 8.2 (L^p construction), 8.4a, 8.4b, 8.7a, 8.7c (procedure),
+  8.7e.
+- **External classical results** (book/paper numbering unverified against the original texts except AGS 8.3.1, whose
+  hypotheses are verified in F1 8.4a):
+  - Nualart (2006), *The Malliavin Calculus and Related Topics* (2nd ed.): Prop 1.2.1 (closability, via F1 8.7e),
+    Props 1.3.2/1.3.3 (commutation and product rule for δ), Thm 1.4.1 (hypercontractivity), §1.5 Meyer continuity of δ
+    (𝔻^{i+1,q}(H) → 𝔻^{i,q}, q > 1, dimension-free; cited as Thm 1.5.1, Props 1.5.4/1.5.7, numbering unverified);
+  - AGS (2008), Thm 8.3.1 (converse part; narrow continuity and velocity integrability checked in F1 8.4a);
+  - Latała (2005), Thm 2 (numbering unverified);
+  - Talagrand's convex concentration inequality, via Ledoux (2001), Cor 4.10 (numbering unverified);
+  - Horn–Johnson (2nd ed.), Thm 4.5.9 (Ostrowski's theorem; numbering unverified);
+  - Villani (2009), Cor 5.22 (measurable selection of optimal plans) and Villani (2003), Lemma 7.6 (gluing lemma)
+    (numbering unverified).
 
 **What a referee should check first.**
 1. **GF(a), OuterNonlin step.** The quadratic-form computation with ⊗_lM^{(l)} and the "own blocks" Schur step. These
@@ -1358,20 +1493,57 @@ request's "b-m1 (k₀)", "b-m3 ((H3))" and "b-m4 (HS)" are REF_F4b's m3, m4 and 
 | 4 | round-1 table: k₀ entry now 8q | §9.1 |
 | 5 | check item 6 updated: 8.7c checked by REF_F1b, §7.3 by REF_F4b | §9 |
 
-**Final status.** Both referees find everything in Theorem T and Corollary G10 proved within their scopes. The proof
-rests on these external inputs:
-- the givens G1 and G2, including TP4b Lemma 4.9.2 (used through them);
-- Meyer's inequalities (Nualart 2006, Thm 1.5.1; Props 1.5.4, 1.5.7);
-- AGS (2008) Thm 8.3.1;
-- Villani (2009) Cor 5.22 and Villani (2003) Lemma 7.6.
+### 9.4 Referee round 3 (fix4): fixes
 
-*Citation check* (CITATIONS.md, via citing sources; only AGS was read in the book itself). Confirmed: Nualart (2006)
-Props 1.2.1, 1.3.2, 1.3.3, Thm 1.4.1, Thm 1.5.1 (Meyer), Props 1.5.4, 1.5.7; AGS Thm 8.3.1; Villani (2009) Cor 5.22;
-Latała (2005) Thm 2 (statement; number via one citer); Ledoux (2001) Cor 4.10; Horn–Johnson (2nd ed.) Thm 4.5.9.
-Corrected: the gluing lemma is Villani (2003) Lemma 7.6. TP4b Lemma 4.9.2 and Setup 2.6.4 checked against the arXiv
-TeX (TP4B_CHECK.md): they match, and Lemma 4.9.2's constant is oblivious (depends on the laws only through (ν_k)).
+Tags `[fix4 <ref>]` mark each repaired passage from the P443 five-referee report. Every item closed; no open items remain.
 
-The internal citations (A, B, C, F1, TP4b through G1/G2) are to the project's own notes and givens.
+| item | where | how fixed |
+|---|---|---|
+| R1 N-2 | Part I §4, Lemma NF(f) | Replaced false ∇^b(NᵀN)^{-1/2} = O(n^{-1/2−b/2}Ω^c) by the exact Faà di Bruno rate O(n^{-1}Ω^c) (attained at q = 1) and re-derived ‖∇^bÑ‖ ≤ n^{-1/2}Ω^c via Leibniz. |
+| R1 G-2 | Part I §5.2, Lemma GF(a),(b),(d) | Extended GF(a)/(b) to W-free maps (e.g. ψ-partials) and proved GF(d) for OuterNonlin Jacobians ∇_SG(S) and transposes (∇_SG(S))ᵀ (all orders c ≥ 1, all-Ĝ and mixed) via Faà di Bruno, Lemma HS-cov and (B-HS′); added Gram-block K_{aa′}I and right-to-left conditioning. |
+| R1 C-1 | Part I §5.3, Cor 5.3(i),(iii) | Proved Cor 5.3(iii) for all 0 ≤ i ≤ P via Leibniz on ÑᵀV_e = (NᵀN)^{-1/2}(NᵀV_e), explicitly handling Ĝ-derivatives of the Y-dependent frame directions inside ∇^{|C|}V_e[Ĝ_C] (by Q_r∘S ≡ 0 + GF(c)) and contraction of U into ∇^{|B|}Nᵀ[Ĝ_B]; cited GF(d) (not PB(d)) in 5.3(i). |
+| R1 L-1 | Part I §3, Lemma LOC(iii) | Proved ‖D^i∂_e^jc_op‖ ≤ (1 − s)^{i/2}C(k, i, j, L)θ_op for all i, j ≥ 0 via the cyclic rank-one trace factorisation T = n^{-1}Π_r(B_r)_{b_{r−1},a_r} (plus trace bound at j = 0, i = 1 and σ_s^{2i} = (1 − s)^in^{-i} cancelling n^{s_2}). |
+| R1 N-1 | Part I §4, Lemma NF(d) | Split bare terms ⟨∇^{j−1}u_b[h_{−l}], h_{l,y_a}⟩ into l ∈ {1, 2} (Cauchy–Schwarz + (B2)) and l ≥ 3 (ℓ¹/ℓ^∞ Hölder + (B1) at order j − 1 ≥ 2). |
+| R1 G-1 | Part I §5.2, Lemma GF(b) | Bounded Hadamard products of two (E)-factors by independence across disjoint Ĝ-sets: E\|v ⊙ w\|² = Σ_αEv_α²Ew_α² ≤ E\|v\|²·E\|w\|² ≤ Ω^c. |
+| R1 G-3 | Part I §5.2, Lemma GF(d) | Replaced λ_min ≥ Ω^{-c} by σ_min ≥ Ω^{-c} (i.e. ‖M^{-1}‖_op ≤ Ω^c), since 𝓛 is non-symmetric. |
+| R1 R-1 | Part I §2, Lemma RED(b) | Explained that \|d_a\| is a function of V_{<a}(M) alone, so applying the prefix G10 hypothesis separately at each exponent p ≥ 1 gives ‖\|d_a\|‖_{L^p} = Õ(1) without needing a simultaneous coupling across p or a. |
+| R1 ℓ-1 | Part I §4, Lemma ℓ¹ | Added (B1′) (‖∇^jG[h_1..h_j]‖_1 ≤ CΛ^d‖h_1‖_1Π_{l≥2}‖h_l‖_∞ for all j ≥ 1) to statement and proof (OuterNonlin and compositions). |
+| R1 ℓ-2 | Part I §4, Lemma ℓ¹ | Wrote out the three-way pattern split (own-only diagonal selection, β-only Frobenius, mixed α-slice selection × β-Frobenius) for the flattened operator norm of OuterNonlin factors A_B. |
+| R1 S1 | Summary; Part I §0, §1.1, §9 | Marked claims from files absent from the bundle (O_obstructions, F3, D, F2, REF_*, CITATIONS.md, TP4B_CHECK.md) as external and not used by G10; marked unverified book/paper numbers explicitly as "numbering unverified". |
+| R2 g1 | Part I §8, Lemma TRUNC(b); Part II §8.2 | Restored the \|T_e\|²1_{B_e} term (4(\|W_e\|² + \|T_e\|²)1_{B_e} ≤ 8\|W_e\|²1_{B_e} since \|T_e\| < \|W_e\| a.s. on B_e) and the L^p and max_e factors. |
+| R2 m1 | Part I §6, §7.3 | Stated that finite-dimensional δ is local (F1 8.7e) and Meyer is applied to u = ζ_eAV_e supported in supp χ ⊂ U_1 where χ̃ ≡ 1 and D^kχ̃ ≡ 0, so Dχ̃ never enters. |
+| R2 m2 | Part I §6, Lemma PB(d) | Restricted scope explicitly to U_1 ⊃ supp χ (noting extension to supp χ̃ via (1 − s)^{j/2} in LOC(iii)); wrote out the N·∇((NᵀN)^{-1/2})[h]c HS bound at i = 1; gave a complete proof for all 1 ≤ i ≤ P via the Ĝ-trick, Leibniz, GF(a) and GF(d). |
+| R2 m3 | Part I §8, Constants | Explained why c_* is independent of k (LOC(i) M-exponent 1; LOC(iii) M-exponent 0 for c_op and Ω^c-exponents for c_∞, κ), making P → c_* → (δ₃, δ′) → k non-circular. |
+| R2 m4 | Part I §2 Lemma RED(a); §8 Cor G10 | Stated that column count a is preserved one-to-one by freezing and RED, and made the quantifier order (q → 2q → Theorem T coupling at (2q, r = 2q, δ/2) → Cauchy–Schwarz with Λ_vec) explicit. |
+| R2 m5 | Part I §9, Inputs & Final status | Aligned the two input lists completely (givens, internal bundle lemmas, and all external classical results). |
+| R2 m6 | Part I §7.3 | Clarified "(F3)" as "(F1 Lemma 8.8, condition (F3))". |
+| R3 G-1 | Part II Statement block, 8.3(i), 8.4c, 8.6(d), 8.7c, 8.8′, 8.9, 8.10 | Tracked explicit Ω- and remainder exponents c_IBP(P), c_rem(P, κ), c_Ω = 3κ + 1; eliminated 8.7c's dropped n^δ via Minkowski in L^q (q ≥ 2); replaced the two false 8.9 inequalities by the true norm forms ‖λ_*^{-1}‖_{L^r}, ‖λ̄^{-1}‖_{L^r} ≤ C_rn^{2κ(δ₄+δ′)} and ‖Ω^c‖_{L^r} ≤ C_{c,r}n^{c·c_Ω(δ₄+δ′)}; set δ₄ = δ′ := δ/(16P·c_tot(P)) in 8.10 and verified every exponent closes. |
+| R3 G-2 | Part II Statement block, 8.9(1)(a), 8.10 | Proved G2 uniformity in s ∈ [0, 1] along Y_s across all grid points s_k by the diagonal argument (cf. A Lemma 2), and corrected constants to depend on (W_n)_n through G2 for T1 with ψ ≠ id (and only on (ν_k)_{k≤k₀} for ψ = id). |
+| R3 G-3 | Part II header, Statement block, 3.1, Cor V′, 8.2, 8.10 | Replaced all load-bearing citations to absent D_dependent_both.md with direct MVT / Part I Lemma TRUNC(a), fixed the dropped \|T_e\|²1_{B_e} term and restored the √n factor in 8.2's Lipschitz bound. |
+| R3 G-4 | Part II 8.5′(iv), 8.6(d), 8.7d(3),(5) | Corrected 8.6(d)'s D_f(ννᵀ) claim (O(√(1 − s)Ω^c), not O(n^{-1/2})), and wrote out the full higher-order inductions for 8.5′(iv), 8.6(d) (D^rJᵀ, D^bΓ₀, D^mν, D^kΓ̄^{-1}, D^iA for all 1 ≤ i ≤ P), and 8.7d(5) (ν-derived W and D^c⟨ν, W⟩ for all c ≤ P). |
+| R3 G-5 | Part I §7.3, §9; Part II Statement block, 8.7 Inputs, 8.7e, 8.10, 8.12 | Removed stale citations to deleted 8.7b, Phase-4 text, and "Conditioning" of 8.7c (replaced by actual items 3.3, 3.4, 8.2, 8.4a, 8.4b, 8.7a, 8.7c procedure, 8.7e, Prop 8.11); removed Prop. 1.5.8 and unified Meyer's citation (numbering unverified). |
+| R3 G-6 | Part II Statement block Cor V′; §5 Cor V′ | Restricted Corollary V′ explicitly to e initial (or built from initial vectors and Gaussian matrices independent of W) and later instructions using only initial vectors and Gaussian matrices, deferring general multi-matrix programs to Part I Cor G10. |
+| R3 G-7 | Part II Statement block, 8.10 | Updated k₀ to max(2q(P + 2), 4, ⌈8q(K + 2)/δ₃⌉, ⌈(2K + 2κ + 2)/δ₄⌉, k_{G2}) (and max(2q(P + 2), 4, ⌈8q(K + 2)/δ₃⌉) for ψ = id). |
+| R3 cosmetic | Part II 8.3(i), 8.4c | Restricted 8.3(i)'s \|q_a\| bound to a ≥ 1; replaced A Lemma 1's n^δ clash in 8.4c with Latała's E‖W̃‖_op ≤ C(ν₄). |
+| R4 GAP-1 | Appendix A §5 Lemma 7; Part I §7.2 | Restated A Lemma 7 for arbitrary smooth families (F_e) with polynomially bounded derivatives (taking F_e = ∂_eH as the gradient special case) and explicit bounds for truncated Setup 2.6.4 entries. |
+| R4 GAP-2 | Part I §7.2, §7.3; Appendix A §5 Lemma 7 | Moved ξ_{e,p} inside E[ξ_{e,p}∂_e^{p−1}F_e(Y_s)] and stated that ξ_{e,p} is W̃_e-measurable (deterministic given W̃, so Dξ_{e,p} = 0, and bounded a.s. by truncation). |
+| R4 N1 | Summary §3; Part I §9 Inputs; Appendix A §0.3 | Reconciled provenance of (A0) = TP4b Lemma 4.9.2 across all three locations and recorded the r ≥ 2 OuterNonlin TP3b-adaptation caveat in Part I §9 Inputs. |
+| R4 N2 | Appendix A Lemma 2 | Replaced unnecessary continuity in t with finiteness at fixed n and stated that Lemma 2 applies to any Setup 2.6.4 sequence (including W̃ and its interpolation). |
+| R5 Lemma P | Part I §9 Inputs; Appendix B heading, §3 difference calculus & Lemma P | Stated standing hypotheses (i)–(iii) and added the Wᵀ-MatMul rule to B Lemma P; removed unused B Lemma P from Part I's Input list. |
+| R5 C-scalars | Appendix C Cor 3.4, Lemmas 5.1 & 6.1, Thm B, §9 | Added explicit independence of initial scalars from 𝒲 (e.g. deterministic c₀) to Cor 3.4, Lemmas 5.1 and 6.1, and added Step 0 to C Thm B reducing arbitrary initial scalars to deterministic c₀ via A Lemma 3(b) + C Lemmas 5.1–5.3 (keeping G2 unused). |
+| R5 (H2) | Part I §1.1 (H2); Appendix B Lemma F | Explained reduction of iid N(0, Σ⁰) initial rows to iid N(0, 1) via the linear Nonlin x⁰ = x̃⁰(Σ⁰)^{1/2}, and noted Lemma 4.9.2 covers MatMul outputs via an identity Nonlin. |
+
+**Final status** [fix4 R2 m5, R1 S1, R3 G-5]. Theorem T and Corollary G10 rest on the exact input list above:
+- **Givens (PROMPT §3):** G1, G2, and TP4b Lemma 4.9.2 (𝒫 = ∅; r ≥ 2 caveat noted above);
+- **Internal bundle lemmas:** A Lemmas 1–4, 7, 8; B Lemma F; F1 Prop 8.11, Lemmas 3.3, 3.4, 8.2, 8.4a, 8.4b, 8.7a,
+  8.7c (procedure), 8.7e;
+- **External classical results:** Nualart (2006) Props 1.2.1, 1.3.2, 1.3.3, Thm 1.4.1 and §1.5 Meyer continuity of δ
+  (Thm 1.5.1, Props 1.5.4/1.5.7, numbering unverified); AGS (2008) Thm 8.3.1 (hypotheses checked in F1 8.4a); Latała
+  (2005) Thm 2 (numbering unverified); Talagrand via Ledoux (2001) Cor 4.10 (numbering unverified); Horn–Johnson
+  Thm 4.5.9 (numbering unverified); Villani (2009) Cor 5.22 and Villani (2003) Lemma 7.6 (numbering unverified).
+
+(Historical referee logs REF_F4a/b and external check logs CITATIONS.md, TP4B_CHECK.md are not in this bundle and carry
+no evidential weight here.)
 
 **Open.** None for G10 under (H1)–(H3). The only route-specific loss is n^δ (Õ). Exact n^{-1/2} without the δ would
 need P = ∞ and δ′ = 0, which this route does not give.
@@ -1386,13 +1558,14 @@ need P = ∞ and δ′ = 0, which this route does not give.
 
 Status tags: **[proved]** complete here from cited inputs; **[calc]** explicit computation, not every line written;
 **[open-tech]** precisely stated technical lemma with a proof plan, not proved; **[num]** numerical check.
-Inputs: A_lindeberg.md (Lemma 4 frame bounds, Lemma 7 interpolation identity, Λ of §0.2), D_dependent_both.md (O-d,
-Lemmas 1–2), C §2 (FSWW Prop 3.1), G1. Numerics: f1/chk.py, f1/chk2.py, f1/chk3.py. Referee: REF_F1.md (reff1/).
+Inputs: A_lindeberg.md (Lemma 4 frame bounds, Lemma 7 interpolation identity, Λ of §0.2), C §2 (FSWW Prop 3.1, only
+for the rejected §2 route), G1, G2. [fix4 R3 G-3] External note D_dependent_both.md is not in this bundle; its uses in
+3.1, 8.2 and Corollary V′ are replaced by direct bounds / Part I Lemma TRUNC(a). Numerics scripts and earlier referee
+logs (REF_F1*.md, CITATIONS.md) are not in this bundle.
 
-### Main result (Phase 4 statement block; proof in §8 with the Phase 4 repairs)
+### Main result (Phase 4 statement block; proof in §8 with the Phase 4–5 and fix4 repairs)
 
-**Theorem V′ [proved; refereed twice (REF_F1, REF_F1b); all must-fix items of both reports are written in (Phases 4–5).
-Citation numbering checked against citing sources (CITATIONS.md); see 8.7e.]**
+**Theorem V′ [proved; external book/paper numbering unverified except AGS 8.3.1 — see 8.4a, 8.7e] [fix4 R3 G-5].**
 *Hypotheses.*
 (a) W ∈ ℝ^{n×n} has independent entries with E W_ij = 0, E W_ij² = 1/n, E|√nW_ij|^k ≤ ν_k for all k (Setup 2.6.4;
     not identically distributed; Rademacher ±n^{-1/2} and other lattice laws included). G has iid N(0,1/n) entries.
@@ -1410,18 +1583,30 @@ is an (x, e)-event 𝓑 with P(𝓑) ≤ C n^{-K} (it contains {max_j|x_j| > n^{
 and the small-ball and mean events of 8.9), and for (x, e) ∉ 𝓑 a coupling of Law(S(W) | x, e) and Law(S(G) | x, e)
 with `‖ |S(W) − S(G)| ‖_{L^q} ≤ C n^{δ}`, i.e. `W_q^{Eucl}(Law(S(W) | x,e), Law(S(G) | x,e)) ≤ C n^{δ}`.
 The same bound holds in L^r over (x, e) for every r < ∞, 𝓑 included (trivial coupling on 𝓑).
-*Constants.* C = C(q, r, δ, K, (ν_k)_{k ≤ k₀(q,δ)}, (C_k)_{k ≤ 2P+2}, κ, a₀, θ, c₀, C_ψ, σ_ψ), with
-P = P₀(δ) = O(1/δ) the explicit integer of §8.10 and k₀(q, δ) = max(2q(P + 2), ⌈(K + 2)/δ₃⌉) = O((q + K)P/δ), δ₃ = δ/(8P) (8.2 and 8.4c). No other property of the entry laws is used.
-*Inputs.* G1, G2, A Lemmas 1, 2, 4, 7, D O-d and §1, Nualart (2006) Prop 1.2.1 (closability), Prop 1.3.3, Thm 1.4.1
-(Nelson hypercontractivity) and the Meyer continuity of δ (§1.5, see 8.7e), AGS (2008) Thm 8.3.1 (hypotheses checked
-in 8.4a), Talagrand's concentration inequality (Ledoux 2001, Cor. 4.10), Latała (2005, Proc. AMS 133, Thm 2).
+*Constants* [fix4 R3 G-1, G-2, G-7]. For T1 (ψ ≠ id),
+`C = C(q, r, δ, K, (ν_k)_{k ≤ k₀}, (C_k)_{k ≤ 2P+2}, κ, a₀, θ, c₀, C_ψ, σ_ψ, (W_n)_n)`,
+where dependence on the entry-law sequence (W_n)_n enters only through G2 in 8.9(1)(a) (via the diagonal argument;
+uniformity over all laws with equal (ν_k) holds iff G2's constant is uniform). For ψ = id, G2 is not used
+(μ(s) = s_x² directly) and C depends on the entry laws only through (ν_k)_{k ≤ k₀}. Parameters (§8.10):
+P := ⌈12/δ⌉, δ₂ := δ/2, δ₃ := δ/(8P), δ₄ = δ′ := δ/(16P·c_tot(P)), and
+`k₀ = max(2q(P + 2), 4, ⌈8q(K + 2)/δ₃⌉, ⌈(2K + 2κ + 2)/δ₄⌉, k_{G2})` (for ψ = id:
+`k₀ = max(2q(P + 2), 4, ⌈8q(K + 2)/δ₃⌉)`), which is finite under Setup 2.6.4.
+*Inputs* [fix4 R3 G-3, G-5]. G1, G2, A Lemmas 1, 2, 4, 7, Part I Lemma TRUNC(a) (or direct MVT in 3.1/8.2), Nualart
+(2006) Prop 1.2.1 (closability), Prop 1.3.3, Thm 1.4.1 (Nelson hypercontractivity) and §1.5 Meyer continuity of δ
+(cited as Thm 1.5.1, Props 1.5.4/1.5.7; numbering unverified, see 8.7e), AGS (2008) Thm 8.3.1 (hypotheses checked in
+8.4a), Talagrand's concentration inequality (Ledoux 2001, Cor. 4.10; numbering unverified), Latała (2005, Thm 2;
+numbering unverified).
 
-**Corollary V′ (G10 for z = WᵀWx, T1 and T2).** For the programs (i) h = Wx, z = Wᵀh; (ii) T1: h = Wx,
-a = ψ(h, e), z = Wᵀa; (iii) T2 = T1 with W and Wᵀ exchanged; each followed by any instructions that do not use W:
+**Corollary V′ (G10 for z = WᵀWx, T1 and T2)** [fix4 R3 G-6, G-3]. For the programs (i) h = Wx, z = Wᵀh; (ii) T1:
+h = Wx, a = ψ(h, e), z = Wᵀa; (iii) T2 = T1 with W and Wᵀ exchanged; where **e is initial (or built from initial
+vectors and Gaussian matrices independent of W, obeying (b))** and each program is followed by **any instructions using
+only initial vectors and Gaussian matrices (no further non-Gaussian matrices)** (general multi-matrix programs are
+covered by Part I, Corollary G10):
 `W_q(Law V_n, Law(n iid rows of the joint ket)) = Õ(n^{-1/2})` for every finite q, in G10's metric d.
 *Route.* d = n^{-1/2}·(Euclidean norm on the n×a array), so Theorem V′ gives d-distance Õ(n^{-1/2}) between the W-run
-and the G-run of S. The program's vectors are Π-Lipschitz functions of (x, e, S) (D §1, Π with polynomial moments in
-both runs), and later W-free instructions are handled by C Lemma 5.4. G1 gives Õ(n^{-1/2}) for the G-run against iid
+and the G-run of S. The program's vectors are Π-Lipschitz functions of (x, e, S) (direct MVT / Part I Lemma TRUNC(a),
+with Π = Λ(W) + Λ(G) having polynomial moments in both runs), and later W-free instructions (using only Gaussian
+matrices and initial vectors) are handled by C Lemma 5.4. G1 gives Õ(n^{-1/2}) for the all-Gaussian G-run against iid
 ket rows; the W_q triangle inequality concludes (proof of Corollary V′ in §5, with Theorem V′ in place of Theorem V).
 For T1 the hypotheses (c)–(e) are imposed; (e) covers backprop ψ(h, u) = f(h)u with Gaussian u and f any of
 id, polynomials, tanh, tanh′, sigmoid′, GELU′, SiLU′ (Lemma 8.9a and its corollary).
@@ -1542,9 +1727,10 @@ Fix x (and e), deterministic for this section. Y_s := √s W + √(1−s) G, s �
 S(Y) := (Yx, Yᵀψ(Yx, e)) ∈ ℝ^{2n} (ψ = id: S = (Yx, YᵀYx)); a := ψ(h, e), Ψ′ := diag ∂₁ψ(h, e), h := Yx.
 μ_s := Law S(Y_s). Index e = (i, j) for entries (no clash with the input vector e: write ε for it if needed).
 
-**3.1 Cut [proved, D O-d].** τ := n^{-1+δ} (the value used throughout §8). ‖Y_{1−τ} − W‖_op ≤ (1 − √(1−τ))‖W‖_op + √τ‖G‖_op = Õ(√τ), so
-`‖S(W) − S(Y_{1−τ})‖ ≤ ‖ΔY‖_op(|x| + |a|) + ‖Y‖_op CΠ^κ‖ΔY‖_op|x| = Õ(√(τn)) = Õ(n^{δ/2})` (Π as in D §1, covering both
-configurations). This is the main place the n^δ loss of Theorem V′ comes from (besides maxima).
+**3.1 Cut [proved]** [fix4 R3 G-3]. τ := n^{-1+δ} (the value used throughout §8). ‖Y_{1−τ} − W‖_op ≤ (1 − √(1−τ))‖W‖_op + √τ‖G‖_op = Õ(√τ), so
+`‖S(W) − S(Y_{1−τ})‖ ≤ ‖ΔY‖_op(|x| + |a|) + ‖Y‖_op CΠ^κ‖ΔY‖_op|x| = Õ(√(τn)) = Õ(n^{δ/2})` (direct MVT / Part I Lemma
+TRUNC(a), with Π := Λ(W) + Λ(Y_{1−τ}) from A §0.2 covering both configurations). This is the main place the n^δ loss of
+Theorem V′ comes from (besides maxima).
 
 **3.2 Transport inequality [ext].** For s ∈ (0,1), Ṡ_s := Σ_e ∂_eS(Y_s)Ẏ_{s,e}, Ẏ_s = W/(2√s) − G/(2√(1−s)),
 `v_s := E[Ṡ_s | S_s]`. For smooth compactly supported f, d/ds E f(S_s) = E⟨∇f(S_s), v_s(S_s)⟩, so (μ_s) solves the
@@ -1612,11 +1798,15 @@ Lemmas 8.7a, 8.7c–e (integration by parts) and Lemma 8.4 (output smoothing; CM
 *Theorem V and its proof (Phase 2, modulo Lemmas M and CM) are deleted [Phase 5]: superseded by Theorem V′ (statement
 block at the top, proof §8.10).*
 
-**Corollary V′ (T1, T2 at full rate) [proved from Theorem V′, §8.10].** For T1/T2 with Setup 2.6.4: W_q(Law V_n, iid ket rows)
-= Õ(n^{-1/2}) for every finite q. *Proof.* Measurable selection (C Cor 3.4) gives, conditionally on (x, e), a coupling
-of S(W) and S(G) with ‖S(W) − S(G)‖ = Õ(1) in L^p. V(Y) = [x, e, h, ψ(h,e), z] is a function of S(Y) with
-‖V(W) − V(G)‖ ≤ (1 + CΠ^κ)‖S(W) − S(G)‖ (Π over both runs, D §1); further instructions not using W by C Lemma 5.4 at
-the endpoints; G1 for V(G). T2 is T1 for Wᵀ (D §0). ∎
+**Corollary V′ (T1, T2 at full rate) [proved from Theorem V′, §8.10]** [fix4 R3 G-6, G-3]. For T1/T2 under Setup 2.6.4,
+with e initial (or built from initial vectors and Gaussian matrices independent of W, obeying (b)) and any further
+instructions using only initial vectors and Gaussian matrices (general multi-matrix programs are covered by Part I,
+Corollary G10): W_q(Law V_n, iid ket rows) = Õ(n^{-1/2}) for every finite q. *Proof.* Measurable selection (Villani
+2009 Cor 5.22; cf. C Cor 3.4) gives, conditionally on (x, e), a coupling of S(W) and S(G) with ‖S(W) − S(G)‖ = Õ(1) in
+L^{2q}. V(Y) = [x, e, h, ψ(h,e), z] is a function of (x, e, S(Y)) with
+‖V(W) − V(G)‖ ≤ (1 + CΠ^κ)‖S(W) − S(G)‖ (direct MVT / Part I Lemma TRUNC(a), Π := Λ(W) + Λ(G)); further W-free
+instructions (using only Gaussian matrices and initial vectors) by C Lemma 5.4 at the endpoints; G1 for the all-Gaussian
+run V(G). T2 is T1 with W replaced by Wᵀ (which satisfies the same Setup 2.6.4 hypotheses). ∎
 This bypasses Lemma L/Prop R of D: no Gaussian approximation of S is ever needed, only of the Gaussian program (G1).
 
 ### 6. Scope
@@ -1707,11 +1897,17 @@ remainder control must use smoothing from outside entry e.
 **Lemma 8.2.** Fix δ₃ > 0, K > 0. There are independent W̃_e with mean 0, variance 1/n, |√nW̃_e| ≤ n^{δ₃} a.s., moments
 ≤ 2ν_k, coupled with W so that ‖ ‖S(W) − S(W̃)‖ ‖_{L^p} ≤ Cn^{-K}, C = C(K, p, δ₃, ν_{k(K,p,δ₃)}, profile).
 [Phase 4, D5: the earlier claim P(W ≠ W̃) ≤ n^{-K} is false (W̃ is recentred and rescaled); only this L^p bound is used.]
-*Proof.* B_e := {|√nW_e| > n^{δ₃}}, P(B_e) ≤ ν_k n^{-kδ₃}. Let T_e ~ L(W_e | B_e^c), coupled maximally with W_e
-(T_e = W_e on B_e^c). m_e := E T_e, v_e := Var T_e: |m_e| ≤ E|W_e|1_{B_e}/P(B_e^c) ≤ 2ν_k^{1/k}n^{-1/2}P(B_e)^{1−1/k},
-|nv_e − 1| ≤ Cn^{-K'}. W̃_e := (T_e − m_e)/(√n·√(v_e)). Then |√nW̃_e| ≤ n^{δ₃}(1 + o(1)) (rename δ₃), and
-‖W − W̃‖_F² ≤ Σ_e(2|W_e|²1_{B_e} + 2|W̃_e − T_e|²) has all moments ≤ Cn^{2−K''}. S is a polynomial (ψ = id) /
-Π-Lipschitz (T1, D §1) function, so ‖S(W) − S(W̃)‖ ≤ CΠ^c(1 + ‖W‖_op + ‖W̃‖_op)‖W − W̃‖_F; Hölder. ∎
+*Proof.* [fix4 R3 G-3, R2 g1] B_e := {|√nW_e| > n^{δ₃}}, P(B_e) ≤ ν_k n^{-kδ₃}. Let T_e ~ L(W_e | B_e^c), coupled
+maximally with W_e (T_e = W_e on B_e^c, and |T_e| ≤ n^{-1/2+δ₃} < |W_e| a.s. on B_e). m_e := E T_e, v_e := Var T_e:
+|m_e| ≤ E|W_e|1_{B_e}/P(B_e^c) ≤ 2ν_k^{1/k}n^{-1/2}P(B_e)^{1−1/k}, |nv_e − 1| ≤ Cν_k n^{-(k−2)δ₃}.
+W̃_e := (T_e − m_e)/(√n·√(v_e)). Then |√nW̃_e| ≤ n^{δ₃}(1 + o(1)) (rename δ₃), |W̃_e − T_e| ≤ Cn^{-1/2−(k−3)δ₃}
+deterministically, and W_e − W̃_e = (W_e − T_e)1_{B_e} + (T_e − W̃_e) gives
+`‖W − W̃‖_F² ≤ Σ_e(4(|W_e|² + |T_e|²)1_{B_e} + 2|W̃_e − T_e|²) ≤ Σ_e(8|W_e|²1_{B_e} + 2|W̃_e − T_e|²)`,
+which has L^{2p} norm ≤ Cn^{1/2 − kδ₃/(4p)} (see Part I Lemma TRUNC(b)). Directly (or by Part I Lemma TRUNC(a), with
+Π := Λ(W) + Λ(W̃)):
+`‖S(W) − S(W̃)‖ ≤ CΠ^c(1 + ‖W‖_op + ‖W̃‖_op)√n‖W − W̃‖_F`
+(since |h(W) − h(W̃)| ≤ ‖W − W̃‖_op|x| ≤ √nΠ‖W − W̃‖_F and |z(W) − z(W̃)| ≤ ‖W − W̃‖_op|a(W)| + ‖W̃‖_op CΠ^c|h(W) − h(W̃)|).
+Hölder with k ≥ 4p(K + 2)/δ₃ (specifically k ≥ 8q(K + 2)/δ₃ at p = 2q) absorbs √n and Π^c and gives ‖|S(W) − S(W̃)|‖_{L^p} ≤ Cn^{-K}. ∎
 The same applies to G (trivially) — not needed. From now on |√nW_e| ≤ n^{δ₃}.
 
 ### 8.3 Truncation of ψ [proved]
@@ -1721,8 +1917,9 @@ g₀ ∈ C^∞([0, ∞)), nonincreasing, g₀ = 1 on [0, 1], g₀(u) = e^{-4(u�
 χ(t) := sign(t)·R∫_0^{|t|/R}g₀(u)du. Then χ is C^∞, odd, strictly increasing, χ(t) = t on [−R, R], χ(ℝ) ⊂ (−2R, 2R)
 (∫_1^∞g₀ ≤ ½ + e^{-2}/4 < 1), χ′(t) = g₀(|t|/R) ≥ e^{-4|t|}, |χ^{(k)}| ≤ C_k and |t χ^{(k)}(t)| ≤ C_kR for k ≥ 1
 (u|g₀^{(k−1)}(u)| is bounded). Put ψ̃(t, e) := ψ(χ(t), e). Then
-(i) |∂_t^kψ̃(t, e)| ≤ C_kR^c(1 + |e|)^κ and |q_a(t)| = |∂_t^a(tψ̃(t, e))| ≤ C_aR^c(1 + |e|)^κ (each term of tψ̃^{(a)}(t)
-    contains a factor χ^{(k)}, k ≥ 1, and |tχ^{(k)}| ≤ C_kR), as 8.5′ and 8.6 need;
+(i) [fix4 R3 cosmetic, G-1] |∂_t^kψ̃(t, e)| ≤ C_kR^κ(1 + |e|)^κ (k ≥ 0) and, for **a ≥ 1**,
+    |q_a(t)| = |∂_t^a(tψ̃(t, e))| ≤ C_aR^{κ+1}(1 + |e|)^κ (each term of tψ̃^{(a)}(t) for a ≥ 1 contains a factor
+    χ^{(m)}, m ≥ 1, and |tχ^{(m)}| ≤ C_mR; q_0 = tψ̃ is unbounded and never used), as 8.5′ and 8.6 need;
 (ii) for Y ∈ {W, G} and every Y_s, S_ψ(Y) = S_ψ̃(Y) on {max_α|h_α| ≤ R}, whose complement has probability ≤ C_Kn^{-K},
     and ‖S_ψ(Y) − S_ψ̃(Y)‖_{L^p} ≤ Cn^{-K}.
 *Proof of (ii).* h_α = ⟨Y_α, x⟩ has all moments O(1) (B Lemma LF); union bound over α. On the bad event Hölder with
@@ -1790,26 +1987,31 @@ corollary of Nelson's hypercontractivity, Nualart Thm 1.4.1) plus Minkowski in L
 (E_{Z′}ρ^{2q})^{1/(2q)} = exp((2q−1)|Δ|²/(2ε²)). ∎
 Also `E|φ(S_s + εZ)|^{q′}` is the normalisation of 8.4a(ii), so ‖φ(S_s+εZ)‖_{L^{q′}} ≤ 1 throughout.
 
-**Lemma 8.4c (remainders).** With Lemma 3.3 applied to F_e = ⟨∂_eS, φ_ε(S)⟩ (φ ∈ C_c^∞, so φ_ε has bounded derivatives
-of all orders and A Lemma 7 applies), and ‖φ(S_s+εZ)‖_{L^{q′}} ≤ 1:
-`Σ_e|E R_e| ≤ C n^{3/2 − P(δ₂ − δ₃) + (P+1)δ₃ + cδ₄}` uniformly in s ∈ (0,1),
-C = C(P, q, δ's, ν_{(P+2)·2q}, profile_{2P+2}). For P ≥ P₀(δ₂, δ₃, δ₄) this is ≤ n^{-1}.
+**Lemma 8.4c (remainders)** [fix4 R3 G-1, cosmetic]. With Lemma 3.3 applied to F_e = ⟨∂_eS, φ_ε(S)⟩ (φ ∈ C_c^∞, so φ_ε
+has bounded derivatives of all orders and A Lemma 7 applies), and ‖φ(S_s+εZ)‖_{L^{q′}} ≤ 1, on (x, e) ∉ 𝓑 (so
+max_j|x_j|, max_α|e_α| ≤ n^{δ′}, s_x ∈ [½, 2]): provided `δ₃ + (κ + 1)(δ₄ + δ′) < δ₂/4`, there is an explicit
+exponent `c_rem = c_rem(P, κ)` (independent of δ₂, δ₃, δ₄, δ′, n) such that
+`Σ_e|E R_e| ≤ C n^{3/2 − P(δ₂ − δ₃) + (P+1)δ₃ + c_rem(P, κ)(δ₄ + δ′)}` uniformly in s ∈ (0,1),
+C = C(P, q, δ's, ν_{(P+2)·2q}, profile_{2P+2}). Under §8.10's parameter choice this is ≤ n^{-1}.
 *Proof.* R_e is a finite sum of η∫w(r)∂_e^PF_e(Y′)dr, Y′ := Ŷ^{(e)}(a_e + r′b_e), |η| ≤ C|W_e|^{P+1} ≤ Cn^{-(P+1)/2+(P+1)δ₃}.
 ∂_e^PF_e(Y′) = Σ⟨Ξ_e, ∇^kφ_ε(S(Y′))⟩ with Ξ_e := (∂_e^{m₀}S ⊗ … ⊗ ∂_e^{m_k}S)(Y′), k ≤ P, and
 ‖Ξ_e‖_HS ≤ B_e := (1 + max_{m≤P}|∂_e^mS(Y′)|)^{P+1}. [Phase 4, D1: 8.4b is applied with y = S_s and Δ below.]
 Δ := S(Y′) − S(Y_s): Y′ and Y_s differ only in entry e, by t := −(1−r′)b_e, |t| ≤ n^{-1/2+δ₃}. ψ = id: exactly
 Δ = t∂_eS(Y_s) + t²(0, x_je_j), ∂_eS = (x_je_i ; h_ie_j + x_jY_iᵀ), so
 |Δ|/ε ≤ n^{-δ₂+δ₃}(2|x_j|(1 + ‖Y_s‖_op) + |h_{s,i}|) =: n^{-δ₂+δ₃}Θ_e.
-T1 (with ψ̃ of 8.3): Δ = t∫₀¹∂_eS(Y_s + utE_e)du and |∂_eS| ≤ CR^c(1 + |e_i|)^κ(|x_j| + 1 + |x_j|‖Y‖_op), same form.
+T1 (with ψ̃ of 8.3): Δ = t∫₀¹∂_eS(Y_s + utE_e)du and |∂_eS| ≤ CR^κ(1 + |e_i|)^κ(|x_j| + 1 + |x_j|‖Y‖_op), same form
+with Θ_e ≤ CR^κ(1 + |e_i|)^κ(1 + |x_j|)(1 + ‖Y_s‖_op) + |h_{s,i}|.
 Then by 8.4b (r′ and the weight w(r) are part of the randomness), with |Δ|/ε ≤ n^{-δ₂+δ₃}Θ_e:
-|E[η∂_e^PF_e(Y′)]| ≤ C ε^{-P}‖ |η| B_e (1 + Θ_e)^P e^{(2q−1)n^{-2(δ₂−δ₃)}Θ_e²/2} ‖_{L^q}·‖φ(S_s+εZ)‖_{L^{q′}}. Exponential moments, given (x, e) ∉ 𝓑 (so max_j|x_j|, max_α|e_α| ≤ n^{δ′}, δ′ ≤ δ₃; REF_F1b B3):
-|x_j| ≤ n^{δ′}; h_{s,i} given x is a sum of
-independent terms bounded by n^{-1/2+δ₃}|x_l| plus a Gaussian, so sub-Gaussian with variance proxy ≤ 2n^{2δ₃}s_x²
-(Hoeffding); ‖Y_s‖_op ≤ √s‖W̃‖_op + ‖G‖_op, and ‖W̃‖_op − E‖W̃‖_op has sub-Gaussian tails at scale n^{-1/2+δ₃}
-(Talagrand's concentration for convex 1-Lipschitz functions of independent bounded variables, Ledoux 2001 *The
-Concentration of Measure Phenomenon* Cor. 4.10), E‖W̃‖_op ≤ Cn^{δ} (A Lemma 1). With δ₃ + δ < δ₂/4, Cauchy–Schwarz
+|E[η∂_e^PF_e(Y′)]| ≤ C ε^{-P}‖ |η| B_e (1 + Θ_e)^P e^{(2q−1)n^{-2(δ₂−δ₃)}Θ_e²/2} ‖_{L^q}·‖φ(S_s+εZ)‖_{L^{q′}}.
+Exponential moments, given (x, e) ∉ 𝓑 (max_j|x_j|, max_α|e_α| ≤ n^{δ′}):
+R^κ(1 + |e_i|)^κ(1 + |x_j|) ≤ C n^{κδ₄+(κ+1)δ′}; h_{s,i} given x is a sum of independent terms bounded by
+n^{-1/2+δ₃}|x_l| plus a Gaussian, so sub-Gaussian with variance proxy ≤ 2n^{2δ₃}s_x² (Hoeffding);
+‖Y_s‖_op ≤ √s‖W̃‖_op + ‖G‖_op, where E‖W̃‖_op ≤ C(ν₄) by Latała (2005, Thm 2, as in 8.9(0)) and ‖W̃‖_op − E‖W̃‖_op has
+sub-Gaussian tails at scale n^{-1/2+δ₃} (Talagrand's concentration for convex 1-Lipschitz functions of independent
+bounded variables, Ledoux 2001 Cor. 4.10; numbering unverified). Since δ₃ + (κ + 1)(δ₄ + δ′) < δ₂/4, Cauchy–Schwarz
 splits Θ_e² into terms whose exponential moments at parameter cn^{-2(δ₂−δ₃)} are ≤ 2 for n ≥ n₀. Count: n² entries ×
-n^{-(P+1)/2+(P+1)δ₃} × ε^{-P} = n^{P/2−Pδ₂} × n^{cδ₄}(R^κ factors). ∎
+n^{-(P+1)/2+(P+1)δ₃} × ε^{-P} = n^{3/2−P(δ₂−δ₃)+(P+1)δ₃}, while ‖B_e(1 + Θ_e)^P‖_{L^{2q}} ≤ C n^{c_rem(P, κ)(δ₄+δ′)}
+(collecting the polynomial powers of R, max|x|, max|e|). ∎
 No property of the entry law beyond Lemma 8.2 is used: ±1 entries are covered.
 
 ### 8.5 Main terms: tangent/normal split [proved]
@@ -1850,41 +2052,74 @@ selects α = i. |(F_lx)_i| ≤ |F_{l,i·}||x| ≤ s_xΩ^c for directions, = |x_j
 brings (Fx)_i = ⟨F_{i·}, x⟩ (via h_i) or F_{i·} (via Y_{i·}); |⟨F_{i·}, x⟩| ≤ s_xΩ^c, |Y_{i·}| ≤ ‖Y‖_op.
 (iii) By (ii), Σ_e⟨g, V_e⟩² ≤ 4Σ_{i,j}[α²g_{z,j}² + β²⟨g_z, Y_{i·}⟩² + Σ_lγ_l²|F^{(e)}_{l,i·}|²|g|² + x_j²g_{h,i}²]
 ≤ Ω^c|g|²[n + ‖Y‖²_op·n + Σ_{i,j}(1+|x_j|)^{2a}n^{-1} + |x|²] ≤ nΩ^c|g|² (|F^{(e)}_{l,i·}|² ≤ ‖F^{(e)}_l‖_F² ≤ n^{-1}Ω^c).
-(iv) D_f = σ_s∂_f and ∂_fV = ∇^{a+1}S[F_1..F_a, E_f] + Σ_l∇^aS[.., ∂_fF_l, ..]. By (ii) the first vanishes unless f is
-in row i, and for f = (i, l′) its size is ≤ Ω^c(1 + |x_{l′}|); so its HS over f is ≤ σ_s(nΩ^c)^{1/2} ≤ √(1−s)Ω^c.
-The second is linear in the i-th rows of ∂_fF_l with coefficients ≤ Ω^c|x| (by (ii)), so its HS is
-≤ Ω^c|x|·‖DF_l‖ ≤ Ω^c. Higher c by induction. ∎
+(iv) [fix4 R3 G-4, G-1] D_f = σ_s∂_f. Expanding D_{f_1}⋯D_{f_c}V by the product rule gives a sum over ordered
+partitions (I_0, B_2, …, B_a) of [c] (with m := |I_0|) of
+`∇_Y^{a+m}S[E_e, D^{B_2}F_2, …, D^{B_a}F_a, (σ_sE_{f_r})_{r∈I_0}]`.
+By (ii) (row-locality), the term vanishes unless every f_r (r ∈ I_0) lies in row i. Each f_r = (i, l_r) ∈ I_0 brings
+either σ_sx_{l_r} (via h_i, squared sum over l_r equal to σ_s²|x|² = (1 − s)s_x²) or σ_se_{l_r} (via Y_{i·}, squared sum
+σ_s²n = 1 − s). Each block B_l (l ≥ 2) brings the i-th row of D^{B_l}F_l (either paired with x or as a vector), whose HS
+norm over B_l is ≤ |x|‖D^{|B_l|}F_l‖_{F⊗HS} ≤ s_xΩ^{α_{|B_l|}} (using ‖D^{|B_l|}F_l‖_{F⊗HS} ≤ n^{-1/2}Ω^{α_{|B_l|}} and
+|x|n^{-1/2} = s_x). Because I_0, B_2, …, B_a are disjoint index sets, their HS norms multiply, yielding
+`‖D^cV‖_HS ≤ C_{a,c}(1 − s)^{m/2}Ω^{β_{a,c}} ≤ C_{a,c}Ω^{β_{a,c}}` with an explicit exponent β_{a,c} depending only on
+(a, c, κ, α). ∎
 
 ### 8.6 The pull-back and its derivatives [proved]
 
 **Lemma 8.6.** (a) rank Γ₀ = 2n − 1 and range Γ₀ = ν^⊥ whenever a ≠ 0 and x ≠ 0.
 (b) Γ̄ := Γ₀ + ννᵀ is invertible, λ_min(Γ̄) ≥ λ̄ := min(1, λ_*), λ_* := min(s_x², |a|²/n)/(1 + ‖Y‖_op‖Ψ′‖_∞)².
 (c) A := (n(1−s))^{-1/2} JᵀΓ̄^{-1} : ℝ^{2n} → H satisfies DS·Au = u for u ⊥ ν, and ‖A‖_op ≤ ((1−s)λ̄)^{-1/2}.
-(d) For i ≥ 1: ‖D^iA‖_op ≤ C_i Ω^{c_i}, where ‖B‖_op := sup_{|u|≤1}‖Bu‖_{HS} for B : ℝ^{2n} → H^{⊗(i+1)} and
-Ω := λ̄^{-1}(1 + s_x + s_x^{-1} + ‖Y_s‖_op + max_j|x_j| + max_α|e_α|)·R^c, which also bounds ‖Ψ̃^{(k)}‖_∞, |q_a| ≤ CΩ^c
-(k, a ≤ 2P + 2; Lemma 8.3(i)); this is the only Ω used in §8 [Phase 5, B7]. (No factor (1−s)^{-1/2}.)
+(d) [fix4 R3 G-1, G-4] For 1 ≤ i ≤ P: `‖D^iA‖_op ≤ C_i Ω^{c_i}` (with explicit c_i = c_i(i, κ), independent of n, δ's),
+where ‖B‖_op := sup_{|u|≤1}‖Bu‖_{HS} for B : ℝ^{2n} → H^{⊗(i+1)} and
+`Ω := λ̄^{-1}(1 + s_x + s_x^{-1} + ‖Y_s‖_op + max_j|x_j| + max_α|e_α|)·R^{κ+1}` (with R = 1 for ψ = id), which bounds
+‖Ψ̃^{(k)}‖_∞ ≤ C_kΩ^κ and |q_a| ≤ C_aΩ^{κ+1} for 1 ≤ a ≤ 2P + 2 (Lemma 8.3(i)); this is the only Ω used in §8
+[Phase 5, B7]. (No factor (1 − s)^{-1/2}.)
 *Proof.* (a) Lemma 4.3: Γ₀ = L C Lᵀ, C has one-dimensional kernel spanned by (a, −x) (a ≠ 0), L invertible, so rank
 2n − 1; range Γ₀ ⊂ ∇Q^⊥ because Q(S(Y)) ≡ 0 gives ⟨∇Q, ∂_eS⟩ = 0; equal dimensions. (b) Γ₀ maps ν^⊥ to itself and
 kills ν; on ν^⊥ its eigenvalues are the nonzero ones, ≥ λ_min^+(C)/‖L^{-1}‖² by Ostrowski's theorem (Horn–Johnson,
-*Matrix Analysis*, Thm 4.5.9: eigenvalues of LCLᵀ are those of C times factors in [σ_min(L)², σ_max(L)²]);
-λ_min^+(C) = min(s_x², |a|²/n) (Lemma 4.3) and ‖L^{-1}‖ ≤ 1 + ‖Y‖‖Ψ′‖. (c) DS·A u = σ_s(n(1−s))^{-1/2}JJᵀΓ̄^{-1}u =
-Γ₀Γ̄^{-1}u = u on ν^⊥ (Γ̄ = Γ₀ there). ‖A‖² = ‖Γ̄^{-1}Γ₀Γ̄^{-1}‖/(1−s) ≤ 1/((1−s)λ̄).
-(d) i = 1 (higher i by the same product rule): D_fA = (n(1−s))^{-1/2}[σ_s(∂_fJ)ᵀΓ̄^{-1} − JᵀΓ̄^{-1}(D_fΓ̄)Γ̄^{-1}].
-First part: (n(1−s))^{-1/2}σ_s = n^{-1}, and Σ_{e,f}⟨∂_f∂_eS, w⟩² ≤ CR^cΠ^c n|x|²|w|² because ∂_f∂_eS is **row-local**:
-for e = (i,j), f = (k,l), ψ = id: ∂_f∂_eS = δ_{ik}(0, x_le_j + x_je_l); T1: δ_{ik}(0, ψ′(h_i)(x_le_j + x_je_l) +
-ψ″(h_i)x_jx_lY_iᵀ). So the first part has ‖·‖_op ≤ n^{-1}·C√n|x|λ̄^{-1} = Cs_xλ̄^{-1}.
-Second part: ‖(n(1−s))^{-1/2}JᵀΓ̄^{-1/2}‖ ≤ (1−s)^{-1/2}; D_fΓ₀ = n^{-1}σ_s(∂_fJJᵀ + J∂_fJᵀ), and the same row-local
-computation gives sup_{|u|≤1}(Σ_f|D_fΓ₀u|²)^{1/2} ≤ C√(1−s)(s_x + ‖Γ₀‖^{1/2}s_x)R^cΠ^c; D_f(ννᵀ) = 2sym(∇ν[D_fS]ν),
-‖∇ν‖ ≤ 2‖∇²Q‖/|∇Q| ≤ CR^cΠ^c/|x|, and u ↦ (D_fS·)_f has norm σ_s‖J‖ = √(1−s)‖Γ₀‖^{1/2}: this part is O(n^{-1/2}). The √(1−s) cancels the
-(1−s)^{-1/2}. Moments of Ω: Lemma 8.9 and A Lemma 1. ∎
+*Matrix Analysis*, Thm 4.5.9, numbering unverified: eigenvalues of LCLᵀ are those of C times factors in
+[σ_min(L)², σ_max(L)²]); λ_min^+(C) = min(s_x², |a|²/n) (Lemma 4.3) and ‖L^{-1}‖ ≤ 1 + ‖Y‖‖Ψ′‖. (c) DS·A u =
+σ_s(n(1−s))^{-1/2}JJᵀΓ̄^{-1}u = Γ₀Γ̄^{-1}u = u on ν^⊥ (Γ̄ = Γ₀ there). ‖A‖² = ‖Γ̄^{-1}Γ₀Γ̄^{-1}‖/(1−s) ≤ 1/((1−s)λ̄).
+(d) [fix4 R3 G-4, G-1] Expand `D^iA = (n(1 − s))^{-1/2} Σ_{r=0}^i binom(i, r)(D^rJᵀ)(D^{i−r}Γ̄^{-1})` for 1 ≤ i ≤ P.
+We bound each piece for all orders r, b ≥ 1 (with explicit Ω-exponents depending only on the derivative order and κ):
+1. *D^rJᵀ (r ≥ 1).* By row-locality of ∂_eS = (x_je_i ; ψ̃(h_i)e_j + ψ̃′(h_i)x_jY_{i·}ᵀ), ∂_{f_1}⋯∂_{f_r}∂_eS vanishes
+   unless e = (i, j) and f_1 = (i, l_1), …, f_r = (i, l_r) all share row i, in which case its h-block is 0 and its
+   z-block is a sum of terms ψ̃^{(r+1)}(h_i)x_jx_{l_1}⋯x_{l_r}Y_{i·}ᵀ and
+   ψ̃^{(r)}(h_i)x_{l_1}⋯x̂_{l_m}⋯x_{l_r}x_je_{l_m} (or with j, l_m swapped). Pairing with w and squaring/summing over
+   i, j, l_1, …, l_r yields Σ_{e,f_1..f_r}⟨∂_{f_1}⋯∂_{f_r}∂_eS, w⟩² ≤ C_rΩ^{γ_r}n^{r+1}|w|². Multiplying by
+   (n(1 − s))^{-1}σ_s^{2r} = (1 − s)^{r−1}n^{-(r+1)} cancels n^{r+1} exactly and gives
+   `(n(1 − s))^{-1/2}‖(D^rJᵀ)w‖_HS ≤ C_r(1 − s)^{(r−1)/2}Ω^{γ_r/2}|w|`.
+2. *D^bΓ₀ (b ≥ 1).* D^bΓ₀ = n^{-1}Σ_{a=0}^b binom(b, a)(D^aJ)(D^{b−a}Jᵀ). For a = 0 (and symmetrically a = b),
+   ‖n^{-1}J(D^bJᵀu)‖_HS ≤ n^{-1}(√n‖Γ₀‖^{1/2})(σ_s^b·C_bn^{(b+1)/2}Ω^{γ_b/2}|u|) ≤ C_b(1 − s)^{b/2}Ω^{γ′_b}|u|.
+   For 1 ≤ a ≤ b − 1, row-locality forces f_1, …, f_b and e = (i, j) all to lie in the same row i: writing f_m = (i, l_m),
+   we have |∂_{f_{1..a}}∂_{ij}S| ≤ Ω^c(|x_j| + 1)Π_{m≤a}(|x_{l_m}| + 1), while summing |⟨∂_{f_{a+1..b}}∂_{ij}S, u⟩|
+   against (|x_j| + 1) over j ∈ [n] by Cauchy–Schwarz and then squaring and summing over i, l_1, …, l_b gives
+   ≤ C_bΩ^{c′}n^{b+2}|u|². Multiplying by n^{-2}σ_s^{2b} = (1 − s)^bn^{-(b+2)} cancels n^{b+2} exactly and yields
+   `‖D^bΓ₀u‖_HS ≤ C_b(1 − s)^{b/2}Ω^{γ″_b}|u|`.
+3. *D^b(ννᵀ) (b ≥ 1).* Write ν = N_Q^{-1/2}∇Q with ∇Q = (−q_1(h), x) and N_Q = |∇Q|² ≥ |x|² = ns_x². For every m ≥ 1,
+   D_{f_1}⋯D_{f_m}(∇Q) vanishes unless f_1 = (i, l_1), …, f_m = (i, l_m) share row i, where it equals
+   (−q_{m+1}(h_i)σ_s^mx_{l_1}⋯x_{l_m}e_i, 0); hence
+   ‖D^m(∇Q)‖_HS² = σ_s^{2m}|x|^{2m}Σ_iq_{m+1}(h_i)² ≤ C_m(1 − s)^mnΩ^{2(κ+1+m)}.
+   By 8.7d(2)–(3) below (which use only Q and h_i, not 8.6(d)), ‖D^r(N_Q^{-1/2})‖_HS ≤ C_r(1 − s)^{r/2}N_Q^{-1/2}Ω^{c_r}
+   for all r ≥ 0. Since N_Q^{-1/2}|∇Q| = 1 and N_Q^{-1/2}√n ≤ s_x^{-1} ≤ Ω, Leibniz on ν = N_Q^{-1/2}∇Q gives
+   `‖D^mν‖_HS ≤ C_m(1 − s)^{m/2}Ω^{α_m}` for every m ≥ 1 (in particular, at m = 1, the piece ∇ν[D_fS]⟨ν, u⟩ of
+   D_f(ννᵀ)u has HS norm O(√(1 − s)Ω^{α_1}|u|), not O(n^{-1/2}), while ν⟨∇ν[D_fS], u⟩ is O(√(1 − s)n^{-1/2}Ω^c|u|)).
+   Leibniz on ννᵀ then gives `‖D^b(ννᵀ)u‖_HS ≤ C_b(1 − s)^{b/2}Ω^{α′_b}|u|` for every b ≥ 1.
+4. *D^kΓ̄^{-1} (k ≥ 1) and assembly.* Combining steps 2 and 3 gives ‖D^bΓ̄u‖_HS ≤ C_b(1 − s)^{b/2}Ω^{c̃_b}|u| for b ≥ 1.
+   Faà di Bruno on Γ̄^{-1} (using ‖Γ̄^{-1}‖_op ≤ λ̄^{-1} ≤ Ω) gives `‖D^k(Γ̄^{-1})u‖_HS ≤ C_k(1 − s)^{k/2}Ω^{β_k}|u|` for
+   k ≥ 1 (and ≤ Ω|u| for k = 0). Plugging into D^iA (i ≥ 1): the r = 0 term is bounded by
+   (n(1 − s))^{-1/2}‖Jᵀ‖_op‖D^i(Γ̄^{-1})u‖_HS ≤ (1 − s)^{-1/2}‖Γ₀‖^{1/2}·C_i(1 − s)^{i/2}Ω^{β_i}|u| =
+   C_i(1 − s)^{(i−1)/2}Ω^{β′_i}|u|, and each r ≥ 1 term by step 1 × step 4, giving
+   `‖D^iA‖_op ≤ C_i(1 − s)^{(i−1)/2}Ω^{c_i} ≤ C_iΩ^{c_i}` with explicit c_i = c_i(i, κ). Moments of Ω: Lemma 8.9. ∎
 
 ### 8.7 Iterated integration by parts (Lemma M, proved) [proved; Meyer inequality cited]
 
-**Inputs.** (Nualart 2006, *The Malliavin Calculus and Related Topics*, 2nd ed.) Duality E⟨D F, U⟩_H = E[F δ(U)];
-commutation D_fδ(U) = U_f + δ(D_fU) (Prop. 1.3.2); Meyer: for a separable Hilbert space V and q > 1,
-‖δ(U)‖_{L^q(V)} ≤ c_q(‖E U‖ + ‖DU‖_{L^q(V⊗H⊗H)}) for U ∈ 𝔻^{1,q}(V⊗H) (Prop. 1.5.8, equivalently Prop. 1.5.4, and its V-valued form, §1.5;
-c_q independent of V and of dim H). Here everything is finite-dimensional and polynomial/smooth in γ, so all
-functionals are in every 𝔻^{k,q}.
+**Inputs** [fix4 R3 G-5]. (Nualart 2006, *The Malliavin Calculus and Related Topics*, 2nd ed.; proposition/theorem
+numbering unverified against the book.) Duality E⟨D F, U⟩_H = E[F δ(U)]; commutation D_fδ(U) = U_f + δ(D_fU)
+(Prop. 1.3.2); Meyer continuity of δ: for a separable Hilbert space V and q > 1,
+`‖δ(U)‖_{𝔻^{i,q}(V)} ≤ c_{i,q} ‖U‖_{𝔻^{i+1,q}(V⊗H)}` (in particular at i = 0,
+‖δ(U)‖_{L^q(V)} ≤ c_q(‖E U‖ + ‖DU‖_{L^q(V⊗H⊗H)})) for U ∈ 𝔻^{i+1,q}(V⊗H) (§1.5, cited as Thm 1.5.1, Props 1.5.4 and
+1.5.7, and their V-valued forms; c_{i,q} independent of V and of dim H; see 8.7e). Here everything is finite-dimensional
+and in 𝔻^{k,p} via 8.7e.
 
 **Lemma 8.7a (identity).** Let g ∈ C_b^∞(ℝ^{2n}; V) and T a smooth random tensor in V* ⊗ (ℝ^{2n})^{⊗k} whose last slot is
 a.s. in ν^⊥. Then `E⟨T, ∇^kg(S)⟩ = E⟨δ_{last}(T ⊙_k A), ∇^{k−1}g(S)⟩`, where T ⊙_k A maps the last slot by A into H and
@@ -1922,18 +2157,24 @@ entries q_b(h_α)), so a ν-derived vector W has |W|, ‖D^cW‖_HS ≤ Ω^c/|x|
 |ξ_{e,p}| ≤ Cn^{-p/2+Pδ₃}. Repeat (a)+(b) on a pure or ν-derived slot until every slot l ≥ 1 is ν. Each (b) removes one
 slot and (a) keeps the count, so there are at most k steps (b) and at most C(k) terms. Every final term is
 `E⟨w ⊗ ν^{⊗j}, ∇^jg(S)⟩`, w := Σ_e ζ^{fin}_e V^{0,fin}_e, with V^{0,fin}_e pure at e.
-*Coefficient bounds.* Let d be the number of δ-steps in the history of a term (d ≤ k − j). Then for i ≤ P − k,
-`max_e ‖ ‖D^iζ^{fin}_e‖_HS ‖_{L^{q₁}} ≤ C n^{-p/2+Pδ₃}(1−s)^{-d/2} ‖Ω^c|x|^{-j}‖_{L^{q₂}}`.
-Proof by induction. A δ-step: the Meyer continuity of 8.7e (δ continuous 𝔻^{i+1,q}(H) → 𝔻^{i,q}, constants depending on
-(i, q) only) and ‖D^l(ζAV)‖ ≤ Σ_{a+b+c=l}‖D^aζ‖‖D^bA‖_op‖D^cV‖_HS ≤ (1−s)^{-1/2}Ω^cΣ_{a≤l}‖D^aζ‖ (8.6(c): only b = 0 costs
-(1−s)^{-1/2}; 8.6(d), 8.5′(iv), the ν-facts). A derivative-step keeps ζ_e. A split multiplies by a factor ≤ Ω^c/|x|
-with derivatives ≤ Ω^c/|x|; such a factor stays in ζ even when its ν slot is later differentiated (that slot then
-carries its own factor Ω^c/|x| and is integrated by parts later, a bonus). Hölder for products. Each step uses one more
-derivative order of ζ and of the slots, whence the profile order 2P + 2 (D5).
-*Final pairing.* 8.4b (Δ = 0): |E⟨w ⊗ ν^{⊗j}, ∇^jg(S)⟩| ≤ C_{j,q}ε^{-j}‖ |w| ‖_{L^q}, and by 8.5′(iii)
-|w| ≤ (nΩ^c)^{1/2}(Σ_e|ζ^{fin}_e|²)^{1/2} ≤ n^{3/2}Ω^c max_e|ζ^{fin}_e|, with E max_e|ζ_e|^{q₁} ≤ n² max_eE|ζ_e|^{q₁}
-(q₁ ≥ 2/δ gives a factor n^δ). Hence, for each (k; m) term of 3.4,
-`|E⟨T, ∇^kφ_ε(S_s)⟩| ≤ C n^{(3−p)/2+Pδ₃+δ} Σ_{j≤k}(1−s)^{-(k−j)/2}(ε|x|)^{-j}‖Ω^c‖_{L^{q₂}}`, and (ε|x|)^{-1} = n^{-δ₂}/s_x.
+*Coefficient bounds* [fix4 R3 G-1]. Let d be the number of δ-steps in the history of a term (d ≤ k − j). Collecting the
+explicit Ω-exponents from 8.5′, 8.6(d) and 8.7d across the at most k ≤ P − 1 steps yields an explicit finite exponent
+`c_IBP(P) = c_IBP(P, κ)` (depending only on P and κ, independent of n, q, δ₃, δ₄, δ′) and an explicit moment order
+q₂ = q₂(q, P) such that for i ≤ P − k and q₁ := 2q,
+`max_e ‖ ‖D^iζ^{fin}_e‖_HS ‖_{L^{q₁}(·|x,e)} ≤ C n^{-p/2+Pδ₃}(1−s)^{-d/2} ‖Ω^{c_IBP(P)}|x|^{-j}‖_{L^{q₂}(·|x,e)}`.
+Proof by induction. A δ-step: the Meyer continuity of 8.7e (δ continuous 𝔻^{i+1,r}(H) → 𝔻^{i,r}, constants depending on
+(i, r) only) and ‖D^l(ζAV)‖ ≤ Σ_{a+b+c=l}‖D^aζ‖‖D^bA‖_op‖D^cV‖_HS ≤ (1−s)^{-1/2}Ω^{c_b+β}Σ_{a≤l}‖D^aζ‖ (8.6(c): only
+b = 0 costs (1−s)^{-1/2}; 8.6(d), 8.5′(iv), the ν-facts). A derivative-step keeps ζ_e. A split multiplies by a factor
+≤ Ω^c/|x| with derivatives ≤ Ω^c/|x| (8.7d); such a factor stays in ζ even when its ν slot is later differentiated (that
+slot then carries its own factor Ω^c/|x| and is integrated by parts later, a bonus). Hölder for products. Each step uses
+one more derivative order of ζ and of the slots, whence the profile order 2P + 2 (D5).
+*Final pairing* [fix4 R3 G-1]. Fix q ≥ 2. By 8.4b (Δ = 0): |E⟨w ⊗ ν^{⊗j}, ∇^jg(S)⟩| ≤ C_{j,q}ε^{-j}‖ |w| ‖_{L^q(·|x,e)},
+and by 8.5′(iii), |w| ≤ (nΩ^{c_0})^{1/2}(Σ_e|ζ^{fin}_e|²)^{1/2}. By Cauchy–Schwarz,
+‖ |w| ‖_{L^q(·|x,e)} ≤ √n ‖Ω^{c_0/2}‖_{L^{2q}(·|x,e)} · ‖ (Σ_e|ζ^{fin}_e|²)^{1/2} ‖_{L^{2q}(·|x,e)}.
+By Minkowski's inequality in L^q (q ≥ 2) applied to the n² summands |ζ^{fin}_e|²,
+`‖ (Σ_e|ζ^{fin}_e|²)^{1/2} ‖_{L^{2q}} = (‖Σ_e|ζ^{fin}_e|²‖_{L^q})^{1/2} ≤ (Σ_e‖ζ^{fin}_e‖²_{L^{2q}})^{1/2} ≤ n max_e‖ζ^{fin}_e‖_{L^{2q}}`,
+with no n^δ loss. Hence, absorbing c_0/2 into c_IBP(P) and using (ε|x|)^{-1} = n^{-δ₂}/s_x, for each (k; m) term of 3.4:
+`|E⟨T, ∇^kφ_ε(S_s)⟩| ≤ C n^{(3−p)/2+Pδ₃} Σ_{j≤k}(1−s)^{-(k−j)/2}(ε|x|)^{-j}‖Ω^{c_IBP(P)}‖_{L^{q₂}(·|x,e)}`.
 Regularity of all functionals and the exact Meyer statement: 8.7e.
 Note: for general programs the step (F3) of 8.5′(iii) for directional derivatives is exactly (G-b), and 8.5′(i) needs
 (G-c) (8.11). ∎
@@ -1949,12 +2190,17 @@ D^b(F_lx)_i = ((D^bF_l)x)_i, HS ≤ ‖D^bF_l‖_{F⊗HS}|x| ≤ s_xΩ^c (for F_
 (2) D^bN_Q = Σ_α(q_1²)^{(b)}(h_α)(σ_sx ⊗ e_α)^{⊗b}; by orthogonality ‖D^bN_Q‖_HS = ((1−s)s_x²)^{b/2}
 (Σ_α[(q_1²)^{(b)}(h_α)]²)^{1/2} ≤ √nΩ^c (ψ = id: (q_1²)^{(b)} ∈ {8h_α, 8, 0}, and Σ_α ≤ 64|h|² ≤ 64ns_x²‖Y‖²; ψ̃:
 |q|'s ≤ CR^c). Since N_Q ≥ ns_x², ‖D^bN_Q‖_HS/N_Q ≤ n^{-1/2}Ω^c.
-(3) Faà di Bruno: D^cN_Q^{-1/2} = Σ_πc_πN_Q^{-1/2}Π_{B∈π}(D^{|B|}N_Q/N_Q), so ‖D^cN_Q^{-1/2}‖_HS ≤ N_Q^{-1/2}Ω^c ≤ Ω^c/|x|.
+(3) Faà di Bruno: D^cN_Q^{-1/2} = Σ_πc_πN_Q^{-1/2}Π_{B∈π}(D^{|B|}N_Q/N_Q), so
+‖D^cN_Q^{-1/2}‖_HS ≤ C_c(1 − s)^{c/2}N_Q^{-1/2}Ω^{c_c} ≤ C_c(1 − s)^{c/2}Ω^{c_c}/|x| [fix4 R3 G-4].
 (4) Leibniz on N·N_Q^{-1/2} gives the claim for pure V.
-(5) ν-derived W: |W|, ‖D^cW‖_HS ≤ Ω^c/|x| (8.7c facts), and D⟨ν, W⟩ = ⟨Dν, W⟩ + ⟨ν, DW⟩. The first term must be bounded
-through the operator Γ₀, not through ‖Dν‖_HS ≍ √n·Ω/|x|:
-‖⟨Dν, W⟩‖_H² = σ_s²Σ_f⟨∂_fS, ∇νᵀW⟩² = (1−s)⟨∇νᵀW, Γ₀∇νᵀW⟩ ≤ (1−s)‖Γ₀‖(Ω^c/|x|)²|W|².
-Higher c in the same way. ∎
+(5) [fix4 R3 G-4] ν-derived W = ∇_Y^b[ν(S)][E_1..E_b] (b ≥ 1, with directions E_l having ‖D^rE_l‖_{F⊗HS} ≤ n^{-1/2}Ω^c,
+so ‖D^r(E_lx)‖_HS ≤ s_xΩ^c): differentiating ∇Q = (−q_1(h), x) and N_Q along E_1..E_b gives
+‖D^r∇_Y^b(∇Q)[E_{1..b}]‖_HS ≤ Ω^{c′} (since |E_1x| ≤ s_xΩ^c and ‖E_lx‖_∞ ≤ s_xΩ^c) and
+‖D^r∇_Y^b(N_Q)[E_{1..b}]‖_HS/N_Q ≤ Ω^{c′}/|x| (by Cauchy–Schwarz against ‖(q_1²)^{(b)}(h)‖_2 ≤ √nΩ^c, divided by
+N_Q ≥ ns_x²). Faà di Bruno and Leibniz on ν = N_Q^{-1/2}∇Q then yield |W|, ‖D^rW‖_HS ≤ C_rΩ^{c″}/|x| for all r ≤ P
+(this also verifies the 8.7c facts on ν-derived vectors). By 8.6(d) step 3, ‖D^mν‖_HS ≤ C_m(1 − s)^{m/2}Ω^{α_m} for
+every m ≥ 1 (note √n/|x| = s_x^{-1} ≤ Ω, so no √n loss occurs). Hence Leibniz on ⟨ν, W⟩ gives, for every c ≤ P,
+`‖D^c⟨ν, W⟩‖_HS ≤ Σ_{m=0}^c binom(c, m) ‖D^mν‖_HS ‖D^{c−m}W‖_HS ≤ C_c Ω^{c‴}/|x|`. ∎
 
 **8.7e Regularity and the Meyer citation [Phase 5, REF_F1b B2].** All Malliavin calculus is in γ given (W, x, e),
 with D_f = ∂_{γ_f} = σ_s∂_{Y_f}; in finite dimension δ(u) = Σ_f(u_fγ_f − D_fu_f) for smooth polynomially bounded u.
@@ -1968,10 +2214,9 @@ of order ≤ k converge pointwise on {a ≠ 0} (full measure: given W, h_s has a
 1.2.1) and dominated convergence give Γ̄^{-1} ∈ 𝔻^{k,p} with the expected derivatives; likewise A and the coefficients
 of 8.7c. The identities DS·AV = P_TV hold on {a ≠ 0}.
 *Duality* E⟨DF, u⟩_H = E[Fδ(u)] needs only F ∈ 𝔻^{1,q′} and u ∈ 𝔻^{1,q}(H) (q > 1).
-*Meyer.* Used: `‖δ(u)‖_{𝔻^{i,q}} ≤ c_{i,q}‖u‖_{𝔻^{i+1,q}(H)}` for q > 1, with c_{i,q} independent of dim H. Citation
-[pinned via citing sources, CITATIONS.md; the book itself not seen]: Nualart (2006), §1.5 — Meyer's inequalities are
-Thm 1.5.1; Prop 1.5.4 (i = 0: δ is continuous from 𝔻^{1,q}(H) to L^q); Prop 1.5.7 (higher-order continuity
-‖δ(u)‖_{k−1,q} ≤ c‖u‖_{k,q,H}, i.e. 𝔻^{i+1,q}(H) → 𝔻^{i,q}; quoted as such in Nualart–Nualart, Thm 5.3.2); all
+*Meyer* [fix4 R3 G-5]. Used: `‖δ(u)‖_{𝔻^{i,q}} ≤ c_{i,q}‖u‖_{𝔻^{i+1,q}(H)}` for q > 1, with c_{i,q} independent of
+dim H. Citation (numbering unverified against the book): Nualart (2006), §1.5 — Meyer's inequalities (Thm 1.5.1),
+continuity of δ : 𝔻^{1,q}(H) → L^q (Prop 1.5.4) and higher-order continuity 𝔻^{i+1,q}(H) → 𝔻^{i,q} (Prop 1.5.7); all
 dimension-free. The expectation over W is taken last (Hölder).
 
 ### 8.8 HS bounds for every tensor that occurs [proved]
@@ -1987,10 +2232,16 @@ former list of admissible families (i)–(v) and its "Consequence" line are dele
 the normal slots are exactly the common unit vector ν, which factors out of the HS norm, and their coefficients carry
 the factor Ω^c/|x| (8.5′(i), 8.7d).
 
-**Proposition 8.8′ (main-term bound).** For s ∈ (0, 1−τ], p ∈ {3..P}, and ‖φ(S_s+εZ)‖_{L^{q′}} ≤ 1:
-`|Σ_e E[ξ_{e,p}∂_e^{p−1}F_e(Y_s)]| ≤ C n^{(3−p)/2+Pδ₃+cδ₄}(1 + (1−s)^{-(p−1)/2})`.
-*Proof.* 3.4: terms (k; m). k = 0: Lemma 4.1 (or 8.8 with k = 0). k ≥ 1 (k ≤ p − 1): Lemma 8.7c, whose conclusion,
-summed over j ≤ k with (ε|x|)^{-1} = n^{-δ₂}/s_x ≤ 2n^{-δ₂} off 𝓑, is the bound stated. Moments of Ω: Lemma 8.9. ∎
+**Proposition 8.8′ (main-term bound)** [fix4 R3 G-1]. For q ≥ 2, s ∈ (0, 1−τ], p ∈ {3..P}, (x, e) ∉ 𝓑, and
+‖φ(S_s+εZ)‖_{L^{q′}} ≤ 1:
+`|Σ_e E[ξ_{e,p}∂_e^{p−1}F_e(Y_s)]| ≤ C n^{(3−p)/2 + Pδ₃ + c_IBP(P)c_Ω(δ₄ + δ′)}(1 + (1−s)^{-(p−1)/2})`,
+where c_IBP(P) is Lemma 8.7c's explicit Ω-exponent and c_Ω := 3κ + 1 is Lemma 8.9's norm exponent (c_Ω = 1, δ₄ = 0 for
+ψ = id).
+*Proof.* 3.4: terms (k; m). k = 0: Lemma 8.8 (k = 0) with 8.5′(iii) (using Ω directly) gives
+C n^{(3−p)/2 + Pδ₃}‖Ω^{c_0}‖_{L^q(·|x,e)}. k ≥ 1 (k ≤ p − 1): Lemma 8.7c, summed over j ≤ k with
+(ε|x|)^{-1} = n^{-δ₂}/s_x ≤ 2n^{-δ₂} ≤ 2 off 𝓑, gives
+C n^{(3−p)/2 + Pδ₃}(1 + (1 − s)^{-(p−1)/2})‖Ω^{c_IBP(P)}‖_{L^{q₂}(·|x,e)}. Apply Lemma 8.9's norm bound
+‖Ω^{c_IBP(P)}‖_{L^{q₂}(·|x,e)} ≤ C n^{c_IBP(P)c_Ω(δ₄ + δ′)}. ∎
 [Phase 5, B7: the Phase 3 argument through 8.7b and the withdrawn M_{q′} form of 8.4b is deleted.]
 
 ### 8.9 Negative moments along the path [proved; rewritten in Phase 4 per REF_F1 D4 and §3]
@@ -2019,35 +2270,56 @@ the good rows are {|u_α| ≥ 1} (P(|N(0,1)| ≥ 1) = 0.317…, so #good ≥ 0.3
 Hoeffding), and on them P(|f(t₀+σξ)u_α| ≤ η) ≤ P(|f(t₀+σξ)| ≤ η). The same holds for ψ(h, e) = f(h)g(e_α) whenever
 P(|g(e_α)| ≥ c) ≥ p > 0 with the e_α independent. If ψ does not depend on e, (H_ψ′) is the condition of 8.9a for ψ.
 
-**Lemma 8.9 (negative moments) [proved].** T1 with ψ̃, where ψ satisfies (H_ψ′), σ_ψ > 0 and hypotheses (b), (c) of the
-statement block (so ψ̃ satisfies (H_ψ′) with θ′ = λθ, C′_ψ, Lemma 8.3′); or ψ = id. For every r ≥ 1 there are
-n₀, C, depending on (r, θ, c₀, C_ψ, σ_ψ, ν₄, κ, profile), and an (x, e)-event 𝓑 ⊇ 𝓑_ψ with P(𝓑) ≤ C_Kn^{-K} for
-every K, such that for n ≥ n₀, s ∈ [0, 1−τ] and (x, e) ∉ 𝓑:
-`E[λ_*(Y_s)^{-r} | x, e] ≤ C`, hence E[λ̄^{-r} | x, e] ≤ C and E[Ω^r | x, e] ≤ C n^{cδ₄ + δ}.
+**Lemma 8.9 (negative moments and Ω-norms) [proved]** [fix4 R3 G-1, G-2]. T1 with ψ̃, where ψ satisfies (H_ψ′), σ_ψ > 0
+and hypotheses (b), (c) of the statement block (so ψ̃ satisfies (H_ψ′) with θ′ = λθ, C′_ψ, Lemma 8.3′); or ψ = id.
+For every r ≥ 1, c ≥ 1 and K > 0 there are n₀, C — depending on (r, c, K, θ, c₀, C_ψ, σ_ψ, ν₄, κ, profile) and, for
+T1 (ψ ≠ id), on the entry-law sequence (W_n)_n through G2 in step (1)(a) (for ψ = id, G2 is not used) — and an
+(x, e)-event 𝓑 ⊇ 𝓑_ψ with P(𝓑) ≤ C_Kn^{-K}, such that for n ≥ n₀, s ∈ [0, 1−τ] and (x, e) ∉ 𝓑:
+- `‖λ_*(Y_s)^{-1}‖_{L^r(·|x,e)} ≤ C_r n^{2κ(δ₄ + δ′)}` (and `≤ C_r` for ψ = id);
+- `‖λ̄(Y_s)^{-1}‖_{L^r(·|x,e)} ≤ C_r n^{2κ(δ₄ + δ′)}`;
+- `‖Ω^c‖_{L^r(·|x,e)} ≤ C_{c,r} n^{c·c_Ω(δ₄ + δ′)}`, where `c_Ω := 3κ + 1` (for ψ = id: c_Ω = 1, δ₄ = 0).
+(Note: for unbounded ψ′, λ_*^{-1} carries ‖Ψ̃′‖_∞² ≲ n^{2κ(δ₄+δ′)}, and Ω ≥ max|e| is deterministic given (x, e) up to
+n^{δ′}, so the norm forms above are the true statements.)
 𝓑 := 𝓑_ψ ∪ 𝓑′ ∪ {s_x ∉ [1/2, 2]} ∪ {max_j|x_j| > n^{δ′}} ∪ {max_α|e_α| > n^{δ′}} ∪ {n^{-1}Σ_α(1 + |e_α|)^{4κ} > C_e}
 (REF_F1b B3; P ≤ 2ne^{-n^{2δ′}/2} for the x-event, ≤ C_Kn^{-K} for the e-events by the moment hypothesis (b)), 𝓑′
 defined in step (1); on 𝓑′ \ 𝓑_ψ the moments are still finite (≤ Cn^{2r+m/4}),
 on 𝓑_ψ nothing is claimed; Theorem V′ handles 𝓑 by the trivial coupling.
-*Proof.* (0) λ_*^{-1} ≤ (1 + ‖Y_s‖_op‖Ψ̃′‖_∞)²(s_x^{-2} + (|a_s|²/n)^{-1}) (8.6(b)). ‖Y_s‖_op ≤ ‖W̃‖_op + ‖G‖_op:
-E‖W̃‖_op ≤ C(ν₄) by Latała (2005, Thm 2: E‖X‖ ≤ C[max_i(Σ_jEX_ij²)^{1/2} + max_j(Σ_iEX_ij²)^{1/2} +
+*Proof.* (0) [fix4 R3 G-1] λ_*^{-1} ≤ (1 + ‖Y_s‖_op‖Ψ̃′‖_∞)²(s_x^{-2} + (|a_s|²/n)^{-1}) (8.6(b)). ‖Y_s‖_op ≤ ‖W̃‖_op + ‖G‖_op:
+E‖W̃‖_op ≤ C(ν₄) by Latała (2005, Thm 2, numbering unverified: E‖X‖ ≤ C[max_i(Σ_jEX_ij²)^{1/2} + max_j(Σ_iEX_ij²)^{1/2} +
 (Σ_{ij}EX_ij⁴)^{1/4}] for independent centred entries), and ‖W̃‖_op − E‖W̃‖_op is sub-Gaussian at scale n^{-1/2+δ₃}
-(Talagrand, as in 8.4c), so E e^{a‖W̃‖_op²} ≤ C(a) for n ≥ n₀(a). ‖Ψ̃′‖_∞ ≤ CR^κ. Off 𝓑, s_x ∈ [1/2, 2]. It remains
-to bound E[(|a_s|²/n)^{-2r} | x, e].
-(1) Mean [Phase 5, REF_F1b B4; the former [calc] is now proved]. X_α := ψ̃(h_{s,α}, e_α)² ≥ 0 are independent over α
+(Talagrand, as in 8.4c), so E e^{a‖W̃‖_op²} ≤ C(a) for n ≥ n₀(a) and ‖‖Y_s‖_op‖_{L^p} ≤ C_p. Off 𝓑, s_x ∈ [1/2, 2] and
+‖Ψ̃′‖_∞ ≤ C_1R^κ(1 + max_α|e_α|)^κ ≤ C n^{κ(δ₄+δ′)} (8.3(i); for ψ = id, ‖Ψ̃′‖_∞ = 1). Once steps (1)–(4) show
+‖(n^{-1}|a_s|²)^{-1}‖_{L^{2r}(·|x,e)} ≤ C_r (independent of n, R, δ′), Cauchy–Schwarz gives
+‖λ_*(Y_s)^{-1}‖_{L^r(·|x,e)} ≤ C_r n^{2κ(δ₄+δ′)}, hence ‖λ̄(Y_s)^{-1}‖_{L^r} ≤ 1 + ‖λ_*^{-1}‖_{L^r} ≤ C_r n^{2κ(δ₄+δ′)}.
+For Ω = λ̄^{-1}(1 + s_x + s_x^{-1} + ‖Y_s‖_op + max|x| + max|e|)R^{κ+1}, Cauchy–Schwarz gives
+‖Ω‖_{L^r(·|x,e)} ≤ C_r n^{2κ(δ₄+δ′)}·n^{δ′}·n^{(κ+1)δ₄} ≤ C_r n^{c_Ω(δ₄+δ′)} (c_Ω = 3κ + 1), whence
+‖Ω^c‖_{L^r(·|x,e)} = ‖Ω‖^c_{L^{cr}(·|x,e)} ≤ C_{c,r} n^{c·c_Ω(δ₄+δ′)}. It remains to prove E[(|a_s|²/n)^{-2r} | x, e] ≤ C_r.
+(1) Mean [Phase 5, REF_F1b B4; fix4 R3 G-2]. X_α := ψ̃(h_{s,α}, e_α)² ≥ 0 are independent over α
 given (x, e); μ(s) := n^{-1}ΣE[X_α | x, e]. ψ = id: μ(s) = s_x² ≥ 1/4 and 𝓑′ := ∅. T1:
-(a) G2 applied to ψ itself (one fixed profile; ψ jointly C^∞), for the scalar n^{-1}|ψ(h_s, e)|² of the program run
-with Y_s (entries √sW̃ + √(1−s)G satisfy Setup 2.6.4 with constants uniform in s; the Avg limit σ_ψ² does not depend
-on s), gives P(|n^{-1}|ψ(h_s, e)|² − σ_ψ²| > σ_ψ²/4) ≤ C_Kn^{-2K}. On {max_α|h_{s,α}| ≤ R} (complement ≤ C_Kn^{-2K},
-Lemma 8.3(ii)) ψ̃ = ψ, so P(n^{-1}|ψ̃(h_s, e)|² < 3σ_ψ²/4) ≤ 2C_Kn^{-2K}.
+(a) [fix4 R3 G-2] *G2 uniformly in s ∈ [0, 1] via the diagonal argument (cf. A Lemma 2).* For every s ∈ [0, 1],
+Y_s = √sW̃ + √(1 − s)G has independent mean-zero entries with variance exactly 1/n and moments ≤ ν′_k n^{-k/2},
+ν′_k := ((2ν_k)^{1/k} + γ_k^{1/k})^k (Minkowski; γ_k = E|N(0, 1)|^k); the Avg limit σ_ψ² of n^{-1}|ψ(h_s, e)|² depends
+only on the variance 1/n, not on s. Fix p ≥ 1 and ε ∈ (0, 1/2) (take ε = 1/4). At each fixed n,
+sup_{s∈[0,1]} E|n^{-1}|ψ(h_s, e)|² − σ_ψ²|^p < ∞ (polynomial growth of ψ and finite moments of x, e, W̃, G). If
+sup_n sup_{s∈[0,1]} n^{(1/2−ε)p} E|n^{-1}|ψ(h_s, e)|² − σ_ψ²|^p = ∞, we could pick strictly increasing n_j → ∞ and
+s_j ∈ [0, 1] along which it diverges; then the single matrix sequence "Y_{s_j} at width n_j, G otherwise" satisfies
+Setup 2.6.4 with (ν′_k), contradicting G2 in L^p. Hence
+`sup_{s∈[0,1]} ‖n^{-1}|ψ(h_s, e)|² − σ_ψ²‖_{L^p} ≤ C_{p,ε} n^{-1/2+ε}`,
+with C_{p,ε} depending on the sequence (W_n)_n through G2. Put K₁ := K + κ + 1 and apply Markov at p = ⌈8K₁⌉ (ε = 1/4):
+`sup_{s∈[0,1]} P(|n^{-1}|ψ(h_s, e)|² − σ_ψ²| > σ_ψ²/4) ≤ C_{K₁} n^{-2K₁}`.
+On {max_α|h_{s,α}| ≤ R} (complement ≤ C_{K₁}n^{-2K₁} uniformly in s, Lemma 8.3(ii), using moments up to
+⌈(2K₁ + 1)/δ₄⌉) we have ψ̃ = ψ, so `sup_{s∈[0,1]} P(n^{-1}|ψ̃(h_s, e)|² < 3σ_ψ²/4) ≤ 2C_{K₁} n^{-2K₁}` uniformly in s.
 (b) Lipschitz in s. With f_α := ψ̃(·, e_α)², u := (W̃x)_α, ξ ~ N(0,1) ⊥ u, ς_s² := (1−s)s_x²: μ_α(s) =
 E f_α(√su + ς_sξ), and Gaussian IBP in ξ gives μ_α′(s) = E[uf_α′(√su + ς_sξ)]/(2√s) − (s_x²/2)E f_α″(√su + ς_sξ).
 With F(v) := E_ξf_α′(v + ς_sξ), E u = 0 and u ⊥ ξ: |E[uF(√su)]| = |E[u(F(√su) − F(0))]| ≤ √sE[u²]sup|f_α″|, and
-E u² = s_x². So |μ_α′(s)| ≤ s_x²sup_t|∂_t²ψ̃(t, e_α)²| ≤ Cs_x²R^c(1 + |e_α|)^{2κ} on [0, 1] (no endpoint singularity),
-and off the x- and e-events of 𝓑, μ is L-Lipschitz with L ≤ CR^c.
-(c) Grid. s_k := kh, h := σ_ψ²/(16L) (at most Cn^{cδ₄} points), 𝓑′ := ∪_k{(x, e) : P(n^{-1}|ψ̃(h_{s_k}, e)|² < 3σ_ψ²/4 |
-x, e) > 1/2}; by (a) and Markov, P(𝓑′) ≤ Cn^{cδ₄}·4C_Kn^{-2K}. Off 𝓑′, μ(s_k) ≥ (3/4)σ_ψ²·½ for every k, hence
-μ(s) ≥ 3σ_ψ²/8 − Lh ≥ 5σ_ψ²/16 =: μ₀ for all s ∈ [0, 1].
-Also v := n^{-1}ΣE[X_α² | x, e] ≤ C (Rosenthal for h_{s,α} given x, polynomial growth of ψ̃, and the e-event of 𝓑).
+E u² = s_x². So |μ_α′(s)| ≤ s_x²sup_t|∂_t²ψ̃(t, e_α)²| ≤ Cs_x²R^{2κ}(1 + |e_α|)^{2κ} on [0, 1] (no endpoint singularity),
+and off the x- and e-events of 𝓑 (where n^{-1}Σ(1 + |e_α|)^{4κ} ≤ C_e), μ is L-Lipschitz with L ≤ CR^{2κ}.
+(c) Grid. s_k := kh, h := σ_ψ²/(16L) (at most Cn^{2κδ₄} points), 𝓑′ := ∪_k{(x, e) : P(n^{-1}|ψ̃(h_{s_k}, e)|² < 3σ_ψ²/4 |
+x, e) > 1/2}; by (a) (uniform in s across all grid points s_k) and Markov,
+P(𝓑′) ≤ Cn^{2κδ₄}·4C_{K₁}n^{-2K₁} ≤ C′_Kn^{-K} (since 2K₁ − 2κδ₄ ≥ 2K + 2 > K). Off 𝓑′, μ(s_k) ≥ (3/4)σ_ψ²·½ for
+every k, hence μ(s) ≥ 3σ_ψ²/8 − Lh ≥ 5σ_ψ²/16 =: μ₀ (independent of n, R, δ′) for all s ∈ [0, 1].
+Also, since |χ(t)| ≤ |t| implies |ψ̃(t, e_α)| ≤ C(1 + |t| + |e_α|)^κ (independent of R),
+v := n^{-1}ΣE[X_α² | x, e] ≤ C_v (independent of n, R, δ′, by Rosenthal for h_{s,α} given x and the e-event of 𝓑).
 (2) Lower tail (one-sided Bernstein for nonnegative summands: E e^{-λX} ≤ exp(−λEX + λ²EX²/2)):
 P(n^{-1}ΣX_α ≤ μ₀/2 | x, e) ≤ exp(−nμ₀²/(8v)) =: e^{-c₂n}.
 (3) Small ball. Given (x, e, W), the rows with |t_{0,α}| > T number at most ‖W̃x‖²/T² ≤ c₀n/2 for
@@ -2064,26 +2336,36 @@ So the second term is ≤ Cn^{2r+m/4}e^{-c₂n/2} ≤ 1 for n ≥ n₀. ∎
 
 ### 8.10 Theorem V′ (replaces the proof of Theorem V)
 
-**Theorem V′ [proved; inputs: G1, G2, A Lemmas 1, 2, 4, 7, D O-d, Nualart Props 1.3.3, 1.5.4, Thm 1.4.1, AGS
-Thm 8.3.1, Talagrand concentration, Latała 2005]. (Phase 4: the self-contained statement is at the top of the file.)** Setup 2.6.4 (independent, not identically distributed, ±1 included), x initial, e ⊥ W,
+**Theorem V′ [proved; inputs: G1, G2, A Lemmas 1, 2, 4, 7, Part I Lemma TRUNC(a) (or 3.1/8.2 direct MVT), Nualart
+Props 1.2.1, 1.3.3, Thm 1.4.1, §1.5 Meyer continuity of δ (numbering unverified), AGS Thm 8.3.1, Talagrand concentration
+(numbering unverified), Latała 2005 (numbering unverified)]. (Self-contained statement at the top of Part II.)**
+[fix4 R3 G-1, G-2, G-3, G-5, G-7] Setup 2.6.4 (independent, not identically distributed, ±1 included), x initial, e ⊥ W,
 ψ jointly C^∞ with polynomially bounded partials, the moment hypothesis on e, (H_ψ′) and σ_ψ > 0 (statement block (b)–(e);
-for ψ = id: nothing). For every
-q ≥ 2, δ > 0, conditionally on (x, e) ∉ 𝓑 (8.9; P(𝓑) ≤ C_Kn^{-K}) and in every L^r over (x, e):
+for ψ = id: nothing). For every q ≥ 2, δ > 0, K > 0, conditionally on (x, e) ∉ 𝓑 (8.9; P(𝓑) ≤ C_Kn^{-K}) and in every
+L^r over (x, e):
 `W_q^{Eucl}(Law(Wx, Wᵀψ(Wx,e)), Law(Gx, Gᵀψ(Gx,e))) ≤ C n^{δ}`,
-C = C(q, r, δ, ν_k for k ≤ k₀(q,δ), profile of ψ up to order 2P+2 [Phase 4, D5], κ, θ, c₀, C_ψ, σ_ψ), P = P₀(δ).
-Hence (Corollary V′) T1, T2 and z = WᵀWx satisfy G10's bound Õ(n^{-1/2}) in every W_q.
-*Proof.* Choose δ₃ = δ₄ = δ/(8P), δ₂ = δ/2, τ = n^{-1+δ}, P = P₀ from 8.4c (P(δ₂ − δ₃) > 5/2 + (P+1)δ₃ + cδ₄).
-(1) Lemmas 8.2, 8.3: replace W by W̃ and ψ by ψ̃ (cost Cn^{-K} in L^q).
-(2) Cut: ‖S(W̃) − S(Y_{1−τ})‖_{L^q} = Õ(√(τn)) = Õ(n^{δ/2}) (3.1).
-(3) Smoothing at both ends: W_q(μ_s, μ_s^ε) ≤ Cn^{δ₂} (8.4a(i)), s ∈ {0, 1−τ}.
+with C as in the statement block (depending on (W_n)_n through G2 for T1 with ψ ≠ id, and only on (ν_k)_{k≤k₀} for
+ψ = id). Hence (Corollary V′) T1, T2 and z = WᵀWx satisfy G10's bound Õ(n^{-1/2}) in every W_q.
+*Proof* [fix4 R3 G-1]. Fix δ ∈ (0, 1) and choose parameters in the non-circular order:
+- δ₂ := δ/2, τ := n^{-1+δ};
+- P := ⌈12/δ⌉ (so Pδ₂ ≥ 6);
+- c_tot(P) := max(c_IBP(P)c_Ω, c_rem(P, κ), c_cut, 3κ + 1), where c_IBP(P) (8.7c), c_Ω = 3κ + 1 (8.9), c_rem(P, κ)
+  (8.4c) and c_cut = κ + 1 (3.1) depend only on (P, κ) and not on δ₃, δ₄, δ′;
+- δ₃ := δ/(8P), and δ₄ = δ′ := δ/(16P·c_tot(P)).
+Then δ₄ = δ′ ≤ δ₃, δ₃ + (κ + 1)(δ₄ + δ′) < δ₂/4 (8.4c's exponential-moment condition),
+Pδ₃ + c_IBP(P)c_Ω(δ₄ + δ′) ≤ δ/8 + δ/(8P) ≤ δ/4, and
+3/2 − P(δ₂ − δ₃) + (P + 1)δ₃ + c_rem(P, κ)(δ₄ + δ′) ≤ 3/2 − 6 + δ/4 + δ/48 < −4 < −1.
+(1) Lemmas 8.2, 8.3: replace W by W̃ and ψ by ψ̃ (cost Cn^{-K} in L^q(·|x, e) off 𝓑, using k₀ moments).
+(2) Cut (3.1): ‖S(W̃) − S(Y_{1−τ})‖_{L^q(·|x,e)} ≤ C√(τn)·n^{c_cut(δ₄+δ′)} ≤ Cn^{δ/2 + δ/(8P)} ≤ Cn^{3δ/4}.
+(3) Smoothing at both ends: W_q(μ_s, μ_s^ε) ≤ Cn^{δ₂} = Cn^{δ/2} (8.4a(i)), s ∈ {0, 1−τ}.
 (4) W_q(μ_0^ε, μ_{1−τ}^ε) ≤ ∫₀^{1−τ}sup_φ E⟨Ṡ_s, φ_ε(S_s)⟩ds (8.4a(ii)). By Lemma 3.3 with F_e = ⟨∂_eS, φ_ε(S)⟩ the
-integrand is Σ_{p=3}^P(main term p) + Σ_e E R_e. Remainders ≤ n^{-1} (8.4c). Main terms (8.8′):
-∫₀^{1−τ}n^{(3−p)/2+δ/4}(1 + (1−s)^{-(p−1)/2})ds ≤ Cn^{δ/4}(log n·1_{p=3} + (τn)^{(3−p)/2}) ≤ Cn^{δ/4}log n.
+integrand is Σ_{p=3}^P(main term p) + Σ_e E R_e. Remainders ≤ n^{-1} (8.4c). Main terms (Prop 8.8′):
+`∫₀^{1−τ} n^{(3−p)/2 + δ/4}(1 + (1 − s)^{-(p−1)/2}) ds ≤ C n^{δ/4}(log n·1_{p=3} + (τn)^{(3−p)/2}) ≤ C n^{δ/4} log n ≤ C n^{δ/2}`.
 (5) Triangle inequality: W_q(Law S(W), Law S(G)) ≤ Cn^{δ} for (x, e) ∉ 𝓑. On 𝓑 use the independent coupling:
 ‖ |S(W)| + |S(G)| ‖_{L^{2q}} ≤ C√n·Π-moments, and P(𝓑)^{1/(2r)} ≤ Cn^{-K/(2r)} with K ≥ 2r makes the L^r-over-(x, e)
 contribution ≤ C. Corollary: as Corollary V′ in §5 (measurable selection, Π-Lipschitz post-processing, G1). ∎
-The ψ = id case uses no truncation of ψ and (H_ψ′) is automatic; it needs entries' moments up to
-ν_{2q(P+2)} and Lemma 8.2's truncation level δ₃.
+The ψ = id case uses no truncation of ψ (δ₄ = 0) and (H_ψ′) is automatic; it needs entries' moments up to
+k₀ = max(2q(P + 2), 4, ⌈8q(K + 2)/δ₃⌉) [fix4 R3 G-7].
 
 ### 8.11 General programs: what the spectral lemma reduces to
 
@@ -2140,9 +2422,9 @@ The remaining items of §8 then give Theorem V′ for every such program, except
 | Prop 2.3 | heur (Phase 4) |
 | 8.1 (per-entry route fails for ±1) | calc (Phase 4) |
 | 8.2 (restated), 8.3 (new χ, B1), 8.3′ (ψ̃ inherits (H_ψ′)); 8.4a (AGS hypotheses, B5), 8.4b (D1), 8.4c | proved |
-| 8.5, 8.5′ normal components (D2); 8.6 pull-back; 8.7a, 8.7c frame-form IBP (D3), 8.7d (B6), 8.7e (B2); 8.8 (k = 0 case) | proved; Meyer numbering pinned via citing sources (CITATIONS.md) |
-| 8.9 negative moments under (H_ψ′) incl. s-grid (B4) and (x, e)-events (B3); Lemma 8.9a; backprop corollary | proved |
-| Theorem V′ (ψ = id; T1 under (H_ψ′)); Corollary V′ (T1, T2, WᵀWx at full rate) | proved from the above; refereed twice (REF_F1, REF_F1b), all must-fix items written in |
+| 8.5, 8.5′ normal components (D2); 8.6 pull-back; 8.7a, 8.7c frame-form IBP (D3), 8.7d (B6), 8.7e (B2); 8.8 (k = 0 case) | proved (Meyer numbering unverified; higher-order inductions and Ω-exponents completed in [fix4 R3 G-1, G-4, G-5]) |
+| 8.9 negative moments and Ω-norms under (H_ψ′) incl. s-grid (B4), diagonal G2 uniformity ([fix4 R3 G-2]) and (x, e)-events (B3); Lemma 8.9a; backprop corollary | proved |
+| Theorem V′ (ψ = id; T1 under (H_ψ′)); Corollary V′ (T1, T2, WᵀWx at full rate, scope pinned in [fix4 R3 G-6]) | proved from the above ([fix4 R3 G-1..G-7]) |
 | old Lemmas 4.4, M, CM; Theorem V (§5); Lemma 8.7b; 8.8(ii)–(iv) | deleted (Phase 5, B7) |
 | Prop 8.11 factorisation (all programs) | proved |
 | Cor 8.11′ non-degenerate programs | proved modulo (G-a), (G-b), (G-c); small-ball step calc |
@@ -2212,14 +2494,14 @@ up to the stated order, the derivative order b_max); dependences on ν, p, δ, q
 #### 0.3 Inputs used
 * **G1** (black box): `W_q(Law V(G; x⁰, c₀), Law V') ≤ C(𝒫,profile,q,δ) n^{-1/2+δ}` for all q ≥ 1, δ > 0, where V'
   = n iid rows of the joint ket at c₀ (deterministic initial scalars c₀ are Õ(n^{-1/2}) around c₀ trivially).
-* **(A0)**: TP4b Lemma 4.9.2 (`lemma:apriori_moment_control`) in the case 𝒫 = ∅. The repo transcription
-  (`docs/papers/tp4b.md`, line 301) only summarises it, as "$\sup_{\boldsymbol\alpha}\mathbb E|\partial^{\mathcal P}
-  \psi(\cdot)|^p=O(1)$", under the non-Gaussian setup (Setup 2.6.4 / its lax form Setup 4.9.1: independent mean-zero
+* **(A0)** [fix4 R4 N1]: TP4b Lemma 4.9.2 (`lemma:apriori_moment_control`) in the case 𝒫 = ∅, taken as a given of the
+  problem statement (PROMPT §3). Under the non-Gaussian setup (Setup 2.6.4 / Setup 4.9.1: independent mean-zero
   entries, variance (≤) 1/n, k-th moments ≤ ν_k n^{-k/2}; Gaussian initial vectors; ψ polynomially smooth; initial
-  scalars with moments of all orders bounded in n). Used form: for every program vector x and p < ∞,
+  scalars with moments of all orders bounded in n), its used form is: for every program vector x and p < ∞,
   `sup_n sup_α E|x_α|^p < ∞` for any sequence of entry laws satisfying Setup 2.6.4, deterministic c₀. MatMul outputs are
-  covered by appending an identity Nonlin (which changes no other vector). The exact TeX statement was not checked
-  against TP4b.tex (not in the checkout).
+  covered by appending an identity Nonlin (which changes no other vector). Caveat: TP4b proves Lemma 4.9.2 for
+  OuterNonlin of order r ≥ 2 via a brief adaptation of TP3b, and the exact TP4b TeX is not included in this bundle
+  (consistent with Summary §3 and Part I §9; the proof here is complete relative to the given in PROMPT §3).
 * Classical facts: Rademacher's theorem (Lipschitz F on ℝ^D is differentiable a.e., ‖∇F‖ ≤ Lip); Gaussian
   integration by parts (Stein's identity `E[a f(a)] = s² E f'(a)` for a ~ N(0,s²), f C¹ with polynomial growth);
   Kantorovich–Rubinstein duality `W_1(μ,ν) = sup_{F 1-Lip} ∫F d(μ−ν)` for μ,ν with finite first moments on a Polish
@@ -2244,14 +2526,18 @@ index tuples by the partition of the 2k index positions into equal-value classes
 with v classes accounts for ≤ n^v tuples, and only v ≤ k+1 contribute. Hence `E tr ≤ B_{2k} max(1,maxκ)^k n^{k+1}n^{-k}`.
 For the norm: `‖X‖_op^{2k} ≤ tr(XXᵀ)^k`, so `‖ ‖X‖_op ‖_{L^p} ≤ (C_k n)^{1/(2k)}` for 2k ≥ p; take k ≥ p/(2δ). ∎
 
-**Lemma 2 (moments of Λ).** Under Setup 2.6.4 with (ν_k), deterministic c₀, and (A0): for every p, δ > 0,
-`sup_n sup_{t∈[0,1]} n^{-δ} E Λ(Y_t)^p < ∞`. The bound depends on the sequence of entry laws (not only on ν).
+**Lemma 2 (moments of Λ)** [fix4 R4 N2]. Under Setup 2.6.4 with (ν_k), deterministic c₀, and (A0): for every p, δ > 0,
+`sup_n sup_{t∈[0,1]} n^{-δ} E Λ(Y_t)^p < ∞`. The same holds for any matrix sequence satisfying Setup 2.6.4 (e.g. the
+truncated matrix W̃ of F1 8.2 / Part I Lemma TRUNC(b) and its interpolation √tW̃ + √(1 − t)G). The bound depends on the
+sequence of entry laws (not only on ν).
 
 *Proof.* Y_t has independent mean-zero entries with κ_a = ν'_a: Lemma 1 bounds `E‖Y_{t,W}‖_op^p ≤ Cn^δ` uniformly in t.
 Sup-norms: `E max_α|x_α|^p ≤ (Σ_α E|x_α|^{pm})^{1/m} ≤ (n A)^{1/m}`, m = ⌈1/δ⌉, provided
-`A := sup_n sup_t sup_α E|x_α(Y_t)|^{pm} < ∞`. Diagonal argument: at fixed n, t ↦ E|x_α(Y_t)|^{pm} is continuous on
-[0,1] (dominated convergence), so if A = ∞ there are n_k → ∞, t_k, α_k with E|x_{α_k}(Y_{t_k})|^{pm} → ∞; the sequence
-of laws "Y_{t_k} at width n_k, W otherwise" satisfies Setup 2.6.4 with (ν'_a), contradicting (A0). ∎
+`A := sup_n sup_{t∈[0,1]} sup_α E|x_α(Y_t)|^{pm} < ∞`. Diagonal argument: at each fixed n,
+`sup_{t∈[0,1], α≤n} E|x_α(Y_t)|^{pm} < ∞` (since x_α(Y_t) is polynomially bounded in (Y_t, x⁰) and every moment of
+(W, G, x⁰) is finite). Hence if A = ∞, there are strictly increasing n_k → ∞ and (t_k, α_k) with
+E|x_{α_k}(Y_{t_k})|^{pm} → ∞; the sequence of laws "Y_{t_k} at width n_k, W otherwise" satisfies Setup 2.6.4 with
+(ν'_a), contradicting (A0). ∎
 (Displaced configurations of §5 are reduced to Y_t by Lemma 3(a), not by Lemma 2.)
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -2396,38 +2682,48 @@ The key structural point: Lemma 6 needs the **same** x (one configuration) for a
 
 ### 5. Interpolation identity: displaced point first, then common point
 
-Fix σ ∈ (0,1] and H(Y) := F_σ(V(Y; x⁰, c₀)) (d-1-Lipschitz F; Lemma 5), or H := F∘V for F ∈ 𝓕(L) (§7). In both
-cases H ∈ C^∞ resp. C⁴ with derivatives polynomially bounded in (Y, x⁰) at fixed n. W, G, x⁰ independent; Y_t as in
-§0.1; `a_e := √(1−t) G_e`, `b_e := √t W_e` (Y_{t,e} = a_e + b_e); `μ_{m,e} := E W_e^m` (μ_1 = 0, μ_2 = 1/n,
-|μ_m| ≤ ν_m n^{-m/2}); `Ŷ^{(e)}(y)` := Y_t with entry e replaced by y; `f_e(y) := ∂_e H(Ŷ^{(e)}(y))`, a random function
-independent of (W_e, G_e).
+W, G, x⁰ independent; Y_t as in §0.1; `a_e := √(1−t) G_e`, `b_e := √t W_e` (Y_{t,e} = a_e + b_e),
+`Ẏ_{t,e} := b_e/(2t) − a_e/(2(1−t))`; `μ_{m,e} := E W_e^m` (μ_1 = 0, μ_2 = 1/n, |μ_m| ≤ ν_m n^{-m/2});
+`Ŷ^{(e)}(y)` := Y_t with entry e replaced by y.
 
-**Lemma 7.** Let P ≥ 2 and H ∈ C^{P+1} with polynomially bounded derivatives. For t ∈ (0,1):
-(a) `d/dt E H(Y_t) = Σ_e Σ_{k=2}^{P−1} κ_{k,e}(t) E f_e^{(k)}(a_e) + Σ_e E R^{(1)}_e`, with the deterministic coefficients
+**Lemma 7 (general families and gradient case)** [fix4 R4 GAP-1, GAP-2]. Let P ≥ 2, and let (F_e)_{e∈𝓔} be functions of
+(Y, x⁰) (independent of (W, G)) such that for each e, `f_e(y) := F_e(Ŷ^{(e)}(y))` is C^P in y with derivatives of order
+≤ P polynomially bounded in (y, Ŷ^{(e)}, x⁰) at fixed n. Then for t ∈ (0, 1):
+(a) `Σ_e E[Ẏ_{t,e} F_e(Y_t)] = Σ_e Σ_{k=2}^{P−1} κ_{k,e}(t) E f_e^{(k)}(a_e) + Σ_e E R^{(1)}_e`, with the
+deterministic coefficients
 `κ_{k,e}(t) = (t^{(k−1)/2}/2) [μ_{k+1,e}/k! − μ_{2,e} μ_{k−1,e}/(k−1)!]`
-(κ_{1} ≡ 0; κ_2 = √t μ_3/4; κ_3 = t(μ_4 − 3μ_2²)/12). κ_{k,e} = 0 whenever μ_{j,e} equals the N(0,1/n) moment for
-j ≤ k+1 (Stein: μ^{Gauss}_{k+1} = k μ_2 μ^{Gauss}_{k−1}); |κ_{k,e}| ≤ C(ν_{k+1}) n^{-(k+1)/2}.
-(b) Consequently `d/dt E H(Y_t) = Σ_{p=3}^{P} Σ_e E[ξ_{e,p} ∂_e^p H(Y_t)] + Σ_e E R_e`,
-`ξ_{e,p} = Σ_{k=2}^{p−1} κ_{k,e}(t) (−b_e)^{p−1−k}/(p−1−k)!`, `‖ξ_{e,p}‖_{L^r} ≤ C(P,r,ν_{≤ max(P, Pr)}) n^{-p/2}`,
-and ξ_{e,p} ≡ 0 for p < k* if every entry's moments of order ≤ k*−1 are Gaussian.
-R^{(1)}_e and R_e are finite sums of terms `η ∫_0^1 w(s) ∂_e^{P+1}H(Ŷ^{(e)}(a_e + s'b_e)) ds` (0 ≤ w ≤ 1,
-s' ∈ {s, 1−s}), η a monomial in b_e times a deterministic factor, `‖η‖_{L^r} ≤ C(P,r,ν_{≤(P+1)r}) n^{-(P+1)/2}`.
-All constants are uniform in t ∈ (0,1).
+(κ_1 ≡ 0; κ_2 = √t μ_3/4; κ_3 = t(μ_4 − 3μ_2²)/12). κ_{k,e} = 0 whenever μ_{j,e} equals the N(0, 1/n) moment for
+j ≤ k + 1 (Stein: μ^{Gauss}_{k+1} = k μ_2 μ^{Gauss}_{k−1}); |κ_{k,e}| ≤ C(ν_{k+1}) n^{-(k+1)/2}.
+(b) Consequently,
+`Σ_e E[Ẏ_{t,e} F_e(Y_t)] = Σ_{p=3}^{P} Σ_e E[ξ_{e,p} ∂_e^{p−1} F_e(Y_t)] + Σ_e E R_e`,
+where `ξ_{e,p} = Σ_{k=2}^{p−1} κ_{k,e}(t) (−b_e)^{p−1−k}/(p−1−k)!` is **W_e-measurable** (deterministic given W, and
+purely deterministic for p = 3: ξ_{e,3} = κ_{2,e}(t); for p ≥ 4 it depends on b_e = √t W_e and belongs inside E),
+`‖ξ_{e,p}‖_{L^r} ≤ C(P, r, ν_{≤ max(P, Pr)}) n^{-p/2}`, and ξ_{e,p} ≡ 0 for p < k* if every entry's moments of order
+≤ k* − 1 are Gaussian.
+R^{(1)}_e and R_e are finite sums of terms `η ∫_0^1 w(s) ∂_e^P F_e(Ŷ^{(e)}(a_e + s'b_e)) ds` (0 ≤ w ≤ 1,
+s' ∈ {s, 1 − s}), η a monomial in b_e times a deterministic factor, `‖η‖_{L^r} ≤ C(P, r, ν_{≤(P+1)r}) n^{-(P+1)/2}`.
+All constants are uniform in t ∈ (0, 1).
+- *Gradient special case.* If H ∈ C^{P+1} has polynomially bounded derivatives (e.g. H = F_σ∘V for d-1-Lipschitz F, or
+  H = F∘V for F ∈ 𝓕(L) in §7), taking F_e := ∂_eH gives d/dt E H(Y_t) = Σ_e E[Ẏ_{t,e} ∂_eH(Y_t)] (dominated convergence
+  on compacts of (0, 1)), with ∂_e^{p−1}F_e = ∂_e^pH and ∂_e^PF_e = ∂_e^{P+1}H.
+- *Truncated entries.* When W is replaced by a Setup 2.6.4 matrix W̃ with |√nW̃_e| ≤ n^{δ₃} a.s. (and Var W̃_e = 1/n, so
+  κ_{1,e} = 0 still holds), |b_e| ≤ n^{-1/2+δ₃} a.s. yields the deterministic bounds
+  `|ξ_{e,p}| ≤ C_P n^{-p/2 + Pδ₃}` and `|η| ≤ C_P n^{-(P+1)/2 + (P+1)δ₃}` a.s.
 
-*Proof.* (a) E H(Y_t) is continuous on [0,1] and differentiable on (0,1) with
-`d/dt E H(Y_t) = Σ_e E[∂_eH(Y_t)(b_e/(2t) − a_e/(2(1−t)))]` (dominated convergence on compacts of (0,1)). Fix e, drop
-the index. Stein for a ~ N(0,(1−t)/n), independent of b and f: `E[a f(a+b)]/(2(1−t)) = (1/2n) E f'(a+b)`. Taylor in b
+*Proof.* (a) Fix e and drop the index. Notice f_e is independent of (W_e, G_e) and f_e^{(m)}(Y_{t,e}) = ∂_e^m F_e(Y_t).
+Stein for a ~ N(0, (1 − t)/n), independent of b and f: `E[a f(a + b)]/(2(1 − t)) = (1/2n) E f'(a + b)`. Taylor in b
 about the displaced point a, independence of b from f^{(m)}(a), and E b^j = t^{j/2}μ_j:
-`E[b f(a+b)]/(2t) = Σ_{m=1}^{P−1} (t^{(m−1)/2} μ_{m+1}/(2·m!)) E f^{(m)}(a) + E[b^{P+1}∫_0^1(1−s)^{P−1}f^{(P)}(a+sb)ds]/(2t(P−1)!)`,
-`(1/2n)E f'(a+b) = Σ_{j=0}^{P−2} (μ_2 t^{j/2}μ_j/(2·j!)) E f^{(j+1)}(a) + (μ_2/2) E[b^{P−1}∫_0^1(1−s)^{P−2}f^{(P)}(a+sb)ds]/(P−2)!`.
-Subtracting and collecting E f^{(k)}(a) (m = k, j = k−1) gives κ_k; `b^{P+1}/t = t^{(P−1)/2}W^{P+1}`. The identity was
-also checked exactly in sympy (`chk/kappa.py`: polynomial f of degree 8, asymmetric three-point law, Gaussian a).
-(b) Re-expand each f^{(k)}(a), 2 ≤ k ≤ P−1, about the common point a+b:
-`f^{(k)}(a) = Σ_{l=0}^{P−1−k} ((−b)^l/l!) f^{(k+l)}(a+b) + ((−b)^{P−k}/(P−1−k)!)∫_0^1(1−s)^{P−1−k}f^{(P)}(a+(1−s)b)ds`,
-and `f^{(k+l)}(a+b) = ∂_e^{k+l+1}H(Y_t)`; collect by p = k+l+1. Moments: `|b|^l ≤ |W_e|^l`,
-`‖W_e^l‖_{L^r} ≤ ν_{lr}^{1/r} n^{-l/2}`; each coefficient has total order p (resp. P+1). The re-expanded coefficients
-depend on b_e, hence on Y_t; this is harmless because Lemma 6 is deterministic in ξ and the expectation is taken
-afterwards with Hölder. ∎
+`E[b f(a + b)]/(2t) = Σ_{m=1}^{P−1} (t^{(m−1)/2} μ_{m+1}/(2·m!)) E f^{(m)}(a) + E[b^{P+1}∫_0^1(1−s)^{P−1}f^{(P)}(a+sb)ds]/(2t(P−1)!)`,
+`(1/2n)E f'(a + b) = Σ_{j=0}^{P−2} (μ_2 t^{j/2}μ_j/(2·j!)) E f^{(j+1)}(a) + (μ_2/2) E[b^{P−1}∫_0^1(1−s)^{P−2}f^{(P)}(a+sb)ds]/(P−2)!`.
+Subtracting and collecting E f^{(k)}(a) (m = k, j = k − 1) gives κ_k; `b^{P+1}/t = t^{(P−1)/2}W^{P+1}`. Summing over e
+proves (a).
+(b) Re-expand each f^{(k)}(a), 2 ≤ k ≤ P − 1, about the common point a + b:
+`f^{(k)}(a) = Σ_{l=0}^{P−1−k} ((−b)^l/l!) f^{(k+l)}(a + b) + ((−b)^{P−k}/(P−1−k)!)∫_0^1(1−s)^{P−1−k}f^{(P)}(a+(1−s)b)ds`,
+where `f^{(k+l)}(a + b) = ∂_e^{k+l} F_e(Y_t)` (equals ∂_e^{k+l+1}H(Y_t) when F_e = ∂_eH); collect by p = k + l + 1.
+Moments: `|b|^l ≤ |W_e|^l`, `‖W_e^l‖_{L^r} ≤ ν_{lr}^{1/r} n^{-l/2}`; each coefficient has total order p (resp. P + 1).
+The re-expanded coefficients depend on b_e, hence on Y_t; this is harmless because Lemma 6 is deterministic in ξ and the
+expectation is taken afterwards with Hölder (and in Part I §7 / F1 §8 the Malliavin calculus is conditional on W, so
+Dξ_{e,p} = 0). ∎
 
 Remark. Expanding about the common point first (the earlier draft) produces a random order-3 coefficient −b_e/(2n) for
 every law, hiding the matched-moment cancellation; expanding about the displaced point first makes the leading
@@ -2576,7 +2872,7 @@ test function.
 
 ---
 
-# Appendix B. Single-orientation programs (B Lemma F, Lemma P, cited by Part I)
+# Appendix B. Single-orientation programs (B Lemma F, cited by Part I)
 
 *Source: B_single_orientation.md*
 
@@ -2662,8 +2958,11 @@ the same polynomial profile, so P̊ is a legitimate program. It has no random sc
   Hence `‖Δ‖ ≤ CΠ^m(Σ_l‖Δ^{j_l}‖ + √n|c−c̊|)`.
 - OuterNonlin: each coordinate is bounded by `CΠ^m(|Δ_β| + r·n^{-1}Σ_γ|Δ_γ| + |c−c̊|)`, and
   `n^{-1}Σ_γ|Δ_γ| ≤ n^{-1/2}‖Δ‖`; then square and sum.
-- Bounds used: Π = Õ(1) by Lemma 4.9.2 (𝒫 = ∅, inside G2) and Lemma M (both programs run on the same Setup 2.6.4 matrices). `|c−c̊| = Õ(n^{-1/2})` by G2 for
-  scalars computed by the program, and by hypothesis for initial scalars. Finally `√n·Õ(n^{-1/2}) = Õ(1)`.
+- Bounds used: Π = Õ(1) by Lemma 4.9.2 (𝒫 = ∅, inside G2) and Lemma M (both programs run on the same Setup 2.6.4
+  matrices). [fix4 R5 (H2)] MatMul outputs are covered by Lemma 4.9.2 by appending an identity Nonlin; initial vectors
+  with iid N(0, Σ⁰) rows (Part I (H2)) reduce to iid N(0, 1) initial vectors x̃⁰ via the linear Nonlin
+  x⁰ = x̃⁰(Σ⁰)^{1/2}. `|c−c̊| = Õ(n^{-1/2})` by G2 for scalars computed by the program, and by hypothesis for initial
+  scalars. Finally `√n·Õ(n^{-1/2}) = Õ(1)`.
 - Only sup-norms of each run (Π) and ℓ²-norms of the perturbation are used. ∎
 
 G1 applies to P̊ with Gaussian matrices (initial scalars deterministic). So, by Lemma F and the W_q triangle
@@ -2834,8 +3133,9 @@ Setup 2.6.4. (Rows G_{<α}, Z_α and W_{>α} are mutually independent families w
 instructions, Δ obeys a linear recursion:
 - initial vector: `Δ = 0`;
 - environment MatMul `u = A u^j` (A or Aᵀ, A ∈ E): `Δ = A Δ^j`;
-- W-MatMul `u = W v_s`: `Δ = (M − M′) v_s(M) + M′ Δ^{v_s}`. The first term is the **source** σ_s, the second is
-  propagation by **M′**;
+- W-MatMul `u = W v_s`: `Δ = (M − M′) v_s(M) + M′ Δ^{v_s}` (and for a Wᵀ-MatMul `u = Wᵀ z`:
+  `Δ = (M − M′)ᵀ z(M) + (M′)ᵀ Δ^z` [fix4 R5 Lemma P]). The first term is the **source** σ_s, the second is
+  propagation by **M′** (resp. **(M′)ᵀ**);
 - Nonlin `u = ψ(u^{j_1},…,u^{j_r})`: `Δ = Σ_l D_l Δ^{j_l}`, with
   `D_l = diag(∫₀¹ ∂_lψ(u′_β + tΔ_β) dt)_β`, where u′ = u(M′) and Δ is the tuple of argument differences;
 - OuterNonlin `u_β = n^{-r}Σ_{β⃗} ψ(x_β; x_{β_1};…;x_{β_r})` (x a tuple of earlier vectors):
@@ -2861,8 +3161,13 @@ Replacing the mean-value point by the M′-run itself (the **cavity / reference 
 *Proof.* Mean-value theorem coordinatewise, then sum the squares. For dense-type,
 Σ_{β,γ}(|Δ_β| + |Δ_γ| + c)² ≤ 3(2n‖Δ‖² + n²c²) with c = rn^{-1/2}‖Δ‖. ∎
 
-**Lemma P (propagation).** If `‖σ_s‖ = Õ(1)` for all s, then `‖u(M) − u(M′)‖ = Õ(1)` (Frobenius over all program
-vectors). *Proof.* Path expansion and Lemma B: every operator has op norm Õ(1). ∎
+**Lemma P (propagation)** [fix4 R5 Lemma P]. *Hypotheses:* (i) frozen program (W may be used in either orientation via
+the Wᵀ-rule above; in §3–§5 below W is forward-only); (ii) `Π(u(M)) + Π(u(M′)) = Õ(1)` (a priori coordinate moments of
+both runs, e.g. Lemma A / Lemma 4.9.2); (iii) `‖M′‖_op = Õ(1)` and all environment matrix operator norms are Õ(1)
+(Lemma OP). *Conclusion:* If `‖σ_s‖ = Õ(1)` for all s, then `‖u(M) − u(M′)‖ = Õ(1)` (Frobenius over all program
+vectors). *Proof.* Path expansion and Lemma B: every operator along each of the ≤ c(program) paths has operator norm
+Õ(1), so Hölder closes the bound. (Note: Part I does not invoke Lemma P; its perturbation bounds use A Lemma 3(a) and
+Part I Lemma TRUNC(a).) ∎
 
 **Proof of Theorem R from the KEY lemma.** Take M = G, M′ = W. The sources are `σ_s = (G − W)v_s(G)`, so Lemma P and the
 KEY lemma (§5: `‖(W−G)v_s(G)‖ = Õ(1)` for every s) give `‖V(E,G) − V(E,W)‖ = Õ(1)`. Then use (1.1). ∎
@@ -3072,7 +3377,7 @@ Losses absorbed into n^δ: `⌈log₂n⌉^{≤N}` (Lemma KP) and `n^{O(1/m)}` (L
 | G2 (scalar rate) | Lemma F, once, on the original program | given |
 | Lemma 4.9.2, 𝒫 = ∅ (inside G2) | Lemma A (diagonal argument over hybrids, all in Setup 2.6.4) | given; Theorem 1 does not need it |
 | FSWW Prop 3.1 (with Lemmas 2.2/2.3 of C_both_orientations.md) | Lemma C\* | **unrefereed**; B rests on it |
-| Villani 2009 Cor 5.22; disintegration; Kallenberg FMP Lemma 3.22, Thm 6.4 | Lemma C′ | classical (Cor 5.22 quoted from memory) |
+| Villani 2009 Cor 5.22; disintegration; Kallenberg FMP Lemma 3.22, Thm 6.4 | Lemma C′ | classical (numbering unverified) |
 | Rosenthal 1970 | Lemma LF | classical |
 | Lemmas M, OP, KP, LF, A, Q, B, P, T, F, C\*, C′ | throughout | proved here |
 Not used: Lemma 4.9.3, finer bounds on ∂_{W_ij}u_β (G2's CAUTION), Lindeberg, Stein, Baranyai. The earlier
@@ -3256,7 +3561,7 @@ bound is attained in order.
 #### 3.4 Unconditional, F-measurable version
 
 Let F be a σ-field-generating random element independent of W such that X, Y are F-measurable (in programs: initial
-vectors, initial scalars and all other matrices).
+vectors, all other matrices, and **initial scalars assumed independent of 𝒲 — e.g. deterministic c₀**) [fix4 R5 C-scalars].
 
 **Corollary 3.4 [ext].** On an extension there is S_G with (F, S_G) =ᵈ (F, GX, GᵀY) for G iid N(0,1/n) independent of F,
 (F, S) =ᵈ (F, WX, WᵀY), and E[‖S − S_G‖^p | F] ≤ (K_p R)^p a.s.; so ‖S − S_G‖_{L^p} ≤ K_p ‖R‖_{L^p}.
@@ -3305,8 +3610,9 @@ Enumerate 𝒲 = (W¹, …, W^L) in any order. (Scalars may descend from anythin
 coefficients c_s of ρ.)
 
 **Lemma 5.1 (a-priori moments) [proved].** In a stage-wise program under Setup 2.6.4 (matrices may also be Gaussian),
-for every vector z and r ≥ 2: sup_{n,α} E|z_α|^r < ∞; every scalar has sup_n E|c|^r < ∞. Constants depend on r, the
-program, the growth constants of the ψ's and ν^*_r.
+**with initial scalars independent of 𝒲 (e.g. deterministic c₀)** [fix4 R5 C-scalars], for every vector z and r ≥ 2:
+sup_{n,α} E|z_α|^r < ∞; every scalar has sup_n E|c|^r < ∞. Constants depend on r, the program, the growth constants of
+the ψ's and ν^*_r.
 *Proof.* Induction over instructions (of the rewritten program). MatMul z = Ux: x does not descend from U, hence is
 independent of U. Even moment count, r even (odd r by Lyapunov): conditionally on x,
 E(Σ_β U_{αβ}x_β)^r = Σ_{β_1..β_r} E[Π_t U_{αβ_t}] Π_t x_{β_t}; a term vanishes unless every value of β occurs ≥ 2
@@ -3352,8 +3658,9 @@ Each Λ is a finite sum of finite products of ‖U‖_op's (Lemma 5.3) and (1+M^
 
 **Lemma 6.1 (all uses of W^ℓ are in S) [proved].** Let X^ℓ (resp. Y^ℓ) collect the distinct inputs of W^ℓ- (resp.
 W^ℓᵀ-) MatMuls, k_ℓ resp. m_ℓ of them (≤ program size). Then every W^ℓ-MatMul output is a column of
-S^ℓ := (W^ℓX^ℓ, W^ℓᵀY^ℓ), X^ℓ, Y^ℓ are F_ℓ-measurable (F_ℓ := initial vectors, initial scalars, matrices ≠ W^ℓ),
-and the program array is V = Φ_ℓ(F_ℓ, S^ℓ) for a deterministic Φ_ℓ that does not depend on the law of W^ℓ.
+S^ℓ := (W^ℓX^ℓ, W^ℓᵀY^ℓ), X^ℓ, Y^ℓ are F_ℓ-measurable (F_ℓ := initial vectors, initial scalars, matrices ≠ W^ℓ;
+independent of W^ℓ when initial scalars are independent of 𝒲, e.g. deterministic c₀ [fix4 R5 C-scalars]), and the
+program array is V = Φ_ℓ(F_ℓ, S^ℓ) for a deterministic Φ_ℓ that does not depend on the law of W^ℓ.
 *Proof.* Stage-wise: W^ℓ-inputs do not descend from W^ℓ, hence are functions of F_ℓ (dependency graph, §5). Every
 other node is computed from F_ℓ and S^ℓ by the program's instructions. ∎
 
@@ -3361,16 +3668,26 @@ other node is computed from F_ℓ and S^ℓ by the program's instructions. ∎
 Then for every q ≥ 1, W_q(Law V_n, Law(n iid rows of the joint ket at c₀)) = Õ(n^{-1/2}) (metric d).
 Constants depend on q, ε, the program (size, k_ℓ+m_ℓ, ψ-growth constants), and finitely many ν_r (r depending on
 q, ε, program).
-*Proof.* Hybrids H_ℓ (ℓ = 0..L): W¹..W^ℓ replaced by independent Gaussian G¹..G^ℓ, the rest unchanged. Each H_ℓ is a
-stage-wise Setup 2.6.4 program (ν → ν^*) with the same instruction list. Fix ℓ ≥ 1 and use Corollary 3.4 for W^ℓ with
+*Proof.* [fix4 R5 C-scalars] **Step 0 (initial scalars).** If initial scalars c⁰ are not assumed independent of 𝒲, first
+replace c⁰ by deterministic c₀ on the same probability space using A Lemma 3(b):
+`d(V(W; c⁰), V(W; c₀)) ≤ |c⁰ − c₀| Q(Λ(W; c₀) + √n|c⁰ − c₀|)`.
+For the deterministic-c₀ stage-wise run V(W; c₀), initial scalars are trivially independent of every matrix, so
+Lemmas 5.1–5.3 give Λ(W; c₀) = Õ(1) in all L^r (without G2 or Lemma 4.9.2); since √n|c⁰ − c₀| = Õ(1) in all L^r by
+hypothesis, Hölder gives `‖d(V(W; c⁰), V(W; c₀))‖_{L^q} = Õ(n^{-1/2})`. Thus WLOG initial scalars are deterministic c₀
+(hence independent of every W^ℓ).
+
+Now form the hybrids H_ℓ (ℓ = 0..L) at deterministic c₀: W¹..W^ℓ replaced by independent Gaussian G¹..G^ℓ, the rest
+unchanged. Each H_ℓ is a stage-wise Setup 2.6.4 program (ν → ν^*) with the same instruction list and deterministic c₀
+(so F_ℓ ⊥ W^ℓ). Fix ℓ ≥ 1 and use Corollary 3.4 for W^ℓ with
 F = F_ℓ (in hybrid H_{ℓ−1}), p := 2q: (F, S) =ᵈ (F, S^ℓ in H_{ℓ−1}), (F, S_G) =ᵈ (F, S^ℓ in H_ℓ), so by Lemma 6.1
 Φ_ℓ(F,S) =ᵈ V(H_{ℓ−1}) and Φ_ℓ(F,S_G) =ᵈ V(H_ℓ). Lemma 5.4 (applied to all vectors; scalars enter V only through
 vectors, or directly with weight n^{-1/2}) and Hölder:
 ‖d(V(H_{ℓ−1}), V(H_ℓ))‖_{L^q} ≤ n^{-1/2} Σ_z ‖Λ_z‖_{L^{2q}} ‖E_S‖_{L^{2q}} ≤ n^{-1/2} Õ(1) · K_p ‖R‖_{L^p} = Õ(n^{-1/2}),
 using Lemma 5.2 for R (X^ℓ, Y^ℓ have Lemma 5.1 moments). Triangle inequality for W_q over ℓ = 1..L, then G1 for the
-all-Gaussian H_L; the ket (Def 2.6.5) does not depend on the matrix law, so H_L and H_0 have the same ket. Results for
-the rewritten program (ρ) restrict to the original array (projection onto a sub-array is 1-Lipschitz for d). The
-stage-wise property is a property of the graph, so every H_ℓ is stage-wise and the swap order is irrelevant. ∎
+all-Gaussian H_L (deterministic c₀); the ket (Def 2.6.5) does not depend on the matrix law, so H_L and H_0 have the
+same ket. Results for the rewritten program (ρ) restrict to the original array (projection onto a sub-array is
+1-Lipschitz for d). The stage-wise property is a property of the graph, so every H_ℓ is stage-wise and the swap order
+is irrelevant. ∎
 
 #### 6.3 The rewrite ρ preserves the ket; deep linear backprop [proved]
 For y = Σ_s c_s z_s with z_s not descending from W: finite-n, W y = Σ_s c_s (W z_s) exactly (ψ(·; c) = Σ c_s · is
@@ -3437,8 +3754,8 @@ would have to be shown Õ(1) after Σ†-weighting) is the plausible route. I co
 | Item | Uses |
 |---|---|
 | Thm A / Lemma 3.3 | FSWW Prop 3.1 (unrefereed; steps 1–5 of §2 re-derived, step 6 quoted), Lemmas 2.2, 2.3, 3.1, 3.2; Villani Thm 4.1 |
-| Cor 3.4 | Villani 2009 Cor 5.22 (measurable selection) |
-| Lemma 4.2 | Powers–Størmer 1970 |
+| Cor 3.4 | Villani 2009 Cor 5.22 (measurable selection; numbering unverified) |
+| Lemma 4.2 | Powers–Størmer 1970 (numbering unverified) |
 | Lemmas 5.1–5.4 | elementary (moment and walk counting, MVT, Hölder) |
-| Theorem B | Thm A, Lemmas 5.x, 6.1, G1 (Gaussian rate) |
+| Theorem B | Thm A, Lemmas 5.x, 6.1, A Lemma 3(b) (initial-scalar reduction if c⁰ depends on 𝒲), G1 (Gaussian rate) |
 | Not used | G2, G3, Lemma 4.9.2/4.9.3 derivative bounds, Lemmas 4.1–4.2, §7 |
