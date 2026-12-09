@@ -2207,7 +2207,8 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
         calls = [_call(impl, fn, op, xs, dxs, g, p, factor, None, a, channel, deviation_axis, deviations)]
     except _Piecewise:      # compared along rays (module doc), as `_record` does
         calls = []
-        for rates in _rays(_axes(op, *xs, *(dxs or ()), *((p.sigma, p.mu, p.grown) if p else ()))):
+        for rates in _rays(_axes(op, *xs, *(dxs or ()), g, factor, *((p.sigma, p.mu, p.grown) if p else ()),
+                                 *(t for d in deviations or () for t in d or ()))):
             h = graph.along(rates)
             calls.append(_call(impl, fn, h.ops[graph.ops.index(op)], [_along(x, rates) for x in xs],
                                dxs and [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),

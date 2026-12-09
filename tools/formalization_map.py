@@ -923,16 +923,14 @@ ASSUMPTION_DISPOSITIONS = {
                           "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
                           "solutions "
                           "(`solve._order_choices`): the gauge point no spelling picks"),
-    "premises read broadly": ("attribution convention, sound by over-statement — an op premise no row's rule logs "
+    "premises read broadly": ("attribution convention, not proved — an op premise no row's rule logs "
                               "(`claims.core.regimes_read`) is placed on every row of its op "
-                              "(`solve._premises_by_rule`): a rule may carry a premise its exponents do not read, "
-                              "never miss one they do"),
+                              "(`solve._premises_by_rule`): it over-states, and misses none only while every read is "
+                              "logged"),
     "blocks fit their positions": ("conditional modelling assumption, not proved — a block map's T // r output has a "
-                                   "position only while r <= T: it holds at the operating shapes, not in the limit "
-                                   "along an axis where a pool's compression grows; assumed only where the core "
-                                   "certifies no position (`index_maps.fitted_blocks`) and a read rests on it "
-                                   "(`index_maps.rests_on_fitted`), as the floor 1 the core's reads take as given "
-                                   "(Lean's atLeastAt_sound holds from the floors, not of this premise)"),
+                                   "position only while r <= T: true at operating shapes, not in the limit along a "
+                                   "growing compression; assumed where the core certifies none "
+                                   "(`index_maps.fitted_blocks`, `index_maps.rests_on_fitted`)"),
     "verified core unavailable": ("environment, not an assumption — the verified core's library is not built in "
                                   "this process (`tensor_engine.core`): its conservative fallbacks answered, so an "
                                   "order between scales reads as unknown and the derivation proves no more than with "
