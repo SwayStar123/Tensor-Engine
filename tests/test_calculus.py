@@ -714,3 +714,11 @@ def test_every_executed_variant_states_its_filter_and_a_grafts_is_its_directions
     assert muon != Identity().momentum_filter(betas)
     assert Grafted(Identity(memory_class="fixed"), Orthogonal()).momentum_filter(betas) == muon
     assert UnitRMS(Grafted(Elementwise(memory_class="fixed"), Orthogonal()), by="actual").momentum_filter(betas) == muon
+
+
+def test_a_sign_step_states_that_its_arguments_are_nonzero():
+    """`sign_step` reads +-1 entries, so an undamped (sign) step states `NONZERO_SIGN_ARGUMENTS`; Adam's does not."""
+    from tensor_engine.calculus import NONZERO_SIGN_ARGUMENTS, Elementwise
+    assert NONZERO_SIGN_ARGUMENTS in Elementwise(damped=False).assumes
+    assert NONZERO_SIGN_ARGUMENTS not in Elementwise().assumes
+    assert NONZERO_SIGN_ARGUMENTS in derive_for(mlp(), LION).stated

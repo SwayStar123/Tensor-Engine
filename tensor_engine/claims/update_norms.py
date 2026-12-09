@@ -43,7 +43,8 @@ UNIT_RMS_RESCALE = Claim(
     name="unit_rms_rescale",
     bounds=Bounds.EXACT,
     used_by=("update_norms.UnitRMS.entry (the RMS-matched step gamma Q(G) / rho: rho = RMS(Q(G)) measured "
-             "(by='actual') or the inner transform's full-rank RMS at the shape (by='shape', the published rule))"),
+             "(by='actual') or the inner transform's full-rank RMS at the shape (by='shape'); this claim gives the "
+             "homogeneity only: by='shape' reads its ratio from the inner's own entry claims and their rank premises)"),
     statement=("The RMS of an (m x n) matrix, sqrt(sum_ij Q_ij^2 / (m n)), is homogeneous of degree one: RMS(c Q) = "
                "|c| RMS(Q) (exact, any c and shape). So the step gamma Q / rho has RMS |gamma| RMS(Q) / rho, and dividing "
                "by the actual RMS (rho = RMS(Q)) gives RMS exactly |gamma| for every Q != 0 (a zero Q stays zero). "

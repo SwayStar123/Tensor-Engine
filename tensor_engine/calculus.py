@@ -49,7 +49,8 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, ENTRY_FROBENIUS,
                      FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE,
-                     KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
+                     KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, ROTATED_DAMPING,
+                     ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
@@ -1301,6 +1302,12 @@ SIGN_MONOTONICITY = Monotonicity(True, Stated(
     "Sign(A) is a subgradient of the l1 norm (|Sign(A)|_inf <= 1, <Sign(A), A> = |A|_1), so by the l1 / l-infinity "
     "duality |B|_1 >= <Sign(A), B> = |A|_1 + <Sign(A), B - A>; exchanging A and B and adding gives "
     "<Sign(A) - Sign(B), A - B> >= 0."))
+NONZERO_SIGN_ARGUMENTS = Stated(
+    "sign arguments nonzero",
+    "a sign step (sign descent, Lion) reads its entries as +-1 (claims.SIGN_STEP): a constant fraction of its "
+    "argument's entries (Lion's b1 m + (1 - b1) g) is nonzero at every step; a coordinate with a structurally zero "
+    "gradient steps by 0, and where most do the step's RMS falls below N^0",
+    consequence=("sign_step",))
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
@@ -1441,7 +1448,7 @@ class Elementwise(Transform):
 
     @property
     def assumes(self):
-        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + (() if self.damped else (NONZERO_SIGN_ARGUMENTS,))
         if self.moment.assumption is not None:
             assumptions += (self.moment.assumption,)
         return assumptions

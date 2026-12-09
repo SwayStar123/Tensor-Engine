@@ -63,6 +63,12 @@ RESELECTION_VALUE_SCALE = Stated(
     "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
     "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
     "including the zero-valued sink.")
+TYPICAL_MASK_COUNTS = Stated(
+    "typical masked counts",
+    "a window's or block causality's counts (claims.KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS) are read at a "
+    "typical query and key: none exceeds them and a constant fraction attains them (later queries, earlier keys); "
+    "an early query or a late key sees or is seen by fewer",
+    consequence=("keymask_visible_counts", "keymask_attending_counts"))
 
 
 HIDDEN = Var("hidden_diagonal")
@@ -140,8 +146,9 @@ class Keymask(Primitive):
     def own_stated(self, op, assumptions=None):
         if op.attrs["mode"] == "topk":
             return self.assumes                 # both are about the top-k selection
-        # its maps' law and its input's Gram magnitude (`overlap.gram`) are stated, not derived
-        return (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op) is not None else ()
+        # its maps' law and its input's Gram magnitude (`overlap.gram`) are stated, not derived; counts it read, typical
+        hidden = (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op) is not None else ()
+        return hidden + (() if all(op.attrs.get("given", (False, False))) else (TYPICAL_MASK_COUNTS,))
 
     def post_solve_premises(self, op, d, readers):
         if op.attrs["mode"] != "topk":

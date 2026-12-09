@@ -61,6 +61,7 @@ SDE_GRADIENT_NOISE = Claim(
 
 SDE_MOMENT_CANDIDATE = Claim(
     name="sde_moment_candidate",
+    bounds=Bounds.EXACT,
     used_by="sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size))",
     statement=("Averaging independent, identically scaled centred noise over n observations divides its root "
                "second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence "

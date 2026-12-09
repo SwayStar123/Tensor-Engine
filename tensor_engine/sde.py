@@ -141,7 +141,7 @@ PER_SAMPLE_NOISE = Stated(
     "A minibatch gradient is the mean of B per-sample gradients whose noise parts are independent, mean zero and of "
     "one second moment across the compared batch sizes (claims.SDE_GRADIENT_NOISE); packed or correlated samples "
     "break it.",
-    consequence=("sde_gradient_noise", "sde_moment_candidate"),
+    consequence=("sde_moment_candidate",),
 )
 AT_LEAST_ONE_STEP = Stated(
     "at least one full step",
