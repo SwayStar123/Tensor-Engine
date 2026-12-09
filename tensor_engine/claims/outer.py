@@ -1151,7 +1151,7 @@ NEXORT_SCALAR_PARTIALS_RANDOM = Claim(
         "is Tonelli's inequality for Mathlib's product, which needs neither that nor s-finiteness of ρ (only of the "
         "probability entry law). The constant depends on the initial scalars only through one moment, item 3c of "
         "nongaussian_tp Def J.1 (TP4b: Defn I.1), uniformly over the program family. Differences from Lemma 4.9.3 as "
-        "for nexort_scalar_partials; θ "
+        "for nexort_scalar_partials except the last item (initial scalars held fixed); θ "
         "independent of the matrices is the reading under which the lemma holds (tp4b 9a#27)."),
     terms=(),
     lean_identity=f"""
@@ -1171,7 +1171,10 @@ NEXORT_VECTOR_PARTIALS_RANDOM = Claim(
     statement=(
         "nexort_vector_partials with random initial scalars θ independent of the draw, as nexort_scalar_partials_random "
         "(ρ any measure, lower Lebesgue integrals against ρ.prod (entry laws), Tonelli): every jet of length ≤ R of "
-        "ψ t (x_α₁; …; x_α_r; scalars) has ∫|jet|^q ≤ C ∫(1+‖θ‖)^D dρ, for every multi-index α."),
+        "ψ t (x_α₁; …; x_α_r; scalars) has ∫|jet|^q ≤ C ∫(1+‖θ‖)^D dρ, for every multi-index α. The bound may be ∞ (no integrability of "
+        "(1+‖θ‖)^D is assumed; ρ need not be a probability). C, D depend only on (R, q) and the family's profile, "
+        "not on ρ, n, α or t; the initial scalars enter only through one moment (Def J.1 item 3c). No "
+        "non-vacuity witness; the conclusion is vacuous for ρ without a D-th moment."),
     terms=(),
     lean_identity=f"""
 ∀ {{M V d r a b : ℕ}} {{τ : Type}} {{N : τ → Programs.OuterNG.Nexort M V d a b}}, Programs.OuterNG.Nexort.SmoothFam N →
