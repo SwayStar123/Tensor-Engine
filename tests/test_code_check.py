@@ -768,9 +768,7 @@ def test_an_unused_import_is_a_violation_unless_pytest_reads_it_as_a_fixture_or_
 
 
 def test_a_redefinition_is_a_violation_unless_a_test_or_fixture_parameter_requests_an_imported_fixture(tmp_path):
-    """A shadowed def, a test parameter shadowing an imported non-fixture (one a project decorator returns as it is) and
-    a def rebinding an imported fixture fire; a test or fixture parameter requesting an imported fixture, plain or made
-    by a project decorator, is clean."""
+    """Each fixture import resolves statically to a `@pytest.fixture` def or its parameter is flagged."""
     files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
              "tests/__init__.py": "",
              "tests/fixtures.py": "import pytest\ndef factory():\n    def declare(f):\n"
@@ -791,6 +789,62 @@ def test_a_redefinition_is_a_violation_unless_a_test_or_fixture_parameter_reques
     assert found == [("tests/test_a.py", 8, "Redefinition of unused `plain` from line 2"),
                      ("tests/test_a.py", 12, "Redefinition of unused `shadowed` from line 10"),
                      ("tests/test_b.py", 2, "Redefinition of unused `lean` from line 1")]
+
+
+FX = "import pytest\n@pytest.fixture\ndef lean():\n    return 1\ndef plain():\n    return 1\n"
+RESOLUTION_CASES = {
+    "unresolvable source": ({"tests/test_a.py": "from missing.mod import lean\ndef test_x(lean):\n    assert lean\n"},
+                            [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
+    "aliased fixture": ({"tests/fx.py": FX,
+                         "tests/test_a.py": "from tests.fx import lean as g\ndef test_x(g):\n    assert g\n"}, []),
+    "aliased non-fixture": ({"tests/fx.py": FX,
+                             "tests/test_a.py": "from tests.fx import plain as g\ndef test_x(g):\n    assert g\n"},
+                            [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
+    "re-export": ({"tensor_engine/fx.py": FX, "tensor_engine/hub.py": "from tensor_engine.fx import lean\n__all__ = ['lean']\n",
+                   "tests/test_a.py": "from tensor_engine.hub import lean\ndef test_x(lean):\n    assert lean\n"}, []),
+    "fixture with arguments": ({"tests/fx.py": "import pytest\n@pytest.fixture(scope='session')\ndef lean():\n"
+                                                "    return 1\n",
+                                "tests/test_a.py": "from tests.fx import lean\ndef test_x(lean):\n    assert lean\n"},
+                               []),
+    "aliased pytest.fixture": ({"tests/fx.py": "from pytest import fixture as fx\n@fx\ndef lean():\n    return 1\n",
+                                "tests/test_a.py": "from tests.fx import lean\ndef test_x(lean):\n    assert lean\n"},
+                               []),
+    "plain helper": ({"tests/fx.py": FX,
+                      "tests/test_a.py": "from tests.fx import lean\ndef helper(lean):\n    return lean\n"},
+                     [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
+    "local import and inner function": ({"tests/fx.py": FX,
+                                         "tests/test_a.py": "def test_x():\n    from tests.fx import lean\n"
+                                                            "    def test_inner(lean):\n        return lean\n"
+                                                            "    return test_inner\n"},
+                                        [("tests/test_a.py", 2, "ruff-F401"), ("tests/test_a.py", 3, "ruff-F811")]),
+    "wrapper not making a fixture": ({"tests/fx.py": "def wrap(f):\n    return f\n@wrap\ndef lean():\n    return 1\n",
+                                      "tests/test_a.py": "from tests.fx import lean\ndef test_x(lean):\n"
+                                                         "    assert lean\n"},
+                                     [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
+    "renamed fixture": ({"tests/fx.py": "import pytest\n@pytest.fixture(name='zz')\ndef c():\n    return 1\n",
+                         "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"},
+                        [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
+    "renamed fixture imported under its name": ({"tests/fx.py": "import pytest\n@pytest.fixture(name='zz')\n"
+                                                                "def c():\n    return 1\n",
+                                                 "tests/test_a.py": "from tests.fx import c as zz\n"
+                                                                    "def test_x(zz):\n    assert zz\n"}, []),
+    "computed fixture name": ({"tests/fx.py": "import pytest\nNAME = 'c'\n@pytest.fixture(name=NAME)\ndef c():\n"
+                                              "    return 1\n",
+                               "tests/test_a.py": "from tests.fx import c\ndef test_x(c):\n    assert c\n"},
+                              [("tests/test_a.py", 1, "ruff-F401"), ("tests/test_a.py", 2, "ruff-F811")]),
+}
+
+
+@pytest.mark.parametrize("files, expected", RESOLUTION_CASES.values(), ids=RESOLUTION_CASES)
+def test_a_fixture_request_is_clean_only_when_the_import_resolves_to_a_fixture_under_that_name(tmp_path, files, expected):
+    files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
+             "tests/__init__.py": "", **files}
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    sources = {p: code_check.Source(p, t) for p, t in files.items() if p.endswith(".py")}
+    found = sorted((v.path, v.line, v.rule) for v in code_check.ruff(sources, tmp_path))
+    assert found == expected
 
 
 def test_every_rule_has_a_rationale_and_a_planted_case():
