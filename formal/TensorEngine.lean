@@ -121,3 +121,4 @@ import TensorEngine.Axioms.TP4bMu
 import TensorEngine.Axioms.TPCor
 import TensorEngine.Axioms.TP4bDich
 import TensorEngine.Axioms.VardimZdot
+import TensorEngine.Axioms.VardimModes
