@@ -19,6 +19,7 @@ from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, Ow
 class Mul(Primitive):
     first_step_requires_lost = True
     kind = "mul"
+    reads_moments = True    # E|ab| = E|a| E|b| and the kurtoses' product, of operands proven independent
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -231,19 +232,29 @@ class Mul(Primitive):
         # a row law times realised values (a latent draw's, the same along the growing dims) is kept, rescaled per
         # fixed entry as `along` says (one constant keeps `GAUSSIAN_ROWS`); the product of independent factors' entries
         # is a product of their Gaussians
-        factors = [gaussian_factors(x) for x in (a, b)]
         row = None
-        for x, k, other in ((a, factors[0], b), (b, factors[1], a)):
-            if k and other.value is not None:
-                row = x.row if np.ptp(other.value) == 0 else GaussianProduct(k)
-        if row is None and None not in factors:
-            row = GaussianProduct(sum(factors))
+        if _no_row_law(a, b) is None:
+            for x, other in ((a, b), (b, a)):
+                if gaussian_factors(x) and other.value is not None:
+                    row = x.row if np.ptp(other.value) == 0 else GaussianProduct(gaussian_factors(x))
+            row = row or GaussianProduct(gaussian_factors(a) + gaussian_factors(b))
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
                         along=along, rms=rms, row=row)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")
         return model.tape.bilinear(model.fn(op), a, b, a.axes if len(a.axes) >= len(b.axes) else b.axes, name=name)
+
+
+def _no_row_law(a, b) -> str | None:
+    """Why the entries of the product of independent ``a`` and ``b`` have no derived row law: neither is a row law
+    (`gaussian_factors`) times realised values (`Stat.value`), nor are both products of Gaussians."""
+    from ..step_constants import gaussian_factors
+    if any(gaussian_factors(x) and other.value is not None for x, other in ((a, b), (b, a))):
+        return None
+    if gaussian_factors(a) is None or gaussian_factors(b) is None:
+        return "an operand neither realised nor a product of Gaussians"
+    return None
 
 
 def _powers(t, seen=None) -> Counter:

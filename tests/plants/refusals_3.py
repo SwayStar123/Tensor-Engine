@@ -41,7 +41,7 @@ from tensor_engine.primitives.base import Accumulation, GatedStatistic, Unsuppor
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
-from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
+from tensor_engine.step_constants import GAUSSIAN_ROWS, GaussianProduct, PointMass, Stat, StepContext
 from tensor_engine.tangent import normal, steepest
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Layout, Node, Tape
@@ -296,13 +296,13 @@ def _concentrates(fixed: bool = False, fields=None, clamp: bool = False):
 
 def _grouped_first_step(case: str):
     """`Norm.first_step` of an eps-free norm over growing rows of two fixed groups: a zero statistic (``zero``), one
-    zero group (``zero_group``), unequal Gaussian groups (``gaussian``)."""
+    zero group (``zero_group``), unequal Gaussian groups (``gaussian``), products of 3 Gaussians (``factors``)."""
     g = Graph()
     groups, width = g.dim("groups"), g.dim("width", width=1)
     op = g.norm(g.input("x", (groups, width), encoding="dense"), "norm", gain=False, eps=0.0, over=(width,)).producer
     second = {"zero_group": [0.0, 1.0], "gaussian": [0.5, 1.5]}.get(case)
     x = Stat(0.0 if case == "zero" else 1.0, along=Along(0.0, None if second is None else np.diag(second)),
-             row=GAUSSIAN_ROWS if case == "gaussian" else None)
+             row={"gaussian": GAUSSIAN_ROWS, "factors": GaussianProduct(3)}.get(case))
     sc = StepContext(context(size=lambda d: 2 if d is groups else 4), 2, 4, frozenset())
     return primitives.of(op).first_step(op, [x], None, sc)
 
@@ -329,7 +329,8 @@ NORM = {
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
     "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [("rms", 3)], FirstStepRefused)
-    + guards(_grouped_first_step, ("clean",), [("zero",), ("zero_group",), ("gaussian",)], UnsupportedFirstStepError),
+    + guards(_grouped_first_step, ("clean",), [("zero",), ("zero_group",), ("gaussian",), ("factors",)],
+             UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {}),
         (False, {}, True)],

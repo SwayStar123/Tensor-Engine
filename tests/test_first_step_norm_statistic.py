@@ -577,7 +577,7 @@ def branch_check(g, optimizer, data, gaps=()):
     derivation = derive_for(g, optimizer, init_independent_of=("depth",))
     measured = [measure_first_step(g, optimizer, BRANCH_BASE, POP_RATIOS, batch=2, seq=4, seed=seed, data=data,
                                    derivation=derivation) for seed in BRANCH_SEEDS]
-    check(predicted, measured, {name for name, _ in predicted.params}, BRANCH_BUDGET[optimizer.name], gaps)
+    check(predicted, measured, {name for name, _ in measured[0].gain}, BRANCH_BUDGET[optimizer.name], gaps)
     return predicted
 
 
@@ -1008,6 +1008,38 @@ def drawn(head):
                    SEQ)
 
 
+def test_a_product_reads_a_directions_coordinates_by_their_moments():
+    """A norm over each head of 2 Gaussian entries times an independent Gaussian map: `mul` reads only moments
+    (`Primitive.reads_moments`), so the coordinates at 2 degrees of freedom are not refused and the product carries
+    their law times a Gaussian's (as executed), the mark kept."""
+    g = Graph()
+    feats, heads, head, d = g.dim("feats"), g.dim("heads"), g.dim("head", width=1), g.dim("d", width=1)
+    out = g.dim("out")
+    q = g.norm(g.input("x", (heads, head), encoding="dense"), "head_norm", over=(head,), gain=False)
+    v = g.linear(g.norm(g.input("y", feats, encoding="dense"), "y_norm", gain=False), (heads, head), "V")
+    g.loss(g.linear(g.reshape(g.mul(q, v, "p"), (d,), "merge"), out, "readout"), CROSS_ENTROPY)
+    constants = predict(g, ADAM, {"feats": 32, "heads": 8, "head": 2, "d": 16, "out": 16}, {"width": 1.0}, BATCH, SEQ)
+    stat = constants.forward["p"][0]
+    torch.manual_seed(2)
+    law, margin = entry_law([coordinates(2, ROWS // DRAWS) * torch.randn(ROWS // DRAWS, 2, dtype=torch.float64)
+                             for _ in range(DRAWS)])
+    assert not constants.refused and stat.direction == 2
+    assert step_constants.NORMALISED_COORDINATES not in constants.stated
+    assert np.all(abs(np.array([stat.abs / stat.rms, stat.kurt]) - law) <= margin)
+
+
+def test_a_product_of_gaussians_read_as_gaussian_is_refused():
+    """tanh of a b, a and b independent Gaussian maps: the act's rule reads its input as Gaussian, and a product of two
+    (`GaussianProduct`, kurtosis 9 at any width) is not one; refused, not read."""
+    g = Graph()
+    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
+    a, b = (g.linear(g.norm(g.input(name, feats, encoding="dense"), f"{name}_n", gain=False), d, name.upper())
+            for name in ("x", "y"))
+    g.loss(g.linear(g.act(g.mul(a, b, "p"), "tanh", "t"), out, "readout"), CROSS_ENTROPY)
+    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'act'.*each a product of 2 Gaussians"):
+        predict(g, ADAM, {"feats": 32, "d": 16, "out": 16}, {"width": 1.0}, BATCH, SEQ)
+
+
 def test_a_drawn_step_reads_a_directions_coordinates_as_gaussian():
     """Muon's step on P is read on a draw of i.i.d. Gaussian inputs (`DRAWN_STEP`): over a head of 2 the coordinates'
     law is not derived, so P's step is refused (and W's, through the head norm's unbounded E 1/m); over 4 it is
@@ -1061,7 +1093,35 @@ def test_a_norm_over_a_per_token_gated_sum_reads_chi2_per_latent_draw(optimizer)
     derivation = derive_for(gated_sum(), optimizer, init_independent_of=("depth",))
     measured = [measure_first_step(gated_sum(), optimizer, GATED_BASE, {}, batch=BATCH, seq=SEQ, seed=seed,
                                    derivation=derivation) for seed in GATED_SEEDS]
-    check(predicted, measured, {name for name, _ in predicted.params}, CONTROL_BUDGET[optimizer])
+    check(predicted, measured, {name for name, _ in measured[0].gain}, CONTROL_BUDGET[optimizer])
+
+
+def outer_product(expanded):
+    """x, y -> A, B -> (expanded: a along i, b along j, their outer product a_i b_j) z = a b -> norm -> readout."""
+    g = Graph()
+    feats, d, i, j, out = g.dim("feats"), g.dim("d", width=1), g.dim("i"), g.dim("j"), g.dim("out")
+    a, b = (g.norm(g.input(name, feats, encoding="dense"), f"{name}_n", gain=False) for name in ("x", "y"))
+    if expanded:
+        a = g.expand(g.linear(a, (d, i), "A"), (d, i, j), "ea", new=(2,))
+        b = g.expand(g.linear(b, (d, j), "B"), (d, i, j), "eb", new=(1,))
+    else:
+        a, b = g.linear(a, (d, i, j), "A"), g.linear(b, (d, i, j), "B")
+    z = g.norm(g.mul(a, b, "z"), "zn", over=(i, j), gain=False, eps=1e-12)
+    g.loss(g.linear(z, out, "R", over=(d, i, j)), CROSS_ENTROPY)
+    return g
+
+
+def test_a_product_normalised_over_entries_sharing_a_factor_is_not_read_as_independent():
+    """z_ij = a_i b_j over a 2 x 2 group: entries correlate 0 yet share factors (m = |a|^2 |b|^2 / 4, chi^2_2 factors:
+    E 1/m infinite, kurtosis 2.25); read as 4 independent products the norm had kurtosis 2.509 and a finite E 1/m.
+    Zero correlation is not independence for products: the conservative rule refuses it; independent factors (no
+    expand) keep the product's law for the readout."""
+    shape = {"feats": 16, "d": 16, "i": 2, "j": 2, "out": 8}
+    with pytest.raises(UnsupportedFirstStepError, match="fixed-size group of rows whose law is not derived"):
+        predict(outer_product(True), ADAM, shape, {"width": 1.0}, 2, 4)
+    constants = predict(outer_product(False), ADAM, shape, {"width": 1.0}, 2, 4)
+    assert ("R", 0) in constants.params and NORM_STATISTIC_AT_MEAN not in constants.stated
+    assert constants.forward["zn"][0].kurt == pytest.approx(norm_module._product_statistics(2, 4)[1], rel=1e-6)
 
 
 def test_a_products_normalised_statistics_match_their_closed_form_and_monte_carlo():

@@ -438,7 +438,8 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
             cancellations=()):
     """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one,
     structural zeros (``cancellations``) bounded apart, a prediction below `PREDICTED_ZERO` passing only with a
-    measurement below `ZERO` or within budget: (key, predicted, measured mean, its standard error)."""
+    measurement below `ZERO` or within budget; a refused use misses: (key, predicted or its refusal, measured mean, its
+    standard error)."""
     if measured is None:
         measured = _measured(case, name, batch, seq, seeds)
     if params is not None:
@@ -451,6 +452,9 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
             continue
         mean, se = gains.mean(), gains.std(ddof=1) / np.sqrt(len(gains))
         step = predicted.params.get(key)
+        if step is None and key not in predicted.zero:
+            misses.append((key, predicted.refused.get(key, "neither derived nor refused"), mean, se))
+            continue
         pred = 0.0 if step is None else step.gain
         if pred == 0.0 or key in cancellations:
             if abs(pred) > resolution or abs(mean) > ZERO * total:

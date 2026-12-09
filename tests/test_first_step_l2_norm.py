@@ -5,7 +5,6 @@ against closed forms, and on the shipped first step, each against a mutant: the 
 root, the RMS norm's scale. A refusal at one op refuses only the parameter uses whose forward input or gradient reads it
 (`step_constants.Refusal`)."""
 from dataclasses import replace
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -22,7 +21,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import FIXED_EPS, NORM_STATISTIC_AT_MEAN, Norm
-from tensor_engine.step_constants import GAUSSIAN_ROWS, NORMALISED_COORDINATES, Refusal, Stat, step_constants
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, LOST_DIRECTIONS_DROPPED, NORMALISED_COORDINATES, Refusal,
+                                          Stat, StepContext, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
@@ -41,15 +41,15 @@ def rule(n, eps, kind="l2", clamp=True, x=Stat(1.0, row=GAUSSIAN_ROWS)):
     graph = Graph()
     op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps,
                     clamp=clamp).producer
-    stated = []
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append, layer=0)
-    return Norm().first_step(op, [x], None, sc), stated
+    sc = StepContext(torch_ops.Context(lambda d: n, lambda d: n, lambda op: 1.0, lambda op: 1.0, lambda op: 1.0,
+                                       lambda op: 1, {}), 1, 1, frozenset())
+    return Norm().first_step(op, [x], None, sc), sc.stated
 
 
 def moments(n, eps, **variant):
     """The rule's ms(dx) / ms(u), E y^2 and E y^4 per entry on unit mean-square Gaussian rows."""
     step, stated = rule(n, eps, **variant)
-    assert stated == []                         # the chi^2 law is derived, not assumed
+    assert not stated                           # the chi^2 law is derived, not assumed
     return np.array([step.backward(Stat(1.0))[0].rms ** 2, step.rms ** 2, step.kurt * step.rms ** 4])
 
 
@@ -330,13 +330,13 @@ def test_an_executed_output_scale_scales_a_rules_own_rms(graph, base, name):
 
 def test_a_clamp_within_reach_of_an_underived_statistic_is_refused():
     """Non-Gaussian rows over a growing group read at their mean: a clamp at E m (the Jacobian's jump inside the
-    statistic's spread) is refused; at eps 1e-12 the reading is stated."""
+    statistic's spread) is refused; at eps 1e-12 the reading is stated, and the row probes dropped with it."""
     rows = Stat(1.0, kurt=2.0)
     with pytest.raises(UnsupportedFirstStepError, match="its clamp at 1 .*within a factor 1/FIXED_EPS"):
         rule(64, 8.0, x=rows)
     step, stated = rule(64, 1e-12, x=rows)
     step.backward(Stat(1.0))
-    assert stated == [NORM_STATISTIC_AT_MEAN]
+    assert list(stated) == [NORM_STATISTIC_AT_MEAN, LOST_DIRECTIONS_DROPPED]
 
 
 def tanh_heads(eps):

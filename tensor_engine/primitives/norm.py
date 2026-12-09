@@ -747,12 +747,15 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         factors = gaussian_factors(x)
         distinct, row_kurt, row_abs = ((n, 1.0, 1.0) if x.row == GAUSSIAN_ROWS else
                                        _distinct_entries(x, n, self._lost_groups(ctx, axes, dims)
-                                                         if growing and lost.supported(rows) else None, rows)
+                                                         if growing and lost.supported(rows) else None, rows, factors)
                                        or (None, 1.0, 1.0))
         gaussian = factors == 1 and distinct is not None and (kind != "layer" or distinct == n)
         # a product of Gaussians (rms or l2, a negligible floor: t fixed, `FIXED_EPS`) reads m's exact law by Laplace
-        product = (factors is not None and factors > 1 and kind != "layer" and distinct is not None and distinct > 2
+        product = (factors is not None and factors > 1 and kind != "layer" and distinct is not None
                    and floor <= FIXED_EPS * ms)
+        if product and factors > PRODUCT_FACTORS:
+            raise UnsupportedFirstStepError(self.kind, op, f"entries each a product of {factors} Gaussians: the nested "
+                                            f"quadrature of their statistic is capped at {PRODUCT_FACTORS} factors")
         statistics = _product_statistics(factors, distinct) if product else None
         zero_mean = factors is not None if x.along is None or x.along.mean is None else x.along.mean == 0
         zero_mean = zero_mean and (x.value is None or not np.any(x.value))
@@ -823,6 +826,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             if gaussian and not inverse_bounded(dof, floor, ms):
                 raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {dof:g} Gaussian entries (chi^2) "
                                                 "has E 1/m infinite without eps, finite only through eps < E m: rare "
+                                                "uses where m nears 0 set the step's moments, whose law is not derived")
+            if product and not inverse_bounded(distinct, floor, ms):
+                raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {distinct:g} entries, each a "
+                                                f"product of {factors} Gaussians, has E 1/m infinite without eps: rare "
                                                 "uses where m nears 0 set the step's moments, whose law is not derived")
             if not (gaussian or fixed or product):
                 sc.state(NORM_STATISTIC_AT_MEAN)
@@ -1151,56 +1158,93 @@ def _output_moments(ms, dof, floor, clamp) -> _Moments:
                     moment(lambda m: math.sqrt(t(m))) if ms > 0 else 0.0)
 
 
-def _distinct_entries(x, n: int, groups, rows: int) -> tuple[float, float, float] | None:
-    """The distinct entries of each of ``x``'s statistics over ``n`` entries: fixed rows correlated 0 or +-1 (scaled
-    copies, `Stat.along`; ``groups``: `Norm._lost_groups`) read once, m then a mean over them; None where another
-    correlation is, or classes of unequal total mean square or unequal counts per group. With the rows' scales' E s^4 /
+def _distinct_entries(x, n: int, groups, rows: int, factors: int | None) -> tuple[float, float, float] | None:
+    """The distinct entries of each of ``x``'s statistics over ``n`` entries: fixed rows that are scaled copies
+    (`_not_copies`) read once, m then a mean over them; None where they are not. With the rows' scales' E s^4 /
     (E s^2)^2 and E|s| / (E s^2)^1/2, which multiply the normalised entries' kurtosis and mean absolute value."""
     if x.along is None or x.along.mean != 0:
         return None
     if x.along.cov is None:
         return float(n), 1.0, 1.0
-    if groups is None:
+    if _not_copies(x, groups, rows, factors) is not None:
         return None
+    second, copies = _copy_correlations(x, rows)
+    members = np.flatnonzero(groups[:, 0])
+    power, scale = np.diag(second), np.sqrt(np.diag(second))
+    return (n * len(_copy_classes(copies, second, members)) / len(members),
+            float(np.mean(power ** 2) / np.mean(power) ** 2), float(np.mean(scale) / math.sqrt(np.mean(power))))
+
+
+def _copy_correlations(x, rows: int) -> tuple[np.ndarray, np.ndarray]:
+    """``x``'s fixed rows' second moments and the absolute correlations between them."""
     second = x.along.second(rows)
     scale = np.sqrt(np.diag(second))
-    if not np.all(scale > 0):
-        return None
-    copies = np.abs(second) / np.outer(scale, scale)
+    return second, np.abs(second) / np.outer(scale, scale)
+
+
+def _copy_classes(copies: np.ndarray, second: np.ndarray, members) -> dict:
+    """The classes of copies among a group's ``members`` (rows correlated +-1), with their total mean square."""
+    classes = {}
+    for i in members:
+        key = tuple(copies[i][members] > 0.5)
+        classes[key] = classes.get(key, 0.0) + second[i, i]
+    return classes
+
+
+def _not_copies(x, groups, rows: int, factors: int | None) -> str | None:
+    """Why ``x``'s fixed rows (correlated, `Stat.along`; ``groups``: `Norm._lost_groups`) are not scaled copies whose
+    statistic is a mean over its distinct entries: ungrouped rows, a zero row, a correlation other than 0 or +-1,
+    uncorrelated rows in one statistic of entries products of ``factors`` > 1 Gaussians (zero correlation is not
+    independence: a b and a c share a), classes of copies of unequal total mean square, or unequal numbers of distinct
+    entries per group."""
+    if groups is None:
+        return "the statistic's fixed rows are not grouped"
+    if not np.all(np.diag(x.along.second(rows)) > 0):
+        return "a fixed row is zero"
+    second, copies = _copy_correlations(x, rows)
     if not np.all(np.isclose(copies, 0.0, rtol=0, atol=1e-12) | np.isclose(copies, 1.0, rtol=0, atol=1e-12)):
-        return None
+        return "a fixed-row correlation other than 0 or +-1"
     shares = set()
     for members in (np.flatnonzero(column) for column in groups.T):
-        classes = {}
-        for i in members:
-            key = tuple(copies[i][members] > 0.5)
-            classes[key] = classes.get(key, 0.0) + second[i, i]
-        weights = np.array(list(classes.values()))
+        if factors != 1 and not np.all(copies[np.ix_(members, members)] > 0.5):
+            return "uncorrelated rows of products of Gaussians in one statistic, which may share a factor"
+        weights = np.array(list(_copy_classes(copies, second, members).values()))
         if not np.allclose(weights, weights[0], rtol=1e-12, atol=0):
-            return None
-        shares.add(len(classes) / len(members))
-    power = np.diag(second)
-    return ((n * shares.pop(), float(np.mean(power ** 2) / np.mean(power) ** 2),
-             float(np.mean(scale) / math.sqrt(np.mean(power)))) if len(shares) == 1 else None)
+            return "classes of copies of unequal total mean square"
+        shares.add(len(weights) / len(members))
+    if len(shares) > 1:
+        return "unequal numbers of distinct entries per group"
+    return None
+
+
+PRODUCT_FACTORS = 2     # nested quadrature to tolerance: 0.1 s at 2 factors, about a minute at 3, ~100x per more
+
+
+def _quad(f, lo: float, hi: float) -> float:
+    """``f``'s integral over [lo, hi], refused past quad's tolerance (its own error estimate)."""
+    from scipy import integrate
+    value, error, _, *failure = integrate.quad(f, lo, hi, epsabs=0.0, epsrel=1e-10, limit=400, full_output=True)
+    if failure or not (math.isfinite(value) and error <= 1e-8 * abs(value)):
+        raise FirstStepRefused("a normalised product's quadrature did not meet its relative error tolerance")
+    return value
 
 
 def _over_scales(g, factors: int) -> float:
     """E g(r), r the square of a product of ``factors`` - 1 independent standard Gaussians (nested quadrature)."""
-    from scipy import integrate
     if factors == 1:
         return g(1.0)
-    return 2 * integrate.quad(lambda b: math.exp(-b * b / 2) / math.sqrt(2 * math.pi)
-                              * _over_scales(lambda r: g(b * b * r), factors - 1), 0.0, math.inf, limit=200)[0]
+    # over b = e^u: g's features (r near 1/t) sit at every scale of b; |b| outside [e^-100, e^4] has mass below e^-99
+    return 2 * _quad(lambda u: math.exp(u - math.exp(2 * u) / 2) / math.sqrt(2 * math.pi)
+                     * _over_scales(lambda r: g(math.exp(2 * u) * r), factors - 1), -100.0, 4.0)
 
 
 @functools.lru_cache(maxsize=None)
 def _product_statistics(factors: int, dof: float) -> tuple[float, float, float]:
     """Over ``dof`` i.i.d. entries z = a s (a standard Gaussian times an independent scale s, the product of
-    ``factors`` - 1 more) of mean square m: E 1/m, E z^4/m^2 (the normalised entry's kurtosis) and E |z|/m^1/2. Each by
-    Laplace, 1/m^p = dof^p / Gamma(p) Int t^(p-1) e^(-t sum w) dt (w = z^2), conditioned on s: E e^(-t w) =
-    (1 + 2 t r)^-1/2, E w^2 e^(-t w) = 3 r^2 (1 + 2 t r)^-5/2, E |z| e^(-t w) = (2 r / pi)^1/2 / (1 + 2 t r), r = s^2."""
-    from scipy import integrate
-
+    ``factors`` - 1 more) of mean square m: E 1/m (infinite at dof <= 2), E z^4/m^2 (the normalised entry's kurtosis)
+    and E |z|/m^1/2. Each by Laplace, 1/m^p = dof^p / Gamma(p) Int t^(p-1) e^(-t sum w) dt (w = z^2), conditioned on
+    s: E e^(-t w) = (1 + 2 t r)^-1/2, E w^2 e^(-t w) = 3 r^2 (1 + 2 t r)^-5/2, E |z| e^(-t w) = (2 r / pi)^1/2 /
+    (1 + 2 t r), r = s^2."""
     def over(g):
         return lambda t: _over_scales(lambda r: g(t, r), factors)
     phi = over(lambda t, r: (1 + 2 * t * r) ** -0.5)
@@ -1208,8 +1252,8 @@ def _product_statistics(factors: int, dof: float) -> tuple[float, float, float]:
     absolute = over(lambda t, r: math.sqrt(2 * r / math.pi) / (1 + 2 * t * r))
 
     def laplace(f):         # Int_0^inf f(t) dt, over t = v^2 (a t^-1/2 at 0 stays integrable)
-        return integrate.quad(lambda v: 2 * v * f(v * v), 0.0, math.inf, limit=400)[0]
-    inverse = dof * laplace(lambda t: phi(t) ** dof)
+        return _quad(lambda v: 2 * v * f(v * v), 0.0, math.inf)
+    inverse = dof * laplace(lambda t: phi(t) ** dof) if dof > 2 else math.inf
     kurt = dof * dof * laplace(lambda t: t * square(t) * phi(t) ** (dof - 1))
     abs_mean = math.sqrt(dof / math.pi) * laplace(lambda t: t ** -0.5 * absolute(t) * phi(t) ** (dof - 1))
     return inverse, kurt, abs_mean

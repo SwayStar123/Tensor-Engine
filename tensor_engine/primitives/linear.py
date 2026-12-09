@@ -172,6 +172,17 @@ def fan_dims(op) -> tuple[tuple, tuple]:
     return summed_side(op), op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
 
 
+def _not_rotated(op, init_law, x, rows: int, fan_in: int) -> str | None:
+    """Why ``op``'s outputs are not coordinates of its input's uniform direction rotated: a weight that is not ``rows``
+    <= ``fan_in`` orthonormal rows, or an input that is not a nonzero direction uniform over the whole fan-in."""
+    from ..init_law import InitLaw
+    if init_law != InitLaw.ORTHOGONAL or rows > fan_in:
+        return "the weight's rows are not orthonormal"
+    if not (x.direction == fan_in and x.row == frozenset(summed_side(op)) and x.rms > 0):
+        return "the input is not a nonzero direction uniform over the whole fan-in"
+    return None
+
+
 def summed_side(op) -> tuple:
     """The dims a linear use sums over (its input side as used: a transposed shared weight sums its out dims)."""
     p = op.param
@@ -894,8 +905,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         # cleared); orthonormal rows (orthogonal, at most fan-in of them) reading a direction uniform over the whole
         # fan-in give each output that direction's coordinate law, rescaled; otherwise a fixed fan-in's output law is
         # not derived: kept marked, read as Gaussian (`_rule` states it)
-        rotated = (ctx.init_law == InitLaw.ORTHOGONAL and rows <= fan_in and x.direction == fan_in
-                   and x.row == frozenset(summed_side(op)) and x.rms > 0)
+        rotated = _not_rotated(op, ctx.init_law, x, rows, fan_in) is None
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
                         structured=True, along=along,

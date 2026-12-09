@@ -586,8 +586,8 @@ def _resized(points: int, errors: dict) -> int:
 
 
 def _unconfined(compositions) -> None:
-    """Raise the first use refused in any of ``compositions``: refusals are not confined under the latent, whose
-    mixture reads every use at every draw."""
+    """Raise the first use refused in any of ``compositions``: a statistic's refusal is not confined under the latent,
+    whose mixture reads every use at every draw (a transform's refusal, on the mixed law, stays its use's alone)."""
     if refused := next((error for c in compositions for error in c.refused.values()), None):
         raise refused
 

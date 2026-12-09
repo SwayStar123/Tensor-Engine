@@ -19,10 +19,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   (32 seeds, pred/meas): SGD W 1.011 ± 0.021, W_g 1.093 ± 0.074, E 0.978 ± 0.018, readout 0.953 ± 0.015; Adam 1.025 ±
   0.011, 1.043 ± 0.035, 1.005 ± 0.010, 0.987 ± 0.007. The at-mean reading differs by 1.6-3.2%, unresolved at this
   count. Still read at the mean (stated): a linear map of Gaussian rows (`SCALED_ROWS`, its scale chi^2_k / k is
-  derivable, not wired), products of two random tensors, nonlinear parts. Top-k routing is first-step excluded
+  derivable, not wired), nonlinear parts. Top-k routing is first-step excluded
   (`Route.first_step_excluded`), so a routed MoE's per-token scale never reaches the latent.
 - **A norm reads its row law over distinct entries.** Copies along fixed rows (`Stat.along` correlations 0 or ±1,
-  equal class power) are read once, and products of independent Gaussian rows (`GaussianProduct`) read m's exact law
+  equal class power) are read once, and products of two independent Gaussians (`GaussianProduct`; uncorrelated fixed
+  rows of products in one statistic are not read as independent: a_i b_j and a_i b_k share a_i) read m's exact law
   by Laplace: E 1/m, the output kurtosis E z^4/m^2 and E|z|/m^1/2 (k = 2 over 32 entries: 1.261, 5.96, 0.662; Monte
   Carlo 5.93-5.97). `gated_mix_normalised`'s head was 0.814 of the executed step reading the input kurtosis 9 through;
   now Adam 0.975 ± 0.006 (E_gate 1.089, embed 1.078), SGD 0.991 ± 0.005. `written_shared`'s 1.64 Adam head miss is

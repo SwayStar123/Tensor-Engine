@@ -772,9 +772,10 @@ def _refused_logits():
     return _step(g, {"heads": 8, "head": 1, "out": 4})
 
 
-def _read_as_gaussian(dof):
+def _read_as_gaussian(dof, factors=1):
     sc = StepContext(context(), 2, 4, frozenset())
-    return sc_module._read_as_gaussian("act", None, dof, "an input", sc)
+    x = Stat(1.0, direction=dof, row=sc_module.GaussianProduct(factors))
+    return sc_module._read_as_gaussian("act", None, [x], "an input", sc)
 
 
 def _selected(refused):
@@ -931,7 +932,7 @@ STEP = {
         Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
     "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
         _own_rows, _correlated_product, lambda: _step(*_series()), _refused_logits)),
-    "tensor_engine.step_constants:_read_as_gaussian": guards(_read_as_gaussian, (3.0,), [(2.0,)],
+    "tensor_engine.step_constants:_read_as_gaussian": guards(_read_as_gaussian, (3.0,), [(2.0,), (3.0, 2)],
                                                              UnsupportedFirstStepError),
     # a use's own refusals (a tangent step, a coupled gradient under Muon), refused at a total over every use
     "tensor_engine.step_constants:StepConstants._selected": (

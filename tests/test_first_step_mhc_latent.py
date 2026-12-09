@@ -2,6 +2,7 @@
 import dataclasses
 import importlib
 import math
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -745,6 +746,21 @@ def test_loss_hits_on_a_lighter_tailed_input_read_a_coin_plus_gaussian_matched_t
     if mean == 0.0:
         gaussian = dataclasses.replace(law, x=dataclasses.replace(x, kurt=3.0))
         assert abs(gaussian.grad_l1() - np.mean(blocks)) > band
+
+
+@pytest.mark.parametrize("uses", [7, 4096, 100_000])
+def test_a_two_point_input_over_many_uses_reads_its_exact_loss_hit_sum_in_constant_time(uses):
+    """Two classes: every use's atom is +-1/2, so on +-1 inputs the sum is half a Rademacher walk, E|S_n| exact by the
+    binomial law; the folded transform reads it to the closure's tolerance at any count, in well under a second (an
+    enumeration over hits and signs took 52 s at 4096 uses)."""
+    x = Stat(1.0, kurt=1.0, along=Along(0.0))
+    law = GradientLaw(1, dense_columns(1, uses, x), 1.0, Stat(1.0), uses, x=x, loss_hits=(2, None))
+    steps = np.arange(uses + 1)
+    exact = float(np.sum(np.exp(gammaln(uses + 1) - gammaln(steps + 1) - gammaln(uses - steps + 1) - uses * math.log(2))
+                         * np.abs(2 * steps - uses)))
+    start = time.perf_counter()
+    assert law.grad_l1() == pytest.approx(exact, rel=1e-8)
+    assert time.perf_counter() - start < 1.0
 
 
 @pytest.mark.parametrize("case", ["gated_residual", "gated_residual_loud", "gated_residual_loud_layer"])

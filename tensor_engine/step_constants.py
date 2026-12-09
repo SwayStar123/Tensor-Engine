@@ -61,7 +61,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
 from scipy import integrate
-from scipy.special import erf, gammaln
+from scipy.special import erf, gammaln, polygamma
 from scipy.stats import binom
 
 from . import constants, init_law, lost, measurable
@@ -113,10 +113,11 @@ LOST_DIRECTIONS_DROPPED = Stated(
     "share (the removed mean square they carried is `Lost.removed_ms`)")
 NORMALISED_COORDINATES = Stated(
     "normalised coordinates read as Gaussian",
-    "a rule reading entries as Gaussian (not `Primitive.reads_moments`, or a drawn step's inputs) reads a "
-    "normalisation's coordinates over n > 2 Gaussian degrees of freedom (`Stat.direction`: kurtosis 3n / (n + 2)), or "
-    "a fixed sum of them, as Gaussian of their RMS: an O(1/n) error, a constant factor over a fixed group (a tanh "
-    "after a norm over n = 4: the readout's SGD gain 0.85 of the executed step); refused at n <= 2")
+    "a rule reading entries as Gaussian (not `Primitive.reads_moments`, or a drawn step's inputs; products of "
+    "Gaussians are refused there) reads a normalisation's coordinates over n > 2 Gaussian degrees of freedom "
+    "(`Stat.direction`: kurtosis 3n / (n + 2)), or a fixed sum of them, as Gaussian of their RMS: an O(1/n) error, a "
+    "constant factor over a fixed group (a tanh after a norm over n = 4: the readout's SGD gain 0.85 of the executed "
+    "step); refused at n <= 2")
 LOST_CROSS_PATHS = Stated(
     "lost directions across paths",
     "gradient paths merged at a fan-out carry uncorrelated lost coefficients on keys they do not share: E[c_k c_l] = "
@@ -1043,6 +1044,12 @@ LOSS_HIT_UNIFORM = Stated(
     "3 - 2 f^2 for the coin's share f of the variance; exact at kurtosis 1, a two-point law).")
 
 
+def _log1p(w):
+    """log(1 + w) for complex ``w``, accurate near 0 (numpy's complex log1p is not)."""
+    with np.errstate(divide="ignore"):
+        return 0.5 * np.log1p(2 * w.real + np.abs(w) ** 2) + 1j * np.arctan2(w.imag, 1 + w.real)
+
+
 def _loss_hit_l1(law: GradientLaw, count: float) -> float:
     """Mean absolute gradient per entry in units of |k| rms(delta) rms(x), with uniform softmax probabilities."""
     classes, targets = law.loss_hits
@@ -1089,49 +1096,63 @@ def _loss_hit_l1(law: GradientLaw, count: float) -> float:
     fraction = uses - n
     # The effective count already carries the cross-use energy from target skew.
     energy = uses + n * (n - 1 + 2 * fraction) * mean ** 2 * skew
-    if coin:
-        return uses / math.sqrt(energy) * sum(weight * _coin_abs(count, p, atoms, mean, variance, coin)
-                                              for count, weight in ((n, 1 - fraction), (n + 1, fraction)) if weight)
 
-    def integrand(t):
-        energy = t * t * squares
-        log_atoms = -np.log1p(nu * energy) / nu if nu else -energy
+    def deficit(t):
+        """1 - Re phi_Y(sqrt(2) t), elementwise over an array ``t``."""
+        energy = np.multiply.outer(t * t, squares)
+        log_atoms = -np.log1p(nu * energy) / nu if nu else -(1 - coin) * energy
+        if coin:        # the fair coin's transform, cos (a t), beside its Gaussian part
+            log_atoms = log_atoms + _log1p(-2 * np.sin(np.sqrt(coin * energy / 2)) ** 2 + 0j)    # log cos, exact at 0
         if mean:
-            log_atoms = log_atoms + (math.sqrt(2) * mean * t * 1j) * atoms
-        hit_log, miss_log = log_atoms
-        # The binomial theorem sums the conditional transforms over the hit count.
-        with np.errstate(divide="ignore"):
-            log_draw = miss_log + np.log1p(p * np.expm1(hit_log - miss_log))
-        log_draw = np.where(p == 1, hit_log, log_draw)
-        deficit = -np.expm1(n * log_draw) if n else 0.0
+            log_atoms = log_atoms + 1j * math.sqrt(2) * mean * np.multiply.outer(t, atoms)
+        hit_log, miss_log = log_atoms[..., :1], log_atoms[..., 1:]
+        # The binomial theorem sums the conditional transforms over the hit count (a log-sum-exp, both may underflow).
+        top = np.maximum(hit_log.real, miss_log.real)
+        with np.errstate(invalid="ignore"):
+            log_draw = top + _log1p((1 - p) * np.expm1(miss_log - top) + p * np.expm1(hit_log - top))
+        gone = np.isneginf(top)         # a transform underflowed to 0
+        log_draw = np.where(gone, 0.0, log_draw)
+        out = np.where(gone, 1.0, -np.expm1(n * log_draw) if n else 0.0)
         # A fractional effective count mixes its neighbouring integers, preserving its mean energy.
-        deficit -= fraction * (1 - deficit) * np.expm1(log_draw)
-        return float(np.mean(deficit).real) / (t * t)
+        out -= fraction * (1 - out) * np.where(gone, -1.0, np.expm1(log_draw))
+        return np.mean(out, axis=-1).real
 
     # E|Y| = sqrt(2)/pi times the integral of (1 - Re phi_Y(sqrt(2) t)) / t^2.
     rtol = 1e-9
-    root, error, _, *failure = integrate.quad(integrand, 0, np.inf, epsabs=0.0, epsrel=rtol, full_output=True)
+    if not coin or not n:
+        integrand, upper, extra = (lambda t: float(deficit(np.array(t))) / (t * t)), np.inf, 0.0
+    else:
+        # a coin's transform does not decay: fold Int_0^inf over periods P of the miss atom's cosine, Sum_j g(t + j P),
+        # to J periods where the Gaussian part's damping (|phi| <= e^(-n (1 - coin) a^2 t^2)) bounds the rest, beyond
+        # which 1 - Re phi reads 1 (trigamma); a two-point input without a mean is periodic (J = 0, every period alike)
+        period = 2 * math.pi / math.sqrt(2 * coin * squares[1])
+        damping = n * (1 - coin) * squares[1]
+        periodic = coin == 1 and not mean
+        tail = 30.0     # e^-30: the folded remainder's relative size
+        if not periodic and not (damping > 0 and math.sqrt(tail / damping) / period * len(p) <= 2 ** 22):
+            raise FirstStepRefused("the loss-hit closure's coin transform decays too slowly to fold "
+                                   f"(coin share {coin:.6g}{', a mean' if mean else ''})")
+        folds = 0 if periodic else math.ceil(math.sqrt(tail / damping) / period)
+        shifts = np.arange(folds + 1) * period
+
+        def integrand(t):
+            if periodic:
+                return float(deficit(np.array([t]))[0]) * polygamma(1, t / period) / period ** 2
+            at = t + shifts
+            return float(np.sum(deficit(at) / at ** 2)) + polygamma(1, folds + 1 + t / period) / period ** 2
+        upper = period
+        extra = 0.0 if periodic else math.exp(-tail) / (folds * period)    # Int_0^P Sum_(j > J) |phi| / (t + j P)^2
+    # a fold's features sit at every scale below P (the hit atom's cosine, both dampings): octaves resolve them
+    edges = [0.0, np.inf] if upper == np.inf else [0.0, *np.geomspace(upper * 2.0 ** -60, upper, 61)]
+    root, error, failure = 0.0, extra, []
+    for lo, hi in zip(edges, edges[1:]):
+        # each piece to rtol relative, or to its share of rtol absolute (a piece far below the integral's size)
+        part, part_error, _, *failed = integrate.quad(integrand, lo, hi, epsabs=rtol / len(edges), epsrel=rtol,
+                                                      limit=400, full_output=True)
+        root, error, failure = root + part, error + part_error, failure + failed
     if failure or not (0.0 < root < math.inf and error <= rtol * root):
         raise FirstStepRefused("the two-point loss-hit quadrature did not meet its relative error tolerance")
     return sign_mean() * uses / math.sqrt(math.pi * energy) * root
-
-
-def _coin_abs(uses: int, p: np.ndarray, atoms: np.ndarray, mean: float, variance: float, coin: float) -> float:
-    """E|Y| for Y the sum over ``uses`` of an atom (hit with probability p, averaged over ``p``) times an input mean +
-    sqrt(coin variance) R + sqrt((1 - coin) variance) Z (R a fair coin, Z Gaussian): exact, over the hit count and the
-    coins' signs in hits and misses."""
-    hit, miss = atoms
-    amplitude, spread = math.sqrt(coin * variance), math.sqrt((1 - coin) * variance)
-    weights = binom.pmf(np.arange(uses + 1)[:, None], uses, np.asarray(p)[None, :]).mean(axis=1)
-    total = 0.0
-    for k in np.flatnonzero(weights > 1e-17):
-        up_hit, up_miss = np.arange(k + 1), np.arange(uses - k + 1)
-        signed = (hit * (2 * up_hit[:, None] - k) + miss * (2 * up_miss[None, :] - (uses - k))) * amplitude
-        folded = folded_mean(signed + mean * (k * hit + (uses - k) * miss),
-                             spread * math.sqrt(k * hit ** 2 + (uses - k) * miss ** 2))
-        joint = binom.pmf(up_hit, k, 0.5)[:, None] * binom.pmf(up_miss, uses - k, 0.5)[None, :]
-        total += weights[k] * float((joint * folded).sum())
-    return total
 
 
 def _independent_loss_uses(law: GradientLaw) -> bool:
@@ -1464,8 +1485,8 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = 
     a, b = _draw(law, rng)
     if law.context is not None and not (spectral and (a is None or a.shape[1] == 1)):
         law.context.state(DRAWN_STEP)
-        if law.x is not None and law.x.direction is not None:      # the draw's inputs are i.i.d. Gaussian
-            _read_as_gaussian("drawn first step", None, law.x.direction, "a gradient's input", law.context)
+        if law.x is not None:      # the draw's inputs are i.i.d. Gaussian
+            _read_as_gaussian("drawn first step", None, [law.x], "a gradient's input", law.context)
     return a, b
 
 
@@ -1877,6 +1898,8 @@ class StepConstants:
     # the parameter uses refused, each with why: a refused statistic their forward input or gradient reads (`Refusal`;
     # an op's refused backward refuses the gradient of every input it does not cut, `_backward`)
     refused: Mapping[tuple[str, int], FirstStepRefused] = field(default_factory=dict, kw_only=True)
+    # the parameter uses whose gradient is identically zero: no first step, gain 0
+    zero: frozenset[tuple[str, int]] = field(default_factory=frozenset, kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
     lost_drops: Mapping[str, frozenset[tuple[str, str]]] = field(default_factory=dict)
@@ -2091,7 +2114,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
                          lost_drops={reason: frozenset(sites) for reason, sites in sc.lost_drops.items()},
                          betas=tuple(betas), loss_rows=sc.loss_rows, loss_seed=sc.loss_seed, law=sc.law,
-                         refused=refusals)
+                         refused=refusals, zero=composed.zero)
 
 
 @dataclass(frozen=True)
@@ -2131,7 +2154,7 @@ class _Entry:
 class _Composition:
     """One composition of the first step through the graph: its context, input laws, forward statistics, backward mean
     squares (each per instance, a `Refusal` where refused), each parameter use's `_Entry` or refusal, the loss
-    gradient's mean square and the logits' count."""
+    gradient's mean square, the logits' count and the parameter uses of identically zero gradient."""
     sc: StepContext
     inputs: dict
     forward: dict[str, list[Stat | Refusal]]
@@ -2140,6 +2163,7 @@ class _Composition:
     loss_ms: float
     classes: int
     refused: dict[tuple[str, int], FirstStepRefused]
+    zero: frozenset[tuple[str, int]]
 
 
 def _p_sq(classes: int, loss_energy: float) -> float:
@@ -2386,6 +2410,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
     grams = sweep(iid_seed) if (seed.rho > 0 or seed.rho_across > 0) else totals
     entries: dict[tuple[str, int], _Entry] = {}
     refusals: dict[tuple[str, int], FirstStepRefused] = {}
+    zero: set[tuple[str, int]] = set()
     backward: dict[str, list[float | Refusal]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     for iid in range(len(instances) - 1, -1, -1):
@@ -2395,6 +2420,8 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
         refused = next((s for s in (grams[iid], g, stats[iid]) if isinstance(s, Refusal)), None)
         backward.setdefault(op.output.name, []).append(g if isinstance(g, Refusal) else g.rms ** 2)
         if not isinstance(g, Refusal) and g.rms == 0.0:
+            if op.param is not None:
+                zero.add((op.param.name, layer))
             continue
         if op.param is not None and (rule is None or rule.gradient is not None):
             key = (op.param.name, layer)
@@ -2435,7 +2462,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
             entries[key] = _Entry(op, law, transform, group["betas"], group["lr"] / base_lr,
                                   bool(group["sphere"]) and group["step"] == "normalized", jacobian, g.mixed, g.share,
                                   logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
-    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes, refusals)
+    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes, refusals, frozenset(zero))
 
 
 def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:
@@ -2444,8 +2471,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     from .primitives import of
     from .primitives.base import UnsupportedFirstStepError
     ctx = sc.ctx
-    if not of(op).reads_moments and (dof := fewest_dof(xs)) is not None:
-        _read_as_gaussian(op.kind, op, dof, "an input", sc)
+    if not of(op).reads_moments:
+        _read_as_gaussian(op.kind, op, xs, "an input", sc)
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     if op.param is not None and op.output.name in sc.coherent:
@@ -2490,15 +2517,22 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             row=rule.row, direction=direction,
                             value=None if rule.value is None else factor * rule.value,
                             fixed_samples=None if rule.fixed_samples is None else factor * rule.fixed_samples, **atoms))
-    if of(op).reads_moments and direction is not None and rule.abs_mean is None:     # `Stat.abs`: a Gaussian's
-        _read_as_gaussian(op.kind, op, direction, "its output, whose E|y| is a Gaussian's,", sc)
+    if of(op).reads_moments and rule.abs_mean is None:     # `Stat.abs`: a Gaussian's
+        _read_as_gaussian(op.kind, op, [stat], "its output, whose E|y| is a Gaussian's,", sc)
     return rule, stat
 
 
-def _read_as_gaussian(kind: str, op, dof: float, what: str, sc: StepContext) -> None:
-    """``what``, entries of a uniform direction over ``dof`` (`Stat.direction`), read as Gaussian by ``kind``'s rule (of
-    ``op``, if any): refused at dof <= 2, else stated (`NORMALISED_COORDINATES`)."""
+def _read_as_gaussian(kind: str, op, xs: Sequence[Stat], what: str, sc: StepContext) -> None:
+    """``what``, the entries of ``xs``, read as Gaussian by ``kind``'s rule (of ``op``, if any), by their law: each a
+    product of k > 1 Gaussians (`GaussianProduct`, kurtosis 3^k at any width) refused; coordinates of a uniform
+    direction over dof (`Stat.direction`) refused at dof <= 2, else stated (`NORMALISED_COORDINATES`)."""
     from .primitives.base import UnsupportedFirstStepError
+    if (factors := max(gaussian_factors(x) or 1 for x in xs)) > 1:
+        raise UnsupportedFirstStepError(kind, op, f"{what} with entries each a product of {factors} Gaussians "
+                                        f"(`GaussianProduct`: kurtosis 3^{factors} at any width), read as Gaussian: "
+                                        "a constant-factor error, its law not derived")
+    if (dof := fewest_dof(xs)) is None:
+        return
     if dof <= 2:
         raise UnsupportedFirstStepError(kind, op, f"{what} with entries that are coordinates of a uniform direction "
                                         f"over {dof:g} degrees of freedom (`Stat.direction`), read as Gaussian: its "
