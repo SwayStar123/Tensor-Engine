@@ -12,8 +12,8 @@ aborts the run without `lake`; ``TE_REQUIRE_LEAN=0`` skips it instead.
 
 Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the tests of each first parameter of a
 `BY_FIRST_PARAMETER` file) go out longest first (`tests/schedule.py`: `file_times.json`), each only while every worker's
-live RSS plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux default: MemTotal
-minus 1.5 GiB; required elsewhere).
+live RSS plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux default: MemTotal,
+or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere).
 `--record-times LOG` appends each report's unit, seconds and RSS readings to LOG as the run goes, so a killed run keeps
 them; at the end of a run of whole files it rewrites the rows of each unit that ran without a failure (`--record-only`
 limits that to one table).
@@ -88,7 +88,7 @@ def pytest_addoption(parser):
                      help="with --record-times, rewrite only this table")
     parser.addoption("--memory-budget", type=float, metavar="GiB",
                      help="loadfile test-worker memory budget in GiB "
-                          "(Linux default: MemTotal minus 1.5 GiB; required elsewhere)")
+                          "(Linux default: MemTotal or the cgroup cap, minus 1.5 GiB; required elsewhere)")
 
 
 def pytest_configure(config):
@@ -153,9 +153,26 @@ def reset_peak():
     return True
 
 
+CGROUP_LIMITS = {"memory": ("/sys/fs/cgroup/memory", "memory.limit_in_bytes"), "": ("/sys/fs/cgroup", "memory.max")}
+
+
 def proc_gib(path, field):
     with open(path) as lines:
         return next(int(line.split()[1]) / 2**20 for line in lines if line.startswith(field))
+
+
+def memory_gib() -> float:
+    """MemTotal, or less when this process's memory cgroup or one above it is capped (v1 or v2)."""
+    limits = [proc_gib("/proc/meminfo", "MemTotal:")]
+    for line in Path("/proc/self/cgroup").read_text().splitlines():
+        _, controllers, path = line.split(":", 2)
+        root, name = CGROUP_LIMITS.get(controllers, (None, None))
+        for group in (Path(path), *Path(path).parents) if root else ():
+            found = Path(root, group.relative_to("/"), name)
+            value = found.read_text().strip() if found.exists() else "max"
+            if value != "max":
+                limits.append(int(value) / 2**30)
+    return min(limits)
 
 
 def pytest_unconfigure(config):
@@ -185,12 +202,12 @@ def pytest_configure_node(node):
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_xdist_make_scheduler(config, log):
-    """`schedule.Budgeted` under `--dist loadfile` (default budget: MemTotal less `schedule.MARGIN_GIB`)."""
+    """`schedule.Budgeted` under `--dist loadfile` (default budget: `memory_gib` less `schedule.MARGIN_GIB`)."""
     if config.getvalue("dist") != "loadfile":
         return None
     budget = config.getvalue("memory_budget")
     if budget is None:
-        budget = proc_gib("/proc/meminfo", "MemTotal:") - schedule.MARGIN_GIB
+        budget = memory_gib() - schedule.MARGIN_GIB
     scheduler = schedule.Budgeted(config, log, budget=budget, times=schedule.read(schedule.FILE_TIMES),
                                   memory=schedule.read(schedule.FILE_MEMORY))
     config.pluginmanager.register(scheduler, "budgeted scheduler")
