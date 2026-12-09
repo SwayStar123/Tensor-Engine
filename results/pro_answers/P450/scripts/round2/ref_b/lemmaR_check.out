@@ -1,0 +1,12 @@
+A n=3 f0 exec mean -0.0002 sd 0.3398 | rows mean 0.0014 sd 0.3386 KS p=0.061 | noproj KS p=0.54 | zdot=1 KS p=0.31
+A n=3 f1 exec mean 0.5460 sd 0.3179 | rows mean 0.5455 sd 0.3172 KS p=0.875 | noproj KS p=1.6e-73 | zdot=1 KS p=0
+A n=6 f0 exec mean 0.0001 sd 0.2478 | rows mean -0.0009 sd 0.2475 KS p=0.235 | noproj KS p=0.59 | zdot=1 KS p=0.48
+A n=6 f1 exec mean 0.5884 sd 0.2366 | rows mean 0.5881 sd 0.2371 KS p=0.530 | noproj KS p=4.3e-34 | zdot=1 KS p=3.3e-186
+A n=30 f0 exec mean -0.0010 sd 0.1140 | rows mean -0.0001 sd 0.1139 KS p=0.009 | noproj KS p=0.3 | zdot=1 KS p=0.03
+A n=30 f1 exec mean 0.6229 sd 0.1094 | rows mean 0.6231 sd 0.1098 KS p=0.761 | noproj KS p=1.2e-06 | zdot=1 KS p=3.2e-19
+  n=30, 20000 reps: noproj KS p on f1 = 0.00676
+  n=30, 20000 reps: zdot1 KS p on f1 = 3.14e-05
+B n=3 f0 exec mean 0.0001 sd 0.2733 | rows mean -0.0005 sd 0.2738 KS p=0.459
+B n=3 f1 exec mean 0.4103 sd 0.2697 | rows mean 0.4112 sd 0.2700 KS p=0.572
+B n=6 f0 exec mean -0.0000 sd 0.1967 | rows mean 0.0001 sd 0.1964 KS p=0.505
+B n=6 f1 exec mean 0.4295 sd 0.1993 | rows mean 0.4295 sd 0.1990 KS p=0.991

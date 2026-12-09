@@ -1,0 +1,5 @@
+r= 2: cos = 0.50476 at 1 x sigma=0.999992, 1 x sigma=0.004090
+r= 3: cos = 0.38437 at 1 x sigma=0.999983, 2 x sigma=0.004075
+r= 4: cos = 0.32386 at 1 x sigma=0.999975, 3 x sigma=0.004062
+r= 8: cos = 0.22435 at 1 x sigma=0.999944, 7 x sigma=0.004001
+r=16: cos = 0.16323 at 1 x sigma=0.999887, 15 x sigma=0.003886

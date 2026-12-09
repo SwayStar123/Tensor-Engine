@@ -1,0 +1,16 @@
+base t^2=log n
+  n=1e3    t= 2.628 n*s^2=    0.776 laplace mu6 ratio=0.110 CE2 c/kappa s^(b-1)=0.9819 c^4mu4=     1.66 c^6mu6=      146 | CE1 c^4mu4=     13.7 c^6mu6= 3.48e+03
+  n=1e7    t= 4.015 n*s^2=     28.9 laplace mu6 ratio=0.294 CE2 c/kappa s^(b-1)=0.9972 c^4mu4=      6.7 c^6mu6= 1.59e+04 | CE1 c^4mu4=      133 c^6mu6=  1.4e+06
+  n=1e20   t= 6.786 n*s^2= 2.27e+07 laplace mu6 ratio=0.594 CE2 c/kappa s^(b-1)=1.0000 c^4mu4=      697 c^6mu6= 4.25e+10 | CE1 c^4mu4= 2.08e+05 c^6mu6=  2.2e+14
+  n=1e50   t=10.730 n*s^2= 6.14e+21 laplace mu6 ratio=0.797 CE2 c/kappa s^(b-1)=1.0000 c^4mu4= 4.74e+07 c^6mu6= 3.14e+25 | CE1 c^4mu4= 5.57e+12 c^6mu6= 1.27e+33
+  n=1e100  t=15.174 n*s^2= 2.23e+46 laplace mu6 ratio=0.889 CE2 c/kappa s^(b-1)=1.0000 c^4mu4= 7.42e+15 c^6mu6= 2.36e+50 | CE1 c^4mu4= 1.52e+25 c^6mu6= 2.18e+64
+  n=1e200  t=21.460 n*s^2= 7.97e+95 laplace mu6 ratio=0.942 CE2 c/kappa s^(b-1)=1.0000 c^4mu4= 2.47e+32 c^6mu6=1.73e+100 | CE1 c^4mu4= 1.29e+50 c^6mu6=6.51e+126
+(vi) t^2=log n/2
+  n=1e3    t= 1.858 n*s^2=     8.68 laplace mu6 ratio=0.036 CE2 c/kappa s^(b-1)=0.9604 c^4mu4=    0.948 c^6mu6=     21.3 | CE1 c^4mu4=     5.74 c^6mu6=      317
+(vi) t^2=log n/2
+  n=1e3    t= 1.858 n*s^2=     8.68 laplace mu6 ratio=0.036 CE2 c/kappa s^(b-1)=0.9604 c^4mu4=    0.948 c^6mu6=     21.3 | CE1 c^4mu4=     5.74 c^6mu6=      317
+  n=1e7    t= 2.839 n*s^2= 3.69e+03 laplace mu6 ratio=0.136 CE2 c/kappa s^(b-1)=0.9858 c^4mu4=     1.98 c^6mu6=      267 | CE1 c^4mu4=     18.3 c^6mu6=  7.5e+03
+  n=1e20   t= 4.799 n*s^2= 5.78e+12 laplace mu6 ratio=0.394 CE2 c/kappa s^(b-1)=0.9992 c^4mu4=     19.2 c^6mu6= 4.89e+05 | CE1 c^4mu4=      722 c^6mu6= 1.13e+08
+  n=1e50   t= 7.587 n*s^2= 5.24e+34 laplace mu6 ratio=0.651 CE2 c/kappa s^(b-1)=1.0000 c^4mu4= 4.35e+03 c^6mu6= 1.26e+13 | CE1 c^4mu4= 3.57e+06 c^6mu6= 2.98e+17
+  n=1e100  t=10.730 n*s^2= 6.14e+71 laplace mu6 ratio=0.797 CE2 c/kappa s^(b-1)=1.0000 c^4mu4= 4.74e+07 c^6mu6= 3.14e+25 | CE1 c^4mu4= 5.57e+12 c^6mu6= 1.27e+33
+  n=1e200  t=15.174 n*s^2=2.23e+146 laplace mu6 ratio=0.889 CE2 c/kappa s^(b-1)=1.0000 c^4mu4= 7.42e+15 c^6mu6= 2.36e+50 | CE1 c^4mu4= 1.52e+25 c^6mu6= 2.18e+64

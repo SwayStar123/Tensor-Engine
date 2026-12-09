@@ -1,0 +1,5 @@
+n=  1000 seeds=40: theta mean 0.9299 sd 0.1611 | f3 mean 1.4252 sd 0.0904 | sqrt(n) rms g2 1.511
+n=  2000 seeds=40: theta mean 0.9267 sd 0.1192 | f3 mean 1.4196 sd 0.0616 | sqrt(n) rms g2 1.497
+n=  4000 seeds=40: theta mean 0.9695 sd 0.1550 | f3 mean 1.4218 sd 0.0509 | sqrt(n) rms g2 1.337
+n=  8000 seeds=24: theta mean 0.9872 sd 0.1568 | f3 mean 1.4209 sd 0.0360 | sqrt(n) rms g2 1.546
+n= 16000 seeds=12: theta mean 0.9479 sd 0.0549 | f3 mean 1.4239 sd 0.0203 | sqrt(n) rms g2 1.730

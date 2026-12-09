@@ -1,0 +1,9 @@
+K=1: min p_K(x)/x on (0,1] = 0.701, max = 3.4445, ratio = 0.203513
+K=5: min p_K(x)/x on (0,1] = 0.696436, max = 484.876, ratio = 0.00143632
+r=2 grid: min cos = 0.50476 at theta = 0.00409
+r=3: two-level grid min = 0.38437, after 300 L-BFGS restarts = 0.38437
+r=4: two-level grid min = 0.32386, after 300 L-BFGS restarts = 0.32386
+r=8: two-level grid min = 0.22435, after 300 L-BFGS restarts = 0.22435
+Terminated
+
+[exited with code 143]

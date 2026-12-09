@@ -1,0 +1,1 @@
+n=20000 reps=50000 Var sqrt n f1 = 0.3720 (se 0.0024)  Var f0 0.3953  mean sqrt n (f1-0.62000) -0.0075

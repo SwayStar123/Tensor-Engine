@@ -1,0 +1,4 @@
+f1 = 0.39046 (MC 0.38942), chi1 = -0.60954
+min Var H on grid = 1.3339 (claim >= 4/3 = 1.3333, inf at rho -> -inf)
+limit Theta(H): mean 0.9530, exact sd 0.1512 (first arcsin term alone: sd 0.0611)
+MC over H (4000 draws): mean 0.9544 sd 0.1531, quantiles 5/25/50/75/95% [0.8455 0.9105 0.9489 0.995  1.0874]; eigenvalues of C: top [7381.411 1092.486  137.449   96.914   55.058   42.493], #>1e-3: 1164
