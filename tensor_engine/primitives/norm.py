@@ -733,10 +733,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         norm = op.output.name, sc.layer
         # the entries' law (`GaussianProduct`) over a group's distinct entries (copies along fixed rows read once)
         factors = gaussian_factors(x)
-        distinct, row_kurt, row_abs = ((n, 1.0, 1.0) if x.row == GAUSSIAN_ROWS else
-                                       _distinct_entries(x, n, self._lost_groups(ctx, axes, dims)
-                                                         if growing and lost.supported(rows) else None, rows, factors)
-                                       or (None, 1.0, 1.0))
+        groups = self._lost_groups(ctx, axes, dims) if growing and lost.supported(rows) else None
+        unread = None if x.row == GAUSSIAN_ROWS else _not_copies(x, groups, rows)
+        distinct, row_kurt, row_abs = ((n, 1.0, 1.0) if x.row == GAUSSIAN_ROWS else (None, 1.0, 1.0) if unread
+                                       else _distinct_entries(x, n, groups, rows))
         gaussian = factors == 1 and distinct is not None and (kind != "layer" or distinct == n)
         # a product of Gaussians (rms or l2, a negligible floor: t fixed, `FIXED_EPS`) reads m's exact law by Laplace
         product = (factors is not None and factors > 1 and kind != "layer" and distinct is not None
@@ -798,7 +798,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # m's law: chi^2_dof over Gaussian rows (E 1/m = dof/(dof-2) / E m, the claim's Jensen gap), m itself over a
         # fixed statistic, else m at its mean (stated)
         if not (gaussian or fixed or product):
-            self._concentrates(op, x, dims, floor, ms, n if distinct is None else distinct, kind, clamp)
+            self._concentrates(op, x, dims, floor, ms, n if distinct is None else distinct, kind, clamp, unread)
 
         def expected(f):
             if product:     # u = 1 at the negligible floor
@@ -960,9 +960,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                         along=output_along, rms=abs(gain) * hat_rms, energy_scale=energy_scale,
                         energy_norm_negligible=negligible, direction=direction)
 
-    def _concentrates(self, op, x, dims, floor, ms, n, kind, clamp):
+    def _concentrates(self, op, x, dims, floor, ms, n, kind, clamp, unread=None):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
-        atom below E m - floor, a fixed-size group) or where a clamp's kink at ``floor`` is within its reach."""
+        atom below E m - floor, a fixed-size group) or where a clamp's kink at ``floor`` is within its reach;
+        ``unread``: why its rows were not read as copies (`_not_copies`), if they were not."""
         name = op.output.name
         if x.gated:
             raise GatedStatistic(self.kind, op, f"{name}: its rows' mean square carries per-use factors (`Stat.gated`) "
@@ -992,7 +993,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                                             "at-mean reading's relative error, beyond its Jensen gap")
         if not any(d.size.powers for d in dims):
             raise UnsupportedFirstStepError(self.kind, op, f"{name}: its statistic over a fixed-size group of rows "
-                                            "whose law is not derived: a Theta(1) Jensen gap at every width")
+                                            "whose law is not derived" + (f" ({unread})" if unread else "")
+                                            + ": a Theta(1) Jensen gap at every width")
 
     @staticmethod
     def _lost_groups(ctx, axes, reduced):
@@ -1145,16 +1147,12 @@ def _output_moments(ms, dof, floor, clamp) -> _Moments:
                     moment(lambda m: math.sqrt(t(m))) if ms > 0 else 0.0)
 
 
-def _distinct_entries(x, n: int, groups, rows: int, factors: int | None) -> tuple[float, float, float] | None:
-    """The distinct entries of each of ``x``'s statistics over ``n`` entries: fixed rows that are scaled copies
-    (`_not_copies`) read once, m then a mean over them; None where they are not. With the rows' scales' E s^4 /
-    (E s^2)^2 and E|s| / (E s^2)^1/2, which multiply the normalised entries' kurtosis and mean absolute value."""
-    if x.along is None or x.along.mean != 0:
-        return None
+def _distinct_entries(x, n: int, groups, rows: int) -> tuple[float, float, float]:
+    """The distinct entries of each of ``x``'s statistics over ``n`` entries, its fixed rows scaled copies
+    (`_not_copies` passed): read once, m then a mean over them. With the rows' scales' E s^4 / (E s^2)^2 and E|s| /
+    (E s^2)^1/2, which multiply the normalised entries' kurtosis and mean absolute value."""
     if x.along.cov is None:
         return float(n), 1.0, 1.0
-    if _not_copies(x, groups, rows, factors) is not None:
-        return None
     second, copies = _copy_correlations(x, rows)
     members = np.flatnonzero(groups[:, 0])
     power, scale = np.diag(second), np.sqrt(np.diag(second))
@@ -1178,12 +1176,17 @@ def _copy_classes(copies: np.ndarray, second: np.ndarray, members) -> dict:
     return classes
 
 
-def _not_copies(x, groups, rows: int, factors: int | None) -> str | None:
-    """Why ``x``'s fixed rows (correlated, `Stat.along`; ``groups``: `Norm._lost_groups`) are not scaled copies whose
-    statistic is a mean over its distinct entries: ungrouped rows, a zero row, a correlation other than 0 or +-1,
-    uncorrelated rows in one statistic of entries products of ``factors`` > 1 Gaussians (zero correlation is not
-    independence: a b and a c share a), classes of copies of unequal total mean square, or unequal numbers of distinct
-    entries per group."""
+def _not_copies(x, groups, rows: int) -> str | None:
+    """Why the entries of ``x`` (not `GAUSSIAN_ROWS`) along its fixed rows (`Stat.along`; ``groups``:
+    `Norm._lost_groups`) are not independent rows or scaled copies of them, read once by its statistic: rows of
+    underived correlation or a mean, ungrouped, a zero row, a correlation other than 0 or +-1, uncorrelated rows in one
+    statistic that are not Gaussian (`GaussianProduct` of one factor; zero correlation is no independence: a b and a c
+    share a), classes of copies of unequal total mean square, or unequal numbers of distinct entries per group."""
+    from ..step_constants import gaussian_factors
+    if x.along is None or x.along.mean != 0:
+        return "rows of underived correlation or with a mean"
+    if x.along.cov is None:
+        return None
     if groups is None:
         return "the statistic's fixed rows are not grouped"
     if not np.all(np.diag(x.along.second(rows)) > 0):
@@ -1193,8 +1196,8 @@ def _not_copies(x, groups, rows: int, factors: int | None) -> str | None:
         return "a fixed-row correlation other than 0 or +-1"
     shares = set()
     for members in (np.flatnonzero(column) for column in groups.T):
-        if factors != 1 and not np.all(copies[np.ix_(members, members)] > 0.5):
-            return "uncorrelated rows of products of Gaussians in one statistic, which may share a factor"
+        if gaussian_factors(x) != 1 and not np.all(copies[np.ix_(members, members)] > 0.5):
+            return "uncorrelated rows of non-Gaussian entries in one statistic, which may share a factor"
         weights = np.array(list(_copy_classes(copies, second, members).values()))
         if not np.allclose(weights, weights[0], rtol=1e-12, atol=0):
             return "classes of copies of unequal total mean square"

@@ -2,7 +2,6 @@
 import dataclasses
 import importlib
 import math
-import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -749,19 +748,34 @@ def test_loss_hits_on_a_lighter_tailed_input_read_a_coin_plus_gaussian_matched_t
         assert abs(gaussian.grad_l1() - np.mean(blocks)) > band
 
 
-@pytest.mark.parametrize("uses", [7, 4096, 100_000])
-def test_a_two_point_input_over_many_uses_reads_its_exact_loss_hit_sum_in_constant_time(uses):
-    """Two classes: every use's atom is +-1/2, so on +-1 inputs the sum is half a Rademacher walk, E|S_n| exact by the
-    binomial law; the folded transform reads it to the closure's tolerance at any count, in well under a second (an
-    enumeration over hits and signs took 52 s at 4096 uses)."""
+def _two_point_l1(uses, monkeypatch) -> tuple[float, int]:
+    """E|S| of the loss-hit closure on +-1 inputs over ``uses`` uses of two classes, and its integrand evaluations."""
+    calls, quad = [0], step_constants_module.integrate.quad
+
+    def counted(f, *args, **kwargs):
+        def g(t):
+            calls[0] += 1
+            return f(t)
+        return quad(g, *args, **kwargs)
     x = Stat(1.0, kurt=1.0, along=Along(0.0))
     law = GradientLaw(1, dense_columns(1, uses, x), 1.0, Stat(1.0), uses, x=x, loss_hits=(2, None))
+    with monkeypatch.context() as patch:
+        patch.setattr(step_constants_module.integrate, "quad", counted)
+        return law.grad_l1(), calls[0]
+
+
+@pytest.mark.parametrize("uses", [7, 4096, 100_000])
+def test_a_two_point_input_over_many_uses_reads_its_exact_loss_hit_sum_in_constant_time(uses, monkeypatch):
+    """Two classes: every use's atom is +-1/2, so on +-1 inputs the sum is half a Rademacher walk, E|S_n| exact by the
+    binomial law; the folded transform reads it to the closure's tolerance with as many integrand evaluations (each
+    O(1) in the count) as at 7 uses, give or take quad's adaptivity (an enumeration over hits and signs took 52 s at
+    4096 uses)."""
     steps = np.arange(uses + 1)
     exact = float(np.sum(np.exp(gammaln(uses + 1) - gammaln(steps + 1) - gammaln(uses - steps + 1) - uses * math.log(2))
                          * np.abs(2 * steps - uses)))
-    start = time.perf_counter()
-    assert law.grad_l1() == pytest.approx(exact, rel=1e-8)
-    assert time.perf_counter() - start < 1.0
+    l1, calls = _two_point_l1(uses, monkeypatch)
+    assert l1 == pytest.approx(exact, rel=1e-8)
+    assert calls <= 2 * _two_point_l1(7, monkeypatch)[1]
 
 
 @pytest.mark.parametrize("case", ["gated_residual", "gated_residual_loud", "gated_residual_loud_layer"])

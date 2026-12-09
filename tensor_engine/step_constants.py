@@ -2443,7 +2443,8 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
             entries[key] = _Entry(op, law, transform, group["betas"], group["lr"] / base_lr,
                                   bool(group["sphere"]) and group["step"] == "normalized", jacobian, g.mixed, g.share,
                                   logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
-    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes, refusals, frozenset(zero))
+    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes, refusals,
+                        frozenset(zero - entries.keys() - refusals.keys()))     # a shared weight's live use steps it
 
 
 def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:

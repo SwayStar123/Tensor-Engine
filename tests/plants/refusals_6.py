@@ -761,7 +761,7 @@ def _refused_logits():
 
 def _read_as_gaussian(dof, factors=1):
     sc = StepContext(context(), 2, 4, frozenset())
-    x = Stat(1.0, direction=dof, row=sc_module.GaussianProduct(factors))
+    x = Stat(1.0, direction=dof, row=None if factors == 1 else sc_module.GaussianProduct(factors))
     return sc_module._read_as_gaussian("act", None, [x], "an input", sc)
 
 

@@ -23,6 +23,7 @@ from dataclasses import replace
 import numpy as np
 from scipy.integrate import quad
 
+from ..checks import Fired
 from ..objectives import CROSS_ENTROPY
 from .. import lineage, lost, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, identical_axes, nonnegative, of_second
@@ -76,18 +77,13 @@ def _streamed(op, xs) -> bool:
             and w is not None and w.mean is not None and x is not None and x.mean is not None)
 
 
-def _not_copies(w, x, source_axes, w2: np.ndarray, ctx) -> str | None:
-    """Why a mix's targets are not one value times constants c_t = sum_o w_ot whose spread over the targets is known:
-    sources that are not copies of one value, weights that vary per use, or c_t neither equal at every draw (E (c_t -
-    c_s)^2 = 0 by the weights' second moments ``w2``) nor realised (`fixed_values`)."""
+def _not_copies(w, x, source_axes, w2: np.ndarray, ctx) -> Fired:
+    """Whether a mix's targets are not one value times constants c_t = sum_o w_ot whose spread over the targets is
+    known: sources that are not copies of one value, weights that vary per use, or c_t neither equal at every draw
+    (E (c_t - c_s)^2 = 0 by the weights' second moments ``w2``) nor realised (`fixed_values`)."""
     from ..step_constants import fixed_values, varies
-    if identical_axes(x.along, source_axes, ctx) != frozenset(range(len(source_axes))):
-        return "the sources are not copies of one value"
-    if varies(w) or w.gated:
-        return "the weights vary per use"
-    if not (_equal_sums(w2) or fixed_values(w, w2.shape[0] * w2.shape[1]) is not None):
-        return "the weights' sums over the sources are neither equal nor realised"
-    return None
+    return bool(identical_axes(x.along, source_axes, ctx) != frozenset(range(len(source_axes))) or varies(w)
+                or w.gated or not (_equal_sums(w2) or fixed_values(w, w2.shape[0] * w2.shape[1]) is not None))
 
 
 def _equal_sums(w2: np.ndarray) -> bool:
@@ -129,7 +125,7 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
     # copies of one value read by weights fixed across uses: target t is that value times c_t = sum_o w_ot, its entry
     # law pooled over the targets (kurtosis times E c^4 / E^2 c^2, E|.| times E|c| / E^1/2 c^2); entries a product of
     # Gaussians stay one (`GaussianProduct`), copies along the targets then read through `along`
-    copies = _not_copies(w, x, source_axes, w2, sc.ctx) is None and x.rms > 0
+    copies = not _not_copies(w, x, source_axes, w2, sc.ctx) and x.rms > 0
     spread = (1.0, 1.0)
     if copies and not _equal_sums(w2):
         c = fixed_values(w, over * targets).reshape(over, targets).sum(axis=0)

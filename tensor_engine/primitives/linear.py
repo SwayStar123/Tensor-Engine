@@ -12,6 +12,7 @@ from .. import certified, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
                            POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING, UNDRAWN_INIT_READING,
                            VANISHING_Z_DOT)
+from ..checks import Fired
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -167,15 +168,12 @@ def fan_dims(op) -> tuple[tuple, tuple]:
     return summed_side(op), op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
 
 
-def _not_rotated(op, init_law, x, rows: int, fan_in: int) -> str | None:
-    """Why ``op``'s outputs are not coordinates of its input's uniform direction rotated: a weight that is not ``rows``
-    <= ``fan_in`` orthonormal rows, or an input that is not a nonzero direction uniform over the whole fan-in."""
+def _not_rotated(op, init_law, x, rows: int, fan_in: int) -> Fired:
+    """Whether ``op``'s outputs are not coordinates of its input's uniform direction rotated: a weight that is not
+    ``rows`` <= ``fan_in`` orthonormal rows, or an input that is not a nonzero direction uniform over the fan-in."""
     from ..init_law import InitLaw
-    if init_law != InitLaw.ORTHOGONAL or rows > fan_in:
-        return "the weight's rows are not orthonormal"
-    if not (x.direction == fan_in and x.row == frozenset(summed_side(op)) and x.rms > 0):
-        return "the input is not a nonzero direction uniform over the whole fan-in"
-    return None
+    return (init_law != InitLaw.ORTHOGONAL or rows > fan_in
+            or not (x.direction == fan_in and x.row == frozenset(summed_side(op)) and x.rms > 0))
 
 
 def summed_side(op) -> tuple:
@@ -840,7 +838,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         # cleared); orthonormal rows (orthogonal, at most fan-in of them) reading a direction uniform over the whole
         # fan-in give each output that direction's coordinate law, rescaled; otherwise a fixed fan-in's output law is
         # not derived: kept marked, read as Gaussian (`_rule` states it)
-        rotated = _not_rotated(op, ctx.init_law, x, rows, fan_in) is None
+        rotated = not _not_rotated(op, ctx.init_law, x, rows, fan_in)
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
                         structured=True, along=along,
