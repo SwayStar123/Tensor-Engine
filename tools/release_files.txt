@@ -3136,6 +3136,7 @@ formal/TensorEngine/Proofs/VardimRate/Engine.lean
 formal/TensorEngine/Proofs/VardimRate/Forward.lean
 formal/TensorEngine/Proofs/VardimRate/ForwardFeedback.lean
 formal/TensorEngine/Proofs/VardimRate/GaussianRow.lean
+formal/TensorEngine/Proofs/VardimRate/GaussianStepWitness.lean
 formal/TensorEngine/Proofs/VardimRate/Initial.lean
 formal/TensorEngine/Proofs/VardimRate/RateSummability.lean
 formal/TensorEngine/Proofs/VardimRate/Resampling.lean

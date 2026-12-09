@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
 import TensorEngine.Proofs.VardimRate.BorelInitial
 import TensorEngine.Proofs.VardimRate.ForwardFeedback
+import TensorEngine.Proofs.VardimRate.GaussianStepWitness
 import TensorEngine.Proofs.VardimRate.SharedRate
 import TensorEngine.Proofs.VardimRate.SharedStepWitness
 
@@ -278,6 +279,9 @@ theorem vardim_borel_gaussian_as_of_summable_identity_holds : vardim_borel_gauss
     fun I S φ _ _ _ hf hφm hφ c ψ hψm hψ n hn s hs _ _ μ q hq hlaw =>
     ProgramsAS.ae_tendsto_of_summable (X := fun m => I.inputAverage S φ (n m) c ψ) (fun ε hε =>
       (((h.2 I S φ hf hφm hφ).2.2.2.2 c ψ hψm hψ).2 ε hε s).tsum_ne_top n hn hs) μ q hq hlaw⟩
+
+theorem vardim_borel_gaussian_witness_identity_holds : vardim_borel_gaussian_witness_identity :=
+  VardimRate.gaussian_step_witness
 
 theorem vardim_borel_step_witness_identity_holds : vardim_borel_step_witness_identity :=
   have hP := VardimRate.stepGate_program (S := VardimRate.stepSpec) (fun _ => rfl) rfl

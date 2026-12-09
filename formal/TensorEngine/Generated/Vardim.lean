@@ -926,6 +926,22 @@ def vardim_borel_step_witness_identity : Prop :=
       ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)
         (VardimReal.execute VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) (W m ω) 2) false (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0)) atTop (𝓝 (1 - Ops.normCdf (Real.sqrt 2)))
 
+/-- Two input coordinates of two classes (class true holds coordinate 0, class false coordinate 1), mean (1, 2) and the singular loading [[1, 1], [1, 1]], so each class reads only its own coordinate through the class masks. One matrix maps the class-true input row through the step 1{u₀ > 1} (Borel, bounded, not continuous) to a class-false G-var g = ξ₂/√2. The class-false average of u₀ + u₁ + 1{g > 1} (not continuous) is within ε of E ψ(Z^false) = 0 + 2 + (1 − Φ(√2)) except with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges almost surely to it under every coupling of input rows and matrix draws at widths (m + 1, (m + 1)²). The centre is evaluated from `limitRow`; the masked class-true coordinate contributes 0, so decode and masking are live there.
+    Used by: Non-vacuity witness for vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable; no rule consumes it.. -/
+def vardim_borel_gaussian_witness_identity : Prop :=
+  VardimRate.gaussStepInputs.mean ≠ 0 ∧ VardimRate.gaussStepInputs.loading.det = 0 ∧ VardimRate.gaussStepInputs.cls 0 ≠ VardimRate.gaussStepInputs.cls 1 ∧ VardimRate.gaussStepSpec.Forward 1 ∧
+    (∀ k < 1, Measurable fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u) ∧
+    (∀ k < 1, Programs.Measurable.PolyBounded fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u) ∧
+    Measurable VardimRate.gaussStepTest ∧ Programs.Measurable.PolyBounded VardimRate.gaussStepTest ∧ ¬ Continuous (VardimRate.gaussStepGate 0) ∧ ¬ Continuous VardimRate.gaussStepTest ∧
+    ∫ ξ, VardimRate.gaussStepTest (VardimRate.gaussStepInputs.limitRow VardimRate.gaussStepSpec VardimRate.gaussStepGate 1 false ξ) ∂Programs.stdPi (VardimRate.gaussStepInputs.d + 1) = (3 - Ops.normCdf (Real.sqrt 2)) ∧
+    (∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec n
+      {q | ε ≤ |VardimRate.gaussStepInputs.inputAverage VardimRate.gaussStepSpec VardimRate.gaussStepGate n false VardimRate.gaussStepTest q - (3 - Ops.normCdf (Real.sqrt 2))|}) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+      (q : ∀ m, Ω → VardimRate.gaussStepInputs.Rows ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) × (VardimReal.WIdx VardimRate.gaussStepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) → ℝ)),
+      (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)) →
+      ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.gaussStepInputs.inputAverage VardimRate.gaussStepSpec VardimRate.gaussStepGate ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) false VardimRate.gaussStepTest (q m ω))
+        atTop (𝓝 (3 - Ops.normCdf (Real.sqrt 2)))
+
 /-- vardim_borel_step_witness's program under P72's shared-innovation coupling (Prop 20): the gate 1{g⁰ > 0} and the test 1{g¹ > 1} are not continuous, but the reference rows read g⁰ = ξ₀ and g¹ = ξ₁/√2, so each is continuous at almost every point of its limit law. Off one null set of the shared innovations the class average of 1{g¹ > 1} converges to 1 − Φ(√2) uniformly over the whole width lattice. The identity certifies vardim_shared_innovations_as's hypotheses (moment-free, Borel, forward, class 𝒞 gates and test).
     Used by: Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it.. -/
 def vardim_shared_step_witness_identity : Prop :=

@@ -1713,6 +1713,42 @@ VARDIM_BOREL_STEP_WITNESS = Claim(
 """,
 )
 
+_GI = "VardimRate.gaussStepInputs"
+_GS = "VardimRate.gaussStepSpec"
+_GG = "VardimRate.gaussStepGate"
+_GT = "VardimRate.gaussStepTest"
+_GLIMIT = "(3 - Ops.normCdf (Real.sqrt 2))"
+
+VARDIM_BOREL_GAUSSIAN_WITNESS = Claim(
+    name="vardim_borel_gaussian_witness",
+    used_by=("Non-vacuity witness for vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable; "
+             "no rule consumes it."),
+    statement=(
+        "Two input coordinates of two classes (class true holds coordinate 0, class false coordinate 1), mean (1, 2) "
+        "and the singular loading [[1, 1], [1, 1]], so each class reads only its own coordinate through the class "
+        "masks. One matrix maps the class-true input row through the step 1{u₀ > 1} (Borel, bounded, not "
+        "continuous) to a class-false G-var g = ξ₂/√2. The class-false average of u₀ + u₁ + 1{g > 1} (not "
+        "continuous) is within ε of E ψ(Z^false) = 0 + 2 + (1 − Φ(√2)) except with probability ≤ K (min n)⁻ˢ for "
+        "every s at every positive profile, and converges almost surely to it under every coupling of input rows "
+        "and matrix draws at widths (m + 1, (m + 1)²). The centre is evaluated from `limitRow`; the masked class-true "
+        "coordinate contributes 0, so decode and masking are live there."),
+    terms=(),
+    lean_identity=f"""
+{_GI}.mean ≠ 0 ∧ {_GI}.loading.det = 0 ∧ {_GI}.cls 0 ≠ {_GI}.cls 1 ∧ {_GS}.Forward 1 ∧
+  (∀ k < 1, Measurable fun u => {_GS}.σ k * {_GG} k u) ∧
+  (∀ k < 1, Programs.Measurable.PolyBounded fun u => {_GS}.σ k * {_GG} k u) ∧
+  Measurable {_GT} ∧ Programs.Measurable.PolyBounded {_GT} ∧ ¬ Continuous ({_GG} 0) ∧ ¬ Continuous {_GT} ∧
+  ∫ ξ, {_GT} ({_GI}.limitRow {_GS} {_GG} 1 false ξ) ∂Programs.stdPi ({_GI}.d + 1) = {_GLIMIT} ∧
+  (∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n => {_GI}.inputLaw {_GS} n
+    {{q | ε ≤ |{_GI}.inputAverage {_GS} {_GG} n false {_GT} q - {_GLIMIT}|}}) ∧
+  ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω)
+    (q : ∀ m, Ω → {_GI}.Rows ({_STEP_PROFILE} m) × (VardimReal.WIdx {_GS} ({_STEP_PROFILE} m) → ℝ)),
+    (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = {_GI}.inputLaw {_GS} ({_STEP_PROFILE} m)) →
+    ∀ᵐ ω ∂μ, Tendsto (fun m => {_GI}.inputAverage {_GS} {_GG} ({_STEP_PROFILE} m) false {_GT} (q m ω))
+      atTop (𝓝 {_GLIMIT})
+""",
+)
+
 VARDIM_SHARED_STEP_WITNESS = Claim(
     name="vardim_shared_step_witness",
     used_by="Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it.",
@@ -1936,7 +1972,8 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_SHARED_FEEDBACK_AS, VARDIM_SHARED_FEEDBACK_WITNESS, VARDIM_SHARED_INNOVATIONS_RATE,
           VARDIM_BOREL_FORWARD_RATE, VARDIM_BOREL_AS_OF_SUMMABLE,
           VARDIM_CONTROLLED_AS_POLY_PROFILES,
-          VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS, VARDIM_SHARED_STEP_WITNESS,
+          VARDIM_BOREL_GAUSSIAN_FORWARD_RATE, VARDIM_BOREL_STEP_WITNESS, VARDIM_BOREL_GAUSSIAN_WITNESS,
+          VARDIM_SHARED_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
           VARDIM_BOREL_WITNESS)
