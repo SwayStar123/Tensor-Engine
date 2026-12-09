@@ -1,7 +1,8 @@
 /- P444 §4 item 4, the sharp forward concentration: events whose complements have mass `K exp (-a (min n)^β)` for
-   some `a > 0` form a filter, so the pathwise forward recursion (`Forward.sampleFactor_tendsto_of`) carries the
+   some `a > 0` form a filter, so the pathwise forward recursion (`Forward.empiricalAverage_tendsto_of`) carries the
    exponent of its fixed class averages: Gram tests of degree `2p + 1` from two MatMuls on, the test of degree `pψ`. -/
 import TensorEngine.Proofs.VardimRate.Forward
+import TensorEngine.Proofs.VardimRate.Shared
 import TensorEngine.Proofs.VardimRate.SubWeibull
 
 open MeasureTheory Filter
@@ -218,26 +219,13 @@ theorem vardim_forward_stretched_rate (P : PLProgram S T L p) (hf : S.Forward T)
             mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr (hz b).ne')]
     · exact (Forward.fixed_class_average_tracksExp hk b g hg
         (forwardExponent_pos T p pψ) (hβ_le hqd)).tendsto hl
-  -- Carry convergence through the forward recursion and the final class average, then transfer via resampling.
-  have hfac : Tendsto (fun z : Σ n : C → ℕ, Forward.Seeds n T => Forward.sampleFactor S z.1 T T z.2) l
-      (𝓝 (Forward.refFactor S T T)) :=
-    Forward.sampleFactor_tendsto_of S (ι := Σ n : C → ℕ, Forward.Seeds n T)
-      (fun z => z.1) (fun z => z.2) P hf hd hfix hpos hzero T le_rfl
-  have hlim : Tendsto (fun z : Σ n : C → ℕ, Forward.Seeds n T =>
-      Forward.linearAverage z.1 c (Forward.classTest S c ψ) (Forward.sampleFactor S z.1 T T z.2) z.2) l
-      (𝓝 (Forward.referenceMean S c ψ)) :=
-    Forward.linearAverage_tendsto_of (ι := Σ n : C → ℕ, Forward.Seeds n T)
-      (fun z => z.1) (fun z => z.2) hfix le_rfl c (Forward.classTest_pl S c ψ hψ) (Or.inr hψd) hfac
-  have hbound : StretchedBound (forwardExponent T p pψ) fun n =>
-      Limits.weightLaw (Forward.outerWidth n) T {E | ε ≤
-        ‖Forward.linearAverage n c (Forward.classTest S c ψ) (Forward.sampleFactor S n T T E) E -
-          Forward.referenceMean S c ψ‖} := by
-    simpa only [dist_eq_norm, not_lt] using (hl _).1 (Metric.tendsto_nhds.1 hlim ε hε)
-  rw [forward_realLimit_eq S P hf c ψ hψ (fun _ => 1) (fun _ => zero_lt_one)]
-  obtain ⟨a, ha, K, hK⟩ := hbound
+  -- Carry convergence to the resampled average, then transfer to the executed law.
+  have hlim := Forward.empiricalAverage_tendsto_of S (ι := Σ n : C → ℕ, Forward.Seeds n T) (l := l)
+    (fun z => z.1) (fun z => z.2) P hf hd hfix hpos hzero c hψ hψd
+  obtain ⟨a, ha, K, hK⟩ := (hl _).1 (Metric.tendsto_nhds.1 hlim ε hε)
   refine ⟨a, ha, K, fun n hn => ?_⟩
   rw [Forward.executed_deviation_eq S P.toMeas hf c ψ hψ.continuous.measurable n hn ε
-    (Forward.referenceMean S c ψ)]
-  exact hK n hn
+    (S.realLimit (fun _ => 1) c ψ)]
+  simpa only [Forward.empiricalAverage_crop_resampled S n le_rfl, dist_eq_norm, not_lt] using hK n hn
 
 end TensorEngine.VardimReal

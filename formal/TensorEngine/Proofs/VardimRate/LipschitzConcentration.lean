@@ -392,193 +392,6 @@ theorem vardim_lipschitz_balanced_rate (P : FeedbackPLProgram S T L 0) (hf : Lim
             (mul_le_mul_of_nonneg_left h2 (by norm_num))
     _ = 5 / 2 * Real.exp (-(a * ν * min (ε ^ 2) 1)) := by ring
 
-omit [DecidableEq C] [Fintype C] [Nonempty C] in
-private lemma sum_onesSpec_entries (c₀ : C) (n : C → ℕ) (g : WIdx (onesSpec c₀) n → ℝ) :
-    (∑ a, g a) = ∑ i : Fin (n c₀), ∑ j : Fin (n c₀), g ⟨0, i, j⟩ := by
-  let entry : (Σ _ : Fin 1, Fin (n c₀) × Fin (n c₀)) → ℝ := g
-  change (∑ a, entry a) = ∑ i : Fin (n c₀), ∑ j : Fin (n c₀), entry ⟨0, i, j⟩
-  rw [Fintype.sum_sigma, Fin.sum_univ_one, Fintype.sum_prod_type]
-
-omit [Fintype C] [Nonempty C] in
-/-- Each entry of `onesSpec`'s single matrix enters the class average with the same coefficient. -/
-private lemma onesSpec_average_eq_sum (c₀ : C) (n : C → ℕ) (W : WIdx (onesSpec c₀) n → ℝ) :
-    empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0) =
-      ∑ a, W a * (factor (onesSpec c₀) n 0 / (n c₀ : ℝ)) := by
-  rw [← Finset.sum_mul, sum_onesSpec_entries c₀ n W]
-  have hrow (i : Fin (n c₀)) :
-      history (onesSpec c₀) c₀ (execute (onesSpec c₀) n W 1) i 0 =
-        (∑ j : Fin (n c₀), W ⟨0, i, j⟩) * factor (onesSpec c₀) n 0 := by
-    have hout : (onesSpec c₀).outputClass ((0 : Fin 1) : ℕ) = c₀ := rfl
-    have htr : (onesSpec c₀).tr 0 = false := rfl
-    have hmat : (onesSpec c₀).mat 0 = 0 := rfl
-    have hσ : (onesSpec c₀).σ 0 = 1 := rfl
-    have hφ : ∀ μ u, (onesSpec c₀).φ 0 μ u = 1 := fun _ _ => rfl
-    unfold history
-    rw [if_pos hout]
-    change execute (onesSpec c₀) n W 1 (Fin.last 0) i = _
-    rw [execute, Fin.snoc_last]
-    simp only [next, htr, Bool.false_eq_true, if_false, hmat, matrix, input, hσ, hφ]
-    rw [Programs.eg_of_lt _ i]
-    simp only [Ops.linear_apply, mul_one]
-  unfold empiricalAverage
-  simp_rw [hrow]
-  rw [← Finset.sum_mul, mul_div_assoc]
-
-omit [Fintype C] [Nonempty C] in
-/-- The linear average of `onesSpec c₀` has exact law `N(0, 1 / n c₀)`. -/
-private lemma onesSpec_average_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
-    MeasurePreserving (fun W => empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0))
-      (law (onesSpec c₀) n) (ProbabilityTheory.gaussianReal 0 ((n c₀ : ℝ)⁻¹).toNNReal) := by
-  let coeff : ℝ := factor (onesSpec c₀) n 0 / (n c₀ : ℝ)
-  have havg : (fun W => empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0)) =
-      fun W => ∑ a, W a * coeff := funext (onesSpec_average_eq_sum c₀ n)
-  have hc : coeff ^ 2 = (1 / (n c₀ : ℝ)) / (n c₀ : ℝ) ^ 2 := by
-    change ((1 / Real.sqrt (n c₀)) / (n c₀ : ℝ)) ^ 2 = _
-    rw [div_pow, div_pow, one_pow, Real.sq_sqrt (Nat.cast_nonneg _)]
-  have hnc : (n c₀ : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
-  have hvar : (∑ _ : WIdx (onesSpec c₀) n, coeff ^ 2) = (n c₀ : ℝ)⁻¹ := by
-    calc
-      (∑ _ : WIdx (onesSpec c₀) n, coeff ^ 2) = (n c₀ : ℝ) * ((n c₀ : ℝ) * coeff ^ 2) := by
-        rw [sum_onesSpec_entries c₀ n (fun _ => coeff ^ 2)]
-        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-      _ = (n c₀ : ℝ) / (n c₀ : ℝ) ^ 2 := by
-        rw [hc, ← mul_div_assoc (n c₀ : ℝ), mul_one_div_cancel hnc, ← mul_div_assoc, mul_one]
-      _ = (n c₀ : ℝ)⁻¹ := by
-        rw [pow_two, div_self_mul_self']
-  rw [havg, ← hvar]
-  exact ⟨by fun_prop, Programs.Stab.map_sum_gaussian (fun _ : WIdx (onesSpec c₀) n => coeff)⟩
-
-omit [DecidableEq C] [Fintype C] [Nonempty C] in
-/-- `onesSpec c₀` is a forward moment-free Lipschitz program of horizon `1`. -/
-private lemma onesSpec_pl (c₀ : C) : PLProgram (onesSpec c₀) 1 0 0 ∧ (onesSpec c₀).Forward 1 := by
-  refine ⟨⟨le_rfl, fun _ _ _ _ _ => rfl, fun k _ u u' => ?_⟩, fun _ _ => rfl⟩
-  simp only [onesSpec, sub_self, abs_zero, zero_mul, le_rfl]
-
-omit [Fintype C] [Nonempty C] in
-/-- While `n c₀ ≤ M`, `onesSpec c₀` deviates by at least `1` with probability bounded away from zero. -/
-private lemma onesSpec_bounded_lower (c₀ : C) {M : ℕ} (hM : 1 ≤ M) :
-    ∃ δ > (0 : ℝ), ∀ n : C → ℕ, 0 < n c₀ → n c₀ ≤ M →
-      ENNReal.ofReal δ ≤ law (onesSpec c₀) n {W | 1 ≤
-        |empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0) -
-          (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0)|} := by
-  let δ : ℝ := 2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi) *
-    Real.exp (-(Real.sqrt M) ^ 2 / 2) / Real.sqrt M
-  have hM1 : (1 : ℝ) ≤ M := by exact_mod_cast hM
-  have hδ : 0 < δ := by
-    have hpi : 0 < Real.pi := Real.pi_pos
-    have hM0 : (0 : ℝ) < M := zero_lt_one.trans_le hM1
-    dsimp only [δ]
-    positivity
-  refine ⟨δ, hδ, fun n hn hle => ?_⟩
-  have hlim : (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0) = 0 :=
-    first_output_realLimit_coord (onesSpec c₀) (fun _ => 1)
-  rw [hlim]
-  simp only [sub_zero]
-  let d : ℝ := n c₀
-  have hd1 : 1 ≤ d := by exact_mod_cast hn
-  have hd0 : 0 < d := zero_lt_one.trans_le hd1
-  have hdM : d ≤ M := by exact_mod_cast hle
-  let B : Set ℝ := {x | 1 ≤ |x|}
-  have hB : MeasurableSet B := measurableSet_le measurable_const measurable_id.abs
-  have hscale : (NNReal.sqrt (d⁻¹).toNNReal : ℝ) = (Real.sqrt d)⁻¹ := by
-    rw [Real.coe_sqrt, Real.coe_toNNReal _ (inv_nonneg.mpr hd0.le), Real.sqrt_inv]
-  calc
-    ENNReal.ofReal δ ≤ ProbabilityTheory.gaussianReal 0 1 {z : ℝ | Real.sqrt M ≤ |z|} :=
-      stdGaussian_abs_tail_lower (Real.sqrt M) (Real.one_le_sqrt.mpr hM1)
-    _ ≤ ProbabilityTheory.gaussianReal 0 (d⁻¹).toNNReal B := by
-      rw [Limits.gaussianReal_eq_map_sqrt (d⁻¹).toNNReal, Measure.map_apply (measurable_const_mul _) hB]
-      refine measure_mono fun z hz => ?_
-      change 1 ≤ |(NNReal.sqrt (d⁻¹).toNNReal : ℝ) * z|
-      rw [hscale, abs_mul, abs_of_nonneg (inv_nonneg.mpr (Real.sqrt_nonneg d)),
-        one_le_inv_mul₀ (Real.sqrt_pos.mpr hd0)]
-      exact (Real.sqrt_le_sqrt hdM).trans hz
-    _ = _ := ((onesSpec_average_law c₀ n hn).measure_preimage hB.nullMeasurableSet).symm
-
-omit [Fintype C] [Nonempty C] in
-/-- For every `a > 0`, `onesSpec c₀` deviates by `√a` with mass at least `exp (-a n c₀)` for large `n c₀`. -/
-private lemma onesSpec_tail_lower (c₀ : C) {a : ℝ} (ha : 0 < a) :
-    ∃ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, 0 < n c₀ → N ≤ n c₀ →
-      ENNReal.ofReal (Real.exp (-(a * n c₀))) ≤ law (onesSpec c₀) n {W | ε ≤
-        |empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0) -
-          (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0)|} := by
-  let ε : ℝ := Real.sqrt a
-  have hε : 0 < ε := Real.sqrt_pos.2 ha
-  have hε2 : ε ^ 2 = a := Real.sq_sqrt ha.le
-  let cG : ℝ := 2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi)
-  have hcG : 0 < cG := by
-    have hpi : 0 < Real.pi := Real.pi_pos
-    dsimp only [cG]
-    positivity
-  obtain ⟨N, hN⟩ := exists_nat_ge (max (1 / a) ((2 / (cG * ε)) ^ 2))
-  refine ⟨ε, hε, N, fun n hn hNn => ?_⟩
-  have hlim : (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0) = 0 :=
-    first_output_realLimit_coord (onesSpec c₀) (fun _ => 1)
-  rw [hlim]
-  simp only [sub_zero]
-  let d : ℝ := n c₀
-  have hd0 : 0 < d := by exact_mod_cast hn
-  have hNd : (N : ℝ) ≤ d := by exact_mod_cast hNn
-  have hd1 : 1 / a ≤ d := (le_max_left _ _).trans (hN.trans hNd)
-  have hd2 : (2 / (cG * ε)) ^ 2 ≤ d := (le_max_right _ _).trans (hN.trans hNd)
-  let t : ℝ := ε * Real.sqrt d
-  have ht_sq : t ^ 2 = a * d := by
-    dsimp only [t]
-    rw [mul_pow, hε2, Real.sq_sqrt hd0.le]
-  have ht1 : 1 ≤ t := by
-    have h1 : 1 ≤ a * d := by
-      rw [mul_comm]
-      exact (div_le_iff₀ ha).1 hd1
-    rw [← Real.sqrt_sq (by positivity : 0 ≤ t), ht_sq]
-    exact Real.one_le_sqrt.2 h1
-  have ht0 : 0 < t := zero_lt_one.trans_le ht1
-  -- Compare `exp (-a d)` against the Mills-ratio bound `cG * exp (-t² / 2) / t`.
-  have hmills_le : Real.exp (-(a * d)) ≤ cG * Real.exp (-t ^ 2 / 2) / t := by
-    have hsqrt_d : 2 / (cG * ε) ≤ Real.sqrt d := by
-      rw [← Real.sqrt_sq (by positivity : 0 ≤ 2 / (cG * ε))]
-      exact Real.sqrt_le_sqrt hd2
-    have ht_le : t ≤ cG * (a * d / 2) := by
-      have h1 : 2 ≤ Real.sqrt d * (cG * ε) := (div_le_iff₀ (mul_pos hcG hε)).1 hsqrt_d
-      have h2 : 2 * t ≤ cG * (a * d) := by
-        have hmul := mul_le_mul_of_nonneg_right h1 ht0.le
-        calc
-          2 * t = 2 * (ε * Real.sqrt d) := rfl
-          _ ≤ Real.sqrt d * (cG * ε) * (ε * Real.sqrt d) := hmul
-          _ = cG * (ε ^ 2 * Real.sqrt d ^ 2) := by ring
-          _ = cG * (a * d) := by rw [hε2, Real.sq_sqrt hd0.le]
-      rw [show cG * (a * d / 2) = cG * (a * d) / 2 by ring]
-      linarith
-    have hexp_half : a * d / 2 ≤ Real.exp (a * d / 2) := by
-      linarith [Real.add_one_le_exp (a * d / 2)]
-    have htd : t ≤ cG * Real.exp (a * d / 2) :=
-      ht_le.trans (mul_le_mul_of_nonneg_left hexp_half hcG.le)
-    rw [le_div_iff₀ ht0]
-    calc
-      Real.exp (-(a * d)) * t ≤ Real.exp (-(a * d)) * (cG * Real.exp (a * d / 2)) :=
-        mul_le_mul_of_nonneg_left htd (Real.exp_nonneg _)
-      _ = cG * (Real.exp (-(a * d)) * Real.exp (a * d / 2)) := by ring
-      _ = cG * Real.exp (-(a * d) + a * d / 2) := by rw [← Real.exp_add]
-      _ = cG * Real.exp (-t ^ 2 / 2) := by
-            rw [ht_sq]
-            congr 2
-            ring
-  let B : Set ℝ := {x | ε ≤ |x|}
-  have hB : MeasurableSet B := measurableSet_le measurable_const measurable_id.abs
-  have hscale : (NNReal.sqrt (d⁻¹).toNNReal : ℝ) = (Real.sqrt d)⁻¹ := by
-    rw [Real.coe_sqrt, Real.coe_toNNReal _ (inv_nonneg.mpr hd0.le), Real.sqrt_inv]
-  calc
-    ENNReal.ofReal (Real.exp (-(a * d))) ≤ ENNReal.ofReal (cG * Real.exp (-t ^ 2 / 2) / t) :=
-      ENNReal.ofReal_le_ofReal hmills_le
-    _ ≤ ProbabilityTheory.gaussianReal 0 1 {z : ℝ | t ≤ |z|} :=
-      stdGaussian_abs_tail_lower t ht1
-    _ ≤ ProbabilityTheory.gaussianReal 0 (d⁻¹).toNNReal B := by
-      rw [Limits.gaussianReal_eq_map_sqrt (d⁻¹).toNNReal, Measure.map_apply (measurable_const_mul _) hB]
-      refine measure_mono fun z hz => ?_
-      change ε ≤ |(NNReal.sqrt (d⁻¹).toNNReal : ℝ) * z|
-      rw [hscale, abs_mul, abs_of_nonneg (inv_nonneg.mpr (Real.sqrt_nonneg d)), inv_mul_eq_div,
-        le_div_iff₀ (Real.sqrt_pos.mpr hd0)]
-      exact hz
-    _ = _ := ((onesSpec_average_law c₀ n hn).measure_preimage hB.nullMeasurableSet).symm
-
 /-- P444 §4 item 5, the iff (A Thm 1.5, B Thm T1.B1): on a ratio schedule, every Lipschitz program with transposes
     and feedback, under every Lipschitz test and every coupling, converges a.s. to its class-row limit at `ρ` iff
     `Σ exp (-a w) < ∞` for every `a > 0`. Necessity is W1 (`g = A 1`, test `x`) under the product coupling. -/
@@ -647,20 +460,16 @@ theorem vardim_lipschitz_stretched_iff {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) 
     let S : Spec C := onesSpec c₀
     let f : (Fin (1 + 1) → ℝ) → ℝ := fun v => v (Fin.natAdd 1 0)
     let ℓ₀ : ℝ := S.realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0)
-    obtain ⟨hP_pl, hfwd⟩ := onesSpec_pl c₀
+    obtain ⟨hP_pl, hfwd⟩ := onesSpec_program c₀ 0
     have hP : FeedbackPLProgram S 1 0 0 := hP_pl.dropMoments
     have hf : Limits.PseudoLipschitz f 1 0 := fun u u' => by
       simpa only [f, pow_zero, mul_one, one_mul, Real.norm_eq_abs, Pi.sub_apply] using
         norm_le_pi_norm (u - u') (Fin.natAdd 1 0)
     -- Apply the hypothesis to `onesSpec c₀` under the independent product coupling.
-    let Ω : Type := ∀ m, WIdx S (n m) → ℝ
-    let μ : Measure Ω := Measure.infinitePi fun m => law S (n m)
-    have hprod := hconv S 1 0 hP f 1 hf c₀ μ (fun m ω => ω m)
-      (fun m => measurable_pi_apply m) (fun m => Measure.infinitePi_map_eval (fun m => law S (n m)) m)
-    have hmeas (m : ℕ) : Measurable (classAverage S 1 c₀ (n m) f) :=
-      (continuous_classAverage c₀ (fun _ h => hP.continuous_input h) (fun _ h => hP.continuous_moment h)
-        (n m) hf.continuous).measurable
-    have hcomp_raw := (ProgramsAS.ae_tendsto_product_iff hmeas).1 hprod
+    have hcomp_raw := complete_of_ae_all_couplings (fun m => law S (n m))
+      (fun m => (continuous_classAverage c₀ (fun _ h => hP.continuous_input h)
+        (fun _ h => hP.continuous_moment h) (n m) hf.continuous).measurable)
+      (hconv S 1 0 hP f 1 hf c₀)
     -- Identify the class average and limit with the moment-free forward observable of `onesSpec c₀`.
     have havg (N : C → ℕ) (W : WIdx S N → ℝ) :
         classAverage S 1 c₀ N f W = empiricalAverage S N (execute S N W 1) c₀ (fun u => u 0) :=
@@ -672,42 +481,15 @@ theorem vardim_lipschitz_stretched_iff {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) 
         (∑' m, law S (n m) {W | ε ≤
           |empiricalAverage S (n m) (execute S (n m) W 1) c₀ (fun u => u 0) - ℓ₀|}) ≠ ∞ := by
       simpa only [havg, hlim] using hcomp_raw ε hε
-    -- Mills ratio gives `exp (-a' n c₀)` for `n c₀ ≥ N`, while bounded `n c₀` is ruled out by `hcomplete 1`.
-    let a' : ℝ := a / (2 * ρ c₀)
-    have ha' : 0 < a' := div_pos ha (mul_pos zero_lt_two (hρ c₀))
-    obtain ⟨ε, hε, N, hlower⟩ := onesSpec_tail_lower c₀ ha'
-    obtain ⟨δ, hδ, hbdd⟩ := onesSpec_bounded_lower c₀ (M := max 1 N) (le_max_left 1 N)
-    have hzero1 : Tendsto (fun m => (law S (n m)
-        {W | 1 ≤ |empiricalAverage S (n m) (execute S (n m) W 1) c₀ (fun u => u 0) - ℓ₀|}).toReal)
-        atTop (𝓝 0) :=
-      (ENNReal.summable_toReal (hcomplete 1 zero_lt_one)).tendsto_atTop_zero
-    obtain ⟨_, _, -, hev⟩ := eventually_balanced_minDim hρ hn
-    have hle_ev : ∀ᶠ m in atTop,
-        Real.exp (-(a * w m)) ≤ (law S (n m)
-          {W | ε ≤ |empiricalAverage S (n m) (execute S (n m) W 1) c₀ (fun u => u 0) - ℓ₀|}).toReal := by
-      filter_upwards [hev, (hn c₀).eventually (gt_mem_nhds (show ρ c₀ < 2 * ρ c₀ by linarith [hρ c₀])),
-        hzero1.eventually (gt_mem_nhds hδ)] with m ⟨hbal, hwm, _⟩ hratio hsmall
-      have hpos : ∀ c, 0 < n m c := hbal.pos
-      have hgtM : max 1 N < n m c₀ := by
-        by_contra! hleM
-        have h1 : δ ≤ (law S (n m)
-            {W | 1 ≤ |empiricalAverage S (n m) (execute S (n m) W 1) c₀ (fun u => u 0) - ℓ₀|}).toReal :=
-          (ENNReal.ofReal_le_iff_le_toReal (measure_ne_top _ _)).1 (hbdd (n m) (hpos c₀) hleM)
-        linarith
-      have hNm : N ≤ n m c₀ := (le_max_right 1 N).trans hgtM.le
-      have hnc : (n m c₀ : ℝ) ≤ 2 * ρ c₀ * w m := ((div_lt_iff₀ hwm).1 hratio).le
-      have hexp : Real.exp (-(a * w m)) ≤ Real.exp (-(a' * (n m c₀ : ℝ))) := by
-        refine Real.exp_le_exp.2 (neg_le_neg ?_)
-        calc
-          a' * (n m c₀ : ℝ) ≤ a' * (2 * ρ c₀ * w m) := mul_le_mul_of_nonneg_left hnc ha'.le
-          _ = a * w m := by
-            dsimp only [a']
-            rw [← mul_assoc, div_mul_cancel₀ a (mul_ne_zero zero_lt_two.ne' (hρ c₀).ne')]
-      exact (ENNReal.ofReal_le_iff_le_toReal (measure_ne_top _ _)).1
-        ((ENNReal.ofReal_le_ofReal hexp).trans (hlower (n m) (hpos c₀) hNm))
-    obtain ⟨M₀, hM₀⟩ := eventually_atTop.1 hle_ev
-    refine (summable_nat_add_iff M₀).1 (Summable.of_nonneg_of_le (fun _ => (Real.exp_pos _).le)
-      (fun m => hM₀ (m + M₀) (Nat.le_add_left M₀ m)) ?_)
-    exact (summable_nat_add_iff M₀).2 (ENNReal.summable_toReal (hcomplete ε hε))
+    -- Apply ratio-schedule necessity to W1's fixed-width and Mills-ratio lower bounds.
+    have hsum := summable_exp_rpow_of_lower hρ n hn c₀ (β := 1) zero_lt_one ha
+      (onesSpec_bounded_lower c₀) (hcomplete 1 zero_lt_one) fun a' ha' => by
+        obtain ⟨ε, hε, N, hlow⟩ := onesSpec_linear_lower c₀ ha'
+        refine ⟨fun k => law S k {W | ε ≤
+          |empiricalAverage S k (execute S k W 1) c₀ (fun u => u 0) - ℓ₀|}, N,
+          hcomplete ε hε, fun k hk hNk => ?_⟩
+        rw [Real.rpow_one]
+        exact hlow k hk hNk
+    simpa only [Real.rpow_one] using hsum
 
 end TensorEngine.VardimRate

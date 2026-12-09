@@ -234,8 +234,9 @@ private lemma stdGaussian_abs_tail_exp_sq :
     _ ≤ gaussianReal 0 1 {z : ℝ | t ≤ |z|} / 4 :=
       ENNReal.div_le_div_right (VardimRate.stdGaussian_abs_tail_lower t ht1) 4
 
+omit [Fintype C] [Nonempty C] in
 /-- The executed output rows of W1 inside class `c₀` are i.i.d. `N(0, 1)`. -/
-private lemma onesSpec_row_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
+theorem onesSpec_row_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
     MeasurePreserving (fun (W : WIdx (onesSpec c₀) n → ℝ) (i : Fin (n c₀)) =>
       history (onesSpec c₀) c₀ (execute (onesSpec c₀) n W 1) i 0)
       (law (onesSpec c₀) n) (Programs.stdPi (n c₀)) := by
@@ -259,8 +260,9 @@ private lemma onesSpec_row_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
   rw [heq]
   exact (GaussianInputs.onesBlock_law (n c₀) (n c₀) hn).comp hsel
 
+omit [Fintype C] [Nonempty C] in
 /-- The linear class average of W1 has law `N(0, 1 / n_{c₀})`. -/
-private lemma onesSpec_avg_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
+theorem onesSpec_avg_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
     MeasurePreserving (fun W : WIdx (onesSpec c₀) n → ℝ =>
       empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0))
       (law (onesSpec c₀) n) (gaussianReal 0 ((n c₀ : ℝ)⁻¹).toNNReal) := by
@@ -281,13 +283,14 @@ private lemma onesSpec_avg_law (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) :
   rw [heq]
   exact hsum.comp (onesSpec_row_law c₀ n hn)
 
+omit [Fintype C] [Nonempty C] in
 /-- Exact Gaussian tail identity for W1 with the linear test. -/
-private lemma onesSpec_linear_tail_eq (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) (ε : ℝ) :
+theorem onesSpec_linear_tail_eq (c₀ : C) (n : C → ℕ) (hn : 0 < n c₀) (ε : ℝ) :
     law (onesSpec c₀) n {W | ε ≤
         |empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0) -
-          (onesSpec c₀).realLimit (fun _ => 1) c₀ (fun u => u 0)|} =
+          (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0)|} =
       gaussianReal 0 1 {z : ℝ | ε * Real.sqrt (n c₀) ≤ |z|} := by
-  have hlim : (onesSpec c₀).realLimit (fun _ => 1) c₀ (fun u => u 0) = 0 := by
+  have hlim : (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0) = 0 := by
     simpa only [Spec.outputClass, onesSpec, Bool.false_eq_true, if_false] using
       VardimRate.first_output_realLimit_coord (onesSpec c₀) (fun _ : C => (1 : ℝ))
   simp only [hlim, sub_zero]
@@ -309,6 +312,30 @@ private lemma onesSpec_linear_tail_eq (c₀ : C) (n : C → ℕ) (hn : 0 < n c�
       change ε ≤ |(NNReal.sqrt ((n c₀ : ℝ)⁻¹).toNNReal : ℝ) * z| ↔ ε * Real.sqrt (n c₀) ≤ |z|
       rw [hscale, abs_mul, abs_of_nonneg (inv_nonneg.mpr (Real.sqrt_nonneg _)), ← div_eq_inv_mul,
         le_div_iff₀ (Real.sqrt_pos.2 hm0)]
+
+omit [Fintype C] [Nonempty C] in
+/-- While `n c₀ ≤ M`, W1 with the linear test deviates by at least `1` with probability bounded away from zero. -/
+theorem onesSpec_bounded_lower (c₀ : C) (M : ℕ) :
+    ∃ δ > (0 : ℝ), ∀ n : C → ℕ, 0 < n c₀ → n c₀ ≤ M →
+      ENNReal.ofReal δ ≤ law (onesSpec c₀) n {W | (1 : ℝ) ≤
+        |empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0) -
+          (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0)|} := by
+  let t : ℝ := max 1 (Real.sqrt M)
+  have ht1 : 1 ≤ t := le_max_left _ _
+  have ht0 : 0 < t := zero_lt_one.trans_le ht1
+  let δ : ℝ := 2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi) * Real.exp (-t ^ 2 / 2) / t
+  have hδ : 0 < δ := by
+    have hpi : 0 < Real.pi := Real.pi_pos
+    dsimp only [δ]
+    positivity
+  refine ⟨δ, hδ, fun n hn hle => ?_⟩
+  rw [onesSpec_linear_tail_eq c₀ n hn 1]
+  refine (VardimRate.stdGaussian_abs_tail_lower t ht1).trans (measure_mono fun z hz => ?_)
+  change 1 * Real.sqrt (n c₀) ≤ |z|
+  rw [one_mul]
+  have hsqrt : Real.sqrt (n c₀) ≤ t :=
+    (Real.sqrt_le_sqrt (by exact_mod_cast hle)).trans (le_max_right _ _)
+  exact hsqrt.trans hz
 
 /-- W1's single reference Cholesky factor entry is `1`. -/
 private lemma refFactor_onesSpec (c₀ : C) :
@@ -335,7 +362,7 @@ theorem onesSpec_linear_lower (c₀ : C) {a : ℝ} (ha : 0 < a) :
     ∃ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, (∀ c, 0 < n c) → N ≤ n c₀ →
       ENNReal.ofReal (Real.exp (-(a * n c₀))) ≤ law (onesSpec c₀) n {W | ε ≤
         |empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => u 0) -
-          (onesSpec c₀).realLimit (fun _ => 1) c₀ (fun u => u 0)|} := by
+          (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0)|} := by
   obtain ⟨T₀, hT₀1, htail⟩ := stdGaussian_abs_tail_exp_sq
   let ε : ℝ := Real.sqrt a
   have hε : 0 < ε := Real.sqrt_pos.2 ha
@@ -373,14 +400,14 @@ theorem onesSpec_power_lower (c₀ : C) {q : ℕ} (hq : 2 ≤ q) {a : ℝ} (ha :
     ∃ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, (∀ c, 0 < n c) → N ≤ n c₀ →
       ENNReal.ofReal (Real.exp (-(a * (n c₀ : ℝ) ^ (2 / (q : ℝ))))) ≤ law (onesSpec c₀) n {W | ε ≤
         |empiricalAverage (onesSpec c₀) n (execute (onesSpec c₀) n W 1) c₀ (fun u => |u 0| ^ q) -
-          (onesSpec c₀).realLimit (fun _ => 1) c₀ (fun u => |u 0| ^ q)|} := by
+          (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => |u 0| ^ q)|} := by
   obtain ⟨T₀, hT₀1, htail⟩ := stdGaussian_abs_tail_exp_sq
   let ε : ℝ := a ^ ((q : ℝ) / 2) / 2
   have hε : 0 < ε := by
     dsimp only [ε]
     positivity
   -- Identify the unit-ratio limit as `E |Z|^q` via W1's unit reference factor.
-  have hlim : (onesSpec c₀).realLimit (fun _ => 1) c₀ (fun u => |u 0| ^ q) =
+  have hlim : (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => |u 0| ^ q) =
       ∫ z : ℝ, |z| ^ q ∂gaussianReal 0 1 := by
     obtain ⟨q', rfl⟩ : ∃ q', q = q' + 1 := ⟨q - 1, by omega⟩
     rw [forward_realLimit_eq (onesSpec c₀) (onesSpec_program c₀ 0).1 (onesSpec_program c₀ 0).2 c₀
@@ -504,7 +531,7 @@ private lemma jumpSpec_rowGate_one (c₀ : C) (p : ℕ) (u : Fin 1 → ℝ) :
 
 /-- W2's reference mean is `E min(√q₁ |Z|, 1)` with `q₁ = E |Z|^(2p + 2)`. -/
 private lemma jumpSpec_referenceMean (c₀ : C) (p : ℕ) :
-    Forward.referenceMean (jumpSpec c₀ p) c₀ (fun u => min |u 1| 1) =
+    Forward.referenceMean (T := 2) (jumpSpec c₀ p) c₀ (fun u => min |u 1| 1) =
       ∫ z : ℝ, min (Real.sqrt (∫ y : ℝ, |y| ^ (2 * p + 2) ∂gaussianReal 0 1) * |z|) 1
         ∂gaussianReal 0 1 := by
   let S := jumpSpec c₀ p
@@ -690,7 +717,7 @@ theorem jumpSpec_lower (c₀ : C) (p : ℕ) {a : ℝ} (ha : 0 < a) :
     ∃ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, (∀ c, 0 < n c) → N ≤ n c₀ →
       ENNReal.ofReal (Real.exp (-(a * (n c₀ : ℝ) ^ (1 / ((p : ℝ) + 1))))) ≤ law (jumpSpec c₀ p) n {W | ε ≤
         |empiricalAverage (jumpSpec c₀ p) n (execute (jumpSpec c₀ p) n W 2) c₀ (fun u => min |u 1| 1) -
-          (jumpSpec c₀ p).realLimit (fun _ => 1) c₀ (fun u => min |u 1| 1)|} := by
+          (jumpSpec c₀ p).realLimit (T := 2) (fun _ => 1) c₀ (fun u => min |u 1| 1)|} := by
   obtain ⟨T₀, hT₀1, htail⟩ := stdGaussian_abs_tail_exp_sq
   let r : ℕ := 2 * p + 2
   let q₁ : ℝ := ∫ y : ℝ, |y| ^ r ∂gaussianReal 0 1
@@ -705,7 +732,7 @@ theorem jumpSpec_lower (c₀ : C) (p : ℕ) {a : ℝ} (ha : 0 < a) :
   have hε : 0 < ε := by
     dsimp only [ε]
     linarith
-  have hlim : (jumpSpec c₀ p).realLimit (fun _ => 1) c₀ (fun u => min |u 1| 1) = h q₁ := by
+  have hlim : (jumpSpec c₀ p).realLimit (T := 2) (fun _ => 1) c₀ (fun u => min |u 1| 1) = h q₁ := by
     rw [forward_realLimit_eq (jumpSpec c₀ p) (jumpSpec_program c₀ p).1 (jumpSpec_program c₀ p).2 c₀
       (fun u => min |u 1| 1) (pseudoLipschitz_min_abs_coord (1 : Fin 2)) (fun _ => 1)
       (fun _ => zero_lt_one)]
@@ -845,6 +872,72 @@ theorem jumpSpec_lower (c₀ : C) (p : ℕ) {a : ℝ} (ha : 0 < a) :
       (hmp.measure_preimage (hA.prod hB).nullMeasurableSet).symm
     _ ≤ _ := measure_mono hinc
 
+/-- Specialising an all-couplings a.s. convergence hypothesis to the independent product yields complete
+    convergence via the second Borel–Cantelli lemma. -/
+theorem complete_of_ae_all_couplings {α : ℕ → Type} [∀ m, MeasurableSpace (α m)]
+    (ν : ∀ m, Measure (α m)) [∀ m, IsProbabilityMeasure (ν m)]
+    {X : ∀ m, α m → ℝ} (hX : ∀ m, Measurable (X m)) {ℓ : ℝ}
+    (h : ∀ {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → α m),
+      (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = ν m) →
+      ∀ᵐ ω ∂μ, Tendsto (fun m => X m (W m ω)) atTop (𝓝 ℓ)) :
+    ∀ ε > (0 : ℝ), (∑' m, ν m {x | ε ≤ |X m x - ℓ|}) ≠ ∞ :=
+  (ProgramsAS.ae_tendsto_product_iff hX).1
+    (h (Measure.infinitePi ν) (fun m ω => ω m) (fun m => measurable_pi_apply m)
+      (fun m => Measure.infinitePi_map_eval ν m))
+
+omit [DecidableEq C] in
+/-- Ratio-schedule necessity: if a summable mass sequence `bad₁` stays bounded away from zero on bounded widths
+    `n m c₀`, and for every `a' > 0` some summable mass sequence `bad` dominates `exp (-a' (n m c₀)^β)` for large
+    `n m c₀`, then `exp (-a w^β)` is summable for every `a > 0`. -/
+theorem summable_exp_rpow_of_lower {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
+    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) (c₀ : C)
+    {β a : ℝ} (hβ : 0 < β) (ha : 0 < a) {bad₁ : (C → ℕ) → ℝ≥0∞}
+    (hbdd : ∀ M : ℕ, ∃ δ > (0 : ℝ), ∀ k : C → ℕ,
+      0 < k c₀ → k c₀ ≤ M → ENNReal.ofReal δ ≤ bad₁ k)
+    (hfin₁ : (∑' m, bad₁ (n m)) ≠ ∞)
+    (hlow : ∀ a' > (0 : ℝ), ∃ (bad : (C → ℕ) → ℝ≥0∞) (N : ℕ), (∑' m, bad (n m)) ≠ ∞ ∧
+      ∀ k : C → ℕ, (∀ c, 0 < k c) → N ≤ k c₀ →
+        ENNReal.ofReal (Real.exp (-(a' * (k c₀ : ℝ) ^ β))) ≤ bad k) :
+    Summable fun m => Real.exp (-(a * w m ^ β)) := by
+  obtain ⟨_, _, _, hbal⟩ := eventually_balanced_minDim hρ hn
+  -- Summability of `bad₁` together with `hbdd` forces `n m c₀ → ∞`.
+  have hnc_top : Tendsto (fun m => n m c₀) atTop atTop := by
+    rw [Filter.tendsto_atTop]
+    intro M
+    obtain ⟨δ, hδ, hM⟩ := hbdd M
+    have hsmall : ∀ᶠ m in atTop, bad₁ (n m) < ENNReal.ofReal δ :=
+      (ENNReal.tendsto_atTop_zero_of_tsum_ne_top hfin₁).eventually (Iio_mem_nhds (ENNReal.ofReal_pos.2 hδ))
+    filter_upwards [hbal, hsmall] with m hmbal hmsmall
+    by_contra! hlt
+    exact not_lt_of_ge (hM (n m) (hmbal.1.pos c₀) hlt.le) hmsmall
+  -- Scale `a` by `(2 ρ c₀)^β` so `a' (n m c₀)^β ≤ a w m ^ β` once `n m c₀ / w m < 2 ρ c₀`.
+  have h2ρ : 0 < 2 * ρ c₀ := mul_pos zero_lt_two (hρ c₀)
+  let a' : ℝ := a / (2 * ρ c₀) ^ β
+  have ha' : 0 < a' := div_pos ha (Real.rpow_pos_of_pos h2ρ β)
+  obtain ⟨bad, N, hfin, hN⟩ := hlow a' ha'
+  have hrat : ∀ᶠ m in atTop, (n m c₀ : ℝ) / w m < 2 * ρ c₀ :=
+    (hn c₀).eventually (Iio_mem_nhds (by linarith [hρ c₀]))
+  obtain ⟨N₀, hN₀⟩ := eventually_atTop.1 (hbal.and (hrat.and (hnc_top.eventually_ge_atTop N)))
+  refine (summable_nat_add_iff N₀).1 (Summable.of_nonneg_of_le (fun _ => (Real.exp_pos _).le)
+    (fun m => ?_) ((summable_nat_add_iff N₀).2 (ENNReal.summable_toReal hfin)))
+  obtain ⟨hmbal, hmrat, hmN⟩ := hN₀ (m + N₀) (Nat.le_add_left N₀ m)
+  have hle : (n (m + N₀) c₀ : ℝ) ≤ 2 * ρ c₀ * w (m + N₀) :=
+    ((div_lt_iff₀ hmbal.2.1).1 hmrat).le
+  have hcancel : a' * (2 * ρ c₀) ^ β = a :=
+    div_mul_cancel₀ a (Real.rpow_pos_of_pos h2ρ β).ne'
+  have hexp : Real.exp (-(a * w (m + N₀) ^ β)) ≤
+      Real.exp (-(a' * (n (m + N₀) c₀ : ℝ) ^ β)) := by
+    refine Real.exp_le_exp.2 (neg_le_neg ?_)
+    calc
+      a' * (n (m + N₀) c₀ : ℝ) ^ β ≤ a' * (2 * ρ c₀ * w (m + N₀)) ^ β :=
+        mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (Nat.cast_nonneg _) hle hβ.le) ha'.le
+      _ = a' * ((2 * ρ c₀) ^ β * w (m + N₀) ^ β) := by
+        rw [Real.mul_rpow h2ρ.le hmbal.2.1.le]
+      _ = a * w (m + N₀) ^ β := by rw [← mul_assoc, hcancel]
+  exact hexp.trans
+    ((ENNReal.ofReal_le_iff_le_toReal (ENNReal.ne_top_of_tsum_ne_top hfin (m + N₀))).1
+      (hN (n (m + N₀)) hmbal.1.pos hmN))
+
 /-- P444 §4 item 4, the iff (A Thm 1.6, B Thm T1.B2 (3), T1(c)): on a ratio schedule, every forward moment-free
     program of at most `D ≥ 1` MatMuls with gates of degree `p`, under every test of degree `pψ` and every coupling,
     converges a.s. iff `Σ exp (-a w^β) < ∞` for every `a > 0`, `β` the sharp forward exponent at `D`. Necessity
@@ -887,107 +980,51 @@ theorem vardim_forward_stretched_iff (D p pψ : ℕ) (hD : 1 ≤ D) {ρ : C → 
     have hsum_of : ∀ (S : Spec C) (T : ℕ), T ≤ D → ∀ (L : ℝ), PLProgram S T L p → S.Forward T →
         ∀ (ψ : (Fin T → ℝ) → ℝ) (Lψ : ℝ), Limits.PseudoLipschitz ψ Lψ pψ → ∀ ε > (0 : ℝ),
         (∑' m, law S (n m) {W | ε ≤ |empiricalAverage S (n m) (execute S (n m) W T) c₀ ψ -
-          S.realLimit (fun _ => 1) c₀ ψ|}) ≠ ∞ := by
-      intro S T hTD L P hf ψ Lψ hψ ε hε
-      have hae := hAS S T hTD L P hf ψ Lψ hψ c₀ (Ω := ∀ m : ℕ, WIdx S (n m) → ℝ)
-        (Measure.infinitePi fun m => law S (n m)) (fun m ω => ω m)
-        (fun m => measurable_pi_apply m) (fun m => Measure.infinitePi_map_eval (fun k => law S (n k)) m)
-      exact (ProgramsAS.ae_tendsto_product_iff
-        (X := fun m W => empiricalAverage S (n m) (execute S (n m) W T) c₀ ψ)
-        (fun m => (continuous_empiricalAverage S (N := n m) P hψ.continuous c₀).measurable)).1 hae ε hε
+          S.realLimit (fun _ => 1) c₀ ψ|}) ≠ ∞ := fun S T hTD L P hf ψ Lψ hψ =>
+      complete_of_ae_all_couplings (fun m => law S (n m))
+        (fun m => (continuous_empiricalAverage S (N := n m) P hψ.continuous c₀).measurable)
+        (hAS S T hTD L P hf ψ Lψ hψ c₀)
     have hlin_pl : Limits.PseudoLipschitz (fun u : Fin 1 → ℝ => u 0) 1 pψ := fun u v => by
       have h1 : (1 : ℝ) ≤ (1 + ‖u‖ + ‖v‖) ^ pψ :=
         one_le_pow₀ (by linarith [norm_nonneg u, norm_nonneg v])
       calc
-        |u 0 - v 0| ≤ ‖u - v‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm (u - v) 0
+        |u 0 - v 0| ≤ ‖u - v‖ := by simpa only [Real.norm_eq_abs, Pi.sub_apply] using norm_le_pi_norm (u - v) 0
         _ = 1 * 1 * ‖u - v‖ := by ring
         _ ≤ 1 * (1 + ‖u‖ + ‖v‖) ^ pψ * ‖u - v‖ := by gcongr
-    obtain ⟨_, _, _, hbal⟩ := eventually_balanced_minDim hρ hn
-    -- A bounded subsequence of `n m c₀` would keep W1's unit-deviation probability bounded away from 0.
-    have hnc_top : Tendsto (fun m => n m c₀) atTop atTop := by
-      by_contra hnt
-      rw [Filter.tendsto_atTop_atTop] at hnt
-      simp only [not_forall, not_exists, Classical.not_imp, not_le] at hnt
-      obtain ⟨M, hM⟩ := hnt
-      have hfreq : ∃ᶠ m in atTop, n m c₀ ≤ M := by
-        rw [Filter.frequently_atTop]
-        intro N
-        obtain ⟨m, hmN, hmM⟩ := hM N
-        exact ⟨m, hmN, hmM.le⟩
-      let bad (m : ℕ) : ℝ≥0∞ := law (onesSpec c₀) (n m) {W | (1 : ℝ) ≤
+    have hbad1_fin : (∑' m, law (onesSpec c₀) (n m) {W | (1 : ℝ) ≤
         |empiricalAverage (onesSpec c₀) (n m) (execute (onesSpec c₀) (n m) W 1) c₀ (fun u => u 0) -
-          (onesSpec c₀).realLimit (fun _ => 1) c₀ (fun u => u 0)|}
-      have hbad_fin : (∑' m, bad m) ≠ ∞ :=
-        hsum_of (onesSpec c₀) 1 hD 0 (onesSpec_program c₀ p).1 (onesSpec_program c₀ p).2
-          (fun u => u 0) 1 hlin_pl 1 zero_lt_one
-      let t : ℝ := max 1 (Real.sqrt M)
-      have ht1 : 1 ≤ t := le_max_left _ _
-      have ht0 : 0 < t := zero_lt_one.trans_le ht1
-      let c : ℝ≥0∞ := ENNReal.ofReal
-        (2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi) * Real.exp (-t ^ 2 / 2) / t)
-      have hc : 0 < c := ENNReal.ofReal_pos.2 (by positivity)
-      have hsmall : ∀ᶠ m in atTop, bad m < c :=
-        (ENNReal.tendsto_atTop_zero_of_tsum_ne_top hbad_fin).eventually (Iio_mem_nhds hc)
-      obtain ⟨m, hmM, hmbal, hmsmall⟩ := (hfreq.and_eventually (hbal.and hsmall)).exists
-      have hge : c ≤ bad m := by
-        dsimp only [bad]
-        rw [onesSpec_linear_tail_eq c₀ (n m) (hmbal.1.pos c₀) 1]
-        refine (VardimRate.stdGaussian_abs_tail_lower t ht1).trans (measure_mono fun z hz => ?_)
-        change 1 * Real.sqrt (n m c₀) ≤ |z|
-        rw [one_mul]
-        have hle : Real.sqrt (n m c₀) ≤ t :=
-          (Real.sqrt_le_sqrt (by exact_mod_cast hmM)).trans (le_max_right _ _)
-        exact hle.trans hz
-      exact not_lt_of_ge hge hmsmall
+          (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0)|}) ≠ ∞ :=
+      hsum_of (onesSpec c₀) 1 hD 0 (onesSpec_program c₀ p).1 (onesSpec_program c₀ p).2
+        (fun u => u 0) 1 hlin_pl 1 zero_lt_one
     -- Match `forwardExponent D p pψ` with the lower bound of the appropriate witness.
     intro a ha
     let β : ℝ := forwardExponent D p pψ
-    have hβ : 0 < β := forwardExponent_pos D p pψ
-    have hρ1 : 0 < ρ c₀ + 1 := by linarith [hρ c₀]
-    let a' : ℝ := a / (ρ c₀ + 1) ^ β
-    have ha' : 0 < a' := by
-      dsimp only [a']
-      positivity
-    have hof : ∀ (S : Spec C) (T : ℕ), T ≤ D → ∀ (L : ℝ), PLProgram S T L p → S.Forward T →
-        ∀ (ψ : (Fin T → ℝ) → ℝ) (Lψ : ℝ), Limits.PseudoLipschitz ψ Lψ pψ →
-        ∀ (ε : ℝ), 0 < ε → ∀ (N : ℕ),
-        (∀ k : C → ℕ, (∀ c, 0 < k c) → N ≤ k c₀ →
-          ENNReal.ofReal (Real.exp (-(a' * (k c₀ : ℝ) ^ β))) ≤ law S k {W | ε ≤
-            |empiricalAverage S k (execute S k W T) c₀ ψ - S.realLimit (fun _ => 1) c₀ ψ|}) →
-        Summable fun m => Real.exp (-(a * w m ^ β)) := by
-      intro S T hTD L P hf ψ Lψ hψ ε hε N hlow
-      let bad (m : ℕ) : ℝ≥0∞ := law S (n m) {W | ε ≤
-        |empiricalAverage S (n m) (execute S (n m) W T) c₀ ψ - S.realLimit (fun _ => 1) c₀ ψ|}
-      have hfin : (∑' m, bad m) ≠ ∞ := hsum_of S T hTD L P hf ψ Lψ hψ ε hε
-      have hrat : ∀ᶠ m in atTop, (n m c₀ : ℝ) / w m < ρ c₀ + 1 :=
-        (hn c₀).eventually (Iio_mem_nhds (lt_add_one (ρ c₀)))
-      obtain ⟨N₀, hN₀⟩ := eventually_atTop.1 (hbal.and (hrat.and (hnc_top.eventually_ge_atTop N)))
-      refine (summable_nat_add_iff N₀).1 (Summable.of_nonneg_of_le (fun _ => (Real.exp_pos _).le)
-        (fun m => ?_) ((summable_nat_add_iff N₀).2 (ENNReal.summable_toReal hfin)))
-      obtain ⟨hmbal, hmrat, hmN⟩ := hN₀ (m + N₀) (Nat.le_add_left N₀ m)
-      have hle : (n (m + N₀) c₀ : ℝ) ≤ (ρ c₀ + 1) * w (m + N₀) :=
-        ((div_lt_iff₀ hmbal.2.1).1 hmrat).le
-      have hcancel : a' * (ρ c₀ + 1) ^ β = a :=
-        div_mul_cancel₀ a (Real.rpow_pos_of_pos hρ1 β).ne'
-      have hexp : Real.exp (-(a * w (m + N₀) ^ β)) ≤
-          Real.exp (-(a' * (n (m + N₀) c₀ : ℝ) ^ β)) := by
-        refine Real.exp_le_exp.2 (neg_le_neg ?_)
-        calc
-          a' * (n (m + N₀) c₀ : ℝ) ^ β ≤ a' * ((ρ c₀ + 1) * w (m + N₀)) ^ β :=
-            mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (Nat.cast_nonneg _) hle hβ.le) ha'.le
-          _ = a' * ((ρ c₀ + 1) ^ β * w (m + N₀) ^ β) := by
-            rw [Real.mul_rpow hρ1.le hmbal.2.1.le]
-          _ = a * w (m + N₀) ^ β := by rw [← mul_assoc, hcancel]
-      exact hexp.trans ((ENNReal.ofReal_le_iff_le_toReal (ENNReal.ne_top_of_tsum_ne_top hfin (m + N₀))).1
-        (hlow (n (m + N₀)) hmbal.1.pos hmN))
+    refine summable_exp_rpow_of_lower hρ n hn c₀ (β := β) (forwardExponent_pos D p pψ) ha
+      (onesSpec_bounded_lower c₀) hbad1_fin fun a' ha' => ?_
+    have hpower (hpψ1 : 1 ≤ pψ) (hβeq : β = 2 / ((pψ + 1 : ℕ) : ℝ)) :
+        ∃ (bad : (C → ℕ) → ℝ≥0∞) (N : ℕ), (∑' m, bad (n m)) ≠ ∞ ∧
+          ∀ k : C → ℕ, (∀ c, 0 < k c) → N ≤ k c₀ →
+            ENNReal.ofReal (Real.exp (-(a' * (k c₀ : ℝ) ^ β))) ≤ bad k := by
+      obtain ⟨ε, hε, N, hlow⟩ := onesSpec_power_lower c₀ (q := pψ + 1) (by omega) ha'
+      refine ⟨fun k => law (onesSpec c₀) k {W | ε ≤
+        |empiricalAverage (onesSpec c₀) k (execute (onesSpec c₀) k W 1) c₀ (fun u => |u 0| ^ (pψ + 1)) -
+          (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => |u 0| ^ (pψ + 1))|}, N,
+        hsum_of (onesSpec c₀) 1 hD 0 (onesSpec_program c₀ p).1 (onesSpec_program c₀ p).2
+          (fun u => |u 0| ^ (pψ + 1)) (pψ + 1) (pseudoLipschitz_abs_coord_pow (0 : Fin 1) pψ) ε hε,
+        fun k hk hNk => ?_⟩
+      rw [hβeq]
+      exact hlow k hk hNk
     by_cases hD1 : D ≤ 1
     · by_cases hpψ : pψ = 0
       · have hβeq : β = 1 := by
           simp only [β, forwardExponent, if_pos hD1, hpψ, Nat.cast_zero, zero_add, div_one]
           exact min_eq_left (by norm_num)
         obtain ⟨ε, hε, N, hlow⟩ := onesSpec_linear_lower c₀ ha'
-        refine hof (onesSpec c₀) 1 hD 0 (onesSpec_program c₀ p).1 (onesSpec_program c₀ p).2
-          (fun u => u 0) 1 hlin_pl ε hε N fun k hk hNk => ?_
+        refine ⟨fun k => law (onesSpec c₀) k {W | ε ≤
+          |empiricalAverage (onesSpec c₀) k (execute (onesSpec c₀) k W 1) c₀ (fun u => u 0) -
+            (onesSpec c₀).realLimit (T := 1) (fun _ => 1) c₀ (fun u => u 0)|}, N,
+          hsum_of (onesSpec c₀) 1 hD 0 (onesSpec_program c₀ p).1 (onesSpec_program c₀ p).2
+            (fun u => u 0) 1 hlin_pl ε hε, fun k hk hNk => ?_⟩
         rw [hβeq, Real.rpow_one]
         exact hlow k hk hNk
       · have hpψ1 : 1 ≤ pψ := Nat.pos_of_ne_zero hpψ
@@ -995,14 +1032,7 @@ theorem vardim_forward_stretched_iff (D p pψ : ℕ) (hD : 1 ≤ D) {ρ : C → 
           rw [div_le_iff₀ (by positivity)]
           have : (1 : ℝ) ≤ (pψ : ℝ) := by exact_mod_cast hpψ1
           linarith
-        have hβeq : β = 2 / ((pψ + 1 : ℕ) : ℝ) := by
-          simp only [β, forwardExponent, if_pos hD1, min_eq_right h2le1, Nat.cast_add_one]
-        obtain ⟨ε, hε, N, hlow⟩ := onesSpec_power_lower c₀ (q := pψ + 1) (by omega) ha'
-        refine hof (onesSpec c₀) 1 hD 0 (onesSpec_program c₀ p).1 (onesSpec_program c₀ p).2
-          (fun u => |u 0| ^ (pψ + 1)) (pψ + 1) (pseudoLipschitz_abs_coord_pow (0 : Fin 1) pψ)
-          ε hε N fun k hk hNk => ?_
-        rw [hβeq]
-        exact hlow k hk hNk
+        exact hpower hpψ1 (by simp only [β, forwardExponent, if_pos hD1, min_eq_right h2le1, Nat.cast_add_one])
     · have h1p : 1 / ((p : ℝ) + 1) ≤ 1 := by
         rw [div_le_iff₀ (by positivity)]
         linarith [Nat.cast_nonneg (α := ℝ) p]
@@ -1010,10 +1040,13 @@ theorem vardim_forward_stretched_iff (D p pψ : ℕ) (hD : 1 ≤ D) {ρ : C → 
       · have hβeq : β = 1 / ((p : ℝ) + 1) := by
           simp only [β, forwardExponent, if_neg hD1, min_eq_left hcmp, min_eq_right h1p]
         obtain ⟨ε, hε, N, hlow⟩ := jumpSpec_lower c₀ p ha'
-        refine hof (jumpSpec c₀ p) 2 (by omega) (p + 1) (jumpSpec_program c₀ p).1
-          (jumpSpec_program c₀ p).2 (fun u => min |u 1| 1) 1
-          ((pseudoLipschitz_min_abs_coord (1 : Fin 2)).mono (by simp) (Nat.zero_le pψ))
-          ε hε N fun k hk hNk => ?_
+        refine ⟨fun k => law (jumpSpec c₀ p) k {W | ε ≤
+          |empiricalAverage (jumpSpec c₀ p) k (execute (jumpSpec c₀ p) k W 2) c₀ (fun u => min |u 1| 1) -
+            (jumpSpec c₀ p).realLimit (T := 2) (fun _ => 1) c₀ (fun u => min |u 1| 1)|}, N,
+          hsum_of (jumpSpec c₀ p) 2 (by omega) (p + 1) (jumpSpec_program c₀ p).1
+            (jumpSpec_program c₀ p).2 (fun u => min |u 1| 1) 1
+            ((pseudoLipschitz_min_abs_coord (1 : Fin 2)).mono (by simp) (Nat.zero_le pψ)) ε hε,
+          fun k hk hNk => ?_⟩
         rw [hβeq]
         exact hlow k hk hNk
       · have hlt : 2 / ((pψ : ℝ) + 1) < 1 / ((p : ℝ) + 1) := lt_of_not_ge hcmp
@@ -1023,14 +1056,8 @@ theorem vardim_forward_stretched_iff (D p pψ : ℕ) (hD : 1 ≤ D) {ρ : C → 
           have hz : pψ = 0 := by omega
           rw [hz, Nat.cast_zero, zero_add, div_one] at h2le1
           linarith
-        have hβeq : β = 2 / ((pψ + 1 : ℕ) : ℝ) := by
+        exact hpower hpψ1 (by
           simp only [β, forwardExponent, if_neg hD1, min_eq_right hlt.le, min_eq_right h2le1,
-            Nat.cast_add_one]
-        obtain ⟨ε, hε, N, hlow⟩ := onesSpec_power_lower c₀ (q := pψ + 1) (by omega) ha'
-        refine hof (onesSpec c₀) 1 hD 0 (onesSpec_program c₀ p).1 (onesSpec_program c₀ p).2
-          (fun u => |u 0| ^ (pψ + 1)) (pψ + 1) (pseudoLipschitz_abs_coord_pow (0 : Fin 1) pψ)
-          ε hε N fun k hk hNk => ?_
-        rw [hβeq]
-        exact hlow k hk hNk
+            Nat.cast_add_one])
 
 end TensorEngine.VardimReal
