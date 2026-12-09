@@ -113,7 +113,7 @@ def install(py: types.ModuleType) -> None:
                         theirs_seed = py._proven(py.ALL, pfloors[t])
                     finally:
                         py._THRESHOLDS.reset(token)
-                _same("seed", seed(floors[t], at)[0], theirs_seed, t.name)
+                _same("seed", seed(floors[t][0], at)[0], theirs_seed, t.name)
         return ours
 
     new.fitted_blocks = lambda graph: ()     # the old Python assumes no block a position: compare at its floors

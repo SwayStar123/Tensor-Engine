@@ -823,11 +823,11 @@ def _fitted(read: str):
                                                   ("branched", ("pooled",), True), ("unread", ("pooled",), False),
                                                   ("regrouped", ("pooled",), True),
                                                   ("chained", ("pooled", "pooled2"), True)])
-def test_blocks_fit_is_stated_exactly_where_a_read_rests_on_a_fitted_block(read, fitted, stated):
+def test_blocks_fit_is_stated_where_a_read_may_rest_on_a_fitted_block(read, fitted, stated):
     """A free block's T // r has no position the core certifies (`index_maps.fitted_blocks`, an exact block's it
-    does): its floor is 1 under `BLOCKS_FIT`, stated where a read rests on it (`index_maps.rests_on_fitted`), past the
-    pool or a cut branch read, its floor passed on or bounded from, and nowhere the pool reaches no loss. Every edge
-    before the pool is proven read."""
+    does): its floor is 1 under `BLOCKS_FIT`, stated where a read may rest on it (`index_maps.rests_on_fitted`), past
+    the pool or a cut branch read, its floor passed on or bounded from, and nowhere the pool reaches no loss. Every
+    edge before the pool is proven read."""
     g = _fitted(read)
     assert tuple(t.name for t in index_maps.fitted_blocks(g)) == fitted
     assert index_maps.rests_on_fitted(g, solve._branched(g)) is stated
@@ -864,7 +864,7 @@ def test_a_floor_bounded_from_a_fitted_ones_rests_on_its_block(read):
     (``max``): the readout's floor nests the last pool's, and rests on that block alone (a chained pool's floor is its
     own, not bounded from its input pool's)."""
     g = _fitted(read)
-    based = index_maps._based_floors(g, index_maps._spans(g))
+    based = index_maps._floors(g, index_maps._spans(g))
     pool = g.tensors["pooled2" if read == "chained" else "pooled"]
     regrouped = ("min", based[pool][0], 1)
     floor = ("max", regrouped, ("min", based[g.tensors["W_h"]][0], 1)) if read == "regrouped" else regrouped

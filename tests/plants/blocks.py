@@ -16,7 +16,7 @@ def _gate(read):
     pooled = g.linear(x, g.dim("e"), "pooled")
     floors = {x: (1, frozenset()), pooled: (1, frozenset({pooled}))}
     with mock.patch.object(index_maps, "_spans", lambda graph: {}), \
-            mock.patch.object(index_maps, "_based_floors", lambda graph, spans: floors), \
+            mock.patch.object(index_maps, "_floors", lambda graph, spans: floors), \
             mock.patch.object(index_maps, "reads", lambda graph, cut: ({x: ALL, pooled: read}, {})):
         return index_maps.rests_on_fitted(g, frozenset())
 

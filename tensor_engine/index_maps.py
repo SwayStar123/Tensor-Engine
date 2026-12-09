@@ -501,7 +501,7 @@ def transfer(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) -> 
 
 def _pull(op: Op, out: Reads, spans: dict, floors: dict, at) -> tuple[list[Reads], tuple]:
     from .primitives import of
-    inputs = [Input(m, spans[x], floors[x], x.dims) for x, m in zip(op.inputs, of(op).index_map(op).inputs)]
+    inputs = [Input(m, spans[x], floors[x][0], x.dims) for x, m in zip(op.inputs, of(op).index_map(op).inputs)]
     return transfer(inputs, spans[op.output], op.output.dims, out, at)
 
 
@@ -572,21 +572,16 @@ def fitted_blocks(graph: Graph) -> tuple[Tensor, ...]:
 
 def rests_on_fitted(graph: Graph, cut) -> Fired:
     """Whether the loss's reads through no ``cut`` edge rest on `assumptions.BLOCKS_FIT`: a tensor read there has a
-    floor resting on a `fitted_blocks` output's."""
-    based = _based_floors(graph, _spans(graph))
-    return any(not read.unread and based[t][1] for t, read in reads(graph, cut)[0].items())
+    floor resting on a `fitted_blocks` output's. A ``max`` rests on every input's, even where another dominates: it may
+    over-state (the sound direction), never under-state."""
+    floors = _floors(graph, _spans(graph))
+    return any(not read.unread and floors[t][1] for t, read in reads(graph, cut)[0].items())
 
 
 def _floors(graph: Graph, spans: dict) -> dict:
-    """Per tensor, a lower bound on its position count (`_based_floors`')."""
-    from .rule_memo import once
-    return once(("position floors", graph), graph, lambda: {t: n for t, (n, _) in _based_floors(graph, spans).items()})
-
-
-def _based_floors(graph: Graph, spans: dict) -> dict:
     """Per tensor, (a lower bound on its position count, as an expression in the free counts (None: no positions); the
-    `fitted_blocks` outputs it rests on). An underived input's is a free count; an op's underived axis has an input's
-    where it keeps its positions, one where it regroups or covers with windows an input's that has one. A
+    `fitted_blocks` outputs its expression contains). An underived input's is a free count; an op's underived axis has
+    an input's where it keeps its positions, one where it regroups or covers with windows an input's that has one. A
     `fitted_blocks` output's is at least 1; an output of an input's extent takes that input's."""
     fitted = set(fitted_blocks(graph))
 
@@ -672,7 +667,7 @@ def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
 
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list) -> tuple[dict, dict]:
     def seed(t):
-        found, recorded = _seed(floors[t], at)
+        found, recorded = _seed(floors[t][0], at)
         thresholds.extend(recorded)
         return found
 
