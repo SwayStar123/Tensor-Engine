@@ -358,6 +358,8 @@ def wrap(original):
         if raised:
             raise value
         return value
+    # filed as the engine's: a forward-state digest (`frontend._library`) reads it by name, not through the cache's state
+    call.__code__ = call.__code__.replace(co_filename=original.__code__.co_filename)
     return call
 
 
