@@ -7,7 +7,7 @@ open Asymptotics
 namespace TensorEngine
 
 /-- Max-plus interval arithmetic (T3 Lemma 0): on the box l <= x <= u a max-plus rule max_j (c_j + sum_i a_ji x_i) with real slopes is at most phi^box(u, l) = max_j (c_j + sum_i (a_ji+ u_i - a_ji- l_i)), and a nonempty box attains it at the vertex of a maximising j (x_i = u_i where a_ji >= 0, else l_i).
-    Used by: onset.peak_gradients (the two-bracket SGD peak this recurrence replaces: P448 README §8.1; the engine implementation is on branch cl-p448-interval-upper). -/
+    Used by: the interval upper recurrence replacing onset.peak_gradients' two-bracket peak: solve's `_box` corners (with vertex attainment, the largest gradient over the corners is the box supremum). -/
 def maxplus_box_bound_identity : Prop :=
   ∀ {ι κ : Type} [Fintype ι] (J : Finset κ) (hJ : J.Nonempty) (c : κ → ℝ) (a : κ → ι → ℝ) (u l : ι → ℝ),
     (∀ x : ι → ℝ, (∀ i, l i ≤ x i) → (∀ i, x i ≤ u i) →
@@ -16,7 +16,7 @@ def maxplus_box_bound_identity : Prop :=
       IntervalBounds.maxPlus J hJ c a x = IntervalBounds.box J hJ c a u l)
 
 /-- One node of the interval recurrence, deterministic eventually form (T3 (6)): if a nonnegative quantity r_v is eventually at most C sum_{j in J} n^c_j prod_i r_i^a_ji (real powers) of nonnegative inputs, every input read with a positive slope is O(n^u_i), and every input read with a negative slope is eventually at least c0 n^l_i (c0 > 0, the normaliser-input premise), then r_v is O(n^phi^box(u, l)). The probabilistic form adds a finite union bound.
-    Used by: onset.peak_gradients (the two-bracket SGD peak this recurrence replaces: P448 README §8.1; the engine implementation is on branch cl-p448-interval-upper). -/
+    Used by: the interval upper recurrence replacing onset.peak_gradients' two-bracket peak, one node: onset's `lower_forward` gives the normaliser inputs' lower bounds (the negative-slope premise) read at solve's `_box` corners. -/
 def maxplus_node_sound_identity : Prop :=
   ∀ {ι κ : Type} [Fintype ι] (J : Finset κ) (hJ : J.Nonempty) (C : ℝ) (c : κ → ℝ) (a : κ → ι → ℝ)
     (u l : ι → ℝ) (r : ι → ℕ → ℝ) (rv : ℕ → ℝ),
@@ -26,8 +26,8 @@ def maxplus_node_sound_identity : Prop :=
     (∀ i, (∃ j ∈ J, a j i < 0) → ∃ c₀ > 0, ∀ᶠ n in atTop, c₀ * (n : ℝ) ^ l i ≤ r i n) →
     rv =O[atTop] fun n => (n : ℝ) ^ IntervalBounds.box J hJ c a u l
 
-/-- Interval soundness on an unrolled DAG (T3 Theorem 1, deterministic form): on nodes Fin N, each non-source node bounded by a max-plus rule over earlier nodes, sources O(n^u_v), every node read with a negative slope eventually at least c0 n^l_w, and any post-fixed exponents (phi^box_v(u, l) <= u_v at every rule node, not necessarily least): every node is O(n^u_v).
-    Used by: onset.peak_gradients (the two-bracket SGD peak this recurrence replaces: P448 README §8.1; the engine implementation is on branch cl-p448-interval-upper). -/
+/-- Interval soundness on an unrolled DAG (T3 Theorem 1, deterministic form): on nodes Fin N, each non-source node bounded by a max-plus rule over earlier nodes, sources O(n^u_v), every node read with a negative slope eventually at least c0 n^l_w, and any post-fixed exponents (phi^box_v(u, l) <= u_v at every rule node, not necessarily least): every node is O(n^u_v). Exponents are real, so structural zeros (order -inf) come from onset's structural-zero pass, not from this theorem.
+    Used by: the interval upper recurrence replacing onset.peak_gradients' two-bracket peak, at a post-fixed peak (T3 §6 Theorem 4). -/
 def maxplus_dag_sound_identity : Prop :=
   ∀ (N : ℕ) {κ : Type} (src : Fin N → Prop) (J : Fin N → Finset κ) (hJ : ∀ v, ¬ src v → (J v).Nonempty)
     (C : Fin N → ℝ) (c : Fin N → κ → ℝ) (a : Fin N → κ → Fin N → ℝ) (u l : Fin N → ℝ) (r : Fin N → ℕ → ℝ),

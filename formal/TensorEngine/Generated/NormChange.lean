@@ -6,13 +6,13 @@ import TensorEngine.OpsReal
 namespace TensorEngine
 
 /-- Lemma N: in any real normed space, ||a/||a|| - b/||b|||| <= 2 ||a - b|| / max(||a||, ||b||). No nonzero hypothesis is needed (with 0^-1 = 0 and x / 0 = 0 both sides vanish at a = b = 0, and one zero vector gives 1 <= 2).
-    Used by: Norm.rule_set (the norm's change rule, through rms_norm_change_either_input). -/
+    Used by: Norm.rule_set's change rule: torch_ops.norm's l2 form is the leading coordinates of a/||a|| for the lift a = (x, sqrt(eps)), its rms form sqrt(n) times those for a = (x, sqrt(n eps)), so Lemma N bounds their change by either input's scale (`rms_norm_change_either_input` states it on the executed RMSNorm, proved by another route). -/
 def normalize_sub_le_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (a b : E),
     ‖‖a‖⁻¹ • a - ‖b‖⁻¹ • b‖ ≤ 2 * ‖a - b‖ / max ‖a‖ ‖b‖
 
-/-- On the executed RMSNorm (`Ops.rmsnorm eps`, eps >= 0) the change between any two inputs x, x' satisfies ms(N(x) - N(x')) <= min(4, 4 ms(x - x') / max(ms(x) + eps, ms(x') + eps)), with no positivity hypothesis: rms dN <= min(2, 2 rms dx / max(rho, rho')) through the lift (x, sqrt(n eps)) and Lemma N. New against RuleCheck's `rmsnorm_change_le`: the divisor is the larger of the two inputs' scales, so a lower bound on either the old or the new input suffices, and the saturated bound 4 holds unconditionally.
-    Used by: Norm.rule_set (its delta: the relative change dx - x saturated at the output, T3 R5 u_dN <= min(0, u_dx - max(l_x, l_x', e/2))) and the RuleCheck norm change link (NormLip.lean). -/
+/-- On the executed RMSNorm (`Ops.rmsnorm eps`, eps >= 0) the change between any two inputs x, x' satisfies ms(N(x) - N(x')) <= min(4, 4 ms(x - x') / max(ms(x) + eps, ms(x') + eps)), with no positivity hypothesis: a lower bound on either input's scale bounds the change, and the saturated bound 4 holds unconditionally.
+    Used by: Norm.rule_set's delta: the output's exponent plus dx - x, x the input's exponent, saturated at the output (on the floor-bound branch, `through_floor`, sqrt(eps) divides instead); sound when x is a lower bound on the input (T3 (L)). -/
 def rms_norm_change_either_input_identity : Prop :=
   ∀ (n : ℕ) (eps : ℝ) (x x' : Fin n → ℝ), 0 ≤ eps →
     Ops.meanSquare n (fun i => Ops.rmsnorm eps x i - Ops.rmsnorm eps x' i) ≤

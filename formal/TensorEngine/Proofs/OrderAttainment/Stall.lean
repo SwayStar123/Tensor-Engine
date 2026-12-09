@@ -1,4 +1,4 @@
-/- T2 Theorems 7 and 8: a stall (a post-fixed y below the steady point xs, y ≠ xs) forces a closed walk through the
+/- T2 Theorems 7 and 8: a stall (y below the steady point xs, y ≠ xs, post-fixed on D) forces a closed walk through the
    deficit set D = {y < xs}: a zero-weight, deficit-constant cycle for a max-plus linear map, a cycle of active
    positive slopes for a tropical polynomial. -/
 import Mathlib.Algebra.Order.Monoid.Unbundled.WithTop
@@ -23,7 +23,7 @@ theorem exists_closed_walk {N : ℕ} (D : Fin N → Prop) (R : Fin N → Fin N �
     {U1 < xs}. -/
 theorem stall_zero_cycle {N : ℕ} (A : Fin N → Fin N → WithBot ℚ) (b U1 : Fin N → WithBot ℚ) (xs y : Fin N → ℚ)
     (hfix : ∀ v, y v < xs v → (b v ⊔ Finset.univ.sup fun w => A v w + (xs w : WithBot ℚ)) = (xs v : WithBot ℚ))
-    (hpost : ∀ v, (b v ⊔ Finset.univ.sup fun w => A v w + (y w : WithBot ℚ)) ≤ (y v : WithBot ℚ))
+    (hpost : ∀ v, y v < xs v → (b v ⊔ Finset.univ.sup fun w => A v w + (y w : WithBot ℚ)) ≤ (y v : WithBot ℚ))
     (hU1 : ∀ v, U1 v ≤ (y v : WithBot ℚ)) (hle : y ≤ xs) (hne : y ≠ xs) :
     ∃ (m : ℕ) (c : Fin (m + 2) → Fin N) (δ : ℚ), 0 < δ ∧ c 0 = c (Fin.last (m + 1)) ∧
       (∀ i, U1 (c i) < (xs (c i) : WithBot ℚ) ∧ xs (c i) - y (c i) = δ) ∧
@@ -38,8 +38,8 @@ theorem stall_zero_cycle {N : ℕ} (A : Fin N → Fin N → WithBot ℚ) (b U1 :
 theorem stall_active_cycle {N P : ℕ} (a : Fin N → Fin (P + 1) → Fin N → ℕ) (bb : Fin N → Fin (P + 1) → ℚ)
     (Φ : (Fin N → ℚ) → Fin N → ℚ)
     (hΦ : ∀ x v, Φ x v = Finset.univ.sup' ⟨0, Finset.mem_univ _⟩ fun p => ∑ w, (a v p w : ℚ) * x w + bb v p)
-    (xs y : Fin N → ℚ) (hfix : ∀ v, y v < xs v → Φ xs v = xs v) (hpost : ∀ v, Φ y v ≤ y v) (hle : y ≤ xs)
-    (hne : y ≠ xs) :
+    (xs y : Fin N → ℚ) (hfix : ∀ v, y v < xs v → Φ xs v = xs v) (hpost : ∀ v, y v < xs v → Φ y v ≤ y v)
+    (hle : y ≤ xs) (hne : y ≠ xs) :
     ∃ (m : ℕ) (c : Fin (m + 2) → Fin N), c 0 = c (Fin.last (m + 1)) ∧
       ∀ i : Fin (m + 1), y (c i.castSucc) < xs (c i.castSucc) ∧
         ∃ p, Φ xs (c i.castSucc) = ∑ w, (a (c i.castSucc) p w : ℚ) * xs w + bb (c i.castSucc) p ∧

@@ -15,15 +15,14 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 SOFTMAX_READ_STRUCTURAL_ZERO = Claim(
     name="softmax_read_structural_zero",
     bounds=Bounds.EXACT,
-    used_by=("DepthRead.positions_law (one source: a zero gradient, no update) and DepthRead.backward_zero (every "
-             "source zero: a zero query gradient, a case of equal keys)"),
+    used_by=("DepthRead.positions_law (one source: a zero gradient, no update), DepthRead.backward_zero (every "
+             "source zero: a zero query gradient, a case of equal keys) and the depth read's `flat_at` one-source "
+             "zero"),
     statement=("On the executed softmax read (`Ops.softmaxRow`, `Ops.attend`): logits all equal give the same "
                "weights whatever their value, and values all equal to h give the read h whatever the logits (at "
                "least one slot). On the executed depth read (`Ops.depthRead`, keys `Ops.rmsnorm eps` of the sources) "
                "whose keys are all equal (one source, or all sources equal, are cases) the read does not depend on "
-               "the query w, so the query's gradient of any linear readout is exactly zero, at every width and step "
-               "(T1b D1: dw = sum_s dl_s k_s with sum_s dl_s = 0). Attention's analogue: a row whose visible keys "
-               "are one tensor has a zero query gradient."),
+               "the query w, so the query's gradient of any linear readout is exactly zero, at every width and step."),
     terms=(),
     lean_identity="""
 (∀ (n : ℕ) (z z' : Fin n → ℝ), (∀ s s', z s = z s') → (∀ s s', z' s = z' s') →

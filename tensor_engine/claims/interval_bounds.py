@@ -2,8 +2,8 @@
 deterministic per-node and DAG soundness behind it.
 
 A rule max_j (c_j + sum_i a_ji x_i) with real slopes is read at phi^box(u, l) = max_j (c_j + sum_i (a_ji+ u_i - a_ji-
-l_i)): a negative slope maps its input's lower exponent into the output's upper one. The engine implementation (the
-interval upper recurrence) lands on branch cl-p448-interval-upper; these claims are its theory.
+l_i)): a negative slope maps its input's lower exponent into the output's upper one. It replaces onset.peak_gradients'
+two-bracket peak.
 
 Lean: statements generated into `formal/TensorEngine/Generated/IntervalBounds.lean`; proofs in
 `formal/TensorEngine/Proofs/IntervalBounds.lean`."""
@@ -16,13 +16,13 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.IntervalBounds.Defs",)
 LEAN_OPENS = ("Filter", "Asymptotics")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-_USED_BY = ("onset.peak_gradients (the two-bracket SGD peak this recurrence replaces: P448 README §8.1; the engine "
-            "implementation is on branch cl-p448-interval-upper)")
+_RECURRENCE = "the interval upper recurrence replacing onset.peak_gradients' two-bracket peak"
 
 MAXPLUS_BOX_BOUND = Claim(
     name="maxplus_box_bound",
     bounds=Bounds.EXACT,
-    used_by=_USED_BY,
+    used_by=(f"{_RECURRENCE}: solve's `_box` corners (with vertex attainment, the largest gradient over the "
+             "corners is the box supremum)"),
     statement=("Max-plus interval arithmetic (T3 Lemma 0): on the box l <= x <= u a max-plus rule "
                "max_j (c_j + sum_i a_ji x_i) with real slopes is at most phi^box(u, l) = max_j (c_j + sum_i "
                "(a_ji+ u_i - a_ji- l_i)), and a nonempty box attains it at the vertex of a maximising j "
@@ -40,7 +40,8 @@ MAXPLUS_BOX_BOUND = Claim(
 MAXPLUS_NODE_SOUND = Claim(
     name="maxplus_node_sound",
     bounds=Bounds.UPPER,
-    used_by=_USED_BY,
+    used_by=(f"{_RECURRENCE}, one node: onset's `lower_forward` gives the normaliser inputs' lower bounds (the "
+             "negative-slope premise) read at solve's `_box` corners"),
     statement=("One node of the interval recurrence, deterministic eventually form (T3 (6)): if a nonnegative "
                "quantity r_v is eventually at most C sum_{j in J} n^c_j prod_i r_i^a_ji (real powers) of nonnegative "
                "inputs, every input read with a positive slope is O(n^u_i), and every input read with a negative "
@@ -61,11 +62,12 @@ MAXPLUS_NODE_SOUND = Claim(
 MAXPLUS_DAG_SOUND = Claim(
     name="maxplus_dag_sound",
     bounds=Bounds.UPPER,
-    used_by=_USED_BY,
+    used_by=f"{_RECURRENCE}, at a post-fixed peak (T3 §6 Theorem 4)",
     statement=("Interval soundness on an unrolled DAG (T3 Theorem 1, deterministic form): on nodes Fin N, each "
                "non-source node bounded by a max-plus rule over earlier nodes, sources O(n^u_v), every node read with "
                "a negative slope eventually at least c0 n^l_w, and any post-fixed exponents (phi^box_v(u, l) <= u_v "
-               "at every rule node, not necessarily least): every node is O(n^u_v)."),
+               "at every rule node, not necessarily least): every node is O(n^u_v). Exponents are real, so structural "
+               "zeros (order -inf) come from onset's structural-zero pass, not from this theorem."),
     terms=(),
     lean_identity="""
 ∀ (N : ℕ) {κ : Type} (src : Fin N → Prop) (J : Fin N → Finset κ) (hJ : ∀ v, ¬ src v → (J v).Nonempty)

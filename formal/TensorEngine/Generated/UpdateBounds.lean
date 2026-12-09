@@ -4,16 +4,16 @@ import TensorEngine.OpsReal.Updates
 
 namespace TensorEngine
 
-/-- The executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 keeps every normalised singular value t in [0, hi] below the peak 1.2024 after any number k >= 1 of steps, and p^k(t) >= 0: the maximum of p on [0, hi] is 1.202369. The factor p(t)/t = 3.4445 - 4.7750 t^2 + 2.0315 t^4 is positive for every real t (its discriminant in t^2 is -5.19 < 0), so p(t) > 0 for t > 0. So Muon's update has operator norm at most 1.2024 lr at any K >= 1, with no hypothesis on the gradient's spectrum.
-    Used by: calculus.Orthogonal.entry (Muon's spectral upper bound: the upper half of newton_schulz.orthogonal_saturated_branch, and the band's hi in newton_schulz.spectrum_status). -/
+/-- The executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 maps every normalised singular value t in [0, hi] into [0, 1.2024] after any k >= 1 steps: p's maximum on [0, hi] is 1.202369, and p(t)/t = 3.4445 - 4.7750 t^2 + 2.0315 t^4 is positive for every real t.
+    Used by: the upper end of `newton_schulz_band` (hi = 121/100, read by newton_schulz.spectrum_status and newton_schulz.orthogonal_saturated_branch), sharpened to the iterate's peak 1503/1250 for k >= 1; the engine still reads 121/100 (exponents unchanged). -/
 def newton_schulz_peak_identity : Prop :=
   (∀ (k : ℕ) (t : ℝ), 1 ≤ k → 0 ≤ t → t ≤ ((121 : ℝ) / 100) →
     0 ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
       (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ ((1503 : ℝ) / 1250)) ∧
   ∀ x : ℝ, 0 < 3.4445 + -4.7750 * x ^ 2 + 2.0315 * x ^ 4
 
-/-- On the executed damped Adam update (`Ops.adamUpdate`, 1-based step t over the gradients g_1..g_t, eps > 0, b1 >= 0, any b2): |u_t| <= (sum_k a_k |g_{k+1}|) / eps with a = `Ops.emaWeights b1 t`, the bias-corrected first-moment weights, which are nonnegative. With b1 < 1 they sum to one, so |u_t| <= max_{l <= t} |g_l| / eps: the damped step is bounded by the history max of the gradient, not by the current one (T3 §6, the damped branch lr + min(0, max_l G_l - ord eps)).
-    Used by: calculus.Elementwise.eps (damped Adam: the step below its eps is the gradient over eps) and onset.orders (the accumulated change reads the history max of the gradient orders, sound under momentum; a per-step reading of the current gradient alone is not an upper bound once gradients fall). -/
+/-- On the executed damped Adam update (`Ops.adamUpdate`, step t over g_1..g_t, eps > 0, b1 >= 0, any b2): |u_t| <= (sum_k a_k |g_{k+1}|) / eps with a = `Ops.emaWeights b1 t`, the nonnegative bias-corrected first-moment weights. With b1 < 1 they sum to one, so |u_t| <= max_{l <= t} |g_l| / eps: the history max of the gradient, not the current one. The undamped half (|u_t| at most a constant of b1, b2, t: the update at most lr) is `adam_step_bound`'s.
+    Used by: calculus.Elementwise.below_damping_degree (degree 1 below eps) and onset.orders' accumulated change, the running max of the step orders (its grown state, T3 §6). -/
 def adam_damped_history_identity : Prop :=
   (∀ (b1 b2 eps : ℝ) (g : ℕ → ℝ) (t : ℕ), 0 ≤ b1 → 0 < eps →
     |Ops.adamUpdate b1 b2 eps g t| ≤ (∑ k : Fin t, Ops.emaWeights b1 t k * |g (k + 1)|) / eps) ∧
