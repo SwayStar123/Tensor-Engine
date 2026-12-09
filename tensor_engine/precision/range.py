@@ -26,7 +26,7 @@ from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
 from ..onset import Orders, gradient_rests, orders
-from ..solve import Derivation, DerivationError
+from ..solve import Derivation
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
 
 READOUT_ENTRIES = Stated(
