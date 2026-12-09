@@ -723,6 +723,31 @@ def test_loss_hits_for_nearly_unit_mean_mix_neighbouring_integer_counts():
     assert law.grad_l1() / law.numel == pytest.approx((1 / 2 + 3 / 4) / 2 / 0.5)
 
 
+@pytest.mark.parametrize(("kurt", "mean"), [(1.0, 0.0), (2.0, 0.0), (2.0, 0.4)])
+def test_loss_hits_on_a_lighter_tailed_input_read_a_coin_plus_gaussian_matched_to_its_kurtosis(kurt, mean):
+    """A loss-hit sum over 32 uses of 16 classes on inputs mean + a fair coin + a Gaussian of central kurtosis 3 - 2 f^2
+    (f the coin's variance share; kurtosis 1: the input is exactly two-point) matches its Monte Carlo E|sum|; the
+    Gaussian reading it replaces is outside the band."""
+    classes, uses, draws = 16, 32, 64
+    variance = 1 - mean * mean
+    x = Stat(1.0, kurt=mean ** 4 + 6 * mean * mean * variance + kurt * variance ** 2, along=Along(mean))
+    law = GradientLaw(1, dense_columns(1, uses, x), 1.0, Stat(1.0), uses, x=x, loss_hits=(classes, None))
+    miss = 1 / classes
+    coin = math.sqrt((3 - kurt) / 2)
+    rng = np.random.default_rng(0)
+    blocks = []
+    for _ in range(draws):
+        atoms = miss - (rng.integers(0, classes, (8192, uses)) == 0)
+        inputs = mean + math.sqrt(variance) * (math.sqrt(coin) * rng.choice([-1.0, 1.0], (8192, uses))
+                                               + math.sqrt(1 - coin) * rng.standard_normal((8192, uses)))
+        blocks.append(np.abs((atoms * inputs).sum(axis=1)).mean() / math.sqrt(miss * (1 - miss)))
+    band = bands.mean(blocks, tests=3)
+    assert abs(law.grad_l1() - np.mean(blocks)) <= band
+    if mean == 0.0:
+        gaussian = dataclasses.replace(law, x=dataclasses.replace(x, kurt=3.0))
+        assert abs(gaussian.grad_l1() - np.mean(blocks)) > band
+
+
 @pytest.mark.parametrize("case", ["gated_residual", "gated_residual_loud", "gated_residual_loud_layer"])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_final_norm_over_a_per_token_gated_branch_reads_its_statistic_per_token(monkeypatch, case, name):

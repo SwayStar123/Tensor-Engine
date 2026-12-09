@@ -61,7 +61,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
 from scipy import integrate
-from scipy.special import gammaln
+from scipy.special import erf, gammaln
 from scipy.stats import binom
 
 from . import constants, init_law, lost, measurable
@@ -1021,17 +1021,18 @@ def gain_population(sc: "StepContext", op: Op, g: Stat, x: Stat, energy: float, 
 
 
 def folded_mean(mean: float, sd: float) -> float:
-    """E |mean + N(0, sd^2)|."""
+    """E |mean + N(0, sd^2)|, elementwise over an array ``mean``."""
     if sd <= 0:
         return abs(mean)
     z = mean / sd
-    return sd * math.sqrt(2 / math.pi) * math.exp(-z * z / 2) + mean * math.erf(z / math.sqrt(2))
+    return sd * math.sqrt(2 / math.pi) * np.exp(-z * z / 2) + mean * erf(z / math.sqrt(2))
 
 
 LOSS_HIT_UNIFORM = Stated(
     "first-step loss hits",
     "The two-point cross-entropy closure reads softmax at uniform, its input's fluctuations as a Gamma scale mixture "
-    "of Gaussians matched to their fourth moment, lighter tails than Gaussian read as Gaussian.")
+    "of Gaussians matched to their fourth moment, lighter tails as a fair coin plus a Gaussian matched to it (kurtosis "
+    "3 - 2 f^2 for the coin's share f of the variance; exact at kurtosis 1, a two-point law).")
 
 
 def _loss_hit_l1(law: GradientLaw, count: float) -> float:
@@ -1071,11 +1072,18 @@ def _loss_hit_l1(law: GradientLaw, count: float) -> float:
     # x = mean + s Z: match the scale energy of the symmetric fluctuations using their fourth moment.
     variance = 1 - mean * mean
     fourth = x.kurt - mean ** 4 - 6 * mean * mean * variance
-    nu = max(fourth / (3 * variance ** 2) - 1, 0.0)     # lighter tails read as Gaussian (`LOSS_HIT_UNIFORM`)
+    kurt = fourth / variance ** 2
+    nu = max(kurt / 3 - 1, 0.0)
+    coin = math.sqrt((3 - max(kurt, 1.0)) / 2) if kurt < 3 else 0.0   # lighter tails' coin share (`LOSS_HIT_UNIFORM`)
     atoms = np.array([miss - 1, miss]) / math.sqrt(m2 * uses)
     squares = variance * atoms ** 2
     n = math.floor(uses)
     fraction = uses - n
+    # The effective count already carries the cross-use energy from target skew.
+    energy = uses + n * (n - 1 + 2 * fraction) * mean ** 2 * skew
+    if coin:
+        return uses / math.sqrt(energy) * sum(weight * _coin_abs(count, p, atoms, mean, variance, coin)
+                                              for count, weight in ((n, 1 - fraction), (n + 1, fraction)) if weight)
 
     def integrand(t):
         energy = t * t * squares
@@ -1097,9 +1105,25 @@ def _loss_hit_l1(law: GradientLaw, count: float) -> float:
     root, error, _, *failure = integrate.quad(integrand, 0, np.inf, epsabs=0.0, epsrel=rtol, full_output=True)
     if failure or not (0.0 < root < math.inf and error <= rtol * root):
         raise FirstStepRefused("the two-point loss-hit quadrature did not meet its relative error tolerance")
-    # The effective count already carries the cross-use energy from target skew.
-    energy = uses + n * (n - 1 + 2 * fraction) * mean ** 2 * skew
     return sign_mean() * uses / math.sqrt(math.pi * energy) * root
+
+
+def _coin_abs(uses: int, p: np.ndarray, atoms: np.ndarray, mean: float, variance: float, coin: float) -> float:
+    """E|Y| for Y the sum over ``uses`` of an atom (hit with probability p, averaged over ``p``) times an input mean +
+    sqrt(coin variance) R + sqrt((1 - coin) variance) Z (R a fair coin, Z Gaussian): exact, over the hit count and the
+    coins' signs in hits and misses."""
+    hit, miss = atoms
+    amplitude, spread = math.sqrt(coin * variance), math.sqrt((1 - coin) * variance)
+    weights = binom.pmf(np.arange(uses + 1)[:, None], uses, np.asarray(p)[None, :]).mean(axis=1)
+    total = 0.0
+    for k in np.flatnonzero(weights > 1e-17):
+        up_hit, up_miss = np.arange(k + 1), np.arange(uses - k + 1)
+        signed = (hit * (2 * up_hit[:, None] - k) + miss * (2 * up_miss[None, :] - (uses - k))) * amplitude
+        folded = folded_mean(signed + mean * (k * hit + (uses - k) * miss),
+                             spread * math.sqrt(k * hit ** 2 + (uses - k) * miss ** 2))
+        joint = binom.pmf(up_hit, k, 0.5)[:, None] * binom.pmf(up_miss, uses - k, 0.5)[None, :]
+        total += weights[k] * float((joint * folded).sum())
+    return total
 
 
 def _independent_loss_uses(law: GradientLaw) -> bool:

@@ -844,8 +844,7 @@ def test_a_norms_coordinates_read_as_gaussian_are_refused_at_two_degrees_and_sta
     """A norm over one Gaussian entry outputs sign(x): a tanh after it reading a Gaussian of that RMS (E tanh(z)^2 =
     0.394 for tanh(1)^2 = 0.580) put the readout's gain 21% (Adam) / 35% (SGD) low, unstated. The coordinates are
     marked (`Stat.direction`): refused at <= 2 degrees of freedom, `NORMALISED_COORDINATES` stated above, over a fixed
-    head of 8 too; the norm alone, read by the readout's moments, is derived (W refused: E 1/m), the readout within
-    the model error of a readout elsewhere (`CONTROL_BUDGET`: 0.90 of the executed step under Adam)."""
+    head of 8 too; the norm alone, read by the readout's moments, is derived within budget (W refused: E 1/m)."""
     with pytest.raises(UnsupportedFirstStepError, match=r"coordinates of a uniform direction over 1 degrees"):
         predict(head_graph(GAINLESS, "tanh"), optimizer, ONE_ENTRY, {"width": 1.0}, BATCH, SEQ)
     for graph, base in ((head_graph(GAINLESS, "tanh"), {**BASE, "head": 4, "heads": 8}),
@@ -853,7 +852,7 @@ def test_a_norms_coordinates_read_as_gaussian_are_refused_at_two_degrees_and_sta
         constants = predict(graph, optimizer, base, {"width": 1.0}, BATCH, SEQ)
         assert step_constants.NORMALISED_COORDINATES in constants.stated and not constants.refused
     predicted, values, margin = gain_ratio(head_graph(GAINLESS), optimizer, ONE_ENTRY, "readout")
-    assert abs(predicted / values.mean() - 1) <= CONTROL_BUDGET[optimizer] + margin
+    assert abs(predicted / values.mean() - 1) <= GAIN_BUDGET + margin
 
 
 def test_the_stated_size_of_reading_normalised_coordinates_as_gaussian():
