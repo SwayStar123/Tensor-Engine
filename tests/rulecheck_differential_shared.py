@@ -2202,10 +2202,19 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
     default the first op of the kind)."""
     op = next(op for op in graph.ops if op.kind == kind and name in (None, op.output.name))
     a = assumptions or Assumptions()
-    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
-                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
-    assert (expected == ERROR) == expected_error
-    return {q: expected}
+    g, factor, impl = Mono.of(batch=Fraction(-1, 7)), Mono.of(depth=Fraction(-1, 11)), {fn: getattr(rules, fn)}
+    try:
+        calls = [_call(impl, fn, op, xs, dxs, g, p, factor, None, a, channel, deviation_axis, deviations)]
+    except _Piecewise:      # compared along rays (module doc), as `_record` does
+        calls = []
+        for rates in _rays(_axes(op, *xs, *(dxs or ()), *((p.sigma, p.mu, p.grown) if p else ()))):
+            h = graph.along(rates)
+            calls.append(_call(impl, fn, h.ops[graph.ops.index(op)], [_along(x, rates) for x in xs],
+                               dxs and [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
+                               _along(factor, rates), None, solve._along_assumptions(a, rates, graph, h), channel,
+                               deviation_axis, _map_devs(deviations, lambda t: _along(t, rates))))
+    assert all((expected == ERROR) == expected_error for _, expected in calls)
+    return dict(calls)
 
 
 def _mixing_cases() -> tuple:
@@ -2949,13 +2958,24 @@ def _fields(obj) -> dict:
 def _build_attribute_corpus(units=None):
     """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
     with the attributes each read, and the rule-set arms."""
-    gather = collect if units is None else (lambda: _collect_units(units))
     calls = {}
     snapshots = {}
     copies = _SharedCopies()
     real = _call
     module = importlib.import_module(__name__)
     active_reads = [None]
+
+    def gather():
+        """`collect` (patched by probes), or ``units`` with a copier each: a unit's graphs are its own, so a copier
+        kept across units merges no call while its check rescans every earlier unit's copies (quadratic)."""
+        nonlocal copies
+        if units is None:
+            return collect()
+        queries, failed = {}, []
+        for unit in units:
+            copies = _SharedCopies()
+            _collect_unit(unit, queries, failed)
+        return queries, failed
 
     def record(*args):
         reads = {}
