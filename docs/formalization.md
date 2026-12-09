@@ -1145,7 +1145,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   (r ≥ 1), uniform single-row means and iid limits for distinct rows of square moment-free NETSOR⊤. For every PL
   test, conditional averages converge in L¹ and a.s. under any coupling. TP3 [X:24] allows any fixed sub-σ-algebra.
   Lean strengthens this to a sequence B_n. That is exact: a.s. under every coupling and B_n iff Σ L¹ tails < ∞
-  (`conditional_tails`, P449d Thm 8.1; bounded: iff complete, `conditional_tails_bounded`; statements, proofs open).
+  (`conditional_tails`, P449d Thm 8.1; bounded: iff complete, `conditional_tails_bounded`; proofs uncompiled).
   `netsor_initial_vectors_modes` and `netsor_plus_modes` give the same modes with Gaussian inputs and/or jointly PL moment feedback, without rank hypotheses. `vardim_modes` (feedback)
   and `vardim_moment_free_modes` apply classwise on positive proportional schedules. Their `_reindex` forms retain
   the mean and distribution modes, including conditional L¹. Borel tests (`RowModel` takes the test class): `netsor_measurable_modes` gives the same modes, limit
