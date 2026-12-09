@@ -30,10 +30,10 @@ theorem vardim_ratio_modes.{u} (hw : Tendsto w atTop atTop) (c : C) :
     RowModel.MeanModes.{u} (classRowModel S T c ρ n) := by
   sorry
 
-/-- With Σ w_m⁻ˢ < ∞ for some s, (G1) at order 2s makes the tails square-summable: conditional means converge a.s.
-    under every coupling and every sequence of sub-σ-algebras. -/
-theorem vardim_ratio_modes_as.{u} (c : C) {s : ℕ} (hs : (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞) :
-    RowModel.Modes.{u} (classRowModel S T c ρ n) := by
+/-- With Σ w_m⁻ˢ < ∞ for some s, (G1) at order 2s makes the square roots of the tails summable: conditional means
+    converge a.s. under every coupling and every sequence of sub-σ-algebras. -/
+theorem vardim_ratio_modes_as.{u} (hw : Tendsto w atTop atTop) (c : C) {s : ℕ}
+    (hs : Summable fun m => (w m)⁻¹ ^ s) : RowModel.Modes.{u} (classRowModel S T c ρ n) := by
   sorry
 
 #print axioms classAverage_ratio_powerMeans

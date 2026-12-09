@@ -17,7 +17,7 @@ theorem vardim_box_modes_identity_holds : vardim_box_modes_identity.{u} :=
   fun P c R => ⟨ProgramsModes.vardim_box_modes P c R, ProgramsModes.vardim_box_conditional_as P c R⟩
 
 theorem every_coupling_equivalence_identity_holds : every_coupling_equivalence_identity.{u} :=
-  fun μ _ _ hX ℓ => ProgramsModes.every_coupling_equivalence μ hX ℓ
+  @ProgramsAS.every_coupling_equivalence.{u}
 
 theorem vardim_shared_adversarial_fields_identity_holds : vardim_shared_adversarial_fields_identity :=
   ProgramsModes.vardim_shared_adversarial_fields

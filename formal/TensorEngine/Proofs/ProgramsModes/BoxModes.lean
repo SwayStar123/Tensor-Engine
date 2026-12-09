@@ -11,7 +11,7 @@ noncomputable section
 
 namespace TensorEngine.ProgramsModes
 
-open Programs VardimReal
+open Programs VardimReal VardimRate
 
 universe u
 
@@ -24,7 +24,7 @@ abbrev BoxProfile (C : Type) [Fintype C] [Nonempty C] (R : ℝ) := {N : C → �
 abbrev profileRowModel (S : Spec C) (T : ℕ) (c : C) (N : C → ℕ) :=
   classRowModel S T c (minimumRatios N) fun _ => N
 
-/-- TP3's modes uniformly over the box B_R as min n → ∞, centred at `classRowLimit` at each profile's ratios. -/
+/-- TP3's modes uniformly over the box B_R (empty unless R ≥ 1) as min n → ∞, centred at `classRowLimit` at each profile's ratios. -/
 structure BoxModes (S : Spec C) (T : ℕ) (c : C) (R : ℝ) : Prop where
   exchangeable : ∀ N : C → ℕ, Blocks.Exchangeable ((law S N).map (classRows S T c N))
   real_means : ∀ f ∈ plTests (T + T), ∀ r : ℝ, 1 ≤ r → ∀ ε > 0, ∃ N₀ : ℕ, ∀ N : BoxProfile C R,
