@@ -22,6 +22,13 @@ def scaledFlat {n k : ℕ} (A : Rows n k) : Fin (n * k) → ℝ := fun j =>
 def tensorWasserstein {n k : ℕ} (q : ℝ) (μ ν : Measure (Rows n k)) : ℝ≥0∞ :=
   wasserstein q (μ.map scaledFlat) (ν.map scaledFlat)
 
+/-- `traceDistance` of two measurable row maps is measurable. -/
+lemma measurable_traceDistance_comp {Ω : Type*} [MeasurableSpace Ω] {n k : ℕ} {f g : Ω → Rows n k}
+    (hf : Measurable f) (hg : Measurable g) : Measurable fun ω => traceDistance (f ω) (g ω) := by
+  -- elaborated before unifying with the goal: `?g ∘ ?f =?= fun ω => …` would unfold `traceDistance`
+  have h := measurable_traceDistance.comp (hf.prodMk hg)
+  exact h
+
 theorem rowDistance_scaledFlat {n k : ℕ} (A B : Rows n k) :
     rowDistance (scaledFlat A) (scaledFlat B) = ENNReal.ofReal (traceDistance A B) := by
   rw [rowDistance, edist_dist, EuclideanSpace.dist_eq]

@@ -104,7 +104,8 @@ private lemma sqrt_ms_stepValue_sub_draw_le (s : PrimitiveStep M V) {n : ℕ} {x
     have hfin (h1 : Real.sqrt (Stab.ms fun α => stepValue (.matMul w t σ) x h α -
         stepValue (.matMul w t σ) x' h α) ≤ |σ| * Univ.opNorm B * Real.sqrt (Stab.ms h)) :
         Real.sqrt (Stab.ms fun α => stepValue (.matMul w t σ) x h α -
-          stepValue (.matMul w t σ) x' h α) ≤ stepScale (.matMul w t σ) * maxOpNormDiff x x' * ‖h‖ := by
+          stepValue (.matMul w t σ) x' h α) ≤
+          stepScale (.matMul w t σ : PrimitiveStep M V) * maxOpNormDiff x x' * ‖h‖ := by
       refine h1.trans ?_
       simp only [stepScale]
       exact mul_le_mul (mul_le_mul_of_nonneg_left hB (abs_nonneg σ)) hrms (Real.sqrt_nonneg _)
@@ -169,7 +170,7 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
       linarith [norm_nonneg c, one_le_Lambda P k c x, one_le_Lambda P k c x']
     have hUle : U₀ ≤ U := by
       dsimp only [U₀, U, Lambda]
-      linarith [norm_rows_mono P c k.le_succ x, norm_rows_mono P c k.le_succ x']
+      linarith [norm_rows_mono P c (Nat.le_add_right k 1) x, norm_rows_mono P c (Nat.le_add_right k 1) x']
     have hU1 : 1 ≤ U := hU₀1.trans hUle
     have hU0 : 0 ≤ U := zero_le_one.trans hU1
     have hΔ : traceDistance X X' ≤ A₀ * U ^ D₀ * maxOpNormDiff x x' :=
@@ -179,8 +180,9 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
     -- Register move R via `sqrt_ms_reg_sub_le` at equal scalars.
     have hbase : 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖ ≤ 2 * U := by
       dsimp only [U, Lambda, X, X']
-      linarith [norm_nonneg c, sumOpNorm_nonneg x, sumOpNorm_nonneg x',
-        norm_rows_mono P c k.le_succ x, norm_rows_mono P c k.le_succ x']
+      linarith [norm_nonneg c, sumOpNorm_nonneg x, sumOpNorm_nonneg x', norm_nonneg (P.rows (k + 1) c x),
+        norm_nonneg (P.rows (k + 1) c x'), norm_rows_mono P c (Nat.le_add_right k 1) x,
+        norm_rows_mono P c (Nat.le_add_right k 1) x']
     set E := L * (2 * U) ^ p
     set R := Real.sqrt (Stab.ms fun α => (P.line k).reg c X α - (P.line k).reg c X' α)
     have hR : R ≤ E * (1 + (P.line k).order) * traceDistance X X' := by
@@ -252,9 +254,12 @@ theorem lemma_trunc_a (P : PrimitiveProgram M V d) (K : ℕ) :
       _ ≤ (C₁ * U ^ (p + 1)) * traceDistance X X' + s * U ^ D * maxOpNormDiff x x' := by
           refine add_le_add (mul_le_mul_of_nonneg_right ?_ hT0)
             (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hUD hs) (maxOpNormDiff_nonneg x x'))
-          dsimp only [C₁]
-          rw [add_mul, one_mul]
-          exact add_le_add h1Up1 le_rfl
+          have hsplit : C₁ * U ^ (p + 1) =
+              U ^ (p + 1) + (1 + s) * (L * (2 : ℝ) ^ p * (1 + (P.line k).order)) * U ^ (p + 1) := by
+            dsimp only [C₁]
+            ring
+          rw [hsplit]
+          linarith
       _ ≤ (C₁ * U ^ (p + 1)) * (A₀ * U ^ D₀ * maxOpNormDiff x x') + s * U ^ D * maxOpNormDiff x x' :=
           add_le_add (mul_le_mul_of_nonneg_left hΔ (mul_nonneg hC₁0 (pow_nonneg hU0 _))) le_rfl
       _ = A * U ^ D * maxOpNormDiff x x' := by
@@ -277,8 +282,8 @@ def wFreeStepValue (st : PrimitiveStep M V) {n : ℕ} (x₀ : Fin n → Fin V �
   | .matMul _ _ _ => s α
 
 /-- One line of the W-free replay `Φ(x⁰, S)`: inputs from `x⁰`, MatMul outputs from `s` (Part I §§1.1, 8). -/
-def Line.nextWFree {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ} (x₀ : Fin n → Fin V → ℝ)
-    (s : Fin n → ℝ) (X : Rows n (k + k)) (α : Fin n) : Fin ((k + 1) + (k + 1)) → ℝ :=
+def _root_.TensorEngine.Programs.OuterAS.Line.nextWFree {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ}
+    (x₀ : Fin n → Fin V → ℝ) (s : Fin n → ℝ) (X : Rows n (k + k)) (α : Fin n) : Fin ((k + 1) + (k + 1)) → ℝ :=
   Fin.append (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.castAdd k j)) (wFreeStepValue ℓ.step x₀ s α))
     (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.natAdd k j)) (ℓ.reg c X α))
 
@@ -310,14 +315,12 @@ lemma continuous_line_reg {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) (n 
     Continuous fun X : Rows n (k + k) => ℓ.reg c X α := by
   obtain ⟨L, p₀, hpl⟩ := ℓ.regular
   refine (continuous_finsetSum _ fun β _ => ?_).div_const _
+  have h : Continuous fun X : Rows n (k + k) => ((c, X α, fun l => X (β l)) : (Fin d → ℝ) × Slots k ℓ.order) :=
+    continuous_const.prodMk ((continuous_apply α).prodMk (continuous_pi fun l => continuous_apply (β l)))
   cases ℓ.step with
   | input _ => exact continuous_const
-  | register =>
-    exact hpl.continuous.comp (continuous_const.prodMk ((continuous_apply α).prodMk
-      (continuous_pi fun l => continuous_apply (β l))))
-  | matMul _ _ _ =>
-    exact hpl.continuous.comp (continuous_const.prodMk ((continuous_apply α).prodMk
-      (continuous_pi fun l => continuous_apply (β l))))
+  | register => exact hpl.continuous.comp h
+  | matMul _ _ _ => exact hpl.continuous.comp h
 
 /-- `Φ(x⁰, S)` is continuous in `(x⁰, S)`. -/
 lemma continuous_wFreeRows (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) (n k : ℕ) :
@@ -335,7 +338,7 @@ lemma continuous_wFreeRows (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d →
         | matMul _ _ _ =>
           by_cases hk : k < K
           · simp only [dif_pos hk]
-            exact (continuous_apply ⟨k, hk⟩).comp ((continuous_apply α).comp continuous_snd)
+            exact (continuous_apply (⟨k, hk⟩ : Fin K)).comp ((continuous_apply α).comp continuous_snd)
           · simp only [dif_neg hk]
             exact continuous_const
       · simp only [wFreeRows, Line.nextWFree, Fin.append_left, Fin.snoc_castSucc]
@@ -368,7 +371,7 @@ theorem wFreeRows_matMulOutputs (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin 
         | input v => rfl
         | matMul w t s =>
           have hstep : P.step k = .matMul w t s := hs
-          simp only [wFreeStepValue, matMulOutputs, Fin.val_mk, hstep]
+          simp only [wFreeStepValue, matMulOutputs, hstep]
           have hslot : Fin.castAdd K (⟨k, hkK⟩ : Fin K) =
               mapSlot (Fin.castLE hk) (Fin.castAdd (k + 1) (Fin.last k)) := by
             simp only [mapSlot, Fin.addCases_left]
@@ -484,7 +487,8 @@ theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
         (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (zero_le_one.trans hU₀1) hUle D₀) hA₀) (Real.sqrt_nonneg _))
     have hbase : 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖ ≤ 2 * U := by
       dsimp only [U, X, X']
-      linarith [norm_nonneg c, norm_wFreeRows_succ_le P K c x₀ S k, norm_wFreeRows_succ_le P K c x₀ S' k]
+      linarith [norm_nonneg c, norm_wFreeRows_succ_le P K c x₀ S k, norm_wFreeRows_succ_le P K c x₀ S' k,
+        norm_nonneg (wFreeRows P K c x₀ S (k + 1)), norm_nonneg (wFreeRows P K c x₀ S' (k + 1))]
     set E := L * (2 * U) ^ p
     set R := Real.sqrt (Stab.ms fun α => (P.line k).reg c X α - (P.line k).reg c X' α)
     have hR : R ≤ E * (1 + (P.line k).order) * traceDistance X X' := by
@@ -697,7 +701,7 @@ theorem lemma_trunc_x0 (P : PrimitiveProgram M V d) (K : ℕ) :
       linarith [norm_nonneg c, one_le_Lambda P k c x]
     have hUle : U₀ ≤ U := by
       dsimp only [U₀, U, Lambda]
-      linarith [norm_rows_mono P c k.le_succ x]
+      linarith [norm_rows_mono P c (Nat.le_add_right k 1) x]
     have hU1 : 1 ≤ U := hU₀1.trans hUle
     have hU0 : 0 ≤ U := zero_le_one.trans hU1
     have hε0 : 0 ≤ ε := norm_nonneg _
@@ -715,7 +719,7 @@ theorem lemma_trunc_x0 (P : PrimitiveProgram M V d) (K : ℕ) :
       have hX' : ‖X'‖ ≤ ‖X‖ + ‖X - X'‖ := norm_le_insert X X'
       have h2U : 1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X‖ ≤ 2 * U := by
         dsimp only [U, Lambda, X]
-        linarith [sumOpNorm_nonneg x, norm_rows_mono P c k.le_succ x]
+        linarith [sumOpNorm_nonneg x, norm_rows_mono P c (Nat.le_add_right k 1) x]
       have hUterm : 2 * U ≤ 2 * N ^ (D₀ + 1) * U ^ (D₀ + 1) := by
         have h1N : 1 ≤ N ^ (D₀ + 1) := one_le_pow₀ hN1
         have hUU : U ≤ U ^ (D₀ + 1) := le_self_pow₀ hU1 (Nat.succ_ne_zero D₀)
@@ -768,7 +772,7 @@ theorem lemma_trunc_x0 (P : PrimitiveProgram M V d) (K : ℕ) :
       have hsum0 : 0 ≤ ‖X α - X' α‖ + (P.line k).order * ((∑ γ : Fin n, ‖X γ - X' γ‖) / n) := by
         have h1 : 0 ≤ ‖X α - X' α‖ := norm_nonneg _
         have h2 : 0 ≤ ∑ γ : Fin n, ‖X γ - X' γ‖ := Finset.sum_nonneg fun _ _ => norm_nonneg _
-        positivity
+        exact add_nonneg h1 (mul_nonneg (Nat.cast_nonneg _) (div_nonneg h2 hn.le))
       refine (hreg c c X X' α).trans ?_
       rw [sub_self, norm_zero, zero_add]
       calc L * (1 + ‖c‖ + ‖c‖ + ‖X‖ + ‖X'‖) ^ p *

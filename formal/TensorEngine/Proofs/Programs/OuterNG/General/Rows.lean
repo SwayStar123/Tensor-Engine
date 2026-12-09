@@ -19,7 +19,7 @@ open OuterAS OuterRate
 
 section ScalarRate
 
-variable {M V d a b : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
+variable {M V d a b : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S}
 
 /-- Scalar freezing for every smooth program (Part I §1.1): on Setup 2.6.4 draws, rows at `L^p`-root-rate scalars
     stay at that rate from rows at the limit `c'`, pathwise on the same draw. -/
@@ -58,7 +58,7 @@ private lemma tensorWasserstein_self {n k : ℕ} {q : ℝ} (hq : 0 < q) (ν : Me
     laws coincide identically. -/
 theorem frozen_g10_no_matMul {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (E : EntryLaws M) (c : Fin d → ℝ)
     (hno : ∀ k < K, ∀ w t s, P.step k ≠ .matMul w t s) {m : ℕ} (σ : Fin m → Fin (K + K))
-    {q : ℝ} (hq : 1 ≤ q) {ε : ℝ} (hε : 0 < ε) :
+    {q : ℝ} (hq : 1 ≤ q) (ε : ℝ) :
     Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
       ((drawLaw E V n).map fun x α j => P.rows K c x α (σ j))
       ((primitiveLaw M V n).map fun x α j => P.rows K c x α (σ j))) atTop (𝓝 0) := by
@@ -175,9 +175,8 @@ private lemma eLpNorm_badSet_le {V d n : ℕ} (P : PrimitiveProgram M V d) (K : 
     measurable_fst.prodMk (measurable_snd.comp measurable_snd)
   have htd : Measurable fun z : RawCouplingSpace M V n =>
       traceDistance (matMulOutputs P K c (z.1, z.2.1)) (matMulOutputs P K c (z.1, z.2.2)) :=
-    measurable_traceDistance.comp
-      (((measurable_matMulOutputs P K c n).comp hproj₁).prodMk
-        ((measurable_matMulOutputs P K c n).comp hproj₂))
+    measurable_traceDistance_comp ((measurable_matMulOutputs P K c n).comp hproj₁)
+      ((measurable_matMulOutputs P K c n).comp hproj₂)
   have hBm' : MeasurableSet (Prod.fst ⁻¹' B : Set (RawCouplingSpace M V n)) := measurable_fst hBm
   have hindm : AEStronglyMeasurable
       ((Prod.fst ⁻¹' B : Set (RawCouplingSpace M V n)).indicator fun _ => (1 : ℝ)) π :=
@@ -274,9 +273,8 @@ private lemma eLpNorm_perturb_x0_le {V d n : ℕ} (P : PrimitiveProgram M V d) (
     (hr.comp (measurable_fst.comp hproj)).prodMk (measurable_snd.comp hproj)
   have htd : Measurable fun z : Ω =>
       traceDistance (matMulOutputs P K c (proj z)) (matMulOutputs P K c (r (proj z).1, (proj z).2)) :=
-    measurable_traceDistance.comp
-      (((measurable_matMulOutputs P K c n).comp hproj).prodMk
-        ((measurable_matMulOutputs P K c n).comp hpert))
+    measurable_traceDistance_comp ((measurable_matMulOutputs P K c n).comp hproj)
+      ((measurable_matMulOutputs P K c n).comp hpert)
   have hn1_0 : (0 : ℝ) ≤ (n : ℝ) + 1 := by positivity
   have hconst0 : 0 ≤ Real.sqrt K * A * ((n : ℝ) + 1) ^ D * η :=
     mul_nonneg (mul_nonneg (mul_nonneg (Real.sqrt_nonneg _) hA) (pow_nonneg hn1_0 D)) hη0
@@ -332,7 +330,7 @@ private lemma eLpNorm_cell_cost_le {V d n : ℕ} (P : PrimitiveProgram M V d) (K
       ((hr.comp measurable_fst).prodMk (measurable_snd.comp measurable_snd))
   have hf : Measurable fun z : RawCouplingSpace M V n =>
       traceDistance (matMulOutputs P K c (r z.1, z.2.1)) (matMulOutputs P K c (r z.1, z.2.2)) :=
-    measurable_traceDistance.comp (hS₁.prodMk hS₂)
+    measurable_traceDistance_comp hS₁ hS₂
   have hBc : MeasurableSet ((Prod.fst ⁻¹' B : Set (RawCouplingSpace M V n))ᶜ) := (measurable_fst hBm).compl
   rw [eLpNorm_indicator_eq_eLpNorm_restrict hBc,
     eLpNorm_eq_lintegral_rpow_enorm_toReal (ENNReal.ofReal_pos.2 hp).ne' ENNReal.ofReal_ne_top
@@ -482,9 +480,8 @@ theorem theorem_T {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : Smoot
       traceDistance (matMulOutputs P K c (z.1, z.2.2)) (matMulOutputs P K c (r n z.1, z.2.2))
     have htdm : Measurable fun z : RawCouplingSpace M V n =>
         traceDistance (matMulOutputs P K c (z.1, z.2.1)) (matMulOutputs P K c (z.1, z.2.2)) :=
-      measurable_traceDistance.comp
-        (((measurable_matMulOutputs P K c n).comp (hproj₁ n)).prodMk
-          ((measurable_matMulOutputs P K c n).comp (hproj₂ n)))
+      measurable_traceDistance_comp ((measurable_matMulOutputs P K c n).comp (hproj₁ n))
+        ((measurable_matMulOutputs P K c n).comp (hproj₂ n))
     have hsplit : eLpNorm (fun z : RawCouplingSpace M V n =>
           traceDistance (matMulOutputs P K c (z.1, z.2.1)) (matMulOutputs P K c (z.1, z.2.2)))
         (ENNReal.ofReal p) (π_raw n) ≤
@@ -744,7 +741,9 @@ private lemma tensorWasserstein_replay_le {V d K m n : ℕ} (P : PrimitiveProgra
        (fun α j => wFreeRows P K c z.1 z.2.2 K α (σ j)))).map Prod.fst =
       L₁.map fun x α j => P.rows K c x α (σ j) := by
     calc _ = π.map ((fun R : Rows n (K + K) => fun α j => R α (σ j)) ∘
-              fun z => wFreeRows P K c z.1 z.2.1 K) := Measure.map_map measurable_fst hpair
+              fun z => wFreeRows P K c z.1 z.2.1 K) := by
+          rw [Measure.map_map measurable_fst hpair]
+          rfl
       _ = (π.map fun z => wFreeRows P K c z.1 z.2.1 K).map fun R α j => R α (σ j) :=
           (Measure.map_map hsel hΦ₁).symm
       _ = (L₁.map (P.rows K c)).map fun R α j => R α (σ j) := by rw [hΦ₁_law]
@@ -755,7 +754,9 @@ private lemma tensorWasserstein_replay_le {V d K m n : ℕ} (P : PrimitiveProgra
        (fun α j => wFreeRows P K c z.1 z.2.2 K α (σ j)))).map Prod.snd =
       L₂.map fun x α j => P.rows K c x α (σ j) := by
     calc _ = π.map ((fun R : Rows n (K + K) => fun α j => R α (σ j)) ∘
-              fun z => wFreeRows P K c z.1 z.2.2 K) := Measure.map_map measurable_snd hpair
+              fun z => wFreeRows P K c z.1 z.2.2 K) := by
+          rw [Measure.map_map measurable_snd hpair]
+          rfl
       _ = (π.map fun z => wFreeRows P K c z.1 z.2.2 K).map fun R α j => R α (σ j) :=
           (Measure.map_map hsel hΦ₂).symm
       _ = (L₂.map (P.rows K c)).map fun R α j => R α (σ j) := by rw [hΦ₂_law]
@@ -919,7 +920,7 @@ theorem frozen_g10 (E : EntryLaws M) (V d K : ℕ) : FrozenG10 E V d K := by
     unfold FrozenG10
     intro P hs c m σ q hq ε hε
     by_cases hno : ∀ k < K, ∀ w t s, P.step k ≠ .matMul w t s
-    · exact frozen_g10_no_matMul P E c hno σ hq hε
+    · exact frozen_g10_no_matMul P E c hno σ hq ε
     · obtain ⟨K_red, P_red, ι, hs_red, hnd_red, hW_red, hG_red⟩ := lemma_red P hs E c ih
       have hRP (n : ℕ) : Measurable fun x : PrimitiveDraw M V n => P.rows K c x := measurable_rows P K c n
       have hRred (n : ℕ) : Measurable fun x : PrimitiveDraw M V n =>

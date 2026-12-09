@@ -39,8 +39,9 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
   -- Partition `x⁰` into countable `η`-grid cells and pick one representative per cell, preferring points off `B`.
   let idx : (Fin n → Fin V → ℝ) → Fin n → Fin V → ℤ := fun x α v => ⌊x α v / η⌋
   have hidx : Measurable idx :=
-    measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun v =>
-      Int.measurable_floor.comp (((measurable_pi_apply v).comp (measurable_pi_apply α)).div_const η)
+    measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun v => by
+      have h : Measurable fun x : Fin n → Fin V → ℝ => x α v / η := by fun_prop
+      exact Int.measurable_floor.comp h
   let rep (k : Fin n → Fin V → ℤ) : Fin n → Fin V → ℝ :=
     if h₁ : ∃ y, idx y = k ∧ y ∉ B then h₁.choose
     else if h₂ : ∃ y, idx y = k then h₂.choose
@@ -135,11 +136,10 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
     ENNReal.ofReal (traceDistance (matMulOutputs P K c (r z.1, z.2.1))
       (matMulOutputs P K c (r z.1, z.2.2))) ^ p
   have hF : Measurable F :=
-    ((measurable_traceDistance.comp
-      (((measurable_matMulOutputs P K c n).comp
-          ((hr.comp measurable_fst).prodMk (measurable_fst.comp measurable_snd))).prodMk
-        ((measurable_matMulOutputs P K c n).comp
-          ((hr.comp measurable_fst).prodMk (measurable_snd.comp measurable_snd))))).ennreal_ofReal).pow_const p
+    ((measurable_traceDistance_comp
+      ((measurable_matMulOutputs P K c n).comp ((hr.comp measurable_fst).prodMk (measurable_fst.comp measurable_snd)))
+      ((measurable_matMulOutputs P K c n).comp
+        ((hr.comp measurable_fst).prodMk (measurable_snd.comp measurable_snd)))).ennreal_ofReal).pow_const p
   have hinner (x : Fin n → Fin V → ℝ) (hx : x ∈ G) : ∫⁻ w, F (x, w) ∂κ x ≤ b ^ p := by
     have hrGx : r x ∉ B := by
       have h₁ : ∃ y, idx y = idx x ∧ y ∉ B := hx
@@ -155,7 +155,7 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
       (measurable_matMulOutputs P K c n).comp (measurable_const.prodMk measurable_id)
     have hg : Measurable fun w : (Idx M n → ℝ) × (Idx M n → ℝ) =>
         traceDistance (matMulOutputs P K c (r x, w.1)) (matMulOutputs P K c (r x, w.2)) :=
-      measurable_traceDistance.comp (hSx.prodMap hSx)
+      measurable_traceDistance_comp (hSx.comp measurable_fst) (hSx.comp measurable_snd)
     have hnorm : (∫⁻ w, F (x, w) ∂κ x) ^ (1 / p) =
         eLpNorm (fun w => traceDistance (matMulOutputs P K c (r x, w.1)) (matMulOutputs P K c (r x, w.2)))
           (ENNReal.ofReal p) (κ x) := by

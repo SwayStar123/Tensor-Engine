@@ -26,7 +26,7 @@ lemma PLn.comp_linear (hf : PLn f L p) (A : F →+ E) {C : ℝ} (hC : 0 ≤ C) (
     nlinarith [hA (x - y), norm_nonneg (x - y)]
   calc |f (A x) - f (A y)| ≤ |L| * (1 + ‖A x‖ + ‖A y‖) ^ p * ‖A x - A y‖ := hf.abs (A x) (A y)
     _ ≤ |L| * ((1 + C) * (1 + ‖x‖ + ‖y‖)) ^ p * ((1 + C) * ‖x - y‖) := by gcongr
-    _ = |L| * (1 + C) ^ (p + 1) * (1 + ‖x‖ + ‖y‖) ^ p * ‖x - y‖ := by ring
+    _ = |L| * (1 + C) ^ (p + 1) * (1 + ‖x‖ + ‖y‖) ^ p * ‖x - y‖ := by rw [mul_pow]; ring
 
 end TensorEngine.Limits
 
@@ -246,7 +246,6 @@ lemma degenerateAt_of_not {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d → 
         refine Finset.sum_congr rfl fun k _ => ?_
         ring
       rw [hmul, mul_pow]
-    dsimp only
     simp_rw [heq]
     rw [integral_const_mul, hket, mul_zero]
 
@@ -320,6 +319,7 @@ private lemma polySmooth_combLine {k a : ℕ} (coef : Fin a → ℝ) :
         else 0 := by
     funext x
     simp only [lineFlatKernel, combLine, stepKernel, gvarComb_apply, unflatten]
+    rfl
   rw [heq]
   refine Univ.PolySmooth.sum Finset.univ fun b _ => ?_
   by_cases h : (b : ℕ) < k
@@ -417,11 +417,6 @@ private lemma sum_fin_eq_add_sum_lt {L : ℕ} {a : Fin L} (f : Fin L → ℝ)
   rw [← Fin.sum_congr' f hL, Fin.sum_trunc]
   · rw [Fin.sum_univ_castSucc, add_comm]
     congr 1
-    · congr 1
-      exact Fin.ext rfl
-    · refine Finset.sum_congr rfl fun b _ => ?_
-      congr 1
-      exact Fin.ext rfl
   · intro j
     refine htop _ ?_
     change (a : ℕ) < ((a : ℕ) + 1) + (j : ℕ)
@@ -501,7 +496,7 @@ lemma ketComb_gaussian_otilde {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d 
   have hae_ket : ∀ᵐ v ∂ketLaw Q.encoded c L, combRow v = 0 := by
     rw [ketLaw, ae_map_iff hΦ.continuous.aemeasurable (measurableSet_eq_fun hcomb_cont.measurable measurable_const)]
     exact hae_std
-  haveI : IsProbabilityMeasure (ketLaw Q.encoded c L) :=
+  have : IsProbabilityMeasure (ketLaw Q.encoded c L) :=
     (Measure.isProbabilityMeasure_map_iff hΦ.continuous.aemeasurable).2 inferInstance
   have hae_pi (n : ℕ) : ∀ᵐ B ∂(Measure.pi fun _ : Fin n => ketLaw Q.encoded c L), ∀ α : Fin n, combRow (B α) = 0 := by
     rw [ae_all_iff]
@@ -529,7 +524,7 @@ lemma ketComb_gaussian_otilde {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d 
   simp_rw [hmap1, hmap2] at hW
   refine ⟨Cu, ?_⟩
   filter_upwards [eventually_lt_of_tendsto_rpow hW] with n hWn
-  haveI : IsProbabilityMeasure ((primitiveLaw M V n).map (Q.rows L c)) :=
+  have : IsProbabilityMeasure ((primitiveLaw M V n).map (Q.rows L c)) :=
     (Measure.isProbabilityMeasure_map_iff (measurable_rows Q L c n).aemeasurable).2 inferInstance
   have hWn' : tensorWasserstein q (((primitiveLaw M V n).map (Q.rows L c)).map id)
       ((Measure.pi fun _ : Fin n => ketLaw Q.encoded c L).map id) <
@@ -734,7 +729,7 @@ lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c
   intro q hq ε hε
   have h2q : ENNReal.ofReal (2 * q) = 2 * ENNReal.ofReal q := by
     rw [ENNReal.ofReal_mul (by norm_num), ENNReal.ofReal_ofNat]
-  haveI : ENNReal.HolderTriple (2 * ENNReal.ofReal q) (2 * ENNReal.ofReal q) (ENNReal.ofReal q) := ⟨by
+  have : ENNReal.HolderTriple (2 * ENNReal.ofReal q) (2 * ENNReal.ofReal q) (ENNReal.ofReal q) := ⟨by
     rw [ENNReal.mul_inv (Or.inl two_ne_zero) (Or.inl ENNReal.ofNat_ne_top), ← add_mul,
       ENNReal.inv_two_add_inv_two, one_mul]⟩
   have hDpos : (0 : ℝ) < D := by exact_mod_cast (Nat.succ_pos p_a)
@@ -756,9 +751,9 @@ lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c
       n hWn hCGn hCEn hCMGn hn₁
   have hn₀ : (0 : ℝ) < n := by exact_mod_cast hn₁
   have hn1R : (1 : ℝ) ≤ n := by exact_mod_cast hn₁
-  haveI : IsProbabilityMeasure ((drawLaw E V n).map (Q.rows a c)) :=
+  have : IsProbabilityMeasure ((drawLaw E V n).map (Q.rows a c)) :=
     (Measure.isProbabilityMeasure_map_iff (measurable_rows Q a c n).aemeasurable).2 inferInstance
-  haveI : IsProbabilityMeasure ((primitiveLaw M V n).map (Q.rows a c)) :=
+  have : IsProbabilityMeasure ((primitiveLaw M V n).map (Q.rows a c)) :=
     (Measure.isProbabilityMeasure_map_iff (measurable_rows Q a c n).aemeasurable).2 inferInstance
   have hWn' : tensorWasserstein (2 * q) (((drawLaw E V n).map (Q.rows a c)).map id)
       (((primitiveLaw M V n).map (Q.rows a c)).map id) <
@@ -770,7 +765,7 @@ lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c
   change Γ.map Prod.snd = (primitiveLaw M V n).map (Q.rows a c) at hΓ₂
   change eLpNorm (fun v => traceDistance v.1 v.2) (ENNReal.ofReal (2 * q)) Γ <
     ENNReal.ofReal ((n : ℝ) ^ (-(1 / 2 : ℝ) + ε / 2)) at hΓcost
-  haveI : IsProbabilityMeasure Γ :=
+  have : IsProbabilityMeasure Γ :=
     (Measure.isProbabilityMeasure_map_iff measurable_fst.aemeasurable).1 (by
       rw [hΓ₁]
       exact (Measure.isProbabilityMeasure_map_iff (measurable_rows Q a c n).aemeasurable).2 inferInstance)
@@ -848,7 +843,7 @@ lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c
         ≤ ENNReal.ofReal ((1 + ‖c‖ + max CE 0 + max CMG 0) * (n : ℝ) ^ (ε / (2 * D))) ^ D :=
           pow_le_pow_left₀ zero_le hbase_r D
       _ = ENNReal.ofReal (((1 + ‖c‖ + max CE 0 + max CMG 0) * (n : ℝ) ^ (ε / (2 * D))) ^ D) :=
-          (ENNReal.ofReal_pow (by positivity)).symm
+          (ENNReal.ofReal_pow (by positivity) D).symm
       _ = ENNReal.ofReal (CB * (n : ℝ) ^ (ε / 2)) := by
           dsimp only [CB]
           rw [mul_pow, ← Real.rpow_natCast ((n : ℝ) ^ (ε / (2 * D))), ← Real.rpow_mul hn₀.le, hexp]
@@ -933,7 +928,9 @@ lemma ketComb_otilde {E : EntryLaws M} {Q : PrimitiveProgram M V d} {L : ℕ} {c
         exact hCGn.trans (ENNReal.ofReal_le_ofReal
           (mul_le_mul_of_nonneg_right (le_max_left CG 0) (Real.rpow_nonneg hn₀.le _)))
     _ = ENNReal.ofReal ((max CG 0 + A_lip * CB) * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε)) := by
-        rw [← ENNReal.ofReal_add (by positivity) (by positivity), add_mul]
+        rw [← ENNReal.ofReal_add (by positivity) (by positivity)]
+        congr 1
+        ring
 
 private lemma line_ext {k : ℕ} {ℓ₁ ℓ₂ : Line M V d k} (hs : ℓ₁.step = ℓ₂.step)
     (ho : ℓ₁.order = ℓ₂.order) (hk : HEq ℓ₁.kernel ℓ₂.kernel) : ℓ₁ = ℓ₂ := by
@@ -971,17 +968,16 @@ private lemma rows_gvar_slot (P : PrimitiveProgram M V d) (c : Fin d → ℝ) {n
 private lemma combLine_reg (k : ℕ) {a : ℕ} (coef : Fin a → ℝ) (c : Fin d → ℝ) {n : ℕ}
     (X : Rows n (k + k)) (α : Fin n) :
     (combLine (M := M) (V := V) (d := d) k coef).reg c X α = gvarComb coef (X α) := by
-  simp only [Line.reg, combLine, stepKernel, Finset.sum_const, Finset.card_univ, Fintype.card_fun,
-    Fintype.card_fin, pow_zero, nsmul_eq_mul, Nat.cast_one, one_mul, div_one]
+  change (∑ _β : Fin 0 → Fin n, gvarComb coef (X α)) / (n : ℝ) ^ 0 = _
+  simp
 
 private lemma substLine_reg {k : ℕ} (a : ℕ) (coef : Fin a → ℝ) (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ}
     (X : Rows n (k + k)) :
     (substLine a coef ℓ).reg c X = ℓ.reg c (fun α => substRow a coef (X α)) := by
   funext α
-  cases h : ℓ.step with
-  | register => simp only [Line.reg, substLine, h, stepKernel]
-  | matMul _ _ _ => simp only [Line.reg, substLine, h, stepKernel]
-  | input _ => simp only [Line.reg, substLine, h, stepKernel]
+  cases h : ℓ.step <;>
+  · simp only [Line.reg, substLine, h, stepKernel]
+    rfl
 
 private lemma gvarComb_next {a k : ℕ} (hak : a ≤ k) (coef : Fin a → ℝ) (ℓ : Line M V d k) (c : Fin d → ℝ)
     {n : ℕ} (x : PrimitiveDraw M V n) (X : Rows n (k + k)) (α : Fin n) :
@@ -1015,7 +1011,6 @@ private lemma substRow_next_substLine {a k : ℕ} (hak : a < k) (coef : Fin a �
     · have hslot : (Fin.castAdd (k + 1) j.castSucc : Fin ((k + 1) + (k + 1))) =
           mapSlot Fin.castSucc (Fin.castAdd k j) := by
         simp only [mapSlot, Fin.addCases_left]
-        exact Fin.ext rfl
       rw [hslot, next_mapSlot, next_mapSlot, substRow_apply]
       by_cases hja : (j : ℕ) = a
       · have h1 : ((mapSlot Fin.castSucc (Fin.castAdd k j) : Fin ((k + 1) + (k + 1))) : ℕ) = a ∧ a < k + 1 := by
@@ -1043,7 +1038,6 @@ private lemma substRow_next_substLine {a k : ℕ} (hak : a < k) (coef : Fin a �
     · have hslot : (Fin.natAdd (k + 1) j.castSucc : Fin ((k + 1) + (k + 1))) =
           mapSlot Fin.castSucc (Fin.natAdd k j) := by
         simp only [mapSlot, Fin.addCases_right]
-        exact Fin.ext rfl
       have h1 : ¬ (((Fin.natAdd (k + 1) j.castSucc : Fin ((k + 1) + (k + 1))) : ℕ) = a ∧ a < k + 1) := by
         change ¬ ((k + 1) + (j : ℕ) = a ∧ a < k + 1)
         omega
@@ -1099,6 +1093,7 @@ private lemma traceDistance_reduceAt_succ_a {Q : PrimitiveProgram M V d} {L : �
     funext α
     have hstep : (Q.line a).step = .matMul w t s_a := hsa
     simp only [Line.reg, registerLine, hstep, stepKernel]
+    rfl
   let j₀ : Fin (((a : ℕ) + 1) + ((a : ℕ) + 1)) := Fin.castAdd ((a : ℕ) + 1) (Fin.last a)
   have hcol_eq (j : Fin (((a : ℕ) + 1) + ((a : ℕ) + 1))) (hj : j ≠ j₀) (α : Fin n) :
       Q.rows ((a : ℕ) + 1) c x α j = substRow a coef (Q'.rows ((a : ℕ) + 1) c x α) j := by
@@ -1116,7 +1111,6 @@ private lemma traceDistance_reduceAt_succ_a {Q : PrimitiveProgram M V d} {L : �
         have hslot : (Fin.castAdd ((a : ℕ) + 1) j.castSucc : Fin (((a : ℕ) + 1) + ((a : ℕ) + 1))) =
             mapSlot Fin.castSucc (Fin.castAdd a j) := by
           simp only [mapSlot, Fin.addCases_left]
-          exact Fin.ext rfl
         rw [if_neg hne, hslot, next_mapSlot, next_mapSlot]
     · refine Fin.lastCases ?_ (fun j => ?_) j
       · intro _
@@ -1133,7 +1127,6 @@ private lemma traceDistance_reduceAt_succ_a {Q : PrimitiveProgram M V d} {L : �
         have hslot : (Fin.natAdd ((a : ℕ) + 1) j.castSucc : Fin (((a : ℕ) + 1) + ((a : ℕ) + 1))) =
             mapSlot Fin.castSucc (Fin.natAdd a j) := by
           simp only [mapSlot, Fin.addCases_right]
-          exact Fin.ext rfl
         rw [if_neg hne, hslot, next_mapSlot, next_mapSlot]
   let B : Fin n → Fin n → ℝ := fun i j => blk x.2 w i j / Real.sqrt n
   let A_mat : Fin n → Fin n → ℝ := if t then fun i j => B j i else B
@@ -1364,9 +1357,12 @@ lemma traceDistance_reduceAt_le {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin 
               ring
           _ ≤ (C₁ * U ^ (p_k + 1)) * traceDistance X Y := by
               refine mul_le_mul_of_nonneg_right ?_ hT0
-              dsimp only [C₁]
-              rw [add_mul, one_mul]
-              exact add_le_add h1Up1 le_rfl
+              have hsplit : C₁ * U ^ (p_k + 1) =
+                  U ^ (p_k + 1) + (1 + C_s) * (L_k * B_base ^ p_k * (1 + (Q.line k).order)) * U ^ (p_k + 1) := by
+                dsimp only [C₁]
+                ring
+              rw [hsplit]
+              linarith
           _ ≤ (C₁ * U ^ (p_k + 1)) * (A₀ * U ^ D₀ * Real.sqrt (Stab.ms (ketComb Q u (Q.rows L c x)))) :=
               mul_le_mul_of_nonneg_left hΔ (mul_nonneg hC₁0 (pow_nonneg hU0 _))
           _ = A * U ^ D * Real.sqrt (Stab.ms (ketComb Q u (Q.rows L c x))) := by
@@ -1411,9 +1407,9 @@ lemma measurable_sqrt_ms_ketComb (Q : PrimitiveProgram M V d) (L : ℕ) (c : Fin
 lemma measurable_traceDistance_cols (P Q : PrimitiveProgram M V d) (K L : ℕ) (c : Fin d → ℝ)
     (ι : Fin (K + K) → Fin (L + L)) (n : ℕ) :
     Measurable fun x : PrimitiveDraw M V n => traceDistance (P.rows K c x) fun α j => Q.rows L c x α (ι j) :=
-  measurable_traceDistance.comp ((measurable_rows P K c n).prodMk
+  measurable_traceDistance_comp (measurable_rows P K c n)
     (measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun j =>
-      (measurable_pi_apply (ι j)).comp ((measurable_pi_apply α).comp (measurable_rows Q L c n))))
+      (measurable_pi_apply (ι j)).comp ((measurable_pi_apply α).comp (measurable_rows Q L c n)))
 
 private lemma otilde_sumOpNorm (E : EntryLaws M) :
     OTilde (fun n => drawLaw E V n) 0 fun _ x => sumOpNorm x := by
@@ -1516,7 +1512,6 @@ private lemma reduce_otilde {E' : EntryLaws M} {P Q : PrimitiveProgram M V d} {K
   rw [zero_add] at hprod
   refine (hold.add hprod).mono (fun n => (measurable_traceDistance_cols P Q' K (L + 1) c
     (fun j => reduceCol L a (ι j)) n).aestronglyMeasurable) fun n x => ?_
-  beta_reduce
   have h0 : 0 ≤ traceDistance (P.rows K c x) fun α j => Q'.rows (L + 1) c x α (reduceCol L a (ι j)) :=
     Real.sqrt_nonneg _
   rw [abs_of_nonneg h0]

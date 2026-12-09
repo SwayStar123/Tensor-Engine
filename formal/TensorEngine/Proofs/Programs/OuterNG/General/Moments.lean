@@ -118,9 +118,13 @@ theorem opNorm_otilde (E : EntryLaws M) (w : Fin M) :
     infer_instance
   have hsnd (n : ℕ) : MeasurePreserving Prod.snd (drawLaw E V n) (Univ.prodLaw (E.law n)) :=
     measurePreserving_snd (μ := Measure.pi fun _ : Fin n => stdPi V) (ν := Univ.prodLaw (E.law n))
-  exact OTilde.comp hsnd
-    (fun n => (Univ.continuous_opNorm.measurable.comp (measurable_pi_iff.2 fun i =>
-      measurable_pi_iff.2 fun j => (measurable_pi_apply (w, i, j)).div_const _)).aestronglyMeasurable) hW
+  have hm (n : ℕ) : AEStronglyMeasurable (fun Ws : Idx M n → ℝ => Univ.opNorm fun i j => blk Ws w i j / Real.sqrt n)
+      (Univ.prodLaw (E.law n)) := by
+    have hb : Measurable fun Ws : Idx M n → ℝ => fun i j => blk Ws w i j / Real.sqrt n :=
+      measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => (measurable_pi_apply (w, i, j)).div_const _
+    have h := Univ.continuous_opNorm.measurable.comp hb
+    exact h.aestronglyMeasurable
+  exact OTilde.comp hsnd hm hW
 
 /-- Pathwise line-by-line `Õ(n^(-1/2))` row stability for any smooth prefix across two draws (no staging). -/
 theorem smooth_rows_otilde {P : PrimitiveProgram M V d} {K : ℕ} (hs : SmoothPrefix P.encoded K) {E : EntryLaws M}

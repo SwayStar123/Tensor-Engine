@@ -171,7 +171,7 @@ theorem exists_coupling_lt {X Y : Type*} [MeasurableSpace X] [MeasurableSpace Y]
   obtain ⟨h₂, hcost⟩ := h
   obtain ⟨Γ, hΓ₁, hΓ₂, hΓmap⟩ := exists_lift_coupling hf' hg' h₁ h₂
   have htd : Measurable fun z : X × Y => traceDistance (f z.1) (g z.2) :=
-    measurable_traceDistance.comp (hf.prodMap hg)
+    measurable_traceDistance_comp (hf.comp measurable_fst) (hg.comp measurable_snd)
   have hnorm : eLpNorm (fun z => traceDistance (f z.1) (g z.2)) (ENNReal.ofReal p) Γ =
       (∫⁻ z, rowDistance z.1 z.2 ^ p ∂γ) ^ (1 / p) := by
     rw [← hΓmap, lintegral_map (measurable_rowDistance.pow_const p) (hf'.prodMap hg'),
