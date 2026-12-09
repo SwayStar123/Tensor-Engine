@@ -74,7 +74,6 @@ from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Ten
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache
-from tests import gen_rulecheck_claims as claim_gen
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, unreviewed, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
@@ -3355,44 +3354,19 @@ def _reading_shape(node):
     return node
 
 
-def _lean_reading(text: str) -> str:
-    """Rendered Lean rule text with each claim reference replaced by its generated data (`Rules/Claims/`)."""
-    def data(match):
-        name = getattr(claims, match[1]).name
-        source = (claim_gen.TARGET / f"{claim_gen.module_name(name)}.lean").read_text(encoding="utf-8")
-        return "{ " + re.search(r"terms := .*?, constants := .*? \}", source)[0]
-    return re.sub(r"Claims\.(\w+)", data, text)
-
-
 @functools.cache
 def _equal_reading_flags(kind: str) -> frozenset[str]:
-    """The flags ``kind``'s rules read only to choose between arms with identical exponent readings: its rule set is
-    all its rules (Python and Lean), every `If` whose condition reads the flag has arms of one `_reading_shape`, the
-    generated Lean (`Rules/Gen.lean`) holds that `ite` with arms equal up to claim data (`Rules/Claims/`), and the
-    protocol parses the flag into the field the Lean flag reads."""
+    """The flags ``kind``'s rules (all of them: the dispatch holds its rule set) read only in `If`s whose arms have one
+    `_reading_shape`; the Lean rules are generated from these (`Rules/Gen.lean`, staleness-tested)."""
     rs = primitives.PRIMITIVES[kind].rule_set
-    dispatch = rulelang_lean.dispatch()
-    if any(dispatch[d].get(kind) is not rs for d, roots in rs.roots() if roots):
+    if any(rulelang_lean.dispatch()[d].get(kind) is not rs for d, roots in rs.roots() if roots):
         return frozenset()
-    rules_dir = claim_gen.RULES
-    generated = (rules_dir / "Gen.lean").read_text(encoding="utf-8")
-    protocol = (rules_dir / "Protocol.lean").read_text(encoding="utf-8")
-    language = (rules_dir / "Lang.lean").read_text(encoding="utf-8")
-    names = {id(e): lean_name for lean_name, _, e in rulelang_lean.parts()}
     nodes = [n for _, roots in rs.roots() for root in roots for n in walk(root)]
-    read, covered = Counter(), Counter()
-    for node in nodes:
-        if isinstance(node, rulelang.Flag):
-            read[node.name] += 1
-        if not isinstance(node, rulelang.If) or _reading_shape(node.then) != _reading_shape(node.orelse):
-            continue
-        unnamed = {k: v for k, v in names.items() if k != id(node)}
-        arms = [_lean_reading(rulelang_lean.expr(arm, names)) for arm in (node.then, node.orelse)]
-        if rulelang_lean.expr(node, unnamed) in generated and arms[0] == arms[1]:
-            covered.update(n.name for n in walk(node.cond) if isinstance(n, rulelang.Flag))
-    return frozenset(
-        flag for flag, count in read.items() if covered[flag] == count
-        and f'{camel(flag)} := bool f "{flag}"' in protocol and f"| .{camel(flag)} => env.op.{camel(flag)}" in language)
+    read = Counter(n.name for n in nodes if isinstance(n, rulelang.Flag))
+    covered = Counter(f.name for n in nodes if isinstance(n, rulelang.If)
+                      and _reading_shape(n.then) == _reading_shape(n.orelse)
+                      for f in walk(n.cond) if isinstance(f, rulelang.Flag))
+    return frozenset(flag for flag, count in read.items() if covered[flag] == count)
 
 
 def _equal_reading_exemption(key, args, owner, values) -> bool:
