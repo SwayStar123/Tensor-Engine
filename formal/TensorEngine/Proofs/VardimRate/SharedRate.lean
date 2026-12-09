@@ -115,7 +115,8 @@ theorem vardim_shared_innovations_rate (P : PLProgram S T L p) (hf : S.Forward T
     rintro E ⟨n, hn, hE⟩ hgood
     exact hE (hgood n (fun b => (hN.trans hn).trans (hmin n b)) k hk u hu h0)
   have hlim := Forward.empiricalAverage_tendsto_of S (l := l) (fun z => z.1)
-    (fun z => Forward.restrictSeeds z.1 z.2) P hf hfix hpos hzero c hψ
+    (fun z => Forward.restrictSeeds z.1 z.2) P hf (d := max (2 * p + 1) pψ) (fun _ => le_max_left _ _)
+    (fun k hk b g L q hg _ => hfix k hk b g L q hg) hpos hzero c hψ (le_max_right _ _)
   obtain ⟨K, hK⟩ := (hl _).1 (Metric.tendsto_nhds.1 hlim ε hε)
   refine ⟨K, fun N hN => le_trans (measure_mono ?_) (hK N hN)⟩
   rintro E ⟨n, hn, hE⟩

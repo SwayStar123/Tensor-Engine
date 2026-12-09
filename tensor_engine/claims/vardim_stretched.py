@@ -41,7 +41,7 @@ VARDIM_FORWARD_STRETCHED_RATE = Claim(
         f"{_ITEM4}. For moment-free forward pseudo-Lipschitz programs with constant initial vectors (gates of "
         "degree p) and a pseudo-Lipschitz test of degree pψ, on all positive profiles (no balanced box, no ratio "
         "condition), the deviation of a class average from TP1's ratio-free limit at each tolerance has probability "
-        "K exp(-a (min n)^β), β = min(1, 2/(pψ+1)) with at most one MatMul and min(1, 1/(p+1), 2/(pψ+1)) from two "
+        "K exp(-a (min n)^β), with the class-sharp β = min(1, 2/(pψ+1)) with at most one MatMul and min(1, 1/(p+1), 2/(pψ+1)) from two "
         "on (Gram integrands have growth degree 2(p+1)). Stronger than vardim_forward_rate (every polynomial order). "
         "Weaker than P444's form: a depends on ε, its ε-dependence (C exp(-c ν^β ε^γ)) is not given. NOT covered: "
         "moment feedback (P444's p_out)."
@@ -68,8 +68,10 @@ VARDIM_FORWARD_STRETCHED_IFF = Claim(
         "Σ_m exp(-a w_m^β) < ∞ for every a > 0, β the sharp exponent of vardim_forward_stretched_rate at D. "
         "Sufficiency is complete convergence; necessity uses one witness under the product coupling with the second "
         "Borel-Cantelli lemma: W1 (one MatMul of the ones vector, test x or |x|^(pψ+1)) or W2 (B |A 1|^(p+1), test "
-        "min(|x|, 1)). Replaces the summable w⁻ˢ hypothesis of vardim_as_of_summable by the exact condition, e.g. "
-        "w_m = (log m)^(2/β) qualifies. NOT covered: moment feedback, transposes (see vardim_lipschitz_stretched_iff "
+        "min(|x|, 1)). On ratio schedules this weakens the polynomial summability of vardim_as_of_summable to the "
+        "exact condition for the class (e.g. w_m = (log m)^(3/β) qualifies); on any profile sequence "
+        "Σ exp(-a (min n)^β) < ∞ for every a > 0 suffices (vardim_forward_stretched_as). Exact for the class, not per "
+        "program. NOT covered: moment feedback, transposes (see vardim_lipschitz_stretched_iff "
         "for degree 0)."
     ),
     terms=(),
@@ -92,8 +94,8 @@ VARDIM_LIPSCHITZ_BALANCED_RATE = Claim(
     statement=(
         f"{_ITEM5}. For Lipschitz programs (jointly pseudo-Lipschitz of degree 0) with transposes, matrix reuse and "
         "moment feedback, constant initial vectors, and a Lipschitz test of the moments and the class row, on each "
-        "balanced box: there are a > 0 and K independent of ε such that for every ε in (0, 1] and min n >= N₀(ε) "
-        "the deviation from the moving limit (the profile's own ratios) has probability K exp(-a (min n) ε²). Via "
+        "balanced box: there are a > 0 and K independent of ε such that for every ε > 0 and min n >= N₀(ε) "
+        "the deviation from the moving limit (the profile's own ratios) has probability K exp(-a (min n) min(ε², 1)). Via "
         "gaussian_lipschitz_concentration on the average composed with the spectral projection. NOT covered: "
         "p_out = 1 (P444's ℓ_{2q}-ball lemma), N₀(ε) explicit."
     ),
@@ -102,11 +104,11 @@ VARDIM_LIPSCHITZ_BALANCED_RATE = Claim(
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T : ℕ} {L R Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
   (P : VardimReal.FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0) (hR : 1 ≤ R) (c : C),
-  ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ε ≤ 1 → ∃ N₀ : ℕ, ∀ n : C → ℕ,
+  ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ∃ N₀ : ℕ, ∀ n : C → ℕ,
     VardimReal.Balanced n R (VardimReal.minDim n) → N₀ ≤ VardimReal.minDim n →
     VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
       S.classRowLimit T (VardimRate.minimumRatios n) c f|} ≤
-      ENNReal.ofReal (K * Real.exp (-(a * VardimReal.minDim n * ε ^ 2)))
+      ENNReal.ofReal (K * Real.exp (-(a * VardimReal.minDim n * min (ε ^ 2) 1)))
 """,
 )
 
@@ -118,8 +120,9 @@ VARDIM_LIPSCHITZ_STRETCHED_IFF = Claim(
         "and moment feedback, under every Lipschitz test, every class and every coupling, converges almost surely "
         "to its class-row limit at ρ iff Σ_m exp(-a w_m) < ∞ for every a > 0 (e.g. w_m / log m → ∞ when w is "
         "monotone). Necessity: W1 (g = A 1, test x) under the product coupling. Against vardim_feedback_as_of_ratio "
-        "(summable w⁻ˢ): the exact condition. NOT covered: pseudo-Lipschitz degrees >= 1 with transposes (open "
-        "beyond two MatMuls, P444 §4 item 6)."
+        "(summable w⁻ˢ): the exact condition for the class. NOT covered: tests of degree 1 (p_out = 1, settled at "
+        "β = 1 by P444's ℓ_{2q}-ball lemma); gates of degree >= 1 with transposes (open from three MatMuls, P444 §4 "
+        "item 6)."
     ),
     terms=(),
     lean_identity="""

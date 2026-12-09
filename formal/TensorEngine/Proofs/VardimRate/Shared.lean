@@ -81,24 +81,22 @@ section Generic
 
 variable {ι : Type*} {l : Filter ι} (n : ι → C → ℕ) (E : (z : ι) → Seeds (n z) T)
 
-/-- Class averages of the resampled history along any filter with fixed PL averages, eventual positivity
-and exact zero pivots. -/
-theorem empiricalAverage_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
-    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
-      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
+/-- Class averages of the resampled history along any filter with fixed PL averages of degree at most `d` (Gram
+tests from two MatMuls on, the test), eventual positivity and exact zero pivots. -/
+theorem empiricalAverage_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T) {d : ℕ}
+    (hd : 2 ≤ T → 2 * p + 1 ≤ d)
+    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (q : ℕ), Limits.PseudoLipschitz g L q →
+      k = 0 ∨ q ≤ d → Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
     (hpos : ∀ᶠ z in l, ∀ c, 0 < n z c)
     (hzero : ∀ k ≤ T, ∀ u < k, cholRec S.mat (refGram S T k) u u = 0 →
       ∀ᶠ z in l, cholRec S.mat (sampleGram S (n z) T k (E z)) u u = 0)
-    (c : C) {ψ : (Fin T → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
+    (c : C) {ψ : (Fin T → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (hψd : pψ ≤ d) :
     Tendsto (fun z => empiricalAverage S (n z) (cropHistory S (n z) (resampled S (fun _ => false) (n z) T T (E z))) c ψ) l
       (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
   rw [forward_realLimit_eq S P hf c ψ hψ (fun _ => 1) (fun _ => one_pos)]
   simp only [empiricalAverage_crop_resampled S _ le_rfl]
-  have hfix' : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (q : ℕ), Limits.PseudoLipschitz g L q →
-      k = 0 ∨ q ≤ max (2 * p + 1) pψ → Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)) :=
-    fun k hk c g L q hg _ => hfix k hk c g L q hg
-  exact linearAverage_tendsto_of n E hfix' le_rfl c (classTest_pl S c ψ hψ) (Or.inr (le_max_right _ _))
-    (sampleFactor_tendsto_of S n E P hf (fun _ => le_max_left _ _) hfix' hpos hzero T le_rfl)
+  exact linearAverage_tendsto_of n E hfix le_rfl c (classTest_pl S c ψ hψ) (Or.inr hψd)
+    (sampleFactor_tendsto_of S n E P hf hd hfix hpos hzero T le_rfl)
 
 end Generic
 

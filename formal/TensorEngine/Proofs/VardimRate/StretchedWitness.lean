@@ -1,7 +1,9 @@
 /- P444 §4 item 4, necessity (A Thm 1.6, B Thm T1.B2): the witnesses W1 (one MatMul of the ones vector, test `x` or
    `|x|^(pψ+1)`) and W2 (`g² = B |A 1|^(p+1)`, test `min(|x|, 1)`) deviate with probability at least
    `exp (-a n^β)` for every `a > 0` at a small enough tolerance (Mills ratio, one big jump), so under the product
-   coupling the second Borel–Cantelli lemma forces `Σ exp (-a w^β) < ∞`. -/
+   coupling the second Borel–Cantelli lemma forces `Σ exp (-a w^β) < ∞`. A subsequence with bounded `w` keeps
+   `n_{c₀}` bounded, where W1 deviates by 1 with probability bounded below, so a.s. convergence also forces
+   `w → ∞`. -/
 import TensorEngine.Proofs.VardimRate.SlowMin
 import TensorEngine.Proofs.VardimRate.StretchedSchedule
 

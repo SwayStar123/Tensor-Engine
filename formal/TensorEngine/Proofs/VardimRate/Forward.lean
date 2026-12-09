@@ -134,7 +134,8 @@ section Generic
 variable {ι : Type*} {l : Filter ι} (n : ι → C → ℕ) (E : (z : ι) → Seeds (n z) T)
 
 omit [Nonempty C] [DecidableEq C] in
-/-- A class average with converging linear row coefficients, along any filter with fixed PL averages. -/
+/-- A class average with converging linear row coefficients, along any filter with fixed PL averages of degree at most
+`d` (any degree at `k = 0`, where tests are constants). -/
 theorem linearAverage_tendsto_of {d : ℕ}
     (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (q : ℕ), Limits.PseudoLipschitz g L q →
       k = 0 ∨ q ≤ d → Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
@@ -143,8 +144,9 @@ theorem linearAverage_tendsto_of {d : ℕ}
     Tendsto (fun z => linearAverage (n z) c f (Λ z) (E z)) l (𝓝 (∫ ξ, f (mv A₀ ξ) ∂stdPi k)) := by
   sorry
 
-/-- The coefficient factors converge stage by stage along any filter with fixed PL averages, eventual
-positivity and exact zero pivots. -/
+/-- The coefficient factors converge stage by stage along any filter with fixed PL averages of degree at most `d`
+(Gram tests have degree `2p + 1` and arise from stage 1 only with two MatMuls), eventual positivity and exact zero
+pivots. -/
 theorem sampleFactor_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T) {d : ℕ} (hd : 2 ≤ T → 2 * p + 1 ≤ d)
     (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (q : ℕ), Limits.PseudoLipschitz g L q →
       k = 0 ∨ q ≤ d → Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))

@@ -37,14 +37,14 @@ theorem projectedAverage_lipschitz (P : FeedbackPLProgram S T L 0) (hf : Limits.
   sorry
 
 /-- P444 §4 item 5, Lipschitz programs with transposes and feedback and a Lipschitz test: on a balanced box the
-    deviation from the moving limit has probability `K exp (-a ν ε²)` for `ν ≥ N₀(ε)`, `a` and `K` independent of
-    `ε`. -/
+    deviation from the moving limit has probability `K exp (-a ν min(ε², 1))` for `ν ≥ N₀(ε)`, `a` and `K`
+    independent of `ε`. -/
 theorem vardim_lipschitz_balanced_rate (P : FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0)
     (hR : 1 ≤ R) (c : C) :
-    ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ε ≤ 1 → ∃ N₀ : ℕ, ∀ n : C → ℕ,
+    ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ∃ N₀ : ℕ, ∀ n : C → ℕ,
       Balanced n R (minDim n) → N₀ ≤ minDim n →
       law S n {W | ε ≤ |classAverage S T c n f W - S.classRowLimit T (minimumRatios n) c f|} ≤
-        ENNReal.ofReal (K * Real.exp (-(a * minDim n * ε ^ 2))) := by
+        ENNReal.ofReal (K * Real.exp (-(a * minDim n * min (ε ^ 2) 1))) := by
   sorry
 
 /-- P444 §4 item 5, the iff (A Thm 1.5, B Thm T1.B1): on a ratio schedule, every Lipschitz program with transposes

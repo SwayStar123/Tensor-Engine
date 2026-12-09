@@ -15,7 +15,7 @@ open Programs
 
 variable {C : Type} [Fintype C] [Nonempty C]
 
-/-- P444's sharp forward exponent: `min(1, 2/(pψ+1))` with at most one MatMul, `min(1, 1/(p+1), 2/(pψ+1))` from two
+/-- P444's class-sharp forward exponent (W1/W2 attain it): `min(1, 2/(pψ+1))` with at most one MatMul, `min(1, 1/(p+1), 2/(pψ+1))` from two
     on. -/
 def forwardExponent (T p pψ : ℕ) : ℝ :=
   if T ≤ 1 then min 1 (2 / ((pψ : ℝ) + 1)) else min 1 (min (1 / ((p : ℝ) + 1)) (2 / ((pψ : ℝ) + 1)))
@@ -76,7 +76,7 @@ variable [DecidableEq C] (S : Spec C) {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
 
 /-- P444 §4 item 4 (A Thm 1.2, B Thm T1.A2), forward moment-free programs on all positive profiles, no balanced box:
     at each tolerance the deviation from TP1's ratio-free limit has probability `K exp (-a (min n)^β)` with `β` the
-    sharp forward exponent. The constant `a` depends on `ε`; its ε-dependence is not given. -/
+    class-sharp forward exponent. The constant `a` depends on `ε`; its ε-dependence is not given. -/
 theorem vardim_forward_stretched_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) :
     StretchedBound (forwardExponent T p pψ) fun n =>
