@@ -285,7 +285,8 @@ theorem rows_wasserstein (P : PrimitiveProgram M V r) (K : ℕ) {m : ℕ} (σ : 
         exact mul_le_mul_right (eLpNorm_add_le (ENNReal.one_le_ofReal.2 (by linarith))) _
       _ ≤ w * (C₁ * ((n : ℝ≥0∞) + 1) ^ (r₁ + r₂) + C₂ * ((n : ℝ≥0∞) + 1) ^ (r₁ + r₂)) := by
         have e₁ : eLpNorm (fun v : Rows n (K + K) × Rows n (K + K) => ‖v.1‖) (ENNReal.ofReal (2 * q)) (π n) =
-            eLpNorm (fun A : Rows n (K + K) => ‖A‖) (ENNReal.ofReal (2 * q)) ((μ.map (centred X θ c₀ n)).map (R n)) := by
+            eLpNorm (fun A : Rows n (K + K) => ‖A‖) (ENNReal.ofReal (2 * q))
+              ((μ.map (centred X θ c₀ n)).map (R n)) := by
           rw [← hπ₁ n, eLpNorm_map_measure continuous_norm.aestronglyMeasurable measurable_fst.aemeasurable]
           rfl
         have e₂ : eLpNorm (fun v : Rows n (K + K) × Rows n (K + K) => ‖v.2‖) (ENNReal.ofReal (2 * q)) (π n) =

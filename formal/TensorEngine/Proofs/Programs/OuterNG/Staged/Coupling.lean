@@ -1,4 +1,4 @@
-/- Theorem S (task 136, G10 S7 §2.4): a Setup 2.6.4 draw with independent Gaussian auxiliaries is mapped row by row by
+/- Theorem S: a Setup 2.6.4 draw with independent Gaussian auxiliaries is mapped row by row by
    Theorem AB to an exact Setup 2.6.3 draw, and a staged program's rows move by Õ(n^-1/2) in every Lᵖ
    (`staged_coupling`); hence its rows' laws are Õ(n^-1/2) apart in the tensor W_q (`nongaussian_rows_wasserstein`). -/
 import TensorEngine.Proofs.Programs.OuterNG.PLWasserstein
@@ -23,7 +23,8 @@ variable {P : PrimitiveProgram M V d} (S : Stage P K) (c : Fin d → ℝ)
 
 /-- A_w(x): column j is s_j·reg_j(x)/√n on the lines j of w's run, zero elsewhere. -/
 def runMat (x : PrimitiveDraw M V n) (w : Fin M) : Fin n → Fin K → ℝ := fun β j =>
-  if S.start w ≤ j ∧ (j : ℕ) < S.stop w then P.encoded.scale j / Real.sqrt n * P.rows K c x β (Fin.natAdd K j) else 0
+  if S.start w ≤ j ∧ (j : ℕ) < S.stop w then P.encoded.scale j / Real.sqrt n * P.rows K c x β (Fin.natAdd K j)
+  else 0
 
 private lemma measurable_runMat (w : Fin M) : Measurable fun x : PrimitiveDraw M V n => S.runMat c x w := by
   refine measurable_pi_iff.2 fun β => measurable_pi_iff.2 fun j => ?_
@@ -60,7 +61,8 @@ private theorem runMat_unblock_congr {w : Fin M} (θ : Fin n → Fin V → ℝ) 
 
 /-- ‖A_w‖ ≤ n^(-1/2)·Σ_j |s_j|·‖rows‖. -/
 private lemma norm_runMat_le (x : PrimitiveDraw M V n) (w : Fin M) :
-    ‖S.runMat c x w‖ ≤ (n : ℝ) ^ (-(1 / 2 : ℝ)) * ((∑ j : Fin K, |P.encoded.scale j|) * ‖P.rows K c x‖) := by
+    ‖S.runMat c x w‖ ≤
+      (n : ℝ) ^ (-(1 / 2 : ℝ)) * ((∑ j : Fin K, |P.encoded.scale j|) * ‖P.rows K c x‖) := by
   have hn : (n : ℝ) ^ (-(1 / 2 : ℝ)) = 1 / Real.sqrt n := by
     rw [Real.sqrt_eq_rpow, Real.rpow_neg (Nat.cast_nonneg n), inv_eq_one_div]
   rw [hn]
@@ -97,14 +99,15 @@ private theorem stepValue_run {k : ℕ} (hk : k < K) {w : Fin M} {t : Bool} {s :
 
 variable (E : EntryLaws M)
 
-/-- Φ_n [s7 §2.4]: row (w, α) of each matrix, read in w's run orientation, is replaced by Theorem AB's Gaussian row
+/-- Φ_n: row (w, α) of each matrix, read in w's run orientation, is replaced by Theorem AB's Gaussian row
     against A_w(x) and the row's auxiliaries; the vectors are kept. -/
 def couple (z : PrimitiveDraw M V n × Aux M K n) : PrimitiveDraw M V n :=
   (z.1.1, (rowsEquiv S.flag n).symm fun i =>
     swapCouple (rowLaw E S.flag n i) (Matrix.of (S.runMat c z.1 i.1)) (rowsEquiv S.flag n z.1.2 i, z.2 i))
 
 /-- Theorem AB on every block, A_w read off the blocks. -/
-private def swapBlocks (y : (Fin n → Fin V → ℝ) × Blocks M K n) : (Fin n → Fin V → ℝ) × (Fin M × Fin n → Fin n → ℝ) :=
+private def swapBlocks (y : (Fin n → Fin V → ℝ) × Blocks M K n) :
+    (Fin n → Fin V → ℝ) × (Fin M × Fin n → Fin n → ℝ) :=
   (y.1, fun i => swapCouple (rowLaw E S.flag n i) (Matrix.of (S.runMat c (unblock S.flag y) i.1)) (y.2 i))
 
 /-- Theorem AB's error on row i, read off the blocks. -/
@@ -169,7 +172,8 @@ private theorem map_couple : (coupleLaw E V K n).map (S.couple c E) = primitiveL
         simp only [swapBlocks, update_self, runMat_unblock_update]
         exact swapCouple_law _ _
   have hG : MeasurePreserving (Prod.map id (rowsEquiv S.flag n).symm)
-      ((Measure.pi fun _ : Fin n => stdPi V).prod (Measure.pi fun _ : Fin M × Fin n => stdPi n)) (primitiveLaw M V n) :=
+      ((Measure.pi fun _ : Fin n => stdPi V).prod (Measure.pi fun _ : Fin M × Fin n => stdPi n))
+      (primitiveLaw M V n) :=
     (MeasurePreserving.id _).prod (measurePreserving_rowsEquiv S.flag fun _ : Idx M n => gaussianReal 0 1).symm
   have hB := measurePreserving_blocks (V := V) (K := K) (n := n) E S.flag
   have hS := S.measurable_swapBlocks c E (V := V) (K := K) (n := n)
@@ -192,7 +196,8 @@ private lemma eLpNorm_blockGap_le {p δ C : ℝ} (hp : 1 ≤ p) (hC : 0 ≤ C) (
       (fun y => (n : ℝ) ^ δ * (C * ‖S.runMat c (unblock S.flag y) i.1‖)) ∘ blocks S.flag :=
     funext fun z => by simp only [comp_apply, unblock_blocks]
   rw [hBz, eLpNorm_comp_measurePreserving hB.aestronglyMeasurable hQ,
-    show (fun z => ‖S.blockGap c E i (blocks S.flag z)‖) = (fun y => ‖S.blockGap c E i y‖) ∘ blocks S.flag from rfl,
+    show (fun z => ‖S.blockGap c E i (blocks S.flag z)‖) =
+      (fun y => ‖S.blockGap c E i y‖) ∘ blocks S.flag from rfl,
     eLpNorm_comp_measurePreserving (S.measurable_blockGap c E i).norm.aestronglyMeasurable hQ]
   refine eLpNorm_prod_pi_le _ (by linarith) i (S.measurable_blockGap c E i).norm hB
     (fun y => mul_nonneg (by positivity) (mul_nonneg hC (norm_nonneg _))) (fun θ ω a => by
@@ -246,7 +251,7 @@ private theorem matMul_gap_otilde {k : ℕ} (hk : k < K) {w : Fin M} {t : Bool} 
     exact (norm_le_pi_norm _ _).trans ((norm_norm _).symm.le.trans
       (norm_le_pi_norm (fun α => ‖S.blockGap c E (w, α) (blocks S.flag z)‖) α))
 
-/-- **Theorem S** [s7 §2.4]: Φ_n is measurable, keeps the vectors, pushes 𝒫_n exactly to Setup 2.6.3's Gaussian draw,
+/-- **Theorem S**: Φ_n is measurable, keeps the vectors, pushes 𝒫_n exactly to Setup 2.6.3's Gaussian draw,
     and moves the rows of the staged program by Õ(n^-1/2) in every Lᵖ, from some width on. -/
 theorem staged_coupling :
     (∀ n, Measurable (S.couple c E (V := V) (K := K) (n := n))) ∧
@@ -266,10 +271,10 @@ end Stage
 
 /-- Rows on one space at tensor distance Õ(n^-1/2) in every Lᵖ: any columns of their laws are Õ(n^-1/2) apart in the
     tensor W_q, q ≥ 1. -/
-theorem OTilde.tensorWasserstein {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {ν : ∀ n, Measure (Ω n)} {k m : ℕ}
-    {A B : ∀ n, Ω n → Rows n k} (hA : ∀ n, AEMeasurable (A n) (ν n)) (hB : ∀ n, AEMeasurable (B n) (ν n))
-    (h : OTilde ν (-(1 / 2)) fun n ω => traceDistance (A n ω) (B n ω)) (σ : Fin m → Fin k) {q : ℝ} (hq : 1 ≤ q)
-    {ε : ℝ} (hε : 0 < ε) :
+theorem OTilde.tensorWasserstein {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {ν : ∀ n, Measure (Ω n)}
+    {k m : ℕ} {A B : ∀ n, Ω n → Rows n k} (hA : ∀ n, AEMeasurable (A n) (ν n))
+    (hB : ∀ n, AEMeasurable (B n) (ν n)) (h : OTilde ν (-(1 / 2)) fun n ω => traceDistance (A n ω) (B n ω))
+    (σ : Fin m → Fin k) {q : ℝ} (hq : 1 ≤ q) {ε : ℝ} (hε : 0 < ε) :
     Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
       ((ν n).map fun ω α j => A n ω α (σ j)) ((ν n).map fun ω α j => B n ω α (σ j))) atTop (𝓝 0) := by
   have hlim := ENNReal.Tendsto.const_mul (h.tendsto hq hε) (Or.inr (ENNReal.ofReal_ne_top (r := Real.sqrt m)))
@@ -297,7 +302,7 @@ theorem OTilde.tensorWasserstein {Ω : ℕ → Type*} [∀ n, MeasurableSpace (�
         exact traceDistance_cols_le σ (A n ω) (B n ω)
     _ = _ := by rw [eLpNorm_const_smul, Real.enorm_of_nonneg (Real.sqrt_nonneg _)]
 
-/-- (U) [s7 §2.4]: any columns of a staged program's rows at fixed scalars have laws within Õ(n^-1/2) under Setup
+/-- Any columns of a staged program's rows at fixed scalars have laws within Õ(n^-1/2) under Setup
     2.6.4 and Setup 2.6.3 draws, in the tensor W_q for every finite real q ≥ 1. -/
 theorem nongaussian_rows_wasserstein {P : PrimitiveProgram M V d} (hP : Staged P K) (E : EntryLaws M)
     (c : Fin d → ℝ) {m : ℕ} (σ : Fin m → Fin (K + K)) {q : ℝ} (hq : 1 ≤ q) {ε : ℝ} (hε : 0 < ε) :

@@ -1,4 +1,4 @@
-/- Staged primitive programs (task 136, G10 S7 §2.4): one run of consecutive MatMul lines per matrix, whose registers
+/- Staged primitive programs: one run of consecutive MatMul lines per matrix, whose registers
    read only earlier lines. Staged Def 2.6.1 programs compile to them (`Nexort.staged_prog`). -/
 import Mathlib.Data.Fin.Tuple.Sort
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
@@ -17,7 +17,8 @@ def pad {a k : ℕ} (R : Fin (a + a) → ℝ) : Fin (k + k) → ℝ :=
   Fin.append (fun j : Fin k => if hj : (j : ℕ) < a then R (Fin.castAdd a ⟨j, hj⟩) else 0)
     (fun j : Fin k => if hj : (j : ℕ) < a then R (Fin.natAdd a ⟨j, hj⟩) else 0)
 
-/-- Runs witnessing that a program is staged below line K ("reads" is semantic, per the s6 referee's M5). -/
+/-- Runs witnessing that a program is staged below line K; "reads" is semantic: a run line's kernel ignores the slots
+    of the lines from the run's start on. -/
 structure Stage (P : PrimitiveProgram M V d) (K : ℕ) where
   start : Fin M → ℕ
   stop : Fin M → ℕ

@@ -1,4 +1,4 @@
-/- Pathwise line steps between two runs of a primitive program (task 136, G10 S7 §2.4–2.5): a register moves by at
+/- Pathwise line steps between two runs of a primitive program: a register moves by at
    most Env·(‖Δc‖ + (1 + r)Δ), a G-var by its move across the draws plus |s|‖W'/√n‖_op times its register's move. -/
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
 import TensorEngine.Proofs.Programs.OuterRate.Complete

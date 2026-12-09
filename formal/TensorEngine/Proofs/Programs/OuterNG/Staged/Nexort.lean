@@ -1,6 +1,6 @@
-/- Staged Def 2.6.1 programs (task 136, G10 S7 §2.5, referee F5/F6): each matrix's MatMuls are consecutive among the
-   vector instructions (Avgs compile to no line, so they may interleave), share one orientation and read only vectors
-   before the first of them. Their compiled programs are staged (`staged_prog`), e.g. a 2-layer MLP (`mlp_staged`). -/
+/- Staged Def 2.6.1 programs: each matrix's MatMuls are consecutive among the vector instructions (Avgs compile to
+   no line, so they may interleave), share one orientation and read only vectors before the first of them.
+   Their compiled programs are staged (`staged_prog`), e.g. a 2-layer MLP (`mlp_staged`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Interleaved
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Defs
 
@@ -35,8 +35,10 @@ def flag : {a b : ℕ} → Nexort M V d a b → Fin M → Bool
   | _, _, .matMul N W t _ => Function.update N.flag W t
   | _, _, .outer N _ _ => N.flag
 
-/-- The staged class [s7 §2.5]: a MatMul by W starts or continues W's run, in its orientation, and reads a vector
-    before the run. Backward passes, tied or transposed reuse and matrices used twice apart fail it. -/
+/-- The staged class: a MatMul by W starts or continues W's run, in its orientation, and reads a vector
+    before the run. Backward passes and tied or transposed reuse fail it, and so do uses of one matrix separated by
+    another vector instruction even on inputs independent of it (`W x; u = ψ(x); W u`): a limit of this class,
+    since such programs can often be reordered. -/
 def Staged : {a b : ℕ} → Nexort M V d a b → Prop
   | _, _, .init => True
   | _, _, .avg N _ => N.Staged
@@ -218,13 +220,14 @@ theorem staged_prog (N : Nexort M V d a b) (h : N.PL) (hS : N.Staged) : OuterNG.
      only := fun _ hk _ _ _ hs => prog_only N h hk hs
      masked := fun _ _ h₁ h₂ => prog_reads N h hS h₂ h₁ }⟩
 
-/-- A 2-layer MLP: h₁ = W₀x, h₂ = W₁ψ(x, h₁), then an Avg of h₂. -/
-def mlp (ψ : (Fin (2 + d) → ℝ) → ℝ) : Nexort 2 1 d 4 (d + 1) :=
-  (((Nexort.init.matMul 0 false 0).outer 0 ψ).matMul 1 false 2).avg 3
+/-- A 2-layer MLP with scalar feedback and a reused matrix: h₁ = W₀x, the Avg of h₁ appended to the scalars,
+    h₂ = ψ(x, h₁; Avg h₁, c), then W₁ᵀ applied to h₂ and to h₁ in turn. -/
+def mlp (ψ : (Fin (2 + (d + 1)) → ℝ) → ℝ) : Nexort 2 1 d 5 (d + 1) :=
+  ((((Nexort.init.matMul 0 false 0).avg 1).outer 0 ψ).matMul 1 true 2).matMul 1 true 1
 
-/-- Referee F5's witness: the 2-layer MLP is staged, and so is its compiled program. -/
-theorem mlp_staged (ψ : (Fin (2 + d) → ℝ) → ℝ) :
-    (mlp ψ).Staged ∧ ∀ h : (mlp ψ).PL, OuterNG.Staged ((mlp ψ).prog h) 4 := by
+/-- The 2-layer MLP is staged, and so is its compiled program. -/
+theorem mlp_staged (ψ : (Fin (2 + (d + 1)) → ℝ) → ℝ) :
+    (mlp ψ).Staged ∧ ∀ h : (mlp ψ).PL, OuterNG.Staged ((mlp ψ).prog h) 5 := by
   have hS : (mlp ψ).Staged := by
     simp [mlp, Staged, first, stop, flag]
   exact ⟨hS, fun h => staged_prog _ h hS⟩

@@ -1,5 +1,5 @@
-/- Line-by-line Õ(n^-1/2) between the rows of a staged program on two draws (`rows_otilde`, task 136, G10 S7 §2.4(4));
-   leg R1 (§2.5): on one draw, rows at fed-back scalars c_n → c' stay at that Lᵖ root rate (`rows_scalar_lp_rate`). -/
+/- Line-by-line Õ(n^-1/2) between the rows of a staged program on two draws (`rows_otilde`); on
+   one draw, rows at fed-back scalars c_n → c' stay at that Lᵖ root rate (`rows_scalar_lp_rate`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Moments
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Pathwise
 
@@ -100,7 +100,7 @@ theorem rows_otilde (hP : Staged P K) {E : EntryLaws M} {Ω : ℕ → Type*} [�
     rw [abs_of_nonneg (show 0 ≤ traceDistance _ _ from Real.sqrt_nonneg _), abs_of_nonneg hb]
     exact hstep (c n ω) c' (X n ω) (X' n ω)
 
-/-- Leg R1 [s7 §2.5]: on Setup 2.6.4 draws of a staged program, rows at scalars c_n that converge to c' at an Lᵖ root
+/-- On Setup 2.6.4 draws of a staged program, rows at scalars c_n that converge to c' at an Lᵖ root
     rate stay at that rate from the rows at c', pathwise on the same draw (the scalars may read the draw). -/
 theorem rows_scalar_lp_rate {S : Type*} [MeasurableSpace S] {μ : Measure S} (hP : Staged P K) {E : EntryLaws M}
     {X : ∀ n, S → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n))

@@ -1,4 +1,4 @@
-/- Theorem S's block layer (task 136, G10 S7 §2.4): a Setup 2.6.4 draw with independent Gaussian auxiliaries, its
+/- Theorem S's block layer: a Setup 2.6.4 draw with independent Gaussian auxiliaries, its
    matrices read as rows in each label's orientation, is a product of independent Theorem AB inputs
    (`measurePreserving_blocks`). -/
 import Mathlib.Probability.ProductMeasure
@@ -48,7 +48,8 @@ def rowsEquiv (t : Fin M → Bool) (n : ℕ) : (Idx M n → ℝ) ≃ᵐ (Fin M �
     (rowsEquiv t n).symm G e = G ((orient t n).symm e).1 ((orient t n).symm e).2 := rfl
 
 /-- The rows of independent entries are independent rows of independent entries. -/
-theorem measurePreserving_rowsEquiv (t : Fin M → Bool) (ρ : Idx M n → Measure ℝ) [∀ e, IsProbabilityMeasure (ρ e)] :
+theorem measurePreserving_rowsEquiv (t : Fin M → Bool) (ρ : Idx M n → Measure ℝ)
+    [∀ e, IsProbabilityMeasure (ρ e)] :
     MeasurePreserving (rowsEquiv t n) (Measure.pi ρ)
       (Measure.pi fun i => Measure.pi fun β => ρ (orient t n (i, β))) := by
   have hcurry : MeasurePreserving (MeasurableEquiv.curry (Fin M × Fin n) (Fin n) ℝ)
@@ -86,8 +87,8 @@ theorem measurePreserving_blocks (E : EntryLaws M) (t : Fin M → Bool) :
     MeasurePreserving (blocks (V := V) (K := K) (n := n) t) (coupleLaw E V K n)
       ((Measure.pi fun _ : Fin n => stdPi V).prod (Measure.pi fun i => swapLaw (rowLaw E t n i) K)) := by
   have hrows := (measurePreserving_rowsEquiv t (E.law n)).prod (MeasurePreserving.id (auxLaw M K n))
-  have hzip := (measurePreserving_arrowProdEquivProdArrow (Fin n → ℝ) ((Fin K → ℝ) × (Fin n → ℝ)) (Fin M × Fin n)
-    (fun i => Measure.pi (rowLaw E t n i)) fun _ => (stdPi K).prod (stdPi n)).symm
+  have hzip := (measurePreserving_arrowProdEquivProdArrow (Fin n → ℝ) ((Fin K → ℝ) × (Fin n → ℝ))
+    (Fin M × Fin n) (fun i => Measure.pi (rowLaw E t n i)) fun _ => (stdPi K).prod (stdPi n)).symm
   exact (MeasurePreserving.id _).prod (hzip.comp hrows) |>.comp
     (measurePreserving_prodAssoc (Measure.pi fun _ : Fin n => stdPi V) (Univ.prodLaw (E.law n)) (auxLaw M K n))
 

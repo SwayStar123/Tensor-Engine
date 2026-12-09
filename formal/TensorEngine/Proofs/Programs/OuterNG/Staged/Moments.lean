@@ -1,4 +1,4 @@
-/- Lemma 0 of the staged vector rate (task 136, G10 S7 §2.4(2)): every moment of every row of a staged program at fixed
+/- Row moments of the staged vector rate: every moment of every row of a staged program at fixed
    scalars is bounded uniformly under Setup 2.6.4 draws (`staged_row_moments`), so the largest row is Õ(1). -/
 import TensorEngine.Proofs.Programs.OuterNG.OTilde
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Defs
@@ -48,7 +48,8 @@ theorem measurePreserving_extend {ι : Type*} [Fintype ι] [DecidableEq ι] {ν 
   have h₁ : ∏ i ∈ T, ν i (t i) = 1 := Finset.prod_eq_one fun i hi => by simp only [t, hi, ↓reduceIte, measure_univ]
   have h₂ : ∏ i ∈ Tᶜ, ν i (t i) = ∏ i ∈ Tᶜ, ν i (s i) :=
     Finset.prod_congr rfl fun i hi => by simp only [t, Finset.mem_compl.1 hi, ↓reduceIte]
-  have h₃ : ∏ β, ν (J β) (s (J β)) = ∏ i ∈ T, ν i (s i) := (Finset.prod_image (s := Finset.univ) (f := fun i => ν i (s i)) fun a _ b _ h => hJ h).symm
+  have h₃ : ∏ β, ν (J β) (s (J β)) = ∏ i ∈ T, ν i (s i) :=
+    (Finset.prod_image (s := Finset.univ) (f := fun i => ν i (s i)) fun a _ b _ h => hJ h).symm
   rw [Measure.map_apply hm (MeasurableSet.univ_pi hs), hpre, Measure.prod_prod, Measure.pi_pi, Measure.pi_pi,
     ← Finset.prod_mul_prod_compl T (fun i => ν i (s i)), ← Finset.prod_mul_prod_compl T (fun i => ν i (t i)), h₁,
     h₂, h₃, one_mul, mul_comm]
@@ -355,7 +356,8 @@ private lemma matMul_moments (S : Stage P K) (E : EntryLaws M) (c : Fin d → �
         congr 1
         refine lintegral_congr fun x => ?_
         rw [Real.enorm_of_nonneg (by positivity), ENNReal.ofReal_pow (by positivity)]
-      _ ≤ ENNReal.ofReal Kq * ENNReal.ofReal ((|s| * max C 0) ^ 2) ^ N := mul_le_mul' le_rfl (pow_le_pow_left₀ zero_le hsq N)
+      _ ≤ ENNReal.ofReal Kq * ENNReal.ofReal ((|s| * max C 0) ^ 2) ^ N :=
+        mul_le_mul' le_rfl (pow_le_pow_left₀ zero_le hsq N)
       _ ≤ _ := by
         have hK₀ : 0 ≤ Kq := zero_le_one.trans hKq₁
         have hsc₀ : 0 ≤ |s| * max C 0 := mul_nonneg (abs_nonneg s) (le_max_right C 0)
@@ -372,7 +374,7 @@ private lemma matMul_moments (S : Stage P K) (E : EntryLaws M) (c : Fin d → �
   refine (eLpNorm_le_eLpNorm_of_exponent_le (by exact_mod_cast (by omega : N ≤ 2 * N))).trans
     ((ENNReal.pow_le_pow_left_iff (by omega)).1 hmom)
 
-/-- Lemma 0 [s7 §2.4(2)]: under Setup 2.6.4 draws, every moment of every executed row of a staged program at fixed
+/-- Under Setup 2.6.4 draws, every moment of every executed row of a staged program at fixed
     scalars is bounded uniformly in the width and the row. -/
 theorem staged_row_moments (hP : Staged P K) (E : EntryLaws M) (c : Fin d → ℝ) {k : ℕ} (hk : k ≤ K) :
     UnifMoments (fun n => drawLaw E V n) fun n (α : Fin n) x => ‖P.rows k c x α‖ := by

@@ -1,6 +1,6 @@
-/- The adapted-map lemma of the staged coupling (task 136, G10 S7 §2.4, P10a): maps reading a shared parameter and
+/- The adapted-map lemma of the staged coupling: maps reading a shared parameter and
    the coordinates up to their own in an order σ, each pushing its own coordinate to a law ρ_i that does not depend on
-   the others (referee F3; false otherwise), push the product law to the product of the ρ_i. -/
+   the others (false otherwise), push the product law to the product of the ρ_i. -/
 import Mathlib.MeasureTheory.Constructions.Pi
 
 open MeasureTheory
@@ -125,8 +125,9 @@ theorem map_prod_adapted_pi {Θ ι : Type*} [MeasurableSpace Θ] [Fintype ι] [D
   have hsec (θ : Θ) : Measure.pi μ (Prod.mk θ ⁻¹' ((fun q : Θ × (∀ j, α j) => (q.1, fun i => f i q.1 q.2)) ⁻¹'
       s ×ˢ t)) = s.indicator (fun _ => Measure.pi ρ t) θ := by
     by_cases hθs : θ ∈ s
-    · rw [Set.indicator_of_mem hθs, ← map_adapted_pi_equiv σ (f := fun i => f i θ) (fun i => (hf i).comp (measurable_const.prodMk
-        measurable_id)) (hadapt · θ) (hconst · θ), Measure.map_apply (hθ θ) ht]
+    · rw [Set.indicator_of_mem hθs, ← map_adapted_pi_equiv σ (f := fun i => f i θ)
+        (fun i => (hf i).comp (measurable_const.prodMk measurable_id)) (hadapt · θ) (hconst · θ),
+        Measure.map_apply (hθ θ) ht]
       congr 1
       ext ω
       simp [hθs]

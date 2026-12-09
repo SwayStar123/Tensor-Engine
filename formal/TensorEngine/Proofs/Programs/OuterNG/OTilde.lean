@@ -1,5 +1,5 @@
-/- Õ(n^a) in every Lᵖ (task 136, G10 S7 §2.4(3)): the moment calculus of the staged vector rate. Õ holds from some
-   width on (referee F4): an Lᵖ root rate gives no bound at small widths, and on one probability space it is exactly
+/- Õ(n^a) in every Lᵖ: the moment calculus of the staged vector rate. Õ holds from some
+   width on: an Lᵖ root rate gives no bound at small widths, and on one probability space it is exactly
    Õ(n^-1/2) (`lpRootRate_iff`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Wasserstein
 
