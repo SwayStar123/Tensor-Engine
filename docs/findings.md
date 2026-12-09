@@ -55,8 +55,8 @@ Gate 2.1's compared seeds run in weighted-Bonferroni looks (8 / 16 / 24 / 40): f
 level; shape-reading estimators and a 3-seed blinded pilot fail the double-well or divergence laws ([log](findings_log.md#2026-11-13--gate-21s-seeds-weighted-bonferroni-looks-beat-a-blinded-pilot-shape-reading-estimators-fail-the-double-well)).
 
 A norm's first-step backward (RMS, LayerNorm or L2, an added or clamped floor) averages 1/(m + eps) over chi² where
-its rows are derived i.i.d. Gaussian (copies read once; products of Gaussians by their exact law), per latent draw
-included (n/(n − 2) more energy, which flipped QK-norm's κ ratio
+its rows are derived i.i.d. Gaussian (copies read once; products of two independent Gaussians by their exact law),
+per latent draw included (n/(n − 2) more energy, which flipped QK-norm's κ ratio
 at head_dim 8; [L2](findings_log.md#2026-12-08--l2-norms-confined-first-step-refusals-a-directions-coordinates-and-a-norms-row-law)), reads a normalised row's fixed m exactly, and
 reads m at its mean only over a growing group free of per-use factors and low atoms, else refuses (attention weights are
 such factors where their noise or the values' Gram stays random); per-use gate factors that cannot cancel are read

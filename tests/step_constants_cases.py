@@ -229,16 +229,24 @@ def ratios_of_gain(sc, ms):
     return out
 
 
-def assert_gains_within(sc, ms, keep, tol, gaps=()):
-    """Every kept parameter's predicted / measured gain within ``tol(key)`` plus the sampling margin (`sampling_sds`, the
-    kept parameters the comparisons), which ``tol`` must exceed (else the seeds are too few to resolve it). A parameter in
-    ``gaps`` (a listed miss, `tests/known_misses.py`) must instead lie beyond it: it fails when the gap closes. All
+def assert_gains_within(sc, ms, keep, tol, gaps=(), refused=()):
+    """Every kept measured parameter's predicted / measured gain within ``tol(key)`` plus the sampling margin
+    (`sampling_sds`, the kept parameters the comparisons), which ``tol`` must exceed (else the seeds are too few to
+    resolve it). A parameter in ``gaps`` (a listed miss, `tests/known_misses.py`) must instead lie beyond it: it fails
+    when the gap closes. A kept parameter the prediction refuses (`StepConstants.refused`) fails unless its name is in
+    ``refused``, which must then refuse it; one derived of zero gradient (`StepConstants.zero`) must measure 0. All
     failures are reported."""
-    gains = {key: v for key, v in ratios_of_gain(sc, ms).items() if keep(key)}
+    kept = [key for key in ms[0].gain if keep(key)]
+    refusals = sc.refused
+    failures = [(key, "refused", str(refusals[key])) for key in kept if key in refusals and key[0] not in refused]
+    failures += [(key, "derived, expected refused") for key in kept if key[0] in refused and key not in refusals]
+    failures += [(key, "derived zero, measured not") for key in kept if key in sc.zero and any(m.gain[key] for m in ms)]
+    failures += [(key, "neither derived nor refused") for key in kept
+                 if key not in sc.params and key not in refusals and key not in sc.zero]
+    gains = {key: v for key, v in ratios_of_gain(sc, ms).items() if key in kept}
     gaps = set(gaps)
     assert gaps <= gains.keys(), ("listed gaps not measured", gaps - gains.keys())
-    k = sampling_sds(len(ms), len(gains))
-    failures = []
+    k = sampling_sds(len(ms), len(gains)) if gains else 0.0
     for key, (ratio, se) in gains.items():
         allowance = tol(key)
         beyond = abs(ratio - 1) > allowance + k * se
@@ -250,19 +258,31 @@ def assert_gains_within(sc, ms, keep, tol, gaps=()):
     assert not failures, failures
 
 
-def check(sc, ms, names, tol, gaps=()):
-    assert_gains_within(sc, ms, lambda key: key[0] in names, lambda key: tol, gaps)
+def check(sc, ms, names, tol, gaps=(), refused=()):
+    assert_gains_within(sc, ms, lambda key: key[0] in names, lambda key: tol, gaps, refused)
 
 
 def test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one():
     def gains(predicted, spread, runs):
         values = 1 + spread * np.random.default_rng(0).standard_normal(runs)
-        return (SimpleNamespace(params={"W": SimpleNamespace(gain=predicted)}),
+        return (SimpleNamespace(params={"W": SimpleNamespace(gain=predicted)}, refused={}, zero=frozenset()),
                 [SimpleNamespace(gain={"W": v}) for v in values])
 
     tol = lambda key: 0.1  # noqa: E731
     sc, ms = gains(1.0, 0.05, 40)
     assert_gains_within(sc, ms, lambda key: True, tol)
+    refusing = SimpleNamespace(params={}, refused={"W": FirstStepRefused("planted")}, zero=frozenset())
+    with pytest.raises(AssertionError, match="'W', 'refused', 'planted'"):
+        assert_gains_within(refusing, ms, lambda key: True, tol)
+    assert_gains_within(refusing, ms, lambda key: True, tol, refused={"W"})
+    with pytest.raises(AssertionError, match="derived, expected refused"):
+        assert_gains_within(sc, ms, lambda key: True, tol, refused={"W"})
+    with pytest.raises(AssertionError, match="neither derived nor refused"):
+        assert_gains_within(SimpleNamespace(params={}, refused={}, zero=frozenset()), ms, lambda key: True, tol)
+    zero = SimpleNamespace(params={}, refused={}, zero=frozenset({"W"}))
+    assert_gains_within(zero, [SimpleNamespace(gain={"W": 0.0})] * 4, lambda key: True, tol)
+    with pytest.raises(AssertionError, match="derived zero, measured not"):
+        assert_gains_within(zero, ms, lambda key: True, tol)
     for predicted in (1.3, 0.7):
         with pytest.raises(AssertionError, match="'W', 'off'"):
             assert_gains_within(*gains(predicted, 0.05, 40), lambda key: True, tol)

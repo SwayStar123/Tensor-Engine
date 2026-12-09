@@ -76,10 +76,30 @@ def _streamed(op, xs) -> bool:
             and w is not None and w.mean is not None and x is not None and x.mean is not None)
 
 
+def _not_copies(w, x, source_axes, w2: np.ndarray, ctx) -> str | None:
+    """Why a mix's targets are not one value times constants c_t = sum_o w_ot whose spread over the targets is known:
+    sources that are not copies of one value, weights that vary per use, or c_t neither equal at every draw (E (c_t -
+    c_s)^2 = 0 by the weights' second moments ``w2``) nor realised (`fixed_values`)."""
+    from ..step_constants import fixed_values, varies
+    if identical_axes(x.along, source_axes, ctx) != frozenset(range(len(source_axes))):
+        return "the sources are not copies of one value"
+    if varies(w) or w.gated:
+        return "the weights vary per use"
+    if not (_equal_sums(w2) or fixed_values(w, w2.shape[0] * w2.shape[1]) is not None):
+        return "the weights' sums over the sources are neither equal nor realised"
+    return None
+
+
+def _equal_sums(w2: np.ndarray) -> bool:
+    """Whether every target's weight sum c_t is the same at every draw: E (c_t - c_s)^2 = 0 from E c_t c_s."""
+    c2 = np.einsum("otps->ts", w2)
+    return bool(np.all(np.abs(c2 - c2[0, 0]) <= 8 * np.finfo(float).eps * np.abs(c2).max()))
+
+
 def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, scale: float):
     """A weighted read of fixed rows with independent growing coordinates."""
-    from ..step_constants import (Stat, _correlation, fixed_values, gaussian_factors, has_zero_rows, inherited_atoms,
-                                  product_stat, scaled, shared_factor_of, summed_gradient, varies)
+    from ..step_constants import (GaussianProduct, Stat, _correlation, fixed_values, gaussian_factors, has_zero_rows,
+                                  inherited_atoms, product_stat, scaled, shared_factor_of, summed_gradient, varies)
     from ..use_kernels import Uses
     weights_tensor, values_tensor = operands
     over, targets = sc.ctx.numel(source_axes), sc.ctx.numel(target_axes)
@@ -105,13 +125,22 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
     def correlation(a, b):
         return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / energy if energy > 0 else np.zeros_like(a)
     single = over == 1 and targets == 1
-    # copies of one value read by weights fixed across uses: each target is that value times a constant, its law kept
-    copies = (identical_axes(x.along, source_axes, sc.ctx) == frozenset(range(len(source_axes)))
-              and not (varies(w) or w.gated))
     rms = abs(scale) * w.rms * x.rms * math.sqrt(ms)
-    out = Stat(rms, row=x.row if copies and gaussian_factors(x) else None,
-               abs_mean=abs(scale) * w.abs * x.abs if single else rms * x.abs / x.rms if copies and x.rms else None,
-               kurt=w.kurt * x.kurt if single else x.kurt if copies else 3.0,
+    # copies of one value read by weights fixed across uses: target t is that value times c_t = sum_o w_ot, its entry
+    # law pooled over the targets (kurtosis times E c^4 / E^2 c^2, E|.| times E|c| / E^1/2 c^2); entries a product of
+    # Gaussians stay one (`GaussianProduct`), copies along the targets then read through `along`
+    copies = _not_copies(w, x, source_axes, w2, sc.ctx) is None and x.rms > 0
+    spread = (1.0, 1.0)
+    if copies and not _equal_sums(w2):
+        c = fixed_values(w, over * targets).reshape(over, targets).sum(axis=0)
+        power = c * c
+        if np.mean(power) > 0:
+            spread = (float(np.mean(power ** 2) / np.mean(power) ** 2),
+                      float(np.mean(np.abs(c)) / math.sqrt(np.mean(power))))
+    factors = gaussian_factors(x) if copies else None
+    out = Stat(rms, row=None if factors is None else GaussianProduct(factors),
+               abs_mean=abs(scale) * w.abs * x.abs if single else rms * x.abs / x.rms * spread[1] if copies else None,
+               kurt=w.kurt * x.kurt if single else x.kurt * spread[0] if copies else 3.0,
                uses=Uses(*(_correlation(correlation(a, b), len(parts)) for a, b in zip(vw, vx))),
                along=replace(along, mean=along.mean * math.copysign(1.0, scale)),
                gated=x.rms > 0 and (varies(w) or w.gated or x.gated),

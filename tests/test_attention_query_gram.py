@@ -91,9 +91,11 @@ def test_query_gram_states_its_law_or_the_reason_for_dropping_the_term(options, 
 
 def test_uniform_query_gram_refuses_between_sequence_cotangent_covariance():
     _, base, seq = SIGNAL_CASES["T4"]
-    with pytest.raises(UnsupportedFirstStepError, match="uniform query Gram pairing requires zero "
-                       "between-sequence cotangent covariance"):
-        predict(_attention_graph(zero_query=True), ADAM, base, {}, 4, seq, data=SKEWED_TARGETS)
+    """The refusal is confined to the uses whose gradients pass the scores (`StepConstants.refused`)."""
+    constants = predict(_attention_graph(zero_query=True), ADAM, base, {}, 4, seq, data=SKEWED_TARGETS)
+    assert set(constants.refused) == {("W_q", 0), ("W_k", 0)} and set(constants.params) == {("W_v", 0), ("W_out", 0)}
+    assert all(isinstance(why, UnsupportedFirstStepError) and "uniform query Gram pairing requires zero "
+               "between-sequence cotangent covariance" in str(why) for why in constants.refused.values())
 
 
 @pytest.mark.slow

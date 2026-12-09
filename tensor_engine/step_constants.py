@@ -113,10 +113,11 @@ LOST_DIRECTIONS_DROPPED = Stated(
     "directional moments not bounded")
 NORMALISED_COORDINATES = Stated(
     "normalised coordinates read as Gaussian",
-    "a rule reading entries as Gaussian (not `Primitive.reads_moments`, or a drawn step's inputs) reads a "
-    "normalisation's coordinates over n > 2 Gaussian degrees of freedom (`Stat.direction`: kurtosis 3n / (n + 2)), or "
-    "a fixed sum of them, as Gaussian of their RMS: an O(1/n) error, a constant factor over a fixed group (a tanh "
-    "after a norm over n = 4: the readout's SGD gain 0.85 of the executed step); refused at n <= 2")
+    "a rule reading entries as Gaussian (not `Primitive.reads_moments`, or a drawn step's inputs; products of "
+    "Gaussians are refused there) reads a normalisation's coordinates over n > 2 Gaussian degrees of freedom "
+    "(`Stat.direction`: kurtosis 3n / (n + 2)), or a fixed sum of them, as Gaussian of their RMS: an O(1/n) error, a "
+    "constant factor over a fixed group (a tanh after a norm over n = 4: the readout's SGD gain 0.85 of the executed "
+    "step); refused at n <= 2")
 LOST_CROSS_PATHS = Stated(
     "lost directions across paths",
     "gradient paths merged at a fan-out carry uncorrelated lost coefficients on keys they do not share: E[c_k c_l] = "
@@ -1474,8 +1475,8 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = 
     a, b = _draw(law, rng)
     if law.context is not None and not (spectral and (a is None or a.shape[1] == 1)):
         law.context.state(DRAWN_STEP)
-        if law.x is not None and law.x.direction is not None:      # the draw's inputs are i.i.d. Gaussian
-            _read_as_gaussian("drawn first step", None, law.x.direction, "a gradient's input", law.context)
+        if law.x is not None:      # the draw's inputs are i.i.d. Gaussian
+            _read_as_gaussian("drawn first step", None, [law.x], "a gradient's input", law.context)
     return a, b
 
 
@@ -1887,6 +1888,8 @@ class StepConstants:
     # the parameter uses refused, each with why: a refused statistic their forward input or gradient reads (`Refusal`;
     # an op's refused backward refuses the gradient of every input it does not cut, `_backward`)
     refused: Mapping[tuple[str, int], FirstStepRefused] = field(default_factory=dict, kw_only=True)
+    # the parameter uses whose gradient is identically zero: no first step, gain 0
+    zero: frozenset[tuple[str, int]] = field(default_factory=frozenset, kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
     lost_drops: Mapping[str, frozenset[tuple[str, str]]] = field(default_factory=dict)
@@ -2101,7 +2104,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
                          lost_drops={reason: frozenset(sites) for reason, sites in sc.lost_drops.items()},
                          betas=tuple(betas), loss_rows=sc.loss_rows, loss_seed=sc.loss_seed, law=sc.law,
-                         refused=refusals)
+                         refused=refusals, zero=composed.zero)
 
 
 @dataclass(frozen=True)
@@ -2141,7 +2144,7 @@ class _Entry:
 class _Composition:
     """One composition of the first step through the graph: its context, input laws, forward statistics, backward mean
     squares (each per instance, a `Refusal` where refused), each parameter use's `_Entry` or refusal, the loss
-    gradient's mean square and the logits' count."""
+    gradient's mean square, the logits' count and the parameter uses of identically zero gradient."""
     sc: StepContext
     inputs: dict
     forward: dict[str, list[Stat | Refusal]]
@@ -2150,6 +2153,7 @@ class _Composition:
     loss_ms: float
     classes: int
     refused: dict[tuple[str, int], FirstStepRefused]
+    zero: frozenset[tuple[str, int]]
 
 
 def _p_sq(classes: int, loss_energy: float) -> float:
@@ -2387,6 +2391,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
     grams = sweep(iid_seed) if (seed.rho > 0 or seed.rho_across > 0) else totals
     entries: dict[tuple[str, int], _Entry] = {}
     refusals: dict[tuple[str, int], FirstStepRefused] = {}
+    zero: set[tuple[str, int]] = set()
     backward: dict[str, list[float | Refusal]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     for iid in range(len(instances) - 1, -1, -1):
@@ -2396,6 +2401,8 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
         refused = next((s for s in (grams[iid], g, stats[iid]) if isinstance(s, Refusal)), None)
         backward.setdefault(op.output.name, []).append(g if isinstance(g, Refusal) else g.rms ** 2)
         if not isinstance(g, Refusal) and g.rms == 0.0:
+            if op.param is not None:
+                zero.add((op.param.name, layer))
             continue
         if op.param is not None and (rule is None or rule.gradient is not None):
             key = (op.param.name, layer)
@@ -2436,7 +2443,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
             entries[key] = _Entry(op, law, transform, group["betas"], group["lr"] / base_lr,
                                   bool(group["sphere"]) and group["step"] == "normalized", jacobian, g.mixed, g.share,
                                   logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
-    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes, refusals)
+    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes, refusals, frozenset(zero))
 
 
 def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:
@@ -2444,8 +2451,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     ``factor``, and its output's statistics."""
     from .primitives import of
     ctx = sc.ctx
-    if not of(op).reads_moments and (dof := fewest_dof(xs)) is not None:
-        _read_as_gaussian(op.kind, op, dof, "an input", sc)
+    if not of(op).reads_moments:
+        _read_as_gaussian(op.kind, op, xs, "an input", sc)
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     rule = of(op).first_step(op, xs, y, sc)
@@ -2486,15 +2493,22 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             row=rule.row, direction=direction,
                             value=None if rule.value is None else factor * rule.value,
                             fixed_samples=None if rule.fixed_samples is None else factor * rule.fixed_samples, **atoms))
-    if of(op).reads_moments and direction is not None and rule.abs_mean is None:     # `Stat.abs`: a Gaussian's
-        _read_as_gaussian(op.kind, op, direction, "its output, whose E|y| is a Gaussian's,", sc)
+    if of(op).reads_moments and rule.abs_mean is None:     # `Stat.abs`: a Gaussian's
+        _read_as_gaussian(op.kind, op, [stat], "its output, whose E|y| is a Gaussian's,", sc)
     return rule, stat
 
 
-def _read_as_gaussian(kind: str, op, dof: float, what: str, sc: StepContext) -> None:
-    """``what``, entries of a uniform direction over ``dof`` (`Stat.direction`), read as Gaussian by ``kind``'s rule (of
-    ``op``, if any): refused at dof <= 2, else stated (`NORMALISED_COORDINATES`)."""
+def _read_as_gaussian(kind: str, op, xs: Sequence[Stat], what: str, sc: StepContext) -> None:
+    """``what``, the entries of ``xs``, read as Gaussian by ``kind``'s rule (of ``op``, if any), by their law: each a
+    product of k > 1 Gaussians (`GaussianProduct`, kurtosis 3^k at any width) refused; coordinates of a uniform
+    direction over dof (`Stat.direction`) refused at dof <= 2, else stated (`NORMALISED_COORDINATES`)."""
     from .primitives.base import UnsupportedFirstStepError
+    if (factors := max(gaussian_factors(x) or 1 for x in xs)) > 1:
+        raise UnsupportedFirstStepError(kind, op, f"{what} with entries each a product of {factors} Gaussians "
+                                        f"(`GaussianProduct`: kurtosis 3^{factors} at any width), read as Gaussian: "
+                                        "a constant-factor error, its law not derived")
+    if (dof := fewest_dof(xs)) is None:
+        return
     if dof <= 2:
         raise UnsupportedFirstStepError(kind, op, f"{what} with entries that are coordinates of a uniform direction "
                                         f"over {dof:g} degrees of freedom (`Stat.direction`), read as Gaussian: its "

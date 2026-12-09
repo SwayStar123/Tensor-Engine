@@ -17,7 +17,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import mix as mix_module
 from tensor_engine.primitives.base import GatedStatistic, UnsupportedFirstStepError, random_weight_std
-from tensor_engine.step_constants import GAUSSIAN_ROWS, GradientLaw, Stat, broadcast_gain_probe, dense_columns
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, GaussianProduct, GradientLaw, Stat, broadcast_gain_probe,
+                                          dense_columns)
 from tensor_engine.step_constants import _loss_hit_l1
 from tests.plants import guards
 
@@ -78,10 +79,12 @@ def _norm(case):
     groups = graph.dim("groups", width=1) if case == "growing_groups" else graph.dim("groups")
     d = graph.dim("d", width=1)
     y = graph.norm(graph.input("x", (groups, d), encoding="dense"), "n", gain=False, eps=0.0, over=(d,))
-    sc = _local({groups: 2, d: 2 if case == "unbounded" else 8}, graph)
+    sc = _local({groups: 2, d: 2 if case.startswith("unbounded") else 8}, graph)
     x, g = NORMAL, _normalised(key=("upstream", 0))
     if case == "unbounded":     # chi^2 over 2 Gaussian entries without eps: E 1/m infinite
         x, g = dataclasses.replace(NORMAL, row=GAUSSIAN_ROWS), NORMAL
+    if case == "unbounded_product":     # likewise over 2 entries each a product of 2 Gaussians
+        x, g = dataclasses.replace(NORMAL, row=GaussianProduct(2)), NORMAL
     if case == "flat":
         g = dataclasses.replace(g, lost=dataclasses.replace(g.lost, flat=True))
     elif case == "stored":
@@ -136,8 +139,8 @@ def _constant_lerp(law):
     return random_weight_std(op, _local({d: 8}).ctx)
 
 
-def _loss_hits(mean, quadrature=None):
-    x = Stat(1.0, along=Along(mean))
+def _loss_hits(mean, quadrature=None, kurt=3.0):
+    x = Stat(1.0, along=Along(mean), kurt=kurt)
     law = GradientLaw(4, dense_columns(4, 8, x), 1.0, NORMAL, 8, True, x, loss_hits=(4, None))
     if quadrature is None:
         return _loss_hit_l1(law, 8.0)
@@ -230,9 +233,11 @@ PLANTS = {
     "tensor_engine.primitives.norm:Norm._lost_shares": guards(_lost_shares, (Lost(),), [(None,)],
                                                                raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm.first_step.<locals>.backward": guards(_norm, ("clean",), [
-        ("flat",), ("growing_groups",), ("stored",), ("row_scale",), ("unbounded",)], raises=UnsupportedFirstStepError),
+        ("flat",), ("growing_groups",), ("stored",), ("row_scale",), ("unbounded",), ("unbounded_product",)],
+        raises=UnsupportedFirstStepError),
     "tensor_engine.step_constants:_loss_hit_l1": guards(_loss_hits, (0.5,), [
-        (2.0,), (0.5, (math.nan, 0.0, {}))], raises=FirstStepRefused),
+        (2.0,), (0.5, (math.nan, 0.0, {})),
+        (0.5, None, 1.75)], raises=FirstStepRefused),       # a fair coin shifted by a mean: no Gaussian damping
     "tensor_engine.step_constants:broadcast_gain_probe": guards(
         lambda lost: broadcast_gain_probe(_gain_op(), Stat(1.0, lost=lost)), (Lost(),), [(None,)],
         raises=UnsupportedFirstStepError),
