@@ -19,6 +19,36 @@ theorem isBigO_of_postFixed {N : ℕ} {κ : Type*} (src : Fin N → Prop) (J : F
     (hlow : ∀ v, ¬ src v → ∀ w, (∃ j ∈ J v, a v j w < 0) →
       ∃ c₀ > 0, ∀ᶠ n in atTop, c₀ * (n : ℝ) ^ l w ≤ r w n) :
     ∀ v, r v =O[atTop] fun n => (n : ℝ) ^ u v := by
-  sorry
+  have h : ∀ (k : ℕ) (v : Fin N), v.val = k → r v =O[atTop] fun n => (n : ℝ) ^ u v := by
+    intro k
+    induction k using Nat.strong_induction_on with
+    | _ k ih =>
+      intro v hvk
+      by_cases hv : src v
+      · exact hsrc v hv
+      · have hpos : ∀ w : Fin N, (∃ j ∈ J v, 0 < a v j w) →
+            r w =O[atTop] fun n => (n : ℝ) ^ u w := by
+          intro w hw
+          obtain ⟨j, hj, ha⟩ := hw
+          have hwlt : w < v := hdag v hv j hj w (ne_of_gt ha)
+          have hwk : w.val < k := by
+            rw [← hvk]
+            exact Fin.lt_def.1 hwlt
+          exact ih w.val hwk w rfl
+        have hbox : r v =O[atTop] fun n => (n : ℝ) ^ box (J v) (hJ v hv) (c v) (a v) u l :=
+          isBigO_box (J v) (hJ v hv) (C v) (c v) (a v) u l r (r v) (hr v) hr (hrule v hv) hpos (hlow v hv)
+        obtain ⟨K, hKpos, hK⟩ := isBigO_iff'.1 hbox
+        refine IsBigO.of_bound K ?_
+        filter_upwards [hK, eventually_ge_atTop (1 : ℕ)] with n hnK hn
+        have hn1 : (1 : ℝ) ≤ (n : ℝ) := Nat.one_le_cast.2 hn
+        have hbox_le : (n : ℝ) ^ box (J v) (hJ v hv) (c v) (a v) u l ≤ (n : ℝ) ^ u v :=
+          Real.rpow_le_rpow_of_exponent_le hn1 (hpost v hv)
+        have hbox_nonneg : 0 ≤ (n : ℝ) ^ box (J v) (hJ v hv) (c v) (a v) u l :=
+          Real.rpow_nonneg (Nat.cast_nonneg n) (box (J v) (hJ v hv) (c v) (a v) u l)
+        have hu_nonneg : 0 ≤ (n : ℝ) ^ u v := Real.rpow_nonneg (Nat.cast_nonneg n) (u v)
+        rw [Real.norm_of_nonneg hbox_nonneg] at hnK
+        rw [Real.norm_of_nonneg hu_nonneg]
+        exact le_trans hnK (mul_le_mul_of_nonneg_left hbox_le (le_of_lt hKpos))
+  exact fun v => h v.val v rfl
 
 end TensorEngine.IntervalBounds
