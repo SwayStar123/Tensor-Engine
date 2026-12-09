@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.ProgramsModes.RatioModes
-import TensorEngine.Proofs.VardimRate.Summability
 
 /-! P444 T2(ii): TP3's modes uniformly over a balanced box as the minimum width grows, each profile centred at the
     limit at its own ratios. -/

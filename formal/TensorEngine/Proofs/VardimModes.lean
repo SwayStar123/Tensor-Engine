@@ -1,7 +1,5 @@
 /- Proofs of the identities generated from `tensor_engine/claims/vardim_modes.py`. -/
 import TensorEngine.Generated.VardimModes
-import TensorEngine.Proofs.ProgramsModes.AdversarialFields
-import TensorEngine.Proofs.ProgramsModes.BoxModes
 
 namespace TensorEngine
 

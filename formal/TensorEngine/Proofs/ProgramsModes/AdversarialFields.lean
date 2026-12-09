@@ -1,5 +1,3 @@
-import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.ProgramsModes.RowLimits
 import TensorEngine.Proofs.VardimRate.BalancedTracking
 import TensorEngine.Proofs.VardimRate.SharedWitness
 

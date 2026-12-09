@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.ProgramsModes.ClassRows
 import TensorEngine.Proofs.VardimRate.BalancedTracking
 
 /-! P444 T2(i): TP3's modes on ratio schedules `n_c(m) / w_m → ρ_c > 0` with `w_m → ∞`, beyond proportional

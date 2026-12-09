@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.ProgramsModes.RatioModes
-import TensorEngine.Proofs.VardimRate.BalancedTracking
 
 /-! P71 modes along proportional schedules. The complete rate is the ratio-schedule tail at `w = m`, `s = 2`
     (`feedback_ratio_tail`). -/
