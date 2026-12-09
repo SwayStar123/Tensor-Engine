@@ -7,6 +7,7 @@ from collections import Counter
 from .. import provenance, rulelang, rules
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw
 from ..capture import Law
+from ..checks import Fired
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
@@ -233,7 +234,7 @@ class Mul(Primitive):
         # fixed entry as `along` says (one constant keeps `GAUSSIAN_ROWS`); the product of independent factors' entries
         # is a product of their Gaussians
         row = None
-        if _no_row_law(a, b) is None:
+        if not _no_row_law(a, b):
             for x, other in ((a, b), (b, a)):
                 if gaussian_factors(x) and other.value is not None:
                     row = x.row if np.ptp(other.value) == 0 else GaussianProduct(gaussian_factors(x))
@@ -246,15 +247,12 @@ class Mul(Primitive):
         return model.tape.bilinear(model.fn(op), a, b, a.axes if len(a.axes) >= len(b.axes) else b.axes, name=name)
 
 
-def _no_row_law(a, b) -> str | None:
-    """Why the entries of the product of independent ``a`` and ``b`` have no derived row law: neither is a row law
+def _no_row_law(a, b) -> Fired:
+    """Whether the entries of the product of independent ``a`` and ``b`` have no derived row law: neither is a row law
     (`gaussian_factors`) times realised values (`Stat.value`), nor are both products of Gaussians."""
     from ..step_constants import gaussian_factors
-    if any(gaussian_factors(x) and other.value is not None for x, other in ((a, b), (b, a))):
-        return None
-    if gaussian_factors(a) is None or gaussian_factors(b) is None:
-        return "an operand neither realised nor a product of Gaussians"
-    return None
+    realised = any(gaussian_factors(x) and other.value is not None for x, other in ((a, b), (b, a)))
+    return not realised and (gaussian_factors(a) is None or gaussian_factors(b) is None)
 
 
 def _powers(t, seen=None) -> Counter:

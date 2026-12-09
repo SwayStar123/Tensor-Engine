@@ -444,18 +444,20 @@ POOL = {
 
 
 # ---- sinkhorn ---------------------------------------------------------------------------------------------------
-def _sinkhorn_graph(n: int = 2, extra: bool = False) -> Graph:
-    """x -> W -> an n x n Sinkhorn projection (over (k, n, n) logits with ``extra``) -> head."""
+def _sinkhorn_graph(n: int = 2, extra: bool = False, cols: int | None = None) -> Graph:
+    """x -> W -> an n x n (n x ``cols``) Sinkhorn projection (over (k, n, n) logits with ``extra``) -> head."""
     g = Graph()
     rows = g.dim("n", base_size=n)
+    columns = rows if cols is None else g.dim("c", base_size=cols)
     logits = g.linear(g.input("x", g.dim("d", width=1), encoding="dense"),
-                      (g.dim("k", base_size=2), rows, rows) if extra else (rows, rows), "W")
-    g.loss(g.linear(g.sinkhorn(logits, rows, rows, "s"), g.dim("classes"), "head"), CROSS_ENTROPY)
+                      (g.dim("k", base_size=2), rows, columns) if extra else (rows, columns), "W")
+    g.loss(g.linear(g.sinkhorn(logits, rows, columns, "s"), g.dim("classes"), "head"), CROSS_ENTROPY)
     return g
 
 
-def _sinkhorn_steps(n: int = 2, extra: bool = False):
-    return predict(_sinkhorn_graph(n, extra), ADAM, {"d": 16, "n": n, "k": 2, "classes": 4}, {}, 2, 4)
+def _sinkhorn_steps(n: int = 2, extra: bool = False, cols: int | None = None):
+    return predict(_sinkhorn_graph(n, extra, cols), ADAM, {"d": 16, "n": n, "c": cols or n, "k": 2, "classes": 4}, {},
+                   2, 4)
 
 
 @functools.cache
@@ -525,7 +527,8 @@ SINKHORN = {
     "tensor_engine.primitives.sinkhorn:Sinkhorn.first_step": _against(
         _sinkhorn_step, (lambda: _sinkhorn_steps(extra=True), UnsupportedFirstStepError),
         (lambda: _sinkhorn_step(lambda z: dataclasses.replace(z, along=None)), UnsupportedFirstStepError),
-        (lambda: _sinkhorn_steps(8), UnsupportedFirstStepError)),
+        (lambda: _sinkhorn_steps(8), UnsupportedFirstStepError),
+        (lambda: _sinkhorn_steps(4, cols=1), UnsupportedFirstStepError)),
     "tensor_engine.primitives.sinkhorn:Sinkhorn.first_step.<locals>.backward": tuple(
         Plant(lambda g=g: _sinkhorn_step(g=g), _sinkhorn_steps, raises=UnsupportedFirstStepError)
         for g in (Stat(1.0, along=None), Stat(0.0, along=INDEPENDENT))),

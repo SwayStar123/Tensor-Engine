@@ -340,7 +340,10 @@ class Sinkhorn(Primitive):
             raise UnsupportedFirstStepError(self.kind, op, "logits correlated along its (rows, cols), or their "
                                             "correlation or mean not derived: the quadrature reads i.i.d. entries of "
                                             "a derived fluctuation")
-        n = sc.ctx.size(op.attrs["rows"])
+        n, cols = sc.ctx.size(op.attrs["rows"]), sc.ctx.size(op.attrs["cols"])
+        if cols != n:
+            raise UnsupportedFirstStepError(self.kind, op, f"{n} x {cols} matrices: the quadrature's law is of square "
+                                            "n x n ones")
         if SAMPLES * n ** 8 > QUADRATURE_COST:
             raise UnsupportedFirstStepError(self.kind, op, f"{n} x {n} matrices: the quadrature's Jacobian moments "
                                             f"cost SAMPLES n^8 > {QUADRATURE_COST} operations")

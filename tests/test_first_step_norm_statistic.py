@@ -636,6 +636,22 @@ def test_a_zero_init_residual_branch_derives_and_matches_the_executed_step(optim
     assert predicted.params["W_down", 0].gain > 0
 
 
+def test_a_shared_weight_with_one_zero_gradient_use_steps_by_its_live_one():
+    """W_up shared between the zero-init branch (no gradient through W_down) and a live map of a second embedding into
+    the stream: its first step is the live use's, not a zero one (`StepConstants.zero`: only ln1), within budget of
+    the executed step."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    ln = g.norm(h, "ln1")
+    branch = g.linear(g.act(g.linear(ln, d, "W_up"), "relu", name="r"), d, "W_down", zero_init=True)
+    other = g.norm(g.linear(g.input("others", vocab), d, "embed2"), "ln2")
+    h = g.add(g.add(h, branch, "res"), g.linear(other, d, "W_live", shared="W_up"), "live")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    predicted = branch_check(g, ADAM, None)
+    assert ("W_up", 0) in predicted.params and predicted.zero == {("ln1", 0)}
+
+
 @pytest.mark.parametrize("underived", [None, 1, 2])
 def test_population_energy_adds_fanout_contributions_and_preserves_refusals(underived):
     inputs = ((), (0,), (0,), (1, 2), (3,))
@@ -1117,7 +1133,8 @@ def test_a_product_normalised_over_entries_sharing_a_factor_is_not_read_as_indep
     Zero correlation is not independence for products: the conservative rule refuses it; independent factors (no
     expand) keep the product's law for the readout."""
     shape = {"feats": 16, "d": 16, "i": 2, "j": 2, "out": 8}
-    with pytest.raises(UnsupportedFirstStepError, match="fixed-size group of rows whose law is not derived"):
+    with pytest.raises(UnsupportedFirstStepError, match=r"fixed-size group of rows whose law is not derived "
+                                                        r"\(uncorrelated rows of non-Gaussian entries"):
         predict(outer_product(True), ADAM, shape, {"width": 1.0}, 2, 4)
     constants = predict(outer_product(False), ADAM, shape, {"width": 1.0}, 2, 4)
     assert ("R", 0) in constants.params and NORM_STATISTIC_AT_MEAN not in constants.stated

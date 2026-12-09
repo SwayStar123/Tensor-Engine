@@ -8,6 +8,7 @@ import numpy as np
 
 from .. import lineage, rulelang
 from ..capture import Law
+from ..checks import Fired
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -221,7 +222,7 @@ class Rope(Primitive):
         # rotating pairs keeps the entries' law only where it is rotation invariant: a direction uniform over a norm
         # group holding the rotated dim; otherwise read as Gaussian (a marked one stated by `_rule`)
         x = xs[0]
-        uniform = _not_uniform(op, x, sc.ctx) is None
+        uniform = not _not_uniform(op, x, sc.ctx)
         return StepRule(backward, **({"abs_mean": x.abs_mean, "kurt": x.kurt} if uniform else {}))
 
     def limit(self, op, model, xs, layer, name):
@@ -241,13 +242,11 @@ class Rope(Primitive):
         return exponent, coef
 
 
-def _not_uniform(op, x, ctx) -> str | None:
-    """Why rotating ``x``'s pairs does not keep its entries' law: it is not a direction uniform over a norm group that
-    holds the rotated dim."""
-    if not (x.direction is not None and isinstance(x.row, frozenset) and op.attrs["over"] in x.row
-            and x.direction == ctx.numel(x.row)):
-        return "the input is not a direction uniform over a norm group holding the rotated dim"
-    return None
+def _not_uniform(op, x, ctx) -> Fired:
+    """Whether rotating ``x``'s pairs does not keep its entries' law: it is not a direction uniform over a norm group
+    that holds the rotated dim."""
+    return not (x.direction is not None and isinstance(x.row, frozenset) and op.attrs["over"] in x.row
+                and x.direction == ctx.numel(x.row))
 
 
 def _frequencies(op, ctx):
