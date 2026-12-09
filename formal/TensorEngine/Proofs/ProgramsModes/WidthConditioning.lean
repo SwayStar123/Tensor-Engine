@@ -206,7 +206,40 @@ theorem condMean_deviation_le_sqrt_tail {m : MeasurableSpace Ω} (hm : m ≤ mΩ
     (hfm : Measurable[mΩ] f) (hf : MemLp f 2 P) (c : ℝ) {ε : ℝ} (hε : 0 < ε) :
     P.real {ω | ε ≤ |condExp m P f ω - c|} ≤
       2 / ε * P.real {ω | ε / 2 ≤ |f ω - c|} ^ (1 / 2 : ℝ) * (∫ ω, |f ω - c| ^ 2 ∂P) ^ (1 / 2 : ℝ) := by
-  sorry
+  let D := {ω | ε ≤ |condExp m P f ω - c|}
+  let Y := fun ω => |f ω - c|
+  let s := {ω | ε / 2 ≤ Y ω}
+  have hfi : Integrable f P := hf.integrable one_le_two
+  have hsub : MemLp (fun ω => f ω - c) 2 P := hf.sub (memLp_const c)
+  have hY : MemLp Y (ENNReal.ofReal 2) P := by
+    rw [ENNReal.ofReal_ofNat]
+    simpa only [Y, Real.norm_eq_abs] using hsub.norm
+  have hY2 : Integrable (fun ω => Y ω ^ 2) P := by
+    simpa only [Y, ENNReal.toReal_ofNat, Real.rpow_ofNat, Real.norm_eq_abs] using
+      hsub.integrable_norm_rpow two_ne_zero ENNReal.ofNat_ne_top
+  -- Cauchy–Schwarz on the restricted measure pairs the centred error with the constant one.
+  have hH := integral_mul_le_Lp_mul_Lq_of_nonneg (μ := P.restrict s) Real.HolderConjugate.two_two
+    (f := fun _ => (1 : ℝ)) (g := Y) (ae_of_all _ fun _ => zero_le_one)
+    (ae_of_all _ fun ω => abs_nonneg (f ω - c)) (memLp_const 1) (hY.restrict s)
+  have htail : ∫ ω in s, Y ω ∂P ≤ P.real s ^ (1 / 2 : ℝ) * (∫ ω, Y ω ^ 2 ∂P) ^ (1 / 2 : ℝ) := calc
+    ∫ ω in s, Y ω ∂P ≤ P.real s ^ (1 / 2 : ℝ) * (∫ ω in s, Y ω ^ 2 ∂P) ^ (1 / 2 : ℝ) := by
+      simpa only [one_mul, mul_one, Real.rpow_ofNat, one_pow, setIntegral_const, smul_eq_mul]
+        using hH
+    _ ≤ P.real s ^ (1 / 2 : ℝ) * (∫ ω, Y ω ^ 2 ∂P) ^ (1 / 2 : ℝ) :=
+      mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow (integral_nonneg fun ω => sq_nonneg (Y ω))
+          (setIntegral_le_integral hY2 (ae_of_all _ fun ω => sq_nonneg (Y ω))) (by norm_num))
+        (Real.rpow_nonneg measureReal_nonneg _)
+  have hmarkov : P.real D * (ε / 2) ≤ P.real s ^ (1 / 2 : ℝ) * (∫ ω, Y ω ^ 2 ∂P) ^ (1 / 2 : ℝ) :=
+    (condMean_deviation_mul_le_tail hm hfm hfi c hε).trans htail
+  have hcancel : 2 / ε * (ε / 2) = 1 := by
+    rw [div_mul_div_comm, mul_comm (2 : ℝ) ε, div_self (mul_ne_zero hε.ne' two_ne_zero)]
+  calc
+    P.real D = P.real D * (2 / ε * (ε / 2)) := by rw [hcancel, mul_one]
+    _ = 2 / ε * (P.real D * (ε / 2)) := by ring
+    _ ≤ 2 / ε * (P.real s ^ (1 / 2 : ℝ) * (∫ ω, Y ω ^ 2 ∂P) ^ (1 / 2 : ℝ)) :=
+      mul_le_mul_of_nonneg_left hmarkov (div_pos zero_lt_two hε).le
+    _ = 2 / ε * P.real s ^ (1 / 2 : ℝ) * (∫ ω, Y ω ^ 2 ∂P) ^ (1 / 2 : ℝ) := (mul_assoc _ _ _).symm
 
 #print axioms condMean_deviation_le_sqrt_tail
 

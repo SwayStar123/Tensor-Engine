@@ -158,7 +158,21 @@ theorem every_coupling_equivalence (μ : ∀ m, Measure (A m)) [∀ m, IsProbabi
     (EveryCouplingAS μ X ℓ ↔
       ∀ᵐ ω ∂Measure.infinitePi μ, Tendsto (fun m => X m (ω m) - ℓ m) atTop (𝓝 0)) ∧
     (EveryCouplingAS μ X ℓ ↔ ∀ ε > 0, ∑' m, μ m {a | ε ≤ |X m a - ℓ m|} ≠ ∞) := by
-  sorry
+  let X' (m : ℕ) (a : A m) : ℝ := X m a - ℓ m
+  have hX' : ∀ m, Measurable (X' m) := fun m => (hX m).sub_const (ℓ m)
+  have hprod : (∀ᵐ ω ∂Measure.infinitePi μ, Tendsto (fun m => X m (ω m) - ℓ m) atTop (𝓝 0)) ↔
+      ∀ ε > 0, ∑' m, μ m {a | ε ≤ |X m a - ℓ m|} ≠ ∞ := by
+    simpa only [X', sub_zero] using ae_tendsto_product_iff (μ := μ) hX' (c := 0)
+  have h1 : EveryCouplingAS μ X ℓ →
+      ∀ᵐ ω ∂Measure.infinitePi μ, Tendsto (fun m => X m (ω m) - ℓ m) atTop (𝓝 0) :=
+    fun h => h (Measure.infinitePi μ) (fun m (ω : ∀ k, A k) => ω m)
+      (fun m => measurable_pi_apply m) (fun m => Measure.infinitePi_map_eval μ m)
+  have h2 : (∀ ε > 0, ∑' m, μ m {a | ε ≤ |X m a - ℓ m|} ≠ ∞) → EveryCouplingAS μ X ℓ := by
+    intro h Ω _ P W hW hlaw
+    have h' : ∀ ε > 0, ∑' m, μ m {a | ε ≤ |X' m a - 0|} ≠ ∞ := by
+      simpa only [X', sub_zero] using h
+    exact ae_tendsto_of_summable (X := X') (c := 0) h' P W hW hlaw
+  exact ⟨⟨h1, fun h => h2 (hprod.1 h)⟩, ⟨fun h => hprod.1 (h1 h), h2⟩⟩
 
 end MovingCentres
 

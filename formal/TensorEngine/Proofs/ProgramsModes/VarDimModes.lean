@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ProgramsModes.RatioModes
 import TensorEngine.Proofs.VardimRate.BalancedTracking
 
 /-! P71 modes along proportional schedules. The complete rate is the ratio-schedule tail at `w = m`, `s = 2`
@@ -30,18 +31,15 @@ theorem classAverage_complete (c : C) : (classRowModel S T c ρ n).CompleteAvera
 include P hρ hn in
 /-- P71 mean and sampling modes along any diverging reindexing of a real-ratio profile (TP3 [A:311]). -/
 theorem vardim_modes_reindex.{u} (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop) :
-    RowModel.MeanModes.{u} (classRowModel S T c ρ (n ∘ s)) := by
-  apply (classRowModel S T c ρ (n ∘ s)).meanModes_of_estimates (plTests_testClass _)
-    (((widths_of_ratio hρ hn).1 c).comp hs) (classRows_symmetric c P) (classRows_integrable c P)
-  intro f hf r hr
-  exact MeanPower.reindex (classAverage_powerMeans c P hρ hn f hf r hr) hs
+    RowModel.MeanModes.{u} (classRowModel S T c ρ (n ∘ s)) :=
+  vardim_ratio_modes.{u} P hρ (w := fun m => (s m : ℝ)) (fun a => (hn a).comp hs)
+    (tendsto_natCast_atTop_iff.2 hs) c
 
 include P hρ hn in
 /-- Linear width growth in the experiment index gives moving-field a.s. convergence by P68 (27). -/
 theorem vardim_modes.{u} (c : C) : RowModel.Modes.{u} (classRowModel S T c ρ n) :=
-  (classRowModel S T c ρ n).modes_of_estimates (plTests_testClass _) ((widths_of_ratio hρ hn).1 c)
-    (classRows_symmetric c P) (classRows_integrable c P)
-    (classAverage_powerMeans c P hρ hn) (classAverage_complete P hρ hn c)
+  vardim_ratio_modes_as.{u} P hρ (w := fun m => (m : ℝ)) hn tendsto_natCast_atTop_atTop c (s := 2)
+    (by simpa only [inv_pow] using (Real.summable_nat_pow_inv (p := 2)).2 (by norm_num))
 
 omit [Fintype C] in
 /-- Permutations act on the original moment-free history even with arbitrary unused moment maps. -/
