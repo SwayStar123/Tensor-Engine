@@ -3755,6 +3755,7 @@ tests/release_fixtures.py
 tests/requirements-corpus.txt
 tests/rule_quantities.py
 tests/rulecheck_differential_shared.py
+tests/schedule.py
 tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
