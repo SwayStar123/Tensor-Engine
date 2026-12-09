@@ -1,0 +1,6 @@
+f1 limit: sample 0.44532 quadrature 0.445555
+B limits {'q1': np.float64(0.3941), 'f0': np.float64(-0.0001), 'A': np.float64(0.0), 'D': np.float64(0.6367), 'B': np.float64(0.0), 'C': np.float64(0.3817), 'X2': np.float64(0.4512), 'Dr': np.float64(0.1825), 'E3': np.float64(-0.0007), 'f1': np.float64(0.4453)}
+theory Var(sqrt n f0)=0.2364 Var(sqrt n (f1-f1lim))=0.2562 Cov=0.1487
+naive (A, B, E3, Dr frozen) Var f1: 0.2219
+n=  250 reps=8000  mean sqrt n(f1-lim)=-0.0017 (se 0.0056)  Var f0=0.2355 Var f1=0.2537 Cov=0.1466
+n= 1000 reps=4000  mean sqrt n(f1-lim)=-0.0044 (se 0.0081)  Var f0=0.2415 Var f1=0.2619 Cov=0.1519

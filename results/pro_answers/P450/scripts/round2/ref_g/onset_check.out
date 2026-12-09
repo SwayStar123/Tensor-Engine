@@ -1,0 +1,33 @@
+exact LP certificates (primal value, dual value):
+ (a) (Fraction(11, 1), Fraction(11, 1))
+ (b) (Fraction(11, 3), Fraction(11, 3))
+ (c) (Fraction(1, 1), Fraction(1, 1))
+ (d) (Fraction(1, 2), Fraction(1, 2))
+ LP a: sigma*=11.000000 delta=[ 1. 10.] alpha=[0.5 0.5] min d/alpha=2.0000
+ LP b: sigma*=3.666667 delta=[ 1.     10.      6.3333] alpha=[1. 2. 1.] min d/alpha=1.0000
+ LP c: sigma*=1.000000 delta=[ 1. 10.] alpha=[1. 1.] min d/alpha=1.0000
+ LP d: sigma*=0.500000 delta=[1.  0.5] alpha=[2. 1.] min d/alpha=0.5000
+(a) exact T vs n^11:
+  n=10: T=9.9999999898e+10, T/n^11 = 0.999999998979, own integrator T/n^11 = 1.00000000
+  n=100: T=1.0000000000e+22, T/n^11 = 1.000000000000, own integrator T/n^11 = 1.00000000
+  n=1000: T=1.0000000000e+33, T/n^11 = 1.000000000000, own integrator T/n^11 = 1.00000000
+(c) exact T/(n ln n):
+  n=1e+02: T/(n ln n) = 9.1462, own integrator 9.1462
+  n=1e+03: T/(n ln n) = 9.1001, own integrator 9.1001
+  n=1e+04: T/(n ln n) = 9.0752, own integrator 9.0752
+  n=1e+05: T/(n ln n) = 9.0602, own integrator 9.0602
+  n=1e+06: T/(n ln n) = 9.0502, own integrator 9.0502
+(b) limit constant U_b = 3.210196 (closed form 3.210196)
+  n=1e+01: T/n^(11/3) = 3.20586
+  n=1e+02: T/n^(11/3) = 3.21019
+  n=1e+03: T/n^(11/3) = 3.21020
+  n=1e+04: T/n^(11/3) = 3.21020
+  slopes [np.float64(3.6673), np.float64(3.6667), np.float64(3.6667)]
+(d) U* = 2.204879 (closed form 2^(1/4) Gamma(1/4)^2/(4 sqrt(pi)) = 2.204879)
+  n=1e+02: T/n^0.5 = 1.92113, T - U* n^0.5 = -2.8375
+  n=1e+03: T/n^0.5 = 2.11540, T - U* n^0.5 = -2.8294
+  n=1e+04: T/n^0.5 = 2.17659, T - U* n^0.5 = -2.8285
+  n=1e+05: T/n^0.5 = 2.19593, T - U* n^0.5 = -2.8284
+  n=1e+06: T/n^0.5 = 2.20205, T - U* n^0.5 = -2.8284
+  slopes [np.float64(0.5418), np.float64(0.5124), np.float64(0.5038), np.float64(0.5012)]
+  d=(2,2), n=1e4: T/n = 2.20450

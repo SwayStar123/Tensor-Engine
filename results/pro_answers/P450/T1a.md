@@ -1,5 +1,7 @@
 # P450 T1(a): deterministic limits under NA (revised after referee)
 
+> **Status note.** Some verdicts here are superseded by later P450 parts; `../P450.md` (§1 verdicts, §9 cross-check) is authoritative.
+
 ## Verdicts
 
 1. **Kernel class 𝒦 — PROVED** (Def 1.1, Lemma 1.3, Prop 1.4).

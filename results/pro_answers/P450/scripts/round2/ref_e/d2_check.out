@@ -1,0 +1,13 @@
+D2 x^3 n=10: E[S] MC = -7.1192 +- 0.0864, predicted -7.1155; E[S - sW^2 n D_n] = -0.1133 +- 0.0780
+D2 x^3 n=40: E[S] MC = -6.9244 +- 0.3224, predicted -7.1155; E[S - sW^2 n D_n] = +0.1109 +- 0.2694
+liveness E[(Z^b)^2]/sW^2, phi=x: 0.000000
+liveness E[(Z^b)^2]/sW^2, phi=x^3: 42.517464
+liveness E[(Z^b)^2]/sW^2, phi=tanh: 0.161767
+liveness E[(Z^b)^2]/sW^2, phi=x+0.5: 0.250000
+D2 x^3: E[H] = 0  E[H^3] = -3240*s**12*sigma**6  E[H R^2] = -6*s**4*sigma**2
+tanh s=0.5: E[H R^2] quad-split=+0.06240  -s^4E[tanh''']=+0.06240  MC=+0.0622+-0.0004;  E[H^3] MC=+0.0019+-0.0000; E[H] MC=+0.00001
+tanh s=1.0: E[H R^2] quad-split=+0.36360  -s^4E[tanh''']=+0.36360  MC=+0.3641+-0.0025;  E[H^3] MC=+0.1576+-0.0034; E[H] MC=+0.00004
+tanh s=2.0: E[H R^2] quad-split=+1.22796  -s^4E[tanh''']=+1.22796  MC=+1.2302+-0.0099;  E[H^3] MC=-23.6421+-0.3071; E[H] MC=+0.00006
+Haar O(n)xO(n) avg of S (n=30, tanh): +0.6452 +- 0.0110; ||W||_F^2 D_n = +0.6360
+D1 n=5: S=-34.3830  col-flip avg=-5.8378  col-flip+transpose avg=+3.55e-15
+D1: E[F] = 0  E[F^3] = -132840  E[F R^2] = -6

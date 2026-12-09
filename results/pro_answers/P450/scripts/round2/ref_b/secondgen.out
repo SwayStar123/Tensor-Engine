@@ -1,0 +1,3 @@
+predicted P(b'>0) = 0.7144; mean sqrt(n) b' = c E|Z| = 0.6366
+n= 10000 reps=4000  P(b'>0)=0.7097 (se 0.0079)  mean sqrt n b' = 0.6249 (se 0.0177)
+n=100000 reps=2000  P(b'>0)=0.7170 (se 0.0112)  mean sqrt n b' = 0.6279 (se 0.0245)

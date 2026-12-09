@@ -1,0 +1,10 @@
+Adam limit ratio (1-c2)/(1+c2) = 0.1467
+sign n= 1000 reps=1000 P(dS==0)=0.482 P(s0=+1)=0.482 P(s1=-1)=1.000 agree(zero<->s0=+1)=1.000
+sign n= 4000 reps=1000 P(dS==0)=0.497 P(s0=+1)=0.497 P(s1=-1)=1.000 agree(zero<->s0=+1)=1.000
+sign n=16000 reps=400 P(dS==0)=0.472 P(s0=+1)=0.472 P(s1=-1)=1.000 agree(zero<->s0=+1)=1.000
+lion n= 1000 reps=1000 P(dS==0)=0.501 P(s0=+1)=0.501 P(s1=-1)=1.000 agree(zero<->s0=+1)=1.000
+lion n= 4000 reps=1000 P(dS==0)=0.517 P(s0=+1)=0.517 P(s1=-1)=1.000 agree(zero<->s0=+1)=1.000
+lion n=16000 reps=400 P(dS==0)=0.495 P(s0=+1)=0.495 P(s1=-1)=1.000 agree(zero<->s0=+1)=1.000
+adam n= 1000 reps=1000 P(dS==0)=0.000 P(s0=+1)=0.500 P(s1=-1)=1.000 agree(zero<->s0=+1)=0.500  median|dS| s0=+1: 0.2532, s0=-1: 1.0551, ratio 0.2400
+adam n= 4000 reps=1000 P(dS==0)=0.000 P(s0=+1)=0.496 P(s1=-1)=1.000 agree(zero<->s0=+1)=0.504  median|dS| s0=+1: 0.1900, s0=-1: 1.0324, ratio 0.1841
+adam n=16000 reps=400 P(dS==0)=0.000 P(s0=+1)=0.515 P(s1=-1)=1.000 agree(zero<->s0=+1)=0.485  median|dS| s0=+1: 0.1647, s0=-1: 1.0152, ratio 0.1622

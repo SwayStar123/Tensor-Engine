@@ -1,5 +1,7 @@
 # P450 T1(c) and §6.2: (LA) for scale-invariant optimizers
 
+> **Status note.** Some verdicts here are superseded by later P450 parts; `../P450.md` (§1 verdicts, §9 cross-check) is authoritative.
+
 Scope: T1(c) items 1–4 and deliverable §6.2. Revised after the referee (changes listed at the end). Black boxes: (A) = T1(a) Thm C; (B) = only the PROVED replacements in T1(b) (Thms 2.1, 2.2, 3.4, 4.2, 5.1–5.3), never the "stable ξ ⇒ F(ξ)" form, which T1(b) leaves OPEN. Exact forms in §1.
 Numerics: scripts in `scripts/t1c/`. Every number below was computed, not predicted.
 

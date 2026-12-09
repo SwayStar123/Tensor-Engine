@@ -1,0 +1,4 @@
+n=  500: theta mean 0.9336 sd 0.2224 | f3 mean 1.4356 sd 0.1356 | sqrt(n) rms g2 1.217 | frac g2>0 sd 0.081
+n= 1000: theta mean 1.0041 sd 0.1555 | f3 mean 1.4340 sd 0.0850 | sqrt(n) rms g2 1.794 | frac g2>0 sd 0.045
+n= 2000: theta mean 0.9337 sd 0.1284 | f3 mean 1.4030 sd 0.0468 | sqrt(n) rms g2 1.257 | frac g2>0 sd 0.043
+n= 4000: theta mean 0.9989 sd 0.1564 | f3 mean 1.4209 sd 0.0428 | sqrt(n) rms g2 1.690 | frac g2>0 sd 0.064

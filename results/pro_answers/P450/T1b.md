@@ -1,5 +1,7 @@
 # T1(b) — Limits in law when NA fails
 
+> **Status note.** Some verdicts here are superseded by later P450 parts; `../P450.md` (§1 verdicts, §9 cross-check) is authoritative.
+
 ## Verdicts
 
 | Item | Verdict |

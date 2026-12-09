@@ -1,0 +1,11 @@
+D1  E[H]              = 0
+D1  F (whitened)      = -X**4*Z**2 + 3*X**2*Y**2
+D1  E[F R^2]          = -6
+D1  E[F^3]            = -132840
+D2  E[H]              = 0
+D2  E[H R^2]          = -6*s**4*sigma**2    (predicted -sigma^2 s^4 E[phi'''] = -6 sigma^2 s^4)
+D2  E[F^3] (s=sg=1)   = -3240
+D2  E[F^3] general    = -3240*s**12*sigma**6
+D2  degree-2 part mean = 3
+D2  degree-4 part mean = -3
+D2  copy form = -L(h' phi(h)) with L = h'd_h - h d_h': X**4 - 3*X**2*hp**2

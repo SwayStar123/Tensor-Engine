@@ -1,0 +1,23 @@
+(i) a=Z, b=1+a^2, eps=n^-1/2: theory mean 2p(0)E[b|a=0] = 0.7979, var 1
+  n=   1000 mean 0.7903 var 0.9865
+  n=  10000 mean 0.8115 var 0.9982
+  n= 100000 mean 0.7831 var 0.9737
+(i') a=Z, eps = zeta_n = mean(a_j) (CLT scalar of the same rows), b=1: theory mean 0, var 1 + c^2 + 2c E|Z| = 2.9099
+  n=   1000 mean 0.0030 var 2.9664
+  n=  10000 mean 0.0022 var 3.0139
+  n= 100000 mean 0.0089 var 2.8773
+(ii) a=Z1 Z2, eps=n^-1/2, b=1: theory sqrt(n)*shift = (2/pi)(0.5 log n + log 2 + 1 - gamma)
+  n=    1000 mean 2.8195 (se 0.0493) theory 2.9092 var 0.9715
+  n=   10000 mean 3.5959 (se 0.0494) theory 3.6422 var 0.9753
+  n=  100000 mean 4.3903 (se 0.0499) theory 4.3751 var 0.9972
+  n= 1000000 mean 5.1253 (se 0.0516) theory 5.1080 var 1.0665
+(ii') a=Z1 Z2, eps = xi/sqrt n with xi ~ N(0,1) independent: (sqrt n/log n) T_n -> xi/pi; report sd ratio to 1/pi
+  n=    1000 corr(T,xi)=0.933  slope (T on xi)=0.3888  [1/pi=0.3183; slope->1/pi as log n grows]
+  n=   10000 corr(T,xi)=0.960  slope (T on xi)=0.3724  [1/pi=0.3183; slope->1/pi as log n grows]
+  n=  100000 corr(T,xi)=0.966  slope (T on xi)=0.3618  [1/pi=0.3183; slope->1/pi as log n grows]
+  n= 1000000 corr(T,xi)=0.980  slope (T on xi)=0.3507  [1/pi=0.3183; slope->1/pi as log n grows]
+(iii) a=Z^3, eps=n^-1/2, b=1: n^{1/6} T_n -> 2p(0) = 0.7979; sqrt n T_n diverges
+  n=    1000 n^(1/6) mean T 0.7847   sqrt(n) mean T 7.847
+  n=   10000 n^(1/6) mean T 0.7868   sqrt(n) mean T 16.951
+  n=  100000 n^(1/6) mean T 0.7939   sqrt(n) mean T 36.849
+  n= 1000000 n^(1/6) mean T 0.7963   sqrt(n) mean T 79.630

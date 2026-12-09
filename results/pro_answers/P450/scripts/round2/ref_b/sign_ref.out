@@ -1,0 +1,6 @@
+n=4 f1 exec mean 0.5747 sd 0.2937 | rows 0.5756 0.2928 | KS p=0.431
+n=8 f1 exec mean 0.6008 sd 0.2118 | rows 0.6010 0.2119 | KS p=0.710
+f1 limit (rows n=4e6, 10 reps): 0.62000 +- 0.00008 (author: 0.6202)
+rows n=20000 reps=30000: Var sqrt n (f1 - lim) = 0.3646 (se 0.0030; lim error adds 0.0000 to mean only)
+n=250 mean sqrt n (f1-lim) -0.0079 (se 0.0014) Var 0.3714
+n=1000 mean sqrt n (f1-lim) -0.0027 (se 0.0019) Var 0.3713

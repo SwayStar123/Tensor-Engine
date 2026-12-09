@@ -1,0 +1,9 @@
+t=0.85 n=  10000: s1=[1, -1, -1, 1, -1, -1] sig1=[-1, 1, 1, -1, 1, 1] alpha2/t=[0.]  sqrt(n)|rho3| max=1.63  sqrt(n)|T1| max=0.80  sqrt(n)|perm-avg T1| max=0.036
+t=0.85 n= 100000: s1=[-1, -1, 1, -1, 1, -1] sig1=[1, 1, -1, 1, -1, 1] alpha2/t=[0.]  sqrt(n)|rho3| max=3.67  sqrt(n)|T1| max=0.61  sqrt(n)|perm-avg T1| max=0.035
+t=0.85 n=1000000: s1=[-1, -1, 1, -1, -1, -1] sig1=[1, 1, -1, 1, 1, 1] alpha2/t=[0.]  sqrt(n)|rho3| max=0.82  sqrt(n)|T1| max=0.85  sqrt(n)|perm-avg T1| max=0.036
+t=0.9 n=  10000: s1=[-1, 1, 1, -1, 1, 1] sig1=[1, -1, -1, 1, -1, -1] alpha2/t=[0.]  sqrt(n)|rho3| max=2.14  sqrt(n)|T1| max=0.57  sqrt(n)|perm-avg T1| max=0.030
+t=0.9 n= 100000: s1=[-1, -1, 1, -1, 1, -1] sig1=[1, 1, -1, 1, -1, 1] alpha2/t=[0.]  sqrt(n)|rho3| max=1.54  sqrt(n)|T1| max=0.64  sqrt(n)|perm-avg T1| max=0.040
+t=0.9 n=1000000: s1=[-1, -1, 1, -1, -1, 1] sig1=[1, 1, -1, 1, 1, -1] alpha2/t=[0.]  sqrt(n)|rho3| max=0.53  sqrt(n)|T1| max=0.43  sqrt(n)|perm-avg T1| max=0.062
+E[V]=0.30234  E[F^3]=E[V]*E[(relu G - m)^3]=0.03490  E[F R^2] = E[V]*E[(relu G - m) G^2/Var G]=0.08529
+
+[exited with code 0]

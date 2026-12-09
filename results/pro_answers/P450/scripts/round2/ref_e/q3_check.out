@@ -1,0 +1,4 @@
+rho=-0.7: E[relu X relu Y] quad=0.02504520 formula=0.02504520
+rho=0.2: E[relu X relu Y] quad=0.21234878 formula=0.21234878
+rho=0.9: E[relu X relu Y] quad=0.45476920 formula=0.45476920
+orthant 3D: scipy=0.140328 formula=0.140327

@@ -1,0 +1,7 @@
+E|x| 0.55598 Ex2 0.39429 eta* 1.9605 s 0.0892  Phi(lam=1) 0.7334
+n=  1000 lam=0 reps=20000  P(c>0)=0.4965 (se 0.0035)  sd sqrt(n) c=0.0896
+n=  1000 lam=1 reps=20000  P(c>0)=0.7294 (se 0.0035)  sd sqrt(n) c=0.0891
+n= 10000 lam=0 reps=8000  P(c>0)=0.5031 (se 0.0056)  sd sqrt(n) c=0.0895
+n= 10000 lam=1 reps=8000  P(c>0)=0.7334 (se 0.0056)  sd sqrt(n) c=0.0884
+n=100000 lam=0 reps=3000  P(c>0)=0.4967 (se 0.0091)  sd sqrt(n) c=0.0904
+n=100000 lam=1 reps=3000  P(c>0)=0.7343 (se 0.0091)  sd sqrt(n) c=0.0867
