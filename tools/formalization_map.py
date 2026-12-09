@@ -628,6 +628,8 @@ ASSUMPTION_DISPOSITIONS = {
     "grown update operator: sign": "conditional modelling assumption — a sign update's operator needs best-direction coherence P_* and t = O(fan_out); tested positions do not certify it (rank-one counterexample tested)",
     "grown update operator: independent": "conditional modelling assumption — random-matrix asymptotics (Bai-Yin) for iid Rademacher / normalised Gaussian updates, not formalised; refuted for draw-then-normalise heavy tails",
     "grown update operator: fractional coherence": "conditional modelling assumption — only the deterministic bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved",
+    "build below certified reads": ("conditional modelling assumption — a traced build shorter than the length the "
+                                    "loss's certain position reads are proven from reads as the longer builds do"),
     "grown response unchecked": ("conditional modelling assumption — a stream update with no near-identity check "
                                  "(a depth stack's push) sums its blocks' grown-map changes linearly; a uniform "
                                  "mixture compounds a per-entry action a as L^(a - 1), bounded only for a <= 1, an "
@@ -845,10 +847,14 @@ ASSUMPTION_DISPOSITIONS = {
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
+    "spread feature softmax derivative": "conditional modelling assumption — a signal concentrated on its mean over "
+                                         "the members has J v ~ 0; not derived from the graph",
     "feature softmax joint-ray reading": "conditional modelling assumption, not validated and partly contradicted — on "
                                          "a ray mixing an axis N grows on with one a sum computing the logits grows on, "
                                          "the rules read as each axis's added; the one-axis case departs under Muon",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
+    "spread pooling derivative": "conditional modelling assumption — a signal concentrated on its mean over the live "
+                                 "slots has J v ~ 0; not derived from the graph",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",

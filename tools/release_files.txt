@@ -479,6 +479,9 @@ formal/TensorEngine/Axioms/VardimPoincare.lean
 formal/TensorEngine/Axioms/VardimUniform.lean
 formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
+formal/TensorEngine/Core/Protocol.lean
+formal/TensorEngine/Core/Reads.lean
+formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/Generated/AbsInt.lean
@@ -1198,6 +1201,10 @@ formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
+formal/TensorEngine/Proofs/Core/Reads.lean
+formal/TensorEngine/Proofs/Core/ReadsCount.lean
+formal/TensorEngine/Proofs/Core/ReadsJoin.lean
+formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
@@ -3721,6 +3728,7 @@ tests/golden/derivation/transformer_heads_qk_glu.txt
 tests/golden/execution.txt
 tests/golden/execution_rules.json
 tests/golden/propagation_preregistered.json
+tests/inserted_ops.py
 tests/known_misses.py
 tests/lean_runner.py
 tests/lipschitz_harness.py
@@ -3732,6 +3740,7 @@ tests/models_pretrained.py
 tests/normalized_stream_shared.py
 tests/patching.py
 tests/plants/__init__.py
+tests/plants/blocks.py
 tests/plants/bound_types.py
 tests/plants/copies.py
 tests/plants/core.py
@@ -4444,6 +4453,7 @@ tools/code_check.py
 tools/code_check_allow.py
 tools/coefficient_certificates.py
 tools/core_differential.py
+tools/core_reads_differential.py
 tools/dep_map.py
 tools/dep_map_mutation.py
 tools/dep_map_store.py
