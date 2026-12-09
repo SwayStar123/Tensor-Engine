@@ -26,6 +26,7 @@ from . import core, solve
 from .assumptions import Assumptions, Decision
 from .claims import solver_certificates as sc
 from .graph import Op
+from .lp import Inexact, Polyhedron
 from .roles import stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, monos, op_fields, param_fields, token
 
@@ -202,14 +203,39 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
         lines += pins
         lines.append("point " + " ".join(str(q) for q in cert.point))
-        lines += [f"step {t} {_form(y)}" for t, y in cert.steps]
-        lines += [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
-        lines += [f"why {w}" for w in _whys(lex, cert, build, calls)]
+        tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
+        tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
         index = {v: i for i, v in enumerate(lex.variables)}
         solution = {index[v]: q for v, q in [*lex.pinned.items(), *((v, lex.solution[v]) for v in lex.order)]
                     if v in index}
-        out.append(Emitted("\n".join(lines + premises), list(lex.variables), bound, solution))
+
+        def emitted(steps: list) -> Emitted:
+            text = "\n".join(lines + [f"step {t} {_form(y)}" for t, y in steps] + tail + premises)
+            return Emitted(text, list(lex.variables), bound, solution)
+
+        first = emitted(cert.steps)
+        out.append(emitted(_accepted_duals(cert, check(first).rejected)) if core.available() else first)
     return derivation, out
+
+
+def _accepted_duals(cert, rejected: dict) -> list:
+    """Each step's duals over only the rows the strict check accepts (``rejected``: the others), with only the earlier
+    targets so certified fixed (not the pins), where they attain its optimum; else (none do, or none is made exact)
+    the solve's duals. An untrusted choice among optimal duals: the checker checks whichever it gets."""
+    keep = [r for r in range(len(cert.rows)) if r not in rejected]
+    rows = [cert.rows[r] for r in keep]
+    poly = Polyhedron(rows, len(cert.names))
+    accepted, steps = {}, []
+    for t, y in cert.steps:
+        try:
+            z = sc.exact_dual(poly, accepted, {t: Fraction(1)})
+        except Inexact:
+            z = None
+        if z is not None and sc.dual_value(rows, z, {t: Fraction(1)}, cert.point) <= cert.point[t]:
+            accepted[t] = cert.point[t]
+            y = {keep[r]: q for r, q in z.items()}
+        steps.append((t, y))
+    return steps
 
 
 def _names(text: str) -> tuple[str, ...]:

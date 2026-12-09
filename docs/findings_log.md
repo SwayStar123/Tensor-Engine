@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-09 — Duals over the rows the strict check accepts certify 18 of 355 coefficients
+
+The emitter now re-solves each step over only the rows the core's strict check accepts, with only earlier steps so
+certified fixed (no pins), and keeps those duals where they attain the optimum (`certificate._accepted_duals`; the
+checker checks whatever duals it gets). Strict: mlp 3/9, gpt 15/57, every other model 0 (Llama 0/78, lookup_mlp 0/6,
+prenorm 0/27, transformer 0/40, deep_transformer 0/87, attention_block 0/51). First blockers: 213 decided read (157
+floor bound, 56 init coherence), 62 frozen read, 29 pinned, 15 reads a pinned variable, 9 premise not stated, 1 union
+piece, 1 attained update, 7 other. Union pieces and most frozen reads were the duals' choice, not needed rows.
+
 ## 2026-12-09 — Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked
 
 Recount of the entry below after the #663 reviews: the 326 left out 29 exponents pinned to a previous solve (prenorm

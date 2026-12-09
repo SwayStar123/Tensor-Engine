@@ -45,7 +45,24 @@ def test_clean_certifies_the_derivations_exponents():
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict = certificate.check(emitted)
-    assert all("decided by the engine" in strict.verdicts[v] for v in certified), strict.verdicts
+    assert {v for v, verdict in strict.verdicts.items() if verdict == "certified"} <= set(certified)
+    assert all(strict.verdicts[v] == "certified" or "decided by the engine" in strict.verdicts[v] for v in certified)
+
+
+@needs_core
+def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
+    """`_accepted_duals`: mlp's strict check certifies `mu[b_h1]` (`plants._strict_clean`'s hand-built step) and the
+    other output biases as emitted, which the solve's duals (`plants._emitted`) leave uncertified, and every
+    exponent they certify stays certified."""
+    _, emitted = _emitted()
+    strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
+    certified = {str(v) for v, verdict in strict.verdicts.items() if verdict == "certified"}
+    assert certified == {"mu[b_in]", plants.CLEAN, "mu[b_out]"}, strict.verdicts
+    assert not any(verdict == "certified" for verdict in solve_duals.verdicts.values()), solve_duals.verdicts
+    steps = {int(t): plants._form(y) for t, y in (line.split()[1:] for line in emitted.text.split("\n")
+                                                   if line.startswith("step "))}
+    for v in certified:
+        assert not set(steps[plants._index(v)]) & set(strict.rejected), v
 
 
 @needs_core
@@ -86,7 +103,7 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
     poly = Polyhedron(kept, n)
     for t in order:
         steps[t] = sc.exact_dual(poly, fixed, {t: Fraction(1)})
-        fixed[t] = sc._dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
+        fixed[t] = sc.dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
     point = sc._complete_point(kept, n, fixed)
     rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
     whys_at = [i for i, line in enumerate(lines) if line.startswith("why ")]
