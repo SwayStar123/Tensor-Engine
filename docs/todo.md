@@ -33,16 +33,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
-- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 /
-  Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
+- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
+  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
   certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
   (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
-  mlp and lookup_mlp). Next, in order: the rebuild's gaps (attend's operand count against its graph inputs, norm's
-  delta rule comparing an unknown, negative forward reads' held and exact forms, split forward reads, `M`/`T`
-  variables, unit tensors, copy deviations, desideratum coverage); duals that
-  avoid decided rows where an undecided bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup
-  input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
-  lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
+  mlp and lookup_mlp). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads unknowns,
+  now the first on every attention model, negative forward reads' held and exact forms, split forward reads, `M`/`T`
+  variables, unit tensors, copy deviations, desideratum coverage); duals that avoid decided rows where an undecided
+  bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup input, update attained:
+  the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay lemma
+  beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
   (per-coefficient attribution by `closure`, each row replayed from its call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:

@@ -31,7 +31,8 @@ are built from; each mapped parameter's step bound. Every coefficient is uncerti
 replay error, a rebuilt row reading a forward scale negatively, a unit tensor, split forward reads, a variable kind
 outside the recipe, and in the strict check a copy axis or a decided coverage; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
-engine's LP; the op lines' `budget`, `unit`, `mapped` and `split` are Python analyses.
+engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped` and
+`split` are Python analyses.
 
 ## Rows
 

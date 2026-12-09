@@ -726,6 +726,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if](findings_log.md#2026-12-09--op-lines-bind-the-operands-past-the-inputs-norms-saturated-change-now-blocks-every-attention-what-if)
 - [The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp](findings_log.md#2026-12-09--the-checker-rebuilds-the-recipes-rows-what-ifs-drop-to-mlp-and-lookup_mlp)
 - [Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-355-coefficients-the-row-set-is-unchecked)
 - [Strict derivation certificates certify 0 of 326 coefficients; decided reads block most](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-326-coefficients-decided-reads-block-most)

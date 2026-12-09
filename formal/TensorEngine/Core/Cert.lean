@@ -672,7 +672,8 @@ def gop (tokens : List String) : Except String GOp := do
     | "_" => pure Option.none
     | "free" => pure (some Option.none)
     | m => do pure (some (some (← Protocol.parseMono m)))
-  pure { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")), out := ← Protocol.pctDecode (Protocol.str f "out"),
+  pure { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
+         out := ← Protocol.pctDecode (Protocol.str f "out"),
          stream := ← match Protocol.str f "stream" "-" with
            | "-" => pure ""
            | s => Protocol.pctDecode s,
