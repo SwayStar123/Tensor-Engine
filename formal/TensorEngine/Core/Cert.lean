@@ -4,8 +4,8 @@
    A certificate is one lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `var`), the axis,
    the assumptions (`assume`), the lex order (`order`), the pins, the stated and decided premises. The core reports
    their SHA-256; that they are the traced model's and the derivation's is trusted (the op lines' `reads`, `budget`,
-   `unit`, `mapped` and `split` are Python analyses), as are the generated rule sets (`Rules/Gen.lean`) and claim premises
-   (`Generated/Rests.lean`, per-op ones by family).
+   `unit`, `mapped` and `split` are Python analyses), as are the generated rule sets (`Rules/Gen.lean`) and claim
+   premises (`Generated/Rests.lean`, per-op ones by family).
 
    A row is justified when its justification checks: a term of a named call in the bounded variable's channels (the
    variable its op's; for an attained-change `A` variable, the call reading its inputs' attained parts); a `require_le`

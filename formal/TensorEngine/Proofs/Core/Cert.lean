@@ -4,8 +4,8 @@
    variable's bound and every row of each owning op's recipe calls in every channel its rows are built from, none of
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
-   bound lines and the rule model, not proved equal to the engine's LP; the op lines' `budget`, `unit`, `mapped` and
-   `split` are Python analyses it trusts; a rebuilt row's premises and fragment are not reported (a row only narrows
+   bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
+   the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses it trusts; a rebuilt row's premises and fragment are not reported (a row only narrows
    what x* may be). Not proved: that a checked replay is the rule model's term at every point
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/

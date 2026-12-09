@@ -44,9 +44,10 @@ def _lines() -> list[str]:
     return _emitted().text.split("\n")
 
 
-def _checked(lines: list[str], what_if: bool = True, rebound: bool = False):
-    """``lines`` checked; ``rebound``: as a derivation whose bound lines they are (their digest recomputed)."""
-    e = _emitted()
+def _checked(lines: list[str], what_if: bool = True, rebound: bool = False, of=_emitted):
+    """``lines`` checked as ``of()``'s; ``rebound``: as a derivation whose bound lines they are (their digest
+    recomputed)."""
+    e = of()
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)]) if rebound \
         else e.bound_digest
     return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), what_if)
@@ -351,14 +352,17 @@ def _union_relabelled():
     return _checked([re.sub("^why none .*union%20piece.*", "why desideratum non_lazy", line) for line in _lines()])
 
 
+@cache
+def _attention() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(M.attention_block(), ADAM))[1][0]
+
+
 def _attend_reads(drop: bool):
     """attention_block's first certificate in a what-if, as a derivation whose bound lines these are; ``drop``: each op
     line binding operands past its inputs (attend's scores) binds none."""
-    e = certificate.emit(lambda: derive_for(M.attention_block(), ADAM))[1][0]
     lines = [re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
-             for line in e.text.split("\n")]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), what_if=True)
+             for line in _attention().text.split("\n")]
+    return _checked(lines, rebound=True, of=_attention)
 
 
 def _reads_unbound(report) -> bool:

@@ -2444,7 +2444,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
 - **Certificates bind the operands past the inputs (2026-12-09).** Op lines carry `reads=` (`rules.operands`);
-  attend's recipe calls are rebuilt. Plant: attend's scores unbound. What-ifs unchanged: norm's saturate blocks next.
+  the checker now matches attend's recipe calls. Plant: attend's scores unbound. What-ifs unchanged: norm's saturate blocks next.
 - **Certificate completeness (2026-12-09).** The verified checker rebuilds the rows the recipe imposes from the bound
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed

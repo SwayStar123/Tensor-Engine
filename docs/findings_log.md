@@ -6,11 +6,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-09 — Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if
 
 An op line now binds the tensors its rules read past its inputs (`reads=`, `rules.operands`: attend's scores, a
-ranked input's ranking tensor), and the core's operand list is the inputs then those. Attend's recipe calls are rebuilt;
-the what-if blocker on attention_block, transformer, deep_transformer and gpt moves from "no call of op N reads its
-inputs" to norm's delta rule, whose `saturate` compares an unknown (Python proves `x ≤ cap` over the rows or adds an
-`M` minimum with a case split, `_LPContext.saturate`). Strict coverage unchanged (0 of 355); what-ifs unchanged
-(mlp 6, lookup_mlp 3, the rest 0).
+ranked input's ranking tensor), and the core's operand list is the inputs then those. `reads` is a new trusted Python
+analysis: a wrong tensor there (one not produced, read at `1` with no change) drops rows from both the listed and the
+rebuilt sets (statement review). The checker now matches attend's recipe calls; the what-if blocker on
+attention_block, transformer, deep_transformer and gpt moves to norm's delta rule, whose `saturate` compares an
+unknown. Strict coverage 0 of 355; what-ifs mlp 6, lookup_mlp 3, the rest 0.
 
 ## 2026-12-09 — The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp
 
