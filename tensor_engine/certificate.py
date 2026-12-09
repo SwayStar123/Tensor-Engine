@@ -1,62 +1,69 @@
-"""Derivation certificates (`docs/research/derivation_certificates.md`): each final solve of a derivation written with
-what justifies every LP row, for the verified core's checker (`formal/TensorEngine/Core/Cert.lean`) to report each
-solved exponent certified or uncertified with its first rejected row.
+"""Derivation certificates (`docs/research/derivation_certificates.md`): each final solve of a derivation written over
+the derivation's graph IR with what justifies every LP row, for the verified core's checker
+(`formal/TensorEngine/Core/Cert.lean`) to report each solved exponent certified or uncertified with its first rejected
+row.
 
-Rows are attributed as `solve.row_log` logs them while the LP is built: the op and its rule calls (replayed by the
-checker), the variable a row bounds (`solve.RowSource`), the recipe's bounds, the derivation's desiderata; a row the
-certificate cannot justify is written with the reason. The certificate states every premise `Derivation.stated` and
-`param_stated` list and, for every claim a premise is the consequence of (`Stated.consequence`), the premise: the
-checker refuses a row whose rule reads a claim resting on a premise not stated."""
+The graph lines (`op`: each op's fields, inputs, output, stream and factor; `var`: each LP variable's kind and owner)
+are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines. Every rule call
+`solve.row_log` logs while the LP is built is written as the engine made it (its context snapshot at call time); the
+core takes the op fields, factor and unknowns from the graph lines, not from the call. Rows are attributed as the log
+records them (`solve.RowSource`); a row the certificate cannot justify is written with the reason. The certificate
+states every premise `Derivation.stated` and `param_stated` list and the premises the engine decided; which claim
+rests on which premise is the core's own table (`Generated/Rests.lean`)."""
 from __future__ import annotations
 
 import hashlib
 import re
-import sys
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from fractions import Fraction
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
-from . import core, rules, solve
-from .assumptions import Decision, Stated
+from . import core, solve
+from .assumptions import Assumptions, Decision
 from .claims import solver_certificates as sc
 from .graph import Op
-from .rulecheck_fields import Along, along, assumption_fields, deviations, monos, op_fields, opt, param_fields
+from .rulecheck_fields import Along, assumption_fields, deviations, monos, op_fields, opt, param_fields, token
 
 UNAVAILABLE = "uncertified (core unavailable)"
 
 
 @dataclass(frozen=True)
 class Call:
-    """A rule call made while the LP was built (`solve.RowLog`'s record): its channel as it ran, its inputs and context
-    (read after the build, as `RowLog` keeps it)."""
+    """A rule call made while the LP was built (`solve.RowLog`'s record), snapshot as it ran: its op, inputs,
+    parameter scales and every context field its rule reads; ``feeds``: the id of the rows its terms bound (which
+    build it belongs to, `RowLog.keep`)."""
     op: Op
     direction: str
     channel: str | None
     xs: tuple
     dxs: tuple | None
     p: object
-    ctx: object = field(compare=False)
+    assumptions: Assumptions
+    deviation_axis: str | None
+    deviations: tuple | None
+    feeds: int
 
 
 def _record(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> Call:
+    devs = (tuple(None if d is None else tuple(d) for d in (ctx.deviation(t, op.attrs["copy_axis"].name)
+                                                             for t in op.inputs))
+            if "copy_axis" in op.attrs else None)
     return Call(op, direction, None if direction == "forward" else str(ctx.channel), tuple(xs),
-                None if dxs is None else tuple(dxs), p, ctx)
+                None if dxs is None else tuple(dxs), p, ctx.assumptions, ctx.deviation_axis, devs, id(ctx.feeds))
 
 
-def _fields(call: Call) -> str:
-    """The call as rulecheck fields (`Rules/Fields.lean`), its values on the ray in force (`along`)."""
-    op, ctx = call.op, call.ctx
-    a = ctx.assumptions
-    devs = [ctx.deviation(t, op.attrs["copy_axis"].name) for t in op.inputs] if "copy_axis" in op.attrs else None
-    fields = {**op_fields(op, a), **assumption_fields(a), "aa": rules.activation_alignment(op, a), "xs": monos(call.xs),
-              **param_fields(call.p), "channel": call.channel or "shared",
-              "factor": opt(ctx.factor(op) if "factor" in op.attrs else None),
-              "deviation_axis": ctx.deviation_axis or "-", "deviations": deviations(op, devs)}
+def _fields(call: Call, enc: Along) -> str:
+    """The call's own fields (its context) in the rulecheck protocol (`Rules/Fields.lean`): the core adds its op's."""
+    a = call.assumptions
+    fields = {**assumption_fields(a, enc),
+              "aas": "|".join(f"{token(n)}>{how}" for n, how in a.activation_alignments) or "-",
+              "xs": monos(call.xs, enc), **param_fields(call.p, enc), "channel": call.channel or "shared",
+              "deviation_axis": call.deviation_axis or "-",
+              "deviations": deviations(call.op, call.deviations and list(call.deviations), enc)}
     if call.direction != "forward":
-        fields["dxs"] = monos(call.dxs)
-    return " ".join([call.direction, *(f"{k}={v}" for k, v in fields.items())])
+        fields["dxs"] = monos(call.dxs, enc)
+    return " ".join(f"{k}={v}" for k, v in fields.items())
 
 
 def _token(text: str) -> str:
@@ -72,36 +79,43 @@ def _deciders(reason: str) -> str:
     return ", ".join(dict.fromkeys(re.findall(r"`([^`]+)`", reason))) or reason
 
 
-def graph_digest(graph) -> str:
-    """A content hash of the graph the derivation ran on (`frontend.trace` checks that graph against the module): each
-    op's kind, tensors (names, dimensions), parameter and attributes, in order."""
-    def dims(ds):
-        return [(d.name, str(d.size)) for d in ds]
-    digest = hashlib.sha256()
-    for op in graph.ops:
-        param = op.param and (op.param.name, dims(op.param.out_dims), dims(op.param.in_dims))
-        tensors = [(t.name, dims(t.dims)) for t in (*op.inputs, op.output)]
-        digest.update(repr((op.kind, tensors, param, sorted((k, str(v)) for k, v in op.attrs.items()))).encode())
-    return digest.hexdigest()
+def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
+    """The graph IR the certificate binds (`Core/Cert.lean`'s `op` and `var` lines): each op's fields (`op_fields`
+    under the derivation's assumptions), inputs, output, stream (`-`: none) and factor (`_` none, `free` the engine
+    derives it), then each LP variable's kind and owner."""
+    lines = []
+    for i, op in enumerate(graph.ops):
+        stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
+        factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
+        head = {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
+                "stream": "-" if stream is None else token(stream), "factor": factor}
+        fields = {**head, **op_fields(op, a, enc)}
+        lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
+    lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
+    return lines
 
 
-def _registry(stated) -> set[tuple[str, str]]:
-    """(claim, premise) for every premise the engine states anywhere (its modules' `Stated` constants, ``stated``) whose
-    consequence names the claim."""
-    premises = set(stated)
-    for name, module in list(sys.modules.items()):
-        if name.startswith("tensor_engine"):
-            premises |= {v for v in vars(module).values() if isinstance(v, Stated)}
-    return {(claim, premise.name) for premise in premises for claim in premise.consequence}
+def digest(lines: list[str]) -> str:
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
-@dataclass
+@dataclass(frozen=True)
 class Emitted:
-    """One solve's certificate text and what its report lines name."""
+    """One solve's certificate text, its variables (by index) and the digest of its graph lines."""
     text: str
     variables: list
-    seconds: float = 0.0
-    justified: tuple[int, int] | None = None     # (rows justified, rows), once checked
+    graph: str
+
+
+@dataclass(frozen=True)
+class Report:
+    """The core's report of one certificate: rows justified of all, the premises it echoes as stated, each solved
+    exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and, for a certified one, the claims its
+    rows read and the premises they rest on."""
+    rows: tuple[int, int] | None
+    stated: tuple[str, ...]
+    verdicts: dict
+    reads: dict = field(default_factory=dict)
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
@@ -112,7 +126,7 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
         by_op.setdefault(op_id, []).extend(calls[c] for c in made)
     index = {v: i for i, v in enumerate(lex.variables)}
     whys = []
-    for i, ((_, reason), (op, _, source)) in enumerate(zip(rows, sources)):
+    for (_, reason), (op, _, source) in zip(rows, sources):
         candidates = ",".join(map(str, sorted(set(by_op.get(id(op), ()))))) or "-"
         if isinstance(reason, solve.Frozen):
             whys.append("none " + _token("reads the previous solve's exact scale (frozen_reads), not replayed"))
@@ -124,27 +138,27 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
             whys.append(f"require {candidates}")
         else:
             whys.append("none " + _token(f"no rule emitted it: {reason}"))
-    plain = [level for d, level in zip(lex.desiderata, cert.levels) if len(d.alternatives) == 1]
+    plain = [(d, level) for d, level in zip(lex.desiderata, cert.levels) if len(d.alternatives) == 1]
     for k, reason in enumerate(cert.whys[len(rows):]):
         if k >= len(plain):
             whys.append("none " + _token(f"{reason}: a union piece, its uniqueness not in the certificate"))
-        elif plain[k] == 0:
-            whys.append("desideratum " + _token(reason))
+        elif plain[k][1] != 0:
+            whys.append("none " + _token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
         else:
-            whys.append("none " + _token(f"desideratum relaxed by {plain[k]}: {reason}"))
+            whys.append(f"desideratum {plain[k][0].family}")
     return whys
 
 
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
     box = {}
-    start = time.perf_counter()
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()))
     derivation = box["d"]
+    graph = derivation.graph
     stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
-    registry = sorted(_registry(stated))
-    digest = graph_digest(derivation.graph)
+    decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]
+    ops = {id(op): i for i, op in enumerate(graph.ops)}
     out = []
     for k, lex in enumerate(lexes):
         build = log.builds[id(lex.rows)]
@@ -155,43 +169,49 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
                 calls.setdefault(call, len(calls))
         axis = lex.axis if isinstance(lex.axis, str) else "ray"
         weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
-        ray = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-        lines = [f"graph {digest}", f"axis {axis}", *(f"var {i} {v.kind}" for i, v in enumerate(lex.variables))]
-        lines += [f"row {bound} {_form(form)}" for form, bound in cert.rows]
+        enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
+        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions)
+        bound = digest(lines)
+        lines.append(f"axis {axis}")
+        lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
         lines += [f"pin {i}" for i in cert.pins]
         lines.append("point " + " ".join(str(q) for q in cert.point))
         lines += [f"step {t} {_form(y)}" for t, y in cert.steps]
-        with along(ray):
-            lines += [f"call {_fields(call)}" for call in calls]
+        lines += [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
         lines += [f"why {w}" for w in _whys(lex, cert, build, calls)]
         lines += [f"stated {_token(s.name)}" for s in stated]
-        lines += [f"rests {claim} {_token(premise)}" for claim, premise in registry]
-        lines += [f"decided {_token(d.name)} {_token(_deciders(d.reason))}" for d in derivation.decided
-                  if d.outcome is not Decision.FAILED]
-        lines += [f"desideratum {_token(d.why)}" for d in lex.desiderata if len(d.alternatives) == 1]
-        out.append(Emitted("\n".join(lines), list(lex.variables)))
-    elapsed = time.perf_counter() - start
-    for e in out:
-        e.seconds = elapsed / len(out)
+        lines += [f"decided {_token(d.name)} {_token(_deciders(d.reason))}" for d in decided]
+        out.append(Emitted("\n".join(lines), list(lex.variables), bound))
     return derivation, out
 
 
-def check(emitted: Emitted) -> dict:
-    """Each solved exponent (by variable) certified, or uncertified with the checker's first reason."""
+def _names(text: str) -> tuple[str, ...]:
+    return () if text == "-" else tuple(unquote(n) for n in text.split(","))
+
+
+def check(emitted: Emitted) -> Report:
+    """The core's report of ``emitted`` (every exponent `UNAVAILABLE` without the core)."""
     if not core.available():
-        return {emitted.variables[t]: UNAVAILABLE for t in _targets(emitted.text)}
+        return Report(None, (), {emitted.variables[t]: UNAVAILABLE for t in _targets(emitted.text)})
     status, _, answer = core.request("cert\n" + emitted.text).partition(" ")
     if status != "ok":
         raise core.CoreError(f"cert: {answer}")
-    _, justified, total, _, digest = answer.split("\n", 1)[0].split()
-    if digest != emitted.text.split("\n", 1)[0].removeprefix("graph "):
-        raise core.CoreError(f"cert: the report is of graph {digest}, not the certificate's")
-    emitted.justified = (int(justified), int(total))
-    report = {}
-    for line in answer.split("\n")[1:]:
+    head, *lines = answer.split("\n")
+    _, justified, total, _, bound = head.split()
+    if bound != emitted.graph:
+        raise core.CoreError(f"cert: the core read graph lines of digest {bound}, not the traced graph's")
+    stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
+    verdicts, reads = {}, {}
+    for line in lines:
+        if line.startswith("stated "):
+            continue
         _, target, verdict = line.split(" ", 2)
-        report[emitted.variables[int(target)]] = verdict
-    return report
+        variable = emitted.variables[int(target)]
+        if verdict.startswith("certified "):
+            _, claims, premises = verdict.split(" ")
+            verdict, reads[variable] = "certified", (_names(claims), _names(premises))
+        verdicts[variable] = verdict
+    return Report((int(justified), int(total)), stated, verdicts, reads)
 
 
 def _targets(text: str) -> list[int]:

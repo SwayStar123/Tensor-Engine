@@ -1,13 +1,11 @@
 """The rulecheck protocol's fields (`formal/TensorEngine/Rules/Protocol.lean` gives their syntax, `Rules/Fields.lean`
 parses them): an op, its parameter, context and assumptions as the Lean rule model reads them. Written for
 `tests/test_rulecheck_differential*.py` (monomials) and for derivation certificates (`certificate`), whose values are
-affine forms on one solve's ray (`along`)."""
+affine forms on one solve's ray (an `Along` encoder)."""
 from __future__ import annotations
 
 import functools
 from collections.abc import Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
 from types import SimpleNamespace
@@ -26,31 +24,19 @@ from .rulelang.vocabulary import fixes_sums
 
 @dataclass(frozen=True)
 class Along:
-    """One solve's ray: a value is written as its exponent along ``weights`` under the key ``axis`` and, for an affine
-    form, each unknown's coefficient under `$<index>` (`Core/Cert.lean` reads the unknowns as LP variables)."""
+    """One solve's ray, the encoder a certificate writes values with: a value is its exponent along ``weights`` under
+    the key ``axis`` and, for an affine form, each unknown's coefficient under `$<index>` (`Core/Cert.lean` reads the
+    unknowns as LP variables)."""
     axis: str
     weights: Mapping[str, Fraction]
     index: Mapping[Var, int]
 
-    def encode(self, value) -> str:
+    def __call__(self, value) -> str:
         if isinstance(value, Affine):
             pairs = [(f"${self.index[v]}", c) for v, c in value.coeffs] + [(self.axis, value.const.at(self.weights))]
         else:
             pairs = [(self.axis, value.at(self.weights))]
         return ",".join(f"{k}:{q}" for k, q in pairs if q != 0) or "1"
-
-
-_along: ContextVar[Along | None] = ContextVar("_along", default=None)
-
-
-@contextmanager
-def along(ray: Along):
-    """Write every value on ``ray`` meanwhile."""
-    token = _along.set(ray)
-    try:
-        yield
-    finally:
-        _along.reset(token)
 
 
 class Piecewise(Exception):
@@ -62,40 +48,39 @@ def _powers(powers: tuple) -> str:
     return "1" if not powers else ",".join(f"{a}:{p}" for a, p in powers)
 
 
-def mono(m) -> str:
-    """A monomial (`_powers`), or under `along` a scale or affine form on the ray."""
-    ray = _along.get()
-    if ray is not None:
-        return ray.encode(m)
+def mono(m, enc: Along | None = None) -> str:
+    """A monomial (`_powers`), or with an encoder ``enc`` a scale or affine form on its ray."""
+    if enc is not None:
+        return enc(m)
     if isinstance(m, Envelope):
         raise Piecewise(str(m))
     return _powers(m.powers)
 
 
-def rank(m) -> str:
+def rank(m, enc: Along | None = None) -> str:
     """An update rank (`RankSetting`): a cap's mono, or `=` and an exact rank's (`ExactRank`); `_` none."""
-    return "_" if m is None else f"={mono(m.r)}" if isinstance(m, ExactRank) else mono(m)
+    return "_" if m is None else f"={mono(m.r, enc)}" if isinstance(m, ExactRank) else mono(m, enc)
 
 
-def opt(m) -> str:
-    return "_" if m is None else mono(m)
+def opt(m, enc: Along | None = None) -> str:
+    return "_" if m is None else mono(m, enc)
 
 
-def deviation(terms) -> str:
+def deviation(terms, enc: Along | None = None) -> str:
     """`ctx.deviation`'s answer: None absent, [] exact copies, [value]."""
-    return "_" if terms is None else "exact" if not terms else mono(terms[0])
+    return "_" if terms is None else "exact" if not terms else mono(terms[0], enc)
 
 
-def deviations(op, values) -> str:
+def deviations(op, values, enc: Along | None = None) -> str:
     """Each input's copy deviation along the op's copy axis (``values``: per input, None: all absent); `-` for an op
     without one."""
     if "copy_axis" not in op.attrs:
         return "-"
-    return ";".join(deviation(d) for d in values or [None] * len(op.inputs)) or "-"
+    return ";".join(deviation(d, enc) for d in values or [None] * len(op.inputs)) or "-"
 
 
-def monos(ms) -> str:
-    return "-" if not ms else ";".join(opt(m) for m in ms)
+def monos(ms, enc: Along | None = None) -> str:
+    return "-" if not ms else ";".join(opt(m, enc) for m in ms)
 
 
 @functools.cache
@@ -104,21 +89,21 @@ def token(name: str) -> str:
     return quote(name, safe="")
 
 
-def assumption_fields(a: Assumptions) -> dict:
+def assumption_fields(a: Assumptions, enc: Along | None = None) -> dict:
     ic = "_" if a.init_coherent is None else "|".join(
-        f"{token(t.name)}>" + ";".join(f"{token(d.name)}~{mono(d.size)}" for d in rules.coherent_entry(t.producer, a))
+        f"{token(t.name)}>" + ";".join(f"{token(d.name)}~{mono(d.size, enc)}" for d in rules.coherent_entry(t.producer, a))
         for t, _ in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{token(n)}>{h}" for n, h in a.structures) or "-",
-            "pr": "|".join(f"{token(u)}>{opt(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
-            "prd": opt((a.propagation or Propagation()).default),
+            "pr": "|".join(f"{token(u)}>{opt(share, enc)}" for u, share in (a.propagation or Propagation()).shares) or "-",
+            "prd": opt((a.propagation or Propagation()).default, enc),
             "aa": a.activation_alignment, "gs": a.gradient_scale,
             "vi": a.value_independence, "dc": a.depth_coherence,
             # a name's rank is the last entry of the dict
-            "ur": "|".join(f"{token(n)}>{rank(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
-            "ao": "|".join(f"{token(n)}>{mono(m)}" for n, m in a.across_overlaps or ()) or "-",
+            "ur": "|".join(f"{token(n)}>{rank(m, enc)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
+            "ao": "|".join(f"{token(n)}>{mono(m, enc)}" for n, m in a.across_overlaps or ()) or "-",
             "dt": "|".join(token(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(token(n) for n in a.copy_common) or "-",
-            "bm": "|".join(f"{token(n)}>{opt(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
+            "bm": "|".join(f"{token(n)}>{opt(m.exponent, enc)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
             or "-", "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}
 
 
@@ -127,14 +112,14 @@ def _dims(d) -> tuple:
     return d if isinstance(d, tuple) else (d,)
 
 
-def op_fields(op, a: Assumptions) -> dict:
+def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
     layer, `vocabulary.attr`)."""
     p, at, env = op.param, op.attrs, SimpleNamespace(op=op, a=a)
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": token(p.name) if p else "_",
-         "pin": mono(p.fan_in) if p else "1", "pout": mono(p.fan_out) if p else "1",
+         "pin": mono(p.fan_in, enc) if p else "1", "pout": mono(p.fan_out, enc) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
-         "over": mono(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
+         "over": mono(total_size(_dims(at["over"])), enc) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)
          "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",
@@ -148,37 +133,37 @@ def op_fields(op, a: Assumptions) -> dict:
          "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
-         "insizes": monos([t.size for t in op.inputs]),
-         "infeat": monos([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": mono(op.output.size),
+         "insizes": monos([t.size for t in op.inputs], enc),
+         "infeat": monos([t.dims[-1].size if t.dims else None for t in op.inputs], enc), "outsize": mono(op.output.size, enc),
          "oname": token(op.output.name), "per": at.get("per", "-"),
          # input 0 is a one-hot graph input (a linear map of it is a column lookup, claims.LINEAR_LOOKUP)
          "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
                 "size"):
-        f[key] = opt(vocabulary.attr(env, key)) if key in at else "_"
-    f["top"] = opt(at.get("top"))
-    f["rows"] = mono(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
-    f["block"] = mono(at["block"].size) if at.get("block") is not None else "_"
-    f["stack_depth"] = opt(vocabulary.VARS["stack_depth"](env))
+        f[key] = opt(vocabulary.attr(env, key), enc) if key in at else "_"
+    f["top"] = opt(at.get("top"), enc)
+    f["rows"] = mono(getattr(at["rows"], "size", at["rows"]), enc) if at.get("rows") is not None else "_"
+    f["block"] = mono(at["block"].size, enc) if at.get("block") is not None else "_"
+    f["stack_depth"] = opt(vocabulary.VARS["stack_depth"](env), enc)
     lookup = p is not None and is_lookup_input(op.inputs[0])
-    f["read_share"] = opt(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
+    f["read_share"] = opt(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None, enc)
     from tensor_engine.overlap import mean_collision
-    f["mean_collision"] = opt(mean_collision(op))
+    f["mean_collision"] = opt(mean_collision(op), enc)
     masked = op.kind == "keymask"
-    f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](SimpleNamespace(op=op)) if masked else None)
-    f["targets"] = mono(total_size(at["targets"])) if at.get("targets") else "_"
-    f["kernel"] = mono(at["kernel"].size) if "kernel" in at else "_"
-    f["group"] = opt(p.group if p else None)
-    f["support"] = opt(at.get("support"))
+    f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](SimpleNamespace(op=op)) if masked else None, enc)
+    f["targets"] = mono(total_size(at["targets"]), enc) if at.get("targets") else "_"
+    f["kernel"] = mono(at["kernel"].size, enc) if "kernel" in at else "_"
+    f["group"] = opt(p.group if p else None, enc)
+    f["support"] = opt(at.get("support"), enc)
     over = at.get("support_over")
-    f["support_over"] = "_" if over is None else mono(over.size)
+    f["support_over"] = "_" if over is None else mono(over.size, enc)
     f["batched"] = "1" if at.get("batched") else "0"
     f["slots"] = "|".join(at["slots"]) if "slots" in at else "-"
-    f["memory"] = opt(at.get("memory"))
+    f["memory"] = opt(at.get("memory"), enc)
     f["erase"] = "1" if at.get("erase") else "0"
-    f["defect"] = opt(at.get("defect"))
+    f["defect"] = opt(at.get("defect"), enc)
     f["copy_axis"] = at["copy_axis"].name if "copy_axis" in at else "-"
-    f["copy_axis_size"] = opt(at["copy_axis"].size) if "copy_axis" in at else "_"
+    f["copy_axis_size"] = opt(at["copy_axis"].size, enc) if "copy_axis" in at else "_"
     fixed = [str(int(fixes_sums(op, i, "copy_axis"))) for i in range(len(op.inputs))] if "copy_axis" in at else []
     f["fixed_sums"] = ";".join(fixed) or "-"
     # a route is read through the parameter (`vocabulary._active_members`, `_routed_output`): defined with one
@@ -186,14 +171,14 @@ def op_fields(op, a: Assumptions) -> dict:
         f["routed_group"], f["routed_output"] = "0", "_"
     else:
         f["routed_group"] = "1" if over in p.group_dims else "2"
-        f["routed_output"] = opt(vocabulary.VARS["routed_output"](SimpleNamespace(op=op)))
+        f["routed_output"] = opt(vocabulary.VARS["routed_output"](SimpleNamespace(op=op)), enc)
     return f
 
 
-def param_fields(p) -> dict:
+def param_fields(p, enc: Along | None = None) -> dict:
     if p is None:
         return {"p": "0"}
-    return {"p": "1", "sigma": opt(p.sigma), "mu": opt(p.mu), "grown": opt(p.grown)}
+    return {"p": "1", "sigma": opt(p.sigma, enc), "mu": opt(p.mu, enc), "grown": opt(p.grown, enc)}
 
 
 def query(fn: str, fields: dict) -> str:

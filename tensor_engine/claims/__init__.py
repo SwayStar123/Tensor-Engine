@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import rests
 from . import (act_lower, adam_limit, attention, calculus, coefficients, composition, elementwise, gaussian, limits,
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
@@ -351,6 +352,7 @@ def generated_files() -> dict[Path, str]:
             files[AXIOMS_DIR / f"{proof_stem(area, library)}.lean"] = axioms_lean(area, library)
         files.update(getattr(AREAS[area], "extra_generated_files", lambda: {})())
     files[GENERATED_DIR / "CoefficientReadoutBrackets.lean"] = coefficients.readout_bracket_instances_lean()
+    files[GENERATED_DIR / "Rests.lean"] = rests.lean()
     return files
 
 

@@ -125,6 +125,14 @@ def pctDecode (s : String) : Except String String := do
   | some t => pure t
   | none => throw s!"bad UTF-8 in '{s}'"
 
+/-- Python's `urllib.parse.quote(s, safe="")`: every byte but ASCII letters, digits and `_.-~` as `%XX`. -/
+def pctEncode (s : String) : String :=
+  let hex := "0123456789ABCDEF".toList
+  s.toUTF8.foldl (fun out b =>
+    let c := Char.ofNat b.toNat
+    if b < 128 && (c.isAlphanum || "_.-~".contains c) then out.push c
+    else out ++ "%" ++ String.ofList [hex.getD (b.toNat / 16) '0', hex.getD (b.toNat % 16) '0']) ""
+
 /-- `name>dim~mono;dim~mono` (`init_coherent`: an op's coherent dims, each percent-encoded, with its size). -/
 def parseCoherent (item : String) : Except String (String × List (String × Exp)) := do
   let [n, ds] := item.splitOn ">" | throw s!"bad init coherent '{item}'"

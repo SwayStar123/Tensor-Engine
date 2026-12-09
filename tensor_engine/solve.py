@@ -2658,7 +2658,8 @@ class RowLog:
     """The provenance of the LP rows `build` emits while a `row_log` is live, by build (the id of its rows): per row
     the op and phase ("forward" or a change channel) of the rule call running, else of the last top-level one, and its
     `RowSource`; per (id(op), phase) the records ``call(op, direction, xs, dxs, p, ctx)`` makes of the rule calls whose
-    terms the build's rows bound (each carrying its ``ctx``); and the build's exact-minimum pieces."""
+    terms the build's rows bound (each carrying ``feeds``, the id of its context's `_LPContext.feeds`); and the build's
+    exact-minimum pieces."""
 
     def __init__(self, call: Callable):
         self.call = call
@@ -2701,7 +2702,7 @@ class RowLog:
         rows = built.rows
         sources = [(op, phase, source) for op, phase, ctx, source in self.rows if ctx.rows is rows]
         calls = {key: kept for key, records in self.calls.items()
-                 if (kept := [record for record in records if record.ctx.feeds is rows])}
+                 if (kept := [record for record in records if record.feeds == id(rows)])}
         self.builds[id(rows)] = (rows, sources, calls, dict(built.pieces))
 
     def extended(self, rows: list, base: list) -> None:

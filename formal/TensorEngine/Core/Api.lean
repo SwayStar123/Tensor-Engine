@@ -5,7 +5,7 @@
    `<name> <num> <den>`; a name is UTF-8 with `%`, whitespace and control bytes written `%XX`. Ops: `le f g` answers
    `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
    scale. A request whose first line is `cert` is a derivation certificate (`Core/Cert.lean`): the reply is its
-   report. -/
+   report; `cert-whatif` reports what it would be with the decided reads accepted (a what-if, never a verdict). -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.Scale
 
@@ -100,6 +100,7 @@ def run : Parser String := do
 def call (request : String) : String :=
   let reply := match request.splitOn "\n" with
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
+    | "cert-whatif" :: certificate => Cert.answer ("\n".intercalate certificate) (whatIf := true)
     | _ => run.run' ((request.splitOn " ").filter (!·.isEmpty))
   match reply with
   | .ok answer => "ok " ++ answer

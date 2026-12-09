@@ -7,4 +7,5 @@ defaultTargets = ["TensorEngineCore"]
 [[lean_lib]]
 name = "TensorEngineCore"
 roots = ["TensorEngine.Core.Api"]
-globs = ["TensorEngine.Core.+", "TensorEngine.Rules.+"]  # what Api imports (`tools/build_core.py` `modules`)
+# every module Api may import: `tools/build_core.py` `modules` (Api's import closure) must stay inside these
+globs = ["TensorEngine.Core.+", "TensorEngine.Rules.+", "TensorEngine.Generated.Rests"]
