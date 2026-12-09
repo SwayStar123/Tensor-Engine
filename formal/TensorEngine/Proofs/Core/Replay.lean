@@ -244,7 +244,7 @@ theorem Commutes.ite {f : α → β} {c : Prop} {_ : Decidable c} {a b : RuleM �
   · exact ha
   · exact hb
 
-@[simp] theorem throw_bind (e : String) (k : α → RuleM β) :
+@[simp] private theorem throw_bind (e : String) (k : α → RuleM β) :
     (MonadExcept.throw e >>= k : RuleM β) = MonadExcept.throw e := rfl
 
 theorem Lifted.pure (a : α) : Lifted (Pure.pure a : RuleM α) := ⟨.ok a, fun _ => rfl⟩

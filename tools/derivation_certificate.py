@@ -21,13 +21,16 @@ from tensor_engine.objectives import CROSS_ENTROPY
 # blocker classes: (name, pattern of a first-rejection reason)
 CLASSES = [
     ("decided read", r"decided by the engine: no core fact checker"),
+    ("attained update", r"update as attained"),
+    ("attained inputs", r"at their attained parts"),
     ("decided premise", r"decided by the engine \("),
     ("premise not stated", r"not stated"),
     ("frozen read", r"frozen_reads"),
     ("pinned variable", r"reads pinned variable"),
     ("union piece", r"union piece"),
     ("desideratum not rebuilt", r"desideratum"),
-    ("unbound unknown", r"not read at its forward variable|not its change variable|not its variable|reads another"),
+    ("unbound unknown", r"not read at its forward variable|not its change variable|the parameter's|reads another|"
+                        r"parameter scales"),
     ("symbolic branch", r"compares an unknown"),
     ("replay mismatch", r"no replayed term"),
     ("x* infeasible", r"x\* violates"),

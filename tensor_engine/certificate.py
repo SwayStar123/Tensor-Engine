@@ -3,8 +3,10 @@ the derivation's graph IR with what justifies every LP row, for the verified cor
 (`formal/TensorEngine/Core/Cert.lean`) to report each solved exponent certified or uncertified with its first rejected
 row.
 
-The graph lines (`op`: each op's fields, inputs, output, stream and factor; `var`: each LP variable's kind and owner)
-are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines. Every rule call
+The bound lines (`op`: each op's fields, inputs, output, stream and factor; `var`: each LP variable's kind and owner;
+the axis, the assumptions, the stated and decided premises) are the trusted boundary: the core reports their SHA-256
+and `check` refuses a report of other lines, a step of a variable the solve did not solve, and a certified value other
+than the engine's. Every rule call
 `solve.row_log` logs while the LP is built is written as the engine made it (its context snapshot at call time); the
 core takes the op fields, factor and unknowns from the graph lines, not from the call. Rows are attributed as the log
 records them (`solve.RowSource`); a row the certificate cannot justify is written with the reason. The certificate
@@ -107,10 +109,12 @@ def digest(lines: list[str]) -> str:
 
 @dataclass(frozen=True)
 class Emitted:
-    """One solve's certificate text, its variables (by index) and the digest of its graph lines."""
+    """One solve's certificate text, its variables (by index), the digest of its bound lines (the graph IR, the axis,
+    the assumptions, the stated and decided premises) and the engine's value of each exponent the solve solved."""
     text: str
     variables: list
     graph: str
+    solution: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -178,17 +182,18 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
         lines = graph_lines(graph, lex.variables, enc, derivation.assumptions)
-        bound = digest(lines)
         lines += [f"axis {axis}", f"assume {_assume(derivation.assumptions, enc)}"]
+        premises = [f"stated {_token(s.name)}" for s in stated]
+        premises += [f"decided {_token(d.name)} {_token(_deciders(d.reason))}" for d in decided]
+        bound = digest(lines + premises)
         lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
         lines += [f"pin {i}" for i in cert.pins]
         lines.append("point " + " ".join(str(q) for q in cert.point))
         lines += [f"step {t} {_form(y)}" for t, y in cert.steps]
         lines += [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
         lines += [f"why {w}" for w in _whys(lex, cert, build, calls)]
-        lines += [f"stated {_token(s.name)}" for s in stated]
-        lines += [f"decided {_token(d.name)} {_token(_deciders(d.reason))}" for d in decided]
-        out.append(Emitted("\n".join(lines), list(lex.variables), bound))
+        solution = {lex.variables.index(v): lex.solution[v] for v in lex.order}
+        out.append(Emitted("\n".join(lines + premises), list(lex.variables), bound, solution))
     return derivation, out
 
 
@@ -196,17 +201,18 @@ def _names(text: str) -> tuple[str, ...]:
     return () if text == "-" else tuple(unquote(n) for n in text.split(","))
 
 
-def check(emitted: Emitted) -> Report:
-    """The core's report of ``emitted`` (every exponent `UNAVAILABLE` without the core)."""
+def check(emitted: Emitted, what_if: bool = False) -> Report:
+    """The core's report of ``emitted`` (every exponent `UNAVAILABLE` without the core); ``what_if``: with the reads
+    the engine decided accepted (`cert-whatif`, not a verdict)."""
     if not core.available():
         return Report(None, "", (), {emitted.variables[t]: UNAVAILABLE for t in _targets(emitted.text)})
-    status, _, answer = core.request("cert\n" + emitted.text).partition(" ")
+    status, _, answer = core.request(("cert-whatif" if what_if else "cert") + "\n" + emitted.text).partition(" ")
     if status != "ok":
         raise core.CoreError(f"cert: {answer}")
     head, *lines = answer.split("\n")
-    _, justified, total, _, bound = head.split()
+    _, justified, total, _, bound = head.removeprefix("what-if (decided reads accepted) ").split()
     if bound != emitted.graph:
-        raise core.CoreError(f"cert: the core read graph lines of digest {bound}, not the traced graph's")
+        raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     assume, *lines = lines
     stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
     verdicts, reads = {}, {}
@@ -214,9 +220,14 @@ def check(emitted: Emitted) -> Report:
         if line.startswith("stated "):
             continue
         _, target, verdict = line.split(" ", 2)
+        if int(target) not in emitted.solution or emitted.variables[int(target)] in verdicts:
+            raise core.CoreError(f"cert: a step of variable {target}, not one exponent the solve solved")
         variable = emitted.variables[int(target)]
         if verdict.startswith("certified "):
-            _, claims, premises = verdict.split(" ")
+            _, value, claims, premises = verdict.split(" ")
+            if Fraction(value) != emitted.solution[int(target)]:
+                raise core.CoreError(f"cert: {variable} certified at {value}, the engine's is "
+                                     f"{emitted.solution[int(target)]}")
             verdict, reads[variable] = "certified", (_names(claims), _names(premises))
         verdicts[variable] = verdict
     return Report((int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, reads)

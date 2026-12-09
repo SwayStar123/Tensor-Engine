@@ -1,7 +1,8 @@
 """Plants of the derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`):
 the binding on stand-ins for the core's replies, and each hole the Phase 2b reviews found, planted in `mlp`'s
-certificate under Adam and checked by the built core (its clean case: the certificate as emitted, `mu[b_h1]`
-certified). The rule-call serializer the certificate writes calls with (`rulecheck_fields`) too."""
+certificate under Adam and checked by the built core in a what-if (decided reads accepted: the strict check
+certifies none of mlp's exponents; its clean case: the certificate as emitted, `mu[b_h1]` certified), the decided
+reads in the strict check. The rule-call serializer the certificate writes calls with (`rulecheck_fields`) too."""
 from __future__ import annotations
 
 import re
@@ -15,13 +16,14 @@ from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.model_zoo import models as M
 from tests.plants import Plant
 
-CLEAN = "mu[b_h1]"      # certified in the emitted certificate
+CLEAN = "mu[b_h1]"      # certified in the emitted certificate's what-if
 
 
 def _stand_in(reply: str):
-    """`check` of a one-step certificate of graph `g` against a stand-in core answering ``reply``."""
+    """`check` of a one-step certificate of graph `g` (the engine's exponent 0) against a stand-in core answering
+    ``reply``."""
     with mock.patch.object(core, "available", lambda: True), mock.patch.object(core, "request", lambda text: reply):
-        return certificate.check(certificate.Emitted("step 0 0:1", ["x"], "g"))
+        return certificate.check(certificate.Emitted("step 0 0:1", ["x"], "g", {0: Fraction(0)}))
 
 
 @cache
@@ -33,9 +35,14 @@ def _lines() -> list[str]:
     return _emitted().text.split("\n")
 
 
-def _checked(lines: list[str]):
+BOUND = ("op ", "var ", "axis ", "assume ", "stated ", "decided ")
+
+
+def _checked(lines: list[str], what_if: bool = True, rebound: bool = False):
+    """``lines`` checked; ``rebound``: as a derivation whose bound lines they are (their digest recomputed)."""
     e = _emitted()
-    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, e.graph))
+    graph = certificate.digest([line for line in lines if line.startswith(BOUND)]) if rebound else e.graph
+    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, graph, e.solution), what_if)
 
 
 def _index(name: str) -> int:
@@ -111,6 +118,10 @@ def _desideratum():
     return _checked(_appended(_lines(), f"row {_point()[t]} {t}:1", "why desideratum non_lazy", t, "{new}:1"))
 
 
+def _v(name: str) -> int:
+    return _index(name)
+
+
 def _bound():
     """Hole 5: a recipe bound on a parameter scale."""
     t = _uncapped()
@@ -167,7 +178,7 @@ GATE = "attained gate change"      # the premise `sigma[W_out]`'s first rejected
 def _gate(decided: bool):
     """The certificate with `GATE` stated, and also listed decided when ``decided``."""
     token = quote(GATE, safe="")
-    return _checked(_lines() + [f"stated {token}"] + [f"decided {token} planted"] * decided)
+    return _checked(_lines() + [f"stated {token}"] + [f"decided {token} planted"] * decided, rebound=True)
 
 
 def _graph_edited():
@@ -176,23 +187,59 @@ def _graph_edited():
                      for line in lines])
 
 
-def _assume(old: str, new: str):
-    return _checked([line.replace(old, new) if line.startswith("assume ") else line for line in _lines()])
+def _assume(old: str, new: str, what_if: bool = True, rebound: bool = True):
+    lines = [line.replace(old, new) if line.startswith("assume ") else line for line in _lines()]
+    return _checked(lines, what_if, rebound)
+
+
+def _added(call: str, row: str, why: str):
+    """The certificate with ``call`` and ``row`` justified by ``why`` added (``{call}``: the new call's index)."""
+    lines = _lines()
+    new = len(_of(lines, "call "))
+    last_call = max(i for i, line in enumerate(lines) if line.startswith("call "))
+    lines = lines[:last_call + 1] + [call] + lines[last_call + 1:]
+    return _checked(_appended(lines, row, why.format(call=new), -1, ""))
+
+
+def _call_of(op: int, channel: str, dxs: str) -> str:
+    return next(line for line in _of(_lines(), f"call {op} delta ") if f"channel={channel} " in line
+                and line.endswith(f"dxs={dxs}"))
+
+
+def _rows_added(clean):
+    """A reading: one row more than ``clean``'s report, no more justified."""
+    return lambda report: report.rows == (clean().rows[0], clean().rows[1] + 1)
+
+
+def _union_relabelled():
+    """Each union piece's row labelled a non-laziness desideratum."""
+    return _checked([re.sub("^why none .*union%20piece.*", "why desideratum non_lazy", line) for line in _lines()])
 
 
 PLANTS = {
     "tensor_engine.certificate:check": (
         Plant(lambda: _stand_in("error bad certificate line [row]"),
-              lambda: _stand_in("ok rows 1 1 graph g\nassume -\n0 0 certified - -"), raises=core.CoreError,
+              lambda: _stand_in("ok rows 1 1 graph g\nassume -\n0 0 certified 0 - -"), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
-        Plant(lambda: _stand_in("ok rows 1 1 graph h\nassume -\n0 0 certified - -"),
-              lambda: _stand_in("ok rows 1 1 graph g\nassume -\n0 0 certified - -"), raises=core.CoreError,
+        Plant(lambda: _stand_in("ok rows 1 1 graph h\nassume -\n0 0 certified 0 - -"),
+              lambda: _stand_in("ok rows 1 1 graph g\nassume -\n0 0 certified 0 - -"), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
+        # break-it: a certified value is the engine's, a verdict one per solved exponent
+        Plant(lambda: _stand_in("ok rows 1 1 graph g\nassume -\n0 0 certified 1 - -"),
+              lambda: _stand_in("ok rows 1 1 graph g\nassume -\n0 0 certified 0 - -"), raises=core.CoreError,
+              silent=lambda r: r.verdicts == {"x": "certified"}),
+        Plant(lambda: _checked(_lines() + [f"step {_v('Ashared[b_h1]')} -"]), _clean, raises=core.CoreError,
+              silent=_certified(CLEAN), core=True),
+        Plant(lambda: _checked(_lines() + _of(_lines(), "step ")[:1]), _clean, raises=core.CoreError,
+              silent=_certified(CLEAN), core=True),
         # hole 1: pins are refused, never trusted
         Plant(_pinned, _clean, fired=lambda r: "certified" not in r.verdicts.values(), silent=_certified(CLEAN),
               core=True),
         # hole 2: a desideratum row is rebuilt, not named
-        Plant(_desideratum, _clean, fired=_uncertified(_uncapped_name, "no op's forward and own-change terms"),
+        Plant(_desideratum, _clean, fired=_uncertified(_uncapped_name, "single own-change term"),
+              silent=_certified(CLEAN), core=True),
+        # break-it: a union piece is not a desideratum (one own-change term, from the op's complete calls)
+        Plant(_union_relabelled, _clean, fired=_uncertified("mu[b_in]", "single own-change term"),
               silent=_certified(CLEAN), core=True),
         # hole 3: no premise justification
         Plant(lambda: _checked([re.sub("^why .*", "why premise what-if", line, count=1) for line in _lines()]),
@@ -212,13 +259,38 @@ PLANTS = {
               silent=_certified(CLEAN), core=True),
         # hole 7: the core digests the graph lines it read
         Plant(_graph_edited, _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
+        # break-it: the axis, assumptions and premises are bound too; the assumptions set no call or op field
+        Plant(lambda: _assume("ic=-", "ic=_", rebound=False), _clean, raises=core.CoreError, silent=_certified(CLEAN),
+              core=True),
+        Plant(lambda: _checked(_lines() + [f"stated {quote(GATE, safe='')}"]), _clean, raises=core.CoreError,
+              silent=_certified(CLEAN), core=True),
+        Plant(lambda: _assume("rme=1", "rme=1 channel=noise"), _clean, raises=core.CoreError,
+              silent=_certified(CLEAN), core=True),
+        # break-it: a call's parameter scales and input changes are its op's, in its channel
+        Plant(lambda: _added(_call_of(4, "local", "_").replace("mu=_", f"mu=${_v('mu[b_h1]')}:1"),
+                             f"row 0 {_v('Dlocal[b_h1]')}:-1,{_v('mu[b_h1]')}:1",
+                             f"why rule {_v('Dlocal[b_h1]')} {{call}}"),
+              _clean, fired=_rows_added(_clean), silent=_certified(CLEAN), core=True),
+        Plant(lambda: _added(_call_of(4, "shared", f"${_v('Dshared[W_h1]')}:1").replace(
+                                 f"dxs=${_v('Dshared[W_h1]')}:1", f"dxs=${_v('Dlocal[W_h1]')}:1"),
+                             f"row 0 {_v('Dlocal[W_h1]')}:1,{_v('Dshared[b_h1]')}:-1",
+                             f"why rule {_v('Dshared[b_h1]')} {{call}}"),
+              _clean, fired=_rows_added(_clean), silent=_certified(CLEAN), core=True),
+        Plant(lambda: _added(_call_of(4, "shared", f"${_v('Ashared[W_h1]')}:1"),
+                             f"row 0 {_v('Ashared[W_h1]')}:1,{_v('Dshared[b_h1]')}:-1",
+                             f"why rule {_v('Dshared[b_h1]')} {{call}}"),
+              _clean, fired=_rows_added(_clean), silent=_certified(CLEAN), core=True),
         # hole 8: unknowns only where the guard reads them as unknown
         Plant(lambda: _assume("rme=1", "rme=$0:1"), _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
         Plant(lambda: _calls(r"channel=", "exact=$0:1 channel="), _clean,
               fired=_uncertified(CLEAN, "an unknown in exact"), silent=_certified(CLEAN), core=True),
         # hole 9: a decided read names its decider; a premise stated and decided is rejected where read
-        Plant(_clean, lambda: _assume("ic=-", "ic=_"), fired=_uncertified("sigma[W_in]", "init coherence"),
+        Plant(lambda: _checked(_lines(), what_if=False), lambda: _assume("ic=-", "ic=_", what_if=False),
+              fired=_uncertified("sigma[W_in]", "init coherence"),
               silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
+        Plant(lambda: _checked(_lines(), what_if=False), _clean,
+              fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
+              core=True),
         Plant(lambda: _gate(True), lambda: _gate(False),
               fired=_uncertified("sigma[W_out]", f"{GATE}, decided by the engine"),
               silent=lambda r: GATE not in _verdict(r, "sigma[W_out]"), core=True),

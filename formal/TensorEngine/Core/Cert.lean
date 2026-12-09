@@ -4,19 +4,22 @@
    A certificate is one lexicographic LP solve of a derivation (`Core/Lp.lean`'s `Certificate`) over the derivation's
    graph IR (`op` lines: each op's fields, inputs, output, stream and factor; `var` lines: each LP variable's kind and
    owner), the rule calls its rows came from, one justification per row, and the premises the derivation states and
-   decides. The core reports the SHA-256 of the graph lines it read: the trusted boundary is that those lines are the
-   traced model's IR.
+   decides. The core reports the SHA-256 of the bound lines it read (`op`, `var`, `axis`, `assume`, `stated`,
+   `decided`): the trusted boundary is that those are the traced model's IR and the derivation's assumptions, stated
+   premises and decided list.
 
    A call names its op: its op fields are the graph's, its factor is the graph's (a free one is the op output's
    `alpha` variable), and every unknown it reads is a variable of the right tensor (`xs` the inputs' forward
-   variables, `dxs` their changes, the parameter's scales its own); a call may set only its context's fields, and
+   variables, `dxs` their changes in the call's channel, the parameter's scales its own, the own update only in a
+   forward or shared call); a call may set only its context's fields, and
    `$` keys only where the linearity guard treats them as unknowns. A replay (`Rules/Model.lean` on the branches the
    call takes, `Linear.specialize`, under the guard of `Core/Linear.lean`) is refused where it reads a vocabulary item
    the engine's Python decided (`Linear.decided`) or a claim resting on a premise not stated (`Generated.rests`).
 
    A row is justified when its justification checks: a term of a named call in the bounded variable's channels, the
    variable being of that call's op output (or its stream); a `require_le` of a named call; a recipe bound `x ≤ 0` on
-   a capped kind; a non-laziness desideratum rebuilt from the op's replayed forward and own-change terms. Unjustified
+   a capped kind; a non-laziness desideratum rebuilt from the op's replayed forward term and its single own-change term
+   (read from its complete shared and local calls). Attained-change (`A`) rows are not rebuilt. Unjustified
    rows are masked to `0 ≤ 0`. Coefficient `k` (step `k`'s target) is certified when `x*` satisfies every row (masked
    ones included) and `check` accepts the masked LP restricted to step `k` and the steps it reads, without pins (a
    step reading a pinned variable is refused: no chained certificate). `Proofs/Core/Cert.lean`: `x*` is then
@@ -56,7 +59,7 @@ structure Call where
   fields : Protocol.Fields
 
 structure Cert where
-  graph : List String                     -- the `op` and `var` lines, in order (the digest's input)
+  graph : List String                     -- the bound lines, in order (the digest's input)
   ops : List GOp
   vars : List (String × String)           -- each variable's (kind, owner), by index
   axis : String
@@ -101,11 +104,18 @@ def isVar (c : Cert) (i : Nat) (kind : String → Bool) (owner : String) : Bool 
   | some (k, o) => kind k && o == owner
   | Option.none => false
 
-def isChange (k : String) : Bool := k.startsWith "D" || k.startsWith "A"
+/-- A change variable of `channel`: `D<channel>` or `A<channel>`, a stream's `Sprop` (init map) or `S` (grown map). -/
+def changeIn (channel k : String) : Bool :=
+  k == "D" ++ channel || k == "A" ++ channel || (channel == "prop" && k == "Sprop") ||
+    (channel == "prop_grown" && k == "S")
+
+/-- The variable of `kind` owned by `owner`, as a call writes it (`$i:1`; `_`: none). -/
+def slot (c : Cert) (kind owner : String) : Option String :=
+  ((List.range c.vars.length).find? (isVar c · (· == kind) owner)).map (s!"${·}:1")
 
 /-- Why the call's unknowns are not the graph's (`none`: each is a variable of the tensor or parameter it stands
     for). -/
-def unboundKey (c : Cert) (g : GOp) (f : Protocol.Fields) : Except String (Option String) := do
+def unboundKey (c : Cert) (g : GOp) (fn : String) (f : Protocol.Fields) : Except String (Option String) := do
   let xs ← Protocol.list f "xs"
   if xs.length != g.ins.length then return some s!"{xs.length} inputs for an op of {g.ins.length}"
   for (x, t) in xs.zip g.ins do
@@ -113,15 +123,24 @@ def unboundKey (c : Cert) (g : GOp) (f : Protocol.Fields) : Except String (Optio
       | some i => isVar c i (· == "F") t
       | Option.none => x.isEmpty && !produced c t
     if !ok then return some s!"input {t} is not read at its forward variable"
+  let channel := Protocol.str f "channel" "shared"
   for (d, t) in (← Protocol.optList f "dxs").zip g.ins do
     if let some e := d then
-      if !(single e).any (isVar c · isChange t) then return some s!"the change of {t} is not its change variable"
+      if !(single e).any (isVar c · (changeIn channel) t) then
+        return some s!"the change of {t} is not its change variable in channel {channel}"
   let pname := Protocol.str f "pname" "_"
-  let kinds : List (String × (String → Bool)) :=
-    [("sigma", (· == "sigma")), ("mu", (· == "mu")), ("grown", fun k => k == "mu" || k == "grown")]
-  for (key, kind) in kinds do
-    if let some e ← Protocol.opt f key then
-      if !(single e).any (isVar c · kind pname) then return some s!"the parameter's {key} is not its variable"
+  let keys := ["sigma", "mu", "grown"]
+  if pname == "_" then
+    if Protocol.str f "p" "0" != "0" || f.any (keys.contains ·.1) then
+      return some "parameter scales on an op without one"
+  else
+    let own := fn == "forward" || channel == "shared"
+    let expected := [("p", some "1"), ("sigma", slot c "sigma" pname),
+      ("mu", if own then slot c "mu" pname else Option.none),
+      ("grown", (slot c "grown" pname).orElse fun _ => slot c "mu" pname)]
+    for (key, want) in expected do
+      if Protocol.str f key "absent" != want.getD "_" then
+        return some s!"the parameter's {key} is not {want.getD "_"} (its variable in a {fn} call in channel {channel})"
   for (d, t) in (← Protocol.context f).deviations.zip g.ins do
     if let some (some e) := d then
       if !(unknowns e).all (isVar c · (fun _ => true) t) then return some s!"the deviation of {t} reads another tensor"
@@ -156,7 +175,7 @@ abbrev Replay := Except String (Nat × String × List Exp × Effects × List Str
 
 def replay (c : Cert) (k : Nat) (call : Call) : Replay := do
   let (g, f, aaEntry) ← fieldsOf c k call
-  if let some why ← unboundKey c g f then throw why
+  if let some why ← unboundKey c g call.fn f then throw why
   let op ← Protocol.opInfo f
   let ctx ← Protocol.context f
   let xs ← Protocol.list f "xs"
@@ -237,14 +256,66 @@ def inChannels (channels : List String) : String × List Exp × Effects → List
   | (own, ts, eff) =>
     (if channels.contains own then ts else []) ++ (eff.emits.filter (channels.contains ·.1)).map (·.2)
 
+/-- Call `k`'s input changes, each `none` or a variable index. -/
+def changeVars (c : Cert) (k : Nat) : List (Option Nat) :=
+  match c.calls[k]? with
+  | some call => match Protocol.optList call.fields "dxs" with
+    | .ok ds => ds.map (·.bind single)
+    | .error _ => []
+  | Option.none => []
+
+/-- Call `k` reads an attained change (`A<c>`): its terms are `solve._attained_change`'s, not a change bound's. -/
+def readsAttained (c : Cert) (k : Nat) : Bool :=
+  (changeVars c k).any fun d => d.any fun i => (c.vars[i]?).any (·.1.startsWith "A")
+
+/-- The variable of `kind` that `t` owns. -/
+def varOf (c : Cert) (kind t : String) : Option Nat := (List.range c.vars.length).find? (isVar c · (· == kind) t)
+
+/-- Call `k` reads each input's change as `solve._attained_change` does: at its attained part (`A<channel>`) where it
+    has one, else at its change bound (`D<channel>`, `_` where none). -/
+def attainedInputs (c : Cert) (channel : String) (k : Nat) : Bool :=
+  match c.calls[k]? with
+  | some call => match c.ops[call.op]? with
+    | some g => Protocol.str call.fields "channel" "shared" == channel && (changeVars c k).length == g.ins.length &&
+      ((changeVars c k).zip g.ins).all fun (d, t) =>
+        d == (varOf c ("A" ++ channel) t).orElse fun _ => varOf c ("D" ++ channel) t
+    | Option.none => false
+  | Option.none => false
+
+/-- Call `k` runs its parameter's update live (`mu` set): in an attained-change row, that the update is attained,
+    which `solve.unattained_gradients` decides. -/
+def liveUpdate (c : Cert) (k : Nat) : Bool :=
+  (c.calls[k]?).any fun call => Protocol.str call.fields "mu" "_" != "_"
+
+/-- Call `k` is op `op`'s complete delta call in `channel`: each input's change at its variable in the channel (`_`
+    only for an input with none), no `exact` point. -/
+def complete (c : Cert) (op : Nat) (channel : String) (k : Nat) : Bool :=
+  match c.calls[k]?, c.ops[op]? with
+  | some call, some g =>
+    call.op == op && call.fn == "delta" && Protocol.str call.fields "channel" "shared" == channel &&
+      (call.fields.lookup "exact").isNone && (changeVars c k).length == g.ins.length &&
+      ((changeVars c k).zip g.ins).all fun (d, t) =>
+        d == varOf c ("D" ++ channel) t
+  | _, _ => false
+
 /-- Row `r` against its justification: the claims it read, else why it is rejected. -/
 def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except String (List String)
   | .rule var calls => do
     let some (kind, _) := c.vars[var]? | throw s!"no variable {var}"
     if !capped kind then throw s!"variable {var} ({kind}) bounds no channel's terms"
-    matching calls fun (op, own, ts, eff, _) =>
+    let terms := fun ((op, own, ts, eff, _) : Nat × String × List Exp × Effects × List String) =>
       if (c.ops[op]?).any (ownedBy c · var) then (inChannels (channelsOf kind) (own, ts, eff)).map
         (termRow c.axis · [(var, -1)]) else []
+    if !kind.startsWith "A" then return ← matching (calls.filter (!readsAttained c ·)) terms
+    -- an attained change: the delta rule re-run on the inputs' attained parts, the update live only if attained
+    let attained := calls.filter (attainedInputs c (kind.drop 1).toString)
+    if attained.isEmpty then
+      let unread := "none of its calls reads its inputs at their attained parts (solve._attained_change)"
+      return ← (matching calls terms).bind fun _ => .error unread
+    let strict := matching (attained.filter fun k => c.whatIf || !liveUpdate c k) terms
+    let decided : Except String (List String) := .error
+      "reads its update as attained, decided by the engine (solve.unattained_gradients): no core fact checker"
+    strict.tryCatch fun e => if (matching attained terms).toOption.isSome then decided else .error e
   | .require calls => matching calls fun (_, _, _, eff, _) =>
     eff.requires.map fun (e, b) => termRow c.axis (e.sub b) []
   | .bound var => do
@@ -253,14 +324,26 @@ def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except Strin
     if sameRow r ⟨[(var, 1)], 0⟩ then pure [] else throw "not a bound `x ≤ 0`"
   | .desideratum family => do
     if family != "non_lazy" then throw s!"a {family} desideratum: not rebuilt by the checker"
-    let ok := replays.filterMap fun (out : Replay) => out.toOption
-    -- `1 + f - budget - o ≤ 0` for a forward term `f` and an own-change term `o` of one op, budget 1 (no stream)
-    let found := ok.findSome? fun (op, own, fs, _, fc) => if own != "forward" then Option.none else
-      if (c.ops[op]?).any (!·.stream.isEmpty) then Option.none else
-      ok.findSome? fun (op', own', ts, eff, oc) =>
-        if op' == op && own' != "forward" && fs.any fun f => (inChannels ["shared", "local"] (own', ts, eff)).any
-          fun o => (termRow c.axis (f.sub o) []).any (sameRow r) then some (fc ++ oc) else Option.none
-    let some claims := found | throw "no op's forward and own-change terms (outside a stream) make the row"
+    -- `1 + f - budget - o ≤ 0` (budget 1 outside a stream) for a forward term `f` of an op whose own change has one
+    -- term `o`: the shared and local terms of its complete calls (`complete`), in each channel it changes in
+    let indexed := (List.range replays.length).zip replays
+    let found := indexed.findSome? fun (_, out) => match out with
+      | .ok (op, "forward", fs, _, fc) =>
+        let g := c.ops[op]?
+        if g.any (!·.stream.isEmpty) then Option.none else
+        let out := (g.map (·.out)).getD ""
+        let channels := ["shared", "local"].filter fun ch => (slot c ("D" ++ ch) out).isSome
+        let full := channels.map fun ch => indexed.filter fun (k, _) => complete c op ch k
+        if full.any (·.isEmpty) then Option.none else
+        let own := (full.flatten.filterMap fun (_, r) => r.toOption).flatMap fun (_, ch, ts, eff, oc) =>
+          (inChannels ["shared", "local"] (ch, ts, eff)).map (·, oc)
+        match (own.map (·.1)).eraseDups, own with
+        | [o], (_, oc) :: _ =>
+          if fs.any fun f => (termRow c.axis (f.sub o) []).any (sameRow r) then some (fc ++ oc) else Option.none
+        | _, _ => Option.none
+      | _ => Option.none
+    let some claims := found |
+      throw "no op's forward term and single own-change term (complete calls, outside a stream) make the row"
     if let some e := unstated c claims then throw e
     pure claims
   | .none reason => throw reason
@@ -358,7 +441,7 @@ def encode (names : List String) : String :=
 
 /-- `rows <justified> <total> graph <sha256 of the graph lines>`, the assumptions (`assume <fields>`), the stated
     premises (`stated <name>`), then one line
-    per coefficient: `<step> <target> certified <claims> <premises>`, or `uncertified: ` and the `verdict`. -/
+    per coefficient: `<step> <target> certified <x*> <claims> <premises>`, or `uncertified: ` and the `verdict`. -/
 def report (c : Cert) : List String :=
   let rs := replays c
   let errs := (c.lp.rows.zip c.whys).map fun (r, w) => rowError c rs r w
@@ -371,7 +454,7 @@ def report (c : Cert) : List String :=
     let target := (c.lp.steps[k]?.map (·.target)).getD 0
     match verdict c errs k with
     | Option.none => let (claims, premises) := readsOf c rs k
-      s!"{k} {target} certified {encode claims} {encode premises}"
+      s!"{k} {target} certified {c.lp.point.getD target 0} {encode claims} {encode premises}"
     | some why => s!"{k} {target} uncertified: {why}"
 
 /-! ### Parsing (`tensor_engine/certificate.py` writes it) -/
@@ -424,7 +507,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["var", i, k, o] => do
     if (← nat i) != c.vars.length then throw s!"variable {i} out of order"
     pure { c with graph := c.graph ++ [l], vars := c.vars ++ [(k, ← Protocol.pctDecode o)] }
-  | ["axis", a] => pure { c with axis := a }
+  | ["axis", a] => pure { c with graph := c.graph ++ [l], axis := a }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
   | ["pin", i] => pure { c with lp.pins := c.lp.pins ++ [← nat i] }
   | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
@@ -434,10 +517,13 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | "assume" :: fs => do
     let f := Protocol.parseFields fs
     if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the assumption {key}"
-    pure { c with assume := f }
-  | ["stated", n] => pure { c with stated := c.stated ++ [← Protocol.pctDecode n] }
+    if let some (key, _) := f.find? ((callKeys ++ ["factor"]).contains ·.1) then
+      throw s!"the assumptions set {key}, a field of a call or op"
+    pure { c with graph := c.graph ++ [l], assume := f }
+  | ["stated", n] => pure { c with graph := c.graph ++ [l], stated := c.stated ++ [← Protocol.pctDecode n] }
   | ["decided", n, how] =>
-    pure { c with decided := c.decided ++ [(← Protocol.pctDecode n, ← Protocol.pctDecode how)] }
+    let premise := (← Protocol.pctDecode n, ← Protocol.pctDecode how)
+    pure { c with graph := c.graph ++ [l], decided := c.decided ++ [premise] }
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 def parse (text : String) : Except String Cert := do
@@ -445,6 +531,8 @@ def parse (text : String) : Except String Cert := do
                         calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
+  let targets := c.lp.steps.map (·.target)
+  if targets.eraseDups.length != targets.length then throw "two steps of one target"
   pure { c with lp.baseRowCount := c.lp.rows.length }
 
 /-- The reply to a `cert` request (`whatIf`: a `cert-whatif` one): its `report`'s lines. -/

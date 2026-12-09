@@ -1,6 +1,7 @@
 """Derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`): a clean
-certificate certifies exponents equal to the derivation's, its report echoes the premises and names what each certified
-exponent read, emission changes no exponent, and a call is snapshot as it ran. The planted holes are in
+certificate's what-if (decided reads accepted: the strict check certifies none of mlp's exponents, each first rejection
+a decided read) certifies exponents equal to the derivation's, its report echoes the premises and names what each
+certified exponent read, emission changes no exponent, and a call is snapshot as it ran. The planted holes are in
 `tests/plants/certificate.py`."""
 from __future__ import annotations
 
@@ -28,18 +29,20 @@ def _emitted():
 @needs_core
 def test_clean_certifies_the_derivations_exponents():
     derivation, emitted = _emitted()
-    report = certificate.check(emitted)
+    report = certificate.check(emitted, what_if=True)
     certified = [v for v, verdict in report.verdicts.items() if verdict == "certified"]
     assert certified, report.verdicts
     point = [line for line in emitted.text.split("\n") if line.startswith("point ")][0].split()[1:]
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
+    strict = certificate.check(emitted)
+    assert all("decided by the engine" in strict.verdicts[v] for v in certified), strict.verdicts
 
 
 @needs_core
 def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
     derivation, emitted = _emitted()
-    report = certificate.check(emitted)
+    report = certificate.check(emitted, what_if=True)
     stated = {s.name for s in derivation.stated} | {s.name for ss in derivation.param_stated.values() for s in ss}
     assert set(report.stated) == stated
     assert report.assume.startswith("ua=") and " aas=" in report.assume
@@ -75,7 +78,7 @@ def test_a_call_is_snapshot_as_it_ran():
 
 
 def test_without_the_core_nothing_is_certified():
-    emitted = certificate.Emitted("axis width\nstep 0 0:1\nstep 1 -", ["x", "y"], "g")
+    emitted = certificate.Emitted("axis width\nstep 0 0:1\nstep 1 -", ["x", "y"], "g", {0: Fraction(0), 1: Fraction(0)})
     with mock.patch.object(core, "available", lambda: False):
         report = certificate.check(emitted)
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
