@@ -129,8 +129,9 @@ def raw_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tup
 
 def positive_count_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
     """Certify positivity and an attained count scale, rather than divide by an upper bound. Positive leaves, sums,
-    products and full forward slices preserve attainment; signed arithmetic, zero factors and other lengths/quotients
-    do not certify it. None keeps `USE_SUM_NONCANCELLATION` where the resulting position count is unresolved."""
+    products, forward slices from the start and convolutions padded to cover their window preserve attainment; signed
+    arithmetic, zero factors and other lengths/quotients do not certify it. None keeps `USE_SUM_NONCANCELLATION` where
+    the resulting position count is unresolved."""
     if analysis is None:
         return CountAnalysis(graph).positive(count)
     if isinstance(count, Dim):
@@ -151,9 +152,14 @@ def positive_count_scale(graph: Graph, count, analysis: CountAnalysis | None = N
             return None
         return (tuple(dict.fromkeys(term for scale in scales for term in scale)) if kind == "add"
                 else _count_product(scales))
-    if kind == "slice":
+    if kind == "conv":          # padding covering the dilated window: at least one output per positive source
+        source, kernel, stride, padding, dilation = args
+        if (all(_is_int(v) for v in (kernel, stride, padding, dilation)) and stride > 0
+                and 2 * padding >= dilation * (kernel - 1) and analysis.positive(source) is not None):
+            return analysis.raw(count)
+    if kind == "slice":         # from the start to the end or a positive literal stop: at least one position
         source, start, stop, step = args
-        if (start is None and stop is None
+        if (start in (None, 0) and (stop is None or _is_int(stop) and stop > 0)
                 and analysis.positive(source) is not None
                 and analysis.positive(ONE if step is None else step) is not None):
             return analysis.raw(count)

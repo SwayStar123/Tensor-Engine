@@ -24,7 +24,6 @@ from tensor_engine.graph import Dim
 from tensor_engine.index_maps import POSITION_WISE, position_map
 from tensor_engine.torch_model import Shape
 from tensor_engine.torch_ops import id_law, id_reads
-from tensor_engine.tp.kappa import _sizes
 from tensor_engine.tp.reference import limit_data
 from tensor_engine.validate import _inputs
 
@@ -400,7 +399,7 @@ def test_reached_rows_are_the_executed_map_on_the_token_range(build, ids, tokens
     drawn = _inputs(traced.graph, shape, 256, 5)[computed.name].argmax(-1)
     assert drawn.unique().tolist() == executed.unique().tolist()
     base = {d.name: d.base_size for d in traced.graph.dims.values()}
-    assert int(limit_data(traced.graph, base)[0].max()) < tokens == _sizes(traced.graph, base)[0]
+    assert int(limit_data(traced.graph, base)[0].max()) < tokens
 
 
 def _computed(traced):
@@ -545,13 +544,13 @@ class _Directs(nn.Module):
 
 @pytest.mark.parametrize(("a", "b", "even"), [(12, 4, True), (11, 4, False)], ids=["dividing", "uneven"])
 def test_probe_tokens_fold_evenly_to_every_input_or_are_refused(a, b, even):
-    """Direct tables of 12 and 4 rows read one draw over 12 ids, folded evenly; of 11 and 4 the fold is uneven, so the
-    TP and kappa probes refuse it."""
+    """Direct tables of 12 and 4 rows read one draw over 12 ids (`limit_data`'s tokens reach past the small table's 4),
+    folded evenly; of 11 and 4 the fold is uneven, so the TP probe refuses it."""
     traced = trace(lambda width: _Directs(width, a, b), lambda m: (torch.randint(0, b, (2, 5)),), (8, 16),
                    {"tokens": "BT"})
     base = {d.name: d.base_size for d in traced.graph.dims.values()}
     if even:
-        assert _sizes(traced.graph, base)[0] == a
+        assert b <= int(limit_data(traced.graph, base)[0].max()) < a
     else:
         with pytest.raises(ValueError, match="folds unevenly"):
             limit_data(traced.graph, base)

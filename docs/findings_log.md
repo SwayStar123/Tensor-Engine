@@ -3,6 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-05 — A read is certain over a closed count class from a derived length L0, possible at every length
+
+`index_maps.Reads` is sound by construction (reviews of 8edd71a and b1796a3). `may` holds what is read at some length.
+`must` and `some` hold only what exact arithmetic proves over a closed class of count expressions (affine in the free
+counts with nonnegative coefficients, floors by positive constants, literal slices: `_in_class`), at every length from
+L0 on, the quantifier the exponents carry. L0 is symbolic: one run at every large enough length records each
+comparison's exact threshold (`_at_least`) and L0 is the largest (`certified_from`), with no search cap. It is
+path-based, so it can exceed the least length the reads hold from. Outside the class (a remainder, a difference of
+counts) nothing is certain and a part may be read at any position. Readers pairing different positions with different
+features stay separate product blocks (`Reads.blocks`, pulled each on its own; the read's own fields are their
+projections), so no transfer pairs a position with a feature not read there.
+
+A causal softmax's first row is constant at every length and is the only row at length 1, so causal q and k are
+certainly read from two positions on and their eps keeps `seq^-1/2`. A pool certifies from T = block (its outputs are
+empty below). The derivation goldens match master's. A traced build below a threshold's count leaf (an input whose
+layout a position reduction rewrote reads as its recorded axis), or with no recorded size for it, states `build below
+certified reads` (`uncertified_builds`). Enumerating the transfers against concrete extents found two overclaims, both fixed: a lag kept
+an unnamed read it may drop, and a causal read freed missing positions with no certain one after them.
+## 2026-12-09 — A sound per-derive manifest cache does not pay in this suite
+
+#652 (closed) keyed each derive on its inputs and reused it when a manifest of everything it read (code, names, files,
+libraries, environment, platform) still matched. `tests/test_behaviour_dump.py`, `-n 4 --dist loadfile`, fresh disk
+cache per run: 891.4 s uncached, 1272.4 s cold, 475.9 s warm (92.4% of top-level derives hit). Its 212 derives are
+~630 of 3,564 worker-seconds; median derive 1.51 s, store 3.39 s, hit 0.91 s. Interpolated at the commit-history
+replay's 53% hit rate the suite nets −8.7%; with free stores (cold = uncached) −27%. A store's overhead is mostly the
+manifest's deep namespace walk; skipping stores cheaper than a hit removes 101 of its 364 s. Soundness lessons, each
+reproduced as a stale hit: a memo-skipped callee drops out of a warm process's manifest; code outside the engine
+reached by a built name, a memoised chain or a registry value escapes a name closure; reads made before the recording
+need a process ledger. Only a whole-file record of every loaded non-installed module closes the second.
+
 ## 2026-12-08 — A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M
 
 x (a fixed dim) -> B -> routed W, positions growing. Master read W's sign-step P_eff as its routed count M and stated

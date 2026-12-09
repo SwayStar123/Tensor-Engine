@@ -243,23 +243,23 @@ def _refused_configs(root, case):
         _calibrate(root)
         config = sweep.generate("small", "W", "grid", root / "runs")[0]
         return sweep.stamped({**config, "micro_seqs": 2 * config["micro_seqs"]}, root), "calibration/micro.json's for its shape"
-    _stage2_fixture(root)    # P's seed counts and the targets, approved; no exploratory transfer qualified
+    _stage2_fixture(root)    # P's seed counts and the targets, approved
     _calibrate(root)
     counts = sweep.seed_counts("small", root / "runs")
     (root / "ACCEPT_SEEDS").write_text("".join(f"{arch} {count}\n" for arch, count in counts.items()))
-    config = sweep.base_config("small", "XT", "deepseek", "engine", *sweep._shape("XT", "deepseek", "small")[0], -8.0,
-                               sweep.confirmation_seeds(1)[0])
+    config = sweep.base_config("small", "T", "deepseek", "engine", *sweep._shape("T", "deepseek", "small")[0], -3.0,
+                               sweep.confirmation_seeds(1)[0])    # an lr no target phase registers
     config = sweep.stamped(config, root)    # named and stamped as generated
     calibration = json.loads((root / "calibration" / "micro.json").read_text())
     calibration["shapes"][sweep.shape_key(config)] = config["micro_seqs"]
     (root / "calibration" / "micro.json").write_text(json.dumps(calibration))
-    return config, "is no registered XT run"
+    return config, "is no registered T run"
 
 
-@pytest.mark.parametrize("case", ["pending", "uncalibrated", "direct XT"])
+@pytest.mark.parametrize("case", ["pending", "uncalibrated", "direct T"])
 def test_run_sbatch_refuses_an_unauthorized_run_before_any_side_effect(cluster_with_venv, tmp_path, monkeypatch, case):
     """The shipped run.sbatch and env.sh: `gates --authorize` refuses a config while a gate input is pending, at an
-    uncalibrated micro-batch, or as an XT run no transfer qualified, before the run directory, the caches or srun
+    uncalibrated micro-batch, or as a T run no phase registers, before the run directory, the caches or srun
     (the stub srun would leave a marker)."""
     root = tmp_path / "root"
     monkeypatch.setenv("RELEASE_ROOT", str(root))

@@ -2301,8 +2301,9 @@ def _partial_coherence_queries() -> dict:
 
 
 def _coherent_param_queries() -> dict:
-    """Each broadcast parameter use's gradient read coherent (`Assumptions.init_coherent`) along its copies
-    (`provenance.broadcast_axes`), or along its whole output where the parameter indexes every output axis."""
+    """Each broadcast parameter use's gradient with its mean resolved as the solver resolves it
+    (`solve.resolve_assumptions`, `provenance.broadcast_parameter_means`), at both gradient scales, and with a supplied
+    Theta(1) mean, which applies at init too: its sum read coherent along its copies."""
     graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
     queries = {}
     for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
@@ -2311,10 +2312,11 @@ def _coherent_param_queries() -> dict:
                         ("hdit", "skip")):
         graph = graphs[gname]()
         op = graph.tensors[name].producer
-        copies = [op.output.dims[k] for k in provenance.broadcast_axes(op)] or op.output.dims
         xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
-        queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name, assumptions=Assumptions(
-            init_coherent=((op.output, tuple(d.name for d in copies)),))))
+        for a in (Assumptions(), Assumptions(gradient_scale="init"),
+                  Assumptions(gradient_scale="init", broadcast_means=((name, BroadcastMean(Mono())),))):
+            queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
+                                         assumptions=solve.resolve_assumptions(graph, a)))
     return queries
 
 

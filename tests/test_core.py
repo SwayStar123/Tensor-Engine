@@ -8,12 +8,11 @@ from itertools import product
 
 import pytest
 
-from tensor_engine import ADAM, core, derive_for
+from tensor_engine import ADAM, core, derive_for, index_maps, rule_memo, solve
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
 
-needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
 
@@ -28,12 +27,6 @@ def test_soundness_rests_on_the_standard_axioms_only():
     assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
 
 
-@requires_lean
-def test_the_core_is_built_where_lean_is():
-    """Where a toolchain is installed every core test below runs: none skips on a missing build."""
-    assert core.available(), "build it: python tools/build_core.py"
-
-
 def _scales():
     n, L, odd = Mono.of(width=1), Mono.of(depth=1), Mono.of(**{":free x%": Fraction(1, 3), "ä": -2})
     monos = [Mono(), n, L, odd, n * Fraction(1, 2) - L, L * 2 - n]
@@ -41,7 +34,6 @@ def _scales():
                     mono_max([odd, n - L]), mono_min([mono_max([n, L]), n * 2 - L])]
 
 
-@needs_core
 @pytest.mark.parametrize("x, y", list(product(_scales(), repeat=2)), ids=lambda s: str(s))
 def test_answers_agree_with_exponents(x, y):
     """`le` as `exponents` decides it; a witness ray exactly where it fails, on which x exceeds y; max and sum equal to
@@ -56,7 +48,6 @@ def test_answers_agree_with_exponents(x, y):
     assert total.le(x + y) and (x + y).le(total)
 
 
-@needs_core
 def test_axis_names_round_trip():
     odd = Mono.of(**{"a b%c\tä": 1})
     assert core.witness(odd, Mono()) == {"a b%c\tä": 1}
@@ -64,16 +55,27 @@ def test_axis_names_round_trip():
         core.le(Mono.from_dict({"": 1}), Mono())
 
 
-@needs_core
 def test_malformed_requests_are_refused():
     assert core.request("le 1 0 1 0").startswith("error ")
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
-    with pytest.raises(core.CoreError):
-        core._answer("nope", ((Mono(),),), ((Mono(),),))
+    with pytest.raises(core.CoreError, match="^nope:"):
+        core._reply("nope", ((Mono(),),), ((Mono(),),))
 
 
-@needs_core
+def test_count_expressions_outside_the_class_reach_the_core():
+    """A spatial pool's extent holds a bool (``ceil_mode``) and a slice its bounds by position: each is an expression
+    the core reads (no lower bound proven outside the class), and slices differing only in which bound they set
+    differ."""
+    seq = ("input", "x", 1)
+    pool = ("pool", seq, 2, 2, 0, 1, False)
+    assert index_maps._at_least(pool, 1) is False
+    assert index_maps._at_least(("mul", True, seq), 1) is True       # a bool constant in the class
+    e = index_maps._Encoder()
+    starts, stops = e.expr(("slice", seq, seq, None, None)), e.expr(("slice", seq, None, seq, None))
+    assert starts != stops and "False" not in e.expr(pool)
+
+
 def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     log = tmp_path / "core.log"
     core.clear_cache()                  # every call below reaches the library, so the log holds it
@@ -94,30 +96,98 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    and a max or sum is its exact construction; with the core, the same meaning."""
-    assert set(core.FALLBACKS) == {"le", "witness", "scale_max", "scale_add"}
+    a max or sum is exact, and read operations make no new certainty claims."""
+    assert set(core.FALLBACKS) == {
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined",
+    }
     pairs = list(product(_scales()[4:], repeat=2))
-    built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs] if core.available() else None
+    built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):
             bool(core.le(x, y))
-    for (x, y), answers in zip(pairs, built or [None] * len(pairs)):
+    for (x, y), answers in zip(pairs, built):
         fell = core.scale_max(x, y), core.scale_add(x, y)
         assert fell[0].le(x.max(y)) and x.max(y).le(fell[0]) and fell[1].le(x + y) and (x + y).le(fell[1])
-        assert answers is None or all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
+        assert all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
+
+    im = index_maps
+    inputs = [im.Input(im.Map(), 1, im._Bound(1), ())]
+    for at in (1, im.EVENTUALLY):
+        assert im.transfer(inputs, 1, (), im.ALL, at) == ([im.TOP], ())
+        assert im._seed(im._Bound(1), at) == (im.TOP, ())
+    assert im.join(im.ALL, im.TOP) == im.TOP
+    assert im.join(im.NONE, im.ALL) == im.ALL
+    assert im.join(im.ALL, im.NONE) == im.ALL
+    assert not im._at_least(1, 1)
+    assert im._combined(im.TOP, im.ALL) == im.TOP
+
+
+def _certain_positions(read, n):
+    if read.must is None:
+        return set(range(n)) - read.missing
+    return {k % n for k in read.must if -n <= k < n}
+
+
+def _assert_read_overstates(fallback, verified, start):
+    assert fallback.may is None or verified.may is not None and verified.may <= fallback.may
+    assert not fallback.some or verified.some
+    for n in (start, start + 1, start + 4):
+        assert _certain_positions(fallback, n) <= _certain_positions(verified, n)
+    got, expected = dict(fallback.features), dict(verified.features)
+    whole = ((0, 1),)
+    for dim in got.keys() | expected.keys():
+        assert all(any(a <= lo <= hi <= b for a, b in got.get(dim, whole))
+                   for lo, hi in expected.get(dim, whole))
+
+
+@pytest.mark.parametrize("name", GRAPHS)
+def test_without_the_core_reads_only_over_state(name, monkeypatch):
+    """The fallback widens possible reads and never adds certain ones, including across branch cuts."""
+    graph = GRAPHS[name]()
+    for cut in dict.fromkeys((frozenset(), solve._branched(graph))):
+        with rule_memo.scope(fresh=True):
+            verified = index_maps.reads(graph, cut)
+            start = index_maps.certified_from(graph, cut)
+        index_maps._ask.cache_clear()
+        with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
+            patch.setattr(core, "_LIB", None)
+            fallback = index_maps.reads(graph, cut)
+            assert index_maps.certified_from(graph, cut) == 1
+            assert not index_maps.uncertified_builds(graph, cut)
+        tensors, edges = verified
+        assert tensors.keys() == set(graph.tensors.values())
+        assert edges.keys() == {(id(op), i) for op in graph.ops for i in range(len(op.inputs))}
+        for got, expected in zip(fallback, verified, strict=True):
+            assert got.keys() == expected.keys()
+            for key, read in expected.items():
+                _assert_read_overstates(got[key], read, start)
 
 
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
-    """Without the core a derivation states `UNAVAILABLE` once beside what it states with it, and derives no stronger
-    coefficients (equal ones here: no rule reads the core yet)."""
-    graph = GRAPHS["mlp2_relu"]()               # one build: its parameters compare by identity
-    with_core = derive_for(graph, ADAM) if core.available() else None
+    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
+    graph = GRAPHS["mlp2_relu"]()
+    with rule_memo.scope(fresh=True):
+        verified = derive_for(graph, ADAM)
+    core.clear_cache()
+    index_maps._ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
-    fallback = derive_for(graph, ADAM)
+    with rule_memo.scope(fresh=True):
+        fallback = derive_for(graph, ADAM)
     assert fallback.stated.count(core.UNAVAILABLE) == 1
-    if with_core is not None:
-        assert [s for s in fallback.stated if s != core.UNAVAILABLE] == list(with_core.stated)
-        assert (fallback.params, fallback.factors) == (with_core.params, with_core.factors)
+    assert set(verified.stated) <= set(fallback.stated)
+    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}
+    assert fallback.factors == verified.factors
+    assert fallback.params.keys() == verified.params.keys()
+    lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
+    for name, p in verified.params.items():
+        f = fallback.params[name]
+        assert (f.sigma, f.mu, f.grad) == (p.sigma, p.mu, p.grad), name
+        assert f.proven_grad is None, name
+        if name in lost:
+            assert p.eps_gradient is not None and f.eps_gradient is None, name
+            assert not p.unproven and f.unproven, name
+        else:
+            assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name

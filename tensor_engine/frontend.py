@@ -197,8 +197,8 @@ def position_axis(n, value: "Value") -> Axis:
 
 
 def canonical_extent(extent):
-    """An extent expression with sums and products flattened, integer literals folded and operands in a fixed
-    order."""
+    """An extent expression with sums and products flattened, integer literals folded, a sum's equal terms combined
+    (those cancelling dropped: a crop to a literal stop is that literal) and operands in a fixed order."""
     if not isinstance(extent, tuple) or extent[0] == "input":
         return extent
     kind, *operands = extent
@@ -209,10 +209,34 @@ def canonical_extent(extent):
                 for part in (operand[1:] if isinstance(operand, tuple) and operand[0] == kind else [operand])]
     literals = [operand for operand in operands if isinstance(operand, int)]
     rest = [operand for operand in operands if not isinstance(operand, int)]
+    if kind == "add":
+        rest = _combined_terms(rest)
     folded = sum(literals) if kind == "add" else math.prod(literals)
     if folded != (0 if kind == "add" else 1) or not rest:
         rest.append(folded)
     return rest[0] if len(rest) == 1 else (kind, *sorted(rest, key=repr))
+
+
+def _combined_terms(terms: list) -> list:
+    """A sum's canonical non-literal terms with equal ones combined: each a term times its integer coefficient."""
+    coefficients = {}
+    for term in terms:
+        factors = term[1:] if isinstance(term, tuple) and term[0] == "mul" else (term,)
+        base = tuple(factor for factor in factors if not isinstance(factor, int))
+        coefficient = math.prod(factor for factor in factors if isinstance(factor, int))
+        found = coefficients.setdefault(repr(base), [base, 0])
+        found[1] += coefficient
+    return [base[0] if len(base) == 1 and coefficient == 1 else canonical_extent(("mul", *base, coefficient))
+            for base, coefficient in coefficients.values() if coefficient]
+
+
+def padded_extent(source, before, after):
+    """The extent of ``source`` padded by runtime amounts: the slice it keeps where it only crops to literal bounds (a
+    stop computed from the extent, ``x[..., :6]``), else the sum."""
+    stop = canonical_extent(("add", source, after))
+    if isinstance(before, int) and before <= 0 and isinstance(stop, int):
+        return ("slice", source, -before, stop, None)
+    return ("add", source, before, after)
 
 
 def finite_key_count(query_axis: Axis, key_axis: Axis):
@@ -4703,6 +4727,8 @@ class _Builder:
             name = f"{stem}_{i}"
         d = self.g.dim(name, base_size=sizes[0], **exps)
         self.dims[sizes] = d
+        if exps:
+            self.built(name, sizes)
         self.traced.base_sizes[name] = sizes[0]
         bounds = [(sizes[0] - 1, sizes[0] + 1)]
         for k, (axis, values_along) in enumerate(self.axes.items()):
@@ -4750,6 +4776,15 @@ class _Builder:
 
     def sizes(self, node, k: int) -> tuple[int, ...]:
         return tuple(s[k] for s in self.shapes(node))
+
+    def record_extent(self, key: tuple[str, int], sizes: tuple[int, ...]):
+        """Record a graph input axis's position extent (`extent`) and its least built size."""
+        self.g.position_extents[key] = self.extent(sizes)
+        self.built(("input", *key), sizes)
+
+    def built(self, leaf, sizes: tuple[int, ...]):
+        """Lower a count leaf's `Graph.least_built` to its least size over these builds."""
+        self.g.least_built[leaf] = min(self.g.least_built.get(leaf, min(sizes)), *sizes)
 
     def extent(self, sizes: tuple[int, ...]) -> tuple[int, Mono | None]:
         """A position count's base size (``sizes``: its size in each build) and scale (None: not a power law of the
@@ -4839,7 +4874,7 @@ class _Builder:
                         for k, axis in enumerate(axes) if axis.runtime_position is not None}
         for k, axis in enumerate(axes):
             if axis.role == "pos":
-                self.g.position_extents[(graph_input.name, k)] = self.extent(self.sizes(source, k))
+                self.record_extent((graph_input.name, k), self.sizes(source, k))
 
         def rewrite(value):
             if isinstance(value, slice):
@@ -6028,9 +6063,10 @@ class _Builder:
             self.unit_batch |= role == "batch" and 1 in self.sizes(n, k)
             if role == "batch":
                 self.batch_extents.add(self.sizes(n, k)[0])
+                self.built("batch", self.sizes(n, k))
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
-                self.g.position_extents[(n.name, k)] = self.extent(self.sizes(n, k))
+                self.record_extent((n.name, k), self.sizes(n, k))
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None,
                              runtime_position=dynamic,
                              source_extent=("input", n.name, k) if role != "feat" else None))
@@ -7438,7 +7474,7 @@ class _Builder:
         for k in affected:
             source, (before, after) = axes[k].runtime_position, replayed[k]
             extent = self.sizes(n, k)[0] if source is None else ("add", source, before + after) \
-                if (before, after) == amounts[k] else ("add", source, before, after)
+                if (before, after) == amounts[k] else padded_extent(source, before, after)
             axes[k] = Axis("pos", runtime_position=extent)
         output = self.g.spatial_transform(x.tensor, n.name, ("pad", expressions, value),
                                           input_shape=self.position_shape(n.args[0], x.axes),
@@ -7977,7 +8013,7 @@ class _Builder:
         # the table's position count, as every other input records its own (a hand-built graph's default is a guess);
         # one read off the parameter itself (a concatenated token) is fixed: no run changes it
         extents = tuple(math.prod(s[k] for k in dimensions if like.axes[k].role == "pos") for s in self.shapes(source))
-        self.g.position_extents[(ids.name, 1)] = self.extent(extents)
+        self.record_extent((ids.name, 1), extents)
         fixed = source is p_node and len(set(extents)) == 1
         ids.layout = ("batch", extents[0] if fixed else self.extent_entry(ids.name, 1), *ids.dims)
         feats = self.feat_dims(like.axes)

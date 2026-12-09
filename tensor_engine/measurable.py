@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from . import provenance
 from .checks import Passed
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
-from .errors import DerivationError, UnlinkedAxes
+from .errors import UnlinkedAxes
 from .graph import Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
 

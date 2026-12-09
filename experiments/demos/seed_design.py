@@ -216,20 +216,29 @@ def key(root, paths):
     return provenance.fingerprint(root, {*paths, "experiments/demos/predictions.json"})
 
 
+def _present(inputs):
+    """The recorded inputs still in the tree: a dependency the code no longer has is the set shrinking, not a change."""
+    return [path for path in inputs if (ROOT / path).is_file()]
+
+
+def _run_at(revision, reps, seed, workers):
+    """(results, code key) of `execute` on a temporary checkout of ``revision`` (`provenance.checkout`): the run reads
+    only that snapshot, so no file it reads can change, vanish or come back while it runs."""
+    with tempfile.TemporaryDirectory() as snapshot:
+        provenance.checkout(ROOT, revision, snapshot)
+        found = execute(Path(snapshot), reps, seed, workers)
+        return found["results"], key(Path(snapshot), found["files"])
+
+
 def generate(args, data):
-    """New numbers and their provenance: the code key is taken before the pool starts and must hold after it, at one
-    committed revision."""
+    """New numbers and their provenance: run on a snapshot of the clean checkout's revision (`_run_at`)."""
     if not args.reference and provenance.environment() != data["environment"]:
         raise SystemExit(f"refusing to write numbers: recorded on {provenance.describe(data['environment'])}, this is "
                          f"{provenance.describe(provenance.environment())} (--reference on the reference machine)")
-    revision = provenance.head(ROOT, list(data["inputs"]))
-    before = key(ROOT, data["inputs"])
-    found = execute(ROOT, args.reps, args.seed, args.workers)
-    after = key(ROOT, found["files"])
-    if provenance.head(ROOT, list(after)) != revision or {path: after.get(path) for path in before} != before:
-        raise SystemExit("the sources changed during the generation: rerun it")
-    return {"reps": args.reps, "seed": args.seed, "generated": {"revision": revision, "inputs": after},
-            "inputs": after, "environment": provenance.environment(), "results": found["results"]}
+    revision = provenance.head(ROOT, _present(data["inputs"]))
+    results, inputs = _run_at(revision, args.reps, args.seed, args.workers)
+    return {"reps": args.reps, "seed": args.seed, "generated": {"revision": revision, "inputs": inputs},
+            "inputs": inputs, "environment": provenance.environment(), "results": results}
 
 
 def generating_results(old, revision, data, workers):
@@ -246,22 +255,18 @@ def generating_results(old, revision, data, workers):
 def rekey(args, data):
     """The code key of the current code, stamped only when the generator gives bitwise the same results here as the
     code the numbers were generated from (``generated``'s revision): neutral changes need no regeneration. The
-    generating side runs once per train (`generating_results`)."""
+    generating side runs once per train (`generating_results`); this side on a snapshot of the clean checkout's
+    revision (`_run_at`)."""
     generated = data["generated"]
     with tempfile.TemporaryDirectory() as old:
         provenance.checkout(ROOT, generated["revision"], old)
         if key(Path(old), generated["inputs"]) != generated["inputs"]:
             raise SystemExit("the generation's revision does not match its recorded code key")
         theirs = generating_results(old, generated["revision"], data, args.workers)
-    revision = provenance.head(ROOT, list(data["inputs"]))
-    before = key(ROOT, data["inputs"])
-    ours = execute(ROOT, data["reps"], data["seed"], args.workers)
-    if ours["results"] != theirs:
+    ours, inputs = _run_at(provenance.head(ROOT, _present(data["inputs"])), data["reps"], data["seed"], args.workers)
+    if ours != theirs:
         raise SystemExit("the results changed with the code: generate on the reference machine")
-    after = key(ROOT, ours["files"])
-    if provenance.head(ROOT, list(after)) != revision or {path: after.get(path) for path in before} != before:
-        raise SystemExit("the sources changed during the check: rerun it")
-    return {**data, "inputs": after}
+    return {**data, "inputs": inputs}
 
 
 def main(argv=None):

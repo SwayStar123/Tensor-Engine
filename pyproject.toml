@@ -34,5 +34,5 @@ version = {attr = "tensor_engine._version.__version__"}
 line-length = 120
 
 [tool.ruff.lint]  # the codes `tools/code_check.py` reads (each has a rationale in its RULES)
-select = ["F401", "F841"]
+select = ["F401", "F811", "F841"]
 dummy-variable-rgx = "^$"  # no name opts a local out of F841

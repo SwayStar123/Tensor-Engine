@@ -82,12 +82,12 @@ def test_rules_compute_from_their_claims(monkeypatch):
     law = sc.GradientLaw(3, (column,), 1.0, sc.Stat(1.0), 5.0, True, sc.Stat(1.0))
     from tensor_engine.calculus import Elementwise
     base = Elementwise().first_step(law, BETAS).gain
-    twice = ConstClaim(**{**STEP_GAIN_GAUSSIAN.__dict__, "exact": (("sign_mean", Exact("2 * x", 2 * SIGN_MEAN.value)),)})
+    twice = replace(STEP_GAIN_GAUSSIAN, exact=(("sign_mean", Exact("2 * x", 2 * SIGN_MEAN.value)),))
     patch_claim(monkeypatch, sc, "STEP_GAIN_GAUSSIAN", twice)
     assert Elementwise().first_step(law, BETAS).gain == pytest.approx(2 * base, rel=1e-12)
-    changed = ConstClaim(**{**STEP_FIRST_ORDER_GAIN.__dict__, "constants": (
+    changed = replace(STEP_FIRST_ORDER_GAIN, constants=(
         ("ns_a", Fraction(3)), ("ns_b", STEP_FIRST_ORDER_GAIN.value("ns_b")), ("ns_c", STEP_FIRST_ORDER_GAIN.value("ns_c")),
-        ("ns_lo", Fraction(0)), ("ns_hi", Fraction(0)))})
+        ("ns_lo", Fraction(0)), ("ns_hi", Fraction(0))))
     before = sc.ns_iterate(5, 1.0)
     patch_claim(monkeypatch, sc, "STEP_FIRST_ORDER_GAIN", changed)
     assert sc.ns_iterate(5, 1.0) != before
@@ -269,7 +269,7 @@ def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     context = StepContext(SimpleNamespace(notes={"out": (1.0, Visibility("causal"))}, position_count=lambda expr: 8), 1, 8, tracked=frozenset())
     op = type("Op", (), {"output": "out", "attrs": {}, "inputs": (SimpleNamespace(name="scores"),)})()
     before = softmax_module.Softmax().first_step(op, [Stat(1.0)], None, context).backward(Stat(1.0))[0].rms
-    doubled = ConstClaim(**{**SOFTMAX_BACKWARD_SECOND_MOMENT.__dict__, "formula": lambda p: 4 * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)})
+    doubled = replace(SOFTMAX_BACKWARD_SECOND_MOMENT, formula=lambda p: 4 * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p))
     patch_claim(monkeypatch, claims_package, "SOFTMAX_BACKWARD_SECOND_MOMENT", doubled)
     after = softmax_module.Softmax().first_step(op, [Stat(1.0)], None, context).backward(Stat(1.0))[0].rms
     assert after == pytest.approx(2 * before, rel=1e-9)
@@ -337,7 +337,7 @@ def test_the_coherent_energy_factor_reads_its_claim(monkeypatch):
     coh = Coherence(effective_uses=4.0, sign_action=0.1, shared=3.0)
     assert sc.shared_factor(coh, 0.5) == pytest.approx(1 + 0.25 * (3.0 - 1.0))
     assert sc.shared_factor(coh, 0.0) == 1.0 and sc.shared_factor(None, 1.0) == 1.0
-    changed = ConstClaim(**{**STEP_FUNCTION_SPACE_COHERENT.__dict__, "formula": lambda shared, share: 2 * shared})
+    changed = replace(STEP_FUNCTION_SPACE_COHERENT, formula=lambda shared, share: 2 * shared)
     patch_claim(monkeypatch, sc, "STEP_FUNCTION_SPACE_COHERENT", changed)
     assert sc.shared_factor(coh, 0.5) == pytest.approx(6.0)
 
@@ -392,7 +392,7 @@ def test_the_logit_moment_of_a_readout_reads_its_claim(monkeypatch):
     moments = {key[0]: p.logit_moment for key, p in out.params.items()}
     assert moments["W_out"] == 1.0                              # the readout itself: identity Jacobian
     assert moments["b_h1"] == pytest.approx(1 + (MLP_BASE["out"] + 1) / hidden)
-    changed = ConstClaim(**{**READOUT_COHERENCE.__dict__, "formula": lambda w, n: 2.0 / n})
+    changed = replace(READOUT_COHERENCE, formula=lambda w, n: 2.0 / n)
     patch_claim(monkeypatch, sc, "READOUT_COHERENCE", changed)
     out = sc.step_constants(model, ADAM, batch=4, betas=DEFAULT_BETAS)
     assert {key[0]: p.logit_moment for key, p in out.params.items()}["b_h1"] == pytest.approx(
@@ -563,8 +563,7 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
     def shifted(constants, **inputs):
         return original(constants, **inputs) + (0.25 if inputs["s"] == inputs["t"] else 0.0)
 
-    changed = ConstClaim(**{**QUINTIC_DIVIDED_DIFFERENCE.__dict__,
-                            "evaluator": shifted})
+    changed = replace(QUINTIC_DIVIDED_DIFFERENCE, evaluator=shifted)
     patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
     assert error() > 1e-3
 
