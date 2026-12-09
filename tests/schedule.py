@@ -362,13 +362,16 @@ class RecordTimes:
                 items[unit_of(nodeid)] = items.get(unit_of(nodeid), 0) + 1
             seconds = {unit: [max(round(value, 1), 0.1), items[unit]] for unit, value in self.seconds.items()
                        if unit in items}
-            calibration = times["calibration"]
+            calibration, factor = times["calibration"], times["factor"]
             if calibration.keys() <= (seconds.keys() - unsettled):
                 recorded = math.fsum(seconds[unit][0] for unit in calibration)
-                times["factor"] = round(math.fsum(calibration.values()) / recorded, 3)
+                factor = round(math.fsum(calibration.values()) / recorded, 3)
             else:
-                notes.append(f"factor {times['factor']} kept (calibration units not all recorded)")
-            write(FILE_TIMES, times | {"seconds": merged(times["seconds"], seconds)})
+                notes.append(f"factor {factor} kept (calibration units not all recorded)")
+            # a kept row keeps its reference seconds under the new factor
+            old = {unit: [round(value * times["factor"] / factor, 1), count]
+                   for unit, (value, count) in times["seconds"].items()}
+            write(FILE_TIMES, times | {"factor": factor, "seconds": merged(old, seconds)})
         if self.only != "times":
             memory = read(FILE_MEMORY)
             units = {unit: [round(sizes[PEAK_RSS] - sizes[START_RSS], 2), round(sizes[END_RSS] - sizes[START_RSS], 2)]
