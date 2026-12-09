@@ -11,6 +11,7 @@ import ast
 import builtins
 import copyreg
 import functools
+import gc
 import hashlib
 import importlib
 import io
@@ -136,7 +137,7 @@ class Pristine:
         def item(original):
             @functools.wraps(original)
             def patched(patcher, dic, *args, **kwargs):
-                if pristine.engine_container(dic):
+                if pristine.engine_container(dic) or pristine.engine_instance_dict(dic):
                     pristine.patching[id(patcher)] = patcher
                 return original(patcher, dic, *args, **kwargs)
             return patched
@@ -167,8 +168,14 @@ class Pristine:
         return any(binding is value for bindings in self.seen.values() for binding in bindings.values())
 
     def engine_owner(self, value) -> bool:
-        """An engine module, or a class or container one binds."""
-        return getattr(value, "__name__", None) in self.seen or self.engine_container(value)
+        """An engine module, a class or container one binds, or an instance of an engine class."""
+        return (getattr(value, "__name__", None) in self.seen or self.engine_container(value)
+                or type(value).__module__ in self.seen)
+
+    def engine_instance_dict(self, value) -> bool:
+        """The ``__dict__`` of an instance of an engine class (`vars` of a primitive, say)."""
+        return any(getattr(owner, "__dict__", None) is value and type(owner).__module__ in self.seen
+                   for owner in gc.get_referrers(value))
 
     def note(self) -> list[str]:
         """Snapshot each engine module whose import finished since the last note; their names."""

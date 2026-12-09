@@ -42,6 +42,21 @@ def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_
     assert pristine.intact()
 
 
+def test_an_engine_instance_patched_by_attribute_or_through_its_dict_leaves_the_engine_not_pristine(monkeypatch):
+    from tensor_engine.primitives import of
+    primitive = of(mlp().ops[0])      # a registered rule object: its methods are engine state
+    pristine = derive_cache.pristine
+    assert pristine.intact()
+    with monkeypatch.context() as patched:
+        patched.setitem(vars(primitive), "gradient_support", lambda op: None)
+        assert not pristine.intact()
+    assert pristine.intact()
+    with monkeypatch.context() as patched:
+        patched.setattr(primitive, "gradient_support", lambda op: None)
+        assert not pristine.intact()
+    assert pristine.intact()
+
+
 def test_a_memo_the_engine_rebuilds_after_an_undone_patch_leaves_the_engine_pristine(monkeypatch):
     from tensor_engine.activations import ACTIVATIONS
     from tensor_engine.primitives import act
