@@ -40,8 +40,8 @@ _BUILTIN_BASES = {tuple: tuple, list: list, dict: dict, set: set, frozenset: fro
                   Fraction: lambda q: Fraction(q.numerator, q.denominator)}
 
 
-# the runtime's own entries in a namespace: a module's builtins, warnings', copyreg's and abc's caches
-RUNTIME = frozenset({"__builtins__", "__warningregistry__", "__slotnames__", "_abc_impl"})
+# the runtime's own entries in a namespace: a module's builtins and import state, warnings', copyreg's and abc's caches
+RUNTIME = frozenset({"__builtins__", "__loader__", "__spec__", "__warningregistry__", "__slotnames__", "_abc_impl"})
 
 
 class Unhashable(Exception):
@@ -197,9 +197,10 @@ class Fingerprint:
             return self._many(b"property", (value.fget, value.fset, value.fdel))
         elif t is functools.partial:
             return self._many(b"partial", (value.func, value.args, value.keywords))
-        elif isinstance(value, enum.Enum) or _member(value, t):
+        elif isinstance(value, enum.Enum) or _member(value, t):     # by name and value (its class holds it by name)
             self._put(b"enum", f"{reference(t)}.{value.name}".encode())
             self.classes[t] = None
+            return [value.value]
         elif t is ContextVar:     # its value here; a memo it holds reads as unset (made lazily, it changes no result)
             self._put(b"contextvar", value.name.encode())
             current = value.get(_MISSING)

@@ -93,6 +93,70 @@ def _rebuilt_library(change: bool) -> str | None:
     return _relocated("libraries", os.path.realpath(numpy._core._multiarray_umath.__file__), change)
 
 
+# the review's probes: code outside the engine reached past the name closure, each memoised and warmed before the
+# recording (a warm process), one line of it edited after
+_SYNTH = {
+    "synth_a": "import functools\n\n\n@functools.cache\ndef helper_x():\n    return 6\n",
+    "synth_d": "def g():\n    return h()\n\n\ndef h():\n    return 6\n",
+    "synth_r": "class K:\n    def value(self):\n        return 6\n\n\nREGISTRY = {'k': K}\ndel K\n",
+    "synth_main": "import functools\nimport synth_a, synth_d, synth_r\n\n\n@functools.cache\ndef derive():\n"
+                  "    return getattr(synth_a, 'helper_' + 'x')(), synth_d.g(), synth_r.REGISTRY['k']().value()\n",
+}
+_PROBES = {     # probe -> (module, line, edited line)
+    "P1 callee reached by a built name": ("synth_a", "    return 6", "    return 12"),
+    "P2 memoised caller's callee": ("synth_d", "    return h()", "    return h() * 2"),
+    "P2b callee's callee": ("synth_d", "    return 6", "    return 11"),
+    "P6 class held only in a registry": ("synth_r", "        return 6", "        return 12"),
+}
+
+
+def _synth(probe: str, change: bool) -> str | None:
+    """`manifest.stale` of a warm derive of the synth modules, with ``probe``'s line edited."""
+    with tempfile.TemporaryDirectory() as folder:
+        for name, source in _SYNTH.items():
+            with open(os.path.join(folder, f"{name}.py"), "w") as f:
+                f.write(source)
+        sys.path.insert(0, folder)
+        try:
+            main = importlib.import_module("synth_main")
+            main.derive()
+            with manifest.recording() as recorder:
+                result = main.derive()
+            m = manifest.manifest(recorder, Fingerprint(), Fingerprint().add(result).classes)
+            module, line, edited = _PROBES[probe]
+            if change:
+                path = os.path.join(folder, f"{module}.py")
+                with open(path, "w") as f:
+                    f.write(_SYNTH[module].replace(line, edited, 1))
+            return manifest.stale(m)
+        finally:
+            sys.path.remove(folder)
+            for name in _SYNTH:
+                sys.modules.pop(name, None)
+
+
+def _ledger(read: str, change: bool) -> str | None:
+    """A ``file`` or ``environ`` read engine code made outside a recording before the derive (as filling a memo the
+    derive then uses), changed after."""
+    with tempfile.TemporaryDirectory() as folder:
+        path, key = os.path.join(folder, "data.json"), "TE_PLANT_LEDGER"
+        with open(path, "w") as f:
+            f.write("1")
+        scope = {"__name__": f"{manifest.ENGINE}._plant", "os": os}
+        exec("def read(path, key):\n    open(path).read()\n    os.environ.get(key)\n", scope)
+        try:
+            scope["read"](path, key)
+            m = _recorded()
+            with mock.patch.dict(os.environ, {key: "changed"} if change and read == "environ" else {}):
+                if change and read == "file":
+                    with open(path, "w") as f:
+                        f.write("22")
+                return manifest.stale(m)
+        finally:
+            manifest.LEDGER.read.pop(os.path.abspath(path), None)
+            manifest.LEDGER.environ.pop(key, None)
+
+
 def _environ(change: bool) -> str | None:
     """An ``os.environ`` key read on the derive path (`core.request`'s ``TE_CORE_LOG``, read in its recording)."""
     graph, optimizer = mlp(), OPTIMIZERS["adam"]
@@ -370,6 +434,8 @@ def _compiled_outside_a_class():
 PLANTS = {
     "tensor_engine.manifest:stale": tuple(map(_gate, (
         _data_file, _rebuilt_library, _environ, _default, _seed, _seed_in_force, _blas_threads,
+        *(functools.partial(_synth, probe) for probe in _PROBES),
+        functools.partial(_ledger, "file"), functools.partial(_ledger, "environ"),
         functools.partial(_native, "MKL_CBWR"),
         functools.partial(_native, "OPENBLAS_CORETYPE")))),
     "tensor_engine.manifest:off_reason": (_gate(_unreadable_maps), _gate(_unpinned_seed), _gate(_seed_set_late)),

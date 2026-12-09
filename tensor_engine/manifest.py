@@ -7,12 +7,13 @@ Channels (each a dict of item -> hex digest):
 * names: the names and string constants of the code run and of every function met, the inputs' strings and those of
   every value they name, to a fixed point; every module namespace (and every engine class's, and every other class's
   met outside installed packages) entry under one of them, and every class's special methods, by deep content (by
-  reference in installed packages, which their versions pin);
+  reference in installed packages, which their versions pin); an enum member by its name and value;
 * classes: the definition (`fingerprint.class_definition`) of every class with an instance in the inputs, the output
   or a value read;
 * files: every file opened for reading, listed, imported or holding code run (audit events `open`, `os.listdir`,
-  `os.scandir`, `import`, `ctypes.dlopen`), and every file the engine read in this process before (`LEDGER`), by
-  content; imports that failed, as still failing;
+  `os.scandir`, `import`, `ctypes.dlopen`), every file the engine read in this process before (`LEDGER`), and the
+  whole file of every loaded module outside the engine and installed packages (`_sources`), by content; imports that
+  failed, as still failing;
 * libraries: every file mapped into the process (`/proc/self/maps`: the compiled core, HiGHS, the BLAS), by content;
 * environ: each `os.environ` key read, and each the engine read in this process before (`LEDGER`; through a noting
   mapping; not by a module's import, whose reads are its own wherever the import happens), and every variable a native
@@ -28,9 +29,10 @@ empty would reach it), its file and environment reads by the ledger.
 A recorded item must match now; an item present now but absent then (a module or library loaded since) is not read:
 assumed, and tested only by the acceptance gate: the derive path does not branch on what the process has loaded or on
 a file's existence alone (``os.stat`` has no audit event); it orders nothing by address and reads no clock; it reads
-``os.environ`` through ``os``, not a reference taken before; it reaches module attributes by names its code holds, not
-names built at run time; it changes no state outside the engine (numpy's RNG, ``warnings`` filters); an installed
-package's state is its version's (read by reference: its context variables, such as numpy's error state, by type)."""
+``os.environ`` through ``os``, not a reference taken before; it reaches engine module attributes by names its code
+holds, not names built at run time; it changes no state outside the engine (numpy's RNG, ``warnings`` filters); an
+installed package's state is its version's (read by reference: its context variables, such as numpy's error state, by
+type)."""
 from __future__ import annotations
 
 import contextlib
@@ -334,8 +336,12 @@ def _module_of_file() -> dict[str, str]:
     return found
 
 
-def _engine_file(path: str) -> bool:
-    return os.path.realpath(path).startswith(ENGINE_DIR + os.sep)
+def _sources() -> list[str]:
+    """The file of every loaded module outside the engine and installed packages, whole: their code may be reached by
+    names built at run time or held only as a value, which the name closure does not follow."""
+    return [os.path.abspath(path) for name, module in list(sys.modules.items())
+            if isinstance(module, types.ModuleType) and name.split(".")[0] != ENGINE and not _installed(module)
+            and isinstance(path := getattr(module, "__file__", None), str)]
 
 
 def _holder(value, qualname: str):
@@ -573,7 +579,7 @@ def _manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None]
     if recorder.written.keys() & recorder.read.keys():
         raise Unhashable(f"read a file it wrote: {sorted(recorder.written.keys() & recorder.read.keys())[0]}")
     # a module's bytecode cache is not read for content: the code it holds is the code channel's
-    files = {path: None for path in [*recorder.read, *recorder.listed, *LEDGER.read, *LEDGER.listed]
+    files = {path: None for path in [*recorder.read, *recorder.listed, *LEDGER.read, *LEDGER.listed, *_sources()]
              if not (path.endswith(".pyc") and os.path.basename(os.path.dirname(path)) == "__pycache__")}
     modules, real = _module_of_file(), functools.cache(os.path.realpath)     # paths fixed while it is taken
     code, names, classes, held = {}, set(inputs.strings), dict(inputs.classes) | dict(outputs), set(inputs.modules)
