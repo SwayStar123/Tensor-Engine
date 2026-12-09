@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "formal"
 PACKAGE = FORMAL / "core"           # the core-only Lake package: its sources are the main tree's
 # the core's modules, in dependency order: they import only each other and Lean core (`_check_imports`)
-MODULES = ["TensorEngine.Rules.Exp", "TensorEngine.Core.Scale", "TensorEngine.Core.Api"]
+MODULES = ["TensorEngine.Rules.Exp", "TensorEngine.Core.Scale", "TensorEngine.Core.Protocol", "TensorEngine.Core.Reads",
+           "TensorEngine.Core.ReadsApi", "TensorEngine.Core.Api"]
 SHIM = FORMAL / "TensorEngine" / "Core" / "shim.c"
 OUT = ROOT / "tensor_engine" / "_core"
 CACHE = Path(os.environ.get("TE_CORE_CACHE", Path.home() / ".cache" / "tensor-engine-core"))
@@ -51,6 +52,9 @@ def _check_imports() -> None:
         for imported in re.findall(r"^import\s+(\S+)", source, re.M):
             if imported not in MODULES and imported.split(".")[0] not in ("Init", "Std"):
                 raise RuntimeError(f"{module} imports {imported}, outside the core (tools/build_core.py MODULES)")
+    roots = re.search(r"roots = \[(.*?)\]", (PACKAGE / "lakefile.toml").read_text(), re.S).group(1)
+    if re.findall(r'"([^"]+)"', roots) != MODULES:
+        raise RuntimeError("formal/core/lakefile.toml's roots are not tools/build_core.py MODULES")
     if (PACKAGE / "lean-toolchain").read_text().strip() != (FORMAL / "lean-toolchain").read_text().strip():
         raise RuntimeError("formal/core/lean-toolchain differs from formal/lean-toolchain")
 

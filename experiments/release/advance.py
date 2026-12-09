@@ -11,7 +11,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from experiments import verdicts
 from . import gates, sweep
-from .arms import TUNED_ROLES
 
 
 @dataclass(frozen=True)
@@ -30,12 +29,6 @@ BASE = (
     Due("target", ("T",), "target"),
     Due("target-seeds", ("T",), "target-seeds"),
     Due("parity", ("T",), "parity"),
-)
-ROLES = tuple(Due(f"xroles-{role}", ("X",), "xroles") for role in TUNED_ROLES)
-TAIL = (
-    Due("xfinal", ("X",), "xfinal"),
-    Due("xtransfer", ("X",), "xtransfer"),
-    Due("xtransfer-seeds", ("X",), "xtransfer-seeds"),
 )
 
 
@@ -71,21 +64,12 @@ def expected(due: Due, variant: str, root: Path) -> list[dict]:
     rows = []
     for stage in due.stages:
         rows.extend(sweep.generate(variant, stage, due.phase, root / "runs"))
-    if due.key.startswith("xroles-") and rows:
-        role = due.key.removeprefix("xroles-")
-        if rows[0].get("scan_role") != role:
-            return []
     return rows
 
 
-def phases(variant: str, rows: list[dict]):
-    """The ladder in order; xtarget is judged only once every phase before it is complete (``decide`` stops earlier)."""
-    sequence = BASE + ROLES + TAIL
-    if not sweep.PROTOCOL["variants"][variant]["parity"]:
-        sequence = tuple(item for item in sequence if item.key != "parity")
-    yield from sequence
-    if sweep.qualifying_transfers(rows):
-        yield Due("xtarget", ("XT",), "xtarget")
+def phases(variant: str):
+    """The ladder in order."""
+    yield from (item for item in BASE if item.key != "parity" or sweep.PROTOCOL["variants"][variant]["parity"])
 
 
 def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, Due | None, str, list[str]]:
@@ -99,12 +83,9 @@ def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, 
     by_name = {row.get("name"): row for row in rows}
     history = submitted(root, variant, "phase")
     active = set(active_jobs)
-    ladder = phases(variant, rows)
+    ladder = phases(variant)
     while True:
-        try:
-            due = next(ladder, None)
-        except ValueError as error:    # xtarget's qualification rests on P's Δ and n, which the data leave undetermined
-            return "failed", None, f"xtarget: {error}", []
+        due = next(ladder, None)
         if due is None:
             break
         try:

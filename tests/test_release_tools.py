@@ -32,7 +32,6 @@ from experiments.release import (
     sweep,
     train,
 )
-from experiments.release.arms import TUNED_ROLES
 from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards, manifest_identity
 from experiments.release.train import NO_EDITS, digest, main as train_main
@@ -87,17 +86,16 @@ def test_sweep_grid_and_reference():
 @pytest.mark.parametrize("arch", sweep.ARCHS)
 def test_every_stage_reads_its_base_constants_at_the_p_build(arch):
     """P tunes the base constants at the proxy, so its reference is its own build; every other stage's is the proxy's
-    shape, and T / XT, which transfer in batch and duration too, the whole P build."""
+    shape, and T, which transfers in batch and duration too, the whole P build."""
     proxy = sweep.PROTOCOL["proxy"][arch]
     tuning = sweep.base_config("medium", "P", arch, "engine", *proxy, 0.0, 1)
     shape = ("width", "depth", *(("experts",) if arch == "deepseek" else ()))
     built = {field: tuning[field] for field in (*shape, "batch_seqs", "tokens")}
     assert tuning["reference"] == built
-    for stage in ("W", "L", "D", "X", "T", "XT"):
-        config = sweep.base_config("medium", stage, arch, "engine",
-                                   *(proxy if stage == "X" else sweep._shape(stage, arch, "medium")[0]), 0.0, 1)
+    for stage in ("W", "L", "D", "T"):
+        config = sweep.base_config("medium", stage, arch, "engine", *sweep._shape(stage, arch, "medium")[0], 0.0, 1)
         own = {field: config[field] for field in ("batch_seqs", "tokens")}
-        assert config["reference"] == ({**built, **own} if stage in ("W", "L", "D", "X") else built), stage
+        assert config["reference"] == ({**built, **own} if stage in ("W", "L", "D") else built), stage
 
 
 def test_tiny_grid_and_pack_decision(tmp_path):
@@ -294,20 +292,22 @@ def test_duration_followups_preserve_each_curve_identity(tmp_path):
         assert row["log2_lr"] in {center - 0.5, center, center + 0.5}
 
 
-@pytest.mark.parametrize("mixers, blocks, sequence", [
-    (("attention",), 2 * (768 + 3 * 16 * 44 + 32), 2 * 6 * 8 * 16),
-    # gdn: q / k / v 768, their convolutions 3 · 2 heads · 8 · 4 taps, b / a projections 32 each, decay bias 2, gate 256,
-    # wo 256; its scan 3 d (8 SCAN_CHUNK + 6 head_dim) per position
-    (("gdn", "attention"), (768 + 192 + 32 + 32 + 2 + 256 + 256) + 768 + 2 * (3 * 16 * 44 + 32),
-     3 * 16 * (8 * 16 + 6 * 8) + 6 * 8 * 16),
-])
-def test_flops_per_token_counts_each_matmul_once(mixers, blocks, sequence):
-    """d 16, L 2, V 11, T 8, head_dim 8: 6 × (per block: wq 256 + wk, wv 128 each + wo 256 + the FFN + norms 32, or
-    the delta mixer's weights; final norm 16; head 11·16, once) + each block's sequence term."""
+def test_flops_per_token_counts_each_matmul_once():
+    """d 16, L 2, V 11, T 8, head_dim 8: 6 × (per block: wq 256 + wk, wv 128 each + wo 256 + the FFN + norms 32; final
+    norm 16; head 11·16, once) + each block's sequence term 6 T d."""
     with torch.device("meta"):
-        model = Llama(16, 2, 11, 8, 8, False, mixers)
-    cfg = types.SimpleNamespace(arch="llama", mixers=mixers, depth=2, seq=8, width=16, vocab=11, head_dim=8)
-    assert arms.flops_per_token(cfg, model) == 6 * (blocks + 16 + 11 * 16) + sequence
+        model = Llama(16, 2, 11, 8, 8, False)
+    cfg = types.SimpleNamespace(arch="llama", mixers=("attention",), depth=2, seq=8, width=16, vocab=11, head_dim=8)
+    assert arms.flops_per_token(cfg, model) == 6 * (2 * (768 + 3 * 16 * 44 + 32) + 16 + 11 * 16) + 2 * 6 * 8 * 16
+
+
+def test_flops_per_token_refuses_a_delta_mixer():
+    with torch.device("meta"):
+        model = Llama(16, 2, 11, 8, 8, False, ("gdn", "attention"))
+    cfg = types.SimpleNamespace(arch="llama", mixers=("gdn", "attention"), depth=2, seq=8, width=16, vocab=11,
+                                head_dim=8)
+    with pytest.raises(ValueError, match=r"no FLOP model for the delta mixers \['gdn'\]"):
+        arms.flops_per_token(cfg, model)
 
 
 def test_protocols_compute_table_and_the_stage_totals_it_quotes_are_the_generated_ones(capsys):
@@ -342,7 +342,7 @@ def test_planned_targets_are_the_registered_seeds_target_set_and_the_ladders_par
         (target, runs), *parity = sweep.planned_runs(variant, "T", arch)
         assert (target["width"], target["depth"]) == sweep.PROTOCOL["variants"][variant]["targets"][arch]
         assert runs == sweep.target_runs(len(sweep.PROTOCOL["seeds"]) - 1, variant)
-        ladder = any(due.key == "parity" for due in advance.phases(variant, []))
+        ladder = any(due.key == "parity" for due in advance.phases(variant))
         expected = sweep.generate(variant, "T", "parity", tmp_path) if arch == "llama" and ladder else []
         identity = ("stage", "arch", "width", "depth", "batch_seqs", "tokens")
         assert [(tuple(config[key] for key in identity), runs) for config, runs in parity] == [
@@ -644,7 +644,6 @@ def _write_run(root, row, events=()):
         "experts": row.get("experts", 0),
         "tokens": row.get("tokens", 1),
         "batch_seqs": row.get("batch_seqs", 1),
-        "role_lr": row.get("role_lr", {}),
         "engine_hold_betas": row.get("engine_hold_betas", False),
         "transfer_source": row.get("transfer_source", ""),
         "duration_factor": row.get("duration_factor", 1.0),
@@ -1388,8 +1387,8 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path, plant
     row = json.loads(neighbour.read_text())
     row["val_loss"] = None
     neighbour.write_text(json.dumps(row))
-    assert not {"L", "D", "X"} & {r["stage"] for r in analyze.load_runs(tmp_path)}
-    assert _gate_status("2", tmp_path, "2.5") == "FAIL"    # a diverged neighbour of the best: final while L, D, X wait
+    assert not {"L", "D"} & {r["stage"] for r in analyze.load_runs(tmp_path)}
+    assert _gate_status("2", tmp_path, "2.5") == "FAIL"    # a diverged neighbour of the best: final while L and D wait
     detail = gates.verdicts_of("small", collect_runs(tmp_path), tmp_path)["2.5"].text()
     assert "W llama engine d1024: a diverged run at seed 1's best or a neighbour" in detail
     assert "still waiting: " in detail
@@ -1617,21 +1616,6 @@ def _set_loss(root, selects, loss, field="val_loss"):
             path.write_text(json.dumps({**json.loads(path.read_text()), field: loss(row)}))
 
 
-def test_gate_2_5_covers_an_exploratory_role_scan_curve(tmp_path, planted):
-    planted(tmp_path, _synthetic_small_run)
-    _passing_parity(tmp_path)
-    assert _gate_status("2", tmp_path, "2.5") == "PASS"
-    last = TUNED_ROLES[-1]    # an earlier scan's new fit would leave the later scans unregistered: MISSING
-    _set_loss(    # seed-1 minimum at the scan's lowest lr: monotone in the scanned role's lr
-        tmp_path,
-        lambda row: row["stage"] == "X" and row["arch"] == "llama" and row.get("scan_role") == last,
-        lambda row: 1 + math.log2(row["role_lr"][last]) / 100,
-    )
-    for phase in ("xfinal", "xtransfer", "xtransfer-seeds"):    # the refit moves their recipes: they run again
-        write_planted(tmp_path, sweep.generate("small", "X", phase, tmp_path / "runs"))
-    assert _gate_status("2", tmp_path, "2.5") == "FAIL"
-
-
 def test_gate_2_5_also_requires_the_seed_averaged_minimum_to_be_interior(tmp_path, planted):
     planted(tmp_path, _synthetic_small_run)
     _passing_parity(tmp_path)
@@ -1685,30 +1669,6 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
             write_planted(root, looks, engine_drift, noise)
     for stage, phase in (("T", "target"), ("T", "target-seeds"), ("T", "parity")):
         save(stage, phase)
-    for role in TUNED_ROLES:
-        assert {row["scan_role"] for row in save("X", "xroles")} == {role}
-    for stage, phase in (("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget")):
-        save(stage, phase)
-
-
-def test_no_x_config_duplicates_a_p_config(tmp_path, planted):
-    planted(tmp_path, _synthetic_small_run)
-    runs = tmp_path / "runs"
-    everything = [
-        c
-        for stage, phase in (
-            ("P", "grid"), ("X", "xroles"), ("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget"),
-        )
-        for c in sweep.generate("small", stage, phase, runs)
-    ]
-    identities = [json.dumps({k: v for k, v in c.items() if k not in ("name", "stage")}, sort_keys=True) for c in everything]
-    assert len(identities) == len(set(identities))
-    x = [c for c in everything if c["stage"] == "X"]
-    assert {c["arch"] for c in x} == {"llama", "deepseek"}
-    assert all(c["role_lr"] for c in x)    # no global-grid X run: the global grid is P's
-    rows = sweep._results(runs)
-    for c in sweep.generate("small", "X", "xfinal", runs):
-        assert c["log2_lr"] == sweep.proxy_lr(rows, c["arch"])    # P's optimum
 
 
 def _averaged_best_moved(rows):
@@ -1796,7 +1756,6 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
             seeds = sweep.confirmation_seeds(count)
             assert f"seeds {seeds[0]}..{seeds[-1]}: PASS: gap " in line and "90% interval [" in line and line.endswith("not worse by Δ: yes.")
     assert (analysis / "transfer.md").read_text().startswith("# Transfer")
-    assert (analysis / "exploratory.md").read_text().startswith("# Exploratory")
     for arch in ("llama", "deepseek"):
         plots = list(output.glob(f"landscape-*-{arch}-*.png"))
         assert plots and all(path.stat().st_size > 0 for path in plots)
@@ -2161,18 +2120,15 @@ def test_gpt2_reference_rejects_bad_inputs(tmp_path):
         gpt2_reference.main(["--root", str(tmp_path), "--variant", "small", "--source", str(source)])    # --data is required
 
 
-def test_a_duplicate_target_or_exploratory_seed_is_that_lines_error_not_a_crash(tmp_path, planted):
+def test_a_duplicate_target_seed_is_that_lines_error_not_a_crash(tmp_path, planted):
     planted(tmp_path, _synthetic_small_run)
     target = _run_dir(tmp_path, stage="T", arch="llama", arm="engine", seed=sweep.confirmation_seeds(1)[0],
                       transfer_source="", engine_hold_betas=False)
     shutil.copytree(target, tmp_path / "runs" / "duplicate-target")
-    own = _run_dir(tmp_path, stage="X", arch="deepseek", transfer_source="own", seed=2)
-    shutil.copytree(own, tmp_path / "runs" / "duplicate-own")
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     report = (tmp_path / "analysis" / "small" / "gates.md").read_text()
     assert f"- gate 2.3: llama target: FAIL: seed {sweep.confirmation_seeds(1)[0]} has two runs" in report
     assert "deepseek Engine vs tuned SP" in report
-    assert "- own: seed 2 has two runs" in (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
 
 
 def test_missing_p_runs_print_pending_not_undetermined(tmp_path, planted):
@@ -2449,22 +2405,6 @@ def _rerun(root, row, **result):
     write_run(root, {**row["config"], "name": row["name"] + "-again"}, finished=True, **result)
 
 
-def test_a_role_scan_pools_only_its_registered_points(tmp_path, planted, monkeypatch):
-    """A seed-1 run scanning the second role with the first role at another multiplier than its fit is no point of the
-    second scan: neither its fit nor gate 2.5 reads it, though its loss would make the scan's minimum an edge."""
-    planted(tmp_path, _passing_small_run)
-    _clear_pending(monkeypatch)
-    rows = collect_runs(tmp_path)
-    fitted = sweep.fitted_role_lrs(rows, "llama")
-    first, second = TUNED_ROLES[:2]
-    (edge,) = [row for row in rows if row["stage"] == "X" and row["arch"] == "llama" and row.get("scan_role") == second
-               and row["role_lr"][second] == 2.0 ** sweep.ROLE_OCTAVES[0]]
-    stray = {**edge["config"], "role_lr": {first: 4 * fitted[first], second: edge["role_lr"][second]}}
-    write_run(tmp_path, {**stray, "name": sweep.run_name(stray) + "-stray"}, finished=True, val_loss=0.0, test_loss=0.0)
-    assert sweep.fitted_role_lrs(collect_runs(tmp_path), "llama") == fitted
-    assert _statuses(tmp_path)["2.5"][0] == "PASS"
-
-
 def test_off_grid_w_rows_move_neither_the_target_grid_nor_the_regret(tmp_path, planted, monkeypatch):
     """Seed-1 W runs beyond each curve's registered grid and extension, at a loss below every registered point's, leave
     tuned SP's target grid, gate 2.1's blocks and its regret walk as they were."""
@@ -2727,10 +2667,9 @@ def _named(config):
 
 
 def test_authorize_holds_seeded_runs_to_the_approved_counts_and_their_registered_seeds(tmp_path, planted, monkeypatch):
-    """With no input pending and Stage 1b's calibration in, a run that follows the paired seed counts (a target, an
-    exploratory X config) is refused until ACCEPT_SEEDS holds the derived counts, then accepted only as registered now:
-    a T config off its confirmation seeds or with another final_eval_tokens, a role-scan config at seed 2 and a direct
-    XT config (no transfer qualified) are refused. A W config is held to neither."""
+    """With no input pending and Stage 1b's calibration in, a run that follows the paired seed counts (a target) is
+    refused until ACCEPT_SEEDS holds the derived counts, then accepted only as registered now: a T config off its
+    confirmation seeds or with another final_eval_tokens is refused. A W config is held to neither."""
     planted(tmp_path, _stage2_fixture)
     _clear_pending(monkeypatch)
     first = sweep.confirmation_seeds(1)[0]
@@ -2738,37 +2677,16 @@ def test_authorize_holds_seeded_runs_to_the_approved_counts_and_their_registered
                  if row["stage"] == "T" and row["arch"] == "llama" and row["arm"] == "engine" and row["seed"] == first
                  and not row["engine_hold_betas"]]
     width = sweep.generate("small", "W", "grid", tmp_path / "runs")[0]
-    exploratory = sweep.generate("small", "X", "xroles", tmp_path / "runs")[0]    # the first role scan's
-    direct = _named(sweep.base_config("small", "XT", "deepseek", "engine", *sweep._shape("XT", "deepseek", "small")[0],
-                                      -8.0, first))
-    _calibrate(tmp_path, [target, width, exploratory, direct])
-    assert all("need your approval" in gates.authorize(config, tmp_path) for config in (target, exploratory, direct))
+    _calibrate(tmp_path, [target, width])
+    assert "need your approval" in gates.authorize(target, tmp_path)
     assert gates.authorize(width, tmp_path) is None
     counts = _counts(tmp_path)
     (tmp_path / "ACCEPT_SEEDS").write_text("".join(f"{arch} {count}\n" for arch, count in counts.items()))
-    assert gates.authorize(target, tmp_path) is None and gates.authorize(exploratory, tmp_path) is None
-    assert "is no registered XT run" in gates.authorize(direct, tmp_path)
+    assert gates.authorize(target, tmp_path) is None
     assert "is no registered T run" in gates.authorize(_named({**target, "seed": 2}), tmp_path)
     assert "recipe stamp" in gates.authorize({**target, "final_eval_tokens": 4096}, tmp_path)    # edited after generate
     assert "is no registered T run" in gates.authorize(_named({**target, "final_eval_tokens": 4096}), tmp_path)
-    assert "is no registered X run" in gates.authorize(_named({**exploratory, "seed": 2}), tmp_path)
     assert "is no registered W run" in gates.authorize(_named({**width, "seed": 30}), tmp_path)    # no phase runs it
-
-
-def test_a_role_refit_is_a_new_run_never_the_old_checkpoint(tmp_path, planted):
-    """A run's name is its content: after a refit moves a role multiplier, the exploratory runs' configs are new runs in
-    new directories, so the old run's final record and checkpoint (left in place) are never resumed or read."""
-    planted(tmp_path, _synthetic_small_run)
-    (old, *_) = sweep.generate("small", "X", "xfinal", tmp_path / "runs")
-    (tmp_path / "runs" / old["name"] / "ckpt" / "step_1").mkdir(parents=True)
-    last = TUNED_ROLES[-1]
-    _set_loss(tmp_path, lambda row: row["stage"] == "X" and row["arch"] == old["arch"] and row.get("scan_role") == last,
-              lambda row: (math.log2(row["role_lr"][last]) - 2) ** 2)    # the last role refits to 4
-    refit = {c["arch"]: c for c in sweep.generate("small", "X", "xfinal", tmp_path / "runs") if c["seed"] == old["seed"]}
-    new = refit[old["arch"]]
-    assert new["role_lr"][last] == 4.0 != old["role_lr"][last]
-    assert new["name"] != old["name"] and not (tmp_path / "runs" / new["name"]).exists()
-    assert new["name"] == sweep.run_name(new) and old["name"] == sweep.run_name(old)
 
 
 def test_a_smoke_label_is_no_registration(tmp_path):
@@ -2902,7 +2820,7 @@ def test_recipe_id_reads_a_config_as_the_trainer_does():
     assert sweep.run_name({**config, **executed}) != config["name"] == sweep.run_name(config)
     assert sweep.recipe_id({**config, "stop_at_step": 3}) != rid
     assert sweep.recipe_id(json.loads(json.dumps(config))) == rid
-    assert sweep.recipe_id({**config, "nested_init": False, "role_lr": None}) == rid
+    assert sweep.recipe_id({**config, "nested_init": False}) == rid
     assert sweep.recipe_id({**config, "nested_init": True}) != rid != sweep.recipe_id({**config, "final_eval_tokens": 4096})
     with pytest.raises(ValueError, match="not a release run config"):
         sweep.recipe_id({**config, "unknown": 1})

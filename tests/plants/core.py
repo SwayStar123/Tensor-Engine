@@ -1,13 +1,17 @@
 """Plants of the verified core binding's refusals (`tensor_engine.core`), on stand-ins for the library's replies, so
-they run where the core is not built."""
+they run where the core is not built; and of the suite's session check that it is built."""
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from tensor_engine import core
+import pytest
+
+from tensor_engine import core, index_maps
 from tensor_engine.exponents import ONE
+from tests.conftest import check_core_built
 from tests.plants import Plant
 
 
@@ -47,7 +51,25 @@ def _answered(reply: str):
         core.clear_cache()
 
 
+def _read_answer(reply: str):
+    """Use a stand-in reply without retaining it in the read cache."""
+    index_maps._ask.cache_clear()
+    try:
+        with mock.patch.object(core, "request", return_value=reply):
+            return index_maps._ask("reads.atleast 1 c 1 1")
+    finally:
+        index_maps._ask.cache_clear()
+
+
+def _session_check(built: bool):
+    """The suite's session check with a stand-in library loaded or none."""
+    with mock.patch.object(core, "_LIB", object() if built else None):
+        return check_core_built()
+
+
 PLANTS = {
+    "tests.conftest:check_core_built": Plant(lambda: _session_check(False), lambda: _session_check(True),
+                                             raises=pytest.UsageError),
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
@@ -56,4 +78,11 @@ PLANTS = {
                                     lambda: _answered("ok true"), raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
+    "tensor_engine.index_maps:_ask": Plant(lambda: _read_answer("error bad request"),
+                                          lambda: _read_answer("ok true"), raises=core.CoreError),
+    "tensor_engine.index_maps:_Encoder.flat": Plant(
+        lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
+        lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),
+    "tensor_engine.index_maps:_Encoder.rel": Plant(lambda: index_maps._Encoder().rel(("unknown", 0)),
+                                                  lambda: index_maps._Encoder().rel(("pick", 0)), raises=ValueError),
 }
