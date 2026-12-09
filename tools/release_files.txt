@@ -440,6 +440,7 @@ formal/TensorEngine/Axioms/RuleBundles.lean
 formal/TensorEngine/Axioms/RuleCheck.lean
 formal/TensorEngine/Axioms/Schedules.lean
 formal/TensorEngine/Axioms/ShiftExp.lean
+formal/TensorEngine/Axioms/SignFlip.lean
 formal/TensorEngine/Axioms/SignLaws.lean
 formal/TensorEngine/Axioms/SignStein.lean
 formal/TensorEngine/Axioms/SinkhornSensitivity.lean
@@ -477,6 +478,9 @@ formal/TensorEngine/Axioms/VardimPL.lean
 formal/TensorEngine/Axioms/VardimPoincare.lean
 formal/TensorEngine/Axioms/VardimUniform.lean
 formal/TensorEngine/BroadMathlibImports.txt
+formal/TensorEngine/Core/Api.lean
+formal/TensorEngine/Core/Scale.lean
+formal/TensorEngine/Core/shim.c
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
 formal/TensorEngine/Generated/AdamBatch.lean
@@ -558,6 +562,7 @@ formal/TensorEngine/Generated/RuleCheck.lean
 formal/TensorEngine/Generated/RuleCheckHomogeneity.lean
 formal/TensorEngine/Generated/Schedules.lean
 formal/TensorEngine/Generated/ShiftExp.lean
+formal/TensorEngine/Generated/SignFlip.lean
 formal/TensorEngine/Generated/SignLaws.lean
 formal/TensorEngine/Generated/SignStein.lean
 formal/TensorEngine/Generated/SinkhornSensitivity.lean
@@ -1191,6 +1196,9 @@ formal/TensorEngine/Proofs/Composition3/ReuseMoments.lean
 formal/TensorEngine/Proofs/Composition3/ReuseRound3.lean
 formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
+formal/TensorEngine/Proofs/Core/Axioms.lean
+formal/TensorEngine/Proofs/Core/Meaning.lean
+formal/TensorEngine/Proofs/Core/Scale.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
 formal/TensorEngine/Proofs/DepthMix.lean
@@ -2410,6 +2418,7 @@ formal/TensorEngine/Proofs/ShiftExp/Gaussian.lean
 formal/TensorEngine/Proofs/ShiftExp/Monotone.lean
 formal/TensorEngine/Proofs/ShiftExp/MonotoneExpectation.lean
 formal/TensorEngine/Proofs/ShiftExp/Nonvacuity.lean
+formal/TensorEngine/Proofs/SignFlip.lean
 formal/TensorEngine/Proofs/SignLaws.lean
 formal/TensorEngine/Proofs/SignLaws/Arcsine.lean
 formal/TensorEngine/Proofs/SignStein.lean
@@ -3175,10 +3184,12 @@ formal/TensorEngine/Rules/Claims/GainBackward.lean
 formal/TensorEngine/Rules/Claims/GainDelta.lean
 formal/TensorEngine/Rules/Claims/GainForward.lean
 formal/TensorEngine/Rules/Claims/GainParamGradient.lean
+formal/TensorEngine/Rules/Claims/GroupedMemberSum.lean
 formal/TensorEngine/Rules/Claims/HyperDepthBound.lean
 formal/TensorEngine/Rules/Claims/HyperDepthSumCoherent.lean
 formal/TensorEngine/Rules/Claims/HyperStreamDeviation.lean
 formal/TensorEngine/Rules/Claims/IndependentUpdateAction.lean
+formal/TensorEngine/Rules/Claims/KeymaskHiddenDiagonal.lean
 formal/TensorEngine/Rules/Claims/KeymaskRestriction.lean
 formal/TensorEngine/Rules/Claims/L2NormBackward.lean
 formal/TensorEngine/Rules/Claims/L2NormOutput.lean
@@ -3299,10 +3310,13 @@ formal/TensorEngine/Soundness/Statement.lean
 formal/TensorEngine/Soundness/StepK.lean
 formal/TensorEngine/Soundness/Vec.lean
 formal/TensorEngine/Soundness/Witness.lean
+formal/core/lakefile.toml
+formal/core/lean-toolchain
 formal/lake-manifest.json
 formal/lakefile.toml
 formal/lean-toolchain
 pyproject.toml
+setup.py
 tensor_engine/__init__.py
 tensor_engine/_parametric_affine.py
 tensor_engine/_scalar.py
@@ -3408,6 +3422,7 @@ tensor_engine/claims/rule_bundles.py
 tensor_engine/claims/rulecheck.py
 tensor_engine/claims/schedules.py
 tensor_engine/claims/shift_exp.py
+tensor_engine/claims/sign_flip.py
 tensor_engine/claims/sign_laws.py
 tensor_engine/claims/sign_stein.py
 tensor_engine/claims/sinkhorn_sensitivity.py
@@ -3452,6 +3467,7 @@ tensor_engine/constants.py
 tensor_engine/contract.py
 tensor_engine/coordinates.py
 tensor_engine/copies.py
+tensor_engine/core.py
 tensor_engine/counts.py
 tensor_engine/coverage.py
 tensor_engine/crossover.py
@@ -3718,6 +3734,7 @@ tests/patching.py
 tests/plants/__init__.py
 tests/plants/bound_types.py
 tests/plants/copies.py
+tests/plants/core.py
 tests/plants/coverage.py
 tests/plants/damped.py
 tests/plants/engine.py
@@ -3727,6 +3744,8 @@ tests/plants/first_step.py
 tests/plants/floors.py
 tests/plants/forward_check.py
 tests/plants/frontend.py
+tests/plants/grown.py
+tests/plants/memo.py
 tests/plants/objectives.py
 tests/plants/observed.py
 tests/plants/refusals_0.py
@@ -3755,6 +3774,7 @@ tests/plants/scripts.py
 tests/plants/setup.py
 tests/plants/softmax_change.py
 tests/plants/streams.py
+tests/plants/tp_bands.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
 tests/prebuild.py
@@ -3762,6 +3782,7 @@ tests/prebuild_watchdog.py
 tests/prenorm_scaffolding.py
 tests/primcheck_audit.py
 tests/primcheck_replay.py
+tests/primitive_leaks.py
 tests/propagation_cases.py
 tests/propagation_prereg_shared.py
 tests/quadrature.py
@@ -3934,6 +3955,7 @@ tests/test_contract_execution.py
 tests/test_coord_check_axes.py
 tests/test_copies.py
 tests/test_copy_sum.py
+tests/test_core.py
 tests/test_corpus_marker.py
 tests/test_coupled_analysis.py
 tests/test_coupled_gate.py
@@ -3985,6 +4007,7 @@ tests/test_duration_gamma.py
 tests/test_duration_gamma_probes.py
 tests/test_effective_positions.py
 tests/test_embedding_max_norm.py
+tests/test_entailment.py
 tests/test_entrywise_cones.py
 tests/test_eps_cancelling_paths.py
 tests/test_eps_damped_onset.py
@@ -4106,6 +4129,7 @@ tests/test_init_coherence.py
 tests/test_init_law.py
 tests/test_input_set.py
 tests/test_intervals.py
+tests/test_keymask_diagonal.py
 tests/test_knorm_attained.py
 tests/test_known_misses.py
 tests/test_lag_count.py
@@ -4223,6 +4247,7 @@ tests/test_primcheck_coverage_controls_execution.py
 tests/test_primcheck_coverage_controls_names.py
 tests/test_primcheck_coverage_controls_witnesses.py
 tests/test_primcheck_coverage_d.py
+tests/test_primitive_isolation.py
 tests/test_primitives.py
 tests/test_probes.py
 tests/test_programs_stein_k4.py
@@ -4269,6 +4294,7 @@ tests/test_release_tools.py
 tests/test_release_train.py
 tests/test_release_tree.py
 tests/test_replica_digests.py
+tests/test_representable_second_moment.py
 tests/test_require_lean.py
 tests/test_role_gates.py
 tests/test_roundoff.py
@@ -4312,7 +4338,9 @@ tests/test_sgd_adapter_onset.py
 tests/test_shard.py
 tests/test_shard_run.py
 tests/test_share_bound_properties.py
+tests/test_shared_mean.py
 tests/test_sharing.py
+tests/test_sign_flip.py
 tests/test_sign_response.py
 tests/test_sinkhorn_quadrature.py
 tests/test_soap_premises.py
@@ -4339,6 +4367,7 @@ tests/test_stream_gradient_fixed_point.py
 tests/test_stream_map.py
 tests/test_stream_map_decay.py
 tests/test_stream_map_premises.py
+tests/test_stream_reaches_compose.py
 tests/test_stream_sweeps.py
 tests/test_streammix.py
 tests/test_structural.py
@@ -4410,9 +4439,11 @@ tools/assumption_reach.py
 tools/axis_rule_diff.py
 tools/behaviour_dump.py
 tools/bootstrap.sh
+tools/build_core.py
 tools/code_check.py
 tools/code_check_allow.py
 tools/coefficient_certificates.py
+tools/core_differential.py
 tools/dep_map.py
 tools/dep_map_mutation.py
 tools/dep_map_store.py
