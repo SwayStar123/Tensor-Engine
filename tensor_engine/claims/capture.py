@@ -153,7 +153,8 @@ KEY_POSITION_NULL = Claim(
     bounds=Bounds.EXACT,
     used_by=("primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
              "`softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' "
-             "operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``"),
+             "operand: `contract_key_shift`), per op only: `onset.invariances` composing them through other ops into "
+             "``position_null`` is not credited here"),
     statement=("Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and "
                "`Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a "
                "row-constant score shift (`contract_key_shift`). End to end "
@@ -161,8 +162,8 @@ KEY_POSITION_NULL = Claim(
                "summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - "
                "sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not "
                "Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every "
-               "position. That chain is linear -> contract -> softmax only; the engine's composition "
-               "also passes through reshape, scale, offset, add and bias ops, which it does not cover."),
+               "position. That chain is linear -> contract -> softmax only and no rule reads it: the engine's composition "
+               "(`onset.invariances`, also through reshape, scale, offset, add and bias ops) is uncredited."),
     terms=(),
     facts={"causal_softmax_shift_invariant": _CAUSAL_SHIFT, "softmax_shift_invariant": _SHIFT,
            "contract_key_shift": _CONTRACT_SHIFT,

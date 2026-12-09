@@ -898,9 +898,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     **{('concat', 'backward', 'concat_forward', 0, role):
        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)'
        for role in ('in0: g', 'in0: g+x0-x1')},
-    **{('concat', 'backward', 'select_forward', 0, role):
-       'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established'
-       for role in ('in0: g', 'in0: g+x0-x1')},
+    ('concat', 'backward', 'select_forward', 0, 'in0: g'): 'exact: given representative selection',
+    ('concat', 'backward', 'select_forward', 0, 'in0: g+x0-x1'):
+        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     # ----- contract -----
     # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
     # instantiates the unconditional claim and therefore does not cover the self score.

@@ -1311,10 +1311,9 @@ SELECT_FORWARD = Claim(
                "m ms(out) = sum_j c_j x_j^2, c_j the number of times entry j is selected (0 or 1 for a slice, any "
                "count for a gather with repeats). The rules read [x]: the selected entries' mean square is of the "
                "whole input's order. The selection does not decide that (a slice holding all the energy has a larger "
-               "scale, one holding none a smaller). A reshape op's reading rests on the stated premise "
-               "`assumptions.REPRESENTATIVE_SELECTION`. The concat backward's rests on its own premises: g = W^T "
-               "delta's rows exchangeable at init (`RANDOM_BACKWARD_INDEPENDENCE`), `CONTRACTED_CONCAT_AXIS` and "
-               "`INPUT_PROPORTIONAL_UPDATE` in training. Deterministic."),
+               "scale, one holding none a smaller). EXACT pins the identity; the reading is exact only given the "
+               "premise `assumptions.REPRESENTATIVE_SELECTION`, which every reader states (a reshape selection, a "
+               "concat's slices of g). Deterministic."),
     terms=((("x", F(1)),),),
     lean_identity="""
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),

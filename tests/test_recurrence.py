@@ -2525,11 +2525,11 @@ PREMISE_CASES = {
     "detached key": (dict(key_map=lambda g, k: g.stop_gradient(k, "kc")), True),
     "aliased key": (dict(key_map=lambda g, k: g.reshape(k, k.dims, "alias")), True),
     "identity-act key": (dict(key_map=lambda g, k: g.act(k, "identity", "kid")), False),   # rescaled by unit scaling
-    "sigmoid": (dict(beta=SIGMOID), True), "1.2 sigmoid": (dict(beta=_times(1.2, "b2")), False),
+    "sigmoid": (dict(beta=SIGMOID), False), "1.2 sigmoid": (dict(beta=_times(1.2, "b2")), False),
+    "shifted-mean sigmoid": (dict(beta=lambda g, b: g.act(g.bias(b.producer.inputs[0], "bb", zero_init=False),
+                                                         "sigmoid", "bs")), False),
     "2.5 sigmoid": (dict(beta=_times(2.5, "b2")), False),
     "softplus": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "softplus", "sp")), False),
-    # unit gauge: sigmoid is rescaled by 1 / rms = 1.85, so beta <= 1.85 and beta ||k||^2 <= 2 still holds (derived above);
-    # a further unit-scaled rescaling after it is no longer read at its size
     "sigmoid then identity act": (dict(beta=lambda g, b: g.act(b, "identity", "bid")), False),
     "sigmoid + sigmoid": (dict(beta=lambda g, b: g.add(b, b, "bb")), False),
     "raw": (dict(beta=lambda g, b: b.producer.inputs[0]), False),
@@ -2545,7 +2545,7 @@ PREMISE_CASES = {
 def test_the_erasure_contraction_premise_is_derived_or_stated(case):
     """claims.DELTA_RULE_CONTRACTION needs 0 <= beta and beta ||k||^2 <= 2 at every step: derived (`Decided`) for a
     unit-L2 key through exact maps that are neither stream starts (a stream's value is its input plus the blocks'
-    writes) nor unit-scaled ops, and no write strength or one a capped activation bounds in [0, 2] after the unit gauge's constant; else stated."""
+    writes) nor unit-scaled ops, and no write strength; else stated."""
     kwargs, derived = PREMISE_CASES[case]
     _, op = _premise_graph(**kwargs)
     primitive = of(op)
@@ -2553,23 +2553,20 @@ def test_the_erasure_contraction_premise_is_derived_or_stated(case):
     assert [d.name for d in primitive.decided(op)] == ([PREMISE] if derived else [])
 
 
-def test_the_erasure_premise_is_derived_exactly_when_the_executed_write_strength_stays_within_two_under_unit_scaling():
-    """For every nonnegative activation with a cap (`value_bounds`) as the write strength: derived iff its executed
-    output is nonnegative and, times the unit gauge's constant (1 / its RMS at a unit Gaussian input) where that exceeds
-    1, at most 2; both read off the shipped `torch_ops.act` (the max over a wide grid, a sample's RMS)."""
+def test_a_capped_write_strength_is_stated_since_its_unit_gauge_constant_follows_the_input_law():
+    """Every nonnegative capped activation as the write strength states the premise: at a shifted-mean input z ~ N(+-4, 1)
+    its unit-gauge constant 1 / rms(phi(z)) times its executed max passes 2 at one of the shifts (shipped
+    `torch_ops.act`), so no input-law-free bound exists."""
     from tensor_engine import torch_ops
-    z = torch.randn(4_000_000, dtype=DT, generator=torch.Generator().manual_seed(0))
-    grid = torch.linspace(-60, 60, 120_001, dtype=DT)
+    z = torch.randn(1_000_000, dtype=DT, generator=torch.Generator().manual_seed(0))
     capped = [fn for fn, a in ACTIVATIONS.items()
               if a.nonnegative and a.magnitude is not None and a.magnitude[2] is not None]
     assert {"sigmoid", "hardsigmoid", "relu6", "bounded_decay"} <= set(capped)
     for fn in capped:
         _, op = _premise_graph(beta=lambda g, b: g.act(b.producer.inputs[0], fn, "bf"))
-        out = torch_ops.act(grid, fn)
-        scale = max(1.0, float(1 / torch_ops.act(z, fn).pow(2).mean().sqrt()))
-        within = bool(out.min() >= 0) and float(out.max()) * scale <= 2
-        derived = [d.name for d in of(op).decided(op)] == [PREMISE]
-        assert derived is within, fn
+        assert PREMISE in [s.name for s in of(op).stated(op)], fn
+        outs = [torch_ops.act(z + shift, fn) for shift in (-4, 4)]
+        assert max(float(out.max() / out.pow(2).mean().sqrt()) for out in outs) > 2, fn
 
 
 @pytest.mark.parametrize("c, grows", [(2.5, True), (2.0, False)])

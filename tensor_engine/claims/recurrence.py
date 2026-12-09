@@ -109,12 +109,12 @@ DELTA_RULE_CONTRACTION = Claim(
                "amax^2 ||x||^2 for |alpha_i| <= amax; hence for 0 <= e beta and e beta ||k||^2 <= 2 the transition "
                "A x = alpha (.) x - e beta k (k . (alpha (.) x)) and its transpose A^T x = alpha (.) (x - e beta k "
                "(k . x)) (the backward pass's adjoint recurrence) satisfy ||A x||, ||A^T x|| <= amax ||x||. "
-               "Deterministic. With an L2-normalised key and beta in [0, 1] (KDA, Gated DeltaNet) the condition holds "
-               "by construction; with erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and "
-               "the state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key "
-               "channels of entry scale N^k: beta + 2 k + size; the rule requires it <= 0 (O(1)) for an erasing "
-               "delta rule: necessary by the identity, sufficient under the premise 0 <= e beta, e beta ||k||^2 <= 2, "
-               "derived from the graph where it can be, else stated (`erasure within its contraction`)."),
+               "Deterministic. With erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and the "
+               "state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key channels "
+               "of entry scale N^k: beta + 2 k + size, a Theta band like every exponent; the rule requires it <= 0 "
+               "for an erasing delta rule: necessary by the identity, sufficient under the premise 0 <= e beta, "
+               "e beta ||k||^2 <= 2, derived where the graph gives it, else stated (`erasure within its "
+               "contraction`)."),
     terms=((("beta", F(1)), ("k", F(2)), ("size", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (e β amax : ℝ) (α k x : Fin n → ℝ),
