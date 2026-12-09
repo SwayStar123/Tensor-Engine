@@ -97,7 +97,7 @@ private lemma measurable_supBall (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) :
           {z : (Fin r → ℝ) × ℝ | 0 < z.2 ∧ t < supBall g z.1 z.2} ∪
             {z : (Fin r → ℝ) × ℝ | z.2 ≤ 0} := by
         ext z
-        simp only [Set.mem_setOf_eq, Set.mem_union]
+        simp only [Set.mem_ofPred_eq, Set.mem_union]
         constructor
         · intro hz
           rcases lt_or_ge 0 z.2 with hpos | hnonpos
@@ -112,7 +112,7 @@ private lemma measurable_supBall (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) :
     · have heq : {z : (Fin r → ℝ) × ℝ | t < supBall g z.1 z.2} =
           {z : (Fin r → ℝ) × ℝ | 0 < z.2 ∧ t < supBall g z.1 z.2} := by
         ext z
-        simp only [Set.mem_setOf_eq]
+        simp only [Set.mem_ofPred_eq]
         constructor
         · intro hz
           refine ⟨lt_of_not_ge fun hnonpos => ?_, hz⟩
@@ -124,7 +124,7 @@ private lemma measurable_supBall (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) :
   have hcompl : (fun z : (Fin r → ℝ) × ℝ => supBall g z.1 z.2) ⁻¹' Set.Iic t =
       {z : (Fin r → ℝ) × ℝ | t < supBall g z.1 z.2}ᶜ := by
     ext z
-    simp only [Set.mem_preimage, Set.mem_Iic, Set.mem_compl_iff, Set.mem_setOf_eq, not_lt]
+    simp only [Set.mem_preimage, Set.mem_Iic, Set.mem_compl_iff, Set.mem_ofPred_eq, not_lt]
   rw [hcompl]
   exact hgt.compl
 
@@ -158,7 +158,7 @@ lemma osc_nonneg (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) (x : Fin r → �
       exact hρ
     have h1 : g x ≤ supBall g x ρ := le_supBall hg hx
     have h2 : -g x ≤ supBall (fun y => -g y) x ρ :=
-      le_supBall (fun y => by simpa [abs_neg] using hg y) hx
+      le_supBall (g := fun y => -g y) (fun y => by simpa [abs_neg] using hg y) hx
     change 0 ≤ supBall g x ρ + supBall (fun y => -g y) x ρ
     linarith
   · change 0 ≤ supBall g x ρ + supBall (fun y => -g y) x ρ
@@ -247,7 +247,8 @@ theorem LocReg.comp_cont {r : ℕ} {g : (Fin r → ℝ) → ℝ} (hgm : Measurab
   · intro j
     have hρm : Measurable (ρ j) :=
       (Finset.measurable_sum _ fun i _ => (hDm i j).abs).add measurable_const
-    exact (measurable_osc hgb).comp ((measurable_pi_iff.2 hm).prodMk hρm)
+    exact (measurable_osc hgb).comp (f := fun e => ((fun i => F i θ₀ e), ρ j e))
+      ((measurable_pi_iff.2 hm).prodMk hρm)
   · intro j e
     have hsum : ∑ i, |D i j e| ≤ Ca * (1 + ‖e‖) ^ P := by
       calc ∑ i, |D i j e| ≤ ∑ i, C i * (1 + ‖e‖) ^ P :=
@@ -285,7 +286,7 @@ theorem LocReg.comp_cont {r : ℕ} {g : (Fin r → ℝ) → ℝ} (hgm : Measurab
   · have hall : ∀ᵐ e ∂(stdPi K), ∀ i, Tendsto (fun j => D i j e) atTop (𝓝 0) := ae_all_iff.2 hlim
     filter_upwards [hc, hall] with e hec hed
     have hs : Tendsto (fun j => ∑ i, |D i j e|) atTop (𝓝 (∑ _i : Fin r, |(0 : ℝ)|)) :=
-      tendsto_finset_sum _ fun i _ => (hed i).abs
+      tendsto_finsetSum _ fun i _ => (hed i).abs
     simp only [abs_zero, sum_const_zero] at hs
     have hinv : Tendsto (fun j : ℕ => 1 / ((j : ℝ) + 1)) atTop (𝓝 0) :=
       tendsto_one_div_add_atTop_nhds_zero_nat

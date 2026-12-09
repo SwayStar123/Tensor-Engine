@@ -4,6 +4,7 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs
 import TensorEngine.Proofs.Programs.NonSmooth.TrainDefs
+import TensorEngine.Proofs.Programs.NonSmooth.ClassADefs
 open MeasureTheory
 
 namespace TensorEngine
@@ -178,5 +179,29 @@ def netsor_relu_mlp_t_steps_identity : Prop :=
             (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.outIdx T t)
               (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tPsi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ) ∂(Programs.stdPi (Programs.GenX.outIdx T t))|})
         Filter.atTop (nhds 0))
+
+/-- Master theorem for NETSOR⊤+ programs in CLASS 𝒜, in probability (P447 Thm 1.4, refereed). Program as in `netsor_piecewise_master_theorem` (M square n x n matrices with iid N(0, 1) entries, forward and transposed uses at factor 1/√n, inputs σ_a φ_a(m_(<a); g^(<a)_i), moments m_b = (1/n) Σ_i ψ_b(m_(<b); g^(<b)_i)), with arbitrary φ, ψ. Class 𝒜 (`NonSmooth.ClassA`): every φ_a, ψ_b is jointly Borel in the stacked vector (m; u) (`NonSmooth.stacked`), and every φ_a (a < K) and ψ_b (b ≤ K) is polynomially bounded and continuous at its limit point (m*_(<c); Z^(<c)(ξ)) for a.e. ξ ~ N(0, I_c), c its index (`NonSmooth.RegAt`, `NonSmooth.limPtA`). (1) Under rank stability `Programs.GenX.RankStableG`, for every Borel test f of the K G-vars that is polynomially bounded and continuous at Z(ξ) for a.e. ξ: (1/n) Σ_i f(g_i) → E f(Z) in probability, Z = `zG K θ*` with θ* = `thetaStarG`; every moment m_b, b ≤ K, converges in probability to E ψ_b(m*_(<b); Z^(<b)). (2) TP III's parameter control gives the continuity: if |φ(m; u) − φ(m₀; u)| ≤ f(m) φ̄(u) for all m, u, with f continuous at m₀, f(m₀) = 0 and φ̄ polynomially bounded, then φ is jointly continuous at (m₀; u₀) wherever the frozen map φ(m₀; ·) is continuous at u₀ (the control is needed only for m near m₀, so TP III's [0, ∞]-valued f is covered). This gives the continuity only: class 𝒜 also asks for a polynomial bound jointly in (m; u), which parameter control does not imply (e^m u). (3) Piecewise programs (`NonSmooth.PWF`) without kink atoms (`NonSmooth.KinksOK`) are in class 𝒜. The hypothesis replacing TP III's is continuity at the limit a.e.: P70 §1's program (h² = (1 + m) 𝟏, test 𝟏{x ≠ y}) is rank stable and parameter-controlled but its test is discontinuous on the limit diagonal Z¹ = Z², and its average is 1 against the limit 0 (TP III's formulation, not formalised; as a GenX program it needs one dummy use). (1) and (2) give P70 (18) in probability without external parameters for jointly Borel, jointly polynomially bounded maps; its a.s. form is not covered. Proof: the piecewise proof (exact resampling, row-map identity, θ̂ → θ* by stage induction, `lln_param_reg`) with `NonSmooth.LocReg.comp_cont` (a Borel polynomially bounded map continuous at the base row a.e. preserves local regularity; the envelope is the open-ball oscillation, jointly Borel in centre and radius) in place of the induction on piecewise syntax. Gaussian weights, square matrices, no rate; tests do not read the moments (a test reading m_(<K) is the last moment ψ_K; tests reading m_K are not covered).
+    Used by: G5b, first half: the class-𝒜 (global polynomial growth) form of TP III's parameter-controlled NETSOR⊤+ master theorem [A:144-159] (TP I [L:2464], [L:2650], TP2 [F:270-294] part 1), false as printed (P70 §1). Local growth in m (u / √m; P447 𝒜_loc, Thm 1.7) and external parameters are not covered. Contains `netsor_piecewise_master_theorem` through `classA_of_pw`. -/
+def netsor_param_controlled_master_identity : Prop :=
+  (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
+    Programs.GenX.NonSmooth.ClassA mat tr σ φ ψ K → Programs.GenX.RankStableG mat tr σ φ ψ K →
+    (∀ (f : (Fin K → ℝ) → ℝ), Measurable f → Programs.GenX.NonSmooth.RegAt f (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K)) →
+      ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+          {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
+            - ∫ ξ, f (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ) ∂(Programs.stdPi K)|})
+        Filter.atTop (nhds 0)) ∧
+    (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw M n
+          {Ws | ε ≤ |Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b
+            - ∫ ξ, ψ b (fun c : Fin b => Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K b) 4 c c)
+                (Programs.GenX.zG mat tr σ φ b (Programs.GenX.thetaStarG mat tr σ φ ψ K b) ξ) ∂(Programs.stdPi b)|})
+        Filter.atTop (nhds 0))) ∧
+  (∀ {a : ℕ} {φ : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {m₀ u₀ : Fin a → ℝ} {f φbar : (Fin a → ℝ) → ℝ},
+    f m₀ = 0 → ContinuousAt f m₀ → ∀ {C : ℝ} {p : ℕ}, (∀ u, |φbar u| ≤ C * (1 + ‖u‖) ^ p) →
+    (∀ᶠ m in nhds m₀, ∀ u, |φ m u - φ m₀ u| ≤ f m * φbar u) → ContinuousAt (φ m₀) u₀ →
+    ContinuousAt (Programs.GenX.NonSmooth.stacked φ) (Fin.append m₀ u₀)) ∧
+  (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → Programs.GenX.NonSmooth.PExpr (a + a)),
+    Programs.GenX.NonSmooth.PWF eφ → Programs.GenX.NonSmooth.PWF eψ → ∀ (K : ℕ), Programs.GenX.NonSmooth.KinksOK mat tr σ eφ eψ K →
+    Programs.GenX.NonSmooth.ClassA mat tr σ (Programs.GenX.NonSmooth.pwFun eφ) (Programs.GenX.NonSmooth.pwFun eψ) K)
 
 end TensorEngine

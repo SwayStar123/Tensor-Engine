@@ -385,7 +385,7 @@ NETSOR_PARAM_CONTROLLED_MASTER = Claim(
                "transposed uses at factor 1/√n, inputs σ_a φ_a(m_(<a); g^(<a)_i), moments m_b = (1/n) Σ_i ψ_b(m_(<b); "
                "g^(<b)_i)), with arbitrary φ, ψ. Class 𝒜 (`NonSmooth.ClassA`): every φ_a, ψ_b is jointly Borel in the "
                "stacked vector (m; u) (`NonSmooth.stacked`), and every φ_a (a < K) and ψ_b (b ≤ K) is polynomially "
-               "bounded and continuous at the limit point (m*_(<a); Z^(<a)(ξ)) for a.e. ξ ~ N(0, I_a) "
+               "bounded and continuous at its limit point (m*_(<c); Z^(<c)(ξ)) for a.e. ξ ~ N(0, I_c), c its index "
                "(`NonSmooth.RegAt`, `NonSmooth.limPtA`). (1) Under rank stability `Programs.GenX.RankStableG`, for "
                "every Borel test f of the K G-vars that is polynomially bounded and continuous at Z(ξ) for a.e. ξ: "
                "(1/n) Σ_i f(g_i) → E f(Z) in probability, Z = `zG K θ*` with θ* = `thetaStarG`; every moment m_b, "
@@ -397,12 +397,15 @@ NETSOR_PARAM_CONTROLLED_MASTER = Claim(
                "parameter control does not imply (e^m u). (3) Piecewise programs (`NonSmooth.PWF`) without kink atoms (`NonSmooth.KinksOK`) "
                "are in class 𝒜. The hypothesis replacing TP III's is continuity at the limit a.e.: P70 §1's program "
                "(h² = (1 + m) 𝟏, test 𝟏{x ≠ y}) is rank stable and parameter-controlled but its test is discontinuous "
-               "on the limit diagonal Z¹ = Z², and its average is 1 against the limit 0. Proof: the piecewise proof "
+               "on the limit diagonal Z¹ = Z², and its average is 1 against the limit 0 (TP III's formulation, not "
+               "formalised; as a GenX program it needs one dummy use). (1) and (2) give P70 (18) in probability without "
+               "external parameters for jointly Borel, jointly polynomially bounded maps; its a.s. form is not covered. "
+               "Proof: the piecewise proof "
                "(exact resampling, row-map identity, θ̂ → θ* by stage induction, `lln_param_reg`) with "
                "`NonSmooth.LocReg.comp_cont` (a Borel polynomially bounded map continuous at the base row a.e. "
                "preserves local regularity; the envelope is the open-ball oscillation, jointly Borel in centre and "
                "radius) in place of the induction on piecewise syntax. Gaussian weights, square matrices, no rate; tests do "
-               "not read the moments (a moment-reading test is the last moment ψ_K)."),
+               "not read the moments (a test reading m_(<K) is the last moment ψ_K; tests reading m_K are not covered)."),
     terms=(),
     lean_identity=f"""
 (∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
