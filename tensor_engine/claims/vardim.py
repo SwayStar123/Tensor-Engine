@@ -23,7 +23,6 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
     "TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness",
     "TensorEngine.Proofs.VardimRate.GaussianStepWitness",
-    "TensorEngine.Proofs.VardimRate.TransposeExponent",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -1959,8 +1958,9 @@ VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
         "steps r (same matrix, opposite orientation) and h^t reads G-vars g^r with r ≤ t. If each G-var's degree is "
         "at most max(1, the refocused H-var degrees), each H-var's at most (p + 1) times the largest G-var degree it "
         "reads, and h⁰ is constant (degree 0), then g^t has degree at most (p+1)^⌊(t-1)/2⌋ and h^t at most "
-        "(p+1)^⌊(t+1)/2⌋: amplification costs two MatMuls. These are the degrees behind "
-        "β* = min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋))."),
+        "(p+1)^⌊(t+1)/2⌋: degrees grow by p + 1 at most once per two MatMuls. The sharp exponent "
+        "β* = min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is proved in maths only (P445, refereed); Lean has "
+        "only this bound and the refocusing lemmas."),
     terms=(),
     lean_identity="""
 ∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
@@ -1978,7 +1978,8 @@ VARDIM_TRANSPOSE_REFOCUS = Claim(
         "Row 1 of A Aᵀ h is ‖v‖² h₁ + ⟨v, w⟩ with v the first row of A and w = Σ_{i ≠ 1} h_i (row i of A). If v has a "
         "sign-symmetric law and is independent of Y, then ⟨v, f Y⟩ ≥ 0 on at least half of the event "
         "{Y ∈ B, ‖v‖² ≥ a}; a row of an N(0, 1/N) matrix has ‖v‖² ≥ 1/2 with probability at least 1/2 once N ≥ 16. "
-        "On these events h₁ ≥ 0 gives (A Aᵀ h)₁ ≥ h₁/2 with no control of the bulk."),
+        "Their composition, (A Aᵀ h)₁ ≥ h₁/2 with probability ≥ 1/4 given h when h₁ ≥ 0 (P445 (3.1)), and β* are "
+        "maths only, not in Lean."),
     terms=(),
     lean_identity="""
 (∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),

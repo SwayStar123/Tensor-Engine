@@ -1212,6 +1212,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     PL, constant initial vectors, no initial scalars; witness `vardim_shared_feedback_witness`). Not covered: Borel
     feedback, and transposes, which have no row-shared coupling (`vardim_unbalanced_transpose_not_prob`). The
     whole-lattice statement fails for some bounded Borel test with a Lipschitz gate (tp1 9a#13, sketched, unproved).
+  - **Sharp transpose exponent (P445, refereed).** For VarDim NETSOR⊤ PL programs
+    β* = min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)), settled in maths only. Lean holds the supporting lemmas
+    `spikeDegree_le`, `aat_row_eq`, `reflection_half`, `gaussian_sqnorm_half` (`vardim_transpose_spike_degree`,
+    `vardim_transpose_refocus`). Next: the Lemma 2 conditioning induction, then Lemma 6a, then the degree recursions.
   - **G6.** `vardim_modes` and `vardim_moment_free_modes` give a.s. for PL programs on positive proportional
     schedules, including rank-free feedback. The `_reindex` forms cover mean and distribution modes.
 - **G10 (NE⊗OR⊤ readouts and empirical laws).** `nexort_ae`, `nexort_feedback_rate_as` and `nongaussian_master`

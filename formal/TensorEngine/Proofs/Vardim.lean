@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Blocks.UniversalWitness
 import TensorEngine.Proofs.VardimRate.ForwardFeedback
 import TensorEngine.Proofs.VardimRate.SharedRate
 import TensorEngine.Proofs.VardimRate.SharedStepWitness
+import TensorEngine.Proofs.VardimRate.TransposeExponent
 
 namespace TensorEngine
 

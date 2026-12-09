@@ -2,14 +2,8 @@
    β* = min(1, (p+1)^{-⌊D/2⌋}, 2/((p_out+1)(p+1)^{⌊(D-1)/2⌋})) uses two facts proved here: the spike degrees of the
    conditioned row maps grow by p + 1 only once per two MatMuls (`spikeDegree_le`), and the refocusing round trip A Aᵀ
    keeps half of a spike with probability bounded below with no bulk control (`aat_row_eq`, `reflection_half`,
-   `gaussian_sqnorm_half`). -/
-import Mathlib.Data.Matrix.Mul
-import Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp
-import Mathlib.MeasureTheory.Function.LpSeminorm.TriangleInequality
-import Mathlib.MeasureTheory.Integral.Pi
+   `gaussian_sqnorm_half`). β* itself is proved in maths only. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
-import Mathlib.Probability.Independence.Basic
-import Mathlib.Probability.Moments.Variance
 
 open MeasureTheory ProbabilityTheory
 
