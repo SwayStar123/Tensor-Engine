@@ -865,7 +865,7 @@ class StepContext:
     batch: int
     seq_len: int
     tracked: frozenset[str]                             # tensors a trained gradient reads (`onset.gradient_tracked`)
-    coherent: frozenset[str] = frozenset()              # sums read coherent at init (`GraphModel.init_coherent`)
+    coherent: frozenset[str] = frozenset()              # sums over copies read coherent at init (`coherent_copy_sums`)
     bounded: Mapping[str, Stated] = field(default_factory=dict)  # of those, sums over copies not identical: a bound
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
@@ -1564,7 +1564,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     from .latent import conditioned
     from .onset import gradient_tracked
     from .primitives.base import GatedStatistic, pairwise_contractions
-    from .provenance import coherent_copies_stated, copy_sums
+    from .provenance import coherent_copies_stated, copy_sums, scoped
     from .torch_model import _measuring_param_groups
     from .torch_optim import DEFAULT_EPS
 
@@ -1603,15 +1603,15 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
                                "identically zero gradient, so there is no first step")
     tracked = frozenset(name for name, flag in gradient_tracked(graph).items() if flag)
-    bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph)
-               if not c.identical and c.site in model.init_coherent}
+    with scoped(model.derivation_init):
+        bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph) if c.site in model.bounded_copies}
     facts = measurable.analyse(graph)
     # eps unused: only transform / lr / sphere / step are read
     groups = {g["name"]: g for g in _measuring_param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
                                                             base_betas=betas)}
 
     def compose(latent=None) -> _Composition:
-        sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,
+        sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.coherent_copies, bounded=bounded,
                          token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs, law=law)
         return _compose(model, instances, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
     try:
@@ -1804,9 +1804,14 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     """An op's first-step rule on its inputs' statistics (`Primitive.first_step`), with the executed output scale
     ``factor``, and its output's statistics."""
     from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
     ctx = sc.ctx
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
+    if op.param is not None and op.output.name in sc.coherent:
+        raise UnsupportedFirstStepError(op.kind, op, "its parameter's broadcast copies are read coherent at init "
+                                        "(`provenance.coherent_copy_sums`: identical, or a bound); its gradient law "
+                                        "sums them as independent uses (CLT), which neither reading is")
     rule = of(op).first_step(op, xs, y, sc)
     if factor != 1.0:
         if op.output in ctx.notes:
@@ -1817,7 +1822,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                        backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
                        gradient=None if original.gradient is None else
                        lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
-                       abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
+                       abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
+                       rms=None if rule.rms is None else abs(factor) * rule.rms)
         y = (abs(factor) * y[0], y[1])
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None

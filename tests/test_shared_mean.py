@@ -1,0 +1,138 @@
+"""Sums whose terms may share a nonzero mean (no flip makes them odd: relu, abs, a square), executed through the shipped
+ops (`GraphModel`, float64) against the engine's derivation.
+
+* Over a dim growing along a scaling axis other than width: the sum is coherent, so its executed RMS slope along that
+  axis is the derived exponent (a CLT reading would derive half an exponent less). The zero-mean map (odd under its
+  weight's flip) is the control: there the CLT exponent is the executed one, so the check can fire both ways.
+* Over a fixed dim (`Dependence.uncorrelated`): the exponent is unaffected, but its terms' cross moment is executed
+  nonzero, so `UNCORRELATED_COORDINATES` is stated; the zero-mean control executes a null cross moment and states
+  nothing."""
+import math
+
+import pytest
+import torch
+from scipy.stats import t as student_t
+
+from tensor_engine import ADAM, Graph, parameterize
+from tensor_engine import provenance
+from tensor_engine.provenance import UNCORRELATED_COORDINATES, dilution_extent
+from tensor_engine.solve import derive_for
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.validate import draw_inputs
+from tests.slope_null import Mean
+
+AXIS, RATIOS, SEEDS = "fx", (4, 16), 64
+DRAWS, LEVEL = 32, 1e-3
+T_NULL = student_t.ppf(1 - LEVEL / 2, DRAWS - 1)
+BASE = {"vocab": 8, "d_model": 16, "heads": 4, "f": 8, "one": 1}
+CHAINS = {"zero mean": lambda g, x, c: x, "relu": lambda g, x, c: g.act(x, "relu", c),
+          "abs": lambda g, x, c: g.act(x, "abs", c), "square": lambda g, x, c: g.mul(x, x, c)}
+HALF = 0.5      # the CLT and coherent readings of a sum lie half an exponent apart
+
+
+def _embedded(g: Graph):
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    return vocab, g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+
+
+def _contract(chain, f_size: dict) -> Graph:
+    """q . k over F, each operand ``chain`` of a fresh map of the normed embedding."""
+    g = Graph()
+    vocab, h = _embedded(g)
+    heads, f = g.dim("heads", width=1), g.dim("f", **f_size)
+    q, k = (chain(g, g.linear(h, (heads, f), f"W_{c}"), c) for c in "qk")
+    g.loss(g.linear(g.contract(q, k, over=f, name="sum", scale=None, free_axes=("width",)), vocab, "unembed"))
+    return g
+
+
+def _reduce(chain, f_size: dict) -> Graph:
+    """The sum over F of ``chain`` of a fresh map of the normed embedding."""
+    g = Graph()
+    vocab, h = _embedded(g)
+    f, one = g.dim("f", **f_size), g.dim("one", base_size=1)
+    x = chain(g, g.linear(h, f, "W_q"), "q")
+    g.loss(g.linear(g.feature_reduce(x, f, one, "sum", "sum", (-1,), True), vocab, "unembed"))
+    return g
+
+
+def _run(d, ratio: float, seed: int) -> dict:
+    torch.manual_seed(seed)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(BASE, AxisRatios({AXIS: ratio}), {})).double()
+    torch.manual_seed(100 + seed)
+    return model(None, record=True, inputs=draw_inputs(model, 4, 3))[1]
+
+
+def _slope(d, seed: int) -> float:
+    """One seed's executed RMS slope of the sum along AXIS."""
+    small, large = (_run(d, r, seed)["sum"][0].pow(2).mean().sqrt().item() for r in RATIOS)
+    return math.log(large / small) / math.log(RATIOS[1] / RATIOS[0])
+
+
+@pytest.mark.parametrize("build", (_contract, _reduce), ids=("contract", "feature_reduce"))
+@pytest.mark.parametrize("name", CHAINS)
+def test_sum_over_a_non_width_axis_grows_as_derived(build, name):
+    d = derive_for(build(CHAINS[name], {AXIS: 1}), ADAM)
+    derived = float(d.forward["sum"].get(AXIS))
+    executed = Mean.of([_slope(d, seed) for seed in range(SEEDS)])
+    assert all(executed.resolves(derived, derived + s * HALF) for s in (-1, 1)), (name, derived, executed)
+
+
+def _cross_t(d) -> float:
+    """t over independent draws (one unit per seed: its heads and positions share the draw) of the mean of the
+    operands' cross moments z_i z_j, i < j along F."""
+    upper = torch.triu_indices(BASE["f"], BASE["f"], 1)
+    operands = [t.name for t in d.graph.tensors["sum"].producer.inputs]
+    units = torch.tensor([sum((z := run[name][0].reshape(-1, BASE["f"]))[:, upper[0]].mul(z[:, upper[1]]).mean().item()
+                              for name in operands) for run in (_run(d, 1, seed) for seed in range(DRAWS))])
+    return (units.mean() / (units.std() / units.numel() ** 0.5)).item()
+
+
+@pytest.mark.parametrize("name", CHAINS)
+def test_fixed_dim_shared_mean_is_stated(name):
+    """A shared mean is stated exactly where the operands' cross moments along F are executed beyond their null (|t|
+    past its two-sided LEVEL quantile)."""
+    d = derive_for(_contract(CHAINS[name], {"base_size": BASE["f"]}), ADAM)
+    stated = any(s.name == UNCORRELATED_COORDINATES.name for s in d.stated)
+    t = _cross_t(d)
+    assert stated == (abs(t) > T_NULL), (name, stated, t)
+
+
+def test_dilution_is_credited_only_where_every_summed_dim_grows_along_width_alone():
+    """`lineage.diluted` is width-measured: a dim growing along another axis too gets no credit."""
+    g = Graph()
+    wide, mixed, other = g.dim("wide", width=1), g.dim("mixed", width=1, fx=1), g.dim("other", fx=1)
+    assert dilution_extent((wide,)) == 1 and dilution_extent((wide, wide)) == 2
+    assert dilution_extent((wide, mixed)) == dilution_extent((other,)) == 0
+
+
+def _rereads(c_size: dict, summed_by_s: bool) -> Graph:
+    """s = sum of Q(e) K(e), then out = sum over d of x s (K x), re-reading K through s's sum (as in test_lineage's
+    diluted mix), with one more summed dim c: in s's sum (`summed_reads` dilutes K by its extent) or in out's, beside
+    s's second width dim a that out keeps (`product_coherence`)."""
+    g = Graph()
+    d, h, c = g.dim("d", width=1), g.dim("h"), g.dim("c", **c_size)
+    x, e = g.input("x", d, encoding="dense"), g.act(g.input("z", d, encoding="dense"), "relu", name="e")
+    if summed_by_s:
+        k = g.linear(x, (d, c), "K")
+        s = g.mix(g.linear(e, (d, c, h), "Q"), g.linear(e, (d, c), "K_e", shared="K"), (d, c), "s")
+        w = g.mul(g.expand(x, (d, c, h), "x2", new=(1, 2)), g.expand(s, (d, c, h), "s2", new=(0, 1)), "w")
+        out = g.mix(w, k, d, "out")
+    else:
+        a = g.dim("a", width=1)
+        k = g.linear(x, (d, a), "K")
+        s = g.mix(g.linear(e, (d, a, h), "Q"), g.linear(e, (d, a), "K_e", shared="K"), (d, a), "s")
+        w = g.mul(g.expand(x, (d, c, a, h), "x2", new=(1, 2, 3)), g.expand(s, (d, c, a, h), "s2", new=(0, 1, 2)), "w")
+        out = g.mix(w, g.expand(k, (d, c, a), "k2", new=(1,)), (d, c), "out")
+    g.loss(g.linear(out, g.dim("logits"), "head"))
+    return g
+
+
+@pytest.mark.parametrize("summed_by_s", (True, False), ids=("summed_reads", "product_coherence"))
+def test_a_reread_through_a_sum_over_a_dim_growing_along_another_axis_is_not_diluted(summed_by_s):
+    """Each `dilution_extent` site alone: out reads K diluted (CLT, `DILUTED_READS`) where c grows along width alone,
+    and coherent along d (the conservative over-statement) where c also grows along fx."""
+    def read(c_size):
+        (verdict,) = [r for r in provenance.init_coherence(_rereads(c_size, summed_by_s)) if r.op == "out"]
+        return [dim.name for dim in verdict.diluted], "d" in {dim.name for dim in verdict.coherent}
+    assert read({"width": 1}) == (["d"], False)
+    assert read({"width": 1, "fx": 1}) == ([], True)

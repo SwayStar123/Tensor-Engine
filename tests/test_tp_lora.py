@@ -26,6 +26,7 @@ from tensor_engine.tp.subleading import SubleadingUndefined, rms_truncation
 from tensor_engine.tp.series import Origin, Series, bilinear, smooth
 from tensor_engine.tp.tape import Layout, Node, Tape
 
+from . import bands
 from .tp_models import lora_block, lora_stack
 
 BASE = {"in": 8, "hidden": 16, "rank": 8, "out": 8}
@@ -300,11 +301,13 @@ def second_moments():
 @pytest.mark.parametrize("name", ["A", "B", "y"])
 def test_the_sampled_fluctuation_matches_finite_width(second_moments, name):
     """Second moments of A's output, the adapter's output B(A x) and the block's output, averaged over seeds (a rank-8 x
-    8-example Gaussian is shared by every coordinate, so the seeds are what average): within 4 standard errors."""
+    8-example Gaussian is shared by every coordinate, so the seeds are what average): within their `bands.log_ratio`,
+    which a width-32 mean square off by an exponent 1/2 (32 times) leaves."""
+    assert (len(second_moments[(name, 1)][0]), 3, 0.35) in bands.OPERATING     # its seeds, bands and pilot log-sd
     for t in (1, 2, 3):
         a, b = second_moments[(name, t)]
-        sem = (a.var() / len(a) + b.var() / len(b)) ** 0.5
-        assert abs(a.mean() - b.mean()) < 4 * sem + 0.03 * b.mean(), (name, t, a.mean(), b.mean(), sem)
+        assert bands.within(bands.log_ratio(b, a, tests=3)), (name, t, bands.log_ratio(b, a, tests=3))
+        assert not any(bands.within(bands.log_ratio(f * b, a, tests=3)) for f in (32, 1 / 32)), (name, t)
 
 
 def _stack_rows(opt, steps, lr):

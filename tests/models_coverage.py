@@ -46,3 +46,38 @@ def rope_on_fixed_input() -> Graph:
     x = g.input("x", d_in, encoding="dense")
     g.loss(g.linear(g.rope(x, "rot", over=d_in), d_out, "W"))
     return g
+
+
+
+def kept_axis_self_attention() -> Graph:
+    """Block causality on contract(h, h) over (heads, d), h a map of dense (heads, feats) keeping the heads axis: a
+    contracted coordinate of the map's input (`overlap.contracted` None), the Gram underived."""
+    from tensor_engine.graph import DENSE
+    g = Graph()
+    heads, feats, d = g.dim("heads"), g.dim("feats"), g.dim("d", width=1)
+    h = g.linear(g.input("x", (heads, feats), encoding=DENSE), d, "W_in", over=(feats,))
+    m = g.keymask(g.contract(h, h, over=(heads, d), name="scores"), "mask", "blocks", block=g.dim("block"))
+    g.loss(g.linear(g.attend(g.sink_softmax(m, "probs"), h, "att"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def self_masked_attention(mode: str = "blocks", ids: bool = True, grown: bool = True) -> Graph:
+    """Scores contract(h, h) of one fresh map's output h masked by ``mode`` ("window" keeps each query's own position,
+    "blocks" hides it, "topk" selects by a separate selector), a sink softmax and values h; the input: token ids or
+    dense features, of a size growing with width (``grown``) or fixed."""
+    from tensor_engine.graph import DENSE
+    g = Graph()
+    d = g.dim("d", width=1)
+    size = {"width": 1} if grown else {}
+    x = g.input("tokens", g.dim("vocab", **size)) if ids else g.input("x", g.dim("feats", **size), encoding=DENSE)
+    h = g.linear(x, d, "W_in")
+    scores = g.contract(h, h, over=d, name="scores")
+    if mode == "blocks":
+        masked = g.keymask(scores, "mask", "blocks", block=g.dim("block"))
+    elif mode == "window":
+        masked = g.keymask(scores, "mask", "window", count=4)
+    else:
+        selector = g.contract(g.linear(x, d, "W_qs"), g.linear(x, d, "W_ks"), over=d, name="selector")
+        masked = g.keymask(scores, "mask", "topk", selector=selector, count=2)
+    g.loss(g.linear(g.attend(g.sink_softmax(masked, "probs"), h, "att"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g

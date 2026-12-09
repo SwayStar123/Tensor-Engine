@@ -1,4 +1,15 @@
 # Done
+- **Shared-mean soundness, sign-flip certificates (port of #318, #321; 2026-12-07).** Init coherence reads sums over
+  dims growing along any axis; a contraction over a fixed dim states `operand coordinates uncorrelated` where an
+  operand may share a nonzero mean, unless a sign flip certifies its coordinates (`measurable.uncorrelated_along`:
+  slices, uncentred norms, RoPE's rotation; Lean area SignFlip). Moving rolls / pads / resizes and hyper_residual's
+  mixing spread their lineage.
+- **Entailment by claim; moving-beta base (port of #319, #328, cl-revive-203; 2026-12-07).** A Stated entails a child
+  only through a claim declaring the pair (`Claim.entails`, `Rule.deduplicated`). Capture no longer entails attainment;
+  the damping floor rides on attainment (`attained_damping_floor`, Lean); `unit row moment` removed. `parameterize(
+  base=BaseHyperparameters(betas, eps))` decides the moving-beta step bounds at the base, checked at render.
+- **Path composition (task 126, 2026-11-11).** Non-additive at width 128 for every mixed-reach pair of Llama's
+  block (`tests/test_stream_reaches_compose.py`); the width trend is open.
 - **Upper bounds are typed, not read as attained (2026-11-25).** A rule term carries exact / lower / upper from its
   claim's `bounds` and ATTAINS row (`bound_types`); reachability, desiderata, divisors, reads and `bounds` take lower
   bounds only through `bound_types.lower` (a lower witness or a scoped Stated). Tie rows are conditional on `change
@@ -2353,6 +2364,22 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its own changes (`solve._deviation_var`); the witness classification read those rows as rule terms and found none
   (`test_every_witness_row_reads_an_attains_role`). Those rows now carry their source ("own", `solve.RowSource`) and
   read as definitions, like T and V; a derived row whose attribution is lost stays uncited (planted).
+- **A zero-init bias no longer decides `random forward independence` (port of #301's fix, 2026-12-07).** `measurable`
+  marks tensors read at a grown size (`Facts.grown`: exactly zero at init, a zero-init parameter's use, or downstream of
+  one); the linear forward certificates (`independent_where_read`), `symmetric_input` and the contraction product-law
+  certificate refuse them, and `evaluate` reads a parameter given no init scale as zero. Executed: x -> W1 -> +b -> W2
+  after one step reads ms(W2 h) ~n / 8 times the CLT reading (`tests/test_measurable_controls.py`). Conservative (a
+  zero-init source marks its whole downstream). Only zero init seeds it: a drawn weight's forward is its draw, its grown
+  part a change, so W2 h past an outgrown drawn W1 keeps its init reading (`test_a_drawn_weight_outgrown_...`).
+- **A stream start read after its block reads the final stream (port of #313's fix, 2026-12-07).** `GraphModel` runs a
+  block's every layer first, so a read of the start outside the block executes as the stream after the last layer;
+  `Graph.executed` substitutes the block's output there and `reaching`, `measurable`, `provenance` and `evaluate` read
+  it (a block any live op is in keeps its updates live). A late contract(s, b) now reads coherent, 1, not n^-1/2.
+- **A keymask hiding a self-contraction's diagonal reads x + P^1/2 (port of #330, 2026-12-07).** Block causality on
+  contract(h, h) shows only off-diagonal scores: `keymask_hidden_diagonal` (Lean: the fresh-map Jensen bound, a
+  lookup's distinct and colliding ids) reads P^1/2 of h's input Gram below the scores (`overlap.gram`; a dense input's
+  Gram stated). `keymask_restriction`'s forward is attained only where structure derives it ("visible scores kept").
+  Executed slope at vocab ~ width: -0.51 ± 0.043 vs the old reading 0 (`tests/test_keymask_diagonal.py`).
 - **O6 credit pass: `weight_decay_equilibrium` declared exact; the init decay radius capped at the step (2026-12-07).**
   The claim's (b) pins lr wd on both sides where the step is at most the radius; `weight_decay_equilibrium_nonvacuous`
   shows (a)'s hypotheses hold off the equilibrium. The cap fixes findings 2026-12-07 'The init decay radius read a
@@ -2368,3 +2395,21 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `reshape_forward` / `reshape_backward_scatter` for a bijection; the selection claims are conditional on
   `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION`, the concat slice on its own premises. `concat_forward` is k-ary;
   `step_first_order_gain` is exact for G = 0.
+- **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
+  per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
+  (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
+  is read only through its broadcast mean, a matrix's prefix included (`linear.PARAM_ACTIVATION`, Lean in
+  `RuleCheck/Param.lean`). A broadcast group's members' input gradient is a copy sum (claims.GROUPED_MEMBER_SUM,
+  `coherent_members`). A coherent prefix is one position of a matrix use's P_eff, capped by the rank of a span its
+  inputs are confined to (`linear.refresh_use_attrs`, `span_rank`). Assumptions reading a coherent sum below coherent,
+  identical ones included, are refused (`CoherentCopySum`); only underived axis links make a bound (`UnlinkedAxes`).
+  A draw a parameter site's inputs do not read moves neither its value nor its Jacobian (a lerp factor's copies stay
+  mean zero through a random readout, `test_eps_gated`). The common-part P_eff reads `copy_sums` (one source) in place
+  of #322's `shared_along`; #296's fan-in sign caps are not ported.
+- **TP limit bands calibrated; hand slacks dropped (rescue of #335, 2026-12-08).** Bands are `bands.log_ratio`,
+  calibrated at every operating point (seeds, declared count, pilot sd: `bands.OPERATING`). A test is one
+  `tp_checks.Family` (one Bonferroni count, plants and growth at it), sized by `Sizing` for all plants to fire jointly.
+  Slacks gone. compressed_attention's `grouped` refusals were a stale expectation.
+- **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
+  memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
+  changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.

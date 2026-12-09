@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import CoherentCopySum, DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
@@ -22,8 +22,8 @@ from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _witho
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
 from tensor_engine import lineage, provenance
-from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, first_steps,
-                                      init_coherence, init_provenance, broadcast_parameter_means, odd_product,
+from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, coherent_at_init,
+                                      first_steps, init_coherence, init_provenance, broadcast_parameter_means, odd_product,
                                       par_merge, par_mul, source_mask, update_structures)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
@@ -90,14 +90,14 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     assert means[direct.name].exponent == Mono()
     assert means[direct.name].statistic is not None
 
-    override = ((direct.name, BroadcastMean(Mono.of(width=-1), "class prior")),)
+    override = ((direct.name, BroadcastMean(Mono.of(width=1), "class prior")),)   # at least the bound's Theta(1)
     derivation = derive_for(graph, ADAM, Assumptions(broadcast_means=override))
-    assert derivation.params["shared"].grad == Mono.of(width="1/2")
+    assert derivation.params["shared"].grad == Mono.of(width=2)
     stated = [item for item in derivation.param_stated["shared"]
               if item.name.startswith(BROADCAST_MEAN_PREFIX)]
     assert [(item.name, item.statement) for item in stated] == [
         (f"{BROADCAST_MEAN_PREFIX}{direct.name}",
-         "class prior is Theta(n^-1); this loss/data statistic is not forced by graph structure")]
+         "class prior is Theta(n); this loss/data statistic is not forced by graph structure")]
 
 
 def test_broadcast_mean_override_inherits_the_named_statistic():
@@ -106,12 +106,12 @@ def test_broadcast_mean_override_inherits_the_named_statistic():
     output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
     graph.loss(output, CROSS_ENTROPY)
     bias = output.producer
-    assumptions = Assumptions(broadcast_means=((bias.output.name, BroadcastMean(Mono.of(width=-1))),))
+    assumptions = Assumptions(broadcast_means=((bias.output.name, BroadcastMean(Mono.of(width=1))),))
     derivation = derive_for(graph, ADAM, assumptions)
     stated = next(item for item in derivation.param_stated[bias.param.name]
                   if item.name == f"{BROADCAST_MEAN_PREFIX}{bias.output.name}")
     assert "mean loss-gradient contribution" in stated.statement
-    assert "Theta(n^-1)" in stated.statement
+    assert "Theta(n)" in stated.statement
 
 
 def test_init_gradients_drop_the_default_mean_but_keep_a_supplied_one():
@@ -141,8 +141,8 @@ def test_a_mean_edited_from_a_resolved_one_or_moved_to_another_graph_is_supplied
     assert again.params[name].grad == fresh.params[name].grad
     assert dict(again.assumptions.broadcast_means)[use] == dict(fresh.assumptions.broadcast_means)[use]
     unread, _ = _copy_bias_graph(readout=False)
-    moved = dict(resolve_assumptions(unread, replace(Assumptions(), broadcast_means=d.assumptions.broadcast_means))
-                 .broadcast_means)[use]
+    resolved = ((use, dict(d.assumptions.broadcast_means)[use]),)     # the bias's: W_out is not in the other graph
+    moved = dict(resolve_assumptions(unread, replace(Assumptions(), broadcast_means=resolved)).broadcast_means)[use]
     assert (moved.training_only, moved.bound, moved.carried) == (False, False, False)
 
 
@@ -329,16 +329,24 @@ def test_mean_on_a_pruned_use_is_accepted_and_states_nothing():
 
 
 def test_exact_zero_override_of_a_default_mean_is_stated():
+    graph, output = _copy_bias_graph()
+    name = output.producer.param.name
+    derivation = derive_for(graph, ADAM, Assumptions(broadcast_means=((output.name, BroadcastMean(None)),)))
+    mean = _stated_mean(derivation, name, output.name)
+    assert mean.exponent is None
+    assert mean.statistic == f"user-supplied broadcast mean at {output.name}"
+
+
+def test_exact_zero_override_of_a_default_mean_bound_at_init_is_refused():
+    """A softmax shift's copies have a derived upper bound on their mean at init: an exact zero given would read it as
+    a CLT sum (`solve._check_copy_sums`)."""
     graph = Graph()
     queries, keys = graph.dim("queries", width=1), graph.dim("keys")
     shifted = graph.bias(graph.input("scores", (queries, keys), encoding="dense"), "key_shift", dims=(keys,),
                          param_name="key_bias")
     graph.loss(graph.softmax(shifted, "probabilities", mask="none"), CROSS_ENTROPY)
-    supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),))
-    derivation = derive_for(graph, ADAM, supplied)
-    mean = _stated_mean(derivation, "key_bias", shifted.name)
-    assert mean.exponent is None
-    assert mean.statistic == f"user-supplied broadcast mean at {shifted.name}"
+    with pytest.raises(CoherentCopySum):
+        derive_for(graph, ADAM, Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),)))
 
 
 def test_override_of_a_training_only_default_applies_at_init_and_is_stated():
@@ -1476,13 +1484,19 @@ def _sum_gain(d, name: str) -> Fraction:
 
 def _stated_coherent_over_clt(g: Graph, name: str) -> Fraction:
     """A sum whose entries read one source at several coordinates: read coherent with the upper bound stated; returns its
-    gain's width exponent (`_sum_gain`) over the CLT reading's (`Assumptions(init_coherent=())`)."""
+    gain's width exponent (`_sum_gain`) over the CLT reading's (`_without`: its own entry left out)."""
     from tensor_engine.primitives.feature_reduce import INIT_MEAN_READING
     (record,) = [c for c in init_provenance(g).contractions if c.op == name]
     assert record.coherent and "at several coordinates" in record.reason, record
     d = derive_for(g, SGD)
     assert INIT_MEAN_READING in d.stated
-    return _sum_gain(d, name) - _sum_gain(derive_for(g, SGD, Assumptions(init_coherent=())), name)
+    return _sum_gain(d, name) - _sum_gain(derive_for(g, SGD, _without(g, name)), name)
+
+
+def _without(g: Graph, name: str) -> Assumptions:
+    """The default `init_coherent` but for ``name``'s entry: its sum read CLT, the sums over copies kept (identical
+    copies cannot be read below coherent, `solve._check_copy_sums`)."""
+    return Assumptions(init_coherent=tuple((g.tensors[t], dims) for t, dims in coherent_at_init(g).items() if t != name))
 
 
 def test_a_shared_bias_does_not_certify_a_sum_after_an_independent_centred_product():
@@ -1837,7 +1851,7 @@ def test_a_contraction_reads_copies_along_its_contracted_axis_not_a_free_one_of_
         record
     d = derive_for(g, SGD)
     engine = float(d.forward["scores"].get("width"))
-    clt = float(derive_for(g, SGD, Assumptions(init_coherent=())).forward["scores"].get("width"))
+    clt = float(derive_for(g, SGD, _without(g, "scores")).forward["scores"].get("width"))
     measured = _executed_rms_slope(g, d, "scores")
     assert measured.conforms(engine), (measured, engine)
     assert measured.rejects(clt, at=engine), (measured, clt)
@@ -2155,7 +2169,7 @@ def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
     read = init_provenance(g)
     assert all(not p.own for p in read.lineage[moved.name]["W"])
     assert next(c for c in read.contractions if c.op == "scores").coherent
-    init = attainment.InitStructure(g, *zero_at_init(g))
+    init = attainment.InitStructure(g, *zero_at_init(g), Assumptions())
     key = ("contract", "forward", "contract_self_diagonal", 0, "factor+x0+x1")
     how, reason = attainment.gated(key, attainment.attains_table()[key], lambda: init.met(scores.producer))
     assert how == ("lower" if self_contract else "upper_only")
@@ -2185,3 +2199,22 @@ def test_a_read_of_copies_records_their_correlation_unless_the_axis_has_one_entr
     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
     g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"))
     assert any(c.op == "read" for c in provenance.correlated_operands(g)[0]) == recorded
+
+
+@pytest.mark.parametrize("zero", [True, False])
+def test_a_broadcast_mean_is_an_exact_zero_only_where_a_normaliser_its_eps_sets_keeps_no_invariance(zero):
+    """A scalar gain before an rms norm: scale invariance makes its gradient zero, but not where the norm's input is
+    zero at init (a zero-init W0), so its eps sets it and the trained W0 grows it out of eps
+    (`onset.eps_dominated`): the broadcast mean is an exact zero exactly where the gain is `onset.gradient_free`."""
+    from tensor_engine.onset import gradient_free
+    graph = Graph()
+    d, f, k = graph.dim("d", width=1), graph.dim("f", width=1), graph.dim("classes", base_size=8)
+    x = graph.linear(graph.input("tok", (graph.dim("tokens", base_size=16),), "one_hot"), (d, f), "W0",
+                     zero_init=zero)
+    y = graph.gain(x, "g", ())
+    z = graph.norm(y, "n", gain=False, over=(f,), kind="rms")
+    for t in (x, y, z):
+        t.layout = ("batch", ONE, d, f)
+    graph.loss(graph.linear(z, (k,), "W_out", over=(d, f)), CROSS_ENTROPY)
+    mean = dict(broadcast_parameter_means(graph))["g"]
+    assert (mean.exponent is None) == ("g" in gradient_free(graph)) == (not zero)
