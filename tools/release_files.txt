@@ -4270,6 +4270,7 @@ tests/test_release_train.py
 tests/test_release_tree.py
 tests/test_replica_digests.py
 tests/test_require_lean.py
+tests/test_role_gates.py
 tests/test_roundoff.py
 tests/test_route_flips.py
 tests/test_route_selection_gradient.py
@@ -4357,6 +4358,7 @@ tests/test_tp_frontier_check.py
 tests/test_tp_grouped.py
 tests/test_tp_limit.py
 tests/test_tp_lora.py
+tests/test_tp_norm_tail.py
 tests/test_tp_parity.py
 tests/test_tp_particle_noise.py
 tests/test_tp_primitives.py
