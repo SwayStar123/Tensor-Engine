@@ -92,7 +92,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
     or in a backward pass is open maths; both orientations together may follow from Fang–Su–Wang–Wang
-    (arXiv:2610.35354) Prop 3.1, unrefereed and not checked here. Uses of one matrix separated by another vector
+    (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped

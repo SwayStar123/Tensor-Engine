@@ -1005,7 +1005,7 @@ _STAGED = (
     "staged programs (`Nexort.Staged`): each matrix is used by consecutive MatMuls (Avgs may interleave), in one "
     "orientation, on vectors computed before its first use. This excludes a matrix reused on its own outputs, both "
     "orientations of one matrix, tied weights and backward passes (tp4b 9a#31; both orientations together may "
-    "follow from Fang–Su–Wang–Wang (arXiv:2610.35354) Prop 3.1, unrefereed and not checked here). Uses of one "
+    "follow from Fang–Su–Wang–Wang (arXiv:2610.35354) Prop 3.1, an unrefereed preprint). Uses of one "
     "matrix separated by another vector instruction fail the class even on inputs independent of it (W x; u = ψ(x); "
     "W u): a limit of the Lean class, since such programs can often be reordered, not open maths")
 
