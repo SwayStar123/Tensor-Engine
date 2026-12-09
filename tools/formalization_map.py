@@ -351,28 +351,9 @@ ASSUMPTION_DISPOSITIONS = {
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
-    "kappa at init": "transfer reading, approximation, stated — kappa is E[b] / E[a] of the loss's quadratic model "
-                     "along the first step at init, exact in the width limit, Monte Carlo with a stated error",
-    "kappa step expansion": "estimator premise, stated — `tp.kappa._step_bound` widens the removed h^2 term by a "
-                            "remainder bounded only if kappa's step expansion decays at the nearest recorded "
-                            "singularity's rate",
-    "kappa rounding estimate": "estimator component, stated — `tp.kappa` estimates each stencil's float64 rounding "
-                               "from the final readout's terms (not a bound) and refuses an unresolved stencil",
-    "kappa particle bias": "estimator caveat, stated — `tp.kappa` reads kappa at 2V for its width limit; the "
-                           "particle bias is uncertified (a reported extrapolation, never a bound) unless a width "
-                           "certificate bounds a mean (`tp.width`)",
-    "width certificate": "estimator premise, supplied — a mean's width limit lies in a derived certificate's "
-                         "identified set (`tp.width`), refuted only by the widths",
     "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
                         "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "
                         "not derived",
-    "kappa limit readout": "transfer reading, approximation, stated — `tp.kappa` reads the readout in its width limit "
-                           "(the logits' own curvature vanishing is given); the finite-K term b_perp is 0 behind a "
-                           "fixed-gain producer, read for an input affine in the step, refused otherwise",
-    "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
-                             "quantile of their expectations, as if the replicas were normal (they are skewed)",
-    "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
-                             "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
     "over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow "
     "polylogarithmically",
@@ -696,8 +677,7 @@ ASSUMPTION_DISPOSITIONS = {
                               "at most 4; a bounded input density near 0, and the lower orders' tails, are stated"),
     "fixed-eps particles": ("limit-calculator assumption, not a derivation rule — where the limit keeps eps (order 0) "
                             "a normaliser over a fixed statistic of a low-order input has finite but uncertified "
-                            "particle moments; its error is the replicas' t-interval, its bias uncertified, "
-                            "with a variance-doubling detector"),
+                            "particle moments, their error unbounded"),
     "clamp branch particles": ("limit-calculator assumption, not a derivation rule — a clamp's branch on untracked "
                                "particle noise, read continuous across its threshold"),
     "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
@@ -2257,9 +2237,9 @@ def grid_shares() -> dict[str, dict[str, float]]:
 
 def release_rules() -> dict[str, dict]:
     """The release models' rules under Adam (`tests.known_misses.RELEASE_MODELS`), rendered as the engine arm renders
-    them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama and its
-    GDN / KDA hybrids at the proxy (as their predictions trace them), and each release replica (`tests.coverage_replica
-    .MODELS`, at its reduced form) along its trace axes. Expensive (minutes, gigabytes)."""
+    them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama at the
+    proxy (as its predictions trace it), and each release replica (`tests.coverage_replica.MODELS`, at its reduced form)
+    along its trace axes. Expensive (minutes, gigabytes)."""
     import torch
     from experiments.demos.predictions import TRACE_SEQ, proxy_config
     from experiments.demos.plan import VARIANTS

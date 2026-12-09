@@ -20,17 +20,14 @@ import experiments.hf_transfer as h
 from experiments import (activation_readout_bracket, coord_check_axes, coupled_optimum, coupled_widths, damping_regime,
                          frontier_mhc_depth, hdit_transfer, p06_jupiter, p37_checks, precision_lint, precision_rounding,
                          precision_stagnation, tp_engine_check)
-from experiments.demos import kappa_check
 from experiments.fuzz import gate, graphs, optimum, run
 from experiments.hdit_jupiter import pin, stage
 from experiments.release.coord import lack_of_fit_threshold
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
-from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import BF16
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parameterization import MultiplierFree
-from tensor_engine.sde import Undetermined
 from tests.plants import Plant
 from tests.plants.experiments import fires, quantities
 from tests.test_fuzz_optim import synthetic
@@ -180,31 +177,6 @@ def _trend(small: float, **small_kwargs) -> str | None:
 
 def _run_verdicts(offset: float) -> list:
     return run.verdicts({"stats": [run.encode_stat(s) for s in quantities(offset)]}, gate.CALIBRATED)
-
-
-def _kappa(offset: float | None):
-    """`kappa_check.check` on one group whose limit is 1 +- 0.1 and whose executed kappa is ``offset`` errors away
-    (None: the execution refused), beside a refused group."""
-    limit = SimpleNamespace(kappa=1.0, se=0.01, error=0.1, bias=0.0, step_error=0.0, a_error=0.0, b_error=0.0,
-                            stated=())
-
-    def executed(*args, **kwargs):
-        if offset is None:
-            raise UnsupportedMeasurementError("planted")
-        return SimpleNamespace(kappa=1.0 + offset * 0.1, se=0.001)
-
-    with mock.patch.object(kappa_check, "first_steps",
-                           lambda *args, **kwargs: {"g": limit, "refused": Undetermined("planted")}), \
-            mock.patch.object(kappa_check, "executed", executed):
-        return kappa_check.check("dense", [1], 4)
-
-
-def _outside(result: dict) -> bool:
-    return any(not e["inside"] for e in result["groups"]["g"]["executed"].values())
-
-
-def _inside(result: dict) -> bool:
-    return all(e.get("inside") is not False for e in result["groups"]["g"]["executed"].values())
 
 
 def _tp(slowed: bool):
@@ -515,9 +487,6 @@ PLANTS = {
         Plant(lambda: _trend(0.2), lambda: _trend(0.2, degenerate=1.0), fired=lambda t: t == "persistent",
               silent=lambda t: t is None)),
     "experiments.fuzz.run:verdicts": Plant(lambda: _run_verdicts(0.5), lambda: _run_verdicts(0.0), fired=fires),
-    "experiments.demos.kappa_check:check": (
-        Plant(lambda: _kappa(10.0), lambda: _kappa(0.0), fired=_outside, silent=_inside),
-        Plant(lambda: _kappa(10.0), lambda: _kappa(None), fired=_outside, silent=_inside)),
     "experiments.tp_engine_check:check": Plant(lambda: _tp(True), lambda: _tp(False), fired=_real,
                                                silent=lambda r: not _real(r)),
     "experiments.precision_lint:check_stagnation": (

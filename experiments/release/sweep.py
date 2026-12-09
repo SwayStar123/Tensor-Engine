@@ -22,7 +22,6 @@ from experiments.models.llama import Llama
 from . import analyze
 from . import arms
 from experiments import verdicts
-from .arms import TUNED_ROLES
 from .config import RunConfig
 from .data import manifest_identity
 from . import premises
@@ -87,7 +86,7 @@ DEEPSEEK_DIMS = {
     "groups": 2,
 }
 
-CALIBRATED_STAGES = ("W", "L", "D", "P", "T", "X", "XT")    # the validation phases keep their own micro-batch
+CALIBRATED_STAGES = ("W", "L", "D", "P", "T")    # the validation phases keep their own micro-batch
 
 SHAPE_FIELDS = (
     "arch", "width", "depth", "experts", "batch_seqs", "nodes", "act_ckpt"
@@ -223,8 +222,6 @@ def calibration(root):
     return path, found["shapes"] if fresh else None
 
 
-ROLE_OCTAVES = (-2, -1, 0, 1, 2)    # an exploratory role scan's multipliers, octaves from 1
-XTRANSFER_POINTS = 7    # the exploratory retuned transfer's grid
 TARGET_GRID_ARMS = {"tuned sp": "sp", "retuned engine": "engine"}    # the arm each tuned target grid trains
 TARGET_GRID_POINTS = 5    # tuned SP's and the retuned Engine's target grids; gate 2.3 waits for every seed-1 point
 RETUNED_VARIANTS = ("small", "medium")    # the variants whose target runs the retuned Engine (owner, 2026-11-24)
@@ -235,14 +232,8 @@ P_SEEDS = range(1, 2 + verdicts.LOOKS[-1])    # every seed P can run: seed 1's g
 
 
 def confirmation_seeds(count):
-    """T's and XT's ``count`` confirmation seeds, disjoint from `P_SEEDS`: n, chosen from P's runs, is a fixed design for
-    them."""
+    """T's ``count`` confirmation seeds, disjoint from `P_SEEDS`: n, chosen from P's runs, is a fixed design for them."""
     return range(P_SEEDS.stop, P_SEEDS.stop + count)
-
-
-def exploratory_seeds(count):
-    """The exploratory arm's ``count`` compared seeds at P's shape (seed 1 chose its points)."""
-    return range(2, count + 2)
 
 
 def kappa_seeds(look):
@@ -393,22 +384,22 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
     experts = 8 if arch == "deepseek" else 0
     if tokens is None:
         tokens = PROTOCOL["variants"][variant]["D_W"] if stage in ("W", "L") else 20 * params
-    # PROTOCOL: W / L at B 256, the proxy (P, D's durations and X) at B 128, T and XT at the variant's target batch
+    # PROTOCOL: W / L at B 256, the proxy (P and D's durations) at B 128, T at the variant's target batch
     target_batch = PROTOCOL["variants"][variant]["target_batch"]
     batch = {
-        "P": 128, "D": 128, "X": 128, "T": target_batch, "XT": target_batch,
+        "P": 128, "D": 128, "T": target_batch,
         "requeue": PROTOCOL["requeue"]["batch_seqs"],
     }.get(stage, 256)
     nodes, parallel, micro, act_ckpt = _resources(
         arch, width, depth, params, tokens, batch, 1024, 50304,
         experts, nodes,
     )
-    # the base constants hold at the proxy's shape (P tunes them there) and the stage's batch and duration, but T and
-    # XT's at the proxy's: they transfer in batch and duration too (`arms.tuned_scale`)
+    # the base constants hold at the proxy's shape (P tunes them there) and the stage's batch and duration, but T's at
+    # the proxy's: they transfer in batch and duration too (`arms.tuned_scale`)
     proxy_w, proxy_d = PROTOCOL["proxy"][arch]
     reference = {"width": proxy_w, "depth": proxy_d, **({"experts": experts} if experts else {}),
                  "batch_seqs": batch, "tokens": tokens}
-    if stage in ("T", "XT"):
+    if stage == "T":
         reference.update(batch_seqs=128, tokens=20 * _estimate_params(arch, proxy_w, proxy_d))
     dims = dict(DEEPSEEK_DIMS) if arch == "deepseek" else {}
     steps = max(1, tokens // (batch * 1024))
@@ -455,7 +446,6 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
         "ckpt_minutes": 30,
         "deterministic": False,
         "engine_hold_betas": False,
-        "role_lr": {},
         "transfer_source": "",
         "duration_factor": 1.0,
         "nodes": nodes,
@@ -513,7 +503,6 @@ VERIFIED = ("data_identity",)    # outside the evidence recipe too: every reader
 
 _FIELDS = {field.name: field for field in fields(RunConfig)}
 _DEFAULTS = {name: field.default for name, field in _FIELDS.items() if field.default is not MISSING}
-_EMPTY_AS = {"role_lr": {}, "group_lr": {}}    # `RunConfig` reads an empty control as {}
 
 
 def _content(config, dropped):
@@ -522,7 +511,6 @@ def _content(config, dropped):
     if not set(_FIELDS) - set(_DEFAULTS) <= config.keys() <= _FIELDS.keys():
         raise ValueError(f"not a release run config: fields {sorted(set(_FIELDS) ^ config.keys() - set(_DEFAULTS))}")
     values = {**_DEFAULTS, **config}
-    values.update({key: values[key] or empty for key, empty in _EMPTY_AS.items()})
     kept = {key: value for key, value in values.items() if key not in dropped}
     return hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()
 
@@ -713,12 +701,12 @@ def registered_points(rows, stage, arch, arm, **coordinates):
 
 
 def in_variant(variant, row):
-    """Whether a W/L/D/P/T/X/XT run is ``variant``'s: one of its shapes at its tokens (W and L differ between the
-    variants only there). P, D and X are shared by every variant; other fields (micro-batch, compile, ...) may be edited
-    between the submissions."""
+    """Whether a W/L/D/P/T run is ``variant``'s: one of its shapes at its tokens (W and L differ between the variants
+    only there). P and D are shared by every variant; other fields (micro-batch, compile, ...) may be edited between
+    the submissions."""
     if row["stage"] not in CALIBRATED_STAGES:
         return False
-    if (row["width"], row["depth"]) not in _shape("P" if row["stage"] == "X" else row["stage"], row["arch"], variant):
+    if (row["width"], row["depth"]) not in _shape(row["stage"], row["arch"], variant):
         return False
     base = base_config(
         variant, row["stage"], row["arch"], row["arm"], row["width"], row["depth"], row["log2_lr"], row["seed"]
@@ -800,44 +788,6 @@ def target_sp_center(rows, arch, target_params):
     return round(2 * (slope * math.log2(target_params) + intercept)) / 2
 
 
-def shared(build):
-    """``build(variant)``'s configs over every variant: a stage they share (P, D, X) registers the same recipes in each."""
-    return [config for variant in PROTOCOL["variants"] for config in build(variant)]
-
-
-def _fits(rows, arch):
-    """``arch``'s fitted multiplier of every tuned role (ValueError while a scan is incomplete)."""
-    fits = fitted_role_lrs(rows, arch)
-    if len(fits) != len(TUNED_ROLES):
-        raise ValueError(f"missing {arch} role scans")
-    return fits
-
-
-def role_scan_configs(variant, rows, arch, role, fixed):
-    """The registered seed-1 runs of ``arch``'s scan of ``role``: at P's lr, the earlier roles at their fits ``fixed``,
-    ``role`` at each of `ROLE_OCTAVES`."""
-    base = base_config(variant, "X", arch, "engine", *PROTOCOL["proxy"][arch], proxy_lr(rows, arch), 1)
-    return [{**base, "role_lr": {**fixed, role: 2**octave}, "scan_role": role} for octave in ROLE_OCTAVES]
-
-
-def fitted_role_lrs(rows, arch):
-    """Each role's fitted multiplier, in `TUNED_ROLES` order, up to the first scan without a terminal run at every
-    registered point (`role_scan_configs` at the earlier fits)."""
-    role_lrs = {}
-    for role in TUNED_ROLES:
-        scan = shared(lambda variant: role_scan_configs(variant, rows, arch, role, role_lrs))
-        by_multiplier = {}
-        for row in filter(analyze.terminal, registered(rows, scan)):
-            by_multiplier.setdefault(row["role_lr"][role], []).append(analyze.measured_loss(row))
-        if len(by_multiplier) < len(ROLE_OCTAVES):
-            break
-        xs = sorted(math.log2(value) for value in by_multiplier)
-        ys = [sum(by_multiplier[2**x]) / len(by_multiplier[2**x]) for x in xs]
-        best = xs[analyze.finite_min(ys, f"{arch} {role} role scan")]
-        role_lrs[role] = 2 ** (round(2 * best) / 2)
-    return role_lrs
-
-
 def proxy_lr(rows, arch, arm="engine"):
     """The best lr of P's registered seed-1 curve (`seed_one`), once every registered seed-1 point is terminal."""
     lrs, first = seed_one(rows, "P", arch, arm)
@@ -854,67 +804,14 @@ def derivable(build):
         return []
 
 
-def exploratory_points(rows):
-    """DeepSeek's exploratory comparisons at P's lr and the current role fits, from registered runs only: {source:
-    its terminal runs}, the retuned source's at its complete seed-1 grid's best point ([] when it all diverged); None
-    for a source whose runs are not registered yet."""
-    def phase(name):
-        return [c for c in shared(lambda variant: derivable(lambda: phase_configs(variant, "X", name, rows)))
-                if c["arch"] == "deepseek"]
-
-    final, transfer = phase("xfinal"), phase("xtransfer")
-    points = {"own": registered(rows, final) or None,
-              "llama-zero": registered(rows, [c for c in transfer if c["transfer_source"] == "llama-zero"]) or None}
-    grid = [c for c in transfer if c["transfer_source"] == "llama-retuned"]
-    first = [row for row in registered(rows, grid) if analyze.terminal(row)]
-    if not grid or {row["log2_lr"] for row in first} != {c["log2_lr"] for c in grid}:
-        points["llama-retuned"] = None
-    else:
-        best = analyze.best_point(first)
-        points["llama-retuned"] = best and [*best, *registered(rows, phase("xtransfer-seeds"))]
-    return {source: runs and [row for row in runs if analyze.terminal(row)] for source, runs in points.items()}
-
-
-def qualifying_transfers(rows):
-    """Exploratory step 5: the best-point runs of (b) and (c) (`exploratory_points`) that are not worse than (a) by
-    DeepSeek's Δ in val loss (val selects every constant), paired by seed at DeepSeek's seed count."""
-    deepseek = [c for c in shared(lambda v: registered_configs(v, "X", rows)) if c["arch"] == "deepseek"]
-    if not registered(rows, deepseek):
-        return []    # Δ and n are asked of P once registered exploratory runs exist (undetermined: ValueError)
-    design = analyze.arch_design(rows, "deepseek")
-    points = exploratory_points(rows)
-    if points["own"] is None:
-        return []
-    seeds = exploratory_seeds(design["seeds"])
-    own = analyze.compared_seeds(analyze.seed_losses(points["own"]), seeds)
-    if own is None:
-        return []
-    qualifying = []
-    for source in ("llama-zero", "llama-retuned"):
-        point = points[source] or []
-        losses = analyze.compared_seeds(analyze.seed_losses([row for row in point if row["seed"] != 1]), seeds)
-        if losses is not None and verdicts.non_inferior(losses, own, design["delta"]):
-            qualifying.append(point)
-    return qualifying
-
-
-REGISTERED_PHASES = {"T": ("target", "target-seeds"), "XT": ("xtarget",), "X": ("xfinal", "xtransfer", "xtransfer-seeds")}
+REGISTERED_PHASES = {"T": ("target", "target-seeds")}
 
 
 def registered_configs(variant, stage, rows):
-    """The T / X / XT configs ``variant`` registers now from the upstream evidence in ``rows``: its phases' configs,
-    each once derivable (T's per architecture), and X's role scans up to the due one at the current fits."""
-    split = [(arch,) for arch in ARCHS] if stage == "T" else [ARCHS]    # T's architectures derive apart
-    configs = [c for phase in REGISTERED_PHASES[stage] for archs in split
-               for c in derivable(lambda: phase_configs(variant, stage, phase, rows, archs))]
-    for arch in ARCHS if stage == "X" else ():
-        try:
-            fits = fitted_role_lrs(rows, arch)
-        except ValueError:    # P's lr not known yet
-            continue
-        for index, role in enumerate(TUNED_ROLES[:len(fits) + 1]):
-            configs += role_scan_configs(variant, rows, arch, role, dict(list(fits.items())[:index]))
-    return configs
+    """The T configs ``variant`` registers now from the upstream evidence in ``rows``: its phases' configs, each once
+    derivable per architecture."""
+    return [c for phase in REGISTERED_PHASES[stage] for arch in ARCHS
+            for c in derivable(lambda: phase_configs(variant, stage, phase, rows, (arch,)))]
 
 
 CURVE_PHASES = ("grid", "extend", "seeds", *(f"w-seeds-{look}" for look in range(1, len(verdicts.DRIFT_LOOKS))),
@@ -922,20 +819,14 @@ CURVE_PHASES = ("grid", "extend", "seeds", *(f"w-seeds-{look}" for look in range
 
 
 def registered_runs(rows, variant):
-    """The rows of every run ``variant`` registers now: its W / L / D / P curves' phases, T, X, XT and the parity run
-    (each once derivable); the diagnostic tables and plots read these only."""
+    """The rows of every run ``variant`` registers now: its W / L / D / P curves' phases, T and the parity run (each
+    once derivable); the diagnostic tables and plots read these only."""
     configs = [c for stage in ("W", "L", "D", "P") for phase in CURVE_PHASES
                for c in derivable(lambda: phase_configs(variant, stage, phase, rows))]
     configs += [c for stage in REGISTERED_PHASES for c in registered_configs(variant, stage, rows)]
     if PROTOCOL["variants"][variant]["parity"]:
         configs.append(parity_config(variant))
     return registered(rows, configs)
-
-
-def compared_val_mean(point):
-    """A transfer point's mean val loss over seeds 2.. (seed 1 chose a retuned point)."""
-    losses = [analyze.measured_loss(row) for row in point if row["seed"] != 1]
-    return sum(losses) / len(losses)
 
 
 def seed_designs(variant, results):
@@ -1049,8 +940,7 @@ def compute_table():
 
 PHASES = ("tiny", "gpuresume", "grid", "extend", "seeds", *(f"w-seeds-{look}" for look in range(1, len(verdicts.DRIFT_LOOKS))),
           *(f"kappa-seeds-{look}" for look in range(1, len(verdicts.LOOKS) + 1)), "target", "target-seeds", "parity",
-          "requeue", "smoke", "bench", "xroles", "xfinal", "xtransfer", "xtransfer-seeds", "xtarget",
-          "premises")    # `generate`'s
+          "requeue", "smoke", "bench", "premises")    # `generate`'s
 
 
 def generate(variant, stage, phase, results):
@@ -1061,8 +951,6 @@ def generate(variant, stage, phase, results):
     rows = [row for row in current(_results(results), root) if in_variant(variant, row)]
     configs = (premise_configs(root, variant, stage, rows) if phase == "premises"
                else calibrated(root, at_root(root, variant, phase, phase_configs(variant, stage, phase, rows))))
-    if phase == "xtransfer-seeds" and not configs:    # the source does not qualify, as in xtarget
-        print("xtransfer-seeds: no runs, the retuned grid diverged at every point", file=sys.stderr)
     configs = [stamped(c, root) for c in configs]
     if len({c["name"] for c in configs}) != len(configs):
         raise ValueError(f"duplicate run in {phase}")
@@ -1110,7 +998,7 @@ def premise_configs(root, variant, stage, rows):
 def stamped(config, root):
     """``config`` as it is listed and trained: defaults the generator owns, its data's identity under ``root``, its
     recipe and its content name (`run_name`)."""
-    config = {"stop_at_step": None, "role_lr": {}, **config}
+    config = {"stop_at_step": None, **config}
     config["data_identity"] = manifest_identity(Path(root) / config["data_dir"])
     config["recipe"] = recipe_id(config)
     config["name"] = run_name(config)
@@ -1354,51 +1242,14 @@ def phase_configs(variant, stage, phase, rows, archs=ARCHS):
                                         configs.append(dense)
                         else:
                             configs.append(c)
-    elif phase == "xroles":
-        for arch in ("llama", "deepseek"):
-            fixed = fitted_role_lrs(rows, arch)
-            if len(fixed) < len(TUNED_ROLES):
-                configs += role_scan_configs(variant, rows, arch, TUNED_ROLES[len(fixed)], fixed)
-    elif phase == "xfinal":
-        for arch in ("llama", "deepseek"):
-            seeds = exploratory_seeds(analyze.arch_seed_count(rows, "deepseek")) if arch == "deepseek" else PROTOCOL["seeds"]
-            base = base_config(variant, "X", arch, "engine", *PROTOCOL["proxy"][arch], proxy_lr(rows, arch), 1)
-            configs += [{**base, "seed": seed, "role_lr": _fits(rows, arch), "transfer_source": "own"} for seed in seeds]
-    elif phase == "xtransfer":
-        count = analyze.arch_seed_count(rows, "deepseek")
-        center = proxy_lr(rows, "llama")
-        base = base_config(variant, "X", "deepseek", "engine", *PROTOCOL["proxy"]["deepseek"], center, 1)
-        base.update(role_lr={**_fits(rows, "llama"), "other": 1.0})
-        configs += [{**base, "seed": seed, "transfer_source": "llama-zero"} for seed in exploratory_seeds(count)]
-        configs += [{**base, "log2_lr": lr, "transfer_source": "llama-retuned"}
-                    for lr in half_grid(center, XTRANSFER_POINTS)]
-    elif phase == "xtransfer-seeds":
-        grid = [c for c in phase_configs(variant, "X", "xtransfer", rows) if c["transfer_source"] == "llama-retuned"]
-        first = [row for row in registered(rows, grid) if analyze.terminal(row)]
-        if {row["log2_lr"] for row in first} != {c["log2_lr"] for c in grid}:
-            raise ValueError("the retuned transfer's registered seed-1 grid is incomplete")
-        point = analyze.best_point(first)
-        best = {**grid[0], "log2_lr": point[0]["log2_lr"]} if point else None
-        configs += [{**best, "seed": seed} for seed in exploratory_seeds(analyze.arch_seed_count(rows, "deepseek"))
-                    if point]
-    elif phase == "xtarget":
-        qualifying = qualifying_transfers(rows)
-        if not qualifying:
-            raise ValueError("no transfer is within Δ of DeepSeek's own constants: xtarget is not due")
-        chosen = min(qualifying, key=compared_val_mean)[0]    # val selects
-        w, d = _shape("T", "deepseek", variant)[0]
-        (seed,) = confirmation_seeds(1)
-        c = base_config(variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], seed)
-        c.update(transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
-        configs.append(c)
     else:
         raise ValueError(f"unsupported phase {phase}")
     return configs
 
 
 def stage_configs(variant, stage, rows):
-    """Every config ``stage`` registers now: a diagnostic stage's phases' (`diagnostic_phase`'s, unstamped), T / X /
-    XT's (`registered_configs`), a W / L / D / P curve's phases' (each once derivable)."""
+    """Every config ``stage`` registers now: a diagnostic stage's phases' (`diagnostic_phase`'s, unstamped), T's
+    (`registered_configs`), a W / L / D / P curve's phases' (each once derivable)."""
     if stage == "bench":
         return [c for v in BENCH_VARIANTS for c in phase_configs(v, "1b", "bench", [])]
     if stage in DIAGNOSTIC_PHASES:

@@ -370,15 +370,6 @@ Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when compo
 `axes={"width": (32, 64), "depth": (1, 2)}` for multiple axes; repeated residual stacks are discovered structurally.
 Frozen parameters use `requires_grad=False`; `pretrained=...` declares a frozen base trained previously.
 
-Across architectures, `architecture_part(source, target, optimizer, ...)` exports the architecture part of moving base
-constants between two `GraphModel`s (`docs/research/cross_arch_conversion.md`, Theorem S): per target group, the
-structurally matched source groups (or why none), each side's first-step κ = b / a (the loss's curvature over its
-decrease along the step) and the ratio κ_g / κ_h where structure certifies a Jacobian-only rescale (else
-undetermined), the exact exposure ratio, the groups sharing its output mode additively (`roles.shares`) and its
-gates. It is theory only; the data part (α, residual shares) and the conversion stay with the user. Deep models with
-non-identical layers lose per-layer matching: layers alike by structure pair only when each side's layers are
-equivalent, first steps included.
-
 ### Architecture lint
 
 `lint(model, optimizer)` (a `Graph` or a `Traced`; `scale=` the target's axis values, for the findings that depend on
@@ -538,28 +529,13 @@ prediction (side of h, lr drift, delivered step, onsets; intervals for a bracket
 shown as advisory);
 `finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule or predicts an optimum.
 
-## Ablation-transfer demos (pending)
+## Width-transfer demos (pending)
 
-Zero-shot lr transfer along width on one Llama skeleton, under three ablations in which only an engine-decided factor
-changes:
-
-- **QK-norm on vs off:** the registered null control; the engine predicts no rule change along width.
-- **Gated DeltaNet vs Kimi Delta Attention:** the token mixer.
-- **MoE granularity g:** N = 8g experts, k = 2g active, expert width ∝ 1/g.
-
-Arms: Engine, SP and μP, with base constants tuned on a d = 256 proxy and reused at d up to 2048, plus a cross-variant
-arm (variant A's tuned constants used on variant B). The predictions come from the engine's rule diffs between paired
-variants, never hand-written. Planned interface: the models in `experiments/models/llama.py`, the protocol in
-`experiments/demos/PROTOCOL.md`, a CPU dry run in `tests/test_demos_dryrun.py` (every variant traces, derives, builds
-its groups and takes two steps) and the GPU bundle in `experiments/demos/vast/`. Not landed yet; no results.
-
-## Cross-architecture transfer: the architecture part (pending)
-
-`docs/research/cross_arch_conversion.md`'s Theorem S splits each role's optimal base constant into an architecture
-part (the output step per unit constant κ_h and the data exposure e_h) and a data part (α and ρ_h, tuned on the
-source model). A library function will export the architecture part for any pair of traced models (κ_h, e_h, the role
-match and the groups sharing each output mode) and report what it cannot match. It is theory only: the data part
-stays the user's. Not landed yet.
+Zero-shot lr transfer along width, per architecture: each architecture tunes its base lr at its own d = 256 proxy and
+reuses it up to d = 2048 on its own engine rules, Engine against SP and μP seed-1 tuned per width. Dense Llama
+first; DeepSeek-V4.1-Flash and Kimi K3 (reduced) after their readiness gates. The predictions are the engine's, frozen
+before any run. Protocol: `experiments/demos/PROTOCOL.md`; CPU dry run: `tests/test_demos_dryrun.py`; GPU bundle:
+`experiments/demos/vast/`. No results yet.
 
 ## What it covers
 
