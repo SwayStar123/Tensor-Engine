@@ -89,12 +89,13 @@ def test_activation_gradient_control_a_pre_activation_shifted_off_relus_range():
 @pytest.mark.parametrize("fn", ["relu", "tanh", "hardswish", "sin", "abs"])
 def test_activation_gradient_independence_is_stated_on_a_plain_mlp(fn):
     """The act backward row is attained by a lower-bound claim, read under the gradient independence, which a plain MLP
-    states (the symmetric input reading of relu's, silu's and gelu's rows stays beside it)."""
+    states; the symmetric input stays beside it where a bound pairs phi with its reflection (relu's backward,
+    hardswish's forward)."""
     how, claim = attainment.attains_table()[("act", "backward", "act_backward", 0, f"{fn}: in0: g")]
     assert (how, claim) == ("lower", "act_backward_lower")
     stated = derive_for(M.mlp(act=fn), ADAM).stated
     assert ACT_GRADIENT_INDEPENDENCE in stated
-    assert (SYMMETRIC_ACT_INPUT in stated) == (fn == "relu")
+    assert (SYMMETRIC_ACT_INPUT in stated) == (fn in ("relu", "hardswish"))
 
 
 def _nan_share_band(width: int, vocab: int, positions: int, tests: int) -> float:

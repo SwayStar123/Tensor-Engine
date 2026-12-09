@@ -13,13 +13,17 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.solve import evaluate_resolved, resolve_assumptions, unattained_paths
 
 
-@pytest.mark.parametrize("act, how, weak", [("gelu_tanh", "upper_only", {"W_in", "W_h1"}),
-                                            ("relu6", "upper_only", {"W_in", "W_h1"}), ("relu", "lower", set())])
+_BACKWARD = {"softplus": "act_softplus_backward", "sqrt_softplus": "act_softplus_backward", "relu": "act_backward"}
+
+
+@pytest.mark.parametrize("act, how, weak", [("softplus", "upper_only", {"W_in", "W_h1"}),
+                                            ("sqrt_softplus", "upper_only", {"W_in", "W_h1"}),
+                                            ("relu", "lower", set())])
 def test_upper_backward_cuts_the_upstream_gradient(act, how, weak):
-    """The first layer's gradient flows through both activations' backward (`act_backward`): gelu_tanh's and relu6's
-    entries are upper_only, so the weights upstream of an activation read one-sided coefficients; relu's is a lower
-    bound (`act_backward_lower`), so none does."""
-    assert attains_table()[("act", "backward", "act_backward", 0, f"{act}: in0: g")][0] == how
+    """The first layer's gradient flows through both activations' backward: softplus's and sqrt_softplus's
+    (`act_softplus_backward`) entries are upper_only, so the weights upstream of an activation read one-sided
+    coefficients; relu's is a lower bound (`act_backward_lower`), so none does."""
+    assert attains_table()[("act", "backward", _BACKWARD[act], 0, f"{act}: in0: g")][0] == how
     d = derive_for(mlp(2, act, biases=False), ADAM)
     assert d.unattained_grads[0] == weak
     stated = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
@@ -48,13 +52,14 @@ def _init_width(g):
     return bounds(d, init, "width", None)
 
 
-@pytest.mark.parametrize("act, how", [("relu6", "upper_only"), ("relu", "lower")])
+@pytest.mark.parametrize("act, how", [("softplus", "upper_only"), ("relu", "lower")])
 def test_an_independence_reading_needs_every_other_cut_of_its_reader_counted(act, how):
     """The mixing B's gradient reads `COEFFICIENT_GRADIENT` (counted, discounted at init along width: two-sided there,
-    `bound_types._independence_counts`). A second reader of B whose backward entry is upper_only (relu6's `act_backward`)
-    cuts it by an uncounted source, so the reading is an upper bound; an attained one (relu's) leaves it two-sided."""
+    `bound_types._independence_counts`). A second reader of B whose backward entry is upper_only (softplus's
+    `act_softplus_backward`) cuts it by an uncounted source, so the reading is an upper bound; an attained one
+    (relu's) leaves it two-sided."""
     assert ("grad", "B") not in _init_width(conformance_graph())
-    assert attains_table()[("act", "backward", "act_backward", 0, f"{act}: in0: g")][0] == how
+    assert attains_table()[("act", "backward", _BACKWARD[act], 0, f"{act}: in0: g")][0] == how
     g = conformance_graph()
     g.loss(g.linear(g.act(g.tensors["B"], act, name="read_B"), g.dim("extra"), "W_extra"))
     found = _init_width(g)

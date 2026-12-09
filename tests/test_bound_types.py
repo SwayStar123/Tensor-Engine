@@ -223,8 +223,8 @@ def test_a_grown_size_is_witnessed_only_where_its_gradient_is(cut, monkeypatch):
 
 
 def _summed(branch: str | None):
-    """W's output read by a scaled-up ``branch`` activation beside a tanh (the larger gradient contribution), or
-    twice by one product (``branch`` None)."""
+    """W's output read by a ``branch`` activation beside a scaled-down tanh (the branch is the larger gradient
+    contribution), or twice by one product (``branch`` None)."""
     from tensor_engine import Graph, Mono
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
@@ -232,16 +232,16 @@ def _summed(branch: str | None):
     if branch is None:
         h = g.mul(t, t, "sq")
     else:
-        h = g.add(g.scale(g.act(t, branch, "a"), Mono.of(width="1/2"), "big"), g.act(t, "tanh", "b"), "sum")
+        h = g.add(g.act(t, branch, "a"), g.scale(g.act(t, "tanh", "b"), Mono.of(width="-1/2"), "small"), "sum")
     g.loss(g.linear(h, d_out, "W_out"))
     return g
 
 
-@pytest.mark.parametrize("branch, stated", [("relu", None), ("gelu_tanh", "W (2 consumers)"),
+@pytest.mark.parametrize("branch, stated", [("relu", None), ("softplus", "W (2 consumers)"),
                                             (None, "W (1 consumers, 2 uses)")])
 def test_a_consumer_sum_is_witnessed_only_by_a_witnessed_dominant_part(branch, stated):
     """A contribution strictly above the others witnesses the sum only through its witnessed part: relu's backward is
-    attained (`act_backward_lower`), gelu_tanh's an upper_only row, so its larger contribution witnesses nothing. A
+    attained (`act_backward_lower`), softplus's an upper_only row, so its larger contribution witnesses nothing. A
     tensor read twice by one op sums two uses of one consumer: nothing witnesses it."""
     from tensor_engine import ADAM, derive_for
     d = derive_for(_summed(branch), ADAM)
