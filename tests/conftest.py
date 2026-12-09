@@ -107,8 +107,8 @@ def pytest_configure(config):
         config.stash[disk_cache.RUN_NONCE] = uuid.uuid4().hex
         os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
         if config.getoption("record_times"):     # under xdist only the controller sees every report
-            config.pluginmanager.register(schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only")),
-                                          "record times")
+            recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
+            config.pluginmanager.register(recorder, "record times")
     derive_cache.install()
 
 

@@ -1,8 +1,8 @@
 """The suite's scheduling units, their recorded tables, the memory-budgeted `--dist loadfile` scheduler and its replay.
 
-`file_times.json`: per unit ``[seconds, items]`` on the recording box; ``factor``, reference-box seconds per recording-box
-second, derived in the recording run from the ``calibration`` units' reference seconds (units that derive nothing, so
-no cache the suite shares changes their work).
+`file_times.json`: per unit ``[seconds, items]`` on the recording box; ``factor``, reference-box seconds per
+recording-box second, derived in the recording run from the ``calibration`` units' reference seconds (units that derive
+nothing, so no cache the suite shares changes their work).
 `file_memory.json`: per unit ``[increase, retained]`` in GiB (peak RSS and end RSS over start RSS) and ``fresh``, a
 worker's RSS at its first unit.
 """

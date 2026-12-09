@@ -82,7 +82,8 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
     (suite / "pytest.ini").write_text("[pytest]\n")
     (suite / "conftest.py").write_text(SYNTHETIC_CONFTEST)
     for unit, (seconds, tests, _) in SYNTHETIC.items():
-        (suite / unit).write_text(SYNTHETIC_TEST.replace("{tests}", str(tests)).replace("{seconds}", str(seconds / tests)))
+        body = SYNTHETIC_TEST.replace("{tests}", str(tests)).replace("{seconds}", str(seconds / tests))
+        (suite / unit).write_text(body)
     log = tmp_path / "decisions.log"
     env = os.environ | {"PYTHONPATH": str(ROOT), "SCHEDULE_TIMES": str(tmp_path / "times.json"),
                         "SCHEDULE_MEMORY": str(tmp_path / "memory.json"), "SCHEDULE_LOG": str(log)}
