@@ -4,13 +4,14 @@ a norm and then a kink with dead entries."""
 import pytest
 
 from tensor_engine import ADAM, LION, MUON, SGD, derive_for
+from tensor_engine.assumptions import KINKED_NORM_STEP, RANK_STABLE_LIMIT
 from tensor_engine.calculus import (_TRANSFORMS, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                     Transform)
 from tensor_engine.dual import Dual
-from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
-from tensor_engine.assumptions import KINKED_NORM_STEP, RANK_STABLE_LIMIT
+from tensor_engine.exponents import ONE
 from tensor_engine.kernel_regularity import eps_vanishes
 from tensor_engine.primitives import of
+from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
 from tests.models_coverage import self_masked_attention
 from tests.plants.kernel_regularity import mlp
 from tests.rulecheck_differential_shared import route_graph
@@ -51,6 +52,7 @@ def test_adam_at_a_vanishing_relative_eps_is_a_non_pl_kernel():
     (Identity(), False, False),
     (Orthogonal(), False, False),
     (Kronecker(), False, False),
+    (Kronecker(block=(ONE, ONE)), True, True),              # a one-entry block: g / |g|
     (UnitRMS(Orthogonal(), 0.2), False, False),             # a wrapper reads its inner's
     (Elementwise(), False, True),
     (Rotated(), False, True),                               # Adam in a rotated basis

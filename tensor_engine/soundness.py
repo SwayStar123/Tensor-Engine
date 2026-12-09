@@ -691,7 +691,7 @@ def check_projects_backward(site: Site):
             return None
         for k, i in enumerate(site.free):
             if i in carried and grads[k] is not None:
-                reached = (grads[k].nan_to_num() != 0).movedim(axis, 0).flatten(1).any(1).sum().item()
+                reached = (grads[k].nan_to_num() != 0).movedim(axis, 0).reshape(out.shape[axis], -1).any(1).sum().item()
                 if reached > out.shape[axis] // 2:
                     return [refute(site, "projects_backward", f"one index's gradient reaches {reached} of input "
                                                               f"{i}'s axis {axis} ({out.shape[axis]})")]

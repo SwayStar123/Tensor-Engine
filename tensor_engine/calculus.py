@@ -2594,7 +2594,7 @@ class Kronecker(Transform):
         return GRAM_STATISTICS
 
     def sign_type(self, eps_vanishing):
-        return False        # (L + eps)^-e G (R + eps)^-e: normalised as a whole, the polar factor at e = 1/4
+        return self.block is not None       # unblocked: normalised as a whole; a block of O(1) entries is a sign
 
     def __post_init__(self):
         try:
