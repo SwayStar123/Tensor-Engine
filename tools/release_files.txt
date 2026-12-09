@@ -3769,6 +3769,7 @@ tests/test_adam_clock_bound.py
 tests/test_adam_sde_limit.py
 tests/test_adam_sde_variants.py
 tests/test_adam_uniform_constants.py
+tests/test_assumption_reach.py
 tests/test_assumptions.py
 tests/test_attained_step.py
 tests/test_attention_block_grid.py
@@ -3946,6 +3947,7 @@ tests/test_fixpoint_cells.py
 tests/test_float_decisions_coefficients.py
 tests/test_float_decisions_lp.py
 tests/test_float_decisions_numeric.py
+tests/test_formalization_map.py
 tests/test_forward_check.py
 tests/test_forward_state.py
 tests/test_frontend.py
@@ -4027,6 +4029,7 @@ tests/test_liveness.py
 tests/test_liveness_heldout.py
 tests/test_liveness_zeros.py
 tests/test_lookup_growth.py
+tests/test_measurable.py
 tests/test_measurable_breakit.py
 tests/test_measurable_controls.py
 tests/test_measurable_traps.py

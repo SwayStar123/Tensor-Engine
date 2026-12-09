@@ -181,6 +181,15 @@ def _diluted_concat() -> tuple[Graph, Tensor, Dim]:
     return g, g.concat([h, c], (g.dim("cat", width=1),), "y"), d_out
 
 
+def _two_heads(scaled: bool) -> Graph:
+    """The diluted concat read by W_out (SGD) and W_out2 (Adam), W_out's output scaled by n^-1 if ``scaled``."""
+    g, y, d_out = _diluted_concat()
+    head = g.linear(y, d_out, "W_out")
+    g.loss(g.scale(head, Mono.of(width=-1)) if scaled else head, CROSS_ENTROPY)
+    g.loss(g.linear(y, d_out, "W_out2"), CROSS_ENTROPY)
+    return g
+
+
 def test_a_loss_on_the_concat_keeps_the_statement():
     """A path from the concat to the loss through no matrix: no consumer builds those slices (the loss sets them), so
     the reading is not decided and stays stated, with no gap reported."""
