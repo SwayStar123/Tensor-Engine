@@ -179,10 +179,12 @@ private lemma pseudoLipschitz_min_abs_coord {k : ℕ} (j : Fin k) :
     _ ≤ |u j - v j| := abs_abs_sub_abs_le_abs_sub (u j) (v j)
     _ ≤ ‖u - v‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm (u - v) j
 
+variable [Fintype C] in
 theorem onesSpec_program (c₀ : C) (p : ℕ) : PLProgram (onesSpec c₀) 1 0 p ∧ (onesSpec c₀).Forward 1 := by
   refine ⟨⟨le_rfl, fun _ _ _ _ _ => rfl, fun _ _ u v => ?_⟩, fun _ _ => rfl⟩
   simp only [onesSpec, sub_self, abs_zero, zero_mul, le_refl]
 
+variable [Fintype C] in
 theorem jumpSpec_program (c₀ : C) (p : ℕ) : PLProgram (jumpSpec c₀ p) 2 (p + 1) p ∧ (jumpSpec c₀ p).Forward 2 := by
   refine ⟨⟨by positivity, fun _ _ _ _ _ => rfl, fun k _ u v => ?_⟩, fun _ _ => rfl⟩
   by_cases hk : 0 < k
@@ -373,7 +375,7 @@ theorem onesSpec_linear_lower (c₀ : C) {a : ℝ} (ha : 0 < a) :
       have hmN : T₀ ^ 2 / a ≤ (n c₀ : ℝ) := hN.le.trans (by exact_mod_cast (show N ≤ n c₀ by omega))
       dsimp only [ε]
       rw [mul_pow, Real.sq_sqrt ha.le, Real.sq_sqrt hm0.le]
-      exact (div_le_iff₀ ha).1 hmN
+      exact (div_le_iff₀' ha).1 hmN
     calc
       T₀ = Real.sqrt (T₀ ^ 2) := (Real.sqrt_sq (zero_le_one.trans hT₀1)).symm
       _ ≤ Real.sqrt ((ε * Real.sqrt (n c₀)) ^ 2) := Real.sqrt_le_sqrt hsq
@@ -475,7 +477,7 @@ theorem onesSpec_power_lower (c₀ : C) {q : ℕ} (hq : 2 ≤ q) {a : ℝ} (ha :
     intro z hz
     change 2 * (m : ℝ) * ε ≤ |z| ^ q
     rw [← htq]
-    exact pow_le_pow_left₀ (by positivity) hz q
+    exact pow_le_pow_left₀ (Real.rpow_nonneg (mul_nonneg (mul_nonneg zero_le_two (Nat.cast_nonneg m)) hε.le) _) hz q
   have h24 : (2 : ℝ≥0∞) ≤ 4 := by
     calc
       (2 : ℝ≥0∞) = ENNReal.ofReal 2 := (ENNReal.ofReal_eq_ofNat.2 rfl).symm
@@ -533,7 +535,7 @@ private lemma jumpSpec_referenceMean (c₀ : C) (p : ℕ) :
     Forward.referenceMean (T := 2) (jumpSpec c₀ p) c₀ (fun u => min |u 1| 1) =
       ∫ z : ℝ, min (Real.sqrt (∫ y : ℝ, |y| ^ (2 * p + 2) ∂gaussianReal 0 1) * |z|) 1
         ∂gaussianReal 0 1 := by
-  let S := jumpSpec c₀ p
+  set S := jumpSpec c₀ p with hS
   have hmat01 : S.mat 0 ≠ S.mat 1 := fun h => Nat.zero_ne_one (congrArg Fin.val h)
   have hinp0 (u : Fin 0 → ℝ) : Programs.inp (fun _ => 1) (Forward.rowGate S 2) 0 0 u = 1 := by
     simp only [Programs.inp, dif_pos le_rfl, one_mul, jumpSpec_rowGate_zero]
@@ -599,7 +601,7 @@ private lemma jumpSpec_linearAverage_eq (c₀ : C) (p : ℕ) (n : C → ℕ) (hn
     (∑ i : Fin (n c₀), min (Real.sqrt ((∑ j : Fin (n c₀),
       |Forward.prefixRows (n := n) 2 E (Forward.rowIndex n c₀ j) 0| ^ (2 * p + 2)) / n c₀) *
       |Forward.prefixRows (n := n) 2 E (Forward.rowIndex n c₀ i) 1|) 1) / n c₀ := by
-  let S := jumpSpec c₀ p
+  set S := jumpSpec c₀ p with hS
   have hP := (jumpSpec_program c₀ p).1
   have hf := (jumpSpec_program c₀ p).2
   have hmat01 : S.mat 0 ≠ S.mat 1 := fun h => Nat.zero_ne_one (congrArg Fin.val h)
@@ -766,14 +768,14 @@ theorem jumpSpec_lower (c₀ : C) (p : ℕ) {a : ℝ} (ha : 0 < a) :
   have hmN₃ : T₀ ^ r / (2 * δ) ≤ (m : ℝ) := hN₃.le.trans (by exact_mod_cast hmN₃_nat)
   let t : ℝ := (2 * (m : ℝ) * δ) ^ ((r : ℝ)⁻¹)
   have htr : t ^ r = 2 * (m : ℝ) * δ :=
-    Real.rpow_inv_natCast_pow (by positivity) (by omega : r ≠ 0)
+    Real.rpow_inv_natCast_pow (by positivity) (show r ≠ 0 from Nat.succ_ne_zero _)
   have hT₀t : T₀ ≤ t := by
     have hle : T₀ ^ r ≤ 2 * (m : ℝ) * δ := by
       have := (div_le_iff₀ (by positivity : 0 < 2 * δ)).1 hmN₃
       linarith
     calc
       T₀ = (T₀ ^ r) ^ ((r : ℝ)⁻¹) :=
-        (Real.pow_rpow_inv_natCast (zero_le_one.trans hT₀1) (by omega : r ≠ 0)).symm
+        (Real.pow_rpow_inv_natCast (zero_le_one.trans hT₀1) (show r ≠ 0 from Nat.succ_ne_zero _)).symm
       _ ≤ (2 * (m : ℝ) * δ) ^ ((r : ℝ)⁻¹) := Real.rpow_le_rpow (by positivity) hle (by positivity)
   have ht2 : t ^ 2 = a * (m : ℝ) ^ (1 / ((p : ℝ) + 1)) := by
     have hp1 : (0 : ℝ) < (p : ℝ) + 1 := by positivity
@@ -846,7 +848,7 @@ theorem jumpSpec_lower (c₀ : C) (p : ℕ) {a : ℝ} (ha : 0 < a) :
     intro z hz
     change 2 * (m : ℝ) * δ ≤ |z| ^ r
     rw [← htr]
-    exact pow_le_pow_left₀ (by positivity) hz r
+    exact pow_le_pow_left₀ (Real.rpow_nonneg (mul_nonneg (mul_nonneg zero_le_two (Nat.cast_nonneg m)) hδ.le) _) hz r
   have hdiv4 (x : ℝ≥0∞) : x / 4 = (x / 2) * (1 / 2) := by
     have h4 : (2 : ℝ≥0∞) * 2 = 4 := by
       rw [← ENNReal.ofReal_eq_ofNat.2 (rfl : (2 : ℝ) = 2), ← ENNReal.ofReal_mul zero_le_two]
