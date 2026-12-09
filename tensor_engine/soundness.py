@@ -637,6 +637,63 @@ def check_scalar_function(site: Site):
         refute(site, "scalar_function", "the output is not one map of the entries at each place")]
 
 
+def _input_grads(site: Site, xs, cotangent):
+    """The executed gradients (autograd of `run`) of the free inputs at ``xs`` for ``cotangent`` (None: none reached)."""
+    with torch.enable_grad():
+        xs = tuple(x.clone().requires_grad_(x.is_floating_point()) for x in xs)
+        out = site.run(xs)
+        if not out.requires_grad:
+            return None
+        return torch.autograd.grad(out, [xs[i] for i in site.free], cotangent.masked_fill(~torch.isfinite(out), 0),
+                                   allow_unused=True)
+
+
+def check_dead_entries(site: Site):
+    """`Primitive.dead_entries` (default: none): at one random output gradient no nonzero input entry's executed
+    gradient is exactly 0 at the recorded inputs and nonzero once they move, or the reverse."""
+    if of(site.op).dead_entries(site.op):
+        return None
+    g = torch.Generator().manual_seed(19)
+    cotangent = noise_like(site.run(), g)
+    moved_xs = other_point(site, g)
+    pairs = [(xs, _input_grads(site, xs, cotangent)) for xs in (site.xs, moved_xs)]
+    if any(grads is None for _, grads in pairs):
+        return None
+    for k, i in enumerate(site.free):
+        (x0, g0), (x1, g1) = ((xs[i], grads[k]) for xs, grads in pairs)
+        if g0 is None or g1 is None:
+            continue
+        live = torch.isfinite(g0) & torch.isfinite(g1) & (x0 != 0) & (x1 != 0)
+        if ((g0 == 0) != (g1 == 0))[live].any():
+            return [refute(site, "dead_entries", f"input {i}'s gradient is exactly 0 on a set its values leave")]
+    return []
+
+
+def check_projects_backward(site: Site):
+    """`Primitive.projects_backward` (default: none): the output gradient on one coordinate of the last axis (every
+    other entry 0) reaches, through the executed backward, at most a few coordinates of each carried input of the
+    output's shape, not most of its group."""
+    if of(site.op).projects_backward(site.op):
+        return None
+    out = site.run()
+    kept = of(site.op).carried(site.op)
+    carried = [i for i in site.free if site.op.inputs[i] in kept and site.xs[i].shape == out.shape]
+    if not carried or out.dim() == 0 or out.shape[-1] < 8:
+        return None
+    cotangent = torch.zeros_like(out)
+    cotangent[..., 0] = noise_like(out[..., 0], torch.Generator().manual_seed(20))
+    grads = _input_grads(site, site.xs, cotangent)
+    if grads is None:
+        return None
+    for k, i in enumerate(site.free):
+        if i in carried and grads[k] is not None:
+            reached = (grads[k].nan_to_num() != 0).flatten(0, -2).any(0).sum().item()
+            if reached > out.shape[-1] // 2:
+                return [refute(site, "projects_backward", f"one coordinate's gradient reaches {reached} of input "
+                                                          f"{i}'s {out.shape[-1]}")]
+    return []
+
+
 # ----- products: gates --------------------------------------------------------------------------------------------
 def _part(site: Site, v: int, xs=None, w=...):
     """The output's part through input ``v``: the output less its value at ``v`` = 0."""
@@ -1099,7 +1156,8 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_entry_ceiling,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
-    check_noise_channel, check_constant_param, check_eps_moment, check_added_table)}
+    check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_dead_entries,
+    check_projects_backward)}
 
 
 def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:

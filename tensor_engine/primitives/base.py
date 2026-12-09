@@ -1027,13 +1027,15 @@ class Primitive:
 
     def dead_entries(self, op: Op) -> bool:
         """Whether its derivative is exactly 0 on an open set of input values (relu's off piece), so an entry there
-        passes no gradient (`kernel_regularity`). Top: none."""
+        passes no gradient (`kernel_regularity`).
+        Probed: `soundness.check_dead_entries`."""
         return False
 
     def projects_backward(self, op: Op) -> bool:
         """Whether its backward subtracts its output's share of the output gradient over a growing group (a
         normalisation's y <y, dy> / n), so an entry whose output gradient is exactly 0 gets a CLT-scale one
-        (`kernel_regularity`). Top: none."""
+        (`kernel_regularity`).
+        Probed: `soundness.check_projects_backward`."""
         return False
 
     def variant(self, op: Op) -> str | None:
