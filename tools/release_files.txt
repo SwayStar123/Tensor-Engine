@@ -4469,6 +4469,7 @@ tools/package_check.py
 tools/peak_rss.py
 tools/positivity_init_survey.py
 tools/propagation_prereg.py
+tools/pytest_reads.py
 tools/regen.py
 tools/release_files.txt
 tools/release_tree.py
