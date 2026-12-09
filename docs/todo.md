@@ -54,6 +54,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - G5b (TP3 modes): P70's corrected parameter-controlled ⁺ theorem (18) is a sketch, not in Lean.
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
     without summable w⁻ˢ.
+  - P449 (refereed answers on `pro-answers`, `results/pro_answers/P449*`): the other refereed results (G9 β ≥ β_graph
+    without (MDT)/(LND), VarDim repaired Thms 1.2/1.3, unbalanced transposes) have no Lean objects yet.
   - G9: port `vardim_shared_innovations_rate` off the PL pivot path (`ae_shared_zero_pivot`).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
