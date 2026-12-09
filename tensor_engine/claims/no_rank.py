@@ -411,9 +411,9 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
                "numerically in one spike program with pseudo-Lipschitz maps (`tests/test_claims_no_rank.py`), and "
                "refuted for kernels that are not pseudo-Lipschitz on vectors whose support fraction vanishes with n "
                "(P450 Prop R), where the engine states rank stability instead (`assumptions.RANK_STABLE_LIMIT`). "
-               "Open: ZdotMom when a zero-limit-pivot use with a "
-               "nonzero empirical pivot, or a later use of its class, is read by a later opposite use. In Lean it reaches no program "
-               "beyond `RankStableOpp`; it reduces the gap to one checked sufficient condition."),
+               "Open: ZdotMom when a zero-limit-pivot use with a nonzero empirical pivot, or a later use of its "
+               "class, is read by a later opposite use. In Lean it reaches no program beyond `RankStableOpp`; it "
+               "reduces the gap to one checked sufficient condition."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (K : ℕ),

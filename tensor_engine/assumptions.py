@@ -917,22 +917,19 @@ EPS_BELOW_TRAINED_GRADIENT = Stated(
 
 RANK_STABLE_LIMIT = Stated(
     "rank-stable limit",
-    "the program reads a kernel that is not pseudo-Lipschitz (a kink's jumping derivative below a trained parameter, "
-    "or a sign-type step: sign, Lion, the Adam family at vanishing relative eps; `kernel_regularity`), so the Master "
-    "Theorem's moment bound holds only in Tier 1 (linear-growth kernels, moments of degree 2) and is refuted beyond it "
-    "(P450 Prop R). Readings beyond Tier 1 (gates and products, higher moments) rest on (RS_lim) at this two-sided "
-    "hidden matrix: on its forward and backward query families (inputs and backward vectors at every input and step, "
-    "rescaled pieces included) the limit Gram of the Gram-Schmidt residuals is nonsingular after structural zeros "
-    "(duplicate inputs, zero-init tensors, frozen layers, relu-homogeneous rescalings). Not checked")
+    "the program reads a kernel that is not pseudo-Lipschitz (a kink's derivative below a trained parameter, or a "
+    "sign-type step; `kernel_regularity`), where the Master Theorem's moment bound is not implied beyond Tier 1 "
+    "(linear-growth kernels, degree-2 moments; P450 Prop R). Readings beyond Tier 1 rest on (RS_lim) at this two-sided "
+    "hidden matrix: the limit Grams of the Gram-Schmidt residuals of its forward and backward query families are "
+    "nonsingular after structural zeros. Not checked")
 
 KINKED_NORM_STEP = Stated(
     "sign-type step through a norm and a kink",
-    "this parameter feeds a normalisation whose output reaches a kink with dead entries (relu after RMSNorm / "
-    "LayerNorm), under a sign-type step (`kernel_regularity`): a dead entry's row gets only the norm's CLT-scale "
-    "projection y_i <y, dy> / n, which the step moves by a full entry with one global sign, sign <y, dy> = +-1 w.p. "
-    "1/2. Its step-1 update and the first-step readings through it are in law (two branches, both nonzero: P450 "
-    "Example K at batch 1; larger batches not analysed), not the deterministic values the first-step rules read; "
-    "NA0(ii) is not automatic there")
+    "this parameter feeds a normalisation, then a kink with dead entries, under a sign-type step (`kernel_regularity`; "
+    "eps compared with the live gradient, not the dead entries' smaller one): a dead entry gets only the norm's "
+    "CLT-scale projection y_i <y, dy> / n, which the step moves a full entry with one global sign. Its step-1 update "
+    "and the readings through it are in law (P450 Example K at batch 1; larger batches not analysed), not the "
+    "deterministic values the first-step rules read")
 
 ONSET_EPS_SCHEDULE = Stated(
     "onset eps under the batch law",

@@ -628,10 +628,10 @@ class Transform:
         return self.one_use_direction is not None
 
     def sign_type(self, eps_vanishing: bool) -> bool:
-        """Each entry's step is invariant to its own gradient's scale, at a relative eps vanishing along width or not
-        (``eps_vanishing``): not pseudo-Lipschitz in the gradient, and a CLT-scale gradient entry moves a full step
-        (`kernel_regularity`). Default: not (a step linear in the gradient, or normalised as a whole)."""
-        return False
+        """Its step is invariant to the gradient's scale per entry or per small block, at a relative eps vanishing along
+        width or not (``eps_vanishing``): not pseudo-Lipschitz in the gradient, and a CLT-scale gradient entry moves a
+        full step (`kernel_regularity`). Every transform declares it."""
+        raise NotImplementedError(f"transform {self}: sign type not declared")
 
     @property
     def output(self) -> Expression:
@@ -1073,6 +1073,9 @@ class Identity(Transform):
     output = MOMENTUM
     centred_response = True
     covariant = True
+
+    def sign_type(self, eps_vanishing):
+        return False        # linear in the gradient
 
     def __post_init__(self):
         try:
@@ -2294,6 +2297,9 @@ class Orthogonal(Transform):
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     covariant = True            # the exact polar's rank cut is relative to the top singular value
 
+    def sign_type(self, eps_vanishing):
+        return False        # normalised as a whole: the polar factor (P450: Muon reads no non-PL kernel)
+
     def __post_init__(self):
         try:
             object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
@@ -2587,6 +2593,9 @@ class Kronecker(Transform):
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
 
+    def sign_type(self, eps_vanishing):
+        return False        # (L + eps)^-e G (R + eps)^-e: normalised as a whole, the polar factor at e = 1/4
+
     def __post_init__(self):
         try:
             memory = MemoryClass(self.memory_class)
@@ -2812,6 +2821,9 @@ class Rotated(Transform):
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
+
+    def sign_type(self, eps_vanishing):
+        return eps_vanishing        # Adam in the rotated basis
 
     def __post_init__(self):
         try:

@@ -671,27 +671,30 @@ def check_dead_entries(site: Site):
 
 
 def check_projects_backward(site: Site):
-    """`Primitive.projects_backward` (default: none): the output gradient on one coordinate of the last axis (every
-    other entry 0) reaches, through the executed backward, at most a few coordinates of each carried input of the
-    output's shape, not most of its group."""
+    """`Primitive.projects_backward` (default: none): along each axis of at least 8, the output gradient on one index
+    (every other index 0) reaches, through the executed backward, at most half that axis of each carried input of the
+    output's shape."""
     if of(site.op).projects_backward(site.op):
         return None
     out = site.run()
     kept = of(site.op).carried(site.op)
     carried = [i for i in site.free if site.op.inputs[i] in kept and site.xs[i].shape == out.shape]
-    if not carried or out.dim() == 0 or out.shape[-1] < 8:
+    axes = [a for a in range(out.dim()) if out.shape[a] >= 8]
+    if not carried or not axes:
         return None
-    cotangent = torch.zeros_like(out)
-    cotangent[..., 0] = noise_like(out[..., 0], torch.Generator().manual_seed(20))
-    grads = _input_grads(site, site.xs, cotangent)
-    if grads is None:
-        return None
-    for k, i in enumerate(site.free):
-        if i in carried and grads[k] is not None:
-            reached = (grads[k].nan_to_num() != 0).flatten(0, -2).any(0).sum().item()
-            if reached > out.shape[-1] // 2:
-                return [refute(site, "projects_backward", f"one coordinate's gradient reaches {reached} of input "
-                                                          f"{i}'s {out.shape[-1]}")]
+    for axis in axes:
+        cotangent = torch.zeros_like(out)
+        line = cotangent.select(axis, 0)
+        line.copy_(noise_like(line, torch.Generator().manual_seed(20)))
+        grads = _input_grads(site, site.xs, cotangent)
+        if grads is None:
+            return None
+        for k, i in enumerate(site.free):
+            if i in carried and grads[k] is not None:
+                reached = (grads[k].nan_to_num() != 0).movedim(axis, 0).flatten(1).any(1).sum().item()
+                if reached > out.shape[axis] // 2:
+                    return [refute(site, "projects_backward", f"one index's gradient reaches {reached} of input "
+                                                              f"{i}'s axis {axis} ({out.shape[axis]})")]
     return []
 
 
