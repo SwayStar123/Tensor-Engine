@@ -157,6 +157,30 @@ def test_an_interval_read_with_no_finite_state_reads_the_upper_order_and_states_
     assert NORMALISER_ATTAINED in normaliser_params(e, SGD)["M"]
 
 
+def _cancelled_norm_input(dead_relu: bool) -> Graph:
+    """x = h - h + n^-1/2 Z u (``dead_relu``: relu(-relu(W u)), zero too) into a norm, W frozen: x's init order is
+    below what `init_forward` reads, so a change of Z strictly below that order does not certify its read (break-it)."""
+    g = Graph()
+    d, o = g.dim("d", width=1), g.dim("o")
+    u = g.input("u", d, "dense")
+    h = g.linear(u, d, "W")
+    if dead_relu:
+        zero = g.act(g.scale(g.act(h, "relu", name="r1"), base_factor=-1.0, name="neg"), "relu", name="r2")
+    else:
+        zero = g.add(h, g.scale(h, base_factor=-1.0, name="neg"))
+    x = g.add(zero, g.scale(g.linear(u, d, "Z"), Mono.of(width=Fraction(-1, 2)), name="zs"))
+    g.loss(g.linear(g.norm(x, "norm", gain=False), o, "R"), CROSS_ENTROPY)
+    g.freeze("W")
+    return g
+
+
+@pytest.mark.parametrize("dead_relu", [False, True])
+def test_a_change_below_an_unattained_init_order_states_the_premise(dead_relu):
+    """The break-it pass measured Z's gradient n^-1/2 (slopes -0.475 +- 0.035, -0.416 +- 0.095) where it is read n^-1:
+    the read rests on x's init order, attained nowhere here, so `NORMALISER_INPUT` is stated on Z."""
+    assert NORMALISER_INPUT in derive_for(_cancelled_norm_input(dead_relu), SGD).param_stated["Z"]
+
+
 def test_a_momentum_step_reads_the_largest_gradient_so_far():
     """Momentum carries earlier gradients: a gradient-linear step after a larger gradient is read at that one."""
     r = model_c(gain=True).params["M"]

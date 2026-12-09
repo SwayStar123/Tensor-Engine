@@ -873,9 +873,9 @@ NORMALISER_INPUT = Stated(
     "normaliser input not cancelled",
     "the interval recurrence (`onset.Orders.normaliser_inputs`, P448 Theorem 1) reads a backward rule that falls in "
     "an input (a normaliser dividing by it) at that input's init order too, taking the largest gradient: sound while "
-    "training's change does not cancel the init part. Certified at a step where every earlier change is strictly "
-    "below the init order on every ray (or none was made yet); stated where a change reaches it, as one at a "
-    "critical lr can (P448 Model D)")
+    "that order is attained at init and training's change does not cancel it, as one at a critical lr can (P448 "
+    "Model D). Stated wherever training has changed the input: a change strictly below the init order (Cor 3b (N1)) "
+    "certifies it only once the init order's attainment is derived")
 
 NORMALISER_ATTAINED = Stated(
     "normaliser input attained",

@@ -1206,22 +1206,18 @@ def normaliser_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
 
 def _falls_read(x0: Scale | None, change: Scale | None, interval: bool) -> Stated | None:
     """What the read of an input a backward rule falls in rests on at a state whose accumulated change is ``change``:
-    nothing where there is none or it is strictly below the init order ``x0`` on every ray (P448 Cor 3b (N1));
-    `NORMALISER_ATTAINED` where the input is exactly zero at init or read at its upper order alone (not
-    ``interval``); `NORMALISER_INPUT` otherwise."""
+    nothing where there is none (the init forward the derivation reads); `NORMALISER_ATTAINED` where the input is
+    exactly zero at init or read at its upper order alone (not ``interval``); `NORMALISER_INPUT` otherwise, even with
+    the change strictly below ``x0`` (P448 Cor 3b (N1) needs ``x0`` attained, which no check derives)."""
     if change is None:
         return None
-    if x0 is None:
-        return NORMALISER_ATTAINED
-    if not is_envelope(x0) and not is_envelope(change) and change.strictly_below(x0):
-        return None
-    return NORMALISER_INPUT if interval else NORMALISER_ATTAINED
+    return NORMALISER_INPUT if interval and x0 is not None else NORMALISER_ATTAINED
 
 
 def lower_forward(derivation) -> dict[str, Scale]:
     """By tensor name, the lower bound the interval recurrence reads a tensor's forward at where a rule falls in it: its
     init order (`init_forward`; none where exactly zero there, read at its upper order). Sound while training's change
-    does not cancel the init part (`NORMALISER_INPUT`), certified where the change stays strictly below it."""
+    does not cancel the init part and that part is attained (`NORMALISER_INPUT`)."""
     return {t: v for t, v in init_forward(derivation).items() if v is not None}
 
 

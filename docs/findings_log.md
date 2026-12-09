@@ -15,14 +15,19 @@ read's query has an exactly zero gradient (SGD and Adam).
 
 The aligned recurrence now reads every backward rule at the corners of each input's box [init order, upper order]
 (`solve._box`, P448 Theorem 1) and takes the largest: Model B reads n^0, Model C's peak n^1/2. The inputs a rule falls
-in are found by a probe on the rule (`solve._falls`); a read there is certified while every earlier change is strictly
-below the init order on every ray (Cor 3b (N1)), else `NORMALISER_INPUT` is stated on the parameters upstream
-(`NORMALISER_ATTAINED` where the input is zero at init). Under μP the change ties the init order on every pre-norm
-stream, so the premise lands on most parameters of a pre-norm transformer: the tie is the generic case, sound only off
-a null set of lr multipliers (Model D). Momentum and damped-Adam steps read the largest gradient so far. A depth read of
-a stack no push writes (no partial) gives its query no gradient (`DepthRead.flat_at`). Open: fuzz 34's `read3` sees one
-source only at its first block (a push follows it), a per-block zero this graph-level rule does not read; (N2) pinned
-inputs; the earliest layer's readings and the Lean port of the corner read.
+in are found by a probe on the rule (`solve._falls`). Wherever training has changed such an input, `NORMALISER_INPUT`
+is stated on the parameters upstream: Cor 3b (N1) would certify a change strictly below the init order, but only with
+that order attained, which nothing derives (the break-it pass: x = h - h + n^-1/2 Z u and x = relu(-relu(W u)) +
+n^-1/2 Z u under-read Z's gradient by n^1/2, slopes -0.475 ± 0.035 and -0.416 ± 0.095 against n^-1, as on the parent
+commit; their covering premises reach only `Derivation.stated`, not Z's). Where the corners reach no finite state
+(Kimi K3's and DeepSeek-V4.1's depth stacks: a source's init order through the keys' norm compounds over the stack's
+fixed point) the inputs are read at their upper order under `NORMALISER_ATTAINED` (Cor 3b (N3)), as where the input is
+zero at init. Release models: no sigma, mu, eps, peak or gradient order changes; the premise is stated on 37/39
+(dense Llama), 81/83 (V4.1), 58/60 (K3) parameters. Momentum and damped-Adam steps read the largest gradient so far. A
+depth read of a stack no push writes (no partial) gives its query no gradient (`DepthRead.flat_at`). Open: fuzz 34's
+`read3` sees one source only at its first block (a push follows it), a per-block zero this graph-level rule does not
+read; init-order attainment (for N1) and (N2) pinned inputs; the earliest layer's reads and forward change rules get no
+box; the Lean port of the corner read.
 
 ## 2026-12-05 — A read is certain over a closed count class from a derived length L0, possible at every length
 

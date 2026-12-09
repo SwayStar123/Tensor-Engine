@@ -594,9 +594,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   indep), `readout_into_stack(final_norm=True)` exact only on the axes. Exchange: no Lean certificate.
 - **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement. (i) Done: the
   aligned recurrence is the interval recurrence (P448 Thm 1), each rule read at the corners of its falling inputs'
-  [init, upper] boxes, certified by Cor 3b (N1) or stated (`NORMALISER_INPUT`); history-max steps; the one-source
-  depth read's zero. Open there: (N2) pinned inputs, the earliest layer's reads, fuzz 34's first-block zero, the Lean
-  port of the corner read. Next (P448 §8): (4) the k_S rule in place of "aligned from step 2" (SGD score / depth-logit /
+  [init, upper] boxes under `NORMALISER_INPUT` (upper order alone under `NORMALISER_ATTAINED` where no finite state);
+  history-max steps; the one-source depth read's zero. Open there: init-order attainment to certify Cor 3b (N1) (and
+  per-parameter cancellation premises: findings 2026-12-09), (N2) pinned inputs, boxes for the earliest layer and
+  forward change rules, fuzz 34's first-block zero, the Lean port of the corner read. Next (P448 §8): (4) the k_S rule in place of "aligned from step 2" (SGD score / depth-logit /
   router / gate changes and mean sums 3, scale-invariant 2, law symmetries ∞), then "attained by step K + ℓ" (Thm 4)
   under (M), (I), (ST), H7 with no zero-weight cycle in D₀; (5) the jet certificate for (LA): per sum, the first
   nonzero η-jet coefficient of the TP limit. Negative controls: fuzz 25 / 34, the log-onset deficits,
