@@ -4,7 +4,7 @@
 recording-box second, derived in the recording run from the ``calibration`` units' reference seconds (units that derive
 nothing, so no cache the suite shares changes their work).
 `file_memory.json`: per unit ``[increase, retained]`` in GiB (peak RSS and end RSS over start RSS) and ``fresh``, a
-worker's RSS at its first unit.
+worker's RSS at its first unit in a run collecting the whole suite.
 """
 import heapq
 import json
@@ -376,7 +376,7 @@ class RecordTimes:
             memory = read(FILE_MEMORY)
             units = {unit: [round(sizes[PEAK_RSS] - sizes[START_RSS], 2), round(sizes[END_RSS] - sizes[START_RSS], 2)]
                      for unit, sizes in self.memory.items() if sizes.keys() >= {START_RSS, END_RSS, PEAK_RSS}}
-            if units:
+            if units and ran >= set(suite_files()):   # a worker's first start holds the imports of what it collected
                 memory["fresh"] = round(statistics.median(self.first.values()), 2)
             write(FILE_MEMORY, memory | {"units": merged(memory["units"], units)})
         writer.line(f"--record-times: {self.only or 'both'} table{'s' * (self.only is None)} written"
