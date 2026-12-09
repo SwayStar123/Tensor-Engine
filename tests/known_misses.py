@@ -13,7 +13,7 @@ from fractions import Fraction
 from tests.slope_null import Mean
 
 # `tools.formalization_map.release_rules`
-RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41", "kimi_k3")
+RELEASE_MODELS = ("llama dense", "deepseek_v41", "kimi_k3")
 
 
 def replica_group(model: str) -> str:
@@ -327,10 +327,6 @@ MISSES: tuple[Miss, ...] = (
     Miss("score row law sink attend", 1.0, "correlation 0.665 against the covariance ratio 0.652 (beyond 4 SE)",
          "attend_out's correlation is the live rows' mean cosine, so their unequal powers are read at their mean",
          "docs/todo.md (cited by the xfail; no item names it)"),
-    Miss("kappa first-order gain", "W_in",
-         "limit gain relative to W_out: 0.0783 ± 0.0007 against step constants' 0.0743 (about 6 SE; band 3 SE)",
-         "undiagnosed: the step constants' tanh statistics or independence reading",
-         "todo R2 'Cross-architecture transfer'; findings 2026-11-19 'The finite-K readout term'"),
     Miss("recurrence use-sum counterexamples", "cancelling scan",
          "ratios zero to float64 rounding against 17/12 (the noncancelling control)",
          "the position signs cancel the mean's coherent part", "todo 'Moonshots 4 opens', p29"),
@@ -439,28 +435,28 @@ MISSES: tuple[Miss, ...] = (
     *(Miss("first-step misses", ("gated_mix", "adam", 2, 4, 48, p),
            f"{r} predicted / measured (se {se}) against 0.15",
            "undiagnosed (possibly the sign step reading copies along the head's fan-in as independent)",
-           "todo R2 'Diagnose `_gated_mix`'s Adam miss'; findings 2026-11-18 'A product of two copied streams misses "
-           "the executed Adam step'", r)
+           "todo 'First-step predictions' 'Diagnose `_gated_mix`'s Adam miss'; findings 2026-11-18 'A product of two "
+           "copied streams misses the executed Adam step'", r)
       for p, r, se in (("E_gate", 1.23, 0.015), ("embed", 1.224, 0.0169))),
     *(Miss("first-step misses", ("written_shared", "adam", 8, 16, seeds, "head"),
            f"{r} predicted / measured (se {se}) against 0.15 (SGD within its budget)",
            "read at the mean: a normalised input of nonzero mean",
-           "todo R2 'and `written_shared`'s head under Adam'", r)
+           "todo 'First-step predictions' 'and `written_shared`'s head under Adam'", r)
       for seeds, r, se in ((48, 1.64, 0.0182), (1024, 1.658, 0.0038))),
     *(Miss("first-step misses", ("mixed_biased_written_vocab2", "adam", 2, 4, 48, p),
            f"{r} predicted / measured (se {se}) against 0.15", "token collisions at a vocabulary of 2",
-           "todo R2 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
+           "todo 'First-step predictions' 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
       for p, r, se in (("W_up", 1.398, 0.0795), ("W_down", 1.547, 0.0833))),
     *(Miss("first-step misses", ("norm_stack", name, b, q, 48, "ln_f"),
            f"{r} predicted / measured (se {se}) against {budget}",
            "the final norm's gain reads the stream sum's row statistic at the mean (`NORM_STATISTIC_AT_MEAN`)",
-           "todo R2 'Engine-wide, not mHC's ... ln_f's first-step gain'; findings 2026-11-20", r)
+           "todo 'First-step predictions' 'Engine-wide, not mHC's ... ln_f's first-step gain'; findings 2026-11-20", r)
       for name, budget, b, q, r, se in (("adam", 0.15, 8, 16, 0.409, 0.0161), ("adam", 0.15, 2, 32, 0.558, 0.018),
                                         ("sgd", 0.25, 8, 16, 0.18, 0.0284), ("sgd", 0.25, 2, 32, 0.313, 0.0368))),
     *(Miss("first-step misses", ("norm_stack_vocab4", name, b, q, 48, p),
            f"{r} predicted / measured (se {se}) against {0.15 if name == 'adam' else 0.25}",
            "token collisions at a vocabulary of 4 (and ln_f's statistic at the mean)",
-           "todo R2 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
+           "todo 'First-step predictions' 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
       for name, b, q, p, r, se in (
           ("adam", 8, 16, "embed", 0.605, 0.0386), ("adam", 8, 16, "ln_in", 0.621, 0.0472),
           ("adam", 8, 16, "W_up", 0.678, 0.0368), ("adam", 8, 16, "ln_f", 0.627, 0.0426),
@@ -680,13 +676,6 @@ MISSES += (
          "undiagnosed: its r^-1/2 order cancels (copy exchangeability) and the limit decides the step-1 remainder on "
          "the draw's sampled residue",
          "todo 'TP limit: the mHC head pre-gate's step-1 gradient'"),
-    Miss("arm d inputs", "regeneration",
-         "not run: the finite-2V estimate path (`tp.kappa.estimate` at KAPPA_BATCH = 1, 2V = 128, pilot and R 12) does "
-         "not fit a cloud VM; "
-         "arm_d_inputs.json predates it (its fields renamed by hand, every kappa undetermined by a removed refusal)",
-         "memory: ~26-29 GB per out / norm replica at 2V (extrapolated), tok OOM-killed already at V/2 on 15 GB "
-         "(experiments/demos/PROTOCOL.md 'Cost')",
-         "experiments/demos/PROTOCOL.md 'κ is an estimate'; todo 'Certified κ for arm (d)'"),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
     Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (a mix reading the stream's "
          "copies of one embedding as uncorrelated operands)",

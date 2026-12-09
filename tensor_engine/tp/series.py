@@ -58,7 +58,7 @@ from ..errors import LimitRefusal  # noqa: E402
 from ..provenance import Parity, odd_product, par_even, par_generic, par_merge, par_mul  # noqa: E402,F401
 from ..bitmask import Registry  # noqa: E402
 from ..fork_locks import fork_held  # noqa: E402
-from .slices import HELD, SliceView, dense  # noqa: E402
+from .slices import SliceView, dense  # noqa: E402
 
 _FAMILIES = Registry()
 
@@ -167,7 +167,7 @@ def _merge_uniform(comps: list, bound: int) -> list:
         if len(group) < 2:
             break
         take = sorted(group, key=lambda i: comps[i][3])[:len(comps) - bound]
-        c, p, d = _merged([comps[i][0] for i in take]), *comps[take[0]][1:3]
+        c, p, d = _sum([comps[i][0] for i in take]), *comps[take[0]][1:3]
         for i in take[1:]:
             p, d = par_merge(p, comps[i][1]), d | comps[i][2]
         taken = set(take)
@@ -212,15 +212,6 @@ def _sum(coefs: list):
     return flush(total)
 
 
-def _merged(coefs: list):
-    """`_sum` of parts a term joins, refused where it adds a row-held init's views to another part: its peak (a merge
-    weight, `_peak`) would miss the slices the init does not hold."""
-    total = _sum(coefs)
-    if not isinstance(total, SliceView) and any(isinstance(c, SliceView) and c.slices.held for c in coefs):
-        raise LimitRefusal(HELD)
-    return total
-
-
 @dataclass
 class Term:
     """One coefficient order, retaining distinct parity/dependency components for structural-zero checks; weak
@@ -249,7 +240,7 @@ class Term:
         merged: dict = {}
         for c, p, dependencies in parts:
             merged.setdefault((Parity.of(p), Families.of(dependencies)), []).append(c)
-        comps = [(_merged(cs), *key) for key, cs in merged.items()]     # one sum per key: a run of views adds once
+        comps = [(_sum(cs), *key) for key, cs in merged.items()]     # one sum per key: a run of views adds once
         if len(comps) > bound:      # an exactly zero part's parity would only spoil the part it merged into
             comps = [cp for cp in comps if bool(cp[0].any())] or comps[:1]
         if len(comps) > bound:      # merge the pair that loses the least provenance, then the weakest (`MAX_PARTS`)
@@ -262,7 +253,7 @@ class Term:
                 i, j = min(itertools.combinations(range(len(comps)), 2), key=lambda ij: (
                     _lost(comps[ij[0]], comps[ij[1]], shared), comps[ij[0]][3] + comps[ij[1]][3]))
                 (c1, p1, d1, _), (c2, p2, d2, _) = comps[i], comps[j]
-                c = _merged([c1, c2])
+                c = _sum([c1, c2])
                 comps = [(c, par_merge(p1, p2), d1 | d2, _peak(c))] + [
                     cp for k, cp in enumerate(comps) if k not in (i, j)]
             comps = [cp[:3] for cp in comps]
