@@ -864,8 +864,9 @@ GAUSSIAN_BACKWARD_LAW = Stated(
 
 REPRESENTATIVE_SELECTION = Stated(
     "representative selection",
-    "A selection (a feature slice, an index select, a position gather) reads the whole input's scale [x] for the kept "
-    "entries and for their change: a slice holding all the energy has a larger scale, one holding none a smaller "
+    "A selection (a feature slice, an index select, a position gather, a concat's slice of g) reads the whole input's "
+    "scale [x] for the kept entries and for their change: a slice holding all the energy has a larger scale, one "
+    "holding none a smaller "
     "(`Ops.reindex`: m ms(out) = sum_j c_j x_j^2, c_j the times entry j is kept), so the kept entries are read as not "
     "holding a vanishing or a dominant share of it.",
     consequence=("select_forward",),
@@ -874,7 +875,7 @@ REPRESENTATIVE_SELECTION = Stated(
 REPEATED_SELECTION = Stated(
     "repeated selection",
     "A selection whose index map may take an entry twice (a fixed table repeating a position, indices of mixed signs, "
-    "or no recorded map) accumulates the copies' gradients there (`Ops.scatter`, the executed backward): at most r "
+    "or a dims-changing slice with no recorded map) accumulates the copies' gradients there (`Ops.scatter`, the executed backward): at most r "
     "times the injective scatter's mean square (Cauchy-Schwarz, r the largest multiplicity, assumed bounded and fixed "
     "when no index map is recorded), so the scatter's "
     "exponent is an upper bound, read as attained: the copies' gradients are read as not cancelling.",

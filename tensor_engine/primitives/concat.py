@@ -8,7 +8,8 @@ from typing import Literal, get_args
 import numpy as np
 
 from .. import lineage, provenance, rulelang
-from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
+from ..assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
+                           Stated)
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
@@ -32,7 +33,7 @@ def _share(part: str):
 
 FORWARD = Each(_share("input"))
 # Each input gets its slice of g (a selection, claims.SELECT_FORWARD): g's scale if g's entries are alike over the parts
-# (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) / total fixes only the
+# (`REPRESENTATIVE_SELECTION`, stated). The size-weighted identity ms(g) = sum size_i ms(g_i) / total fixes only the
 # slices' weighted mean. In training a downstream grown weight adds a part of g proportional to the forward activation
 # cat(xs), whose slice i has relative scale x_i - x_cat, if the consumer's update is proportional to its input (an upper
 # bound where its columns are alike; `solve._concat_built` decides which, or states it).
@@ -180,11 +181,12 @@ class Concat(Gather, Primitive):
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis, joined=axes[0])
 
     def own_stated(self, op, assumptions=None):
-        # the training backward's feature-slice term (`backward`); an init reading or a positions concat has none
+        # every part reads its slice of g (`SLICE`); the training backward's feature-slice term (`backward`) adds the
+        # proportional update, which an init reading or a positions concat has not
         if op.attrs["along"] != "features" or (assumptions is not None
                                                and assumptions.gradient_scale != GradientScale.TRAINING):
-            return ()
-        return self.assumes
+            return (REPRESENTATIVE_SELECTION,)
+        return (REPRESENTATIVE_SELECTION, *self.assumes)
 
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only

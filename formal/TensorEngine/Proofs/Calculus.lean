@@ -497,7 +497,11 @@ theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
 /-! ### Grafting -/
 
 theorem graft_norm_identity_holds : graft_norm_identity := by
-  intro m n A B hB
+  intro m n A B hB'
+  rcases hB' with hB | hA
+  swap
+  · simp only [hA, Real.sqrt_zero, zero_div, zero_mul]
+    simp
   have hBnn : 0 ≤ ∑ i, ∑ j, B i j ^ 2 :=
     Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => sq_nonneg _
   have hAnn : 0 ≤ ∑ i, ∑ j, A i j ^ 2 :=
