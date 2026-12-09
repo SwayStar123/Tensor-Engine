@@ -972,9 +972,9 @@ BROAD_PREMISE_EXPORT = Stated(
 BLOCKS_FIT = Stated(
     "blocks fit their positions",
     "a block map's output (a pool's T // r blocks) has at least one position: its block fits in its input's "
-    "positions (r <= T). False once r outgrows T along a scaled axis (a pool's compression), so it holds at the "
-    "operating shapes, not in the limit, and the reads certain there are conditional on it. Assumed where the core "
-    "certifies no position (`index_maps.fitted_blocks`) and a read rests on it (`index_maps.rests_on_fitted`)")
+    "positions (r <= T). False once r outgrows T along a scaled axis (a pool's compression): it holds at the "
+    "operating shapes, not in the limit. Assumed where the core certifies no position (`index_maps.fitted_blocks`) "
+    "and a read rests on it (`index_maps.rests_on_fitted`)")
 
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",

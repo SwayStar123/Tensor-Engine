@@ -796,29 +796,40 @@ EXACT_BLOCK = 4
 def _fitted(read: str):
     """A dense input's values and logits pooled over blocks growing along compression (``exact``: of `EXACT_BLOCK`),
     the loss reading a readout of: the pool (``direct``, ``exact``); a branch of the stream the pool starts, its update
-    unread, so the pool reaches the loss through the branch read `position_reads` cuts only (``branched``); the input,
-    the pool reaching no loss (``unread``)."""
+    unread, so the pool reaches the loss through the branch read `position_reads` cuts only (``branched``); there, a
+    regrouping of the stream beside one of the input, an underived extent whose floor is bounded from the pool's
+    (``regrouped``), or of a second pool's stream, pooling the first (``chained``); the input, the pool reaching no loss
+    (``unread``)."""
     g = Graph()
     feats, d = g.dim("feats"), g.dim("d", width=1)
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
     block = g.dim("block", base_size=EXACT_BLOCK) if read == "exact" else g.dim("block", compression=1)
     y = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), block, "pooled")
-    if read == "branched":
+    if read == "chained":
+        y2 = g.linear(y, d, "W_m")
+        y = g.pool(g.linear(y2, d, "W_v2"), g.linear(y2, d, "W_z2", zero_init=True), g.dim("block2", compression=1),
+                   "pooled2")
+    if read in ("branched", "regrouped", "chained"):
         s = g.stream(y, "s", Mono.of(depth=1))
-        y = g.linear(s, d, "W_b")
+        y = g.linear(s, d, "W_b") if read == "branched" else g.slice(s, (d,), "regrouped")
+        if read == "regrouped":
+            y = g.add(y, g.slice(g.linear(h, d, "W_h"), (d,), "beside"), "both")
         g.residual(s, y, "res")
     g.loss(g.linear(h if read == "unread" else y, g.dim("classes"), "W_out"), CROSS_ENTROPY)
     return g
 
 
-@pytest.mark.parametrize("read, fitted, stated", [("exact", False, False), ("direct", True, True),
-                                                  ("branched", True, True), ("unread", True, False)])
+@pytest.mark.parametrize("read, fitted, stated", [("exact", (), False), ("direct", ("pooled",), True),
+                                                  ("branched", ("pooled",), True), ("unread", ("pooled",), False),
+                                                  ("regrouped", ("pooled",), True),
+                                                  ("chained", ("pooled", "pooled2"), True)])
 def test_blocks_fit_is_stated_exactly_where_a_read_rests_on_a_fitted_block(read, fitted, stated):
     """A free block's T // r has no position the core certifies (`index_maps.fitted_blocks`, an exact block's it
     does): its floor is 1 under `BLOCKS_FIT`, stated where a read rests on it (`index_maps.rests_on_fitted`), past the
-    pool or past a cut branch read, and nowhere the pool reaches no loss. Every edge before the pool is proven read."""
+    pool or a cut branch read, its floor passed on or bounded from, and nowhere the pool reaches no loss. Every edge
+    before the pool is proven read."""
     g = _fitted(read)
-    assert bool(index_maps.fitted_blocks(g)) is fitted
+    assert tuple(t.name for t in index_maps.fitted_blocks(g)) == fitted
     assert index_maps.rests_on_fitted(g, solve._branched(g)) is stated
     assert (BLOCKS_FIT in derive_for(g, ADAM).stated) is stated
     assert not solve.unproven_edges(g)
@@ -844,3 +855,17 @@ def test_a_free_blocks_reads_rest_on_blocks_fit(monkeypatch):
     monkeypatch.setattr(index_maps, "fitted_blocks", lambda graph: ())
     g = _fitted("direct")
     assert {op.output.name for op in g.ops if (id(op), 0) in solve.unproven_edges(g)} >= {"W_v", "W_z", "pooled"}
+
+
+
+@pytest.mark.parametrize("read", ["regrouped", "chained"])
+def test_a_floor_bounded_from_a_fitted_ones_rests_on_its_block(read):
+    """A regroup's underived extent has at least one position of the pool's (``min``), at least as many as its inputs'
+    (``max``): the readout's floor nests the last pool's, and rests on that block alone (a chained pool's floor is its
+    own, not bounded from its input pool's)."""
+    g = _fitted(read)
+    based = index_maps._based_floors(g, index_maps._spans(g))
+    pool = g.tensors["pooled2" if read == "chained" else "pooled"]
+    regrouped = ("min", based[pool][0], 1)
+    floor = ("max", regrouped, ("min", based[g.tensors["W_h"]][0], 1)) if read == "regrouped" else regrouped
+    assert based[g.tensors["W_out"]] == (floor, frozenset({pool}))

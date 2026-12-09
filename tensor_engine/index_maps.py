@@ -570,38 +570,42 @@ def fitted_blocks(graph: Graph) -> tuple[Tensor, ...]:
     return once(("fitted blocks", graph), graph, compute)
 
 
-def rests_on_fitted(graph: Graph, cut=frozenset()) -> Fired:
+def rests_on_fitted(graph: Graph, cut) -> Fired:
     """Whether the loss's reads through no ``cut`` edge rest on `assumptions.BLOCKS_FIT`: a tensor read there has a
-    floor resting on a `fitted_blocks` output's (that floor, passed on or bounded from)."""
-    floors = _floors(graph, _spans(graph))
-    assumed = [floors[t] for t in fitted_blocks(graph)]
-
-    def rests(floor) -> bool:
-        return any(floor is a for a in assumed) or isinstance(floor, tuple) and any(map(rests, floor[1:]))
-    return bool(assumed) and any(not read.unread and rests(floors[t]) for t, read in reads(graph, cut)[0].items())
+    floor resting on a `fitted_blocks` output's."""
+    based = _based_floors(graph, _spans(graph))
+    return any(not read.unread and based[t][1] for t, read in reads(graph, cut)[0].items())
 
 
 def _floors(graph: Graph, spans: dict) -> dict:
-    """Per tensor, a lower bound on its position count, as an expression in the free counts (None: no positions). An
-    underived input's is a free count; an op's underived axis has an input's where it keeps its positions, one where
-    it regroups or covers with windows an input's that has one. A `fitted_blocks` output's is at least 1; an output of
-    an input's extent takes that input's."""
+    """Per tensor, a lower bound on its position count (`_based_floors`')."""
+    from .rule_memo import once
+    return once(("position floors", graph), graph, lambda: {t: n for t, (n, _) in _based_floors(graph, spans).items()})
+
+
+def _based_floors(graph: Graph, spans: dict) -> dict:
+    """Per tensor, (a lower bound on its position count, as an expression in the free counts (None: no positions); the
+    `fitted_blocks` outputs it rests on). An underived input's is a free count; an op's underived axis has an input's
+    where it keeps its positions, one where it regroups or covers with windows an input's that has one. A
+    `fitted_blocks` output's is at least 1; an output of an input's extent takes that input's."""
     fitted = set(fitted_blocks(graph))
 
     def least(op, ins):
         from .primitives import of
         if (span := spans[op.output]) is not None:
             if span is FREE:
-                return None
+                return None, frozenset()
             if op.output in fitted:
-                return ("max", _Bound(span), 1)
-            return next((n for x, n in zip(op.inputs, ins) if n is not None and spans[x] == span), _Bound(span))
+                return ("max", _Bound(span), 1), frozenset({op.output})
+            return next((b for x, b in zip(op.inputs, ins) if b[0] is not None and spans[x] == span),
+                        (_Bound(span), frozenset()))
         # a kept input's positions are the output's; a regroup or covering windows leave at least one
-        found = [n if m.keeps else ("min", n, 1) for m, n in zip(of(op).index_map(op).inputs, ins)
+        found = [(n if m.keeps else ("min", n, 1), basis) for m, (n, basis) in zip(of(op).index_map(op).inputs, ins)
                  if n is not None and (m.keeps or m.kind == "regroup" or m.positions == ("window", True))]
-        return 0 if not found else found[0] if len(found) == 1 else ("max", *found)
-    return dataflow.forward(graph, "position floors", lambda t: None if spans[t] is FREE else _Count(t.name)
-                            if spans[t] is None else _Bound(spans[t]), least)
+        floor = 0 if not found else found[0][0] if len(found) == 1 else ("max", *(n for n, _ in found))
+        return floor, frozenset().union(*(basis for _, basis in found))
+    return dataflow.forward(graph, "position floors", lambda t: (None if spans[t] is FREE else _Count(t.name)
+                            if spans[t] is None else _Bound(spans[t]), frozenset()), least)
 
 
 def reads(graph: Graph, cut=frozenset()) -> tuple[dict[Tensor, Reads], dict]:
