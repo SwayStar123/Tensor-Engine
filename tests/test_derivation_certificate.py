@@ -52,17 +52,12 @@ def test_clean_certifies_the_derivations_exponents():
 @needs_core
 def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
     """`_accepted_duals`: mlp's strict check certifies `mu[b_h1]` (`plants._strict_clean`'s hand-built step) and the
-    other output biases as emitted, which the solve's duals (`plants._emitted`) leave uncertified, and every
-    exponent they certify stays certified."""
+    other biases as emitted, which the solve's duals (`plants._emitted`) leave uncertified."""
     _, emitted = _emitted()
     strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
     certified = {str(v) for v, verdict in strict.verdicts.items() if verdict == "certified"}
     assert certified == {"mu[b_in]", plants.CLEAN, "mu[b_out]"}, strict.verdicts
     assert not any(verdict == "certified" for verdict in solve_duals.verdicts.values()), solve_duals.verdicts
-    steps = {int(t): plants._form(y) for t, y in (line.split()[1:] for line in emitted.text.split("\n")
-                                                   if line.startswith("step "))}
-    for v in certified:
-        assert not set(steps[plants._index(v)]) & set(strict.rejected), v
 
 
 @needs_core

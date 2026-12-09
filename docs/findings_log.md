@@ -10,7 +10,7 @@ certified fixed (no pins), and keeps those duals where they attain the optimum (
 checker checks whatever duals it gets). Strict: mlp 3/9, gpt 15/57, every other model 0 (Llama 0/78, lookup_mlp 0/6,
 prenorm 0/27, transformer 0/40, deep_transformer 0/87, attention_block 0/51). First blockers: 213 decided read (157
 floor bound, 56 init coherence), 62 frozen read, 29 pinned, 15 reads a pinned variable, 9 premise not stated, 1 union
-piece, 1 attained update, 7 other. Union pieces and most frozen reads were the duals' choice, not needed rows.
+piece, 1 attained update, 7 other.
 
 ## 2026-12-09 — Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked
 
