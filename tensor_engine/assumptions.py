@@ -731,100 +731,11 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
-FACTORISED_RATE_SPLIT = Stated(
-    "factorised rate split",
-    "A group matched to the m factors of one composed map (`roles.factor_chains`), or the reverse, conserves its "
-    "first-order output rate over them, split flat as C1's shared mode (docs/research/cross_arch_constants.md): "
-    "sum_i kappa_i c_i = kappa_g c_g, each factor carrying 1/m of it. A matching policy, not derived: the split among "
-    "the factors is a flat direction to first order only. A gain or norm weight between the factors is a separate "
-    "multiplier, matched on its own, outside the conserved sum.",
-)
-
-KAPPA_AT_INIT = Stated(
-    "kappa at init",
-    "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
-    "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
-    "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
-    "vocabulary (`tp.kappa`), by Monte Carlo at the finite virtual width 2V with an error estimate "
-    "(`FirstStep.error`: its Monte Carlo and step terms with the estimated rounding, `KAPPA_ROUNDING_ESTIMATE`); "
-    "the particle bias to the width limit is uncertified (`KAPPA_PARTICLE_BIAS`) "
-    "unless a width certificate bounds a mean (`FirstStep.limits`). "
-    "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
-    "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
-    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width, plus the readout's finite-vocabulary "
-    "term b_perp at the model's own width and vocabulary (`KAPPA_LIMIT_READOUT`). A kappa ratio predicts the ratio of "
-    "optimal constants only under Theorem S's premise: (Q)'s additive block risk, the matched groups' risks differing "
-    "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
-)
-
-KAPPA_STEP_EXPANSION = Stated(
-    "kappa step expansion",
-    "`tp.kappa`'s step bound: kappa at step h is kappa + sum_j k_j h^(2j) with |k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
-    "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
-    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Likewise for a paired ratio of two models' "
-    "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
-    "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived.",
-)
-
 
 def buffer_law(law: str) -> Stated:
     """The joint law a fixed buffer's declared width family is read under (`tp.program`'s particles sample it)."""
     return Stated("joint buffer law", f"assumed joint buffer law: {law}")
 
-
-def width_certificate(claim: str, source: str) -> Stated:
-    """The premise of a mean's width certificate (`tp.width`): ``claim`` about its width function, from ``source``."""
-    return Stated("width certificate", f"`tp.width`: a mean's width limit lies in the identified set of its "
-                  f"certificate, {claim} ({source}); the widths only refute it. The set is exact for exact means and "
-                  "widened to the sampling box of the contrasts it reads (`KAPPA_SAMPLING_NORMAL`). Supplied, not "
-                  "inferred from the widths.")
-
-
-KAPPA_PARTICLE_BIAS = Stated(
-    "kappa particle bias",
-    "Uncertified: `tp.kappa` reads E[a], E[b] and kappa (and a paired ratio of two models' kappas) at the finite "
-    "virtual width 2V for their width limits; the particle bias between them is not bounded. Its three-width "
-    "extrapolation over V/2, V, 2V (`kappa._particle`) is reported as a number, never as a bound: three widths do not "
-    "identify the limit (P411; a cubic in 1/V with node values 1, 1, 1 has limit 0.8). A mean whose width limit a "
-    "derivation bounds carries that certificate instead (`tp.width`). The bias is the hidden law's population "
-    "statistics' (normalisers, attention, conditioning). The limit read is deterministic only where no fixed-size map is "
-    "shared across particles: after its own step KDA's f_down has a random rank-d Gram the heads do not average, so "
-    "kappa there is the init-averaged E[b] / E[a] over replicas, whose spread does not shrink with V.")
-
-KAPPA_LIMIT_READOUT = Stated(
-    "kappa limit readout",
-    "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width to "
-    "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
-    "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
-    "vanishes in the limit (given, not derived); the tangent lies in the span of the step targets' residuals. The data "
-    "law draws targets i.i.d., independently of the inputs. At the model's own width n and vocabulary K the readout's "
-    "components outside that span add b_perp = (K - 1 - D) v / (2K) d^2/dc^2 ||z||^2 (z the readout's input, v its "
-    "entry variance, D the step's distinct targets: the executed Gauss-Newton and network-curvature K / n pieces, to "
-    "first order in the init logits; refereed kappaexact §2). The limit is accurate at K >> n only because these cancel "
-    "where z leaves a fixed-radius producer of uniform fixed gain (an eps-free norm; machine eps counts as free: "
-    "b_perp = 0); a z affine in the step (a norm's gain under sign: (K - 1 - D) v n eta^2 / K) reads it, any other "
-    "refuses. Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
-    "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.")
-
-KAPPA_ROUNDING_ESTIMATE = Stated(
-    "kappa rounding estimate",
-    "`tp.kappa`'s float64 rounding is estimated, not bounded: per entry the larger of the final readout's "
-    "`tp.series.ROUNDING` share and sqrt(2) / 2c times the larger of the stencil logits' ECnoise level near the step "
-    "(`kappa._noise`, fixed order, pooled, +c only) and their first-order running error (`kappa._Line.running`: "
-    "Linnainmaa's u sum |dy / dv| |v| over the recorded tape's nodes and operands, plus u |dy / ds| sum |terms| per "
-    "reduction and contraction, at the orders that meet in the width limit, through detached values as the identity, "
-    "not a checkpointed replay's nor the sums inside a smooth or fixed linear map, read per entry up to sqrt(N) high; "
-    "the logits only, the readout input by ECnoise). The sqrt(2) reads the two ends' rounding as of equal "
-    "variance and uncorrelated. A window held in one rounding cell, or a stencil not resolved to `kappa.RESOLUTION`, "
-    "refuses. A bound needs certified arithmetic (#451).")
-
-KAPPA_SAMPLING_NORMAL = Stated(
-    "kappa sampling normal",
-    "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
-    "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
-    "replicas are skewed (P115 §10.2), a stratum of exact zeros (held-out rows reading no moved row, `kappa._unread`: "
-    "98% of an embedding's replicas at one sequence) makes them far from normal, and the certified empirical-Bernstein "
-    "range is vacuous at R = 32 (§10.3).")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
@@ -965,6 +876,18 @@ PEAK_STEP_ONSET = Stated(
     "exact at step 1 (its gradient is the init state's), at most by the smaller bracket's after (`onset.Orders.lower`, "
     "aligned; under the non-cancellation the recurrence reads); derived where it is 1 at every step, bounded otherwise "
     "(a refused or cut recurrence leaves the derivation unsettled: `onset.peak_gradients`)")
+
+BROAD_PREMISE_EXPORT = Stated(
+    "premises read broadly",
+    "an op premise no row's rule logs (`claims.core.regimes_read`) is placed on every row of its op, so the rules "
+    "reading any of those rows carry it (`solve._premises_by_rule`), a superset of those whose exponents read it")
+
+BLOCKS_FIT = Stated(
+    "blocks fit their positions",
+    "a block map's output (a pool's T // r blocks) has at least one position: its block fits in its input's "
+    "positions (r <= T). False once r outgrows T along a scaled axis (a pool's compression): it holds at the "
+    "operating shapes, not in the limit. Assumed where the core certifies no position (`index_maps.fitted_blocks`) "
+    "and a read rests on it (`index_maps.rests_on_fitted`)")
 
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",
@@ -1837,6 +1760,29 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
     consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
                  "sink_softmax_normalisation"),
     special_cases=("softmax_uniform_init",))
+# the block softmaxes' spread premises (the pool and feature_softmax primitives): the weight bound every row of the op
+# rests on (`solve._premises_by_rule`), and the derivative's, its conditional reading's (`positivity.READINGS`)
+SPREAD_POOLING = Stated(
+    "spread pooling",
+    "each of a block's n live slots (finite logit) has weight in [a/n, b/n], a, b > 0 fixed. An exponent only along "
+    "a growing block size",
+    consequence=("convex_mean_plus_noise", "block_softmax_weights"))
+SPREAD_POOLING_DERIVATIVE = Stated(
+    "spread pooling derivative",
+    "under spread pooling's weight bounds, each signal the pooling weights' derivative maps (the values, the logits' "
+    "change, the positional bias's update) is not concentrated on its mean over the live slots (|v - mean v| >= "
+    "eps |v|, eps fixed; not derived from the graph): then |J v| >= (a/n) |v - mean v|",
+    consequence=("block_softmax_derivative",))
+SPREAD_MEMBERS = Stated(
+    "spread feature softmax",
+    "each of the N weights is in [a/N, b/N], a, b > 0 fixed",
+    consequence=("block_softmax_weights",))
+SPREAD_MEMBERS_DERIVATIVE = Stated(
+    "spread feature softmax derivative",
+    "under spread feature softmax's weight bounds, the weights' cotangent (the backward row's) is not concentrated on "
+    "its mean over the N entries (|v - mean v| >= eps |v|, eps fixed; not derived from the graph); then |J v| >= "
+    "(a/N) |v - mean v|",
+    consequence=("block_softmax_derivative",))
 SPREAD_ATTENTION = Stated(
     "spread attention",
     "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "
@@ -2107,9 +2053,7 @@ FIXED_EPS_PARTICLES = Stated(
     "limit: eps bounds its derivatives (||DF|| <= eps^-1/2), so the pulled-back gradient's moments "
     "are finite; where its input's vanishing order is at most 4 (8 under a step linear in the gradient) or underived "
     "they are bounded only by eps^-p E A^p / (E Z)^p (Z the particle statistic, A its producer tangents' envelope). Its "
-    "particle error is read as the replicas' t-interval, its bias uncertified (`kappa particle bias`), screened (not "
-    "certified) by `kappa._doubling`: the paired replicas' particle variance must halve per doubling of V. Not "
-    "derived.")
+    "particle error is not bounded. Not derived.")
 # `norm._clamped_l2` where the clamp's branch reads an input whose particle noise the tape does not track
 CLAMP_BRANCH_PARTICLES = Stated(
     "clamp branch particles",
@@ -2382,12 +2326,6 @@ class DataLaw:
                                         and all(type(p) is float and math.isfinite(p) and p >= 0 for p in law)
                                         and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
                 raise ValueError(f"DataLaw.{name}: not a probability vector (a tuple of finite nonnegative floats summing to 1)")
-
-    @classmethod
-    def zipf(cls, classes: int) -> "DataLaw":
-        """Uniform tokens, targets Zipf-distributed (p_i proportional to 1 / i) over ``classes``."""
-        weights = [1 / (i + 1) for i in range(classes)]
-        return cls(targets=tuple(w / math.fsum(weights) for w in weights))
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":

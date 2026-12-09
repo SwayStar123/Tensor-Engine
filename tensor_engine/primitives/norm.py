@@ -87,8 +87,6 @@ def _per_statistic(op, t, reduce):
                      lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
-
-
 def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
     """Entries per statistic when every reduced extent is structurally fixed and known; ``undeclared``: the size read
     for a fixed dimension without a declared extent (None: unknown, the result None)."""
@@ -360,9 +358,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         share rho = eps / (m + eps) of a rescaling (x . dF/dx = rho F(x)), the dtype's machine eps included; a clamp is
         degree 0 only on rows strictly above it, which no certificate bounds in training."""
         return not self.floored(op)
-
-    def fixed_radius(self, op):
-        return not couples_slots(op) and self.exactly_scale_free(op)        # a per-position statistic
 
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output

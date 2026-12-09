@@ -49,7 +49,6 @@ def _supplied(y, targets):        # a supplied cotangent law
 
 
 LOGITS = torch.ones(2, 3, 5)
-LAW = torch.ones(3) / 3
 
 
 def _objective(law=CROSS_ENTROPY, features=1, y=LOGITS, targets=None):
@@ -329,10 +328,6 @@ PLANTS = {
     "tensor_engine.validate:_objective": guards(_objective, (), {
         (MSE,): ValueError, (CROSS_ENTROPY, 2, torch.ones(2, 3, 5, 5)): U,
         (CROSS_ENTROPY, 1, LOGITS, torch.zeros(2, dtype=torch.long)): ValueError}),
-    "tensor_engine.validate:_expected_objective": guards(
-        lambda law, features, classes: V._expected_objective(*_boundary(law, features), torch.ones(2, 3, classes), LAW,
-                                                             2),
-        (CROSS_ENTROPY, 1, 5), {(MSE, 1, 5): U, (CROSS_ENTROPY, 2, 5): U, (CROSS_ENTROPY, 1, 2): ValueError}),
     "tensor_engine.validate:_mean": guards(_two_losses, (3,), [(5,)], U),
     "tensor_engine.validate:draw_targets": guards(_targets, (), {(MSE,): ValueError, (Objective(_supplied),): U}),
     "tensor_engine.validate:_HeldObjective.__call__": Plant(lambda: _held()(LOGITS, 2, 2),

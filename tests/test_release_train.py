@@ -3,7 +3,6 @@ import gc
 import json
 import math
 import os
-import re
 from dataclasses import replace
 from functools import cache
 from typing import NamedTuple
@@ -28,7 +27,7 @@ from torch.nn.utils import parametrize
 from torch.utils._python_dispatch import TorchDispatchMode
 
 from experiments.models.deepseek import DeepSeekV41, Dims
-from experiments.models.llama import MIXERS, Llama
+from experiments.models.llama import Llama
 from experiments.release import arms, gates, premises, sweep, train
 from experiments.release.arms import (
     target_scale,
@@ -559,41 +558,24 @@ def test_mup_init_std_scales_by_parameter_kind(tmp_path, arch):
             assert large / small == pytest.approx(ratio, rel=0.05), kind
 
 
-def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
+def test_engine_group_coefficients_and_controls(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
     cfg, path = _tiny_config(
         tmp_path, "engine-groups", width=128, batch_seqs=8,
         tokens=2048, reference={"width": 64, "depth": 1, "batch_seqs": 4, "tokens": 512},
-        engine_hold_betas=True, role_lr={"hidden": 3.0},
+        engine_hold_betas=True,
     )
     assert train_main(path) == 0
     start = _records(tmp_path, cfg.name, "start")[0]
     logged = {group["name"]: group for group in start["engine"]["groups"]}
-    model, _, info = build(replace(cfg, role_lr={"hidden": 1.0}, engine_hold_betas=False))
+    model, _, info = build(replace(cfg, engine_hold_betas=False))
     ratios = info["traced"].ratios(target_scale(cfg))
     for name in ("blocks.0.mixer.wq.weight", "out.weight"):
         engine_name = info["traced"].engine_name(name)
         expected = info["rules"][engine_name].lr.value(ratios) * 2**cfg.log2_lr
-        multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
-        assert logged[name]["lr"] == expected * multiplier
+        assert logged[name]["lr"] == expected
     assert all(group["betas"] == cfg.betas for group in logged.values())
-
-
-def test_group_lr_scales_its_engine_group_only_and_refuses_unknown_groups(tmp_path):
-    cfg, _ = _tiny_config(tmp_path, "group-lr", width=128, role_lr={"hidden": 3.0})
-    _, plain, info = build(cfg)
-    group = info["traced"].engine_name("blocks.0.mixer.wq.weight")
-    _, scaled, _ = build(replace(cfg, group_lr={group: -1.5}))
-    for before, after in zip(plain, scaled):
-        assert before["name"] == after["name"]
-        moved = info["traced"].engine_name(after["name"]) == group
-        assert after["lr"] == before["lr"] * (2**-1.5 if moved else 1.0), after["name"]
-    assert any(info["traced"].engine_name(g["name"]) == group for g in scaled)
-    with pytest.raises(ValueError, match="names no stepped engine group"):
-        build(replace(cfg, group_lr={"no.such.weight": 1.0}))
-    with pytest.raises(ValueError, match="group_lr is an engine-arm control"):
-        replace(cfg, arm="sp", role_lr={}, group_lr={group: 1.0})
 
 
 def test_engine_groups_are_the_base_values_at_the_tuning_build_and_move_from_there(tmp_path):
@@ -787,6 +769,29 @@ def test_sparse_moe_matches_dense_and_checker_fires(monkeypatch):
         assert_fast_matches_reference(model)
 
 
+class _GradientScaled(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x):
+        return x.clone()
+
+    @staticmethod
+    def backward(ctx, grad):
+        return grad * (1 + 1e-8)
+
+
+def test_the_fast_executor_check_fires_on_a_gradient_only_perturbation(monkeypatch):
+    """Negative control: a sparse MoE whose output is exact but whose backward is off by 1e-8 is refused."""
+    model = DeepSeekV41(64, 1, 4, dims=Dims(), sparse_moe=True)
+    original = torch.Tensor.index_add_
+
+    def perturbed(tensor, dim, index, source, *args, **kwargs):
+        return original(tensor, dim, index, _GradientScaled.apply(source), *args, **kwargs)
+
+    monkeypatch.setattr(torch.Tensor, "index_add_", perturbed)
+    with pytest.raises(RuntimeError, match="fast executor's gradient"):
+        assert_fast_matches_reference(model)
+
+
 def test_sparse_moe_runs_forward_and_backward_under_bf16_autocast():
     torch.manual_seed(3)
     model = DeepSeekV41(64, 1, 4, vocab=320, dims=Dims(), sparse_moe=True)
@@ -843,11 +848,11 @@ def _classification_config(arch):
     )
 
 
-@pytest.mark.parametrize("arch,mixers", [("llama", (mixer,)) for mixer in MIXERS] + [("deepseek", ("attention",))])
-def test_the_trained_executors_are_causal(tmp_path, arch, mixers):
-    """The executors a release run trains (`construct`: DeepSeek's sparse MoE with its indexer loss, Llama's chunked
-    scans), float64: a token changed at position t leaves every logit before t unchanged."""
-    cfg, _ = _tiny_config(tmp_path, f"causal-{arch}-{'-'.join(mixers)}", arch, mixers=mixers)
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_the_trained_executors_are_causal(tmp_path, arch):
+    """The executors a release run trains (`construct`: DeepSeek's sparse MoE with its indexer loss), float64: a token
+    changed at position t leaves every logit before t unchanged."""
+    cfg, _ = _tiny_config(tmp_path, f"causal-{arch}", arch)
     net = construct(cfg, indexer_loss=arch == "deepseek").double().eval()
     idx = torch.randint(0, cfg.vocab, (2, cfg.seq), generator=torch.Generator().manual_seed(0))
     with torch.no_grad():
@@ -1109,15 +1114,13 @@ def test_final_record_contains_complete_typed_config(tmp_path, monkeypatch):
     cfg, path = _tiny_config(
         tmp_path,
         "typed-final",
-        role_lr={"hidden": 2.0},
-        transfer_source="own",
+        transfer_source="proxy",
         duration_factor=4.0,
     )
     assert train_main(path) == 0
     final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
     assert final["config"] == json.loads(json.dumps(cfg.__dict__))    # JSON reads tuples back as lists
-    assert final["transfer_source"] == "own"
-    assert final["role_lr"] == {"hidden": 2.0}
+    assert final["transfer_source"] == "proxy"
     assert final["duration_factor"] == 4.0
 
 

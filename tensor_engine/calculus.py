@@ -3904,8 +3904,8 @@ def update_identity(update: tuple) -> tuple[str, bool]:
 
 
 def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:
-    """One parameter's resolved transform, manifold, coupled L2 and declared clocks (`Rule.update`: what `cross_arch`
-    and `coverage` read; `contract.update_contract` records it)."""
+    """One parameter's resolved transform, manifold, coupled L2 and declared clocks (`Rule.update`: what `coverage`
+    reads; `contract.update_contract` records it)."""
     return (optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),
             optimizer.gradient_coupled_l2_for(param, geometry), optimizer.memory_clocks_for(param, geometry))
 

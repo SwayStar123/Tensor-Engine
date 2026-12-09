@@ -458,8 +458,9 @@ def memoized_state() -> dict | None:
 
 @contextmanager
 def scoped(init: dict):
-    """`memoized` at ``init`` unless a scope is already open (a derive's own zero set wins)."""
-    if _memo.get() is not None:
+    """`memoized` at ``init`` unless a scope at that zero set is open (its memo reused)."""
+    state = _memo.get()
+    if state is not None and state["init"] == init:
         yield
         return
     with memoized(init):
