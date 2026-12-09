@@ -94,8 +94,11 @@ theorem empiricalAverage_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
       (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
   rw [forward_realLimit_eq S P hf c ψ hψ (fun _ => 1) (fun _ => one_pos)]
   simp only [empiricalAverage_crop_resampled S _ le_rfl]
-  exact linearAverage_tendsto_of n E hfix le_rfl c (classTest_pl S c ψ hψ)
-    (sampleFactor_tendsto_of S n E P hf hfix hpos hzero T le_rfl)
+  have hfix' : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (q : ℕ), Limits.PseudoLipschitz g L q →
+      k = 0 ∨ q ≤ max (2 * p + 1) pψ → Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)) :=
+    fun k hk c g L q hg _ => hfix k hk c g L q hg
+  exact linearAverage_tendsto_of n E hfix' le_rfl c (classTest_pl S c ψ hψ) (Or.inr (le_max_right _ _))
+    (sampleFactor_tendsto_of S n E P hf (fun _ => le_max_left _ _) hfix' hpos hzero T le_rfl)
 
 end Generic
 
