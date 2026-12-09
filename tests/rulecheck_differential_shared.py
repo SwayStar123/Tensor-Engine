@@ -80,7 +80,8 @@ from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
-from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tests.models_coverage import (dropout_both_kinds, kept_axis_self_attention, rope_on_fixed_input,
+                                  self_masked_attention, shared_qk_attention)
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -495,6 +496,11 @@ GRAPHS = {
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
     "frontier_keymask": keymask_graph,
+    "frontier_keymask_hidden_diagonal": self_masked_attention,
+    # a self-contraction's diagonal shown (window) and value dependent (top-k): `Keymask.own_position`'s other arms
+    "frontier_keymask_shown_diagonal": lambda: self_masked_attention("window"),
+    "frontier_keymask_selected_diagonal": lambda: self_masked_attention("topk"),
+    "frontier_keymask_kept_axis": kept_axis_self_attention,     # a contracted coordinate the map keeps: no Gram
     "frontier_pool": pool_graph,
     "frontier_pool_random_bias": random_bias_pool_graph,
     "frontier_attnres": attnres_graph,
@@ -709,6 +715,7 @@ def _op_fields(op, a: Assumptions) -> dict:
          "selects_all": "1" if at.get("selects_all") else "0",
          "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
          "private_input": "1" if at.get("private_input") else "0",
+         "coherent_members": "1" if at.get("coherent_members") else "0",
          "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
@@ -729,6 +736,8 @@ def _op_fields(op, a: Assumptions) -> dict:
     f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
     from tensor_engine.overlap import mean_collision
     f["mean_collision"] = _o(mean_collision(op))
+    masked = op.kind == "keymask"
+    f["hidden_diagonal"] = _o(vocabulary.VARS["hidden_diagonal"](SimpleNamespace(op=op)) if masked else None)
     f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
     f["group"] = _o(p.group if p else None)
@@ -2852,7 +2861,7 @@ def _attribute_accesses(active_reads):
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     overlap_module = importlib.import_module("tensor_engine.overlap")
-    collision = overlap_module.mean_collision
+    keymask_module = importlib.import_module("tensor_engine.primitives.keymask")
 
     def unrecorded(flag):
         # a derived flag the protocol carries in one field: its upstream reads have no answer witness, its value is the
@@ -2866,21 +2875,25 @@ def _attribute_accesses(active_reads):
                 active_reads[0] = saved
         return read
 
-    def collision_snapshot(op):
-        # The protocol carries this structural certificate in one field. Its source mutations are checked by
-        # test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it, including structural refusal.
-        saved, active_reads[0] = active_reads[0], None
-        try:
-            return collision(op)
-        finally:
-            active_reads[0] = saved
+    def snapshot(certificate):
+        # a structural certificate the protocol carries in one field; its source mutations are checked by
+        # test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it and
+        # tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it
+        def read(op):
+            saved, active_reads[0] = active_reads[0], None
+            try:
+                return certificate(op)
+            finally:
+                active_reads[0] = saved
+        return read
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
-        patch.setattr(overlap_module, "mean_collision", collision_snapshot)
+        patch.setattr(overlap_module, "mean_collision", snapshot(overlap_module.mean_collision))
+        patch.setattr(keymask_module, "hidden_diagonal", snapshot(keymask_module.hidden_diagonal))
         yield
 
 
@@ -3415,6 +3428,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "member_values": (False, True), "private_input": (False, True), "selects_all": (False, True),
+        "coherent_members": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"), "constant_gain": (1.0, 0.0),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written

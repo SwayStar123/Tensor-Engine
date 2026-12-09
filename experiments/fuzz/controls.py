@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import lineage, provenance
+from tensor_engine import lineage, provenance, rules
 from tensor_engine.checks import Fired, Record
 from tensor_engine.primitives import bias, feature_reduce, norm
 from tensor_engine.primitives.base import Primitive
@@ -71,6 +71,12 @@ def _no_copy_axes() -> AbstractContextManager:
     """Pre-#230 `Linear.lineage`: one weight applied along an axis of its input reads distinct entries along it
     (`provenance.correlated` always False)."""
     return _replaced(provenance, "correlated", lambda t, parity, shared, out: False)
+
+
+def _no_prefix_mean() -> AbstractContextManager:
+    """Pre-#641 `Linear`: a matrix use's gradient sum over its prefix read CLT (its broadcast mean absent)."""
+    mean = rules.broadcast_mean
+    return _replaced(rules, "broadcast_mean", lambda a, op: None if op.kind == "linear" else mean(a, op))
 
 
 def _copy_axis(w) -> None:
@@ -373,7 +379,7 @@ CONTROLS = (
     Control("contract_of_copies", ("e6fe6f7 (#239)",), _no_contract_copies, _recipe(_contracted_copies), "adam",
             "width", ("forward", "summed"), contract_of_copies),
     # found building these: dW = sum_c g_c u_c^T = C g u^T, rows' gradient and u both copies along c
-    Control("copy_axis_gradient", (), None, _recipe(_copy_axis), "adam", "width", ("param", "W"),
+    Control("copy_axis_gradient", ("#641",), _no_prefix_mean, _recipe(_copy_axis), "adam", "width", ("param", "W"),
             weight_along_copies),
     Control("first_matching_axis", ("465006fc2", "fdad9b5d2"), _first_matching_axis,
             _recipe(_second_axis_copies), "adam", "width", ("forward", "s"), repeated_dim_summed),

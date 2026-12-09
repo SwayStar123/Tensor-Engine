@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize, rules, torch_ops
+from tensor_engine import ADAM, Assumptions, Graph, derive_for, parameterize, rules, torch_ops
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
                                       FIXED_NORM_GROUP_ENTRIES)
@@ -26,7 +26,7 @@ from tensor_engine.nondegeneracy import RowInfo, row_status
 from tensor_engine.onset import zero_at_init
 from tensor_engine.primitives.base import ANY
 from tensor_engine.primitives.norm import Norm
-from tensor_engine.solve import unattained_gradients, unattained_paths
+from tensor_engine.solve import resolve_assumptions, unattained_gradients, unattained_paths
 from tensor_engine.step_constants import Stat
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
@@ -88,7 +88,7 @@ def test_centred_norm_annihilates_a_constant_or_output_parallel_cotangent(head, 
 def classification(graph):
     """The shipped attainment classification of the graph's norm backward at init (`attains_table`, `gated`)."""
     op = next(op for op in graph.ops if op.kind == "norm")
-    init = InitStructure(graph, frozenset(), {name: False for name in graph.tensors})
+    init = InitStructure(graph, frozenset(), {name: False for name in graph.tensors}, Assumptions())
     key = Key("norm", "backward", f"{op.attrs['norm_kind']}_norm_backward", 0, "in0: g-x0")
     return gated(key, attains_table()[key], lambda: init.met(op))
 
@@ -232,7 +232,7 @@ def norm_backward_status(graph, a):
     assert found
     form = tuple(Reading(tuple(tuple(Key(op.kind, "backward", c, i, f.role) for c, i in factor)
                                for factor in f.factors), f.instances) for f in found)
-    init = InitStructure(graph, *zero_at_init(graph))
+    init = InitStructure(graph, *zero_at_init(graph), Assumptions())
     row = RowInfo(0, "norm input gradient", "update", "Dshared", op.inputs[0].name, op.output.name, "norm", False,
                   cites=(form,), holds=init.met(op))
     return row_status(row)[0]
@@ -399,7 +399,7 @@ def test_traced_fixed_spatial_group_norm_gates_both_attainment_readers(spatial, 
     counts = [e for e in over.extents if isinstance(e, Count)]
     assert over.size == ONE and over.groups == 2
     assert len(counts) == 2 and all(e.scale == ONE and isinstance(e.expr, tuple) for e in counts)
-    assumptions = rules.Assumptions()
+    assumptions = resolve_assumptions(graph, rules.Assumptions())
     assert classification(graph)[0] == ("conditional" if enough else "upper_only")
     assert norm_backward_status(graph, assumptions) == ("conditional" if enough else "upper_only")
     assert (op.inputs[0] in unattained_gradients(graph, assumptions, set())[1]) == (not enough)

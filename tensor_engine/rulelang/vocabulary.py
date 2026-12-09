@@ -144,6 +144,11 @@ def _across_effective_count(env):
     return effective if collision is None else mono_min([effective, -collision])
 
 
+def _hidden_diagonal(env):
+    from ..primitives.keymask import hidden_diagonal
+    return hidden_diagonal(env.op)
+
+
 def fixes_sums(op, index: int, attr: str) -> bool:
     """Whether input ``index``'s producer fixes its sums exactly (`Primitive.fixed_sums`) over the input axis the dim
     the op records in ``attr`` is linked to (`Primitive.axis_links`); false if the op records none."""
@@ -206,6 +211,8 @@ VARS: dict[str, Callable] = {
     "across_effective_count": _across_effective_count,
     # the size of the summed dims `Assumptions.init_coherent` reads the op's sum coherent along
     "coherent_size": lambda env: rules.coherent_size(env.op, env.a),
+    # keymask: P^1/2 below the scores where it hides a self-contraction's diagonal (`keymask.hidden_diagonal`)
+    "hidden_diagonal": _hidden_diagonal,
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")
@@ -254,6 +261,8 @@ FLAGS: dict[str, Callable] = {
     "inserts_constant": _inserts_constant,
     # a routed linear / grouped use whose input is member-private (`route.member_private`)
     "private_input": lambda env: bool(env.op.attrs.get("private_input")),
+    # a broadcast use whose members' input-gradient sum is read coherent (`primitives.base.refresh_use_attrs`)
+    "coherent_members": lambda env: bool(env.op.attrs.get("coherent_members")),
     # route: its values are a member-private matrix use (`route.member_values`)
     "member_values": lambda env: bool(env.op.attrs.get("member_values")),
     # route: k = N at every size (`route._exposure`)
