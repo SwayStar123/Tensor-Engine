@@ -101,7 +101,7 @@ theorem vardim_shared_innovations_rate (P : Forward.MeasProgram S T) (hf : S.For
   have hmin (n : C → ℕ) (b : C) : minDim n ≤ n b := Finset.inf'_le n (mem_univ b)
   -- Each fixed average of a Borel controlled test is controlled by its maximal tail, as every width is ≥ minDim.
   have hfix : ∀ k ≤ T, ∀ (b : C) (g : (Fin k → ℝ) → ℝ), Measurable g → Controlled g →
-      Tendsto (fun z : (C → ℕ) × (ℕ → Fin T → ℝ) => prefixAverage k g z.2 (z.1 b)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)) := by
+      Tendsto (fun z : (C → ℕ) × (ℕ → Fin T → ℝ) => Forward.prefixAverage k g z.2 (z.1 b)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)) := by
     intro k hk b g hm hg
     refine Metric.tendsto_nhds.2 fun η hη => (hl _).2 ?_
     obtain ⟨K, hK⟩ := Forward.prefixAverage_sup_tail hk hm (s := s) (hg.memLp_nat hm _) hη
@@ -112,18 +112,17 @@ theorem vardim_shared_innovations_rate (P : Forward.MeasProgram S T) (hf : S.For
   -- So the cell frequencies and envelope means, hence every class prefix, are typical along the filter.
   have htyp (k : ℕ) (hk : k ≤ T) (b : C) : Forward.TypicalAlong k l (fun z => z.2) fun z => z.1 b :=
     ⟨fun q w => hfix k hk b _ (measurable_one.indicator (Forward.measurableSet_cell q w))
-      ((controlled_const 1).of_abs_le fun u => by
-        simp only [Set.indicator_apply]
-        split_ifs <;> simp),
-     fun m j => hfix k hk b _ (Forward.continuous_expEnv m j).measurable
-      (controlled_exp _ (zero_lt_one.trans_le (Forward.one_le_envExp j)) (Forward.envExp_lt_two j))⟩
+      ((controlled_const (k := k) 1).of_abs_le fun u => by
+        by_cases hu : u ∈ Forward.cell q w <;> simp [hu]),
+     fun m j => hfix k hk b (Forward.expEnv m j) (Forward.continuous_expEnv m j).measurable
+      (controlled_exp (m : ℝ) (zero_lt_one.trans_le (Forward.one_le_envExp j)) (Forward.envExp_lt_two j))⟩
   have hpos : ∀ᶠ z in l, ∀ b, 0 < z.1 b := by
     refine (hl _).2 ⟨0, fun N hN => ?_⟩
     refine le_of_eq_of_le (measure_mono_null ?_ measure_empty) zero_le
     rintro E ⟨n, hn, hE⟩
     exact hE fun b => (hN.trans hn).trans (hmin n b)
-  have hlim := Forward.empiricalAverage_tendsto_typical S P hf hφ hφc (fun z => z.1) (fun z => z.2) htyp hpos c hψm hψ
-    hψc
+  have hlim := Forward.empiricalAverage_tendsto_typical (l := l) S P hf hφ hφc (fun z => z.1) (fun z => z.2) htyp hpos c
+    hψm hψ hψc
   obtain ⟨K, hK⟩ := (hl _).1 (Metric.tendsto_nhds.1 hlim ε hε)
   refine ⟨K, fun N hN => le_trans (measure_mono ?_) (hK N hN)⟩
   rintro E ⟨n, hn, hE⟩
