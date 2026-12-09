@@ -812,10 +812,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if not (gaussian or fixed or product):
             self._concentrates(op, x, dims, floor, ms, n if distinct is None else distinct, kind, clamp)
 
-        def expected(f):
+        def expected(f):    # f of the radial lost 1 - u, exact where u rounds to 1
             if product:     # u = 1 at the negligible floor
-                return f(1.0) * statistics[0] / (scale * ms)
-            return _over_law(lambda m: f(1 - _radial_lost(m, floor, clamp)) / divisor(m), *law)
+                return f(0.0) * statistics[0] / (scale * ms)
+            return _over_law(lambda m: f(_radial_lost(m, floor, clamp)) / divisor(m), *law)
 
         random_groups = gaussian and groups is not None and groups.shape[1] > 1
         fixed_gaussian_groups = (growing and gaussian and kind != "layer" and dims == frozenset(axes)
@@ -869,12 +869,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             ms_in = g.rms ** 2
             if row_scale is None:
                 mean_radial = float(np.mean(radial))
-                kept = expected(lambda u: 1 - centre - mean_radial * u * (2 - u) / (n * ms_in))
+                kept = expected(lambda r: 1 - centre - mean_radial * (1 - r * r) / (n * ms_in))
                 t, variance = 1 - _radial_lost(ms, floor, clamp), 0.0
                 inv = expected(lambda _: 1.0) if transport else None
                 if gaussian and floor and inv is not None:
-                    t = expected(lambda a: a) / inv
-                    variance = expected(lambda a: (a - t) ** 2) / inv
+                    radial_mean = expected(lambda r: r) / inv
+                    t, variance = 1 - radial_mean, expected(lambda r: (r - radial_mean) ** 2) / inv
             else:
                 if sigma is None:
                     raise UnsupportedFirstStepError(self.kind, op, "a gradient whose row covariance for different "
@@ -1047,14 +1047,14 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         """Each coordinate's gradient mean square through the normalisation, per unit of g's: with dx_i = (g_i - [mean g]
         - y_i <y, g> / n) / rho, E y^2 = t, to O(1/n^2): (p_i (1 - a) + b) / rho^2, a = 2t / n (LayerNorm (2 + 2t) / n),
         b = t^2 / n (LayerNorm (1 + t^2) / n), whose mean over a unit-mean profile is the rule's 1 - removed; ``expected``
-        averages over the statistic's law. A profile's zero rows get the floor b (`NORM_PROFILE_FLOOR`)."""
+        averages over the statistic's law (of 1 - t). A profile's zero rows get the floor b (`NORM_PROFILE_FLOOR`)."""
         over = op.attrs["over"]
         if over.groups != 1 or set(over.extents) != set(op.output.dims):
             raise UnsupportedFirstStepError(self.kind, op, "a gradient profile (`Stat.profile`) through a normalisation "
                                                            "over other than all of its features")
         a, b = ((lambda t: (2 + 2 * t) / n, lambda t: (1 + t * t) / n) if kind == "layer"
                 else (lambda t: 2 * t / n, lambda t: t * t / n))
-        return g.profile * expected(lambda t: 1 - a(t)) + expected(b)
+        return g.profile * expected(lambda r: 1 - a(1 - r)) + expected(lambda r: b(1 - r))
 
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing

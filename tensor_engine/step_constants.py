@@ -691,7 +691,7 @@ def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) ->
     exp(k (w - e^w + 1)), k = dof / 2: normalised by its own quadrature, split at the peak (w = 0), at +-1 and +-5 of
     its width 1/sqrt(k) and at m = eps. The limits drop under e^-40 of the density's mass (and, without eps, of E 1/m:
     w < -40 / (k - 1); m above 1e-300 ms cuts this short only for dof < 2.12). Without eps, E 1/m is infinite for
-    dof <= 2 (refused)."""
+    dof <= 2 (refused); so is an integral past its relative error tolerance (a cancelling ``h``)."""
     k = dof / 2.0
     if eps == 0 and k <= 1.0:
         raise FirstStepRefused(f"E 1/m of the mean square of {dof:g} Gaussian entries is infinite under the chi^2 law")
@@ -707,8 +707,13 @@ def chi2_mean(h: Callable[[float], float], ms: float, dof: float, eps: float) ->
     def density(w):
         return math.exp(k * (w - math.expm1(w)))
 
-    def integral(f):
-        return sum(integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400)[0] for a, b in zip(bounds, bounds[1:]))
+    def integral(f):        # refused past quad's own error estimate, relative 1e-8
+        parts = [integrate.quad(f, a, b, epsabs=0.0, epsrel=1e-11, limit=400, full_output=True)
+                 for a, b in zip(bounds, bounds[1:])]
+        value, error = sum(part[0] for part in parts), sum(part[1] for part in parts)
+        if any(len(part) > 3 for part in parts) or not (math.isfinite(value) and error <= 1e-8 * abs(value)):
+            raise FirstStepRefused("a chi^2 average's quadrature did not meet its relative error tolerance")
+        return value
     return integral(lambda w: h(ms * math.exp(w)) * density(w)) / integral(density)
 
 

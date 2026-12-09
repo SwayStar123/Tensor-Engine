@@ -922,6 +922,18 @@ def _law_entries(along, entrywise):
     return sc_module._law_entries(_hidden_op(), _law(x=Stat(1.0, along=Along(0.0, along))), entrywise)
 
 
+def _radial_spread(exact):
+    """E (r - eps)^2 over chi^2_16 rows at eps 1e-12, r = eps / (m + eps) the norm's radial lost: read from r (clean)
+    or through u = 1 - r, which rounds to 1 (its integrand roundoff noise)."""
+    eps = 1e-12
+
+    def lost(m):
+        return eps / (m + eps)
+    if exact:
+        return chi2_mean(lambda m: (lost(m) - eps) ** 2, 1.0, 16.0, eps)
+    return chi2_mean(lambda m: (1 - lost(m) - (1 - eps)) ** 2, 1.0, 16.0, eps)
+
+
 STEP = {
     "tensor_engine.step_constants:step_constants": (
         Plant(_tied_depth, _clean_step, raises=FirstStepRefused),
@@ -966,8 +978,9 @@ STEP = {
     "tensor_engine.step_constants:mix_uses": guards(
         lambda parts: mix_uses(_sc(), parts), (((Stat(1.0), 1.0), (Stat(1.0), 1.0)),),
         [(((Stat(1.0, positions=2), 1.0), (Stat(1.0, positions=3), 1.0)),)]),
-    "tensor_engine.step_constants:chi2_mean": guards(lambda dof: chi2_mean(lambda m: 1.0 / m, 1.0, dof, 0.0), (8.0,),
-                                                     [(2.0,)], FirstStepRefused),
+    "tensor_engine.step_constants:chi2_mean": (
+        *guards(lambda dof: chi2_mean(lambda m: 1.0 / m, 1.0, dof, 0.0), (8.0,), [(2.0,)], FirstStepRefused),
+        *guards(_radial_spread, (True,), [(False,)], FirstStepRefused)),
     "tensor_engine.step_constants:_row_scale": guards(
         lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16), spectrum=spectrum))),
         (None,), [(np.arange(16.0, 0.0, -1.0),)], FirstStepRefused),
