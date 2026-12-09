@@ -87,14 +87,14 @@ def obl_expand_step : Prop :=
     the torch keymask fills the masked scores with −inf, which no real tensor holds, and the softmax after it
     reads only the visible ones, so the node's tensor is its visible scores: Ops.reindex of the input by an
     injection σ N of the od N visible entries into the d N scores, a fixed set (window and block modes; top-k,
-    chosen by a selector draw, is not covered). One input, no pretrained part; beyond N ≥ 1, od > 0 and d ≤ a od;
-    any law. The same visible set at step t; the change's entries measurable. Conclusion: Upper only: E
-    dmom_k(Δout) ≤ (d/od) E dmom_k(Δ) ≤ a E dmom_k(Δ) (the visible entries' sum is at most the whole's): (a hi_Δ,
-    N0_Δ) at the input's channels (KEYMASK_RESTRICTION of the change). No lower constant: a change on the masked
-    entries leaves the visible ones unchanged (scores (0, 1), visible {0}: Δout = 0). Init: Exponent ξ
-    (KEYMASK_RESTRICTION), upper only: every even power's average over the visible entries is at most d/od ≤ a
-    times the input's, pointwise: (a hi_x, N0_x). Law: m4 = a M (M the input's m4), the input's gmix (its entries
-    are input entries); deps the input's. Local. -/
+    chosen by a selector draw, is not covered). One input, no pretrained part, the rule's restriction branch (no
+    hidden self-contraction diagonal); beyond N ≥ 1, od > 0 and d ≤ a od; any law. The same visible set at step t;
+    the change's entries measurable. Conclusion: Upper only: E dmom_k(Δout) ≤ (d/od) E dmom_k(Δ) ≤ a E dmom_k(Δ)
+    (the visible entries' sum is at most the whole's): (a hi_Δ, N0_Δ) at the input's channels (KEYMASK_RESTRICTION
+    of the change). No lower constant: a change on the masked entries leaves the visible ones unchanged (scores
+    (0, 1), visible {0}: Δout = 0). Init: Exponent ξ (KEYMASK_RESTRICTION), upper only: every even power's average
+    over the visible entries is at most d/od ≤ a times the input's, pointwise: (a hi_x, N0_x). Law: m4 = a M (M
+    the input's m4), the input's gmix (its entries are input entries); deps the input's. Local. -/
 def obl_keymask_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (a : ℝ),
     StepKindSound (Ω := Ω) "keymask" (Pre.keymaskStep a)

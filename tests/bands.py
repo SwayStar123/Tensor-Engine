@@ -11,6 +11,17 @@ from scipy.special import gammaln
 from tests.slope_null import LEVEL, Mean
 
 CHUNK = 4096        # bootstrap resamples drawn at once
+POWER = 0.95        # the chance a planted fault of the size a test must catch leaves its band (`seeds`)
+# (seeds a side, declared Bonferroni count, pilot log-sd) of every TP limit family, `test_tp_lora`'s fluctuation bands
+# and `tests/plants/tp_bands.py`: `log_ratio` is calibrated at each, under that scatter (`test_bands`), and
+# `tp_checks.Family` runs at no other
+OPERATING = ((3, 3, 0.02), (3, 12, 0.01), (4, 6, 2.0), (4, 7, 0.1), (4, 8, 0.1), (4, 10, 0.06), (4, 10, 0.09),
+             (4, 11, 0.07), (4, 12, 0.04), (4, 12, 0.06), (4, 12, 0.07), (4, 54, 0.06), (4, 56, 0.05), (5, 2, 0.17),
+             (5, 11, 0.2), (5, 12, 0.11), (5, 12, 0.17), (5, 14, 0.2), (5, 28, 0.12), (5, 28, 0.19), (5, 44, 0.12),
+             (6, 2, 0.41), (6, 8, 0.4), (6, 10, 0.19), (6, 16, 0.28), (6, 20, 0.16), (6, 28, 0.21), (6, 28, 0.24),
+             (7, 12, 0.32), (7, 17, 0.43), (7, 56, 0.05), (7, 73, 0.24), (8, 3, 0.55), (8, 4, 0.65), (8, 28, 0.24),
+             (9, 2, 0.54), (9, 4, 0.44), (9, 10, 0.54), (10, 4, 0.75), (10, 7, 0.84), (10, 28, 0.21), (10, 36, 0.39),
+             (10, 150, 0.29), (11, 4, 0.6), (13, 11, 0.58), (20, 3, 0.35), (24, 31, 0.38))
 
 
 def _tail(tests: int, level: float) -> float:
@@ -48,6 +59,60 @@ def mean(draws, tests: int = 1, level: float = LEVEL) -> float:
     chi^2_1 draws ~15x at n = 8)."""
     m = Mean.of(_draws(draws, 2))
     return t(m.df, tests, level) * m.se
+
+
+def log_ratio(a, b, tests: int = 1, level: float = LEVEL):
+    """(estimate, half-width) for log(mean(a) / mean(b)), positive draws along the last axis: mean logs with a Gamma
+    Jensen correction (log k - digamma(k), k = 1 / CV^2), t at Hsu's min(n) - 1 df. Calibrated at `OPERATING`."""
+    sides = [_positive(x, name) for x, name in ((a, "a"), (b, "b"))]
+    logs = [np.log(x) for x in sides]
+    se = [x.std(-1, ddof=1) / math.sqrt(x.shape[-1]) for x in logs]
+    estimate = logs[0].mean(-1) - logs[1].mean(-1) + _jensen(sides[0]) - _jensen(sides[1])
+    n = [x.shape[-1] for x in sides]
+    quantile = np.where(se[0] > 0, np.where(se[1] > 0, t(min(n) - 1, tests, level), t(n[0] - 1, tests, level)),
+                        np.where(se[1] > 0, t(n[1] - 1, tests, level), 0.0))
+    return estimate, quantile * np.hypot(*se)
+
+
+def seeds(shift: float, sd: float, tests: int, power: float = POWER, level: float = LEVEL, sides: int = 2) -> int:
+    """The fewest seeds a side at which a band at ``tests`` bands leaves out ``shift`` with chance ``power``, each seed's
+    log scattering by ``sd``: `log_ratio`'s (``sides`` 2), or `mean`'s of one sample (1); exact for Gaussian logs."""
+    z = np.linspace(-9, 9, 1001)
+    z, weight = (z[1:] + z[:-1]) / 2, np.diff(stats.norm.cdf(z))     # normal scores: the tails' mass kept
+
+    def detects(n: int) -> bool:
+        df = sides * (n - 1)
+        half = t(n - 1, tests, level) * np.sqrt(stats.chi2.ppf(stats.norm.cdf(z), df) / df)
+        nc = shift / (sd * math.sqrt(sides / n))
+        return weight @ (stats.norm.sf(half - nc) + stats.norm.cdf(-half - nc)) / weight.sum() >= power
+    n = 3
+    while not detects(n):
+        n += 1
+    return n
+
+
+def within(band):
+    """An (estimate, half-width) pair's band holds its null, zero."""
+    return np.abs(band[0]) <= band[1]
+
+
+def grows(small, large):
+    """|large|'s estimate exceeds |small|'s beyond their two half-widths; its level: `test_bands`."""
+    return np.abs(large[0]) - np.abs(small[0]) > small[1] + large[1]
+
+
+def _positive(draws, name: str) -> np.ndarray:
+    x = np.asarray(draws, dtype=float)
+    assert x.ndim >= 1 and x.shape[-1] >= 2, f"{name}: at least 2 replicates along the last axis, got shape {x.shape}"
+    assert np.all(np.isfinite(x)) and np.all(x > 0), f"{name}: a log ratio needs positive finite draws"
+    return x
+
+
+def _jensen(x: np.ndarray) -> np.ndarray:
+    """log E[X] - E[log X] for a Gamma law of each replicate's CV (0 when it is constant)."""
+    cv2 = x.var(-1, ddof=1) / x.mean(-1) ** 2
+    k = 1 / np.where(cv2 > 0, cv2, 1.0)
+    return np.where(cv2 > 0, np.log(k) - special.digamma(k), 0.0)
 
 
 def mean_rel(draws, m0: float, tests: int = 1, level: float = LEVEL) -> float:

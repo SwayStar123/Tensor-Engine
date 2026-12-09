@@ -21,6 +21,7 @@ inductive Var
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
   | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap | acrossEffectiveCount
   | coherentSize
+  | hiddenDiagonal
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -36,7 +37,7 @@ inductive StrVar
 inductive Flag
   | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
   | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
-  | memberValues | heldSelection | selectsAll | subgaussianInput | nonpositiveInput | floorBound
+  | memberValues | heldSelection | selectsAll | subgaussianInput | coherentMembers | nonpositiveInput | floorBound
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -189,6 +190,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .targetsSize => pure [env.op.targets.getD Exp.one]
   | .readShare => pure env.op.readShare.toList
   | .coherentSize => pure [coherentSizeOf env.op env.ctx.assumptions]
+  | .hiddenDiagonal => pure env.op.hiddenDiagonal.toList
 
 /-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Protocol.lean`): the context's
     copy deviation of each input along the op's recorded `copy_axis` (`OpInfo.copyAxis`) in every channel; `none`
@@ -273,6 +275,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .heldSelection => env.ctx.assumptions.heldSelection
   | .selectsAll => env.op.selectsAll
   | .subgaussianInput => env.op.subgaussianInput
+  | .coherentMembers => env.op.coherentMembers
   | .nonpositiveInput => env.op.nonpositiveInput
   | .floorBound => env.op.floorBound
 

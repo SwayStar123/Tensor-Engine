@@ -1,0 +1,9 @@
+# The verified core's executable modules (`tools/build_core.py`), built without Mathlib: the same sources as the main
+# package's (`srcDir`), which proves them (`TensorEngine/Proofs/Core`).
+name = "TensorEngine"       # the package name enters the C init symbols the shim calls
+srcDir = ".."
+defaultTargets = ["TensorEngineCore"]
+
+[[lean_lib]]
+name = "TensorEngineCore"
+roots = ["TensorEngine.Rules.Exp", "TensorEngine.Core.Scale", "TensorEngine.Core.Api"]

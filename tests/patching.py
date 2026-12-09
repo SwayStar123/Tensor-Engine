@@ -11,6 +11,7 @@ of modules, and attribute reads on lazily loaded ones import them), and a test f
 of times, so the holders of a (name, original) pair are cached. The cache is rebuilt when the set of loaded modules
 changes, and each use re-checks that the cached holders still hold the original (an outer patch may have replaced
 it)."""
+import dataclasses
 import sys
 from fractions import Fraction
 
@@ -57,13 +58,12 @@ def patch_claim(monkeypatch, module, name, value):
 
 def with_constants(claim, **constants):
     """A copy of `claim` with the named constants replaced."""
-    return claim.__class__(**{**claim.__dict__, "constants": tuple((k, Fraction(constants.get(k, v)))
-                                                                    for k, v in claim.constants)})
+    return dataclasses.replace(claim, constants=tuple((k, Fraction(constants.get(k, v))) for k, v in claim.constants))
 
 
 def without_facts(claim, *facts):
     """A copy of `claim` without the named `Claim.facts`."""
-    return claim.__class__(**{**claim.__dict__, "facts": {k: v for k, v in claim.facts.items() if k not in facts}})
+    return dataclasses.replace(claim, facts={k: v for k, v in claim.facts.items() if k not in facts})
 
 
 def patch_depth_coherence(monkeypatch, **channels):
