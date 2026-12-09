@@ -524,7 +524,7 @@ def nexort_scalar_partials_random_identity : Prop :=
               ∂ρ.prod (Programs.Univ.prodLaw ν) ≤
               ENNReal.ofReal (C / (n : ℝ) ^ q) * ∫⁻ θ, ENNReal.ofReal ((1 + ‖θ‖) ^ D) ∂ρ
 
-/-- nexort_vector_partials with random initial scalars θ independent of the draw, as nexort_scalar_partials_random (ρ any measure, lower Lebesgue integrals against ρ.prod (entry laws), Tonelli): every jet of length ≤ R of ψ t (x_α₁; …; x_α_r; scalars) has ∫|jet|^q ≤ C ∫(1+‖θ‖)^D dρ, for every multi-index α. The bound may be ∞ (no integrability of (1+‖θ‖)^D is assumed; ρ need not be a probability). C, D depend only on (R, q) and the family's profile, not on ρ, n, α or t; the initial scalars enter only through one moment (Def J.1 item 3c). No non-vacuity witness; the conclusion is vacuous for ρ without a D-th moment.
+/-- nexort_vector_partials with random initial scalars θ independent of the draw, as nexort_scalar_partials_random (ρ any measure, lower Lebesgue integrals against ρ.prod (entry laws), Tonelli): every jet of length ≤ R of ψ t (x_α₁; …; x_α_r; scalars) has ∫|jet|^q ≤ C ∫(1+‖θ‖)^D dρ, for every multi-index α. The bound may be ∞: no integrability of θ's D-th moment is assumed, and ρ need not be a probability. C, D depend only on (R, q) and the family's profile, not on ρ, n, α or t; the initial scalars enter only through one moment (Def J.1 item 3c). No non-vacuity witness; the conclusion is vacuous for ρ without a D-th moment.
     Used by: No rule consumes this claim. -/
 def nexort_vector_partials_random_identity : Prop :=
   ∀ {M V d r a b : ℕ} {τ : Type} {N : τ → Programs.OuterNG.Nexort M V d a b}, Programs.OuterNG.Nexort.SmoothFam N →
