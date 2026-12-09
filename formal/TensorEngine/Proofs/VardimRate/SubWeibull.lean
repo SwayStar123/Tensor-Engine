@@ -266,6 +266,7 @@ private lemma iid_average_stretched_upper_tail {Ω : Type*} [MeasurableSpace Ω]
     have hsplit : (∫ y, Y n y ∂μ) + (∫ y, (A n)ᶜ.indicator f y ∂μ) = m := by
       rw [← integral_add (hf_int.indicator (hA_meas n)) (hf_int.indicator (hA_meas n).compl)]
       refine integral_congr_ae (Filter.Eventually.of_forall fun y => ?_)
+      show (A n).indicator f y + (A n)ᶜ.indicator f y = f y
       by_cases hy : y ∈ A n
       · rw [Set.indicator_of_mem hy, Set.indicator_of_notMem (show y ∉ (A n)ᶜ from fun h => h hy), add_zero]
       · rw [Set.indicator_of_notMem hy, Set.indicator_of_mem (show y ∈ (A n)ᶜ from hy), zero_add]
