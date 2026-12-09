@@ -869,6 +869,20 @@ SGD_PEAK = Stated(
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
     "where the readings rest on a premise (`provenance.gradient_premises`): if it fails, another step may set the peak")
 
+NORMALISER_INPUT = Stated(
+    "normaliser input not cancelled",
+    "the interval recurrence (`onset.Orders.normaliser_inputs`, P448 Theorem 1) reads a backward rule that falls in "
+    "an input (a normaliser dividing by it) at that input's init order too, taking the largest gradient: sound while "
+    "training's change does not cancel the init part. Certified at a step where every earlier change is strictly "
+    "below the init order on every ray (or none was made yet); stated where a change reaches it, as one at a "
+    "critical lr can (P448 Model D)")
+
+NORMALISER_ATTAINED = Stated(
+    "normaliser input attained",
+    "a backward rule falls in an input exactly zero at init that training has changed: nothing bounds that input "
+    "below, so the interval recurrence reads it at its change's upper order, an upper bound on the gradient only if "
+    "the change is attained at that order (`onset.Orders.normaliser_inputs`)")
+
 # decided, never stated (`Derivation.decided`): the steps before a peak-sized step is attained (`solve._peak_onset`)
 PEAK_STEP_ONSET = Stated(
     "gradient-linear step onset",

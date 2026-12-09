@@ -16,9 +16,11 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import NORMALISER_INPUT
+from tensor_engine.errors import DerivationError
 from tensor_engine.geometry import PRESETS
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.onset import onset, orders, peak_gradients, zero_params
+from tensor_engine.onset import _step_order, onset, orders, peak_gradients, zero_params
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
@@ -73,12 +75,12 @@ def model_d():
     return derive_for(g, SGD)
 
 
-def one_source_read():
+def one_source_read(zero_init: bool = True):
     """tokens -> embed -> a depth stack holding the embedding alone -> its depth read -> head."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack")
-    g.loss(g.linear(g.depth_read(stack, "read"), vocab, "head"), CROSS_ENTROPY)
+    g.loss(g.linear(g.depth_read(stack, "read", zero_init=zero_init), vocab, "head"), CROSS_ENTROPY)
     return g
 
 
@@ -121,7 +123,6 @@ def _float64():
     torch.set_default_dtype(previous)
 
 
-@pytest.mark.xfail(strict=True, reason="the aligned reading is not an upper bound through a norm (P448 Model B)")
 def test_model_b_the_upper_reading_bounds_the_executed_gradient():
     e = model_c(gain=False)
     run = orders(e, SGD)
@@ -131,12 +132,21 @@ def test_model_b_the_upper_reading_bounds_the_executed_gradient():
         assert slope.value <= width(run.at("grad", "M", k)) + slope.band, (k, slope, run.at("grad", "M", k))
 
 
-@pytest.mark.xfail(strict=True, reason="the two-bracket SGD peak is below the true step-2 gradient (P448 Model C)")
 def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient():
     e = model_c(gain=True)
     (first, second) = _slopes(_gradients_of_m(e, 2, 0.01, gain_lr=8.0))   # Model C's eta_V n^1/2 at unit eta_V
     assert first.narrow().within(0) and second.value > 0.4             # the truth: n^0, then n^1/2
     assert second.value <= width(peak_gradients(e, SGD)["M"]) + second.band
+
+
+def test_a_momentum_step_reads_the_largest_gradient_so_far():
+    """Momentum carries earlier gradients: a gradient-linear step after a larger gradient is read at that one."""
+    r = model_c(gain=True).params["M"]
+
+    def step(g, history):
+        return _step_order(SGD, r.param, r.geometry, r.mu, g, n(0), None, history)
+    assert step(n(-1), n(0)) == step(n(0), None) == r.mu
+    assert step(n(-1), None) == r.mu + n(-1) and step(n(-1), n(-2)) == r.mu + n(-1)
 
 
 def _model_d_steps(d, lr: float, w: int, seed: int) -> tuple[float, float]:
@@ -174,31 +184,37 @@ def test_model_d_a_critical_lr_cancels_the_norm_input_where_every_reading_is_gen
         assert x.narrow().within(x_order) and grad.narrow().within(grad_order), (lr, x, grad)
 
 
-@pytest.mark.xfail(strict=True, reason="no normaliser-input premise is stated (P448 Model D)")
 def test_model_d_the_upper_reading_states_the_normaliser_input_premise():
-    from tensor_engine.onset import NORMALISER_INPUT
     assert NORMALISER_INPUT.name in {s.name for s in model_d().param_stated["W"]}
 
 
-@pytest.mark.xfail(strict=True, reason="onset misses the one-source depth read's zero (findings 2026-11-07)")
 def test_d1_a_one_source_depth_reads_query_never_moves():
+    """A softmax over one source weighs it 1 whatever the query: the structural-zero pass reads the query's gradient
+    exactly zero (`DepthRead.flat_at`), so the loss does not use it; zero at init, the derivation refuses it (an
+    identically zero gradient on an op that is no identity at zero), random at init, it is not stepped."""
     g = one_source_read()
-    assert onset(g, zero_params(g), strict=False).update["read"] is None
+    on = onset(g, zero_params(g), strict=False)
+    assert on.update["read"] is None and "read" in on.unused
+    with pytest.raises(DerivationError, match="identically zero gradient"):
+        derive_for(g, SGD)
+    assert derive_for(one_source_read(zero_init=False), SGD).params["read"].mu is None
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
 def test_d1_the_executed_query_gradient_is_exactly_zero(optimizer):
-    g = one_source_read()
+    g = one_source_read(zero_init=False)
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer, GAUGE)
     for w in (16, 256):
         torch.manual_seed(0)
         model = GraphModel(g, d, rules, Shape({"vocab": 32, "d": 16}, AxisRatios({"width": w / 16}), {}))
         opt = EngineOptimizer(_measuring_param_groups(model, 0.05, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
+        query = model.params["read__0"].requires_grad_(True)
         for _ in range(3):
             tokens, targets = torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 4))
             logits, _ = model(tokens)
             opt.zero_grad()
             mean_loss(g, logits, targets, 2, model.shape.ratios).backward()
-            assert model.params["read__0"].grad.abs().max().item() == 0
+            assert query.grad.abs().max().item() == 0
+            query.grad = None
             opt.step()

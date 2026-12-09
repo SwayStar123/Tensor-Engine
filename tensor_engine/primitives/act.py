@@ -429,10 +429,10 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def backward_zero(self, op, z, pz):
         return [False], None                # phi'(c) at a known value c, zero included: `flat_at`
 
-    def flat_at(self, op, values):
+    def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]
-        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())]
+        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)

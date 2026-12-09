@@ -592,10 +592,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
   indep), `readout_into_stack(final_norm=True)` exact only on the axes. Exchange: no Lean certificate.
-- **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement: needs (i) the
-  training-scale recurrence proved an upper bound at every step and (ii) a per-primitive Θ(1) lower bound on alignment
-  built k steps after a path's first update, carried by a third recurrence that must reach the aligned fixed point at a
-  width-independent step. Negative controls: fuzz 25 / 34, the log-onset deficits.
+- **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement. (i) Done: the
+  aligned recurrence is the interval recurrence (P448 Thm 1), each rule read at the corners of its falling inputs'
+  [init, upper] boxes, certified by Cor 3b (N1) or stated (`NORMALISER_INPUT`); history-max steps; the one-source
+  depth read's zero. Open there: (N2) pinned inputs, the earliest layer's reads, fuzz 34's first-block zero, the Lean
+  port of the corner read. Next (P448 §8): (4) the k_S rule in place of "aligned from step 2" (SGD score / depth-logit /
+  router / gate changes and mean sums 3, scale-invariant 2, law symmetries ∞), then "attained by step K + ℓ" (Thm 4)
+  under (M), (I), (ST), H7 with no zero-weight cycle in D₀; (5) the jet certificate for (LA): per sum, the first
+  nonzero η-jet coefficient of the TP limit. Negative controls: fuzz 25 / 34, the log-onset deficits,
+  `tests/test_interval_upper.py`.
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."

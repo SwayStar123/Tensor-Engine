@@ -344,6 +344,15 @@ class DepthRead(Primitive):
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), all(z)
 
+    def flat_at(self, op, values, graph):
+        # one source at every block (the start alone: no push on the stack, no partial): its weight is 1 whatever the
+        # logits, so the query's gradient is exactly zero
+        from . import of
+        start = stack_start(op.inputs[0])
+        one = not _partial(op) and not any(of(o).stream_role == "update" and stack_start(o.output) is start
+                                           for o in graph.ops)
+        return [False] * len(op.inputs), one and op.param is not None
+
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d) or (dp and not all(z1))
 

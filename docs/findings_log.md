@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-09 — The two-bracket upper reading was unsound, now the interval recurrence
+
+P448 (`docs/research/p448_trained_alignment/README.md` §3), executed on the shipped path (`GraphModel`,
+`EngineOptimizer`, widths 2^6-2^12, 10 seeds, slope ± SE; `tests/test_interval_upper.py`). Model C (a norm behind
+`M u_t` and a trained gain, SGD): the true step-2 gradient of M has slope +0.483 ± 0.020 while both brackets read n^0
+and the SGD peak was n^0, an n^1/2 over-step. Model B: the aligned reading gave n^-1/2 from step 2 (truth n^0). Model D:
+at the critical base lr 1/128 the penalty's step cancels the norm input's init part (rms x1 slope -0.493 ± 0.009, the
+norm's step-2 gradient -0.005 ± 0.011 against the n^-1/2 read); at half it the generic orders hold. A one-source depth
+read's query has an exactly zero gradient (SGD and Adam).
+
+The aligned recurrence now reads every backward rule at the corners of each input's box [init order, upper order]
+(`solve._box`, P448 Theorem 1) and takes the largest: Model B reads n^0, Model C's peak n^1/2. The inputs a rule falls
+in are found by a probe on the rule (`solve._falls`); a read there is certified while every earlier change is strictly
+below the init order on every ray (Cor 3b (N1)), else `NORMALISER_INPUT` is stated on the parameters upstream
+(`NORMALISER_ATTAINED` where the input is zero at init). Under μP the change ties the init order on every pre-norm
+stream, so the premise lands on most parameters of a pre-norm transformer: the tie is the generic case, sound only off
+a null set of lr multipliers (Model D). Momentum and damped-Adam steps read the largest gradient so far. A depth read of
+a stack no push writes (no partial) gives its query no gradient (`DepthRead.flat_at`). Open: fuzz 34's `read3` sees one
+source only at its first block (a push follows it), a per-block zero this graph-level rule does not read; (N2) pinned
+inputs; the earliest layer's readings and the Lean port of the corner read.
+
 ## 2026-12-05 — A read is certain over a closed count class from a derived length L0, possible at every length
 
 `index_maps.Reads` is sound by construction (reviews of 8edd71a and b1796a3). `may` holds what is read at some length.

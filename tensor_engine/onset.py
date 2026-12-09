@@ -25,8 +25,8 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
-from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked,
-                          GradientScale, Propagation, Stated, joint_rule)
+from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INPUT,
+                          ZERO_PRODUCTS, Assumptions, Checked, GradientScale, Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
@@ -36,7 +36,8 @@ from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
-                    InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state)
+                    InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state,
+                    upstream_params)
 
 
 class NoLimit(DerivationError):
@@ -588,7 +589,9 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
             continue
         flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
                                                  pzero[op.param.name] if op.param else None)
-        flags = [f or flat for f, flat in zip(flags, of(op).flat_at(op, [values[t.name] for t in op.inputs]))]
+        flats, param_flat = of(op).flat_at(op, [values[t.name] for t in op.inputs], graph)
+        flags = [f or flat for f, flat in zip(flags, flats)]
+        param_zero = param_zero or (param_flat if param_zero is not None else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
         if gets_gradient(op, param_zero) and op.output.name not in null:
@@ -769,6 +772,8 @@ class Orders:
     # by step, each parameter's gradient at the representative layer then each differing earliest one, where its stream
     # blocks' layers read it differently (`solve.state`): ``grad`` holds their largest
     layer_grad: list[dict[str, tuple]] = field(default_factory=list)
+    # by input tensor a backward rule falls in, what its interval read rests on at some step (`_falls_read`)
+    normaliser_inputs: dict[str, Stated] = field(default_factory=dict)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -890,12 +895,16 @@ def common_parts(derivation) -> tuple[CommonPart, ...]:
 
 
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, sized_by: Scale,
-                eps_at: Scale | None) -> Mono | None:
-    """Step k's update order at gradient ``g``, its lr sized at ``sized_by`` (`_recurrence`'s ``sized``)."""
+                eps_at: Scale | None, history: Scale | None = None) -> Mono | None:
+    """Step k's update order at gradient ``g``, its lr sized at ``sized_by`` (`_recurrence`'s ``sized``). ``history``:
+    the largest gradient of the steps before, which a step nondecreasing in its gradient reads at too (momentum and a
+    damped second moment carry earlier gradients: P448 §3, history-max form)."""
     if g is None:
         return None
     degree = optimizer.noise_powers(param, geometry)[0]
     damped = optimizer.below_damping_degree(param, geometry)
+    if history is not None and degree >= 0 and (damped is None or damped >= 0):
+        g = g.max(history)
     # below the gradient its eps is sized at (``eps_at``, None: no damping read), the transform's stated homogeneity,
     # continuous with the undamped step there
     if eps_at is not None and damped is not None and not eps_at.le(g):
@@ -1176,6 +1185,42 @@ def _start(derivation, reading) -> tuple:
     return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
 
 
+def normaliser_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
+    """By trained parameter, what its gradient readings rest on where they pass a backward rule falling in an input
+    (`Orders.normaliser_inputs`): the parameters upstream of each such input. Nothing where the recurrence refuses
+    (`alignment_params` states that)."""
+    try:
+        out = orders(derivation, optimizer)
+    except DerivationError:
+        return {}
+    found: dict[str, tuple[Stated, ...]] = {}
+    for t, stated in out.normaliser_inputs.items():
+        for p in upstream_params([derivation.graph.tensors[t]]):
+            if p in derivation.stepped:
+                found[p] = tuple(dict.fromkeys(found.get(p, ()) + (stated,)))
+    return found
+
+
+def _falls_read(x0: Scale | None, change: Scale | None) -> Stated | None:
+    """What the interval read of an input a backward rule falls in rests on at a state whose accumulated change is
+    ``change``: nothing where there is none or it is strictly below the init order ``x0`` on every ray (P448 Cor 3b
+    (N1)); `NORMALISER_ATTAINED` where the input is exactly zero at init; `NORMALISER_INPUT` otherwise."""
+    if change is None:
+        return None
+    if x0 is None:
+        return NORMALISER_ATTAINED
+    if not is_envelope(x0) and not is_envelope(change) and change.strictly_below(x0):
+        return None
+    return NORMALISER_INPUT
+
+
+def lower_forward(derivation) -> dict[str, Scale]:
+    """By tensor name, the lower bound the interval recurrence reads a tensor's forward at where a rule falls in it: its
+    init order (`init_forward`; none where exactly zero there, read at its upper order). Sound while training's change
+    does not cancel the init part (`NORMALISER_INPUT`), certified where the change stays strictly below it."""
+    return {t: v for t, v in init_forward(derivation).items() if v is not None}
+
+
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
                 aligned: bool) -> Orders:
     """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
@@ -1190,6 +1235,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
     stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
     on = onset(graph, zero, strict=False, stepping=stepping)
+    low = lower_forward(derivation) if aligned else None
+    fell: set[str] | None = set() if aligned else None
     scales = derivation.scales
     read, shares, change, tensor_grad, training = start()
     eps_at = {p: _eps_at(derivation, optimizer, p, geometry[p], training[p], damping) for p in trained}
@@ -1221,8 +1268,15 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     def at(sizes):
         return {p: replace(s, mu=sizes[p], grown=sizes[p]) if p in sizes else s for p, s in scales.items()}
 
-    def order(p, g):
-        return _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, g, sized[p], eps_at[p])
+    # by parameter, the largest gradient read so far at its representative and earliest layer: the upper reading's
+    # history (`_step_order`)
+    history: dict[str, list] = {p: [None, None] for p in trained}
+
+    def order(p, g, copy):
+        seen = history[p][copy]
+        if aligned and g is not None:
+            history[p][copy] = g if seen is None else seen.max(g)
+        return _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, g, sized[p], eps_at[p], seen)
     while True:
         now, now_early = at(grown), at(early)
         scale = GradientScale.TRAINING if aligned and k > 1 else GradientScale.INIT
@@ -1237,12 +1291,18 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
         _, tensor_grad, grads, layers = state(derivation, now, before, forward, earliest=now_early,
-                                              forward_at=None if plain and early == grown else forward_at)
+                                              forward_at=None if plain and early == grown else forward_at, low=low,
+                                              fell=fell)
+        for t in fell or ():
+            rests = _falls_read(low.get(t), out.delta[-1].get(t) if out.delta else None)
+            if rests is not None and t not in out.normaliser_inputs:
+                out.normaliser_inputs[t] = rests
+                out.stated = tuple(dict.fromkeys((*out.stated, rests)))
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         readings = {p: layers.get(p, (grads[p],)) if grads[p] is not None else (None,) for p in trained}
-        update = {p: order(p, readings[p][0]) for p in trained}
-        update_early = {p: order(p, readings[p][-1]) for p in trained}
+        update = {p: order(p, readings[p][0], 0) for p in trained}
+        update_early = {p: order(p, readings[p][-1], 1) for p in trained}
         for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
             if grads[p] is None and on.moved[p] is not None and on.moved[p] <= k:
                 update[p] = update_early[p] = scales[p].mu

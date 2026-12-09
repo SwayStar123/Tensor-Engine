@@ -50,7 +50,7 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from collections import ChainMap, Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapping, Sequence
@@ -133,6 +133,7 @@ from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_
                          derive_propagation, extrapolate_propagation, grows, init_coherence, nonlinear_gradients,
                          own_reading, reads_copies_coherent, score_readers, share_owners, stated_for, sum_kind)
 from .rules import Assumptions, Channel, ParamScales
+from .rulelang.semantics import unrecorded
 from .rulelang.vocabulary import earliest as at_earliest
 
 if TYPE_CHECKING:
@@ -4049,7 +4050,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _state_eps_damped(d, size_eps(d, optimizer, damped, other))
     if training and grows and not d.unsettled:
         _peak_holds_damped(d, optimizer)
-    from .onset import alignment_params, gradient_rests, onset
+    from .onset import alignment_params, gradient_rests, normaliser_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
     # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
@@ -4093,6 +4094,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
+    for name, stated in normaliser_params(d, optimizer).items():      # its interval reads' premises (`onset.orders`)
+        if name in by_param:
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
     # the derivation's gradient orders (`ParamResult.grad`, `Derivation.grad`) are read beside its rules
     gradients = gradient_rests(d, optimizer)
     read_gradients = (gradients.stated,) if gradients.params or gradients.tensors else ()
@@ -6813,6 +6817,11 @@ class _EvalContext(_Channels):
         else:
             self.numeric_records = like.numeric_records
             self.numeric_scales = like.numeric_scales
+        # by tensor, a lower bound on its forward that each backward rule reads it at too, the gradient the largest over
+        # the box's corners (`_box`): onset's interval recurrence (`onset.lower_forward`)
+        self.low: dict[Tensor, Scale] = {} if like is None else like.low
+        # where given, the input tensors some backward rule falls in (`_falls`), collected for the interval recurrence
+        self.fell: set[str] | None = None if like is None else like.fell
         self.issues: list[str] = []
         self.violations: list[Violation] = []      # failed requirements attributed to a row (`Derivation.violations`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
@@ -8006,8 +8015,8 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: 
 
 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None = None,
-          layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None
-          ) -> tuple[dict, dict, dict, dict]:
+          layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None,
+          low: dict[str, Scale] | None = None, fell: set[str] | None = None) -> tuple[dict, dict, dict, dict]:
     """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
     parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
     parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a
@@ -8015,10 +8024,14 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     as its grown part, the update being taken as mu (None: none; a zero-init parameter with neither is exactly zero).
     ``forward``: the state's forward scales (default ``d``'s; `onset.orders` passes each step's, `forward_scales`),
     ``forward_at`` the same at the earliest layer (`earliest_layer`), whose copies' parameters are at ``earliest``
-    (default ``scales``: grown as the representative's)."""
+    (default ``scales``: grown as the representative's). ``low``: by tensor name, a lower bound on its forward the
+    representative's backward rules read it at too (`_box`; the earliest layer's readings do not); ``fell`` collects
+    the names of the inputs a representative's backward rule falls in (`_falls`)."""
     forward = d.forward if forward is None else forward
     # open (todo O6): an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
+    ctx.low = {t: low[t.name] for t in fwd if (low or {}).get(t.name) is not None}
+    ctx.fell = fell
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
     seen = read_states(d.graph, DepthScales(a, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
@@ -9785,20 +9798,29 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                         parts.setdefault((source, a), []).append(centered[(op.output, a)] + order)
         p = scales[op.param.name] if op.param else None
         factor = ctx.factor(op) if op.has_factor else None
-        xs = [fwd[t] for t in op.inputs]
-        def call(op=op, g=g, p=p, factor=factor, xs=xs):
+        corners = _box([fwd[t] for t in op.inputs], [ctx.low.get(t) for t in op.inputs])
+
+        def call(op=op, g=g, p=p, factor=factor, corners=corners):
             if symmetry is None:
-                return rules.backward(op, xs, g, p, factor, ctx.assumptions), [{} for _ in op.inputs]
+                return (_largest([rules.backward(op, xs, g, p, factor, ctx.assumptions) for xs in corners]),
+                        [{} for _ in op.inputs])
             out = {a: centered[(op.output, a)] for a in axes(op.output)}
-            return rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
-                                       symmetry.at(op, fwd[op.output], out))
+            found = [rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
+                                         symmetry.at(op, fwd[op.output], out)) for xs in corners]
+            return (_largest([gxs for gxs, _ in found]),
+                    [{a: mono_max(c[i][a] for _, c in found if c[i].get(a) is not None) for a in found[0][1][i]}
+                     for i in range(len(op.inputs))])
         gxs, cxs = call()
+        if ctx.fell is not None:
+            ctx.fell.update(op.inputs[i].name for i in _falls(op, [fwd[t] for t in op.inputs], gxs, g, p, factor,
+                                                             ctx.assumptions) if op.inputs[i].name not in ctx.fell)
         u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
-        uxs = rules.backward(op, xs, u, p, factor, ctx.assumptions) if u is not None else [None] * len(op.inputs)
+
+        def unread_run(op=op, u=u, p=p, factor=factor, corners=corners):
+            return _largest([rules.backward(op, xs, u, p, factor, ctx.assumptions) for xs in corners])
+        uxs = unread_run() if u is not None else [None] * len(op.inputs)
         lowered = None
         if lower is not None and any((id(op), i) in lower.sites for i in range(len(op.inputs))):
-            def unread_run(op=op, u=u, p=p, factor=factor, xs=xs):
-                return rules.backward(op, xs, u, p, factor, ctx.assumptions)
             lowered = (_witnessed_parts(lower.unattained, op, lambda: call()[0]),
                        _witnessed_parts(lower.unattained, op, unread_run) if u is not None else [None] * len(op.inputs))
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
@@ -9848,6 +9870,51 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 found = parts.get((t, a), [])
                 centered[(t, a)] = mono_max(found) if found else None
     return grad, centered, reads
+
+
+def _box(xs: list, lows: list) -> list[list]:
+    """The corners of the box each input spans from its lower bound (where one is given below its scale) to its scale:
+    a max-plus rule's largest value over the box sits at one of them, so the largest over the corners bounds a rule
+    read with a negative slope in an input (a normaliser divides by it) at its input's lower bound (P448 Theorem 1)."""
+    free = [i for i, (x, low) in enumerate(zip(xs, lows)) if low is not None and x is not None and low != x]
+    corners = []
+    for picks in itertools.product((False, True), repeat=len(free)):
+        corner = list(xs)
+        for i, pick in zip(free, picks):
+            if pick:
+                corner[i] = lows[i]
+        corners.append(corner)
+    return corners
+
+
+LOWERED = Mono.of(**{"lowered input": -1})      # `_falls`' probe: an input lowered on an axis of its own
+
+
+def _falls(op: Op, xs: list, gxs: list, g: Mono, p, factor, assumptions) -> list[int]:
+    """The inputs whose lowering alone (by `LOWERED`) raises some gradient of ``op``'s backward rule above ``gxs`` on
+    some ray: those it falls in (a normaliser divides by its input). Read apart from the derivation (its claims,
+    regimes and branches are not the derivation's); a rule that refuses the probe falls, the conservative reading."""
+    found = []
+    for i, x in enumerate(xs):
+        if x is None:
+            continue
+        probed = [x + LOWERED if j == i else y for j, y in enumerate(xs)]
+        with ExitStack() as stack:
+            for context in (claims_used(), claim_reads(), captured_regimes(), unrecorded(), rule_memo.suspended()):
+                stack.enter_context(context)
+            try:
+                raised = rules.backward(op, probed, g, p, factor, assumptions)
+            except (DerivationError, NotUniform):
+                found.append(i)
+                continue
+        if any(r is not None and (h is None or not r.le(h)) for r, h in zip(raised, gxs)):
+            found.append(i)
+    return found
+
+
+def _largest(readings: list[list]) -> list:
+    """By input, the largest of the corners' gradients (None: none at any)."""
+    return [mono_max(g for g in found if g is not None) for found in zip(*readings)]
 
 
 def _witnessed_parts(unattained: Unattained, op: Op, run: Callable[[], list]) -> list:
