@@ -146,6 +146,13 @@ def test_the_core_knows_what_each_premise_reached_on_the_grid_rests_on(graph, de
     assert {(c, s.name) for s in reached for c in s.consequence} <= set(rests.pairs())
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="a premise per op (`assumptions.bounded_input_range` and its kin) has no table entry: the core "
+                          "does not know which claims rest on it (todo R0)")
+def test_every_premise_with_a_consequence_is_in_the_cores_table():
+    assert rests.computed() == []
+
+
 def test_the_cores_noise_channels_are_the_engines():
     """`Core/Cert.lean`'s `noiseChannels` (calls it does not rebuild) are `rules.NOISE_CHANNELS`."""
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Cert.lean").read_text(encoding="utf-8")

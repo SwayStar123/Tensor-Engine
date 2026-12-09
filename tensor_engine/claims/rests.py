@@ -1,44 +1,44 @@
 """The premises each claim's engine reading rests on (`Stated.consequence`), generated into
-`formal/TensorEngine/Generated/Rests.lean` for the derivation certificate checker (`Core/Cert.lean`): every `Stated`
-the engine's modules define or build in a function of no arguments returning one, each module imported (so the table
-does not depend on what a run happened to import)."""
+`formal/TensorEngine/Generated/Rests.lean` for the derivation certificate checker (`Core/Cert.lean`): every
+`Stated(name, ..., consequence=...)` call in the engine's sources whose name and consequence are literals, read
+statically (so the table does not depend on what a run imported or called). A call with a computed name or
+consequence is `computed`: no entry, a known gap (`tests/test_derivation_certificate.py`)."""
 from __future__ import annotations
 
-import importlib
-import inspect
-import pkgutil
+import ast
 from functools import cache
+from pathlib import Path
 
-from ..assumptions import Stated
-
-PACKAGE = "tensor_engine"
+PACKAGE = Path(__file__).resolve().parents[1]
 
 
-def _constants(value) -> list[Stated]:
-    """``value``'s `Stated`, the one it builds (a function of no arguments returning one), or those a module-level
-    tuple, list or dict holds."""
-    if inspect.isfunction(value) and inspect.signature(value).return_annotation in (Stated, "Stated") \
-            and not inspect.signature(value).parameters:
-        value = value()
-    if isinstance(value, Stated):
-        return [value]
-    if isinstance(value, dict):
-        value = list(value.values())
-    if isinstance(value, (tuple, list)):
-        return [v for v in value if isinstance(v, Stated)]
-    return []
+def _calls() -> list[tuple[str, ast.Call]]:
+    """(source path, call) of each `Stated` call with a consequence."""
+    return [(path.relative_to(PACKAGE.parent).as_posix(), node) for path in sorted(PACKAGE.rglob("*.py"))
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Stated"
+            and any(k.arg == "consequence" for k in node.keywords)]
+
+
+def _literal(node: ast.Call) -> tuple[str, tuple[str, ...]] | None:
+    """The call's name and consequence, where both are literals."""
+    consequence = next(k.value for k in node.keywords if k.arg == "consequence")
+    try:
+        return ast.literal_eval(node.args[0]), tuple(ast.literal_eval(consequence))
+    except ValueError:
+        return None
 
 
 @cache
 def pairs() -> tuple[tuple[str, str], ...]:
     """(claim, premise), sorted."""
-    root = importlib.import_module(PACKAGE)
-    names = [PACKAGE] + sorted(info.name for info in pkgutil.walk_packages(root.__path__, PACKAGE + ".")
-                               if not info.name.endswith("__main__"))
-    found = {(claim, premise.name)
-             for name in names for value in vars(importlib.import_module(name)).values()
-             for premise in _constants(value) for claim in premise.consequence}
-    return tuple(sorted(found))
+    return tuple(sorted({(claim, name) for _, node in _calls() if (found := _literal(node))
+                         for name, claims in [found] for claim in claims}))
+
+
+def computed() -> list[tuple[str, int]]:
+    """(path, line) of each `Stated` call whose name or consequence is computed (a premise per op)."""
+    return [(path, node.lineno) for path, node in _calls() if _literal(node) is None]
 
 
 def _string(s: str) -> str:

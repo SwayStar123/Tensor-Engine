@@ -37,7 +37,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
   certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
   (findings 2026-12-09, 0 of 355). Next, in order: completeness of the row set (rebuild each op's rows from the graph,
-  so a missing row is rejected: `test_a_certificate_missing_rows_of_the_derivation_is_not_certified`); duals that
+  so a missing row is rejected: `test_a_certificate_missing_rows_of_the_derivation_is_not_certified`); the per-op
+  premises `rests` cannot tabulate (`assumptions.bounded_input_range` and kin:
+  `test_every_premise_with_a_consequence_is_in_the_cores_table`); duals that
   avoid decided rows where an undecided bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup
   input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
   lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter

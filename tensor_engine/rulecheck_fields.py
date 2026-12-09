@@ -114,13 +114,18 @@ def _dims(d) -> tuple:
     return d if isinstance(d, tuple) else (d,)
 
 
+def _str(at: dict, key: str) -> str:
+    """A string attribute, `-` for an op without it (the protocol's absent)."""
+    return "-" if at.get(key) is None else at[key]
+
+
 def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
     layer, `vocabulary.attr`)."""
     p, at, env = op.param, op.attrs, SimpleNamespace(op=op, a=a)
-    f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": token(p.name) if p else "_",
+    f = {"kind": op.kind, "fn": _str(at, "fn"), "pname": token(p.name) if p else "_",
          "pin": mono(p.fan_in, enc) if p else "1", "pout": mono(p.fan_out, enc) if p else "1",
-         "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
+         "transpose": "1" if at.get("transpose") else "0", "norm_kind": _str(at, "norm_kind"),
          "over": mono(total_size(_dims(at["over"])), enc) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)
@@ -138,7 +143,7 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
          "insizes": monos([t.size for t in op.inputs], enc),
          "infeat": monos([t.dims[-1].size if t.dims else None for t in op.inputs], enc),
          "outsize": mono(op.output.size, enc),
-         "oname": token(op.output.name), "per": at.get("per", "-"),
+         "oname": token(op.output.name), "per": _str(at, "per"),
          # input 0 is a one-hot graph input (a linear map of it is a column lookup, claims.LINEAR_LOOKUP)
          "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",

@@ -75,11 +75,13 @@ def run : Parser String := do
 
 @[export te_core_call]
 def call (request : String) : String :=
-  let tokens := (request.splitOn " ").filter (!·.isEmpty)
+  let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
   let reply := match request.splitOn "\n" with
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
     | "cert-whatif" :: certificate => Cert.answer ("\n".intercalate certificate) (whatIf := true)
-    | _ => if tokens.head?.any (·.startsWith "reads.") then ReadsApi.run.run' tokens else run.run' tokens
+    | _ =>
+      let reads := tokens.head?.any fun t : String => t.startsWith "reads."
+      if reads then ReadsApi.run.run' tokens else run.run' tokens
   match reply with
   | .ok answer => "ok " ++ answer
   | .error e => "error " ++ e
