@@ -1,9 +1,10 @@
 /- A step-gate witness of the Borel VarDim theorems with TP1's Gaussian input vectors (gaps G5a, G9; target (a)).
 
    Three input coordinates: class true holds coordinate 0 (mean 1, loading 1), class false holds coordinates 1 and 2
-   (mean 2 each) with the singular block [[1, 1], [1, 1]], so u₁ = u₂ = 2 + ξ₁ + ξ₂ and both off-diagonal entries
-   enter. One fresh matrix maps the class-true input row through the step 1{u₀ > 1} to the class-false G-var
-   g = ξ₃/√2. The tested class-false average of u₁ + u₂ + 1{g > 1} has centre E ψ(Z^false) = 5 − Φ(√2) from `limitRow`.
+   (mean 2 each) with the singular block [[1, 1], [1, 1]]. One fresh matrix maps the class-true input row through the
+   step 1{u₀ > 1} to the class-false G-var g = ξ₃/√2. On the class-false limit row (`limitRow_false`) u₀ = 0 (class
+   masking) and u₁ = u₂ = 2 + ξ₁ + ξ₂ (the singular block), so the test u₀ + 1{u₁ ≥ u₂} + 1{g > 1}, discontinuous on
+   {u₁ = u₂}, has centre E ψ(Z^false) = 0 + 1 + (1 − Φ(√2)) = 2 − Φ(√2): the tie set carries all the limit mass.
    The final statement is `vardim_borel_gaussian_witness_identity_holds` (Proofs/Vardim.lean). -/
 import TensorEngine.Proofs.VardimRate.BorelWitness
 import TensorEngine.Proofs.VardimRate.GaussianRow
@@ -40,9 +41,9 @@ abbrev gaussStepSpec : Spec Bool where
 def gaussStepGate (k : ℕ) (u : Fin (gaussStepInputs.d + k) → ℝ) : ℝ :=
   if 1 < u 0 then 1 else 0
 
-/-- The test u₁ + u₂ + 1{g > 1}. -/
+/-- The test u₀ + 1{u₁ ≥ u₂} + 1{g > 1}. -/
 def gaussStepTest (u : Fin (gaussStepInputs.d + 1) → ℝ) : ℝ :=
-  u 1 + u 2 + if 1 < u 3 then 1 else 0
+  u 0 + (if u 2 ≤ u 1 then 1 else 0) + if 1 < u 3 then 1 else 0
 
 abbrev gaussEnc := gaussStepInputs.encoded gaussStepSpec gaussStepGate
 
@@ -190,23 +191,13 @@ lemma limitRow_false (ξ : Fin 4 → ℝ) :
 lemma integral_test :
     ∫ ξ, gaussStepTest (gaussStepInputs.limitRow gaussStepSpec gaussStepGate 1 false ξ)
       ∂stdPi (gaussStepInputs.d + 1) =
-      5 - Ops.normCdf (Real.sqrt 2) := by
+      2 - Ops.normCdf (Real.sqrt 2) := by
   have e (ξ : Fin (gaussStepInputs.d + 1) → ℝ) :
       gaussStepTest (gaussStepInputs.limitRow gaussStepSpec gaussStepGate 1 false ξ) =
-        (2 + 2 * ξ 1) + (2 + 2 * ξ 2) + if Real.sqrt 2 < ξ 3 then 1 else 0 := by
+        1 + if Real.sqrt 2 < ξ 3 then 1 else 0 := by
     rw [limitRow_false ξ]
-    change (2 + ξ 1 + ξ 2) + (2 + ξ 1 + ξ 2) + (if 1 < (Real.sqrt 2)⁻¹ * ξ 3 then 1 else 0) = _
-    simp only [lt_inv_mul_iff₀ (Real.sqrt_pos.2 zero_lt_two), mul_one]
-    ring
-  have hl : Integrable (fun x : ℝ => 2 + 2 * x) (gaussianReal 0 1) :=
-    (integrable_const _).add (IsGaussian.integrable_id.const_mul 2)
-  have hm : ∫ x : ℝ, 2 + 2 * x ∂gaussianReal 0 1 = 2 := by
-    rw [integral_add (f := fun _ : ℝ => (2 : ℝ)) (g := fun x : ℝ => 2 * x) (integrable_const (2 : ℝ))
-      (IsGaussian.integrable_id.const_mul 2), integral_const, integral_const_mul, integral_id_gaussianReal]
-    simp
-  have hA (i : Fin (gaussStepInputs.d + 1)) :
-      Integrable (fun ξ : Fin (gaussStepInputs.d + 1) → ℝ => 2 + 2 * ξ i) (stdPi (gaussStepInputs.d + 1)) :=
-    integrable_stdPi_coord (F := fun x => 2 + 2 * x) i (by fun_prop) hl
+    change 0 + (if 2 + ξ 1 + ξ 2 ≤ 2 + ξ 1 + ξ 2 then 1 else 0) + (if 1 < (Real.sqrt 2)⁻¹ * ξ 3 then 1 else 0) = _
+    simp only [le_refl, ↓reduceIte, lt_inv_mul_iff₀ (Real.sqrt_pos.2 zero_lt_two), mul_one, zero_add]
   have hB : Integrable (fun ξ : Fin (gaussStepInputs.d + 1) → ℝ => if Real.sqrt 2 < ξ 3 then (1 : ℝ) else 0)
       (stdPi (gaussStepInputs.d + 1)) :=
     integrable_stdPi_coord (F := fun x => if Real.sqrt 2 < x then (1 : ℝ) else 0) 3 (measurable_step _)
@@ -214,13 +205,10 @@ lemma integral_test :
         (ae_of_all _ fun x => by
           simp only [Real.norm_eq_abs]
           split_ifs <;> norm_num))
-  have hAA : Integrable (fun ξ : Fin (gaussStepInputs.d + 1) → ℝ => 2 + 2 * ξ 1 + (2 + 2 * ξ 2))
-      (stdPi (gaussStepInputs.d + 1)) := (hA 1).add (hA 2)
-  rw [integral_congr_ae (Filter.Eventually.of_forall e), integral_add hAA hB, integral_add (hA 1) (hA 2),
-    integral_stdPi_coord (F := fun x => 2 + 2 * x) 1 (by fun_prop),
-    integral_stdPi_coord (F := fun x => 2 + 2 * x) 2 (by fun_prop),
+  rw [integral_congr_ae (Filter.Eventually.of_forall e), integral_add (integrable_const 1) hB, integral_const,
     integral_stdPi_coord (F := fun x => if Real.sqrt 2 < x then (1 : ℝ) else 0) 3 (measurable_step _),
-    integral_step_gaussian, hm]
+    integral_step_gaussian]
+  simp only [probReal_univ, one_smul]
   ring
 
 lemma classLoading_block :
@@ -241,25 +229,31 @@ lemma gaussStepGate_measurable (k : ℕ) : Measurable (gaussStepGate k) :=
 lemma gaussStepGate_polyBounded (k : ℕ) : PolyBounded (gaussStepGate k) :=
   polyBounded_step 1 _
 
-lemma gaussStepTest_measurable : Measurable gaussStepTest := by
-  unfold gaussStepTest
-  refine Measurable.add (Measurable.add ?_ ?_) ?_
-  · exact measurable_pi_apply _
-  · exact measurable_pi_apply _
-  · exact (measurable_step 1).comp (measurable_pi_apply _)
+lemma measurable_tie : Measurable fun u : Fin (gaussStepInputs.d + 1) → ℝ => if u 2 ≤ u 1 then (1 : ℝ) else 0 :=
+  Measurable.ite (measurableSet_le (measurable_pi_apply _) (measurable_pi_apply _)) measurable_const measurable_const
 
-lemma gaussStepTest_polyBounded : PolyBounded gaussStepTest :=
-  ((polyBounded_coord _).add (polyBounded_coord _)).add (polyBounded_step 1 _)
+lemma gaussStepTest_measurable : Measurable gaussStepTest :=
+  ((measurable_pi_apply _).add measurable_tie).add ((measurable_step 1).comp (measurable_pi_apply _))
+
+lemma gaussStepTest_polyBounded : PolyBounded gaussStepTest := by
+  have ht : PolyBounded fun u : Fin (gaussStepInputs.d + 1) → ℝ => if u 2 ≤ u 1 then (1 : ℝ) else 0 :=
+    ⟨1, 0, fun u => by
+      dsimp only
+      split_ifs <;> simp⟩
+  exact ((polyBounded_coord _).add ht).add (polyBounded_step 1 _)
 
 lemma not_continuous_gaussStepGate : ¬ Continuous (gaussStepGate 0) := fun h =>
   not_continuous_step 1 (h.comp (continuous_pi fun _ => continuous_id))
 
+/-- Along u = (0, 0, t, 0) the test is 1{t ≤ 0}: the tie indicator jumps. -/
 lemma not_continuous_gaussStepTest : ¬ Continuous gaussStepTest := fun h => by
-  have hc : Continuous fun t : ℝ => gaussStepTest (fun _ => t) := h.comp (continuous_pi fun _ => continuous_id)
-  refine not_continuous_step 1 ?_
-  convert hc.sub (continuous_id.const_mul 2) using 1
+  have hl : Continuous fun t : ℝ => fun i : Fin (gaussStepInputs.d + 1) => if i = 2 then t else 0 :=
+    continuous_pi fun _ => continuous_if_const _ (fun _ => continuous_id) fun _ => continuous_const
+  refine not_continuous_step 0 ?_
+  convert (continuous_const : Continuous fun _ : ℝ => (1 : ℝ)).sub (h.comp hl) using 1
   funext t
-  simp only [gaussStepTest, id, Pi.sub_apply]
-  ring
+  by_cases ht : 0 < t
+  · simp [gaussStepTest, ht, not_le.2 ht, not_lt.2 zero_le_one]
+  · simp [gaussStepTest, ht, le_of_not_gt ht, not_lt.2 zero_le_one]
 
 end TensorEngine.VardimRate
