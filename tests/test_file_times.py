@@ -10,10 +10,12 @@ from tests.schedule import (FILE_MEMORY, FILE_TIMES, MARGIN_GIB, REFERENCE_GIB, 
                             projected_run, read, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
-# a synthetic suite on two workers and a 20 GiB budget: (seconds, increase in GiB) per unit; the two 12 GiB units never
-# fit together, whatever the workers' live RSS
-SYNTHETIC = {"test_big_a.py": (4.0, 12.0), "test_big_b.py": (3.0, 12.0), "test_small_a.py": (1.5, 1.0),
-             "test_small_b.py": (1.0, 1.0)}
+# a synthetic suite on two workers and a 20 GiB budget: (seconds, tests, increase in GiB) per unit. The two 12 GiB units
+# never fit together, whatever the workers' live RSS; a one-test unit is offered its successor at once. Both change the
+# decisions (replayed with every unit as two tests, or without a budget, the workers' sequences differ); events are
+# >= 0.6 s apart.
+SYNTHETIC = {"test_a.py": (1.5, 1, 12.0), "test_b.py": (5.4, 3, 1.0), "test_c.py": (3.6, 3, 12.0),
+             "test_d.py": (6.0, 2, 1.0)}
 SYNTHETIC_CONFTEST = """
 import os
 from pathlib import Path
@@ -33,15 +35,15 @@ SYNTHETIC_TEST = """
 import os
 import time
 
+import pytest
 
-def test_body():
-    with open(os.environ["SCHEDULE_LOG"], "a") as log:
-        log.write(os.environ["PYTEST_XDIST_WORKER"] + " " + os.path.basename(__file__) + "\\n")
+
+@pytest.mark.parametrize("index", range({tests}))
+def test_part(index):
+    if index == 0:
+        with open(os.environ["SCHEDULE_LOG"], "a") as log:
+            log.write(os.environ["PYTEST_XDIST_WORKER"] + " " + os.path.basename(__file__) + "\\n")
     time.sleep({seconds})
-
-
-def test_last():
-    pass
 """
 
 
@@ -70,16 +72,17 @@ def by_worker(decisions):
 
 
 def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
-    times = {"calibration": {}, "factor": 1.0, "seconds": {unit: seconds for unit, (seconds, _) in SYNTHETIC.items()}}
-    memory = {"fresh": 0.6, "units": {unit: [increase, 0.0] for unit, (_, increase) in SYNTHETIC.items()}}
+    times = {"calibration": {}, "factor": 1.0,
+             "seconds": {unit: [seconds, tests] for unit, (seconds, tests, _) in SYNTHETIC.items()}}
+    memory = {"fresh": 0.6, "units": {unit: [increase, 0.0] for unit, (_, _, increase) in SYNTHETIC.items()}}
     for name, table in (("times.json", times), ("memory.json", memory)):
         (tmp_path / name).write_text(json.dumps(table))
     suite = tmp_path / "suite"
     suite.mkdir()
     (suite / "pytest.ini").write_text("[pytest]\n")
     (suite / "conftest.py").write_text(SYNTHETIC_CONFTEST)
-    for unit, (seconds, _) in SYNTHETIC.items():
-        (suite / unit).write_text(SYNTHETIC_TEST.replace("{seconds}", str(seconds)))
+    for unit, (seconds, tests, _) in SYNTHETIC.items():
+        (suite / unit).write_text(SYNTHETIC_TEST.replace("{tests}", str(tests)).replace("{seconds}", str(seconds / tests)))
     log = tmp_path / "decisions.log"
     env = os.environ | {"PYTHONPATH": str(ROOT), "SCHEDULE_TIMES": str(tmp_path / "times.json"),
                         "SCHEDULE_MEMORY": str(tmp_path / "memory.json"), "SCHEDULE_LOG": str(log)}

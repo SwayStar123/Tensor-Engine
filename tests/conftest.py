@@ -114,10 +114,8 @@ def pytest_configure(config):
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
-    """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
-    later collections walking them: ~9 % of a derivation-heavy file's time). On Linux a unit's first item reports the
-    worker's RSS (`schedule.START_RSS`, the live memory `Budgeted` gates on); under `--record-times` it also resets
-    the peak RSS."""
+    """On Linux a unit's first item reports the worker's RSS (`schedule.START_RSS`, the live memory `Budgeted` gates
+    on); under `--record-times` it also resets the peak RSS."""
     config = item.config
     unit = unit_of(item.nodeid)
     if sys.platform == "linux" and config.stash.get(UNIT, None) != unit:
@@ -125,22 +123,25 @@ def pytest_runtest_protocol(item, nextitem):
         if config.getoption("record_times"):
             config.stash[PEAK_RESET] = reset_peak()
         item.user_properties.append((schedule.START_RSS, proc_gib("/proc/self/status", "VmRSS:")))
-    result = yield
-    if nextitem is None or nextitem.module is not item.module:
-        module_boundary(config)
-    return result
+    return (yield)
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_teardown(item, nextitem):
-    """A unit's last item reports the worker's RSS (`schedule.END_RSS`) and, after a reset, its peak."""
-    result = yield
-    if sys.platform == "linux" and (nextitem is None or unit_of(nextitem.nodeid) != unit_of(item.nodeid)):
-        item.user_properties.append((schedule.END_RSS, proc_gib("/proc/self/status", "VmRSS:")))
-        if PEAK_RESET in item.config.stash:
-            reset = item.config.stash[PEAK_RESET]
-            item.user_properties.append((schedule.PEAK_RSS, proc_gib("/proc/self/status", "VmHWM:") if reset else None))
-    return result
+    """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
+    later collections walking them: ~9 % of a derivation-heavy file's time). Then a unit's last item reports the
+    worker's RSS (`schedule.END_RSS`) and, after a reset, its peak."""
+    try:
+        return (yield)
+    finally:
+        if nextitem is None or nextitem.module is not item.module:
+            module_boundary(item.config)
+        if sys.platform == "linux" and (nextitem is None or unit_of(nextitem.nodeid) != unit_of(item.nodeid)):
+            item.user_properties.append((schedule.END_RSS, proc_gib("/proc/self/status", "VmRSS:")))
+            if PEAK_RESET in item.config.stash:
+                reset = item.config.stash[PEAK_RESET]
+                item.user_properties.append((schedule.PEAK_RSS,
+                                             proc_gib("/proc/self/status", "VmHWM:") if reset else None))
 
 
 def reset_peak():

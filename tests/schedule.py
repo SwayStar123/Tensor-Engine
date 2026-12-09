@@ -1,10 +1,10 @@
 """The suite's scheduling units, their recorded tables, the memory-budgeted `--dist loadfile` scheduler and its replay.
 
-`file_times.json`: ``seconds`` per unit on the recording box and ``factor``, reference-box seconds per recording-box
-second, derived in the recording run from the ``calibration`` units (reference seconds from a whole-suite record on the
-reference box; units that derive nothing, so no cache this suite shares changes their work).
-`file_memory.json`: per unit ``[increase, retained]`` in GiB (its peak RSS over its start, and its RSS at its end over
-its start) and ``fresh``, a worker's RSS at its first unit. Neither row depends on the box.
+`file_times.json`: per unit ``[seconds, items]`` on the recording box; ``factor``, reference-box seconds per recording-box
+second, derived in the recording run from the ``calibration`` units' reference seconds (units that derive nothing, so
+no cache the suite shares changes their work).
+`file_memory.json`: per unit ``[increase, retained]`` in GiB (peak RSS and end RSS over start RSS) and ``fresh``, a
+worker's RSS at its first unit.
 """
 import heapq
 import json
@@ -30,7 +30,7 @@ WORKERS = 14                # the suite command's `-n` on its reference box, an 
 REFERENCE_GIB = 32e9 / 2**30
 MARGIN_GIB = 1.5            # `--memory-budget`'s Linux default: MemTotal less this
 SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
-LAST = "\tlast"                     # the replay's second item of a unit
+ITEM = "\t"                         # the replay's item ids: unit, ITEM, index
 # (flag, option destination) of the selections that run part of a file; the cache options exist only with the
 # cacheprovider plugin
 PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("--deselect", "deselect"), ("--lf", "lf"),
@@ -79,7 +79,7 @@ def read(table):
 
 def weights(times, units):
     """Reference seconds per unit; a unit without a row weighs the median row (1 s if none)."""
-    seconds = times["seconds"]
+    seconds = {unit: row[0] for unit, row in times["seconds"].items()}
     default = statistics.median(seconds.values()) if seconds else 1.0
     return {unit: seconds.get(unit, default) * times["factor"] for unit in units}
 
@@ -127,16 +127,9 @@ class Budgeted(LoadFileScheduling):
             self._order()
 
     def _order(self):
-        """The queue longest first, and a heap of its increases (stale entries are popped when read)."""
+        """The queue longest first."""
         for scope in sorted(self.workqueue, key=lambda unit: (-self.weights[unit], unit)):
             self.workqueue.move_to_end(scope)
-        self.increases = [(self.row(unit)[0], unit) for unit in self.workqueue]
-        heapq.heapify(self.increases)
-
-    def _least_increase(self):
-        while self.increases and self.increases[0][1] not in self.workqueue:
-            heapq.heappop(self.increases)
-        return self.increases[0][0] if self.increases else math.inf
 
     def _split_scope(self, nodeid):
         return unit_of(nodeid)
@@ -154,16 +147,15 @@ class Budgeted(LoadFileScheduling):
         self._plan()
         others = [self._load(other) for other in self.assigned_work if other is not node]
         peak, base = self._held(node)
-        limit = math.inf if not others else (self.budget - math.fsum(others) - base
-                                             if math.fsum(others) + peak <= self.budget else -math.inf)
-        fits = self._least_increase() <= limit
-        scope = next((unit for unit in self.workqueue if self.row(unit)[0] <= limit), None) if fits else None
+        room = self.budget - math.fsum(others)
+        limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
+        scope = next((unit for unit in self.workqueue if self.row(unit)[0] <= limit), None)
         if scope is None:
             self.refused.add(node)
             waiting = [other for other in self.assigned_work if not other.shutting_down]
             draining = any(other.shutting_down and self._pending_of(work) for other, work in self.assigned_work.items())
             if not draining and self.refused.issuperset(waiting):
-                max(waiting, key=self._load).shutdown()
+                max(waiting, key=lambda other: self.live.get(other, self.memory["fresh"])).shutdown()
             return False
         self.refused.discard(node)
         self.workqueue.move_to_end(scope, last=False)
@@ -230,16 +222,16 @@ class _Worker:
 
 class _Replayed(Budgeted):
     def _split_scope(self, nodeid):
-        return nodeid.removesuffix(LAST)
+        return nodeid.split(ITEM, 1)[0]
 
 
 def projected_run(times, memory, workers, budget):
-    """`Budgeted` on ``workers`` simulated workers: each unit is an item of its recorded reference seconds and a last
-    item that runs once its worker's next unit or shutdown arrives (xdist's protocol); a worker's RSS starts at
-    ``fresh`` and gains each unit's retained memory. Returns the makespan and the decisions, ``(time, worker, unit)``
-    with ``unit`` None for a shutdown."""
+    """`Budgeted` on ``workers`` simulated workers: a unit's recorded items share its reference seconds, and a worker
+    runs an item once the next one or its shutdown arrives (xdist's protocol); a worker's RSS starts at ``fresh`` and
+    gains each unit's retained memory. Returns the makespan and the decisions ``(time, worker, unit)``, ``unit`` None
+    for a shutdown."""
     units = sorted(times["seconds"])
-    items = [item for unit in units for item in (unit, unit + LAST)]
+    items = [f"{unit}{ITEM}{index}" for unit in units for index in range(times["seconds"][unit][1])]
     clock, decisions = [0.0], []
     config = SimpleNamespace(getvalue={"tx": [f"{workers}*popen"]}.get, option=SimpleNamespace(loadscopereorder=False),
                              stash=pytest.Stash())
@@ -256,27 +248,19 @@ def projected_run(times, memory, workers, budget):
         scheduler.pytest_runtest_logreport(SimpleNamespace(node=node, user_properties=[(name, rss[node])]))
 
     def progress(node):
-        """Run what ``node`` can run now; whether anything happened."""
-        moved = False
-        while node not in busy and ran[node] < len(node.sent) and (ran[node] + 1 < len(node.sent) or
-                                                                     node.shutting_down):
-            index = node.sent[ran[node]]
-            unit = scheduler._split_scope(items[index])
-            if items[index] == unit:
+        """Start what ``node`` can run now; whether anything happened."""
+        if node not in busy and ran[node] < len(node.sent) and (ran[node] + 1 < len(node.sent) or node.shutting_down):
+            unit, index = items[node.sent[ran[node]]].split(ITEM)
+            if index == "0":
                 decisions.append((clock[0], node.index, unit))
                 report(node, START_RSS)
-                busy.add(node)
-                heapq.heappush(ends, (clock[0] + seconds[unit], node.index, index))
-            else:
-                rss[node] += row(unit)[1]
-                report(node, END_RSS)
-                ran[node] += 1
-                scheduler.mark_test_complete(node, index)
-            moved = True
+            busy.add(node)
+            heapq.heappush(ends, (clock[0] + seconds[unit] / times["seconds"][unit][1], node.index))
+            return True
         if node.shutting_down and node not in busy and ran[node] == len(node.sent) and node in scheduler.assigned_work:
             scheduler.remove_node(node)
-            moved = True
-        return moved
+            return True
+        return False
 
     def settle():
         while sum(progress(node) for node in nodes):
@@ -285,10 +269,15 @@ def projected_run(times, memory, workers, budget):
     scheduler.schedule()
     settle()
     while ends:
-        clock[0], index, item = heapq.heappop(ends)
+        clock[0], index = heapq.heappop(ends)
         node = nodes[index]
+        item = node.sent[ran[node]]
+        unit, position = items[item].split(ITEM)
         busy.discard(node)
         ran[node] += 1
+        if int(position) + 1 == times["seconds"][unit][1]:
+            rss[node] += row(unit)[1]
+            report(node, END_RSS)
         scheduler.mark_test_complete(node, item)
         settle()
     if scheduler.workqueue or scheduler.assigned_work:
@@ -350,8 +339,8 @@ class RecordTimes:
             writer.line(f"--record-times: not a run of whole files ({', '.join(partial)}), tables not written",
                         yellow=True)
             return
-        unsettled = (self.failed | {unit_of(nodeid) for nodeid in self.collected - self.reported}
-                     | self.seconds.keys() - self.ran)
+        unsettled = (self.failed | {unit_of(nodeid) for nodeid in (self.collected - self.reported)}
+                     | (self.seconds.keys() - self.ran))
         # a row per unit: a suite file's, or a part's of a split file (of a file this run collected, a collected one's)
         ran = {file_of(nodeid) for nodeid in self.collected}
         split = PER_TEST | BY_FIRST_PARAMETER
@@ -359,8 +348,8 @@ class RecordTimes:
 
         def kept(unit):
             # a split file that did not run keeps its parts' rows (and a `BY_FIRST_PARAMETER` file its own)
-            return unit in current or file_of(unit) in split - ran and (unit != file_of(unit)
-                                                                        or unit in BY_FIRST_PARAMETER)
+            return unit in current or (file_of(unit) in (split - ran)
+                                       and (unit != file_of(unit) or unit in BY_FIRST_PARAMETER))
 
         def merged(old, new):
             rows = old | {unit: row for unit, row in new.items() if unit not in unsettled}
@@ -368,10 +357,15 @@ class RecordTimes:
         notes = []
         if self.only != "memory":
             times = read(FILE_TIMES)
-            seconds = {unit: max(round(value, 1), 0.1) for unit, value in self.seconds.items()}
+            items = {}
+            for nodeid in self.collected:
+                items[unit_of(nodeid)] = items.get(unit_of(nodeid), 0) + 1
+            seconds = {unit: [max(round(value, 1), 0.1), items[unit]] for unit, value in self.seconds.items()
+                       if unit in items}
             calibration = times["calibration"]
-            if calibration.keys() <= seconds.keys() - unsettled:
-                times["factor"] = round(math.fsum(calibration.values()) / math.fsum(map(seconds.get, calibration)), 3)
+            if calibration.keys() <= (seconds.keys() - unsettled):
+                recorded = math.fsum(seconds[unit][0] for unit in calibration)
+                times["factor"] = round(math.fsum(calibration.values()) / recorded, 3)
             else:
                 notes.append(f"factor {times['factor']} kept (calibration units not all recorded)")
             write(FILE_TIMES, times | {"seconds": merged(times["seconds"], seconds)})
