@@ -312,11 +312,7 @@ private lemma exists_twoAtom_fields_frequently_upper {Ω : Type*} [MeasurableSpa
         linarith
       have hZint : Integrable (fun ω => X m ω - ℓ) P := (hX m).sub (integrable_const ℓ)
       have hdisj : Disjoint (A m) (B m \ A m) := Set.disjoint_left.2 fun _ hA hB => hB.2 hA
-      have hDsplit : D m = A m ∪ (B m \ A m) := by
-        ext ω
-        by_cases hω : ω ∈ A m
-        · simp [D, hω]
-        · simp [D, hω]
+      have hDsplit : D m = A m ∪ (B m \ A m) := Set.union_sdiff_self.symm
       have hInt_ge : ε / 2 * p m ≤ ∫ ω in D m, (X m ω - ℓ) ∂P := by
         rw [hDsplit, setIntegral_union hdisj ((hBm m).diff (hAm m)) hZint.integrableOn hZint.integrableOn]
         have h1 : p m * ε ≤ ∫ ω in A m, (X m ω - ℓ) ∂P := calc

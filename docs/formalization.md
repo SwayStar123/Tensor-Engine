@@ -1215,16 +1215,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     whole-lattice statement fails for some bounded Borel test with a Lipschitz gate (tp1 9a#13, sketched, unproved).
   - **G6.** `vardim_modes` and `vardim_moment_free_modes` give a.s. for PL programs on positive proportional
     schedules, including rank-free feedback. The `_reindex` forms cover mean and distribution modes.
-  - **Modes beyond proportional schedules** (P444 T1(c), T2; refereed P444). `vardim_ratio_modes`: every TP3 mode
-    but a.s. on ratio schedules n/w → ρ > 0 with w → ∞, from (G1) `vardim_feedback_balanced_rate` and (UM)
-    `uniform_moments_feedback`; `vardim_ratio_modes_as` adds conditional a.s. under every coupling and every B_m when
-    Σ w⁻ˢ < ∞ (`condMean_deviation_le_sqrt_tail`); `vardim_modes` and `vardim_modes_reindex` are its w = m and w = s(m)
-    cases. `vardim_box_modes`: the same modes uniformly over a balanced box centred at `classRowLimit` at each profile's
-    ratios, and conditional a.s. with one draw per profile. `vardim_shared_adversarial_fields`: on the log-width
-    schedule (Σ w⁻ˢ = ∞) the two-layer witness, a `FeedbackPLProgram`, fails `RowModel.Modes` (product coupling); it
-    converges a.s. under shared innovations, yet two-atom B_k keep its conditional means away from the limit
-    infinitely often (B's typewriter). `every_coupling_equivalence`: a.s. under
-    every coupling ⇔ under the product coupling ⇔ complete convergence, with moving centres.
+  - **Modes beyond proportional schedules** (refereed P444 T1(c), T2). Ratio and box modes come from (G1)
+    `vardim_feedback_balanced_rate` and (UM) `uniform_moments_feedback`, conditional a.s. from
+    `condMean_deviation_le_sqrt_tail`; `vardim_modes(_reindex)` are the w = m, s(m) cases. The counterexample refutes
+    `RowModel.Modes` by second Borel–Cantelli on the product coupling, and uses B's typewriter on shared innovations.
 - **G10 (NE⊗OR⊤ readouts and empirical laws).** `nexort_ae`, `nexort_feedback_rate_as` and `nongaussian_master`
   thread every earlier Avg through the scalar arguments of later vector kernels on the same draw.
   `nexort_master_theorem` states Thm 2.6.10 for Def 2.6.1's syntax (`Nexort`, run by `Nexort.exec` and compiled to

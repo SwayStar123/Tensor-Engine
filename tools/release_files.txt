@@ -478,6 +478,7 @@ formal/TensorEngine/Axioms/UpdateActions.lean
 formal/TensorEngine/Axioms/UpdateNorms.lean
 formal/TensorEngine/Axioms/Updates.lean
 formal/TensorEngine/Axioms/Vardim.lean
+formal/TensorEngine/Axioms/VardimModes.lean
 formal/TensorEngine/Axioms/VardimPL.lean
 formal/TensorEngine/Axioms/VardimPoincare.lean
 formal/TensorEngine/Axioms/VardimUniform.lean
@@ -597,6 +598,7 @@ formal/TensorEngine/Generated/UpdateActions.lean
 formal/TensorEngine/Generated/UpdateNorms.lean
 formal/TensorEngine/Generated/Updates.lean
 formal/TensorEngine/Generated/Vardim.lean
+formal/TensorEngine/Generated/VardimModes.lean
 formal/TensorEngine/Generated/VardimPL.lean
 formal/TensorEngine/Generated/VardimPoincare.lean
 formal/TensorEngine/Generated/VardimUniform.lean
@@ -2169,6 +2171,8 @@ formal/TensorEngine/Proofs/ProgramsAS/YangDefs.lean
 formal/TensorEngine/Proofs/ProgramsAS/YangWitness.lean
 formal/TensorEngine/Proofs/ProgramsMeasurable.lean
 formal/TensorEngine/Proofs/ProgramsModes.lean
+formal/TensorEngine/Proofs/ProgramsModes/AdversarialFields.lean
+formal/TensorEngine/Proofs/ProgramsModes/BoxModes.lean
 formal/TensorEngine/Proofs/ProgramsModes/Bridge.lean
 formal/TensorEngine/Proofs/ProgramsModes/ClassRows.lean
 formal/TensorEngine/Proofs/ProgramsModes/Dist.lean
@@ -2180,6 +2184,7 @@ formal/TensorEngine/Proofs/ProgramsModes/Measurable.lean
 formal/TensorEngine/Proofs/ProgramsModes/MeasurablePoly.lean
 formal/TensorEngine/Proofs/ProgramsModes/MeasurableWitness.lean
 formal/TensorEngine/Proofs/ProgramsModes/Models.lean
+formal/TensorEngine/Proofs/ProgramsModes/RatioModes.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowLimits.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowModel.lean
 formal/TensorEngine/Proofs/ProgramsModes/VarDim.lean
@@ -3092,6 +3097,7 @@ formal/TensorEngine/Proofs/VardimEpsFree/Normalization.lean
 formal/TensorEngine/Proofs/VardimEpsFree/Projection.lean
 formal/TensorEngine/Proofs/VardimEpsFree/RatioBox.lean
 formal/TensorEngine/Proofs/VardimEpsFree/Vectors.lean
+formal/TensorEngine/Proofs/VardimModes.lean
 formal/TensorEngine/Proofs/VardimPL.lean
 formal/TensorEngine/Proofs/VardimPL/Bridge.lean
 formal/TensorEngine/Proofs/VardimPL/Clip.lean
@@ -3522,6 +3528,7 @@ tensor_engine/claims/update_actions.py
 tensor_engine/claims/update_norms.py
 tensor_engine/claims/updates.py
 tensor_engine/claims/vardim.py
+tensor_engine/claims/vardim_modes.py
 tensor_engine/claims/vardim_pl.py
 tensor_engine/claims/vardim_poincare.py
 tensor_engine/claims/vardim_recursion.py
