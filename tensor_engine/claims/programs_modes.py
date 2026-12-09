@@ -4,8 +4,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "ProgramsModes"
-LEAN_IMPORTS = ("Mathlib.Probability.ProductMeasure", "TensorEngine.Proofs.ProgramsModes.Models",
-                "TensorEngine.Proofs.Programs.Measurable.Moments")
+LEAN_IMPORTS = ("TensorEngine.Proofs.ProgramsModes.Models", "TensorEngine.Proofs.Programs.Measurable.Moments")
 LEAN_OPENS = ("Filter", "MeasureTheory", "Topology")
 LEAN_UNIVERSES = ("u",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -243,19 +242,17 @@ CONDITIONAL_TAILS_BOUNDED = Claim(
     name="conditional_tails_bounded",
     used_by="No rule consumes this claim",
     statement=(
-        "P449d Cor 8.2: if |X_n| ≤ K μ_n-a.e. for every n, the summable L¹ tails of `conditional_tails`, complete "
-        "convergence (Σ_n μ_n(|X_n − c| ≥ ε) < ∞ for every ε > 0) and almost-sure convergence X_n(ω_n) → c under the "
-        "independent product coupling are equivalent. So for bounded tests (averages of a bounded Borel test, say), "
-        "conditional a.s. convergence under every coupling and σ-algebra sequence is exactly complete convergence."
+        "P449d Cor 8.2: if |X_n| ≤ K μ_n-a.e. for every n, the summable L¹ tails of `conditional_tails` are "
+        "equivalent to complete convergence (Σ_n μ_n(|X_n − c| ≥ ε) < ∞ for every ε > 0), and with `as_coupling` (2) "
+        "to a.s. convergence under the independent product coupling. So for bounded tests, conditional a.s. "
+        "convergence under every coupling and σ-algebra sequence is exactly complete convergence."
     ),
     terms=(),
     lean_identity="""
 ∀ {A : ℕ → Type u} [∀ n, MeasurableSpace (A n)] {μ : ∀ n, Measure (A n)} {X : ∀ n, A n → ℝ} {c : ℝ}
   [∀ n, IsProbabilityMeasure (μ n)], (∀ n, Measurable (X n)) → ∀ {K : ℝ}, (∀ n, ∀ᵐ a ∂μ n, |X n a| ≤ K) →
   ((∀ δ > 0, Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n)) ↔
-      Rate.CvI Rate.SummableRate μ X c) ∧
-    (Rate.CvI Rate.SummableRate μ X c ↔
-      ∀ᵐ ω ∂(Measure.infinitePi μ), Tendsto (fun n => X n (ω n)) atTop (𝓝 c))
+    Rate.CvI Rate.SummableRate μ X c)
 """,
 )
 

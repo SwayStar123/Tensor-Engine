@@ -20,11 +20,11 @@ variable {μ : ∀ n, Measure (A n)} {X : ∀ n, A n → ℝ} {c : ℝ}
 
 /-- P449d Thm 8.1 (3) ⇒ (4): a.s. convergence on one coupling times a uniform coordinate, for the ambient and every
 one-set σ-algebra, forces summable L¹ tails. -/
+-- `unitInterval` with Lebesgue `volume` is a probability space in `Type`, so Ω₀ keeps its universe.
 theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Measure Ω₀} [IsProbabilityMeasure P₀]
     {W : ∀ n, Ω₀ → A n} (hX : ∀ n, Measurable (X n)) (hi : ∀ n, Integrable (X n) (μ n))
     (hW : ∀ n, MeasurePreserving (W n) P₀ (μ n))
-    -- `unitInterval` with Lebesgue `volume` is a ready-made probability space in `Type`, so Ω₀ keeps its universe.
-    -- The ambient σ-algebra: there the conditional mean is the variable itself.
+    -- The ambient σ-algebra, where the conditional mean is the variable itself.
     (hfull : ∀ᵐ ω ∂(P₀.prod (volume : Measure unitInterval)), Tendsto (fun n => X n (W n ω.1)) atTop (𝓝 c))
     (hone : ∀ F : ℕ → Set (Ω₀ × unitInterval), (∀ n, MeasurableSet (F n)) →
       ∀ᵐ ω ∂(P₀.prod (volume : Measure unitInterval)),
@@ -48,13 +48,10 @@ theorem condMean_ae_iff_tails [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, 
       ∀ δ > 0, Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n)) := by
   sorry
 
-/-- P449d Cor 8.2: for uniformly bounded variables, summable L¹ tails, complete convergence and a.s. convergence
-under the independent product coupling coincide. -/
+/-- P449d Cor 8.2: for uniformly bounded variables, summable L¹ tails are complete convergence. -/
 theorem tails_iff_complete_of_bounded [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, Measurable (X n)) {K : ℝ}
     (hK : ∀ n, ∀ᵐ a ∂μ n, |X n a| ≤ K) :
-    ((∀ δ > 0, Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n)) ↔ CvI SummableRate μ X c) ∧
-      (CvI SummableRate μ X c ↔
-        ∀ᵐ ω ∂(Measure.infinitePi μ), Tendsto (fun n => X n (ω n)) atTop (𝓝 c)) := by
+    (∀ δ > 0, Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n)) ↔ CvI SummableRate μ X c := by
   sorry
 
 /-- P449d Cor 8.3: a uniform Lʳ bound (r > 1) and summable tail probabilities to the power 1 − 1/r give summable
