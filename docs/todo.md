@@ -597,11 +597,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   [init, upper] boxes under `NORMALISER_INPUT` (upper order alone under `NORMALISER_ATTAINED` where no finite state);
   history-max steps; the one-source depth read's zero. Open there: init-order attainment to certify Cor 3b (N1) (and
   per-parameter cancellation premises: findings 2026-12-09), (N2) pinned inputs, boxes for the earliest layer and
-  forward change rules, fuzz 34's first-block zero, the Lean port of the corner read. Next (P448 §8): (4) the k_S rule in place of "aligned from step 2" (SGD score / depth-logit /
-  router / gate changes and mean sums 3, scale-invariant 2, law symmetries ∞), then "attained by step K + ℓ" (Thm 4)
-  under (M), (I), (ST), H7 with no zero-weight cycle in D₀; (5) the jet certificate for (LA): per sum, the first
-  nonzero η-jet coefficient of the TP limit. Negative controls: fuzz 25 / 34, the log-onset deficits,
-  `tests/test_interval_upper.py`.
+  forward change rules, fuzz 34's first-block zero, the Lean port of the corner read. Next (P450 §2, §5, refining P448
+  §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
+  sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
+  scalar gates and logits under sign-type optimizers: 2 in law only, k = 3 can fail (Program G). (5) k_S = ∞ only with
+  a certificate (T2 C1–C5, C6, C8, Lemma F, the tight-coefficient rule, W-copies, the Euler p = 0 identity, Prop M4);
+  a zero jet or "no symmetry found" stays undetermined (the D2 Stein zero). Jets decide two-way only on 𝒟; a
+  sign-type level-1 zero is never a certificate (Adam adds t log(1/t)). Negative controls: fuzz 25 / 34, the
+  log-onset deficits, `tests/test_interval_upper.py`.
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."

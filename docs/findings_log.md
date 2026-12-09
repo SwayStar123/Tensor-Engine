@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-09 — P450 refines P448 §8: K_S is a set, k_S = ∞ needs a certificate
+
+P450 (refereed, `pro-answers:results/pro_answers/P450.md` §2, §5) refutes P448 §8.4 / §8.5 as worded. K_S is the set of steps
+at which (LA) holds, decided per step by a structural-zero pass on each sum's support per region; it is no threshold (CE-3a,
+Program G). Mean sums under sign / Lion / Adam have k_S ≥ 3; sign-type scalar gates and logits are 2 in law only. k_S = ∞
+needs a listed certificate, never a zero jet (one-way off 𝒟; Adam's t log(1/t)) or "no symmetry found" (the D2 Stein zero).
+
 ## 2026-12-09 — The two-bracket upper reading was unsound, now the interval recurrence
 
 P448 (`docs/research/p448_trained_alignment/README.md` §3), executed on the shipped path (`GraphModel`,

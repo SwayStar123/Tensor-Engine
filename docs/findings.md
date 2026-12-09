@@ -726,6 +726,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [P450 refines P448 §8: K_S is a set, k_S = ∞ needs a certificate](findings_log.md#2026-12-09--p450-refines-p448-8-k_s-is-a-set-k_s--needs-a-certificate)
 - [The two-bracket upper reading was unsound, now the interval recurrence](findings_log.md#2026-12-09--the-two-bracket-upper-reading-was-unsound-now-the-interval-recurrence)
 - [A sound per-derive manifest cache does not pay in this suite](findings_log.md#2026-12-09--a-sound-per-derive-manifest-cache-does-not-pay-in-this-suite)
 - [A routed use whose inputs lie in a fixed-rank span takes that rank as its P_eff, not M](findings_log.md#2026-12-08--a-routed-use-whose-inputs-lie-in-a-fixed-rank-span-takes-that-rank-as-its-p_eff-not-m)
