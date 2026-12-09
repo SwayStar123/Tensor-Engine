@@ -1,11 +1,11 @@
 """The persistent derivation cache: a derivation is reused only when nothing it depends on changed.
 
 The key is the inputs' fingerprint (`fingerprint.Fingerprint`: the function, its bound arguments and the engine
-``ContextVar`` values set around it). A key holds
-several entries, one per environment that derived it, each a manifest (`manifest`) of everything the derive read; a
-hit needs one entry whose manifest matches in full. A hit replays the derive's changes to its inputs and decodes the
-stored derivation (`encoding`) sharing the caller's objects: the derivation a fresh derive returns, up to which equal
-immutable parts are one object (`encoding.canonical`).
+``ContextVar`` values set around it). A key holds several entries, one per environment that derived it, each a manifest
+(`manifest`) of everything the derive read, the same whatever ran before in the process (memoised callees reached by
+name, earlier file and environment reads held in a ledger); a hit needs one entry whose manifest matches in full. A
+hit replays the derive's changes to its inputs and decodes the stored derivation (`encoding`) sharing the caller's
+objects: the derivation a fresh derive returns, up to which equal immutable parts are one object (`encoding.canonical`).
 Only a derive that returned is stored, and only after the hit path has been replayed on a decoded copy of the inputs.
 
 Off paths are stated (`warnings`, once per reason): the cache is off where `manifest.off_reason` says so or

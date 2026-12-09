@@ -7,12 +7,18 @@ wrong). Draws that are not pairs are resampled and counted: duplicates, unmutabl
 mutants the manifest records after all (stale), and mutants that move the key (a correct miss). With no failure over
 N pairs, a channel that wrongly hits on at least 3/N of such pairs is excluded at 95 % (rule of three).
 
+A second class tests that a manifest does not depend on the process's history. One process derives every case
+uncached, warming the engine's memos, then stores each case (a warm entry); the pairs are a warm entry and one mutant of
+a function its case's cold entry ran but the warm derive did not (a callee only a memo reached). The mutant must make
+the entry miss: a hit is a failure.
+
 Each check runs in a private mount namespace (`unshare --mount`, root) with its copy bound onto the repository's
 path, since a manifest records the engine's absolute path; a ``--store`` must come from derives run at that path. An
 entry whose unmutated copy is not a hit that re-derives equal (a control) is excluded and listed: no mutant could be
 judged against it.
 
-    python tools/derivation_cache_mutants.py [--pairs 200] [--jobs 4] [--seed 0] [--cases 6] [--store DIR] [--log FILE]
+    python tools/derivation_cache_mutants.py [--pairs 200] [--warm-pairs 200] [--jobs 4] [--seed 0] [--cases 6]
+        [--store DIR] [--log FILE]
 
 Exits 1 on a failure."""
 import argparse
@@ -185,8 +191,9 @@ def emit(path: str, **record) -> None:
 
 
 def child(args: dict) -> None:
-    """One fresh process: ``keys`` (every grid case's key), ``warm`` (bytecode), ``build`` (derive through the cache)
-    or ``check`` (a stored entry against the engine under ``root``)."""
+    """One fresh process: ``keys`` (every grid case's key), ``warm`` (bytecode), ``build`` (derive through the cache),
+    ``warm build`` (derive ``cases`` uncached, then each through the cache) or ``check`` (a stored entry against the
+    engine under ``root``)."""
     root, mode, out = args["root"], args["mode"], args["result"]
     sys.path.insert(0, root)
     assert sys.flags.hash_randomization == 0, "PYTHONHASHSEED is not 0"
@@ -201,6 +208,15 @@ def child(args: dict) -> None:
             return emit(out, keys={
                 f"{g}/{o}": Fingerprint().add(keyed(derive_for, make(), OPTIMIZERS[o])).digest().hex()
                 for g, make in GRAPHS.items() for o in OPTIMIZERS})
+        if mode == "warm build":
+            from tensor_engine.derivation_cache import run
+            cases = [(GRAPHS[c.split("/")[0]], OPTIMIZERS[c.split("/")[1]]) for c in args["cases"]]
+            store, os.environ["TE_DERIVATION_CACHE"] = os.environ["TE_DERIVATION_CACHE"], "off"
+            for make, optimizer in cases:
+                derive_for(make(), optimizer)
+            os.environ["TE_DERIVATION_CACHE"] = store
+            return [emit(out, phase="build", case=c, outcome=run(derive_for, make(), optimizer)[1][:200])
+                    for c, (make, optimizer) in zip(args["cases"], cases)]
         graph_name, optimizer_name = args["case"].split("/")
         graph, optimizer = GRAPHS[graph_name](), OPTIMIZERS[optimizer_name]
         inputs = keyed(derive_for, graph, optimizer)
@@ -236,9 +252,12 @@ def child(args: dict) -> None:
 # the gate
 # ---------------------------------------------------------------------------------------------------------------------
 
-VALID = {"equal", "differs", "raised", "timeout"}
-FAILED = VALID - {"equal"}
-RESAMPLED = ("duplicate", "unmutable", "unimportable", "recorded, misses", "key moved", "inconclusive")
+HITS = {"equal", "differs", "raised", "timeout"}
+# per class: the valid outcomes, the failed ones, the resampled ones
+CLASSES = {"cold": (HITS, HITS - {"equal"}, ("duplicate", "unmutable", "unimportable", "recorded, misses", "key moved",
+                                            "inconclusive")),
+           "warm": (HITS | {"recorded, misses"}, HITS, ("duplicate", "unmutable", "unimportable", "key moved",
+                                                       "inconclusive"))}
 
 
 class Entry(NamedTuple):
@@ -254,8 +273,12 @@ class Entry(NamedTuple):
 
 
 class Gate:
-    def __init__(self, a, store: str, entries: list[Entry], pool: list[Candidate]):
-        self.a, self.store, self.entries, self.pool = a, store, entries, pool
+    def __init__(self, a, kind: str, store: str, entries: list[Entry], pool: list[Candidate], pairs: int,
+                 cold: dict[str, dict] | None = None):
+        """``kind`` is the pair class (`CLASSES`); ``cold`` the warm class's cold manifest per case."""
+        self.a, self.kind, self.store, self.entries, self.pool, self.pairs = a, kind, store, entries, pool, pairs
+        self.valid_outcomes, self.failed_outcomes, self.resampled = CLASSES[kind]
+        self.cold = cold or {}
         self.sources = {c.path: (REPO / c.path).read_bytes() for c in pool}
         self.available: dict[str, list[Candidate]] = {}
         self.lock = threading.Lock()
@@ -276,24 +299,29 @@ class Gate:
                          for e, r in results if r["outcome"] != "equal"]
 
     def available_for(self, entry: Entry) -> list[Candidate]:
-        """The candidates the entry's manifest records nothing about."""
+        """Cold class: the candidates the entry's manifest records nothing about. Warm class: the functions its case's
+        cold entry ran and the warm derive did not."""
         if entry.id not in self.available:
             m, names = entry.manifest, set(entry.manifest["names"])
-            self.available[entry.id] = [c for c in self.pool if (
-                c.names.isdisjoint(names) and f"<engine>/{c.path}" not in m["files"] and (
-                    c.kind == "assignment" or c.key not in m["code"]))]
+            if self.kind == "warm":
+                spared = self.cold[entry.case]["code"].keys() - m["code"].keys()
+                self.available[entry.id] = [c for c in self.pool if c.kind == "function" and c.key in spared]
+            else:
+                self.available[entry.id] = [c for c in self.pool if (
+                    c.names.isdisjoint(names) and f"<engine>/{c.path}" not in m["files"] and (
+                        c.kind == "assignment" or c.key not in m["code"]))]
         return self.available[entry.id]
 
     def claim(self):
         """The next draw (index, entry, candidate, site, whether an earlier draw was the same pair); None when the
         pairs are done, "wait" while running draws may yet be resampled. A draw depends on the seed and its index."""
         with self.lock:
-            if self.valid >= self.a.pairs:
+            if self.valid >= self.pairs:
                 return None
-            if self.valid + self.inflight >= self.a.pairs:
+            if self.valid + self.inflight >= self.pairs:
                 return "wait"
-            rng = random.Random(f"{self.a.seed}:{self.draws}")
-            entry = rng.choice(self.entries)
+            rng = random.Random(f"{self.a.seed}:{self.kind}:{self.draws}")
+            entry = rng.choice([e for e in self.entries if self.available_for(e)])
             candidate = rng.choice(self.available_for(entry))
             site = rng.choice(candidate.sites)
             identity = (entry.id, candidate.path, site.target.lineno, site.target.col_offset, site.operator)
@@ -312,14 +340,14 @@ class Gate:
             with self.lock:
                 self.inflight -= 1
                 self.counts[record["outcome"]] += 1
-                self.valid += record["outcome"] in VALID
-                self.failures += [record] * (record["outcome"] in FAILED)
+                self.valid += record["outcome"] in self.valid_outcomes
+                self.failures += [record] * (record["outcome"] in self.failed_outcomes)
                 with open(self.a.log, "a") as f:
                     f.write(json.dumps(record) + "\n")
 
     def attempt(self, slot: Path, index: int, entry: Entry, candidate: Candidate, site: Site, duplicate: bool) -> dict:
         started = time.time()
-        record = {"draw": index, "case": entry.case, "entry": entry.index, "file": candidate.path,
+        record = {"class": self.kind, "draw": index, "case": entry.case, "entry": entry.index, "file": candidate.path,
                   "line": site.target.lineno, "operator": site.operator, "kind": candidate.kind,
                   "target": candidate.key}
         if duplicate:
@@ -363,10 +391,15 @@ class Gate:
         return {"outcome": "equal" if done["equal"] else "differs", "stale": None}
 
 
-def build_store(a, work: Path, store: str) -> None:
-    """Derive ``--cases`` grid cases through the cache, each in a fresh process (after one warming the bytecode)."""
+def chosen(a) -> list[str]:
+    """The ``--cases`` grid cases derived into the stores."""
     from tests.derivation_grid import GRAPHS, OPTIMIZERS
-    cases = random.Random(a.seed).sample([f"{g}/{o}" for g in GRAPHS for o in OPTIMIZERS], a.cases)
+    return random.Random(a.seed).sample([f"{g}/{o}" for g in GRAPHS for o in OPTIMIZERS], a.cases)
+
+
+def build_store(a, work: Path, store: str) -> None:
+    """Derive the chosen cases through the cache, each in a fresh process (after one warming the bytecode)."""
+    cases = chosen(a)
     warmed = run_child(REPO, store, {"mode": "warm", "case": "mlp2_relu/sgd", "result": str(work / "warm")}, 1800)
     print("warm-up", warmed[0], flush=True)
 
@@ -378,17 +411,24 @@ def build_store(a, work: Path, store: str) -> None:
         list(pool.map(build, enumerate(cases)))
 
 
-def load_entries(work: Path, store: str) -> list[Entry]:
+def build_warm_store(a, work: Path, store: str) -> None:
+    """Derive the chosen cases uncached in one process, then each through the cache in it."""
+    args = {"mode": "warm build", "cases": chosen(a), "result": str(work / "warm-build")}
+    records, stderr, _ = run_child(REPO, store, args, 3600 * 4, ("-B",))
+    print(f"warm build: {records or stderr[-300:]}", flush=True)
+
+
+def load_entries(work: Path, store: str, kind: str) -> list[Entry]:
     """Every stored entry of a grid case, its manifest written out for the children."""
     from tensor_engine.derivation_cache import Store, unpack
     keys = run_child(REPO, store, {"mode": "keys", "result": str(work / "keys")}, 600)[0][0]["keys"]
     entries = []
-    (work / "entries").mkdir(exist_ok=True)
+    (work / f"entries-{kind}").mkdir(exist_ok=True)
     for case, key in keys.items():
         for index, (_, data) in enumerate(Store(store).entries(key)):
             header = unpack(data)[0]
             entry = Entry(case, key, index, header["manifest"], "")
-            manifest_file = work / "entries" / f"{entry.id}.manifest"
+            manifest_file = work / f"entries-{kind}" / f"{entry.id}.manifest"
             manifest_file.write_text(json.dumps(header["manifest"]))
             entries.append(entry._replace(manifest_file=str(manifest_file)))
     return entries
@@ -398,14 +438,19 @@ def report(a, gate: Gate, seconds: float) -> None:
     counts, kinds = gate.counts, Counter(c.kind for c in gate.pool)
     sizes = [(sum(c.kind == "function" for c in gate.available_for(e)),
               sum(c.kind == "assignment" for c in gate.available_for(e))) for e in gate.entries]
-    print(f"\npairs {gate.valid}: equal {counts['equal']}, failures {len(gate.failures)}; {len(gate.entries)} entries, "
-          f"seed {a.seed}, {seconds:.0f} s")
+    passed = ("misses", "recorded, misses") if gate.kind == "warm" else ("equal", "equal")
+    print(f"\n{gate.kind} pairs {gate.valid}: {passed[0]} {counts[passed[1]]}, failures {len(gate.failures)}; "
+          f"{len(gate.entries)} entries, seed {a.seed}, {seconds:.0f} s")
     print(f"controls: {len(gate.entries)} entries kept, {len(gate.excluded)} excluded (their unmutated copy is not a "
           f"hit that re-derives equal): " + "; ".join(f"{i} {r}" for i, r in gate.excluded))
-    print("resampled draws: " + ", ".join(f"{k} {counts[k]}" for k in RESAMPLED))
-    print(f"engine candidates with a mutable site: {kinds['function']} functions, {kinds['assignment']} assignments; "
-          f"recorded by nothing, per entry: functions {min(s[0] for s in sizes)}..{max(s[0] for s in sizes)}, "
-          f"assignments {min(s[1] for s in sizes)}..{max(s[1] for s in sizes)}")
+    print("resampled draws: " + ", ".join(f"{k} {counts[k]}" for k in gate.resampled))
+    if gate.kind == "warm":
+        print(f"callees only a memo reached (cold entry ran, warm derive did not), per entry: functions "
+              f"{min(s[0] for s in sizes)}..{max(s[0] for s in sizes)}")
+    else:
+        print(f"engine candidates with a mutable site: {kinds['function']} functions, {kinds['assignment']} "
+              f"assignments; recorded by nothing, per entry: functions {min(s[0] for s in sizes)}.."
+              f"{max(s[0] for s in sizes)}, assignments {min(s[1] for s in sizes)}..{max(s[1] for s in sizes)}")
     for r in gate.failures:
         print(f"FAIL draw {r['draw']} {r['case']} {r['file']}:{r['line']} {r['operator']} {r['before']!r} -> "
               f"{r['after']!r}: {r['outcome']} {r.get('error', '')}")
@@ -416,6 +461,7 @@ def report(a, gate: Gate, seconds: float) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--pairs", type=int, default=200)
+    parser.add_argument("--warm-pairs", type=int, default=200, help="warm-class pairs (needs --cases)")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--cases", type=int, default=6, help="grid cases derived into the store first (0: as is)")
@@ -427,16 +473,24 @@ def main() -> int:
     work = Path(a.work or tempfile.mkdtemp(prefix="te-mutants-")).resolve()
     work.mkdir(parents=True, exist_ok=True)
     store = str(Path(a.store).resolve()) if a.store else str(work / "store")
+    warm_store = str(work / "warm-store")
     a.log = a.log or str(work / "pairs.jsonl")
     Path(a.log).write_text("")
-    started = time.time()
     sys.path.insert(0, str(REPO))
+    if a.warm_pairs and not a.cases:
+        sys.exit("--warm-pairs needs --cases: the warm and cold entries of the same cases")
     if a.cases:
         build_store(a, work, store)
-    entries = load_entries(work, store)
+    entries = load_entries(work, store, "cold")
     if not entries:
         sys.exit("no stored entries for the grid cases")
-    gate = Gate(a, store, entries, candidates())
+    pool = candidates()
+    gates = [Gate(a, "cold", store, entries, pool, a.pairs)]
+    if a.warm_pairs:
+        build_warm_store(a, work, warm_store)
+        cold = {e.case: e.manifest for e in sorted(entries, key=lambda e: -e.index)}
+        warm = [e for e in load_entries(work, warm_store, "warm") if e.case in cold]
+        gates.append(Gate(a, "warm", warm_store, warm, pool, a.warm_pairs, cold))
     slots = [work / f"slot{i}" for i in range(a.jobs)]
     try:
         for slot in slots:
@@ -444,17 +498,19 @@ def main() -> int:
                 shutil.copytree(REPO / folder, slot / folder)
             (slot / "tools").mkdir()
             shutil.copy2(__file__, slot / "tools")
-        with ThreadPoolExecutor(a.jobs) as pool:
-            gate.screen(pool, slots)
-            if not gate.entries:
-                sys.exit(f"no entry's unmutated copy is a hit that re-derives equal: {gate.excluded}")
-            list(pool.map(gate.worker, slots))
+        with ThreadPoolExecutor(a.jobs) as threads:
+            for gate in gates:
+                started = time.time()
+                gate.screen(threads, slots)
+                if not gate.entries:
+                    sys.exit(f"no {gate.kind} entry's unmutated copy is a hit that re-derives equal: {gate.excluded}")
+                list(threads.map(gate.worker, slots))
+                report(a, gate, time.time() - started)
     finally:
         for slot in slots:
             shutil.rmtree(slot, ignore_errors=True)
-    report(a, gate, time.time() - started)
-    print(f"log {a.log}, store {store}, work {work}")
-    return 1 if gate.failures else 0
+    print(f"log {a.log}, stores {store} {warm_store}, work {work}")
+    return 1 if any(gate.failures for gate in gates) else 0
 
 
 if __name__ == "__main__":

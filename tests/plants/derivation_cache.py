@@ -88,10 +88,9 @@ def _data_file(change: bool) -> str | None:
         os.remove(path)
 
 
-def _core_library(change: bool) -> str | None:
-    """The compiled Lean core, rebuilt."""
-    core = next(path for path in manifest._mapped() if os.path.basename(path).startswith("libtecore"))
-    return _relocated("libraries", core, change)
+def _rebuilt_library(change: bool) -> str | None:
+    """A mapped library rebuilt (the compiled core, HiGHS), on a stand-in every derive maps: numpy's core extension."""
+    return _relocated("libraries", os.path.realpath(numpy._core._multiarray_umath.__file__), change)
 
 
 def _environ(change: bool) -> str | None:
@@ -370,7 +369,7 @@ def _compiled_outside_a_class():
 
 PLANTS = {
     "tensor_engine.manifest:stale": tuple(map(_gate, (
-        _data_file, _core_library, _environ, _default, _seed, _seed_in_force, _blas_threads,
+        _data_file, _rebuilt_library, _environ, _default, _seed, _seed_in_force, _blas_threads,
         functools.partial(_native, "MKL_CBWR"),
         functools.partial(_native, "OPENBLAS_CORETYPE")))),
     "tensor_engine.manifest:off_reason": (_gate(_unreadable_maps), _gate(_unpinned_seed), _gate(_seed_set_late)),

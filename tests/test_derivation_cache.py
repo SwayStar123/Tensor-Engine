@@ -1,10 +1,13 @@
 """The derivation cache: `encoding.canonical` (the digest its gate compares a hit with a fresh derive by) and the
 shared store (`derivation_cache.share`, `tools.derivation_store`)."""
 import gc
+import inspect
 import io
 import shutil
 import sys
+import textwrap
 import threading
+from types import CodeType
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -13,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tensor_engine import derivation_cache, derive, derive_for, exponents, manifest, solve
 from tensor_engine.claims.core import claim_reads, claims_computed, claims_used, regimes_read
 from tensor_engine.encoding import canonical
-from tensor_engine.fingerprint import _MEMOS, MemoDict, memo
+from tensor_engine.fingerprint import _MEMOS, Fingerprint, MemoDict, memo
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.provenance import Parity
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
@@ -148,6 +151,25 @@ def test_derive_sizes_the_eps_for_its_optimizer_stored_and_on_a_hit(graph, cache
     found = [derivation_cache.run(derive, GRAPHS[graph](), optimizer=OPTIMIZERS["adam"]) for _ in range(2)]
     assert [how for _, how in found] == ["stored", "hit"]
     assert all(d.eps_sized == OPTIMIZERS["adam"] and _eps(d) == expected for d, _ in found)
+
+
+def test_an_entry_stored_by_a_warm_process_records_the_callees_its_memos_spared(cached, monkeypatch):
+    """Warm the memos, store, then edit a callee only a memo reached without moving a line: the entry must miss."""
+    monkeypatch.setenv("TE_DERIVATION_CACHE", "off")
+    for optimizer in ("sgd", "adam", "muon", "hyperp"):
+        derive_for(mlp(), OPTIMIZERS[optimizer])
+    monkeypatch.setenv("TE_DERIVATION_CACHE", str(cached))
+    assert derivation_cache.run(derive_for, mlp(), OPTIMIZERS["muon"])[1] == "stored"
+    key = Fingerprint().add(derivation_cache.keyed(derive_for, mlp(), OPTIMIZERS["muon"])).digest().hex()
+    ((_, data),) = derivation_cache.Store(str(cached)).entries(key)
+    recorded = derivation_cache.unpack(data)[0]["manifest"]
+    assert "tensor_engine.exponents:_normal_form" not in recorded["code"]       # the warm derive did not run it
+    function = inspect.unwrap(exponents._normal_form)      # under `_metered`'s lru cache
+    lines, first = inspect.getsourcelines(function)
+    source = "\n" * (first - 1) + textwrap.dedent("".join(lines)).replace("reduced = []", "reduced = None", 1)
+    edited = next(c for c in compile(source, function.__code__.co_filename, "exec").co_consts if type(c) is CodeType)
+    monkeypatch.setattr(function, "__code__", edited)
+    assert manifest.stale(recorded) == "name tensor_engine.exponents._normal_form: changed"
 
 
 def test_a_corrupt_entry_is_stated_removed_and_replaced(cached):

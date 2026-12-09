@@ -96,7 +96,9 @@ def reference(cls: type) -> str:
 
 
 class Fingerprint:
-    """A running fingerprint; ``strings`` collects every string met, ``classes`` the class of every instance met."""
+    """A running fingerprint; ``strings`` collects every string met and the names in every function's code (a manifest
+    follows what a function it reads calls, run or not), ``classes`` the class of every instance met, ``modules`` the
+    module of every function met."""
 
     def __init__(self):
         self._hash = hashlib.sha256()
@@ -105,6 +107,7 @@ class Fingerprint:
         self.held: list = []        # the objects met, in visit order (held, so no id is reused while this runs)
         self.strings: set[str] = set()
         self.classes: dict[type, None] = {}
+        self.modules: set[str] = set()
 
     def digest(self) -> bytes:
         self._hash.update(self._out)
@@ -163,10 +166,14 @@ class Fingerprint:
             self._put(b"module", value.__name__.encode())
         elif t is types.FunctionType:     # its attributes other than __wrapped__ are anyone's markers
             self._put(b"function", reference(value).encode() + code_digest(value.__code__))
+            self.strings |= code_names(value.__code__)
+            if isinstance(value.__module__, str):
+                self.modules.add(value.__module__)
             return [value.__defaults__, value.__kwdefaults__, tuple(map(cell_contents, value.__closure__ or ())),
                     getattr(value, "__wrapped__", None)]
         elif t is types.CodeType:
             self._put(b"code", code_digest(value))
+            self.strings |= code_names(value)
         elif t is types.GeneratorType and value.gi_frame is not None and not value.gi_running | value.gi_suspended:
             self._put(b"generator", code_digest(value.gi_code))     # not started: its code and arguments
             return [dict(value.gi_frame.f_locals)]

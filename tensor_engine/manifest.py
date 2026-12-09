@@ -4,19 +4,26 @@ check that all of it is unchanged (`stale`), so a stored derivation is reused on
 Channels (each a dict of item -> hex digest):
 * code: every code object run (`sys.monitoring`), by its outermost function's fingerprint (code with nested constants,
   defaults, closure); code compiled from strings by its class's definition; code no function holds by its file;
-* names: the names and string constants of the code run, the inputs' strings and those of every value they name, to
-  a fixed point; every module namespace (and every engine class's) entry under one of them, by deep content (by
+* names: the names and string constants of the code run and of every function met, the inputs' strings and those of
+  every value they name, to a fixed point; every module namespace (and every engine class's, and every other class's
+  met outside installed packages) entry under one of them, and every class's special methods, by deep content (by
   reference in installed packages, which their versions pin);
 * classes: the definition (`fingerprint.class_definition`) of every class with an instance in the inputs, the output
   or a value read;
 * files: every file opened for reading, listed, imported or holding code run (audit events `open`, `os.listdir`,
-  `os.scandir`, `import`, `ctypes.dlopen`), by content; imports that failed, as still failing;
+  `os.scandir`, `import`, `ctypes.dlopen`), and every file the engine read in this process before (`LEDGER`), by
+  content; imports that failed, as still failing;
 * libraries: every file mapped into the process (`/proc/self/maps`: the compiled core, HiGHS, the BLAS), by content;
-* environ: each `os.environ` key read (through a recording mapping; not by a module's import, whose reads are its
-  own wherever the import happens), and every variable a native library reads (`NATIVE`), by value digest only;
+* environ: each `os.environ` key read, and each the engine read in this process before (`LEDGER`; through a noting
+  mapping; not by a module's import, whose reads are its own wherever the import happens), and every variable a native
+  library reads (`NATIVE`), by value digest only;
 * platform: interpreter (version, implementation, bytecode magic, flags), `PYTHONHASHSEED` and a string's hash under
   the seed in force, module versions, HiGHS, BLAS and OpenMP thread counts, the CPU dispatch level numpy and torch
   report.
+
+What a memo spared the run (a functools cache, a cached property, a declared memo) is still covered, so no warm process
+stores a manifest a cold one would extend: its code by name from the code that read the memo (as a run with the memo
+empty would reach it), its file and environment reads by the ledger.
 
 A recorded item must match now; an item present now but absent then (a module or library loaded since) is not read:
 assumed, and tested only by the acceptance gate: the derive path does not branch on what the process has loaded or on
@@ -26,7 +33,6 @@ names built at run time; it changes no state outside the engine (numpy's RNG, ``
 package's state is its version's (read by reference: its context variables, such as numpy's error state, by type)."""
 from __future__ import annotations
 
-import collections.abc
 import contextlib
 import contextvars
 import ctypes
@@ -115,12 +121,28 @@ class Recorder:
 
 
 _ACTIVE: list[Recorder] = []
+# what engine code read outside a recording since the engine was imported, and what every recording read: a memo's
+# value (a functools cache, a cached property, a declared memo) may rest on it, so every manifest holds it
+LEDGER = memo(Recorder())
+MACHINERY = frozenset(f"{ENGINE}.{name}" for name in ("manifest", "fingerprint", "encoding", "derivation_cache"))
+
+
+def _reader(frame) -> Recorder | None:
+    """The recorder a read from ``frame`` goes to: the recording's; outside one, the ledger where the innermost engine
+    code reading is the engine's own (not this cache's) and no import is under way; else none."""
+    if _ACTIVE:
+        return _ACTIVE[0]
+    while frame is not None and frame.f_globals.get("__name__", "").split(".")[0] != ENGINE:
+        frame = frame.f_back
+    return LEDGER if frame is not None and frame.f_globals["__name__"] not in MACHINERY else None
 
 
 def _audit(event: str, args: tuple) -> None:
-    if _ACTIVE and event in ("open", "os.listdir", "os.scandir", "import", "ctypes.dlopen") and (
-            event == "import" or not _importing()):
-        recorder = _ACTIVE[0]
+    if event in ("open", "os.listdir", "os.scandir", "import", "ctypes.dlopen") and (
+            event == "import" and _ACTIVE or event != "import" and not _importing()):
+        recorder = _reader(sys._getframe(1))
+        if recorder is None:
+            return
         try:
             recorder._audit(event, args)
         except Exception as error:      # an audit hook's exception would fail the audited call
@@ -141,43 +163,41 @@ def _importing() -> bool:
     return False
 
 
-class _Environ(collections.abc.MutableMapping):
-    """`os.environ` while a derivation runs: every key read is recorded, by its value's digest."""
+class _Environ(os._Environ):
+    """`os.environ`, sharing its data, noting each key read (`_reader`) by its value's digest."""
 
-    def __init__(self, real, recorder: Recorder):
-        self._real, self._recorder = real, recorder
+    def __init__(self, real: os._Environ):
+        vars(self).update(vars(real))
 
-    def _note(self, key: str) -> None:
-        if key not in self._recorder.environ and not _importing():
-            value = self._real.get(key)
-            self._recorder.environ[key] = None if value is None else hashlib.sha256(value.encode()).hexdigest()
+    def _note(self, key) -> None:
+        recorder = _reader(sys._getframe(2))
+        if recorder is not None and key not in recorder.environ and not _importing():
+            try:
+                value = super().__getitem__(key)
+            except KeyError:
+                value = None
+            recorder.environ[key] = None if value is None else hashlib.sha256(value.encode()).hexdigest()
 
     def __getitem__(self, key):
         self._note(key)
-        return self._real[key]
-
-    def __contains__(self, key):
-        self._note(key)
-        return key in self._real
+        return super().__getitem__(key)
 
     def __iter__(self):
-        for key in self._real:
+        keys = list(super().__iter__())
+        for key in keys:
             self._note(key)
-        return iter(list(self._real))
-
-    def __len__(self):
-        return len(self._real)
+        return iter(keys)
 
     def __setitem__(self, key, value):
         self._note(key)
-        self._real[key] = value
+        super().__setitem__(key, value)
 
     def __delitem__(self, key):
         self._note(key)
-        del self._real[key]
+        super().__delitem__(key)
 
-    def copy(self) -> dict:
-        return dict(self)
+
+os.environ = _Environ(os.environ)
 
 
 def _tool() -> int:
@@ -208,8 +228,6 @@ def recording():
         return mon.DISABLE
     mon.register_callback(tool, mon.events.PY_START, run)
     mon.register_callback(tool, mon.events.PY_RESUME, run)
-    real = os.environ
-    os.environ = _Environ(real, recorder)
     _ACTIVE.append(recorder)
     mon.restart_events()
     mon.set_events(tool, events)
@@ -218,7 +236,9 @@ def recording():
     finally:
         mon.set_events(tool, 0)
         _ACTIVE.clear()
-        os.environ = real
+        LEDGER.read |= recorder.read
+        LEDGER.listed |= recorder.listed
+        LEDGER.environ = recorder.environ | LEDGER.environ
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -344,9 +364,9 @@ def _resolve_class(ref: str):
     return owner if isinstance(owner, type) else None
 
 
-def _function_digest(function) -> tuple[str, set[str], dict]:
+def _function_digest(function) -> tuple[str, Fingerprint]:
     f = Fingerprint().add(function)
-    return _hex(f.digest()), f.strings, f.classes
+    return _hex(f.digest()), f
 
 
 def _classes(modules) -> dict[str, type]:
@@ -367,6 +387,11 @@ def _classes(modules) -> dict[str, type]:
 
 def _engine_classes() -> dict[str, type]:
     return _classes(name for name in list(sys.modules) if name.split(".")[0] == ENGINE)
+
+
+def _sourced(classes) -> dict[str, type]:
+    """The classes defined outside installed packages, by reference."""
+    return {reference(c): c for c in classes if (m := sys.modules.get(c.__module__)) is not None and not _installed(m)}
 
 
 @functools.cache
@@ -400,15 +425,15 @@ def _shallow(value) -> str:
     return "instance " + reference(type(value))
 
 
-def _namespaces(classes: dict[str, type], ran: set[str]) -> dict[str, tuple[dict, bool]]:
+def _namespaces(classes: dict[str, type], held: set[str]) -> dict[str, tuple[dict, bool]]:
     """The namespaces a derivation may read, by name -> (namespace, deep): every engine module's and class's, every
-    installed module's (by reference), and those of the other modules in ``ran`` (code of which ran; no other code
-    reaches them)."""
+    installed module's (by reference), and those of the other modules in ``held`` (holding code run or a function
+    met; no other code reaches them)."""
     found = {}
     for name, module in list(sys.modules.items()):
-        if isinstance(module, types.ModuleType):
+        if isinstance(module, types.ModuleType) and module.__name__ == name:     # not an alias (scipy's extensions)
             installed = _installed(module)
-            if installed or name in ran or name.split(".")[0] == ENGINE:
+            if installed or name in held or name.split(".")[0] == ENGINE:
                 found[name] = (vars(module), not installed)
     for ref, cls in classes.items():
         found[ref] = (vars(cls), True)
@@ -416,22 +441,24 @@ def _namespaces(classes: dict[str, type], ran: set[str]) -> dict[str, tuple[dict
 
 
 def _keys(namespace: dict, names: set[str], ns: str) -> list[str]:
-    """Namespace ``ns``'s keys under ``names``, not a module's submodules (import-system state) or `RUNTIME`'s."""
+    """Namespace ``ns``'s keys under ``names``, and a class's special methods (the runtime calls them, by no name in the
+    code: ``a ** b``, ``x in c``); not a module's submodules (import-system state) or `RUNTIME`'s."""
     module = None if ":" in ns else ns
-    return [key for key in sorted(namespace.keys() & names) if key not in RUNTIME and not (
+    special = {key for key in namespace if key[:2] == key[-2:] == "__"} if module is None else set()
+    return [key for key in sorted(namespace.keys() & names | special) if key not in RUNTIME and not (
         isinstance(value := namespace[key], types.ModuleType) and module is not None
         and value.__name__ == f"{module}.{key}")]
 
 
-def _entries(namespace: dict, keys: list[str], deep: bool, ns: str) -> dict[str, tuple[str, set, dict]]:
-    """Namespace ``ns``'s entries ``keys`` -> (digest, strings, classes)."""
+def _entries(namespace: dict, keys: list[str], deep: bool, ns: str) -> dict[str, tuple[str, Fingerprint]]:
+    """Namespace ``ns``'s entries ``keys`` -> (digest, what its walk met; nothing for a shallow one)."""
     found = {}
     for key in keys:
         if deep:
             f = _deep(Fingerprint(), _read(namespace[key], ns), f"{ns}.{key}")
-            found[key] = (_hex(f.digest()), f.strings, f.classes)
+            found[key] = (_hex(f.digest()), f)
         else:
-            found[key] = (_shallow(namespace[key]), set(), {})
+            found[key] = (_shallow(namespace[key]), Fingerprint())
     return found
 
 
@@ -546,10 +573,10 @@ def _manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None]
     if recorder.written.keys() & recorder.read.keys():
         raise Unhashable(f"read a file it wrote: {sorted(recorder.written.keys() & recorder.read.keys())[0]}")
     # a module's bytecode cache is not read for content: the code it holds is the code channel's
-    files = {path: None for path in [*recorder.read, *recorder.listed]
+    files = {path: None for path in [*recorder.read, *recorder.listed, *LEDGER.read, *LEDGER.listed]
              if not (path.endswith(".pyc") and os.path.basename(os.path.dirname(path)) == "__pycache__")}
     modules, real = _module_of_file(), functools.cache(os.path.realpath)     # paths fixed while it is taken
-    code, names, classes = {}, set(inputs.strings), dict(inputs.classes) | dict(outputs)
+    code, names, classes, held = {}, set(inputs.strings), dict(inputs.classes) | dict(outputs), set(inputs.modules)
     # code compiled from a string run here (its compiler ran here too, so the string is a function of what is recorded)
     compiled = {n for c in recorder.codes if generated(c) and c.co_name == "<module>" for n in _nested(c)}
     classes.update(dict.fromkeys(_generated_owners([c for c in recorder.codes if generated(c) and c not in compiled])))
@@ -563,29 +590,37 @@ def _manifest(recorder: Recorder, inputs: Fingerprint, outputs: dict[type, None]
         if function is None:
             files[os.path.abspath(c.co_filename)] = None
         else:
-            code[f"{module}:{outer}"], strings, found = _function_digest(function)
-            names |= strings
-            classes.update(found)
+            code[f"{module}:{outer}"], f = _function_digest(function)
+            names |= f.strings
+            classes.update(f.classes)
+            held |= f.modules
     by_file = {real(path): name for name, module in list(sys.modules.items())
                if isinstance(path := getattr(module, "__file__", None), str)}
-    ran = {by_file.get(real(c.co_filename)) for c in recorder.codes}
-    namespaces, entries = _namespaces(_engine_classes(), ran), {}
-    pending = names
-    while pending:
-        new = set()
-        for ns, (namespace, deep) in namespaces.items():
-            for key, (value, strings, found) in _entries(namespace, _keys(namespace, pending, ns), deep, ns).items():
-                entries.setdefault(ns, {})[key] = value
-                new |= strings
-                classes.update(found)
-        pending = new - names
-        names |= pending
+    held |= {by_file.get(real(c.co_filename)) for c in recorder.codes}
+    engine_classes, namespaces, entries, pending = _engine_classes(), {}, {}, names
+    # to a fixed point: the names read; the namespaces of the modules of the code run and of every function met (which
+    # their code reads), and of every class met outside installed packages (whose methods its instances run)
+    while added := {ns: v for ns, v in _namespaces(engine_classes | _sourced(classes), held).items()
+                    if ns not in namespaces}:
+        namespaces |= added
+        while pending or added:
+            new = set()
+            for ns, (namespace, deep) in namespaces.items():
+                looked = names if ns in added else pending
+                keys = [k for k in _keys(namespace, looked, ns) if k not in entries.get(ns, ())]
+                for key, (value, f) in _entries(namespace, keys, deep, ns).items():
+                    entries.setdefault(ns, {})[key] = value
+                    new |= f.strings
+                    classes.update(f.classes)
+                    held |= f.modules
+            added, pending = {}, new - names
+            names |= pending
     loaded = set(sys.modules)
     mapped = _mapped()
     return {
         "platform": _platform() | {"native environ": _native_environ()},
         "versions": _versions(),
-        "environ": dict(recorder.environ),
+        "environ": LEDGER.environ | recorder.environ,
         "imports": sorted(m for m in recorder.imported if m in loaded),
         "failed imports": sorted(m for m in recorder.imported if m not in loaded),
         "code": code,
@@ -605,13 +640,14 @@ def _nested(code: types.CodeType) -> list[types.CodeType]:
 
 
 def _generated_owners(codes: list[types.CodeType]) -> list[type]:
-    """The classes holding ``codes`` (compiled from strings: dataclass, namedtuple methods), outside installed
-    packages (pinned by their versions); raises `Unhashable` for code no class holds."""
+    """The classes holding ``codes`` (compiled from strings: dataclass, namedtuple methods), a class's bases included
+    (a namedtuple it derives from), outside installed packages (pinned by their versions); raises `Unhashable` for code
+    no class holds."""
     found, left = {}, set(codes)
     for scope in (_engine_classes, lambda: _classes(list(sys.modules))):
         if not left:
             break
-        for cls in scope().values():
+        for cls in {base: None for cls in scope().values() for base in cls.__mro__}:
             for value in list(vars(cls).values()):
                 for function in functions_in(value):
                     if function.__code__ in left:
@@ -648,10 +684,14 @@ def _stale(m: dict) -> str | None:
             return f"environ {key}: changed"
     # the modules holding recorded content, loaded as the derive found them (one it imported lazily may not be yet)
     held = {key.split(":")[0] for key in [*m["code"], *m["classes"], *(k for k, v in m["namespaces"].items() if v)]}
+    failed = {}
     for name in [*m["imports"], *sorted(held - sys.modules.keys())]:
         try:
             importlib.import_module(name)
         except Exception as error:
+            failed[name] = error
+    for name, error in failed.items():
+        if name not in sys.modules:     # not loaded by a later import either (as an extension's shared module is)
             return f"import {name}: fails now ({error!r})"
     for name in m["failed imports"]:
         if name in sys.modules or _findable(name):
@@ -672,7 +712,8 @@ def _stale(m: dict) -> str | None:
         function = _resolve(*key.split(":", 1))
         if function is None or _function_digest(function)[0] != value:
             return f"code {key}: changed"
-    names, namespaces = set(m["names"]), _namespaces(_engine_classes(), set(m["scanned"]))
+    scanned = {ref: cls for ref in m["scanned"] if ":" in ref and (cls := _resolve_class(ref)) is not None}
+    names, namespaces = set(m["names"]), _namespaces(_engine_classes() | scanned, set(m["scanned"]))
     for ns in m["scanned"]:
         if ns not in namespaces:
             if ":" in ns and ns.split(":")[0] in sys.modules:
