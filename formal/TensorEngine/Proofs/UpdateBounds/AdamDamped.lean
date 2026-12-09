@@ -6,7 +6,7 @@ import TensorEngine.OpsReal.Updates
 namespace TensorEngine.UpdateBounds
 
 /-- (1 - b) b^(t-1-k) / (1 - b^t) ≥ 0 for b ≥ 0: numerator and denominator share their sign (both 0 at b = 1). -/
-theorem emaWeights_nonneg {b : ℝ} (hb : 0 ≤ b) {t : ℕ} (k : Fin t) : 0 ≤ Ops.emaWeights b t k := by
+theorem adamWeights_nonneg {b : ℝ} (hb : 0 ≤ b) {t : ℕ} (k : Fin t) : 0 ≤ Ops.emaWeights b t k := by
   unfold Ops.emaWeights Ops.emaWeight
   have hpow_k : 0 ≤ b ^ (t - ((k : ℕ) + 1)) := pow_nonneg hb _
   cases le_total b 1 with
@@ -35,7 +35,7 @@ theorem abs_adamUpdate_le_damped {b1 : ℝ} (b2 : ℝ) {eps : ℝ} (hb1 : 0 ≤ 
       ∑ k : Fin t, |Ops.emaWeights b1 t k * g (k + 1)| =
         ∑ k : Fin t, Ops.emaWeights b1 t k * |g (k + 1)| := by
     refine Finset.sum_congr rfl fun k _ => ?_
-    rw [abs_mul, abs_of_nonneg (emaWeights_nonneg hb1 k)]
+    rw [abs_mul, abs_of_nonneg (adamWeights_nonneg hb1 k)]
   have hnum :
       |∑ k : Fin t, Ops.emaWeights b1 t k * g (k + 1)| ≤
         ∑ k : Fin t, Ops.emaWeights b1 t k * |g (k + 1)| :=
@@ -69,7 +69,7 @@ theorem abs_adamUpdate_le_history {b1 : ℝ} (b2 : ℝ) {eps M : ℝ} (hb0 : 0 �
     refine Finset.sum_le_sum fun k _ => ?_
     have hk1 : 1 ≤ (k : ℕ) + 1 := Nat.le_add_left 1 (k : ℕ)
     have hkt : (k : ℕ) + 1 ≤ t := Nat.succ_le_of_lt k.isLt
-    exact mul_le_mul_of_nonneg_left (hM ((k : ℕ) + 1) hk1 hkt) (emaWeights_nonneg hb0 k)
+    exact mul_le_mul_of_nonneg_left (hM ((k : ℕ) + 1) hk1 hkt) (adamWeights_nonneg hb0 k)
   have hsum2 : ∑ k : Fin t, Ops.emaWeights b1 t k * M = M := by
     rw [← Finset.sum_mul, Ops.sum_emaWeights hb0 hb1 ht, one_mul]
   have hsum : ∑ k : Fin t, Ops.emaWeights b1 t k * |g (k + 1)| ≤ M :=

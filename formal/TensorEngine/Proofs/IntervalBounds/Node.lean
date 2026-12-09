@@ -83,7 +83,7 @@ theorem isBigO_box (J : Finset κ) (hJ : J.Nonempty) (C : ℝ) (c : κ → ℝ) 
             rw [max_eq_right ha_le, min_eq_left ha_le, Real.rpow_zero, one_mul, zero_mul, zero_add]
       · dsimp only [M, e]
         simp only [ha, max_self, min_self, zero_mul, add_zero, Real.rpow_zero, mul_one]
-        exact le_rfl
+        try exact le_rfl
       · have ha_le : 0 ≤ a j i := ha.le
         have hnu_nonneg : 0 ≤ (n : ℝ) ^ u i := Real.rpow_nonneg hn0.le (u i)
         have hle : r i n ≤ Ku i * (n : ℝ) ^ u i := hKu_n i ⟨j, hj, ha⟩
