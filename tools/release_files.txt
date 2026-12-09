@@ -402,6 +402,7 @@ formal/TensorEngine/Axioms/GrownMap.lean
 formal/TensorEngine/Axioms/HeadScores.lean
 formal/TensorEngine/Axioms/HyperDepth.lean
 formal/TensorEngine/Axioms/HyperFeedback.lean
+formal/TensorEngine/Axioms/IntervalBounds.lean
 formal/TensorEngine/Axioms/Limits.lean
 formal/TensorEngine/Axioms/Linear.lean
 formal/TensorEngine/Axioms/Lipschitz.lean
@@ -415,7 +416,9 @@ formal/TensorEngine/Axioms/NoRank.lean
 formal/TensorEngine/Axioms/NonSmooth.lean
 formal/TensorEngine/Axioms/Norm.lean
 formal/TensorEngine/Axioms/NormAdam.lean
+formal/TensorEngine/Axioms/NormChange.lean
 formal/TensorEngine/Axioms/NormLimit.lean
+formal/TensorEngine/Axioms/OrderAttainment.lean
 formal/TensorEngine/Axioms/Outer.lean
 formal/TensorEngine/Axioms/Pairing.lean
 formal/TensorEngine/Axioms/PositionPairing.lean
@@ -444,6 +447,7 @@ formal/TensorEngine/Axioms/SignFlip.lean
 formal/TensorEngine/Axioms/SignLaws.lean
 formal/TensorEngine/Axioms/SignStein.lean
 formal/TensorEngine/Axioms/SinkhornSensitivity.lean
+formal/TensorEngine/Axioms/SoftmaxZero.lean
 formal/TensorEngine/Axioms/Solver.lean
 formal/TensorEngine/Axioms/Soundness.lean
 formal/TensorEngine/Axioms/SpreadAttention.lean
@@ -471,6 +475,7 @@ formal/TensorEngine/Axioms/TransposeBounds.lean
 formal/TensorEngine/Axioms/UniformInTime.lean
 formal/TensorEngine/Axioms/Universality.lean
 formal/TensorEngine/Axioms/UpdateActions.lean
+formal/TensorEngine/Axioms/UpdateBounds.lean
 formal/TensorEngine/Axioms/UpdateNorms.lean
 formal/TensorEngine/Axioms/Updates.lean
 formal/TensorEngine/Axioms/Vardim.lean
@@ -527,6 +532,7 @@ formal/TensorEngine/Generated/GrownMap.lean
 formal/TensorEngine/Generated/HeadScores.lean
 formal/TensorEngine/Generated/HyperDepth.lean
 formal/TensorEngine/Generated/HyperFeedback.lean
+formal/TensorEngine/Generated/IntervalBounds.lean
 formal/TensorEngine/Generated/Limits.lean
 formal/TensorEngine/Generated/Linear.lean
 formal/TensorEngine/Generated/Lipschitz.lean
@@ -539,7 +545,9 @@ formal/TensorEngine/Generated/NoRank.lean
 formal/TensorEngine/Generated/NonSmooth.lean
 formal/TensorEngine/Generated/Norm.lean
 formal/TensorEngine/Generated/NormAdam.lean
+formal/TensorEngine/Generated/NormChange.lean
 formal/TensorEngine/Generated/NormLimit.lean
+formal/TensorEngine/Generated/OrderAttainment.lean
 formal/TensorEngine/Generated/Outer.lean
 formal/TensorEngine/Generated/Pairing.lean
 formal/TensorEngine/Generated/PositionPairing.lean
@@ -569,6 +577,7 @@ formal/TensorEngine/Generated/SignFlip.lean
 formal/TensorEngine/Generated/SignLaws.lean
 formal/TensorEngine/Generated/SignStein.lean
 formal/TensorEngine/Generated/SinkhornSensitivity.lean
+formal/TensorEngine/Generated/SoftmaxZero.lean
 formal/TensorEngine/Generated/Solver.lean
 formal/TensorEngine/Generated/Soundness.lean
 formal/TensorEngine/Generated/SpreadAttention.lean
@@ -596,6 +605,7 @@ formal/TensorEngine/Generated/TransposeBounds.lean
 formal/TensorEngine/Generated/UniformInTime.lean
 formal/TensorEngine/Generated/Universality.lean
 formal/TensorEngine/Generated/UpdateActions.lean
+formal/TensorEngine/Generated/UpdateBounds.lean
 formal/TensorEngine/Generated/UpdateNorms.lean
 formal/TensorEngine/Generated/Updates.lean
 formal/TensorEngine/Generated/Vardim.lean
@@ -1306,6 +1316,11 @@ formal/TensorEngine/Proofs/HyperFeedback/Rms.lean
 formal/TensorEngine/Proofs/HyperFeedback/Secant.lean
 formal/TensorEngine/Proofs/HyperFeedback/Sinkhorn.lean
 formal/TensorEngine/Proofs/HyperFeedback/Truncation.lean
+formal/TensorEngine/Proofs/IntervalBounds.lean
+formal/TensorEngine/Proofs/IntervalBounds/Box.lean
+formal/TensorEngine/Proofs/IntervalBounds/Dag.lean
+formal/TensorEngine/Proofs/IntervalBounds/Defs.lean
+formal/TensorEngine/Proofs/IntervalBounds/Node.lean
 formal/TensorEngine/Proofs/L2Basics.lean
 formal/TensorEngine/Proofs/LearningRateTransfer.lean
 formal/TensorEngine/Proofs/LearningRateTransfer/BackpropUI.lean
@@ -1586,6 +1601,9 @@ formal/TensorEngine/Proofs/NormAdam/RowPW.lean
 formal/TensorEngine/Proofs/NormAdam/Run.lean
 formal/TensorEngine/Proofs/NormAdam/Sigmoid.lean
 formal/TensorEngine/Proofs/NormAdam/Tanh.lean
+formal/TensorEngine/Proofs/NormChange.lean
+formal/TensorEngine/Proofs/NormChange/Normalize.lean
+formal/TensorEngine/Proofs/NormChange/RmsNorm.lean
 formal/TensorEngine/Proofs/NormLimit.lean
 formal/TensorEngine/Proofs/NormLimit/Congr.lean
 formal/TensorEngine/Proofs/NormLimit/Defs.lean
@@ -1611,6 +1629,10 @@ formal/TensorEngine/Proofs/NormLimit/Tau0B.lean
 formal/TensorEngine/Proofs/NormLimit/Tau0C.lean
 formal/TensorEngine/Proofs/NormLimit/Tau0D.lean
 formal/TensorEngine/Proofs/NormStreamJoint/Floor.lean
+formal/TensorEngine/Proofs/OrderAttainment.lean
+formal/TensorEngine/Proofs/OrderAttainment/CatchUp.lean
+formal/TensorEngine/Proofs/OrderAttainment/MaxPlus.lean
+formal/TensorEngine/Proofs/OrderAttainment/Stall.lean
 formal/TensorEngine/Proofs/Outer.lean
 formal/TensorEngine/Proofs/Pairing.lean
 formal/TensorEngine/Proofs/Pairing/Lemmas.lean
@@ -2473,6 +2495,8 @@ formal/TensorEngine/Proofs/SinkhornSensitivity/Taylor.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/Uniform.lean
 formal/TensorEngine/Proofs/SinkhornSensitivity/UniformMain.lean
 formal/TensorEngine/Proofs/SoftmaxMeasurable.lean
+formal/TensorEngine/Proofs/SoftmaxZero.lean
+formal/TensorEngine/Proofs/SoftmaxZero/DepthRead.lean
 formal/TensorEngine/Proofs/Solver.lean
 formal/TensorEngine/Proofs/Solver/AdapterPinnedAdam.lean
 formal/TensorEngine/Proofs/Solver/AdapterPinnedAdam/Search3.lean
@@ -3037,6 +3061,9 @@ formal/TensorEngine/Proofs/UpdateActions/SignCoherence.lean
 formal/TensorEngine/Proofs/UpdateActions/SignGaussian.lean
 formal/TensorEngine/Proofs/UpdateActions/Statements.lean
 formal/TensorEngine/Proofs/UpdateActions/Witness.lean
+formal/TensorEngine/Proofs/UpdateBounds.lean
+formal/TensorEngine/Proofs/UpdateBounds/AdamDamped.lean
+formal/TensorEngine/Proofs/UpdateBounds/NewtonSchulz.lean
 formal/TensorEngine/Proofs/UpdateNorms.lean
 formal/TensorEngine/Proofs/Updates.lean
 formal/TensorEngine/Proofs/UpdatesBasic.lean
@@ -3391,6 +3418,7 @@ tensor_engine/claims/grown_map.py
 tensor_engine/claims/head_scores.py
 tensor_engine/claims/hyper_depth.py
 tensor_engine/claims/hyper_feedback.py
+tensor_engine/claims/interval_bounds.py
 tensor_engine/claims/limits.py
 tensor_engine/claims/linear.py
 tensor_engine/claims/lipschitz.py
@@ -3403,8 +3431,10 @@ tensor_engine/claims/no_rank.py
 tensor_engine/claims/nonsmooth.py
 tensor_engine/claims/norm.py
 tensor_engine/claims/norm_adam.py
+tensor_engine/claims/norm_change.py
 tensor_engine/claims/norm_limit.py
 tensor_engine/claims/obligations.py
+tensor_engine/claims/order_attainment.py
 tensor_engine/claims/outer.py
 tensor_engine/claims/pairing.py
 tensor_engine/claims/position_pairing.py
@@ -3433,6 +3463,7 @@ tensor_engine/claims/sign_flip.py
 tensor_engine/claims/sign_laws.py
 tensor_engine/claims/sign_stein.py
 tensor_engine/claims/sinkhorn_sensitivity.py
+tensor_engine/claims/softmax_zero.py
 tensor_engine/claims/solver.py
 tensor_engine/claims/solver_certificates.py
 tensor_engine/claims/soundness.py
@@ -3461,6 +3492,7 @@ tensor_engine/claims/transpose_bounds.py
 tensor_engine/claims/uniform_in_time.py
 tensor_engine/claims/universality.py
 tensor_engine/claims/update_actions.py
+tensor_engine/claims/update_bounds.py
 tensor_engine/claims/update_norms.py
 tensor_engine/claims/updates.py
 tensor_engine/claims/vardim.py
