@@ -62,6 +62,7 @@ from packaging.requirements import Requirement
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
+from tensor_engine import core
 from tools import dep_map, test_select
 
 ROOT = Path(__file__).parent.parent
@@ -709,7 +710,15 @@ def merged_shards(times, peaks, shards):
             {file: peaks[file] for file in sorted(peaks) if file in suite})
 
 
+def check_core_built() -> None:
+    """The suite needs the verified core: without it every position read is TOP and derived exponents differ from
+    execution. Tests of the conservative path switch the core off in-process."""
+    if not core.available():
+        raise pytest.UsageError(f"the verified core is not built ({core.LIBRARY}): run python tools/build_core.py")
+
+
 def pytest_configure(config):
+    check_core_built()
     budget = config.getoption("memory_budget")
     if budget is not None and (not math.isfinite(budget) or budget <= 0):
         raise pytest.UsageError("--memory-budget needs a positive, finite number of GiB")
