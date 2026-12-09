@@ -85,20 +85,72 @@ def substArgs {k r : ℕ} (a : ℕ) (coef : Fin a → ℝ) :
     (LinearMap.prodMap (substRow a coef) (LinearMap.pi fun l =>
       substRow a coef ∘ₗ (LinearMap.proj l : (Fin r → Fin (k + k) → ℝ) →ₗ[ℝ] (Fin (k + k) → ℝ))))
 
+private lemma gvarComb_apply {a k : ℕ} (coef : Fin a → ℝ) (R : Fin (k + k) → ℝ) :
+    gvarComb coef R = ∑ b : Fin a, if h : (b : ℕ) < k then coef b * R (Fin.castAdd k ⟨b, h⟩) else 0 := by
+  unfold gvarComb
+  change LinearMap.evalAddMonoidHom R
+    (∑ b : Fin a, if h : (b : ℕ) < k then
+      coef b • (LinearMap.proj (Fin.castAdd k ⟨b, h⟩) : (Fin (k + k) → ℝ) →ₗ[ℝ] ℝ) else 0) = _
+  rw [map_sum]
+  refine Finset.sum_congr rfl fun b _ => ?_
+  by_cases h : (b : ℕ) < k
+  · simp only [dif_pos h, LinearMap.evalAddMonoidHom_apply, LinearMap.smul_apply, LinearMap.proj_apply, smul_eq_mul]
+  · simp only [dif_neg h, LinearMap.evalAddMonoidHom_apply, LinearMap.zero_apply]
+
+private lemma substRow_apply {k : ℕ} (a : ℕ) (coef : Fin a → ℝ) (R : Fin (k + k) → ℝ) (j : Fin (k + k)) :
+    substRow a coef R j = if (j : ℕ) = a ∧ a < k then gvarComb coef R else R j := by
+  unfold substRow
+  rw [LinearMap.pi_apply]
+  split_ifs
+  · rfl
+  · rfl
+
 /-- `gvarComb` is bounded by `Σ_b |coef_b|` in the sup norm. -/
 lemma abs_gvarComb_le {a k : ℕ} (coef : Fin a → ℝ) (R : Fin (k + k) → ℝ) :
     |gvarComb coef R| ≤ (∑ b, |coef b|) * ‖R‖ := by
-  sorry
+  rw [gvarComb_apply, Finset.sum_mul]
+  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun b _ => ?_)
+  by_cases h : (b : ℕ) < k
+  · rw [dif_pos h, abs_mul]
+    have hR : |R (Fin.castAdd k ⟨b, h⟩)| ≤ ‖R‖ := by
+      rw [← Real.norm_eq_abs]
+      exact norm_le_pi_norm R (Fin.castAdd k ⟨b, h⟩)
+    exact mul_le_mul_of_nonneg_left hR (abs_nonneg _)
+  · rw [dif_neg h, abs_zero]
+    exact mul_nonneg (abs_nonneg _) (norm_nonneg _)
 
 /-- `substRow` stretches the sup norm by at most `1 + Σ_b |coef_b|`. -/
 lemma norm_substRow_le {k : ℕ} (a : ℕ) (coef : Fin a → ℝ) (R : Fin (k + k) → ℝ) :
     ‖substRow a coef R‖ ≤ (1 + ∑ b, |coef b|) * ‖R‖ := by
-  sorry
+  have hS : 0 ≤ ∑ b : Fin a, |coef b| := Finset.sum_nonneg fun _ _ => abs_nonneg _
+  refine (pi_norm_le_iff_of_nonneg (mul_nonneg (by linarith) (norm_nonneg R))).2 fun j => ?_
+  rw [substRow_apply]
+  by_cases hj : (j : ℕ) = a ∧ a < k
+  · rw [if_pos hj, Real.norm_eq_abs]
+    calc |gvarComb coef R| ≤ (∑ b, |coef b|) * ‖R‖ := abs_gvarComb_le coef R
+      _ ≤ (1 + ∑ b, |coef b|) * ‖R‖ := mul_le_mul_of_nonneg_right (by linarith) (norm_nonneg R)
+  · rw [if_neg hj]
+    calc ‖R j‖ ≤ ‖R‖ := norm_le_pi_norm R j
+      _ = 1 * ‖R‖ := (one_mul _).symm
+      _ ≤ (1 + ∑ b, |coef b|) * ‖R‖ := mul_le_mul_of_nonneg_right (by linarith) (norm_nonneg R)
 
 /-- `substArgs` stretches the product norm by at most `1 + Σ_b |coef_b|`. -/
 lemma norm_substArgs_le {k r : ℕ} (a : ℕ) (coef : Fin a → ℝ) (z : (Fin d → ℝ) × Slots k r) :
     ‖substArgs a coef z‖ ≤ (1 + ∑ b, |coef b|) * ‖z‖ := by
-  sorry
+  have hS : 0 ≤ ∑ b : Fin a, |coef b| := Finset.sum_nonneg fun _ _ => abs_nonneg _
+  have hM : 0 ≤ 1 + ∑ b : Fin a, |coef b| := by linarith
+  refine norm_prod_le_iff.2 ⟨?_, norm_prod_le_iff.2
+    ⟨?_, (pi_norm_le_iff_of_nonneg (mul_nonneg hM (norm_nonneg z))).2 fun l => ?_⟩⟩
+  · change ‖z.1‖ ≤ (1 + ∑ b, |coef b|) * ‖z‖
+    calc ‖z.1‖ ≤ ‖z‖ := norm_fst_le z
+      _ = 1 * ‖z‖ := (one_mul _).symm
+      _ ≤ (1 + ∑ b, |coef b|) * ‖z‖ := mul_le_mul_of_nonneg_right (by linarith) (norm_nonneg z)
+  · change ‖substRow a coef z.2.1‖ ≤ (1 + ∑ b, |coef b|) * ‖z‖
+    exact (norm_substRow_le a coef z.2.1).trans
+      (mul_le_mul_of_nonneg_left ((norm_fst_le z.2).trans (norm_snd_le z)) hM)
+  · change ‖substRow a coef (z.2.2 l)‖ ≤ (1 + ∑ b, |coef b|) * ‖z‖
+    exact (norm_substRow_le a coef (z.2.2 l)).trans
+      (mul_le_mul_of_nonneg_left (((norm_le_pi_norm z.2.2 l).trans (norm_snd_le z.2)).trans (norm_snd_le z)) hM)
 
 /-- A kernel reading G-var `a` through `substRow` stays pseudo-Lipschitz. -/
 lemma substLine_regular {k : ℕ} (a : ℕ) (coef : Fin a → ℝ) (ℓ : Line M V d k) : ∃ (L : ℝ) (p : ℕ),
@@ -157,23 +209,205 @@ def reduceCoef {L : ℕ} (u : Fin L → ℝ) (a : Fin L) : Fin a → ℝ :=
 /-- A failure of non-degeneracy has a witness normalized at its largest index. -/
 lemma degenerateAt_of_not {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin d → ℝ}
     (h : ¬ NonDegenerateKets Q L c) : ∃ (u : Fin L → ℝ) (a : Fin L), DegenerateAt Q L c u a := by
-  sorry
+  classical
+  unfold NonDegenerateKets at h
+  push_neg at h
+  obtain ⟨w, t, u, hsupp, hket, hu⟩ := h
+  have hex : ∃ k : Fin L, u k ≠ 0 := by
+    by_contra hall
+    push_neg at hall
+    exact hu (funext hall)
+  let s : Finset (Fin L) := Finset.univ.filter fun k => u k ≠ 0
+  have hs : s.Nonempty := by
+    obtain ⟨k, hk⟩ := hex
+    exact ⟨k, Finset.mem_filter.2 ⟨Finset.mem_univ k, hk⟩⟩
+  obtain ⟨a, ha_mem, ha_eq⟩ := Finset.exists_mem_eq_sup' hs id
+  have ha : u a ≠ 0 := (Finset.mem_filter.1 ha_mem).2
+  refine ⟨fun k => (u a)⁻¹ * u k, a, ⟨?_, ?_, ?_, ?_⟩⟩
+  · exact inv_mul_cancel₀ ha
+  · intro k hk
+    have hnot : k ∉ s := fun hmem => by
+      have hle : k ≤ a := by
+        have hsup : k ≤ s.sup' ⟨k, hmem⟩ id := Finset.le_sup' id hmem
+        exact hsup.trans_eq ha_eq
+      exact hk.not_ge hle
+    have huk : u k = 0 := by
+      by_contra hne
+      exact hnot (Finset.mem_filter.2 ⟨Finset.mem_univ k, hne⟩)
+    rw [huk, mul_zero]
+  · refine ⟨w, t, fun k hk => hsupp k fun huk => hk ?_⟩
+    rw [huk, mul_zero]
+  · have heq (ξ : Fin L → ℝ) :
+        (∑ k : Fin L, ((u a)⁻¹ * u k) * Q.encoded.ketIn c ξ k) ^ 2 =
+          (u a)⁻¹ ^ 2 * (∑ k : Fin L, u k * Q.encoded.ketIn c ξ k) ^ 2 := by
+      have hmul : ∑ k : Fin L, ((u a)⁻¹ * u k) * Q.encoded.ketIn c ξ k =
+          (u a)⁻¹ * ∑ k : Fin L, u k * Q.encoded.ketIn c ξ k := by
+        rw [Finset.mul_sum]
+        refine Finset.sum_congr rfl fun k _ => ?_
+        ring
+      rw [hmul, mul_pow]
+    dsimp only
+    simp_rw [heq]
+    rw [integral_const_mul, hket, mul_zero]
+
+/-- Flattened encoded kernel of a single line. -/
+private def lineFlatKernel {k : ℕ} (ℓ : Line M V d k)
+    (x : Fin (Fintype.card (KernelIndex d k ℓ.order)) → ℝ) : ℝ :=
+  stepKernel ℓ.step (ℓ.kernel (unflatten (d := d) (k := k) (r := ℓ.order) x).1)
+    (unflatten (d := d) (k := k) (r := ℓ.order) x).2.1 (unflatten (d := d) (k := k) (r := ℓ.order) x).2.2
+
+/-- One coordinate of the flat linear map implementing `substArgs` on `KernelIndex d k r`. -/
+private def substFlatCoord (d k r : ℕ) {a : ℕ} (coef : Fin a → ℝ)
+    (idx : Fin (Fintype.card (KernelIndex d k r))) :
+    (Fin (Fintype.card (KernelIndex d k r)) → ℝ) →L[ℝ] ℝ :=
+  Sum.elim (fun _ : Fin d => ContinuousLinearMap.proj idx)
+    (fun p : Option (Fin r) × Fin (k + k) =>
+      if (p.2 : ℕ) = a ∧ a < k then
+        ∑ b : Fin a, if h : (b : ℕ) < k then
+          coef b • (ContinuousLinearMap.proj
+            (Fintype.equivFin (KernelIndex d k r) (.inr (p.1, Fin.castAdd k ⟨b, h⟩))) :
+            (Fin (Fintype.card (KernelIndex d k r)) → ℝ) →L[ℝ] ℝ)
+        else 0
+      else ContinuousLinearMap.proj idx)
+    ((Fintype.equivFin (KernelIndex d k r)).symm idx)
+
+/-- Flat continuous linear map on `Fin (card (KernelIndex d k r)) → ℝ` implementing `substArgs`. -/
+private def substFlatLinear (d k r : ℕ) {a : ℕ} (coef : Fin a → ℝ) :
+    (Fin (Fintype.card (KernelIndex d k r)) → ℝ) →L[ℝ] (Fin (Fintype.card (KernelIndex d k r)) → ℝ) :=
+  ContinuousLinearMap.pi (substFlatCoord d k r coef)
+
+private lemma substFlatLinear_apply_inl (d k r : ℕ) {a : ℕ} (coef : Fin a → ℝ)
+    (x : Fin (Fintype.card (KernelIndex d k r)) → ℝ) (i : Fin d) :
+    substFlatLinear d k r coef x (Fintype.equivFin (KernelIndex d k r) (.inl i)) =
+      x (Fintype.equivFin (KernelIndex d k r) (.inl i)) := by
+  simp only [substFlatLinear, ContinuousLinearMap.pi_apply, substFlatCoord, Equiv.symm_apply_apply, Sum.elim_inl]
+  rfl
+
+private lemma substFlatLinear_apply_inr (d k r : ℕ) {a : ℕ} (coef : Fin a → ℝ)
+    (x : Fin (Fintype.card (KernelIndex d k r)) → ℝ) (slot : Option (Fin r)) (j : Fin (k + k)) :
+    substFlatLinear d k r coef x (Fintype.equivFin (KernelIndex d k r) (.inr (slot, j))) =
+      substRow a coef (fun j' => x (Fintype.equivFin (KernelIndex d k r) (.inr (slot, j')))) j := by
+  simp only [substFlatLinear, ContinuousLinearMap.pi_apply, substFlatCoord, Equiv.symm_apply_apply, Sum.elim_inr,
+    substRow_apply]
+  by_cases hj : (j : ℕ) = a ∧ a < k
+  · simp only [if_pos hj]
+    rw [gvarComb_apply, _root_.sum_apply]
+    refine Finset.sum_congr rfl fun b _ => ?_
+    by_cases h : (b : ℕ) < k
+    · simp only [dif_pos h, _root_.smul_apply, smul_eq_mul]
+      rfl
+    · simp only [dif_neg h, _root_.zero_apply]
+  · simp only [if_neg hj]
+    rfl
+
+private lemma unflatten_substFlatLinear (d k r : ℕ) {a : ℕ} (coef : Fin a → ℝ)
+    (x : Fin (Fintype.card (KernelIndex d k r)) → ℝ) :
+    unflatten (d := d) (k := k) (r := r) (substFlatLinear d k r coef x) =
+      ((unflatten (d := d) (k := k) (r := r) x).1,
+        (substRow a coef (unflatten (d := d) (k := k) (r := r) x).2.1,
+          fun t => substRow a coef ((unflatten (d := d) (k := k) (r := r) x).2.2 t))) := by
+  refine Prod.ext (funext fun i => ?_) (Prod.ext (funext fun j => ?_) (funext fun t => funext fun j => ?_))
+  · exact substFlatLinear_apply_inl d k r coef x i
+  · exact substFlatLinear_apply_inr d k r coef x none j
+  · exact substFlatLinear_apply_inr d k r coef x (some t) j
+
+private lemma polySmooth_combLine {k a : ℕ} (coef : Fin a → ℝ) :
+    Univ.PolySmooth (lineFlatKernel (combLine (M := M) (V := V) (d := d) k coef)) := by
+  have heq : lineFlatKernel (combLine (M := M) (V := V) (d := d) k coef) =
+      fun x : Fin (Fintype.card (KernelIndex d k 0)) → ℝ =>
+        ∑ b : Fin a, if h : (b : ℕ) < k then
+          coef b * x (Fintype.equivFin (KernelIndex d k 0) (.inr (none, Fin.castAdd k ⟨b, h⟩)))
+        else 0 := by
+    funext x
+    simp only [lineFlatKernel, combLine, stepKernel, gvarComb_apply, unflatten]
+  rw [heq]
+  refine Univ.PolySmooth.sum Finset.univ fun b _ => ?_
+  by_cases h : (b : ℕ) < k
+  · simp only [dif_pos h]
+    exact (Univ.polySmooth_const (coef b)).mul
+      (Univ.polySmooth_coord (Fintype.equivFin (KernelIndex d k 0) (.inr (none, Fin.castAdd k ⟨b, h⟩))))
+  · simp only [dif_neg h]
+    exact Univ.polySmooth_const 0
+
+private lemma polySmooth_substLine {k a : ℕ} (coef : Fin a → ℝ) (ℓ : Line M V d k)
+    (hℓ : Univ.PolySmooth (lineFlatKernel ℓ)) :
+    Univ.PolySmooth (lineFlatKernel (substLine a coef ℓ)) := by
+  have heq : lineFlatKernel (substLine a coef ℓ) =
+      fun x => lineFlatKernel ℓ (substFlatLinear d k ℓ.order coef x) := by
+    funext x
+    have hu := unflatten_substFlatLinear d k ℓ.order coef x
+    dsimp only [lineFlatKernel, substLine]
+    rw [hu]
+    cases ℓ.step with
+    | register => rfl
+    | matMul _ _ _ => rfl
+    | input _ => rfl
+  rw [heq]
+  exact Blocks.polySmooth_comp_linear hℓ (substFlatLinear d k ℓ.order coef)
 
 /-- Reducing a MatMul line keeps the prefix polynomially smooth (`Blocks.polySmooth_comp_linear`). -/
 lemma reduceAt_smooth {Q : PrimitiveProgram M V d} {L a : ℕ} {coef : Fin a → ℝ}
     (hs : SmoothPrefix Q.encoded L) (haL : a < L) (hmat : stepIsMatMul (Q.step a) = true) :
     SmoothPrefix (reduceAt Q L a coef).encoded (L + 1) := by
-  sorry
+  intro k hk
+  change Univ.PolySmooth (lineFlatKernel
+    (if k = a then registerLine (Q.line k) else if k = L then combLine k coef else substLine a coef (Q.line k)))
+  by_cases hka : k = a
+  · rw [if_pos hka]
+    subst k
+    cases hstep : Q.step a with
+    | register =>
+      rw [hstep] at hmat
+      simp [stepIsMatMul] at hmat
+    | input _ =>
+      rw [hstep] at hmat
+      simp [stepIsMatMul] at hmat
+    | matMul w t s =>
+      have heq : lineFlatKernel (registerLine (Q.line a)) = lineFlatKernel (Q.line a) := by
+        funext x
+        simp only [lineFlatKernel, registerLine, PrimitiveProgram.line, hstep, stepKernel]
+      rw [heq]
+      exact hs a haL
+  · rw [if_neg hka]
+    by_cases hkL : k = L
+    · rw [if_pos hkL]
+      exact polySmooth_combLine coef
+    · rw [if_neg hkL]
+      exact polySmooth_substLine coef (Q.line k) (hs k (by omega))
 
 /-- The MatMul lines of the reduced prefix are MatMul lines of `(Q, L)`. -/
 lemma reduceAt_matMul {Q : PrimitiveProgram M V d} {L a : ℕ} {coef : Fin a → ℝ} {k : ℕ} (hk : k < L + 1)
     (hmat : stepIsMatMul ((reduceAt Q L a coef).step k) = true) : k < L ∧ stepIsMatMul (Q.step k) = true := by
-  sorry
+  change stepIsMatMul
+    (if k = a then registerLine (Q.line k) else if k = L then combLine k coef else substLine a coef (Q.line k)).step =
+    true at hmat
+  by_cases hka : k = a
+  · rw [if_pos hka] at hmat
+    simp [registerLine, stepIsMatMul] at hmat
+  · rw [if_neg hka] at hmat
+    by_cases hkL : k = L
+    · rw [if_pos hkL] at hmat
+      simp [combLine, stepIsMatMul] at hmat
+    · rw [if_neg hkL] at hmat
+      exact ⟨by omega, hmat⟩
 
 /-- Reducing a MatMul line strictly lowers the MatMul count. -/
 lemma matMulCount_reduceAt_lt {Q : PrimitiveProgram M V d} {L a : ℕ} {coef : Fin a → ℝ} (haL : a < L)
     (hmat : stepIsMatMul (Q.step a) = true) : matMulCount (reduceAt Q L a coef) (L + 1) < matMulCount Q L := by
-  sorry
+  unfold matMulCount
+  refine Finset.card_lt_card (Finset.ssubset_iff_exists_subset_erase.2
+    ⟨a, Finset.mem_filter.2 ⟨Finset.mem_range.2 haL, hmat⟩, fun k hk => ?_⟩)
+  obtain ⟨hk_range, hk_mat⟩ := Finset.mem_filter.1 hk
+  have hkL1 : k < L + 1 := Finset.mem_range.1 hk_range
+  obtain ⟨hkL, hQmat⟩ := reduceAt_matMul hkL1 hk_mat
+  refine Finset.mem_erase.2 ⟨?_, Finset.mem_filter.2 ⟨Finset.mem_range.2 hkL, hQmat⟩⟩
+  intro hka
+  subst k
+  change stepIsMatMul
+    (if a = a then registerLine (Q.line a) else if a = L then combLine a coef else substLine a coef (Q.line a)).step =
+    true at hk_mat
+  rw [if_pos rfl] at hk_mat
+  simp [registerLine, stepIsMatMul] at hk_mat
 
 /-- Splitting a `Fin L` sum vanishing above `a` into its `a` term and the terms strictly below `a`. -/
 private lemma sum_fin_eq_add_sum_lt {L : ℕ} {a : Fin L} (f : Fin L → ℝ)
@@ -778,26 +1012,6 @@ private lemma line_ext {k : ℕ} {ℓ₁ ℓ₂ : Line M V d k} (hs : ℓ₁.ste
   cases hk
   rfl
 
-private lemma gvarComb_apply {a k : ℕ} (coef : Fin a → ℝ) (R : Fin (k + k) → ℝ) :
-    gvarComb coef R = ∑ b : Fin a, if h : (b : ℕ) < k then coef b * R (Fin.castAdd k ⟨b, h⟩) else 0 := by
-  unfold gvarComb
-  change LinearMap.evalAddMonoidHom R
-    (∑ b : Fin a, if h : (b : ℕ) < k then
-      coef b • (LinearMap.proj (Fin.castAdd k ⟨b, h⟩) : (Fin (k + k) → ℝ) →ₗ[ℝ] ℝ) else 0) = _
-  rw [map_sum]
-  refine Finset.sum_congr rfl fun b _ => ?_
-  by_cases h : (b : ℕ) < k
-  · simp only [dif_pos h, LinearMap.evalAddMonoidHom_apply, LinearMap.smul_apply, LinearMap.proj_apply, smul_eq_mul]
-  · simp only [dif_neg h, LinearMap.evalAddMonoidHom_apply, LinearMap.zero_apply]
-
-private lemma substRow_apply {k : ℕ} (a : ℕ) (coef : Fin a → ℝ) (R : Fin (k + k) → ℝ) (j : Fin (k + k)) :
-    substRow a coef R j = if (j : ℕ) = a ∧ a < k then gvarComb coef R else R j := by
-  unfold substRow
-  rw [LinearMap.pi_apply]
-  split_ifs
-  · rfl
-  · rfl
-
 private lemma substRow_of_le {k a : ℕ} (hka : k ≤ a) (coef : Fin a → ℝ) (R : Fin (k + k) → ℝ) :
     substRow a coef R = R := by
   funext j
@@ -1265,15 +1479,32 @@ lemma traceDistance_reduceAt_le {Q : PrimitiveProgram M V d} {L : ℕ} {c : Fin 
                   = C₁ * A₀ * (U ^ (p_k + 1) * U ^ D₀) * Real.sqrt (Stab.ms (ketComb Q u (Q.rows L c x))) := by ring
                 _ = C₁ * A₀ * U ^ D * Real.sqrt (Stab.ms (ketComb Q u (Q.rows L c x))) := by rw [hUexp]
 
+private lemma measurable_matOpNorm (n : ℕ) (w : Fin M) :
+    Measurable fun x : PrimitiveDraw M V n => matOpNorm x w := by
+  unfold matOpNorm
+  exact Univ.continuous_opNorm.measurable.comp (measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j =>
+    ((measurable_pi_apply (w, i, j)).comp measurable_snd).div_const _)
+
+private lemma measurable_sumOpNorm (n : ℕ) :
+    Measurable fun x : PrimitiveDraw M V n => sumOpNorm x := by
+  unfold sumOpNorm
+  exact Finset.measurable_sum Finset.univ fun w _ => measurable_matOpNorm n w
+
 /-- The size parameter is measurable in the draw. -/
 lemma measurable_Lambda (Q : PrimitiveProgram M V d) (L : ℕ) (c : Fin d → ℝ) (n : ℕ) :
     Measurable fun x : PrimitiveDraw M V n => Lambda Q L c x := by
-  sorry
+  unfold Lambda
+  exact ((measurable_sumOpNorm n).const_add 1).add (measurable_rows Q L c n).norm
 
 /-- The combination's root mean square is measurable in the draw. -/
 lemma measurable_sqrt_ms_ketComb (Q : PrimitiveProgram M V d) (L : ℕ) (c : Fin d → ℝ) (u : Fin L → ℝ) (n : ℕ) :
     Measurable fun x : PrimitiveDraw M V n => Real.sqrt (Stab.ms (ketComb Q u (Q.rows L c x))) := by
-  sorry
+  refine Real.continuous_sqrt.measurable.comp ?_
+  unfold Stab.ms ketComb
+  refine (Finset.measurable_sum Finset.univ fun α _ => ?_).div_const _
+  refine (Finset.measurable_sum Finset.univ fun k _ => ?_).pow_const 2
+  exact measurable_const.mul
+    ((measurable_pi_apply (Fin.natAdd L k)).comp ((measurable_pi_apply α).comp (measurable_rows Q L c n)))
 
 /-- The distance to selected columns of another prefix is measurable in the draw. -/
 lemma measurable_traceDistance_cols (P Q : PrimitiveProgram M V d) (K L : ℕ) (c : Fin d → ℝ)
@@ -1283,11 +1514,59 @@ lemma measurable_traceDistance_cols (P Q : PrimitiveProgram M V d) (K L : ℕ) (
     (measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun j =>
       (measurable_pi_apply (ι j)).comp ((measurable_pi_apply α).comp (measurable_rows Q L c n))))
 
+private lemma otilde_sumOpNorm (E : EntryLaws M) :
+    OTilde (fun n => drawLaw E V n) 0 fun _ x => sumOpNorm x := by
+  have hfin (s : Finset (Fin M)) :
+      OTilde (fun n => drawLaw E V n) 0 fun _ x => ∑ w ∈ s, matOpNorm x w := by
+    induction s using Finset.induction_on with
+    | empty =>
+      have h0 : (fun (n : ℕ) (x : PrimitiveDraw M V n) => ∑ w ∈ (∅ : Finset (Fin M)), matOpNorm x w) =
+          fun _ _ => 0 := funext fun _ => funext fun _ => Finset.sum_empty
+      rw [h0]
+      exact OTilde.zero
+    | insert w s hw ih =>
+      have hins : (fun (n : ℕ) (x : PrimitiveDraw M V n) => ∑ u ∈ insert w s, matOpNorm x u) =
+          fun _ x => matOpNorm x w + ∑ u ∈ s, matOpNorm x u :=
+        funext fun _ => funext fun x => Finset.sum_insert hw
+      rw [hins]
+      exact (opNorm_otilde (V := V) E w).add ih
+  exact hfin Finset.univ
+
 /-- Powers of the size parameters of two smooth prefixes are `Õ(1)` (`smooth_maxRow`, `opNorm_otilde`). -/
 lemma lambda_pow_otilde {Q Q' : PrimitiveProgram M V d} {L L' : ℕ} (hs : SmoothPrefix Q.encoded L)
     (hs' : SmoothPrefix Q'.encoded L') (E : EntryLaws M) (c : Fin d → ℝ) (D : ℕ) :
     OTilde (fun n => drawLaw E V n) 0 fun _ x => (1 + ‖c‖ + Lambda Q L c x + Lambda Q' L' c x) ^ D := by
-  sorry
+  have hLambda : OTilde (fun n => drawLaw E V n) 0 fun _ x => Lambda Q L c x := by
+    unfold Lambda
+    exact ((OTilde.const (ν := fun n => drawLaw E V n) 1).add (otilde_sumOpNorm E)).add
+      (smooth_maxRow hs E c le_rfl)
+  have hLambda' : OTilde (fun n => drawLaw E V n) 0 fun _ x => Lambda Q' L' c x := by
+    unfold Lambda
+    exact ((OTilde.const (ν := fun n => drawLaw E V n) 1).add (otilde_sumOpNorm E)).add
+      (smooth_maxRow hs' E c le_rfl)
+  have hbase : OTilde (fun n => drawLaw E V n) 0 fun _ x => 1 + ‖c‖ + Lambda Q L c x + Lambda Q' L' c x :=
+    ((OTilde.const (ν := fun n => drawLaw E V n) (1 + ‖c‖)).add hLambda).add hLambda'
+  have hbm (n : ℕ) : AEStronglyMeasurable
+      (fun x : PrimitiveDraw M V n => 1 + ‖c‖ + Lambda Q L c x + Lambda Q' L' c x) (drawLaw E V n) :=
+    (((measurable_Lambda Q L c n).const_add (1 + ‖c‖)).add (measurable_Lambda Q' L' c n)).aestronglyMeasurable
+  cases D with
+  | zero =>
+    have h0 : (fun (n : ℕ) (x : PrimitiveDraw M V n) => (1 + ‖c‖ + Lambda Q L c x + Lambda Q' L' c x) ^ 0) =
+        fun _ _ => 1 :=
+      funext fun _ => funext fun _ => pow_zero _
+    rw [h0]
+    exact OTilde.const (ν := fun n => drawLaw E V n) 1
+  | succ D =>
+    have hpow : OTilde (fun n => drawLaw E V n) 0 fun _ x => |1 + ‖c‖ + Lambda Q L c x + Lambda Q' L' c x| ^ (D + 1) :=
+      (hbase.pow hbm (D + 1) D.succ_pos).mono_exp (by simp)
+    have heq : (fun (n : ℕ) (x : PrimitiveDraw M V n) => |1 + ‖c‖ + Lambda Q L c x + Lambda Q' L' c x| ^ (D + 1)) =
+        fun _ x => (1 + ‖c‖ + Lambda Q L c x + Lambda Q' L' c x) ^ (D + 1) := by
+      funext n x
+      have hnn : 0 ≤ 1 + ‖c‖ + Lambda Q L c x + Lambda Q' L' c x := by
+        linarith [norm_nonneg c, one_le_Lambda Q L c x, one_le_Lambda Q' L' c x]
+      rw [abs_of_nonneg hnn]
+    rw [heq] at hpow
+    exact hpow
 
 /-- The tensor distance vanishes on the diagonal. -/
 private lemma traceDistance_self_eq_zero {n k : ℕ} (A : Rows n k) : traceDistance A A = 0 := by

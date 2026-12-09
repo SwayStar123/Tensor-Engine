@@ -121,70 +121,18 @@ theorem theorem_T_cond {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : 
 private abbrev RawCouplingSpace (M' V n : ℕ) :=
   (Fin n → Fin V → ℝ) × (Idx M' n → ℝ) × (Idx M' n → ℝ)
 
-private lemma measurable_matOpNorm {V : ℕ} (n : ℕ) (w : Fin M) :
-    Measurable fun x : PrimitiveDraw M V n => matOpNorm x w := by
-  unfold matOpNorm
-  exact Univ.continuous_opNorm.measurable.comp (measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j =>
-    ((measurable_pi_apply (w, i, j)).comp measurable_snd).div_const _)
-
-private lemma measurable_sumOpNorm {V : ℕ} (n : ℕ) :
-    Measurable fun x : PrimitiveDraw M V n => sumOpNorm x := by
-  unfold sumOpNorm
-  exact Finset.measurable_sum Finset.univ fun w _ => measurable_matOpNorm n w
-
-private lemma measurable_lambda {V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) (n : ℕ) :
-    Measurable fun x : PrimitiveDraw M V n => Lambda P K c x := by
-  unfold Lambda
-  exact ((measurable_sumOpNorm n).const_add 1).add (measurable_rows P K c n).norm
-
-private lemma otilde_sumOpNorm {V : ℕ} (E : EntryLaws M) :
-    OTilde (fun n => drawLaw E V n) 0 fun _ x => sumOpNorm x := by
-  have hfin (s : Finset (Fin M)) :
-      OTilde (fun n => drawLaw E V n) 0 fun _ x => ∑ w ∈ s, matOpNorm x w := by
-    induction s using Finset.induction_on with
-    | empty =>
-      have h0 : (fun (n : ℕ) (x : PrimitiveDraw M V n) => ∑ w ∈ (∅ : Finset (Fin M)), matOpNorm x w) =
-          fun _ _ => 0 := funext fun _ => funext fun _ => Finset.sum_empty
-      rw [h0]
-      exact OTilde.zero
-    | insert w s hw ih =>
-      have hins : (fun (n : ℕ) (x : PrimitiveDraw M V n) => ∑ u ∈ insert w s, matOpNorm x u) =
-          fun _ x => matOpNorm x w + ∑ u ∈ s, matOpNorm x u :=
-        funext fun _ => funext fun x => Finset.sum_insert hw
-      rw [hins]
-      exact (opNorm_otilde (V := V) E w).add ih
-  exact hfin Finset.univ
-
 /-- Moments of `(1 + ‖c‖ + Λ(x))^D` are `Õ(1)` under any Setup 2.6.4 draw law. -/
 private lemma otilde_one_add_lambda_pow {V d K : ℕ} (P : PrimitiveProgram M V d)
     (hs : SmoothPrefix P.encoded K) (E : EntryLaws M) (c : Fin d → ℝ) (D : ℕ) :
     OTilde (fun n => drawLaw E V n) 0 fun _ x => (1 + ‖c‖ + Lambda P K c x) ^ D := by
-  have hLambda : OTilde (fun n => drawLaw E V n) 0 fun _ x => Lambda P K c x := by
-    unfold Lambda
-    exact ((OTilde.const (ν := fun n => drawLaw E V n) 1).add (otilde_sumOpNorm E)).add
-      (smooth_maxRow hs E c le_rfl)
-  have hbase : OTilde (fun n => drawLaw E V n) 0 fun _ x => 1 + ‖c‖ + Lambda P K c x :=
-    (OTilde.const (ν := fun n => drawLaw E V n) (1 + ‖c‖)).add hLambda
-  have hbm (n : ℕ) : AEStronglyMeasurable (fun x : PrimitiveDraw M V n => 1 + ‖c‖ + Lambda P K c x)
-      (drawLaw E V n) :=
-    ((measurable_lambda P K c n).const_add (1 + ‖c‖)).aestronglyMeasurable
-  cases D with
-  | zero =>
-    have h0 : (fun (n : ℕ) (x : PrimitiveDraw M V n) => (1 + ‖c‖ + Lambda P K c x) ^ 0) = fun _ _ => 1 :=
-      funext fun _ => funext fun _ => pow_zero _
-    rw [h0]
-    exact OTilde.const (ν := fun n => drawLaw E V n) 1
-  | succ D =>
-    have hpow : OTilde (fun n => drawLaw E V n) 0 fun _ x => |1 + ‖c‖ + Lambda P K c x| ^ (D + 1) :=
-      (hbase.pow hbm (D + 1) D.succ_pos).mono_exp (by simp)
-    have heq : (fun (n : ℕ) (x : PrimitiveDraw M V n) => |1 + ‖c‖ + Lambda P K c x| ^ (D + 1)) =
-        fun _ x => (1 + ‖c‖ + Lambda P K c x) ^ (D + 1) := by
-      funext n x
-      have hnn : 0 ≤ 1 + ‖c‖ + Lambda P K c x := by
-        linarith [norm_nonneg c, one_le_Lambda P K c x]
-      rw [abs_of_nonneg hnn]
-    rw [heq] at hpow
-    exact hpow
+  refine (lambda_pow_otilde hs hs E c D).mono
+    (fun n => (((measurable_Lambda P K c n).const_add (1 + ‖c‖)).pow_const D).aestronglyMeasurable) fun _ x => ?_
+  have h1 : 0 ≤ 1 + ‖c‖ + Lambda P K c x := by
+    linarith [norm_nonneg c, one_le_Lambda P K c x]
+  have h2 : 1 + ‖c‖ + Lambda P K c x ≤ 1 + ‖c‖ + Lambda P K c x + Lambda P K c x := by
+    linarith [one_le_Lambda P K c x]
+  rw [abs_of_nonneg (pow_nonneg h1 D)]
+  exact pow_le_pow_left₀ h1 h2 D
 
 /-- Pointwise four-term split of `traceDistance` via a bad set `S` and cell representatives. -/
 private lemma traceDistance_four_terms_le {n K : ℕ} {Ω : Type*} (S : Set Ω)
@@ -359,7 +307,7 @@ private lemma eLpNorm_perturb_x0_le {V d n : ℕ} (P : PrimitiveProgram M V d) (
           mul_le_mul_of_nonneg_left (h2.trans h3) (Real.sqrt_nonneg _)
       _ = (Real.sqrt K * A * ((n : ℝ) + 1) ^ D * η) * (1 + ‖c‖ + Lambda P K c (proj z)) ^ D := by ring
   have hLm : Measurable fun x : PrimitiveDraw M V n => (1 + ‖c‖ + Lambda P K c x) ^ D :=
-    ((measurable_lambda P K c n).const_add (1 + ‖c‖)).pow_const D
+    ((measurable_Lambda P K c n).const_add (1 + ‖c‖)).pow_const D
   calc eLpNorm (fun z => traceDistance (matMulOutputs P K c (proj z))
           (matMulOutputs P K c (r (proj z).1, (proj z).2))) (ENNReal.ofReal p) π
       ≤ eLpNorm ((Real.sqrt K * A * ((n : ℝ) + 1) ^ D * η) •
