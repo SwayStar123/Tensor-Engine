@@ -238,6 +238,8 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
     ("attention_value_backward_energy", "statement"): "negated: 'has no independence approximation'",
     ("homogeneous_energy_clt", "statement"): "negated: 'not an iid-row approximation'",
     ("block_ray_transfer", "statement"): "a rational approximation of the ratios, not a hypothesis",
+    ("nexort_vector_wasserstein_nongaussian", "statement"): "'not checked' is a preprint on both orientations, "
+                                                            "outside this staged claim",
     ("mlp_readout_test_bound", "used_by"): "its used_by names the approximation it validates",
     ("adam_net_small_lr_positivity", "statement"): "its eta = 0 hypotheses are `adam_net_step_alignment`'s conclusion",
     ("absint_reduce_witness", "statement"): "a witness: its iid Gaussian positions meet the stated assumption",
