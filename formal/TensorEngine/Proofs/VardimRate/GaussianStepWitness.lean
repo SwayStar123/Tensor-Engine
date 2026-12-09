@@ -5,8 +5,8 @@
    enter. One fresh matrix maps the class-true input row through the step 1{u₀ > 1} to the class-false G-var
    g = ξ₃/√2. The tested class-false average of u₁ + u₂ + 1{g > 1} has centre E ψ(Z^false) = 5 − Φ(√2) from `limitRow`.
    The final statement is `vardim_borel_gaussian_witness_identity_holds` (Proofs/Vardim.lean). -/
-import TensorEngine.Proofs.VardimRate.BorelInitial
 import TensorEngine.Proofs.VardimRate.BorelWitness
+import TensorEngine.Proofs.VardimRate.GaussianRow
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Matrix
