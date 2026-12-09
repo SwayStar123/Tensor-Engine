@@ -7,7 +7,7 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.attend import attend_moments
-from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, Decision
+from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, SPREAD_POOLING, Decision
 from tensor_engine.claims import CONVEX_COMBINATION_DIAMETER
 
 import math
@@ -27,7 +27,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
                                               Visibility, keymask, objective, visible)
-from tensor_engine.primitives.pool import SPREAD_POOLING, pool
+from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import noted_visibility
 from tensor_engine.primitives.stop_gradient import stop_gradient

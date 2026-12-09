@@ -3075,54 +3075,6 @@
  "tests/test_coverage_misses.py": {
   "slow": 92.6
  },
- "tests/test_cross_arch.py": {
-  "fast": {
-   "test_a_chain_without_candidates_leaves_its_factors_unmatched": 235.5,
-   "test_a_delta_rules_keys_queries_and_gates_gate_its_values": 0.1,
-   "test_a_gate_on_the_loss_path_is_a_gate_and_its_bias_a_share": 0.1,
-   "test_a_gated_branch_matches_its_groups_by_embedded_path_and_reports_the_gate": 26.7,
-   "test_a_lerp_on_a_later_block_multiplies_every_write_before_it": 0.1,
-   "test_a_low_rank_map_takes_its_side_from_its_own_stream_contact": 198.9,
-   "test_a_model_the_limit_does_not_run_reports_every_kappa_undetermined_and_everything_else": 8.0,
-   "test_a_multiplicative_gate_is_a_gate_not_a_share": 0.1,
-   "test_a_parameter_multiplying_a_stream_write_excludes_what_it_multiplies": 0.1,
-   "test_a_pools_logits_gate_its_values_which_write_the_mode_beside_its_bias[False]": 0.1,
-   "test_a_pools_logits_gate_its_values_which_write_the_mode_beside_its_bias[True]": 0.1,
-   "test_a_product_inserted_on_an_embedded_path_is_a_difference": 9.6,
-   "test_a_refused_first_step_only_marks_its_group_undetermined": 0.3,
-   "test_a_topk_keymask_reports_matching_and_exposure_with_kappa_refused": 33.9,
-   "test_a_zero_initialised_group_read_through_tanh_reports_every_group": 11.9,
-   "test_an_activation_before_the_loss_is_a_difference": 5.3,
-   "test_an_added_group_shares_the_output_mode_it_writes": 0.1,
-   "test_an_embedding_feeding_several_projections_is_no_factor": 34.9,
-   "test_an_equivalent_optimizer_descriptor_is_accepted[chain]": 5.7,
-   "test_an_equivalent_optimizer_descriptor_is_accepted[sphere]": 7.2,
-   "test_an_optimizer_mismatch_is_refused_on_either_model[source]": 8.1,
-   "test_an_optimizer_mismatch_is_refused_on_either_model[target]": 5.6,
-   "test_every_write_into_one_stream_is_one_mode": 0.1,
-   "test_factor_chains_are_maps_composed_through_transparent_ops": 0.1,
-   "test_identical_models_match_name_blind": 57.5,
-   "test_layers_alike_by_structure_do_not_pair_in_graph_order[extra]": 102.8,
-   "test_layers_alike_by_structure_do_not_pair_in_graph_order[identical]": 89.8,
-   "test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer[source]": 7.8,
-   "test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer[target]": 5.5,
-   "test_matching_without_first_steps_is_the_matching_with_them": 103.3,
-   "test_routed_experts_match_the_dense_mlp_up_to_their_exposure": 24.7,
-   "test_two_modes_share_only_where_a_group_is_added": 0.1,
-   "test_writes_align_by_structure_not_by_place[extra-write-in-front]": 99.1,
-   "test_writes_align_by_structure_not_by_place[reordered]": 47.8,
-   "test_writes_into_one_stream_are_told_apart_however_they_are_gated": 144.7,
-   "test_writes_left_two_a_side_are_ambiguous_not_aligned_by_a_lone_nesting": 47.3
-  }
- },
- "tests/test_cross_arch_attention.py": {
-  "fast": {
-   "test_a_factorised_query_matches_the_plain_one_with_a_flat_split[source]": 268.7,
-   "test_a_factorised_query_matches_the_plain_one_with_a_flat_split[target]": 271.7,
-   "test_a_latent_read_by_several_maps_is_no_factorisation": 60.8,
-   "test_an_activation_on_the_path_matches_by_embedded_path_not_by_graph_order": 53.3
-  }
- },
  "tests/test_cross_arch_toys.py": {
   "fast": 20.8,
   "slow": 8.0
@@ -8134,16 +8086,6 @@
  },
  "tests/test_intervals.py": {
   "fast": 0.1
- },
- "tests/test_kappa_breakit.py": {
-  "fast": 29.5
- },
- "tests/test_kappa_limit_readout.py": {
-  "fast": 72.1
- },
- "tests/test_kappa_radial.py": {
-  "fast": 0.6,
-  "slow": 65.0
  },
  "tests/test_knorm_attained.py": {
   "slow": 29.1
@@ -14944,147 +14886,6 @@
  "tests/test_tp_grouped.py": {
   "slow": 78.7
  },
- "tests/test_tp_kappa.py": {
-  "fast": {
-   "test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing[False-delta_rule]": 1.4,
-   "test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing[False-mlp]": 0.3,
-   "test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing[True-delta_rule]": 4.2,
-   "test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing[True-mlp]": 0.4,
-   "test_a_branch_rounded_away_behind_a_skip_is_seen_by_the_running_error_and_refused": 8.6,
-   "test_a_checkpoints_replay_reads_no_unread_id": 0.1,
-   "test_a_clamped_l2_norm_above_its_clamp_at_the_base_shape_is_not_refused_for_eps": 2.5,
-   "test_a_crossing_entry_is_averaged_only_where_its_deciding_order_varies_along_a_growing_dim": 0.1,
-   "test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width[fires]": 0.4,
-   "test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width[no-premise]": 0.4,
-   "test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width[passes-screen]": 0.4,
-   "test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused": 17.8,
-   "test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it": 0.5,
-   "test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op": 0.1,
-   "test_a_layer_norm_of_a_constant_refuses_a_step_moving_it": 3.5,
-   "test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic": 3.9,
-   "test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused": 1.4,
-   "test_a_normaliser_of_a_vanishing_input_is_refused": 2.6,
-   "test_a_pass_keeping_its_logits_resolves_a_deep_chain_without_recursion": 98.4,
-   "test_a_raising_run_is_collected_once_before_the_next_run_is_built[build-planted-no-collection]": 5.5,
-   "test_a_raising_run_is_collected_once_before_the_next_run_is_built[build]": 5.8,
-   "test_a_raising_run_is_collected_once_before_the_next_run_is_built[stencil]": 8.6,
-   "test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds": 0.1,
-   "test_a_regroup_mixing_examples_is_not_batch_local_and_its_replica_is_no_zero_row": 0.9,
-   "test_a_replica_reaching_past_rho2_3_7_leaves_first_steps_undetermined": 39.2,
-   "test_a_replica_row_is_the_same_bytes_with_its_stencil_passes_pruned": 1.0,
-   "test_a_replica_run_is_freed_by_refcount_when_its_replica_returns[delta-adam]": 10.0,
-   "test_a_replica_run_is_freed_by_refcount_when_its_replica_returns[mlp-adam]": 6.2,
-   "test_a_replica_run_is_freed_by_refcount_when_its_replica_returns[mlp-sgd]": 4.8,
-   "test_a_row_held_draw_is_the_one_shot_draws_rows_with_every_rows_peak[shape0-0]": 0.4,
-   "test_a_row_held_draw_is_the_one_shot_draws_rows_with_every_rows_peak[shape0-1]": 0.4,
-   "test_a_row_held_draw_is_the_one_shot_draws_rows_with_every_rows_peak[shape1-0]": 0.4,
-   "test_a_row_held_draw_is_the_one_shot_draws_rows_with_every_rows_peak[shape1-1]": 0.4,
-   "test_a_row_held_draw_is_the_one_shot_draws_rows_with_every_rows_peak[shape2-0]": 0.4,
-   "test_a_row_held_draw_is_the_one_shot_draws_rows_with_every_rows_peak[shape2-1]": 0.5,
-   "test_a_row_held_draw_is_the_one_shot_draws_rows_with_every_rows_peak[shape3-0]": 0.4,
-   "test_a_row_held_draw_is_the_one_shot_draws_rows_with_every_rows_peak[shape3-1]": 0.4,
-   "test_a_row_held_steps_rms_is_the_dense_runs_bytes[optimizer0-tokens0]": 0.9,
-   "test_a_row_held_steps_rms_is_the_dense_runs_bytes[optimizer0-tokens1]": 0.6,
-   "test_a_row_held_steps_rms_is_the_dense_runs_bytes[optimizer1-tokens0]": 0.4,
-   "test_a_row_held_steps_rms_is_the_dense_runs_bytes[optimizer1-tokens1]": 0.4,
-   "test_a_run_at_a_full_vocabulary_holds_no_class_sized_array[adam]": 19.2,
-   "test_a_run_at_a_full_vocabulary_holds_no_class_sized_array[sgd]": 21.0,
-   "test_a_run_holding_its_embedding_on_the_probes_rows_is_the_dense_runs_bytes[optimizer0-16]": 1.4,
-   "test_a_run_holding_its_embedding_on_the_probes_rows_is_the_dense_runs_bytes[optimizer0-4]": 1.3,
-   "test_a_run_holding_its_embedding_on_the_probes_rows_is_the_dense_runs_bytes[optimizer0-8]": 1.5,
-   "test_a_run_holding_its_embedding_on_the_probes_rows_is_the_dense_runs_bytes[optimizer1-16]": 1.5,
-   "test_a_run_holding_its_embedding_on_the_probes_rows_is_the_dense_runs_bytes[optimizer1-4]": 1.8,
-   "test_a_run_holding_its_embedding_on_the_probes_rows_is_the_dense_runs_bytes[optimizer1-8]": 1.9,
-   "test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder": 48.0,
-   "test_a_stencil_whose_estimated_rounding_does_not_resolve_its_signal_is_refused": 0.1,
-   "test_a_stencil_whose_rho_does_not_shrink_with_the_step_is_refused": 0.1,
-   "test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them[2]": 7.4,
-   "test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them[32]": 8.7,
-   "test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them[8]": 4.9,
-   "test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving_it": 1.2,
-   "test_a_step_that_does_not_move_the_logits_at_leading_order_is_refused": 5.1,
-   "test_a_straight_through_branch_rounded_away_is_seen_through_its_detach_and_refused": 9.1,
-   "test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not": 45.7,
-   "test_a_uniform_shift_of_a_large_row_is_rounding_not_movement": 0.1,
-   "test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer_is_not": 11.0,
-   "test_a_zero_row_does_not_hide_an_eps_dominated_one": 0.1,
-   "test_an_attention_models_embedding_off_the_shared_id_event_is_the_zero_row": 1.5,
-   "test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_moving_it[clamp]": 3.0,
-   "test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_moving_it[l2]": 3.1,
-   "test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it": 20.6,
-   "test_an_rms_norm_whose_statistic_sits_below_eps_refuses_a_step_moving_it": 0.3,
-   "test_an_unrecorded_pass_keeping_its_logits_frees_every_other_value_and_changes_none": 3.0,
-   "test_an_unusable_step_is_refused": 0.1,
-   "test_held_out_rows_reading_no_moved_embedding_row_are_the_exact_zero_stratum": 8.9,
-   "test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too": 11.7,
-   "test_leave_one_out_controls_keep_the_mean_unbiased_and_cut_its_variance": 3.8,
-   "test_muon_holds_no_embedding_on_rows": 0.8,
-   "test_sampled_rows_below_eps_are_draws_at_order_0_and_tail_draws_above_it": 0.1,
-   "test_the_delta_rules_radial_inputs[channel-decay]": 0.1,
-   "test_the_delta_rules_radial_inputs[head-decay]": 0.1,
-   "test_the_delta_rules_radial_inputs[no-erase]": 0.1,
-   "test_the_delta_rules_radial_inputs[threshold-at-dv]": 0.1,
-   "test_the_estimators_rational_maps_are_enclosed_over_their_error_box": 0.2,
-   "test_the_executed_probe_folds_its_held_out_draw_to_every_input": 0.2,
-   "test_the_first_order_gain_matches_the_step_constants_across_groups": 92.7,
-   "test_the_held_out_loss_integrates_its_target_exactly": 0.1,
-   "test_the_integrated_curvature_matches_the_exact_kernels_over_replicas": 4.4,
-   "test_the_leave_one_out_adjustment_carries_each_replicas_rounding_exactly": 0.1,
-   "test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff": 0.4,
-   "test_the_particle_doubling_detector_is_calibrated_and_fires_on_eps_free_tails[fresh]": 1.6,
-   "test_the_particle_doubling_detector_is_calibrated_and_fires_on_eps_free_tails[nested]": 1.2,
-   "test_the_pilot_shrinks_a_step_leaving_a_normalisers_smooth_region_and_a_step_left_there_is_refused": 2.4,
-   "test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated": 74.5,
-   "test_the_ratio_bias_is_the_ratio_of_means_second_order_bias": 6.2,
-   "test_the_ratio_estimate_carries_its_stencils_rounding_and_refuses_where_it_reaches_a_kappa": 0.1,
-   "test_the_ratio_estimate_fixes_step_and_controls_on_an_independent_pilot": 0.1,
-   "test_the_ratio_estimate_refuses_what_it_reads_and_nothing_it_does_not": 0.3,
-   "test_the_ratio_estimate_runs_the_limit_and_pairs_a_model_with_itself_to_one": 15.7,
-   "test_the_ratio_estimates_se_is_calibrated_with_active_controls_at_r_12": 17.7,
-   "test_the_reach_is_the_distance_ratio_to_the_nearest_singularity": 0.1,
-   "test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it[100000000.0]": 2.0,
-   "test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it[10000000000.0]": 1.8,
-   "test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it[1000000000000.0]": 1.2,
-   "test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it[10000000000000.0]": 4.0,
-   "test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it[100000000000000.0]": 4.2,
-   "test_the_rounding_estimate_sees_an_upstream_cancellation_or_refuses_it[1e+16]": 3.3,
-   "test_the_value_path_over_sub_eps_particles_matches_the_executed_step": 101.1,
-   "test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too": 1.2,
-   "test_uniform_targets_with_an_input_dependent_init_prediction_reach_the_executed_probe": 5.6,
-   "test_uniform_targets_with_class_constant_init_logits_refuse_every_group_saying_why[explicit]": 7.9,
-   "test_uniform_targets_with_class_constant_init_logits_refuse_every_group_saying_why[undeclared]": 5.0,
-   "test_unread_reads_a_row_held_tables_moves_at_each_ids_row[ids0-False]": 0.5,
-   "test_unread_reads_a_row_held_tables_moves_at_each_ids_row[ids1-True]": 0.4,
-   "test_what_would_read_a_row_held_inits_unheld_rows_refuses": 0.3,
-   "test_zero_stratum_replicas_leave_the_step_to_the_first_moving_pilot_replica[all-zero-pilot]": 0.1,
-   "test_zero_stratum_replicas_leave_the_step_to_the_first_moving_pilot_replica[pilot-moves]": 0.1
-  }
- },
- "tests/test_tp_kappa_architecture.py": {
-  "fast": {
-   "test_a_jacobian_only_rescale_scales_kappa_by_its_power[sgd]": 493.9,
-   "test_identical_models_give_ratio_one_for_every_group": 746.2
-  },
-  "slow": {
-   "test_a_jacobian_only_rescale_scales_kappa_by_its_power[sgd]": 264.7,
-   "test_identical_models_give_ratio_one_for_every_group": 784.6
-  }
- },
- "tests/test_tp_kappa_conformance.py": {
-  "fast": {
-   "test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[adam]": 45.2,
-   "test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step[sgd]": 24.7,
-   "test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step": 392.7,
-   "test_a_planted_lr_factor_scales_kappa_and_fails_the_conformance": 72.2,
-   "test_the_limit_kappa_bounds_the_executed_one_at_width_16[adam]": 167.3,
-   "test_the_limit_kappa_bounds_the_executed_one_at_width_16[sgd]": 71.4
-  }
- },
- "tests/test_tp_kappa_rescale_adam.py": {
-  "fast": {
-   "test_a_jacobian_only_rescale_scales_kappa_by_its_power[adam]": 565.6
-  }
- },
  "tests/test_tp_limit.py": {
   "fast": 63.0,
   "slow": 236.6
@@ -15267,9 +15068,6 @@
  "tests/test_tp_transpose_reuse.py": {
   "fast": 3.1,
   "slow": 4.8
- },
- "tests/test_tp_width.py": {
-  "fast": 3.0
  },
  "tests/test_trace_reference.py": {
   "fast": 22.6

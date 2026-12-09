@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
+import TensorEngine.Proofs.Core.ReadsPull
 
 namespace TensorEngine.Core.Scale
 
@@ -49,3 +50,23 @@ namespace TensorEngine.Rules
 #print axioms eval_subst
 
 end TensorEngine.Rules
+
+namespace TensorEngine.Core.Reads
+
+#print axioms eval_of_inClass
+#print axioms valueWith_mono
+#print axioms lower_mono
+#print axioms lower_le_extent
+#print axioms valueWith_le_limit
+#print axioms floorCmp_atLeast
+#print axioms floorCmp_values
+#print axioms atLeastAt_sound
+#print axioms join_sound
+#print axioms combine_sound
+#print axioms seedAt_sound
+#print axioms pullAt_length
+#print axioms pullAt_sound
+#print axioms pullEventually_sound
+#print axioms seedEventually_sound
+
+end TensorEngine.Core.Reads

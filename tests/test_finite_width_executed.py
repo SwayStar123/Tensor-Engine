@@ -50,10 +50,16 @@ SEEDS = range(12)       # power: at 8 a wrong prediction (KDA b_proj, no 1/n) fe
 READS = range(64)       # kernel-read seeds: their 1/P_eff is skewed (~1 at 12 seeds), the bootstrap's minimum
 
 
+KDA = ("kda", "kda", "kda", "attention")    # Kimi K3's 3:1 delta-rule block on the release Llama (no release model)
+
+
 @cache
 def _release(name):
-    from experiments.release_models import CPU, release
+    """A release model at CPU sizes; "llama kda": the dense one with K3's `KDA` layer pattern."""
+    from experiments.release_models import CPU, built, config, release
     assert CPU["vocab"] == VOCAB
+    if name == "llama kda":
+        return built(replace(config("llama dense", cpu=True), mixers=KDA))
     return release(name, cpu=True)
 
 

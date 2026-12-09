@@ -14,8 +14,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import (ADAM, SGD, Graph, Mono, architecture_part, cross_arch, derive, derive_for, fixpoint,
-                           parameterize)
+from tensor_engine import ADAM, SGD, Graph, Mono, derive, derive_for, fixpoint, parameterize
 from tensor_engine import calculus
 from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
@@ -45,7 +44,6 @@ from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
 from tensor_engine.primitives.position_reduce import PositionReduce, fixed_reduction_dims, reduction_shape
 from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of, readable,
                                               row_law, row_visibility, softmax, softmax_pairs, visible_rows)
-from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Coupling, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -56,12 +54,10 @@ from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Node
 from tensor_engine.update_norms import Clipped
 from tensor_engine.validate import _ratios_of
-from tests.cross_arch_matching import _kappa
 from tests.first_step_mhc_cases import _predict
 from tests.plants import Plant, guards
 from tests.step_constants_cases import _law
 from tests.test_attnres_residual_reading import SEQ as STACK_SEQ, VOCAB as STACK_VOCAB, Net as StackedNet
-from tests.test_cross_arch import _readout_setup
 from tests.test_frontend_gather import EXAMPLES, NODES, LikeNodes
 from tests.test_frontend_reach import _check_at
 from tests.test_generality_audit_primitives_a import _routed_lookup
@@ -801,34 +797,12 @@ LIVENESS = {
 }
 
 
-# ----- precision, along, cross-architecture, limit references, depth stacks -------------------------------------------
+# ----- precision, along, limit references, depth stacks ---------------------------------------------------------------
 GRADIENT = Stored("g", Kind.BACKWARD, Regime.TRAINED, Mono.of(width=-1))
 
 
 def _loss_scale(tensors):
     return loss_scale(tensors, E4M3, {GRADIENT.key: 1.0}, {"width": 1.0}, {}, 1e-6, 1e-6, Regime.TRAINED)
-
-
-@cache
-def _cross_arch_args(optimizer):
-    """`cross_arch._Model`'s arguments for the readout model rendered under ``optimizer``, compared under Adam
-    (`tests.test_cross_arch`); its groups' first steps, which it only stores, not computed."""
-    graph, derivation, rules = _readout_setup(optimizer)
-    shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
-    model = GraphModel(graph, derivation, rules, shape)
-    with mock.patch.object(cross_arch, "_first_steps", lambda m, *args: dict.fromkeys(m.rules)):
-        return _first_call(cross_arch, "_Model", lambda: architecture_part(
-            model, model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model)))
-
-
-def _cross_arch_model(optimizer=ADAM, loaded=False):
-    model, *rest = _cross_arch_args(ADAM)
-    if optimizer is not ADAM:
-        model = _cross_arch_args(optimizer)[0]
-    if loaded:
-        rules = load_rules(export_rules(model.derivation, model.rules, optimizer=ADAM, base_sizes={"width": 32})).rules
-        model = GraphModel(model.graph, model.derivation, rules, model.shape)
-    return cross_arch._Model(model, *rest)
 
 
 @cache
@@ -876,9 +850,6 @@ REST = {
         Plant(lambda q=q: q.at({"width": 2.0}), lambda: Quantity(W, 2.0).at({"width": 2.0}), raises=raises)
         for q, raises in ((Quantity(W), ValueError), (Quantity(mono_max([W, Mono.of(depth=1)]), 1.0), DerivationError),
                           (Quantity(W, 1.0, Open(frozenset({"width"}), Undetermined("planted"))), DerivationError))),
-    "tensor_engine.cross_arch:_Model.__init__": tuple(
-        Plant(lambda f=f: _cross_arch_model(**f), _cross_arch_model, raises=ValueError)
-        for f in ({"loaded": True}, {"optimizer": SGD})),
     "tensor_engine.tp.reference:Reference.real": Plant(
         lambda: Reference(out_of_reach=[OutOfReach("run", "run refusal", "LimitRefusal", "planted")]).real,
         lambda: Reference().real, raises=ValueError),
