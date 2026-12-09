@@ -143,12 +143,11 @@ def test_unknown_zero_parameter():
         nd.onset(mlp(), zero=["nope"])
 
 
-def test_concat_gradient_slices_are_upper_only_without_exchangeability():
-    table = nd.attains_table()
-    for part in ("in0: g", "in0: g+x0-x1"):     # an exchangeable rule set numbers every input as input 0
-        status, reason = table[("concat", "backward", "select_forward", 0, part)]
-        assert status == "upper_only"
-        assert "exchangeable gradient coordinates are not structurally established" in reason
+def test_a_concat_gradient_slice_is_exact_given_representative_selection_and_its_training_term_upper_only():
+    table = nd.attains_table()      # an exchangeable rule set numbers every input as input 0
+    assert table[("concat", "backward", "select_forward", 0, "in0: g")] == ("exact", "given representative selection")
+    status, reason = table[("concat", "backward", "select_forward", 0, "in0: g+x0-x1")]
+    assert status == "upper_only" and reason.startswith("training term"), reason
 
 
 # ----- witness paths -----------------------------------------------------------------------------------------
@@ -193,12 +192,13 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
 
 
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs; 62 with the attained-change variable and its bound of each op whose
-    change rests on an upper-only row, `solve._build_rows`' ``partial``) and 38 / 198 (deep transformer, depth solve)."""
+    """The plan's prototype: 22 / 52 rows (MLPs; 66 with the attained-change variables and bounds of `solve._build_rows`'
+    ``partial`` ops, h1 among them: its relu change is attained (claims.ACT_RELU_CHANGE) on a partial input) and
+    38 / 198 (deep transformer, depth solve)."""
     for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 62 and len(used) <= 24
+        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 66 and len(used) <= 24
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40
