@@ -1,6 +1,7 @@
 /- Theorem T's glued coupling without measurable selection (Part I §8): near-optimal S-couplings at countably many
    x⁰-cell representatives, lifted to matrix couplings (`exists_matsCoupling_lt`) and glued over x⁰ by a countable
    kernel (`exists_cell_coupling`). -/
+import Mathlib.MeasureTheory.Function.Floor
 import TensorEngine.Proofs.Programs.OuterNG.General.Perturb
 import TensorEngine.Proofs.Programs.OuterNG.Gluing
 
@@ -63,13 +64,13 @@ theorem exists_matsCoupling_lt (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d
   exact ⟨Γ, hΓ₁, hΓ₂, hnorm.trans_lt hcost⟩
 
 /-- **Cell gluing** at one width: a coupling of `(x⁰, W, G)` with the Setup 2.6.4 and Setup 2.6.3 draws as marginals
-    and a measurable `η`-close representative map `r` keeping points off `B` off `B`, such that a strict conditional
-    bound `b` off `B` bounds the `L^p` cost at the representatives off `B` by `b`. -/
+    and a measurable `η`-close representative map `r`, such that a strict conditional bound `b` off `B` bounds the
+    `L^p` cost at the representatives off `B` by `b`. -/
 theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) (E : EntryLaws M) {p : ℝ}
     (hp : 0 < p) (n : ℕ) (B : Set (Fin n → Fin V → ℝ)) {η : ℝ} (hη : 0 < η) (b : ℝ≥0∞) :
     ∃ (π : Measure ((Fin n → Fin V → ℝ) × (Idx M n → ℝ) × (Idx M n → ℝ)))
       (r : (Fin n → Fin V → ℝ) → (Fin n → Fin V → ℝ)),
-      IsProbabilityMeasure π ∧ Measurable r ∧ (∀ x, ‖x - r x‖ ≤ η) ∧ (∀ x ∉ B, r x ∉ B) ∧
+      IsProbabilityMeasure π ∧ Measurable r ∧ (∀ x, ‖x - r x‖ ≤ η) ∧
       π.map (fun z => (z.1, z.2.1)) = drawLaw E V n ∧ π.map (fun z => (z.1, z.2.2)) = primitiveLaw M V n ∧
       ((∀ x₀ ∉ B, tensorWasserstein p ((Univ.prodLaw (E.law n)).map fun W => matMulOutputs P K c (x₀, W))
           ((matsLaw M n).map fun G => matMulOutputs P K c (x₀, G)) < b) →
@@ -84,13 +85,9 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
     infer_instance
   -- Partition `x⁰` into countable `η`-grid cells and pick one representative per cell, preferring points off `B`.
   let idx : (Fin n → Fin V → ℝ) → Fin n → Fin V → ℤ := fun x α v => ⌊x α v / η⌋
-  have hfloor : Measurable (Int.floor : ℝ → ℤ) := by
-    refine measurable_to_countable' fun m => ?_
-    rw [Int.preimage_floor_singleton]
-    exact measurableSet_Ico
   have hidx : Measurable idx :=
     measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun v =>
-      hfloor.comp (((measurable_pi_apply v).comp (measurable_pi_apply α)).div_const η)
+      Int.measurable_floor.comp (((measurable_pi_apply v).comp (measurable_pi_apply α)).div_const η)
   let rep (k : Fin n → Fin V → ℤ) : Fin n → Fin V → ℝ :=
     if h₁ : ∃ y, idx y = k ∧ y ∉ B then h₁.choose
     else if h₂ : ∃ y, idx y = k then h₂.choose
@@ -111,11 +108,6 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
     have hlt : |x α v / η - r x α v / η| < 1 := Int.abs_sub_lt_one_of_floor_eq_floor hfl
     rw [← sub_div, abs_div, abs_of_pos hη, div_lt_iff₀ hη, one_mul] at hlt
     exact hlt.le
-  have hrB (x : Fin n → Fin V → ℝ) (hx : x ∉ B) : r x ∉ B := by
-    have h₁ : ∃ y, idx y = idx x ∧ y ∉ B := ⟨x, rfl, hx⟩
-    dsimp only [r, rep]
-    rw [dif_pos h₁]
-    exact h₁.choose_spec.2
   -- Per-cell matrix coupling: lifted near-optimal coupling when `W_p < b` at `rep k`, independent otherwise.
   let cond (k : Fin n → Fin V → ℤ) : Prop :=
     tensorWasserstein p ((Univ.prodLaw (E.law n)).map fun W => matMulOutputs P K c (rep k, W))
@@ -178,7 +170,7 @@ theorem exists_cell_coupling (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d �
     have hpre : Prod.mk x ⁻¹' ((fun z : (Fin n → Fin V → ℝ) × (Idx M n → ℝ) × (Idx M n → ℝ) => (z.1, z.2.2)) ⁻¹' s) =
         Prod.snd ⁻¹' (Prod.mk x ⁻¹' s) := rfl
     rw [hpre, hκ_apply, ← Measure.snd_apply (measurable_prodMk_left (x := x) hs), hΓ₂ (idx x)]
-  refine ⟨π, r, hπprob, hr, hr_dist, hrB, hmarg₁, hmarg₂, fun hbound => ?_⟩
+  refine ⟨π, r, hπprob, hr, hr_dist, hmarg₁, hmarg₂, fun hbound => ?_⟩
   -- Enlarge `Bᶜ` to the measurable cell union `G` where the chosen branch is active.
   let G : Set (Fin n → Fin V → ℝ) := idx ⁻¹' {k | ∃ y, idx y = k ∧ y ∉ B}
   have hGmeas : MeasurableSet G := hidx (Set.to_countable {k : Fin n → Fin V → ℤ | ∃ y, idx y = k ∧ y ∉ B}).measurableSet

@@ -398,7 +398,7 @@ theorem theorem_T {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : Smoot
     dsimp only [c2]
     linarith [le_max_left C_cond 0]
   let b (n : ℕ) : ℝ≥0∞ := ENNReal.ofReal (c2 * (n : ℝ) ^ (-(1 / 2 : ℝ) + δ))
-  choose π_raw r hπ_raw_prob hr_meas hr_dist _ hπ_raw_left hπ_raw_right hπ_raw_cost using
+  choose π_raw r hπ_raw_prob hr_meas hr_dist hπ_raw_left hπ_raw_right hπ_raw_cost using
     fun n => exists_cell_coupling P K c E hp0 n (B n) (hη_pos n) (b n)
   have hproj₁ (n : ℕ) : Measurable fun z : RawCouplingSpace M V n => (z.1, z.2.1) :=
     measurable_fst.prodMk (measurable_fst.comp measurable_snd)
