@@ -18,14 +18,6 @@ theorem nsFactor_pos (x : ℝ) : 0 < 3.4445 + -4.7750 * x ^ 2 + 2.0315 * x ^ 4 :
   rw [h0, h1]
   positivity
 
-/-- p(t) = t · (p(t)/t) ≥ 0 for t ≥ 0. -/
-theorem nsPoly_nonneg {t : ℝ} (h0 : 0 ≤ t) : 0 ≤ nsPoly t := by
-  have hfac : nsPoly t = t * (3.4445 + -4.7750 * t ^ 2 + 2.0315 * t ^ 4) := by
-    unfold nsPoly
-    ring
-  rw [hfac]
-  exact mul_nonneg h0 (nsFactor_pos t).le
-
 /-- The peak: p(t) ≤ 1503/1250 on [0, 121/100] (max 1.202369 at t ≈ 0.5545; compare `nsPoly_le`). -/
 theorem nsPoly_le_peak {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) : nsPoly t ≤ 1503 / 1250 := by
   have hid : (1503 / 1250 : ℝ) - nsPoly t =
@@ -68,13 +60,11 @@ theorem nsPoly_le_peak {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) : nsPoly 
     domain). -/
 theorem nsPoly_iterate_peak {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) {k : ℕ} (hk : 1 ≤ k) :
     0 ≤ nsPoly^[k] t ∧ nsPoly^[k] t ≤ 1503 / 1250 := by
-  cases k with
-  | zero => omega
-  | succ n =>
-    rw [Function.iterate_succ_apply']
-    obtain ⟨hlo, hhi⟩ := nsPoly_iterate_growth h0 h1 n
-    have hmin : (0 : ℝ) ≤ min ((321 / 100) ^ n * t) (17 / 25) := le_min (by positivity) (by norm_num)
-    have h0n : 0 ≤ nsPoly^[n] t := le_trans hmin hlo
-    exact ⟨nsPoly_nonneg h0n, nsPoly_le_peak h0n hhi⟩
+  have h0k : ∀ j, 0 ≤ nsPoly^[j] t := fun j =>
+    (le_min (by positivity) (by norm_num)).trans (nsPoly_iterate_growth h0 h1 j).1
+  obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_le' hk
+  rw [Function.iterate_succ_apply']
+  exact ⟨h0k (n + 1) |>.trans_eq (Function.iterate_succ_apply' nsPoly n t),
+    nsPoly_le_peak (h0k n) (nsPoly_iterate_growth h0 h1 n).2⟩
 
 end TensorEngine.UpdateBounds

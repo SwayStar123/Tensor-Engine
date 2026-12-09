@@ -28,18 +28,18 @@ theorem exists_maxPlus_eq_box (J : Finset κ) (hJ : J.Nonempty) (c : κ → ℝ)
     intro i
     dsimp only [x]
     by_cases h : 0 ≤ a j i
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       exact ⟨hlu i, le_rfl⟩
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       exact ⟨le_rfl, hlu i⟩
   refine ⟨x, hx, le_antisymm (maxPlus_le_box J hJ c a (fun i => (hx i).1) (fun i => (hx i).2)) ?_⟩
   have hterm : ∀ i, max (a j i) 0 * u i + min (a j i) 0 * l i = a j i * x i := by
     intro i
     dsimp only [x]
     by_cases h : 0 ≤ a j i
-    · rw [if_pos h, max_eq_left h, min_eq_right h, zero_mul, add_zero]
+    · rw [ite_eq_left h, max_eq_left h, min_eq_right h, zero_mul, add_zero]
     · have hle : a j i ≤ 0 := le_of_not_ge h
-      rw [if_neg h, max_eq_right hle, min_eq_left hle, zero_mul, zero_add]
+      rw [ite_eq_right h, max_eq_right hle, min_eq_left hle, zero_mul, zero_add]
   have hsum : ∑ i, (max (a j i) 0 * u i + min (a j i) 0 * l i) = ∑ i, a j i * x i :=
     Finset.sum_congr rfl fun i _ => hterm i
   calc

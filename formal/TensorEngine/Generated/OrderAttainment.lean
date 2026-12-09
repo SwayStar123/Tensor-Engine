@@ -3,7 +3,6 @@
 import Mathlib.Algebra.Order.Ring.Rat
 import Mathlib.Algebra.Order.Monoid.Unbundled.WithTop
 import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Data.Finset.Lattice.Fold
 
 namespace TensorEngine
 

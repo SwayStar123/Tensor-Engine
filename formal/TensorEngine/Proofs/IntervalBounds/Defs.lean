@@ -1,6 +1,5 @@
 /- A max-plus rule with real slopes and its box supremum, the interval recurrence's reading (P448 T3 §3.1). -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Data.Finset.Lattice.Fold
 
 namespace TensorEngine.IntervalBounds
 

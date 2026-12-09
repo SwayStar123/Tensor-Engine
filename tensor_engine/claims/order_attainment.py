@@ -12,7 +12,7 @@ from .core import Bounds, Claim, claim_exports
 
 AREA = "OrderAttainment"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.Order.Ring.Rat", "Mathlib.Algebra.Order.Monoid.Unbundled.WithTop",
-                                 "Mathlib.Algebra.BigOperators.Fin", "Mathlib.Data.Finset.Lattice.Fold")
+                                 "Mathlib.Algebra.BigOperators.Fin")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _STALL = ("what onset.Orders.first's None means on a stalled run: a fixed point short of the steady state forces {} "

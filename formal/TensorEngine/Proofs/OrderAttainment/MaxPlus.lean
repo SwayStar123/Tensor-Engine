@@ -3,7 +3,7 @@
 import Mathlib.Algebra.Order.Monoid.Unbundled.WithTop
 import Mathlib.Algebra.Order.Ring.Rat
 import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Data.Finset.Lattice.Fold
+import Mathlib.Data.Fintype.Pigeonhole
 
 namespace TensorEngine.OrderAttainment
 
@@ -14,19 +14,9 @@ private theorem shorten_walk_step {N : ℕ} (A : Fin N → Fin N → WithBot ℚ
     ∃ L' < L, ∃ q : Fin (L' + 1) → Fin N,
       q 0 = p 0 ∧ q (Fin.last L') = p (Fin.last L) ∧
       ∑ i : Fin L, A (p i.castSucc) (p i.succ) ≤ ∑ i : Fin L', A (q i.castSucc) (q i.succ) := by
-  have hcard : Fintype.card (Fin N) < Fintype.card (Fin (L + 1)) := by
-    rw [Fintype.card_fin, Fintype.card_fin]
-    exact Nat.lt_succ_of_le hNL
-  have hnotinj : ¬ Function.Injective p := Fintype.not_injective_of_card_lt p hcard
-  have hrep : ∃ a b : Fin (L + 1), a < b ∧ p a = p b := by
-    by_contra h
-    apply hnotinj
-    intro a b hab
-    rcases lt_trichotomy a b with hlt | heq | hgt
-    · exact False.elim (h ⟨a, b, hlt, hab⟩)
-    · exact heq
-    · exact False.elim (h ⟨b, a, hgt, hab.symm⟩)
-  obtain ⟨a, b, hab, hpab⟩ := hrep
+  obtain ⟨i, j, hij, hpij⟩ := Fintype.exists_ne_map_eq_of_card_lt p (by simpa using Nat.lt_succ_of_le hNL)
+  obtain ⟨a, b, hab, hpab⟩ : ∃ a b, a < b ∧ p a = p b :=
+    (lt_or_gt_of_ne hij).elim (fun h => ⟨i, j, h, hpij⟩) fun h => ⟨j, i, h, hpij.symm⟩
   have hab_val : a.val < b.val := Fin.val_fin_lt.mpr hab
   have hb_le : b.val ≤ L := by have := b.isLt; omega
   let k₁ : ℕ := a.val

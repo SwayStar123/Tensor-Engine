@@ -2,7 +2,7 @@
    not move with the logits when every value is the same, and a depth read whose keys are all equal does not depend on
    its query. -/
 import TensorEngine.Ops.ConvexRead
-import TensorEngine.OpsReal.ConvexRead
+import TensorEngine.OpsReal.SinkhornFacts
 
 namespace TensorEngine.SoftmaxZero
 

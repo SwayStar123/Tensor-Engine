@@ -1140,7 +1140,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   GELU / SiLU readouts for every lr.
 - **P0.4 Master Theorem.** Almost-sure beyond `StableLipAt`, engine soundness beyond one step (task 43), Adam ε → 0
   at T ≥ 2, ReLU batches, `ZdotMom`, universality, finite-width rates, VarDim moment feedback, statement length.
-- **P448 Lean.** Compile the five P448 areas (branch `cl-p448-lean`, after `cl-p448-interval-upper`, whose `_box` its used_by names). → `formalization.md` "P448 trained alignment"
+- **P448 Lean.** No engine consumer yet for `catch_up` (the third recurrence) or the NS peak 1503/1250; the
+  IntervalBounds / SoftmaxZero used_by await `cl-p448-interval-upper`. → `formalization.md` "P448 trained alignment"
 - **P0.7.1–7.6 General gaps.** Propagation, blocks (MoE, GQA, rectangular Ż), reuse, depth (task 57: Adam at a
   practical η₀, today ≈ 2⁻⁵³¹³), uniqueness / certification (7.5), first-step constants.
 - **Audit leftovers (task 127; `cl-linus-audit` area files).** Left because each needs a design call or spans modules

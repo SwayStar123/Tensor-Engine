@@ -1,10 +1,9 @@
 /- T2 Theorems 7 and 8: a stall (y below the steady point xs, y ≠ xs, post-fixed on D) forces a closed walk through the
    deficit set D = {y < xs}: a zero-weight, deficit-constant cycle for a max-plus linear map, a cycle of active
    positive slopes for a tropical polynomial. -/
-import Mathlib.Algebra.Order.Monoid.Unbundled.WithTop
 import Mathlib.Algebra.Order.Ring.Rat
 import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Data.Finset.Lattice.Fold
+import Mathlib.Algebra.BigOperators.WithTop
 import Mathlib.Data.Fintype.Pigeonhole
 
 namespace TensorEngine.OrderAttainment
@@ -22,16 +21,9 @@ theorem exists_closed_walk {N : ℕ} (D : Fin N → Prop) (R : Fin N → Fin N �
   have hu_step : ∀ k : ℕ, R (u k).1 (u (k + 1)).1 := fun k =>
     (Classical.choose_spec (hR (u k).1 (u k).2)).2
   let f : Fin (N + 1) → Fin N := fun i => (u i.val).1
-  have hcard : Fintype.card (Fin N) < Fintype.card (Fin (N + 1)) := by
-    rw [Fintype.card_fin, Fintype.card_fin]
-    exact Nat.lt_succ_self N
-  obtain ⟨i, j, hij, hfij⟩ := Fintype.exists_ne_map_eq_of_card_lt f hcard
-  have hrep : ∃ a b : Fin (N + 1), a < b ∧ f a = f b := by
-    rcases lt_trichotomy i j with hlt | heq | hgt
-    · exact ⟨i, j, hlt, hfij⟩
-    · exact False.elim (hij heq)
-    · exact ⟨j, i, hgt, hfij.symm⟩
-  obtain ⟨a, b, hab, hfab⟩ := hrep
+  obtain ⟨i, j, hij, hfij⟩ := Fintype.exists_ne_map_eq_of_card_lt f (by simp)
+  obtain ⟨a, b, hab, hfab⟩ : ∃ a b, a < b ∧ f a = f b :=
+    (lt_or_gt_of_ne hij).elim (fun h => ⟨i, j, h, hfij⟩) fun h => ⟨j, i, h, hfij.symm⟩
   have hab_val : a.val < b.val := Fin.val_fin_lt.mpr hab
   let m : ℕ := b.val - a.val - 1
   have hm : a.val + (m + 1) = b.val := by
@@ -64,13 +56,7 @@ theorem stall_zero_cycle {N : ℕ} (A : Fin N → Fin N → WithBot ℚ) (b U1 :
         A (c i.castSucc) (c i.succ) + (xs (c i.succ) : WithBot ℚ) = (xs (c i.castSucc) : WithBot ℚ) ∧
           A (c i.castSucc) (c i.succ) + (y (c i.succ) : WithBot ℚ) = (y (c i.castSucc) : WithBot ℚ)) ∧
       ∑ i : Fin (m + 1), A (c i.castSucc) (c i.succ) = 0 := by
-  have hv0 : ∃ v0 : Fin N, y v0 < xs v0 := by
-    by_contra h
-    apply hne
-    funext v
-    have hge : xs v ≤ y v := not_lt.mp fun hlt => h ⟨v, hlt⟩
-    exact le_antisymm (hle v) hge
-  obtain ⟨v0, h0⟩ := hv0
+  obtain ⟨v0, h0⟩ := (Pi.lt_def.1 (lt_of_le_of_ne hle hne)).2
   have hA_val : ∀ v w : Fin N,
       A v w + (xs w : WithBot ℚ) = (xs v : WithBot ℚ) →
       A v w = ((xs v - xs w : ℚ) : WithBot ℚ) := by
@@ -213,32 +199,13 @@ theorem stall_zero_cycle {N : ℕ} (A : Fin N → Fin N → WithBot ℚ) (b U1 :
         congrArg f (Fin.ext (by simp))
       rw [h0', htail, ih g, hlast]
       exact sub_add_sub_cancel (f 0) (g 0) (g (Fin.last k))
-  have hcoe_sum : ∀ (k : ℕ) (f : Fin k → ℚ),
-      ∑ i : Fin k, (f i : WithBot ℚ) = ((∑ i : Fin k, f i : ℚ) : WithBot ℚ) := by
-    intro k
-    induction k with
-    | zero =>
-      intro f
-      calc
-        ∑ i : Fin 0, (f i : WithBot ℚ) = 0 := Fin.sum_univ_zero _
-        _ = ((0 : ℚ) : WithBot ℚ) := WithBot.coe_zero.symm
-        _ = ((∑ i : Fin 0, f i : ℚ) : WithBot ℚ) := by rw [Fin.sum_univ_zero]
-    | succ k ih =>
-      intro f
-      calc
-        ∑ i : Fin (k + 1), (f i : WithBot ℚ)
-          = (f 0 : WithBot ℚ) + ∑ i : Fin k, (f i.succ : WithBot ℚ) := Fin.sum_univ_succ _
-        _ = (f 0 : WithBot ℚ) + ((∑ i : Fin k, f i.succ : ℚ) : WithBot ℚ) := by
-            rw [ih (fun i => f i.succ)]
-        _ = ((f 0 + ∑ i : Fin k, f i.succ : ℚ) : WithBot ℚ) := (WithBot.coe_add _ _).symm
-        _ = ((∑ i : Fin (k + 1), f i : ℚ) : WithBot ℚ) := by rw [Fin.sum_univ_succ]
   have hsum_zero : ∑ i : Fin (m + 1), A (c i.castSucc) (c i.succ) = 0 := by
     calc
       ∑ i : Fin (m + 1), A (c i.castSucc) (c i.succ)
         = ∑ i : Fin (m + 1), ((xs (c i.castSucc) - xs (c i.succ) : ℚ) : WithBot ℚ) :=
           Finset.sum_congr rfl fun i _ => hA_val (c i.castSucc) (c i.succ) (hcR i)
       _ = ((∑ i : Fin (m + 1), (xs (c i.castSucc) - xs (c i.succ)) : ℚ) : WithBot ℚ) :=
-          hcoe_sum (m + 1) (fun i => xs (c i.castSucc) - xs (c i.succ))
+          (WithBot.coe_sum _ _).symm
       _ = ((xs (c 0) - xs (c (Fin.last (m + 1))) : ℚ) : WithBot ℚ) := by
           rw [htelescope (m + 1) (fun i => xs (c i))]
       _ = ((xs (c (Fin.last (m + 1))) - xs (c (Fin.last (m + 1))) : ℚ) : WithBot ℚ) := by
@@ -261,13 +228,7 @@ theorem stall_active_cycle {N P : ℕ} (a : Fin N → Fin (P + 1) → Fin N → 
       ∀ i : Fin (m + 1), y (c i.castSucc) < xs (c i.castSucc) ∧
         ∃ p, Φ xs (c i.castSucc) = ∑ w, (a (c i.castSucc) p w : ℚ) * xs w + bb (c i.castSucc) p ∧
           0 < a (c i.castSucc) p (c i.succ) := by
-  have hv0 : ∃ v0 : Fin N, y v0 < xs v0 := by
-    by_contra h
-    apply hne
-    funext v
-    have hge : xs v ≤ y v := not_lt.mp fun hlt => h ⟨v, hlt⟩
-    exact le_antisymm (hle v) hge
-  obtain ⟨v0, h0⟩ := hv0
+  obtain ⟨v0, h0⟩ := (Pi.lt_def.1 (lt_of_le_of_ne hle hne)).2
   let D : Fin N → Prop := fun v => y v < xs v
   let R : Fin N → Fin N → Prop := fun v w =>
     ∃ p, Φ xs v = ∑ u, (a v p u : ℚ) * xs u + bb v p ∧ 0 < a v p w
