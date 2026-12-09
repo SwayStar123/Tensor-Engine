@@ -1,9 +1,12 @@
-/- Soundness of the derivation certificate checker (`Core/Cert.lean`), its LP layer: a coefficient the strict report
-   (`whatIf = false`) certifies is lexicographically maximal, in its closure's bound order and without pins, over the
-   certificate's listed rows together with every row the recipe imposes on the bound graph (`Imposed`: each capped
-   variable's bound and every row of each owning op's recipe calls, none of the families the rebuild refuses present:
-   `Rebuilt`), and its bound rests on its masked LP, every row of which is `0 ≤ 0` or a listed row whose justification
-   checked (`rowError` none). Not proved: that a checked replay is the rule model's term at every point
+/- Soundness of the derivation certificate checker (`Core/Cert.lean`), its LP layer: a coefficient the report certifies
+   is lexicographically maximal, in its closure's bound order and without pins, over the certificate's listed rows
+   together with the checker's rebuild of the rows the recipe imposes on the bound graph (`Imposed`: each capped
+   variable's bound and every row of each owning op's recipe calls in every channel its rows are built from, none of
+   the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
+   `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
+   bound lines and the rule model, not proved equal to the engine's LP; the op lines' `budget`, `unit`, `mapped` and
+   `split` are Python analyses it trusts; a rebuilt row's premises and fragment are not reported (a row only narrows
+   what x* may be). Not proved: that a checked replay is the rule model's term at every point
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/
 import TensorEngine.Core.Cert
@@ -47,17 +50,18 @@ theorem violated_none (lp : Certificate) (h : violated lp = none) :
   exact_mod_cast hle
 
 /-- A certified coefficient: `x*` is lexicographically maximal, in its closure's order and without pins, over the whole
-    certificate LP and over its masked LP, and the recipe's rows are met (`unmet` none). -/
-theorem verdict_none_lexMax (c : Cert) (errs : List (Option String)) (k : Nat) (h : verdict c errs k = none) :
+    certificate LP and over its masked LP, and `recipe` is none. -/
+theorem verdict_none_lexMax (c : Cert) (errs : List (Option String)) (recipe : Option String) (k : Nat)
+    (h : verdict c errs recipe k = none) :
     let lp := sub c (masked c.lp.rows errs) k
     LexMax c.lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ unmet c = none := by
+      LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ recipe = none := by
   intro lp
   unfold verdict at h
   split at h
   · simp at h
   · rename_i hv
-    have hchk : check lp = true ∧ unmet c = none := by
+    have hchk : check lp = true ∧ recipe = none := by
       dsimp only at h
       split at h
       · exact ⟨by assumption, h⟩
@@ -96,21 +100,23 @@ theorem required_ok (c : Cert) (rs : List Replay) (rows : List (String × Row)) 
   obtain ⟨⟨w, r⟩, rfl, hr⟩ := mapM_id_ok _ rows h e he
   exact ⟨w, r, rfl, hr⟩
 
-/-- `rows` holds every row the recipe imposes on the bound graph: each capped variable's bound and, for each op
-    owning it and each channel its kind bounds, every row of the op's recipe calls there, of which there is one at
-    least; and each mapped parameter's step bound. -/
+/-- `rows` holds every row the checker's rebuild imposes on the bound graph: each capped variable's bound and, for
+    each op owning it and each channel its rows are built from (`callChannels`), every row of the op's recipe calls
+    there, of which there is one at least; and each mapped parameter's step bound. -/
 def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
   (∀ (i : Nat) (kind o : String), c.vars[i]? = some (kind, o) → capped kind = true →
-    ⟨[(i, 1)], 0⟩ ∈ rows ∧ ∀ j g, c.ops[j]? = some g → ownedBy c g i = true → ∀ channel ∈ channelsOf kind,
+    ⟨[(i, 1)], 0⟩ ∈ rows ∧ ∀ j g, c.ops[j]? = some g → ownedBy c g i = true →
+      ∀ channel ∈ callChannels kind,
       recipeCalls c kind j channel ≠ [] ∧ ∀ k ∈ recipeCalls c kind j channel, ∀ e ∈ callRows c rs i kind k,
         ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
   ∀ g ∈ c.ops, g.mapped = true → ∀ e ∈ mappedEntries c g, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
-/-- The row families the recipe's rebuild refuses are absent: no exactly unit tensor, every variable of a kind whose
-    rows are rebuilt or of a free one, and in the strict check no enabled desideratum. -/
+/-- The row families the recipe's rebuild refuses are absent: no op it refuses (`refusedOp`: an exactly unit tensor,
+    split forward reads, a copy axis in the strict check), every variable of a kind whose rows are rebuilt or of a free
+    one, and in the strict check no enabled desideratum. -/
 def Rebuilt (c : Cert) : Prop :=
   (c.whatIf = false → ∀ family ∈ (Protocol.str c.assume "ds" "-").splitOn "|", family = "-") ∧
-    (∀ g ∈ c.ops, g.unit = false) ∧
+    (∀ g ∈ c.ops, refusedOp c g = none) ∧
       ∀ (i : Nat) (kind o : String), c.vars[i]? = some (kind, o) → capped kind = true ∨ free kind = true
 
 theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String} {e : Entry}
@@ -123,7 +129,8 @@ theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String
 
 theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : String} {j : Nat} {g : GOp}
     {channel : String} {e : Entry} (hg : c.ops[j]? = some g) (ho : ownedBy c g i = true)
-    (hch : channel ∈ channelsOf kind) (he : e ∈ slotEntries c rs i kind j channel) : e ∈ varEntries c rs i kind := by
+    (hch : channel ∈ callChannels kind) (he : e ∈ slotEntries c rs i kind j channel) :
+    e ∈ varEntries c rs i kind := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩)
   simp only [hg, Option.any_some, ho, ite_true]
@@ -131,7 +138,8 @@ theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : Stri
 
 /-- Every entry `ok` and held in `rows`: the recipe's rows are all in `rows`, and what it refuses is absent. -/
 theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
-    (h : ∀ e ∈ entries c rs, ∃ w r, e = .ok (w, r) ∧ (w, r) ∈ rows) : Imposed c rs (rows.map (·.2)) ∧ Rebuilt c := by
+    (h : ∀ e ∈ entries c rs, ∃ w r, e = .ok (w, r) ∧ (w, r) ∈ rows) :
+    Imposed c rs (rows.map (·.2)) ∧ Rebuilt c := by
   have held : ∀ e ∈ entries c rs, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) := fun e he => by
     obtain ⟨w, r, rfl, hr⟩ := h e he
     exact ⟨w, r, rfl, List.mem_map.mpr ⟨(w, r), hr, rfl⟩⟩
@@ -165,13 +173,13 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
     refine Or.inl (Or.inl (Or.inl (List.mem_filterMap.mpr ⟨family, hf, ?_⟩)))
     simp [hne]
     rfl
-  · by_contra hu
-    apply noError
-    simp only [entries, List.mem_append]
-    refine Or.inl (Or.inl (Or.inr (List.mem_filterMap.mpr ⟨g, hg, ?_⟩)))
-    simp only [Bool.not_eq_false] at hu
-    simp [hu]
-    rfl
+  · cases hr : refusedOp c g with
+    | none => rfl
+    | some m =>
+      exfalso
+      apply noError m
+      simp only [entries, List.mem_append]
+      exact Or.inl (Or.inl (Or.inr (List.mem_filterMap.mpr ⟨g, hg, by simp [hr]⟩)))
   · have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
     by_contra hk
     rw [not_or, Bool.not_eq_true, Bool.not_eq_true] at hk
@@ -203,22 +211,24 @@ theorem lexMax_append (rows more : List Row) (order : List Nat) (x : Nat → ℝ
   · exact h.1 r hr
   · exact hm r hr
 
-/-- The headline: a coefficient the strict report certifies (`verdict` none over `errors`, `whatIf` false) is
-    lexicographically maximal, in its closure's order and without pins, over the listed rows together with every row
-    the recipe imposes on the bound graph (`Imposed`, none of the families its rebuild refuses present: `Rebuilt`);
-    and the LP its bound rests on has only `0 ≤ 0` rows and listed rows whose justification checked. -/
-theorem certified (c : Cert) (_strict : c.whatIf = false) (k : Nat) (h : verdict c (errors c) k = none) :
+/-- The headline: a coefficient the report certifies (`verdict` none over `errors` and `unmet`) is lexicographically
+    maximal, in its closure's order and without pins, over the listed rows together with the checker's rebuild of the
+    rows the recipe imposes on the bound graph (`required`, holding every `Imposed` row, none of the families it
+    refuses present: `Rebuilt`); and the LP its bound rests on has only `0 ≤ 0` rows and listed rows whose
+    justification checked. In a what-if (`whatIf`) the rows' decided reads and `Rebuilt`'s strict refusals are the
+    engine's decisions taken as given. -/
+theorem certified (c : Cert) (k : Nat) (h : verdict c (errors c) (unmet c) k = none) :
     let lp := sub c (masked c.lp.rows (errors c)) k
-    ∃ rows : List Row, Imposed c (replays c) rows ∧ Rebuilt c ∧
-      LexMax (c.lp.rows ++ rows) [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+    ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
+      Rebuilt c ∧ LexMax (c.lp.rows ++ rows.map (·.2)) [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
       LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
       ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
         (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none) := by
   intro lp
-  obtain ⟨hall, hmask, hunmet⟩ := verdict_none_lexMax c (errors c) k h
+  obtain ⟨hall, hmask, hunmet⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
   obtain ⟨rows, hreq, hfeas⟩ := unmet_none c hunmet
   obtain ⟨himp, hreb⟩ := imposed c (replays c) rows (required_ok c (replays c) rows hreq)
-  refine ⟨rows.map (·.2), himp, hreb, lexMax_append _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
+  refine ⟨rows, hreq, himp, hreb, lexMax_append _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
   rcases masked_row c.lp.rows (errors c) i r hr with h0 | ⟨hr', he⟩
   · exact Or.inl h0
   · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he

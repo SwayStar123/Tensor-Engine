@@ -153,7 +153,17 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
     return certificate.Emitted("\n".join(out), emitted.variables, emitted.bound_digest, fixed)
 
 
-MISSING = {36, 38}       # two `act_lipschitz` terms of mlp's certificate, bounding `Dshared[h1]` and `Dlocal[h1]`
+def rule_rows(*variables: str) -> set[int]:
+    """The rule rows of mlp's ``variables``."""
+    names = [str(v) for v in _emitted().variables]
+    targets = {str(names.index(v)) for v in variables}
+    return {k for k, why in enumerate(_of(_lines(), "why ")) if why.split()[1:2] == ["rule"]
+            and why.split()[2] in targets}
+
+
+def missing() -> set[int]:
+    """Mlp's two `act_lipschitz` terms, the rule rows of `Dshared[h1]` and `Dlocal[h1]`."""
+    return rule_rows("Dshared[h1]", "Dlocal[h1]")
 
 
 def _missing(drop: set[int]):
@@ -163,6 +173,25 @@ def _missing(drop: set[int]):
     text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
     bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
     return certificate.check(replace(emitted, text=text, bound_digest=bound), what_if=True)
+
+
+def _emitted_term(report) -> bool:
+    """`CLEAN` uncertified by a rebuilt row bounding a `Dlocal` variable with a term a `shared` call emits."""
+    found = re.search(r"x\* violates a row the recipe imposes \(a term of call (\d+) bounding variable (\d+)\)",
+                      _verdict(report, CLEAN))
+    return found is not None and "channel=shared" in _of(_lines(), "call ")[int(found[1])].split() \
+        and str(_emitted().variables[int(found[2])]).startswith("Dlocal[")
+
+
+def _op(field: str, value: str, what_if: bool = True):
+    """Mlp's certificate with the premises its rows rest on stated (`UNSTATED`) and op 0's ``field`` at ``value`` (in
+    the strict check no desideratum enabled), checked as a derivation whose bound lines these are."""
+    def edit(line: str) -> str:
+        if line.startswith("op 0 "):
+            return re.sub(rf" {field}=\S+", f" {field}={value}", line)
+        return line.replace("ds=non_lazy|", "ds=") if line.startswith("assume ") and not what_if else line
+    return _checked([edit(line) for line in _lines()] + [f"stated {quote(p, safe='')}" for p in UNSTATED], what_if,
+                    rebound=True)
 
 
 def _pinned():
@@ -420,8 +449,16 @@ PLANTS = {
         Plant(lambda: _strict(lambda ls: _calls_in(ls, "deviation_axis=-", "deviation_axis=width")), _strict_clean,
               fired=_uncertified(CLEAN, "sets deviation_axis"), silent=_rows_checked, core=True),
         # M1: a row the recipe imposes on the bound graph, left out, is rebuilt and x* checked against it
-        Plant(lambda: _missing(MISSING), lambda: _missing(set()),
+        Plant(lambda: _missing(missing()), lambda: _missing(set()),
               fired=_uncertified(CLEAN, "x* violates a row the recipe imposes"), silent=_certified(CLEAN), core=True),
+        # a row reaching its channel only as another channel's call emits it (`linear`'s shared call into `local`)
+        Plant(lambda: _missing(rule_rows("Dlocal[W_out]")), lambda: _missing(set()), fired=_emitted_term,
+              silent=_certified(CLEAN), core=True),
+        # ops whose rows the rebuild does not reach refuse every coefficient
+        Plant(lambda: _op("unit", "1"), lambda: _op("unit", "0"), fired=_uncertified(CLEAN, "W_in is exactly unit"),
+              silent=_certified(CLEAN), core=True),
+        Plant(lambda: _op("split", "1"), lambda: _op("split", "0"),
+              fired=_uncertified(CLEAN, "W_in's forward reads are split"), silent=_certified(CLEAN), core=True),
         # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, and (which
         # tensors it covers being the engine's decision) never in the strict check
         Plant(lambda: _assume("ds=non_lazy|", "ds="), _clean, fired=_rejected(_desideratum_row, "does not enable"),

@@ -38,7 +38,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
   (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
   mlp and lookup_mlp). Next, in order: the rebuild's gaps (attend's operand count against its graph inputs, norm's
-  delta rule comparing an unknown, `M`/`T` variables, unit tensors, desideratum coverage); duals that
+  delta rule comparing an unknown, negative forward reads' held and exact forms, split forward reads, `M`/`T`
+  variables, unit tensors, copy deviations, desideratum coverage); duals that
   avoid decided rows where an undecided bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup
   input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
   lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter

@@ -25,12 +25,13 @@ point, a copy axis or deviations, an attained update, a desideratum's coverage, 
 the strict check, naming the decider; pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
 follow the bound order.
 
-Completeness: the rows the recipe imposes are rebuilt from the bound graph (`required`): each capped variable's
-bound; for each owning op and channel, every term and require of its listed recipe calls (op fields, inputs at their
-forward variables, changes at their change variables, no exact point); each mapped parameter's step bound. A missing
-recipe call, a replay error, a decided coverage (strict), a unit tensor or a variable kind outside the recipe makes
-every coefficient uncertified; so does `x*` violating a rebuilt row (plant `MISSING`). Not checked: rows beyond the
-recipe's (a listed row only tightens).
+Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
+bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
+are built from; each mapped parameter's step bound. Every coefficient is uncertified on a missing recipe call, a
+replay error, a rebuilt row reading a forward scale negatively, a unit tensor, split forward reads, a variable kind
+outside the recipe, and in the strict check a copy axis or a decided coverage; and on `x*` violating a rebuilt row
+(plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
+engine's LP; the op lines' `budget`, `unit`, `mapped` and `split` are Python analyses.
 
 ## Rows
 
@@ -49,10 +50,11 @@ conditions and an empty `orElse` first operand included) whose premise is unstat
 
 ## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Replay.lean`)
 
-`certified`: a coefficient the strict report certifies is `LexMax` over the listed rows plus rows meeting `Imposed`
-(every row the recipe imposes, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`:
-replay commutes with substituting a point of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to
-it is not proved, and the report says per coefficient whether its rows' replays stay in the fragment.
+`certified`: a coefficient the report certifies is `LexMax` over the listed rows plus the rows `required` rebuilds
+(holding every `Imposed` row, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row
+of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`: replay commutes with substituting a point
+of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to it is not proved, and the report says per
+coefficient whether its rows' replays stay in the fragment.
 
 Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`,
 `propagationGain` and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. Python

@@ -57,7 +57,7 @@ def computed() -> list[tuple[str, int]]:
     families = {family for _, family in by_family()}
     return [(path, node.lineno) for path, node in _calls() if _literal(node) is None] + [
         (path, node.lineno) for path, node in _named("per_op")
-        if not (isinstance(node.args[0], ast.Constant) and node.args[0].value in families)]
+        if not (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in families)]
 
 
 def _string(s: str) -> str:

@@ -74,9 +74,9 @@ def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows(
 
 
 def test_rows_of_the_derivation_left_out_move_an_exponent():
-    """Without `plants.MISSING` the rest's lex maximum puts `sigma[W_out]` at -1/2; the derivation's is -1."""
+    """Without `plants.missing()` the rest's lex maximum puts `sigma[W_out]` at -1/2; the derivation's is -1."""
     derivation, _ = _emitted()
-    emitted = plants._without_rows(plants.MISSING)
+    emitted = plants._without_rows(plants.missing())
     v = next(v for v in emitted.variables if str(v) == "sigma[W_out]")
     assert getattr(derivation.scales[v.owner], v.kind).get("width") == -1
     assert emitted.solution[emitted.variables.index(v)] == Fraction(-1, 2)
@@ -84,10 +84,10 @@ def test_rows_of_the_derivation_left_out_move_an_exponent():
 
 @needs_core
 def test_a_certificate_missing_rows_of_the_derivation_is_not_certified():
-    """`plants.MISSING` left out under the same bound lines, the premises the rest of its rows rest on stated (what-if): the
-    core rebuilds the recipe's rows, so none is certified and `sigma[W_out]` names the row x* violates; with every row
-    `plants.CLEAN` is certified."""
-    missing, complete = plants._missing(plants.MISSING), plants._missing(set())
+    """`plants.missing()` left out under the same bound lines, the premises the rest of its rows rest on stated
+    (what-if): the core rebuilds the recipe's rows, so none is certified and `sigma[W_out]` names the row x* violates;
+    with every row `plants.CLEAN` is certified."""
+    missing, complete = plants._missing(plants.missing()), plants._missing(set())
     assert "certified" not in missing.verdicts.values()
     w_out = next(v for v in missing.verdicts if str(v) == "sigma[W_out]")
     assert missing.verdicts[w_out].startswith("uncertified: x* violates a row the recipe imposes (a term of call ")
