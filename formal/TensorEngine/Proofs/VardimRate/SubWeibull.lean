@@ -259,18 +259,16 @@ private lemma iid_average_stretched_upper_tail {Ω : Type*} [MeasurableSpace Ω]
     · obtain ⟨N, hN⟩ := exists_nat_ge |f y|
       refine tendsto_const_nhds.congr' (Filter.eventually_atTop.2 ⟨N, fun n hn => ?_⟩)
       have hyn : y ∈ A n := hN.trans (Nat.cast_le.2 hn)
-      exact (Set.indicator_of_notMem (fun h => h hyn) f).symm
+      exact (Set.indicator_of_notMem (show y ∉ (A n)ᶜ from fun h => h hyn) f).symm
   obtain ⟨N₀, hN₀⟩ := Filter.eventually_atTop.1
     ((tendsto_order.1 htail_tendsto).1 (-(t / 4)) (by linarith))
   have hmean_le {n : ℕ} (hn : N₀ ≤ n) : ∫ y, Y n y ∂μ ≤ m + t / 4 := by
     have hsplit : (∫ y, Y n y ∂μ) + (∫ y, (A n)ᶜ.indicator f y ∂μ) = m := by
       rw [← integral_add (hf_int.indicator (hA_meas n)) (hf_int.indicator (hA_meas n).compl)]
-      congr 1
-      funext y
-      dsimp only [Y]
+      refine integral_congr_ae (Filter.Eventually.of_forall fun y => ?_)
       by_cases hy : y ∈ A n
-      · rw [Set.indicator_of_mem hy, Set.indicator_of_notMem (fun h => h hy), add_zero]
-      · rw [Set.indicator_of_notMem hy, Set.indicator_of_mem hy, zero_add]
+      · rw [Set.indicator_of_mem hy, Set.indicator_of_notMem (show y ∉ (A n)ᶜ from fun h => h hy), add_zero]
+      · rw [Set.indicator_of_notMem hy, Set.indicator_of_mem (show y ∈ (A n)ᶜ from hy), zero_add]
     linarith [hN₀ n hn]
   -- Choose the Chernoff scale b ≤ min (a / 2) (t / (4 V + 1)) and combine with the truncation bound.
   obtain ⟨K₁, hK₁0, hK₁⟩ := truncation_tail_bound hf ha hα0 hexp
