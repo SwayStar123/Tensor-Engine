@@ -230,8 +230,47 @@ def Cond.decided (env : Env) (aa : Bool) : Cond → List String
   | .and a b | .or a b => a.decided env aa ++ b.decided env aa
 end
 
-/-- A specialization's state: the decided items the branch choices read. -/
-abbrev SpecM := StateT (List String) RuleM
+mutual
+/-- The fragment `eval_commutes` (`Proofs/Core/Replay.lean`) covers: no comparison anywhere (`maxOf`, `prune`, `effectiveCount`, `saturate`, the
+    gains and `Cond.le` are out, whatever they read). -/
+def Expr.substFrag : Expr → Bool
+  | .maxOf _ | .prune _ | .effectiveCount _ _ | .saturate _ _ | .updateGains .. | .sumGains _ _
+  | .propagationGain .. => false
+  | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => true
+  | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .deviation _ _ b => b.substFrag
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ | .letE _ a b =>
+    a.substFrag && b.substFrag
+  | .ite c a b => c.substFrag && a.substFrag && b.substFrag
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.substFrag
+  | .case _ cs => cs.substFrag
+  | .acting parts _ _ _ => parts.substFrag
+
+def Args.substFrag : Args → Bool
+  | .nil => true
+  | .cons _ e rest => e.substFrag && rest.substFrag
+
+def Parts.substFrag : Parts → Bool
+  | .nil => true
+  | .cons e rest => e.substFrag && rest.substFrag
+
+def Cases.substFrag : Cases → Bool
+  | .nil => true
+  | .cons _ e rest => e.substFrag && rest.substFrag
+
+def Cond.substFrag : Cond → Bool
+  | .le _ _ => false
+  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .absent e => e.substFrag
+  | .not c => c.substFrag
+  | .and a b | .or a b => a.substFrag && b.substFrag
+end
+
+/-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
+    `orElse`'s empty first operand's). -/
+abbrev SpecM := StateT (List String × List String) RuleM
+
+def noteDecided (items : List String) : SpecM Unit := modify fun (d, k) => (d ++ items, k)
+def noteClaims (claims : List String) : SpecM Unit := modify fun (d, k) => (d, k ++ claims)
 
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
@@ -242,15 +281,19 @@ mutual
 partial def Expr.specialize (env : Env) (aa : Bool) (tainted : List String) : Expr → SpecM Expr
   | .ite c a b => do
     if !c.linear tainted then throw "a branch condition compares an unknown"
-    modify (· ++ c.decided env aa)
+    noteDecided (c.decided env aa)
+    noteClaims c.claims
     if ← holds env c then a.specialize env aa tainted else b.specialize env aa tainted
   | .case s cs => do
-    modify (· ++ s.decided env aa)
+    noteDecided (s.decided env aa)
     Cases.pick (← env.str s) cs |>.specialize env aa tainted
   | .orElse a b => do
     if !a.linear tainted then throw "an orElse's first operand compares an unknown"
-    modify (· ++ a.decided env aa)
-    if (← eval env a).isEmpty then b.specialize env aa tainted else a.specialize env aa tainted
+    noteDecided (a.decided env aa)
+    if (← eval env a).isEmpty then
+      noteClaims a.claims
+      b.specialize env aa tainted
+    else a.specialize env aa tainted
   | .letE n v b => do
     let v' ← v.specialize env aa tainted
     let inner := { env with bound := (n, ← eval env v) :: env.bound }

@@ -572,41 +572,6 @@ end Claims
 
 /-! ### The commuting lemma -/
 
-mutual
-/-- The fragment `eval_commutes` covers: no comparison anywhere (`maxOf`, `prune`, `effectiveCount`, `saturate`, the
-    gains and `Cond.le` are out, whatever they read). -/
-def Expr.substFrag : Expr → Bool
-  | .maxOf _ | .prune _ | .effectiveCount _ _ | .saturate _ _ | .updateGains .. | .sumGains _ _
-  | .propagationGain .. => false
-  | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => true
-  | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .deviation _ _ b => b.substFrag
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ | .letE _ a b =>
-    a.substFrag && b.substFrag
-  | .ite c a b => c.substFrag && a.substFrag && b.substFrag
-  | .claim _ args _ | .actingClaim _ args _ _ _ => args.substFrag
-  | .case _ cs => cs.substFrag
-  | .acting parts _ _ _ => parts.substFrag
-
-def Args.substFrag : Args → Bool
-  | .nil => true
-  | .cons _ e rest => e.substFrag && rest.substFrag
-
-def Parts.substFrag : Parts → Bool
-  | .nil => true
-  | .cons e rest => e.substFrag && rest.substFrag
-
-def Cases.substFrag : Cases → Bool
-  | .nil => true
-  | .cons _ e rest => e.substFrag && rest.substFrag
-
-def Cond.substFrag : Cond → Bool
-  | .le _ _ => false
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
-  | .absent e => e.substFrag
-  | .not c => c.substFrag
-  | .and a b | .or a b => a.substFrag && b.substFrag
-end
-
 section Main
 
 variable {axis : String} {x : Nat → Rat}

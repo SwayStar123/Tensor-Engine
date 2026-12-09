@@ -2698,7 +2698,8 @@ class RowLog:
                 self.op, self.phase = outer[:2]
 
     def keep(self, built: Build) -> None:
-        """The build's log: only its main context's rows, and the calls whose terms they bound (`_LPContext.feeds`)."""
+        """The build's log: only its main context's rows, and the calls whose terms they bound (`_LPContext.feeds`).
+        Keyed by ``id(rows)``: the entry holds ``rows``, so no other list takes that id while the log lives."""
         rows = built.rows
         sources = [(op, phase, source) for op, phase, ctx, source in self.rows if ctx.rows is rows]
         calls = {key: kept for key, records in self.calls.items()

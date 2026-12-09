@@ -1,6 +1,6 @@
 /- SHA-256 (FIPS 180-4) of a string's UTF-8 bytes, as lowercase hex: the derivation certificate's graph digest
-   (`Core/Cert.lean`), computed by the core over the graph lines it reads. Agreement with Python's `hashlib` is a
-   differential test (`tests/test_derivation_certificate.py`). Lean core only. -/
+   (`Core/Cert.lean`), computed by the core over the bound lines it reads. `certificate.check` compares it with Python's `hashlib` on every
+   certificate. Lean core only. -/
 
 namespace TensorEngine.Core.Sha256
 

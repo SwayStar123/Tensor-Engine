@@ -1,9 +1,10 @@
-/- Soundness of the derivation certificate checker (`Core/Cert.lean`), its LP layer: a coefficient the report certifies
-   is lexicographically maximal, in its closure's order and without pins, over the whole certificate LP (every row,
-   masked ones included: `x*` satisfies them all), and its bound rests on its masked LP, every row of which is `0 ≤ 0`
-   or a certificate row whose justification checked (`rowError` none). A justification's meaning (a replayed term is
-   the rule model's term at every point of the ray) is proved for the fragment `Proofs/Core/Replay.lean` lists; a row
-   replaying through another constructor is certified as it replays syntactically. -/
+/- Soundness of the derivation certificate checker (`Core/Cert.lean`), its LP layer: a coefficient the strict report
+   (`whatIf = false`) certifies is lexicographically maximal, in its closure's bound order and without pins, over the
+   certificate's listed rows (masked ones included: `x*` satisfies them all), and its bound rests on its masked LP,
+   every row of which is `0 ≤ 0` or a listed row whose justification checked (`rowError` none). Not proved: that the
+   listed rows are all the derivation's (completeness), and that a checked replay is the rule model's term at every
+   point (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from
+   `rowError` none to it is open). -/
 import TensorEngine.Core.Cert
 import TensorEngine.Proofs.Solver
 
@@ -67,10 +68,10 @@ theorem verdict_none_lexMax (c : Cert) (errs : List (Option String)) (k : Nat) (
     refine ⟨⟨violated_none c.lp hv, fun j hj y hy hfix => ?_⟩, hmask⟩
     exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hfix
 
-/-- The headline: a coefficient the report certifies (`verdict` none over `errors`) is lexicographically maximal over
-    the whole certificate LP in its closure's order, without pins, and the LP its bound rests on has only `0 ≤ 0` rows
-    and certificate rows whose justification checked. -/
-theorem certified (c : Cert) (k : Nat) (h : verdict c (errors c) k = none) :
+/-- The headline: a coefficient the strict report certifies (`verdict` none over `errors`, `whatIf` false) is
+    lexicographically maximal over the listed rows in its closure's order, without pins, and the LP its bound rests on
+    has only `0 ≤ 0` rows and listed rows whose justification checked. -/
+theorem certified (c : Cert) (_strict : c.whatIf = false) (k : Nat) (h : verdict c (errors c) k = none) :
     let lp := sub c (masked c.lp.rows (errors c)) k
     LexMax c.lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
       LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
@@ -94,7 +95,7 @@ namespace TensorEngine.Rules
     plant reaches it): a first operand comparing an unknown is refused, an untainted one specialises. -/
 private def orElseRefused (a : Expr) : Bool :=
   let env : Env := { op := { kind := "" }, xs := [], p := Option.none, ctx := {} }
-  match ((Expr.orElse a .unit |>.specialize env false []).run []).run {} with
+  match ((Expr.orElse a .unit |>.specialize env false []).run ([], [])).run {} with
   | .error m => m == "an orElse's first operand compares an unknown"
   | .ok _ => false
 

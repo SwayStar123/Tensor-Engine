@@ -12,11 +12,11 @@ import argparse
 import re
 import time
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
-from tensor_engine import ADAM, certificate, core, derive_for, trace
+from tensor_engine import ADAM, certificate, derive_for
 from tensor_engine.model_zoo import models as M
-from tensor_engine.objectives import CROSS_ENTROPY
 
 # blocker classes: (name, pattern of a first-rejection reason)
 CLASSES = [
@@ -27,6 +27,7 @@ CLASSES = [
     ("premise not stated", r"not stated"),
     ("frozen read", r"frozen_reads"),
     ("pinned variable", r"reads pinned variable"),
+    ("pinned exponent", r"pinned to a previous solve"),
     ("union piece", r"union piece"),
     ("desideratum not rebuilt", r"desideratum"),
     ("unbound unknown", r"not read at its forward variable|not its change variable|the parameter's|reads another|"
@@ -39,18 +40,13 @@ CLASSES = [
 ZOO = ("mlp", "lookup_mlp", "prenorm_mlp_stack", "transformer", "gpt", "deep_transformer", "attention_block")
 
 
-def llama_dense():
-    from experiments.demos.predictions import TRACE_SEQ, proxy_config
-    from experiments.release import arms
-    key = arms._engine_key(proxy_config("dense", seq=TRACE_SEQ))
-    builder, example = arms._builders(key)
-    axes, (batch, tokens) = dict(key[6]), key[7]
-    return trace(builder, example, None, {"idx": "BT"}, axes=axes, scale_bases={"batch": batch, "tokens": tokens},
-                 objective=CROSS_ENTROPY).graph
-
-
-def graph(name: str):
-    return llama_dense() if name == "llama-dense" else getattr(M, name)()
+def plain(name: str):
+    """The model's derivation without emission."""
+    if name == "llama-dense":
+        from experiments.demos.predictions import TRACE_SEQ, proxy_config
+        from experiments.release import arms
+        return arms.derived(proxy_config("dense", seq=TRACE_SEQ))[1]
+    return derive_for(getattr(M, name)(), ADAM)
 
 
 def classify(verdict: str) -> str:
@@ -65,11 +61,11 @@ def stating_decided(text: str) -> str:
 
 
 def what_if(e: certificate.Emitted, text: str, reads: bool) -> int:
-    """Exponents certified in a what-if: ``text`` checked, with the decided reads accepted where ``reads``."""
-    answer = core.request(("cert-whatif" if reads else "cert") + "\n" + text)
-    if not answer.startswith("ok "):
-        raise core.CoreError(answer)
-    return sum(line.endswith("certified") or " certified " in line for line in answer.split("\n")[1:])
+    """Exponents certified in a what-if: ``text`` checked as bound lines, with the decided reads accepted where
+    ``reads``."""
+    bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
+    report = certificate.check(replace(e, text=text, bound_digest=bound), what_if=reads)
+    return sum(v == "certified" for v in report.verdicts.values())
 
 
 def main() -> None:
@@ -78,18 +74,18 @@ def main() -> None:
     parser.add_argument("--save", type=Path, help="write each certificate's text there")
     args = parser.parse_args()
     start = time.perf_counter()
-    g = graph(args.model)
-    print(f"trace {time.perf_counter() - start:.1f} s, {len(g.ops)} ops")
-    plain = derive_for(g, ADAM)
+    base = plain(args.model)
+    g = base.graph
+    print(f"trace and derive {time.perf_counter() - start:.1f} s, {len(g.ops)} ops")
     start = time.perf_counter()
     derivation, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     print(f"derive with emission {time.perf_counter() - start:.1f} s")
-    print(f"exponents equal to a plain derive's: {derivation.scales == plain.scales}")
+    print(f"exponents equal to a plain derive's: {derivation.scales == base.scales}")
     for k, e in enumerate(emitted):
         start = time.perf_counter()
         report = certificate.check(e)
         print(f"solve {k}: certificate {len(e.text.encode())} bytes ({e.text.count(chr(10)) + 1} lines), "
-              f"checker {time.perf_counter() - start:.2f} s, graph {e.graph}")
+              f"checker {time.perf_counter() - start:.2f} s, bound digest {e.bound_digest}")
         if args.save:
             args.save.mkdir(parents=True, exist_ok=True)
             (args.save / f"{args.model}.solve{k}.cert").write_text(e.text, encoding="utf-8")
@@ -97,7 +93,9 @@ def main() -> None:
         verdicts = report.verdicts
         print(f"certified {sum(v == 'certified' for v in verdicts.values())}/{len(verdicts)}")
         for v, verdict in verdicts.items():
-            print(f"  {v}: {verdict[:200]}" + (f"  reads {report.reads[v]}" if v in report.reads else ""))
+            reads = f"  reads {report.reads[v]}, {'fragment' if report.fragment[v] else 'syntactic'}" \
+                if v in report.reads else ""
+            print(f"  {v}: {verdict[:200]}{reads}")
         print("first blockers:")
         for name, n in Counter(classify(v) for v in verdicts.values() if v != "certified").most_common():
             print(f"  {n:3d}  {name}")

@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-09 — Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked
+
+Recount of the entry below after the #663 reviews: the 326 left out 29 exponents pinned to a previous solve (prenorm
+4, deep_transformer 15, attention_block 10), which now get an explicit uncertified verdict. Solved or pinned per
+solve: Llama 0/78, mlp 0/9, lookup_mlp 0/6, prenorm 0/9 ×3, transformer 0/40, gpt 0/57, deep_transformer 0/29 ×3,
+attention_block 0/17 ×3. First blockers: 203 decided read, 77 frozen read, 29 pinned, 15 reads a pinned variable, 12
+union piece, 8 premise not stated, 4 attained update, 7 other. What-ifs unchanged. A step weighing only rows that
+read no decided fact does certify strictly (mlp `mu[b_h1]` with its change bound's term and recipe bound): the
+emitter's duals, not the checker, pick the decided rows. Not checked: that the rows are all the derivation's; mlp
+without two `act_lipschitz` rows certifies `sigma[W_out]` at -1/2, the derivation's -1 (strict failing test).
+
 ## 2026-12-09 — Strict derivation certificates certify 0 of 326 coefficients; decided reads block most
 
 Phase 2b checker (bound lines digested, decided reads rejected, rows rebuilt, attained rows under the update-attained

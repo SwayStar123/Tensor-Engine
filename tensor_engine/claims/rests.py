@@ -1,9 +1,11 @@
 """The premises each claim's engine reading rests on (`Stated.consequence`), generated into
 `formal/TensorEngine/Generated/Rests.lean` for the derivation certificate checker (`Core/Cert.lean`): every `Stated`
-the engine's modules define, each module imported (so the table does not depend on what a run happened to import)."""
+the engine's modules define or build in a function of no arguments returning one, each module imported (so the table
+does not depend on what a run happened to import)."""
 from __future__ import annotations
 
 import importlib
+import inspect
 import pkgutil
 from functools import cache
 
@@ -13,7 +15,11 @@ PACKAGE = "tensor_engine"
 
 
 def _constants(value) -> list[Stated]:
-    """``value``'s `Stated`, or those a module-level tuple, list or dict holds."""
+    """``value``'s `Stated`, the one it builds (a function of no arguments returning one), or those a module-level
+    tuple, list or dict holds."""
+    if inspect.isfunction(value) and inspect.signature(value).return_annotation in (Stated, "Stated") \
+            and not inspect.signature(value).parameters:
+        value = value()
     if isinstance(value, Stated):
         return [value]
     if isinstance(value, dict):
