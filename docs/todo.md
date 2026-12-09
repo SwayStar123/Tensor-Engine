@@ -192,10 +192,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     backward regimes) and its states' forward regimes (`solve.state`). readout_stack* read `unbuilt change
     independence` there only (a step before a gradient is live reads its change unbuilt).
     Open (#292): the decay gate's float32 contraction certificate (`_upstream`) is read through unit-scaled ops
-    (`test_certified_decay_gap_rejects_growing_memory`). `residual_depth_bound`'s EXACT reading rests on the branch band
-    slo, shi = Theta(N^branch), which no Stated names.
-    The erasure premise's derived write strength reads the unit gauge's constant at its assumed unit-RMS Gaussian
-    input (`delta_rule._gauged_bounds`); a beta input with a shifted mean moves the executed constant past it.
+    (`test_certified_decay_gap_rejects_growing_memory`). A write strength's erasure premise is always stated: deriving it
+    needs the gauge, which `Assumptions` does not carry (the unit gauge's constant is unbounded over the input law).
     Open (#278): `stochastic_rounding_variance` stays one-sided: its Lean draw is a continuous uniform
     (`stochastic_rounding_uniform_draw`), the executed `torch.rand` float64 is uniform on {k 2^-53}. EXACT needs the
     hypothesis restated as P(U < k 2^-53) = k 2^-53 with (|x| - a)/h on that grid, the satisfiability theorem over the

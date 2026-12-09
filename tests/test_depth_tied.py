@@ -119,6 +119,15 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
     assert f"coherent copies at {use}" in {s.name for s in off.stated}
 
 
+def test_the_tied_reading_qualifies_the_residual_forward_claim_the_derivation_still_reads():
+    """A tied stack still reads claims.RESIDUAL_FORWARD (`summed_forward` keeps its term) whose independent-writes premise
+    the tie breaks: the `depth-tied blocks` Stated names it as its consequence, so its credit is conditional."""
+    tied = _deep(True)
+    assert "residual_forward" in tied.claims_read
+    (stated,) = [s for s in tied.stated if s.name == "depth-tied blocks"]
+    assert stated.consequence == ("residual_forward",)
+
+
 def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
     """The hourglass has three streams; tying the weights of only the middle one changes only its readings (a global flag
     would have changed the outer ones too)."""

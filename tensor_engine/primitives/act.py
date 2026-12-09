@@ -353,12 +353,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
 
-    def value_bounds(self, op):
-        # a nonnegative activation capped in magnitude (its table's (a, b, cap), grid-checked in tests/test_lipschitz.py)
-        fn = ACTIVATIONS[op.attrs["fn"]]
-        cap = None if fn.magnitude is None else fn.magnitude[2]
-        return (0.0, cap) if fn.nonnegative and cap is not None else None
-
     def value_preserving_inputs(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
 
