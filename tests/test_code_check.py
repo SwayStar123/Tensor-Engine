@@ -817,8 +817,6 @@ def shadowing(imported: str, line: int, name: str = "lean", path: str = "tests/t
 
 
 RESOLUTION_CASES = {
-    "unresolvable source": ({"tests/test_a.py": "from missing.mod import lean\n" + a_test("lean")},
-                            shadowing("missing.mod.lean", 2)),
     "aliased fixture": ({"tests/fx.py": FX, "tests/test_a.py": "from tests.fx import lean as g\n" + a_test("g", "g")},
                         []),
     "aliased non-fixture": ({"tests/fx.py": FX,
@@ -905,6 +903,30 @@ RESOLUTION_CASES = {
                                 shadowing("tests.fx.lean", 2, path="tests/helpers.py")),
     "uncollected engine module": ({"tests/fx.py": FX, "tensor_engine/m.py": LEAN + a_test("lean")},
                                   shadowing("tests.fx.lean", 2, path="tensor_engine/m.py")),
+    "lambda in the test's body": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + "def test_x(lean): "
+                                                                         "return (lambda lean: lean)(1)\n"}, []),
+    "lambda default on the test's first line": ({"tests/fx.py": FX, "tests/test_a.py": LEAN + "def test_x(lean, "
+                                                 "f=lambda lean: lean):\n    assert f(lean)\n"},
+                                                shadowing("tests.fx.lean", 2)[1:]),
+    "parametrized test": ({"tests/fx.py": FX, "tests/test_a.py": "import pytest\n" + LEAN + "@pytest.mark.parametrize("
+                                                                 "'n', [1, 2])\ndef test_x(n, lean):\n    assert n\n"},
+                          []),
+    "conftest-only import": ({"tests/fx.py": FX, "tests/conftest.py": LEAN, "tests/test_a.py": a_test("lean")}, []),
+    "conftest import nothing requests": ({"tests/fx.py": FX, "tests/conftest.py": LEAN,
+                                          "tests/test_a.py": a_test("", "True")},
+                                         unused("tests.fx.lean", "tests/conftest.py")),
+    "imported autouse fixture": ({"tests/fx.py": "import pytest\n@pytest.fixture(autouse=True)\ndef lean():\n"
+                                                 "    return 1\n", "tests/test_a.py": LEAN + a_test("", "True")}, []),
+    "imported usefixtures fixture": ({"tests/fx.py": FX, "tests/test_a.py": "import pytest\n" + LEAN
+                                      + "@pytest.mark.usefixtures('lean')\n" + a_test("", "True")}, []),
+    # pytest registers a fixture under every name a module binds it to: each import is read
+    "fixture imported under two names": ({"tests/fx.py": FX, "tests/test_a.py": "from tests.fx import lean, lean as "
+                                          "lean2\n" + a_test("lean")}, []),
+    "imported test function": ({"tests/test_b.py": a_test("", "True"), "tests/test_a.py": "from tests.test_b import "
+                                "test_x\n"}, []),
+    "imported helper function": ({"tests/test_b.py": "def helper():\n    return 1\n",
+                                  "tests/test_a.py": "from tests.test_b import helper\n"},
+                                 unused("tests.test_b.helper")),
     # a rebinding import is ruff's F811 on the import itself, never a parameter's: pytest's reads cannot clear it
     "import rebinding a fixture name": ({"tests/fx.py": FX, "tests/other.py": FX,
                                          "tests/test_a.py": LEAN + "from tests.other import lean\n" + a_test("lean")},
@@ -922,6 +944,21 @@ def test_a_fixture_request_is_clean_only_when_pytest_collects_it_from_the_import
         (tmp_path / path).write_text(text)
     sources = {p: code_check.Source(p, t) for p, t in files.items() if p.endswith(".py")}
     assert sorted((v.path, v.line, v.rule, v.message) for v in code_check.ruff(sources, tmp_path)) == expected
+
+
+@pytest.mark.parametrize("module", ["from missing.mod import lean\n" + a_test("lean"),
+                                    "import pytest\npytest.importorskip('missing')\n" + LEAN + a_test("lean")],
+                         ids=["import error", "skipped module"])
+def test_a_collection_that_fails_is_an_error(tmp_path, module):
+    """A module pytest fails or skips at collection leaves what it reads unknown: an error, not flags."""
+    files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
+             "tests/__init__.py": "", "tests/fx.py": FX, "tests/test_a.py": module}
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    sources = {p: code_check.Source(p, t) for p, t in files.items() if p.endswith(".py")}
+    with pytest.raises(RuntimeError, match="pytest's collection failed, so what it reads is unknown"):
+        code_check.ruff(sources, tmp_path)
 
 
 def test_a_collection_that_reports_nothing_is_an_error(tmp_path, monkeypatch):

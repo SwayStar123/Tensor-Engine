@@ -1964,9 +1964,7 @@ def check(sources: dict[str, Source]) -> list[Violation]:
 
 
 def ruff(sources: dict[str, Source], root: Path = ROOT) -> list[Violation]:
-    """The ruff codes `RULES` names, run with ``root``'s [tool.ruff] settings and no ``noqa``, less the imports and
-    fixture requests pytest's own collection reads (`pytest_reads`), plus the imports a test module's ``__all__`` alone
-    keeps."""
+    """`RULES`' ruff codes with ``root``'s settings and no ``noqa``, less what pytest reads (`pytest_reads`)."""
     if importlib.util.find_spec("ruff") is None:
         raise RuntimeError("ruff is not installed: `pip install -e .[dev]` (pyproject pins it)")
     found = subprocess.run([sys.executable, "-m", "ruff", "check", "--output-format", "json", "--exit-zero",
@@ -1976,18 +1974,17 @@ def ruff(sources: dict[str, Source], root: Path = ROOT) -> list[Violation]:
     for item in json.loads(found.stdout):
         src = sources[Path(item["filename"]).resolve().relative_to(root.resolve()).as_posix()]
         line, column = item["location"]["row"], item["location"]["column"] - 1
-        node = node_at(src, {"F401": ast.alias, "F811": ast.arg}.get(item["code"], type(None)), line, column)
-        items.append((item, src, line, node))
+        kind = {"F401": ast.alias, "F811": ast.arg}.get(item["code"])
+        items.append((item, src, line, kind and node_at(src, kind, line, column)))
     unread = [(src, b) for src in sources.values() if src.path.startswith(TESTS + "/")
               for b in exported_only(project, src)]
-    held, requests = pytest_reads(root, {src.path for _, src, _, node in items if node is not None}
+    held, requests = pytest_reads(root, {src.path for _, src, _, node in items if node}
                                   | {src.path for src, _ in unread})
     out = []
     for item, src, line, node in items:
         if isinstance(node, ast.alias) and (src.path, node.asname or node.name) in held:
             continue
-        if isinstance(node, ast.arg) and (src.path, node.arg) in requests.get(
-                (src.path, first_line(src, node), node.arg), ()):
+        if isinstance(node, ast.arg) and (src.path, node.arg) in requests.get(requester(src, node), ()):
             continue
         out.append(Violation(f"ruff-{item['code']}", src.path, src.scope_at(line), item["message"][:80], line,
                              item["message"]))
@@ -2008,14 +2005,14 @@ def exported_only(project: Project, src: Source):
 
 
 def pytest_reads(root: Path, paths: set[str]) -> tuple[set, dict]:
-    """What pytest's collection of ``paths`` reads by name (`tools.pytest_reads`): the (module, name) attributes it
-    holds, and per (file, first line, parameter) request the (module, name) attributes its fixture resolves from."""
+    """pytest's collection of ``paths`` (`tools.pytest_reads`): the attributes it reads, and per request its holders."""
     if not paths:
         return set(), {}
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / "reads.json"
-        env = dict(os.environ, PYTEST_READS_OUT=str(out), PYTHONPATH=os.pathsep.join([str(root), str(ROOT)]),
-                   PYTEST_READS_FILES=json.dumps([str((root / p).resolve()) for p in paths]))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")} | {
+            "PYTEST_READS_OUT": str(out), "PYTHONPATH": os.pathsep.join([str(root), str(ROOT)]),
+            "PYTEST_READS_FILES": json.dumps([str((root / p).resolve()) for p in paths])}
         run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
                               "-p", "tools.pytest_reads", f"--rootdir={root}",
                               *sorted({str(Path(p).parent) for p in paths})],
@@ -2024,16 +2021,20 @@ def pytest_reads(root: Path, paths: set[str]) -> tuple[set, dict]:
             raise RuntimeError(f"pytest's collection wrote no reads (exit {run.returncode}):\n"
                                f"{run.stdout[-4000:]}{run.stderr[-4000:]}")
         reads = json.loads(out.read_text())
+    if reads["failed"]:
+        raise RuntimeError("pytest's collection failed, so what it reads is unknown:\n" + "\n".join(reads["failed"]))
     requests = defaultdict(set)
-    for path, line, name, found in reads["requests"]:
-        requests[path, line, name] |= set(map(tuple, found))
+    for path, line, name, param, found in reads["requests"]:
+        requests[path, line, name, param] |= set(map(tuple, found))
     return {tuple(h) for h in reads["held"]}, requests
 
 
-def first_line(src: Source, arg: ast.arg) -> int:
-    """The first line of the code taking parameter ``arg`` (its first decorator's), as pytest's code objects give it."""
+def requester(src: Source, arg: ast.arg) -> tuple | None:
+    """The (file, first line, def name, parameter) pytest's code objects key ``arg``'s request by; None for a lambda."""
     fn = src.parent[src.parent[arg]]
-    return min([fn.lineno, *(d.lineno for d in getattr(fn, "decorator_list", ()))])
+    if not isinstance(fn, DEFS):
+        return None
+    return src.path, min([fn.lineno, *(d.lineno for d in fn.decorator_list)]), fn.name, arg.arg
 
 
 def node_at(src: Source, kind: type, line: int, column: int):
