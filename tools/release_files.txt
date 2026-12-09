@@ -2188,6 +2188,7 @@ formal/TensorEngine/Proofs/ProgramsMeasurable.lean
 formal/TensorEngine/Proofs/ProgramsModes.lean
 formal/TensorEngine/Proofs/ProgramsModes/Bridge.lean
 formal/TensorEngine/Proofs/ProgramsModes/ClassRows.lean
+formal/TensorEngine/Proofs/ProgramsModes/ConditionalTails.lean
 formal/TensorEngine/Proofs/ProgramsModes/Dist.lean
 formal/TensorEngine/Proofs/ProgramsModes/Exchange.lean
 formal/TensorEngine/Proofs/ProgramsModes/Feedback.lean
