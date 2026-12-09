@@ -32,9 +32,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for every program (tp4b 9a#31). Proved on paper, refereed
     (`research/g10_nongaussian_vector_rate.md`; no FSWW). Lean (branch `cl-g10-nonstaged`, uncompiled):
-    `OuterNG/General/` proves the general headline and witness from three `sorry`s, `theorem_T_cond` (needs
-    Malliavin/Meyer, AGS 8.3.1, Talagrand/Latała), `theorem_T` (measurable selection + gluing) and `lemma_red`
-    (Part I §2). The claim stays on `Nexort.Staged` until they close.
+    `OuterNG/General/` proves the general headline and witness from one `sorry`, `theorem_T_cond`: the conditional
+    W_q transport bound off a bad x⁰-set (F1/Part I route; needs AGS 8.3.1, a Gaussian divergence with a Meyer-type
+    bound, and LOC, none in Mathlib; Lindeberg reaches only n^-1/6). `theorem_T` (cell gluing, `General/Cells.lean`)
+    and `lemma_red` (`General/Reduce.lean`) are filled, Neon-written and uncompiled. The claim stays on
+    `Nexort.Staged` until `theorem_T_cond` closes.
   - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
   - G5b (TP3 modes): P70's corrected parameter-controlled ⁺ theorem (18) is a sketch, not in Lean.
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
