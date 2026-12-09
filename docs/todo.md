@@ -19,6 +19,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     R9 and O21. Then its demos config, predictions and a dated PROTOCOL entry.
   - Kimi K3, reduced: not ready. Its gate is the same test (8 seeds): no listed miss, width targets apply, but 53 of
     60 parameter tests lose coverage (O21, O31). Blocked by R9. Then its runner config, micro-batch and FLOP model.
+  - The release Llama's GDN / KDA mixers stay as engine test models; their training executor
+    (`llama.chunked_delta_rule`) has no run left: reuse or remove it.
   Task 133 opens:
   - A weight reading a feature concat whose parts' scales differ states `eps-damped onset`: read its column blocks'
     gradients instead (derive, don't state).

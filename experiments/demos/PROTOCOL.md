@@ -25,11 +25,11 @@ An architecture enters the plan (`plan.VARIANTS`, the frozen predictions) only p
 release-tier width conformance has no unlisted misses, and its width targets are not refused. Entering is a dated
 change-log entry before its first GPU run. Dense runs first.
 
-| architecture | model | gate (2026-12-01) |
+| architecture | model | gate (2026-12-09) |
 |---|---|---|
 | dense Llama | `experiments/models/llama.py` (below) | ready |
-| DeepSeek-V4.1-Flash, reduced | the `deepseek_v41` replica (`docs/papers/deepseek_v41_flash.md`) | not ready: width targets refused (the mHC stream moment, todo O26a); open beside it: 8 listed width misses, the 7 mHC gates' lr and the router (todo O21), PRs #519, #501 |
-| Kimi K3, reduced | `experiments/models/kimi.py` | not ready: no release-tier width gate |
+| DeepSeek-V4.1-Flash, reduced | the `deepseek_v41` replica (`docs/papers/deepseek_v41_flash.md`) | not ready: width targets apply given their premises; the replica gate (`tests/test_conformance_coverage_replica.py`) fails on 8 listed width misses (todo O21) and lost coverage (todo R9) |
+| Kimi K3, reduced | `experiments/models/kimi.py` | not ready: width targets apply; the replica gate lists no miss but loses coverage on 53 of 60 parameter tests (todo R9) |
 
 ## Model
 
@@ -317,3 +317,6 @@ priced.
 - 2026-12-01, before any run (round-4 review of #521): the ≤ 0.10 bounds false declarations only, given the seed-1
   selection and i.i.d. Gaussian draws; the divergence bound assumes i.i.d. Bernoulli divergences; Δ reads the 8 Engine
   proxy seeds for every baseline; an Engine divergence fails the verdict even without Δ.
+- 2026-12-09, before any run (master merged into #521): readiness statuses updated. DeepSeek's width targets apply
+  given their premises (O26a done), K3's apply, and both have a release-tier gate (the replica coverage test); both
+  stay not ready on it (todo R9; DeepSeek also O21). No plan change.

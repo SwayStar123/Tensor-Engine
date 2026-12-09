@@ -55,7 +55,7 @@ def tiny(variant, arm="engine", depth=None):
 
 def delta(mixer, arm="engine"):
     """`tiny` dense with a ``mixer`` (gdn or kda) delta layer before its attention layer: the release Llama's fast delta
-    executor (`llama.chunked_delta_rule`; no demo runs it since the hybrids were dropped, todo R9)."""
+    executor (`llama.chunked_delta_rule`; no run trains it since the hybrids were dropped, todo R1)."""
     return replace(tiny("dense", arm), mixers=(mixer, "attention"), depth=2)
 
 
