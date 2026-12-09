@@ -51,9 +51,8 @@ theorem gramTest_pl (P : PLProgram S T L p) (k a b : ℕ) :
         positivity
     · simp only [inp, dif_neg hjk, sub_self, abs_zero]
       positivity
-  refine ⟨_, ?_⟩
   rw [two_mul]
-  exact Programs.PseudoLipschitz.mul' (hinp a) (hinp b)
+  exact ⟨_, Programs.PseudoLipschitz.mul' (hinp a) (hinp b)⟩
 
 omit [Nonempty C] in
 /-- Each within-matrix Gram entry is a class average at its original source width, of the Gram test with the

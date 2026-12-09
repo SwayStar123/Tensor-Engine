@@ -105,7 +105,8 @@ private lemma gaussian_seed_lipschitz_L2 (n : C → ℕ) {F : (WIdx S n → ℝ)
   simp only [Nat.cast_one, mul_one, one_mul, NNReal.coe_mk] at hvar
   have heq : (∫ W, (F W - ∫ W', F W' ∂law S n) ^ 2 ∂law S n) =
       ∫ x, (G x - ∫ y, G y ∂μ) ^ 2 ∂μ := by
-    simp only [← hm, ← hμ, integral_map_equiv, G, Function.comp_apply, e.symm_apply_apply]
+    rw [hm, ← hμ, integral_map_equiv]
+    simp only [G, Function.comp_apply, e.symm_apply_apply]
   rw [heq]
   exact hvar
 
@@ -152,9 +153,8 @@ private lemma abs_mean_sub_le_of_eqOn_var {Ω : Type*} [MeasurableSpace Ω] {μ 
   have hp_sqrt : p ≤ Real.sqrt p := by
     exact (Real.le_sqrt hp0 hp0).2 (by nlinarith [hp0, hp'])
   have hm : |m| ≤ |a| + |a - m| := by
-    have h : m = a - (a - m) := by ring
-    rw [h]
-    exact abs_sub a (a - m)
+    have h := abs_sub a (a - m)
+    rwa [sub_sub_cancel] at h
   have htri : |a - m| ≤ |∫ x in Gᶜ, A x ∂μ| + |∫ x in Gᶜ, (F x - m) ∂μ| + |m| * p := by
     rw [hsplit]
     calc
@@ -282,7 +282,7 @@ theorem vardim_lipschitz_balanced_rate (P : FeedbackPLProgram S T L 0) (hf : Lim
   have hν1 : 1 ≤ ν := hbal.one_le
   have hν : 0 < ν := zero_lt_one.trans_le hν1
   have hN1 : N₁ ≤ minDim n := (le_max_left N₁ N₂).trans hN
-  have hN2 : (N₂ : ℝ) ≤ ν := by exact_mod_cast (le_max_right N₁ N₂).trans hN
+  have hN2 : (N₂ : ℝ) ≤ ν := Nat.cast_le.2 ((le_max_right N₁ N₂).trans hN)
   let A : (WIdx S n → ℝ) → ℝ := classAverage S T c n f
   let F : (WIdx S n → ℝ) → ℝ := fun W => classAverage S T c n f (projectedWeights S n R W)
   let ℓ : ℝ := S.classRowLimit T (minimumRatios n) c f
@@ -428,7 +428,7 @@ theorem vardim_lipschitz_stretched_iff {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) 
       filter_upwards [hev, hlarge_ev,
         (classRowLimit_minimumRatios_tendsto S P hf c hρ n hn).eventually
           (Metric.ball_mem_nhds _ (half_pos hε))] with m ⟨hbal, _, hκw⟩ hbig hmove
-      rw [Real.dist_eq] at hmove
+      rw [Metric.mem_ball, Real.dist_eq] at hmove
       have hN : N₀ ≤ minDim (n m) := by
         have hlt : -(1 * w m) < -((N₀ : ℝ) / κ) := Real.exp_lt_exp.1 hbig
         have hdiv : (N₀ : ℝ) / κ < w m := by linarith
