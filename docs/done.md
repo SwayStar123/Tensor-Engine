@@ -2393,8 +2393,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
 - **O6 batch 2 ported (2026-12-08).** `reshape` reads `select_forward` / `select_backward_scatter` for a selection and
   `reshape_forward` / `reshape_backward_scatter` for a bijection; the selection claims are conditional on
-  `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION`, the concat slice on its own premises. `concat_forward` is k-ary;
-  `step_first_order_gain` is exact for G = 0.
+  `REPRESENTATIVE_SELECTION` (concat's slices of g included) / `REPEATED_SELECTION` (not for a dims-keeping slice).
+  `concat_forward` is k-ary; `step_first_order_gain` is exact for G = 0.
 - **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
   per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
   (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
