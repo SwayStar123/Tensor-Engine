@@ -1973,8 +1973,8 @@ def ruff(sources: dict[str, Source], root: Path = ROOT) -> list[Violation]:
     for item in json.loads(found.stdout):
         src = sources[Path(item["filename"]).resolve().relative_to(root.resolve()).as_posix()]
         line, column = item["location"]["row"], item["location"]["column"] - 1
-        alias = node_at(src, ast.alias, line, column)
-        if item["code"] == "F401" and alias is not None and read_by_pytest(project, src, alias):
+        if item["code"] == "F401" and (alias := node_at(src, ast.alias, line, column)) is not None \
+                and read_by_pytest(project, src, alias):
             continue
         if item["code"] == "F811" and fixture_request(project, src, line, column):
             continue
@@ -1998,28 +1998,27 @@ def exported_only(project: Project, src: Source):
 
 
 def read_by_pytest(project: Project, src: Source, alias: ast.alias) -> bool:
-    """A module-level imported `@pytest.fixture` def that a test or fixture of this module takes as a parameter, or a test module's
-    imported `test_*` def of a tests module (collected by its module-level name)."""
+    """A module-level imported fixture a collected request names, or a test module's imported `test_*` def."""
     hit = _imported_def(project, src, alias)
     if hit is None or src.parent[alias] in src.owner:
         return False
     if hit[1].node.name.startswith("test") and hit[0].path.startswith(TESTS + "/") \
             and src.path.startswith(TESTS + "/") and Path(src.path).name.startswith("test_"):
         return True
-    local = alias.asname or alias.name
-    return requested(project, src, alias) == local and any(
-        local in {a.arg for a in all_args(fn.args)} for fn in src.own if isinstance(fn, DEFS) and requests(project, src, fn))
+    name = registered(project, hit, alias.asname or alias.name)
+    return name is not None and any(
+        name in {a.arg for a in all_args(fn.args)} for fn in src.own if isinstance(fn, DEFS) and requests(project, src, fn))
 
 
 def fixture_request(project: Project, src: Source, line: int, column: int) -> bool:
-    """A parameter at (``line``, ``column``) of a test or fixture naming a module-level import that its source module
-    defines as a `@pytest.fixture` def: pytest's request for that fixture, not a rebinding of the import."""
+    """A collected request's parameter at (``line``, ``column``) that the same-named import of a fixture def registers."""
     arg = node_at(src, ast.arg, line, column)
-    fn = arg and src.parent[src.parent[arg]]
+    args = src.parent[arg] if arg else None
+    fn = src.parent[args] if isinstance(args, ast.arguments) else None
     if not isinstance(fn, DEFS) or not requests(project, src, fn):
         return False
-    return any(requested(project, src, alias) == arg.arg for alias in src.nodes if isinstance(alias, ast.alias)
-               and (alias.asname or alias.name) == arg.arg and src.parent[alias] not in src.owner)
+    return any(b.kind == "import" and (hit := _imported_def(project, src, b.node)) is not None
+               and registered(project, hit, arg.arg) == arg.arg for b in src.root.bindings.get(arg.arg, []))
 
 
 def node_at(src: Source, kind: type, line: int, column: int):
@@ -2038,23 +2037,26 @@ def _imported_def(project: Project, src: Source, alias: ast.alias):
     return hit if hit and hit[1].kind == "def" else None
 
 
-def requested(project: Project, src: Source, alias: ast.alias) -> str | None:
-    """The name pytest registers an imported `@pytest.fixture` under: its constant `name=`, else the import's binding;
-    None when the import is no fixture or its `name=` is not a constant."""
-    hit = _imported_def(project, src, alias)
-    for decorator in hit[1].node.decorator_list if hit else ():
+def registered(project: Project, hit, binding: str) -> str | None:
+    """The name pytest registers the imported fixture def ``hit`` under, None if it is no fixture or the name is unknown."""
+    for decorator in hit[1].node.decorator_list:
         if fixture(project, hit[0], decorator):
-            named = [k.value for k in getattr(decorator, "keywords", []) if k.arg == "name"
-                     and project.qualified(hit[0], decorator.func) == "pytest.fixture"]
-            if not named:
-                return alias.asname or alias.name
-            return named[0].value if isinstance(named[0], ast.Constant) and isinstance(named[0].value, str) else None
+            keys = [k for k in getattr(decorator, "keywords", ()) if k.arg in (None, "name")]
+            if not keys:
+                return binding
+            # `**kw`, a computed `name=` or `name=None` is unresolved: the request fires
+            value = keys[0].value
+            return value.value if len(keys) == 1 and keys[0].arg and isinstance(value, ast.Constant) \
+                and isinstance(value.value, str) else None
     return None
 
 
 def requests(project: Project, src: Source, fn) -> bool:
-    """Whether pytest calls ``fn`` with fixtures by parameter name: a test or a fixture."""
-    return fn.name.startswith("test") or any(fixture(project, src, d) for d in fn.decorator_list)
+    """Whether pytest collects ``fn`` (module level, or in a module-level `Test*` class) as a test or a fixture."""
+    owner = src.parent[fn]
+    return (owner is src.tree or isinstance(owner, ast.ClassDef) and owner.name.startswith("Test")
+            and src.parent[owner] is src.tree) and (
+        fn.name.startswith("test") or any(fixture(project, src, d) for d in fn.decorator_list))
 
 
 def fixture(project: Project, src: Source, decorator, seen: frozenset = frozenset()) -> bool:
