@@ -1,5 +1,5 @@
 """Plants of the verified core binding's refusals (`tensor_engine.core`), on stand-ins for the library's replies, so
-they run where the core is not built."""
+they run where the core is not built; and of the suite's session check that it is built."""
 from __future__ import annotations
 
 import tempfile
@@ -7,8 +7,11 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from tensor_engine import core, index_maps
 from tensor_engine.exponents import ONE
+from tests.conftest import check_core_built
 from tests.plants import Plant
 
 
@@ -58,7 +61,15 @@ def _read_answer(reply: str):
         index_maps._ask.cache_clear()
 
 
+def _session_check(built: bool):
+    """The suite's session check with a stand-in library loaded or none."""
+    with mock.patch.object(core, "_LIB", object() if built else None):
+        return check_core_built()
+
+
 PLANTS = {
+    "tests.conftest:check_core_built": Plant(lambda: _session_check(False), lambda: _session_check(True),
+                                             raises=pytest.UsageError),
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),

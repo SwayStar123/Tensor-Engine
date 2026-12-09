@@ -640,6 +640,7 @@ percentage is a fraction of engine behavior proved.
 ```bash
 pip install -e ".[dev,torch]"          # pytest, pytest-xdist, mpmath; torch
 pip install -e ".[experiments]"        # also matplotlib, for the experiments that plot
+python tools/build_core.py             # the verified core (needs elan; prerequisites in its docstring)
 ```
 
 Contributors: read `CONTRIBUTING.md` first.
@@ -652,7 +653,8 @@ python -m experiments.coord_check --axis depth
 
 ### Running the tests
 
-`tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`.
+`tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`. The suite needs the verified core
+(`python tools/build_core.py`): without it the session fails at start.
 `tools/golden_diff.py` classifies a derivation-golden change.
 `python -m tools.code_check --list` runs the source checker (`CONTRIBUTING.md`'s rules as AST invariants over resolved
 names, plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
