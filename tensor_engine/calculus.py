@@ -696,7 +696,8 @@ class Transform:
 
     def beta_domain(self) -> dict[str, tuple[BetaRange, ...]]:
         """The beta intervals (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
-        by claim name (a transform reading a claim only elsewhere would need that read declared; none does)."""
+        by claim name. Only what claims state: a transform whose claims state no beta hypothesis (`Rotated`'s, whose
+        executed step is Adam's in the rotated basis) gets none."""
         probe = Mono.of(gradient=1)
         with claims_used() as read:
             self.entry(probe, ONE, ONE)
