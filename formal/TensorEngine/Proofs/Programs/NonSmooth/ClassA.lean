@@ -35,9 +35,9 @@ lemma continuousAt_stacked_of_paramCtrl {a : ℕ} {φ : (Fin a → ℝ) → (Fin
   set η₁ : ℝ := min η₁' 1
   have hη₁ : 0 < η₁ := lt_min hη₁' one_pos
   set M : ℝ := C * (2 + ‖u₀‖) ^ p
-  have hM : 0 ≤ M := by positivity
+  have hM : 0 ≤ M := mul_nonneg hC (by positivity)
   set εf : ℝ := ε / (2 * (M + 1))
-  have hεf : 0 < εf := by positivity
+  have hεf : 0 < εf := div_pos hε (by linarith)
   obtain ⟨η₂, hη₂, hf_ball⟩ := Metric.continuousAt_iff.1 hf εf hεf
   set η : ℝ := min η₀ (min η₁ η₂)
   have hη : 0 < η := lt_min hη₀ (lt_min hη₁ hη₂)
@@ -80,12 +80,12 @@ lemma continuousAt_stacked_of_paramCtrl {a : ℕ} {φ : (Fin a → ℝ) → (Fin
         _ ≤ |f m| * M := mul_le_mul_of_nonneg_left hbu (abs_nonneg _)
     have hlt1 : |f m| * M ≤ |f m| * (M + 1) :=
       mul_le_mul_of_nonneg_left (le_add_of_nonneg_right zero_le_one) (abs_nonneg _)
-    have hlt2 : |f m| * (M + 1) < εf * (M + 1) := mul_lt_mul_of_pos_right hfm (by positivity)
+    have hlt2 : |f m| * (M + 1) < εf * (M + 1) := mul_lt_mul_of_pos_right hfm (by linarith)
     have heq : εf * (M + 1) = ε / 2 := by
       calc εf * (M + 1) = ε / 2 / (M + 1) * (M + 1) := by
             dsimp only [εf]
             rw [div_div]
-        _ = ε / 2 := div_mul_cancel₀ (ε / 2) (by positivity)
+        _ = ε / 2 := div_mul_cancel₀ (ε / 2) (by linarith : (0 : ℝ) < M + 1).ne'
     linarith
   rw [Real.dist_eq, stacked_append]
   change |φ m u - φ m₀ u₀| < ε
@@ -130,7 +130,7 @@ lemma PExpr.ae_continuousAt_eval {d : ℕ} {Ω : Type*} [MeasurableSpace Ω] {μ
 
 lemma PExpr.regAt_eval {d k : ℕ} {pt : (Fin k → ℝ) → Fin d → ℝ} (e : PExpr d) (he : e.WF)
     (hk : e.NoKinkAtom (stdPi k) pt) : RegAt e.eval pt :=
-  ⟨(PB.eval (u := fun i ξ => ξ i) PB.coord e he).2, PExpr.ae_continuousAt_eval e he hk⟩
+  ⟨(PB.eval (m := d) (u := fun i ξ => ξ i) PB.coord e he).2, PExpr.ae_continuousAt_eval e he hk⟩
 
 /-- **Piecewise programs without kink atoms are in class 𝒜.** -/
 theorem classA_of_pw {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {eφ eψ : (a : ℕ) → PExpr (a + a)}

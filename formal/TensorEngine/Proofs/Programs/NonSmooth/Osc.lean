@@ -71,7 +71,7 @@ private lemma isOpen_supBall_gt (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) (t
     exact not_le_of_gt hgt₀ hle
   obtain ⟨y₀, hy₀, hgy₀⟩ := hex
   have hdy₀ : dist y₀ x₀ < ρ₀ := Metric.mem_ball.1 hy₀
-  set η : ℝ := (ρ₀ - dist y₀ x₀) / 2
+  set η : ℝ := (ρ₀ - dist y₀ x₀) / 2 with hη_def
   have hη : 0 < η := by linarith
   refine ⟨η, hη, ?_⟩
   rintro ⟨x, ρ⟩ hz
@@ -221,7 +221,7 @@ theorem LocReg.comp_cont {r : ℕ} {g : (Fin r → ℝ) → ℝ} (hgm : Measurab
   have hCi : ∀ i, C i ≤ Ca := fun i => single_le_sum (f := C) (fun i _ => hC i) (mem_univ i)
   have hpi : ∀ i, p i ≤ P := fun i => single_le_sum (f := p) (fun _ _ => Nat.zero_le _) (mem_univ i)
   have hV : ∀ θ e, ‖θ - θ₀‖ ≤ 1 → ‖fun i => F i θ e‖ ≤ Ca * (1 + ‖e‖) ^ P := fun θ e hθ =>
-    (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => by
+    (pi_norm_le_iff_of_nonneg (mul_nonneg hCa0 (by positivity))).2 fun i => by
       rw [Real.norm_eq_abs]
       exact (hgr i θ e hθ).trans (bnd_mono e (hC i) (hCi i) (hpi i))
   set ρ : ℕ → (Fin K → ℝ) → ℝ := fun j e => (∑ i, |D i j e|) + 1 / ((j : ℝ) + 1)
@@ -230,7 +230,8 @@ theorem LocReg.comp_cont {r : ℕ} {g : (Fin r → ℝ) → ℝ} (hgm : Measurab
   set D' : ℕ → (Fin K → ℝ) → ℝ := fun j e => osc g (fun i => F i θ₀ e) (ρ j e)
   refine LocReg.mk' (C1 := Cg * (1 + Ca) ^ q) (p1 := P * q)
     (C2 := 2 ^ (q + 1) * Cg * (1 + Ca) ^ q) (p2 := P * q)
-    (hgm.comp (measurable_pi_iff.2 hm)) D' (by positivity) (by positivity) ?_ ?_ ?_ ?_ ?_
+    (hgm.comp (measurable_pi_iff.2 hm)) D' (mul_nonneg hCg (pow_nonneg (by linarith) q))
+    (mul_nonneg (mul_nonneg (by positivity) hCg) (pow_nonneg (by linarith) q)) ?_ ?_ ?_ ?_ ?_
   · intro θ e hθ
     have h1 : 1 + ‖fun i => F i θ e‖ ≤ (1 + Ca) * (1 + ‖e‖) ^ P := by
       have hVe := hV θ e hθ
@@ -260,13 +261,14 @@ theorem LocReg.comp_cont {r : ℕ} {g : (Fin r → ℝ) → ℝ} (hgm : Measurab
           2 * (1 + ‖e‖) ^ P + 2 * (Ca * (1 + ‖e‖) ^ P) := by ring
       dsimp only [ρ]
       linarith
+    show |osc g (fun i => F i θ₀ e) (ρ j e)| ≤ _
     rw [abs_of_nonneg (osc_nonneg hgb _ _)]
     calc osc g (fun i => F i θ₀ e) (ρ j e)
         ≤ 2 * Cg * (1 + ‖fun i => F i θ₀ e‖ + ρ j e) ^ q := osc_le hgb _ (hρpos j e)
       _ ≤ 2 * Cg * (2 * (1 + Ca) * (1 + ‖e‖) ^ P) ^ q :=
           mul_le_mul_of_nonneg_left
             (pow_le_pow_left₀ (by linarith [norm_nonneg (fun i => F i θ₀ e), hρpos j e]) harg q)
-            (by positivity)
+            (by linarith)
       _ = 2 ^ (q + 1) * Cg * (1 + Ca) ^ q * (1 + ‖e‖) ^ (P * q) := by
           rw [mul_pow, mul_pow, ← pow_mul, pow_succ]
           ring

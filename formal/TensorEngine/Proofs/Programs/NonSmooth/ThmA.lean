@@ -1,7 +1,8 @@
 /- The class-𝒜 form of the corrected parameter-controlled NETSOR⊤+ master theorem (G5b, P447 Thm 1.4), in
    probability: for a program in class 𝒜 under rank stability, every moment and every average of a class-𝒜 test
-   converges. The proof is the piecewise one (exact resampling, the row-map identity, the stage induction θ̂ → θ*,
-   `lln_param_reg`) with `LocReg.comp_cont` in place of the induction on piecewise syntax. TP III [A:144-159] is
+   converges: exact resampling, the row-map identity, the stage induction θ̂ → θ* (`thetaHatA_cvp`) and
+   `lln_param_reg`, with `LocReg.comp_cont` giving local regularity. The piecewise theorems (`Thm.lean`) are
+   corollaries through `classA_of_pw`. TP III [A:144-159] is
    false as printed (P70 §1: its test 𝟏{x ≠ y} is discontinuous on the limit diagonal); continuity at the limit a.e.
    is the missing hypothesis. -/
 import Mathlib.Probability.Moments.Basic

@@ -121,7 +121,7 @@ lemma measurable_ptAt {eφ : (a : ℕ) → PExpr (a + a)} (hφ : PWF eφ) {k : �
 lemma ptAt_restP {eφ : (a : ℕ) → PExpr (a + a)} {k : ℕ} (θ : ParG (k + 1)) (a : ℕ) (h : a ≤ k)
     (e : Fin (k + 1) → ℝ) :
     ptAt mat tr σ eφ θ a (h.trans (Nat.le_succ k)) e = ptAt mat tr σ eφ (restP θ) a h (Fin.init e) :=
-  ptAtA_restP mat tr σ θ a h e
+  ptAtA_restP (φ := pwFun eφ) mat tr σ θ a h e
 
 /-! ### The row map is locally regular -/
 
