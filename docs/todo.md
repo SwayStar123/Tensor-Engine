@@ -35,7 +35,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
   - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
-  - G5b (TP3 modes): P70's corrected parameter-controlled ⁺ theorem (18) is a sketch, not in Lean.
+  - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`, uncompiled until verified). Next (P447b,
+    refereed): 𝒜_loc clamp (Thm 1.7, u/√m), complete / a.s. modes (Thm 2.2–2.5), rank-free R3 after Lemma 3.3a.
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
     without summable w⁻ˢ.
   - G9: port `vardim_shared_innovations_rate` off the PL pivot path (`ae_shared_zero_pivot`).

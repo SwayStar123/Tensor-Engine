@@ -1139,8 +1139,11 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     `vardim_borel_witness` (g¹ = Aᵀ1{A1 > 0}, limit (ρ_true/ρ_false)/√(2π)).
   - **G5b** Parameter-controlled ⁺ theorems: settled, refuted (P70 §1). TP1 [L:2464], [L:2650], TP3 [A:144-159],
     TP3 [A:73-86] part (1) with polynomially bounded ψ, and TP2 [F:270-294] part 1 are false under rank stability
-    (tp1 9a#12, tp2 9a#22, tp3 9a#16). P70's corrected PC theorem (18) is a sketch; Lean's PL forms are the corrected
-    theorems.
+    (tp1 9a#12, tp2 9a#22, tp3 9a#16). Corrected (P447, refereed): `netsor_param_controlled_master` proves the
+    theorem in probability under `RankStableG` for class 𝒜 (Borel, jointly polynomially bounded, continuous at the
+    limit a.e.); parameter control plus a.e. continuity of the frozen map gives the continuity, and piecewise
+    programs without kink atoms are in 𝒜. Open in Lean: local growth in m (𝒜_loc), complete and a.s. modes, and the
+    rank-free form R3 (P447b Thm 3.3; RankStableG is needed in general, Counterexample 3.2).
 - **G6 (L), PL modes proved.** `netsor_general_modes` gives exchangeability, convergence in every finite Lʳ
   (r ≥ 1), uniform single-row means and iid limits for distinct rows of square moment-free NETSOR⊤. For every PL
   test, conditional averages converge in L¹ and a.s. under any coupling. TP3 [X:24] allows any fixed sub-σ-algebra.
