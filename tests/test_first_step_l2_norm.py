@@ -21,8 +21,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import FIXED_EPS, NORM_STATISTIC_AT_MEAN, Norm
-from tensor_engine.step_constants import (GAUSSIAN_ROWS, LOST_DIRECTIONS_DROPPED, NORMALISED_COORDINATES, Refusal,
-                                          Stat, StepContext, step_constants)
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, NORMALISED_COORDINATES, Refusal, Stat, StepContext,
+                                          step_constants)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
@@ -330,13 +330,15 @@ def test_an_executed_output_scale_scales_a_rules_own_rms(graph, base, name):
 
 def test_a_clamp_within_reach_of_an_underived_statistic_is_refused():
     """Non-Gaussian rows over a growing group read at their mean: a clamp at E m (the Jacobian's jump inside the
-    statistic's spread) is refused; at eps 1e-12 the reading is stated, and the row probes dropped with it."""
+    statistic's spread) is refused; at eps 1e-12 the reading is stated, and the row probes, no derived rows, keep only
+    their removed mean square (`Lost.opaque`)."""
     rows = Stat(1.0, kurt=2.0)
     with pytest.raises(UnsupportedFirstStepError, match="its clamp at 1 .*within a factor 1/FIXED_EPS"):
         rule(64, 8.0, x=rows)
     step, stated = rule(64, 1e-12, x=rows)
-    step.backward(Stat(1.0))
-    assert list(stated) == [NORM_STATISTIC_AT_MEAN, LOST_DIRECTIONS_DROPPED]
+    (gradient,) = step.backward(Stat(1.0))
+    assert list(stated) == [NORM_STATISTIC_AT_MEAN]
+    assert gradient.lost.opaque and gradient.lost_reason == "the normalisation's row Gram is underived"
 
 
 def tanh_heads(eps):

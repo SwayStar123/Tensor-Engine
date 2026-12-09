@@ -2061,7 +2061,8 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     with caller_mode():
         predicted = Norm().predict(op, [(1e-5, 0.0)], ctx)
         assert predicted[0] == pytest.approx(mapped.item() * expected)
-    sc = StepContext(ctx, 1, 1, frozenset(), loss_energy=0.5, population=PopulationPath(1.0, 2), law="cross_entropy")
+    sc = StepContext(ctx, 1, 1, frozenset(), loss_energy=0.5, target_energy=0.5, classes=2,
+                     population=PopulationPath(1.0, 2), law="cross_entropy")    # E |p - onehot|^2 = 1 - 1/2: noise
     with caller_mode():
         law = Norm().first_step(op, [Stat(1e-5)], predicted, sc).gradient(Stat(1.0))
     derivative = torch.autograd.grad(mapped, effective)[0].item()

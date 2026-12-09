@@ -30,6 +30,7 @@ from tensor_engine.step_constants import (GAUSSIAN_ROWS, POPULATION_CROSS_PATHS,
                                           POPULATION_LINEARISED, PointMass, PopulationPath, Stat, StepRule, Unavailable,
                                           chi2_mean)
 from tensor_engine.validate import measure_first_step
+from tests import bands
 from tests.known_misses import listed
 from tests.step_constants_cases import check, hashed_seeds, predict, refused, sampling_sds
 
@@ -891,12 +892,15 @@ def test_a_norms_coordinates_read_as_gaussian_are_refused_at_two_degrees_and_sta
     assert abs(predicted / values.mean() - 1) <= GAIN_BUDGET + margin
 
 
+TANH_AFTER_NORM4 = 0.85  # budget: `NORMALISED_COORDINATES`' calibration point (findings 2026-12-08)
+
+
 def test_the_stated_size_of_reading_normalised_coordinates_as_gaussian():
     """`NORMALISED_COORDINATES`' calibration point: a tanh after a norm over 4 Gaussian entries puts the readout's SGD
     gain at 0.85 of the executed step, within sampling."""
     predicted, values, margin = gain_ratio(head_graph(GAINLESS, "tanh"), SGD, {**BASE, "head": 4, "heads": 8},
                                            "readout")
-    assert abs(predicted / values.mean() - 0.85) <= 0.85 * margin
+    assert abs(predicted / values.mean() - TANH_AFTER_NORM4) <= TANH_AFTER_NORM4 * margin
 
 
 def test_a_norm_read_at_its_mean_keeps_its_input_mark():
@@ -1143,7 +1147,7 @@ def test_a_product_normalised_over_entries_sharing_a_factor_is_not_read_as_indep
 
 def test_a_products_normalised_statistics_match_their_closed_form_and_monte_carlo():
     """`norm._product_statistics`: one factor gives chi^2's E 1/m = n/(n-2), kurtosis 3n/(n+2) and E|z|/m^1/2 = n^1/2
-    Gamma(n/2) / (pi^1/2 Gamma((n+1)/2)); two factors (z = a b) match 400k Monte Carlo rows within 4 standard errors."""
+    Gamma(n/2) / (pi^1/2 Gamma((n+1)/2)); two factors (z = a b) match 400k Monte Carlo rows within their band (`bands.mean`)."""
     for n in (8, 32):
         coordinate = math.exp(math.lgamma(n / 2) - math.lgamma((n + 1) / 2)) / math.sqrt(math.pi)
         assert norm_module._product_statistics(1, n) == pytest.approx((n / (n - 2), 3 * n / (n + 2),
@@ -1151,6 +1155,6 @@ def test_a_products_normalised_statistics_match_their_closed_form_and_monte_carl
     n, rows = 32, 400_000
     z = np.random.default_rng(0).standard_normal((2, rows, n)).prod(axis=0)
     m = (z ** 2).mean(axis=1)
-    for exact, sample in zip(norm_module._product_statistics(2, n),
-                             (1 / m, z[:, 0] ** 4 / m ** 2, np.abs(z[:, 0]) / np.sqrt(m))):
-        assert abs(exact - sample.mean()) <= 4 * sample.std() / math.sqrt(rows)
+    samples = (1 / m, z[:, 0] ** 4 / m ** 2, np.abs(z[:, 0]) / np.sqrt(m))
+    for exact, sample in zip(norm_module._product_statistics(2, n), samples):
+        assert abs(exact - sample.mean()) <= bands.mean(sample, tests=len(samples))
