@@ -1,5 +1,6 @@
-"""Build the verified core's shared library (`tensor_engine/core.py`): the Lean modules of `formal/TensorEngine/Core`,
-compiled to C by the core-only Lake package `formal/core` (no Mathlib), with the C shim, Lean's `Init` and runtime.
+"""Build the verified core's shared library (`tensor_engine/core.py`): `Core/Api.lean` and the modules it imports
+(`formal/TensorEngine/Core`, and `Rules` for the certificate checker's replay), compiled to C by the core-only Lake
+package `formal/core` (no Mathlib), with the C shim, Lean's `Init` and runtime.
 
 Linux and macOS: Lean's releases ship their runtime (`libleanrt.a`) with local-exec TLS, which no shared library can
 hold, so `runtime` builds Lean's own `leanrt_initial-exec` variant from the toolchain's source tag once (cmake, a C++
@@ -22,9 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "formal"
 PACKAGE = FORMAL / "core"           # the core-only Lake package: its sources are the main tree's
-# the core's modules, in dependency order: they import only each other and Lean core (`_check_imports`)
-MODULES = ["TensorEngine.Rules.Exp", "TensorEngine.Core.Scale", "TensorEngine.Core.Protocol", "TensorEngine.Core.Reads",
-           "TensorEngine.Core.ReadsApi", "TensorEngine.Core.Api"]
+ROOT_MODULE = "TensorEngine.Core.Api"     # the entry point (`te_core_call`); the core is its import closure
 SHIM = FORMAL / "TensorEngine" / "Core" / "shim.c"
 OUT = ROOT / "tensor_engine" / "_core"
 CACHE = Path(os.environ.get("TE_CORE_CACHE", Path.home() / ".cache" / "tensor-engine-core"))
@@ -45,16 +44,33 @@ def _run(*args: str | Path, cwd: Path = PACKAGE) -> str:
     return done.stdout.strip()
 
 
-def _check_imports() -> None:
-    """Every import of a core module is another core module or Lean core's: the core builds without Mathlib."""
-    for module in MODULES:
-        source = (FORMAL / (module.replace(".", "/") + ".lean")).read_text(encoding="utf-8")
-        for imported in re.findall(r"^import\s+(\S+)", source, re.M):
-            if imported not in MODULES and imported.split(".")[0] not in ("Init", "Std"):
-                raise RuntimeError(f"{module} imports {imported}, outside the core (tools/build_core.py MODULES)")
-    roots = re.search(r"roots = \[(.*?)\]", (PACKAGE / "lakefile.toml").read_text(), re.S).group(1)
-    if re.findall(r'"([^"]+)"', roots) != MODULES:
-        raise RuntimeError("formal/core/lakefile.toml's roots are not tools/build_core.py MODULES")
+def _imports(module: str) -> list[str]:
+    source = (FORMAL / (module.replace(".", "/") + ".lean")).read_text(encoding="utf-8")
+    return re.findall(r"^import\s+(\S+)", source, re.M)
+
+
+def modules() -> list[str]:
+    """The core's modules, in dependency order: the import closure of `ROOT_MODULE`, which must stay inside this
+    package's `TensorEngine` sources and Lean core (`Init`, `Std`): the core builds without Mathlib."""
+    order, seen = [], set()
+
+    def visit(module: str) -> None:
+        if module in seen:
+            return
+        seen.add(module)
+        for imported in _imports(module):
+            root = imported.split(".")[0]
+            if root in ("Init", "Std"):
+                continue
+            if root != "TensorEngine":
+                raise RuntimeError(f"{module} imports {imported}, outside the core (Lean core and TensorEngine only)")
+            visit(imported)
+        order.append(module)
+    visit(ROOT_MODULE)
+    return order
+
+
+def _check_toolchain() -> None:
     if (PACKAGE / "lean-toolchain").read_text().strip() != (FORMAL / "lean-toolchain").read_text().strip():
         raise RuntimeError("formal/core/lean-toolchain differs from formal/lean-toolchain")
 
@@ -102,14 +118,15 @@ def _windows_compiler(prefix: Path, cross: bool) -> tuple[list[str], Callable[[P
 
 def build(out: Path = OUT, windows: Path | None = None) -> Path:
     """The library for this platform, or with ``windows`` (a Lean Windows toolchain) the DLL, cross-built here."""
-    _check_imports()
+    _check_toolchain()
+    names = modules()
     lake = shutil.which("lake")
     if lake is None:
         raise FileNotFoundError("no `lake` on PATH: install elan to build the verified core")
     # the C files, wherever Lake's artifact cache keeps them
-    sources = [(PACKAGE / line).resolve() for line in _run(lake, "query", *(f"{m}:c" for m in MODULES)).splitlines()]
-    if len(sources) != len(MODULES):
-        raise RuntimeError(f"lake query gave {len(sources)} C files for {len(MODULES)} modules")
+    sources = [(PACKAGE / line).resolve() for line in _run(lake, "query", *(f"{m}:c" for m in names)).splitlines()]
+    if len(sources) != len(names):
+        raise RuntimeError(f"lake query gave {len(sources)} C files for {len(names)} modules")
     platform = "win32" if windows is not None else sys.platform
     prefix = windows or Path(_run("lean", "--print-prefix"))
     out.mkdir(parents=True, exist_ok=True)
@@ -122,7 +139,7 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
             compile_ = [*clang, *headers, "-c", "-O3", "-DNDEBUG"]
         else:
             compile_ = ["leanc", "-c", "-O3", "-DNDEBUG", "-fPIC"]
-        for name, src in zip([*MODULES, "shim"], [*sources, SHIM]):
+        for name, src in zip([*names, "shim"], [*sources, SHIM]):
             obj = Path(objects) / f"{name}.o"
             exported = ["-DLEAN_EXPORTING"] if src == SHIM else []      # the shim's entry points only
             paths = [src, obj] if platform != "win32" else [spell(src), spell(obj)]

@@ -13,16 +13,16 @@ variable {M V d : ℕ} (P : PrimitiveProgram M V d)
 
 section WidthLaws
 
-variable {μ : ∀ n, Measure (VectorInput M V d n)}
+variable {I : TailIdeal} {μ : ∀ n, Measure (VectorInput M V d n)}
     (hμ : ∀ n, (μ n).map Prod.fst = primitiveLaw M V n)
-    (hi : RootRate μ fun _ x => ‖x.2‖)
+    (hi : RootRate I μ fun _ x => ‖x.2‖)
 
 include hμ hi
 
 private lemma complete_lift :
     ∃ ν : ∀ n, Measure (Input ((M + 1) + V) d n), GaussianInputs ν ∧
       (∀ n, IsProbabilityMeasure (ν n)) ∧ (∀ n, (ν n).map decodeVectorInput = μ n) ∧
-      RootRate ν (fun _ x => ‖x.2‖) := by
+      RootRate I ν (fun _ x => ‖x.2‖) := by
   choose ν hW hD using fun n => nexort_gaussian_vector_projection (μ n) (hμ n)
   refine ⟨ν, hW, fun n => ?_, hD, ?_⟩
   · apply (Measure.isProbabilityMeasure_map_iff (μ := ν n) measurable_fst.aemeasurable).1
@@ -34,7 +34,7 @@ private lemma complete_lift :
 /-- P74 (S) in Setup 2.6.3's zero-limit coordinates: replace θ by θ−c₀ and each scalar read g(t) by g(c₀+t). -/
 theorem nexort_scalar_rate (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
     {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
-    RootRate μ fun n x => P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0 := by
+    RootRate I μ fun n x => P.avg (fun u => f (x.2, u)) x.2 x.1 - P.encoded.ketAvg (fun u => f (0, u)) 0 := by
   obtain ⟨ν, hW, hprob, hD, ht⟩ := complete_lift hμ hi
   letI := hprob
   let e (n : ℕ) (x : VectorInput M V d n) :=
@@ -55,8 +55,8 @@ theorem nexort_scalar_rate (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → �
 theorem nexort_vector_rate (K : ℕ) :
     ∃ π : ∀ n, Measure (Rows n (K + K) × Rows n (K + K)),
       (∀ n, (π n).map Prod.fst = (μ n).map (fun x => P.rows K x.2 x.1)) ∧
-      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => ketLaw P.encoded K) ∧
-      RootRate π (fun _ v => traceDistance v.1 v.2) := by
+      (∀ n, (π n).map Prod.snd = Measure.pi fun _ : Fin n => ketLaw P.encoded 0 K) ∧
+      RootRate I π (fun _ v => traceDistance v.1 v.2) := by
   obtain ⟨ν, hW, hprob, hD, ht⟩ := complete_lift hμ hi
   letI := hprob
   obtain ⟨π, hfst, hsnd, hd⟩ := encoded_vector_rate P.encoded hW ht K
@@ -143,7 +143,7 @@ private lemma asRootRate_map {S T : Type*} [MeasurableSpace S] [MeasurableSpace 
 /-- TP4b Lemma 4.8.2 on an extension whose first coordinate is the entire original sample. -/
 theorem nexort_vector_rate_as (K : ℕ) :
     ∃ Q : Measure (Ω × (∀ n, Rows n (K + K))), Q.map Prod.fst = ρ ∧
-      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => ketLaw P.encoded K) ∧
+      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => ketLaw P.encoded 0 K) ∧
       ASRootRate Q (fun n z => traceDistance (P.rows K (X n z.1).2 (X n z.1).1) (z.2 n)) := by
   let extensionLaw := ρ.prod (Measure.infinitePi fun m => matsLaw (V + 1) m)
   obtain ⟨Y, hY, hG, ht, he⟩ := process_lift ρ X hm hμ hi

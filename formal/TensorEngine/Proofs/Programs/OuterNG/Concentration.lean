@@ -1951,10 +1951,14 @@ private theorem bounded_mul_moment {N n q : ℕ} {μ : Measure (Idx N n → ℝ)
     exact mul_le_mul_of_nonneg_left hm.2 (pow_nonneg hA _)
 
 /-- The Gaussian entry family uses the primitive Gaussian law after decoding. -/
-private def gaussianEntries (M : ℕ) : EntryLaws M where
+def gaussianEntries (M : ℕ) : EntryLaws M where
   law _ _ := gaussianReal 0 1
   std _ _ := std_gaussian
   moments := ⟨_, fun _ _ => inClass_of_std std_gaussian subG_gaussian.integrable_abs_pow⟩
+
+/-- Setup 2.6.3's draw is the Gaussian instance of Setup 2.6.4's. -/
+theorem drawLaw_gaussianEntries (M V n : ℕ) : drawLaw (gaussianEntries M) V n = primitiveLaw M V n :=
+  rfl
 
 /-- Decoding independent Gaussian blocks retains the prescribed vector and matrix law. -/
 private theorem readDraw_gaussian (M V n : ℕ) :
@@ -2154,7 +2158,7 @@ theorem mean_gaussian_comparison (hs : SmoothPrefix P.encoded K) (hf : PolySmoot
 
 /-- Freeze the scalar tuple before applying the zero-input Gaussian rate. -/
 private theorem frozen_gaussian_rate (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f)
-    (c₀ : Fin d → ℝ) : OuterRate.RootRate (primitiveLaw M V)
+    (c₀ : Fin d → ℝ) : OuterRate.RootRate .summable (primitiveLaw M V)
       (fun n x => P.avg f c₀ x - P.encoded.ketAvg f c₀) := by
   let N := (M + 1) + V
   let Q : ScalarProgram N d := { P.encoded with
@@ -2173,16 +2177,16 @@ private theorem frozen_gaussian_rate (hs : SmoothPrefix P.encoded K) (hf : PolyS
     show ((matsLaw N n).map (pack n)).map Prod.fst = matsLaw N n
     rw [Measure.map_map measurable_fst (hpack n)]
     exact Measure.map_id
-  have hzero : OuterRate.RootRate μ (fun _ x => ‖x.2‖) := by
+  have hzero : OuterRate.RootRate .summable μ (fun _ x => ‖x.2‖) := by
     apply (OuterRate.rootRate_map_iff pack hpack (fun _ => rfl) (fun _ => measurable_snd.norm)).2
-    simpa only [pack, norm_zero] using OuterRate.rootRate_zero (matsLaw N)
+    simpa only [pack, norm_zero] using OuterRate.rootRate_zero .summable (matsLaw N)
   obtain ⟨L, p, hL⟩ := polySmooth_pseudoLipschitz hf
   let test (y : (Fin d → ℝ) × (Fin (K + K) → ℝ)) := f y.2
   let proj : (Fin d → ℝ) × (Fin (K + K) → ℝ) →+ (Fin (K + K) → ℝ) :=
     { toFun := Prod.snd, map_zero' := rfl, map_add' := fun _ _ => rfl }
   have ht : Limits.PLn test |L| p := Limits.PLn.comp_hom hL proj norm_snd_le
   have hr := OuterRate.encoded_scalar_rate Q hμ hzero K ht
-  change OuterRate.RootRate μ (fun n x => P.encoded.avg f c₀ n x.1 - P.encoded.ketAvg f c₀) at hr
+  change OuterRate.RootRate .summable μ (fun n x => P.encoded.avg f c₀ n x.1 - P.encoded.ketAvg f c₀) at hr
   have hG (n : ℕ) : Measurable (P.encoded.avg f c₀ n) :=
     (((readout_partials P.encoded hs hf (fun _ => 0)).1.smooth n ()).comp
       (contDiff_const.prodMk contDiff_id)).continuous.measurable
@@ -2203,7 +2207,7 @@ theorem mean_ket_bias (hs : SmoothPrefix P.encoded K) (hf : PolySmooth f) (c₀ 
   let g (n : ℕ) := readoutMean P (gaussianEntries M) f n c₀
   let z := P.encoded.ketAvg f c₀
   have hg (n : ℕ) : g n = ∫ x, P.avg f c₀ x ∂μ n := rfl
-  have hcenter : OuterRate.RootRate μ (fun n x => P.avg f c₀ x - g n) := by
+  have hcenter : OuterRate.RootRate .summable μ (fun n x => P.avg f c₀ x - g n) := by
     apply OuterRate.rootRate_of_even_moments
     intro k hk
     obtain ⟨B, D, hB⟩ := centered_scalar_jets P (gaussianEntries M) hs hf [] k hk

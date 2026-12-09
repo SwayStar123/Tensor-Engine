@@ -114,7 +114,7 @@ lemma integral_flowP_mul_theta (hR : R.PosSemidef) (hdiag : ∀ i, R i i = 1) {t
         _ = √K ^ n * a ^ 2 := mul_comm _ _
     calc _ ≤ √K ^ n * (a + 2 * a ^ 2) + √K ^ n * a ^ 2 := (abs_add_le _ _).trans (add_le_add h1 h2)
       _ = C := by ring
-  have hstein := stein_multivariateGaussian hR i hΦ hbΦ hbΦ'
+  have hstein := stein_multivariateGaussian hR i hΦ hbΦ'
   -- integrability of the three pieces
   have hTint : Integrable (fun T : EuclideanSpace ℝ (Fin n) => ‖T‖) μ := IsGaussian.integrable_id.norm
   have hcoord : Continuous fun T : EuclideanSpace ℝ (Fin n) => T i := (EuclideanSpace.proj i).continuous

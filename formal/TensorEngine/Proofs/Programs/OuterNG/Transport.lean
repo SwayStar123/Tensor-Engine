@@ -40,7 +40,7 @@ def wasserstein {j : ℕ} (q : ℝ) (μ ν : Measure (Fin j → ℝ)) : ℝ≥0�
     (∫⁻ z, rowDistance z.1 z.2 ^ q ∂π) ^ (1 / q)
 
 /-- Allows change of variables for the powered transport cost. -/
-private theorem measurable_rowDistance {j : ℕ} :
+theorem measurable_rowDistance {j : ℕ} :
     Measurable (fun z : (Fin j → ℝ) × (Fin j → ℝ) => rowDistance z.1 z.2) := by
   have h : Measurable (WithLp.toLp 2 : (Fin j → ℝ) → EuclideanSpace ℝ (Fin j)) :=
     (PiLp.continuous_toLp 2 _).measurable
@@ -458,7 +458,7 @@ private theorem polySmooth_finset_prod {j : ℕ} {ι : Type*} (s : Finset ι)
   | insert i s hi ih => simpa only [Finset.prod_insert hi] using (hf i).mul ih
 
 /-- A coordinatewise distance bound gives a Euclidean bound on row distance. -/
-private theorem rowDistance_le_of_coord {j : ℕ} {x y : Fin j → ℝ} {L : ℝ} (hL : 0 ≤ L)
+theorem rowDistance_le_of_coord {j : ℕ} {x y : Fin j → ℝ} {L : ℝ} (hL : 0 ≤ L)
     (h : ∀ i, |x i - y i| ≤ L) :
     rowDistance x y ≤ ENNReal.ofReal (Real.sqrt j * L) := by
   rw [rowDistance, edist_dist, EuclideanSpace.dist_eq]
@@ -474,6 +474,53 @@ private theorem rowDistance_le_of_coord {j : ℕ} {x y : Fin j → ℝ} {L : ℝ
   apply (Real.sqrt_le_left (mul_nonneg (Real.sqrt_nonneg _) hL)).2
   rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg j)]
   exact hsum
+
+/-- A point mass couples only as a product, so W_q from a random row's law to δ_y is the q-th root of
+    the q-th distance moment. -/
+theorem wasserstein_map_dirac {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
+    {j : ℕ} {Y : S → Fin j → ℝ} (hY : AEMeasurable Y μ) (y : Fin j → ℝ) (q : ℝ) :
+    wasserstein q (μ.map Y) (Measure.dirac y) = (∫⁻ ω, rowDistance (Y ω) y ^ q ∂μ) ^ (1 / q) := by
+  let ν := μ.map Y
+  have : IsProbabilityMeasure ν := (Measure.isProbabilityMeasure_map_iff hY).2 ‹_›
+  have hm : Measurable fun x => rowDistance x y ^ q :=
+    (measurable_rowDistance.comp (measurable_id.prodMk measurable_const)).pow_const q
+  have hcost (π : Measure ((Fin j → ℝ) × (Fin j → ℝ))) (hfst : π.fst = ν)
+      (hsnd : π.snd = Measure.dirac y) :
+      ∫⁻ z, rowDistance z.1 z.2 ^ q ∂π = ∫⁻ x, rowDistance x y ^ q ∂ν := by
+    have hy : ∀ᵐ w ∂π.snd, w = y := by
+      rw [hsnd, ae_dirac_eq]
+      exact Filter.eventually_pure.2 rfl
+    rw [lintegral_congr_ae ((ae_of_ae_map measurable_snd.aemeasurable hy).mono fun z hz => by rw [hz]),
+      ← hfst, Measure.fst, lintegral_map hm measurable_fst]
+  have hfst : (ν.prod (Measure.dirac y)).fst = ν := Measure.fst_prod
+  have hsnd : (ν.prod (Measure.dirac y)).snd = Measure.dirac y := Measure.snd_prod
+  rw [← lintegral_map' hm.aemeasurable hY]
+  unfold wasserstein
+  refine le_antisymm ?_ (le_iInf fun π => le_iInf fun h₁ => le_iInf fun h₂ => by rw [hcost π h₁ h₂])
+  rw [← hcost _ hfst hsnd]
+  exact iInf_le_of_le (ν.prod (Measure.dirac y)) (iInf_le_of_le hfst (iInf_le_of_le hsnd le_rfl))
+
+/-- W_q from a random row's law to δ_y is at most √j times the Lᵠ norm of its sup-norm error. -/
+theorem wasserstein_dirac_le {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
+    {j : ℕ} {Y : S → Fin j → ℝ} (hY : AEMeasurable Y μ) (y : Fin j → ℝ) {q : ℝ} (hq : 0 < q) :
+    wasserstein q (μ.map Y) (Measure.dirac y) ≤
+      ENNReal.ofReal (Real.sqrt j) * eLpNorm (fun ω => ‖Y ω - y‖) (ENNReal.ofReal q) μ := by
+  let c := ENNReal.ofReal (Real.sqrt j)
+  have hpt (ω : S) : rowDistance (Y ω) y ^ q ≤ c ^ q * ‖‖Y ω - y‖‖ₑ ^ q := by
+    rw [← ENNReal.mul_rpow_of_nonneg _ _ hq.le, enorm_norm, ← ofReal_norm,
+      ← ENNReal.ofReal_mul (Real.sqrt_nonneg _)]
+    exact ENNReal.rpow_le_rpow (rowDistance_le_of_coord (norm_nonneg _) fun i => by
+      simpa only [Pi.sub_apply, Real.norm_eq_abs] using norm_le_pi_norm (Y ω - y) i) hq.le
+  rw [wasserstein_map_dirac hY, eLpNorm_eq_lintegral_rpow_enorm_toReal
+    (ENNReal.ofReal_pos.2 hq).ne' ENNReal.ofReal_ne_top (hY.sub_const y).norm.aestronglyMeasurable,
+    ENNReal.toReal_ofReal hq.le]
+  calc
+    _ ≤ (∫⁻ ω, c ^ q * ‖‖Y ω - y‖‖ₑ ^ q ∂μ) ^ (1 / q) :=
+      ENNReal.rpow_le_rpow (lintegral_mono hpt) (by positivity)
+    _ = c * (∫⁻ ω, ‖‖Y ω - y‖‖ₑ ^ q ∂μ) ^ (1 / q) := by
+      rw [lintegral_const_mul' _ _ (ENNReal.rpow_ne_top_of_nonneg hq.le ENNReal.ofReal_ne_top),
+        ENNReal.mul_rpow_of_nonneg _ _ (by positivity), ← ENNReal.rpow_mul, mul_one_div_cancel hq.ne',
+        ENNReal.rpow_one]
 
 /-- Smooth mesh weights round the clipped cube with arbitrary resolution, as in P73 (6). -/
 theorem smooth_box_rounding (j : ℕ) {R η : ℝ} (hR : 0 < R) (hη : 0 < η) :
@@ -895,7 +942,7 @@ def TransportConvergence {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
 theorem transport_of_tests {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] {j b : ℕ}
     (R : ∀ n, Ω n → Fin n → Fin j → ℝ) {Z : (Fin b → ℝ) → Fin j → ℝ}
-    (hZ : Outer.CoordPL Z) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
+    (hZ : Outer.CoordPL Z) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
     (h : ∀ f, Univ.PolySmooth f →
       CvI I μ (fun n ω => (∑ i, f (R n ω i)) / n) (∫ ξ, f (Z ξ) ∂stdPi b))
     {q : ℝ} (hq : 1 ≤ q) :
