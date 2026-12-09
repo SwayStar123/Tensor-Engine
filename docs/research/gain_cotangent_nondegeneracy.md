@@ -149,8 +149,9 @@ $G_j=\max_{\tau\le t}|g_{\tau,j}|$.
 basis $B_k$, on elements carrying a fixed share of the input energy $\mathbb E\|B_kx\|^2$ they act on, the damped
 quantity is not below its damping and the numerator keeps a fixed share; otherwise the derived change is an upper
 bound only. `Optimizer.assumptions_for` states it when the selected transform `needs_attained_step`: it is damped
-(`damping`) and none of its own assumptions `entails` it; a graft needs it if either part does, a wrapper
-if its inner or its own damping does (NorMuon's and AdaMuon's post-moment eps, which Muon's capture does not cover). A
+(`damping`) or gradient-free; a graft needs it if either part does, a wrapper if its inner or its own damping does
+(NorMuon's and AdaMuon's post-moment eps). Muon's capture does not entail it (capture is scale-free); a Stated entails
+another only through a claim declaring the pair (`Claim.entails`, `calculus.deduplicated`). A
 normalised step (`UnitRMS`, sphere) attains its total size by construction but still needs the energy share.
 `ADAM_STEP_BOUND.unattained` stays empty (it would make `non_lazy` unsatisfiable).
 

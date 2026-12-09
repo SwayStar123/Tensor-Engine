@@ -244,11 +244,11 @@ def test_mlp_width(opt, init_law):
 
 
 def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
-    """Every weight of the mlp is used once and nothing upstream reads it (`measurable.independent_of_weight`), so the
-    derivation does not state vanishing Z-dot; the CLT reading of W x at init it rests on instead holds as measured on
-    GraphModel across widths."""
+    """Every weight of the bias-free mlp is used once and nothing upstream reads it or grows from zero
+    (`measurable.independent_where_read`), so the derivation does not state vanishing Z-dot; the CLT reading of W x at
+    init it rests on instead holds as measured on GraphModel across widths."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
-    graph = mlp()
+    graph = mlp(biases=False)
     assert VANISHING_Z_DOT not in derive_for(graph, SGD).stated
     checks = [c for c in conformance(graph, SGD, "width", **MLP_KWARGS) if c.quantity == "forward"
               and graph.tensors[c.name].producer is not None and graph.tensors[c.name].producer.kind == "linear"]
