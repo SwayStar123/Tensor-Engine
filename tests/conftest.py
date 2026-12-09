@@ -62,7 +62,7 @@ from packaging.requirements import Requirement
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
-from tools import dep_map, pytest_reads, test_select
+from tools import dep_map, test_select
 
 ROOT = Path(__file__).parent.parent
 CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of its collected tests}, from its workers
@@ -743,7 +743,6 @@ def pytest_configure(config):
         os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
     prebuild.guard()
     config.pluginmanager.register(UnsureFiles(), "unsure files")
-    config.pluginmanager.register(pytest_reads.SESSION, "pytest reads")     # `code_check` reads this collection
     if not config.option.collectonly:
         config.pluginmanager.register(Prebuild(config), "prebuild")
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):

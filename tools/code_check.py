@@ -2005,22 +2005,11 @@ def exported_only(project: Project, src: Source):
 
 
 def pytest_reads(root: Path, paths: set[str]) -> tuple[set, dict]:
-    """pytest's collection of ``paths`` (`tools.pytest_reads`): the attributes it reads, and per request its holders;
-    read from the running session where it collected them, else from a collection of the rest alone."""
-    session = sys.modules.get("tools.pytest_reads")      # loaded only by a session's conftest, which registers it
-    covered = {p for p in paths if session is not None and session.SESSION.covers(root, root / p)}
-    found = [session.SESSION.read(root, covered) if covered else {"held": [], "requests": []},
-             collected(root, paths - covered)]
-    requests = defaultdict(set)
-    for path, line, name, param, holders in (r for reads in found for r in reads["requests"]):
-        requests[path, line, name, param] |= set(map(tuple, holders))
-    return {tuple(h) for reads in found for h in reads["held"]}, requests
-
-
-def collected(root: Path, paths: set[str]) -> dict:
-    """What a collection of ``paths`` alone reads (`tools.pytest_reads` as its plugin), in a subprocess."""
+    """pytest's collection of ``paths`` (`tools.pytest_reads`), fresh in a subprocess: the attributes it reads, and per
+    request its holders. pytest is given the files' folders, as the suite collects them (``testpaths``), so a file
+    outside ``python_files`` is not collected: pytest would collect it only when named on the command line."""
     if not paths:
-        return {"held": [], "requests": []}
+        return set(), {}
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / "reads.json"
         env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")} | {
@@ -2034,9 +2023,12 @@ def collected(root: Path, paths: set[str]) -> dict:
             raise RuntimeError(f"pytest's collection wrote no reads (exit {run.returncode}):\n"
                                f"{run.stdout[-4000:]}{run.stderr[-4000:]}")
         reads = json.loads(out.read_text())
-    if failed := reads.pop("failed"):
-        raise RuntimeError("pytest's collection failed, so what it reads is unknown:\n" + "\n".join(failed))
-    return reads
+    if reads["failed"]:
+        raise RuntimeError("pytest's collection failed, so what it reads is unknown:\n" + "\n".join(reads["failed"]))
+    requests = defaultdict(set)
+    for path, line, name, param, found in reads["requests"]:
+        requests[path, line, name, param] |= set(map(tuple, found))
+    return {tuple(h) for h in reads["held"]}, requests
 
 
 def requester(src: Source, arg: ast.arg) -> tuple | None:
