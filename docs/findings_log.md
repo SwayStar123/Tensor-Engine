@@ -11,6 +11,20 @@ moments are refuted beyond Tier 1 (Prop R: a vanishing-support vector read by a 
 under (RS_lim) on each two-sided hidden matrix. Separately, W -> norm -> relu under a sign-type step at batch 1 moves
 the dead rows by the norm's CLT-scale projection with one global random sign (Example K): step 1 is in law, NA0(ii)
 not automatic. Both are now stated from the graph (`RANK_STABLE_LIMIT`, `KINKED_NORM_STEP`), not checked.
+## 2026-12-09 — The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp
+
+The verified checker now rebuilds the rows the recipe imposes on the bound graph (`Core/Cert.lean` `required`): each
+capped variable's bound, every term (own and emitted) and require of each owning op's recipe calls in every change
+channel, and each mapped parameter's step bound. A coefficient is certified only when `x*` satisfies them all
+(`certified`: lex-max over the listed and the rebuilt rows). Families it cannot rebuild refuse every coefficient:
+negative forward reads (held or exact forms), unit tensors, split forward reads (own rows, write means), variable
+kinds outside the recipe (`M`, `T`) and, strict, copy axes and decided desideratum coverage. mlp without two `act_lipschitz` rows is now
+rejected. Strict stays 0 everywhere (first blockers unchanged: row errors come first); no derivation can certify
+strictly until its recipe calls read no decided fact. What-if (decided reads accepted) before → after: mlp 3 → 3,
+lookup_mlp 3 → 3, prenorm 2/2/2 → 0, transformer 3 → 0, gpt 3 → 0, deep_transformer 12/14/7 → 0, attention_block
+4/1/1 → 0. First refusals: attend's calls read three operands against the graph's two, so no recipe call matches
+(transformer, gpt, deep_transformer, attention_block); norm's delta rule compares an unknown (prenorm). Per-op premises (`assumptions.per_op`) are now keyed in the core's table by
+family (`Generated.restsAt`).
 
 ## 2026-12-09 — Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked
 

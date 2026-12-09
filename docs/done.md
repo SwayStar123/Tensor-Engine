@@ -2446,3 +2446,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P450 kernel regularity stated (2026-12-09).** `kernel_regularity`: (RS_lim) on two-sided hidden matrices of non-PL
   programs (`Primitive.kinked`, `Transform.sign_type`) and the in-law step-1 update of a sign-type step through a norm
   and a kink (`Primitive.projects_backward`, `dead_entries`); `netsor_moment_master_zdot` cites Prop R.
+- **Certificate completeness (2026-12-09).** The verified checker rebuilds the rows the recipe imposes from the bound
+  graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
+  listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
+  by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).

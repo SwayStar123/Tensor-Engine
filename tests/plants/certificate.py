@@ -3,17 +3,21 @@ the binding on stand-ins for the core's replies, and each hole the Phase 2b revi
 certificate under Adam and checked by the built core in a what-if (decided reads accepted: the strict check
 certifies none of mlp's exponents as emitted; its clean case: the certificate as emitted, `mu[b_h1]` certified), the
 decided reads in the strict check against `_strict_clean` (`mu[b_h1]`'s step weighing its change-bound rows, which
-read no decided fact). The rule-call serializer the certificate writes calls with (`rulecheck_fields`) too."""
+read no decided fact: only the recipe's rows, which do, keep it uncertified). The rule-call serializer the certificate
+writes calls with (`rulecheck_fields`) too."""
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 from unittest import mock
 from urllib.parse import quote
 
 from tensor_engine import ADAM, certificate, core, derive_for, rulecheck_fields
+from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
+from tensor_engine.lp import Polyhedron
 from tensor_engine.model_zoo import models as M
 from tests.plants import Plant
 
@@ -114,6 +118,82 @@ def _strict(edit):
     return _checked(edit(_strict_clean_lines()), what_if=False)
 
 
+def _rows_checked(report) -> bool:
+    """`_strict_clean`'s reading: `CLEAN`'s rows and LP check, the recipe's rows alone (which read decided facts)
+    keeping it uncertified."""
+    return _verdict(report, CLEAN).startswith("uncertified: the recipe's rows are not rebuilt: ")
+
+
+def _without_rows(drop: set[int]) -> certificate.Emitted:
+    """The emitted certificate with rows ``drop`` left out and x* the lex maximum of the rest, as an engine whose LP
+    lacked them would emit it (its solution that maximum)."""
+    emitted, lines = _emitted(), _lines()
+    rows = [(_form(line.split()[2]), Fraction(line.split()[1])) for line in _of(lines, "row ")]
+    kept = [r for k, r in enumerate(rows) if k not in drop]
+    order = [int(line.split()[1]) for line in _of(lines, "step ")]
+    n, fixed, steps = len(emitted.variables), {}, {}
+    poly = Polyhedron(kept, n)
+    for t in order:
+        steps[t] = sc.exact_dual(poly, fixed, {t: Fraction(1)})
+        fixed[t] = sc._dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
+    point = sc._complete_point(kept, n, fixed)
+    rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
+    whys_at = [i for i, line in enumerate(lines) if line.startswith("why ")]
+    gone = {rows_at[k] for k in drop} | {whys_at[k] for k in drop}
+    out = []
+    for i, line in enumerate(lines):
+        if i in gone:
+            continue
+        if line.startswith("point "):
+            line = "point " + " ".join(map(str, point))
+        elif line.startswith("step "):
+            t = int(line.split()[1])
+            line = f"step {t} {certificate._form(steps[t])}"
+        out.append(line)
+    return certificate.Emitted("\n".join(out), emitted.variables, emitted.bound_digest, fixed)
+
+
+def rule_rows(*variables: str) -> set[int]:
+    """The rule rows of mlp's ``variables``."""
+    names = [str(v) for v in _emitted().variables]
+    targets = {str(names.index(v)) for v in variables}
+    return {k for k, why in enumerate(_of(_lines(), "why ")) if why.split()[1:2] == ["rule"]
+            and why.split()[2] in targets}
+
+
+def missing() -> set[int]:
+    """Mlp's two `act_lipschitz` terms, the rule rows of `Dshared[h1]` and `Dlocal[h1]`."""
+    return rule_rows("Dshared[h1]", "Dlocal[h1]")
+
+
+def _missing(drop: set[int]):
+    """Hole M1: rows ``drop`` left out under the same bound lines, the premises the rest of its rows rest on stated
+    (`UNSTATED`), checked in a what-if."""
+    emitted = _without_rows(drop)
+    text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
+    bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
+    return certificate.check(replace(emitted, text=text, bound_digest=bound), what_if=True)
+
+
+def _emitted_term(report) -> bool:
+    """`CLEAN` uncertified by a rebuilt row bounding a `Dlocal` variable with a term a `shared` call emits."""
+    found = re.search(r"x\* violates a row the recipe imposes \(a term of call (\d+) bounding variable (\d+)\)",
+                      _verdict(report, CLEAN))
+    return found is not None and "channel=shared" in _of(_lines(), "call ")[int(found[1])].split() \
+        and str(_emitted().variables[int(found[2])]).startswith("Dlocal[")
+
+
+def _op(field: str, value: str, what_if: bool = True):
+    """Mlp's certificate with the premises its rows rest on stated (`UNSTATED`) and op 0's ``field`` at ``value`` (in
+    the strict check no desideratum enabled), checked as a derivation whose bound lines these are."""
+    def edit(line: str) -> str:
+        if line.startswith("op 0 "):
+            return re.sub(rf" {field}=\S+", f" {field}={value}", line)
+        return line.replace("ds=non_lazy|", "ds=") if line.startswith("assume ") and not what_if else line
+    return _checked([edit(line) for line in _lines()] + [f"stated {quote(p, safe='')}" for p in UNSTATED], what_if,
+                    rebound=True)
+
+
 def _pinned():
     """Hole 1: every step target pinned, its steps dropped from the bound order."""
     lines = _lines()
@@ -194,6 +274,7 @@ def _infeasible():
 
 
 GATE = "attained gate change"      # the premise `sigma[W_out]`'s first rejected row rests on, unstated
+UNSTATED = (GATE, "unbuilt change independence")     # premises mlp's rows rest on, unstated
 
 
 def _gate(decided: bool):
@@ -362,11 +443,22 @@ PLANTS = {
         Plant(_infeasible, _clean, fired=_uncertified(CLEAN, "x* violates"), silent=_certified(CLEAN), core=True),
         # M2: a call leaves out no change its input has; what the engine decides is no call field in the strict check
         Plant(lambda: _strict(lambda ls: _calls_in(ls, r"dxs=\$\d+:1$", "dxs=_")), _strict_clean,
-              fired=_uncertified(CLEAN, "leaves out the change"), silent=_certified(CLEAN), core=True),
+              fired=_uncertified(CLEAN, "leaves out the change"), silent=_rows_checked, core=True),
         Plant(lambda: _strict(lambda ls: _calls_in(ls, "channel=", "exact=1 channel=")), _strict_clean,
-              fired=_uncertified(CLEAN, "sets exact"), silent=_certified(CLEAN), core=True),
+              fired=_uncertified(CLEAN, "sets exact"), silent=_rows_checked, core=True),
         Plant(lambda: _strict(lambda ls: _calls_in(ls, "deviation_axis=-", "deviation_axis=width")), _strict_clean,
-              fired=_uncertified(CLEAN, "sets deviation_axis"), silent=_certified(CLEAN), core=True),
+              fired=_uncertified(CLEAN, "sets deviation_axis"), silent=_rows_checked, core=True),
+        # M1: a row the recipe imposes on the bound graph, left out, is rebuilt and x* checked against it
+        Plant(lambda: _missing(missing()), lambda: _missing(set()),
+              fired=_uncertified(CLEAN, "x* violates a row the recipe imposes"), silent=_certified(CLEAN), core=True),
+        # a row reaching its channel only as another channel's call emits it (`linear`'s shared call into `local`)
+        Plant(lambda: _missing(rule_rows("Dlocal[W_out]")), lambda: _missing(set()), fired=_emitted_term,
+              silent=_certified(CLEAN), core=True),
+        # ops whose rows the rebuild does not reach refuse every coefficient
+        Plant(lambda: _op("unit", "1"), lambda: _op("unit", "0"), fired=_uncertified(CLEAN, "W_in is exactly unit"),
+              silent=_certified(CLEAN), core=True),
+        Plant(lambda: _op("split", "1"), lambda: _op("split", "0"),
+              fired=_uncertified(CLEAN, "W_in's forward reads are split"), silent=_certified(CLEAN), core=True),
         # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, and (which
         # tensors it covers being the engine's decision) never in the strict check
         Plant(lambda: _assume("ds=non_lazy|", "ds="), _clean, fired=_rejected(_desideratum_row, "does not enable"),

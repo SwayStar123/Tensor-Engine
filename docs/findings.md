@@ -727,6 +727,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Beyond Tier 1 a non-PL kernel refutes bounded moments; a norm then relu puts sign-type steps in law](findings_log.md#2026-12-09--beyond-tier-1-a-non-pl-kernel-refutes-bounded-moments-a-norm-then-relu-puts-sign-type-steps-in-law)
+- [The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp](findings_log.md#2026-12-09--the-checker-rebuilds-the-recipes-rows-what-ifs-drop-to-mlp-and-lookup_mlp)
 - [Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-355-coefficients-the-row-set-is-unchecked)
 - [Strict derivation certificates certify 0 of 326 coefficients; decided reads block most](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-326-coefficients-decided-reads-block-most)
 - [A sound per-derive manifest cache does not pay in this suite](findings_log.md#2026-12-09--a-sound-per-derive-manifest-cache-does-not-pay-in-this-suite)

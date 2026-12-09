@@ -36,10 +36,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 /
   Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
   certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
-  (findings 2026-12-09, 0 of 355). Next, in order: completeness of the row set (rebuild each op's rows from the graph,
-  so a missing row is rejected: `test_a_certificate_missing_rows_of_the_derivation_is_not_certified`); the per-op
-  premises `rests` cannot tabulate (`assumptions.bounded_input_range` and kin:
-  `test_every_premise_with_a_consequence_is_in_the_cores_table`); duals that
+  (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
+  mlp and lookup_mlp). Next, in order: the rebuild's gaps (attend's operand count against its graph inputs, norm's
+  delta rule comparing an unknown, negative forward reads' held and exact forms, split forward reads, `M`/`T`
+  variables, unit tensors, copy deviations, desideratum coverage); duals that
   avoid decided rows where an undecided bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup
   input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
   lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
@@ -51,9 +51,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
   - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
-  - G5b (TP3 modes): P70's corrected parameter-controlled ⁺ theorem (18) is a sketch, not in Lean.
+  - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`); open items in `formalization.md` G5b.
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
     without summable w⁻ˢ.
+  - P449 (refereed answers on `pro-answers`, `results/pro_answers/P449*`): the other refereed results (G9 β ≥ β_graph
+    without (MDT)/(LND), VarDim repaired Thms 1.2/1.3, unbalanced transposes) have no Lean objects yet.
   - G9: port `vardim_shared_innovations_rate` off the PL pivot path (`ae_shared_zero_pivot`).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
