@@ -1425,7 +1425,7 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
     from experiments.release import arms
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import PastCrossover
-    from experiments.demos.plan import tiny
+    from tests.test_demos_dryrun import tiny
     cfg = replace(tiny("dense"), width=64)
     traced, derivation, rules = arms.engine(cfg)
     name = next(n for n, rule in rules.items() if rule.init_std is not None and rule.lr is not None)

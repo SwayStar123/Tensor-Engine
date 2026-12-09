@@ -40,6 +40,12 @@ CONFIG_FIELDS = {field.name for field in dataclasses.fields(RunConfig)}
 pytestmark = pytest.mark.usefixtures("one_thread", tiny_registry.__name__)    # tiny models: one thread; their own registry
 
 
+@pytest.fixture(autouse=True)
+def _no_plots(request, monkeypatch):
+    if request.node.get_closest_marker("corpus") is None:      # the corpus tests' subject is the landscape PNGs
+        monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
+
+
 def test_preprocess_shards_and_verify(tmp_path):
     docs = [("0", "abc"), ("1", "defgh")]
     manifest = preprocess.encode_documents(

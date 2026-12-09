@@ -11,6 +11,7 @@ from tests.release_coord import (
     KEYS,
     LLAMA_WIDTHS,
     _criteria,
+    _derivation,
     _fresh_derivation,
     _judged,
     _seeds,

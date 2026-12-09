@@ -3914,6 +3914,8 @@ tests/test_delta_mixers.py
 tests/test_delta_mixers_gate.py
 tests/test_delta_rule_gate_laws.py
 tests/test_delta_rule_memory_laws.py
+tests/test_demos_dryrun.py
+tests/test_demos_seeds.py
 tests/test_depth.py
 tests/test_depth_coherence.py
 tests/test_depth_law.py
@@ -4126,9 +4128,9 @@ tests/test_release_stage1_support.py
 tests/test_release_tools.py
 tests/test_release_train.py
 tests/test_release_tree.py
-tests/test_roles.py
 tests/test_representable_second_moment.py
 tests/test_role_gates.py
+tests/test_roles.py
 tests/test_roundoff.py
 tests/test_routing.py
 tests/test_rule_findings.py
