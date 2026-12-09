@@ -23,7 +23,7 @@ from . import core, solve
 from .assumptions import Assumptions, Decision
 from .claims import solver_certificates as sc
 from .graph import Op
-from .rulecheck_fields import Along, assumption_fields, deviations, monos, op_fields, opt, param_fields, token
+from .rulecheck_fields import Along, assumption_fields, deviations, monos, op_fields, param_fields, token
 
 UNAVAILABLE = "uncertified (core unavailable)"
 
@@ -54,15 +54,21 @@ def _record(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> Call:
 
 
 def _fields(call: Call, enc: Along) -> str:
-    """The call's own fields (its context) in the rulecheck protocol (`Rules/Fields.lean`): the core adds its op's."""
-    a = call.assumptions
-    fields = {**assumption_fields(a, enc),
-              "aas": "|".join(f"{token(n)}>{how}" for n, how in a.activation_alignments) or "-",
-              "xs": monos(call.xs, enc), **param_fields(call.p, enc), "channel": call.channel or "shared",
+    """The call's own fields (its inputs and context) in the rulecheck protocol (`Rules/Fields.lean`): the core adds its
+    op's and the certificate's assumptions (`assume`)."""
+    fields = {"xs": monos(call.xs, enc), **param_fields(call.p, enc), "channel": call.channel or "shared",
               "deviation_axis": call.deviation_axis or "-",
               "deviations": deviations(call.op, call.deviations and list(call.deviations), enc)}
     if call.direction != "forward":
         fields["dxs"] = monos(call.dxs, enc)
+    return " ".join(f"{k}={v}" for k, v in fields.items())
+
+
+def _assume(a: Assumptions, enc: Along) -> str:
+    """The derivation's assumptions as the core reads them (`assume`): rulecheck fields, and each op's own activation
+    alignment (`aas`)."""
+    fields = {**assumption_fields(a, enc),
+              "aas": "|".join(f"{token(n)}>{how}" for n, how in a.activation_alignments) or "-"}
     return " ".join(f"{k}={v}" for k, v in fields.items())
 
 
@@ -109,10 +115,11 @@ class Emitted:
 
 @dataclass(frozen=True)
 class Report:
-    """The core's report of one certificate: rows justified of all, the premises it echoes as stated, each solved
+    """The core's report of one certificate: rows justified of all, the assumptions and premises it echoes, each solved
     exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and, for a certified one, the claims its
     rows read and the premises they rest on."""
     rows: tuple[int, int] | None
+    assume: str
     stated: tuple[str, ...]
     verdicts: dict
     reads: dict = field(default_factory=dict)
@@ -172,7 +179,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
         lines = graph_lines(graph, lex.variables, enc, derivation.assumptions)
         bound = digest(lines)
-        lines.append(f"axis {axis}")
+        lines += [f"axis {axis}", f"assume {_assume(derivation.assumptions, enc)}"]
         lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
         lines += [f"pin {i}" for i in cert.pins]
         lines.append("point " + " ".join(str(q) for q in cert.point))
@@ -192,7 +199,7 @@ def _names(text: str) -> tuple[str, ...]:
 def check(emitted: Emitted) -> Report:
     """The core's report of ``emitted`` (every exponent `UNAVAILABLE` without the core)."""
     if not core.available():
-        return Report(None, (), {emitted.variables[t]: UNAVAILABLE for t in _targets(emitted.text)})
+        return Report(None, "", (), {emitted.variables[t]: UNAVAILABLE for t in _targets(emitted.text)})
     status, _, answer = core.request("cert\n" + emitted.text).partition(" ")
     if status != "ok":
         raise core.CoreError(f"cert: {answer}")
@@ -200,6 +207,7 @@ def check(emitted: Emitted) -> Report:
     _, justified, total, _, bound = head.split()
     if bound != emitted.graph:
         raise core.CoreError(f"cert: the core read graph lines of digest {bound}, not the traced graph's")
+    assume, *lines = lines
     stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
     verdicts, reads = {}, {}
     for line in lines:
@@ -211,7 +219,7 @@ def check(emitted: Emitted) -> Report:
             _, claims, premises = verdict.split(" ")
             verdict, reads[variable] = "certified", (_names(claims), _names(premises))
         verdicts[variable] = verdict
-    return Report((int(justified), int(total)), stated, verdicts, reads)
+    return Report((int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, reads)
 
 
 def _targets(text: str) -> list[int]:

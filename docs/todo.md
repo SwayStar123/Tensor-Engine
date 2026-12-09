@@ -26,8 +26,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 /
   Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
-  certificate checked by verified Lean (CLAUDE.md "Certified derivations"); prototype on the dense Llama proxy, then
-  DeepSeek-V4.1 and K3. → `research/derivation_certificates.md` (lead 6fba4e30)
+  certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
+  (findings 2026-12-09). Next, in order: core fact checkers for the decided reads (init coherence, floor bound, lookup
+  input: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
+  lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
+  (per-coefficient attribution by `closure`, each row replayed from its call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
   done; G5a (#273), G7, G8 and G1's scalar part (#270), G9a (#282), G1, G6 and G10 partly (`formalization.md`
   "Master Theorem coverage"). Open in Lean: G9 beyond G9a (math refereed, P67–P76), G1 and G6 remainders, G10's

@@ -3879,7 +3879,9 @@ def _lookup_queries() -> dict:
 @requires_lean
 def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
     """A one-hot input over a growing dim is compared: the real rules agree with the model, and a lookup read as a dense
-    sum over its fan-in (the old rule), or the claim's one-term constant changed, is seen."""
+    sum over its fan-in (the old rule), or the claim's one-term constant changed, is seen. The misread is the Python
+    rules' alone: the query (`rulecheck_fields`) still describes the lookup, so the Lean model reads it correctly (before
+    the fields moved there, the patch reached the query too and both sides misread it)."""
     from tensor_engine import param_geometry
     assert not _mismatches(_lookup_queries())
     with monkeypatch.context() as m:

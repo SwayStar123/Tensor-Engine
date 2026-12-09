@@ -63,16 +63,21 @@ structure Cert where
   lp : Certificate
   calls : List Call
   whys : List Why
+  assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
   stated : List String
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   whatIf : Bool := false                  -- a what-if (`cert-whatif`): decided reads accepted, the report says so
 
 /-! ### Replay -/
 
-/-- The keys a call sets (its context); `dollar`: those whose values may hold an unknown (the guard's tainted reads). -/
+/-- The keys a call sets (its inputs and context); `dollar`: those whose values may hold an unknown (the guard's
+    tainted reads). The assumptions are the certificate's (`assume`). -/
 def dollar : List String := ["xs", "dxs", "sigma", "mu", "grown", "deviations"]
-def callKeys : List String := dollar ++ ["p", "channel", "deviation_axis", "exact", "ua", "st", "pr", "prd", "aa",
-  "aas", "gs", "vi", "dc", "ur", "ic", "ao", "dt", "cc", "bm", "hs", "rme"]
+def callKeys : List String := dollar ++ ["p", "channel", "deviation_axis", "exact"]
+
+/-- The noise channels (`rules.NOISE_CHANNELS`): their calls run under `rules.noise_assumptions`, which the checker
+    does not rebuild. -/
+def noiseChannels : List String := ["noise", "example_noise"]
 
 def hasDollar (s : String) : Bool := s.contains '$'
 
@@ -98,7 +103,8 @@ def isVar (c : Cert) (i : Nat) (kind : String → Bool) (owner : String) : Bool 
 
 def isChange (k : String) : Bool := k.startsWith "D" || k.startsWith "A"
 
-/-- Why the call's unknowns are not the graph's (`none`: each is a variable of the tensor or parameter it stands for). -/
+/-- Why the call's unknowns are not the graph's (`none`: each is a variable of the tensor or parameter it stands
+    for). -/
 def unboundKey (c : Cert) (g : GOp) (f : Protocol.Fields) : Except String (Option String) := do
   let xs ← Protocol.list f "xs"
   if xs.length != g.ins.length then return some s!"{xs.length} inputs for an op of {g.ins.length}"
@@ -111,7 +117,9 @@ def unboundKey (c : Cert) (g : GOp) (f : Protocol.Fields) : Except String (Optio
     if let some e := d then
       if !(single e).any (isVar c · isChange t) then return some s!"the change of {t} is not its change variable"
   let pname := Protocol.str f "pname" "_"
-  for (key, kind) in [("sigma", (· == "sigma")), ("mu", (· == "mu")), ("grown", fun k => k == "mu" || k == "grown")] do
+  let kinds : List (String × (String → Bool)) :=
+    [("sigma", (· == "sigma")), ("mu", (· == "mu")), ("grown", fun k => k == "mu" || k == "grown")]
+  for (key, kind) in kinds do
     if let some e ← Protocol.opt f key then
       if !(single e).any (isVar c · kind pname) then return some s!"the parameter's {key} is not its variable"
   for (d, t) in (← Protocol.context f).deviations.zip g.ins do
@@ -119,26 +127,28 @@ def unboundKey (c : Cert) (g : GOp) (f : Protocol.Fields) : Except String (Optio
       if !(unknowns e).all (isVar c · (fun _ => true) t) then return some s!"the deviation of {t} reads another tensor"
   return Option.none
 
-/-- The call's fields: its op's (the graph's), its context's, its factor (the graph's) and its activation alignment
-    (the op's own entry, else the global setting); and whether the op has an own alignment entry. -/
+/-- The call's fields: its op's (the graph's), the certificate's assumptions, its own, its factor (the graph's) and its
+    activation alignment (the op's own entry, else the global setting); and whether the op has an own entry. -/
 def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol.Fields × Bool) := do
   let g ← (c.ops[call.op]?).elim (throw s!"no op {call.op}") pure
   if let some (key, _) := call.fields.find? fun (key, _) => !callKeys.contains key then
     throw s!"call {k} sets {key}, a field of its op"
   if let some (key, _) := call.fields.find? fun (key, v) => !dollar.contains key && hasDollar v then
     throw s!"call {k}: an unknown in {key}, which the linearity guard reads as known"
+  if noiseChannels.contains (Protocol.str call.fields "channel" "shared") then
+    throw s!"call {k} is in a noise channel: its assumptions (rules.noise_assumptions) are not rebuilt by the checker"
   let factor ← match g.factor with
     | Option.none => pure "_"
     | some (some e) => pure e.toStr
     | some Option.none => match (List.range c.vars.length).find? (isVar c · (· == "alpha") g.out) with
       | some i => pure s!"${i}:1"
       | Option.none => throw s!"no multiplier variable of {g.out}"
-  let entries := (Protocol.str call.fields "aas" "-").splitOn "|"
+  let entries := (Protocol.str c.assume "aas" "-").splitOn "|"
   let own := entries.findSome? fun e => match e.splitOn ">" with
     | [n, v] => if n == g.out then some v else Option.none
     | _ => Option.none
-  let aa := own.getD (Protocol.str call.fields "aa" "aligned")
-  pure (g, g.fields ++ (call.fields.filter (·.1 != "aa")) ++ [("factor", factor), ("aa", aa)], own.isSome)
+  let aa := own.getD (Protocol.str c.assume "aa" "aligned")
+  pure (g, g.fields ++ c.assume.filter (·.1 != "aa") ++ call.fields ++ [("factor", factor), ("aa", aa)], own.isSome)
 
 /-- A replayed call: its op, the channel of its terms (`forward` for a forward call), its terms and effects, and the
     claims its taken branches read; or why it was refused. -/
@@ -194,12 +204,15 @@ def sameRow (r s : Row) : Bool :=
   r.bound == s.bound && (clean (r.form ++ s.form.map fun e => (e.1, -e.2))).isEmpty
 
 /-- Why the premises a replay rests on are not all stated (`none`: they are). A premise the engine's Python decided is
-    not stated: the core has no checker for that decision yet. -/
+    not stated, even if also listed stated: the core has no checker for that decision yet. -/
 def unstated (c : Cert) (claims : List String) : Option String :=
-  let missing := Generated.rests.find? fun (claim, premise) => claims.contains claim && !c.stated.contains premise
+  let missing := Generated.rests.find? fun (claim, premise) =>
+    claims.contains claim && (!c.stated.contains premise || (c.decided.lookup premise).isSome)
   missing.map fun (claim, premise) =>
     match c.decided.lookup premise with
-    | some how => s!"{claim} rests on {premise}, decided by the engine ({how}): no core fact checker"
+    | some how =>
+      let also := if c.stated.contains premise then ", and listed stated" else ""
+      s!"{claim} rests on {premise}, decided by the engine ({how}){also}: no core fact checker"
     | Option.none => s!"{claim} rests on {premise}, not stated"
 
 /-- The channels whose terms a variable of this kind bounds: `F` a forward scale, `D<c>` / `A<c>` a change in `c`, a
@@ -221,7 +234,8 @@ def ownedBy (c : Cert) (g : GOp) (var : Nat) : Bool :=
 
 /-- The terms a replay puts in `channels`: its own when its channel is one, and what it emits to one. -/
 def inChannels (channels : List String) : String × List Exp × Effects → List Exp
-  | (own, ts, eff) => (if channels.contains own then ts else []) ++ (eff.emits.filter (channels.contains ·.1)).map (·.2)
+  | (own, ts, eff) =>
+    (if channels.contains own then ts else []) ++ (eff.emits.filter (channels.contains ·.1)).map (·.2)
 
 /-- Row `r` against its justification: the claims it read, else why it is rejected. -/
 def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except String (List String)
@@ -324,7 +338,8 @@ def verdict (c : Cert) (errors : List (Option String)) (k : Nat) : Option String
     else match pinRead c k with
       | some v => some s!"reads pinned variable {v} (a previous solve's value: no chained certificate)"
       | Option.none =>
-        match (lp.steps.flatMap (·.dual.map (·.1))).mergeSort (· ≤ ·) |>.find? (errors.getD · none |>.isSome) with
+        let used := (lp.steps.flatMap (·.dual.map (·.1))).mergeSort (· ≤ ·)
+        match used.find? (errors.getD · none |>.isSome) with
         | some i => some s!"row {i}: {(errors.getD i none).getD ""}"
         | Option.none => some "the LP certificate does not check"
 
@@ -338,9 +353,11 @@ def readsOf (c : Cert) (rs : List Replay) (k : Nat) : List String × List String
   let premises := (Generated.rests.filterMap fun (claim, p) => if claims.contains claim then some p else Option.none)
   (claims, premises.eraseDups)
 
-def encode (names : List String) : String := if names.isEmpty then "-" else ",".intercalate (names.map Protocol.pctEncode)
+def encode (names : List String) : String :=
+  if names.isEmpty then "-" else ",".intercalate (names.map Protocol.pctEncode)
 
-/-- `rows <justified> <total> graph <sha256 of the graph lines>`, the stated premises (`stated <name>`), then one line
+/-- `rows <justified> <total> graph <sha256 of the graph lines>`, the assumptions (`assume <fields>`), the stated
+    premises (`stated <name>`), then one line
     per coefficient: `<step> <target> certified <claims> <premises>`, or `uncertified: ` and the `verdict`. -/
 def report (c : Cert) : List String :=
   let rs := replays c
@@ -348,7 +365,9 @@ def report (c : Cert) : List String :=
   let rows := s!"rows {(errs.filter Option.isNone).length} {errs.length}"
   let head := (if c.whatIf then "what-if (decided reads accepted) " else "") ++
     s!"{rows} graph {Sha256.digest ("\n".intercalate c.graph)}"
-  head :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++ (List.range c.lp.steps.length).map fun k =>
+  let assume := " ".intercalate (c.assume.map fun (k, v) => s!"{k}={v}")
+  let steps := List.range c.lp.steps.length
+  head :: s!"assume {assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++ steps.map fun k =>
     let target := (c.lp.steps[k]?.map (·.target)).getD 0
     match verdict c errs k with
     | Option.none => let (claims, premises) := readsOf c rs k
@@ -412,6 +431,10 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
   | "call" :: op :: fn :: fs => pure { c with calls := c.calls ++ [⟨← nat op, fn, Protocol.parseFields fs⟩] }
   | "why" :: w => pure { c with whys := c.whys ++ [← why w] }
+  | "assume" :: fs => do
+    let f := Protocol.parseFields fs
+    if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the assumption {key}"
+    pure { c with assume := f }
   | ["stated", n] => pure { c with stated := c.stated ++ [← Protocol.pctDecode n] }
   | ["decided", n, how] =>
     pure { c with decided := c.decided ++ [(← Protocol.pctDecode n, ← Protocol.pctDecode how)] }
@@ -419,10 +442,9 @@ def line (c : Cert) (l : String) : Except String Cert := do
 
 def parse (text : String) : Except String Cert := do
   let empty : Cert := { graph := [], ops := [], vars := [], axis := "", lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
-                        calls := [], whys := [], stated := [], decided := [] }
+                        calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
-  if let some (p, _) := c.decided.find? (c.stated.contains ·.1) then throw s!"premise {p} is both stated and decided"
   pure { c with lp.baseRowCount := c.lp.rows.length }
 
 /-- The reply to a `cert` request (`whatIf`: a `cert-whatif` one): its `report`'s lines. -/

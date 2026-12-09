@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.Replay
 
 namespace TensorEngine.Core.Scale
 
@@ -31,5 +32,20 @@ namespace TensorEngine.Core.Cert
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms errors_none
+#print axioms feasible_masked
+#print axioms violated_none
+#print axioms certified
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Rules
+
+#print axioms Exp.subst_add
+#print axioms Exp.subst_sub
+#print axioms Exp.subst_smul
+#print axioms Exp.subst_one
+#print axioms Exp.subst_plain
+#print axioms Exp.eq_of_canon
+#print axioms eval_subst
+
+end TensorEngine.Rules

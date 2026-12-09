@@ -1,26 +1,15 @@
 /- Soundness of the derivation certificate checker (`Core/Cert.lean`), its LP layer: a coefficient the report certifies
-   is lexicographically maximal over its LP, every row of which is `0 ≤ 0` or a certificate row whose justification
-   checked (`rowError` none). What a checked justification means (a replayed term equals the rule model's term at
-   every point: the linearity guard's commuting lemma) is the open obligation of
-   `docs/research/derivation_certificates.md`. -/
+   is lexicographically maximal, in its closure's order and without pins, over the whole certificate LP (every row,
+   masked ones included: `x*` satisfies them all), and its bound rests on its masked LP, every row of which is `0 ≤ 0`
+   or a certificate row whose justification checked (`rowError` none). A justification's meaning (a replayed term is
+   the rule model's term at every point of the ray) is proved for the fragment `Proofs/Core/Replay.lean` lists; a row
+   replaying through another constructor is certified as it replays syntactically. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Proofs.Solver
 
 namespace TensorEngine.Core.Cert
 
 open TensorEngine.Solver
-
-/-- A certified coefficient's LP is lexicographically maximal at the certificate's point. -/
-theorem verdict_none_lexMax (c : Cert) (errs : List (Option String)) (k : Nat) (h : verdict c errs k = none) :
-    let lp := sub c (masked c.lp.rows errs) k
-    LexMax lp.rows lp.pins lp.order (fun i => ((lp.at i : ℚ) : ℝ)) := by
-  intro lp
-  apply lp_certificate_identity_holds
-  unfold verdict at h
-  dsimp only at h
-  split at h
-  · assumption
-  · split at h <;> simp at h
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option String)) (i : Nat) (r : Row)
@@ -33,9 +22,83 @@ theorem masked_row (rows : List Row) (errs : List (Option String)) (i : Nat) (r 
 
 /-- A row's rejection is `none` exactly where its justification checks. -/
 theorem errors_none (c : Cert) (i : Nat) (h : (errors c)[i]? = some none) :
-    ∃ r w, c.lp.rows[i]? = some r ∧ c.whys[i]? = some w ∧ rowError c (c.calls.map replay) r w = none := by
+    ∃ r w, c.lp.rows[i]? = some r ∧ c.whys[i]? = some w ∧ rowError c (replays c) r w = none := by
   simp only [errors, List.getElem?_map, List.getElem?_zip_eq_some, Option.map_eq_some_iff] at h
   obtain ⟨⟨r, w⟩, ⟨hr, hw⟩, he⟩ := h
   exact ⟨r, w, hr, hw, he⟩
 
+/-- A point satisfying every row satisfies the masked rows. -/
+theorem feasible_masked (rows : List Row) (errs : List (Option String)) (x : Nat → ℝ) (hx : Feasible rows x) :
+    Feasible (masked rows errs) x := by
+  intro r hr
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hr
+  rcases masked_row rows errs i r hi with rfl | ⟨hr', _⟩
+  · simp [evalR]
+  · exact hx r (List.mem_of_getElem? hr')
+
+/-- No row `violated` finds: `x*` satisfies every row. -/
+theorem violated_none (lp : Certificate) (h : violated lp = none) :
+    Feasible lp.rows (fun i => ((lp.at i : ℚ) : ℝ)) := by
+  intro r hr
+  have hle : Solver.eval r.form lp.at ≤ r.bound := by simpa using List.findIdx?_eq_none_iff.mp h r hr
+  rw [evalR_cast]
+  exact_mod_cast hle
+
+/-- A certified coefficient: `x*` is lexicographically maximal, in its closure's order and without pins, over the whole
+    certificate LP and over its masked LP. -/
+theorem verdict_none_lexMax (c : Cert) (errs : List (Option String)) (k : Nat) (h : verdict c errs k = none) :
+    let lp := sub c (masked c.lp.rows errs) k
+    LexMax c.lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) := by
+  intro lp
+  unfold verdict at h
+  split at h
+  · simp at h
+  · rename_i hv
+    have hchk : check lp = true := by
+      dsimp only at h
+      split at h
+      · assumption
+      · split at h
+        · simp at h
+        · split at h <;> simp at h
+    have hmask : LexMax lp.rows lp.pins lp.order (fun i => ((lp.at i : ℚ) : ℝ)) :=
+      lp_certificate_identity_holds lp hchk
+    refine ⟨⟨violated_none c.lp hv, fun j hj y hy hfix => ?_⟩, hmask⟩
+    exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hfix
+
+/-- The headline: a coefficient the report certifies (`verdict` none over `errors`) is lexicographically maximal over
+    the whole certificate LP in its closure's order, without pins, and the LP its bound rests on has only `0 ≤ 0` rows
+    and certificate rows whose justification checked. -/
+theorem certified (c : Cert) (k : Nat) (h : verdict c (errors c) k = none) :
+    let lp := sub c (masked c.lp.rows (errors c)) k
+    LexMax c.lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
+        (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none) := by
+  intro lp
+  obtain ⟨hall, hmask⟩ := verdict_none_lexMax c (errors c) k h
+  refine ⟨hall, hmask, fun i r hr => ?_⟩
+  rcases masked_row c.lp.rows (errors c) i r hr with h0 | ⟨hr', he⟩
+  · exact Or.inl h0
+  · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he
+    rw [hr''] at hr'
+    cases hr'
+    exact Or.inr ⟨hr'', w, hw, hok⟩
+
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Rules
+
+/-- Planted case of `Expr.specialize`'s `orElse` guard (no generated rule's first operand compares, so no certificate
+    plant reaches it): a first operand comparing an unknown is refused, an untainted one specialises. -/
+private def orElseRefused (a : Expr) : Bool :=
+  let env : Env := { op := { kind := "" }, xs := [], p := Option.none, ctx := {} }
+  match ((Expr.orElse a .unit |>.specialize env false []).run []).run {} with
+  | .error m => m == "an orElse's first operand compares an unknown"
+  | .ok _ => false
+
+#guard orElseRefused (.maxOf (.var .sigma))
+#guard !orElseRefused (.var .sigma)
+
+end TensorEngine.Rules

@@ -90,12 +90,13 @@ def token(name: str) -> str:
 
 
 def assumption_fields(a: Assumptions, enc: Along | None = None) -> dict:
-    ic = "_" if a.init_coherent is None else "|".join(
-        f"{token(t.name)}>" + ";".join(f"{token(d.name)}~{mono(d.size, enc)}" for d in rules.coherent_entry(t.producer, a))
-        for t, _ in a.init_coherent) or "-"
+    def entry(t) -> str:
+        return ";".join(f"{token(d.name)}~{mono(d.size, enc)}" for d in rules.coherent_entry(t.producer, a))
+    ic = "_" if a.init_coherent is None else "|".join(f"{token(t.name)}>{entry(t)}" for t, _ in a.init_coherent) or "-"
+    prop = a.propagation or Propagation()
     return {"ua": a.update_alignment, "st": "|".join(f"{token(n)}>{h}" for n, h in a.structures) or "-",
-            "pr": "|".join(f"{token(u)}>{opt(share, enc)}" for u, share in (a.propagation or Propagation()).shares) or "-",
-            "prd": opt((a.propagation or Propagation()).default, enc),
+            "pr": "|".join(f"{token(u)}>{opt(share, enc)}" for u, share in prop.shares) or "-",
+            "prd": opt(prop.default, enc),
             "aa": a.activation_alignment, "gs": a.gradient_scale,
             "vi": a.value_independence, "dc": a.depth_coherence,
             # a name's rank is the last entry of the dict
@@ -103,8 +104,9 @@ def assumption_fields(a: Assumptions, enc: Along | None = None) -> dict:
             "ao": "|".join(f"{token(n)}>{mono(m, enc)}" for n, m in a.across_overlaps or ()) or "-",
             "dt": "|".join(token(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(token(n) for n in a.copy_common) or "-",
-            "bm": "|".join(f"{token(n)}>{opt(m.exponent, enc)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
-            or "-", "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}
+            "bm": "|".join(f"{token(n)}>{opt(m.exponent, enc)}>{int(m.training_only)}"
+                           for n, m in a.broadcast_means or ()) or "-",
+            "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}
 
 
 def _dims(d) -> tuple:
@@ -134,7 +136,8 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
          "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": monos([t.size for t in op.inputs], enc),
-         "infeat": monos([t.dims[-1].size if t.dims else None for t in op.inputs], enc), "outsize": mono(op.output.size, enc),
+         "infeat": monos([t.dims[-1].size if t.dims else None for t in op.inputs], enc),
+         "outsize": mono(op.output.size, enc),
          "oname": token(op.output.name), "per": at.get("per", "-"),
          # input 0 is a one-hot graph input (a linear map of it is a column lookup, claims.LINEAR_LOOKUP)
          "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
