@@ -28,8 +28,8 @@ change-log entry before its first GPU run. Dense runs first.
 | architecture | model | gate (2026-12-09) |
 |---|---|---|
 | dense Llama | `experiments/models/llama.py` (below) | ready |
-| DeepSeek-V4.1-Flash, reduced | the `deepseek_v41` replica (`docs/papers/deepseek_v41_flash.md`) | not ready: width targets apply given their premises; the replica gate (`tests/test_conformance_coverage_replica.py`) fails on 8 listed width misses (todo O21) and lost coverage (todo R9) |
-| Kimi K3, reduced | `experiments/models/kimi.py` | not ready: width targets apply; the replica gate lists no miss but loses coverage on 53 of 60 parameter tests (todo R9) |
+| DeepSeek-V4.1-Flash, reduced | the `deepseek_v41` replica (`docs/papers/deepseek_v41_flash.md`) | not ready: width targets apply given their premises; the replica gate (`tests/test_conformance_coverage_replica.py`) fails on 8 listed width misses (`tests/known_misses.py`, `replica_group("deepseek_v41")`; todo O21) and lost coverage (todo R9) |
+| Kimi K3, reduced | `experiments/models/kimi.py` | not ready: width targets apply; the replica gate lists no miss but loses coverage on 53 of 60 parameter tests (findings 2026-12-01, "A depth read's pseudo-query has no derived P_eff"; todo R9) |
 
 ## Model
 
@@ -320,3 +320,4 @@ priced.
 - 2026-12-09, before any run (master merged into #521): readiness statuses updated. DeepSeek's width targets apply
   given their premises (O26a done), K3's apply, and both have a release-tier gate (the replica coverage test); both
   stay not ready on it (todo R9; DeepSeek also O21). No plan change.
+- 2026-12-09, before any run (review of #521): the readiness table cites its counts' sources. No plan change.

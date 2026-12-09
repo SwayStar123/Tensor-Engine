@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE
-from experiments.models.llama import SCAN_CHUNK, DeltaMixer, Llama, layer_mixers
+from experiments.models.llama import Llama
 from tensor_engine import (
     ADAM,
     Assumptions,
@@ -49,10 +49,11 @@ def _dims(cfg):
 
 
 def construct(cfg, *, fast=True, indexer_loss=False):
-    """``fast`` (default on): the training executors (DeepSeek's sparse MoE, Llama's chunked scan) in place of the traced reference paths they match (`assert_fast_matches_reference`)."""
+    """``fast`` (default on): DeepSeek's training executor (its sparse MoE) in place of the traced reference path it
+    matches (`assert_fast_matches_reference`)."""
     torch.manual_seed(cfg.seed)
     if cfg.arch == "llama":
-        return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixers, fast)
+        return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixers)
     return DeepSeekV41(
         cfg.width,
         cfg.depth,
@@ -494,8 +495,6 @@ def _fast_switch(module):
     it has none."""
     if isinstance(module, MoE):
         return "sparse_moe", module.router.in_features, 16
-    if isinstance(module, DeltaMixer):
-        return "fast", module.wo.out_features, 2 * SCAN_CHUNK
     return None
 
 
@@ -557,9 +556,8 @@ def flops_per_token(cfg, model):
             active -= routed * (1 - module.k / module.router.out_features)
     if cfg.arch == "deepseek":
         sequence = 42 * cfg.depth * cfg.seq * cfg.width
-    else:    # per block: attention 6 seq width; `chunked_delta_rule`'s matmuls per position, forward and backward,
-        # 3 (8 SCAN_CHUNK + 6 head_dim) width
-        sequence = sum(6 * cfg.seq * cfg.width if mixer == "attention"
-                       else 3 * cfg.width * (8 * SCAN_CHUNK + 6 * cfg.head_dim)
-                       for mixer in layer_mixers(cfg.mixers, cfg.depth))
+    else:    # per attention block: 6 seq width
+        if delta := sorted(set(cfg.mixers) - {"attention"}):
+            raise ValueError(f"no FLOP model for the delta mixers {delta}: no release run trains one")
+        sequence = 6 * cfg.seq * cfg.width * cfg.depth
     return 6 * active + sequence

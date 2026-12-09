@@ -292,20 +292,22 @@ def test_duration_followups_preserve_each_curve_identity(tmp_path):
         assert row["log2_lr"] in {center - 0.5, center, center + 0.5}
 
 
-@pytest.mark.parametrize("mixers, blocks, sequence", [
-    (("attention",), 2 * (768 + 3 * 16 * 44 + 32), 2 * 6 * 8 * 16),
-    # gdn: q / k / v 768, their convolutions 3 · 2 heads · 8 · 4 taps, b / a projections 32 each, decay bias 2, gate 256,
-    # wo 256; its scan 3 d (8 SCAN_CHUNK + 6 head_dim) per position
-    (("gdn", "attention"), (768 + 192 + 32 + 32 + 2 + 256 + 256) + 768 + 2 * (3 * 16 * 44 + 32),
-     3 * 16 * (8 * 16 + 6 * 8) + 6 * 8 * 16),
-])
-def test_flops_per_token_counts_each_matmul_once(mixers, blocks, sequence):
-    """d 16, L 2, V 11, T 8, head_dim 8: 6 × (per block: wq 256 + wk, wv 128 each + wo 256 + the FFN + norms 32, or
-    the delta mixer's weights; final norm 16; head 11·16, once) + each block's sequence term."""
+def test_flops_per_token_counts_each_matmul_once():
+    """d 16, L 2, V 11, T 8, head_dim 8: 6 × (per block: wq 256 + wk, wv 128 each + wo 256 + the FFN + norms 32; final
+    norm 16; head 11·16, once) + each block's sequence term 6 T d."""
     with torch.device("meta"):
-        model = Llama(16, 2, 11, 8, 8, False, mixers)
-    cfg = types.SimpleNamespace(arch="llama", mixers=mixers, depth=2, seq=8, width=16, vocab=11, head_dim=8)
-    assert arms.flops_per_token(cfg, model) == 6 * (blocks + 16 + 11 * 16) + sequence
+        model = Llama(16, 2, 11, 8, 8, False)
+    cfg = types.SimpleNamespace(arch="llama", mixers=("attention",), depth=2, seq=8, width=16, vocab=11, head_dim=8)
+    assert arms.flops_per_token(cfg, model) == 6 * (2 * (768 + 3 * 16 * 44 + 32) + 16 + 11 * 16) + 2 * 6 * 8 * 16
+
+
+def test_flops_per_token_refuses_a_delta_mixer():
+    with torch.device("meta"):
+        model = Llama(16, 2, 11, 8, 8, False, ("gdn", "attention"))
+    cfg = types.SimpleNamespace(arch="llama", mixers=("gdn", "attention"), depth=2, seq=8, width=16, vocab=11,
+                                head_dim=8)
+    with pytest.raises(ValueError, match=r"no FLOP model for the delta mixers \['gdn'\]"):
+        arms.flops_per_token(cfg, model)
 
 
 def test_protocols_compute_table_and_the_stage_totals_it_quotes_are_the_generated_ones(capsys):
