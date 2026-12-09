@@ -12,7 +12,8 @@ from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNME
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
                                        UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
-from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
+from tensor_engine.claims import CLAIMS
+from tensor_engine.calculus import (check_betas, executed_transforms, Elementwise, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
@@ -714,3 +715,40 @@ def test_every_executed_variant_states_its_filter_and_a_grafts_is_its_directions
     assert muon != Identity().momentum_filter(betas)
     assert Grafted(Identity(memory_class="fixed"), Orthogonal()).momentum_filter(betas) == muon
     assert UnitRMS(Grafted(Elementwise(memory_class="fixed"), Orthogonal()), by="actual").momentum_filter(betas) == muon
+
+
+def _ranges():
+    return [(t, claim, r) for t in executed_transforms() for claim, rs in t.beta_domain().items() for r in rs]
+
+
+def test_each_declared_beta_interval_is_a_hypothesis_of_its_claim_s_lean_scaling():
+    claims = CLAIMS
+    assert _ranges()
+    for _, claim, r in _ranges():
+        assert r.lean() in claims[claim].lean_scaling
+
+
+def test_a_group_is_refused_exactly_outside_each_transform_s_derived_domain():
+    for transform, claim, r in _ranges():
+        inside = [0.5, 0.5]
+        for beta in (float(r.low), float(r.high), r.low - Fraction(1, 10), r.high + Fraction(1, 10)):
+            betas = list(inside)
+            betas[r.index] = float(beta)
+            if r.holds(beta) and all(q.holds(betas[q.index]) for ranges in transform.beta_domain().values() for q in ranges):
+                check_betas(transform, tuple(betas), "W")
+            elif not r.holds(beta):
+                with pytest.raises(ValueError, match=f"outside claim .* hypothesis"):
+                    check_betas(transform, tuple(betas), "W")
+
+
+def test_adam_refuses_zero_second_beta_naming_its_claim_and_lion_takes_it():
+    with pytest.raises(ValueError, match=r"claim adam_step_bound's hypothesis 0 < b2 < 1"):
+        check_betas(Elementwise(), (0.9, 0.0), "W")
+    sign = Elementwise(damped=False)
+    check_betas(sign, (0.9, 0.0), "W")
+    check_betas(sign, (0.0, 0.0), "W")
+
+
+def test_default_betas_pass_every_transform():
+    for transform in executed_transforms():
+        check_betas(transform, (0.9, 0.99), "W")

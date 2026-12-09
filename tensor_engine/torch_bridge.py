@@ -13,7 +13,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified
-from .calculus import STOCK_CLASSES, STOCK_UPDATES, stock_class, stock_of
+from .calculus import STOCK_CLASSES, STOCK_UPDATES, check_betas, stock_class, stock_of
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
@@ -133,6 +133,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if invalid:
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
+        if executed is not None:
+            check_betas(executed.transform_for(graph.params[name], geometry[name]), betas, name)
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D
             clocks = (rule.one_minus_beta1, rule.one_minus_beta2)
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs both beta "
