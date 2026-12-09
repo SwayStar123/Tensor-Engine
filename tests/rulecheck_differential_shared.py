@@ -42,7 +42,6 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import copy
-import functools
 import gc
 import importlib
 import io
@@ -52,7 +51,6 @@ import os
 import pickle
 import re
 import random
-from types import SimpleNamespace
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -61,8 +59,8 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
-                           solve)
+from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo,
+                           rulecheck_fields, rules, solve)
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.exponents import Envelope, exact_key, sweeping
 from tensor_engine.claims.core import shifted, unlogged
@@ -70,7 +68,6 @@ from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
-from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, unreviewed, window
@@ -94,18 +91,20 @@ from tensor_engine.primitives.sink_softmax import conformance_graph as sink_soft
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
-from tensor_engine.primitives.act import nonpositive_read, subgaussian_read
 from tensor_engine.primitives.spatial_transform import conformance_graph as spatial_transform_graph, inserts_constant
 from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
 from tensor_engine.primitives.feature_reduce import conformance_graph as feature_reduce_graph
 from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
+from tensor_engine.rulecheck_fields import (Piecewise as _Piecewise, assumption_fields as _assumption_fields,
+                                           deviations as _devs, mono as _m, monos as _l, op_fields as _op_fields,
+                                           opt as _o, param_fields as _param_fields, query as _query, rank as _rank,
+                                           token as _name)
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang.lean import camel
-from tensor_engine.rulelang.vocabulary import fixes_sums
 from tests.lean_runner import build_exe, requires_lean, run_exe
-from tests.patching import patch_everywhere
+from tests.patching import holders_of, patch_everywhere
 
 READS = pytest.mark.usefixtures("rulecheck_corpus")     # a test reading the corpus or the witnesses
 
@@ -599,47 +598,6 @@ RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
 
-class _Piecewise(Exception):
-    """A piecewise scale in a query: the call is compared along rays instead (module doc)."""
-
-
-@functools.cache
-def _powers(powers: tuple) -> str:
-    return "1" if not powers else ",".join(f"{a}:{p}" for a, p in powers)
-
-
-def _m(m: Mono) -> str:
-    if isinstance(m, Envelope):
-        raise _Piecewise(str(m))
-    return _powers(m.powers)
-
-
-def _rank(m) -> str:
-    """An update rank (`RankSetting`): a cap's mono, or `=` and an exact rank's (`ExactRank`); `_` none."""
-    return "_" if m is None else f"={_m(m.r)}" if isinstance(m, ExactRank) else _m(m)
-
-
-def _o(m) -> str:
-    return "_" if m is None else _m(m)
-
-
-def _dev(terms) -> str:
-    """`ctx.deviation`'s answer: None absent, [] exact copies, [value]."""
-    return "_" if terms is None else "exact" if not terms else _m(terms[0])
-
-
-def _devs(op, deviations) -> str:
-    """Each input's copy deviation along the op's copy axis (``deviations``: per input, None: all absent); `-` for an op
-    without one."""
-    if "copy_axis" not in op.attrs:
-        return "-"
-    return ";".join(_dev(d) for d in deviations or [None] * len(op.inputs)) or "-"
-
-
-def _l(ms) -> str:
-    return "-" if not ms else ";".join(_o(m) for m in ms)
-
-
 def _parse_mono(s: str) -> Mono:
     if s == "1":
         return Mono()
@@ -648,110 +606,6 @@ def _parse_mono(s: str) -> Mono:
 
 def _parse_opt(s: str):
     return None if s == "_" else _parse_mono(s)
-
-
-@functools.cache
-def _name(name: str) -> str:
-    """A tensor or parameter name as one protocol token (names are compared, never interpreted)."""
-    return quote(name, safe="")
-
-
-def _assumption_fields(a: Assumptions) -> dict:
-    ic = "_" if a.init_coherent is None else "|".join(
-        f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
-        for t, _ in a.init_coherent) or "-"
-    return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
-            "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
-            "prd": _o((a.propagation or Propagation()).default),
-            "aa": a.activation_alignment, "gs": a.gradient_scale,
-            "vi": a.value_independence, "dc": a.depth_coherence,
-            # a name's rank is the last entry of the dict
-            "ur": "|".join(f"{_name(n)}>{_rank(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
-            "ao": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.across_overlaps or ()) or "-",
-            "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
-            "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
-            "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
-            or "-", "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}
-
-
-def _dims(d) -> tuple:
-    # a norm's `over` is a Reduction, rope's a Dim: each has a `.size` (a scan's is None along a position axis)
-    return d if isinstance(d, tuple) else (d,)
-
-
-def _op_fields(op, a: Assumptions) -> dict:
-    """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
-    layer, `vocabulary.attr`)."""
-    p, at, env = op.param, op.attrs, SimpleNamespace(op=op, a=a)
-    f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
-         "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
-         "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
-         "over": _m(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
-         "normalized": "1" if at.get("normalized") else "0",
-         # defined for an op with a transform (`vocabulary._inserts_constant`)
-         "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",
-         "normalize": "1" if at.get("normalize") else "0",
-         "member_values": "1" if at.get("member_values") else "0",
-         "selects_all": "1" if at.get("selects_all") else "0",
-         "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
-         "private_input": "1" if at.get("private_input") else "0",
-         "coherent_members": "1" if at.get("coherent_members") else "0",
-         "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
-         "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
-         "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
-         "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
-         "insizes": _l([t.size for t in op.inputs]),
-         "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
-         "oname": _name(op.output.name), "per": at.get("per", "-"),
-         # input 0 is a one-hot graph input (a linear map of it is a column lookup, claims.LINEAR_LOOKUP)
-         "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
-                "size"):
-        f[key] = _o(vocabulary.attr(env, key)) if key in at else "_"
-    f["top"] = _o(at.get("top"))
-    f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
-    f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
-    f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](env))
-    lookup = p is not None and is_lookup_input(op.inputs[0])
-    f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
-    from tensor_engine.overlap import mean_collision
-    f["mean_collision"] = _o(mean_collision(op))
-    masked = op.kind == "keymask"
-    f["hidden_diagonal"] = _o(vocabulary.VARS["hidden_diagonal"](SimpleNamespace(op=op)) if masked else None)
-    f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"
-    f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
-    f["group"] = _o(p.group if p else None)
-    f["support"] = _o(at.get("support"))
-    over = at.get("support_over")
-    f["support_over"] = "_" if over is None else _m(over.size)
-    f["batched"] = "1" if at.get("batched") else "0"
-    f["slots"] = "|".join(at["slots"]) if "slots" in at else "-"
-    f["memory"] = _o(at.get("memory"))
-    f["erase"] = "1" if at.get("erase") else "0"
-    f["defect"] = _o(at.get("defect"))
-    f["copy_axis"] = at["copy_axis"].name if "copy_axis" in at else "-"
-    f["copy_axis_size"] = _o(at["copy_axis"].size) if "copy_axis" in at else "_"
-    fixed = [str(int(fixes_sums(op, i, "copy_axis"))) for i in range(len(op.inputs))] if "copy_axis" in at else []
-    f["fixed_sums"] = ";".join(fixed) or "-"
-    # a route is read through the parameter (`vocabulary._active_members`, `_routed_output`): defined with one
-    if p is None or over is None:
-        f["routed_group"], f["routed_output"] = "0", "_"
-    else:
-        f["routed_group"] = "1" if over in p.group_dims else "2"
-        f["routed_output"] = _o(vocabulary.VARS["routed_output"](SimpleNamespace(op=op)))
-    return f
-
-
-def _param_fields(p) -> dict:
-    if p is None:
-        return {"p": "0"}
-    return {"p": "1", "sigma": _o(p.sigma), "mu": _o(p.mu), "grown": _o(p.grown)}
-
-
-def _query(fn: str, fields: dict) -> str:
-    for k, v in fields.items():
-        assert v and " " not in v, (k, v)
-    return fn + " " + " ".join(f"{k}={v}" for k, v in fields.items())
 
 
 class _Context:
@@ -4029,7 +3883,9 @@ def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
     from tensor_engine import param_geometry
     assert not _mismatches(_lookup_queries())
     with monkeypatch.context() as m:
-        patch_everywhere(m, "is_lookup_input", param_geometry.is_lookup_input, lambda t: False)
+        for holder in holders_of("is_lookup_input", param_geometry.is_lookup_input):
+            if holder is not rulecheck_fields:      # the rules misread the lookup; the query still describes it
+                m.setattr(holder, "is_lookup_input", lambda t: False)
         assert _mismatches(_lookup_queries())
     original = claims.LINEAR_LOOKUP
     patch_everywhere(monkeypatch, "LINEAR_LOOKUP", original, replace(original, constants=(("fan_in", Fraction(1)),)))

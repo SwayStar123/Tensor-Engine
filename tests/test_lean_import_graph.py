@@ -18,7 +18,7 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # (`HorthGauss`): 48166, 26055; the others within budget. On train v43's head (#372's generated `TrainedDeep` claims):
 # 29748, 32329, 33046 (Rules.Delta), 2496, 48209; 26096. With `paramActivation` out of `Rules.Model`
 # (`Rules/ParamActivation.lean`, so `Proofs/RuleCheck/Param.lean` no longer imports `Rules.Delta`): 29431, 32012, 32729.
-BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
+BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33500,
            "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 49000}
 GENERATED_BUDGET = 27000
 

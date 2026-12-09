@@ -4,7 +4,9 @@
    or `error <message>`. A scale is `<groups>`, then per group `<monomials>`, then per monomial `<axes>`, then per axis
    `<name> <num> <den>`; a name is UTF-8 with `%`, whitespace and control bytes written `%XX`. Ops: `le f g` answers
    `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
-   scale. -/
+   scale. A request whose first line is `cert` is a derivation certificate (`Core/Cert.lean`): the reply is its
+   report. -/
+import TensorEngine.Core.Cert
 import TensorEngine.Core.Scale
 
 namespace TensorEngine.Core.Api
@@ -96,7 +98,10 @@ def run : Parser String := do
 
 @[export te_core_call]
 def call (request : String) : String :=
-  match (run.run' ((request.splitOn " ").filter (!·.isEmpty))) with
+  let reply := match request.splitOn "\n" with
+    | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
+    | _ => run.run' ((request.splitOn " ").filter (!·.isEmpty))
+  match reply with
   | .ok answer => "ok " ++ answer
   | .error e => "error " ++ e
 

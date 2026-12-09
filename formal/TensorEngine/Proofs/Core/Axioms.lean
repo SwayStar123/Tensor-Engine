@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Meaning
 
 namespace TensorEngine.Core.Scale
@@ -24,3 +25,11 @@ namespace TensorEngine.Core.Scale
 #print axioms AtLeast.mul
 
 end TensorEngine.Core.Scale
+
+namespace TensorEngine.Core.Cert
+
+#print axioms verdict_none_lexMax
+#print axioms masked_row
+#print axioms errors_none
+
+end TensorEngine.Core.Cert
