@@ -5,7 +5,7 @@
    which is not their order. `linear` holds where no comparison reads a value that may hold an unknown: decided from the
    syntax of the branches an evaluation takes (`specialize`), every branch of an `each` body. `decided` lists the
    vocabulary items a replay reads whose value the engine's Python decided. Lean core only. -/
-import TensorEngine.Core.Coherence
+import TensorEngine.Rules.Lang
 
 namespace TensorEngine.Rules
 
@@ -140,6 +140,11 @@ def Cases.pick (v : String) : Cases → Expr
 A vocabulary item whose value the engine's Python decided (an analysis of the graph, or an assumption the engine
 derives), with no core fact checker yet: a replay that reads one rests on that decision, so `Core/Cert.lean` rejects
 it naming the decider. Graph IR fields, the stated assumption settings and the LP's unknowns are not decided. -/
+
+/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set; unset, the recipe's default
+    reads every sum incoherent). -/
+def Env.coherenceDecided (env : Env) : Option String :=
+  if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
 
 def Var.decided (env : Env) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"

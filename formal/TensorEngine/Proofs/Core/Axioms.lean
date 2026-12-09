@@ -1,7 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Cert
-import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
@@ -48,15 +47,6 @@ namespace TensorEngine.Core.Lookup
 #print axioms selects_iff
 
 end TensorEngine.Core.Lookup
-
-namespace TensorEngine.Rules
-
-#print axioms coherentEntry_default
-#print axioms initCoherent_default
-#print axioms coherentSizeOf_default
-#print axioms averageCoherence_default
-
-end TensorEngine.Rules
 
 namespace TensorEngine.Rules
 

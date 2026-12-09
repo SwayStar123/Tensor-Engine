@@ -12,19 +12,18 @@ reason. Without the core every exponent is `uncertified (core unavailable)`. `ch
 
 Trusted: the bound lines, the generated rule sets (`Rules/Gen.lean`) and the claim → premise table
 (`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`/`var`: each op's inputs, their
-declared encodings, output, stream, factor, own-change budget and fields, each variable's kind and owner), which `frontend.trace` builds and checks
-equal to the module in Python (differential tests, not Lean), and the derivation's axis, assumptions (enabled
-desiderata included), lex order, pins, stated premises and decided list. Their SHA-256 (computed in Lean) is echoed;
-`check` refuses any other, a verdict set other than the solve's solved and pinned exponents, and a certified value
-other than the engine's.
+declared encodings, output, stream, factor, own-change budget and fields, each variable's kind and owner), which
+`frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
+axis, assumptions (enabled desiderata included), lex order, pins, stated premises and decided list. Their SHA-256
+(computed in Lean) is echoed; `check` refuses any other, a verdict set other than the solve's solved and pinned
+exponents, and a certified value other than the engine's.
 
 Checked: each row is rebuilt from the graph and a replay of the Lean rule model (`Rules/Model.lean`) or rejected; call
-fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and
-channel, and a rule or require call leaves out no input change its channel has; what the engine decides (an exact
-point, a copy axis or deviations, an attained update, a desideratum's coverage, `Linear.decided` reads) is rejected in
-the strict check, naming the decider; facts the core decides itself are not: lookup input from the bound graph
-(`Core/Lookup.lean`, the op line's `selects` ignored), init coherence where the op has no `ic` entry (the recipe's
-default, `Core/Coherence.lean`); pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
+fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and channel,
+and a rule or require call leaves out no input change its channel has; what the engine decides (an exact point, a copy
+axis or deviations, an attained update, a desideratum's coverage, `Linear.decided` reads) is rejected in the strict
+check, naming the decider; facts the core decides itself are not: lookup input from the bound graph (`Core/Lookup.lean`,
+the op line's `selects` ignored); pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
 follow the bound order.
 
 Not checked: that the rows are all the derivation's (a deleted row loosens the LP: `MISSING` in
@@ -53,12 +52,12 @@ pins, and over its masked LP, every row of which is `0 ≤ 0` or a listed row wh
 replay commutes with substituting a point of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to
 it is not proved, and the report says per coefficient whether its rows' replays stay in the fragment.
 
-Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`,
-`propagationGain` and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report.
-`Proofs/Core/Lookup.lean`: every replayed call reads `selects` as `Lookup.selects` decides it (`fieldsOf_selects`),
-which holds exactly for a graph input of a lookup encoding (`selects_iff`). `Proofs/Core/Coherence.lean`: an op
-without an `ic` entry reads init coherence as the default does. Other decided facts have no core checker yet (floor
-bound, update structure, update attained, `measurable.independent_where_read`); `parameterize` is not certified; credit does not follow certification yet.
+Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`, `propagationGain`
+and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. `Proofs/Core/Lookup.lean`:
+every replayed call reads `selects` as `Lookup.selects` decides it (`fieldsOf_selects`), which holds exactly for a graph
+input of a lookup encoding (`selects_iff`); the declared encoding is trusted. Other decided facts have no core checker
+yet (init coherence, floor bound, update structure, update attained, `measurable.independent_where_read`);
+`parameterize` is not certified; credit does not follow certification yet.
 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed
 (`certificate._accepted_duals`), where they attain its optimum; untrusted, checked like any.
