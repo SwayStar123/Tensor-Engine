@@ -1825,23 +1825,7 @@ def premised_base(t: Tensor, graph) -> Base | None:
 
 
 def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
-    """``t``'s `declared_base` and `premised_base`: once per tensor and graph within a `provenance.memoized` derive
-    (the graph unchanged), its claim logs replayed where it is reused (`rule_memo.recorded`)."""
-    from .. import rule_memo
-    state = provenance.memoized_state()
-    if state is None or rule_memo.must_run():
-        return _walked_bases(t, graph)
-    memo = state.setdefault("bases", {})
-    entry = memo.get((id(t), id(graph)))
-    if entry is not None and entry[1].replayable():
-        entry[1].replay()
-        return entry[0]
-    found, logs = rule_memo.recorded(lambda: _walked_bases(t, graph))
-    memo[id(t), id(graph)] = found, logs, (t, graph)       # the tensor and graph kept: their ids are not reused
-    return found
-
-
-def _walked_bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
+    """``t``'s `declared_base` and `premised_base`, upstream tensors first."""
     from . import of
     plain: dict[Tensor, Base | None] = {}
     under: dict[Tensor, Base | None] = {}
