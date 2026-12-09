@@ -1,8 +1,9 @@
 """Derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`): a clean
 certificate's what-if (decided reads accepted: the strict check certifies none of mlp's exponents, each first rejection
 a decided read) certifies exponents equal to the derivation's, its report echoes the premises and names what each
-certified exponent read, emission changes no exponent, and a call is snapshot as it ran; a hand-built strict
-certificate certifies; the row set's completeness is unchecked (a strict failing test). The planted holes are in
+certified exponent read, emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step
+reading no decided fact is held back only by the recipe's rows; a certificate leaving rows out is not certified (the
+core rebuilds the recipe's rows); every premise's claims are in the core's table. The planted holes are in
 `tests/plants/certificate.py`."""
 from __future__ import annotations
 
@@ -19,8 +20,6 @@ import pytest
 from tensor_engine import ADAM, certificate, core, derive_for, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.claims import rests
-from tensor_engine.claims import solver_certificates as sc
-from tensor_engine.lp import Polyhedron
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
@@ -45,19 +44,7 @@ def test_clean_certifies_the_derivations_exponents():
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict = certificate.check(emitted)
-    assert {v for v, verdict in strict.verdicts.items() if verdict == "certified"} <= set(certified)
-    assert all(strict.verdicts[v] == "certified" or "decided by the engine" in strict.verdicts[v] for v in certified)
-
-
-@needs_core
-def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
-    """`_accepted_duals`: mlp's strict check certifies `mu[b_h1]` (`plants._strict_clean`'s hand-built step) and the
-    other biases as emitted, which the solve's duals (`plants._emitted`) leave uncertified."""
-    _, emitted = _emitted()
-    strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
-    certified = {str(v) for v, verdict in strict.verdicts.items() if verdict == "certified"}
-    assert certified == {"mu[b_in]", plants.CLEAN, "mu[b_out]"}, strict.verdicts
-    assert not any(verdict == "certified" for verdict in solve_duals.verdicts.values()), solve_duals.verdicts
+    assert all("decided by the engine" in strict.verdicts[v] for v in certified), strict.verdicts
 
 
 @needs_core
@@ -75,70 +62,55 @@ def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
 
 
 @needs_core
-def test_a_strict_certificate_certifies_at_the_derivations_exponent():
+def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows():
     """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
-    decided fact, so the strict check certifies it, at the derivation's value, from the claims those rows read."""
-    derivation, emitted = _emitted()
+    decided fact, so its rows and LP check strictly; the recipe's rows, which read the desiderata's decided coverage,
+    keep it uncertified."""
     report = plants._strict_clean()
-    v = emitted.variables[plants._index(plants.CLEAN)]
-    assert not report.what_if and report.verdicts[v] == "certified"
-    assert getattr(derivation.scales[v.owner], v.kind).get("width") == emitted.solution[emitted.variables.index(v)]
-    assert report.reads[v][0] and report.fragment[v]
+    assert not report.what_if
+    assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == (
+        "uncertified: the recipe's rows are not rebuilt: which tensors the non_lazy desideratum covers is decided by "
+        "the engine (solve._decide_desiderata): no core fact checker")
 
 
-def _without_rows(drop: set[int]) -> certificate.Emitted:
-    """The emitted certificate with rows ``drop`` left out and x* the lex maximum of the rest, as an engine whose LP
-    lacked them would emit it (its solution that maximum)."""
+@needs_core
+def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
+    """`_accepted_duals`: mlp's biases' strict LPs check as emitted, held back only by the recipe's rows, where the
+    solve's duals (`plants._emitted`) weigh a rejected row."""
     _, emitted = _emitted()
-    lines = emitted.text.split("\n")
-    rows = [(plants._form(line.split()[2]), Fraction(line.split()[1])) for line in plants._of(lines, "row ")]
-    kept = [r for k, r in enumerate(rows) if k not in drop]
-    order = [int(line.split()[1]) for line in plants._of(lines, "step ")]
-    n, fixed, steps = len(emitted.variables), {}, {}
-    poly = Polyhedron(kept, n)
-    for t in order:
-        steps[t] = sc.exact_dual(poly, fixed, {t: Fraction(1)})
-        fixed[t] = sc.dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
-    point = sc._complete_point(kept, n, fixed)
-    rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
-    whys_at = [i for i, line in enumerate(lines) if line.startswith("why ")]
-    gone = {rows_at[k] for k in drop} | {whys_at[k] for k in drop}
-    out = []
-    for i, line in enumerate(lines):
-        if i in gone:
-            continue
-        if line.startswith("point "):
-            line = "point " + " ".join(map(str, point))
-        elif line.startswith("step "):
-            t = int(line.split()[1])
-            line = f"step {t} {certificate._form(steps[t])}"
-        out.append(line)
-    return certificate.Emitted("\n".join(out), emitted.variables, emitted.bound_digest, fixed)
-
-
-UNSTATED = (plants.GATE, "unbuilt change independence")     # premises mlp's rows rest on, unstated
-MISSING = {36, 38}       # two `act_lipschitz` terms of mlp's certificate, bounding `Dshared[h1]` and `Dlocal[h1]`
+    strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
+    for name in ("mu[b_in]", plants.CLEAN, "mu[b_out]"):
+        v = emitted.variables[plants._index(name)]
+        assert strict.verdicts[v].startswith("uncertified: the recipe's rows are not rebuilt"), strict.verdicts[v]
+        assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
 
 
 def test_rows_of_the_derivation_left_out_move_an_exponent():
-    """Without `MISSING` the rest's lex maximum puts `sigma[W_out]` at -1/2; the derivation's is -1."""
+    """Without `plants.missing()` the rest's lex maximum puts `sigma[W_out]` at -1/2; the derivation's is -1."""
     derivation, _ = _emitted()
-    emitted = _without_rows(MISSING)
+    emitted = plants._without_rows(plants.missing())
     v = next(v for v in emitted.variables if str(v) == "sigma[W_out]")
     assert getattr(derivation.scales[v.owner], v.kind).get("width") == -1
     assert emitted.solution[emitted.variables.index(v)] == Fraction(-1, 2)
 
 
 @needs_core
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="the row set is not rebuilt (todo R0): x* is certified lex-max over the listed rows only")
 def test_a_certificate_missing_rows_of_the_derivation_is_not_certified():
-    """`MISSING` left out under the same bound lines, the premises the rest of its rows rest on stated (what-if)."""
-    emitted = _without_rows(MISSING)
-    text = emitted.text + "".join(f"\nstated {plants.quote(p, safe='')}" for p in UNSTATED)
-    bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    report = certificate.check(replace(emitted, text=text, bound_digest=bound), what_if=True)
-    assert report.verdicts[next(v for v in emitted.variables if str(v) == "sigma[W_out]")] != "certified"
+    """`plants.missing()` left out under the same bound lines, the premises the rest of its rows rest on stated
+    (what-if): the core rebuilds the recipe's rows, so none is certified and `sigma[W_out]` names the row x* violates;
+    with every row `plants.CLEAN` is certified."""
+    missing, complete = plants._missing(plants.missing()), plants._missing(set())
+    assert "certified" not in missing.verdicts.values()
+    w_out = next(v for v in missing.verdicts if str(v) == "sigma[W_out]")
+    assert missing.verdicts[w_out].startswith("uncertified: x* violates a row the recipe imposes (a term of call ")
+    assert complete.verdicts[next(v for v in complete.verdicts if str(v) == plants.CLEAN)] == "certified"
+
+
+def _unknown(stated) -> set:
+    """The (claim, premise) pairs of ``stated`` the core's table lacks (`rests.pairs`; per op, `rests.by_family`)."""
+    pairs, families = set(rests.pairs()), set(rests.by_family())
+    return {(c, s.name) for s in stated for c in s.consequence if (c, s.name) not in pairs
+            and (c, s.family) not in families}
 
 
 @pytest.mark.parametrize("model", ["mlp", "transformer", "gpt"])
@@ -146,21 +118,16 @@ def test_emission_leaves_the_exponents_unchanged(model):
     graph = getattr(M, model)()
     derivation, _ = certificate.emit(lambda: derive_for(graph, ADAM))
     assert derivation.scales == derive_for(graph, ADAM).scales
-    reached = {*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)}
-    assert {(c, s.name) for s in reached for c in s.consequence} <= set(rests.pairs())
+    assert not _unknown({*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)})
 
 
 @pytest.mark.parametrize("graph", GRAPHS)
 def test_the_core_knows_what_each_premise_reached_on_the_grid_rests_on(graph, default_derivation_case):
     """Every (claim, premise) a `Stated` the grid's derivations reach carries is in the core's table
-    (`claims.rests.pairs`, generated into `Generated/Rests.lean`)."""
-    reached = {s for optimizer in OPTIMIZERS for s in default_derivation_case(graph, optimizer).stated}
-    assert {(c, s.name) for s in reached for c in s.consequence} <= set(rests.pairs())
+    (`claims.rests`, generated into `Generated/Rests.lean`)."""
+    assert not _unknown({s for optimizer in OPTIMIZERS for s in default_derivation_case(graph, optimizer).stated})
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="a premise per op (`assumptions.bounded_input_range` and its kin) has no table entry: the core "
-                          "does not know which claims rest on it (todo R0)")
 def test_every_premise_with_a_consequence_is_in_the_cores_table():
     assert rests.computed() == []
 

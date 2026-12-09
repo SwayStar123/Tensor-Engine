@@ -25,9 +25,13 @@ point, a copy axis or deviations, an attained update, a desideratum's coverage, 
 the strict check, naming the decider; pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
 follow the bound order.
 
-Not checked: that the rows are all the derivation's (a deleted row loosens the LP: `MISSING` in
-`tests/test_derivation_certificate.py`, a strict failing test), and which calls the derivation makes beyond each row's
-own (the order and the call shapes are bound or checked as above, the set is the emitter's).
+Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
+bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
+are built from; each mapped parameter's step bound. Every coefficient is uncertified on a missing recipe call, a
+replay error, a rebuilt row reading a forward scale negatively, a unit tensor, split forward reads, a variable kind
+outside the recipe, and in the strict check a copy axis or a decided coverage; and on `x*` violating a rebuilt row
+(plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
+engine's LP; the op lines' `budget`, `unit`, `mapped` and `split` are Python analyses.
 
 ## Rows
 
@@ -46,10 +50,11 @@ conditions and an empty `orElse` first operand included) whose premise is unstat
 
 ## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Replay.lean`)
 
-`certified`: a coefficient the strict report certifies is `LexMax` over the listed rows in its closure order without
-pins, and over its masked LP, every row of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`:
-replay commutes with substituting a point of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to
-it is not proved, and the report says per coefficient whether its rows' replays stay in the fragment.
+`certified`: a coefficient the report certifies is `LexMax` over the listed rows plus the rows `required` rebuilds
+(holding every `Imposed` row, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row
+of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`: replay commutes with substituting a point
+of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to it is not proved, and the report says per
+coefficient whether its rows' replays stay in the fragment.
 
 Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`,
 `propagationGain` and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. Python
@@ -58,5 +63,5 @@ decided facts have no core checker yet; `parameterize` is not certified; credit 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed
 (`certificate._accepted_duals`), where they attain its optimum; untrusted, checked like any.
 
-Coverage: findings 2026-12-09 "Duals over the rows the strict check accepts certify 18 of 355 coefficients"; plan:
-todo R0.
+Coverage: findings 2026-12-09 "Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0
+of 355"; plan: todo R0.
