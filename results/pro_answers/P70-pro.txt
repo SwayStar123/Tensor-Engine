@@ -1,0 +1,1114 @@
+## Proved: the target theorem is false under the stated rank assumptions
+
+There is a counterexample with **one matrix, no transposes, no external parameters, exact zero empirical pivots, and an internal moment that converges completely**.
+
+The obstruction is that rank stability preserves the **dimension** of a span while allowing its **linear relations to vary with width**. A bounded measurable test can detect those variations even when they vanish in every ordinary norm.
+
+I give the counterexample first, then a corrected theorem with full proofs and explicit bounds. The corrected theorem uses stability of the **composed row observable**. Almost-sure continuity of each frozen nonlinearity at its limiting input is a useful sufficient condition, but the general result also permits discontinuities at atoms when the row representation preserves them exactly.
+
+All mathematical results below are **proved**, relative to the moment-free theorem and exact Gaussian resampling machinery that you allowed as black boxes.
+
+---
+
+## 1. Proved: an internal-moment counterexample
+
+For every \(n\ge 1\), let
+\[
+A_n=\frac{W_n}{\sqrt n},
+\qquad
+(W_n)_{ij}\overset{\mathrm{iid}}{\sim}N(0,1).
+\]
+No assumption is needed about coupling between different widths.
+
+Execute this program:
+\[
+\begin{aligned}
+h_n^1&=\mathbf 1_n,\\
+g_n^1&=A_nh_n^1,\\
+m_n&=\frac1n\sum_{i=1}^n g_{n,i}^1,\\
+h_n^2&=(1+m_n)\mathbf 1_n,\\
+g_n^2&=A_nh_n^2,\\
+s_n&=\frac1n\sum_{i=1}^n
+       \mathbf 1_{\{g_{n,i}^1\ne g_{n,i}^2\}}.
+\end{aligned}
+\tag{1}
+\]
+
+Both \(g^1\) and \(g^2\) are G-vars: each is introduced by matrix multiplication.
+
+### 1.1 Every nonlinearity is parameter-controlled
+
+The relevant functions and valid controls are:
+
+| Program line | Function | Parameter limit | Control modulus \(f\) | Envelope \(\bar\phi\) |
+|---|---|---:|---:|---:|
+| \(h^1\) | \(1\) | No parameters | \(0\) | \(1\) |
+| \(m\) | \(x\) | No parameters | \(0\) | \(1\) |
+| \(h^2\) | \(\phi(x;t)=1+t\) | \(t^\circ=0\) | \(|t|\) | \(1\) |
+| \(s\) | \(\psi(x,y)=\mathbf1_{\{x\ne y\}}\) | No parameters | \(0\) | \(1\) |
+
+For the only nontrivial parameter dependence,
+\[
+|\phi(x;t)-\phi(x;0)|=|t|.
+\]
+
+The remaining functions are parameterless and polynomially bounded. In particular, parameter control imposes no input continuity requirement on the final indicator.
+
+All functions are already written directly in terms of G-vars and scalar parameters, as required by your setting.
+
+### 1.2 The earlier moment converges completely
+
+The coordinates \(g_{n,i}^1\) are independent \(N(0,1)\). Therefore
+\[
+m_n\sim N(0,1/n),
+\qquad
+\mathbb E m_n^4=\frac3{n^2}.
+\]
+Consequently, for every \(\varepsilon>0\),
+\[
+\boxed{
+\mathbb P(|m_n|>\varepsilon)
+\le \frac3{\varepsilon^4n^2}.
+}
+\tag{2}
+\]
+
+Thus \(m_n\to0\) completely and, by Borel–Cantelli, almost surely under every coupling across widths.
+
+### 1.3 Yang’s rank condition holds
+
+Almost surely, simultaneously for all \(n\),
+\[
+m_n\ne -1.
+\]
+Indeed, each \(m_n\) has a continuous distribution, and there are only countably many widths.
+
+On this probability-one event,
+\[
+h_n^2=(1+m_n)h_n^1
+\]
+is a nonzero multiple of \(h_n^1\). Every nonempty subcollection of
+\(\{h_n^1,h_n^2\}\) therefore has rank one.
+
+The symbolic limiting inputs are
+\[
+X^1=1,\qquad m^\circ=\mathbb EG=0,\qquad X^2=1,
+\]
+where \(G\sim N(0,1)\). Every corresponding nonempty limiting subcollection also has rank one.
+
+Hence the stated rank equality holds at every width, almost surely.
+
+### 1.4 The summable pivot condition holds with zero error probability
+
+The second empirical input lies exactly in the span of the first:
+\[
+h_n^2-(1+m_n)h_n^1=0.
+\]
+Its Gram–Schmidt residual is identically zero. Its limiting residual is also zero.
+
+Thus
+\[
+\boxed{
+\sum_n
+\mathbb P(\text{zero-limit pivot has nonzero empirical pivot})
+=0.
+}
+\tag{3}
+\]
+
+This example satisfies both your almost-sure and in-probability pivot conditions.
+
+### 1.5 The predicted limit is zero, but the scalar equals one
+
+Linearity gives the exact identity
+\[
+g_n^2=(1+m_n)g_n^1.
+\tag{4}
+\]
+
+For every \(n,i\),
+\[
+\mathbb P(m_n=0)=0,
+\qquad
+\mathbb P(g_{n,i}^1=0)=0.
+\]
+A countable union of null events therefore shows that, almost surely, for every width and coordinate,
+\[
+g_{n,i}^2-g_{n,i}^1=m_ng_{n,i}^1\ne0.
+\]
+Consequently,
+\[
+\boxed{s_n=1\quad\text{almost surely for every }n.}
+\tag{5}
+\]
+
+But the proposed limit rules give
+\[
+\operatorname{Cov}
+\begin{pmatrix}
+Z^1\\ Z^2
+\end{pmatrix}
+=
+\begin{pmatrix}
+1&1\\
+1&1
+\end{pmatrix}.
+\]
+There are no transpose corrections. Thus
+\[
+Z^1=Z^2=G\quad\text{almost surely},
+\]
+and the predicted scalar limit is
+\[
+s^\circ
+=
+\mathbb E\mathbf1_{\{Z^1\ne Z^2\}}
+=0.
+\tag{6}
+\]
+
+Equations (5)–(6) contradict convergence even in probability.
+
+**Therefore both requested master theorems are false under the stated hypotheses.** The example is forward-only and uses only bounded or linear-growth nonlinearities, so replacing polynomial growth by TP I’s larger controlled-growth class cannot help.
+
+A deterministic-external-parameter version is even shorter: replace \(m_n\) everywhere by \(1/n\). The internal-moment version above additionally disproves the self-parameterized formulation.
+
+---
+
+## 2. Proved: restricting only the final test to be Lipschitz does not repair the theorem
+
+Append to (1)
+\[
+h_{n,i}^3
+=
+1+\mathbf1_{\{g_{n,i}^1\ne g_{n,i}^2\}},
+\qquad
+g_n^3=A_nh_n^3.
+\tag{7}
+\]
+
+The added input map is bounded and parameterless, hence parameter-controlled.
+
+By the preceding proof,
+\[
+h_n^3=2\mathbf1_n,
+\qquad
+g_n^3=2g_n^1
+\quad\text{almost surely}.
+\]
+Every nonempty subcollection of the three empirical inputs still has rank one, and every reuse pivot is exactly zero.
+
+The symbolic recursion instead gives
+\[
+X^3=1+\mathbf1_{\{Z^1\ne Z^2\}}=1,
+\qquad Z^3=G.
+\]
+
+Now use the globally \(1\)-Lipschitz final test \(q(x)=|x|\). By the granted moment-free theorem applied to \(g^1\),
+\[
+\frac1n\sum_i |g_{n,i}^3|
+=
+2\frac1n\sum_i|g_{n,i}^1|
+\longrightarrow
+2\sqrt{\frac2\pi}
+\quad\text{almost surely}.
+\]
+The proposed limit is
+\[
+\mathbb E|Z^3|=\sqrt{\frac2\pi}.
+\]
+
+Thus **internal discontinuous maps must also be controlled by the replacement hypothesis**. Regularity of the final test alone is insufficient.
+
+---
+
+## 3. Proved: the missing property is stronger than rank stability
+
+For the first two inputs, write \(c_n=1+m_n\). Their normalized Gram matrix is
+\[
+Q_n=
+\begin{pmatrix}
+1&c_n\\
+c_n&c_n^2
+\end{pmatrix}
+\longrightarrow
+Q^\circ=
+\begin{pmatrix}
+1&1\\
+1&1
+\end{pmatrix}.
+\tag{8}
+\]
+Every matrix has rank one, and the pseudoinverses converge. Nevertheless,
+\[
+\ker Q_n=\operatorname{span}\{(-c_n,1)\},
+\qquad
+\ker Q^\circ=\operatorname{span}\{(-1,1)\}.
+\]
+The relation \(g_n^2=c_ng_n^1\) approaches the limiting relation without becoming that relation.
+
+In row-map notation, the example is simply
+\[
+F(a,z)=(z,(1+a)z).
+\]
+The row map is continuous in \(a\), but the composed observable is
+\[
+H(a,z)
+=
+\mathbf1_{\{z\ne(1+a)z\}}
+=
+\mathbf1_{\{az\ne0\}}.
+\tag{9}
+\]
+At \(a=0\), this is exactly the unstable parameterized indicator excluded in your “Necessity” example.
+
+Flattening the original nonlinearities into \(\phi^\bullet\) does not remove this problem: the instability arises after composing the test with the empirical row representation.
+
+### Relation to the printed proofs
+
+TP III’s printed Assumption E.7 is the rank equality used above, and Theorem E.11 states the parameter-controlled conclusion. In the parameterless proof, Lemma L.14 provides eventual exact linear relations with coefficients independent of \(n\); §L.7 uses those relations to eliminate zero-variance steps. Appendix M substitutes E.7 for that stronger property. The counterexample shows why that substitution does not justify the zero-variance reduction. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+TP I has the corresponding substitution in Appendix I.4; its self-parameterized conclusion is Theorem C.11. [arxiv.org](https://arxiv.org/pdf/1910.12478?utm_source=chatgpt.com)
+
+---
+
+## 4. Proved: almost-sure external convergence cannot imply complete convergence
+
+This is a separate issue, even for jointly Lipschitz functions.
+
+Let \(U\sim\operatorname{Uniform}(0,1)\), independently of the matrices, and set
+\[
+\Theta_n=\mathbf1_{\{U\le1/n\}}.
+\]
+Then \(\Theta_n\to0\) almost surely, but
+\[
+\sum_n\mathbb P(|\Theta_n|>1/2)
+=
+\sum_n\frac1n
+=\infty.
+\]
+
+The parameter-controlled test
+\[
+\psi(x;\theta)=\theta
+\]
+has empirical average exactly \(\Theta_n\).
+
+Therefore a complete-convergence replacement must strengthen external convergence to complete convergence, or impose explicit summable bounds on the relevant parameter deviations. The same distinction applies to eventual almost-sure rank stability versus summable rank failures.
+
+---
+
+## 5. Proved: the sharp parameter-control transfer statement
+
+Parameter control itself gives a useful exact implication. It does not require independence.
+
+### Lemma 1 — Parameter-controlled empirical transfer
+
+Let \(Y_{n,i}\in\mathbb R^k\) be arbitrary random rows. Suppose
+\[
+|\psi(x;\theta)-\psi(x;\theta^\circ)|
+\le f(\theta)\bar\psi(x),
+\qquad \bar\psi\ge0,
+\]
+where \(f(\theta^\circ)=0\) and \(f\) is continuous at the deterministic point \(\theta^\circ\).
+
+Define
+\[
+S_n=\frac1n\sum_i\psi(Y_{n,i};\Theta_n),\qquad
+S_n^\circ=\frac1n\sum_i\psi(Y_{n,i};\theta^\circ),
+\]
+and
+\[
+B_n=\frac1n\sum_i\bar\psi(Y_{n,i}).
+\]
+Then, pathwise,
+\[
+\boxed{|S_n-S_n^\circ|\le f(\Theta_n)B_n.}
+\tag{10}
+\]
+
+In particular, if
+\[
+\Theta_n\to\theta^\circ\quad\text{a.s.},
+\qquad
+B_n=O(1)\quad\text{a.s.},
+\]
+then
+\[
+S_n-S_n^\circ\to0\quad\text{a.s.}
+\]
+
+Under these assumptions, \(S_n\) converges to a specified limit **if and only if** \(S_n^\circ\) does.
+
+**Proof.** Apply the defining inequality to each row, sum, and divide by \(n\). Continuity gives \(f(\Theta_n)\to0\); multiplication by an eventually bounded sequence finishes the proof. ∎
+
+For a quantitative version, fix \(K>0\) and choose \(\delta>0\) such that
+\[
+\|\theta-\theta^\circ\|\le\delta
+\implies f(\theta)\le\frac{\varepsilon}{2K}.
+\]
+Then
+\[
+\begin{aligned}
+\mathbb P(|S_n-L|>\varepsilon)
+\le{}&
+\mathbb P(|S_n^\circ-L|>\varepsilon/2)\\
+&+\mathbb P(\|\Theta_n-\theta^\circ\|>\delta)
++\mathbb P(B_n>K).
+\end{aligned}
+\tag{11}
+\]
+
+### Corollary — Arbitrary external parameters in tests of a fixed moment-free program
+
+Take as given your moment-free master theorem. Apply it to the two fixed functions
+\[
+\psi(\,\cdot\,;\theta^\circ),\qquad \bar\psi.
+\]
+Their empirical averages converge almost surely, with the envelope average having a finite limit. Lemma 1 proves the desired parameter-controlled test conclusion for arbitrary \(\Theta_n\to\theta^\circ\) almost surely.
+
+The same argument handles successive scalar moments depending on previous scalar moments, provided those moments are not fed back into the vector computation.
+
+This is the exact distinction:
+
+- Parameter control transfers convergence between the moving-parameter test and its frozen version on the **same actual rows**.
+- It does not establish the frozen-test master theorem for rows produced by a parameter-dependent program.
+
+---
+
+## 6. Proved: a general corrected theorem using row oscillation
+
+Here is a replacement that handles input parameters, scalar moments, data-dependent parameters, and discontinuities whenever the **full row observable** is stable.
+
+### Theorem 2 — Empirical convergence under a row oscillation bound
+
+For each \(n\), let
+\[
+e_{n,1},\ldots,e_{n,n}\overset{\mathrm{iid}}{\sim}\nu.
+\]
+Coupling between widths is arbitrary.
+
+Let \(a^\circ\in\mathbb R^d\) be deterministic. Let \(a_n\) be arbitrary random vectors, possibly dependent on all the row samples.
+
+Suppose the statistic \(T_n\), outside a bad event \(R_n\), has the jointly valid representation
+\[
+T_n=\frac1n\sum_{i=1}^n H(a_n,e_{n,i}).
+\tag{12}
+\]
+
+Assume:
+
+1. \(H^\circ(e):=H(a^\circ,e)\) is measurable and
+   \[
+   \mathbb E|H^\circ|^4<\infty.
+   \]
+
+2. There are radii \(r_j\downarrow0\) and nonnegative measurable functions \(D_j\) such that, outside one \(\nu\)-null set,
+   \[
+   \|a-a^\circ\|\le r_j
+   \implies
+   |H(a,e)-H^\circ(e)|\le D_j(e).
+   \tag{13}
+   \]
+
+3. These envelopes satisfy
+   \[
+   \mathbb ED_j\longrightarrow0,
+   \qquad
+   \mathbb ED_j^4<\infty
+   \quad\text{for every }j.
+   \tag{14}
+   \]
+
+Then:
+
+- If \(a_n\to a^\circ\) almost surely and only finitely many \(R_n\) occur almost surely, then
+  \[
+  T_n\to\mathbb EH^\circ\quad\text{almost surely}.
+  \]
+- If \(a_n\to a^\circ\) in probability and \(\mathbb P(R_n)\to0\), convergence holds in probability.
+- If \(a_n\to a^\circ\) completely and \(\sum_n\mathbb P(R_n)<\infty\), convergence is complete.
+
+For any \(\varepsilon>0\), choose \(j\) with
+\[
+\mathbb ED_j\le\varepsilon/3.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+\mathbb P\bigl(|T_n-\mathbb EH^\circ|>\varepsilon\bigr)
+\le{}&
+\mathbb P(R_n)
++\mathbb P(\|a_n-a^\circ\|>r_j)\\
+&+\frac{3888}{\varepsilon^4n^2}
+\left(\mathbb E|H^\circ|^4+\mathbb ED_j^4\right).
+\end{aligned}
+}
+\tag{15}
+\]
+
+If additionally
+\[
+|H^\circ|\le M,\qquad D_j\le2M,\qquad K=\mathbb EM^4<\infty,
+\]
+the last term is at most
+\[
+\boxed{\frac{66096K}{\varepsilon^4n^2}.}
+\tag{16}
+\]
+
+### Proof
+
+First establish the fixed-observable bound.
+
+#### Lemma 2.1 — Fourth-moment empirical bound
+
+For iid \(V_1,\ldots,V_n\) with \(\mathbb E|V_1|^4<\infty\),
+\[
+\mathbb P\left(
+\left|\frac1n\sum_iV_i-\mathbb EV_1\right|>t
+\right)
+\le
+\frac{48\,\mathbb E|V_1|^4}{n^2t^4}.
+\tag{17}
+\]
+
+Set \(Y_i=V_i-\mathbb EV_1\). Independence and centering give
+\[
+\mathbb E\left(\frac1n\sum_iY_i\right)^4
+=
+\frac{
+n\mathbb EY_1^4+
+3n(n-1)(\mathbb EY_1^2)^2
+}{n^4}.
+\]
+Since \((\mathbb EY_1^2)^2\le\mathbb EY_1^4\),
+\[
+\mathbb E\left(\frac1n\sum_iY_i\right)^4
+\le \frac3{n^2}\mathbb EY_1^4.
+\]
+Furthermore,
+\[
+\mathbb EY_1^4
+\le8\left(\mathbb E|V_1|^4+|\mathbb EV_1|^4\right)
+\le16\mathbb E|V_1|^4.
+\]
+Markov’s inequality proves (17). ∎
+
+On \(R_n^c\cap\{\|a_n-a^\circ\|\le r_j\}\),
+\[
+\begin{aligned}
+|T_n-\mathbb EH^\circ|
+\le{}&
+\left|\frac1n\sum_iH^\circ(e_{n,i})-\mathbb EH^\circ\right|\\
+&+\left|\frac1n\sum_iD_j(e_{n,i})-\mathbb ED_j\right|
++\mathbb ED_j.
+\end{aligned}
+\]
+Apply (17) twice with \(t=\varepsilon/3\). Because
+\[
+48\cdot3^4=3888,
+\]
+this proves (15). The bound \(1+2^4=17\) gives (16).
+
+The in-probability and complete-convergence conclusions follow directly.
+
+For the almost-sure conclusion, apply (17) and Borel–Cantelli to the countable family
+\[
+H^\circ,D_1,D_2,\ldots.
+\]
+On a common probability-one event, all their fixed empirical averages converge. For each fixed \(j\), eventually \(R_n\) does not occur and \(\|a_n-a^\circ\|\le r_j\). Hence
+\[
+\limsup_n|T_n-\mathbb EH^\circ|
+\le\mathbb ED_j.
+\]
+Let \(j\to\infty\). ∎
+
+**The proof never conditions on \(a_n\).** Dependence between the parameters and the iid row samples is therefore allowed.
+
+---
+
+## 7. Proved: a usable parameter-controlled master theorem
+
+Theorem 2 becomes a program theorem when its oscillation condition is verified for the scalar statistics and tests in the Gaussian-conditioning construction.
+
+### Corrected theorem
+
+Consider a finite program in your setting. Assume:
+
+1. **Deterministic limits.** External parameters converge almost surely to deterministic limits.
+
+2. **Rank stability.** Use either Yang’s eventual almost-sure rank condition or your summable zero-pivot condition.
+
+3. **Causal exact row representation.** Use the supplied Gaussian resampling construction jointly with the empirical parameters. The auxiliary statistics admit a finite causal ordering: the Gram and projection averages needed for a new output are computed before that output. Coefficient maps are continuous at their limits on the relevant rank stratum.
+
+4. **Parameter control.** Every direct input map, moment map, and requested test is parameter-controlled at its limiting scalar parameters.
+
+5. **Frozen input continuity.** For each such map \(\phi\), its frozen function
+   \[
+   x\longmapsto\phi(x;\Theta^\circ)
+   \]
+   is continuous at its limiting input, almost surely.
+
+Then all program moments converge almost surely to their symbolic values, and every requested test satisfies
+\[
+\frac1n\sum_i
+\psi(g_{n,i}^1,\ldots,g_{n,i}^k;\Theta_n)
+\longrightarrow
+\mathbb E\psi(Z^1,\ldots,Z^k;\Theta^\circ)
+\quad\text{almost surely}.
+\tag{18}
+\]
+
+The same result holds with assumption 5 replaced by the more general measurable oscillation-envelope condition of Theorem 2 for every required row observable.
+
+With complete convergence of external parameters and summable rank failures, the conclusions are complete. With the corresponding in-probability assumptions, the conclusions hold in probability.
+
+Here are the details establishing the theorem.
+
+### 7.1 Parameter control plus frozen continuity gives joint continuity at the required point
+
+Suppose \(x_r\to x^\circ\) and \(\theta_r\to\theta^\circ\). Then
+\[
+\begin{aligned}
+|\phi(x_r;\theta_r)-\phi(x^\circ;\theta^\circ)|
+\le{}&
+f(\theta_r)\bar\phi(x_r)\\
+&+|\phi(x_r;\theta^\circ)-\phi(x^\circ;\theta^\circ)|.
+\end{aligned}
+\tag{19}
+\]
+Polynomial boundedness makes \(\bar\phi(x_r)\) bounded. The first term tends to zero by parameter control; the second does so by continuity of the frozen function at \(x^\circ\).
+
+This argument requires continuity only at the limiting input points that occur almost surely.
+
+### 7.2 Measurable spatial oscillations
+
+For a Borel, polynomially bounded \(\varphi:\mathbb R^k\to\mathbb R\), define
+\[
+\omega_\varphi(x,r)
+=
+\sup_{\|y-x\|<r}|\varphi(y)-\varphi(x)|,
+\qquad r>0.
+\tag{20}
+\]
+
+This is Borel measurable. To see this, let
+\[
+S(x,r)=\sup_{\|y-x\|<r}\varphi(y).
+\]
+For every \(b\in\mathbb R\),
+\[
+\{S>b\}
+=
+\bigcup_{\varphi(y)>b}
+\{(x,r):\|y-x\|<r\},
+\]
+an open set. Thus \(S\) is lower semicontinuous. The corresponding infimum \(I(x,r)\) is upper semicontinuous, and
+\[
+\omega_\varphi(x,r)
+=
+\max\{S(x,r)-\varphi(x),\,\varphi(x)-I(x,r)\}.
+\]
+
+Polynomial growth ensures the suprema and infima are finite. If
+\[
+|\varphi(x)|\le C(1+\|x\|)^p,
+\]
+then
+\[
+0\le\omega_\varphi(x,r)
+\le2C(1+\|x\|+r)^p.
+\tag{21}
+\]
+At every continuity point \(x\),
+\[
+\omega_\varphi(x,r)\to0\quad(r\downarrow0).
+\]
+
+This construction avoids a measurability gap from taking an arbitrary uncountable supremum over parameters.
+
+### 7.3 Constructing the nonlinear row oscillation bound
+
+Suppose an earlier row map \(V(a,e)\) satisfies, locally,
+\[
+\|V(a,e)\|\le B(e),
+\]
+and has measurable error bounds
+\[
+\|V(a,e)-V(a^\circ,e)\|\le A_j(e)
+\quad\text{when }\|a-a^\circ\|\le r_j,
+\]
+where \(A_j\to0\) almost everywhere.
+
+Write \(\varphi(x)=\phi(x;\theta^\circ)\), and suppose
+\[
+|\varphi(x)|\le C(1+\|x\|)^p,
+\qquad
+\bar\phi(x)\le\bar C(1+\|x\|)^q.
+\]
+Shrink the radii so that the relevant parameter-control modulus is at most \(2^{-j}\). Then
+\[
+\begin{aligned}
+&|\phi(V(a,e);\theta)-\phi(V(a^\circ,e);\theta^\circ)|\\
+&\quad\le
+\omega_\varphi\!\left(
+V(a^\circ,e),\,A_j(e)+2^{-j}
+\right)
++
+2^{-j}\bar C(1+B(e))^q.
+\end{aligned}
+\tag{22}
+\]
+
+The right side is measurable and tends to zero almost everywhere under frozen input continuity.
+
+Locally, \(f(\theta)\le1\), so both compared outputs are bounded by
+\[
+M_{\mathrm{new}}(e)
+=
+(C+\bar C)(1+B(e))^{\max(p,q)}.
+\tag{23}
+\]
+Taking the minimum of the bound in (22) and \(2M_{\mathrm{new}}\) gives the required dominated oscillation envelope.
+
+### 7.4 Affine row operations preserve the bounds
+
+For an affine operation
+\[
+Y(a,e)=c_0(a)+\sum_{\ell=1}^L c_\ell(a)V_\ell(a,e)
++\sum_{m=1}^Jd_m(a)e_m,
+\]
+include the coefficients among the coordinates of \(a\).
+
+If coefficient changes are at most \(r_j\) and coefficient magnitudes are at most \(B_c\), then
+\[
+\begin{aligned}
+|Y(a,e)-Y(a^\circ,e)|
+\le{}&
+r_j\left(
+1+\sum_\ell|V_\ell(a^\circ,e)|
++\sum_m|e_m|
+\right)\\
+&+B_c\sum_\ell A_{\ell,j}(e).
+\end{aligned}
+\tag{24}
+\]
+This is measurable, tends to zero almost everywhere, and has a polynomial envelope.
+
+Finite products satisfy the analogous bound
+\[
+|uv-u^\circ v^\circ|
+\le |u|\,|v-v^\circ|+|v^\circ|\,|u-u^\circ|.
+\tag{25}
+\]
+
+Therefore the transpose-related mixed moments and projection statistics preserve these properties. No derivative regularity is needed for your mixed-moment formulation of the response coefficients.
+
+### 7.5 Explicit Gaussian envelope constants
+
+A finite induction through (23)–(25) produces
+\[
+M(e)=C(1+\|e\|)^q,
+\qquad q\in\mathbb N.
+\]
+
+For \(e\sim N(0,I_D)\) and \(q\ge1\),
+\[
+\boxed{
+\mathbb EM^4
+\le
+C^4\,2^{4q-1}
+\left[
+1+D^{2q}(4q-1)!!
+\right].
+}
+\tag{26}
+\]
+Indeed,
+\[
+(1+r)^{4q}\le2^{4q-1}(1+r^{4q}),
+\]
+and
+\[
+\left(\sum_{j=1}^D e_j^2\right)^{2q}
+\le D^{2q-1}\sum_{j=1}^D|e_j|^{4q}.
+\]
+Use \(\mathbb E|N(0,1)|^{4q}=(4q-1)!!\). For \(q=0\), take \(\mathbb EM^4=C^4\).
+
+Dominated convergence now gives \(\mathbb ED_j\to0\), and Theorem 2 applies.
+
+---
+
+## 8. Proved: the scalar-moment induction closes without circularity
+
+The phrase “all empirical parameters, including moments, converge” cannot be used wholesale while proving moment convergence. Use the causal form of your supplied resampling construction.
+
+Enumerate the finite collection of required scalar statistics:
+
+- declared program moments;
+- Gram entries;
+- projection inner products;
+- transpose-response mixed moments;
+- fresh-noise projection averages.
+
+At each stage, perform the following two steps.
+
+### Step A: establish convergence of the coefficients
+
+The coefficients depend continuously on external parameters and already-established statistics, on the chosen rank stratum.
+
+For an explicit inverse estimate, let \(Q^\circ\) be a positive definite Gram block with
+\[
+\lambda_{\min}(Q^\circ)=\lambda>0.
+\]
+If
+\[
+\|Q-Q^\circ\|_{\mathrm{op}}\le\lambda/2,
+\]
+then
+\[
+\|Q^{-1}\|_{\mathrm{op}}\le\frac2\lambda
+\]
+and
+\[
+\boxed{
+\|Q^{-1}-(Q^\circ)^{-1}\|_{\mathrm{op}}
+\le
+\frac2{\lambda^2}\|Q-Q^\circ\|_{\mathrm{op}}.
+}
+\tag{27}
+\]
+The second inequality follows from
+\[
+Q^{-1}-(Q^\circ)^{-1}
+=
+Q^{-1}(Q^\circ-Q)(Q^\circ)^{-1}.
+\]
+
+For projection coefficients \(c=Q^{-1}b\),
+\[
+\boxed{
+\|c-c^\circ\|
+\le
+\frac2\lambda\|b-b^\circ\|
++
+\frac{2\|b^\circ\|}{\lambda^2}
+\|Q-Q^\circ\|_{\mathrm{op}}.
+}
+\tag{28}
+\]
+
+Choose a fixed independent subset of each limiting input family. Its Gram block remains invertible nearby. Rank stability ensures that the remaining directions introduce no extra empirical rank; their coefficients are recovered from this block.
+
+For positive scalar pivots \(v^\circ>0\),
+\[
+|\sqrt v-\sqrt{v^\circ}|
+\le\frac{|v-v^\circ|}{\sqrt{v^\circ}},
+\]
+and, when \(v\ge v^\circ/2\),
+\[
+|v^{-1/2}-(v^\circ)^{-1/2}|
+\le
+\frac{\sqrt2}{(v^\circ)^{3/2}}|v-v^\circ|.
+\tag{29}
+\]
+Zero limiting pivots are omitted exactly on the rank-good event.
+
+These estimates establish convergence and local boundedness of the coefficients.
+
+### Step B: establish the next scalar statistic
+
+Compose its integrand with the current row map. Section 7 provides the oscillation envelope and finite fourth moment. Apply Theorem 2.
+
+This proves the next scalar limit and allows the induction to continue. Since the program and auxiliary construction are finite, the induction terminates.
+
+The limiting row map is the one supplied by your Gaussian resampling theorem, so its population averages are precisely the stipulated \(Z\)-recursion and scalar expectations.
+
+### Quantitative induction
+
+Suppose \(\delta>0\) is a continuity radius for the coefficient map, expressed in the maximum norm on its finitely many scalar inputs. A typical stage satisfies
+\[
+\begin{aligned}
+\mathbb P(|m_n^b-m_b^\circ|>\varepsilon)
+\le{}&
+\mathbb P(R_n)
++\mathbb P(\|\Lambda_n-\Lambda^\circ\|>\delta)\\
+&+\sum_{t<b}
+\mathbb P(|m_n^t-m_t^\circ|>\delta)
++\frac{66096K_b}{\varepsilon^4n^2}.
+\end{aligned}
+\tag{30}
+\]
+Here \(\Lambda_n\) denotes the external parameters, and \(K_b\) is an explicit envelope fourth moment such as (26).
+
+This proves complete convergence by finite induction when external deviations and rank failures are summable.
+
+For almost-sure convergence, use the pathwise part of Theorem 2 and eventual rank stability. Summability of external deviations is unnecessary in that case.
+
+---
+
+## 9. Proved: steps and positive-limit normalizations fit the corrected theorem
+
+### Steps
+
+Let
+\[
+\phi(x;\theta)=\mathbf1_{\{\theta x>0\}},
+\qquad \theta^\circ\ne0.
+\]
+A valid global parameter-control modulus is
+\[
+f(\theta)=\frac{|\theta-\theta^\circ|}{|\theta^\circ|},
+\qquad \bar\phi=1.
+\]
+If \(\theta\) and \(\theta^\circ\) have the same sign, the functions agree; otherwise \(f(\theta)\ge1\).
+
+For the continuity-based replacement, it suffices that
+\[
+\mathbb P(Z=0)=0.
+\]
+More generally, a step of a continuous expression is admissible if its limiting expression has no atom at zero.
+
+An atom at the kink is still allowed by Theorem 2 when the full row map preserves the relevant value exactly. For example, if the input is identically zero throughout a parameter neighborhood, its step output has zero row oscillation.
+
+### Normalization by a positive limiting moment
+
+Let \(m^\circ>0\). When
+\[
+|m-m^\circ|\le m^\circ/2,
+\]
+we have
+\[
+\left|\frac1m-\frac1{m^\circ}\right|
+\le
+\frac{2}{(m^\circ)^2}|m-m^\circ|.
+\tag{31}
+\]
+Thus
+\[
+\left|\frac{a(x)}m-\frac{a(x)}{m^\circ}\right|
+\le
+\frac{2|m-m^\circ|}{(m^\circ)^2}|a(x)|.
+\]
+
+Likewise,
+\[
+\left|m^{-1/2}-(m^\circ)^{-1/2}\right|
+\le
+\frac{\sqrt2}{(m^\circ)^{3/2}}|m-m^\circ|.
+\tag{32}
+\]
+
+These explicit local parameter-control bounds suffice for the proof. Frozen input continuity is inherited from \(a\) at the limiting input. The program eventually lies in the positive-denominator neighborhood almost surely.
+
+---
+
+## 10. Proved: the forward controlled-growth replacement
+
+TP I’s controlled-growth condition bounds a function by
+\[
+\exp\!\bigl(C\|x\|^{2-\varepsilon}+c\bigr),
+\qquad C,c,\varepsilon>0.
+\]
+The corresponding parameter-control definition uses a controlled envelope. [arxiv.org](https://arxiv.org/pdf/1910.12478?utm_source=chatgpt.com)
+
+The counterexample in Section 1 satisfies this condition, so the unrestricted measurable theorem remains false.
+
+The corrected theorem extends to controlled growth as follows.
+
+In the forward-only resampling construction, the joint G-row has an affine representation
+\[
+G(a,e)=L(a)e+b(a).
+\]
+On a fixed rank neighborhood, \(L(a)\) and \(b(a)\) are bounded. Therefore direct controlled-growth functions of G-vars have locally uniform envelopes of the form
+\[
+M(e)=\exp(a\|e\|^p+b),
+\qquad 0<p<2,\quad a\ge0.
+\tag{33}
+\]
+
+Finite products of such envelopes remain of this form after increasing the constants and taking the largest exponent \(p<2\). Your direct \(\phi^\bullet\) convention is useful here: it avoids composing subquadratic exponentials with each other.
+
+### Explicit integrability bound
+
+For \(e\sim N(0,I_D)\),
+\[
+\boxed{
+\mathbb EM^4
+\le
+2^{D/2}
+\exp\!\left[
+4b+
+4a\left(1-\frac p2\right)
+(8ap)^{p/(2-p)}
+\right].
+}
+\tag{34}
+\]
+
+**Proof.** For \(a>0\), elementary maximization gives
+\[
+\sup_{r\ge0}\left(4ar^p-\frac{r^2}{4}\right)
+=
+4a\left(1-\frac p2\right)(8ap)^{p/(2-p)}.
+\]
+Hence
+\[
+M(e)^4
+\le
+\exp\!\left[
+4b+
+4a\left(1-\frac p2\right)(8ap)^{p/(2-p)}
+\right]
+e^{\|e\|^2/4}.
+\]
+Finally,
+\[
+\mathbb E e^{\|e\|^2/4}=2^{D/2}.
+\]
+For \(a=0\), the result follows directly. ∎
+
+The spatial-oscillation construction still works: controlled functions are bounded on bounded sets. Clip the resulting oscillation envelopes to \(2M\), use dominated convergence, and apply Theorem 2 with (34).
+
+This proves the **forward controlled-growth theorem with the same row-oscillation hypothesis**, including the almost-sure, complete, and in-probability versions.
+
+---
+
+## 11. Proved: what stronger kernel stability fixes—and its limit
+
+A stronger algebraic assumption is
+\[
+\ker Q_n=\ker Q^\circ
+\quad\text{eventually}
+\tag{35}
+\]
+for each full matrix-input Gram family.
+
+### Fixed-relation lemma
+
+Suppose a limiting relation is
+\[
+X^k=\sum_{j<k}a_jX^j
+\quad\text{almost surely},
+\]
+with fixed coefficients \(a_j\). Let \(v=(-a_1,\ldots,-a_{k-1},1)\). Then
+\[
+v^\top Q^\circ v
+=
+\mathbb E\left|X^k-\sum_{j<k}a_jX^j\right|^2=0,
+\]
+so \(v\in\ker Q^\circ\).
+
+Under (35), eventually \(v\in\ker Q_n\), and therefore
+\[
+0=v^\top Q_nv
+=
+\frac1n\left\|h_n^k-\sum_{j<k}a_jh_n^j\right\|^2.
+\]
+Thus
+\[
+h_n^k=\sum_{j<k}a_jh_n^j,
+\qquad
+g_n^k=\sum_{j<k}a_jg_n^j
+\]
+exactly, with the same coefficients. ∎
+
+This supplies the fixed substitution needed to eliminate zero-pivot steps. Fixed linear substitutions preserve polynomial parameter control and forward controlled growth.
+
+However, if “external random parameters” permits arbitrary dependence on the entire matrix, even positive pivots and fixed kernels do not restore an all-measurable theorem.
+
+### A full-rank counterexample with anticipative external parameters
+
+Choose a dense \(G_\delta\), Lebesgue-null set \(B\subset\mathbb R\) containing zero. For each \(y\in\mathbb R^n\), there is a Borel measurable choice
+\[
+c_n(y)\in(1,1+1/n)
+\quad\text{such that}\quad
+c_n(y)y_i\in B\quad\text{for every }i.
+\tag{36}
+\]
+
+Here is an explicit construction. Enumerate the rationals as \(q_j\), and put
+\[
+U_k=\bigcup_{j\ge1}
+(q_j-2^{-k-j-2},q_j+2^{-k-j-2}),
+\qquad
+B=\bigcap_{k\ge1}U_k.
+\]
+Each \(U_k\) is open dense and has measure at most \(2^{-k-1}\), so \(B\) is dense and null.
+
+For fixed \(y\),
+\[
+C_k(y)=\bigcap_i\{c:cy_i\in U_k\}
+\]
+is open dense. Starting with
+\[
+J_0=[1+1/(4n),\,1+3/(4n)],
+\]
+recursively choose the first nondegenerate rational closed interval, in a fixed enumeration, satisfying
+\[
+J_k\subset\operatorname{int}J_{k-1}\cap C_k(y),
+\qquad |J_k|\le2^{-k}.
+\]
+Such intervals exist. Their unique nested limit gives \(c_n(y)\).
+
+The selection is Borel: eligibility of a fixed compact interval \(J\) is determined by Borel conditions, including
+\[
+\min_{c\in J}\operatorname{dist}(cy_i,U_k^c)>0.
+\]
+Countable first-choice selection and passage to a pointwise limit preserve Borel measurability.
+
+Now set
+\[
+y=A_n\mathbf1_n,\qquad
+c_n=c_n(y),\qquad
+h_n=c_n\mathbf1_n,\qquad
+g_n=A_nh_n=c_ny.
+\]
+The input map \(\phi(;c)=c\) is parameter-controlled at \(1\), with envelope \(1\). Its unique Gram pivot is \(c_n^2\to1\), and its Gram kernel is always \(\{0\}\).
+
+Nevertheless,
+\[
+\frac1n\sum_i\mathbf1_B(g_{n,i})=1,
+\qquad
+\mathbb E\mathbf1_B(G)=0.
+\]
+
+This example even has the exact iid-base representation
+\[
+g_{n,i}=F(c_n,y_i)=c_ny_i,
+\]
+with \(y_i\) iid Gaussian and \(|c_n-1|<1/n\).
+
+Thus **coefficient convergence plus an exact iid-base row map does not imply convergence for arbitrary measurable composed tests**. The oscillation condition supplies the missing analytic property.
+
+This additional example is unnecessary for the main refutation, which uses only an ordinary internal moment.
+
+---
+
+## 12. Proved: the resulting formalization target
+
+The useful theorem boundaries are:
+
+| Statement | Valid conclusion |
+|---|---|
+| Rank stability + parameter control alone | False, even in probability |
+| Same assumptions, but only the final test is Lipschitz | Still false when internal maps are unrestricted |
+| Fixed moment-free program + parameter-controlled external tests | Almost-sure convergence by Lemma 1 |
+| Causal exact row representation + vanishing measurable row oscillations | Almost-sure convergence by Theorem 2 |
+| Parameter control + frozen a.s. input continuity + the causal rank-stable representation | Full almost-sure program and moment convergence |
+| Previous row-stability theorem + complete external convergence + summable rank failures | Complete convergence with bounds (15), (16), and (30) |
+| Forward controlled growth under the same row-stability hypotheses | Same conclusions, using (34) |
+
+For Lean, a clean decomposition is:
+
+1. `parameterControlled_empirical_transfer` — inequality (10).
+2. `iid_empirical_fourth_moment_bound` — inequality (17).
+3. `empirical_convergence_of_row_oscillation` — Theorem 2.
+4. `spatialOscillation_measurable` — Section 7.2.
+5. `rowOscillation_of_parameterControlled_aeContinuous` — Sections 7.3–7.5.
+6. `causal_scalar_statistics_converge` — the finite induction in Section 8.
+7. `controlledGaussianEnvelope_integrable_fourth` — inequality (34).
+
+The general replacement should be stated using **row oscillation**, with frozen almost-sure continuity as a corollary. That formulation preserves the cases involving harmless atoms, supports your step and normalization examples, and exposes precisely the hypothesis that fails in the counterexample.
