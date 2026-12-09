@@ -155,7 +155,7 @@ All three cases are covered by G10. Explicit alternative couplings:
 ## F4: Theorem V′ for every NE⊗OR⊤ program, and G10 in full
 
 **Status labels** follow PHASE2:
-- **[proved]**: proved from the givens, the cited lemmas (A, B, C, O, F1) and classical facts.
+- **[proved]**: proved from the givens, the cited lemmas (A, B, C, F1) and classical facts.
 - **[calc]**: leading order computed, remainder not bounded.
 - **[heur]**, **[open]**.
 - **[num]**: numerical check, f4/chk.py and f4/chk2.py, under 1 min CPU in total.
@@ -220,7 +220,7 @@ z = W_ℓᵀu), Avg, and OuterNonlin y_α = n^{-r}Σ_{β∈[n]^r}ψ(x_α; x_{β_
   - The order 2P + 3 suffices because ν-derived slots need ∇^{m+1}Q at Y-order m ≤ 2P (ψ-order ≤ 2P + 1), and
     P_N inside D^iA needs one more.
   - C^∞ (rather than C^{K₀}) is needed for Lemma RED's induction hypothesis, which is G10 "for every δ" on prefixes
-    (REF_F4a remark on (H3)).
+    [fix5 R6 S1].
 
 **Size parameter.** Λ(Y) is A §0.2's:
 `Λ(Y) := 1 + Σ_ℓ‖Y_ℓ‖_op + max_{x∈𝐱}‖x(Y)‖_∞`.
@@ -689,14 +689,17 @@ is *admissible for c* if max_e|s_e||c| ≤ Ω^c, ‖c‖_∞²Σ_es_e² ≤ nΩ^
 For each r, each of a_r and b_r is either a bounded common vector or a family in 𝔉, **and at least one of a_r, b_r is
 a family in 𝔉** [fix a-M5 = b-M1].
 
-*Why the requirement holds for every direction that occurs (induction on IBP-step depth).* At depth 0, the initial slots
+*Why the requirement holds for every direction that occurs (induction on creation order)* [fix5 R6 NF-ind]. At depth 0, the initial slots
 from F1 3.4 are ∂_e^mS, which use only E_e (no frame directions) and lie in 𝔉 by PV(i) (rules 1, 2, 7 only). Inducting
 on depth d: if v_e ∈ 𝔉 has depth ≤ d (pure of depth ≤ d, or ν-derived via TC rule 8), then
 σ_sAv_e = n^{-1}Σ_ap_{a,e}x_aᵀ + n^{-1}Σ_bu_bq_{b,e}ᵀ with (p_e, q_e) = 𝓛ᵀΓ̄^{-1}v_e is *linear in v_e*, so every
 rank-one term carries a factor linear in v_e (in 𝔉 by rule 1), making σ_sAv_e a frame direction of depth d + 1. Every
 Y-derivative of it along E_e or a frame direction of depth ≤ d (Lemma PB(c)) is again a frame direction (using PV(ii) and
 TC rules 1, 2, 3, 3ᵀ, 7, 7ᵀ, 8 at depth ≤ d), and PV(i)–(ii) then places the resulting depth-(d + 1) pure and
-direction-only families in 𝔉. So the induction is well-founded and the requirement is preserved at every IBP step.
+direction-only families in 𝔉. An IBP step also differentiates the older directions (depth ≤ d) along the newest one
+(depth d + 1); Lemma PB(c) covers Y-derivatives along any frame direction, of any depth, so these are again frame
+directions by the same rules. Inducting on creation order (each new direction is created from, and differentiated
+along, directions created before it or itself), the requirement is preserved at every IBP step.
 
 *Consequence.* ‖F^{(e)}‖_op ≤ n^{-1}·max|a||b| ≤ n^{-1}·Ω^c·√nΩ^c = n^{-1/2}Ω^c. Without the requirement (two common
 factors) ‖F‖_op ≍ 1 and |∇S[F]| ≍ √n, and rule 3, PV(ii), GF(b) and NF(e) would all fail.
@@ -817,7 +820,8 @@ E|·|² ≤ Ω^cΠ(E|h|²) if at least one of h_1..h_{j−1} is deterministic or
   Ĝ-sets:
   `E|∇^jQ_r[h_1..h_{j−1}, ·]|² ≤ CnΩ^c` and `E(∇^jQ_r[h_1..h_j])² ≤ CnΩ^c`.
   The scalar form is HS-cov with a one-dimensional output slot.
-- **Consequence for Ñ [proved]** [fix2 R1]. For 1 ≤ i ≤ 2P + 2, on supp χ,
+- **Consequence for Ñ [proved]** [fix2 R1]. For 1 ≤ i ≤ 2P + 2, at every configuration where N has full rank (in
+  particular on supp χ and on U_1) [fix5 R6 scope],
   `E_Ĝ‖∇^i(Ñ∘S)[Ĝ_1..Ĝ_i]‖² ≤ C_iΩ^c`,
   the O(1) scale. C_i depends on i, 𝒫 and the profile up to order i + 1 ≤ K₀.
   *Proof.*
@@ -1401,7 +1405,7 @@ This covers, for example, ψ that vanish on an interval, which F1 8.9a excludes.
 - **Internal lemmas (all included in this bundle):** A Lemmas 1–4, 7 (general-family form), 8; B Lemma F (general
   programs; B Lemma P is not used by Part I, and C Lemma 3.1 is illustrative only — NF(b) proves the kernel/spectral
   bound directly); Part II (F1) Prop 8.11, Lemmas 3.3, 3.4, 8.2 (L^p construction), 8.4a, 8.4b, 8.7a, 8.7c (procedure),
-  8.7e.
+  8.7e, 8.8 (conditions (F2), (F3); (F2) via PV(iii)) [fix5 R6 m5].
 - **External classical results** (book/paper numbering unverified against the original texts except AGS 8.3.1, whose
   hypotheses are verified in F1 8.4a):
   - Nualart (2006), *The Malliavin Calculus and Related Topics* (2nd ed.): Prop 1.2.1 (closability, via F1 8.7e),
@@ -1428,8 +1432,8 @@ This covers, for example, ψ that vanish on an interval, which F1 8.9a excludes.
    is applied to the prefix with the same entry laws. Using it at width n with constants uniform in n is what G10's
    "Õ" provides.
 6. **§7.3** [fix3 5] inherits 8.7c's term bookkeeping.
-   - REF_F1b checked 8.7c and proved its former [calc] step (REF_F1b §3 and its table), and that fix is in F1.
-   - REF_F4b checked §7.3's transcription, bookkeeping and exponents.
+   - 8.7c's former [calc] step is proved in F1 as it stands here; §7.3's transcription and exponents were re-checked
+     in the P443 referee rounds (R2, R6) [fix5 R6 S1].
    - The only structural changes from F1 are the R-dimensional frame and the χ-factors in ζ_e. Neither changes the
      counting: a normal slot costs n^{-δ₂}M^c, and a χ-derivative costs nothing (a-C1).
 
@@ -1495,7 +1499,8 @@ request's "b-m1 (k₀)", "b-m3 ((H3))" and "b-m4 (HS)" are REF_F4b's m3, m4 and 
 
 ### 9.4 Referee round 3 (fix4): fixes
 
-Tags `[fix4 <ref>]` mark each repaired passage from the P443 five-referee report. Every item closed; no open items remain.
+Tags `[fix4 <ref>]` mark each repaired passage from the P443 five-referee report. The re-referee (R6, R7) found no
+new error; its residual bookkeeping and wording items are fixed under `[fix5 R6 …]` / `[fix5 R7 …]`.
 
 | item | where | how fixed |
 |---|---|---|
@@ -1515,7 +1520,7 @@ Tags `[fix4 <ref>]` mark each repaired passage from the P443 five-referee report
 | R2 m2 | Part I §6, Lemma PB(d) | Restricted scope explicitly to U_1 ⊃ supp χ (noting extension to supp χ̃ via (1 − s)^{j/2} in LOC(iii)); wrote out the N·∇((NᵀN)^{-1/2})[h]c HS bound at i = 1; gave a complete proof for all 1 ≤ i ≤ P via the Ĝ-trick, Leibniz, GF(a) and GF(d). |
 | R2 m3 | Part I §8, Constants | Explained why c_* is independent of k (LOC(i) M-exponent 1; LOC(iii) M-exponent 0 for c_op and Ω^c-exponents for c_∞, κ), making P → c_* → (δ₃, δ′) → k non-circular. |
 | R2 m4 | Part I §2 Lemma RED(a); §8 Cor G10 | Stated that column count a is preserved one-to-one by freezing and RED, and made the quantifier order (q → 2q → Theorem T coupling at (2q, r = 2q, δ/2) → Cauchy–Schwarz with Λ_vec) explicit. |
-| R2 m5 | Part I §9, Inputs & Final status | Aligned the two input lists completely (givens, internal bundle lemmas, and all external classical results). |
+| R2 m5 | Part I §9, Inputs & Final status | Aligned the two input lists (givens, internal bundle lemmas, external classical results); F1 Lemma 8.8 added in fix5. |
 | R2 m6 | Part I §7.3 | Clarified "(F3)" as "(F1 Lemma 8.8, condition (F3))". |
 | R3 G-1 | Part II Statement block, 8.3(i), 8.4c, 8.6(d), 8.7c, 8.8′, 8.9, 8.10 | Tracked explicit Ω- and remainder exponents c_IBP(P), c_rem(P, κ), c_Ω = 3κ + 1; eliminated 8.7c's dropped n^δ via Minkowski in L^q (q ≥ 2); replaced the two false 8.9 inequalities by the true norm forms ‖λ_*^{-1}‖_{L^r}, ‖λ̄^{-1}‖_{L^r} ≤ C_rn^{2κ(δ₄+δ′)} and ‖Ω^c‖_{L^r} ≤ C_{c,r}n^{c·c_Ω(δ₄+δ′)}; set δ₄ = δ′ := δ/(16P·c_tot(P)) in 8.10 and verified every exponent closes. |
 | R3 G-2 | Part II Statement block, 8.9(1)(a), 8.10 | Proved G2 uniformity in s ∈ [0, 1] along Y_s across all grid points s_k by the diagonal argument (cf. A Lemma 2), and corrected constants to depend on (W_n)_n through G2 for T1 with ψ ≠ id (and only on (ν_k)_{k≤k₀} for ψ = id). |
@@ -1536,7 +1541,7 @@ Tags `[fix4 <ref>]` mark each repaired passage from the P443 five-referee report
 **Final status** [fix4 R2 m5, R1 S1, R3 G-5]. Theorem T and Corollary G10 rest on the exact input list above:
 - **Givens (PROMPT §3):** G1, G2, and TP4b Lemma 4.9.2 (𝒫 = ∅; r ≥ 2 caveat noted above);
 - **Internal bundle lemmas:** A Lemmas 1–4, 7, 8; B Lemma F; F1 Prop 8.11, Lemmas 3.3, 3.4, 8.2, 8.4a, 8.4b, 8.7a,
-  8.7c (procedure), 8.7e;
+  8.7c (procedure), 8.7e, 8.8;
 - **External classical results:** Nualart (2006) Props 1.2.1, 1.3.2, 1.3.3, Thm 1.4.1 and §1.5 Meyer continuity of δ
   (Thm 1.5.1, Props 1.5.4/1.5.7, numbering unverified); AGS (2008) Thm 8.3.1 (hypotheses checked in F1 8.4a); Latała
   (2005) Thm 2 (numbering unverified); Talagrand via Ledoux (2001) Cor 4.10 (numbering unverified); Horn–Johnson
@@ -1586,11 +1591,12 @@ The same bound holds in L^r over (x, e) for every r < ∞, 𝓑 included (trivia
 *Constants* [fix4 R3 G-1, G-2, G-7]. For T1 (ψ ≠ id),
 `C = C(q, r, δ, K, (ν_k)_{k ≤ k₀}, (C_k)_{k ≤ 2P+2}, κ, a₀, θ, c₀, C_ψ, σ_ψ, (W_n)_n)`,
 where dependence on the entry-law sequence (W_n)_n enters only through G2 in 8.9(1)(a) (via the diagonal argument;
-uniformity over all laws with equal (ν_k) holds iff G2's constant is uniform). For ψ = id, G2 is not used
+uniformity over all laws with equal (ν_k) holds if G2's constant is uniform). For ψ = id, G2 is not used
 (μ(s) = s_x² directly) and C depends on the entry laws only through (ν_k)_{k ≤ k₀}. Parameters (§8.10):
 P := ⌈12/δ⌉, δ₂ := δ/2, δ₃ := δ/(8P), δ₄ = δ′ := δ/(16P·c_tot(P)), and
-`k₀ = max(2q(P + 2), 4, ⌈8q(K + 2)/δ₃⌉, ⌈(2K + 2κ + 2)/δ₄⌉, k_{G2})` (for ψ = id:
-`k₀ = max(2q(P + 2), 4, ⌈8q(K + 2)/δ₃⌉)`), which is finite under Setup 2.6.4.
+`k₀ = max(2q(P + 2), 4, ⌈8q(K + 2)/δ₃⌉, ⌈(2q(K + κ + 2) + 1)/δ₄⌉, k_{G2})` (for ψ = id:
+`k₀ = max(2q(P + 2), 4, ⌈8q(K + 2)/δ₃⌉, ⌈(2q(K + 1) + 1)/δ₄⌉)`), where k_{G2} is the moment order G2 needs, at the
+exponent 8.9(1)(a) uses, for the program of T1 along Y_s; finite under Setup 2.6.4 [fix5 R7 G-7].
 *Inputs* [fix4 R3 G-3, G-5]. G1, G2, A Lemmas 1, 2, 4, 7, Part I Lemma TRUNC(a) (or direct MVT in 3.1/8.2), Nualart
 (2006) Prop 1.2.1 (closability), Prop 1.3.3, Thm 1.4.1 (Nelson hypercontractivity) and §1.5 Meyer continuity of δ
 (cited as Thm 1.5.1, Props 1.5.4/1.5.7; numbering unverified, see 8.7e), AGS (2008) Thm 8.3.1 (hypotheses checked in
