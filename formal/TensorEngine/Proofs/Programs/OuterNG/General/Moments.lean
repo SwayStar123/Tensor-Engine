@@ -1,11 +1,8 @@
 /- Row moments and pathwise Õ(n^-1/2) row stability for every polynomially smooth prefix under Setup 2.6.4 draws
    (no staging): per-coordinate moments from TP4b Lemma 4.9.2 (`regular_prefix`), max-row Õ(1) (`smooth_maxRow`),
    and pathwise line-by-line stability (`smooth_rows_otilde`, `smooth_rows_scalar_lp_rate`). -/
-import TensorEngine.Proofs.Programs.OuterNG.OTilde
-import TensorEngine.Proofs.Programs.OuterNG.Partials
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Moments
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Pathwise
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.Entry
 
 open MeasureTheory ProbabilityTheory Filter
 open scoped ENNReal

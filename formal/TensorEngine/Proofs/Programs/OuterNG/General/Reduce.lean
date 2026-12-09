@@ -1,8 +1,6 @@
 /- Lemma RED (Part I §2): a degenerate MatMul ket is a combination of earlier same-matrix kets; replacing that
    MatMul by the combination (`reduceAt`) moves the rows by `Õ(n^(-1/2))` under both draw laws and removes one
    MatMul line, so iterating reaches a non-degenerate prefix (`lemma_red`). -/
-import TensorEngine.Proofs.Blocks.UniversalRegularity
-import TensorEngine.Proofs.Programs.OuterNG.Concentration
 import TensorEngine.Proofs.Programs.OuterNG.General.Moments
 import TensorEngine.Proofs.Programs.OuterNG.General.Perturb
 import TensorEngine.Proofs.Programs.OuterNG.Gluing
@@ -26,7 +24,9 @@ lemma PLn.comp_linear (hf : PLn f L p) (A : F →+ E) {C : ℝ} (hC : 0 ≤ C) (
     nlinarith [hA (x - y), norm_nonneg (x - y)]
   calc |f (A x) - f (A y)| ≤ |L| * (1 + ‖A x‖ + ‖A y‖) ^ p * ‖A x - A y‖ := hf.abs (A x) (A y)
     _ ≤ |L| * ((1 + C) * (1 + ‖x‖ + ‖y‖)) ^ p * ((1 + C) * ‖x - y‖) := by gcongr
-    _ = |L| * (1 + C) ^ (p + 1) * (1 + ‖x‖ + ‖y‖) ^ p * ‖x - y‖ := by rw [mul_pow]; ring
+    _ = |L| * (1 + C) ^ (p + 1) * (1 + ‖x‖ + ‖y‖) ^ p * ‖x - y‖ := by
+      rw [mul_pow]
+      ring
 
 end TensorEngine.Limits
 

@@ -2,8 +2,6 @@
    the rows at the scalars' limit c*, on the same non-Gaussian draw (`nexort_rows_scalar_lp_rate`), on a Gaussian
    draw (`nexort_rows_nongaussian`) and against the kets (`rows_wasserstein`). -/
 import TensorEngine.Proofs.Programs.OuterNG.General.Rows
-import TensorEngine.Proofs.Programs.OuterNG.Gluing
-import TensorEngine.Proofs.Programs.OuterNG.Staged.Coupling
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Nexort
 
 open MeasureTheory Filter Topology
@@ -31,7 +29,7 @@ private lemma map_rows_col {r m n : ℕ} {Ω : Type*} [MeasurableSpace Ω] {ν :
 
 /-- TP4b Rem 2.6.11 vector half on Setup 2.6.4 (Part I §8): for every smooth program (unrestricted matrix reuse),
     executed vectors are within `Õ(n^(-1/2))` of iid ket rows in tensor `W_q` for all `q ≥ 1`. -/
-theorem nexort_vector_wasserstein_nongaussian {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ}
+theorem nexort_vector_wasserstein_nongaussian_general {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ}
     (N : Nexort M V d a b) (hS : N.Smooth) (E : EntryLaws M)
     (hX : ∀ n, MeasurePreserving (X n) μ (drawLaw E V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
     (hθ : LpRootRate μ (fun n ω => ‖θ n ω - c₀‖)) {v : Fin b → ℝ} (hv : (N.hist hS.pl).KetLimit c₀ v)
@@ -77,7 +75,7 @@ def tanhBackprop : Nexort 1 1 1 5 2 :=
 
 /-- `tanhBackprop` is smooth and not staged; on Rademacher matrices with Gaussian input `x` and `θ = 1 + n^(-1/2)`
     its vectors are within `Õ(n^(-1/2))` of iid ket rows in every tensor `W_q`. -/
-theorem nexort_vector_wasserstein_nongaussian_witness :
+theorem nexort_vector_wasserstein_nongaussian_general_witness :
     tanhBackprop.Smooth ∧ ¬ tanhBackprop.Staged ∧ ∀ (h : tanhBackprop.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
       Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
         ((Measure.infinitePi fun n => drawLaw (rademacherEntries 1) 1 n).map
@@ -98,7 +96,7 @@ theorem nexort_vector_wasserstein_nongaussian_witness :
   have hθ := (OTilde.const (ν := fun _ => Measure.infinitePi fun n => drawLaw (rademacherEntries 1) 1 n) 1).width_mul
     (-(1 / 2))
   rw [zero_add] at hθ
-  refine nexort_vector_wasserstein_nongaussian _ hS (rademacherEntries 1)
+  refine nexort_vector_wasserstein_nongaussian_general _ hS (rademacherEntries 1)
     (X := fun n (x : ∀ n, PrimitiveDraw 1 1 n) => x n) (c₀ := 1) (fun n => measurePreserving_eval_infinitePi _ n)
     (fun _ => aemeasurable_const) (lpRootRate_iff.2 (hθ.mono (fun _ => aestronglyMeasurable_const) fun n _ => ?_))
     ((ScalarHistory.ketLimit_iff 1 _ _).2 rfl) (stdPi 5) hk q hq ε hε

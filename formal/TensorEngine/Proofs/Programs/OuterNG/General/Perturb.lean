@@ -1,6 +1,5 @@
 /- Deterministic perturbation and W-free post-processing bounds for G10 (Part I §§1.1, 8): full-matrix perturbation
    (`lemma_trunc_a`) and the Π-Lipschitz bound for the W-free replay `Φ(x⁰, S)` (`wFreeRows_lipschitz`). -/
-import TensorEngine.Proofs.Programs.OuterNG.Staged.Defs
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Moments
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Pathwise
 
