@@ -810,7 +810,7 @@ def vardim_shared_feedback_witness_identity : Prop :=
             (fun b : Fin 3 => VardimReal.moments VardimReal.rmsVarSpec n (VardimReal.Forward.sharedHistory VardimReal.rmsVarSpec n E) b) u)) -
           VardimReal.rmsVarSpec.classRowLimit 3 (fun _ => 1) c f| < ε
 
-/-- Rate form of vardim_shared_innovations_as (P72 Prop 20's coupling; extension ours), with its hypotheses: moment-free forward programs with constant initial vectors and Borel controlled gates (TP1's class [L:479]), each continuous at almost every point of the limit law of the rows it reads, and a Borel controlled test ψ continuous a.e. under the class limit row. For each class, ψ, ε > 0 and s, the outer probability (no measurability asserted) that some profile with min n ≥ N deviates by ≥ ε is ≤ K N⁻ˢ for all N ≥ 1; K exists, not explicit. No pivot or rank condition.
+/-- Rate form of vardim_shared_innovations_as (P72 Prop 20's coupling, exact program law at every profile by its first conjunct; extension ours), with its hypotheses: moment-free forward programs with constant initial vectors and Borel gates, controlled (TP1 [L:479]), each continuous at almost every point of the limit law of the rows it reads, and a Borel controlled test ψ continuous a.e. under the class limit row. For each class, ψ, ε > 0 and s, the outer probability (no measurability asserted) that some profile with min n ≥ N deviates by ≥ ε is ≤ K N⁻ˢ for all N ≥ 1; K exists, not explicit. No pivot or rank condition.
     Used by: No rule consumes this claim. -/
 def vardim_shared_innovations_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
