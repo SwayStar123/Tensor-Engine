@@ -1100,7 +1100,8 @@ def test_every_typed_reason_pattern_types_a_row(entry):
 
 
 def _charged(graph) -> set[str]:
-    return {reading.name for reading in attainment.InitStructure(graph, *zero_at_init(graph, set())).readings()}
+    init = attainment.InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
+    return {reading.name for reading in init.readings()}
 
 
 def test_graphs_charge_the_typed_premises_of_their_ops():
@@ -1127,7 +1128,7 @@ def _lerp_reads(ends, frozen=None):
     if frozen:
         g.freeze(frozen, pretrained=True)
     op = next(o for o in g.ops if o.kind == "lerp")
-    init = attainment.InitStructure(g, *zero_at_init(g, set()))
+    init = attainment.InitStructure(g, *zero_at_init(g, set()), Assumptions())
     return {key: attainment.gated(key, attains(*key), lambda: init.met(op))[0] for key in LERP_KEYS}
 
 
@@ -1143,7 +1144,7 @@ def test_lerp_lower_needs_orthogonal_ends():
     assert set(equal.values()) == set(shared.values()) == set(pretrained.values()) == {"upper_only"}
     assert set(odd.values()) == {"lower"}
     hourglass = M.hdit_graph()
-    init = attainment.InitStructure(hourglass, *zero_at_init(hourglass, set()))
+    init = attainment.InitStructure(hourglass, *zero_at_init(hourglass, set()), Assumptions())
     skip = next(op for op in hourglass.ops if op.kind == "lerp")
     assert {attainment.gated(key, attains(*key), lambda: init.met(skip))[0] for key in LERP_KEYS} == {"lower"}
 

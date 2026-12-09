@@ -760,8 +760,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #330: a keymask hiding a self-contraction's diagonal.
   - #319: Muon capture entails attained step magnitude.
   - #328: base betas and eps on the optimizer.
-  - #326: EXACT claims' upper-only rows; sde, rounding and lerp premises.
-  - #262, #274, #278, #292, #310, #327: O6 claim credit.
   - #314: Lean forward split.
   - #315: routed first step.
   - #320: clamped L2 first step, per-use refusals.

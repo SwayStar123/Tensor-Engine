@@ -80,7 +80,8 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
     nearest = rounding == Rounding.NEAREST
     error = Quantity(k / 2, None if base is None else u * math.sqrt(base))
     worst = Quantity(k, None if base is None else (u if nearest else 2 * u) * base)
-    stated = s.assumes + (BOUNDED_PARTIAL_SUMS,) + ((MEAN_INDEPENDENT_ROUNDING, SWAMPING_AT_RMS_VALUES) if nearest else ())
+    nearest_premises = (MEAN_INDEPENDENT_ROUNDING, SWAMPING_AT_RMS_VALUES) if nearest else ()
+    stated = s.assumes + (BOUNDED_PARTIAL_SUMS,) + nearest_premises
     if not nearest:
         return AccumulationError(op, s, fmt, rounding, error, worst, None, stated)
     rho, why = _gain_fraction(gain, k)
