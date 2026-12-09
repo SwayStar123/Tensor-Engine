@@ -10,21 +10,20 @@ noncomputable section
 namespace TensorEngine.Programs.OuterRate
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (μ n)] {d j k r : ℕ}
+    [∀ n, IsProbabilityMeasure (μ n)] {I : TailIdeal} {d j k r : ℕ}
 
 private lemma reference_coordinate_envelope {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, Measurable (E n))
     (hlaw : ∀ n, (μ n).map (E n) = Limits.weightLaw n j)
     {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : Outer.CoordPL Φ) :
-    CompleteOrder μ 0 (fun n ω => ‖fun i => Φ (E n ω i)‖) := by
+    CompleteOrder I μ 0 (fun n ω => ‖fun i => Φ (E n ω i)‖) := by
   classical
   intro ε hε δ hδ
   simp only [zero_add, abs_norm]
-  -- A cubic tail per row pays for the union over n rows and leaves a summable square tail.
-  obtain ⟨q, hq⟩ := exists_nat_gt (3 / ε)
-  have hdegree : 3 ≤ ε * (q : ℝ) := ((div_lt_iff₀ hε).mp hq).le.trans_eq (mul_comm _ _)
+  -- One more power of the width per row pays for the union over n rows.
+  obtain ⟨q, hq⟩ := exists_nat_gt (((I.order : ℝ) + 1) / ε)
+  have hdegree : (I.order : ℝ) + 1 ≤ ε * (q : ℝ) := ((div_lt_iff₀ hε).mp hq).le.trans_eq (mul_comm _ _)
   let M := ∫ ξ, (1 + ‖Φ ξ‖) ^ q ∂(stdPi j)
-  refine Rate.rateIdeal_summableRate.mono (fun m => ?_)
-    (Rate.rateIdeal_summableRate.inv_sq (ENNReal.ofReal (M / δ ^ q)) ENNReal.ofReal_ne_top)
+  refine I.ideal.mono (fun m => ?_) (I.ideal.inv_pow (ENNReal.ofReal (M / δ ^ q)) ENNReal.ofReal_ne_top)
   let n := m + 1
   have hn : 0 < n := Nat.succ_pos m
   have hn₁ : (1 : ℝ) ≤ n := by exact_mod_cast Nat.succ_le_of_lt hn
@@ -33,14 +32,14 @@ private lemma reference_coordinate_envelope {E : ∀ n, Ω n → Rows n j} (hm :
   have hS : MeasurableSet S := measurableSet_le measurable_const hΦ.continuous.norm.measurable
   have ht : 0 < δ * (n : ℝ) ^ ε := by positivity
   -- Apply Markov under the one-row Gaussian law before pulling the event back to the coupling.
-  have htail : stdPi j S ≤ ENNReal.ofReal (M / (δ ^ q * (n : ℝ) ^ 3)) := by
+  have htail : stdPi j S ≤ ENNReal.ofReal (M / (δ ^ q * (n : ℝ) ^ (I.order + 1))) := by
     refine (measure_mono ?_).trans (Univ.meas_ge_le_ofReal_integral (hΦ.integrable_pow q)
-      (fun ξ => by positivity) (t := δ ^ q * (n : ℝ) ^ 3) (by positivity))
+      (fun ξ => by positivity) (t := δ ^ q * (n : ℝ) ^ (I.order + 1)) (by positivity))
     intro ξ (hξ : δ * (n : ℝ) ^ ε ≤ ‖Φ ξ‖)
-    have hpow : (n : ℝ) ^ 3 ≤ ((n : ℝ) ^ ε) ^ q := by
-      rw [← Real.rpow_mul_natCast hn₀.le, ← Real.rpow_natCast (n : ℝ) 3]
-      exact Real.rpow_le_rpow_of_exponent_le hn₁ hdegree
-    calc δ ^ q * (n : ℝ) ^ 3 ≤ δ ^ q * ((n : ℝ) ^ ε) ^ q :=
+    have hpow : (n : ℝ) ^ (I.order + 1) ≤ ((n : ℝ) ^ ε) ^ q := by
+      rw [← Real.rpow_mul_natCast hn₀.le, ← Real.rpow_natCast (n : ℝ) (I.order + 1)]
+      exact Real.rpow_le_rpow_of_exponent_le hn₁ (by push_cast; exact hdegree)
+    calc δ ^ q * (n : ℝ) ^ (I.order + 1) ≤ δ ^ q * ((n : ℝ) ^ ε) ^ q :=
           mul_le_mul_of_nonneg_left hpow (pow_nonneg hδ.le q)
       _ = (δ * (n : ℝ) ^ ε) ^ q := (mul_pow _ _ _).symm
       _ ≤ (1 + ‖Φ ξ‖) ^ q := pow_le_pow_left₀ ht.le (by linarith only [hξ]) q
@@ -56,15 +55,15 @@ private lemma reference_coordinate_envelope {E : ∀ n, Ω n → Rows n j} (hm :
         refine (pi_norm_lt_iff ht).2 fun i => lt_of_not_ge fun hi => ?_
         exact hout (Set.mem_iUnion.mpr ⟨i, hi⟩)
     _ ≤ ∑ i : Fin n, μ n ((fun ω => E n ω i) ⁻¹' S) := measure_iUnion_fintype_le _ _
-    _ ≤ ∑ _i : Fin n, ENNReal.ofReal (M / (δ ^ q * (n : ℝ) ^ 3)) :=
+    _ ≤ ∑ _i : Fin n, ENNReal.ofReal (M / (δ ^ q * (n : ℝ) ^ (I.order + 1))) :=
       Finset.sum_le_sum fun i _ => ((hrow i).measure_preimage hS.nullMeasurableSet).le.trans htail
-    _ = ENNReal.ofReal ((M / δ ^ q) / (n : ℝ) ^ 2) := by
+    _ = ENNReal.ofReal ((M / δ ^ q) / (n : ℝ) ^ I.order) := by
       rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
         ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (Nat.cast_nonneg n)]
       congr 1
-      field_simp [hn₀.ne', hδ.ne'] <;> ring
-    _ = _ := by
-      simpa only [n, Nat.cast_add, Nat.cast_one] using Rate.ofReal_div_sq (M / δ ^ q) hn.ne'
+      rw [pow_succ]
+      field_simp [hn₀.ne', hδ.ne']
+    _ = _ := ofReal_div_pow _ m I.order
 
 private lemma norm_sub_le_sqrt_mul_traceDistance {n : ℕ} (hn : 0 < n) (A B : Rows n k) :
     ‖A - B‖ ≤ Real.sqrt n * traceDistance A B := by
@@ -81,15 +80,15 @@ private lemma norm_sub_le_sqrt_mul_traceDistance {n : ℕ} (hn : 0 < n) (A B : R
 theorem coupled_coordinate_envelope {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, Measurable (E n))
     (hlaw : ∀ n, (μ n).map (E n) = Limits.weightLaw n j)
     {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : Outer.CoordPL Φ) {R : ∀ n, Ω n → Rows n k}
-    (hR : TraceRate μ R (fun n ω i => Φ (E n ω i))) :
-    CompleteOrder μ 0 (fun n ω => ‖R n ω‖) := by
+    (hR : TraceRate I μ R (fun n ω i => Φ (E n ω i))) :
+    CompleteOrder I μ 0 (fun n ω => ‖R n ω‖) := by
   let B : ∀ n, Ω n → Rows n k := fun n ω i => Φ (E n ω i)
   intro ε hε δ hδ
   have hhalf : 0 < δ / 2 := by linarith
-  have href := reference_coordinate_envelope hm hlaw hΦ ε hε (δ / 2) hhalf
+  have href := reference_coordinate_envelope (I := I) hm hlaw hΦ ε hε (δ / 2) hhalf
   have herr := hR ε hε (δ / 2) hhalf
   simp only [zero_add, abs_norm] at href ⊢
-  refine Rate.rateIdeal_summableRate.mono (fun m => ?_) (Rate.rateIdeal_summableRate.add href herr)
+  refine I.ideal.mono (fun m => ?_) (I.ideal.add href herr)
   let n := m + 1
   have hn : 0 < n := Nat.succ_pos m
   -- Multiplication by the square root of the width cancels the root-rate exponent.
@@ -226,34 +225,34 @@ private lemma empirical_outer_bound {n : ℕ} (hn : 0 < n)
 /-- P74 (9), diagonal-inclusive empirical evaluation with two different scalar and row inputs. -/
 theorem empirical_outer_perturbation {q : (Fin d → ℝ) × ((Fin k → ℝ) × Rows r k) → ℝ}
     {L : ℝ} {p : ℕ} (hq : Limits.PLn q L p) {t : ∀ n, Ω n → Fin d → ℝ}
-    (ht : RootRate μ fun n ω => ‖t n ω‖) {A B : ∀ n, Ω n → Rows n k}
-    (hA : CompleteOrder μ 0 fun n ω => ‖A n ω‖) (hB : CompleteOrder μ 0 fun n ω => ‖B n ω‖)
-    (hAB : TraceRate μ A B) :
-    RootRate μ fun n ω => Real.sqrt (Stab.ms fun i =>
+    (ht : RootRate I μ fun n ω => ‖t n ω‖) {A B : ∀ n, Ω n → Rows n k}
+    (hA : CompleteOrder I μ 0 fun n ω => ‖A n ω‖) (hB : CompleteOrder I μ 0 fun n ω => ‖B n ω‖)
+    (hAB : TraceRate I μ A B) :
+    RootRate I μ fun n ω => Real.sqrt (Stab.ms fun i =>
       Outer.vstat (fun w => q (t n ω, A n ω i, w)) (A n ω) -
       Outer.vstat (fun w => q (0, B n ω i, w)) (B n ω)) := by
-  have ht₀ : CompleteOrder μ 0 (fun n ω => ‖t n ω‖) := by
+  have ht₀ : CompleteOrder I μ 0 (fun n ω => ‖t n ω‖) := by
     intro ε hε δ hδ
     simpa only [show -(1 / 2 : ℝ) + (ε + 1 / 2) = 0 + ε by ring] using
       ht (ε + 1 / 2) (by linarith) δ hδ
   -- A maximum exceeds its threshold only if one of its two inputs does.
-  have hmax {X Y : ∀ n, Ω n → ℝ} (hX : CompleteOrder μ 0 X) (hY : CompleteOrder μ 0 Y) :
-      CompleteOrder μ 0 (fun n ω => max (X n ω) (Y n ω)) := by
+  have hmax {X Y : ∀ n, Ω n → ℝ} (hX : CompleteOrder I μ 0 X) (hY : CompleteOrder I μ 0 Y) :
+      CompleteOrder I μ 0 (fun n ω => max (X n ω) (Y n ω)) := by
     intro ε hε δ hδ
-    refine Rate.rateIdeal_summableRate.mono
+    refine I.ideal.mono
       (fun m => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
-      (Rate.rateIdeal_summableRate.add (hX ε hε δ hδ) (hY ε hε δ hδ))
+      (I.ideal.add (hX ε hε δ hδ) (hY ε hε δ hδ))
     by_cases hxy : X (m + 1) ω ≤ Y (m + 1) ω
     · exact Or.inr (by simpa only [Set.mem_setOf_eq, max_eq_right hxy] using hω)
     · exact Or.inl (by simpa only [Set.mem_setOf_eq, max_eq_left (le_of_not_ge hxy)] using hω)
   let R (n : ℕ) (ω : Ω n) := max ‖t n ω‖ (max ‖A n ω‖ ‖B n ω‖)
-  have hR : CompleteOrder μ 0 R := hmax ht₀ (hmax hA hB)
+  have hR : CompleteOrder I μ 0 R := hmax ht₀ (hmax hA hB)
   let e (j : Fin 2) (n : ℕ) (ω : Ω n) :=
     if j = 0 then ‖t n ω‖ else traceDistance (A n ω) (B n ω)
   -- The polynomial envelope multiplies just the scalar error and the trace distance.
   refine rootRate_of_polynomial_bound (e := e) (bad := fun _ => ∅)
     (C := |L| * 2 ^ p * ((r : ℝ) + 1)) (q := p)
-    (Rate.rateIdeal_summableRate.measure_zero fun _ => by simp only [measure_empty]) hR ?_ ?_
+    (I.ideal.of_eq_zero fun _ => measure_empty) hR ?_ ?_
   · intro j
     by_cases hj : j = 0
     · simpa only [e, if_pos hj] using ht
@@ -269,13 +268,13 @@ theorem empirical_outer_perturbation {q : (Fin d → ℝ) × ((Fin k → ℝ) ×
       empirical_outer_bound hn hq (t n ω) (A n ω) (B n ω) htr har hbr
 
 private theorem rootRate_rms_triangle {A B C : ∀ n, Ω n → Fin n → ℝ}
-    (hAB : RootRate μ fun n ω => ResNet.nrm (A n ω - B n ω))
-    (hBC : RootRate μ fun n ω => ResNet.nrm (B n ω - C n ω)) :
-    RootRate μ fun n ω => ResNet.nrm (A n ω - C n ω) := by
+    (hAB : RootRate I μ fun n ω => ResNet.nrm (A n ω - B n ω))
+    (hBC : RootRate I μ fun n ω => ResNet.nrm (B n ω - C n ω)) :
+    RootRate I μ fun n ω => ResNet.nrm (A n ω - C n ω) := by
   intro ε hε δ hδ
   -- If the total RMS reaches the threshold, one of the two errors reaches half of it.
-  refine Rate.rateIdeal_summableRate.mono (fun m => ?_)
-    (Rate.rateIdeal_summableRate.add (hAB ε hε (δ / 2) (half_pos hδ))
+  refine I.ideal.mono (fun m => ?_)
+    (I.ideal.add (hAB ε hε (δ / 2) (half_pos hδ))
       (hBC ε hε (δ / 2) (half_pos hδ)))
   refine (measure_mono ?_).trans (measure_union_le _ _)
   intro ω hω
@@ -303,10 +302,10 @@ private theorem rootRate_rms_triangle {A B C : ∀ n, Ω n → Fin n → ℝ}
 theorem coupled_outer_register_rate {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, Measurable (E n))
     (hlaw : ∀ n, (μ n).map (E n) = Limits.weightLaw n j)
     {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : Outer.CoordPL Φ) {R : ∀ n, Ω n → Rows n k}
-    (hR : TraceRate μ R (fun n ω i => Φ (E n ω i))) {t : ∀ n, Ω n → Fin d → ℝ}
-    (ht : RootRate μ fun n ω => ‖t n ω‖)
+    (hR : TraceRate I μ R (fun n ω i => Φ (E n ω i))) {t : ∀ n, Ω n → Fin d → ℝ}
+    (ht : RootRate I μ fun n ω => ‖t n ω‖)
     {q : (Fin d → ℝ) × ((Fin k → ℝ) × Rows r k) → ℝ} {L : ℝ} {p : ℕ} (hq : Limits.PLn q L p) :
-    RootRate μ fun n ω => Real.sqrt (Stab.ms fun i =>
+    RootRate I μ fun n ω => Real.sqrt (Stab.ms fun i =>
       Outer.vstat (fun w => q (t n ω, R n ω i, w)) (R n ω) -
       Outer.vlim Φ r (fun w => q (0, Φ (E n ω i), w))) := by
   let U (n : ℕ) (ω : Ω n) : Rows n k := fun i => Φ (E n ω i)
@@ -318,7 +317,7 @@ theorem coupled_outer_register_rate {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, 
   refine rootRate_rms_triangle (A := fun n ω => empirical (t n ω) (R n ω))
     (B := fun n ω => empirical 0 (U n ω)) (C := fun n ω => integrated (U n ω)) ?_ ?_
   · -- Apply the empirical bound with the executed and iid coordinate envelopes.
-    have href : CompleteOrder μ 0 (fun n ω => ‖U n ω‖) :=
+    have href : CompleteOrder I μ 0 (fun n ω => ‖U n ω‖) :=
       reference_coordinate_envelope hm hlaw hΦ
     exact empirical_outer_perturbation (A := R) (B := U) hq ht
       (coupled_coordinate_envelope hm hlaw hΦ hR) href hR
@@ -333,13 +332,13 @@ theorem coupled_outer_register_rate {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, 
       let u : Rows n k := fun i => Φ (x i)
       ResNet.nrm (empirical 0 u - integrated u)
     -- Expose the pointwise residual in the form used by the iid sampling theorem.
-    have hiid : RootRate (fun n => Limits.weightLaw n j) residual := by
+    have hiid : RootRate I (fun n => Limits.weightLaw n j) residual := by
       simp only [residual, ResNet.nrm, Pi.sub_def, empirical, integrated]
       exact iid_anchored_vstat_rate (Φ := Φ) (r := r) (q := fun x => q (0, x))
         (L := |L|) (b := p) hΦ hzero
     -- Pull the iid tail bound back through the driver at each positive width.
     intro ε hε δ hδ
-    refine Rate.rateIdeal_summableRate.mono (fun m => ?_) (hiid ε hε δ hδ)
+    refine I.ideal.mono (fun m => ?_) (hiid ε hε δ hδ)
     let S : Set (Rows (m + 1) j) :=
       {x | δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |residual (m + 1) x|}
     change μ (m + 1) (E (m + 1) ⁻¹' S) ≤ Limits.weightLaw (m + 1) j S

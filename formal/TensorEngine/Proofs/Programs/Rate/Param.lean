@@ -19,7 +19,7 @@ open Programs (LocPL stdPi cholRec cholRec_lt_same cholRec_lt_ne cholRec_diag ch
 
 /-- **LLN with a parameter converging with rate I.** If the parameter leaves every δ-ball around θ₀ only on events
     in I and F is LocPL at θ₀, then (1/n) Σ_i F(θ n E, E i) → E F(θ₀, ξ) with bad events in I. -/
-theorem lln_param_I {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {Θ : Type*} [SeminormedAddCommGroup Θ] {K : ℕ}
+theorem lln_param_I {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2) {Θ : Type*} [SeminormedAddCommGroup Θ] {K : ℕ}
     {F : Θ → (Fin K → ℝ) → ℝ} {θ₀ : Θ} (hF : LocPL F θ₀) (θ : ∀ n, (Fin n → Fin K → ℝ) → Θ)
     (hθ : ∀ δ > 0, I fun n => Limits.weightLaw n K {E | δ ≤ ‖θ n E - θ₀‖}) :
     CvI I (fun n => Limits.weightLaw n K) (fun n E => (∑ i, F (θ n E) (E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi K)) := by
@@ -90,7 +90,7 @@ theorem lln_param_I {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {Θ :
   exact measure_union_le _ _
 
 /-- Entrywise `CvI` of parameter arrays gives convergence in norm with bad events in I. -/
-lemma cvI_norm_parGM {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {Ω : ℕ → Type*}
+lemma cvI_norm_parGM {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2) {Ω : ℕ → Type*}
     [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {k : ℕ}
     {θ : ∀ n, Ω n → Programs.GenX.ParG k}
     {θ₀ : Programs.GenX.ParG k} (h : ∀ s t q, CvI I μ (fun n ω => θ n ω s t q) (θ₀ s t q)) :
@@ -114,7 +114,7 @@ variable {M : ℕ} (mat : ℕ → Fin M)
 
 /-- Continuity of `cholRec` with bad events in I, zero pivots allowed: every pivot of the same matrix before
     instruction k is nonzero in the limit or nonzero empirically only on events in I. -/
-theorem cholRec_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {Ω : ℕ → Type*}
+theorem cholRec_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2) {Ω : ℕ → Type*}
     [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     (Γ : ∀ n, Ω n → ℕ → ℕ → ℝ) (Γs : ℕ → ℕ → ℝ) (hΓ : ∀ a b, CvI I μ (fun n ω => Γ n ω a b) (Γs a b))
     (k : ℕ) (hpiv : ∀ u < k, mat u = mat k → cholRec mat Γs u u ≠ 0 ∨
@@ -170,7 +170,7 @@ theorem cholRec_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {
 
 /-- The inverse pivot converges with bad events in I when the pivot is nonzero in the limit or nonzero
     empirically only on events in I (then both sides are 0⁻¹ = 0). -/
-theorem inv_pivot_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I) {Ω : ℕ → Type*}
+theorem inv_pivot_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2) {Ω : ℕ → Type*}
     [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {P : ∀ n, Ω n → ℝ} {p : ℝ}
     (hP : CvI I μ P p)
     (h : p ≠ 0 ∨ I fun n => μ n {ω | P n ω ≠ 0}) :

@@ -18,7 +18,7 @@ section CvI
 
 variable {I : (ℕ → ℝ≥0∞) → Prop} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
 
-lemma CvI.const (hI : RateIdeal I) (c : ℝ) : CvI I μ (fun _ _ => c) c := by
+lemma CvI.const (hI : RateIdeal I 2) (c : ℝ) : CvI I μ (fun _ _ => c) c := by
   intro ε hε
   have : ∀ n, {ω : Ω n | ε ≤ |c - c|} = ∅ := fun n => by
     ext ω
@@ -31,7 +31,7 @@ lemma CvI.congr {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hXY : ∀ n ω, X n ω = 
   simpa [hXY] using h ε hε
 
 /-- Transport along measure-preserving maps. -/
-lemma CvI.transport (hI : RateIdeal I) {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)]
+lemma CvI.transport (hI : RateIdeal I 2) {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)]
     {μ' : ∀ n, Measure (Ω' n)} {f : ∀ n, Ω' n → Ω n}
     (hf : ∀ n, Measurable (f n)) (hmap : ∀ n, (μ' n).map (f n) = μ n) {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvI I μ X c) :
     CvI I μ' (fun n ω => X n (f n ω)) c := by
@@ -52,7 +52,7 @@ lemma CvI.abs_sub {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvI I μ X c) : CvI I
   fun ε hε => by simpa only [sub_zero, abs_abs] using h ε hε
 
 /-- Continuous mapping in two variables. -/
-lemma CvI.comp₂ (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b)
+lemma CvI.comp₂ (hI : RateIdeal I 2) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b)
     (F : ℝ → ℝ → ℝ) (hF : ContinuousAt (fun p : ℝ × ℝ => F p.1 p.2) (a, b)) :
     CvI I μ (fun n ω => F (X n ω) (Y n ω)) (F a b) := by
   intro ε hε
@@ -72,31 +72,31 @@ lemma CvI.comp₂ (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX
     (hI.add (hX δ hδ) (hY δ hδ))
 
 /-- Continuous mapping in one variable. -/
-lemma CvI.comp (hI : RateIdeal I) {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvI I μ X a) (F : ℝ → ℝ)
+lemma CvI.comp (hI : RateIdeal I 2) {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvI I μ X a) (F : ℝ → ℝ)
     (hF : ContinuousAt F a) : CvI I μ (fun n ω => F (X n ω)) (F a) :=
   hX.comp₂ hI hX (fun x _ => F x) (hF.comp continuousAt_fst)
 
-lemma CvI.add (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b) :
+lemma CvI.add (hI : RateIdeal I 2) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b) :
     CvI I μ (fun n ω => X n ω + Y n ω) (a + b) :=
   hX.comp₂ hI hY (· + ·) continuous_add.continuousAt
 
-lemma CvI.sub (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b) :
+lemma CvI.sub (hI : RateIdeal I 2) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b) :
     CvI I μ (fun n ω => X n ω - Y n ω) (a - b) :=
   hX.comp₂ hI hY (· - ·) continuous_sub.continuousAt
 
-lemma CvI.mul (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b) :
+lemma CvI.mul (hI : RateIdeal I 2) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b) :
     CvI I μ (fun n ω => X n ω * Y n ω) (a * b) :=
   hX.comp₂ hI hY (· * ·) continuous_mul.continuousAt
 
-lemma CvI.div (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b)
+lemma CvI.div (hI : RateIdeal I 2) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b)
     (hb : b ≠ 0) : CvI I μ (fun n ω => X n ω / Y n ω) (a / b) :=
   hX.comp₂ hI hY (· / ·) (continuousAt_fst.div continuousAt_snd hb)
 
-lemma CvI.sqrt (hI : RateIdeal I) {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvI I μ X a) :
+lemma CvI.sqrt (hI : RateIdeal I 2) {X : ∀ n, Ω n → ℝ} {a : ℝ} (hX : CvI I μ X a) :
     CvI I μ (fun n ω => Real.sqrt (X n ω)) (Real.sqrt a) :=
   hX.comp hI Real.sqrt Real.continuous_sqrt.continuousAt
 
-lemma CvI.finset_sum (hI : RateIdeal I) {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ} {a : ι → ℝ}
+lemma CvI.finset_sum (hI : RateIdeal I 2) {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → ℝ} {a : ι → ℝ}
     (h : ∀ i ∈ s, CvI I μ (X i) (a i)) : CvI I μ (fun n ω => ∑ i ∈ s, X i n ω) (∑ i ∈ s, a i) := by
   classical
   induction s using Finset.induction_on with
@@ -106,7 +106,7 @@ lemma CvI.finset_sum (hI : RateIdeal I) {ι : Type*} (s : Finset ι) {X : ι →
       exact ((h j (Finset.mem_insert_self j s)).add hI) (ih fun i hi => h i (Finset.mem_insert_of_mem hi))
 
 /-- A quotient whose denominator is nonzero only on events in I converges to a / 0 = 0. -/
-lemma CvI.div_of_den_zero (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} (hY : I fun n => μ n {ω | Y n ω ≠ 0}) (a : ℝ) :
+lemma CvI.div_of_den_zero (hI : RateIdeal I 2) {X Y : ∀ n, Ω n → ℝ} (hY : I fun n => μ n {ω | Y n ω ≠ 0}) (a : ℝ) :
     CvI I μ (fun n ω => X n ω / Y n ω) (a / 0) := by
   intro ε hε
   refine hI.mono (fun n => measure_mono fun ω hω => ?_) hY
@@ -115,14 +115,14 @@ lemma CvI.div_of_den_zero (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} (hY : I
   rw [h0, div_zero, abs_zero] at hω
   exact absurd hω (not_le.mpr hε)
 
-lemma CvI.inv_of_zero (hI : RateIdeal I) {Y : ∀ n, Ω n → ℝ} (hY : I fun n => μ n {ω | Y n ω ≠ 0}) :
+lemma CvI.inv_of_zero (hI : RateIdeal I 2) {Y : ∀ n, Ω n → ℝ} (hY : I fun n => μ n {ω | Y n ω ≠ 0}) :
     CvI I μ (fun n ω => (Y n ω)⁻¹) (0 : ℝ)⁻¹ := by
   have h := CvI.div_of_den_zero (μ := μ) hI (X := fun _ _ => (1 : ℝ)) hY 1
   simp only [one_div] at h
   exact h
 
 /-- A sequence dominated by one that tends to 0 with rate I, off an event in I, tends to 0 with rate I. -/
-lemma CvI.of_dom (hI : RateIdeal I) {B : ∀ n, Set (Ω n)} {X Y : ∀ n, Ω n → ℝ} (hB : I fun n => μ n (B n))
+lemma CvI.of_dom (hI : RateIdeal I 2) {B : ∀ n, Set (Ω n)} {X Y : ∀ n, Ω n → ℝ} (hB : I fun n => μ n (B n))
     (hY : CvI I μ Y 0) (h : ∀ n ω, ω ∉ B n → |X n ω| ≤ Y n ω) : CvI I μ X 0 := by
   intro ε hε
   refine hI.mono (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
@@ -135,12 +135,12 @@ lemma CvI.of_dom (hI : RateIdeal I) {B : ∀ n, Set (Ω n)} {X Y : ∀ n, Ω n �
     exact hω.trans (h1.trans (le_abs_self _))
 
 /-- A sequence dominated pointwise in absolute value by one tending to 0 with rate I does too. -/
-lemma CvI.zero_of_abs_le (hI : RateIdeal I) {X Y : ∀ n, Ω n → ℝ} (hY : CvI I μ Y 0) (h : ∀ n ω, |X n ω| ≤ Y n ω) :
+lemma CvI.zero_of_abs_le (hI : RateIdeal I 2) {X Y : ∀ n, Ω n → ℝ} (hY : CvI I μ Y 0) (h : ∀ n ω, |X n ω| ≤ Y n ω) :
     CvI I μ X 0 :=
-  CvI.of_dom hI (B := fun _ => ∅) (hI.measure_zero fun _ => measure_empty) hY fun n ω _ => h n ω
+  CvI.of_dom hI (B := fun _ => ∅) (hI.of_eq_zero fun _ => measure_empty) hY fun n ω _ => h n ω
 
 /-- The sup norm of a vector of sequences tends to 0 with rate I when every coordinate does. -/
-lemma CvI.norm_pi (hI : RateIdeal I) {a : ℕ} {Z : Fin a → ∀ n, Ω n → ℝ} {z : Fin a → ℝ}
+lemma CvI.norm_pi (hI : RateIdeal I 2) {a : ℕ} {Z : Fin a → ∀ n, Ω n → ℝ} {z : Fin a → ℝ}
     (h : ∀ c, CvI I μ (Z c) (z c)) : CvI I μ (fun n ω => ‖(fun c => Z c n ω) - z‖) 0 := by
   have hs := (CvI.finset_sum hI Finset.univ fun c _ => (h c).abs_sub).congr_lim (c' := 0) (by simp)
   refine CvI.zero_of_abs_le hI hs fun n ω => ?_

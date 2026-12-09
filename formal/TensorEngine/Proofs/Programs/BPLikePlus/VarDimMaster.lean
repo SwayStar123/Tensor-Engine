@@ -32,6 +32,19 @@ private theorem decoded_average_limit (P : FeedbackPLProgram E.encoded T L p) (h
     (fun m W => E.average (u m) (E.sample (u m) W) c f) a
   exact CvPAndLr.congr h (fun m W => (E.average_sample (u m) W c f).symm) ha
 
+/-- Under TP2 parity each decoded limit row has TP2's class law N(μ^c, Σ^c) with the covariance of [F:544–564]. -/
+theorem ClassSeeds.decoded_bplike_law (P : FeedbackPLProgram E.body T L p) (hρ : ∀ c, 0 < ρ c)
+    (rd : Fin S.M → Bool) (hBP : E.BPLike rd) :
+    E.Covariance ρ ∧ ∀ c, HasLaw (fun h => E.decode c (E.encoded.feedbackRow ρ T c h)) (E.rowLaw ρ c)
+      (E.encoded.feedbackHats ρ T) := by
+  obtain ⟨L', p', PE⟩ := E.encoded_feedback_pl P
+  have hB := E.encoded_bplike P rd hBP
+  have hz := feedback_coef_zero E.encoded ρ PE hρ (feedback_opposite_orthogonal E.encoded ρ PE hρ rd hB
+    (fun m c => ⌊ρ c * m⌋₊) (fun c => (tendsto_nat_floor_mul_div_atTop (hρ c).le).comp tendsto_natCast_atTop_atTop))
+  have hc := feedback_class_law E.encoded ρ PE hρ hz
+  have hu := fun c => E.decoded_class_law ρ c (hc c).1 (hc c).2
+  exact ⟨E.decoded_covariance ρ PE hρ hc hu, hu⟩
+
 set_option maxHeartbeats 400000 in
 /-- TP2 VarDim⁺ for jointly PL feedback and tests with computed scalars, in probability and every integral Lʳ (r ≥ 1). Almost-sure coverage on general width schedules remains open. -/
 theorem cdc_bplike_plus_master_real_ratios (P : FeedbackPLProgram E.body T L p) (hT : E.body.MomentPL T)
@@ -52,12 +65,7 @@ theorem cdc_bplike_plus_master_real_ratios (P : FeedbackPLProgram E.body T L p) 
     ∀ (b : ℕ), b ≤ T → CvPAndLr (Ω := fun m => E.Sample (n m)) (fun m => E.sampleLaw (n m))
       (fun m q => E.moment (n m) q b) (α b) := by
   obtain ⟨⟨L', p', PE⟩, hTE⟩ := E.encoded_pl P hT
-  have hB := E.encoded_bplike P rd hBP
-  have hz := feedback_coef_zero E.encoded ρ PE hρ (feedback_opposite_orthogonal E.encoded ρ PE hρ rd hB
-    (fun m c => ⌊ρ c * m⌋₊) (fun c => (tendsto_nat_floor_mul_div_atTop (hρ c).le).comp tendsto_natCast_atTop_atTop))
-  have hc := feedback_class_law E.encoded ρ PE hρ hz
-  have hu := fun c => E.decoded_class_law ρ c (hc c).1 (hc c).2
-  have hcov := E.decoded_covariance ρ PE hρ hc hu
+  obtain ⟨hcov, hu⟩ := E.decoded_bplike_law ρ P hρ rd hBP
   have hInt (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) (hf : JointRowPL f) :
       (∫ h, f (fun b => α b) (E.decode c (E.encoded.feedbackRow ρ T c h)) ∂(E.encoded.feedbackHats ρ T)) =
         ∫ u, f (fun b => α b) u ∂(E.rowLaw ρ c) := by

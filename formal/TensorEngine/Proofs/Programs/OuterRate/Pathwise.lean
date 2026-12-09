@@ -40,7 +40,7 @@ private theorem rootThreshold_basis {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ) 
 
 /-- Borel–Cantelli at a countable sequence of exponent allowances on any realization of the laws. -/
 theorem asRootRate_of_complete {A : ℕ → Type*} [∀ n, MeasurableSpace (A n)]
-    {μ : ∀ n, Measure (A n)} {e : ∀ n, A n → ℝ} (h : RootRate μ e)
+    {μ : ∀ n, Measure (A n)} {e : ∀ n, A n → ℝ} (h : RootRate .summable μ e)
     (X : ∀ n, Ω → A n) (hm : ∀ n, Measurable (X n)) (hlaw : ∀ n, ρ.map (X n) = μ n) :
     ASRootRate ρ (fun n ω => e n (X n ω)) := by
   let q (j : ℕ) : ℝ := 1 / ((j : ℝ) + 1)
@@ -119,7 +119,7 @@ theorem complete_input_modification {M d : ℕ} [IsProbabilityMeasure ρ]
     (X : ∀ n, Ω → Input M d n) (hm : ∀ n, Measurable (X n))
     (hμ : GaussianInputs (fun n => ρ.map (X n))) (hi : ASRootRate ρ fun n ω => ‖(X n ω).2‖) :
     ∃ Y : ∀ n, Ω → Input M d n, (∀ n, Measurable (Y n)) ∧ GaussianInputs (fun n => ρ.map (Y n)) ∧
-      RootRate (fun n => ρ.map (Y n)) (fun _ x => ‖x.2‖) ∧
+      RootRate .summable (fun n => ρ.map (Y n)) (fun _ x => ‖x.2‖) ∧
       (∀ᵐ ω ∂ρ, ∀ᶠ n in atTop, Y n ω = X n ω) := by
   classical
   let q (j : ℕ) : ℝ := 1 / ((j : ℝ) + 1)

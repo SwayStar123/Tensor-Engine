@@ -241,14 +241,14 @@ theorem resGen_restricted_ac_succ {ν : Measure (Fin k → ℝ)} {S : Set (Fin n
 /-- **Restricted absolute continuity w.r.t. the limit law** (P76 (5.2) at m + 1 on the positive-innovation branch):
     rows restrictedly absolutely continuous w.r.t. μ_k on a measurable set of good prefixes, and q_* > 0, give
     restricted absolute continuity of the new rows w.r.t. μ_(k+1) there. -/
-theorem resGen_restricted_ac_limLaw {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} (hφ : ∀ a, Measurable (φ a))
+theorem resGen_restricted_ac_limLaw {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ} (hφ : ∀ a, Measurable (φ a))
     {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S)
     (hSX : ∀ j ∈ SX, j < k ∧ cls mat tr j = cls mat tr k)
     (hSU : ∀ t ∈ SU, t < k ∧ cls mat tr t = oppClass mat tr k)
     (hgood : ∀ f ∈ S, GoodPrefix (k := k) mat tr X SX SU f)
-    (hac : RestrictedAC (Limits.weightLaw n k) (limLaw mat tr σ φ k) S fun i f => GenX.resGen mat tr X k f i)
-    (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ k)) :
-    RestrictedAC (Limits.weightLaw n (k + 1)) (limLaw mat tr σ φ (k + 1)) (initCol ⁻¹' S)
+    (hac : RestrictedAC (Limits.weightLaw n k) (limLaw mat tr σ φ θ k) S fun i f => GenX.resGen mat tr X k f i)
+    (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k)) :
+    RestrictedAC (Limits.weightLaw n (k + 1)) (limLaw mat tr σ φ θ (k + 1)) (initCol ⁻¹' S)
       fun i E => GenX.resGen mat tr X (k + 1) E i := fun _ hB h0 i =>
   resGen_restricted_ac_succ hX hS hSX hSU hgood hac (measurable_meanStar hφ _) (Real.toNNReal_pos.2 hq).ne' hB
     (limLaw_hnull hφ hB h0) i

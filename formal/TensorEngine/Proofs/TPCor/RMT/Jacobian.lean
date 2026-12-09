@@ -257,7 +257,7 @@ private lemma pre_event_rate {φ : ℝ → ℝ} (hφ : Measurable φ) {x : Fin d
   let U : Set ℝ := {v | ∀ m : ℕ, 0 < m →
     (Measure.pi fun _ : Fin m => gaussianReal 0 v.toNNReal) (B m) ≤ C / (m : ℝ≥0∞) ^ 2}
   refine rateIdeal_invSqRate.mono ?_ (rateIdeal_invSqRate.add (hQ U h)
-    (rateIdeal_invSqRate.inv_sq C hC))
+    (rateIdeal_invSqRate.inv_pow C hC))
   intro n
   let m := n + 1
   let μ := law d m l

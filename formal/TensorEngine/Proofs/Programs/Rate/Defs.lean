@@ -6,7 +6,8 @@
    to `Programs.*` instead of the opened `Programs.GenX.*`.
 
    A `RateIdeal` is a class of null sequences of bad-event probabilities closed under what the in-probability proof
-   uses (domination by a smaller sequence, sums) and containing the iid fourth-moment LLN rate C/(n+1)².
+   uses (domination by a smaller sequence, sums) and containing C/(n+1)^order; the master theorems use order 2,
+   the iid fourth-moment LLN rate.
    The in-probability proof of the NETSOR⊤+ master theorem is the instance `ProbRate` (→ 0) of the rate-ideal proof;
    the others are `SummableRate` (complete convergence: a.s. under every coupling of the widths, and under Yang's
    product coupling equivalent to a.s.), `InvSqRate` (O(n⁻²)) and `InvRate` (O(n⁻¹), the Chebyshev rate of the
@@ -20,13 +21,13 @@ noncomputable section
 
 namespace TensorEngine.Rate
 
-/-- A class of null sequences closed under domination by a smaller sequence and under sums, containing C/(n+1)² for
-    every finite C. -/
-structure RateIdeal (I : (ℕ → ℝ≥0∞) → Prop) : Prop where
+/-- A class of null sequences closed under domination by a smaller sequence and under sums, containing
+    C/(n+1)^order for every finite C. The master theorems use order 2. -/
+structure RateIdeal (I : (ℕ → ℝ≥0∞) → Prop) (order : ℕ) : Prop where
   null : ∀ {a}, I a → Tendsto a atTop (𝓝 0)
   mono : ∀ {a b : ℕ → ℝ≥0∞}, (∀ n, a n ≤ b n) → I b → I a
   add : ∀ {a b}, I a → I b → I (a + b)
-  inv_sq : ∀ C : ℝ≥0∞, C ≠ ∞ → I fun n => C / ((n : ℝ≥0∞) + 1) ^ 2
+  inv_pow : ∀ C : ℝ≥0∞, C ≠ ∞ → I fun n => C / ((n : ℝ≥0∞) + 1) ^ order
 
 /-- Convergence in probability. -/
 def ProbRate (a : ℕ → ℝ≥0∞) : Prop := Tendsto a atTop (𝓝 0)

@@ -45,7 +45,7 @@ lemma pivotsOKI_of_rankStableI {K : ℕ} (h : RankStableI I mat tr σ φ ψ K) (
 
 section Lim
 
-variable (hI : RateIdeal I) (hφ : JointPL φ) (hψ : JointPL ψ)
+variable (hI : RateIdeal I 2) (hφ : JointPL φ) (hψ : JointPL ψ)
 include hI hφ hψ
 
 set_option maxHeartbeats 4000000 in

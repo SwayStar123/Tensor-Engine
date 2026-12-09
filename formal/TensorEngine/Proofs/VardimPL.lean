@@ -1,10 +1,11 @@
-/- Width-uniform all-order moments of pseudo-Lipschitz programs on the shipped evaluator, moment feedback included
-   (p7c round C, P71 Prop 9), the real-ratio master theorem for moment-free ones (p7c round D), and the executed–frozen
-   gap of feedback programs (P71 Prop 12). -/
+/- Width-uniform all-order moments of pseudo-Lipschitz programs on the shipped evaluator, moment feedback
+   included (p7c round C, P71 Prop 9), the real-ratio master theorem for moment-free ones (p7c round D), the
+   executed–frozen gap of feedback programs (P71 Prop 12), and random initial scalars with initial vectors. -/
 import TensorEngine.Generated.VardimPL
-import TensorEngine.Proofs.VardimPL.FrozenGap
 
 namespace TensorEngine
+
+universe u
 
 theorem uniform_moments_feedback_identity_holds : uniform_moments_feedback_identity :=
   fun S _ _ _ _ P => ⟨VardimReal.uniform_moments_feedback S P, VardimReal.uniform_scalar_moments_feedback S P,
@@ -60,5 +61,23 @@ theorem pl_master_witnesses_identity_holds : pl_master_witnesses_identity :=
 
 theorem executed_frozen_gap_identity_holds : executed_frozen_gap_identity :=
   fun _ _ _ _ P ρ hρ _ hn => VardimReal.executed_frozen_gap_tendsto P ρ hρ hn
+
+theorem vardim_initial_scalars_balanced_rate_identity_holds : vardim_initial_scalars_balanced_rate_identity :=
+  fun E _ _ P c₀ c _ hf _ _ hε s => E.random_scalars_balanced_rate P c₀ c hf hε s
+
+theorem vardim_initial_scalars_as_of_summable_identity_holds :
+    vardim_initial_scalars_as_of_summable_identity.{u} := fun E _ _ P n _ hbox _ hs c₀ _ _ Pr W hW hlaw θ hθ =>
+  E.random_scalars_as_of_summable P n hbox hs c₀ Pr W hW hlaw θ hθ
+
+theorem vardim_initial_scalars_in_probability_identity_holds :
+    vardim_initial_scalars_in_probability_identity.{u} :=
+  fun E _ _ P n _ hbox hmin c₀ _ _ Pr W hW hlaw θ hθ c _ hf _ hε =>
+    E.random_scalars_in_probability P n hbox hmin c₀ Pr W hW hlaw θ hθ c hf hε
+
+theorem vardim_initial_scalars_as_identity_holds : vardim_initial_scalars_as_identity.{u} := by
+  intro C _ _ S _ _ _ E _ _ P _ hρ n _ hn _ hs c₀ _ _ Pr W hW hlaw θ hθ
+  -- A spec names a moment class, so the class type is nonempty.
+  haveI : Nonempty C := ⟨S.momentClass 0⟩
+  exact E.random_scalars_as P hρ n hn hs c₀ Pr W hW hlaw θ hθ
 
 end TensorEngine
