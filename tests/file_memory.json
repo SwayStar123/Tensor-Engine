@@ -641,7 +641,7 @@
   "tests/test_dual_max_norm.py": [0.08, 0.01],
   "tests/test_dual_overdrive.py": [0.0, 0.0],
   "tests/test_duration_exponent.py": [0.0, -0.0],
-  "tests/test_effective_positions.py": [7.5, 0.0],
+  "tests/test_effective_positions.py": [7.45, -0.02],
   "tests/test_embedding_max_norm.py": [0.0, 0.0],
   "tests/test_entailment.py": [0.38, 0.07],
   "tests/test_entrywise_cones.py": [0.0, -0.03],
