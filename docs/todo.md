@@ -24,6 +24,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
+- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 /
+  Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
+  certificate checked by verified Lean (CLAUDE.md "Certified derivations"); prototype on the dense Llama proxy, then
+  DeepSeek-V4.1 and K3. → `research/derivation_certificates.md` (lead 6fba4e30)
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
