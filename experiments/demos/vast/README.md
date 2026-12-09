@@ -42,16 +42,16 @@ missing):
 ```bash
 torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run smoke
 python -m experiments.demos.plan mfu --root $RELEASE_ROOT       # measured MFU and peak memory; rerun cost with it
-for phase in P Px W1 Wx W2 X D; do
+for phase in P Px W1 Wx W2; do
     torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run $phase && [ -z "$(ls -A $RELEASE_ROOT/failed 2>/dev/null)" ] || break
 done
 python -m experiments.demos.analyze --root $RELEASE_ROOT
 ```
 
 Every rank trains one run at a time on its own GPU. Px and Wx relist themselves until every edge optimum is bracketed
-(at most 3 extensions); D (arm (d), `../PROTOCOL.md`) until its sequential per-group scans and B's runs are in, on the
-pairs its frozen export lets fire (none today). W2 relists itself look by look (8 / 16 / 24 / 40 compared seeds) until every
-cell stops (`plan.look`). A refused architecture (predictions.json) has no runs. A run whose trainer failed is
+(at most 3 extensions). W2 relists itself look by look (8 / 16 / 24 / 40 compared seeds) until every cell stops
+(`plan.look`). Only architectures past their readiness gate are in the plan (`../PROTOCOL.md` "Readiness"); a refused
+one (predictions.json) has no runs. A run whose trainer failed is
 listed in `$RELEASE_ROOT/failed/` (its log: `$RELEASE_ROOT/runs/<name>/log.jsonl`); rerunning the phase retries it. If the smoke phase runs out of
 memory, lower `micro_seqs` for that architecture in `plan.config` and commit before continuing.
 
@@ -60,5 +60,4 @@ memory, lower `micro_seqs` for that architecture in `plan.config` and commit bef
 `python -m experiments.demos.plan cost --seeds N ...` prints the estimate at N compared seeds per gated cell:
 `sweep.config_gpu_hours`'s FLOP model at the release's assumed MFU (0.25 / 0.35 / 0.40 at widths ≤ 512 / ≤ 1024 /
 above), before divergences, with 15% contingency. W2 (gate 2.1's compared seeds) dominates it; the worst case is the
-cap of 40. The assumed MFU is unmeasured: the smoke phase measures it, and the delta mixers'
-chunked scan may run far below it.
+cap of 40. The assumed MFU is unmeasured: the smoke phase measures it.

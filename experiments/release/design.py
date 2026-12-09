@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
-from tensor_engine import Mono, crossover
+from tensor_engine import Mono
 
 from . import coord
 

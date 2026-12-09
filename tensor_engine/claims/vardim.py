@@ -1006,7 +1006,7 @@ VARDIM_SLOW_MIN_NOT_AS = Claim(
         "TP1’s minimum-width assertion [L:3811] is false as an almost-sure statement on its own product "
         "space [L:4104]. CE18 uses one Gaussian input, and its two-layer ReLU variant tests each width m "
         "exactly once. For forward pseudo-Lipschitz programs the conclusion holds in probability and almost "
-        "surely under shared innovations (P72 Prop 20, vardim_shared_vs_product)."
+        "surely under shared innovations (P72, shared-innovation coupling; answer not in the repository; vardim_shared_vs_product)."
     ),
     terms=(),
     lean_identity="""
@@ -1365,7 +1365,7 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
     name="vardim_shared_innovations_as",
     used_by="No rule consumes this claim",
     statement=(
-        "P72's shared-innovation coupling (Prop 20, numbered as in P72): for moment-free forward programs with "
+        "P72's shared-innovation coupling (answer not in the repository): for moment-free forward programs with "
         "constant initial vectors and Borel controlled gates (TP1's class [L:479]), each continuous at almost every "
         "point of the limit law of the rows it reads (L_k ξ, ξ ~ N(0, I), L_k = `refFactor`), every profile n reads "
         "the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling "
@@ -1404,7 +1404,7 @@ VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS = Claim(
     statement=(
         "The pseudo-Lipschitz case of vardim_shared_innovations_as (PL gates and tests; no Borel or a.e.-continuous "
         "maps), with independent Gaussian input rows of any within-class mean and covariance, singular allowed (R2), "
-        "drawn as extra innovation columns of P72's shared-innovation construction (Prop 20). Conjunct 1 is only the scalar-average law: at every positive profile, for each "
+        "drawn as extra innovation columns of P72's shared-innovation construction (answer not in the repository). Conjunct 1 is only the scalar-average law: at every positive profile, for each "
         "class and test, the coupled class average has the law of the native class average; no joint law of "
         "histories is identified. One null set serves every class, pseudo-Lipschitz test and width profile at "
         "once (∀ᵐ before ∀ψ, with conjunct 1, excludes the per-test quantile coupling). Off that null set every test converges to "
@@ -1436,7 +1436,7 @@ VARDIM_SHARED_VS_PRODUCT = Claim(
         "The coupling decides TP1's almost-sure claim: for the two-layer ReLU program of vardim_slow_min_not_as "
         "(squared-output average, limit 1/2), TP1's product coupling slowMinProduct, whose k-th coordinate has law "
         "inputLaw (slowMinProfile k) by construction, fails almost surely along the slow schedule, while P72's "
-        "shared-innovation construction (Prop 20) has the same law at every profile and converges almost surely, "
+        "shared-innovation construction has the same law at every profile and converges almost surely, "
         "on the whole width lattice and along that schedule."
     ),
     terms=(),
@@ -1459,7 +1459,7 @@ VARDIM_SHARED_FEEDBACK_AS = Claim(
     name="vardim_shared_feedback_as",
     used_by="No rule consumes this claim",
     statement=(
-        "vardim_shared_innovations_as's coupling (P72 Prop 20) with moment feedback (extension ours): for forward "
+        "vardim_shared_innovations_as's coupling (P72; answer not in the repository) with moment feedback (extension ours): for forward "
         "programs whose inputs φ_k(μ_{<k}, row) and moment maps ψ_b(μ_{<b}, row) are jointly pseudo-Lipschitz "
         "(FeedbackPLProgram; matrix reuse allowed, constant initial vectors), (1) every positive profile's coupled "
         "history, moments computed from it, has the exact program law; (2) the class average of the class rows is "
@@ -1518,7 +1518,7 @@ VARDIM_SHARED_INNOVATIONS_RATE = Claim(
     name="vardim_shared_innovations_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "Rate form of vardim_shared_innovations_as (P72 Prop 20's coupling) for moment-free pseudo-Lipschitz "
+        "Rate form of vardim_shared_innovations_as (P72's shared-innovation coupling; answer not in the repository) for moment-free pseudo-Lipschitz "
         "programs and pseudo-Lipschitz tests only (the Borel a.e.-continuous class has no rate yet): for each test, "
         "ε and s, the outer probability (no measurability asserted) that some profile with min n ≥ N deviates by "
         "≥ ε is ≤ K N⁻ˢ; K exists, not explicit."
@@ -1717,24 +1717,30 @@ _GI = "VardimRate.gaussStepInputs"
 _GS = "VardimRate.gaussStepSpec"
 _GG = "VardimRate.gaussStepGate"
 _GT = "VardimRate.gaussStepTest"
-_GLIMIT = "(3 - Ops.normCdf (Real.sqrt 2))"
+_GLIMIT = "(2 - Ops.normCdf (Real.sqrt 2))"
 
 VARDIM_BOREL_GAUSSIAN_WITNESS = Claim(
     name="vardim_borel_gaussian_witness",
     used_by=("Non-vacuity witness for vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable; "
              "no rule consumes it"),
     statement=(
-        "Two input coordinates of two classes (class true holds coordinate 0, class false coordinate 1), mean (1, 2) "
-        "and the singular loading [[1, 1], [1, 1]], so each class reads only its own coordinate through the class "
-        "masks. One matrix maps the class-true input row through the step 1{u₀ > 1} (Borel, bounded, not "
-        "continuous) to a class-false G-var g = ξ₂/√2. The class-false average of u₀ + u₁ + 1{g > 1} (not "
-        "continuous) is within ε of E ψ(Z^false) = 0 + 2 + (1 − Φ(√2)) except with probability ≤ K (min n)⁻ˢ for "
-        "every s at every positive profile, and converges almost surely to it under every coupling of input rows "
-        "and matrix draws at widths (m + 1, (m + 1)²). The centre is evaluated from `limitRow`; the masked class-true "
-        "coordinate contributes 0, so decode and masking are live there."),
+        "Three input coordinates: class true holds coordinate 0 (mean 1, loading 1), class false holds coordinates "
+        "1 and 2 (mean 2 each) with the singular loading block [[1, 1], [1, 1]]. One matrix maps the class-true "
+        "input row through the step 1{u₀ > 1} (Borel, bounded, not continuous) to a class-false G-var g = ξ₃/√2. "
+        "On the class-false limit row u₀ = 0 (class masking) and u₁ = u₂ = 2 + ξ₁ + ξ₂ (the singular block), so "
+        "the test u₀ + 1{u₁ ≥ u₂} + 1{g > 1}, not continuous on the tie set {u₁ = u₂}, has centre "
+        "E ψ(Z^false) = 0 + 1 + (1 − Φ(√2)) = 2 − Φ(√2), evaluated from `limitRow`: the singular-block conjuncts "
+        "are what put all the limit mass on that discontinuity. The class-false average of the test is within ε "
+        "of the centre except with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges "
+        "almost surely to it under every coupling of input rows and matrix draws at widths (class false m + 1, "
+        "class true (m + 1)²). The identity "
+        "certifies the 𝒫 conjunct of vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable "
+        "(polynomially bounded gates and test, class 𝒫); it has no 𝒞 conjunct, so the controlled-class half is "
+        "not witnessed."),
     terms=(),
     lean_identity=f"""
-{_GI}.mean ≠ 0 ∧ {_GI}.loading.det = 0 ∧ {_GI}.cls 0 ≠ {_GI}.cls 1 ∧ {_GS}.Forward 1 ∧
+{_GI}.mean ≠ 0 ∧ ({_GI}.classLoading false).submatrix ![1, 2] ![1, 2] ≠ 0 ∧
+  (({_GI}.classLoading false).submatrix ![1, 2] ![1, 2]).det = 0 ∧ {_GI}.cls 0 ≠ {_GI}.cls 1 ∧ {_GS}.Forward 1 ∧
   (∀ k < 1, Measurable fun u => {_GS}.σ k * {_GG} k u) ∧
   (∀ k < 1, Programs.Measurable.PolyBounded fun u => {_GS}.σ k * {_GG} k u) ∧
   Measurable {_GT} ∧ Programs.Measurable.PolyBounded {_GT} ∧ ¬ Continuous ({_GG} 0) ∧ ¬ Continuous {_GT} ∧
@@ -1753,7 +1759,7 @@ VARDIM_SHARED_STEP_WITNESS = Claim(
     name="vardim_shared_step_witness",
     used_by="Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it",
     statement=(
-        "vardim_borel_step_witness's program under P72's shared-innovation coupling (Prop 20): the gate 1{g⁰ > 0} "
+        "vardim_borel_step_witness's program under P72's shared-innovation coupling: the gate 1{g⁰ > 0} "
         "and the test 1{g¹ > 1} are not continuous, but the reference rows read g⁰ = ξ₀ and g¹ = ξ₁/√2, so each is "
         "continuous at almost every point of its limit law. Off one null set of the shared innovations the class "
         "average of 1{g¹ > 1} converges to 1 − Φ(√2) uniformly over the whole width lattice. The identity certifies "

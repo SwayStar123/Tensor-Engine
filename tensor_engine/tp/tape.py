@@ -501,7 +501,6 @@ class _Entry:
                                 # other operand's for each input)
     closes: frozenset = frozenset()     # the refusals of the data its vjp closes over (a selection's mask)
     pure: bool = False          # vjp only pulls: no null test (`nulltest.Resolution`), no other effect
-    sums: tuple | None = None   # a sum's (fn, power, coefficient), `Tape._sizes`
 
 
 def _scale(g: Series) -> float:
@@ -549,7 +548,6 @@ class Tape:
         self.entries: list[_Entry] = []
         self.reached: dict = {}             # the running backward pass's unsettled nodes (`_propagate`'s ``touched``)
         self.recording = True
-        self.through_detach = False         # a forward-value pass: `detach` passes the cotangent on (`kappa._Line.running`)
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
         self.refusals: list[str] = []       # what the limit could not determine, once each (`Trace.refusals`)
@@ -573,7 +571,7 @@ class Tape:
         node.grad_refused |= self.refusal(message)
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True,
-               closes: frozenset = frozenset(), pure: bool = False, sums: tuple | None = None) -> Node:
+               closes: frozenset = frozenset(), pure: bool = False) -> Node:
         """Record ``out``, which reads its inputs' refusals and those raised since the last record (its op's own), and is
         refused if undetermined (`Series.undetermined`)."""
         if out.value.undetermined:
@@ -582,7 +580,7 @@ class Tape:
         out.refused = out.refused.union(self.pending, *(x.refused for x in inputs))
         self.pending.clear()
         if self.recording:
-            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes, pure, sums))
+            self.entries.append(_Entry(out, inputs, vjp, exact, reads, closes, pure))
         return out
 
     def clear(self) -> None:
@@ -590,15 +588,13 @@ class Tape:
         self.dropped = set()
         self.pending.clear()
 
-    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False,
-                 unread: frozenset = frozenset()) -> None:
+    def backward(self, seeds: list[tuple[Node, Series]], unread: frozenset = frozenset()) -> None:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
         back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
         and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.
         An undetermined cotangent (`Series.undetermined`) is pulled back as its floor: it refuses the node's own gradient,
         once whole (an unnamed node is named by its consumer), not its inputs'. Each entry is dropped once pulled (with
-        its operands' arrays); ``release``: and its output's gradient arrays (`Node.release`), so only leaves
-        (parameters, inputs) keep one. ``unread``: ids of nodes whose cotangent nothing reads; a pure entry whose inputs
+        its operands' arrays). ``unread``: ids of nodes whose cotangent nothing reads; a pure entry whose inputs
         are all among them is not pulled (its refusals still pass on; an undetermined cotangent it would pull into them
         is not refused): every null test runs as unpruned, in the same epochs."""
         self.unread = unread
@@ -606,15 +602,16 @@ class Tape:
             node.accept(Pull([(g, None)]))
         touched = {id(node): (node, node.name) for node, _ in seeds}
         try:
-            self._propagate(touched, release)
+            self._propagate(touched)
         finally:
             self.unread = frozenset()
         for node, name in touched.values():        # nodes no entry produced (leaves): their cotangents are whole now
             self._settle(node, name)
 
-    def _propagate(self, touched: dict, release: bool) -> None:
+    def _propagate(self, touched: dict, release: bool = False) -> None:
         """Pull back every entry, newest first; ``touched`` (id -> (node, name)) collects the nodes reached and keeps
-        those not yet settled (`_settle`)."""
+        those not yet settled (`_settle`); ``release`` (a checkpoint's replay): each output's gradient arrays are dropped
+        as pulled (`Node.release`)."""
         outer, self.reached = self.reached, touched
         try:
             while self.entries:
@@ -858,26 +855,17 @@ class Tape:
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
             return [g.map(lambda c: back(c)[0])]
-        return self.record(node, [x], vjp, reads=False, sums=self._sizes(fn, over) if summed else None)
-
-    def _sizes(self, fn, dims, shift=0) -> tuple:
-        """`_Entry.sums` for fn summing terms over ``dims`` among others (an op summing none is one term per output, no
-        accumulation): fn of the inputs' |coefficients| times the coefficient is the sum of its terms' sizes at that power
-        of r over the inputs' orders, fn's own coefficients nonnegative; a law of large numbers along every growing dim
-        (`Layout.sum_of`)."""
-        grown = [d for d in dims if isinstance(d, Dim) and self.layout.grows(d)]
-        return fn, shift + len(grown), math.prod(self.layout.base[d.name] / self.layout.vsize(d) for d in grown)
+        return self.record(node, [x], vjp, reads=False)
 
     def _grown(self, axes) -> Counter:
         return Counter(a.name for a in axes if isinstance(a, Dim) and self.layout.grows(a))
 
     def detach(self, x: Node, name: str = "") -> Node:
-        """The same value with no gradient flowing back through it (the executor's ``detach``); with `through_detach`,
-        the identity's."""
+        """The same value with no gradient flowing back through it (the executor's ``detach``)."""
         node = Node(x.value, x.axes, x.shape, name, x.mask)
         node.set_noise(x.noise)
         node.refused = x.refused
-        return self.record(node, [x], lambda g: [g], reads=False, pure=True) if self.through_detach else node
+        return node
 
     def _keeps_axes(self, xs, axes: tuple, name: str, summed=()) -> None:
         """Refuse an op onto ``axes`` that loses growing dims a source of an input varies along other than by ``summed``
@@ -977,15 +965,14 @@ class Tape:
                                                back[1] if squares else None, dg | do, origin)
             return out.prune()
 
-        sums = self._sizes(fn, moment, shift) if {*a.axes, *b.axes} - set(axes) else None     # else pointwise
         if weighted is None:
-            return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)], reads="others", sums=sums)
+            return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)], reads="others")
 
         def vjp(out: Node):
             g = out.cotangent()
             exact = None if out.cov is None else self._weighted(fn, out, operands, weighted, pull)
             return [exact if i == weighted and exact is not None else Pull([(pull(i, g), _scale(g))]) for i in range(2)]
-        return self.record(node, [a, b], vjp, exact=True, sums=sums)
+        return self.record(node, [a, b], vjp, exact=True)
 
     def _sliced(self, fn, a: Node, b: Node, axes: tuple):
         """`series.bilinear`'s ``sliced``: zero for the slices of an operand's init the other is zero on along their

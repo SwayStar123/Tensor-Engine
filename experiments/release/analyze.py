@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 import csv
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import cache
 import json
 import math
@@ -31,7 +31,6 @@ class ExperimentIdentity:
     experts: int
     tokens: int
     batch: int
-    role_lr: str
     engine_hold_betas: bool
     transfer_source: str
     duration_factor: float
@@ -44,7 +43,7 @@ class ExperimentIdentity:
         config = row["config"]
         required = (
             "stage", "arch", "arm", "width", "depth", "experts", "tokens",
-            "batch_seqs", "role_lr", "engine_hold_betas",
+            "batch_seqs", "engine_hold_betas",
             "transfer_source", "duration_factor", "reference",
         )
         missing = [field for field in required if field not in config]
@@ -57,7 +56,6 @@ class ExperimentIdentity:
             config["stage"], config["arch"], config["arm"], config["width"],
             config["depth"], config["experts"], config["tokens"],
             config["batch_seqs"],
-            json.dumps(config["role_lr"], sort_keys=True),
             config["engine_hold_betas"], config["transfer_source"],
             config["duration_factor"], json.dumps(config["reference"], sort_keys=True),
         )
@@ -180,20 +178,13 @@ def plot_landscapes(rows, output):
     grouped = {}
     for row in rows:
         if "val_loss" in row:
-            identity = ExperimentIdentity.from_row(row)
-            scan_role = row.get("scan_role", "")
-            role_lr = json.loads(identity.role_lr)
-            role_lr.pop(scan_role, None)
-            identity = replace(identity, role_lr=json.dumps(role_lr, sort_keys=True))
-            key = (identity, scan_role)
-            grouped.setdefault(key, []).append(row)
-    for index, ((identity, scan_role), values) in enumerate(sorted(grouped.items(), key=lambda item: repr(item[0]))):
+            grouped.setdefault(ExperimentIdentity.from_row(row), []).append(row)
+    for index, (identity, values) in enumerate(sorted(grouped.items(), key=lambda item: repr(item[0]))):
         figure = Figure()
         axis = figure.subplots()
         by_lr = {}
         for row in values:
-            coordinate = math.log2(row["role_lr"][scan_role]) if scan_role else row["log2_lr"]
-            by_lr.setdefault(coordinate, []).append(measured_loss(row))
+            by_lr.setdefault(row["log2_lr"], []).append(measured_loss(row))
         points = sorted((lr, float(np.mean(losses))) for lr, losses in by_lr.items())
         axis.plot(*zip(*points), marker="o")
         axis.set(xlabel="log2 peak learning rate", ylabel="validation loss", title=f"{identity.stage} {identity.arch} {identity.arm}")
@@ -521,8 +512,8 @@ def design_line(arch, design, variant):
 
 
 def compared_seeds(losses, seeds):
-    """``losses`` at a comparison's registered ``seeds`` (`sweep.confirmation_seeds`, `sweep.exploratory_seeds`: never
-    seed 1, which chose a grid point or an anchor, so its loss there is biased), None while one is missing."""
+    """``losses`` at a comparison's registered ``seeds`` (`sweep.confirmation_seeds`: never seed 1, which chose a grid
+    point or an anchor, so its loss there is biased), None while one is missing."""
     return {seed: losses[seed] for seed in seeds} if all(seed in losses for seed in seeds) else None
 
 
@@ -619,48 +610,6 @@ def main(argv=None):
         f"- {arch} {arm}: {hours:.6g}" for (arch, arm), hours in sorted(tuning_gpu_hours(evidence).items())
     ]
     (out / "gates.md").write_text("\n".join(target_lines) + "\n")
-    exploratory = [row for row in evidence if row["stage"] in ("X", "XT")]
-    lines = ["# Exploratory cross-architecture constants", ""]
-    if not exploratory:
-        lines.append("No exploratory results are available.")
-    else:
-        vectors = {}
-        for arch in ("llama", "deepseek"):
-            try:
-                vectors[arch] = sweep.fitted_role_lrs(rows, arch)    # from the registered role scans
-            except ValueError:    # P's lr not known yet
-                pass
-        shifts = {role: math.log2(vectors["deepseek"][role] / vectors["llama"][role]) for role in vectors.get("llama", {}) if role in vectors.get("deepseek", {})}
-        if shifts:
-            lines.append("- role shifts (octaves): " + ", ".join(f"{role}={value:.6g}" for role, value in sorted(shifts.items())))
-        try:
-            design = arch_design(rows, "deepseek")
-            delta, count = design["delta"], design["seeds"]
-        except Pending as error:
-            lines.append(f"- transfer gaps pending: {error}.")
-        except ValueError as error:
-            lines.append(f"- transfer gaps undetermined: {error}.")
-        else:
-            points = sweep.exploratory_points(rows)
-            seeds = sweep.exploratory_seeds(count)
-            try:
-                own = compared_seeds(seed_losses(points["own"] or []), seeds)
-            except ValueError as error:
-                lines.append(f"- own: {error}.")
-            else:
-                for source in ("llama-zero", "llama-retuned"):
-                    point = points[source]
-                    try:
-                        transferred = compared_seeds(seed_losses([r for r in point or [] if r["seed"] != 1]), seeds)
-                    except ValueError as error:
-                        lines.append(f"- {source}: {error}.")
-                        continue
-                    report = paired_report(transferred, own, delta) if own and transferred else (
-                        "every seed-1 run diverged" if point == [] else "missing"
-                    )
-                    lines.append(f"- {source} vs own, seeds 2..{count + 1}: {report}.")
-        lines.append(f"- Exploratory GPU-hours: {sum(float(r['gpu_seconds']) for r in exploratory) / 3600:.6g}.")
-    (out / "exploratory.md").write_text("\n".join(lines) + "\n")
     if a.bench:
         with (out / "bench.csv").open("w", newline="") as f:
             csv.writer(f).writerow(

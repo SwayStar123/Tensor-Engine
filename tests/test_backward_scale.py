@@ -265,3 +265,52 @@ def test_certified_trained_gradients_conform_on_graphmodel():
     assert PRODUCT_SCALE_COEFFICIENT in stated
     assert not stated & {TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE}
     assert off(checks, 0.15) == []
+
+
+def test_a_nested_pretraining_solve_reads_its_backward_regimes_under_its_own_zero_set():
+    """A tall Gaussian W after a trainable V on one branch, a pretrained head on the other, W zero-init outside: the
+    head's pretraining solve draws W at random, so V's record there rests on W's product scale coefficient, as the same
+    graph derived on its own (init-scale gradients) does."""
+    from unittest import mock
+
+    from tensor_engine import solve
+    from tensor_engine.assumptions import GradientScale
+
+    def graph(pretrained):
+        g = Graph()
+        d_in, n, o = g.dim("in", base_size=8), g.dim("hidden", width=1, base_size=256), g.dim("out", base_size=16)
+        a = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "V", base_uses=USES), "tanh", "a")
+        g.loss(g.add(g.linear(a, o, "W", base_uses=USES), g.linear(a, o, "head", base_uses=USES), "y"))
+        if pretrained:
+            g.freeze("head", pretrained=True)
+        return g
+    assumptions = Assumptions(gradient_scale=GradientScale.INIT)
+    exported = []
+    export = solve._export_premises
+
+    def recorded(d, sized):
+        exported.append(d)
+        return export(d, sized)
+    with mock.patch.object(solve, "_export_premises", recorded):
+        derive(graph(True), assumptions, init={"W": "zero"})
+    nested = [d for d in exported if d.graph.params["head"].trainable]
+    alone = derive(graph(False), assumptions)
+    assert len(nested) == 1 and PRODUCT_SCALE_COEFFICIENT.name in regimes(alone)["V"]
+    assert regimes(nested[0])["V"] == regimes(alone)["V"]
+
+
+def test_eps_sizing_reads_its_own_zero_set_inside_another_scope():
+    """`parameterize` sizing a training-scale derivation's eps inside a scope zeroing W: the init-scale pass still draws
+    W at random, so V's regimes are those sized outside any scope."""
+    from tensor_engine import provenance, solve
+
+    g = Graph()
+    d_in, n, o = g.dim("in", base_size=8), g.dim("hidden", width=1, base_size=256), g.dim("out", base_size=16)
+    a = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "V", base_uses=USES), "tanh", "a")
+    g.loss(g.add(g.linear(a, o, "W", base_uses=USES), g.linear(a, o, "head", base_uses=USES), "y"))
+    d = derive(g, Assumptions())
+    alone = solve.eps_sized_for(d, ADAM)
+    with provenance.memoized({"W": "zero"}):
+        inside = solve.eps_sized_for(d, ADAM)
+    assert RANDOM_BACKWARD_INDEPENDENCE.name not in regimes(alone)["V"]
+    assert regimes(inside)["V"] == regimes(alone)["V"]
