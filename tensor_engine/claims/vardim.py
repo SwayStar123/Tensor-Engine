@@ -22,7 +22,7 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimEpsFree.NormWitness",
     "TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative",
     "TensorEngine.Proofs.Programs.BPLikePlus.VarDimFeedbackWitness",
-    "TensorEngine.Proofs.VardimRate.BorelWitness",
+    "TensorEngine.Proofs.VardimRate.GaussianStepWitness",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
