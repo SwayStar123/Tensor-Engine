@@ -62,6 +62,7 @@ from packaging.requirements import Requirement
 from tests import cached, disk_cache, prebuild
 from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
+from tensor_engine import core
 from tools import dep_map, test_select
 
 ROOT = Path(__file__).parent.parent
@@ -268,8 +269,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_hf_transfer.py::test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm",
     "test_hf_transfer.py::test_toy_sweeps_run_resume_analyze_and_plot",
     "test_imposed_scale.py::test_imposed_scale_derives_balanced_sum_of_64_writers",
-    "test_kappa_radial.py::test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp",
-    "test_kappa_radial.py::test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b",
     "test_lineage.py::test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects",
     "test_lipschitz.py::test_every_variant_with_a_finite_rule_is_checked",
     "test_lipschitz.py::test_joint_ray_last_slopes_are_nearest_the_derived_exponents[branch_scale1-ray1-ratios1--3]",
@@ -453,12 +452,6 @@ def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the
 def replica_conformance():  # test-select: tests.coverage_replica (the builder it declares)
     """Requested by the replica coverage tests that read their width conformance, measured once per machine under a
     pinned numerical configuration (`tests.coverage_replica.NUMERICS`; `tools/replica_digests.py` checks the copies)."""
-
-
-@shared_build("tests.cross_arch_gpt:build_gpt_setup", ("cross-arch-gpt",), on_demand=True)
-def cross_arch_gpt_setup():
-    from tests.cross_arch_gpt import gpt_setup
-    return gpt_setup
 
 
 @shared_build("tests.primcheck_replay:build_replays", ("primcheck-replays",), on_demand=True)
@@ -717,7 +710,15 @@ def merged_shards(times, peaks, shards):
             {file: peaks[file] for file in sorted(peaks) if file in suite})
 
 
+def check_core_built() -> None:
+    """The suite needs the verified core: without it every position read is TOP and derived exponents differ from
+    execution. Tests of the conservative path switch the core off in-process."""
+    if not core.available():
+        raise pytest.UsageError(f"the verified core is not built ({core.LIBRARY}): run python tools/build_core.py")
+
+
 def pytest_configure(config):
+    check_core_built()
     budget = config.getoption("memory_budget")
     if budget is not None and (not math.isfinite(budget) or budget <= 0):
         raise pytest.UsageError("--memory-budget needs a positive, finite number of GiB")
