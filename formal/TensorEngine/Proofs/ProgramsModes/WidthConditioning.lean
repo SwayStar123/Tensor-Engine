@@ -103,7 +103,8 @@ theorem summable_tail_integrals (hX : ∀ n, Measurable (X n)) (h₄ : MeanPower
         show ((2 : ℕ) : ℝ) * (3 / 4) = 3 / 2 by norm_num,
         Real.rpow_neg (Nat.cast_nonneg n) (3 / 2), div_eq_mul_inv]
 
-private lemma condMean_deviation_mul_le_tail {m : MeasurableSpace Ω} (hm : m ≤ mΩ)
+/-- Conditional Markov: a deviation of the conditional mean costs a tail integral of the observable. -/
+theorem condMean_deviation_mul_le_tail {m : MeasurableSpace Ω} (hm : m ≤ mΩ)
     {f : Ω → ℝ} (hfm : Measurable[mΩ] f) (hf : Integrable f P) (c : ℝ) {ε : ℝ} (hε : 0 < ε) :
     P.real {ω | ε ≤ |condExp m P f ω - c|} * (ε / 2) ≤
       ∫ ω in {ω | ε / 2 ≤ |f ω - c|}, |f ω - c| ∂P := by
@@ -198,5 +199,24 @@ theorem conditional_modes_of_invSq [∀ n, IsProbabilityMeasure (μ n)]
     ProgramsAS.ae_tendsto_of_summable (μ := fun _ : ℕ => P)
       (X := fun n => condExp (B n) P (X n ∘ W n)) hs P (fun _ => id) (fun _ => measurable_id)
       (fun _ => Measure.map_id)⟩
+
+/-- Hölder on each bad event: summable square roots of the tails and an eventually bounded second mean make the
+    first absolute errors on the tails summable. -/
+theorem summable_tail_integrals_of_sqrt [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, Measurable (X n))
+    (h₂ : MeanPower μ X c 2)
+    (hsum : ∀ δ > 0, Summable (fun n => ((μ n).real {a | δ ≤ |X n a - c|}) ^ (1 / 2 : ℝ))) {δ : ℝ} (hδ : 0 < δ) :
+    Summable (fun n => ∫ a in {a | δ ≤ |X n a - c|}, |X n a - c| ∂μ n) := by
+  sorry
+
+/-- Summable square roots of the tails give a.s. convergence of varying conditional means under any coupling. -/
+theorem conditional_as_of_sqrt_tails [∀ n, IsProbabilityMeasure (μ n)] (hX : ∀ n, Measurable (X n))
+    (h₁ : MeanPower μ X c 1) (h₂ : MeanPower μ X c 2)
+    (hsum : ∀ δ > 0, Summable (fun n => ((μ n).real {a | δ ≤ |X n a - c|}) ^ (1 / 2 : ℝ)))
+    (hW : ∀ n, MeasurePreserving (W n) P (μ n)) (hB : ∀ n, B n ≤ mΩ) :
+    ∀ᵐ ω ∂P, Tendsto (fun n => condExp (B n) P (X n ∘ W n) ω) atTop (𝓝 c) := by
+  sorry
+
+#print axioms summable_tail_integrals_of_sqrt
+#print axioms conditional_as_of_sqrt_tails
 
 end TensorEngine.ProgramsModes

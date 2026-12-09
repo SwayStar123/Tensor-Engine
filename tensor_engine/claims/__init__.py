@@ -74,6 +74,7 @@ from . import programs_as
 from . import bplike_plus
 from . import programs_measurable
 from . import programs_modes
+from . import vardim_modes
 from . import universality
 from . import adam_net, transformer_adam
 from . import depth_ray
@@ -239,6 +240,10 @@ from .tp_cor import *  # noqa: F401,F403
 from .tp4b_dich import *  # noqa: F401,F403
 from .vardim_zdot import (CLASS_ZDOT_IDENTIFICATION as CLASS_ZDOT_IDENTIFICATION,
                           LOCAL_FEEDBACK_ZDOT_IDENTIFICATION as LOCAL_FEEDBACK_ZDOT_IDENTIFICATION)
+from .vardim_modes import (EVERY_COUPLING_EQUIVALENCE as EVERY_COUPLING_EQUIVALENCE,
+                           VARDIM_BOX_MODES as VARDIM_BOX_MODES, VARDIM_RATIO_MODES as VARDIM_RATIO_MODES,
+                           VARDIM_RATIO_MODES_AS as VARDIM_RATIO_MODES_AS,
+                           VARDIM_SHARED_ADVERSARIAL_FIELDS as VARDIM_SHARED_ADVERSARIAL_FIELDS)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -259,7 +264,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
-                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot)}
+                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
+                             vardim_modes)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
