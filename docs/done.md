@@ -2409,6 +2409,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **O6 b4 ported (#292, 2026-12-08).** `delta_rule_contraction` exact; its premise `erasure within its contraction`
   is derived (`Decided`) only for a unit-L2 key and no write strength, else stated. `residual_depth_bound` two-sided;
   the depth Stateds (`depth-tied blocks` included) link it or `residual_forward`.
+  `REPRESENTATIVE_SELECTION` (concat's slices of g included) / `REPEATED_SELECTION` (not for a dims-keeping slice).
+  `concat_forward` is k-ary; `step_first_order_gain` is exact for G = 0.
 - **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
   per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
   (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum

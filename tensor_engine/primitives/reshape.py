@@ -809,17 +809,18 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
 
 
 def repeats_entries(op) -> bool:
-    """Whether a selection may take an input entry twice: a position table repeating one, or of mixed signs (which may
-    coincide; the extent is not read), or no recorded index map (a range, an integer, a mask, an unbind take each entry
-    once)."""
+    """Whether a selection may take an input entry twice: yes for a position table repeating one or of mixed signs
+    (which may coincide; the extent is not read), and for a slice changing its dims with no recorded map (e.g. a fold of
+    positions into features: how they fold is not read); no for a range, an integer, a mask, an unbind or a slice
+    keeping its input's dims (the identity)."""
     attrs = op.attrs
     if not attrs.get("slice"):
         return False
     if "position_index" not in attrs:
-        return not {"select", "physical_index"} & set(attrs)
+        return not ({"select", "physical_index"} & set(attrs) or op.output.dims == op.inputs[0].dims)
     index = attrs["position_index"]
     index = index[1] if isinstance(index, tuple) else index
-    if isinstance(index, (Integral, slice)):
+    if index is None or isinstance(index, (Integral, slice)):
         return False
     table = np.asarray(index)
     return table.dtype != bool and (len(np.unique(table)) < table.size or bool((table < 0).any() and (table >= 0).any()))

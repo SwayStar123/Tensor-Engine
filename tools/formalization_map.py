@@ -682,6 +682,10 @@ ASSUMPTION_DISPOSITIONS = {
                                    "(P135) and measured local exponents drift (findings 2026-11-19)"),
     "at least one full step": "conditional modelling assumption — the schedule reads B <= D at every size it is applied at (the training scale holds size ratios only), the range where the executed ceil(D/B) is within [D/B, 2D/B]",
     "independent per-sample noise": "conditional modelling assumption — per-sample gradient noise is independent, mean zero and of bounded variance; correlated samples (repeated data, shared augmentation) break the 1/B variance",
+    "sign arguments nonzero": ("conditional modelling assumption — a constant fraction of a sign step's argument "
+                               "entries is nonzero at every step (claims.SIGN_STEP reads +-1 entries)"),
+    "typical masked counts": ("conditional modelling assumption — a window's or block mask's counts are read at a "
+                              "typical query and key, which a constant fraction attains"),
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
                                        "swept optimum by itself; the transfer theorem (pro answer p23, Theorem 7) is "
