@@ -1717,7 +1717,7 @@ _GI = "VardimRate.gaussStepInputs"
 _GS = "VardimRate.gaussStepSpec"
 _GG = "VardimRate.gaussStepGate"
 _GT = "VardimRate.gaussStepTest"
-_GLIMIT = "(5 - Ops.normCdf (Real.sqrt 2))"
+_GLIMIT = "(2 - Ops.normCdf (Real.sqrt 2))"
 
 VARDIM_BOREL_GAUSSIAN_WITNESS = Claim(
     name="vardim_borel_gaussian_witness",
@@ -1725,13 +1725,15 @@ VARDIM_BOREL_GAUSSIAN_WITNESS = Claim(
              "no rule consumes it."),
     statement=(
         "Three input coordinates: class true holds coordinate 0 (mean 1, loading 1), class false holds coordinates "
-        "1 and 2 (mean 2 each) with the singular loading block [[1, 1], [1, 1]], so u₁ = u₂ = 2 + ξ₁ + ξ₂ "
-        "(variance 2, perfectly correlated). One matrix maps the class-true input row through the step "
-        "1{u₀ > 1} (Borel, bounded, not continuous) to a class-false G-var g = ξ₃/√2. The class-false average of "
-        "u₁ + u₂ + 1{g > 1} (not continuous) is within ε of E ψ(Z^false) = 2 + 2 + (1 − Φ(√2)) = 5 − Φ(√2) except "
-        "with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges almost surely to it "
-        "under every coupling of input rows and matrix draws at widths (class false m + 1, class true (m + 1)²). "
-        "The centre is evaluated from `limitRow`; both off-diagonal loading entries enter it. The identity "
+        "1 and 2 (mean 2 each) with the singular loading block [[1, 1], [1, 1]]. One matrix maps the class-true "
+        "input row through the step 1{u₀ > 1} (Borel, bounded, not continuous) to a class-false G-var g = ξ₃/√2. "
+        "On the class-false limit row u₀ = 0 (class masking) and u₁ = u₂ = 2 + ξ₁ + ξ₂ (the singular block), so "
+        "the test u₀ + 1{u₁ ≥ u₂} + 1{g > 1}, not continuous on the tie set {u₁ = u₂}, has centre "
+        "E ψ(Z^false) = 0 + 1 + (1 − Φ(√2)) = 2 − Φ(√2), evaluated from `limitRow`: the singular-block conjuncts "
+        "are what put all the limit mass on that discontinuity. The class-false average of the test is within ε "
+        "of the centre except with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges "
+        "almost surely to it under every coupling of input rows and matrix draws at widths (class false m + 1, "
+        "class true (m + 1)²). The identity "
         "certifies the 𝒫 conjunct of vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable "
         "(polynomially bounded gates and test, class 𝒫); it has no 𝒞 conjunct, so the controlled-class half is "
         "not witnessed."),
