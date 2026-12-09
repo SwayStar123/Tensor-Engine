@@ -5,7 +5,7 @@ import pytest
 from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import canonical_graph, node_block, stack_stream, stream_inputs, stream_positions
-from tensor_engine.exponents import mono_min
+from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.parts import below_maximum, sliced, slices_of
 from tensor_engine.validate import _ModuleRecorder
 from tests.cached import cache
@@ -114,6 +114,24 @@ def test_a_depthwise_conv1d_on_transposed_tokens_is_the_unfolded_convolution():
         return next((name.replace(k, v) for k, v in names.items() if name.endswith(k)), name)
 
     assert rendered(mamba(conv="conv1d"), rename) == rendered(mamba())
+
+
+def test_a_crop_to_a_literal_stop_of_a_covering_convolution_keeps_a_position():
+    """The conv1d form's ``[..., :SEQ]`` is F.pad by (0, SEQ - extent): the literal slice it keeps (the stop's extent
+    terms cancel), at least one position where the convolution's padding covers its window, none certified otherwise."""
+    from tensor_engine import Graph
+    from tensor_engine.counts import positive_count_scale
+    from tensor_engine.frontend import padded_extent
+    g = Graph()
+    length = g.dim("length", base_size=6, seq=1)
+    covering, short = ("conv", length, 4, 1, 3, 1), ("conv", length, 4, 1, 1, 1)
+    crop = padded_extent(covering, 0, ("add", 6, ("mul", covering, -1)))
+    assert crop == ("slice", covering, 0, 6, None)
+    assert padded_extent(covering, 0, ("add", 6, ("mul", short, -1)))[0] == "add"
+    assert positive_count_scale(g, crop) == (ONE,)
+    assert positive_count_scale(g, covering) is not None
+    assert positive_count_scale(g, short) is None
+    assert positive_count_scale(g, ("slice", covering, 0, 0, None)) is None
 
 
 def test_neox_interleaved_fused_qkv_is_the_blocked_one_and_its_slices_cover_its_rows():

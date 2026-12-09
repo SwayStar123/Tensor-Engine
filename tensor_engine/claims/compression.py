@@ -26,8 +26,9 @@ functions of their primitive modules), except the hidden diagonal's, which are a
 `Ops.linear`."""
 from __future__ import annotations
 
+from ..assumptions import SPREAD_POOLING_DERIVATIVE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import COMMON_PART, VALUE_CHANGE_READING
+from .positivity import COMMON_PART, VALUE_CHANGE_READING, several
 
 AREA = "Compression"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -341,9 +342,32 @@ CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOIS
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------
 
 _TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
-_SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
-           "concentrated on their mean (stated in SPREAD_POOLING / SPREAD_ATTENTION_BEYOND_SAMPLE), smaller for a sharp "
-           "softmax")
+_SPREAD = ("read with spread weights (each ~ 1/size), attained under SPREAD_ATTENTION_BEYOND_SAMPLE, but trained "
+           "attention need not stay spread (findings 2026-11-10, P49: it concentrates after three updates)")
+# the pooling weights' derivative (logits' and bias gradients, weights' change): two-sided under its stated spread
+READINGS = {('pool', direction, 'block_softmax_derivative', 0, role): SPREAD_POOLING_DERIVATIVE
+            for direction, role in (('backward', 'in1: g+x0'), ('param_activation', 'x0'), *(
+                ('delta', role) for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')))}
+
+
+def _several_slots(op, init) -> bool:
+    """More than one live slot at an output the loss reads (one slot's J is 0): several per block
+    (`positivity.several`), or overlap (every output but the first adds the previous block's slots) over output
+    positions growing on their axes, the loss certainly reading one past the first (`index_maps.reads`). A cotangent
+    zero by structure the index maps do not see (a read output multiplied by a zero-valued tensor) is not detected: the
+    premise stays charged (over-inclusive)."""
+    from ..counts import absolute, position_counts     # counts -> lipschitz -> claims
+    from ..index_maps import reads
+    if several(op.attrs["block"]):
+        return True
+    count = absolute(position_counts(init.graph)[op.output.name]) if op.attrs["overlap"] else None
+    powers = () if count is None or count.source is not None else count.scale.powers
+    read = reads(init.graph)[0][op.output] if powers else None
+    return (bool(powers) and all(power > 0 for _, power in powers)
+            and (read.must is None or any(p != 0 for p in read.must)))
+
+
+STRUCTURAL = {key: {"several slots": _several_slots} for key in READINGS}
 _ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
 _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
                 "weights, larger for a sharp pooling")
@@ -355,13 +379,7 @@ ATTAINS_ENTRIES = {
         'upper_only: the common part rests on value_independence beta (an assumption)',
     ('pool', 'forward', 'convex_mean_plus_noise', 1, 'x0'): 'lower: convex_mean_plus_noise',   # sum w^2 >= 1/n
     ('pool', 'backward', 'block_softmax_weights', 0, 'in0: g'): 'lower: block_softmax_weights',
-    ('pool', 'backward', 'block_softmax_derivative', 0, 'in1: g+x0'): "upper_only: the logits' gradient " + _SPREAD,
-    ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'):
-        "upper_only: the bias gradient is the logits' " + _SPREAD,
-    # the weights' change through the softmax derivative (a factor of the change terms), and the weights themselves
-    **{('pool', 'delta', 'block_softmax_derivative', 0, role):
-       "upper_only: the weights' change through the softmax derivative, " + _SPREAD
-       for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')},
+    **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in READINGS.items()},
     ('pool', 'delta', 'block_softmax_weights', 0, 'dx0+gain'): 'lower: block_softmax_weights',
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):

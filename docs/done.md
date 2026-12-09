@@ -2315,6 +2315,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `SDE_STEPS`; `param_groups` takes a run's steps as a (base, this build) pair; the execution dump's frozen rules get
   their optimizer's contract (#500); the formalization map disposes of #501's three Stateds; slow tests left behind by
   one PR against another assert the combined truths.
+- **MoE routers' gradients attained under their stated spread (2026-12-02).** The block softmax's derivative (feature_softmax,
+  pool) was upper_only though each op states spread weights, so since #484 every MoE router linted a conflict. Its rows
+  are now conditional on that premise, stated per weight (each in [a/n, b/n]; a logit RMS rate is not enough) with
+  the derivative's noncancellation a separate premise, withheld over one member or live slot. Premises go to the
+  rules reading their rows (`rests_on`, over-inclusive: O32); `test_damped`'s W_z check passes. Now two-sided, the
+  joint router's sharp-base change along the width is a listed miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).
+- **Read analysis in the verified core (2026-12-06).** `index_maps`' per-op transfer, join, seeds, count arithmetic
+  and the floor-1 / eventual combination run in executable Lean (`Core/Reads.lean`), with soundness against a model of
+  each index relation (`Proofs/Core/Reads*.lean`); the Python twin is deleted, the graph walk, extents and floors stay.
+  The proofs found Python soundness bugs, fixed in the core: a slice from k left a listed `may` unshifted, blocks
+  merged on equal certainty across two differing dims, a concat index past an exact out-of-class part was misplaced.
+  Side by side on 218 corpus models and the release models: 0 mismatches. Without the core every read is `TOP`.
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).
