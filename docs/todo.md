@@ -30,10 +30,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   DeepSeek-V4.1 and K3. → `research/derivation_certificates.md` (lead 6fba4e30)
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
-  - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
-    or in a backward pass is open maths; both orientations together may follow from Fang–Su–Wang–Wang
-    (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
-    instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
+  - G10: the W_q vector rate on Setup 2.6.4 for every program (tp4b 9a#31). Proved on paper, refereed
+    (`research/g10_nongaussian_vector_rate.md`; no FSWW). Lean (branch `cl-g10-nonstaged`, uncompiled):
+    `OuterNG/General/` proves the general headline and witness from three `sorry`s, `theorem_T_cond` (needs
+    Malliavin/Meyer, AGS 8.3.1, Talagrand/Latała), `theorem_T` (measurable selection + gluing) and `lemma_red`
+    (Part I §2). The claim stays on `Nexort.Staged` until they close.
   - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
   - G5b (TP3 modes): P70's corrected parameter-controlled ⁺ theorem (18) is a sketch, not in Lean.
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
