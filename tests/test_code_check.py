@@ -2,14 +2,17 @@
 merge base, and every rule on planted sources: a violation it must flag and a near miss it must not."""
 from __future__ import annotations
 
+import json
+import os
 import re
 import subprocess
+import sys
 import textwrap
 from collections import Counter
 
 import pytest
 
-from tools import code_check
+from tools import code_check, pytest_reads
 from tools.code_check_allow import BENIGN, DEFECTS
 
 ALLOWLIST = "tools/code_check_allow.py"
@@ -968,6 +971,80 @@ def test_a_collection_that_reports_nothing_is_an_error(tmp_path, monkeypatch):
     monkeypatch.setattr(code_check.sys, "executable", "false")
     with pytest.raises(RuntimeError, match="pytest's collection wrote no reads"):
         code_check.pytest_reads(tmp_path, {"tests/test_a.py"})
+
+
+# a session collecting a case's tests in this child, then what it and a collection of the files alone read
+_BOTH = """
+import json, sys
+from pathlib import Path
+import pytest
+from tools import code_check, pytest_reads
+root, paths, extra = Path(sys.argv[1]), json.loads(sys.argv[2]), json.loads(sys.argv[3])
+pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", f"--rootdir={root}", *extra, "tests"],
+            plugins=[pytest_reads.SESSION])
+covered = sorted(p for p in paths if pytest_reads.SESSION.covers(root, root / p))
+print(json.dumps({"covered": covered, "session": pytest_reads.SESSION.read(root, set(covered)),
+                  "alone": code_check.collected(root, set(covered))}))
+"""
+
+
+def both_reads(root, paths: set[str], extra: tuple[str, ...] = ()) -> dict:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")} | {"PYTHONPATH": str(code_check.ROOT)}
+    run = subprocess.run([sys.executable, "-c", _BOTH, str(root), json.dumps(sorted(paths)), json.dumps(extra)],
+                         cwd=root, env=env, capture_output=True, text=True, check=True)
+    return json.loads(run.stdout.splitlines()[-1])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("files", [files for files, _ in RESOLUTION_CASES.values()], ids=RESOLUTION_CASES)
+def test_a_session_reads_each_case_as_a_collection_of_its_files_alone(tmp_path, files):
+    """`pytest_reads.SESSION` over a session that collected a resolution case reads what the subprocess path does."""
+    files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
+             "tests/__init__.py": "", **files}
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    paths = {p for p in files if p.startswith("tests/") and p.endswith(".py")}
+    found = both_reads(tmp_path, paths)
+    assert found["covered"] == sorted(paths), "the session did not collect the case"
+    assert found["session"] == found["alone"]
+
+
+@pytest.mark.parametrize("deselect", [("-k", "no_such_test"), ("-m", "no_such_mark"),
+                                      ("--deselect", "tests/test_a.py::test_x")], ids=["-k", "-m", "--deselect"])
+def test_a_session_that_deselects_the_items_still_reads_them(tmp_path, deselect):
+    """Deselection runs after the session's items are taken: the reads are a collection's of the files alone."""
+    files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tests/__init__.py": "",
+             "tests/fx.py": FX, "tests/test_a.py": "from tests.fx import lean\n" + a_test("lean")}
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    found = both_reads(tmp_path, {"tests/test_a.py"}, deselect)
+    assert found["covered"] == ["tests/test_a.py"]
+    assert found["session"] == found["alone"] and found["alone"]["requests"], found
+
+
+def test_a_module_the_session_failed_to_collect_is_not_covered(tmp_path):
+    """A module whose collection failed is read by the subprocess path (which raises), never from the session."""
+    files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tests/__init__.py": "",
+             "tests/fx.py": FX, "tests/test_a.py": "from missing.mod import lean\n" + a_test("lean")}
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    assert both_reads(tmp_path, {"tests/test_a.py", "tests/fx.py"})["covered"] == ["tests/fx.py"]
+
+
+# repository files with imported fixtures' requests (F811 findings), read both ways where this session collected them
+SAMPLES = ("tests/test_code_check.py", "tests/test_bound_types.py", "tests/test_lean_differential_route.py")
+
+
+def test_this_session_reads_its_files_as_a_collection_of_them_alone():
+    """In the running session, `pytest_reads` from its own items equals a collection of the same files alone."""
+    session = pytest_reads.SESSION
+    covered = {p for p in SAMPLES if session.covers(code_check.ROOT, code_check.ROOT / p)}
+    assert "tests/test_code_check.py" in covered, "the running session is not read"
+    alone = code_check.collected(code_check.ROOT, covered)
+    assert json.loads(json.dumps(session.read(code_check.ROOT, covered))) == alone
 
 
 def test_every_rule_has_a_rationale_and_a_planted_case():
