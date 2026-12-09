@@ -53,7 +53,7 @@ SCORE_GRADIENT_ROWS = (("attend", "backward", "attend_backward_probs", 0, "in0: 
                        ("contract", "backward", "contract_backward_keys", 0, "in0: factor+g+x1"),
                        ("contract", "backward", "contract_backward_queries", 0, "in1: factor+g+x0"))
 BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")      # a bias's own update term: conditional (a sum's tie)
-TANH_CHANGE = ("act", "delta", "act_lipschitz", 0, "tanh: dx0")     # tanh's change: its Lipschitz bound, upper_only
+SILU_CHANGE = ("act", "delta", "act_lipschitz", 0, "silu: dx0")     # silu's change: its Lipschitz bound, upper_only
 
 
 def _exempt(monkeypatch, *keys):
@@ -125,8 +125,8 @@ def _listed(d, name: str) -> tuple[set[str], set[str]]:
 # the stream it reads, whose writes' sum witnesses no lower bound (`solve._accumulation_checked`), likewise
 LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "unembed"},
                                   {"k_norm", "ln_attn", "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores"}, None),
-             "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split", "tanh(W_a)",
-                                "tanh(W_in)", "tanh(split)"}, {"mid.down"}, {"split (read by tanh(split))"})}
+             "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split"},
+                               {"mid.down", "tanh(W_a)", "tanh(split)"}, {"split (read by tanh(split))"})}
 # the members whose uncancelled change is a stream's start change beside its summed writes (the readout stack's stream
 # has one write)
 BESIDE = {"deep_transformer": {"ln_attn", "ln_f", "ln_mlp"}, "readout_stack": set()}
@@ -659,27 +659,29 @@ def test_reads_are_found_from_the_rules_not_from_names():
 def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch):
     """A relu MLP's hidden scales are a gauge (homogeneous); after a tanh the pre-activation's scale is pinned to Theta(1):
     no pivot, every objective determined. Without the desideratum the LP cannot see the nonlinearity and the gauge is
-    there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays; W_in's is
-    pinned through its bias's attained own update (`BIAS_UPDATE`), and stays a gauge with that row read upper_only."""
+    there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays. After a silu
+    (its change only its Lipschitz bound) W_in's is pinned through its bias's attained own update (`BIAS_UPDATE`), and
+    stays a gauge with that row read upper_only; after a tanh its attained change (claims.ACT_SATURATING_CHANGE) pins
+    it without that row."""
     relu = derive_for(mlp(act="relu", biases=False), ADAM).uniqueness().solves[0]
     tanh = derive_for(mlp(act="tanh", biases=False), ADAM).uniqueness().solves[0]
     assert len(relu.pivots) == 2 and tanh.pivots == [] and len(tanh.determined) == len(tanh.lp.order)
     assert len(derive_for(mlp(act="tanh", biases=False), ADAM, OFF).uniqueness().solves[0].pivots) == 2
 
-    def biased_pivots():
-        return {pivot.owner for pivot in derive_for(mlp(act="tanh"), ADAM).uniqueness().solves[0].pivots}
-    assert biased_pivots() == {"W_h1"}
+    def biased_pivots(act):
+        return {pivot.owner for pivot in derive_for(mlp(act=act), ADAM).uniqueness().solves[0].pivots}
+    assert biased_pivots("silu") == biased_pivots("tanh") == {"W_h1"}
     monkeypatch.setitem(positivity.ATTAINS, BIAS_UPDATE, "upper_only: read unattained")
-    assert biased_pivots() == {"W_in", "W_h1"}
+    assert biased_pivots("silu") == {"W_in", "W_h1"} and biased_pivots("tanh") == {"W_h1"}
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     """The audit distinguishes reads whose every trained-scale bound vanishes from reads that vanish only at init (the
-    attained Theta(1) update makes them nondegenerate). W_h1's input tanh(h0) vanishes at init and its Theta(1) change
-    is only tanh's Lipschitz bound (`TANH_CHANGE`): W_h1's attained change, its update on that vanishing init, stays
+    attained Theta(1) update makes them nondegenerate). W_h1's input silu(h0) vanishes at init and its Theta(1) change
+    is only silu's Lipschitz bound (`SILU_CHANGE`): W_h1's attained change, its update on that vanishing init, stays
     below Theta(1), so its read is unknown and fails the desideratum at its attained scale; with that row exempted it
     is nondegenerate."""
-    g = mlp(depth=2, biases=False, act="tanh")
+    g = mlp(depth=2, biases=False, act="silu")
     small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
              for name, p in g.params.items()}
     d = evaluate(g, small)
@@ -698,7 +700,7 @@ def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     assert d.delta["W_h1"] == Mono() and not Mono().le(d.attained_delta["W_h1"])
     assert d.unmet() == {"nondegenerate": {read: mono_max([d.forward["W_h1"], d.attained_delta["W_h1"]])}}
     assert derive_for(g, ADAM).degenerate() == {}
-    _exempt(monkeypatch, TANH_CHANGE)
+    _exempt(monkeypatch, SILU_CHANGE)
     d, regimes = audit()
     assert regimes == {("h0", "W_in"): None, ("h1", "W_h1"): None}
     assert d.unmet() == {}
