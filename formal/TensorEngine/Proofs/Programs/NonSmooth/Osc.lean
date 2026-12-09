@@ -23,7 +23,8 @@ variable {r : ℕ} {g : (Fin r → ℝ) → ℝ} {C : ℝ} {p : ℕ}
 private def supBall (g : (Fin r → ℝ) → ℝ) (x : Fin r → ℝ) (ρ : ℝ) : ℝ :=
   sSup (g '' Metric.ball x ρ)
 
-private lemma nonneg_of_polyBdd (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) : 0 ≤ C := by
+/-- A polynomial bound's constant is nonnegative. -/
+lemma nonneg_of_polyBdd (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) : 0 ≤ C := by
   have h0 := hg 0
   simp only [norm_zero, add_zero, one_pow, mul_one] at h0
   exact (abs_nonneg (g 0)).trans h0
@@ -88,45 +89,16 @@ private lemma isOpen_supBall_gt (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) (t
 
 private lemma measurable_supBall (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) :
     Measurable fun z : (Fin r → ℝ) × ℝ => supBall g z.1 z.2 := by
-  refine measurable_of_Iic fun t => ?_
-  have hgt : MeasurableSet {z : (Fin r → ℝ) × ℝ | t < supBall g z.1 z.2} := by
-    have hU : MeasurableSet {z : (Fin r → ℝ) × ℝ | 0 < z.2 ∧ t < supBall g z.1 z.2} :=
-      (isOpen_supBall_gt hg t).measurableSet
-    by_cases ht : t < 0
-    · have heq : {z : (Fin r → ℝ) × ℝ | t < supBall g z.1 z.2} =
-          {z : (Fin r → ℝ) × ℝ | 0 < z.2 ∧ t < supBall g z.1 z.2} ∪
-            {z : (Fin r → ℝ) × ℝ | z.2 ≤ 0} := by
-        ext z
-        simp only [Set.mem_ofPred_eq, Set.mem_union]
-        constructor
-        · intro hz
-          rcases lt_or_ge 0 z.2 with hpos | hnonpos
-          · exact Or.inl ⟨hpos, hz⟩
-          · exact Or.inr hnonpos
-        · rintro (⟨_, hz⟩ | hnonpos)
-          · exact hz
-          · rw [supBall_of_nonpos g z.1 hnonpos]
-            exact ht
-      rw [heq]
-      exact hU.union (measurableSet_le measurable_snd measurable_const)
-    · have heq : {z : (Fin r → ℝ) × ℝ | t < supBall g z.1 z.2} =
-          {z : (Fin r → ℝ) × ℝ | 0 < z.2 ∧ t < supBall g z.1 z.2} := by
-        ext z
-        simp only [Set.mem_ofPred_eq]
-        constructor
-        · intro hz
-          refine ⟨lt_of_not_ge fun hnonpos => ?_, hz⟩
-          rw [supBall_of_nonpos g z.1 hnonpos] at hz
-          exact ht hz
-        · exact fun h => h.2
-      rw [heq]
-      exact hU
-  have hcompl : (fun z : (Fin r → ℝ) × ℝ => supBall g z.1 z.2) ⁻¹' Set.Iic t =
-      {z : (Fin r → ℝ) × ℝ | t < supBall g z.1 z.2}ᶜ := by
+  refine measurable_of_Ioi fun t => ?_
+  have heq : (fun z : (Fin r → ℝ) × ℝ => supBall g z.1 z.2) ⁻¹' Set.Ioi t =
+      {z | 0 < z.2 ∧ t < supBall g z.1 z.2} ∪ {z | z.2 ≤ 0 ∧ t < 0} := by
     ext z
-    simp only [Set.mem_preimage, Set.mem_Iic, Set.mem_compl_iff, Set.mem_ofPred_eq, not_lt]
-  rw [hcompl]
-  exact hgt.compl
+    rcases lt_or_ge 0 z.2 with h | h
+    · simp [h, not_le.2 h]
+    · simp [h, not_lt.2 h, supBall_of_nonpos g z.1 h]
+  rw [heq]
+  exact (isOpen_supBall_gt hg t).measurableSet.union
+    ((measurableSet_le measurable_snd measurable_const).inter (MeasurableSet.const _))
 
 /-- The oscillation is jointly Borel in (centre, radius); g need not be measurable. -/
 lemma measurable_osc (hg : ∀ y, |g y| ≤ C * (1 + ‖y‖) ^ p) :

@@ -3,6 +3,7 @@
    so piecewise programs satisfying `KinksOK` are in class 𝒜 (`classA_of_pw`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.ClassADefs
+import TensorEngine.Proofs.Programs.NonSmooth.Osc
 import TensorEngine.Proofs.Programs.NonSmooth.PB
 
 open MeasureTheory Filter Topology
@@ -24,10 +25,7 @@ lemma continuousAt_stacked_of_paramCtrl {a : ℕ} {φ : (Fin a → ℝ) → (Fin
     {f φbar : (Fin a → ℝ) → ℝ} (hf0 : f m₀ = 0) (hf : ContinuousAt f m₀) {C : ℝ} {p : ℕ}
     (hbar : ∀ u, |φbar u| ≤ C * (1 + ‖u‖) ^ p) (hctrl : ∀ᶠ m in 𝓝 m₀, ∀ u, |φ m u - φ m₀ u| ≤ f m * φbar u)
     (hu : ContinuousAt (φ m₀) u₀) : ContinuousAt (stacked φ) (Fin.append m₀ u₀) := by
-  have hC : 0 ≤ C := by
-    have h0 := hbar 0
-    simp only [norm_zero, add_zero, one_pow, mul_one] at h0
-    exact (abs_nonneg (φbar 0)).trans h0
+  have hC : 0 ≤ C := nonneg_of_polyBdd hbar
   rw [Metric.continuousAt_iff]
   intro ε hε
   obtain ⟨η₀, hη₀, hctrl_ball⟩ := Metric.eventually_nhds_iff.1 hctrl

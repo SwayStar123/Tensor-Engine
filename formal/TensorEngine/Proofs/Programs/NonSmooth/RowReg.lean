@@ -5,7 +5,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.ClassA
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
-import TensorEngine.Proofs.Programs.NonSmooth.Osc
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
