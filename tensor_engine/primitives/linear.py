@@ -58,7 +58,8 @@ BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
 
 
 def _forward_gains(part: str) -> Expr:
-    gains = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, part)
+    """The update's gains on its tested input x, reading its tested-use conditions (`OnTestedInput`)."""
+    gains = OnTestedInput(UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, part), READS_M)
     return If(And(str_eq(STRUCTURE, "flat"), present_(ROUTED)),
               Under((POLAR_ROUTER_ROWS,), claim("SELECTED_RMS", x=gains, total=ROUTED, active=Attr("support"))),
               gains)
@@ -107,7 +108,7 @@ SHARE = Var("share")
 # claims.SIGN_UPDATE_COHERENCE), W's random part on the part of dx built through W^T and its CLT action on the rest
 # (claims.PROPAGATION_SPLIT)
 COHERENT_GAINS = _forward_gains("coherent")
-OWN_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "own")
+OWN_GAINS = OnTestedInput(UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "own"), READS_M)
 SHARED = str_eq(Str("channel"), "shared")
 
 

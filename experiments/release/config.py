@@ -50,13 +50,10 @@ class RunConfig:
     engine_hold_betas: bool
     nodes: int
     stop_at_step: int | None = None
-    role_lr: dict[str, float] | None = None
-    group_lr: dict[str, float] | None = None    # the engine arm's {engine group: log2 multiplier of its lr}
     bench: bool = False
     planned_stage: str | None = None
     duration_factor: float = 1.0
     transfer_source: str | None = None
-    scan_role: str | None = None
     dense_moe_benchmark: bool = False
     nested_init: bool = False    # draw every random init tensor as a nested slice keyed by the seed
     mixers: tuple[str, ...] = ("attention",)    # Llama's layer pattern of token mixers (`llama.layer_mixers`)
@@ -68,7 +65,7 @@ class RunConfig:
 
     def __post_init__(self):
         choices = {
-            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "X", "XT", "armd", "premise"},
+            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "premise"},
             "arch": {"llama", "deepseek"},
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},
@@ -93,10 +90,6 @@ class RunConfig:
             raise ValueError("ema_halflife is not supported with parallel='fsdp' (sharded parameters)")
         if len(self.betas) != 2:
             raise ValueError(f"betas must contain two values, got {self.betas!r}")
-        for control in ("role_lr", "group_lr"):
-            object.__setattr__(self, control, getattr(self, control) or {})
-            if self.arm != "engine" and getattr(self, control):
-                raise ValueError(f"{control} is an engine-arm control")
         if self.stage == "bench" and (
             not self.bench or self.planned_stage not in {"W", "L", "P", "T"}
         ):

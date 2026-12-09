@@ -1,11 +1,10 @@
 """The release models experiments/release builds (`tests.known_misses.RELEASE_MODELS`, Kimi K3 aside): the demos'
-dense Llama and its GDN / KDA hybrids at the proxy (`demos.predictions.proxy_config`, as their predictions trace
-them) and the release's DeepSeek-V4.1 proxy (`release.sweep.base_config`), each traced, derived and rendered by the
-engine arm
-(`release.arms.derived`: `MultiplierFree`, `engine_training`). V4.1 traces one sequence of V41_TRACE_SEQ positions, not
-eight of its 1024, which exceed the 24 GB job (one of 1024 too; 512 peaks at 13 GiB): both top-k selectors still prune
-there, as at 1024. ``cpu``: the same configs at the executed checks' sizes (`CPU`), whose rules must equal the released
-ones (`tests/test_release_checks.py`)."""
+dense Llama at the proxy (`demos.predictions.proxy_config`, as its predictions trace it) and the release's DeepSeek-V4.1
+proxy (`release.sweep.base_config`), each traced, derived and rendered by the engine arm (`release.arms.derived`:
+`MultiplierFree`, `engine_training`). V4.1 traces one sequence of V41_TRACE_SEQ positions, not eight of its 1024, which
+exceed the 24 GB job (one of 1024 too; 512 peaks at 13 GiB): both top-k selectors still prune there, as at 1024.
+``cpu``: the same configs at the executed checks' sizes (`CPU`), whose rules must equal the released ones
+(`tests/test_release_checks.py`)."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
@@ -55,6 +54,10 @@ def config(name: str, cpu: bool = False):
 
 def release(name: str, cpu: bool = False) -> Release:
     """``name``'s model traced, derived and rendered as released (expensive at full size: minutes, gigabytes)."""
+    return built(config(name, cpu))
+
+
+def built(cfg) -> Release:
+    """A run config's model traced, derived and rendered by the engine arm."""
     from experiments.release import arms
-    cfg = config(name, cpu)
     return Release(*arms._builders(arms._engine_key(cfg)), *arms.derived(cfg))

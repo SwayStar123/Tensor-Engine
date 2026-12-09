@@ -25,9 +25,11 @@ import io
 import json
 import math
 import operator
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import tokenize
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -154,6 +156,8 @@ RULES = {r.name: r for r in (
                             "(read_log)"),
     Rule("ruff-F401", "CLAUDE.md 'no dead code': an unused import"),
     Rule("ruff-F841", "CLAUDE.md 'no dead code': a local assigned and never read (often a forgotten check)"),
+    Rule("ruff-F811", "a def or import rebound before any read: the first is dead, and its callers silently get the "
+                      "second (a second `solve._derive` made `derive` drop its optimizer)"),
 )}
 
 
@@ -1960,60 +1964,88 @@ def check(sources: dict[str, Source]) -> list[Violation]:
 
 
 def ruff(sources: dict[str, Source], root: Path = ROOT) -> list[Violation]:
-    """The ruff codes `RULES` names, run with ``root``'s [tool.ruff] settings and no ``noqa``, less the imports pytest
-    reads by name, plus the imports a test module's ``__all__`` alone keeps."""
+    """`RULES`' ruff codes with ``root``'s settings and no ``noqa``, less what pytest reads (`pytest_reads`)."""
     if importlib.util.find_spec("ruff") is None:
         raise RuntimeError("ruff is not installed: `pip install -e .[dev]` (pyproject pins it)")
     found = subprocess.run([sys.executable, "-m", "ruff", "check", "--output-format", "json", "--exit-zero",
                             "--no-cache", "--ignore-noqa", ENGINE, TESTS], cwd=root, capture_output=True, text=True,
                            check=True)
-    project, out = Project(sources), []
+    project, items = Project(sources), []
     for item in json.loads(found.stdout):
         src = sources[Path(item["filename"]).resolve().relative_to(root.resolve()).as_posix()]
         line, column = item["location"]["row"], item["location"]["column"] - 1
-        alias = next((n for n in src.nodes if isinstance(n, ast.alias) and (n.lineno, n.col_offset) == (line, column)),
-                     None)
-        if item["code"] == "F401" and alias is not None and read_by_pytest(project, src, alias):
+        kind = {"F401": ast.alias, "F811": ast.arg}.get(item["code"])
+        items.append((item, src, line, kind and node_at(src, kind, line, column)))
+    unread = [(src, b) for src in sources.values() if src.path.startswith(TESTS + "/")
+              for b in exported_only(project, src)]
+    held, requests = pytest_reads(root, {src.path for _, src, _, node in items if node}
+                                  | {src.path for src, _ in unread})
+    out = []
+    for item, src, line, node in items:
+        if isinstance(node, ast.alias) and (src.path, node.asname or node.name) in held:
+            continue
+        if isinstance(node, ast.arg) and (src.path, node.arg) in requests.get(requester(src, node), ()):
             continue
         out.append(Violation(f"ruff-{item['code']}", src.path, src.scope_at(line), item["message"][:80], line,
                              item["message"]))
-    for src in (s for p, s in sources.items() if p.startswith(TESTS + "/")):
-        out += exported_only(project, src)
+    for src, b in unread:
+        if (src.path, b.node.asname or b.node.name) not in held:
+            message = f"`{b.target}` imported but unused"
+            out.append(Violation("ruff-F401", src.path, "<module>", message[:80], b.node.lineno, message))
     return out
 
 
 def exported_only(project: Project, src: Source):
-    """Imports of a test module read by nothing but its ``__all__`` (ruff counts that as a use)."""
+    """The import bindings of a test module read by nothing but its ``__all__`` (ruff counts that as a use)."""
     listed = set().union(*(named_strings(project, src, n) for n in src.tree.body if isinstance(n, ast.Assign)))
     read = {b.node for n in src.nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
             for b in project.lookup(src, n)}
-    for name in sorted(listed):
-        for b in src.root.bindings.get(name, []):
-            if b.kind == "import" and b.node not in read and not read_by_pytest(project, src, b.node):
-                message = f"`{b.target}` imported but unused"
-                yield Violation("ruff-F401", src.path, "<module>", message[:80], b.node.lineno, message)
+    return [b for name in sorted(listed) for b in src.root.bindings.get(name, []) if b.kind == "import"
+            and b.node not in read]
 
 
-def read_by_pytest(project: Project, src: Source, alias: ast.alias) -> bool:
-    """An imported `@pytest.fixture` def that a test or fixture of this module takes as a parameter, or a test module's
-    imported `test_*` def of a tests module (collected by its module-level name)."""
-    statement = src.parent[alias]
-    hit = project.follow(f"{src.stem(statement)}.{alias.name}") if isinstance(statement, ast.ImportFrom) else None
-    if not hit or hit[1].kind != "def":
-        return False
-    defined = hit[1].node
-    if defined.name.startswith("test") and hit[0].path.startswith(TESTS + "/") \
-            and src.path.startswith(TESTS + "/") and Path(src.path).name.startswith("test_"):
-        return True
-    if not any(fixture(project, hit[0], d) for d in defined.decorator_list):
-        return False
-    local = alias.asname or alias.name
-    return any(local in {a.arg for a in all_args(fn.args)} for fn in src.own if isinstance(fn, DEFS) and (
-        fn.name.startswith("test") or any(fixture(project, src, d) for d in fn.decorator_list)))
+def pytest_reads(root: Path, paths: set[str]) -> tuple[set, dict]:
+    """pytest's collection of ``paths`` (`tools.pytest_reads`), fresh in a subprocess: the attributes it reads, and per
+    request its holders. pytest is given the files' folders, as the suite collects them (``testpaths``), so a file
+    outside ``python_files`` is not collected: pytest would collect it only when named on the command line."""
+    if not paths:
+        return set(), {}
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "reads.json"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")} | {
+            "PYTEST_READS_OUT": str(out), "PYTHONPATH": os.pathsep.join([str(root), str(ROOT)]),
+            "PYTEST_READS_FILES": json.dumps([str((root / p).resolve()) for p in paths])}
+        run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
+                              "-p", "tools.pytest_reads", f"--rootdir={root}",
+                              *sorted({str(Path(p).parent) for p in paths})],
+                             cwd=root, env=env, capture_output=True, text=True)
+        if not out.exists():
+            raise RuntimeError(f"pytest's collection wrote no reads (exit {run.returncode}):\n"
+                               f"{run.stdout[-4000:]}{run.stderr[-4000:]}")
+        reads = json.loads(out.read_text())
+    if reads["failed"]:
+        raise RuntimeError("pytest's collection failed, so what it reads is unknown:\n" + "\n".join(reads["failed"]))
+    requests = defaultdict(set)
+    for path, line, name, param, found in reads["requests"]:
+        requests[path, line, name, param] |= set(map(tuple, found))
+    return {tuple(h) for h in reads["held"]}, requests
 
 
-def fixture(project: Project, src: Source, decorator) -> bool:
-    return project.qualified(src, decorator.func if isinstance(decorator, ast.Call) else decorator) == "pytest.fixture"
+def requester(src: Source, arg: ast.arg) -> tuple | None:
+    """The (file, first line, def name, parameter) pytest's code objects key ``arg``'s request by; None for a lambda."""
+    fn = src.parent[src.parent[arg]]
+    if not isinstance(fn, DEFS):
+        return None
+    return src.path, min([fn.lineno, *(d.lineno for d in fn.decorator_list)]), fn.name, arg.arg
+
+
+def node_at(src: Source, kind: type, line: int, column: int):
+    """The ``kind`` node whose bound name starts at (``line``, ``column``), where ruff reports it."""
+    def start(node):
+        if isinstance(node, ast.alias) and node.asname:
+            return node.end_lineno, node.end_col_offset - len(node.asname)
+        return node.lineno, node.col_offset
+    return next((n for n in src.nodes if isinstance(n, kind) and start(n) == (line, column)), None)
 
 
 def repo_violations() -> list[Violation]:
