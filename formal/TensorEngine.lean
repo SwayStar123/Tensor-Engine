@@ -120,3 +120,8 @@ import TensorEngine.Axioms.TPRMT
 import TensorEngine.Axioms.TP4bMu
 import TensorEngine.Axioms.TPCor
 import TensorEngine.Axioms.TP4bDich
+import TensorEngine.Axioms.UpdateBounds
+import TensorEngine.Axioms.IntervalBounds
+import TensorEngine.Axioms.NormChange
+import TensorEngine.Axioms.OrderAttainment
+import TensorEngine.Axioms.SoftmaxZero
