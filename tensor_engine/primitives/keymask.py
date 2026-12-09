@@ -119,6 +119,9 @@ class Keymask(Primitive):
     def keeps_entries(self, op):
         return False        # a masked score is replaced by -inf, not kept (a fixed mask table)
 
+    def kinked(self, op):
+        return op.attrs["mode"] == "topk"       # the selection jumps where two selector scores cross
+
     def multiplicative_inputs(self, op):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 

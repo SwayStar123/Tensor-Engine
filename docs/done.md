@@ -2443,3 +2443,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
+- **P450 kernel regularity stated (2026-12-09).** `kernel_regularity`: (RS_lim) on two-sided hidden matrices of non-PL
+  programs (`Primitive.kinked`, `Transform.sign_type`) and the in-law step-1 update of a sign-type step through a norm
+  and a kink (`Primitive.projects_backward`, `dead_entries`); `netsor_moment_master_zdot` cites Prop R.

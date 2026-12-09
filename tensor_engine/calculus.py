@@ -627,6 +627,12 @@ class Transform:
         a positive multiple of G or Sign(G) has; a positive diagonal or block rescaling of one also has (overrides)."""
         return self.one_use_direction is not None
 
+    def sign_type(self, eps_vanishing: bool) -> bool:
+        """Each entry's step is invariant to its own gradient's scale, at a relative eps vanishing along width or not
+        (``eps_vanishing``): not pseudo-Lipschitz in the gradient, and a CLT-scale gradient entry moves a full step
+        (`kernel_regularity`). Default: not (a step linear in the gradient, or normalised as a whole)."""
+        return False
+
     @property
     def output(self) -> Expression:
         """Its executed step per unit lr over its states (`grades`)."""
@@ -954,6 +960,7 @@ class Wrapper(Transform):
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
+    sign_type = _inner_hook("sign_type")
 
     def action_law(self, geometry, declared, **options):
         """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
@@ -1355,6 +1362,10 @@ class Elementwise(Transform):
     @property
     def entrywise(self):
         return self.moment.entrywise
+
+    def sign_type(self, eps_vanishing):
+        # sign / Lion at every eps; m / (sqrt(V) + eps) once eps vanishes against sqrt(V) (P450 R2-A §7)
+        return not self.damped or eps_vanishing
 
     @property
     def monotonicity(self):
@@ -3094,6 +3105,9 @@ class Grafted(Transform):
     @property
     def covariant(self):
         return self.norm.covariant and self.direction.covariant     # ||Q1|| Q2 / ||Q2||: both parts' states run
+
+    def sign_type(self, eps_vanishing):
+        return self.direction.sign_type(eps_vanishing)    # ||Q1|| Q2 / ||Q2||: Q2's entries up to one global scale
 
     @property
     def keeps_row_space(self):

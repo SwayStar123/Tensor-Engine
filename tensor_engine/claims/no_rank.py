@@ -407,8 +407,11 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
                "every moment: it passes to every earlier stage (answer columns and inputs are stage-invariant), so "
                "the stage-k input mean squares are bounded by `netsor_moment_master_moments` and (a) applies "
                "inductively. (e) `RankStableOpp` gives ZdotMom (through the direction bounds of (b)). Where those "
-               "bounds fail (a spiky normalised vanishing residual q_t), ZdotMom is observed numerically "
-               "(`tests/test_claims_no_rank.py`), not proved. Open: ZdotMom when a zero-limit-pivot use with a "
+               "bounds fail (a spiky normalised vanishing residual q_t) ZdotMom is not implied: it is observed "
+               "numerically in one spike program with pseudo-Lipschitz maps (`tests/test_claims_no_rank.py`), and "
+               "refuted for kernels that are not pseudo-Lipschitz on vectors whose support fraction vanishes with n "
+               "(P450 Prop R), where the engine states rank stability instead (`assumptions.RANK_STABLE_LIMIT`). "
+               "Open: ZdotMom when a zero-limit-pivot use with a "
                "nonzero empirical pivot, or a later use of its class, is read by a later opposite use. In Lean it reaches no program "
                "beyond `RankStableOpp`; it reduces the gap to one checked sufficient condition."),
     terms=(),

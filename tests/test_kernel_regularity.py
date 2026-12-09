@@ -1,0 +1,68 @@
+"""`RANK_STABLE_LIMIT` and `KINKED_NORM_STEP` (`kernel_regularity`, P450 round 2): stated exactly where the trained
+program reads a non-PL kernel (on its two-sided hidden matrices) and where a sign-type step updates a parameter feeding
+a norm and then a kink with dead entries."""
+import pytest
+
+from tensor_engine import ADAM, LION, MUON, SGD, derive_for
+from tensor_engine.assumptions import KINKED_NORM_STEP, RANK_STABLE_LIMIT
+from tensor_engine.kernel_regularity import eps_vanishes
+from tensor_engine.primitives import of
+from tests.models_coverage import self_masked_attention
+from tests.plants.kernel_regularity import mlp
+from tests.rulecheck_differential_shared import route_graph
+from tests.tp_models import attention_graph
+
+
+def where(d, stated) -> set[str]:
+    return {name for name, items in d.param_stated.items() if stated in items}
+
+
+@pytest.mark.parametrize("fn, optimizer, expected", [
+    ("relu", LION, {"W_h"}),      # relu' and a sign step
+    ("relu", SGD, {"W_h"}),       # relu' under any optimizer
+    ("gelu", LION, {"W_h"}),      # a sign step alone
+    ("gelu", SGD, set()),         # all-PL
+    ("gelu", ADAM, set()),        # Adam at a fixed relative eps
+    ("gelu", MUON, set()),
+])
+def test_rank_stability_is_stated_on_the_two_sided_hidden_matrix_of_a_non_pl_program(fn, optimizer, expected):
+    """W_in (fixed fan_in) and W_out (fixed fan_out) are not hidden; W_h is, and its transpose carries the backward."""
+    assert where(derive_for(mlp(fn), optimizer), RANK_STABLE_LIMIT) == expected
+
+
+def test_a_one_orientation_hidden_matrix_needs_no_rank_stability():
+    """With W_in frozen nothing trained sits below W_h: its transpose is never read (P450 R2-A Cor M.1)."""
+    assert where(derive_for(mlp("relu", frozen_input=True), LION), RANK_STABLE_LIMIT) == set()
+
+
+def test_adam_at_a_vanishing_relative_eps_is_a_non_pl_kernel():
+    """Adam's eps sized below the trained gradient at W_q, W_k (`EPS_BELOW_TRAINED_GRADIENT`) makes the all-gelu
+    transformer non-PL: every two-sided hidden matrix states rank stability."""
+    d = derive_for(attention_graph(scale_heads=False), ADAM)
+    assert {name for name, r in d.params.items() if eps_vanishes(r)} == {"W_q", "W_k"}
+    assert where(d, RANK_STABLE_LIMIT) == {"W_q", "W_k", "W_v", "W_o", "W_up", "W_down"}
+
+
+@pytest.mark.parametrize("fn, optimizer, expected", [
+    ("relu", LION, {"W_h"}),      # Example K: sign-type step, norm, then a dead piece
+    ("relu", ADAM, set()),        # a fixed relative eps damps the dead rows' CLT-scale gradient
+    ("relu", SGD, set()),
+    ("gelu", LION, set()),        # no dead entries
+])
+def test_a_sign_type_step_through_a_norm_and_a_kink_is_stated_in_law(fn, optimizer, expected):
+    assert where(derive_for(mlp(fn, norm=True), optimizer), KINKED_NORM_STEP) == expected
+
+
+def test_a_kink_without_a_norm_states_no_in_law_step():
+    assert where(derive_for(mlp("relu"), LION), KINKED_NORM_STEP) == set()
+
+
+@pytest.mark.parametrize("build, kind, kinked", [
+    (lambda: self_masked_attention("topk"), "keymask", True),
+    (lambda: self_masked_attention("window"), "keymask", False),
+    (lambda: route_graph(), "route", True),             # k = N / 2
+    (lambda: route_graph(every=True), "route", False),  # k = N: no selection boundary
+])
+def test_hard_selections_declare_their_kink(build, kind, kinked):
+    op = next(op for op in build().ops if op.kind == kind)
+    assert of(op).kinked(op) is kinked
