@@ -2277,6 +2277,20 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   distributions) by name and walks only user code and instance state, refusing state no attribute or slot reads
   (#514's recursion through torch). exp of a nonpositive input's backward is attained (expectation; Lean). The n-gram
   gate derives (findings 2026-11-29); the setup check reads its reached-row law along the probes' axes only.
+- **The cross-architecture claim dropped (owner, 2026-11-27 / 12-01).** The demos test width transfer per architecture
+  (dense Llama ready; DeepSeek-V4.1-Flash and Kimi K3 behind readiness gates, todo R8 / R9): removed phase X, the
+  cross-architecture headline and cost, arm (d) with its export and phase D (demos and release), the GDN / KDA hybrids
+  as demo and release models, `cross_arch.architecture_part`, the roles helpers only it read (`role_writes`' writes,
+  `shares`, `factor_chains`), `FACTORISED_RATE_SPLIT` and the runner's `group_lr`. Role keys unchanged.
+- **κ removed with its only caller (2026-12-01, reviews of #521).** `tp.kappa`, `tp.width`, the `KAPPA_*` premises
+  and `width certificate`, and the hooks only κ read: `LimitModel`'s row-held parameters, `forward(keep=)`,
+  `backward(release=)`, `smooth_reach` and `crossing_reach`; `Tape.through_detach` and entry sums;
+  `Primitive.fixed_radius` and its soundness check; `validate.expected_loss`. Kept for the limit: `record_reach`'s
+  degenerate-at-init refusal, `radial_inputs` (the normaliser tail guard), keyed streams. Its non-κ tests moved to
+  `test_tp_limit.py` / `test_tp_norm_tail.py`.
+- **Release exploratory arm removed (owner, 2026-12-01).** Llama's tuned constants on DeepSeek, arms (a)–(c): its role
+  scans, phases X / XT (`xroles`, `xfinal`, `xtransfer`, `xtransfer-seeds`, `xtarget`), `RunConfig.role_lr` /
+  `scan_role`, the exploratory report and their tests. `arms.engine_roles` / `apply_role_lr` stay for the hf experiments.
 - **Slow-tier repair (2026-11-29).** The slow tier on master 6879f96 had 153 failures and 14 errors, unseen because
   trains ran only the fast tier: tests never adapted to #441's declared objectives, #427's floored divisors, #454's
   damped rows, #459, #472, #475, #476, #489 and #445. Engine fixes along the way: `sum([a, b])`'s literal zero hid the
@@ -2314,6 +2328,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     Lemmas 4.9.2–3 with feedback, uniform over families; Rem 2.6.11's W_q rate under an Lᵖ initial rate (scalars,
     PL vectors, non-Gaussian staged vectors); its literal a.s.-Õ reading fails (`nexort_wasserstein_witness`).
   - Open: todo R3.
+- **MoE routers' gradients attained under their stated spread (2026-12-02).** The block softmax's derivative (feature_softmax,
+  pool) was upper_only though each op states spread weights, so since #484 every MoE router linted a conflict. Its rows
+  are now conditional on that premise, stated per weight (each in [a/n, b/n]; a logit RMS rate is not enough) with
+  the derivative's noncancellation a separate premise, withheld over one member or live slot. Premises go to the
+  rules reading their rows (`rests_on`, over-inclusive: O32); `test_damped`'s W_z check passes. Now two-sided, the
+  joint router's sharp-base change along the width is a listed miss (O30). Qwen3's per-head q / k norm gains are one-sided (honest since #484).
+- **Read analysis in the verified core (2026-12-06).** `index_maps`' per-op transfer, join, seeds, count arithmetic
+  and the floor-1 / eventual combination run in executable Lean (`Core/Reads.lean`), with soundness against a model of
+  each index relation (`Proofs/Core/Reads*.lean`); the Python twin is deleted, the graph walk, extents and floors stay.
+  The proofs found Python soundness bugs, fixed in the core: a slice from k left a listed `may` unshifted, blocks
+  merged on equal certainty across two differing dims, a concat index past an exact out-of-class part was misplaced.
+  Side by side on 218 corpus models and the release models: 0 mismatches. Without the core every read is `TOP`.
 - **O26a, part (2026-12-01).** Gated reads' base values (`conditional_mean`, `Activation.reflection`), the stream
   rule under an exactly doubly stochastic mixing, `centred_write` over several tensors and sums; the executed Sinkhorn
   keeps DeepSeek-V4.1's norms unlocated (findings 2026-12-01).

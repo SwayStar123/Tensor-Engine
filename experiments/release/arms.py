@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE
-from experiments.models.llama import SCAN_CHUNK, DeltaMixer, Llama, layer_mixers
+from experiments.models.llama import Llama
 from tensor_engine import (
     ADAM,
     Assumptions,
@@ -49,10 +49,11 @@ def _dims(cfg):
 
 
 def construct(cfg, *, fast=True, indexer_loss=False):
-    """``fast`` (default on): the training executors (DeepSeek's sparse MoE, Llama's chunked scan) in place of the traced reference paths they match (`assert_fast_matches_reference`)."""
+    """``fast`` (default on): DeepSeek's training executor (its sparse MoE) in place of the traced reference path it
+    matches (`assert_fast_matches_reference`)."""
     torch.manual_seed(cfg.seed)
     if cfg.arch == "llama":
-        return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixers, fast)
+        return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixers)
     return DeepSeekV41(
         cfg.width,
         cfg.depth,
@@ -155,12 +156,6 @@ def make_groups(cfg, model, info):
                                      base_steps=reference_run(cfg), confirmed=info["confirmed"],
                                      reference_confirmed=info["reference_confirmed"])
     _require_adamw_executes_rules(rules, model, groups)
-    roles = engine_roles(traced)
-    unknown = set(cfg.role_lr) - set(ROLES)
-    if unknown:
-        raise ValueError(f"unknown engine role names: {sorted(unknown)}")
-    apply_role_lr(traced, groups, roles, cfg.role_lr)
-    apply_group_lr(traced, groups, rules, cfg.group_lr)
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)
@@ -495,22 +490,11 @@ def apply_role_lr(traced, groups, roles, role_lr):
         group["role"] = role
 
 
-def apply_group_lr(traced, groups, rules, group_lr):
-    """Multiply each engine group's lr by 2 ** its ``group_lr`` entry (default 0); a name no stepped group has raises."""
-    unknown = set(group_lr) - {name for name, rule in rules.items() if rule.status is Status.STEPPED}
-    if unknown:
-        raise ValueError(f"group_lr names no stepped engine group: {sorted(unknown)}")
-    for group in groups:
-        group["lr"] *= 2.0 ** group_lr.get(traced.engine_name(group["name"]), 0.0)
-
-
 def _fast_switch(module):
     """(the attribute selecting ``module``'s training executor, its input width, a sequence length it accepts); None:
     it has none."""
     if isinstance(module, MoE):
         return "sparse_moe", module.router.in_features, 16
-    if isinstance(module, DeltaMixer):
-        return "fast", module.wo.out_features, 2 * SCAN_CHUNK
     return None
 
 
@@ -572,9 +556,8 @@ def flops_per_token(cfg, model):
             active -= routed * (1 - module.k / module.router.out_features)
     if cfg.arch == "deepseek":
         sequence = 42 * cfg.depth * cfg.seq * cfg.width
-    else:    # per block: attention 6 seq width; `chunked_delta_rule`'s matmuls per position, forward and backward,
-        # 3 (8 SCAN_CHUNK + 6 head_dim) width
-        sequence = sum(6 * cfg.seq * cfg.width if mixer == "attention"
-                       else 3 * cfg.width * (8 * SCAN_CHUNK + 6 * cfg.head_dim)
-                       for mixer in layer_mixers(cfg.mixers, cfg.depth))
+    else:    # per attention block: 6 seq width
+        if delta := sorted(set(cfg.mixers) - {"attention"}):
+            raise ValueError(f"no FLOP model for the delta mixers {delta}: no release run trains one")
+        sequence = 6 * cfg.seq * cfg.width * cfg.depth
     return 6 * active + sequence
