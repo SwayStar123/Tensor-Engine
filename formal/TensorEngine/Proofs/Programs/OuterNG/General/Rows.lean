@@ -1,6 +1,7 @@
 /- G10's two legs for every Def 2.6.1 program on Setup 2.6.4 (Part I §§2, 8): scalar freezing on one draw
    (`nexort_rows_scalar_lp_rate`) and non-Gaussian vs Gaussian draws at frozen scalars (`nexort_rows_nongaussian`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Concentration
+import TensorEngine.Proofs.Programs.OuterNG.General.Cells
 import TensorEngine.Proofs.Programs.OuterNG.General.Moments
 import TensorEngine.Proofs.Programs.OuterNG.General.Perturb
 import TensorEngine.Proofs.Programs.OuterNG.Gluing
@@ -131,8 +132,9 @@ theorem theorem_T_cond {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : 
   -- Remaining: Malliavin divergence / Meyer inequalities, AGS Thm 8.3.1, and Talagrand / Latała concentration.
   sorry
 
-/-- **Theorem T, glued coupling** (Part I §8): measurable selection and gluing from `theorem_T_cond` give a
-    joint `(x⁰, S(W), S(G))` coupling with exact marginals and `L^p` cost `≤ C n^(-1/2 + δ)`. -/
+/-- **Theorem T, glued coupling** (Part I §8): `theorem_T_cond` at countable x⁰-cell representatives, glued over x⁰
+    (`exists_cell_coupling`), gives a joint `(x⁰, S(W), S(G))` coupling with exact marginals and `L^p` cost
+    `≤ C n^(-1/2 + δ)`. -/
 theorem theorem_T {V d : ℕ} (P : PrimitiveProgram M V d) {K : ℕ} (hs : SmoothPrefix P.encoded K)
     (E : EntryLaws M) (c : Fin d → ℝ) (hnd : NonDegenerateKets P K c)
     {p : ℝ} (hp : 1 ≤ p) {δ : ℝ} (hδ : 0 < δ) :

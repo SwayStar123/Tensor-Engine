@@ -134,6 +134,20 @@ All three cases are covered by G10. Explicit alternative couplings:
 5. **Make the TP4b givens explicit.** State and prove G2 in L^p form, and Lemma 4.9.2 for OuterNonlin of order ≥ 2,
    rather than relying on the TP3b sketch.
 
+### Lean routes (`formal/.../OuterNG/General/`)
+
+- `theorem_T_cond`: Appendix A's Lindeberg route does not reach it. A1 gives only n^{-1/6} (n^{-1/4} if μ₃ ≡ 0) in
+  W_1, via Kantorovich–Rubinstein, and §9 shows Lipschitz test functions block n^{-1/2}. Appendices B and C cover only
+  restricted orientations. So the F1/Part I transport route stands; it needs AGS 8.3.1, a Gaussian divergence with a
+  Meyer-type bound, and LOC, none of which is in Mathlib. It stays an isolated `sorry`.
+- `theorem_T`: no measurable selection. Countable x⁰-cells of side n^{-D-1} each carry one matrix coupling, lifted
+  through `condKernel` gluing from a strictly near-optimal S-coupling at a representative chosen outside B. The cells
+  are glued by `Kernel.ofFunOfCountable`. A one-endpoint x⁰-perturbation bound (`lemma_trunc_x0`) pays for the
+  move to the representative, and Hölder pays for B.
+- `lemma_red`: substitute each redundant MatMul (ket-level dependence on earlier same-(w, t) inputs) by an appended
+  linear register line. The defect is Õ(n^{-1/2}) pathwise by `ih` (W ↔ G), then `rows_wasserstein` (G ↔ iid kets,
+  where it vanishes a.s.). Iterate on the count of MatMul lines.
+
 ### Files
 
 [fix4 R1 S1] Only F4, F1, A, B and C are included in this bundle; all other files listed below are historical external notes not in the bundle and not used by G10.

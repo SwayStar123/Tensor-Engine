@@ -37,6 +37,16 @@ private lemma glue_right (π₁ π₂ : Measure ((Fin j → ℝ) × (Fin j → �
     lintegral_map hk measurable_snd]
   rfl
 
+/-- **Coupling lift**: a coupling `γ` of the pushforwards `μ.map f`, `ν.map g` lifts to a coupling of `μ` and `ν`
+    whose image under `Prod.map f g` is `γ` (two gluings along `condKernel`). -/
+theorem exists_lift_coupling {X Y R : Type*} [MeasurableSpace X] [MeasurableSpace Y] [MeasurableSpace R]
+    [StandardBorelSpace Y] [Nonempty Y] [StandardBorelSpace R] [Nonempty R]
+    {μ : Measure X} {ν : Measure Y} [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {f : X → R} {g : Y → R} (hf : Measurable f) (hg : Measurable g)
+    {γ : Measure (R × R)} (h₁ : γ.fst = μ.map f) (h₂ : γ.snd = ν.map g) :
+    ∃ Γ : Measure (X × Y), Γ.fst = μ ∧ Γ.snd = ν ∧ Γ.map (Prod.map f g) = γ := by
+  sorry
+
 /-- W_q is a metric on probability laws: the triangle inequality, q ≥ 1. -/
 theorem wasserstein_triangle {q : ℝ} (hq : 1 ≤ q) (μ ρ ν : Measure (Fin j → ℝ)) [IsProbabilityMeasure ρ] :
     wasserstein q μ ν ≤ wasserstein q μ ρ + wasserstein q ρ ν := by

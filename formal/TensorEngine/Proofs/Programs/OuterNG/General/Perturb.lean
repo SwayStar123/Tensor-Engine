@@ -567,4 +567,24 @@ theorem wFreeRows_lipschitz (P : PrimitiveProgram M V d) (K : ℕ) :
           rw [pow_add]
           ring
 
+/-- **Lemma TRUNC(x⁰)** (Part I §8, Theorem T gluing): across two draws sharing the matrices, rows move in sup norm
+    by at most a width polynomial times a polynomial in one endpoint's `Λ` times the `x⁰` move, if that is `≤ 1`. -/
+theorem lemma_trunc_x0 (P : PrimitiveProgram M V d) (K : ℕ) :
+    ∃ (A : ℝ) (D : ℕ), 0 ≤ A ∧
+      ∀ (c : Fin d → ℝ) {n : ℕ} (x x' : PrimitiveDraw M V n), x.2 = x'.2 → ‖x.1 - x'.1‖ ≤ 1 →
+        ‖P.rows K c x - P.rows K c x'‖ ≤
+          A * ((n : ℝ) + 1) ^ D * (1 + ‖c‖ + Lambda P K c x) ^ D * ‖x.1 - x'.1‖ := by
+  sorry
+
+/-- MatMul outputs are columns of the rows, so their sup norm is at most the rows'. -/
+lemma norm_matMulOutputs_le (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
+    (x : PrimitiveDraw M V n) : ‖matMulOutputs P K c x‖ ≤ ‖P.rows K c x‖ := by
+  sorry
+
+/-- `traceDistance` of MatMul outputs is at most `√K` times the sup-norm distance of the rows. -/
+lemma traceDistance_matMulOutputs_le (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) {n : ℕ}
+    (x x' : PrimitiveDraw M V n) :
+    traceDistance (matMulOutputs P K c x) (matMulOutputs P K c x') ≤ Real.sqrt K * ‖P.rows K c x - P.rows K c x'‖ := by
+  sorry
+
 end TensorEngine.Programs.OuterNG

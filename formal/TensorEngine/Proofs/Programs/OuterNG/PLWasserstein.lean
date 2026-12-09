@@ -22,7 +22,7 @@ def scaledFlat {n k : ℕ} (A : Rows n k) : Fin (n * k) → ℝ := fun j =>
 def tensorWasserstein {n k : ℕ} (q : ℝ) (μ ν : Measure (Rows n k)) : ℝ≥0∞ :=
   wasserstein q (μ.map scaledFlat) (ν.map scaledFlat)
 
-private theorem rowDistance_scaledFlat {n k : ℕ} (A B : Rows n k) :
+theorem rowDistance_scaledFlat {n k : ℕ} (A B : Rows n k) :
     rowDistance (scaledFlat A) (scaledFlat B) = ENNReal.ofReal (traceDistance A B) := by
   rw [rowDistance, edist_dist, EuclideanSpace.dist_eq]
   congr 2
@@ -56,7 +56,7 @@ theorem tensorWasserstein_le {n k : ℕ} {q : ℝ} (hq : 0 < q) {μ ν : Measure
     abs_of_nonneg (show 0 ≤ traceDistance v.1 v.2 from Real.sqrt_nonneg _)]
 
 /-- The tensor distance is at most √k times the sum of the sup norms. -/
-private theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A B ≤ Real.sqrt k * (‖A‖ + ‖B‖) := by
+theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A B ≤ Real.sqrt k * (‖A‖ + ‖B‖) := by
   have hM : 0 ≤ ‖A‖ + ‖B‖ := by positivity
   have hms (c : Fin k) : Stab.ms (fun i => A i c - B i c) ≤ (‖A‖ + ‖B‖) ^ 2 := by
     unfold Stab.ms
@@ -80,6 +80,11 @@ private theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A 
   rw [← Real.sqrt_sq hM, ← Real.sqrt_mul (Nat.cast_nonneg k)]
   refine Real.sqrt_le_sqrt ((Finset.sum_le_sum fun c _ => hms c).trans_eq ?_)
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+
+/-- The tensor distance satisfies the triangle inequality (it is a scaled Euclidean distance). -/
+theorem traceDistance_triangle {n k : ℕ} (A B C : Rows n k) :
+    traceDistance A C ≤ traceDistance A B + traceDistance B C := by
+  sorry
 
 /-- Selecting m columns, repeats allowed, stretches the tensor distance by at most √m. -/
 theorem traceDistance_cols_le {n k m : ℕ} (σ : Fin m → Fin k) (A B : Rows n k) :
