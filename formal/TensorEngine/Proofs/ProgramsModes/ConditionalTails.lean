@@ -182,9 +182,10 @@ private lemma exists_typewriter_sets {p : ℕ → ℝ} (hp0 : ∀ n, 0 ≤ p n) 
       have hSm : S m ≤ S N := hS_mono (Nat.le_of_not_lt hle)
       linarith
     let n : ℕ := m - 1
+    have hn_def : n = m - 1 := rfl
     have hn_ge : N ≤ n := by omega
     have hn_succ : n + 1 = m := by omega
-    have hn_le : S n ≤ x := le_of_not_gt (Nat.find_min hex (by omega))
+    have hn_le : S n ≤ x := le_of_not_gt (Nat.find_min hex (show n < m by omega))
     have hn_lt : x < S (n + 1) := by rwa [hn_succ]
     exact ⟨n, hn_ge, by linarith [hS_step n], hJ_mem n u hu1 ⟨k, hn_le, hn_lt⟩⟩
 
@@ -309,8 +310,8 @@ theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Mea
           linarith
         have hpeq : p n = I n / δ := min_eq_left hlt.le
         rw [Real.norm_of_nonneg (hI_nonneg n), hpeq, div_eq_mul_inv, mul_comm δ, mul_assoc,
-          inv_mul_cancel₀ hδ.ne', mul_one]
-        exact le_rfl
+          inv_mul_cancel₀ hδ.ne']
+        exact (mul_one _).ge
       exact hnot hIsum
     obtain ⟨J, hJm, hJvol, hJcov⟩ := exists_typewriter_sets hp0 hp1 hp_div
     -- Couple the heavy tail `A₀ n` with the rotating slice `G₀ n × J n` of the good event.
@@ -413,7 +414,7 @@ theorem tails_of_condMean_ae {Ω₀ : Type*} [MeasurableSpace Ω₀] {P₀ : Mea
         simp [Z_prod, Z₀, Y₀, fX]
       have hsub := condExp_sub (hfXi n) (integrable_const c) (MeasurableSpace.generateFrom {F n})
       rw [condExp_const (MeasurableSpace.generateFrom_singleton_le (hFm n)) c] at hsub
-      have hsmul := condExp_smul η (fX n - fun _ => c) (MeasurableSpace.generateFrom {F n})
+      have hsmul := condExp_smul (μ := P) η (fX n - fun _ => c) (MeasurableSpace.generateFrom {F n})
       rw [hZ_eq]
       filter_upwards [hsmul, hsub] with ω h1 h2
       simp only [Pi.smul_apply, smul_eq_mul] at h1
@@ -497,8 +498,9 @@ private lemma meanPower_one_of_tails [∀ n, IsProbabilityMeasure (μ n)]
       _ ≤ 1 * (ε / 2) := mul_le_mul_of_nonneg_right measureReal_le_one (half_pos hε).le
       _ = ε / 2 := one_mul _
   have htot : (∫ a, |X n a - c| ∂μ n) < ε := by
+    have hs_lt : (∫ a in s, |X n a - c| ∂μ n) < ε / 2 := hN n hn
     rw [← integral_add_compl hs (habs n)]
-    linarith [hN n hn, hcompl]
+    linarith [hs_lt, hcompl]
   rw [Real.dist_eq, sub_zero, abs_of_nonneg hnonneg]
   exact htot
 
