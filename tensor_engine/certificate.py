@@ -6,13 +6,13 @@ row, and each pinned one uncertified.
 The bound lines (`op`: each op's fields, inputs, output, stream, factor and own-change budget; `var`: each LP
 variable's kind and owner; the axis, the assumptions, the lex order, the pins, the stated and decided premises) are the
 trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the other mode, of
-other exponents than the solve's, or a certified value other than the engine's. Not checked: that the rows are all the
-derivation's. Every rule call `solve.row_log` logs while the LP is built is written as the engine made it (its context
-snapshot at call time); the core takes the op fields, factor and unknowns from the graph lines, not from the call, and
+other exponents than the solve's, or a certified value other than the engine's. The core rebuilds from them the rows
+the recipe imposes (`op` lines carry `unit`, `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
+built is written as the engine made it (its context snapshot at call time); the core takes the op fields, factor and unknowns from the graph lines, not from the call, and
 refuses a call that leaves out a change or sets what the engine decides. Rows are attributed as the log records them
 (`solve.RowSource`); a row the certificate cannot justify is written with the reason. The certificate states every
 premise `Derivation.stated` and `param_stated` list and the premises the engine decided; which claim rests on which
-premise is the core's own table (`Generated/Rests.lean`)."""
+premise is the core's own table (`Generated/Rests.lean`, per-op premises by family)."""
 from __future__ import annotations
 
 import hashlib
@@ -94,15 +94,19 @@ def _deciders(reason: str) -> str:
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
     """The graph IR the certificate binds (`Core/Cert.lean`'s `op` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, output, stream (`-`: none), factor (`_` none, `free` the engine
-    derives it) and own-change budget (`solve._own_budget`), then each LP variable's kind and owner."""
+    derives it), own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter
+    is mapped (`Graph.fixed_inits`) and whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`),
+    then each LP variable's kind and owner."""
     lines = []
-    maps = stream_maps(graph)
+    maps, mapped = stream_maps(graph), graph.fixed_inits
     for i, op in enumerate(graph.ops):
         stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         head = {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
                 "stream": "-" if stream is None else token(stream), "factor": factor,
-                "budget": enc(solve._own_budget(op, maps))}
+                "budget": enc(solve._own_budget(op, maps)), "unit": "1" if op.output in graph.unit_tensors else "0",
+                "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
+                "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0"}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
