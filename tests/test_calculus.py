@@ -725,20 +725,24 @@ def test_each_declared_beta_interval_is_a_hypothesis_of_its_claim_s_lean_scaling
     claims = CLAIMS
     assert _ranges()
     for _, claim, r in _ranges():
-        assert r.lean() in claims[claim].lean_scaling
+        assert r.lean() in CLAIMS[claim].lean_scaling
 
 
 def test_a_group_is_refused_exactly_outside_each_transform_s_derived_domain():
     for transform, claim, r in _ranges():
-        inside = [0.5, 0.5]
-        for beta in (float(r.low), float(r.high), r.low - Fraction(1, 10), r.high + Fraction(1, 10)):
-            betas = list(inside)
-            betas[r.index] = float(beta)
-            if r.holds(beta) and all(q.holds(betas[q.index]) for ranges in transform.beta_domain().values() for q in ranges):
-                check_betas(transform, tuple(betas), "W")
-            elif not r.holds(beta):
-                with pytest.raises(ValueError, match=f"outside claim .* hypothesis"):
+        for beta in (float(r.low) - 0.1, float(r.low), float(r.high), float(r.high) + 0.1):
+            betas = [0.5, 0.5]
+            betas[r.index] = beta
+            if not r.holds(beta):
+                with pytest.raises(ValueError, match="outside claim .* hypothesis"):
                     check_betas(transform, tuple(betas), "W")
+        betas = [0.5, 0.5]
+        betas[r.index] = float(r.low)
+        if r.low_open:
+            with pytest.raises(ValueError, match=f"claim {claim}'s hypothesis {r}"):
+                check_betas(transform, tuple(betas), "W")
+        else:
+            check_betas(transform, tuple(betas), "W")
 
 
 def test_adam_refuses_zero_second_beta_naming_its_claim_and_lion_takes_it():
@@ -752,3 +756,16 @@ def test_adam_refuses_zero_second_beta_naming_its_claim_and_lion_takes_it():
 def test_default_betas_pass_every_transform():
     for transform in executed_transforms():
         check_betas(transform, (0.9, 0.99), "W")
+
+
+def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():
+    from tests.plants.refusals_0 import BatchNormStack, _batch_norm_stack
+    traced = _batch_norm_stack()
+    scale = {"width": 16, "depth": 1}
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    def build(betas):
+        return traced.param_groups(BatchNormStack(**scale), rules, scale, 1e-3, 1e-8, reference=scale, optimizer=ADAM,
+                                    base_betas=betas)
+    build((0.9, 0.99))
+    with pytest.raises(DerivationError, match="claim adam_step_bound's hypothesis 0 < b2 < 1"):
+        build((0.9, 0.0))

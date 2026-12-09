@@ -421,7 +421,7 @@ class Claim:
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``betas``: the intervals of the optimizer betas its Lean hypotheses state (`BetaRange`, the source of that Lean
-    text: `beta_hypotheses`); `calculus.beta_domain` refuses a group outside them.
+    text: `beta_hypotheses`); `calculus.check_betas` refuses a group outside them.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
     its `premises`. ``entails``: (parent, child) names of `Stated` assumptions it proves the first implies the second
     (`Stated.entails`).
