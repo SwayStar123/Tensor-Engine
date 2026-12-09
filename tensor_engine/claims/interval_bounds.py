@@ -51,10 +51,10 @@ MAXPLUS_NODE_SOUND = Claim(
     lean_identity="""
 ∀ {ι κ : Type} [Fintype ι] (J : Finset κ) (hJ : J.Nonempty) (C : ℝ) (c : κ → ℝ) (a : κ → ι → ℝ)
   (u l : ι → ℝ) (r : ι → ℕ → ℝ) (rv : ℕ → ℝ),
-  (∀ᶠ n in atTop, 0 ≤ rv n) → (∀ i, ∀ᶠ n in atTop, 0 ≤ r i n) →
-  (∀ᶠ n in atTop, rv n ≤ C * ∑ j ∈ J, (n : ℝ) ^ c j * ∏ i, r i n ^ a j i) →
+  (∀ᶠ n : ℕ in atTop, 0 ≤ rv n) → (∀ i, ∀ᶠ n : ℕ in atTop, 0 ≤ r i n) →
+  (∀ᶠ n : ℕ in atTop, rv n ≤ C * ∑ j ∈ J, (n : ℝ) ^ c j * ∏ i, r i n ^ a j i) →
   (∀ i, (∃ j ∈ J, 0 < a j i) → r i =O[atTop] fun n => (n : ℝ) ^ u i) →
-  (∀ i, (∃ j ∈ J, a j i < 0) → ∃ c₀ > 0, ∀ᶠ n in atTop, c₀ * (n : ℝ) ^ l i ≤ r i n) →
+  (∀ i, (∃ j ∈ J, a j i < 0) → ∃ c₀ > 0, ∀ᶠ n : ℕ in atTop, c₀ * (n : ℝ) ^ l i ≤ r i n) →
   rv =O[atTop] fun n => (n : ℝ) ^ IntervalBounds.box J hJ c a u l
 """,
 )
@@ -73,11 +73,11 @@ MAXPLUS_DAG_SOUND = Claim(
 ∀ (N : ℕ) {κ : Type} (src : Fin N → Prop) (J : Fin N → Finset κ) (hJ : ∀ v, ¬ src v → (J v).Nonempty)
   (C : Fin N → ℝ) (c : Fin N → κ → ℝ) (a : Fin N → κ → Fin N → ℝ) (u l : Fin N → ℝ) (r : Fin N → ℕ → ℝ),
   (∀ v, ¬ src v → ∀ j ∈ J v, ∀ w, a v j w ≠ 0 → w < v) →
-  (∀ v, ∀ᶠ n in atTop, 0 ≤ r v n) →
+  (∀ v, ∀ᶠ n : ℕ in atTop, 0 ≤ r v n) →
   (∀ v, src v → r v =O[atTop] fun n => (n : ℝ) ^ u v) →
-  (∀ v, ¬ src v → ∀ᶠ n in atTop, r v n ≤ C v * ∑ j ∈ J v, (n : ℝ) ^ c v j * ∏ w, r w n ^ a v j w) →
+  (∀ v, ¬ src v → ∀ᶠ n : ℕ in atTop, r v n ≤ C v * ∑ j ∈ J v, (n : ℝ) ^ c v j * ∏ w, r w n ^ a v j w) →
   (∀ v (hv : ¬ src v), IntervalBounds.box (J v) (hJ v hv) (c v) (a v) u l ≤ u v) →
-  (∀ v, ¬ src v → ∀ w, (∃ j ∈ J v, a v j w < 0) → ∃ c₀ > 0, ∀ᶠ n in atTop, c₀ * (n : ℝ) ^ l w ≤ r w n) →
+  (∀ v, ¬ src v → ∀ w, (∃ j ∈ J v, a v j w < 0) → ∃ c₀ > 0, ∀ᶠ n : ℕ in atTop, c₀ * (n : ℝ) ^ l w ≤ r w n) →
   ∀ v, r v =O[atTop] fun n => (n : ℝ) ^ u v
 """,
 )

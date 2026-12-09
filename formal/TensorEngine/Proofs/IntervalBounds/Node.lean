@@ -14,13 +14,13 @@ variable {ι κ : Type*} [Fintype ι]
     a_ji < 0 (antitone in the base), = 1 for a_ji = 0; so n^{c_j} Π_i r_i^{a_ji} ≤ K_j n^{box_j} ≤ K_j n^{box} for
     n ≥ 1. A negative C forces rv = 0 eventually (rv ≥ 0, the sum ≥ 0). -/
 theorem isBigO_box (J : Finset κ) (hJ : J.Nonempty) (C : ℝ) (c : κ → ℝ) (a : κ → ι → ℝ) (u l : ι → ℝ)
-    (r : ι → ℕ → ℝ) (rv : ℕ → ℝ) (hv : ∀ᶠ n in atTop, 0 ≤ rv n) (hr : ∀ i, ∀ᶠ n in atTop, 0 ≤ r i n)
-    (hrule : ∀ᶠ n in atTop, rv n ≤ C * ∑ j ∈ J, (n : ℝ) ^ c j * ∏ i, r i n ^ a j i)
+    (r : ι → ℕ → ℝ) (rv : ℕ → ℝ) (hv : ∀ᶠ n : ℕ in atTop, 0 ≤ rv n) (hr : ∀ i, ∀ᶠ n : ℕ in atTop, 0 ≤ r i n)
+    (hrule : ∀ᶠ n : ℕ in atTop, rv n ≤ C * ∑ j ∈ J, (n : ℝ) ^ c j * ∏ i, r i n ^ a j i)
     (hpos : ∀ i, (∃ j ∈ J, 0 < a j i) → r i =O[atTop] fun n => (n : ℝ) ^ u i)
-    (hneg : ∀ i, (∃ j ∈ J, a j i < 0) → ∃ c₀ > 0, ∀ᶠ n in atTop, c₀ * (n : ℝ) ^ l i ≤ r i n) :
+    (hneg : ∀ i, (∃ j ∈ J, a j i < 0) → ∃ c₀ > 0, ∀ᶠ n : ℕ in atTop, c₀ * (n : ℝ) ^ l i ≤ r i n) :
     rv =O[atTop] fun n => (n : ℝ) ^ box J hJ c a u l := by
   have hpos' : ∀ i, ∃ K : ℝ, 0 < K ∧
-      ∀ᶠ n in atTop, (∃ j ∈ J, 0 < a j i) → r i n ≤ K * (n : ℝ) ^ u i := by
+      ∀ᶠ n : ℕ in atTop, (∃ j ∈ J, 0 < a j i) → r i n ≤ K * (n : ℝ) ^ u i := by
     intro i
     by_cases hi : ∃ j ∈ J, 0 < a j i
     · obtain ⟨K, hKpos, hK⟩ := isBigO_iff'.1 (hpos i hi)
@@ -33,10 +33,10 @@ theorem isBigO_box (J : Finset κ) (hJ : J.Nonempty) (C : ℝ) (c : κ → ℝ) 
     · exact ⟨1, zero_lt_one, Eventually.of_forall fun _ h => absurd h hi⟩
   let Ku : ι → ℝ := fun i => Classical.choose (hpos' i)
   have hKu_pos : ∀ i, 0 < Ku i := fun i => (Classical.choose_spec (hpos' i)).1
-  have hKu : ∀ i, ∀ᶠ n in atTop, (∃ j ∈ J, 0 < a j i) → r i n ≤ Ku i * (n : ℝ) ^ u i :=
+  have hKu : ∀ i, ∀ᶠ n : ℕ in atTop, (∃ j ∈ J, 0 < a j i) → r i n ≤ Ku i * (n : ℝ) ^ u i :=
     fun i => (Classical.choose_spec (hpos' i)).2
   have hneg' : ∀ i, ∃ c₀ : ℝ, 0 < c₀ ∧
-      ∀ᶠ n in atTop, (∃ j ∈ J, a j i < 0) → c₀ * (n : ℝ) ^ l i ≤ r i n := by
+      ∀ᶠ n : ℕ in atTop, (∃ j ∈ J, a j i < 0) → c₀ * (n : ℝ) ^ l i ≤ r i n := by
     intro i
     by_cases hi : ∃ j ∈ J, a j i < 0
     · obtain ⟨c₀, hc₀, hle⟩ := hneg i hi
@@ -44,7 +44,7 @@ theorem isBigO_box (J : Finset κ) (hJ : J.Nonempty) (C : ℝ) (c : κ → ℝ) 
     · exact ⟨1, zero_lt_one, Eventually.of_forall fun _ h => absurd h hi⟩
   let Kl : ι → ℝ := fun i => Classical.choose (hneg' i)
   have hKl_pos : ∀ i, 0 < Kl i := fun i => (Classical.choose_spec (hneg' i)).1
-  have hKl : ∀ i, ∀ᶠ n in atTop, (∃ j ∈ J, a j i < 0) → Kl i * (n : ℝ) ^ l i ≤ r i n :=
+  have hKl : ∀ i, ∀ᶠ n : ℕ in atTop, (∃ j ∈ J, a j i < 0) → Kl i * (n : ℝ) ^ l i ≤ r i n :=
     fun i => (Classical.choose_spec (hneg' i)).2
   let e : κ → ι → ℝ := fun j i => max (a j i) 0 * u i + min (a j i) 0 * l i
   let M : κ → ι → ℝ := fun j i => Ku i ^ max (a j i) 0 * Kl i ^ min (a j i) 0

@@ -12,12 +12,12 @@ theorem isBigO_of_postFixed {N : ℕ} {κ : Type*} (src : Fin N → Prop) (J : F
     (hJ : ∀ v, ¬ src v → (J v).Nonempty) (C : Fin N → ℝ) (c : Fin N → κ → ℝ) (a : Fin N → κ → Fin N → ℝ)
     (u l : Fin N → ℝ) (r : Fin N → ℕ → ℝ)
     (hdag : ∀ v, ¬ src v → ∀ j ∈ J v, ∀ w, a v j w ≠ 0 → w < v)
-    (hr : ∀ v, ∀ᶠ n in atTop, 0 ≤ r v n)
+    (hr : ∀ v, ∀ᶠ n : ℕ in atTop, 0 ≤ r v n)
     (hsrc : ∀ v, src v → r v =O[atTop] fun n => (n : ℝ) ^ u v)
-    (hrule : ∀ v, ¬ src v → ∀ᶠ n in atTop, r v n ≤ C v * ∑ j ∈ J v, (n : ℝ) ^ c v j * ∏ w, r w n ^ a v j w)
+    (hrule : ∀ v, ¬ src v → ∀ᶠ n : ℕ in atTop, r v n ≤ C v * ∑ j ∈ J v, (n : ℝ) ^ c v j * ∏ w, r w n ^ a v j w)
     (hpost : ∀ v (hv : ¬ src v), box (J v) (hJ v hv) (c v) (a v) u l ≤ u v)
     (hlow : ∀ v, ¬ src v → ∀ w, (∃ j ∈ J v, a v j w < 0) →
-      ∃ c₀ > 0, ∀ᶠ n in atTop, c₀ * (n : ℝ) ^ l w ≤ r w n) :
+      ∃ c₀ > 0, ∀ᶠ n : ℕ in atTop, c₀ * (n : ℝ) ^ l w ≤ r w n) :
     ∀ v, r v =O[atTop] fun n => (n : ℝ) ^ u v := by
   have h : ∀ (k : ℕ) (v : Fin N), v.val = k → r v =O[atTop] fun n => (n : ℝ) ^ u v := by
     intro k

@@ -53,7 +53,6 @@ theorem meanSquare_rmsnorm_sub_le (n : ℕ) {eps : ℝ} (heps : 0 ≤ eps) (x x'
           have h0 : (0 : ℝ) ^ 2 = 0 := by rw [sq, mul_zero]
           simp only [h0, Finset.sum_const_zero, zero_div]
         rw [hzero, hvz, div_zero, hms0]
-        exact le_rfl
       · exact Rules.rmsnorm_change_le n eps heps u v hv
     rcases le_total (Ops.meanSquare n x + eps) (Ops.meanSquare n x' + eps) with hle | hle
     · rw [max_eq_right hle]

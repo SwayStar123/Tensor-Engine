@@ -42,11 +42,7 @@ private theorem shorten_walk_step {N : ℕ} (A : Fin N → Fin N → WithBot ℚ
     omega
   let c : Fin (m + 2) → Fin N := fun i => p ⟨k₁ + i.val, by have := i.isLt; omega⟩
   have hc0 : c 0 = p a := by
-    dsimp [c]
-    refine congrArg p (Fin.ext ?_)
-    change k₁ + (0 : Fin (m + 2)).val = a.val
-    dsimp [k₁]
-    rw [Fin.val_zero, Nat.add_zero]
+    exact congrArg p (Fin.ext (Nat.add_zero a.val))
   have hclast : c (Fin.last (m + 1)) = p b := by
     dsimp [c]
     refine congrArg p (Fin.ext ?_)
@@ -67,7 +63,7 @@ private theorem shorten_walk_step {N : ℕ} (A : Fin N → Fin N → WithBot ℚ
     dsimp [S₁, S₂]
     rw [← Fin.sum_congr' (fun i : Fin L => A (p i.castSucc) (p i.succ)) hL]
     rw [Fin.sum_univ_add, Fin.sum_univ_add]
-    refine congr (congrArg (· + ·) (congr (congrArg (· + ·) ?_) ?_)) ?_
+    refine congrArg₂ (· + ·) (congrArg₂ (· + ·) ?_ ?_) ?_
     · refine Finset.sum_congr rfl fun i _ => ?_
       exact congr (congrArg A (congrArg p (Fin.ext rfl))) (congrArg p (Fin.ext rfl))
     · refine Finset.sum_congr rfl fun i _ => ?_
@@ -122,7 +118,7 @@ private theorem shorten_walk_step {N : ℕ} (A : Fin N → Fin N → WithBot ℚ
       ∑ i : Fin (k₁ + k₂), A (q i.castSucc) (q i.succ) = S₁ + S₂ := by
     dsimp [S₁, S₂]
     rw [Fin.sum_univ_add]
-    refine congr (congrArg (· + ·) ?_) ?_
+    refine congrArg₂ (· + ·) ?_ ?_
     · refine Finset.sum_congr rfl fun i _ => ?_
       have hi1 : ((Fin.castAdd k₂ i).castSucc).val ≤ k₁ := by
         change i.val ≤ k₁
@@ -185,7 +181,6 @@ private theorem walk_le_iter {N : ℕ} (A : Fin N → Fin N → WithBot ℚ)
     rw [Fin.sum_univ_zero, zero_add]
     have hlast : Fin.last 0 = (0 : Fin 1) := Fin.ext (by simp)
     rw [hlast]
-    exact le_rfl
   | succ L ih =>
     intro p
     let p' : Fin (L + 1) → Fin N := fun j => p j.succ
@@ -220,7 +215,6 @@ private theorem iter_le_walk {N : ℕ} (A : Fin N → Fin N → WithBot ℚ)
     intro v
     refine ⟨0, fun _ => v, rfl, ?_⟩
     rw [Fin.sum_univ_zero, zero_add]
-    exact le_rfl
   | succ k ih =>
     intro v
     have hne : (Finset.univ : Finset (Fin N)).Nonempty := ⟨v, Finset.mem_univ v⟩
@@ -232,20 +226,20 @@ private theorem iter_le_walk {N : ℕ} (A : Fin N → Fin N → WithBot ℚ)
     · have heq : y (k + 1) v = A v w + y k w := by
         rw [hstep, sup_eq_right.mpr hle]
       obtain ⟨L, p, hp0, hp_le⟩ := ih w
-      refine ⟨L + 1, Fin.cons v p, Fin.cons_zero v p, ?_⟩
-      have hlast : Fin.cons v p (Fin.last (L + 1)) = p (Fin.last L) := by
+      refine ⟨L + 1, Fin.cons (α := fun _ => Fin N) v p, rfl, ?_⟩
+      have hlast : Fin.cons (α := fun _ => Fin N) v p (Fin.last (L + 1)) = p (Fin.last L) := by
         have hfl : Fin.last (L + 1) = (Fin.last L).succ := Fin.ext (by simp)
         rw [hfl, Fin.cons_succ]
       have hsum :
-          ∑ i : Fin (L + 1), A (Fin.cons v p i.castSucc) (Fin.cons v p i.succ) =
+          ∑ i : Fin (L + 1), A (Fin.cons (α := fun _ => Fin N) v p i.castSucc) (Fin.cons (α := fun _ => Fin N) v p i.succ) =
             A v w + ∑ i : Fin L, A (p i.castSucc) (p i.succ) := by
         rw [Fin.sum_univ_succ]
-        have hhead : A (Fin.cons v p (0 : Fin (L + 1)).castSucc)
-                       (Fin.cons v p (0 : Fin (L + 1)).succ) = A v w := by
+        have hhead : A (Fin.cons (α := fun _ => Fin N) v p (0 : Fin (L + 1)).castSucc)
+                       (Fin.cons (α := fun _ => Fin N) v p (0 : Fin (L + 1)).succ) = A v w := by
           have h0 : (0 : Fin (L + 1)).castSucc = (0 : Fin (L + 2)) := Fin.ext (by simp)
           rw [h0, Fin.cons_zero, Fin.cons_succ, hp0]
         have htail :
-            ∑ i : Fin L, A (Fin.cons v p i.succ.castSucc) (Fin.cons v p i.succ.succ) =
+            ∑ i : Fin L, A (Fin.cons (α := fun _ => Fin N) v p i.succ.castSucc) (Fin.cons (α := fun _ => Fin N) v p i.succ.succ) =
               ∑ i : Fin L, A (p i.castSucc) (p i.succ) := by
           refine Finset.sum_congr rfl fun i _ => ?_
           have hcs : i.succ.castSucc = i.castSucc.succ := Fin.ext (by simp)

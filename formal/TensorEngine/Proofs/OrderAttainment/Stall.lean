@@ -128,7 +128,6 @@ theorem stall_zero_cycle {N : ℕ} (A : Fin N → Fin N → WithBot ℚ) (b U1 :
       intro i hk
       have heq : (⟨i.val + 0, hk⟩ : Fin (m + 2)) = i := Fin.ext (by simp)
       rw [heq]
-      exact le_rfl
     | succ k ih =>
       intro i hk
       have hk1 : i.val + k < m + 1 := by omega
@@ -139,7 +138,7 @@ theorem stall_zero_cycle {N : ℕ} (A : Fin N → Fin N → WithBot ℚ) (b U1 :
         have hcs : (⟨i.val + k, hk1⟩ : Fin (m + 1)).castSucc = ⟨i.val + k, hk0⟩ :=
           Fin.ext (by simp)
         have hsc : (⟨i.val + k, hk1⟩ : Fin (m + 1)).succ = ⟨i.val + (k + 1), hk⟩ :=
-          Fin.ext (by simp)
+          Fin.ext (by simp only [Fin.val_succ]; omega)
         rw [hcs, hsc] at hstep
         exact hstep
       exact le_trans h1 h2
