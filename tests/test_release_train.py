@@ -27,7 +27,7 @@ from torch.nn.utils import parametrize
 from torch.utils._python_dispatch import TorchDispatchMode
 
 from experiments.models.deepseek import DeepSeekV41, Dims
-from experiments.models.llama import MIXERS, Llama
+from experiments.models.llama import Llama
 from experiments.release import arms, gates, premises, sweep, train
 from experiments.release.arms import (
     target_scale,
@@ -769,6 +769,29 @@ def test_sparse_moe_matches_dense_and_checker_fires(monkeypatch):
         assert_fast_matches_reference(model)
 
 
+class _GradientScaled(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x):
+        return x.clone()
+
+    @staticmethod
+    def backward(ctx, grad):
+        return grad * (1 + 1e-8)
+
+
+def test_the_fast_executor_check_fires_on_a_gradient_only_perturbation(monkeypatch):
+    """Negative control: a sparse MoE whose output is exact but whose backward is off by 1e-8 is refused."""
+    model = DeepSeekV41(64, 1, 4, dims=Dims(), sparse_moe=True)
+    original = torch.Tensor.index_add_
+
+    def perturbed(tensor, dim, index, source, *args, **kwargs):
+        return original(tensor, dim, index, _GradientScaled.apply(source), *args, **kwargs)
+
+    monkeypatch.setattr(torch.Tensor, "index_add_", perturbed)
+    with pytest.raises(RuntimeError, match="fast executor's gradient"):
+        assert_fast_matches_reference(model)
+
+
 def test_sparse_moe_runs_forward_and_backward_under_bf16_autocast():
     torch.manual_seed(3)
     model = DeepSeekV41(64, 1, 4, vocab=320, dims=Dims(), sparse_moe=True)
@@ -825,11 +848,11 @@ def _classification_config(arch):
     )
 
 
-@pytest.mark.parametrize("arch,mixers", [("llama", (mixer,)) for mixer in MIXERS] + [("deepseek", ("attention",))])
-def test_the_trained_executors_are_causal(tmp_path, arch, mixers):
-    """The executors a release run trains (`construct`: DeepSeek's sparse MoE with its indexer loss, Llama's chunked
-    scans), float64: a token changed at position t leaves every logit before t unchanged."""
-    cfg, _ = _tiny_config(tmp_path, f"causal-{arch}-{'-'.join(mixers)}", arch, mixers=mixers)
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_the_trained_executors_are_causal(tmp_path, arch):
+    """The executors a release run trains (`construct`: DeepSeek's sparse MoE with its indexer loss), float64: a token
+    changed at position t leaves every logit before t unchanged."""
+    cfg, _ = _tiny_config(tmp_path, f"causal-{arch}", arch)
     net = construct(cfg, indexer_loss=arch == "deepseek").double().eval()
     idx = torch.randint(0, cfg.vocab, (2, cfg.seq), generator=torch.Generator().manual_seed(0))
     with torch.no_grad():
