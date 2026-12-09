@@ -2,101 +2,15 @@
    β* = min(1, (p+1)^{-⌊D/2⌋}, 2/((p_out+1)(p+1)^{⌊(D-1)/2⌋})) uses two facts proved here: the spike degrees of the
    conditioned row maps grow by p + 1 only once per two MatMuls (`spikeDegree_le`), and the refocusing round trip A Aᵀ
    keeps half of a spike with probability bounded below with no bulk control (`aat_row_eq`, `reflection_half`,
-   `gaussian_sqnorm_half`). β* itself is proved in maths only. -/
-import Mathlib.Probability.Distributions.Gaussian.Real
+   `gaussian_sqnorm_half`). β* itself is maths only. -/
+import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
 
 noncomputable section
 
 namespace TensorEngine.VardimRate
-
-private lemma integral_pow_four_gaussianReal_zero (v : NNReal) :
-    ∫ x, x ^ 4 ∂gaussianReal 0 v = 3 * (v : ℝ) ^ 2 := by
-  have h0_mem : (0 : ℝ) ∈ interior (integrableExpSet (fun x : ℝ => x) (gaussianReal 0 v)) := by
-    rw [integrableExpSet_fun_id_gaussianReal, interior_univ]
-    exact Set.mem_univ 0
-  have hm : ∫ x, x ^ 4 ∂gaussianReal 0 v =
-      iteratedDeriv 4 (mgf (fun x : ℝ => x) (gaussianReal 0 v)) 0 :=
-    (iteratedDeriv_mgf_zero h0_mem 4).symm
-  rw [hm, mgf_fun_id_gaussianReal]
-  simp only [zero_mul, zero_add]
-  set w : ℝ := (v : ℝ)
-  set E : ℝ → ℝ := fun t => Real.exp (w * t ^ 2 / 2)
-  have hE : ∀ t, HasDerivAt E (w * t * E t) t := by
-    intro t
-    have h : HasDerivAt (fun t => w * t ^ 2 / 2) (w * t) t := by
-      have h0 := ((hasDerivAt_pow 2 t).const_mul w).div_const 2
-      refine h0.congr_deriv ?_
-      rw [show (2 : ℕ) - 1 = 1 from rfl, pow_one, Nat.cast_two]
-      ring
-    exact h.exp.congr_deriv (mul_comm (E t) (w * t))
-  have d1 : deriv E = fun t => w * t * E t := funext fun t => (hE t).deriv
-  have h2 : ∀ t, HasDerivAt (fun t => w * t * E t) ((w + w ^ 2 * t ^ 2) * E t) t := by
-    intro t
-    have h0 := ((hasDerivAt_id' t).const_mul w).fun_mul (hE t)
-    refine h0.congr_deriv ?_
-    ring
-  have d2 : deriv (fun t => w * t * E t) = fun t => (w + w ^ 2 * t ^ 2) * E t :=
-    funext fun t => (h2 t).deriv
-  have h3 : ∀ t, HasDerivAt (fun t => (w + w ^ 2 * t ^ 2) * E t)
-      ((3 * w ^ 2 * t + w ^ 3 * t ^ 3) * E t) t := by
-    intro t
-    have hp : HasDerivAt (fun t => w + w ^ 2 * t ^ 2) (w ^ 2 * (2 * t)) t := by
-      have h0 := ((hasDerivAt_pow 2 t).const_mul (w ^ 2)).const_add w
-      refine h0.congr_deriv ?_
-      rw [show (2 : ℕ) - 1 = 1 from rfl, pow_one, Nat.cast_two]
-    refine (hp.fun_mul (hE t)).congr_deriv ?_
-    ring
-  have d3 : deriv (fun t => (w + w ^ 2 * t ^ 2) * E t) =
-      fun t => (3 * w ^ 2 * t + w ^ 3 * t ^ 3) * E t := funext fun t => (h3 t).deriv
-  have h4 : HasDerivAt (fun t => (3 * w ^ 2 * t + w ^ 3 * t ^ 3) * E t) (3 * w ^ 2) 0 := by
-    have hp : HasDerivAt (fun t => 3 * w ^ 2 * t + w ^ 3 * t ^ 3)
-        (3 * w ^ 2 * 1 + w ^ 3 * (((3 : ℕ) : ℝ) * (0 : ℝ) ^ (3 - 1))) 0 :=
-      ((hasDerivAt_id' 0).const_mul (3 * w ^ 2)).add ((hasDerivAt_pow 3 0).const_mul (w ^ 3))
-    have hE0 : E 0 = 1 := by
-      change Real.exp (w * (0 : ℝ) ^ 2 / 2) = 1
-      rw [zero_pow two_ne_zero, mul_zero, zero_div, Real.exp_zero]
-    refine (hp.fun_mul (hE 0)).congr_deriv ?_
-    rw [hE0, show (3 : ℕ) - 1 = 2 from rfl, Nat.cast_three]
-    ring
-  rw [iteratedDeriv_succ', iteratedDeriv_succ', iteratedDeriv_succ', iteratedDeriv_one, d1, d2, d3]
-  exact h4.deriv
-
-private lemma memLp_sq_gaussianReal_zero (v : NNReal) :
-    MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 v) := by
-  have h4 : MemLp (id : ℝ → ℝ) 4 (gaussianReal 0 v) :=
-    memLp_id_gaussianReal' 4 ENNReal.ofNat_ne_top
-  have hht : ENNReal.HolderTriple 4 4 2 := ⟨by
-    have h4eq : (4 : ENNReal) = 2 * 2 := by
-      rw [two_mul, two_add_two_eq_four]
-    rw [← two_mul, h4eq, ENNReal.mul_inv (Or.inl two_ne_zero) (Or.inl ENNReal.ofNat_ne_top),
-      ← mul_assoc, ENNReal.mul_inv_cancel two_ne_zero ENNReal.ofNat_ne_top, one_mul]⟩
-  have hmul : MemLp ((id : ℝ → ℝ) * (id : ℝ → ℝ)) 2 (gaussianReal 0 v) :=
-    h4.mul h4 (r := 2) (hpqr := hht)
-  have hsq : (fun x : ℝ => x ^ 2) = (id : ℝ → ℝ) * (id : ℝ → ℝ) := funext fun x => pow_two x
-  rw [hsq]
-  exact hmul
-
-private lemma integral_sq_gaussianReal_zero (v : NNReal) :
-    ∫ x, x ^ 2 ∂gaussianReal 0 v = (v : ℝ) := by
-  have h := variance_eq_integral (X := fun x : ℝ => x) (μ := gaussianReal 0 v)
-    measurable_id'.aemeasurable
-  rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at h
-  simp only [sub_zero] at h
-  exact h.symm
-
-private lemma variance_sq_gaussianReal_zero (v : NNReal) :
-    variance (fun x : ℝ => x ^ 2) (gaussianReal 0 v) = 2 * (v : ℝ) ^ 2 := by
-  rw [variance_eq_sub (memLp_sq_gaussianReal_zero v)]
-  have h4 : (∫ x, ((fun x : ℝ => x ^ 2) ^ 2) x ∂gaussianReal 0 v) = 3 * (v : ℝ) ^ 2 := by
-    rw [← integral_pow_four_gaussianReal_zero v]
-    congr 1
-    funext x
-    change (x ^ 2) ^ 2 = x ^ 4
-    ring
-  rw [h4, integral_sq_gaussianReal_zero v]
-  ring
 
 /-- Spike-degree bound (P445, (2.2)). MatMul t refocuses the H-vars h^{r-1} of the earlier steps r ∈ `refocus t`
     (same matrix, opposite orientation); h^t reads the G-vars g^r, r ∈ `reads t`. A G-var's degree is at most
@@ -242,7 +156,7 @@ theorem gaussian_sqnorm_half {N : ℕ} (hN : 16 ≤ N) :
   have hS_apply : ∀ x : Fin N → ℝ, S x = ∑ i : Fin N, x i ^ 2 := fun x =>
     Finset.sum_apply x Finset.univ (fun i (y : Fin N → ℝ) => y i ^ 2)
   have hcoord : ∀ i : Fin N, MemLp (fun x : Fin N → ℝ => x i ^ 2) 2 μ := fun i =>
-    (memLp_sq_gaussianReal_zero v).comp_measurePreserving
+    (Limits.memLp_sq_gaussianReal v).comp_measurePreserving
       (measurePreserving_eval (fun _ : Fin N => gaussianReal 0 v) i)
   have hS_L2 : MemLp S 2 μ := memLp_finsetSum' Finset.univ fun i _ => hcoord i
   have hS_mean : μ[S] = 1 := by
@@ -254,15 +168,15 @@ theorem gaussian_sqnorm_half {N : ℕ} (hN : 16 ≤ N) :
     rw [h1, integral_finsetSum Finset.univ fun i _ => (hcoord i).integrable one_le_two]
     have hi : ∀ i : Fin N, (∫ x : Fin N → ℝ, x i ^ 2 ∂μ) = (v : ℝ) := fun i =>
       (integral_comp_eval (μ := fun _ : Fin N => gaussianReal 0 v) (i := i)
-        (memLp_sq_gaussianReal_zero v).aestronglyMeasurable).trans (integral_sq_gaussianReal_zero v)
+        (Limits.memLp_sq_gaussianReal v).aestronglyMeasurable).trans (integral_sq_gaussianReal_zero v)
     simp_rw [hi]
     rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, hv_coe, hN_mul_inv]
   have hS_var : variance S μ = 2 / (N : ℝ) := by
     have hvar := variance_sum_pi (μ := fun _ : Fin N => gaussianReal 0 v)
-      (X := fun (_ : Fin N) (x : ℝ) => x ^ 2) (fun _ => memLp_sq_gaussianReal_zero v)
+      (X := fun (_ : Fin N) (x : ℝ) => x ^ 2) (fun _ => Limits.memLp_sq_gaussianReal v)
     change variance S μ = ∑ _ : Fin N, variance (fun x : ℝ => x ^ 2) (gaussianReal 0 v) at hvar
     rw [hvar]
-    simp_rw [variance_sq_gaussianReal_zero v]
+    simp_rw [Limits.variance_sq_gaussianReal v]
     rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, hv_coe]
     calc (N : ℝ) * (2 * (1 / (N : ℝ)) ^ 2)
         = 2 * ((N : ℝ) * (1 / (N : ℝ))) / (N : ℝ) := by ring

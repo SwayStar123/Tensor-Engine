@@ -251,12 +251,13 @@ lemma integral_pow_four_gaussianReal (v : NNReal) :
   exact h4.deriv
 
 /-- Var(Z²) = 2 v² for Z ~ N(0, v). -/
+lemma memLp_sq_gaussianReal (v : NNReal) : MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 v) :=
+  memLp_two_of_growth (f := fun x : ℝ => x ^ 2) (by fun_prop) (C := 1) (p := 2)
+    (fun y => by rw [abs_pow, one_mul]; linarith [sq_nonneg |y|]) v
+
 lemma variance_sq_gaussianReal (v : NNReal) :
     Var[fun x => x ^ 2; gaussianReal 0 v] = 2 * (v : ℝ) ^ 2 := by
-  have hL2 : MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 v) :=
-    memLp_two_of_growth (f := fun x : ℝ => x ^ 2) (by fun_prop) (C := 1) (p := 2)
-      (fun y => by rw [abs_pow, one_mul]; linarith [sq_nonneg |y|]) v
-  rw [variance_eq_sub hL2]
+  rw [variance_eq_sub (memLp_sq_gaussianReal v)]
   have h4 : ∫ x, ((fun x : ℝ => x ^ 2) ^ 2) x ∂(gaussianReal 0 v) = 3 * (v : ℝ) ^ 2 := by
     rw [← integral_pow_four_gaussianReal]
     congr 1

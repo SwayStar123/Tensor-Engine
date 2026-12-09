@@ -39,8 +39,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
     without summable w⁻ˢ.
   - G9: port `vardim_shared_innovations_rate` off the PL pivot path (`ae_shared_zero_pivot`).
-  - G9: β* for VarDim transposes (P445) is refereed maths; Lean has its lemmas. Next: Lemma 2 conditioning induction,
-    Lemma 6a, degree recursions.
+  - G9: β* for VarDim transposes (P445): `docs/formalization.md` G9.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in

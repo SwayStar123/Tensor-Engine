@@ -1062,7 +1062,7 @@ def vardim_borel_witness_identity : Prop :=
       VardimReal.law VardimRate.transposeSpec n {W | ε ≤ |VardimRate.executedAverage VardimRate.transposeSpec n false (fun u : Fin 2 → ℝ => u 1) W -
         (n true : ℝ) / n false / Real.sqrt (2 * Real.pi)|} ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
 
-/-- Spike degrees of the conditioned row maps (P445 (2.2)). MatMul t refocuses the H-vars h^{r-1} of earlier steps r (same matrix, opposite orientation) and h^t reads G-vars g^r with r ≤ t. If each G-var's degree is at most max(1, the refocused H-var degrees), each H-var's at most (p + 1) times the largest G-var degree it reads, and h⁰ is constant (degree 0), then g^t has degree at most (p+1)^⌊(t-1)/2⌋ and h^t at most (p+1)^⌊(t+1)/2⌋: degrees grow by p + 1 at most once per two MatMuls. The sharp exponent β* = min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is proved in maths only (P445, refereed); Lean has only this bound and the refocusing lemmas.
+/-- Spike degrees of the conditioned row maps (P445 (2.2)): MatMul t refocuses h^{r-1} for r ∈ refocus t and h^t reads g^r for r ∈ reads t, so degrees grow by p + 1 at most once per two MatMuls. β* = min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is maths only (P445, refereed).
     Used by: Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it.. -/
 def vardim_transpose_spike_degree_identity : Prop :=
   ∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
@@ -1071,7 +1071,7 @@ def vardim_transpose_spike_degree_identity : Prop :=
     (∀ t, 1 ≤ t → dh t ≤ (p + 1) * (reads t).sup dg) →
     ∀ t, 1 ≤ t → dg t ≤ (p + 1) ^ ((t - 1) / 2) ∧ dh t ≤ (p + 1) ^ ((t + 1) / 2)
 
-/-- Row 1 of A Aᵀ h is ‖v‖² h₁ + ⟨v, w⟩ with v the first row of A and w = Σ_{i ≠ 1} h_i (row i of A). If v has a sign-symmetric law and is independent of Y, then ⟨v, f Y⟩ ≥ 0 on at least half of the event {Y ∈ B, ‖v‖² ≥ a}; a row of an N(0, 1/N) matrix has ‖v‖² ≥ 1/2 with probability at least 1/2 once N ≥ 16. Their composition, (A Aᵀ h)₁ ≥ h₁/2 with probability ≥ 1/4 given h when h₁ ≥ 0 (P445 (3.1)), and β* are maths only, not in Lean.
+/-- Refocusing pieces of P445 (3.1): the row-1 identity for A Aᵀ h, the half-mass reflection bound for a sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. Their composition and β* are maths only.
     Used by: Refocusing step of the sharp transpose witnesses (P444 Thm 1.7, P445 (3.1), G9); no rule consumes it.. -/
 def vardim_transpose_refocus_identity : Prop :=
   (∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),
