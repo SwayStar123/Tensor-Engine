@@ -28,12 +28,12 @@ open, such as the O(1) base lr, is reported as undetermined. Experiments only va
 pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]: the IR, the solver, the rules
 ```
 
-The verified core (`tensor_engine/core.py`, a ctypes library compiled from `formal/TensorEngine/Core`) proves the scale
-orders the derivation relies on. `pip install` from a clone builds it when elan's `lake` is on PATH; `python
-tools/build_core.py` builds or rebuilds it (elan with the toolchain in `formal/lean-toolchain`, cmake, a C++ compiler,
-gmp and libuv headers). Without it every derive call warns (`CoreUnavailableWarning`) and states `verified core
-unavailable`: eps sizing is dropped on the reads the fallbacks cannot prove, so those coefficients differ from the
-ones documented here.
+The verified core (a library compiled from `formal/TensorEngine/Core`, loaded by `tensor_engine/core.py`) proves the
+scale orders the derivation relies on. `python tools/build_core.py` builds it in a clone (elan with the toolchain in
+`formal/lean-toolchain`, cmake, a C++ compiler, gmp and libuv headers); `pip install` from a clone builds it too when
+elan's `lake` is on PATH, and then fails if the other prerequisites are missing. Without it each derivation warns
+(`CoreUnavailableWarning`) and states `verified core unavailable`: coefficients resting on orders its fallbacks cannot
+prove may differ from the ones documented here (eps sizing on unproven reads, for one).
 
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
 

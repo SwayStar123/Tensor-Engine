@@ -9,7 +9,7 @@ from itertools import product
 
 import pytest
 
-from tensor_engine import ADAM, CoreUnavailableWarning, core, derive_for, index_maps, rule_memo, solve
+from tensor_engine import ADAM, CoreUnavailableWarning, core, derive_for, index_maps, lint, rule_memo, solve
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -180,8 +180,11 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
         fallback = derive_for(graph, ADAM)
         for _ in range(2):      # a repeated call site warns again
             derive_for(graph, ADAM)
-    assert [type(w.message) for w in caught] == [CoreUnavailableWarning] * 3      # one per call, none from nested ones
-    assert {w.filename for w in caught} == {__file__}
+    assert [type(w.message) for w in caught] == [CoreUnavailableWarning] * 3      # one per call
+    with warnings.catch_warnings(record=True) as linted, rule_memo.scope(fresh=True):
+        lint(graph, ADAM)       # a public function deriving inside the engine warns at its own caller
+    linted = [w for w in linted if w.category is CoreUnavailableWarning]
+    assert linted and {w.filename for w in caught + linted} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     assert set(verified.stated) <= set(fallback.stated)
     assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}

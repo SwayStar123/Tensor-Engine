@@ -3532,22 +3532,23 @@ _in_public_derive: ContextVar[bool] = ContextVar("_in_public_derive", default=Fa
 
 
 def _warning_without_core(entry):
-    """``entry`` warns `CoreUnavailableWarning` at its caller when the core is not built; nested calls stay silent."""
+    """``entry`` warns `CoreUnavailableWarning` before it derives without the core, once per outermost derivation, at
+    the first frame outside the package (a public function that derives warns at its own caller)."""
     @wraps(entry)
     def warned(*args, **kwargs):
-        outermost = not _in_public_derive.get()
+        if not _in_public_derive.get() and not core_available():
+            caller = sys._getframe(1)
+            while caller.f_back is not None and caller.f_globals.get("__name__", "").startswith(__package__):
+                caller = caller.f_back
+            warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
+                "the verified core is not built: coefficients resting on orders its fallbacks cannot prove may differ "
+                "(see Derivation.stated); build it with `python tools/build_core.py`", CoreUnavailableWarning,
+                caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
         token = _in_public_derive.set(True)
         try:
-            result = entry(*args, **kwargs)
+            return entry(*args, **kwargs)
         finally:
             _in_public_derive.reset(token)
-        if outermost and not core_available():
-            caller = sys._getframe(1)       # no registry: every call warns, not once per call site
-            warnings.warn_explicit("the verified core is not built: orders its fallbacks cannot prove are read "
-                                   "conservatively, so the coefficients resting on them (eps sizing on those reads) "
-                                   "differ; build it with `python tools/build_core.py`", CoreUnavailableWarning,
-                                   caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
-        return result
     return warned
 
 
