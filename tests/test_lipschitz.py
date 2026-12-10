@@ -29,7 +29,7 @@ from tensor_engine.torch_model import GraphModel
 from tensor_engine.validate import draw_inputs
 from tests.cached import cache
 
-from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, build
+from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, _logits, build
 from .patching import patch_claim
 
 TOL = 1 + 1e-9
@@ -1204,3 +1204,64 @@ def test_derived_exponents_at_growing_shapes_are_powers(name):
         assert derived[label] == G.power(exponent)
 
 
+# ----- composed certificates ----------------------------------------------------------------------------------------
+
+COMPOSED = [("mlp", lambda: models.mlp(depth=3, act="tanh"), None),
+            ("prenorm_stack", models.prenorm_mlp_stack, None), ("gpt", models.gpt, HEADS)]
+
+
+def _larger(a: dict, b: dict) -> dict:
+    return a | {k: max(v, a.get(k, v)) for k, v in b.items()}
+
+
+@pytest.mark.parametrize("name, graph, base", COMPOSED, ids=[c[0] for c in COMPOSED])
+def test_composed_certificate_holds(name, graph, base):
+    """The certified input- and weight-Lipschitz constants and output magnitude of a whole model hold between random
+    points (inputs perturbed; weights perturbed, the bound read at the larger norms), under the normalisers' and the
+    heads' premises measured at both points (`lipschitz.measured_floors`, `lipschitz.measured_spreads`)."""
+    model = build(graph(), base, blocks=3)
+    certificate = L.certify(model, SEQ)
+    ((name_out, out),) = certificate.outputs.items()
+    torch.manual_seed(1)
+    inputs = draw_inputs(model, 2, SEQ)
+    dense = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
+    norms = L.weight_norms(certificate, model)
+    heads = L.spread_operands(certificate, model, inputs)
+    assert bool(heads) == (name == "gpt")
+    worst = 0.0
+    for trial in range(8):
+        scale = 10.0 ** (-3 + trial / 2)
+        moved = {k: v + scale * torch.randn_like(v) if k in dense else v for k, v in inputs.items()}
+        radii = {f"|{k}|": max(L.measure(inputs[k], "rms", 1), L.measure(moved[k], "rms", 1)) for k in dense}
+        floors = _larger(L.measured_floors(certificate, model, inputs), L.measured_floors(certificate, model, moved))
+        radii |= floors | L.measured_spreads(certificate, model, heads, L.spread_operands(certificate, model, moved))
+        y, y2 = _logits(model, inputs), _logits(model, moved)
+        allowed = sum(certificate.input_lipschitz(name_out)[k].evaluate(norms | radii)
+                      * L.measure(inputs[k] - moved[k], "rms", 1) for k in dense)
+        if allowed:
+            worst = max(worst, L.measure(y - y2, "rms", 1) / allowed)
+        assert L.measure(y, "rms", 1) <= out.size.evaluate(norms | radii) * TOL
+        # one weight at a time: the change is at most its certified constant times the weight's change
+        for symbol, (key, _, _) in certificate.weights.items():
+            if symbol not in norms:
+                continue
+            p = model.params[key]
+            uses = {s: use for s, use in certificate.weights.items() if use[0] == key}
+            before = {s: model.used_parameter(op, layer).detach().double() for s, (_, op, layer) in uses.items()}
+            saved = p.detach().clone()
+            with torch.no_grad():
+                p.add_(scale * saved.abs().mean().clamp_min(1e-3) * torch.randn_like(p))
+            moved_norms = L.weight_norms(certificate, model) | _larger(
+                floors, L.measured_floors(certificate, model, inputs)) | L.measured_spreads(
+                certificate, model, heads, L.spread_operands(certificate, model, inputs))
+            deltas = {s: model.used_parameter(op, layer).detach().double() - before[s] for s, (_, op, layer) in
+                      uses.items()}
+            change = L.measure(_logits(model, inputs) - y, "rms", 1)
+            with torch.no_grad():
+                p.copy_(saved)
+            at = _larger(norms | radii, moved_norms)
+            lipschitz = certificate.weight_lipschitz(name_out)
+            lip = sum(lipschitz[s].evaluate(at) * of(op).weight_norm(op, deltas[s], model.ctx)
+                      for s, (_, op, _) in uses.items() if s in lipschitz)
+            assert change <= lip * TOL + 1e-12, (symbol, change, lip)
+    assert worst <= TOL
