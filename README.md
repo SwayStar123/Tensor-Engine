@@ -560,7 +560,7 @@ class Block(nn.Module):
         self.up, self.down = nn.Linear(width, 4 * width, bias=False), nn.Linear(4 * width, width, bias=False)
 
     def forward(self, x):
-        batch, seq, width = x.shape
+        batch, seq, _ = x.shape
         z = self.attn_norm(x)
         q, k, v = (proj(z).view(batch, seq, self.heads, -1).transpose(1, 2) for proj in (self.q, self.k, self.v))
         x = x + self.o(F.scaled_dot_product_attention(q, k, v, is_causal=True).transpose(1, 2).reshape(x.shape))
@@ -677,8 +677,7 @@ Complete(d)P gives the final norm gain a width-independent Adam ε, but its grad
 CompleteP's reference code agrees.
 
 **Geometry results** (3 seeds, test loss, baselines tuned per condition): tuned HyperP beats tuned SP / μP AdamW by
-~0.2–0.3 on ViT and ResNet; LoRA is the exception (tuned SP 1.498 vs HyperP 1.593 at width 256). The duration exponent γ
-is open.
+~0.2–0.3 on ViT and ResNet; LoRA is the exception (tuned SP 1.498 vs HyperP 1.593 at width 256).
 
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib). It verifies parts the coefficients are computed
 from, not the coefficients themselves: no coefficient is certified end to end yet ("What is ready").
