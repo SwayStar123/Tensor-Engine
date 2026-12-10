@@ -53,8 +53,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
   - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): P446's on-paper theorems into Lean (`formalization.md` G5).
   - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`); open items in `formalization.md` G5b.
-  - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
-    without summable w⁻ˢ: `formalization.md` "Sharp stretched rates", Not covered.
+  - G9 (TP3 VarDim, TP2 VarDim⁺): a.s. class averages on ratio schedules without summable w⁻ˢ (conditional a.s. fails
+    there: `vardim_shared_adversarial_fields`; `formalization.md` "Sharp stretched rates", Not covered).
   - P449 (refereed answers on `pro-answers`, `results/pro_answers/P449*`): the other refereed results (G9 β ≥ β_graph
     without (MDT)/(LND), VarDim repaired Thms 1.2/1.3, unbalanced transposes) have no Lean objects yet.
   → `cloud_leads/136.md`
