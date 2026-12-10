@@ -777,6 +777,9 @@ class Orders:
     # by input tensor, what its interval read rests on: a rule falling in it at some step (`_falls_reads`), or a kink
     # reading it at a possibly singular density (`_singular_kinks`)
     interval_inputs: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    # by step and quantity, the names read there as an upper bound only: moved by a falling step read above what it
+    # attains (`_step_attained`), so nothing is sized at them or attained there (`first`)
+    upper: list[dict[str, frozenset[str]]] = field(default_factory=list)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -811,7 +814,7 @@ class Orders:
         ``read`` (attained there on `rests_on_alignment`'s condition); None: at no fixed step (exactly zero for good, a
         deficit that closes only after a number of steps growing with the width, or a cut run: not `converged`)."""
         steps, claim = getattr(self, quantity), read(self.steady[quantity][name])
-        if not self.converged or read(steps[-1][name]) != claim:
+        if not self.converged or read(steps[-1][name]) != claim or self.upper and name in self.upper[-1][quantity]:
             return None
         k = len(steps)
         while k > 1 and read(steps[k - 2][name]) == claim:
@@ -903,13 +906,17 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, sized_by: 
     the largest gradient of the steps before, which every step nondecreasing in its gradient reads at too (P448 §3's
     history-max form, P452 Thm 6: momentum and a damped second moment carry earlier gradients; a memoryless step is
     only bounded looser). A falling step (degree < 0) is largest where its damping meets eps whatever its gradient
-    (`calculus.FALLING_STEP`): read at that cap, since an upper reading of its gradient bounds it from below."""
+    (`calculus.FALLING_STEP`): read at that cap, since an upper reading of its gradient bounds it from below; without
+    matched memory, at the cap times its window's largest gradient over eps's size (Thm O10.1 (i))."""
     if g is None:
         return None
     degree = optimizer.noise_powers(param, geometry)[0]
     damped = optimizer.below_damping_degree(param, geometry)
     if degree < 0 and eps_at is not None:
-        return mu + (eps_at - sized_by) * degree
+        cap = mu + (eps_at - sized_by) * degree
+        if optimizer.matched_memory(param, geometry):
+            return cap
+        return cap + (g if history is None else g.max(history)) - eps_at
     if history is not None and degree >= 0 and (damped is None or damped >= 0):
         g = g.max(history)
     # below the gradient its eps is sized at (``eps_at``, None: no damping read), the transform's stated homogeneity,
@@ -917,6 +924,29 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, sized_by: 
     if eps_at is not None and damped is not None and not eps_at.le(g):
         return mu + (g.max(eps_at) - sized_by) * degree + (g - g.max(eps_at)) * damped
     return mu + (g - sized_by) * degree
+
+
+def _upper_reads(graph, inflated: set[str], trained) -> dict[str, frozenset[str]]:
+    """By quantity, the names read at a state the parameters ``inflated`` moved by an upper reading only
+    (`_recurrence`): the tensors they move (delta), the gradients reading one (tensor_grad, and grad by parameter,
+    `_moved_by`)."""
+    if not inflated:
+        return {"grad": frozenset(), "tensor_grad": frozenset(), "delta": frozenset()}
+    moved = {id(t) for t in graph.downstream_tensors([op.output for op in graph.ops
+                                                       if op.param is not None and op.param.name in inflated])}
+    reading = {id(op.output) for op in graph.ops if any(id(t) in moved for t in op.inputs)}
+    return {"grad": frozenset(_moved_by(graph, inflated) & set(trained)),
+            "tensor_grad": frozenset(t.name for t in graph.tensors.values()
+                                     if any(id(u) in reading for u in graph.downstream_tensors([t]) if u is not t)),
+            "delta": frozenset(t.name for t in graph.tensors.values() if id(t) in moved)}
+
+
+def _step_attained(optimizer, param, geometry, g: Mono, eps_at: Scale | None) -> bool:
+    """Whether `_step_order`'s reading at an attained gradient ``g`` is attained: a falling step's only at a cap its
+    gradient sits at (matched memory, ``g`` at eps's size: `calculus.FALLING_STEP`), else an upper reading."""
+    if optimizer.noise_powers(param, geometry)[0] >= 0 or eps_at is None:
+        return True
+    return optimizer.matched_memory(param, geometry) and g == eps_at
 
 
 def _eps_at(derivation, optimizer, p: str, geometry, training: Mono, damping: bool) -> Scale | None:
@@ -1335,14 +1365,29 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         return {p: replace(s, mu=sizes[p], grown=sizes[p]) if p in sizes else s for p, s in scales.items()}
 
     # by (parameter, copy: "representative" or "earliest" layer), the largest gradient this recurrence read so far
-    # (`_step_order`)
+    # (`_step_order`), and those of them an upper reading only
     history: dict[tuple[str, str], Scale] = {}
+    history_upper: set[tuple[str, str]] = set()
+    # by parameter and copy, the largest of its attained updates (`_step_attained`): grown above it, an upper reading
+    attained: dict[str, Mono | None] = dict(grown)
+    attained_early = dict(grown)
 
-    def order(p, g, copy):
+    def order(p, g, copy, upper):
+        """Step k's update of ``p``'s ``copy`` at gradient ``g`` (``upper``: an upper reading only), and whether
+        attained."""
         seen = history.get((p, copy))
-        if g is not None:
-            history[(p, copy)] = g if seen is None else seen.max(g)
-        return _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, g, sized[p], eps_at[p], seen)
+        value = _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, g, sized[p], eps_at[p], seen)
+        if g is None:
+            return value, True
+        upper = upper or (p, copy) in history_upper and not seen.le(g)     # its window's largest, an upper reading
+        history[(p, copy)] = g if seen is None else seen.max(g)
+        if upper:
+            history_upper.add((p, copy))
+        return value, not upper and _step_attained(optimizer, graph.params[p], geometry[p],
+                                                   history[(p, copy)], eps_at[p])
+
+    def inflated(after, best):
+        return {p for p in trained if after[p] is not None and (best[p] is None or not after[p].le(best[p]))}
     while True:
         now, now_early = at(grown), at(early)
         scale = GradientScale.TRAINING if aligned and k > 1 else GradientScale.INIT
@@ -1361,13 +1406,22 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         readings = {p: layers.get(p, (grads[p],)) if grads[p] is not None else (None,) for p in trained}
-        update = {p: order(p, readings[p][0], "representative") for p in trained}
-        update_early = {p: order(p, readings[p][-1], "earliest") for p in trained}
+        upper = _upper_reads(graph, inflated(grown, attained) | inflated(early, attained_early), trained)
+        taken = {p: order(p, readings[p][0], "representative", p in upper["grad"]) for p in trained}
+        taken_early = {p: order(p, readings[p][-1], "earliest", p in upper["grad"]) for p in trained}
+        update, update_early = ({p: value for p, (value, _) in found.items()} for found in (taken, taken_early))
         for p in stepping:              # before its gradient: lambda W alone, normalised to a full step
             if grads[p] is None and on.moved[p] is not None and on.moved[p] <= k:
                 update[p] = update_early[p] = scales[p].mu
+                taken[p] = taken_early[p] = (scales[p].mu, True)
         after, after_early = ({p: mono_max(m for m in (sizes[p], moved[p]) if m is not None) for p in trained}
                               for sizes, moved in ((grown, update), (early, update_early)))
+        attained, attained_early = ({p: mono_max(m for m in (best[p], found[p][0] if found[p][1] else None)
+                                                 if m is not None) for p in trained}
+                                    for best, found in ((attained, taken), (attained_early, taken_early)))
+        moved_upper = _upper_reads(graph, inflated(after, attained) | inflated(after_early, attained_early), trained)
+        out.upper.append({"grad": upper["grad"], "tensor_grad": upper["tensor_grad"], "delta": moved_upper["delta"],
+                          "update": frozenset(p for p in trained if not (taken[p][1] and taken_early[p][1]))})
         over = {p: value for p, value in ((p, mono_max(m for m in (after[p], after_early[p]) if m is not None))
                                            for p in trained)
                 if value is not None and steady["update"][p] is not None and not value.le(steady["update"][p])}
