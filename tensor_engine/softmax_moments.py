@@ -34,7 +34,7 @@ REFINEMENTS = 4         # step halvings and range widenings before refusing
 INNER_STRIP = 1.0       # the inner strip's half-width in score units (cos 1 > 0)
 OUTER_STRIP = math.pi / 3
 SCORE_RMS_LIMIT = 48.0
-SINK_LIMIT = 30.0        # a range cap, not a convergence limit
+SINK_LIMIT = 30.0        # the largest sink logit the quadrature's range covers
 
 
 @dataclass(frozen=True)
