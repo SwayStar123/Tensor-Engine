@@ -136,6 +136,67 @@ NETSOR_MEASURABLE_PL_LIMIT = Claim(
 """,
 )
 
+_ROW = "Programs.gvarsT mat tr σ φ n K {0} i"
+
+NETSOR_MEASURABLE_RANK_STABILITY = Claim(
+    name="netsor_measurable_rank_stability",
+    used_by=("No rule reads it: TP3's rank stability (`thm:rankstabilitymain` [PS:129-130]) and zero stability "
+             "(`lemma:zerofunStability` [P:2395], via `netsor_measurable_master_rate`) for the Borel polynomially "
+             "bounded φ of `netsor_measurable_master_rate` on NETSOR⊤, beyond the pseudo-Lipschitz φ and continuous y, f_i of "
+             "`netsor_rank_stability_general`"),
+    statement=("Zero stability with C independent of f (f needs no measurability or growth bound), at rate "
+               "n⁻ˢ and eventually a.s. under any coupling. TP3's rank stability is f = y − Σ_j b_j y^j, each "
+               "vector a function of the G-row; μ_K is the law of TP3's Z "
+               "(`netsor_measurable_zdot_identification`). Proof (P446 Thm 2.1): on the prefix event, restricted "
+               "absolute continuity (5.2) keeps every row out of a μ_K-null Borel set containing {f ≠ 0}; first "
+               "Borel–Cantelli."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
+  (∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ f : (Fin K → ℝ) → ℝ, f =ᵐ[Programs.Measurable.limLaw mat tr σ φ 1 K] 0 →
+    ∀ n : ℕ, 1 ≤ n →
+      Programs.matsLaw M n {{Ws | ∃ i, f ({_ROW.format("Ws")}) ≠ 0}} ≤ C / (n : ENNReal) ^ s) ∧
+  ∀ f : (Fin K → ℝ) → ℝ, f =ᵐ[Programs.Measurable.limLaw mat tr σ φ 1 K] 0 →
+    ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, ∀ i : Fin n, f ({_ROW.format("(W n ω)")}) = 0
+""",
+)
+
+
+def _gram_ker(ws: str) -> str:
+    row = _ROW.format(ws)
+    return f"LinearMap.ker (Matrix.toLin' (Matrix.of fun a b : Fin l => (∑ i, ψ a ({row}) * ψ b ({row})) / n))"
+
+
+_GRAM_STAR = ("LinearMap.ker (Matrix.toLin' (Matrix.of fun a b : Fin l =>\n"
+              "          ∫ u, ψ a u * ψ b u ∂(Programs.Measurable.limLaw mat tr σ φ 1 K)))")
+
+NETSOR_MEASURABLE_GRAM_RANK_STABILITY = Claim(
+    name="netsor_measurable_gram_rank_stability",
+    used_by=("No rule reads it: TP3's `lemma:rankStability` (1) [P:2361-2391] (the kernel of the empirical Gram "
+             "matrix; image and rank follow) for the Borel polynomially bounded φ of `netsor_measurable_master_rate`"),
+    statement=("K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ, K* = E_μ_K ψψᵀ. Not in Lean: equal kernels give equal ranks and "
+               "images; TP3's part (2) is `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j "
+               "(E f² = 0); P446 also covers ψ without growth bound. Proof (P446 Thm 2.1(3)): ker K* ⊆ ker K_n by "
+               "zero stability of Σ_a (v_aᵀψ)² over a basis v_a of ker K*; ker K_n ⊆ ker K* once K_n is entrywise "
+               "close to K* (`netsor_measurable_master_rate` on ψ_aψ_b)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ (K l : ℕ) (ψ : Fin l → (Fin K → ℝ) → ℝ),
+  (∀ a, Measurable (ψ a)) → (∀ a, {_poly("ψ a")}) →
+  (∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+    Programs.matsLaw M n {{Ws | {_gram_ker("Ws")}
+        ≠ {_GRAM_STAR}}} ≤ C / (n : ENNReal) ^ s) ∧
+  ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+    (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+    ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, {_gram_ker("(W n ω)")}
+        = {_GRAM_STAR}
+""",
+)
+
 _W_MAT, _W_TR, _W_SIG = "(fun _ : ℕ => (0 : Fin 1))", "(fun k => decide (k = 1))", "(fun _ => 1)"
 
 NETSOR_MEASURABLE_WITNESS = Claim(
@@ -385,7 +446,8 @@ NETSOR_BPLIKE_GAUSSIAN_LIMIT = Claim(
 """,
 )
 
-CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_WITNESS,
+CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
+          NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
           NETSOR_MEASURABLE_MASTER_TP3, ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE, NETSOR_CONTROLLED_GAUSSIAN_LIMIT,
           NETSOR_BPLIKE_GAUSSIAN_LIMIT)

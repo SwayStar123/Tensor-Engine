@@ -28,16 +28,31 @@ theorem gramTest_freeze (hmf : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ'
   rw [rowGate_freeze S hmf]
 
 omit [Fintype C] [Nonempty C] in
+/-- A Gram test is a product of two inputs of degree `p`, so it has degree `2p + 1`. -/
 theorem gramTest_pl (P : PLProgram S T L p) (k a b : ℕ) :
-    ∃ (Lf : ℝ) (pf : ℕ), Limits.PseudoLipschitz (gramTest S T k a b) Lf pf := by
-  -- The prefix-input product is the test in the definition of the reference Gram.
-  have hgate (j : ℕ) : ∃ (Lj : ℝ) (pj : ℕ), Limits.PseudoLipschitz (rowGate S T j) Lj pj := by
-    by_cases hj : j < T
-    · refine ⟨L, p, fun u v => ?_⟩
-      simpa only [rowGate, if_pos hj] using S.rowInput_pseudoLipschitz P hj j u v
-    · refine ⟨0, 0, fun u v => ?_⟩
-      simp [rowGate, hj]
-  exact pseudoLipschitz_gram (fun _ => 1) (rowGate S T) hgate k a b
+    ∃ Lf : ℝ, Limits.PseudoLipschitz (gramTest S T k a b) Lf (2 * p + 1) := by
+  -- Each prefix input is either a restricted gate of degree p or identically zero.
+  have hinp (j : ℕ) : Limits.PseudoLipschitz (inp (fun _ => 1) (rowGate S T) k j) |L| p := by
+    intro u u'
+    by_cases hjk : j ≤ k
+    · by_cases hjT : j < T
+      · simp only [inp, dif_pos hjk, one_mul, rowGate, if_pos hjT]
+        let r (w : Fin k → ℝ) : Fin j → ℝ := fun i => w (Fin.castLE hjk i)
+        have hb := (S.rowInput_pseudoLipschitz P hjT j).abs_const (r u) (r u')
+        have hd : ‖r u - r u'‖ ≤ ‖u - u'‖ := norm_comp_castLE_le hjk (u - u')
+        calc
+          |S.rowInput (r u) j - S.rowInput (r u') j|
+              ≤ |L| * (1 + ‖r u‖ + ‖r u'‖) ^ p * ‖r u - r u'‖ := hb
+          _ ≤ |L| * (1 + ‖u‖ + ‖u'‖) ^ p * ‖u - u'‖ := by
+            gcongr
+            · exact norm_comp_castLE_le hjk u
+            · exact norm_comp_castLE_le hjk u'
+      · simp only [inp, dif_pos hjk, rowGate, if_neg hjT, mul_zero, sub_self, abs_zero]
+        positivity
+    · simp only [inp, dif_neg hjk, sub_self, abs_zero]
+      positivity
+  rw [two_mul]
+  exact ⟨_, Programs.PseudoLipschitz.mul' (hinp a) (hinp b)⟩
 
 omit [Nonempty C] in
 /-- Each within-matrix Gram entry is a class average at its original source width, of the Gram test with the
@@ -140,22 +155,24 @@ section Generic
 variable {ι : Type*} {l : Filter ι} (n : ι → C → ℕ) (E : (z : ι) → Seeds (n z) T)
 
 omit [Nonempty C] [DecidableEq C] in
-/-- A class average with converging linear row coefficients, along any filter with fixed PL averages. -/
-theorem linearAverage_tendsto_of
-    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
-      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
+/-- A class average with converging linear row coefficients, along any filter with fixed PL averages of degree at most
+`d` (any degree at `k = 0`, where tests are constants). -/
+theorem linearAverage_tendsto_of {d : ℕ}
+    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (q : ℕ), Limits.PseudoLipschitz g L q →
+      k = 0 ∨ q ≤ d → Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
     {k : ℕ} (hk : k ≤ T) (c : C) {f : (Fin k → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf)
-    {Λ : ι → Fin k → Fin k → ℝ} {A₀ : Fin k → Fin k → ℝ} (hΛ : Tendsto Λ l (𝓝 A₀)) :
+    (hd : k = 0 ∨ pf ≤ d) {Λ : ι → Fin k → Fin k → ℝ} {A₀ : Fin k → Fin k → ℝ} (hΛ : Tendsto Λ l (𝓝 A₀)) :
     Tendsto (fun z => linearAverage (n z) c f (Λ z) (E z)) l (𝓝 (∫ ξ, f (mv A₀ ξ) ∂stdPi k)) := by
-  obtain ⟨w, Lw, q, hw, hrow⟩ := linear_test_envelope A₀ hf
-  exact linearAverage_tendsto (Λ := Λ) c n E hrow hΛ (hfix k hk c w Lw q hw)
-    (hfix k hk c _ _ _ (PseudoLipschitz.comp_mv hf A₀))
+  obtain ⟨w, Lw, hw, hrow⟩ := linear_test_envelope A₀ hf
+  exact linearAverage_tendsto (Λ := Λ) c n E hrow hΛ (hfix k hk c w Lw pf hw hd)
+    (hfix k hk c _ _ _ (Programs.PseudoLipschitz.comp_mv hf A₀) hd)
 
-/-- The coefficient factors converge stage by stage along any filter with fixed PL averages, eventual
-positivity and exact zero pivots. -/
-theorem sampleFactor_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
-    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
-      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
+/-- The coefficient factors converge stage by stage along any filter with fixed PL averages of degree at most `d`
+(Gram tests have degree `2p + 1` and arise from stage 1 only with two MatMuls), eventual positivity and exact zero
+pivots. -/
+theorem sampleFactor_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T) {d : ℕ} (hd : 2 ≤ T → 2 * p + 1 ≤ d)
+    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (q : ℕ), Limits.PseudoLipschitz g L q →
+      k = 0 ∨ q ≤ d → Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
     (hpos : ∀ᶠ z in l, ∀ c, 0 < n z c)
     (hzero : ∀ k ≤ T, ∀ u < k, cholRec S.mat (refGram S T k) u u = 0 →
       ∀ᶠ z in l, cholRec S.mat (sampleGram S (n z) T k (E z)) u u = 0) :
@@ -170,9 +187,13 @@ theorem sampleFactor_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
     refine sampleFactor_succ_tendsto S n E hA fun t => ?_
     refine cholRec_tendsto S.mat k (fun z => sampleGram S (n z) T k (E z)) (refGram S T k)
       (fun a ha b hb hm => ?_) (fun u hu _ h0 => hzero k hlt.le u hu h0) t
-    -- Each Gram entry is a class average along the converging factors.
-    obtain ⟨Lf, pf, hpl⟩ := gramTest_pl S P k a b
-    refine (linearAverage_tendsto_of n E hfix hlt.le (S.inputClass a) hpl hA).congr' ?_
+    -- Each Gram entry is a class average along the converging factors; from two MatMuls on it has degree 2p + 1.
+    obtain ⟨Lf, hpl⟩ := gramTest_pl S P k a b
+    have hdeg : k = 0 ∨ 2 * p + 1 ≤ d := by
+      rcases Nat.eq_zero_or_pos k with h | h
+      · exact Or.inl h
+      · exact Or.inr (hd (by omega))
+    refine (linearAverage_tendsto_of n E hfix hlt.le (S.inputClass a) hpl hdeg hA).congr' ?_
     filter_upwards [hpos] with z hz
     rw [sampleGram_eq_linearAverage S hf hlt ha hb hm (n z) hz, gramTest_freeze S P.momentFree]
 
@@ -182,7 +203,8 @@ end Generic
 theorem factor_tracks (P : PLProgram S T L p) (hf : S.Forward T) :
     ∀ k ≤ T, Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k) := by
   refine fun k hk => tracks_of_tendsto fun s l hl => sampleFactor_tendsto_of S (ι := Σ n : C → ℕ, Seeds n T)
-    (fun z => z.1) (fun z => z.2) P hf (fun k hk c g L p hg => (fixed_class_average_tracks hk c g hg).tendsto hl)
+    (fun z => z.1) (fun z => z.2) P hf (d := 2 * p + 1) (fun _ => le_rfl)
+    (fun k hk c g L p hg _ => (fixed_class_average_tracks hk c g hg).tendsto hl)
     ((hl _).2 ⟨0, fun n hn => ?_⟩) (fun k hk u hu h0 => (hl _).2 ⟨0, fun n hn => ?_⟩) k hk
   · exact (measure_mono_null (fun E hE => (hE hn).elim) measure_empty).le.trans zero_le
   -- The exact zero-pivot event has full measure at every positive profile.
