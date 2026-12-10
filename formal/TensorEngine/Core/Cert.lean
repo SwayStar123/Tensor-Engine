@@ -2,7 +2,8 @@
    `docs/research/derivation_certificates.md`).
 
    A certificate is one lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `var`), the axis,
-   the assumptions (`assume`), the lex order (`order`), the pins, the stated and decided premises. The core reports
+   the assumptions (`assume`), each parameter's transform descriptor (`xf`: its update structure is the core's,
+   `Core/Structure.lean`), the lex order (`order`), the pins, the stated and decided premises. The core reports
    their SHA-256; that they are the traced model's and the derivation's is trusted (the op lines' `reads`, `budget`,
    `unit`, `mapped` and `split` are Python analyses), as are the generated rule sets (`Rules/Gen.lean`) and claim
    premises (`Generated/Rests.lean`, per-op ones by family).
@@ -26,6 +27,7 @@ import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
 import TensorEngine.Core.Sha256
+import TensorEngine.Core.Structure
 import TensorEngine.Generated.Readings
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Fields
@@ -73,6 +75,7 @@ structure Cert where
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
   stated : List String
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
+  xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, a pin (no chained certificate),
@@ -212,8 +215,8 @@ def callFields (c : Cert) (g : GOp) (call : Call) (factor aa : String) : Protoco
     g.fields ++ c.assume.filter (·.1 != "aa") ++ call.fields ++ [("factor", factor), ("aa", aa)]
 
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
-    the global setting); and whether the op has an own entry. -/
-def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol.Fields × Bool) := do
+    the global setting); and whether the op has an own entry and its parameter an `xf` line. -/
+def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol.Fields × Own) := do
   let g ← (c.ops[call.op]?).elim (throw s!"no op {call.op}") pure
   if let some (key, _) := call.fields.find? fun (key, _) => !callKeys.contains key then
     throw s!"call {k} sets {key}, a field of its op"
@@ -233,8 +236,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol
     | [n, v] => if n == g.out then some v else Option.none
     | _ => Option.none
   let some global := c.assume.lookup "aa" | throw "the assumptions name no activation alignment (aa)"
-  let aa := own.getD global
-  pure (g, callFields c g call factor aa, own.isSome)
+  let f := callFields c g call factor (own.getD global)
+  pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == Protocol.str f "pname" "_") })
 
 /-- The claims gain helper `e` (`rules.gain_helper`) reads in `env` (`Rules/Gains.lean`; `none`: its arguments do not
     evaluate). -/
@@ -400,6 +403,11 @@ structure Replayed where
 
 abbrev Replay := Except String Replayed
 
+/-- The assumptions with each `xf` line's parameter at the core's structure, read over its `st` entry (`structureOf`:
+    the last entry wins). -/
+def Cert.withStructures (c : Cert) (a : Assumptions) : Assumptions :=
+  { a with structures := a.structures ++ c.xfs.map fun (n, d) => (n, d.decide.str) }
+
 /-- Fields `f` with the inputs' forward scales `xs`. -/
 def withInputs (f : Protocol.Fields) (xs : List Exp) : Protocol.Fields :=
   let text := if xs.isEmpty then "-" else ";".intercalate (xs.map Exp.toStr)
@@ -407,7 +415,7 @@ def withInputs (f : Protocol.Fields) (xs : List Exp) : Protocol.Fields :=
 
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own. -/
 def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Option.none) : Replay := do
-  let (g, f, aaEntry) ← fieldsOf c k call
+  let (g, f, own) ← fieldsOf c k call
   if let some why ← unboundKey c g call.fn f then throw why
   let f := (exact.map (withInputs f)).getD f
   if let some (key, how) := decidedFields.find? fun (key, _) =>
@@ -415,6 +423,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   then throw s!"call {k} sets {key} ({how}), decided by the engine: no core fact checker"
   let op ← Protocol.opInfo f
   let ctx ← Protocol.context f
+  let ctx := { ctx with assumptions := c.withStructures ctx.assumptions }
   let xs ← Protocol.list f "xs"
   let p ← Protocol.params f
   let missing := s!"no {call.fn} rule for {op.kind}"
@@ -433,9 +442,10 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
       let dxs ← Protocol.optList f "dxs"
       pure (delta op xs dxs p ctx, [(({ op, xs, dxs, p, ctx } : Env), rs.delta)])
     | fn => throw s!"unknown rule call '{fn}'"
-  let (taken, chosen, condClaims) ← ((runs.mapM fun (r : Env × Expr) => r.2.specialize r.1 aaEntry []).run ([], [])).run' {}
+  let (taken, chosen, condClaims) ←
+    ((runs.mapM fun (r : Env × Expr) => r.2.specialize r.1 own []).run ([], [])).run' {}
   if !taken.all (·.linear []) then throw s!"the {call.fn} rule of {op.kind} compares an unknown (a symbolic branch)"
-  let reads := chosen ++ (runs.zip taken).flatMap fun ((env, _), e) => e.decided env aaEntry
+  let reads := chosen ++ (runs.zip taken).flatMap fun ((env, _), e) => e.decided env own
   if let some item := reads.find? fun item => !c.acceptsDecided (label item) then
     throw s!"the {call.fn} rule of {op.kind} reads {item}, decided by the engine: no core fact checker"
   let claims := taken.flatMap Expr.claims ++ condClaims
@@ -1120,6 +1130,9 @@ def line (c : Cert) (l : String) : Except String Cert := do
       throw s!"the assumptions set {key}, a field of a call or op"
     pure { c with graph := c.graph ++ [l], assume := f }
   | ["stated", n] => pure { c with graph := c.graph ++ [l], stated := c.stated ++ [← Protocol.pctDecode n] }
+  | "xf" :: n :: d => do
+    if c.xfs.any (·.1 == n) then throw s!"two xf lines of {n}"
+    pure { c with graph := c.graph ++ [l], xfs := c.xfs ++ [(n, ← Structure.Desc.parse d)] }
   | ["decided", n, how] =>
     let premise := (← Protocol.pctDecode n, ← Protocol.pctDecode how)
     pure { c with graph := c.graph ++ [l], decided := c.decided ++ [premise] }

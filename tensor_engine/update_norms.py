@@ -392,6 +392,10 @@ class Balanced(Transform):
             return Structure.ALIGNED
         return Structure.FLAT if self.cap == ONE else Structure.SIGN
 
+    @property
+    def descriptor(self):
+        return f"balanced {int(self.rank == 'one')} {self.iterations}"
+
     def entry(self, g, fi, fo):
         (out,) = BALANCED_UNIT_ROWS.exponent(grad=g)
         return out

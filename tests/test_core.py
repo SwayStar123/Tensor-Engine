@@ -10,6 +10,8 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, core, derive_for, index_maps, rule_memo, solve
+from tensor_engine.assumptions import Structure
+from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -62,6 +64,15 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
+    for descriptor in ("spectral", "rotated 1 1 0 0 0", "balanced 2 3", "balanced 1 -1", "spectral width", "sign"):
+        assert core.request(f"structure {descriptor}").startswith("error "), descriptor
+
+
+def test_the_cores_sign_iterations_are_the_claims():
+    """`Core/Structure.lean`'s `signIterations` is `BALANCED_RANK_ONE_SIGN`'s."""
+    source = (FORMAL / "TensorEngine/Core/Structure.lean").read_text(encoding="utf-8")
+    assert int(re.search(r"def signIterations : Nat := (\d+)", source).group(1)) == \
+        BALANCED_RANK_ONE_SIGN.value("sign_iterations")
 
 
 def test_count_expressions_outside_the_class_reach_the_core():
@@ -97,9 +108,10 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, and read operations make no new certainty claims."""
+    a max or sum is exact, read operations make no new certainty claims, and an update structure is the largest-gain
+    `ALIGNED`."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined",
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "structure",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -124,6 +136,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.ALL, im.NONE) == im.ALL
     assert not im._at_least(1, 1)
     assert im._combined(im.TOP, im.ALL) == im.TOP
+    assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
 
 
 def _certain_positions(read, n):

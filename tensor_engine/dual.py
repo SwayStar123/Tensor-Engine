@@ -24,7 +24,7 @@ from .assumptions import Structure
 from .newton_schulz import Orthogonaliser
 from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise, MemoryClass, Orthogonal,
                        Transform, _frobenius, _linear_map,
-                       _spectral_entry, counted_rank)
+                       _spectral_entry, counted_rank, descriptor_cap)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .damped import consumed
 from .errors import DerivationError
@@ -147,6 +147,10 @@ class Dual(Transform):
         if self.kind == "sign":
             return Structure.SIGN
         return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+
+    @property
+    def descriptor(self):
+        return "elementwise" if self.kind == "sign" else f"spectral {descriptor_cap(self.cap)}"
 
     @property
     def assumes(self):

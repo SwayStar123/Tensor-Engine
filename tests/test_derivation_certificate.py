@@ -180,6 +180,26 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
 
 
 @needs_core
+def test_the_core_decides_update_structure_whatever_st_says():
+    """Every parameter has an `xf` line, and the `st` entries are not read: mlp's strict check is the same with every
+    entry flipped between sign and aligned."""
+    _, e = _emitted()
+    lines = e.text.split("\n")
+    assert {line.split()[1] for line in lines if line.startswith("xf ")} == set(M.mlp().params)
+    flip = {"sign": "aligned", "aligned": "sign"}
+
+    def st(m):
+        return re.sub(r"(?<=>)(sign|aligned)\b", lambda h: flip[h.group(0)], m.group(0))
+    flipped_lines = [re.sub(r" st=\S+", st, line) if line.startswith("assume ") else line for line in lines]
+    assert flipped_lines != lines
+    bound = certificate.digest([line for line in flipped_lines if line.startswith(certificate.BOUND)])
+    flipped = certificate.check(replace(e, text="\n".join(flipped_lines), bound_digest=bound))
+    report = certificate.check(e)
+    assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
+    assert not any("update structure" in why for why in [*report.rejected.values(), *report.verdicts.values()])
+
+
+@needs_core
 @pytest.mark.parametrize("model", ZOO)
 def test_the_cores_desideratum_coverage_is_within_the_engines(model):
     """Each zoo solve's ops the core shows the non-laziness desideratum covers (`Cert.covered`, the engine's decided

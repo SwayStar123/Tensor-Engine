@@ -565,6 +565,7 @@ class MomentStatistic:
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
     structure = Structure.ALIGNED
+    descriptor = "plain"    # the fields its update structure reads (`Core/Structure.lean`'s `Desc`): the core decides it
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
@@ -944,6 +945,7 @@ class Wrapper(Transform):
     shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
     structure = _inner("structure")
+    descriptor = _inner("descriptor")
     cap = _inner("cap")
     clip_premise = _inner("clip_premise")
     unresolved_rank = _inner("unresolved_rank")
@@ -1340,6 +1342,7 @@ class Elementwise(Transform):
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
     structure = Structure.SIGN
+    descriptor = "elementwise"
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     covariant = True
@@ -2208,6 +2211,13 @@ def _rank_cap(rank) -> Mono | ExactRank | None:
     return None if rank == "full" else ONE if rank == "one" else rank
 
 
+def descriptor_cap(cap: Mono | ExactRank | None) -> str:
+    """A rank cap as a descriptor token (`Core/Structure.lean`'s `Cap`): `_` none, `exact` an `ExactRank` (no structure
+    reads its value), else the cap's mono (`Fields.parseMono`'s syntax)."""
+    from .rulecheck_fields import mono         # (imports the primitives, which import this module)
+    return "_" if cap is None else "exact" if isinstance(cap, ExactRank) else mono(cap)
+
+
 def counted_rank(cap: Mono | ExactRank | None, b_in: Mono, b_out: Mono) -> Scale:
     """r = min(R, b_in, b_out) as an exponent (``cap``: R; None: R >= every fan); an `ExactRank` is r itself."""
     if isinstance(cap, ExactRank):
@@ -2417,6 +2427,10 @@ class Orthogonal(Transform):
     @property
     def structure(self):
         return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+
+    @property
+    def descriptor(self):
+        return f"spectral {descriptor_cap(self.cap)}"
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE over r directions; polar: unit singular values; linear: a^K times those of
@@ -2674,6 +2688,10 @@ class Kronecker(Transform):
     @property
     def structure(self):
         return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+
+    @property
+    def descriptor(self):
+        return f"spectral {descriptor_cap(self.cap)}"
 
     def _lam(self, g, fi, fo):
         """Eigenvalue of L and R: the squared singular value (claims.GRAM_EIGENVALUE); a rank-one block's
@@ -2962,6 +2980,12 @@ class Rotated(Transform):
                          and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts)
         return Structure.ALIGNED if unit_rank_one else Structure.SIGN
 
+    @property
+    def descriptor(self):
+        sides = " ".join(str(int(side)) for side in (self.left, self.right))
+        return (f"rotated {sides} {' '.join(map(str, self._spreads))} {int(self.block is not None)} "
+                f"{descriptor_cap(self.cap)}")
+
     def _sides(self, fi, fo) -> dict:
         """Fans each rotated side collects into one coordinate (spread s: fan^(1-s), an assumption; unrotated: 1)."""
         b_in, b_out = _blocks(self.block, fi, fo)
@@ -3189,6 +3213,10 @@ class Grafted(Transform):
     @property
     def structure(self):
         return self.direction.structure
+
+    @property
+    def descriptor(self):
+        return self.direction.descriptor
 
     @property
     def keeps_sign(self):
