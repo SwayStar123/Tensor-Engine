@@ -81,12 +81,13 @@ def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
 
 @pytest.mark.parametrize("fn", ["relu", "abs", "gelu", "relu6", "hardswish", "identity"])
 def test_kinked_and_other_programs_enclose_their_reference(fn):
-    """Programs through |x| = sqrt(x^2) (a kink: the flat rule on its cell) and erf enclose the reference."""
+    """Programs through |x| = sqrt(x^2) and erf enclose the reference; within 1e-6 relative, not `TOLERANCE`: the cell
+    holding a kink takes the first-order flat rule, and kinks away from 0 (relu6, hardswish) sit where f is not small."""
     for p in (2, 4) if ACTIVATIONS[fn].second_moment_claim is None else (4,):
         lo, hi = act_moment_bound(fn, p, 1.0)
         reference = _reference(fn, p, 1.0)
         assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
-        assert hi - lo <= gauss_quad.TOLERANCE * hi, (fn, p, float(hi - lo))
+        assert hi - lo <= Fraction(1, 10 ** 6) * hi, (fn, p, float(hi - lo))
 
 
 def test_a_claimed_second_moment_is_exact():
