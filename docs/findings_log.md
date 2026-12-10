@@ -59,8 +59,7 @@ certified at any dimension (Bakhvalov), and interval evaluation of every op on t
   approximate. At rho = 1/64 the group-only root, even jackknifed, misses its closed form on a heavy-tailed energy
   (the closed-form test's control); the weighted reading holds it.
 - **Sampled:** the integral over the common draws, by RQMC; its error a 95% t-interval over 8 scramblings (refused above
-  `HALF_WIDTH` = 7.5%), replacing the 3% standard-error policy. That loosens it: the old policy's interval was
-  2.36 x 3% = 7.08%; 7.5% is half the 15% sign-gain budget, the stated reason, not a derived value.
+  `HALF_WIDTH` = t_{0.975,7} x 3% = 7.09%, the old 3% standard-error policy as an interval, a policy, not derived).
 ## 2026-12-10 — Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes
 
 `adam_step_bound` is proved for 0 <= b1 < 1, 0 <= b2 < 1, `0 < b2 ∨ b1 = 0` (P450 T1a (K1)): at b1 = b2 = 0 the step is

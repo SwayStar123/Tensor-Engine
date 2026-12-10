@@ -2502,8 +2502,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                       "prediction metadata; its consumers reconstruct unscaled moments")
         original = rule
         rule = replace(rule,
-                       backward=lambda g, r=original, f=factor: r.backward(
-                           scaled(g, f if g.lost is not None and g.lost.stored else abs(f))),
+                       backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
                        gradient=None if original.gradient is None else
                        lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
                        abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,

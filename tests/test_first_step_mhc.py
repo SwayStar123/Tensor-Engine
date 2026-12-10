@@ -474,20 +474,15 @@ def test_mhc_stacks_match_with_a_directed_read_of_a_normalised_stream_mix(monkey
         _predict(case, name)
 
 
-@pytest.mark.parametrize("name", [
-    "sgd",
-    pytest.param("adam", marks=pytest.mark.xfail(
-        strict=True, raises=pytest.fail.Exception,
-        reason="the latent closure averages over uses without tracking which uses share a token row")),
-])
+@pytest.mark.parametrize("name", ["sgd", "adam"])
 def test_the_residual_gate_gain_with_colliding_token_rows(name):
+    """Within budget, or a listed miss at its pin (Adam: the latent closure does not track which uses share a token
+    row)."""
     case = "multi_stream_vocab2"
     predicted = _predict(case, name)
     assert LATENT_QUADRATURE in predicted.stated
     assert 0 <= predicted.params["W_res1", 0].quadrature_error <= HALF_WIDTH
-    misses = _misses(case, name, predicted, {"W_res1"})
-    if misses:
-        pytest.fail(f"residual gate gain outside budget: {misses}")
+    _assert_listed_misses(case, name, predicted, params={"W_res1"})
 
 
 @pytest.mark.parametrize("attenuation", [0.5, 1.0])

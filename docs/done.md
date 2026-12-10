@@ -2438,10 +2438,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   and the forward-direction channel go through rulelang and Lean (`sweepWithForwardDirection_eq_sweep`). Norm rows are
   read over distinct entries (copies once, products of two Gaussians exactly, shared factors refused); loss hits on a
   lighter-tailed input read as a coin plus a Gaussian; Sinkhorn refuses non-square. Known misses: gated_mix Adam and
-  plain-stack `ln_f` gone; five gains behind a final norm at batch 64 x 32 listed (O33). `attend_gate` sigmoid_layer
+  plain-stack `ln_f` gone; gains at batch 64 x 32 listed and pinned, with and without a final norm (O33). `attend_gate` sigmoid_layer
   now refuses (it read removed directions as isotropic).
 - **#317 ported: latent quadrature interval (2026-12-09).** Balance-heuristic conditional weights; a t-interval over
-  scramblings (`HALF_WIDTH`) on `gamma_ratio`; a failed fresh read re-pilots once, then reads fresh or refuses.
+  scramblings (`HALF_WIDTH`) on `gamma_ratio`; one pilot sets the points, one fresh read decides or refuses.
 - **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
   per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
   (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum

@@ -475,13 +475,14 @@ def quadrature(step) -> float:
 LISTED = listed("first-step misses")    # (case, optimizer, batch, seq, seeds, parameter) -> its pinned ratio
 
 
-def _assert_listed_misses(case, name, predicted, batch=BATCH, seq=SEQ, seeds=SEEDS):
-    """Every parameter compared: the parameters missing their budget are exactly the listed ones, both ways, each at
-    its pinned predicted / measured ratio."""
-    found = _misses(case, name, predicted, None, batch, seq, seeds)
+def _assert_listed_misses(case, name, predicted, batch=BATCH, seq=SEQ, seeds=SEEDS, params=None):
+    """Every parameter (of ``params``, default all) compared: those missing their budget are exactly the listed ones,
+    both ways, each at its pinned predicted / measured ratio."""
+    found = _misses(case, name, predicted, params, batch, seq, seeds)
     misses = {key[0]: pred / mean for key, pred, mean, _ in found}
     assert len(misses) == len(found), ("a parameter misses at several layers: pin them apart", found)
-    pinned = {key[-1]: ratio for key, ratio in LISTED.items() if key[:-1] == (case, name, batch, seq, seeds)}
+    pinned = {key[-1]: ratio for key, ratio in LISTED.items() if key[:-1] == (case, name, batch, seq, seeds)
+              and (params is None or key[-1] in params)}
     assert misses.keys() <= pinned.keys(), ("unlisted", misses)
     assert pinned.keys() <= misses.keys(), ("closed: remove it from tests/known_misses.py", pinned.keys() - misses)
     moved = {p: misses[p] for p, ratio in pinned.items() if abs(misses[p] - ratio) > PIN}

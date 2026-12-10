@@ -332,8 +332,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - an op premise no rule logs sits on all its op's rows, stated (`BROAD_PREMISE_EXPORT`): most attention, softmax,
       contraction and norm premises; 25 of the 27 grid golden shards state it. Next: log them per row.
     `upstream_stated` premises go by their own reach, outside the closure.
-  - **O33 Coherent population term (2026-12-08).** Behind a final norm five gains miss (`tests/known_misses.py`),
-    stated (`POPULATION_COHERENT`): the gradient's mean given the weights, which the step omits there, has energy
+  - **O33 Coherent population term (2026-12-08).** At batch 64 x 32 thirteen gains miss, pinned (`tests/known_misses.py`):
+    five behind a final norm (Adam), four each without one (Adam, SGD: W_up 0.06), stated (`POPULATION_COHERENT`): the gradient's mean given the weights, which the step omits there, has energy
     ~0.006 K times the per-use part's (K = batch·seq: 1 to 2048, five parameters; equal at every batch/seq split).
     Hypothesis, untested: the missing moment is the joint E[(z_u . z_v)(t_u . t_v)] of the normalised features and
     the norm-projected tangents across uses (cross-use Wishart fourth moments).
