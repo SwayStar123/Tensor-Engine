@@ -287,7 +287,7 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
             over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
             every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
             assumptions.append(resolve_assumptions(graph, every))
-            for d in (d for d in over if len(over) > 1 and grows((d,))):     # coherent but along a growing d
+            for d in (d for d in over if grows((d,))) if len(over) > 1 else ():   # coherent along all but a growing d
                 part = Assumptions(init_coherent=((op.output, tuple(e.name for e in over if e is not d)),))
                 assumptions.append(resolve_assumptions(graph, part))
         if op.kind == "delta_rule":     # the memory sum read coherent where scores and values meet
