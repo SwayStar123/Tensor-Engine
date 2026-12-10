@@ -2479,3 +2479,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
   member moments and `cross_entropy_gradient_ms`; score RMS no longer rounded to 3 decimals. Largest move: E c^4 at
   8+1 keys, sigma 3, 1.2107e-4 -> 1.5924e-4 (sampling error 24%). Derivation goldens unchanged.
+- **Draw independence in the verified core (2026-12-10, #677).** `provenance.unread_by` / `private_draw` /
+  `independent_summands` / `fresh_sum` and `base.independent_operands`' disjointness are decided by `Core/Draws.lean`
+  (`apart`, `isPrivate`, `freshSum`), proved in `Proofs/Core/Draws.lean` over a sign-flip model of the engine's facts;
+  `draws.py` reads the facts. Without the core: dependent, not private, not fresh (`core.UNAVAILABLE`). Agrees with
+  the old Python on 22,933 grid queries.
