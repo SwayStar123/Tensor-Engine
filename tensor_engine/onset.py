@@ -25,8 +25,9 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
-from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, NORMALISER_ATTAINED,
-                          NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, ZERO_PRODUCTS,
+from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY, NESTED_BUILT_SHARE,
+                          NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS,
+                          NORMALISER_NO_CANCELLATION, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, floor_attained, joint_rule)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
@@ -773,8 +774,9 @@ class Orders:
     # by step, each parameter's gradient at the representative layer then each differing earliest one, where its stream
     # blocks' layers read it differently (`solve.state`): ``grad`` holds their largest
     layer_grad: list[dict[str, tuple]] = field(default_factory=list)
-    # by input tensor a rule falls in, what its interval read rests on at some step (`_falls_reads`)
-    normaliser_inputs: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    # by input tensor, what its interval read rests on: a rule falling in it at some step (`_falls_reads`), or a kink
+    # reading it at a possibly singular density (`_singular_kinks`)
+    interval_inputs: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -899,12 +901,15 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, sized_by: 
                 eps_at: Scale | None, history: Scale | None = None) -> Mono | None:
     """Step k's update order at gradient ``g``, its lr sized at ``sized_by`` (`_recurrence`'s ``sized``). ``history``:
     the largest gradient of the steps before, which every step nondecreasing in its gradient reads at too (P448 §3's
-    history-max form: momentum and a damped second moment carry earlier gradients; a memoryless step is only bounded
-    looser)."""
+    history-max form, P452 Thm 6: momentum and a damped second moment carry earlier gradients; a memoryless step is
+    only bounded looser). A falling step (degree < 0) is largest where its damping meets eps whatever its gradient
+    (`calculus.FALLING_STEP`): read at that cap, since an upper reading of its gradient bounds it from below."""
     if g is None:
         return None
     degree = optimizer.noise_powers(param, geometry)[0]
     damped = optimizer.below_damping_degree(param, geometry)
+    if degree < 0 and eps_at is not None:
+        return mu + (eps_at - sized_by) * degree
     if history is not None and degree >= 0 and (damped is None or damped >= 0):
         g = g.max(history)
     # below the gradient its eps is sized at (``eps_at``, None: no damping read), the transform's stated homogeneity,
@@ -1187,9 +1192,9 @@ def _start(derivation, reading) -> tuple:
     return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
 
 
-def normaliser_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
+def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     """By trained parameter, what its readings rest on where some step passed a rule falling in an input
-    (`Orders.normaliser_inputs`): the parameters upstream of each such input, then every parameter whose later
+    (`Orders.interval_inputs`): the parameters upstream of each such input, then every parameter whose later
     gradient reads a tensor one of those moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params`
     states that)."""
     try:
@@ -1197,7 +1202,7 @@ def normaliser_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     except DerivationError:
         return {}
     found: dict[str, tuple[Stated, ...]] = {}
-    for t, stated in out.normaliser_inputs.items():
+    for t, stated in out.interval_inputs.items():
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
             found[p] = tuple(dict.fromkeys((*found.get(p, ()), *stated)))
     return found
@@ -1217,6 +1222,15 @@ def _moved_by(graph, params: set[str]) -> set[str]:
         touched = {id(t) for t in graph.downstream_tensors([op.output for op in uses if op.param.name in moved])}
         found = {op.param.name for op in uses if reads[id(op)] & touched}
     return moved
+
+
+def _singular_kinks(graph) -> list[str]:
+    """The inputs of kinked ops (`Primitive.scalar_function`) that are not an affine function of one Gaussian tensor
+    (`scalar_maps.scalar_map_of`): their density at the kink is not shown bounded (`INIT_KINK_DENSITY`)."""
+    from .scalar_maps import scalar_map_of      # cycle: scalar_maps reads provenance, which reads solve
+    prov = provenance.init_provenance(graph)
+    return list(dict.fromkeys(op.inputs[0].name for op in graph.ops if of(op).scalar_function(op)
+                              and scalar_map_of(graph, op, prov, lambda t: False) is None))
 
 
 def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change: Scale | None,
@@ -1283,7 +1297,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
             rests = _falls_reads(derivation, t, boxed, init.get(t), out.delta[-1].get(t) if out.delta else None,
                                  dropped)
             if rests:
-                out.normaliser_inputs[t] = tuple(dict.fromkeys((*out.normaliser_inputs.get(t, ()), *rests)))
+                out.interval_inputs[t] = tuple(dict.fromkeys((*out.interval_inputs.get(t, ()), *rests)))
                 out.stated = tuple(dict.fromkeys((*out.stated, *rests)))
         return found
     read, shares, change, tensor_grad, training = start()
@@ -1299,6 +1313,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}
     out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares))
+    if aligned and (kinks := _singular_kinks(graph)):
+        out.interval_inputs.update((t, (INIT_KINK_DENSITY,)) for t in kinks)
+        out.stated = (*out.stated, INIT_KINK_DENSITY)
     readings = [(derivation.assumptions, GradientScale.TRAINING), (read, GradientScale.INIT)]
     if aligned:
         readings.append((read, GradientScale.TRAINING))

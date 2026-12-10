@@ -3864,8 +3864,13 @@ def _at_other_scale(d: Derivation) -> Derivation | DerivationError:
         return error
 
 
-def _state_eps_damped(d: Derivation, names: list[str]) -> None:
-    for name in names:
+def _state_eps_damped(d: Derivation, damped: list[str], sized: list[str]) -> None:
+    """States `EPS_DAMPED_ONSET` where a step may stay damped: ``damped`` (`size_eps`), and those of ``sized`` whose
+    init gradient is only an upper bound by structure (`unattained_gradients`), which the exact scale damping is
+    decided by may undercut (P452 T5 Thm 1)."""
+    init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+    weak = unattained_gradients(d.graph, init, {n for n, p in d.graph.params.items() if p.zero_init})[0]
+    for name in dict.fromkeys([*damped, *(n for n in sized if n in weak)]):
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
 
 
@@ -3873,7 +3878,7 @@ def _size_all_eps(d: Derivation, optimizer) -> None:
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     names = eps_params(d, optimizer)
     with scoped(zero_set(d)):       # its own zero set, not an enclosing scope's (`parameterize` inside another)
-        _state_eps_damped(d, size_eps(d, optimizer, names, _at_other_scale(d) if names else None))
+        _state_eps_damped(d, size_eps(d, optimizer, names, _at_other_scale(d) if names else None), names)
 
 
 def eps_sized_for(d: Derivation, optimizer) -> Derivation:
@@ -4072,10 +4077,10 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
-    _state_eps_damped(d, size_eps(d, optimizer, damped, other))
+    _state_eps_damped(d, size_eps(d, optimizer, damped, other), damped)
     if training and grows and not d.unsettled:
         _peak_holds_damped(d, optimizer)
-    from .onset import alignment_params, gradient_rests, normaliser_params, onset
+    from .onset import alignment_params, gradient_rests, interval_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
     # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
@@ -4093,8 +4098,10 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
     # the backward's seed (`_backward_sweep`): Theta(1) per entry before the declared reduction, a reading where the
-    # loss's input scales
-    for name in upstream_params([t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims)]):
+    # loss's input scales or its law's derivative may vanish at init (all but cross-entropy and a traced value)
+    seeded = [t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims)
+              or getattr(graph.objectives.get(t), "law", None) not in ("cross_entropy", "value")]
+    for name in upstream_params(seeded):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
@@ -4119,7 +4126,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
-    for name, stated in normaliser_params(d, optimizer).items():      # its interval reads' premises (`onset.orders`)
+    for name, stated in interval_params(d, optimizer).items():      # its interval reads' premises (`onset.orders`)
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
     # the derivation's gradient orders (`ParamResult.grad`, `Derivation.grad`) are read beside its rules
@@ -5519,8 +5526,8 @@ def _bypass(g: Graph, op: Op) -> None:
 
 
 def _check_frozen(graph: Graph, zero) -> None:
-    """A frozen zero-initialised parameter is identically zero (unless pretrained): nothing can be derived for it, unless
-    no output depends on it (`_forward_free`)."""
+    """A frozen zero-initialised parameter is identically zero (unless pretrained): nothing can be derived for it,
+    unless no output depends on it (`_forward_free`)."""
     dead = sorted(name for name in zero if not graph.params[name].trainable and not graph.params[name].pretrained
                   and not _forward_free(graph, name))
     if dead:
@@ -8067,7 +8074,8 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: 
 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None = None,
           layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None,
-          low: dict[str, Scale] | None = None, fell: dict[str, set[bool]] | None = None) -> tuple[dict, dict, dict, dict]:
+          low: dict[str, Scale] | None = None,
+          fell: dict[str, set[bool]] | None = None) -> tuple[dict, dict, dict, dict]:
     """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
     parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
     parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a

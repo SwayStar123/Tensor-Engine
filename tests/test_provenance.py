@@ -851,9 +851,9 @@ def test_muon_hidden_updates_are_finite_rank():
 
 
 def states_transient_and_gradient_regimes(orders, derivation) -> bool:
-    """The recurrence reports transient/alignment premises, its interval reads' (`Orders.normaliser_inputs`) and the
+    """The recurrence reports transient/alignment premises, its interval reads' (`Orders.interval_inputs`) and the
     gradient regimes at both scales."""
-    expected = {TRANSIENT_PROPAGATION, *(s for stated in orders.normaliser_inputs.values() for s in stated)}
+    expected = {TRANSIENT_PROPAGATION, *(s for stated in orders.interval_inputs.values() for s in stated)}
     if orders.trained_alignment:
         expected.add(TRAINED_ALIGNMENT)
     for scale in (GradientScale.INIT, GradientScale.TRAINING):

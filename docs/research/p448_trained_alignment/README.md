@@ -100,9 +100,13 @@ are not revised, so where they differ this document wins. Section numbers like "
 > - j_src(S) the first step some gradient building S's trained factor is aligned in the limit: ρ̄ ≠ 0 (SGD), or nonzero
 >   in law with no atom at 0 (scale-invariant optimizers under H_ε);
 > - under H_sym every backward·forward width sum at θ₀ has zero limit. So under **SGD**, sums built from step-1 updates
->   whose gradients are such sums (attention scores, depth logits, router logits, scalar gates) have **k_S = 3**. Ordinary
->   ΔW·x and trained-gain sums built from live weight gradients have **k_S = 2**, given a nonzero leading η-coefficient;
-> - under Adam / sign / Lion / Muon (H_ε), score and logit changes have **k_S = 2 in law** (A1);
+>   whose gradients are such sums (attention scores, depth logits, router logits, scalar gates) have **k_S = 3** only
+>   for type T (a live step-2 gradient) with a training-scale unaligned competitor: type F gives K_S ∩ [2, K] = ∅, and
+>   with no competitor 2 ∈ K_S (P452 Thm 2′, refereed; this line as first written was refuted). Ordinary ΔW·x and
+>   trained-gain sums built from live weight gradients have **k_S = 2**, given a nonzero leading η-coefficient;
+> - under Adam / sign / Lion / Muon with ε ≪ σ (H_ε, P452 regime (a)), score and logit changes have **k_S = 2 in law**
+>   (A1). At ε ≍ σ (regime (b), the engine's own ε for zero-limit sources) step 1 is in law with a continuous law and
+>   sign and Adam have no atom at k = 2, 3 (P452 Thm 4, Prop 4.4); Lion keeps its atoms;
 > - **mean-type sums** (LayerNorm centring, width means of preactivations, position means) need a nonzero-mean source.
 >   Under a zero-mean readout every hidden preactivation mean is exactly 0 at step j₀+1 (T1a L3.10), so **k_S = 3**. That
 >   it is nonzero at j₀+2 is measured, not proved;
@@ -286,7 +290,7 @@ closed null set, and false at isolated multipliers (Model D).
 k is counted in steps. (g) = generic: off a closed null set (polynomial φ). (s) = small η only. "in law" = Θ(1) with a
 random limit. j₀ = first live step of the path's backward.
 
-| Primitive / sum | SGD (± momentum) | Adam / sign / Lion (ε below grad, H_ε) | Adam ε-damped | Muon |
+| Primitive / sum | SGD (± momentum) | Adam / sign / Lion (ε below grad, H_ε) | Adam ε-damped (refuted: below) | Muon |
 |---|---|---|---|---|
 | Linear ΔW·x | k_S = 2 (g; s for smooth φ); never under orthogonal test input + odd φ | k_S = 2 (s), needs NA existence; generic OPEN | as SGD | as SGD, analytic (g) |
 | Linear trained backward gain | k_S = 2 (g/s); vector outputs need ⟨χ_u, χ⟩ ≠ 0 at init, else an O(η) constant | 2 (s) | as SGD | as SGD |
@@ -310,6 +314,10 @@ random limit. j₀ = first live step of the path's backward.
 | Depth softmax | **exact 0 at every step** under D1 (i)–(iii); else as attention, k_S = 3 | logit change 2 in law | as SGD | 2 in law |
 | Lookups | Θ(1) after a use iff exposure is bounded below: fixed V from step 2; V = n^c uniform ids **never at fixed k** | same (exposure, not scale) | same | same |
 | Top-k routing | positive margin: frozen selection, reduce; μP router at init: random selection, deterministic from step 3 | same, given H_ε for the router | same | same |
+
+The "Adam ε-damped" column ("as SGD"; the score change "inherits the SGD zero") is refuted by P452 T5 (refereed): it is
+false at super-CLT ε (regime (c)), where 3 ∉ K_S (regime (e)), and for type F; damping is decided by the exact scale
+of each step's window leader (Thm 1), with history-max readings (Thm 6).
 | Linear attention / delta rule | as attention without CE1: zero at j₀, aligned j₀+1 (g) | in law at j₀ | as SGD | in law |
 | Cumsum / cumprod | copies its input | same | same | same |
 | **Graph-level k*** | k* ≤ K + ℓ with K = max k_S (Thm 4, needs (M)); exact from step 1 with no window (Thm 2) | same | same | same + Frobenius attainment |
@@ -322,7 +330,7 @@ random limit. j₀ = first live step of the path's backward.
 | H_ind | Shared q = k is coherent at init: aligned at step 1 |
 | H_unif | Score multiplier n^{−½}: Θ(1) random init scores |
 | H_mb (not mean-blind) | CE1 and its controls (repeated ids or a causal mask restore alignment; at η = 1 recovery is slow) |
-| H_ε | With ε above the CLT gradient Adam is degree 1 and inherits L1's zero |
+| H_ε | Without it the regime moves (P452 Cor 1.1: the split is at lim √n ε/s); "degree 1, inherits L1's zero" was refuted (P452 T5: super-CLT in (c), 3 ∉ K_S in (e), and type F) |
 | NA | Ex. 2.4: random ±η sign steps |
 | Generic constants | η* = 4/3, Adam cancellation η* |
 | No biases (3.11b) | A trained bias breaks the reflection |

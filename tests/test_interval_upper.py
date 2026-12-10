@@ -16,13 +16,14 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize, provenance, rule_memo
+from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, parameterize, provenance, rule_memo
 from tensor_engine import onset as onset_module
-from tensor_engine.assumptions import (NORMALISER_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
-                                      SYMMETRIC_ACT_INPUT)
+from tensor_engine.assumptions import (EPS_DAMPED_ONSET, INIT_KINK_DENSITY, NORMALISER_ATTAINED, NORMALISER_INIT_ROWS,
+                                      NORMALISER_NO_CANCELLATION, SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT)
 from tensor_engine.geometry import PRESETS
-from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.onset import _step_order, normaliser_params, onset, orders, peak_gradients, zero_params
+from tensor_engine.model_zoo.models import transformer
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
+from tensor_engine.onset import _step_order, interval_params, onset, orders, peak_gradients, zero_params
 from tensor_engine.provenance import NONCANCELLING
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import BoxDiverges, InvalidState, _boxed, _refused, evaluate, state
@@ -30,6 +31,7 @@ from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _mean, _objective, mean_loss
 from tests.slope_null import Mean
+from tests.test_centred_norm_backward import fixed_norm_graph
 
 GAUGE = PRESETS["mup"].gauge
 WIDTHS = [2 ** k for k in range(6, 13)]
@@ -160,7 +162,7 @@ def test_a_box_a_stream_diverges_through_is_dropped_alone_and_states_why(monkeyp
         return real(*args, low=low, **kwargs)
     monkeypatch.setattr(onset_module, "state", diverging)
     run = orders(model_c(gain=True), SGD)
-    (stated,) = run.normaliser_inputs["M"]
+    (stated,) = run.interval_inputs["M"]
     assert stated.name == NORMALISER_ATTAINED.name and "planted" in stated.statement
     assert lows[-1] and "M" not in lows[-1]
 
@@ -170,7 +172,8 @@ def test_a_refusal_drops_boxes_only_where_every_issue_rests_on_them():
     boxes on its blocks' inner ops) those off every stream; a requirement or probe failed at a box names that box; any
     other issue, or one naming no box, is a plain refusal."""
     def refused(issues, unsolved, box_issues=None):
-        ctx = SimpleNamespace(boxed={None: {"a"}, "s": {"b"}, "t": {"c"}}, unsolved=unsolved, box_issues=box_issues or {})
+        boxed = {None: {"a"}, "s": {"b"}, "t": {"c"}}
+        ctx = SimpleNamespace(boxed=boxed, unsolved=unsolved, box_issues=box_issues or {})
         return _refused(ctx, issues)
     assert refused(["i"], {"i": {"s"}}).tensors == {"b"}
     assert refused(["i"], {"i": {"u"}}).tensors == {"a"}
@@ -181,8 +184,8 @@ def test_a_refusal_drops_boxes_only_where_every_issue_rests_on_them():
 
 @pytest.mark.parametrize("peaks", [False, True])
 def test_a_rule_peaking_inside_its_box_is_an_issue_on_that_box(peaks):
-    """`solve._boxed`'s centre probe: a rule whose reading at the box's centre exceeds its corners' (planted) is an issue
-    resting on that box; a monotone one (the clean case) none. A probe, not a proof of max-plus form."""
+    """`solve._boxed`'s centre probe: a rule whose reading at the box's centre exceeds its corners' (planted) is an
+    issue resting on that box; a monotone one (the clean case) none. A probe, not a proof of max-plus form."""
     x, low = Mono.of(n=1), Mono.of(n=0)
     centre = (x + low) / 2
 
@@ -218,7 +221,7 @@ def test_no_premise_where_no_rule_falls_in_a_changed_input(frozen):
         g.freeze("W")
     g.loss(g.linear(x, o, "R"), CROSS_ENTROPY)
     d = derive_for(g, SGD)
-    assert not any(orders(d, SGD).normaliser_inputs.values()) and normaliser_params(d, SGD) == {}
+    assert not any(orders(d, SGD).interval_inputs.values()) and interval_params(d, SGD) == {}
 
 
 def test_each_copy_steps_at_the_largest_of_its_own_gradients_so_far(monkeypatch):
@@ -266,7 +269,7 @@ def test_a_blocks_own_norm_input_at_its_earliest_layer_is_read_at_its_upper_orde
     branch = g.linear(g.norm(g.linear(x, d, "M"), "norm", gain=False, eps=0.0), d, "V")
     g.loss(g.linear(g.residual(x, branch, "res"), o, "w"), CROSS_ENTROPY)
     run = orders(derive_for(g, SGD), SGD)
-    assert {NORMALISER_ATTAINED, NORMALISER_NO_CANCELLATION} <= set(run.normaliser_inputs["M"])
+    assert {NORMALISER_ATTAINED, NORMALISER_NO_CANCELLATION} <= set(run.interval_inputs["M"])
 
 
 def _cancelled_norm_input(dead_relu: bool) -> Graph:
@@ -305,6 +308,54 @@ def test_a_momentum_step_reads_the_largest_gradient_so_far():
         return _step_order(SGD, r.param, r.geometry, r.mu, g, n(0), None, history)
     assert step(n(-1), n(0)) == step(n(0), None) == r.mu
     assert step(n(-1), None) == r.mu + n(-1) and step(n(-1), n(-2)) == r.mu + n(-1)
+
+
+def test_a_falling_step_reads_at_its_cap_whatever_its_gradient():
+    """A step falling with its gradient (Shampoo2's matrices, degree -1) is largest where its damping meets eps
+    (`calculus.FALLING_STEP`): an upper reading of its gradient bounds it from below, so it reads at that cap, above
+    the reading at any gradient over eps (P452 T5 referee, B1)."""
+    d = derive_for(transformer(), SHAMPOO2)
+    r = next(r for r in d.params.values() if SHAMPOO2.noise_powers(r.param, r.geometry)[0] < 0)
+    degree, eps = SHAMPOO2.noise_powers(r.param, r.geometry)[0], n(-1)
+
+    def step(g, history=None):
+        return _step_order(SHAMPOO2, r.param, r.geometry, r.mu, g, n(0), eps, history)
+    assert step(n(0)) == step(n(-1)) == step(n(0), n(1)) == r.mu + n(-1) * degree
+    assert not step(n(-1)).le(r.mu + n(0) * degree)       # the gradient's upper reading alone reads it lower
+
+
+@pytest.mark.parametrize("objective, seeded", [(MSE, True), (CROSS_ENTROPY, False)])
+def test_a_regressions_seed_is_stated_where_its_derivative_may_vanish(objective, seeded):
+    """A fixed-size output's backward seed is read Theta(1): derived under cross-entropy (softmax - e_y), a premise
+    under a regression, whose derivative vanishes at a target equal to the output's zero init limit; there the
+    gradients over-read and eps sized below them damps (P452 Ex Z; T5 referee, B2)."""
+    g = Graph()
+    d, o = g.dim("d", width=1), g.dim("o")
+    g.loss(g.linear(g.input("u", d, "dense"), o, "W"), objective)
+    assert (UNIT_LOSS_GRADIENT in derive_for(g, ADAM).param_stated["W"]) is seeded
+
+
+@pytest.mark.parametrize("entries, weak", [(2, True), (3, False)])
+def test_eps_states_its_onset_where_the_init_gradient_is_only_an_upper_bound(entries, weak):
+    """A fixed two-entry LayerNorm has no tangent, so the gradient upstream of it is only an upper bound by structure
+    (`solve.unattained_gradients`); eps sized below it may damp, since the exact scale decides (P452 T5 Thm 1; T5
+    referee, B2): `EPS_DAMPED_ONSET` is stated there, not at three entries."""
+    d = derive_for(fixed_norm_graph("layer", entries, 1, False), ADAM)
+    assert (EPS_DAMPED_ONSET in d.param_stated["embed.weight"]) is weak
+
+
+@pytest.mark.parametrize("product", [True, False])
+def test_a_kink_reading_a_product_unit_states_its_density(product):
+    """relu of a product of two Gaussian maps (a product unit: log-singular density at 0) is read at step 1 as for a
+    bounded density, low by a log; relu of one map is affine in a Gaussian, its density bounded (P452 Prop 5; T5
+    referee, B3). The premise reaches the maps' parameters."""
+    g = Graph()
+    d, o = g.dim("d", width=1), g.dim("o")
+    u = g.input("u", d, "dense")
+    x = g.linear(u, d, "A")
+    g.loss(g.linear(g.act(g.mul(x, g.linear(u, d, "B")) if product else x, "relu"), o, "R"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert (INIT_KINK_DENSITY in d.param_stated["A"]) is product
 
 
 def _model_d_steps(d, lr: float, w: int, seed: int) -> tuple[float, float]:

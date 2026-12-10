@@ -617,7 +617,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   34's first-block zero, the Lean port of the corner read. Next (P450 §2, §5, refining P448
   §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
-  scalar gates and logits under sign-type optimizers: 2 in law only, k = 3 can fail (Program G). (5) k_S = ∞ only with
+  scalar gates and logits: at the engine's ε ≍ σ (P452 regime (b)) sign and Adam have no atom at k = 2, 3 (Thm 4,
+  Prop 4.4); Lion, and ε ≪ σ (regime (a)), keep Program G's atoms, where k = 3 can fail. (5) k_S = ∞ only with
   a certificate (T2 C1–C5, C6, C8, Lemma F, the tight-coefficient rule, W-copies, the Euler p = 0 identity, Prop M4);
   a zero jet or "no symmetry found" stays undetermined (the D2 Stein zero). Jets decide two-way only on 𝒟; a
   sign-type level-1 zero is never a certificate (Adam adds t log(1/t)). Negative controls: fuzz 25 / 34, the

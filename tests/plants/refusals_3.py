@@ -493,11 +493,26 @@ def _peak(fault: str | None):
         return onset.peak_gradients(d, tensor_engine.SGD)
 
 
+def _boxed_state(names: tuple[str, ...]):
+    """The aligned recurrence on an MLP with each of its interval states refused through the boxes of ``names``."""
+    d, real = tensor_engine.derive_for(M.mlp(), tensor_engine.SGD), onset.state
+
+    def state(*args, low=None, **kwargs):
+        if low is not None and names:
+            raise solve.BoxDiverges("planted", frozenset(names))
+        return real(*args, low=low, **kwargs)
+    d.orders_memo.clear()       # derive_for read them already
+    with mock.patch.object(onset, "state", state):
+        return onset.orders(d, tensor_engine.SGD)
+
+
 _ORDERS = onset.Orders([{"W": Mono()}], [{}], [{}], [{}], {}, ())
 _TINY, _SMALL = (1e-300,) * 4, (1e-152,) * 4
 
 ONSET = {
     "tensor_engine.onset:Orders.at": guards(_ORDERS.at, ("grad", "W", 1), [("grad", "W", 0)]),
+    "tensor_engine.onset:_recurrence.<locals>.boxed_state": guards(_boxed_state, ((),), [(("no such box",),)],
+                                                                   solve.BoxDiverges),
     "tensor_engine.onset:zero_params": guards(lambda zero: onset.zero_params(M.mlp(), zero), ((),), [(("nope",),)]),
     "tensor_engine.onset:_linearized_log_increment": guards(onset.linearized_log_growth_factor, (1.0,) * 4, [
         (0.0, 1.0, 1.0, 1.0), (1.0, 1.0, 0.0, 1.0), (1.0, 1.0, 1.0, -1.0)]),
