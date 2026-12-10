@@ -19,6 +19,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from . import certified
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
+from .param_geometry import UNRECORDED, op_share
 from .exponents import Mono, is_mono
 from .grades import MARK
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
@@ -59,6 +60,9 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
         over = op.attrs.get("support_over")
         exposure = Exposure()
         if over is not None:
+            if op_share(op) == UNRECORDED:
+                raise DerivationError(f"{op.output.name}: a routed share k / N is not recorded (no route exposure): "
+                                      "its data exposure is not derived")
             exposure = Exposure(op.attrs["exposure_scale"], op.attrs["exposure_constant"])
         found.setdefault(op.param.name, []).append((op.output.name, exposure))
     result = {}

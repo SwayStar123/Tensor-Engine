@@ -124,6 +124,11 @@ def routed_derivation():
     return derive_for(_tied_router(cut=False, top=2), ADAM)
 
 
+def _unrecorded_member_graph():
+    from tests.test_rank_reading import unrecorded_member_graph
+    return unrecorded_member_graph()
+
+
 @cache
 def _in_batch_derivation():
     from tensor_engine.frontend import trace
@@ -149,6 +154,8 @@ SDE = {
         Plant(lambda: parameter_exposures(mlp(2), ["ghost"]), lambda: parameter_exposures(mlp(2), ["W_out"]),
               raises=ValueError),
         Plant(lambda: parameter_exposures(routed_derivation().graph, routed_derivation().trained_uses),
+              lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError),
+        Plant(lambda: parameter_exposures(_unrecorded_member_graph(), ["up"]),
               lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError)),
     "tensor_engine.sde:parameter_schedules": (
         Plant(lambda: parameter_schedules(_in_batch_derivation(), ADAM, TrainingScale()),
