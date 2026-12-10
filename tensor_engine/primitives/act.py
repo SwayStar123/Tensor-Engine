@@ -321,15 +321,18 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return op.inputs[0].physical_layout
 
     def capture_law(self, op, laws, scales):
-        """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, and a phi with
-        a nonzero Gaussian mean share (E phi)^2 / E phi^2 at its Theta(1) input gives every coordinate that mean (ReLU:
-        1 / pi)."""
+        """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, a homogeneous
+        one has mean (phi(1) + phi(-1)) E|z| / 2 at any input scale (claims.ACT_HOMOGENEOUS_MEAN; ReLU: share 1 / pi
+        on a Gaussian), and any other phi with a nonzero Gaussian mean share (E phi)^2 / E phi^2 at its Theta(1) input
+        gives every coordinate that mean (``scales`` lacking it: not known)."""
         if laws[0] is not Law.DIFFUSE:
             return laws[0]
         a = ACTIVATIONS[op.attrs["fn"]]
         if a.odd:
             return Law.DIFFUSE
-        if a.scale != "homogeneous" and scales[op.inputs[0].name] != ONE:
+        if a.scale == "homogeneous":
+            return Law.MEAN if a.numpy(1.0) + a.numpy(-1.0) != 0 else Law.DIFFUSE
+        if scales.get(op.inputs[0].name) != ONE:
             return Law.UNKNOWN
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 

@@ -367,6 +367,30 @@ ACT_ABS_MEAN = Claim(
 """,
 )
 
+ACT_HOMOGENEOUS_MEAN = Claim(
+    name="act_homogeneous_mean",
+    used_by=("`Act.capture_law` (a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2: Law.MEAN "
+             "unless odd) and `roles._op_mean` (such a write, on inputs mean zero given the earlier blocks, adds a mean "
+             "read coherently over depth at its output's scale, attained)"),
+    statement=("(1) The executed homogeneous activations under z ~ N(0, v), every v >= 0: E relu(z) = sqrt(v / (2 pi)), "
+               "E leaky_relu_s(z) = (1 - s) sqrt(v / (2 pi)) (every real s), E |z| = 2 sqrt(v / (2 pi)): each is "
+               "(phi(1) + phi(-1)) sqrt(v / (2 pi)), since phi(z) + phi(-z) = (phi(1) + phi(-1)) |z| and the law is "
+               "symmetric. With E phi^2 = (phi(1)^2 + phi(-1)^2) v / 2 the mean is a fixed share of the output's "
+               "scale. (2) The depth sum of writes y_m with every coordinate's mean at least c_m >= 0 is attained "
+               "coherently: E ms(sum_m y_m) >= (sum_m c_m)^2 (Jensen), so L writes of mean share c add as L^2 c^2, "
+               "not L. No exponent reading."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (v : NNReal),
+  ∫ z, Ops.relu z ∂(gaussianReal 0 v) = Real.sqrt (v / (2 * Real.pi)) ∧
+  (∀ s : ℝ, ∫ z, Ops.leakyRelu s z ∂(gaussianReal 0 v) = (1 - s) * Real.sqrt (v / (2 * Real.pi))) ∧
+  ∫ z, Ops.absAct z ∂(gaussianReal 0 v) = 2 * Real.sqrt (v / (2 * Real.pi)) ∧
+  ∀ (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ) (c : Fin M → ℝ), 0 < n → (∀ m i, MemLp (y m i) 2) →
+    (∀ m, 0 ≤ c m) → (∀ m i, c m ≤ ∫ ω, y m i ω) →
+    (∑ m, c m) ^ 2 ≤ ∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω)
+""",
+)
+
 # ----- rational brackets (coefficient-checker atoms) ---------------------------------------------------------------
 
 ACT_GAUSSIAN_BRACKETS = Claim(
@@ -472,7 +496,7 @@ CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER,
                              ACT_GELU_BACKWARD_LOWER, ACT_LEAKY_RELU_BACKWARD_LOWER, ACT_LEAKY_RELU_CHANGE_LOWER,
                              ACT_BOUNDED_DECAY_BACKWARD_LOWER,
                              ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
-                             ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
+                             ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_HOMOGENEOUS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
                              ACT_KERNEL_POS)
 
 # further Lean theorems whose axioms the tests check: the closed-form brackets, the moment-only lower bounds, the

@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2
+
+x <- x + relu(W x), W iid N(0, s^2/n), n = 512, 3 seeds, L in {16..256}. Init s = L^-1/2: stream RMS 2.80, 5.06,
+12.7, 47.3, 305; pooled log-log slope 1.68 (SE 0.10), local slope rising 0.85 -> 2.69. s = L^-1: 1.090 -> 1.078,
+slope -0.004 (SE 0.001). An independent re-derivation (exact given the past: E m_l = m + s sqrt(q/2pi), the coordinate
+mean m feeding back through q) gives RMS ~ cosh(sqrt(L/2pi)) at L^-1/2 and cosh(1/sqrt(2pi)) = 1.081 at L^-1, matching
+both; a mean-zero write (V relu(W x)) stays e^(1/4) at L^-1/2. So the theory call's verdict (alpha = 1, the plain stack's
+L^-1/2 is unstable) holds, but its sqrt(L/2pi) growth law understates it. The engine read the write as a CLT sum under
+a stated "writes mean zero over depth" it refutes (`Act.capture_law` already gave Law.MEAN); now `roles._op_mean` reads
+such a mean coherently (claim `act_homogeneous_mean`). The depth conformance check passed master's wrong rules
+(stream slope 0.12 at L <= 16 against 0.4); its ReluStack sweep is recalibrated to (8, 32, 128) at 0.2.
+
 ## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
 
 Since #647 `provenance.grows` reads every scaling axis, so `joint_router`'s logits input is Gaussian at init on the

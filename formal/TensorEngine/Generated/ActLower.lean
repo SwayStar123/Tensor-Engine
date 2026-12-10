@@ -202,6 +202,18 @@ def act_abs_mean_identity : Prop :=
     ∫ z, |Ops.silu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2 ∧
       ∫ z, |Ops.gelu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2
 
+/-- (1) The executed homogeneous activations under z ~ N(0, v), every v >= 0: E relu(z) = sqrt(v / (2 pi)), E leaky_relu_s(z) = (1 - s) sqrt(v / (2 pi)) (every real s), E |z| = 2 sqrt(v / (2 pi)): each is (phi(1) + phi(-1)) sqrt(v / (2 pi)), since phi(z) + phi(-z) = (phi(1) + phi(-1)) |z| and the law is symmetric. With E phi^2 = (phi(1)^2 + phi(-1)^2) v / 2 the mean is a fixed share of the output's scale. (2) The depth sum of writes y_m with every coordinate's mean at least c_m >= 0 is attained coherently: E ms(sum_m y_m) >= (sum_m c_m)^2 (Jensen), so L writes of mean share c add as L^2 c^2, not L. No exponent reading.
+    Used by: `Act.capture_law` (a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2: Law.MEAN unless odd) and `roles._op_mean` (such a write, on inputs mean zero given the earlier blocks, adds a mean read coherently over depth at its output's scale, attained). -/
+def act_homogeneous_mean_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (v : NNReal),
+    ∫ z, Ops.relu z ∂(gaussianReal 0 v) = Real.sqrt (v / (2 * Real.pi)) ∧
+    (∀ s : ℝ, ∫ z, Ops.leakyRelu s z ∂(gaussianReal 0 v) = (1 - s) * Real.sqrt (v / (2 * Real.pi))) ∧
+    ∫ z, Ops.absAct z ∂(gaussianReal 0 v) = 2 * Real.sqrt (v / (2 * Real.pi)) ∧
+    ∀ (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ) (c : Fin M → ℝ), 0 < n → (∀ m i, MemLp (y m i) 2) →
+      (∀ m, 0 ≤ c m) → (∀ m i, c m ≤ ∫ ω, y m i ω) →
+      (∑ m, c m) ^ 2 ≤ ∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω)
+
 /-- Two-sided rational brackets for the Gaussian moments of the executed activations, valid over a box of variances: if the rational test `ActLower.bracketOk k a b lo hi` passes (Proofs/ActLower/Check.lean, exact Rat arithmetic, no irrational number computed) then lo <= m_k(v) <= hi for EVERY real v in [a, b], where m_k(v) is E[phi(z)^2] (tanhSq, siluSq, sigmoidSq, geluSq) or E[phi'(z)^2] (reluD, tanhD, sigmoidD, siluD, geluD) for z ~ N(0, v), gelu the exact GELU x Phi(x). The closed-form bounds behind the tests (each monotone in v, checked at the weaker box end; square roots checked by squaring): tanh^2 in [v/(1+3v), 1 - 1/sqrt(1+2v)]; silu^2 in [v/4, v/2]; sigmoid^2 in [1/4 + v/(4(4+3v)), 1/2 - 1/(4 sqrt(1+v/2))]; relu'^2 = 1/2 (v > 0); tanh'^2 in [1/sqrt(1+4v), (1+2v)/(1+3v)]; sigmoid'^2 in [1/(16 sqrt(1+v)), (2+v)/(8(4+3v))]; silu'^2 in [1/8, 9/4]; gelu^2 in [v/4, v/2]; gelu'^2 in [1/4, 13/16]. At v = 1 (quadrature in brackets): tanh^2 0.394 in [0.25, 0.423]; silu^2 0.356 in [0.25, 0.5]; sigmoid^2 0.293 in [0.286, 0.296]; tanh'^2 0.464 in [0.447, 0.75]; sigmoid'^2 0.0448 in [0.0442, 0.0536]; silu'^2 0.380 in [0.125, 2.25]; gelu^2 0.425 in [0.25, 0.5]; gelu'^2 0.456 in [0.25, 0.8125]. The brackets are crude where the theory is (silu', the tanh lower bound: only the second and fourth moments enter), never fitted. No exponent reading.
     Used by: coefficient certificates (atoms for E phi(sqrt(q) Z)^2 and E phi'(sqrt(q) Z)^2 over a box of q: `act_lower.gaussian_bracket` computes the enclosure, `ActLower.bracketOk` checks it); tests/test_claims_act_lower.py (the quadrature constants of constants.py lie inside). -/
 def act_gaussian_brackets_identity : Prop :=

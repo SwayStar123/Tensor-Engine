@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
+from .capture import Law
 from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
@@ -202,8 +203,10 @@ def _per_block_param(op: Op, graph: Graph) -> bool:
 class _Mean:
     """A block tensor's mean over the blocks (`_block_means`): whether it carries a part identical in every block
     (``carries``) and what the rest is: None nothing (the whole tensor is identical), MEAN_ZERO mean zero given the
-    earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block (a bias, a table),
-    read at its output's scale, an upper bound; ``bounds``: such ops upstream, carried along."""
+    earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block, read at its
+    output's scale: a bias or a table (an upper bound, in ``bounds``), or the mean of a function of inputs mean zero
+    given the earlier blocks (`Primitive.capture_law` Law.MEAN on centred inputs: a Theta(1) share, attained,
+    claims.ACT_HOMOGENEOUS_MEAN); ``bounds``: the upper-bound ones, here and upstream."""
     carries: bool
     rest: str | None
     adds: bool = False
@@ -239,6 +242,9 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
     rule = of(op).own_gains(op)
     if rule is None or rule.inexact not in (None, MOVES_COORDINATES):
+        if xs and not per_block and all(x == ZERO_MEAN for x in xs) and of(op).capture_law(
+                op, [Law.DIFFUSE] * len(xs), {}) is Law.MEAN:
+            return _Mean(True, MEAN_ZERO, adds=True)    # its mean, a share of its output at any input scale
         return _Mean(False, differs or f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the "
                                        "blocks is not derived")
     algebra = Passes()
