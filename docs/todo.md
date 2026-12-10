@@ -50,7 +50,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
   - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
-  - G5b (TP3 modes): P70's corrected parameter-controlled ⁺ theorem (18) is a sketch, not in Lean.
+  - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`); open items in `formalization.md` G5b.
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
     without summable w⁻ˢ.
   - P449 (refereed answers on `pro-answers`, `results/pro_answers/P449*`): the other refereed results (G9 β ≥ β_graph
@@ -313,8 +313,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
     such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
     (docs/research/feature_softmax_joint_growth.md).
-  - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width with a
-    conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
+  - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width and the mixed ray
+    with a conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
     propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
     miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
