@@ -437,8 +437,11 @@ class MatrixUse(Primitive):
             coherent = grown if shares else ()
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason))
-            return {}                                          # read even: open (findings 2026-12-10 'Audit E1/E3')
-        y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
+            # its input's parity kept (a sum keeps its terms', `own_mixed`); its own flip, exact, read mixed: the
+            # coherence of a later read through W's other side (W W^T u) is read from a shared mean, not its diagonal
+            y = provenance.own_mixed(provenance.par_mul(x, provenance.par_generic(src)))
+        else:
+            y = provenance.par_mul(x, src)                     # columns times fixed-size inputs
         if not after:
             return y
         # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
