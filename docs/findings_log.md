@@ -15,6 +15,47 @@ moments follow the minibatch-mean law exactly; Adam's v follows it when the row 
 gradient needs many hits per step (`ROW_STEP_HITS`): on one hit a read entry falls like B^-1 (executed,
 `test_precision_range`). parameterize, compounding and range now all read an untied token table's batch law under
 these (before, only parameterize did); a tied one stays refused by compounding and range and rendered by parameterize.
+## 2026-12-10 — Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53
+
+`cert-whatif <families>` accepts named blocker families (`Cert.familyOf`; refutations, unstated premises and pins
+never); `tools/cert_whatif.py` follows each coefficient's blockers, then prunes the smallest covering family sets by
+joint re-checks (duals re-solved). On the 8 models (355 coefficients, strict 0): >= 1 needs desideratum coverage, init
+coherence, propagation share, update attained, update rank and update structure (9: mlp, lookup_mlp, each family
+necessary); >= 10 adds decided premise (11); >= 50 instead adds floor bound and symbolic branch, norm's saturate
+replay (53); all 15 accepted families reach 153. Frozen reads are not needed below 53. Per-coefficient stacks
+overstate: 179 end in an unclassified refusal that a joint set's duals avoid; the residue is `input <x> is not read at
+its forward variable` (embed, res). The rest end in pins (44) and unstated premises (32).
+
+## 2026-12-10 — Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes
+
+`adam_step_bound` is proved for 0 <= b1 < 1, 0 <= b2 < 1, `0 < b2 ∨ b1 = 0` (P450 T1a (K1)): at b1 = b2 = 0 the step is
+g / (|g| + eps) <= 1; at b2 = 0 < b1 a dying row reads a1 g / eps (shown by example, not proved necessary). SOAP's
+default (flat) rules read only optimizer-free claims, so `rotated_damping` carries the same bound for the steps with
+unchanged bases since the state began, i.e. before the first refresh (m linear in G, v of the rotated squares: ||S||_F^2 <= m n B^2), declared by `Rotated.also_reads`.
+Past the first refresh with b1 > 0 m (original coordinates) and v (per slot of the then-current bases) can pair an older lag
+with another slot's second moment, so nothing bounds the step (a 2 x 2 witness with crossing eigenvalues: ||S||_F^2 ~ 1e5 at eps = 1e-3, `tests/test_claims_calculus.py`); `STABLE_EIGENBASES` states the assumption. At b1 = 0
+m is the current gradient and v >= (1 - b2) R^2 in the current bases, so ||S||_F^2 <= m n (1 - b2^t) / (1 - b2)
+across refreshes (proved).
+## 2026-12-10 — C2 certifies a sum flip-odd at every size; the limit step stays P450's
+
+The verified core's C2 checker (`Core/Support.lean`, op `support`) is proved sound in the exact, finite-size sense:
+a certified ⟨a, b⟩ is, at every generator flip, a combination of nontrivial characters only, its average over the
+flips is zero, and so is its expectation under any flip-invariant init law (`check_sound`, `check_average`,
+`check_expectation`; claim `c2_character_support`). The limit step (P450 Lemma 3.9; in law T2 Lemma 5.2(i) with
+T1b's joint convergence) is not formalised, so a K_S = ∅ from C2 still rests on P450 there. Constant folding is what
+certifies CX0 (without the - 1 it is refused); the D2 zero at an even phi is certified, the x y^2 - x^2 y zero inside
+one character is not (C2 is incomplete, as P450 says).
+
+## 2026-12-09 — Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if
+
+An op line now binds the tensors its rules read past its inputs (`reads=`, `rules.operands`: attend's scores, a
+ranked input's ranking tensor), and the core's operand list is the inputs then those. `reads` is a new trusted Python
+analysis: a wrong tensor there (one not produced, read at `1` with no change) drops rows from both the listed and the
+rebuilt sets (statement review). The checker now matches attend's recipe calls; the what-if blocker on
+attention_block, transformer and gpt moves to norm's delta rule, whose `saturate` compares an unknown, and on
+deep_transformer to a shared delta call whose parameter `mu` is not its variable. Strict coverage 0 of 355; what-ifs
+mlp 6, lookup_mlp 3, the rest 0.
+
 ## 2026-12-09 — The core decides lookup input; init coherence absent from `ic` is still a decision
 
 The core decides lookup input from the bound graph (`Core/Lookup.lean`); strict coverage stays 0 of 355, as every

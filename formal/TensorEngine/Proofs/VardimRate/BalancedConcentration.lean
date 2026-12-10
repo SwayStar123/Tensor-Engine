@@ -43,18 +43,11 @@ theorem gaussian_seed_lipschitz_tail (n : C → ℕ) {F : (WIdx S n → ℝ) →
     (k : ℕ) (hk : 1 ≤ k) :
     law S n {W | u ≤ |F W - ∫ W', F W' ∂law S n|} ≤
       ENNReal.ofReal (((k : ℝ) * D / u) ^ (2 * k)) := by
-  let e := MeasurableEquiv.toLp 2 (WIdx S n → ℝ)
   let μ := ProbabilityTheory.stdGaussian (EuclideanSpace ℝ (WIdx S n))
-  let G : EuclideanSpace ℝ (WIdx S n) → ℝ := F ∘ e.symm
-  have hμ : (law S n).map e = μ := map_law_toLp S
-  -- In Euclidean coordinates the raw seed distance gives a global Lipschitz bound.
-  have hG : LipschitzWith ⟨D, hD⟩ G := by
-    have hOn : LipschitzOnWith ⟨D, hD⟩ G Set.univ :=
-      lipschitzOnWith_ofLp S (A := Set.univ) (f := F) hD (fun W _ W' _ => hF W W')
-    exact lipschitzOnWith_univ.mp hOn
+  let G : EuclideanSpace ℝ (WIdx S n) → ℝ := F ∘ (MeasurableEquiv.toLp 2 (WIdx S n → ℝ)).symm
+  obtain ⟨hG, hint, hset⟩ := seed_transport S hD hF
   let m := ∫ x, G x ∂μ
-  have hm : m = ∫ W, F W ∂law S n := by
-    simp only [m, ← hμ, integral_map_equiv, G, Function.comp_apply, e.symm_apply_apply]
+  have hm : m = ∫ W, F W ∂law S n := hint id
   -- The even power removes the absolute value in the Gaussian moment estimate.
   have hmoment : (∫ x, |G x - m| ^ (2 * k) ∂μ) ≤ ((k : ℝ) * D) ^ (2 * k) := by
     simp only [(even_two_mul k).pow_abs]
@@ -62,8 +55,8 @@ theorem gaussian_seed_lipschitz_tail (n : C → ℕ) {F : (WIdx S n → ℝ) →
       (E := EuclideanSpace ℝ (WIdx S n)) (f := G) (K := ⟨D, hD⟩) hG k hk
   calc
     law S n {W | u ≤ |F W - ∫ W', F W' ∂law S n|} = μ {x | u ≤ |G x - m|} := by
-      simp only [hm, ← hμ, e.map_apply, Set.preimage_ofPred_eq, G, Function.comp_apply,
-        e.symm_apply_apply]
+      rw [hm]
+      exact (hset fun y => u ≤ |y - ∫ W', F W' ∂law S n|).symm
     _ ≤ μ {x | u ^ (2 * k) ≤ |G x - m| ^ (2 * k)} :=
       measure_mono fun x hx => pow_le_pow_left₀ hu.le hx _
     -- Apply Markov at the powered threshold.

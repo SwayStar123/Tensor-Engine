@@ -9,7 +9,7 @@ The Lean theorems are exact for the Gaussian models; these tests check, in float
   * the softmax backward map's second moment against torch autograd.
 """
 from tensor_engine.primitives.softmax import causal_softmax
-from tensor_engine.primitives.softmax import build_score_rows, mean_sum_p2, softmax_draws
+from tensor_engine.primitives.softmax import build_score_rows, mean_sum_p2
 
 import math
 from dataclasses import replace
@@ -244,18 +244,14 @@ def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     assert build_score_rows(np.ones((1, 1), dtype=bool), 0.7, formula) is None     # one key: no score gradient
     assert float(formula(np.full(8, 1 / 8))) == pytest.approx(7 / 64)
     assert build_score_rows(np.ones((8, 8), dtype=bool), 0.0, formula).energy == pytest.approx(7 / 64)
-    # averaged over Gaussian scores: against an independent draw (both are means of independent per-row draws: the
-    # engine's are its fixed-seed `softmax_draws`)
+    # averaged over Gaussian scores (the engine's exact, `softmax_moments`): against independent draws
     rng = np.random.default_rng(7)
     s = rng.standard_normal((200_000, 8))
     p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
-    engine_p = softmax_draws(8, 1.0)
-    for engine, rows, engine_rows in (
-            (build_score_rows(np.ones((8, 8), dtype=bool), 1.0, formula).energy,
-             (p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1), formula(engine_p)),
-            (mean_sum_p2(8, 1.0), (p ** 2).sum(1), (engine_p ** 2).sum(1))):
-        band = math.hypot(bands.mean(rows, tests=2), bands.mean(engine_rows, tests=2))
-        assert engine == pytest.approx(float(rows.mean()), abs=band)
+    for engine, rows in ((build_score_rows(np.ones((8, 8), dtype=bool), 1.0, formula).energy,
+                          (p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1)),
+                         (mean_sum_p2(8, 1.0), (p ** 2).sum(1))):
+        assert engine == pytest.approx(float(rows.mean()), abs=bands.mean(rows, tests=2))
     assert mean_sum_p2(1, 0.7) == 1.0
     # the primitive reads the claim: a changed formula changes its backward rule
     from tensor_engine import claims as claims_package

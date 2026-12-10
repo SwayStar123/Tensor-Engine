@@ -18,11 +18,11 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from urllib.parse import quote, unquote
 
-from . import core, solve
+from . import core, rules, solve
 from .assumptions import Assumptions, Decision
 from .claims import solver_certificates as sc
 from .graph import Op
@@ -94,16 +94,19 @@ def _deciders(reason: str) -> str:
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
     """The graph IR the certificate binds (`Core/Cert.lean`'s `op` and `var` lines): each op's fields (`op_fields`
-    under the derivation's assumptions), inputs, their declared encodings (`_`: none), output, stream (`-`: none),
-    factor (`_` none, `free` the engine derives it), own-change budget (`solve._own_budget`), whether its output is
-    exactly unit, whether its parameter is mapped (`Graph.fixed_inits`) and whether its forward reads are split
-    (`solve.reads_own_row`, `solve._mean_parts`), then each LP variable's kind and owner."""
+    under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
+    declared encodings (`_`: none), output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
+    own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter is mapped
+    (`Graph.fixed_inits`) and whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), then
+    each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
     for i, op in enumerate(graph.ops):
         stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
+        reads = rules.operands(op)[len(op.inputs):]
         head = {"in": ";".join(token(t.name) for t in op.inputs) or "-",
+                "reads": ";".join(token(t.name) for t in reads) or "-",
                 "enc": ";".join(token(t.encoding or "_") for t in op.inputs) or "-", "out": token(op.output.name),
                 "stream": "-" if stream is None else token(stream), "factor": factor,
                 "budget": enc(solve._own_budget(op, maps)), "unit": "1" if op.output in graph.unit_tensors else "0",
@@ -131,12 +134,13 @@ class Emitted:
 
 @dataclass(frozen=True)
 class Report:
-    """The core's report of one certificate: whether it is a what-if (decided reads accepted, not a verdict), rows
-    justified of all, the assumptions and premises it echoes, why each rejected row is (by index), each solved or
-    pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and, for a certified one, the claims
-    its rows read, the premises they rest on and whether every replay it read stays in the proved fragment
+    """The core's report of one certificate: the blocker families a what-if accepted (empty: the strict check; else
+    not a verdict), rows justified of all, the assumptions and premises it echoes, why each rejected row is (by
+    index), each solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the
+    family of that rejection (`Cert.familyOf`) with whether a what-if may accept it and, for a certified one, the
+    claims its rows read, the premises they rest on and whether every replay it read stays in the proved fragment
     (`Expr.substFrag`)."""
-    what_if: bool
+    accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
     stated: tuple[str, ...]
@@ -144,6 +148,7 @@ class Report:
     rejected: dict = field(default_factory=dict)
     reads: dict = field(default_factory=dict)
     fragment: dict = field(default_factory=dict)
+    blockers: dict = field(default_factory=dict)
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
@@ -214,64 +219,84 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         solution = {index[v]: q for v, q in [*lex.pinned.items(), *((v, lex.solution[v]) for v in lex.order)]
                     if v in index}
 
-        def emitted(steps: list) -> Emitted:
-            text = "\n".join(lines + [f"step {t} {_form(y)}" for t, y in steps] + tail + premises)
-            return Emitted(text, list(lex.variables), bound, solution)
-
-        first = emitted(cert.steps)
-        out.append(emitted(_accepted_duals(cert, check(first).rejected)) if core.available() else first)
+        text = "\n".join(lines + [f"step {t} {_form(y)}" for t, y in cert.steps] + tail + premises)
+        first = Emitted(text, list(lex.variables), bound, solution)
+        out.append(redual(first, check(first).rejected) if core.available() else first)
     return derivation, out
 
 
-def _accepted_duals(cert, rejected: dict) -> list:
-    """Each step's duals over only the rows the strict check accepts (``rejected``: the others), with only the earlier
-    targets so certified fixed (not the pins), where they attain its optimum; else (none do, or none is made exact)
-    the solve's duals. An untrusted choice among optimal duals: the checker checks whichever it gets."""
-    keep = [r for r in range(len(cert.rows)) if r not in rejected]
-    rows = [cert.rows[r] for r in keep]
-    poly = Polyhedron(rows, len(cert.names))
-    accepted, steps = {}, []
-    for t, y in cert.steps:
+def entries(text: str) -> dict[int, Fraction]:
+    """The entries `_form` wrote."""
+    return {} if text == "-" else {int(i): Fraction(q) for i, q in (e.split(":") for e in text.split(","))}
+
+
+def redual(emitted: Emitted, rejected: dict) -> Emitted:
+    """``emitted`` with each step's duals over only the rows a check accepts (``rejected``: the others), with only the
+    earlier targets so certified fixed (not the pins), where they attain its optimum; else (none do, or none is made
+    exact) the duals it had. An untrusted choice among optimal duals: the checker checks whichever it gets."""
+    lines = emitted.text.split("\n")
+    rows = [(entries(form), Fraction(b)) for _, b, form in (line.split() for line in lines if line.startswith("row "))]
+    point = [Fraction(q) for q in next(line for line in lines if line.startswith("point ")).split()[1:]]
+    keep = [r for r in range(len(rows)) if r not in rejected]
+    kept = [rows[r] for r in keep]
+    poly = Polyhedron(kept, len(emitted.variables))
+    accepted, out = {}, []
+    for line in lines:
+        if not line.startswith("step "):
+            out.append(line)
+            continue
+        _, target, form = line.split()
+        t = int(target)
         try:
             z = sc.exact_dual(poly, accepted, {t: Fraction(1)})
         except Inexact:
             z = None
-        if z is not None and sc.dual_value(rows, z, {t: Fraction(1)}, cert.point) <= cert.point[t]:
-            accepted[t] = cert.point[t]
-            y = {keep[r]: q for r, q in z.items()}
-        steps.append((t, y))
-    return steps
+        if z is not None and sc.dual_value(kept, z, {t: Fraction(1)}, point) <= point[t]:
+            accepted[t] = point[t]
+            form = _form({keep[r]: q for r, q in z.items()})
+        out.append(f"step {t} {form}")
+    return replace(emitted, text="\n".join(out))
 
 
 def _names(text: str) -> tuple[str, ...]:
     return () if text == "-" else tuple(unquote(n) for n in text.split(","))
 
 
-WHAT_IF = "what-if (decided reads accepted) "
+DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
 
 
-def check(emitted: Emitted, what_if: bool = False) -> Report:
-    """The core's report of ``emitted`` (every exponent `UNAVAILABLE` without the core); ``what_if``: with the reads
-    the engine decided accepted (`cert-whatif`, not a verdict). Raises unless the report is of the bound lines, in the
-    mode asked, with one verdict per exponent the solve solved or pinned and every certified value the engine's."""
+def what_if_head(accept: frozenset) -> str:
+    """The prefix of a what-if report's head (`Cert.report`)."""
+    return f"what-if (accepted {'|'.join(sorted(accept))}) " if accept else ""
+
+
+def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
+    """The core's report of ``emitted`` (every exponent `UNAVAILABLE` without the core); ``accept``: the blocker families
+    a what-if accepts (`cert-whatif`, not a verdict; `DECIDED`: the engine's decisions). Raises unless the report is of
+    the bound lines, in the mode asked, with one verdict per exponent the solve solved or pinned, every certified value
+    the engine's and one blocker per uncertified exponent."""
     if not core.available():
-        return Report(what_if, None, "", (), {v: UNAVAILABLE for i, v in enumerate(emitted.variables)
-                                               if i in emitted.solution})
-    status, _, answer = core.request(("cert-whatif" if what_if else "cert") + "\n" + emitted.text).partition(" ")
+        return Report(accept, None, "", (), {v: UNAVAILABLE for i, v in enumerate(emitted.variables)
+                                             if i in emitted.solution})
+    request = f"cert-whatif {'|'.join(sorted(accept))}" if accept else "cert"
+    status, _, answer = core.request(request + "\n" + emitted.text).partition(" ")
     if status != "ok":
         raise core.CoreError(f"cert: {answer}")
     head, assume, *lines = answer.split("\n")
-    if head.startswith(WHAT_IF) != what_if:
-        raise core.CoreError(f"cert: a {'strict' if what_if else 'what-if'} report to a "
-                             f"{'what-if' if what_if else 'strict'} request")
-    _, justified, total, _, bound = head.removeprefix(WHAT_IF).split()
+    prefix = what_if_head(accept)
+    if not head.startswith(prefix) or (not accept and head.startswith("what-if")):
+        raise core.CoreError(f"cert: a report of another mode than {prefix or 'strict'}")
+    _, justified, total, _, bound = head.removeprefix(prefix).split()
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
     rejected = {int(i): why for i, why in (line.split(" ", 2)[1:] for line in lines if line.startswith("rejected "))}
+    blocked = [(emitted.variables[int(t)], (unquote(f), state == "open"))
+               for t, f, state in (line.split()[1:] for line in lines if line.startswith("blocker "))]
+    blockers = dict(blocked)
     verdicts, reads, fragment = {}, {}, {}
     for line in lines:
-        if line.startswith(("stated ", "rejected ")):
+        if line.startswith(("stated ", "rejected ", "blocker ")):
             continue
         _, target, verdict = line.split(" ", 2)
         variable = emitted.variables[int(target)]
@@ -289,5 +314,8 @@ def check(emitted: Emitted, what_if: bool = False) -> Report:
     if set(verdicts) != solved:
         raise core.CoreError(f"cert: verdicts of {sorted(map(str, set(verdicts) ^ solved))}, not of exactly the "
                              f"exponents the solve solved or pinned")
-    return Report(what_if, (int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, rejected,
-                  reads, fragment)
+    uncertified = {v for v, verdict in verdicts.items() if verdict != "certified"}
+    if len(blocked) != len(blockers) or blockers.keys() != uncertified:
+        raise core.CoreError("cert: blocker lines not one per uncertified exponent")
+    return Report(accept, (int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, rejected,
+                  reads, fragment, blockers)

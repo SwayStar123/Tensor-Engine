@@ -32,37 +32,6 @@ def test_attention_math_is_owned_by_its_primitives():
         assert not any("attend" in name or "softmax" in name for name in vars(module))
 
 
-def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
-    import weakref
-
-    from tensor_engine.primitives import softmax
-    from tensor_engine.primitives.attend import attend_moments
-
-    draws = softmax.softmax_draws
-    retained = []
-
-    def track_draws(*args):
-        weights = draws(*args)
-        retained.append(weakref.ref(weights))
-        return weights
-
-    softmax.row_moments.cache_clear()
-    attend_moments.cache_clear()
-    monkeypatch.setattr(softmax, "softmax_draws", track_draws)
-    try:
-        energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        assert len(retained) == 16                          # one row composition per visible-key count
-        assert all(weights() is None for weights in retained)
-        assert softmax.row_moments.cache_info().currsize == 16
-        repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        np.testing.assert_array_equal(repeated_energy, energy)
-        np.testing.assert_array_equal(repeated_overlap, overlap)
-        assert len(retained) == 16
-    finally:
-        softmax.row_moments.cache_clear()
-        attend_moments.cache_clear()
-
-
 def test_activation_constants_match_closed_forms():
     assert abs(act_rms("relu") - 1 / math.sqrt(2)) < 1e-6
     assert abs(act_rms("identity", 3.0) - 3.0) < 1e-9
@@ -476,19 +445,17 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     assert not misses()
 
 
-@pytest.mark.parametrize("bound", [constants.NORMALS_CACHE_BYTES, 0], ids=["kept", "drawn"])
-def test_cross_entropy_gradient_ms_is_the_fresh_draw_scaled_whether_its_normals_are_kept_or_not(monkeypatch, bound):
-    monkeypatch.setattr(constants, "NORMALS_CACHE_BYTES", bound)
-    constants.cross_entropy_gradient_ms.cache_clear()
-    classes, samples, rms = 7, 500, 1.3
-    s = np.random.default_rng(0).standard_normal((samples, classes)) * rms
+def test_cross_entropy_gradient_ms_is_exact():
+    """E |p - onehot|^2 / V at i.i.d. N(0, 1.3^2) logits against 400 000 fresh draws; at two classes it is
+    E p_1^2 = E logistic(d)^2, d ~ N(0, 2 sigma^2), a 1-D integral (200-node Gauss-Hermite)."""
+    classes, rms = 7, 1.3
+    s = np.random.default_rng(5).standard_normal((400_000, classes)) * rms
     p = np.exp(s - s.max(axis=1, keepdims=True))
     p /= p.sum(axis=1, keepdims=True)
-    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
-    assert constants.cross_entropy_gradient_ms(classes, rms, samples) == expected
-    s = np.random.default_rng(0).standard_normal((samples, classes)) * 0.4
-    p = np.exp(s - s.max(axis=1, keepdims=True))
-    p /= p.sum(axis=1, keepdims=True)
-    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
-    assert constants.cross_entropy_gradient_ms(classes, 0.4, samples) == expected
-    assert (constants._normals(classes, samples).flags.writeable is False) == (bound > 0)
+    draws = ((p - np.eye(classes)[0]) ** 2).sum(axis=1) / classes      # the target independent of the logits
+    assert abs(constants.cross_entropy_gradient_ms(classes, rms) - draws.mean()) <= bands.mean(draws, tests=2)
+    sd = rms * math.sqrt(2)
+    nodes, weights = np.polynomial.hermite_e.hermegauss(200)
+    square = float((weights * (1 / (1 + np.exp(-sd * nodes))) ** 2).sum() / math.sqrt(2 * math.pi))
+    assert constants.cross_entropy_gradient_ms(2, rms) == pytest.approx(square, rel=1e-12)
+    assert constants.cross_entropy_gradient_ms(classes) == (classes - 1) / classes ** 2

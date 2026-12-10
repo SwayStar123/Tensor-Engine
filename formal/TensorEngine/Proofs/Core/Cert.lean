@@ -4,9 +4,10 @@
    variable's bound and every row of each owning op's recipe calls in every channel its rows are built from, none of
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
-   bound lines and the rule model, not proved equal to the engine's LP; the op lines' `budget`, `unit`, `mapped` and
-   `split` are Python analyses it trusts; a rebuilt row's premises and fragment are not reported (a row only narrows
-   what x* may be). Not proved: that a checked replay is the rule model's term at every point
+   bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
+   the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses it trusts; a rebuilt row's
+   premises and fragment are not reported (a row only narrows what x* may be). Not proved: that a checked replay is
+   the rule model's term at every point
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/
 import TensorEngine.Core.Cert
@@ -111,13 +112,14 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
         ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
   ∀ g ∈ c.ops, g.mapped = true → ∀ e ∈ mappedEntries c g, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
-/-- The row families the recipe's rebuild refuses are absent: no op it refuses (`refusedOp`: an exactly unit tensor,
-    split forward reads, a copy axis in the strict check), every variable of a kind whose rows are rebuilt or of a free
-    one, and in the strict check no enabled desideratum. -/
+/-- The row families the recipe's rebuild refuses are absent, unless the what-if accepts them (`Cert.accepts`,
+    `Cert.acceptsDecided`; the strict check accepts none): no op it refuses (`refusedOp`: an exactly unit tensor, split forward reads, a copy
+    axis), every variable of a kind whose rows are rebuilt or of a free one, and no enabled desideratum. -/
 def Rebuilt (c : Cert) : Prop :=
-  (c.whatIf = false → ∀ family ∈ (Protocol.str c.assume "ds" "-").splitOn "|", family = "-") ∧
+  (c.acceptsDecided "desideratum coverage" = false → ∀ family ∈ (Protocol.str c.assume "ds" "-").splitOn "|", family = "-") ∧
     (∀ g ∈ c.ops, refusedOp c g = none) ∧
-      ∀ (i : Nat) (kind o : String), c.vars[i]? = some (kind, o) → capped kind = true ∨ free kind = true
+      ∀ (i : Nat) (kind o : String), c.vars[i]? = some (kind, o) →
+        capped kind = true ∨ free kind = true ∨ c.accepts s!"kind {kind}" = true
 
 theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String} {e : Entry}
     (hv : c.vars[i]? = some (kind, o)) (hc : capped kind = true) (he : e ∈ varEntries c rs i kind) :
@@ -182,11 +184,11 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
       exact Or.inl (Or.inl (Or.inr (List.mem_filterMap.mpr ⟨g, hg, by simp [hr]⟩)))
   · have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
     by_contra hk
-    rw [not_or, Bool.not_eq_true, Bool.not_eq_true] at hk
+    rw [not_or, not_or, Bool.not_eq_true, Bool.not_eq_true, Bool.not_eq_true] at hk
     apply noError
     simp only [entries, List.mem_append]
     refine Or.inl (Or.inr (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, ?_⟩))
-    simp [hv, hk.1, hk.2]
+    simp [hv, hk.1, hk.2.1, hk.2.2]
     rfl
 
 /-- `unmet` none: the recipe's rows are rebuilt and `x*` satisfies each. -/
@@ -211,12 +213,18 @@ theorem lexMax_append (rows more : List Row) (order : List Nat) (x : Nat → ℝ
   · exact h.1 r hr
   · exact hm r hr
 
+/-- The strict check (`cert`, no families) accepts no family: every gate a what-if relaxes holds. -/
+theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
+    c.accepts family = false ∧ c.acceptsDecided family = false := by
+  simp [Cert.accepts, Cert.acceptsDecided, h]
+
 /-- The headline: a coefficient the report certifies (`verdict` none over `errors` and `unmet`) is lexicographically
     maximal, in its closure's order and without pins, over the listed rows together with the checker's rebuild of the
     rows the recipe imposes on the bound graph (`required`, holding every `Imposed` row, none of the families it
     refuses present: `Rebuilt`); and the LP its bound rests on has only `0 ≤ 0` rows and listed rows whose
-    justification checked. In a what-if (`whatIf`) the rows' decided reads and `Rebuilt`'s strict refusals are the
-    engine's decisions taken as given. -/
+    justification checked (`accepts_strict`: in the strict check). In a what-if (`whatIf ≠ []`) the rows, recipe rows,
+    refusals, decided reads and call fields of the families it accepts are taken as given unchecked: a what-if, never
+    a verdict. -/
 theorem certified (c : Cert) (k : Nat) (h : verdict c (errors c) (unmet c) k = none) :
     let lp := sub c (masked c.lp.rows (errors c)) k
     ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
