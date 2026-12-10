@@ -116,7 +116,8 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
     shows covered (`uncovered` none), each forward term's alternatives (`lazyRows`, all along the axis) have one in
     `rows`. -/
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
-  "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" → ∀ j g l, c.ops[j]? = some g → g.stream.isEmpty = true →
+  "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
+    ∀ j g l, c.ops[j]? = some g → g.stream.isEmpty = true →
     lazyOf c rs (exacts c) j g = .ok l → uncovered c rs g l = none →
     ∀ alts ∈ lazyRows c g l, ∀ ys, alts.mapM id = some ys → ys ≠ [] → ∃ r ∈ ys, r ∈ rows
 
@@ -157,9 +158,11 @@ theorem lazyEntries_covered {c : Cert} {rs : List Replay} {ex : List (String × 
   simp only [lazyEntries, hl]
   cases hf : (first :: rest).find? fun r => decide (Solver.eval r.form c.lp.at ≤ r.bound) with
   | some r =>
-    exact ⟨s!"the non-lazy row of {g.out}", r, List.mem_of_find?_eq_some hf, List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf]⟩⟩
+    exact ⟨s!"the non-lazy row of {g.out}", r, List.mem_of_find?_eq_some hf,
+      List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf]⟩⟩
   | none =>
-    exact ⟨s!"the non-lazy row of {g.out}", first, List.mem_cons_self .., List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf, hu]⟩⟩
+    exact ⟨s!"the non-lazy row of {g.out}", first, List.mem_cons_self ..,
+      List.mem_filterMap.mpr ⟨alts, ha, by simp [hy, hf, hu]⟩⟩
 
 theorem mem_desideratumEntries {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {e : Entry}
     (hn : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|") (hg : c.ops[j]? = some g)

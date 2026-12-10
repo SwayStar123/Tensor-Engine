@@ -251,38 +251,58 @@ def helperClaims (env : Env) : Expr → Option (List String)
   | _ => some []
 
 /-- What an expression reads as the engine logs its claims (`rulelang.semantics`): the claims (`none`: a gain helper
-    whose arguments do not evaluate) and whether its terms are surely absent. -/
+    whose arguments do not evaluate), whether its terms are surely absent, and the claims of what it emits or reads as a
+    regime (`kept`: evaluated, so counted, even where its own terms are dropped). -/
 structure Used where
   claims : Option (List String)
   absent : Bool
+  kept : Option (List String) := some []
 
-def Used.join (a b : Used) (absent : Bool) : Used := ⟨do pure ((← a.claims) ++ (← b.claims)), absent⟩
+def Used.keep (a b : Option (List String)) : Option (List String) := do pure ((← a) ++ (← b))
 
-def Used.reading (cs : List String) (u : Used) : Used := ⟨u.claims.map (cs ++ ·), u.absent⟩
+def Used.join (a b : Used) (absent : Bool) : Used :=
+  ⟨Used.keep a.claims b.claims, absent, Used.keep a.kept b.kept⟩
+
+def Used.reading (cs : List String) (u : Used) : Used := { u with claims := u.claims.map (cs ++ ·) }
+
+/-- What `u` writes elsewhere, kept with its own terms dropped. -/
+def Used.dropped (u : Used) : Used := ⟨some [], true, u.kept⟩
+
+/-- All of `u` kept: its terms leave for another channel or the regime reads. -/
+def Used.sent (u : Used) : Used := ⟨some [], true, Used.keep u.claims u.kept⟩
+
+/-- Every claim `u` counts. -/
+def Used.all (u : Used) : Option (List String) := Used.keep u.claims u.kept
 
 /-- Gain helper `e`'s reading: its claims in `env` added to its arguments' (`args`). -/
 def helperUsed (env : Env) (e : Expr) (args : Used) : Used :=
-  ⟨do pure ((← helperClaims env e) ++ (← args.claims)), false⟩
+  { args with claims := Used.keep (helperClaims env e) args.claims, absent := false }
 
 mutual
 /-- The claims `e` reads in `env`, a superset of those the engine logs: an absent sum or difference logs none, a
-    binding's only where a reference uses it (`lets`), a requirement's none; a branch left after specialization
-    counts. -/
+    binding's only where a reference uses it (`lets`), a requirement's none; what is emitted or read as a regime always
+    counts, as does a branch left after specialization. -/
 def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
-  | .none => ⟨some [], true⟩
-  | .change i => ⟨some [], env.dxs[i]? == some Option.none⟩
+  | .none => ⟨some [], true, some []⟩
+  | .change i => ⟨some [], env.dxs[i]? == some Option.none, some []⟩
   | .sum a b =>
     let x := usedExpr env lets a
     let y := usedExpr env lets b
-    if x.absent || y.absent then ⟨some [], true⟩ else x.join y false
+    if x.absent || y.absent then (x.join y true).dropped else x.join y false
   | .sub a b =>
     let x := usedExpr env lets a
-    if x.absent then ⟨some [], true⟩ else x.join (usedExpr env lets b) false
-  | .letE n v body => usedExpr env ((n, usedExpr env lets v) :: lets) body
-  | .ref n => (lets.lookup n).getD ⟨some [], false⟩
-  | .require _ b => { usedExpr env lets b with absent := true }
-  | .regime a b _ => (usedExpr env lets a).join (usedExpr env lets b) true
-  | .emit _ b => { usedExpr env lets b with absent := true }
+    let y := usedExpr env lets b
+    if x.absent then (x.join y true).dropped else x.join y false
+  | .letE n v body =>
+    let x := usedExpr env lets v
+    let y := usedExpr env ((n, { x with kept := some [] }) :: lets) body
+    { y with kept := Used.keep x.kept y.kept }
+  | .ref n => (lets.lookup n).getD ⟨some [], false, some []⟩
+  | .require e b =>
+    let y := usedExpr env lets b
+    { y with absent := true, kept := Used.keep (usedExpr env lets e).kept y.kept }
+  | .regime a b _ => ((usedExpr env lets a).join (usedExpr env lets b) true).sent
+  | .emit _ b => (usedExpr env lets b).sent
   | .seq a b => (usedExpr env lets a).join (usedExpr env lets b) false
   | .claim c args _ | .actingClaim c args _ _ _ => { (usedArgs env lets args).reading [c.name] with absent := false }
   | .scale c _ _ b => (usedExpr env lets b).reading [c.name]
@@ -298,18 +318,18 @@ def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | .cat a b | .orElse a b | .saturate a b => (usedExpr env lets a).join (usedExpr env lets b) false
   | .each _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .deviation _ _ b =>
     { usedExpr env lets b with absent := false }
-  | .input _ | .var _ | .item _ _ | .attr _ | .unit | .fail _ => ⟨some [], false⟩
+  | .input _ | .var _ | .item _ _ | .attr _ | .unit | .fail _ => ⟨some [], false, some []⟩
 
 def usedArgs (env : Env) (lets : List (String × Used)) : Args → Used
-  | .nil => ⟨some [], false⟩
+  | .nil => ⟨some [], false, some []⟩
   | .cons _ e rest => (usedExpr env lets e).join (usedArgs env lets rest) false
 
 def usedParts (env : Env) (lets : List (String × Used)) : Parts → Used
-  | .nil => ⟨some [], false⟩
+  | .nil => ⟨some [], false, some []⟩
   | .cons e rest => (usedExpr env lets e).join (usedParts env lets rest) false
 
 def usedCases (env : Env) (lets : List (String × Used)) : Cases → Used
-  | .nil => ⟨some [], false⟩
+  | .nil => ⟨some [], false, some []⟩
   | .cons _ e rest => (usedExpr env lets e).join (usedCases env lets rest) false
 
 def usedCond (env : Env) (lets : List (String × Used)) : Cond → Used
@@ -317,7 +337,7 @@ def usedCond (env : Env) (lets : List (String × Used)) : Cond → Used
   | .le a b => (usedExpr env lets a).join (usedExpr env lets b) false
   | .not c => usedCond env lets c
   | .and a b | .or a b => (usedCond env lets a).join (usedCond env lets b) false
-  | _ => ⟨some [], false⟩
+  | _ => ⟨some [], false, some []⟩
 end
 
 
@@ -419,7 +439,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   if let some item := reads.find? fun item => !c.acceptsDecided (label item) then
     throw s!"the {call.fn} rule of {op.kind} reads {item}, decided by the engine: no core fact checker"
   let claims := taken.flatMap Expr.claims ++ condClaims
-  let used := (runs.zip taken).mapM fun ((env, _), e) => (usedExpr env [] e).claims
+  let used := (runs.zip taken).mapM fun ((env, _), e) => (usedExpr env [] e).all
   match run.run {} with
   | .ok (ts, eff) =>
     pure { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms := ts,
@@ -523,16 +543,6 @@ def attainedInputs (c : Cert) (channel : String) (k : Nat) : Bool :=
 def liveUpdate (c : Cert) (k : Nat) : Bool :=
   (c.calls[k]?).any fun call => Protocol.str call.fields "mu" "_" != "_"
 
-/-- Call `k` is op `op`'s complete delta call in `channel`: each input's change at its variable in the channel (`_`
-    only for an input with none), no `exact` point. -/
-def complete (c : Cert) (op : Nat) (channel : String) (k : Nat) : Bool :=
-  match c.calls[k]?, c.ops[op]? with
-  | some call, some g =>
-    call.op == op && call.fn == "delta" && Protocol.str call.fields "channel" "shared" == channel &&
-      (call.fields.lookup "exact").isNone && (changeVars c k).length == g.ins.length &&
-      ((changeVars c k).zip g.ins).all fun (d, t) => d == varOf c ("D" ++ channel) t
-  | _, _ => false
-
 /-- Why a live update in an attained-change row is refused in the strict check. -/
 def attainedUpdate : String :=
   "reads its update as attained, decided by the engine (solve.unattained_gradients): no core fact checker"
@@ -617,16 +627,18 @@ def exacts (c : Cert) : List (String × Exact) :=
     | Option.none => known
 
 /-- What the non-laziness desideratum reads of an op: its forward terms (its exact scale where it has one), its own
-    change terms, and its recipe calls (forward, then each change channel's). -/
+    change terms, its calls (every call of the op with its unknowns bound: the engine's attainment reads all it logs)
+    and the reruns at its inputs' exact scales (the engine's calls at exact points). -/
 structure Lazy where
   forward : List Exp
   own : List Exp
   calls : List Nat
+  reruns : List Replayed
 
 /-- Op `j`'s terms in `channels` from its recipe calls in each change channel, each rerun at its inputs' exact scales
     `xs` (positive reads only: a negative one reads a divisor, refused) where given. -/
 def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : List String) (xs : Option (List Exp)) :
-    Except String (List Exp) := do
+    Except String (List Exp × List Replayed) := do
   let terms ← (callChannels "D").mapM fun ch => do
     let ks := recipeCalls c ("D" ++ ch) j ch
     if ks.isEmpty && (varOf c ("D" ++ ch) g.out).isSome then
@@ -640,29 +652,43 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
         throw s!"call {k} reads variable {v} negatively (the engine reads its divisor)"
       match xs, c.calls[k]? with
       | some xs, some call => match replay c k call (some xs) with
-        | .ok rp => pure (inChannels channels rp)
+        | .ok rp => pure [(inChannels channels rp, [rp])]
         | .error e => throw s!"call {k} at its inputs' exact scales: {e}"
-      | _, _ => pure raw
-  pure terms.flatten.eraseDups
+      | _, _ => pure [(raw, [])]
+  let runs := terms.flatten
+  pure ((runs.flatMap (·.1)).eraseDups, runs.flatMap (·.2))
 
 /-- What the non-laziness desideratum reads of op `j` (`ex`: the exact scales). -/
 def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Except String Lazy := do
   let xs := (← inputExacts ex g).mapM id
-  let own ← changeTerms c rs j g ["shared", "local"] xs
-  let calls := recipeCalls c "F" j "forward" ++ (callChannels "D").flatMap fun ch => recipeCalls c ("D" ++ ch) j ch
+  let (own, reruns) ← changeTerms c rs j g ["shared", "local"] xs
+  -- every call of the op at its inputs' forward variables (those at other points are the reruns' to rebuild)
+  let calls := (List.range c.calls.length).filter fun k => (c.calls[k]?).any fun call => call.op == j &&
+    match fieldsOf c k call with
+    | .ok (g, f, _) => match unboundKey c g call.fn f with
+      | .ok none => true
+      | _ => false
+    | .error _ => true
+  let exactRuns ← match xs with
+    | some xs => if g.split then pure [] else (recipeCalls c "F" j "forward").mapM fun k => match c.calls[k]? with
+      | some call => (replay c k call (some xs)).mapError fun e => s!"call {k} at its inputs' exact scales: {e}"
+      | Option.none => throw s!"no call {k}"
+    | Option.none => pure []
   let forward ← match ← (ex.lookup g.out).getD (pure Option.none) with
     | some e => pure [e]
-    | Option.none => (·.flatten) <$> (recipeCalls c "F" j "forward").mapM fun k => match rs.getD k (.error s!"no call {k}") with
-      | .ok rp => match rp.terms.findSome? (negativeF c) with
-        | some v => throw s!"call {k} reads variable {v} negatively (the engine reads its divisor)"
-        | Option.none => pure rp.terms
-      | .error e => throw s!"call {k}: {e}"
+    | Option.none => (·.flatten) <$> (recipeCalls c "F" j "forward").mapM fun k =>
+        match rs.getD k (.error s!"no call {k}") with
+        | .ok rp => match rp.terms.findSome? (negativeF c) with
+          | some v => throw s!"call {k} reads variable {v} negatively (the engine reads its divisor)"
+          | Option.none => pure rp.terms
+        | .error e => throw s!"call {k}: {e}"
   if forward.isEmpty then throw s!"{g.out} has no forward term"
   if own.isEmpty then
-    let inherited ← changeTerms c rs j g ["prop", "prop_grown"] Option.none
+    let (inherited, _) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none
     if !inherited.isEmpty || c.ops.any (!·.stream.isEmpty) then
-      throw s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried terms): not rebuilt by the checker"
-  pure { forward := forward.eraseDups, own, calls }
+      throw s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried \
+        terms): not rebuilt by the checker"
+  pure { forward := forward.eraseDups, own, calls, reruns := exactRuns ++ reruns }
 
 /-- Op `g`'s non-lazy rows: per forward term, one alternative per own term (`none`: not along the axis). -/
 def lazyRows (c : Cert) (g : GOp) (l : Lazy) : List (List (Option Row)) :=
@@ -677,10 +703,14 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option String
   else if l.own.isEmpty then some s!"{g.out}'s own change is empty"
   else if let some k := unread then
     some s!"the core does not show the desideratum covers {g.out}: call {k}'s claim readings are not shown attained"
+  else if l.reruns.any (!·.attained) then
+    some s!"the core does not show the desideratum covers {g.out}: a rerun at its inputs' exact scales is not shown \
+      attained"
   else if !c.acceptsDecided "update attained" && l.own.any (·.any fun (key, _) => match key.toList with
       | '$' :: ds => (parseNatChars ds).any fun i => (c.vars[i]?).any (·.1 == "mu")
       | _ => false) then
-    some s!"{g.out}'s own change reads its update as attained (solve.unattained_gradients finds the weak ones): no core fact checker"
+    some s!"{g.out}'s own change reads its update as attained (solve.unattained_gradients finds the weak ones): no \
+      core fact checker"
   else Option.none
 
 /-- A recipe row, with what it is, or why it is not rebuilt. -/
@@ -711,6 +741,30 @@ def covered (c : Cert) (rs : List Replay) : List String :=
       | .ok l => if (uncovered c rs g l).isNone then some g.out else Option.none
       | .error _ => Option.none
 
+/-- Call `k`'s rules have a `regime` read in some branch (or are not in the rule model): what a call the core does not
+    replay may read as a regime. -/
+def mayRegime (c : Cert) (k : Nat) : Bool :=
+  match c.calls[k]?.bind fun call => (c.ops[call.op]?).map (call.fn, ·) with
+  | some (fn, g) =>
+    let kind := Protocol.str g.fields "kind" ""
+    let delta := (Gen.deltaRules kind).map (·.delta)
+    let rules := if fn == "delta" then [delta] else [(Gen.forwardRules kind).map (·.forward), delta]
+    rules.any fun r => r.all (·.has regime)
+  | Option.none => true
+
+/-- Call `k` at its inputs' exact scales (`ex`), as the core reruns it: its twin at the forward variables (the same
+    op, rule and fields but `xs`) rerun there. -/
+def exactTwin (c : Cert) (ex : List (String × Exact)) (k : Nat) : Option Replayed := do
+  let call ← c.calls[k]?
+  let g ← c.ops[call.op]?
+  let xs ← ((inputExacts ex g).toOption).bind (·.mapM id)
+  let cxs ← (Protocol.list call.fields "xs").toOption
+  guard (cxs.length == xs.length && (cxs.zip xs).all fun (a, b) => (a.sub b).all (·.2 == 0))
+  let rest := fun (call : Call) => call.fields.filter (·.1 != "xs")
+  let k0 ← (List.range c.calls.length).find? fun k0 => (c.calls[k0]?).any fun twin =>
+    twin.op == call.op && twin.fn == call.fn && rest twin == rest call && (replay c k0 twin).toOption.isSome
+  (c.calls[k0]?).bind fun twin => (replay c k0 twin (some xs)).toOption
+
 /-- The rows of the desiderata the derivation enables (`assume ds`). -/
 def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
   let ex := exacts c
@@ -722,9 +776,12 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
     else if family == "nondegenerate" then (List.range c.calls.length).filterMap fun k =>
       match rs.getD k (.error "") with
       | .ok rp => if rp.regimes then
-          some (.error s!"the nondegenerate desideratum covers the regime reads of call {k}: not rebuilt by the checker")
+          some (.error s!"the nondegenerate desideratum covers the regime reads of call {k}: not rebuilt by the \
+            checker")
         else Option.none
-      | .error e => some (.error s!"the nondegenerate desideratum reads call {k}'s regime reads, but it does not replay: {e}")
+      | .error e => if (exactTwin c ex k).any (!·.regimes) then Option.none else if mayRegime c k then
+          some (.error s!"the nondegenerate desideratum reads call {k}'s regime reads, but it does not replay: {e}")
+        else Option.none
     else [.error s!"which tensors the {family} desideratum covers: not rebuilt by the checker"]
 
 /-- What a justified row read: the claims, the premises they rest on, and whether every replay it read stays in
@@ -769,7 +826,7 @@ def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except Strin
     let some (j, g, l) := found |
       throw s!"no op's forward term and single own-change term (from its recipe calls) make the row{unbuilt.getD ""}"
     if let some why := uncovered c replays g l then throw why
-    let read := l.calls.filterMap fun k => (replays.getD k (.error "")).toOption
+    let read := l.calls.filterMap (fun k => (replays.getD k (.error "")).toOption) ++ l.reruns
     let claims := (read.flatMap (·.claims)).eraseDups
     if let some e := unstated c (restsOn c j claims) then throw e
     pure (claims, (restsOn c j claims).map (·.2), read.all (·.frag))

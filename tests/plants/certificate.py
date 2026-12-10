@@ -544,13 +544,13 @@ PLANTS = {
               fired=_rejected(_desideratum_row, "W_in is in stream s"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
         # the core rebuilds each op's non-lazy row: imposed at an op it shows covered (W_in), refused where x* misses
-        # it at one it does not (W_h1, whose delta reads propagation_split upper only)
+        # it at one it does not (W_h1, whose delta call 17 reads propagation_split upper only)
         Plant(lambda: _op("budget", "width:-1"), lambda: _op("budget", "1"),
               fired=_uncertified(CLEAN, "x* violates a row the recipe imposes (the non-lazy row of W_in)"),
               silent=_certified(CLEAN), core=True),
         Plant(lambda: _op("budget", "width:-1", op=3), lambda: _op("budget", "1", op=3),
               fired=_uncertified(CLEAN, "x* misses the non-lazy row of W_h1, and the core does not show the "
-                                        "desideratum covers W_h1"),
+                                        "desideratum covers W_h1: call 17's claim readings are not shown attained"),
               silent=_certified(CLEAN), core=True),
         # M4: the steps follow the bound lex order, which the digest binds
         Plant(lambda: _checked(_swap_steps(_lines())), _clean, raises=core.CoreError, silent=_certified(CLEAN),

@@ -38,13 +38,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
   2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond mlp and
   lookup_mlp). Checker order from the per-family what-if (findings 2026-12-10, `tools/cert_whatif.py`): init coherence,
-  desideratum coverage (in the core), update attained / rank / structure and propagation share together (9), then floor bound and
-  norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
+  desideratum coverage (in the core), update attained / rank / structure and propagation share together (9), then
+  floor bound and norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
   each a structured family). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads
   unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
   against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
-  `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers for the decided reads
-  (init coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
+  `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
+  for the decided reads (init coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
   structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
