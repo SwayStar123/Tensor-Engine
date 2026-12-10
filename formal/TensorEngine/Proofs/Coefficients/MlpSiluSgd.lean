@@ -7,7 +7,7 @@ namespace TensorEngine.Coefficients.MlpSiluSgd
 open TensorEngine.Coefficients
 
 /- Assumptions the certified coefficients are composed under (not proved in Lean):
-    vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
+    vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic (where the logits' reading has no upper bound, the scale of its lower bound is taken: stated, not derived)
     gradient_independence: the backward use of a weight W (iid Gaussian init law) is independent of the gradient it multiplies and of every quantity whose dependence on W is not recorded in `Reading.occurrences`; for a fresh weight this is the product space of `fresh_weight_conditioning` (W independent of the other contributions, the multiplier and the downstream map). The backward W is the forward W, so in a real network this is the Tensor Programs gradient-independence assumption, not exact: it can fail at Theta(1) for a gradient built from W's own forward output (a loss on W y: the Z-dot term, a norm's radial share; P39, `transpose_sandwich`, `radial_share_bound`)
     one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)

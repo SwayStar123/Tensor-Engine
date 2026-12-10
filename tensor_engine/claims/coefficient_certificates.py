@@ -1223,7 +1223,7 @@ def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono, occurrences):
     one_minus = Q(sub(ONE_E, vi.e))
     reduced = Q(ONE_E, seed)
     ms, abs_ = vi * one_minus * reduced * reduced, vi * one_minus * C(2) * reduced
-    if logits.ms_hi is not None and _dominated(logits.ms_hi.x, Mono()):
+    if _dominated(logits.ms.x, Mono()) and (logits.ms_hi is None or _dominated(logits.ms_hi.x, Mono())):
         return _reading(ms, None, "deterministic", ("cross_entropy_uniform_gradient",), ("vanishing_logits",),
                         abs_=abs_, exact=True)
     if logits.ms.x != Mono() or logits.ms_hi is None or logits.ms_hi.x != Mono():
@@ -1758,7 +1758,9 @@ ASSUMPTION_TEXT = {
                               "coordinate by coordinate (a width-limit reading: at finite width it depends on x_hat "
                               "through the later layers), and ms(delta), ms(x_hat) lower-bound every coordinate's "
                               "second moment (exchangeable coordinates): the hypotheses of `gain_sgd_step`",
-    "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
+    "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic "
+                        "(where the logits' reading has no upper bound, the scale of its lower bound is taken: stated, "
+                        "not derived)",
     "exchangeable_logits": "permuting the classes of the logits leaves the joint law of (logits, label) unchanged, the "
                            "hypothesis of `cross_entropy_exchangeable_gradient`: at init the readout weight is untied, "
                            "untransposed, with iid rows independent of its input and the data (checked on the graph), "

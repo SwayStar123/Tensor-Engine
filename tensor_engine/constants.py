@@ -172,7 +172,10 @@ def closed_moment(fn: str, p: int) -> bool:
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
-    """RMS of fn(x) for x ~ N(0, input_rms^2): `act_moment`'s square root."""
+    """RMS of fn(x) for x ~ N(0, input_rms^2): |r| sqrt(c) for a declared second moment E fn(x)^2 = c r^2, else
+    `act_moment`'s square root."""
+    if _gaussian(fn).second_moment_claim is not None:
+        return abs(input_rms) * math.sqrt(claimed_second_moment(fn))
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 

@@ -7,11 +7,10 @@
    Proofs/Coefficients/<Name>.lean by `python -m tensor_engine.claims.coefficient_certificates --write`, checked there
    by kernel evaluation), `Coefficients.<Name>.nonzero`: every certified coefficient is nonzero, in its enclosure, at
    every configuration in the certificate's box. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.CoefficientReadoutBrackets
-import TensorEngine.Proofs.Coefficients.CrossEntropy
 import TensorEngine.Proofs.Coefficients.DeepTransformerAdam
 import TensorEngine.Proofs.Coefficients.DeepTransformerSgd
 import TensorEngine.Proofs.Coefficients.FixedNorm
@@ -23,6 +22,7 @@ import TensorEngine.Proofs.Coefficients.MlpSigmoidMuon
 import TensorEngine.Proofs.Coefficients.MlpSiluSgd
 import TensorEngine.Proofs.Coefficients.MlpTanhAdam
 import TensorEngine.Proofs.Coefficients.SmoothShift
+import TensorEngine.Proofs.CrossEntropyGradient
 
 open MeasureTheory ProbabilityTheory
 

@@ -854,11 +854,10 @@ def test_module_constant_init_is_outside():
 
 
 def test_approximations_name_the_numerical_steps():
-    """Quadrature for q only where phi has no closed form; stated inputs; the margin always."""
+    """Quadrature for q and E phi^4 only where phi has no closed form; stated inputs; the margin always."""
     relu = min_width.min_widths(model_of(mlp(depth=3, act="relu")), 2.0, 0.25)["W_h2"]["init"]
-    assert not any("stated" in a or "E phi(sqrt(q) Z)^2" in a for a in relu.approximations)
-    assert len(relu.approximations) == 2 and "widened by the relative margin 1e-09" in relu.approximations[1]
-    assert "E phi(Z)^4 of relu" in relu.approximations[0]         # relu's second moment is the claim's, not its fourth
+    # relu: its second moment is the claim's, its fourth closed form (`closed_forms.Piecewise`)
+    assert len(relu.approximations) == 1 and "widened by the relative margin 1e-09" in relu.approximations[0]
     tanh = min_width.min_widths(model_of(dense_mlp(2, "tanh")), 2.0, 0.25, {"x": [1.0]})["W1"]["init"]
     assert any("Gauss-Legendre" in a and "tanh" in a for a in tanh.approximations)
     assert any("stated" in a and "'x'" in a for a in tanh.approximations)
