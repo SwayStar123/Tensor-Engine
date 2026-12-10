@@ -191,4 +191,4 @@ def test_dense_replica_has_a_depth_law_for_every_coefficient():
     law = depth_factors(derivation, ADAM, 4, 32)
     coefficients = {(name, f) for name, rule in parameterize(derivation, ADAM).items() for f in PRODUCT_COEFFICIENTS
                     if getattr(rule, f) is not None} | {(op, OP_FACTOR) for op in derivation.factors}
-    assert law.undetermined == () and set(law.factors) == coefficients
+    assert law.undetermined == {} and set(law.factors) == coefficients
