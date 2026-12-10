@@ -1247,8 +1247,9 @@ def test_concat_training_slice_follows_the_consumers_column_response(frozen, opt
 def test_concat_training_backward_states_the_input_proportional_update_only_where_undecided():
     """The training backward's term reads an input-proportional consumer update: a consumer with a declared column
     response (`Optimizer.column_response`: SGD 1, attained; Adam 0, below it) decides it, and nothing is stated; one
-    with none (Muon, whose whitening depends on its rank) leaves `INPUT_PROPORTIONAL_UPDATE` stated. The init reading
-    and a positions concat (no column normalisation over the parts) state nothing."""
+    with none (Muon, whose whitening depends on its rank) leaves `INPUT_PROPORTIONAL_UPDATE` stated, on the derivation
+    and on the parameters its rules rest on (`param_stated`). The init reading and a positions concat (no column
+    normalisation over the parts) state nothing."""
     graph = _concat_graph({}, None)
     g = Graph(positions=Mono.of(positions=1))
     x = g.input("x", g.dim("in"), encoding="dense")
@@ -1257,7 +1258,8 @@ def test_concat_training_backward_states_the_input_proportional_update_only_wher
     g.loss(g.linear(g.concat(parts, (n,), "y", along="positions"), g.dim("out"), "W_out"))
     for optimizer in (SGD, ADAM, MUON):
         d = derive_for(graph, optimizer)
-        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == (_consumer_response(optimizer) is None)
+        carried = [name for name, stated in d.param_stated.items() if INPUT_PROPORTIONAL_UPDATE in stated]
+        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == bool(carried) == (_consumer_response(optimizer) is None)
         init = derive_for(graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
         assert INPUT_PROPORTIONAL_UPDATE not in init.stated
         assert INPUT_PROPORTIONAL_UPDATE not in derive_for(g, optimizer).stated

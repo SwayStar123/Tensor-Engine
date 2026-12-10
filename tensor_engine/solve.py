@@ -4333,7 +4333,8 @@ def _state_invariance_premises(d: Derivation) -> None:
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
     """Decide each feature concat's training backward reading against the slices its readers build (`_concat_built`):
     a part read above its built slice on some ray is a `NotMaximal` issue on the parameters upstream of it (their
-    gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap."""
+    gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated, on the derivation and on the
+    parameters `_export_premises` gave it, and reports no gap."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
     undecided, decisions = False, []
@@ -4359,6 +4360,8 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
                                                 "(NotMaximal)"))
     if concats and not undecided:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
+        d.param_stated = {name: tuple(s for s in stated if s is not INPUT_PROPORTIONAL_UPDATE)
+                          for name, stated in d.param_stated.items()}
         for outcome, reason in decisions:
             decide(d, INPUT_PROPORTIONAL_UPDATE, outcome, reason)
 
