@@ -2457,3 +2457,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
   by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
+- **Exact softmax moments (2026-12-10, O17(a)).** One row's moments over Gaussian scores, constant keys and a sink
+  (`softmax_moments`: Gamma identity, trapezoid quadrature with a stated per-entry bound <= 1e-10 relative, KeyPoly
+  expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
+  member moments and `cross_entropy_gradient_ms`; score RMS no longer rounded to 3 decimals. Largest move: E c^4 at
+  8+1 keys, sigma 3, 1.2107e-4 -> 1.5924e-4 (sampling error 24%). Derivation goldens unchanged.
