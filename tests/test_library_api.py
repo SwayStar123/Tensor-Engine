@@ -78,7 +78,7 @@ def test_readme_library_python_blocks_run(capsys):
 @pytest.mark.parametrize("seed", range(16))
 def test_readme_quickstart_training_learns(seed):
     """The quickstart's own training loop (its last statement) moves every parameter, keeps them finite and lowers the
-    loss on its data: its 100 steps take seeds 0-15 to 0.45-0.64 of the starting loss (0.8 leaves a margin)."""
+    loss on its data: its 100 steps take seeds 0-15 to 0.45-0.62 of the starting loss (0.8 leaves a margin)."""
     import ast
 
     import torch
