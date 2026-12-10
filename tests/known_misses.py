@@ -436,16 +436,16 @@ MISSES: tuple[Miss, ...] = (
            f"{r} predicted / measured (se {se}) against 0.15 (SGD within its budget)",
            "read at the mean: a normalised input of nonzero mean",
            "todo 'First-step predictions' 'Diagnose `written_shared`'s head under Adam'", r)
-      for seeds, r, se in ((48, 1.64, 0.0182), (1024, 1.659, 0.0038))),
+      for seeds, r, se in ((48, 1.64, 0.0182), (1024, 1.657, 0.0038))),
     *(Miss("first-step misses", ("mixed_biased_written_vocab2", "adam", 2, 4, 48, p),
            f"{r} predicted / measured (se {se}) against 0.15", "token collisions at a vocabulary of 2",
            "todo 'First-step predictions' 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
-      for p, r, se in (("W_up", 1.396, 0.0795), ("W_down", 1.538, 0.0833))),
+      for p, r, se in (("W_up", 1.394, 0.0795), ("W_down", 1.536, 0.0833))),
     Miss("first-step misses", ("multi_stream_vocab2", "adam", 2, 4, 48, "W_res1"),
-         "2.007 predicted / measured against 0.15",
+         "2.005 predicted / measured against 0.15",
          "token collisions at a vocabulary of 2: the latent closure averages over uses without tracking which share a "
          "token row",
-         "todo 'First-step predictions' 'Engine-wide, not mHC's ... vocab 4 and 2'", 2.007),
+         "todo 'First-step predictions' 'Engine-wide, not mHC's ... vocab 4 and 2'", 2.005),
     *(Miss("first-step misses", ("norm_stack_vocab4", name, b, q, 48, p),
            f"{r} predicted / measured (se {se}) against {0.15 if name == 'adam' else 0.25}",
            "token collisions at a vocabulary of 4",
