@@ -14,7 +14,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Calculus.lean`; p
 `formal/TensorEngine/Proofs/Calculus.lean`."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, claim_exports  # noqa: F401
+from .core import BetaRange, Bounds, F, Claim, beta_hypotheses, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Calculus"
@@ -25,7 +25,9 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCal
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
 # `torch_optim.EngineOptimizer._direction` / `Transform.execute`): zero-initialised EMAs
 # m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2, step m_t / (1 - b1^t) / (sqrt(v_t / (1 - b2^t)) + eps).
-_ADAM_BETAS = "0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1"
+_B1_RANGE = BetaRange(0, F(0), False, F(1), True)
+_B2_RANGE = BetaRange(1, F(0), True, F(1), True)
+_ADAM_BETAS = beta_hypotheses((_B1_RANGE, _B2_RANGE))
 
 
 def _adam_moments(g: str, m: str, v: str) -> str:
@@ -551,6 +553,7 @@ ADAM_STEP_BOUND = Claim(
                "sqrt((1 - b1)/(1 + b1)) for i.i.d. noise (a heuristic, not a Lean statement): O(1) for fixed b1, "
                "but not if the duration rules scale 1 - b1 with the axes."),
     terms=((("grad", F(0)),),),
+    betas=(_B1_RANGE, _B2_RANGE),
     lean_identity=f"""
 (∀ (b1 b2 ε : ℝ), {_ADAM_BETAS} → 0 ≤ ε →
   ∀ (g m v : ℕ → ℝ), {_adam_moments('g', 'm', 'v')} →
@@ -650,6 +653,7 @@ ADAM_DAMPING = Claim(
                "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
                "gradient makes Adam momentum SGD with lr / eps."),
     terms=((("grad", F(1)),),),
+    betas=(_B2_RANGE,),     # of the scaling reading; the factored conjuncts hold for every b2
     lean_identity="""
 (∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
   ∀ (c : ℝ), 0 < c →
@@ -683,13 +687,13 @@ ADAM_DAMPING = Claim(
       (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
         Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
 """,
-    lean_scaling="""
-∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
+    lean_scaling=f"""
+∀ (b2 : ℝ), {beta_hypotheses((_B2_RANGE,))} →
   ∀ (N γ : ℝ), 0 < N →
     ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
       (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
       (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
-      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({{c0_grad}} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 """,
 )
 
