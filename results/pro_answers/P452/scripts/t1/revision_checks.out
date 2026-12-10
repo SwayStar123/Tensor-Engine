@@ -1,0 +1,10 @@
+gauss: rho_2 = -0.7979   (limit -sqrt(2/pi) = -0.7979; old relu claim -1/sqrt(pi) = -0.5642)
+relu: rho_2 = -0.7974   (limit -sqrt(2/pi) = -0.7979; old relu claim -1/sqrt(pi) = -0.5642)
+min over 2e4 draws of S - (L - log V) = 1.762e-06  (>= 0)
+z = [ 0.259  0.489 -1.935], label 0: S = +0.0190, L - log V = -0.2357
+global min_R q = 0.6386, discriminant = -5.189
+K = 1: min_(0,1] p^(K)(s)/s = 0.7010 >= 0.6386^K = 0.6386
+K = 2: min_(0,1] p^(K)(s)/s = 0.8923 >= 0.6386^K = 0.4078
+K = 3: min_(0,1] p^(K)(s)/s = 0.7118 >= 0.6386^K = 0.2604
+K = 4: min_(0,1] p^(K)(s)/s = 0.8314 >= 0.6386^K = 0.1663
+K = 5: min_(0,1] p^(K)(s)/s = 0.6964 >= 0.6386^K = 0.1062

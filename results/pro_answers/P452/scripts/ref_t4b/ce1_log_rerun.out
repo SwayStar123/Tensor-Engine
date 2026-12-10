@@ -1,0 +1,4 @@
+silu n=    1000 reps=400: slope=  -0.401 (se 0.031)  pred=  -0.401  sd(sqrt n f2^1)=0.441  mean=-0.026
+silu n=   10000 reps=400: slope=  -0.858 (se 0.031)  pred=  -0.847  sd(sqrt n f2^1)=0.596  mean=-0.029
+silu n=  100000 reps=200: slope=  -1.346 (se 0.041)  pred=  -1.296  sd(sqrt n f2^1)=0.834  mean=-0.057
+silu n= 1000000 reps=60: slope=  -1.880 (se 0.088)  pred=  -1.761  sd(sqrt n f2^1)=0.976  mean=-0.078

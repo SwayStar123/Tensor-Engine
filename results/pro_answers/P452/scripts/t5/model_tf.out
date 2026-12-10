@@ -1,0 +1,82 @@
+
+Model T limits (descent), k = 2, 3:
+  sign: kappa2 = 1.0000; (a) rho2 -> +-0.2500; (a) rho3 -> 0.2500 / 0.0000; (c) rho3 -> 0.1426
+        (d) e=0.5: alpha2/t -> 0.1214, rho3 -> 0.0186; (c) sd of sqrt(n) e rho2 -> 0.1667
+  adam: kappa2 = 0.7441; (a) rho2 -> +-0.2500; (a) rho3 -> 0.2262 / -0.0395; (c) rho3 -> 0.1089
+        (d) e=0.5: alpha2/t -> 0.0663, rho3 -> 0.0102; (c) sd of sqrt(n) e rho2 -> 0.1667
+
+Model F limits (descent): chi_bar = [-1.     -0.7606 -0.5213 -0.2819 -0.0425]
+  sign k=2: regime (a) |rho_k| -> 0.2500; regime (c) sd of sqrt(n) e rho_k -> 0.1667
+  sign k=3: regime (a) |rho_k| -> 0.2500; regime (c) sd of sqrt(n) e rho_k -> 0.1467
+  sign k=4: regime (a) |rho_k| -> 0.2500; regime (c) sd of sqrt(n) e rho_k -> 0.1268
+  sign k=5: regime (a) |rho_k| -> 0.2500; regime (c) sd of sqrt(n) e rho_k -> 0.1068
+  adam k=2: regime (a) |rho_k| -> 0.2500; regime (c) sd of sqrt(n) e rho_k -> 0.1667
+  adam k=3: regime (a) |rho_k| -> 0.2485; regime (c) sd of sqrt(n) e rho_k -> 0.1562
+  adam k=4: regime (a) |rho_k| -> 0.2457; regime (c) sd of sqrt(n) e rho_k -> 0.1454
+  adam k=5: regime (a) |rho_k| -> 0.2409; regime (c) sd of sqrt(n) e rho_k -> 0.1345
+
+=== model T, t = 0.3, K = 3 ===
+sign (a) n=  10000 rho2: med|.|=0.2489 min|.|=0.1362 rho3: med|.|=0.0123 min|.|=0.0003
+sign (a) n= 100000 rho2: med|.|=0.2477 min|.|=0.2340 rho3: med|.|=0.0051 min|.|=0.0003
+sign (a) n=1000000 rho2: med|.|=0.2502 min|.|=0.1933 rho3: med|.|=0.0009 min|.|=0.0000
+sign (b) n=  10000 rho2: med|.|=0.0842 min|.|=0.0083 rho3: med|.|=0.0828 min|.|=0.0513
+sign (b) n= 100000 rho2: med|.|=0.0798 min|.|=0.0097 rho3: med|.|=0.1123 min|.|=0.0749
+sign (b) n=1000000 rho2: med|.|=0.0813 min|.|=0.0018 rho3: med|.|=0.1126 min|.|=0.0671
+sign (c) n=  10000 rho2: med|.|=0.0176 min|.|=0.0017 rho3: med|.|=0.0510 min|.|=0.0337 | sqrt(n)|rho2| med=1.764 | sqrt(n) e rho2: sd=0.1679 corr(xi)=0.8795
+sign (c) n= 100000 rho2: med|.|=0.0069 min|.|=0.0002 rho3: med|.|=0.0791 min|.|=0.0740 | sqrt(n)|rho2| med=2.193 | sqrt(n) e rho2: sd=0.1273 corr(xi)=0.9125
+sign (c) n=1000000 rho2: med|.|=0.0050 min|.|=0.0004 rho3: med|.|=0.0994 min|.|=0.0950 | sqrt(n)|rho2| med=5.023 | sqrt(n) e rho2: sd=0.1467 corr(xi)=0.9845
+sign (d) n=  10000 rho2: med|.|=0.0077 min|.|=0.0010 rho3: med|.|=0.0100 min|.|=0.0007 | sqrt(n)|rho2| med=0.768
+sign (d) n= 100000 rho2: med|.|=0.0029 min|.|=0.0006 rho3: med|.|=0.0173 min|.|=0.0127 | sqrt(n)|rho2| med=0.924
+sign (d) n=1000000 rho2: med|.|=0.0011 min|.|=0.0002 rho3: med|.|=0.0182 min|.|=0.0164 | sqrt(n)|rho2| med=1.132
+sign (e) n=  10000 rho2: med|.|=0.0081 min|.|=0.0018 rho3: med|.|=0.0082 min|.|=0.0009 | sqrt(n)|rho2| med=0.812
+sign (e) n= 100000 rho2: med|.|=0.0026 min|.|=0.0002 rho3: med|.|=0.0026 min|.|=0.0001 | sqrt(n)|rho2| med=0.822
+sign (e) n=1000000 rho2: med|.|=0.0010 min|.|=0.0000 rho3: med|.|=0.0007 min|.|=0.0001 | sqrt(n)|rho2| med=0.978
+adam (a) n=  10000 rho2: med|.|=0.2489 min|.|=0.1362 rho3: med|.|=0.0548 min|.|=0.0280
+adam (a) n= 100000 rho2: med|.|=0.2477 min|.|=0.2340 rho3: med|.|=0.0442 min|.|=0.0348
+adam (a) n=1000000 rho2: med|.|=0.2502 min|.|=0.1933 rho3: med|.|=0.0407 min|.|=0.0022
+adam (b) n=  10000 rho2: med|.|=0.0842 min|.|=0.0083 rho3: med|.|=0.0421 min|.|=0.0038
+adam (b) n= 100000 rho2: med|.|=0.0798 min|.|=0.0097 rho3: med|.|=0.0753 min|.|=0.0329
+adam (b) n=1000000 rho2: med|.|=0.0813 min|.|=0.0018 rho3: med|.|=0.0765 min|.|=0.0275
+adam (c) n=  10000 rho2: med|.|=0.0176 min|.|=0.0017 rho3: med|.|=0.0241 min|.|=0.0058 | sqrt(n)|rho2| med=1.764 | sqrt(n) e rho2: sd=0.1679 corr(xi)=0.8795
+adam (c) n= 100000 rho2: med|.|=0.0069 min|.|=0.0002 rho3: med|.|=0.0492 min|.|=0.0430 | sqrt(n)|rho2| med=2.193 | sqrt(n) e rho2: sd=0.1273 corr(xi)=0.9125
+adam (c) n=1000000 rho2: med|.|=0.0050 min|.|=0.0004 rho3: med|.|=0.0659 min|.|=0.0606 | sqrt(n)|rho2| med=5.023 | sqrt(n) e rho2: sd=0.1467 corr(xi)=0.9845
+adam (d) n=  10000 rho2: med|.|=0.0077 min|.|=0.0010 rho3: med|.|=0.0074 min|.|=0.0010 | sqrt(n)|rho2| med=0.768
+adam (d) n= 100000 rho2: med|.|=0.0029 min|.|=0.0006 rho3: med|.|=0.0090 min|.|=0.0043 | sqrt(n)|rho2| med=0.924
+adam (d) n=1000000 rho2: med|.|=0.0011 min|.|=0.0002 rho3: med|.|=0.0098 min|.|=0.0080 | sqrt(n)|rho2| med=1.132
+adam (e) n=  10000 rho2: med|.|=0.0081 min|.|=0.0018 rho3: med|.|=0.0087 min|.|=0.0004 | sqrt(n)|rho2| med=0.812
+adam (e) n= 100000 rho2: med|.|=0.0026 min|.|=0.0002 rho3: med|.|=0.0026 min|.|=0.0004 | sqrt(n)|rho2| med=0.822
+adam (e) n=1000000 rho2: med|.|=0.0010 min|.|=0.0000 rho3: med|.|=0.0007 min|.|=0.0000 | sqrt(n)|rho2| med=0.978
+
+=== model F, t = 0.3, K = 4 ===
+sign (a) n=  10000 rho2: med|.|=0.2489 min|.|=0.1362 rho3: med|.|=0.2481 min|.|=0.1272 rho4: med|.|=0.2470 min|.|=0.1162
+sign (a) n= 100000 rho2: med|.|=0.2477 min|.|=0.2340 rho3: med|.|=0.2475 min|.|=0.2325 rho4: med|.|=0.2472 min|.|=0.2301
+sign (a) n=1000000 rho2: med|.|=0.2502 min|.|=0.1933 rho3: med|.|=0.2501 min|.|=0.1867 rho4: med|.|=0.2500 min|.|=0.1775
+sign (b) n=  10000 rho2: med|.|=0.0842 min|.|=0.0083 rho3: med|.|=0.0776 min|.|=0.0080 rho4: med|.|=0.0705 min|.|=0.0077
+sign (b) n= 100000 rho2: med|.|=0.0798 min|.|=0.0097 rho3: med|.|=0.0727 min|.|=0.0079 rho4: med|.|=0.0648 min|.|=0.0060
+sign (b) n=1000000 rho2: med|.|=0.0813 min|.|=0.0018 rho3: med|.|=0.0741 min|.|=0.0017 rho4: med|.|=0.0661 min|.|=0.0016
+sign (c) n=  10000 rho2: med|.|=0.0176 min|.|=0.0017 rho3: med|.|=0.0163 min|.|=0.0025 rho4: med|.|=0.0148 min|.|=0.0022 | sqrt(n)|rho2| med=1.764 | sqrt(n) e rho2: sd=0.1679 corr(xi)=0.8795 | k=3 sd=0.1589 | k=4 sd=0.1499
+sign (c) n= 100000 rho2: med|.|=0.0069 min|.|=0.0002 rho3: med|.|=0.0064 min|.|=0.0003 rho4: med|.|=0.0058 min|.|=0.0007 | sqrt(n)|rho2| med=2.193 | sqrt(n) e rho2: sd=0.1273 corr(xi)=0.9125 | k=3 sd=0.1143 | k=4 sd=0.1015
+sign (c) n=1000000 rho2: med|.|=0.0050 min|.|=0.0004 rho3: med|.|=0.0046 min|.|=0.0003 rho4: med|.|=0.0041 min|.|=0.0002 | sqrt(n)|rho2| med=5.023 | sqrt(n) e rho2: sd=0.1467 corr(xi)=0.9845 | k=3 sd=0.1319 | k=4 sd=0.1171
+sign (d) n=  10000 rho2: med|.|=0.0077 min|.|=0.0010 rho3: med|.|=0.0077 min|.|=0.0011 rho4: med|.|=0.0078 min|.|=0.0012 | sqrt(n)|rho2| med=0.768
+sign (d) n= 100000 rho2: med|.|=0.0029 min|.|=0.0006 rho3: med|.|=0.0029 min|.|=0.0007 rho4: med|.|=0.0029 min|.|=0.0005 | sqrt(n)|rho2| med=0.924
+sign (d) n=1000000 rho2: med|.|=0.0011 min|.|=0.0002 rho3: med|.|=0.0011 min|.|=0.0002 rho4: med|.|=0.0011 min|.|=0.0002 | sqrt(n)|rho2| med=1.132
+sign (e) n=  10000 rho2: med|.|=0.0081 min|.|=0.0018 rho3: med|.|=0.0081 min|.|=0.0018 rho4: med|.|=0.0081 min|.|=0.0018 | sqrt(n)|rho2| med=0.812
+sign (e) n= 100000 rho2: med|.|=0.0026 min|.|=0.0002 rho3: med|.|=0.0026 min|.|=0.0002 rho4: med|.|=0.0026 min|.|=0.0002 | sqrt(n)|rho2| med=0.822
+sign (e) n=1000000 rho2: med|.|=0.0010 min|.|=0.0000 rho3: med|.|=0.0010 min|.|=0.0000 rho4: med|.|=0.0010 min|.|=0.0000 | sqrt(n)|rho2| med=0.978
+adam (a) n=  10000 rho2: med|.|=0.2489 min|.|=0.1362 rho3: med|.|=0.2471 min|.|=0.1313 rho4: med|.|=0.2440 min|.|=0.1257
+adam (a) n= 100000 rho2: med|.|=0.2477 min|.|=0.2340 rho3: med|.|=0.2461 min|.|=0.2319 rho4: med|.|=0.2432 min|.|=0.2284
+adam (a) n=1000000 rho2: med|.|=0.2502 min|.|=0.1933 rho3: med|.|=0.2486 min|.|=0.1893 rho4: med|.|=0.2458 min|.|=0.1840
+adam (b) n=  10000 rho2: med|.|=0.0842 min|.|=0.0083 rho3: med|.|=0.0807 min|.|=0.0082 rho4: med|.|=0.0770 min|.|=0.0080
+adam (b) n= 100000 rho2: med|.|=0.0798 min|.|=0.0097 rho3: med|.|=0.0761 min|.|=0.0087 rho4: med|.|=0.0720 min|.|=0.0077
+adam (b) n=1000000 rho2: med|.|=0.0813 min|.|=0.0018 rho3: med|.|=0.0775 min|.|=0.0017 rho4: med|.|=0.0734 min|.|=0.0017
+adam (c) n=  10000 rho2: med|.|=0.0176 min|.|=0.0017 rho3: med|.|=0.0170 min|.|=0.0022 rho4: med|.|=0.0162 min|.|=0.0026 | sqrt(n)|rho2| med=1.764 | sqrt(n) e rho2: sd=0.1679 corr(xi)=0.8795 | k=3 sd=0.1631 | k=4 sd=0.1583
+adam (c) n= 100000 rho2: med|.|=0.0069 min|.|=0.0002 rho3: med|.|=0.0066 min|.|=0.0000 rho4: med|.|=0.0063 min|.|=0.0003 | sqrt(n)|rho2| med=2.193 | sqrt(n) e rho2: sd=0.1273 corr(xi)=0.9125 | k=3 sd=0.1204 | k=4 sd=0.1134
+adam (c) n=1000000 rho2: med|.|=0.0050 min|.|=0.0004 rho3: med|.|=0.0048 min|.|=0.0004 rho4: med|.|=0.0045 min|.|=0.0003 | sqrt(n)|rho2| med=5.023 | sqrt(n) e rho2: sd=0.1467 corr(xi)=0.9845 | k=3 sd=0.1389 | k=4 sd=0.1309
+adam (d) n=  10000 rho2: med|.|=0.0077 min|.|=0.0010 rho3: med|.|=0.0077 min|.|=0.0010 rho4: med|.|=0.0077 min|.|=0.0011 | sqrt(n)|rho2| med=0.768
+adam (d) n= 100000 rho2: med|.|=0.0029 min|.|=0.0006 rho3: med|.|=0.0029 min|.|=0.0006 rho4: med|.|=0.0029 min|.|=0.0007 | sqrt(n)|rho2| med=0.924
+adam (d) n=1000000 rho2: med|.|=0.0011 min|.|=0.0002 rho3: med|.|=0.0011 min|.|=0.0002 rho4: med|.|=0.0011 min|.|=0.0002 | sqrt(n)|rho2| med=1.132
+adam (e) n=  10000 rho2: med|.|=0.0081 min|.|=0.0018 rho3: med|.|=0.0081 min|.|=0.0018 rho4: med|.|=0.0081 min|.|=0.0018 | sqrt(n)|rho2| med=0.812
+adam (e) n= 100000 rho2: med|.|=0.0026 min|.|=0.0002 rho3: med|.|=0.0026 min|.|=0.0002 rho4: med|.|=0.0026 min|.|=0.0002 | sqrt(n)|rho2| med=0.822
+adam (e) n=1000000 rho2: med|.|=0.0010 min|.|=0.0000 rho3: med|.|=0.0010 min|.|=0.0000 rho4: med|.|=0.0010 min|.|=0.0000 | sqrt(n)|rho2| med=0.978
+
+regime (b), n=100000, 400 seeds: KS of alpha_1/t vs xi/(|xi|+1): stat=0.0344 p=0.718; min|alpha_1/t|=0.0000, P(>0)=0.490

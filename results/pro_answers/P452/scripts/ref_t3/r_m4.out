@@ -1,0 +1,7 @@
+t=0.25: closed-form limit m2 = 0.000701; t^2 * 0.011225 = 0.000702
+t=0.5: closed-form limit m2 = 0.002797; t^2 * 0.011225 = 0.002806
+exact sampler n=1250: E[m2] = 0.002792 +- 0.000006 (per-pair sd 0.00036); chi<0 in 1.000
+exact sampler n=2500: E[m2] = 0.002794 +- 0.000004 (per-pair sd 0.00025); chi<0 in 1.000
+exact sampler n=5000: E[m2] = 0.002796 +- 0.000003 (per-pair sd 0.00018); chi<0 in 1.000
+exact sampler n=20000: E[m2] = 0.002799 +- 0.000003 (per-pair sd 0.00009); chi<0 in 1.000
+exact sampler n=100000: E[m2] = 0.002793 +- 0.000002 (per-pair sd 0.00004); chi<0 in 1.000

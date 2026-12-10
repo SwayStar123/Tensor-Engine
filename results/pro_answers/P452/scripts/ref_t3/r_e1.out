@@ -1,0 +1,12 @@
+k=2 value 1/sqrt(pi) = 0.5641895835477563
+Adam (0.9,0.999): numerator N = +0.75135, rho_* = 0.34625
+Adam (0.0,0.999): numerator N = -0.08823, rho_* = 0.04412
+Adam (0.5,0.5): numerator N = +0.57392, rho_* = 0.27508
+Adam (0, b2->1) closed form N = -0.08834
+Lion (0.9,0.99): rho_* = 0.03634 (closed form)
+sign: rho_* = 0 exactly (E|s1| - E|s2| = 0)
+full n x n (n=3000, t=1e-3) sign (0,0): [0.0165 0.002  0.0312]
+full n x n (n=3000, t=1e-3) adam (0.9,0.999): [0.3653 0.3446 0.3677]
+full n x n (n=3000, t=1e-3) adam (0.0,0.999): [0.0268 0.0467 0.0189]
+full n x n (n=3000, t=1e-3) adam (0.5,0.5): [0.294  0.2733 0.2975]
+full n x n (n=3000, t=1e-3) lion (0.9,0.99): [0.0534 0.0369 0.0641]

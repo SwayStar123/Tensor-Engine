@@ -1,0 +1,6 @@
+{'ode': 720, 'ode_lo_ok': 720, 'ode_hi_ok': 720, 'eul': 358, 'eul_lo_ok': 358, 'eul_hi_ok': 358, 'overshoot_ok': 358, 'skipped_n0': 6}
+{'ode_lo': 4.0237, 'ode_hi': 0.9451, 'eul_lo': 6.144, 'eul_hi': 0.5388} (lo: min T/lower >= 1 required; hi: max T/upper <= 1 required)
+
+real	1m2.229s
+user	0m59.579s
+sys	0m0.070s

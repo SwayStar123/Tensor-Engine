@@ -1,0 +1,6 @@
+n=  4000 c=0.0: mean sqrt(n)S_1 =  0.0184 (pred -cD = -0.0000, se 0.035), std = 0.8671 (pred 0.8944), mean D_n = 2.6021
+n=  4000 c=1.0: mean sqrt(n)S_1 = -2.5557 (pred -cD = -2.6021, se 0.035), std = 0.8493 (pred 0.8944), mean D_n = 2.6021
+n=  4000 c=3.0: mean sqrt(n)S_1 = -7.5115 (pred -cD = -7.8064, se 0.033), std = 0.8108 (pred 0.8944), mean D_n = 2.6021
+n= 16000 c=0.0: mean sqrt(n)S_1 =  0.0216 (pred -cD = -0.0000, se 0.054), std = 0.9348 (pred 0.8944), mean D_n = 2.5998
+n= 16000 c=1.0: mean sqrt(n)S_1 = -2.5645 (pred -cD = -2.5998, se 0.053), std = 0.9243 (pred 0.8944), mean D_n = 2.5998
+n= 16000 c=3.0: mean sqrt(n)S_1 = -7.6484 (pred -cD = -7.7993, se 0.052), std = 0.9026 (pred 0.8944), mean D_n = 2.5998

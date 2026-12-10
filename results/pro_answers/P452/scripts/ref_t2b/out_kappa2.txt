@@ -1,0 +1,12 @@
+g=2.0 n=1000: Euler T=2012 ODE T=3998.8
+g=2.0 n=10000: Euler T=20016 ODE T=40001.1
+g=2.0 n=100000: Euler T=200020 ODE T=400003.4
+  slopes over n=1e3..1e5: Euler 0.999, ODE 1.000
+g=0.5 n=1000: Euler T=65 ODE T=3175.2
+g=0.5 n=10000: Euler T=203 ODE T=31926.4
+g=0.5 n=100000: Euler T=639 ODE T=319767.3
+  slopes over n=1e3..1e5: Euler 0.496, ODE 1.002
+g=0.25 n=1000: Euler T=10 ODE T=432.3
+g=0.25 n=10000: Euler T=19 ODE T=1510.8
+g=0.25 n=100000: Euler T=35 ODE T=4948.9
+  slopes over n=1e3..1e5: Euler 0.272, ODE 0.529

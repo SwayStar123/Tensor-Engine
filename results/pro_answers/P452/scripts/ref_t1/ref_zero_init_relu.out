@@ -1,0 +1,2 @@
+n=10000: Gaussian features rho_2 = -0.8015 (-sqrt(2/pi) = -0.7979); relu features rho_2 = -0.8012  [answer says -1/sqrt(pi) = -0.5642; -E|Z|/P(Z!=0)^(1/2) = -0.7979]
+n=1000000: Gaussian features rho_2 = -0.7978 (-sqrt(2/pi) = -0.7979); relu features rho_2 = -0.7976  [answer says -1/sqrt(pi) = -0.5642; -E|Z|/P(Z!=0)^(1/2) = -0.7979]

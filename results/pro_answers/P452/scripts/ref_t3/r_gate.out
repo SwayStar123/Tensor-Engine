@@ -1,0 +1,6 @@
+Sheppard r=+0.3183: MC P(XY<0) = 0.3966, arccos(r)/pi = 0.3969
+Sheppard r=+0.5000: MC P(XY<0) = 0.3333, arccos(r)/pi = 0.3333
+Sheppard r=-0.3000: MC P(XY<0) = 0.5970, arccos(r)/pi = 0.5970
+xi2=[0. 1. 0.]: r12=0.3183, pred 0.3969, observed 0.3870 (+-0.0154); max|rho3| on = 0.0303, min off = 0.3932
+xi2=[0.6 0.8 0. ]: r12=0.6775, pred 0.2630, observed 0.2630 (+-0.0139); max|rho3| on = 0.0276, min off = 0.3932
+xi2=[-0.8  0.6  0. ]: r12=0.0271, pred 0.4914, observed 0.4660 (+-0.0158); max|rho3| on = 0.0324, min off = 0.3932

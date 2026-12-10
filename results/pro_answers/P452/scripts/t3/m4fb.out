@@ -1,0 +1,7 @@
+== fixed batch (xi = e2 twice), M4 identity residual
+seed 0: m_2 = -2.173307e-03, M4 rhs = -2.173307e-03, diff = -2.17e-18, chis = [-1.001 -0.926]
+seed 1: m_2 = +4.775273e-03, M4 rhs = +4.775273e-03, diff = +5.20e-18, chis = [-1.011 -0.937]
+== FB t=0.25: row-reduction limit m_2 = +0.00071; small-t prediction t^2*0.01122 = +0.00070
+   full n=2500, 12 antithetic pairs: mean m_2 = +0.00063 +- 0.00002
+== FB t=0.5: row-reduction limit m_2 = +0.00281; small-t prediction t^2*0.01122 = +0.00281
+   full n=2500, 12 antithetic pairs: mean m_2 = +0.00260 +- 0.00004

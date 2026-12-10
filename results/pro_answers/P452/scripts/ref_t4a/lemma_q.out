@@ -1,0 +1,2 @@
+worst ratios (bound, grad, hess): [0.9952 0.8    0.6067]
+m=1, eps=0.5: Q''(+1e-3)=-7.9522, Q''(-1e-3)=7.9522 (theory -/+ 2/eps^2 = -/+8.0)

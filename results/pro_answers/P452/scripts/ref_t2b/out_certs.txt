@@ -1,0 +1,10 @@
+Ex 2.3 envelope ok: True
+Ex 2.3 gamma_D (box) = -1  gamma_D (env) = 9  gamma_G1 (env) = 8  -> (G1) also certifies Example 2.3
+CE-B s=3/5 w=[Fraction(0, 1), Fraction(0, 1)]: envelope True, gamma_D=-3/2, gamma_G1=9/10
+CE-B s=3/5 w=[Fraction(0, 1), Fraction(-2, 5)]: envelope True, gamma_D=-3/2, gamma_G1=9/10
+CE-B s=9/10 w=[Fraction(0, 1), Fraction(0, 1)]: envelope True, gamma_D=-3/2, gamma_G1=3/5
+CE-B s=9/10 w=[Fraction(0, 1), Fraction(-1, 10)]: envelope True, gamma_D=-3/2, gamma_G1=3/5
+CE-B s=7/5 w=[Fraction(0, 1), Fraction(0, 1)]: envelope True, gamma_D=-3/2, gamma_G1=1/10
+Ex(c) s_bar=11/10: (1) True, (2) A_11=1, ell=-1 <= -1: True; coefficient d2 - kappa = 179/20
+Ex(c) s_bar=101/100: (1) True, (2) A_11=1, ell=-1 <= -1: True; coefficient d2 - kappa = 1799/200
+Ex(c) s_bar=1001/1000: (1) True, (2) A_11=1, ell=-1 <= -1: True; coefficient d2 - kappa = 17999/2000

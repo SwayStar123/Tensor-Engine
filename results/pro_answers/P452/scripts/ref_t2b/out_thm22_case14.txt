@@ -1,0 +1,7 @@
+n=1e7: x collapsed (min x/x0=2.061e-09)
+n=1e10: T=1.2533e+14 min x/x0=0.6658  T/(n^1.375 ln n)=9.6791e-02
+n=1e15: T=8.4272e+20 min x/x0=0.9289  local slope=1.3655  T/(n^1.375 ln n)=5.7860e-02
+n=1e20: integrator failure (ValueError)
+n=1e25: integrator failure (ValueError)
+n=1e30: integrator failure (ValueError)
+n=1e40: integrator failure (ValueError)

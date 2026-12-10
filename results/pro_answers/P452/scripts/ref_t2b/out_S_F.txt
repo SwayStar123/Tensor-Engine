@@ -1,0 +1,7 @@
+(a) n=10: T2=0.4000, x1(T2)=0.220000 < eps0; with x2 := 0 afterwards x1 is constant: T1 = inf
+(a) n=100: T2=0.4900, x1(T2)=0.134950 < eps0; with x2 := 0 afterwards x1 is constant: T1 = inf
+(a) n=1000: T2=0.4990, x1(T2)=0.125999 < eps0; with x2 := 0 afterwards x1 is constant: T1 = inf
+(b) n=1e+03: T2(s=+1)=2.6646e+03, T2(s=-1)=4.3807e+03, ratio=1.6440, T2/(n sqrt(2 ln n))=0.7169
+(b) n=1e+05: T2(s=+1)=3.7581e+05, T2(s=-1)=5.5431e+05, ratio=1.4750, T2/(n sqrt(2 ln n))=0.7832
+(b) n=1e+07: T2(s=+1)=4.6436e+07, T2(s=-1)=6.4635e+07, ratio=1.3919, T2/(n sqrt(2 ln n))=0.8179
+(b) n=1e+09: T2(s=+1)=5.4078e+09, T2(s=-1)=7.2498e+09, ratio=1.3406, T2/(n sqrt(2 ln n))=0.8400

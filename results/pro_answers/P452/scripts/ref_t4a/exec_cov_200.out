@@ -1,0 +1,14 @@
+eps=0.5 n=200 reps=40000: mean -0.0031 (se 0.0029), Var 0.3258 (theory 0.3294, se 0.0023)
+   Cov(f1, x1^2) = +0.1113 (se 0.0041); theory +0.1116 [z -0.1], without k1 -0.1387 [z +61.7]
+   Cov(f1, |x1|) = +0.0525 (se 0.0017); theory +0.0512 [z +0.7], without k1 -0.0543 [z +61.7]
+   Cov(f1, x1^2 x2^2) = +0.1300 (se 0.0147); theory +0.1251 [z +0.3], without k1 -0.2756 [z +27.6]
+   Cov(f1, sign(x1) x2) = -0.0157 (se 0.0026); theory -0.0148 [z -0.3], without k1 -0.0212 [z +2.1]
+eps=0.0 n=200 reps=40000: mean -0.0034 (se 0.0029), Var 0.3290 (theory 0.3336, se 0.0023)
+   Cov(f1, x1^2) = +0.1071 (se 0.0041); theory +0.1082 [z -0.3], without k1 -0.2020 [z +75.9]
+   Cov(f1, |x1|) = +0.0577 (se 0.0017); theory +0.0554 [z +1.3], without k1 -0.0791 [z +78.7]
+   Cov(f1, x1^2 x2^2) = +0.1153 (se 0.0148); theory +0.1067 [z +0.6], without k1 -0.3694 [z +32.8]
+   Cov(f1, sign(x1) x2) = -0.0187 (se 0.0026); theory -0.0230 [z +1.6], without k1 -0.0231 [z +1.7]
+
+real	0m42.713s
+user	0m34.734s
+sys	0m5.720s

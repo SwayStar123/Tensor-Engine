@@ -1,0 +1,25 @@
+== Model T regime (a), eps = 1/n, n = 2e5, 200 seeds: sign rho3 by sign(xi)
+  sign xi>0: 101 seeds, rho3 in [0.1504, 0.2552]
+  sign xi<0: 99 seeds, rho3 in [-0.0049, 0.0404]
+  adam xi>0: 101 seeds, rho3 in [0.1174, 0.2341]
+  adam xi<0: 99 seeds, rho3 in [-0.0489, 0.0016]
+== Model T regime (b), eps = n^-1/2 (eps~ = 1), n = 1e6, 100 seeds: rho3 vs rho3bar(t(X+kappa2)), X at seed's xi
+  sign: max|rho3 - pred| = 0.0052, median 0.0020; min|rho3| = 0.0519 (pred min 0.0552)
+  adam: max|rho3 - pred| = 0.0068, median 0.0022; min|rho3| = 0.0109 (pred min 0.0169)
+== Model T regime (c), eps = n^-1/4: per-seed sqrt(n) e rho2 - xi sqrt(v_u)  (expect O(e_n) error)
+  n=  10000 e_n=0.1000: mean diff -0.0065, sd 0.0912
+  n= 100000 e_n=0.0562: mean diff -0.0035, sd 0.0522
+  n=1000000 e_n=0.0316: mean diff +0.0070, sd 0.0257
+== Model T regime (d), eps = 0.5, n = 1e6: rho3 (deterministic limits sign 0.0186, adam 0.0102)
+  sign: rho3 mean 0.0188 sd 0.0008
+  adam: rho3 mean 0.0103 sd 0.0008
+== Model T regime (e), eps = n^(1/4): S3 * e_n / n -> t a2 |gamma1| * v_u ; rho3 -> 0
+  sign n=  10000: S3 e/n mean 0.00237 sd 0.01253 (pred 0.00173); median|rho3| 0.0044
+  sign n=1000000: S3 e/n mean 0.00226 sd 0.00461 (pred 0.00173); median|rho3| 0.0006
+  adam n=  10000: S3 e/n mean 0.00156 sd 0.01255 (pred 0.00091); median|rho3| 0.0042
+  adam n=1000000: S3 e/n mean 0.00145 sd 0.00461 (pred 0.00091); median|rho3| 0.0006
+== Model F regime (c), eps = n^-1/4, K = 4: regress sqrt(n) e rho_k on (xi, e*eta) over seeds
+  sign n= 100000: k=2: xi-coef 0.2743 (pred 0.2887), eta-coef 3.461 (pred 3.464); k=3: xi-coef 0.2427 (pred 0.2541), eta-coef 3.463 (pred 3.464); k=4: xi-coef 0.2105 (pred 0.2196), eta-coef 3.465 (pred 3.464)
+  sign n=1000000: k=2: xi-coef 0.2812 (pred 0.2887), eta-coef 3.481 (pred 3.464); k=3: xi-coef 0.2482 (pred 0.2541), eta-coef 3.477 (pred 3.464); k=4: xi-coef 0.2149 (pred 0.2196), eta-coef 3.475 (pred 3.464)
+  adam n= 100000: k=2: xi-coef 0.2743 (pred 0.2887), eta-coef 3.461 (pred 3.464); k=3: xi-coef 0.2577 (pred 0.2705), eta-coef 3.462 (pred 3.464); k=4: xi-coef 0.2405 (pred 0.2519), eta-coef 3.463 (pred 3.464)
+  adam n=1000000: k=2: xi-coef 0.2812 (pred 0.2887), eta-coef 3.481 (pred 3.464); k=3: xi-coef 0.2638 (pred 0.2705), eta-coef 3.479 (pred 3.464); k=4: xi-coef 0.2460 (pred 0.2519), eta-coef 3.477 (pred 3.464)

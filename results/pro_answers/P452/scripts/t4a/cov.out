@@ -1,0 +1,4 @@
+eps=0.5: theory Var 0.3289 (no k1 0.3288); Cov(f1,q11) 0.1095 (no k1 -0.1393); Cov(f1,m3) -0.0006 (no k1 -0.0017)
+   executed n=200 reps=8000: mean +0.0053, Var 0.3286, Cov(f1,q11) 0.1053 (se 0.0091), Cov(f1,m3) -0.0278 (se 0.0244)
+eps=0.0: theory Var 0.3315 (no k1 0.3377); Cov(f1,q11) 0.1067 (no k1 -0.2008); Cov(f1,m3) 0.0015 (no k1 -0.0019)
+   executed n=200 reps=8000: mean -0.0009, Var 0.3334, Cov(f1,q11) 0.1030 (se 0.0092), Cov(f1,m3) -0.0191 (se 0.0246)

@@ -1,0 +1,16 @@
+E1 max errs: E_p z - z_l 1.1e-14, CE-H 1.8e-14, (CE-logV)+KL 1.8e-14; min(S-(L-logV)) 0.000e+00 (>=0)
+sympy (CE - H) - (E_p z - z_l), V=4: 0
+E4 max ratio (<=1): 0.411   E5 max ratio (<=1): 0.250
+Prop 3.1 sign(S) = sign(L - log V) on the symmetric family: mismatches = 0
+  general z: S>0 while L<log V, e.g. z = [ 0.259  0.489 -1.935] S=0.0193 L-logV=-0.2354
+NS: q(u)=a+bu+cu^2 discriminant -5.1894, min q 0.6386 at u=1.1752
+  K=1: min_{(0,1]} p^K(s)/s = 0.7010, max_{(0,1]} p^K = 1.2024, min p^K = 3.444e-06
+  K=2: min_{(0,1]} p^K(s)/s = 0.8923, max_{(0,1]} p^K = 1.2024, min p^K = 1.186e-05
+  K=3: min_{(0,1]} p^K(s)/s = 0.7118, max_{(0,1]} p^K = 1.2024, min p^K = 4.087e-05
+  K=4: min_{(0,1]} p^K(s)/s = 0.8314, max_{(0,1]} p^K = 1.2024, min p^K = 1.408e-04
+  K=5: min_{(0,1]} p^K(s)/s = 0.6964, max_{(0,1]} p^K = 1.2024, min p^K = 4.849e-04
+  p(s)/s > 0 on (0,3]: True
+LS V=5 eps=0.1: c*=1.914321, p_l - q_l at c* = -3.33e-16
+LS V=50 eps=0.1: c*=3.055734, p_l - q_l at c* = 1.11e-16
+LS V=2 eps=0.2: c*=1.098612, p_l - q_l at c* = -1.11e-16
+E|cos Z| = 0.69402999884

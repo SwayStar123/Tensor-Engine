@@ -1,0 +1,12 @@
+(1) E1 Lion (0.9,0.99) closed form rho_* = 0.03634
+    Monte Carlo (4e6) = 0.03654
+(2) Lion (0.9,0.99): b1(2-b2) = 0.909, formula 0.4714, MC 0.4713
+(2) Lion (0.99,0.9): b1(2-b2) = 1.089, formula 0.0320, MC 0.0320
+(2) Lion (0.999,0.5): b1(2-b2) = 1.498, formula 0.0006, MC 0.0006
+(3) seed 0: L_2 limit 0; frac(U2 = -U1) = 1.0000, max|W2 - W0| = 6.9e-18
+(3) seed 1: L_2 limit 0; frac(U2 = -U1) = 1.0000, max|W2 - W0| = 6.9e-18
+(3) seed 2: L_2 limit 0; frac(U2 = -U1) = 1.0000, max|W2 - W0| = 6.9e-18
+(4) b=1.0 t=0.1: exact m2/t^2 = 0.11648; leading order 0.11844
+(4) b=1.0 t=0.2: exact m2/t^2 = 0.11421; leading order 0.11844
+(4) b=0.0 t=0.1: exact m2/t^2 = 0.02245; leading order 0.02245
+(4) b=0.0 t=0.2: exact m2/t^2 = 0.02244; leading order 0.02245
