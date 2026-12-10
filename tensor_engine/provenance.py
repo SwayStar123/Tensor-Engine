@@ -2300,6 +2300,13 @@ def bounded_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
             if not c.identical and (c.bound or sum_kind(graph, c) != "use")]
 
 
+def copy_sum_sites(graph: Graph, assumptions, init: dict) -> tuple[frozenset[str], frozenset[str]]:
+    """The sites of `coherent_copy_sums` and of `bounded_copy_sums`, at the zero set ``init``."""
+    with scoped(init):
+        return (frozenset(c.site for c in coherent_copy_sums(graph, assumptions)),
+                frozenset(c.site for c in bounded_copy_sums(graph, assumptions)))
+
+
 def sum_kind(graph: Graph, c: CopySum) -> str:
     """An ``expand``'s copies, a parameter ``use``'s own (read through its broadcast mean,
     `broadcast_parameter_means`) or a use's ``members``'."""
