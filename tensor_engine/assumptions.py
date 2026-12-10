@@ -896,8 +896,9 @@ INIT_KINK_DENSITY = Stated(
 BOX_CORNER_PEAK = Stated(
     "boxed rule peaks at a corner",
     "the interval recurrence reads a rule over an input's [init order, upper order] box at the box's corners: the "
-    "largest value over the box for a max-plus rule (P448 Lemma 0), not shown for a rule with a min envelope or damping "
-    "min, which may peak inside (P448 section 3, candidate a); the centre probe (`solve._boxed`) checks one point")
+    "largest value over the box for a max-plus rule (P448 Lemma 0), not shown for a rule with a min envelope or "
+    "damping min, which may peak inside (P448 section 3, candidate a); the centre probe (`solve._boxed`) checks one "
+    "point")
 
 NORMALISER_NO_CANCELLATION = Stated(
     "normaliser input not cancelled, generic constants",

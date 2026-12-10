@@ -18,9 +18,9 @@ producer's output) and no cancellation at ties (`NORMALISER_NO_CANCELLATION`, ge
 attach by dependence in the unrolled steps, so downstream parameters carry them too. Both recurrences read the
 history-max. Release models (falling inputs; box kept, of which also read at the upper order alone at some read: zero
 at init or a block's own at its earliest layer; dropped): dense Llama 17; 17, 0; 0. V4.1 44 (2 of them kinks
-only); 42, 32; 4 (`pool`, `wkv_global`, both `wkv`). K3 (Adam and Muon) 14; 14, 10; 3 (`route`, `route_1`, `wkv_a`). Every parameter of each
-carries the premises it reads; no coefficient changed. A one-source depth read's zero-init query is held at init
-(`solve._forward_free`). The P452 T5 referee (`pro-answers:results/audits/P452_referee_T5.md`): a falling step reads
+only); 42, 32; 4 (`pool`, `wkv_global`, both `wkv`). K3 (Adam and Muon) 14; 14, 10; 3 (`route`, `route_1`,
+`wkv_a`). Every parameter of each carries the premises it reads; no coefficient changed. A one-source depth read's
+zero-init query is held at init (`solve._forward_free`). The P452 T5 referee (`pro-answers:results/audits/P452_referee_T5.md`): a falling step reads
 at its cap (an upper gradient reading bounds it from below); a regression's or supplied law's seed states
 `UNIT_LOSS_GRADIENT` (Ex Z: it vanishes at a target equal to the init limit); `EPS_DAMPED_ONSET` is stated where the
 init gradient is unattained by structure (the exact scale decides damping, Thm 1); a kink off one Gaussian's affine

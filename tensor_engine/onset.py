@@ -1238,9 +1238,9 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
     """What the reads of input ``t`` that a rule falls in rest on at a state whose accumulated change of it is
     ``change`` (nothing where none: the init forward the derivation reads). Read at its upper order alone (``boxed``
     holds False): Cor 3b (N3), `NORMALISER_ATTAINED`, or why its box was dropped (``dropped``). Read through its box
-    (True): `BOX_CORNER_PEAK`; where it is pinned (N2: a renormalised output), its floor's attainment in training; where its init order
-    ``x0`` is attained by its rows (`Derivation.attained_forward`) and the change strictly below it (N1),
-    `NORMALISER_INIT_ROWS` and those rows' premises (`solve.forward_premises`); else what is missing of N1:
+    (True): `BOX_CORNER_PEAK`; where it is pinned (N2: a renormalised output), its floor's attainment in training;
+    where its init order ``x0`` is attained by its rows (`Derivation.attained_forward`) and the change strictly below
+    it (N1), `NORMALISER_INIT_ROWS` and those rows' premises (`solve.forward_premises`); else what is missing of N1:
     `NORMALISER_INIT_ATTAINED`, `NORMALISER_NO_CANCELLATION`."""
     if change is None:
         return ()
