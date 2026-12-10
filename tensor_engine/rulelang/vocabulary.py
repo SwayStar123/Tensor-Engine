@@ -61,7 +61,8 @@ def read_share(op) -> Mono:
     """The mean-loss gradient of a lookup use's row read in a step over one use's (`claims.LINEAR_LOOKUP_ROWS`): the
     share of an example's uses holding its id (`param_geometry.LookupLaw`), at least the one use reading it,
     max(1 / size, 1 / uses) for a token id (any id law at a fixed size, `FIXED_ID_LAW`; `UNIFORM_GROWTH` where it
-    grows; an envelope where the two grow along different axes) and 1 / uses for a position index. The rule model reads it as the op's input (`readShare`)."""
+    grows; an envelope where the two grow along different axes) and 1 / uses for a position index. The rule model
+    reads it as the op's input (`readShare`)."""
     uses = sequence_uses(op)
     share = LOOKUP_ENCODINGS[op.inputs[0].encoding].share(lookup_ids(op.inputs[0]), uses)
     return mono_max(LINEAR_LOOKUP_ROWS.exponent(share=share, uses=uses))

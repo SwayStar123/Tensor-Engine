@@ -338,7 +338,7 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             _, b, dominance, error = scale.moments(batch=B + exposure, tokens=D + exposure, require_first=False)
             law, rows = entrywise_batch_law(d, name, b, error)
             gradient = _sum(gradient, law)
-            assumes += [dominance, *rows]
+            assumes += [dominance, *rows]     # per group, as every premise here: freeze and accumulate do not read it
         moments = (None, None, None, None)
         statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
         why = entry_root_law(optimizer.transform_for(r.param, r.geometry))

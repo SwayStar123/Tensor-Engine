@@ -620,9 +620,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (`second_moment_statistics`: post-moment Q(G)^2, Shampoo / SOAP Grams), now undetermined in range and compounding;
   a rank-one lift across a damping-regime change (`bounds._damping_change`) is refused, not derived.
   Refused (r5): a nonzero rank-one lift where a parameter's executed uses (depth-tied layers included) are unrecorded;
-  range event rates of block statistics and eps-floored v (`Stored.law`); a lookup's gradient and v along batch
-  without `ROW_STEP_HITS` / `ROW_MEMORY` (`sde.entrywise_batch_law`); a tied table's (lookup plus dense readout, no declared support),
-  which parameterize still renders: derive its support or refuse it in `parameter_schedules` too.
+  range event rates of block statistics and eps-floored v (`Stored.law`); a tied table's gradient and v along batch
+  (lookup plus dense readout, no declared support, `sde.entrywise_batch_law`), which parameterize still renders: derive
+  its support or refuse it in `parameter_schedules` too.
   Refused (r6): a first-step rank-one lift on an undeclared constraint, or on a tangent step whose rules do not read
   its LMO (`Transform.rules_read_lmo`); all running second-moment event rates until their temporal law and clock are
   derived (scale exponents remain stated).

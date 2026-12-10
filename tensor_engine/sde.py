@@ -532,14 +532,16 @@ class Undetermined:
 
 
 def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
-    """What the minibatch-mean law rests on for parameter ``name`` where a gradient-contributing use looks it up at
-    ids: a read row's gradient sums the batch's hits of its id, so its statistics follow the law on `ROW_MEMORY` and
-    its per-step gradient (``per_step``) on `ROW_STEP_HITS`. Nothing otherwise (a position table's rows are read by
-    every example)."""
+    """What the minibatch-mean law rests on for parameter ``name`` where a use its gradient reaches looks it up at ids:
+    a read row's gradient sums the batch's hits of its id, so its statistics follow the law on `ROW_MEMORY` and its
+    per-step gradient (``per_step``, admitted only on declared full or column support) on `ROW_STEP_HITS`. Nothing
+    otherwise (a position table's rows are read by every example)."""
     r = d.params[name]
-    ids = any(op.param is r.param and not op.attrs.get("parameter_detached") and is_lookup_input(op.inputs[0])
+    ids = any(op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
               and op.inputs[0].encoding == ONE_HOT for op in d.graph.ops)
-    return ((ROW_STEP_HITS if per_step else ROW_MEMORY),) if ids else ()
+    if per_step:
+        return (ROW_STEP_HITS,) if ids and r.geometry.gradient_support in ("full", "columns") else ()
+    return (ROW_MEMORY,) if ids else ()
 
 
 def entrywise_batch_law(d: Derivation, name: str, b: Mono, error: str | None) -> tuple[Mono | Undetermined,

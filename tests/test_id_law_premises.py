@@ -1,7 +1,8 @@
 """The token-id premises: `FIXED_ID_LAW` states a lookup's per-row constants hold while the sweep keeps one id law
 (checked by `validate.fixed_id_law` on the declared laws), `ROW_MEMORY` that a lookup's batch and duration factors
-follow the dense law (checked by `validate.row_memory` from the declared law); each is attached only where it is
-read, and the three readers of a lookup's batch law agree."""
+and statistics follow the dense law, `ROW_STEP_HITS` that its per-step gradient does (checked by `validate.row_memory`
+and `validate.row_step_hits` from the declared law); each is attached only where it is read, and the three readers
+of a lookup's batch law agree."""
 from fractions import Fraction
 
 import numpy as np
@@ -124,6 +125,8 @@ def test_parameterize_compounding_and_range_agree_on_a_lookups_batch_law(grows):
     assert ROW_MEMORY not in gradient.assumes and {ROW_MEMORY, ROW_STEP_HITS} <= set(stated)
     v = [t for t in stored if t.param == "embed" and t.kind is Kind.SECOND_MOMENT]
     assert v and all(ROW_MEMORY in t.assumes and ROW_STEP_HITS not in t.assumes for t in v)
+    step = next(t for t in stored if t.param == "embed" and t.kind is Kind.UPDATE)
+    assert {ROW_MEMORY, ROW_STEP_HITS} <= set(step.assumes)
 
 
 def test_row_step_hits_reads_one_step_whatever_the_optimizer():

@@ -4751,7 +4751,7 @@ class UserModule:
     device: str = "cpu"
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
-    data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`), the token law (`row_memory`)
+    data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`), the token law (`_row_hits`)
     scale: Mapping[str, float] | None = None
     inputs_read = "the module's example inputs"
 
@@ -5832,7 +5832,7 @@ fixed_id_law.checks = CHECKS[fixed_id_law.__name__]
 
 @dataclass(frozen=True)
 class SweepRun:
-    """One run of a sweep as executed, as `row_memory` reads it: tokens per step (batch x sequence length), the beta of
+    """One run of a sweep as executed, as `_row_hits` reads it: tokens per step (batch x sequence length), the beta of
     the statistic normalising the step (Adam's beta2, Lion's or Muon's momentum beta) and training tokens."""
     step_tokens: int
     beta: float
@@ -5840,8 +5840,8 @@ class SweepRun:
 
 
 def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_step: bool) -> CheckReading:
-    """Per lookup parameter stating the premise (`sde.row_premises`), one margin per run: the least-read row's
-    expected hits (p the least positive token share of the model's declared law, `ShippedModel.data`,
+    """Per lookup parameter stating the premise (`sde.row_premises`, ``per_step``), one margin per run: the least-read
+    row's expected hits (p the least positive token share of the model's declared law, `ShippedModel.data`,
     `UserModule.data_law`) per step, step_tokens p (``per_step``), else the fewer of those within the normalising
     statistic's memory, step_tokens p / (1 - beta) (none for a step linear in the gradient, `step_degree` 1), and
     within the run, tokens p. Exact expectations of the declared law; it fires below one hit, the regime boundary.
@@ -5850,7 +5850,7 @@ def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_st
     d = model.derivation
     shipped = isinstance(model, ShippedModel)
     data = model.data if shipped else model.data_law
-    sites = [name for name, r in d.params.items() if r.mu is not None and row_premises(d, name)]
+    sites = [name for name, r in d.params.items() if r.mu is not None and row_premises(d, name, per_step)]
     why = ("no token law declared" if data is None or data.tokens is None else "no run declared" if not runs else None)
     if why:
         return CheckReading({}, dict.fromkeys(sites, why))
@@ -5858,8 +5858,8 @@ def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_st
     margins, unmeasured, failures = {}, {}, {}
     for name in sites:
         r = d.params[name]
-        if any(op.param is r.param and is_lookup_input(op.inputs[0]) and op.inputs[0].ids is not None
-               for op in d.graph.ops):
+        if any(op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
+               and op.inputs[0].ids is not None for op in d.graph.ops):
             unmeasured[name] = "it reads computed ids, whose rows' law is the token law's pushforward"
             continue
         update = None if per_step else (update_descriptor(model.optimizer, r.param, r.geometry) if shipped else

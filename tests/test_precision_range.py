@@ -21,7 +21,7 @@ from tensor_engine.precision.range import (
     block_fractions, crossings, fixed_scale, fractions, loss_scale, stored_tensors, window)
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.update_norms import PostSecondMoment
-from tensor_engine.validate import ShippedModel, SweepRun, row_step_hits
+from tensor_engine.validate import ShippedModel, SweepRun, row_memory, row_step_hits
 
 MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
@@ -473,7 +473,8 @@ def test_a_lookups_batch_law_rests_on_row_step_hits(detached_readout):
     """Executed: on B distinct ids of 1024 (every read row hit once in the step) the read share grows like B and a
     read entry falls like B^-1, not the minibatch mean's B^-1/2; the stored active column statistics fall like B^-2.
     The engine derives the dense law for the gradient only on `ROW_STEP_HITS` (its statistics on `ROW_MEMORY`), which
-    `validate.row_step_hits` refutes there: a uniform law over 1024 ids expects B / 1024 < 1 hits per row and step."""
+    `validate.row_step_hits` and `validate.row_memory` refute there: a uniform law over 1024 ids expects B / 1024 < 1
+    hits per row and step, and B / 1024 / (1 - beta2) < 1 within v's memory."""
     batches = (4, 32)
     measured = [[sum(x) / 3 for x in zip(*(_lookup_gradient(b, seed, detached_readout) for seed in range(3)))]
                 for b in batches]
@@ -494,9 +495,12 @@ def test_a_lookups_batch_law_rests_on_row_step_hits(detached_readout):
     adam = derived(ADAM)
     e = compounding.exponents(adam, ADAM, training=MATCHED_SCALE)["embed"]
     assert not isinstance(e.flush, Undetermined) and ROW_STEP_HITS in e.assumes
-    found = row_step_hits(ShippedModel(adam, ADAM, data=DataLaw(tokens=(1 / 1024,) * 1024)),
-                          tuple(SweepRun(b, 0.95, 10 ** 9) for b in batches))
-    assert found.refuted == ("embed",) and found.margins["embed"] == pytest.approx(tuple(b / 1024 for b in batches))
+    model, runs = ShippedModel(adam, ADAM, data=DataLaw(tokens=(1 / 1024,) * 1024)), tuple(
+        SweepRun(b, 0.95, 10 ** 9) for b in batches)
+    step, memory = row_step_hits(model, runs), row_memory(model, runs)
+    assert step.refuted == memory.refuted == ("embed",)
+    assert step.margins["embed"] == pytest.approx(tuple(b / 1024 for b in batches))
+    assert memory.margins["embed"] == pytest.approx(tuple(b / 1024 / 0.05 for b in batches))
 
 
 def _first_statistic(transform, sigma: float, eps: float) -> torch.Tensor:

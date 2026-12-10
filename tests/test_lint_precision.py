@@ -7,7 +7,8 @@ import pytest
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
-                                       FIXED_ID_LAW, ROW_MEMORY, TRAINED_GAIN_READING)
+                                       FIXED_ID_LAW, ROW_MEMORY, ROW_STEP_HITS,
+                                       TRAINED_GAIN_READING)
 from tensor_engine.findings import KINDS
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
 from tensor_engine.graph import Count, Reduction
@@ -120,13 +121,13 @@ def test_range_toward_overflow():
     assert update.scaling == ("entries like B D^-1: toward overflow along batch; toward underflow along tokens; out of "
                               "any fixed scale within a size ratio of 2^30.0 along batch, 2^30.0 along tokens")
     premises = {s for name in update.params for s in d.param_stated.get(name, ())}
-    assert set(update.assumes) == set(schedule.assumes) | premises | {ROW_MEMORY} and premises     # W_in: a lookup
+    assert set(update.assumes) == set(schedule.assumes) | premises | {ROW_MEMORY, ROW_STEP_HITS} and premises  # W_in
 
 
 def test_zero_init_rows_are_skipped():
     """A zero-init bias's init weight is exact zeros, inside every format: the analysis marks it `ZERO_INIT` and lint
-    reports no unchecked row for it. The lookup gradient and v read the dense batch law under `ROW_MEMORY`; only their
-    entry law stays unchecked."""
+    reports no unchecked row for it. The lookup gradient and v read the dense batch law under `ROW_STEP_HITS` and
+    `ROW_MEMORY`; only their entry law stays unchecked."""
     _, d = _mlp_adam()
     tensors, _ = stored_tensors(d, ADAM)
     assert {t.key: t for t in tensors}[Kind.WEIGHT, "b_in", Regime.INIT].rms is ZERO_INIT
