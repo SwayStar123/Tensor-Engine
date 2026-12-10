@@ -21,7 +21,7 @@ from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUND
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
-from tensor_engine.onset import _step_order, orders, untrained
+from tensor_engine.onset import Overstep, _step_order, orders, untrained
 from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
@@ -29,6 +29,7 @@ from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_gra
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
+from .test_interval_upper import SHAMPOO2_EVERY_STEP
 from .tp_models import attention_graph, mlp_zero_readout
 
 HALF = Mono.of(width=Fraction(1, 2))
@@ -270,13 +271,16 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     """The reference is `Optimizer.step_gradient`: behind a zero-init readout W_r has no step-1 gradient (nothing
     retained); a normaliser makes its step-2 gradient (n^1/2) exceed its training one (1); SGD's lr is sized by that
     peak, so W_r's and embed's delayed steps fall n^1/2 short; Shampoo's falling step (degree -1) is sized by the
-    training gradient, so they are full."""
+    training gradient, so with matched memory (its root refreshed every step) they are full. Reusing a root for 10
+    steps (Shampoo2's default) its step reads its window's largest gradient (Thm O10.1 (i)): step 2's n^1/2 over-steps."""
     g = Graph()
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
     g.loss(g.linear(y, vocab, "unembed", zero_init=True))
-    for optimizer, deficit in ((SGD, HALF), (SHAMPOO2, ONE)):
+    with pytest.raises(Overstep, match="W_r exceeds its steady bound"):
+        orders(derive_for(g, SHAMPOO2), SHAMPOO2)
+    for optimizer, deficit in ((SGD, HALF), (SHAMPOO2_EVERY_STEP, ONE)):
         r = _report(g, optimizer)
         assert (r.retained["W_r"], r.training["W_r"]) == (None, ONE)
         assert optimizer.step_gradient(r.derivation.params["W_r"]) == (HALF if optimizer is SGD else ONE)
