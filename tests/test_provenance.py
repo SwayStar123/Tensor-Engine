@@ -2268,6 +2268,7 @@ def test_a_sum_read_clt_keeps_its_terms_parity(name, sources):
     assert any(c.op == producer.output.name and c.clt for c in out.contractions)
     assert sorted(parity.odd_keys()) == sorted(sources)
     assert all(parity[s + OWN] == 0 for s in sources)
+    assert name != "W_out" or parity["W_out"] == 0
 
 
 def test_a_clt_sum_times_a_sum_of_its_own_terms_is_not_read_zero_mean():
