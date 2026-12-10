@@ -220,6 +220,10 @@ def _nonpositive_claims() -> tuple[str, ...]:
                                for c in nonpositive_claims(fn)))
 
 
+# functions building a `Stated` named `<family> at <op>`: site -> (the family's argument, the consequence's); a call
+# is read as that `Stated` at its caller, the factory's own computed name as its callers'
+STATED_FACTORIES = {"assumptions.per_op": (0, 3)}
+
 # `Stated(...)` sites whose linked claims the call computes: site -> the claims it can link, read from the registry
 COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions.positive_input_floor": _floor_claims,
                   "assumptions.subgaussian_input": _subgaussian_claims,
@@ -1953,7 +1957,16 @@ class _StatedCalls(ast.NodeVisitor):
         return tuple(p.elts[1].value for p in pairs)
 
     def visit_Call(self, node):
-        if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
+        called = getattr(node.func, "id", getattr(node.func, "attr", None))
+        factory = next((args for site, args in STATED_FACTORIES.items() if site.rpartition(".")[2] == called), None)
+        if factory is not None:
+            family, consequence = (node.args[i] if i < len(node.args) else None for i in factory)
+            names = [n + " at " + PREFIX_MARK for n in _literal_names(family, self.constants)]
+            if not names:
+                raise ValueError(f"{'.'.join(self.scope)}: a {called} call's family is not literal")
+            links = self._links(consequence, "consequence") if consequence is not None else ()
+            self.calls.append((names, ".".join(self.scope), links, (), ()))
+        elif called == "Stated" and ".".join(self.scope) not in STATED_FACTORIES:
             keywords = {k.arg: k.value for k in node.keywords}
             name = node.args[0] if node.args else keywords["name"]
             names = _literal_names(name, self.constants)
