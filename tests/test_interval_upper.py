@@ -459,7 +459,7 @@ def test_eps_states_its_onset_where_the_init_gradient_is_only_an_upper_bound(ent
     """A fixed two-entry LayerNorm has no tangent, so the gradient upstream of it is only an upper bound by structure
     (`solve.unattained_gradients`); eps sized below it may damp, since the exact scale decides (P452 T5 Thm 1; T5
     referee, B2): `EPS_DAMPED_ONSET` is stated there, not at three entries."""
-    d = derive_for(fixed_norm_graph("layer", entries, 1, False), ADAM)
+    d = derive_for(fixed_norm_graph("layer", entries, 1, False, objective=CROSS_ENTROPY), ADAM)
     assert (EPS_DAMPED_ONSET in d.param_stated["embed.weight"]) is weak
 
 

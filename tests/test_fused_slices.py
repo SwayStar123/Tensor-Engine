@@ -78,7 +78,7 @@ def example(_model):
 
 
 def derived(build, optimizer=ADAM):
-    traced = trace(build, example, (8, 16), {"tokens": "BT"})
+    traced = trace(build, example, (8, 16), {"tokens": "BT"}, objective=CROSS_ENTROPY)
     return traced, derive_for(traced.graph, optimizer)
 
 
