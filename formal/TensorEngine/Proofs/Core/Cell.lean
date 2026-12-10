@@ -1,10 +1,10 @@
 import TensorEngine.Core.Cell
 import TensorEngine.Proofs.Core.Dyadic
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
+import TensorEngine.Proofs.Core.Midpoint
 
 /-! Soundness of the cell rules (`Core/Cell.lean`) on [a·2^−g, b·2^−g]. -/
 
-open MeasureTheory Set TensorEngine.LearningRateTransfer.Instance.Window
+open MeasureTheory Set
 
 namespace TensorEngine.Core.Interval
 

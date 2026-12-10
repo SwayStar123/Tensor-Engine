@@ -113,7 +113,7 @@ def tailUp (G M mu : Nat) (n : Int) : Option Nat :=
 /-- An enclosure of E g(Z), g = slot k of p, over the cells [n_i, n_(i+1)]·2^−G of `pts` (straddling 0) and the
     two tails beyond them, the growth bound's scale c the nearer end. -/
 def expect (p : List Instr) (k : Nat) (box : List Ival) (G : Nat) (pts : List Int) : Except String Ival :=
-  if P ≤ G then .error "the grid exponent must be below 64" else
+  if P ≤ G then .error s!"the grid exponent must be below {P}" else
   match pts with
   | a :: b :: rest =>
     let z := rest.getLastD b

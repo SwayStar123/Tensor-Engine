@@ -1,13 +1,12 @@
 import TensorEngine.Core.Gauss
 import TensorEngine.Proofs.Core.Cell
 import TensorEngine.Proofs.Core.Program
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Quadrature
 
 /-! Soundness of the Gaussian expectation checker (`Core/Gauss.lean`): `expect_sound`. Measurability comes from the
 program's structure, integrability and the tails from the growth bound (`growOps`, a Chernoff bound through the
 Gaussian mgf), each cell from the midpoint rule (`midpoint_rule`) or the flat rule. -/
 
-open MeasureTheory ProbabilityTheory Set TensorEngine.LearningRateTransfer.Instance.Window
+open MeasureTheory ProbabilityTheory Set
 
 noncomputable section
 

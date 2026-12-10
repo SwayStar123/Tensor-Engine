@@ -14,7 +14,7 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep
 
-open Window
+open Window TensorEngine.Core.Interval
 
 /-! ### Two-point Gauss–Legendre -/
 

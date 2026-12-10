@@ -102,7 +102,7 @@ def _points(width: float, level: int, shift: int) -> tuple[int, ...]:
 @lru_cache(maxsize=4096)
 def _request(instructions: tuple[str, ...], slot: int, level: int, shift: int, width: float) -> tuple[Fraction, Fraction]:
     points = _points(width, level, shift)
-    text = " ".join(["quad 0", str(len(instructions)), *instructions, str(slot), str(level + shift), str(len(points)),
+    text = " ".join(["quad", str(len(instructions)), *instructions, str(slot), str(level + shift), str(len(points)),
                      *map(str, points)])
     status, _, answer = core.request(text).partition(" ")
     if status != "ok":

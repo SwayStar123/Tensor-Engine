@@ -35,13 +35,6 @@ lemma abs_two_mul_exp_le (y : ℝ) : |2 * y| * Real.exp (-y ^ 2) ≤ 1 := by
 
 /-! ### erf -/
 
-lemma continuous_erf : Continuous fun x : ℝ => (ScalarErf.erf x : ℝ) :=
-  continuous_iff_continuousAt.2 fun x => (Core.Interval.hasDerivAt_erf x).continuousAt
-
-lemma abs_erf_le_one (x : ℝ) : |(ScalarErf.erf x : ℝ)| ≤ 1 := by
-  rw [erf_real, abs_le]
-  constructor <;> linarith [Gelu.normCdf_nonneg (Real.sqrt 2 * x), Gelu.normCdf_le_one (Real.sqrt 2 * x)]
-
 /-- (erf(k x))′ = (2k/√π) e^{−k²x²}. -/
 lemma hasDerivAt_erf_mul (k x : ℝ) :
     HasDerivAt (fun x => (ScalarErf.erf (k * x) : ℝ)) (2 * k / Real.sqrt Real.pi * Real.exp (-(k ^ 2 * x ^ 2))) x := by
