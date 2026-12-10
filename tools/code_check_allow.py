@@ -435,7 +435,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('duplicate-function', 'tests/test_claims_attention_limit.py', 'AttnProgram._add', 'def _add', 1, TEST_DUP),
     Site('duplicate-function', 'tests/test_claims_dropout.py', 'test_lean_renders', 'def test_lean_renders', 1,
          TEST_DUP),
-    Site('duplicate-function', 'tests/test_claims_norm_limit.py', '_fns', 'def _fns', 1, TEST_DUP),
     Site('duplicate-function', 'tests/test_claims_norm_limit.py', '_moment', 'def _moment', 1, TEST_DUP),
     Site('duplicate-function', 'tests/test_claims_positivity.py', '_chi_square_band', 'def _chi_square_band', 1,
          TEST_DUP),

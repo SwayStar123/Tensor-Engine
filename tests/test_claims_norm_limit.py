@@ -35,6 +35,7 @@ from tensor_engine.claims import (NORM_L2_GAUGE, NORM_MLP_INIT_EPS0, NORM_MLP_EX
 from tests import bands
 from .quadrature import gauss_avg
 from .tp_helpers import _limit_m
+from .tp_programs import _lib_fns
 
 
 D = torch.float64
@@ -44,11 +45,6 @@ SAMPLES = 40_000       # rows of the limit's Monte Carlo
 
 def _ones(n, lib):
     return torch.ones(n, dtype=D) if lib is torch else np.ones(n)
-
-
-def _fns(lib):
-    tanh = torch.tanh if lib is torch else np.tanh
-    return tanh, (lambda v: 1 - tanh(v) ** 2), (lambda f: -1.0 / (1.0 + math.exp(f)))
 
 
 def _s(mv):
@@ -88,7 +84,7 @@ def _prog(T):
     tr = tuple(k >= 2 and pos(k) == 2 * T + 3 for k in range(K))
 
     def h1(g, m, t, lib):
-        act, dact, _ = _fns(lib)
+        act, dact, _ = _lib_fns(lib)
         if t == 0:
             return g[0]
         s = t - 1
@@ -96,14 +92,14 @@ def _prog(T):
         return prev - ETA * dact(prev) * dA(g, m, s, lib)
 
     def x1(g, m, t, lib):
-        act, _, _ = _fns(lib)
+        act, _, _ = _lib_fns(lib)
         return GAMMA * act(h1(g, m, t, lib)) * _s(m[L.mu(t)])
 
     def dx(g, m, t, lib):
         return g[L.b(t)] - ETA * sum((m[L.q(r, t)] * x1(g, m, r, lib) for r in range(t)), 0 * g[0])
 
     def dA(g, m, t, lib):
-        act, _, _ = _fns(lib)
+        act, _, _ = _lib_fns(lib)
         s = _s(m[L.mu(t)])
         return GAMMA * dx(g, m, t, lib) * s - act(h1(g, m, t, lib)) * m[L.tau(t)] * s ** 3
 
@@ -111,11 +107,11 @@ def _prog(T):
         return g[L.f(t)] - ETA * sum((m[L.p(r, t)] * d2(g, m, r, lib) for r in range(t)), 0 * g[0])
 
     def vt(g, m, t, lib):
-        act, _, dl = _fns(lib)
+        act, _, dl = _lib_fns(lib)
         return g[1] - ETA * sum((dl(m[L.o(s)]) * act(h2(g, m, s, lib)) for s in range(t)), 0 * g[0])
 
     def d2(g, m, t, lib):
-        _, dact, dl = _fns(lib)
+        _, dact, dl = _lib_fns(lib)
         return dl(m[L.o(t)]) * vt(g, m, t, lib) * dact(h2(g, m, t, lib))
 
     def inputs(g, m, k, n, lib):
@@ -126,7 +122,7 @@ def _prog(T):
         return _ones(n, lib)
 
     def moments(g, m, b, lib):
-        act, _, _ = _fns(lib)
+        act, _, _ = _lib_fns(lib)
         if b < 2:
             return None
         p, t = pos(b), step(b)
