@@ -89,8 +89,8 @@ class Offset(ConditionalMean, Primitive):
         nonpositive = isinstance(value, (int, float)) and value <= 0 and not op.has_factor
         return NONPOSITIVE if nonpositive and ceilings[0] is not None else None
 
-    def equivariant_at(self, op):
-        return fixed_alike(op)
+    def equivariant_at(self, op, axis):
+        return fixed_alike(op, axis)
 
     def keeps_entries(self, op):
         return True

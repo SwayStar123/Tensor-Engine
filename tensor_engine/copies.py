@@ -107,7 +107,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
             name = op.output.name
             carried = any(t.name in tensors for t in op.inputs) or axis in {op.output.dims[j].name
                                                                              for j in of(op).copy_axes(op)}
-            if name in tensors and of(op).equivariant_at(op) and carried:
+            if name in tensors and of(op).equivariant_at(op, axis) and carried:
                 derived.add(name)
                 sources[name] = [t.name for t in op.inputs if t.name in tensors] + streams.get(name, [])
         # the largest set closed under: exact sources, no per-copy parameter (one not indexed by the axis is shared)
@@ -129,7 +129,7 @@ def _no_tie(graph: Graph, axis: str) -> bool:
 @core.verified(_no_tie)
 def ties(graph: Graph, axis: str) -> bool:
     """Whether copy axis ``axis`` (every dim of that name, as `flows`) is an exact tie (`Core/Ties.lean`,
-    `tie_invariant`): every op touching it treats its slices alike (`Primitive.equivariant_at`) with no parameter drawn
+    `tie_invariant`): every op touching it commutes with permuting them (`Primitive.permutes`) with no parameter drawn
     per copy (`differs_at_init`), and no graph input or loss boundary carries it. Then the loss is invariant under
     permuting the copies, so from a tied init every step's gradient and update is identical across copies
     (`tied_trajectory`, its trusted hypotheses `COPY_TIE_PAIRING`'s)."""
@@ -140,7 +140,7 @@ def ties(graph: Graph, axis: str) -> bool:
     ops = []
     for op in graph.ops:
         indexed = op.param is not None and any(d.name == axis for d in op.param.shape)
-        flags = (of(op).equivariant_at(op), indexed, indexed and differs_at_init(op))
+        flags = (of(op).permutes(op, axis), indexed, indexed and differs_at_init(op))
         ops.append([ids[op.output.name], len(op.inputs), *(ids[t.name] for t in op.inputs), *map(int, flags)])
     fields = [len(on), *on, len(inputs), *inputs, len(losses), *losses, len(ops), *(k for o in ops for k in o)]
     return _decided(" ".join(["ties", *map(str, fields)]))

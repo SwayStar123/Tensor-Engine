@@ -4270,16 +4270,24 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
 
 
 def _tied_updates(d: Derivation) -> None:
-    """Each trained parameter tied along an exact-tie copy axis (`copies.ties`): the copy pass reads its copies' update
-    difference, an exact zero, at its whole update (`copies.trained_terms`), a sound bound, not a derived reading."""
-    if any(o.name == COPY_TIE_PAIRING.name for o in d.decided):     # decided where `derive` evaluates
+    """Each rule run that read a tied update (`copies.trained_terms`, logging `COPY_TIE_PAIRING`): its copies' update
+    difference, an exact zero, read at the whole update. A sound bound: decided BOUNDED, reported `NotMaximal` for the
+    op's parameter, never stated."""
+    tied = [op for op in d.graph.ops if COPY_TIE_PAIRING in d.row_regimes.get(("delta", op.output.name), ())]
+    if not tied or any(o.name == COPY_TIE_PAIRING.name for o in d.decided):    # decided where `derive` evaluates
         return
-    for flow in copies.flows(d.graph):
-        for name in flow.per_copy if flow.tie else ():
-            if d.graph.params[name].trainable and d.scales[name].mu is not None:
-                decide(d, COPY_TIE_PAIRING, Decision.BOUNDED,
-                       f"{name}: its copies' update difference along {flow.axis} read at its whole update "
-                       "(`copies.trained_terms`)")
+    for op in tied:
+        name = op.param.name
+        decide(d, COPY_TIE_PAIRING, Decision.BOUNDED, f"{name}: its copies' update difference read at its whole update "
+                                                      "(`copies.trained_terms`, NotMaximal)")
+        d.issues.append(NotMaximal(
+            f"{name}: its copies are an exact tie (`copies.ties`), so its update is identical across them; the copy "
+            "pass reads their difference at the whole update, an upper bound on that zero: a row it tightens holds "
+            "its rule below what it could be", (name,), "a derived pairing of a tied update with its operands' copy "
+            "deviations (`Core/Ties.lean`: not formalised)"))
+    d.stated = tuple(s for s in d.stated if s is not COPY_TIE_PAIRING)
+    d.param_stated = {name: tuple(s for s in items if s is not COPY_TIE_PAIRING)
+                      for name, items in d.param_stated.items()}
 
 
 def _post_solve_premises(d: Derivation) -> None:

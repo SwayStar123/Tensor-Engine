@@ -2489,3 +2489,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Window/Check into `Core/` (single source). `gauss_quad` targets relative 1e-7 for activation moments (1e-6 with a
   kink) and gives Mehler's series with its Parseval tail; `min_width._moment` reads them in place of its assumed 1e-15
   error. Activations without a program (sin, bounded_decay, softplus, sqrt, exp) are now Undetermined in min_width.
+- **Copy ties, round 2 (2026-12-10).** `equivariant_at(op, axis)` is per axis (a fixed table breaks only the axes it
+  varies along); `ties` reads the new `Primitive.permutes` (mixed axes order-free; GroupNorm's grouped dim, repeats and
+  sliced biases refused). A tied read is decided BOUNDED with a `NotMaximal` report, never stated, from the rows
+  that logged it. `gain_trajectory`: `tied_trajectory`'s hypotheses hold together under SGD.

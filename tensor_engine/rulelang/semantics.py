@@ -444,7 +444,7 @@ def _eval_UpdateGains(node, env) -> list:
 
 
 def _eval_OnTestedInput(node, env) -> list:
-    tied = env.ctx is not None and env.ctx.channel == rules.Channel.DEVIATION and env.ctx.tied   # a copy run's
+    tied = env.ctx is not None and env.ctx.channel == rules.Channel.DEVIATION and env.ctx.tied   # set on copy runs only
     if node.fan_in is not None:
         with unrecorded():
             fan_in = _one(evaluate(node.fan_in, env), "fan_in")

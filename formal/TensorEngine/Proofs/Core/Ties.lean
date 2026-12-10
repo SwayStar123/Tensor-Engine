@@ -4,8 +4,8 @@
    the identity off the axis; the parameters have an action `τ` permuting the tied parameter's copies. `sem o θ e` is
    op `o`'s output at parameters `θ` and tensor values `e`; `eval` runs the ops once in order, writing each output.
    Trusted (hypotheses, the primitives' and tracer's facts): `sem o θ e` reads `e` only at `o.ins`; an op not touching
-   the axis ignores `τ`; an `equivariant` op commutes with the permutation (`τ` on its parameter, `σ` on its tensors:
-   `Primitive.equivariant_at`, permutation equivariance along every axis); the traced graph is the executed one, its
+   the axis ignores `τ`; an `equivariant` op commutes with the permutation (`τ` on its parameter, `σ` on its tensors,
+   also where it mixes or reduces the axis: `Primitive.permutes`); the traced graph is the executed one, its
    ops written before read (`Ordered`), with one permutation per dim name (dims sharing a name are permuted together);
    the init law is `τ`-fixed where `differs_at_init` is false (`init`); each optimizer step, with its state (Adam
    moments, Muon, a sphere retraction, decay), is `τ`-equivariant (`hopt`). No fixed point of `σ` is needed: the start
@@ -14,8 +14,9 @@
    Theorems: `tie_invariant` (a decided tie leaves every loss boundary invariant under `τ`), `fixed_gradient` (an
    invariant loss has a `τ`-fixed gradient at a `τ`-fixed point), `no_copy_difference_component` (that gradient has
    no component along a parameter copy difference `v - τ v`), `tied_trajectory` (end to end: every optimizer step
-   from a tied init stays `τ`-fixed, its gradient `τ`-fixed); `gain_witness` and `swap_witness`: the hypotheses hold
-   on a graph with a per-copy gain whose loss moves with `θ`, and with a nonzero gradient.
+   from a tied init stays `τ`-fixed, its gradient `τ`-fixed); `gain_witness`, `gain_trajectory` and `swap_witness`:
+   the hypotheses hold together on a graph with a per-copy gain whose loss moves with `θ`, under SGD, and with a
+   nonzero gradient.
    Not covered: rounding (`EXACT_COPIES`), the text protocol, stream feedback edges (`eval` runs each op once; the
    decision reads every op whatever its order), and the engine's reading of the tied update's pairing with a tested
    activation's copy deviation (read whole, `COPY_TIE_PAIRING`). -/
@@ -237,6 +238,17 @@ theorem gain_witness :
     simpa [gainτ_apply] using congrArg (fun x : EuclideanSpace ℝ (Fin 2) => x 0) h
   · refine ⟨0, WithLp.toLp 2 ![1, 0], ?_⟩
     simp [eval, step, gainOps, gainSem]
+
+/-- `tied_trajectory`'s hypotheses hold together on that graph, with SGD (no state) from the zero init. -/
+theorem gain_trajectory (η : ℝ) (batch : ℕ → ℕ → Fin 2 → ℝ) (k : ℕ) :
+    let L := fun k θ => eval gainSem gainOps θ (batch k) 2 0
+    gainτ (trajectory (fun p (s : Unit) g => (p - η • g, s)) L 0 () k).1 =
+      (trajectory (fun p (s : Unit) g => (p - η • g, s)) L 0 () k).1 := by
+  obtain ⟨h, -, local_, off, touch, equivariant, ordered, written, -⟩ := gain_witness
+  exact (tied_trajectory gainSem gainσ gainτ id gainOps gainOn [0] [2] local_ off
+    (fun o ho _ _ hu => absurd (touch o ho) (by simp [hu])) equivariant ordered written h (fun f => f 2 0)
+    (fun f g hfg => by simp [hfg 2 (by simp)]) batch 0 (fun _ => map_zero _) () rfl _
+    (fun p s g => by simp [map_sub, map_smul]) k).1
 
 /-- `fixed_gradient`'s hypotheses hold with a nonzero gradient: two copies swapped on ℝ², a swap-invariant loss
     `L x = ⟪(1, 1), x⟫` at the tied point `(1, 1)`, whose gradient `(1, 1)` is nonzero. -/

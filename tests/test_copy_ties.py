@@ -1,15 +1,18 @@
 """Exact copy ties (`copies.ties`, `Core/Ties.lean`): the core decides the tie from the graph, a tied parameter's update
-is read whole under `COPY_TIE_PAIRING` instead of an aligned pairing (a bound, decided BOUNDED, its calls refused by the
-certificate checker), and one executed SGD step keeps the tied copies exact."""
+is read whole in place of an aligned pairing (a bound, decided BOUNDED under `COPY_TIE_PAIRING`, its calls refused by
+the certificate checker), and one executed SGD step keeps the tied copies exact."""
+import re
 from dataclasses import replace
 from urllib.parse import quote
 
 import pytest
 
-from tensor_engine import ADAM, SGD, certificate, copies, derive_for
+from tensor_engine import ADAM, SGD, Graph, certificate, copies, derive_for
 from tensor_engine.assumptions import (COPY_TIE_PAIRING, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT, Decision,
-                                       declared_positions)
+                                       NotMaximal, declared_positions)
 from tensor_engine.exponents import ONE
+from tensor_engine.graph import Reduction
+from tensor_engine.primitives import of
 from tensor_engine.model_zoo import models as M
 from tensor_engine.claims.core import captured_regimes, log_regimes
 from tests import copy_deviation_audit as audit
@@ -18,6 +21,30 @@ from tests import copy_deviation_audit as audit
 def test_the_core_decides_the_tie():
     assert copies.ties(audit.tied_copies(), "n")
     assert [flow.tie for flow in copies.flows(audit.tied_copies())] == [True]
+
+
+def test_ops_splitting_or_repeating_an_axis_do_not_permute_along_it():
+    """`Primitive.permutes`: a GroupNorm's grouped dim and both sides of a repeat are refused; the rest permute."""
+    g = Graph()
+    d, n, h = g.dim("d", width=1), g.dim("n", base_size=4), g.dim("h", base_size=8)
+    x = g.input("x", (n, d), encoding="dense")
+    g.norm(x, "grouped", over=Reduction.of(g, (d,), "grouped", groups=2))
+    g.norm(x, "plain")
+    g.expand(x, (h, d), "repeated", new=())
+    permutes = {op.output.name: {axis for axis in ("n", "d", "h") if of(op).permutes(op, axis)} for op in g.ops}
+    assert permutes == {"grouped": {"n", "h"}, "plain": {"n", "d", "h"}, "repeated": {"d"}}
+
+
+@pytest.mark.parametrize("table, exact", [
+    ([[2.0]], {"copies", "tabled", "W_tied", "sum"}),                       # one value
+    (audit.OFF_AXIS_TABLE, {"copies", "tabled", "W_tied", "sum"}),          # varying only off the axis
+    ([[1.0 + k] for k in range(audit.TIE_BASE["n"])], {"copies"}),          # varying along it
+], ids=["one_value", "off_axis", "along_axis"])
+def test_a_fixed_table_breaks_copies_and_tie_only_along_the_axis(table, exact):
+    graph = audit.tied_copies(table=table)
+    (flow,) = copies.flows(graph)
+    assert set(flow.exact) == exact
+    assert flow.tie == (exact != {"copies"})
 
 
 @pytest.mark.parametrize("breaks", audit.TIE_BREAKS)
@@ -45,9 +72,9 @@ def _tied_update_regimes(graph, monkeypatch, optimizer=SGD) -> list[set[str]]:
     return runs
 
 
-def test_a_tied_update_is_read_under_the_tie_premise(monkeypatch):
-    """Its own deviation run states the tie premise and never the aligned pairing; with the tie not decided the same
-    run states the aligned pairing."""
+def test_a_tied_update_is_read_as_the_tie(monkeypatch):
+    """Its own deviation run logs the tie and never the aligned pairing; with the tie not decided the same run logs
+    the aligned pairing."""
     runs = _tied_update_regimes(audit.tied_copies(), monkeypatch)
     assert runs and all(COPY_TIE_PAIRING.name in r and UPDATE_INPUT_ALIGNMENT.name not in r for r in runs)
     monkeypatch.setattr(copies, "ties", lambda graph, axis: False)
@@ -64,15 +91,23 @@ def test_a_sign_like_tied_update_keeps_its_own_premises(monkeypatch):
 
 
 def test_the_tied_reading_is_a_decided_bound():
-    """The derivation states the tie premise on the tied rows, decides it BOUNDED for W_tied, and its certificate
-    records the tied call and the decision; with no tie, none of it."""
+    """The tied rows log the tie, which is decided BOUNDED for W_tied with a `NotMaximal` report and never stated; the
+    certificate records the tied call and the decision, and certifies no W_tied step: its copy-deviation rows are
+    refused at their kind before any call is replayed (so the `tie=1` refusal is not what blocks them). With no tie,
+    none of it."""
     d, (cert,) = certificate.emit(lambda: derive_for(audit.tied_copies(), SGD))
     assert COPY_TIE_PAIRING in d.row_regimes[("delta", "W_tied")]
+    assert COPY_TIE_PAIRING not in d.stated and all(COPY_TIE_PAIRING not in s for s in d.param_stated.values())
     (bound,) = [o for o in d.decided if o.name == COPY_TIE_PAIRING.name]
     assert bound.outcome is Decision.BOUNDED and bound.reason.startswith("W_tied: ")
+    assert [i.params for i in d.issues if isinstance(i, NotMaximal)] == [("W_tied",)]
     lines = cert.text.split("\n")
     assert [line.split()[2] for line in lines if line.endswith(" tie=1")] == ["delta"]
     assert f"decided {quote(COPY_TIE_PAIRING.name)} copies.trained_terms" in lines
+    report = certificate.check(cert, accept=frozenset({"init coherence", "update structure", "update rank",
+                                                       "propagation share"}))
+    (w_tied,) = [verdict for v, verdict in report.verdicts.items() if str(v) == "mu[W_tied]"]
+    assert re.fullmatch(r"uncertified: row \d+: variable \d+ \(T\) bounds no channel's terms", w_tied)
     drawn = derive_for(audit.tied_copies("drawn"), SGD)
     assert COPY_TIE_PAIRING not in drawn.stated
     assert all(o.name != COPY_TIE_PAIRING.name for o in drawn.decided)

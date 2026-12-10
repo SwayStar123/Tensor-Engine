@@ -109,6 +109,7 @@ namespace TensorEngine.Core.Ties
 #print axioms trajectory_fixed
 #print axioms tied_trajectory
 #print axioms gain_witness
+#print axioms gain_trajectory
 #print axioms swap_witness
 
 end TensorEngine.Core.Ties

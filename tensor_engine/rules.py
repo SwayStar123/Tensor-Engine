@@ -398,8 +398,9 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
     on: an aligned update's coherence with that input; a sign-like update's non-cancellation and its declared P_eff,
     and its coherence over a routed member's M (``routed``) where M grows. All are statements about its sum over
     ``fan_in`` (`claims.core.growing`), forward and backward alike. The declared P_eff is a declaration, stated even
-    at P_eff = 1. ``tied``: the update is a tied parameter's, read as its own copy deviation (`copies.trained_terms`),
-    whose aligned pairing is `COPY_TIE_PAIRING` instead."""
+    at P_eff = 1. ``tied``: the update is a tied parameter's, read whole as its own copy deviation
+    (`copies.trained_terms`): its aligned pairing is replaced by `COPY_TIE_PAIRING`, logged for the bound
+    `solve._tied_updates` decides, never stated."""
     if not claims.core.growing(fan_in):
         return ()
     if how == Structure.ALIGNED:

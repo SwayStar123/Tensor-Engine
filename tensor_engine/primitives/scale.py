@@ -72,8 +72,8 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def index_map(self, op):
         return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
 
-    def equivariant_at(self, op):
-        return fixed_alike(op)
+    def equivariant_at(self, op, axis):
+        return fixed_alike(op, axis)
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
