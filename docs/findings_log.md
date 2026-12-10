@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-09 — The core decides lookup input; init coherence absent from `ic` is still a decision
+
+The core decides lookup input from the bound graph (`Core/Lookup.lean`); strict coverage stays 0 of 355, as every
+exponent that read it first reads init coherence (lookup_mlp 0/6, all six). An op without an `ic` entry is not the
+recipe's default: after `derive`, `ic` is `provenance.coherent_reads`' verdict, and the absent op's incoherent (CLT)
+reading is the smaller, unsafe one where a correlation was missed (statement review; `feature_reduce`, `mix`,
+`position_reduce` read it under no premise). Init coherence needs a core `coherent_reads`.
+
 ## 2026-12-09 — Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355
 
 The emitter now re-solves each step over only the rows the core's strict check accepts, with only earlier steps so
