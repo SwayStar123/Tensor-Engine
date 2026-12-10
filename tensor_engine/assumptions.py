@@ -2221,11 +2221,11 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "the terms a sum's or a product's change rule adds (an input's change beside another's, a factor's change on the "
     "other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it",
-    consequence=("add_bound", "equicorrelated_sum", "fixed_sum_annihilation", "gain_delta", "mul_delta",
-                 "route_weights_split"))
+    consequence=("equicorrelated_sum", "noncancel_sum", "route_weights_split"))
 
 # the typed upper_only rows of non-UPPER claims (`claims.positivity.type_upper_only`): what each attainment rests on;
-# ``consequence``: the rows' source claims (literal for `tools/formalization_map.py`'s scan; a test derives it)
+# ``consequence``: the claims the rows make conditional (literal for `tools/formalization_map.py`'s scan; a test
+# derives it)
 ATTAINED_STEP_ACTION = Stated(
     "attained step action",
     "one step's update of a linear use (or of a depth read's pseudo-query, read as a readout's by `query update as a "
@@ -2233,27 +2233,25 @@ ATTAINED_STEP_ACTION = Stated(
     "The Pairing area proves only that the first step pairs with its gradient (nonzero whenever G != 0): no constant "
     "uniform in N (that needs the step-k coefficient certificates), no pairing at t >= 2 with momentum "
     "(`momentum_late_step_no_pairing`)",
-    consequence=("aligned_update_action", "equicorrelated_sum", "flat_update_action", "independent_update_action",
-                 "sign_update_coherence"))
+    consequence=("aligned_update_action", "equicorrelated_sum", "independent_update_action", "sign_update_coherence"))
 
 ATTAINED_ACCUMULATED_UPDATE = Stated(
     "attained accumulated update",
-    "a grown part (a zero-init or pretrained weight's accumulated updates, a zero-init bias's) reaches the size "
-    "`grown` reads and acts on the current input as one update of its structure, up to a constant uniform in N: the "
-    "steps do not cancel one another. `linear_zero_init_grown` proves only W x = sum_s dW_s x and the aligned case of "
-    "past inputs proportional to the current one; a later step need not pair with its gradient "
-    "(`momentum_late_step_no_pairing`)",
+    "a grown part (a zero-init or pretrained weight's accumulated updates, a zero-init bias's, a depth read's grown "
+    "pseudo-query) reaches the size `grown` reads and acts on the current input as one update of its structure, up to "
+    "a constant uniform in N: the steps do not cancel one another. `linear_zero_init_grown` proves only W x = sum_s "
+    "dW_s x and the aligned case of past inputs proportional to the current one; a later step need not pair with its "
+    "gradient (`momentum_late_step_no_pairing`)",
     consequence=("add_forward", "aligned_update_action", "equicorrelated_sum", "independent_update_action",
                  "linear_zero_init_grown", "sign_update_coherence"))
 
 ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR = Stated(
     "attained grown action on a new vector",
-    "a grown part acting on a vector it was not built from (the input's change, the gradient) reaches its structure's "
-    "reading up to a constant uniform in N: that vector keeps a constant share in the grown part's row (column) "
-    "space. The update claims read an update acting on the input it was built from; no Lean statement bounds that "
-    "share below",
-    consequence=("aligned_update_action", "equicorrelated_sum", "flat_update_action", "independent_update_action",
-                 "sign_update_coherence"))
+    "a grown part or one step's update (of a linear use or a depth read's pseudo-query) acting on a vector it was not "
+    "built from (the input's change, the gradient) reaches its structure's reading up to a constant uniform in N: that "
+    "vector keeps a constant share in the grown part's row (column) space. The update claims read an update acting on "
+    "the input it was built from; no Lean statement bounds that share below",
+    consequence=("aligned_update_action", "equicorrelated_sum", "independent_update_action", "sign_update_coherence"))
 
 ATTAINED_ALIGNMENT = Stated(
     "attained alignment",
@@ -2381,8 +2379,8 @@ BOUNDED_CENTRED_SHARE = Stated(
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",
     "a batch-statistics norm's input entries of one feature share a nonzero mean across examples and positions (what "
-    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so its "
-    "round-to-nearest stagnation size (`breaks`) is early there")
+    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so the "
+    "round-to-nearest swamping size read from it is early there")
 
 BATCH_COUPLED_STATISTICS = Stated(
     "batch-coupled statistics",
@@ -2426,7 +2424,7 @@ GAUSSIAN_ENTRIES = Stated(
 TRAINED_GAIN_READING = Stated(
     "trained gain reading",
     "a sum's gain |result| / |term| is read at the derivation's trained scales or training gradients, where training "
-    "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) "
+    "has made it as coherent as it gets: an upper bound at init, so the round-to-nearest swamping size read from it "
     "is early there")
 
 UNIFORM_IDS = Stated(
@@ -2434,8 +2432,8 @@ UNIFORM_IDS = Stated(
     "a lookup's ids follow the one-hot encoding's law (`param_geometry.LOOKUP_ENCODINGS`: uniform, two uses share an "
     "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
-    "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
-    "bounds the safe size from above only for a K that is attained",
+    "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient, so a "
+    "row's swamping size read at the uniform K is late for that id",
     check="uniform_ids")
 
 WINDOW_IDS = Stated(

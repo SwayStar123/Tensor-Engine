@@ -271,8 +271,12 @@ class InitStructure:
         self.symmetric = frozenset(
             name for name, uses in users.items() if self.fresh(uses[0].param)
             and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
-        self._sources: dict[Op, frozenset[str]] = {}
-        for block in roles.blocks(graph).values():
+        blocks = roles.blocks(graph).values()
+        repeated = {o for block in blocks for o in block.ops}
+        # an op outside every repeated block runs once: any symmetric source no repeated op uses flips exactly there
+        once = frozenset(name for name in self.symmetric if not any(o in repeated for o in users[name]))
+        self._sources: dict[Op, frozenset[str]] = dict.fromkeys(graph.ops, once)
+        for block in blocks:
             inside = set(block.ops)
             sources = frozenset(name for name in self.symmetric if all(o in inside for o in users[name])
                                 and not graph.params[name].depth_tied)
@@ -300,10 +304,10 @@ class InitStructure:
         return not self.zeros[t.name]
 
     def flip_sources(self, op: Op) -> frozenset[str]:
-        """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
-        constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
-        symmetry of every layer's init law. Constant-param primitives are excluded even under a random init law:
-        their parity rules need not include the parameter's flip."""
+        """The random weights whose sign flip is an exact symmetry of the init law at every run of op: in a repeated
+        block its per-layer weights (used only in the block, not shared across depth), outside one the weights no
+        repeated op uses. Randomly initialised (not zero, constant or pretrained); constant-param primitives are
+        excluded even under a random init law: their parity rules need not include the parameter's flip."""
         return self._sources.get(op, frozenset())
 
     def renormalised(self, t) -> bool:

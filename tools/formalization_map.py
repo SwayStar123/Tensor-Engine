@@ -936,8 +936,6 @@ ASSUMPTION_DISPOSITIONS = {
                             "(delta_rule_readout_moment, delta_rule_state_bound) are attained up to a constant"),
     "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
                                "(delta_rule_backward_*) are attained up to a constant"),
-    "at least one full step": ("conditional modelling assumption — the schedule's K = D/B steps need B <= D at every "
-                               "size it is applied at; size ratios cannot decide it"),
     "attained step action": ("conditional modelling assumption — one step's update acts on its layer's input at its "
                              "structure's reading, uniformly in N and at every step read; the Pairing area proves "
                              "only the first step's pairing"),
@@ -1161,7 +1159,7 @@ ASSUMPTION_DISPOSITIONS = {
                    "read independently of the other lookups' ids, an enumerated map's rows exact at the traced builds"),
     "spread ids": ("checked at init on declared data (`validate.uniform_ids`) — computed ids not enumerated spread over "
                    "Theta(table) rows; refused where a map of the tokens alone shows a cap below the table"),
-    "uniform ids": "checked at init on declared data (`validate.uniform_ids`) — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
+    "uniform ids": "checked at init on declared data (`validate.uniform_ids`) — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so a row's swamping size read at the uniform K is late for that id",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
     "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",
     "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",

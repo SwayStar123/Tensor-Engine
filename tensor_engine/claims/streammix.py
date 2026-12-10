@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import COMMON_PART, TIES_CONDITIONAL
+from ..assumptions import ATTAINED_ALIGNMENT
+from .positivity import COMMON_PART, TIES_CONDITIONAL, Typed
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -444,7 +445,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
          "dominant term is attained by noncancel_strict_dominance")
-_ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
+_ALIGNED = Typed(ATTAINED_ALIGNMENT, "assumed alignment (activation_alignment aligned)")
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")

@@ -49,8 +49,10 @@ Lean: statements generated into `formal/TensorEngine/Generated/Recurrence.lean`,
 each statement), no `Ops.*`."""
 from __future__ import annotations
 
-from ..assumptions import ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT
+from ..assumptions import (ATTAINED_ALIGNMENT, ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM,
+                           ATTAINED_SCAN_GRADIENT, ATTAINED_TRAINING_GRADIENT_SUM)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .positivity import Typed
 
 AREA = "Recurrence"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -685,41 +687,41 @@ ATTAINS_ENTRIES: dict = {
     ('delta_rule', 'backward', 'delta_rule_backward_key', 1, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
         _given('delta_rule_backward_key'),
     ('delta_rule', 'backward', 'delta_rule_backward_query', 0, 'in_q: g+gain+x_beta+x_k+x_v'):
-        'upper_only: ' + _CONTRACTED,
+        Typed(ATTAINED_MEMORY_SUM, _CONTRACTED),
     ('delta_rule', 'backward', 'delta_rule_backward_value', 0, 'in_v: g+gain+x_beta+x_k+x_q'):
-        'upper_only: ' + _CONTRACTED,
+        Typed(ATTAINED_MEMORY_SUM, _CONTRACTED),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_q: g+gain+x_beta+x_k+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_k: g+gain+x_beta+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_v: g+gain+x_beta+x_k+x_q'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_q: g+gain+x_beta+x_k+x_v'):
         'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_k: g+gain+x_beta+x_q+x_v'):
-        'upper_only: ' + _WRITE_PATH,
+        Typed(ATTAINED_SCAN_GRADIENT, _WRITE_PATH),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_v: g+gain+x_beta+x_k+x_q'):
         'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
-        'upper_only: ' + _WRITE_PATH,
+        Typed(ATTAINED_SCAN_GRADIENT, _WRITE_PATH),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
-        'upper_only: ' + _WRITE_PATH,
+        Typed(ATTAINED_SCAN_GRADIENT, _WRITE_PATH),
     **{('delta_rule', 'delta', 'delta_rule_state_bound', 0, role): _given('delta_rule_state_bound')
        for role in ('dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v', 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v',
                     'dx_decay+gain+x_beta+x_k+x_q+x_v')},
@@ -745,29 +747,29 @@ ATTAINS_ENTRIES: dict = {
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_beta+gain+x_k+x_q+x_v'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_q+gain+x_beta+x_k+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_k+gain+x_beta+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_v+gain+x_beta+x_k+x_q'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_beta+gain+x_k+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_decay+gain+x_beta+x_k+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_q+gain+x_beta+x_k+x_v'):
         'exact',
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_k+gain+x_beta+x_q+x_v'):
         'exact',
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_v+gain+x_beta+x_k+x_q'):
         'exact',
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_beta+gain+x_k+x_q+x_v'):
         'exact',
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_decay+gain+x_beta+x_k+x_q+x_v'):

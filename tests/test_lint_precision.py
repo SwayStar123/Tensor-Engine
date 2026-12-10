@@ -450,7 +450,7 @@ def dense_mlp(graph: Graph | None = None) -> Graph:
 def test_accumulation_of_growing_sums():
     """A dense-input MLP: weight gradients sum K ~ B independent terms (gain K^1/2: swamping may start from
     u^-2 = 2^16 terms in bf16, swamps it from (2/u)^2 = 2^18); the readout's forward sums K ~ n aligned terms of the
-    trained input (gain K, an upper-bound reading: from u^-1 = 2^8, swamps it 2^9); the input layer's forward sum has a
+    trained input (gain K, an upper-bound reading: from u^-1 = 2^8, swamps it from 2^9); the input layer's forward sum has a
     fixed length and no finding."""
     found = of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
     by_what = {f.reason.split(" sums")[0]: f for f in found}

@@ -22,9 +22,9 @@ from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
-                                       TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
+                                       SWAMPING_AT_RMS_VALUES, TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions,
+                                       Coherence)
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine.claims import ROUND_NEAREST_STALL
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import (lookup_mlp, multi_stream, prenorm_attention_block, prenorm_mlp_stack,
@@ -1435,18 +1435,17 @@ def test_records_exponents_assumptions_and_crossings():
     assert stochastic[("ln", "mean square")].swamping is None
     assert stochastic[("ln", "mean square")].worst.base == 2 * square.worst.base == 2 * 2 ** -8 * 32
     # bf16 u = 2^-8, K = 32 r at width ratio r: the aligned mean square stagnates at u K = 1 (r = 8), the independent
-    # forward sum at u sqrt(K) = 1 (r = 2048); the forward error bound u sqrt(K) reaches 0.1 first, at
-    # r = (0.1 / u)^2 / 32
-    assert square.breaks(1.0, "width", 1.0) == pytest.approx(8.0)
+    # forward sum at u sqrt(K) = 1 (r = 2048); the forward error u sqrt(K) reaches 0.1 at r = (0.1 / u)^2 / 32
+    assert square.swamping.crossing(1.0, "width", 1.0) == pytest.approx(8.0)
     assert forward.swamping.crossing(1.0, "width", 1.0) == pytest.approx(2048.0)
-    assert forward.breaks(0.1, "width", 1.0) == pytest.approx((0.1 / 2 ** -8) ** 2 / 32)
+    assert forward.error.crossing(0.1, "width", 1.0) == pytest.approx((0.1 / 2 ** -8) ** 2 / 32)
     # the weight gradient sums over batch x positions: its gain B^(1/2) seq^(1/2) is a power of K, so the swamping
     # value at the base is u K0^(1/2)
     gradient = nearest[("W_o", "weight gradient")]
     assert gradient.sum.length == Mono.of(batch=1, seq=1)
     assert gradient.swamping.base == pytest.approx(2 ** -8 * 512 ** 0.5) and gradient.why is None
     assert nearest[("W_o", "input gradient")].error.base is None           # no base length: nothing evaluated
-    assert nearest[("W_o", "input gradient")].breaks(0.1, "width", 1.0) is None
+    assert nearest[("W_o", "input gradient")].error.crossing(0.1, "width", 1.0) is None
 
 
 def test_unevaluated_swamping_says_why():
@@ -1497,16 +1496,17 @@ def test_nearest_departs_early_for_terms_near_zero():
 
 
 def test_swamping_reading_fails_for_terms_below_their_rms():
-    """`SWAMPING_AT_RMS_VALUES` reads every term at its RMS. One term of 2^10 before 63 ones puts the RMS (~128) far
-    above move u |result| (~4), so under that reading no typical term is absorbed; yet every one is (bf16's spacing at
-    1024 is 8). Equal terms, where the reading holds, all move."""
-    move = float(ROUND_NEAREST_STALL.value("move") * BF16.unit_roundoff)
+    """`SWAMPING_AT_RMS_VALUES` reads every term at its RMS. The engine's bf16 mean square of 32 r terms first lets a
+    typical term be absorbed at r = 8 (K = 256); at K = 64 (r = 2) it reads none absorbed, yet one term of 2^10
+    before 63 ones loses every one (bf16's spacing at 1024 is 8). Equal terms, where the reading holds, all move."""
+    _, d, *_ = _setup("block")
+    square = {(e.op, e.sum.what): e
+              for e in accumulation_errors(d, BF16, "nearest", {("ln", "mean square"): 32})}[("ln", "mean square")]
+    assert SWAMPING_AT_RMS_VALUES in square.stated
+    assert square.swamping.crossing(1.0, "width", 1.0) == pytest.approx(8.0)
     skewed = torch.tensor([[2.0 ** 10] + [1.0] * 63], dtype=torch.float64)
-    assert skewed.pow(2).mean().sqrt() > move * skewed.sum()
     assert recursive_sum(skewed, torch.bfloat16).item() == 2.0 ** 10
-    equal = torch.ones(1, 64, dtype=torch.float64)
-    assert equal.pow(2).mean().sqrt() > move * equal.sum()
-    assert recursive_sum(equal, torch.bfloat16).item() == 64
+    assert recursive_sum(torch.ones(1, 64, dtype=torch.float64), torch.bfloat16).item() == 64
 
 
 @pytest.mark.parametrize("k", [2048])

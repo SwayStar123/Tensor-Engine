@@ -12,7 +12,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/DepthMix.lean`, p
 `formal/TensorEngine/Proofs/DepthMix.lean`; self-contained Mathlib statements (no `Ops.*`)."""
 from __future__ import annotations
 
+from ..assumptions import ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION
 from .core import Bounds, F, Claim, claim_exports
+from .positivity import Typed
 
 AREA = "DepthMix"
 
@@ -72,11 +74,13 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real",)
 
 # The attainment bookkeeping of the depth-mixing primitives' terms (`positivity.ATTAINS`, merged by the registry).
-_QUERY = ("upper_only: the pseudo-query's update moves the weights coherently with the sources (its action on the unit "
-          "keys as a readout's, the weights' change re-weighting the stack's state at its trained scale; "
+_QUERY = ("the pseudo-query's update moves the weights coherently with the sources (its action on the unit keys as a "
+          "readout's, the weights' change re-weighting the stack's state at its trained scale; "
           "depth_read.QUERY_UPDATE): an assumption, and a training statement (one step's update)")
 _RANDOM_QUERY = ("upper_only: a random query on a changed key, the key's change read at its unit bound; exact only when "
                  "the change is independent of the query; " + _QUERY)
+# a flat update's further clause, which no premise covers (as the linear use's flat rows)
+_FLAT_RANK = "; a flat (Muon) update also needs rank(G) = Theta(min fan) (R1)"
 _UPDATE_CLAIMS = ("aligned_update_action", "sign_update_coherence", "flat_update_action", "independent_update_action")
 
 
@@ -88,6 +92,14 @@ def _logit_roles(part: str, emitted: str) -> tuple[str, ...]:
 
 
 _QUERY_ROLES = _logit_roles("mu", "prop_grown")[:4] + _logit_roles("grown", "prop_grown")
+
+
+def _query_premise(role: str):
+    """What a query update role's reading rests on, as its linear analogue's: one step acting on the state (x0, x1),
+    the accumulated (grown) query acting on it, or either acting on a change it was not built from (dx0, dx1)."""
+    if "dx" in role:
+        return ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR
+    return ATTAINED_STEP_ACTION if "mu" in role else ATTAINED_ACCUMULATED_UPDATE
 _SIGMA_ROLES = _logit_roles("sigma", "prop")
 _KEYED = 'gain-gain+gain+x0'      # the entries' sum over the sources' CLT gain times the keys' and the features' gains
 ATTAINS_ENTRIES = {
@@ -111,7 +123,9 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'forward', 'depthmix_uniform_weights', 0, 'x0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
-    **{('depth_read', 'delta', claim, 0, role): _QUERY for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",)
+    **{('depth_read', 'delta', claim, 0, role): Typed(_query_premise(role), _QUERY)
+       for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",) if claim != "flat_update_action" for role in _QUERY_ROLES},
+    **{('depth_read', 'delta', 'flat_update_action', 0, role): "upper_only: " + _QUERY + _FLAT_RANK
        for role in _QUERY_ROLES},
     **{('depth_read', 'delta', claim, 0, role): _RANDOM_QUERY
        for claim in ('linear_init_forward', 'propagation_split') for role in _SIGMA_ROLES},

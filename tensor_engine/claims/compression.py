@@ -27,7 +27,8 @@ functions of their primitive modules), except the hidden diagonal's, which are a
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import COMMON_PART, VALUE_CHANGE_READING
+from ..assumptions import ATTAINED_ALIGNMENT
+from .positivity import COMMON_PART, VALUE_CHANGE_READING, Typed
 
 AREA = "Compression"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -366,12 +367,12 @@ ATTAINS_ENTRIES = {
        "upper_only: the weights' change through the softmax derivative, " + _SPREAD
        for role in ('dx0+dx1+gain', 'dx0+gain+mu', 'dx1+gain+x0', 'gain+mu+x0')},
     ('pool', 'delta', 'block_softmax_weights', 0, 'dx0+gain'): 'lower: block_softmax_weights',
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):
         'upper_only: ' + VALUE_CHANGE_READING,
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): 'upper_only: ' + _ALIGNED,
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): 'upper_only: ' + _ALIGNED,
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): Typed(ATTAINED_ALIGNMENT, _ALIGNED),
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): Typed(ATTAINED_ALIGNMENT, _ALIGNED),
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+gain'): 'exact',
     ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+gain'): 'exact',
     ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+gain+mu'): 'exact',

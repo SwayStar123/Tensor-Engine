@@ -881,10 +881,8 @@ def stated_by_kind():
 def test_attains_entry_is_well_formed(key, stated_by_kind):
     kind, direction, source, term, role = key
     assert direction in DIRECTIONS and role
-    if key in STREAMMIX_ATTAINS:
-        value = STREAMMIX_ATTAINS[key]
-        assert ATTAINS[key] == value
-        assert value.partition(":")[0] in ATTAIN_KINDS
+    if key in STREAMMIX_ATTAINS:     # merged into the registry, a `positivity.Typed` row resolved there
+        assert ATTAINS[key].partition(":")[0] in ATTAIN_KINDS
     if source == "passthrough":
         assert term == 0
     else:
@@ -1059,7 +1057,10 @@ TYPED_ROWS = {      # an upper_only row of an EXACT or LOWER claim: the premise 
         "attained grown action on a new vector",
     ("attend", "delta", "equicorrelated_sum", 0, "dx0+dx1+gain"): "attained alignment",
     ("bias", "param_activation", "broadcast_backward_sum", 0, "1"): "attained training-scale gradient sum",
+    # a depth read's query roles as their linear analogues: the step on the state, the grown query, either on a change
     ("depth_read", "delta", "aligned_update_action", 0, "gain+mu+x0"): "attained step action",
+    ("depth_read", "delta", "aligned_update_action", 0, "gain+grown+x0"): "attained accumulated update",
+    ("depth_read", "delta", "aligned_update_action", 0, "dx0+gain+mu"): "attained grown action on a new vector",
     ("delta_rule", "backward", "delta_rule_backward_query", 0, "in_q: g+gain+x_beta+x_k+x_v"): "attained memory sum",
     ("route", "delta", "route_weights_split", 1, "dx0+factor-x0+x1"): "change terms not anticorrelated",
 }
@@ -1071,32 +1072,51 @@ def test_an_exact_claims_upper_only_row_is_conditional_on_its_premise(key):
     READINGS charges, not on an untyped read."""
     how, detail = attains(*key)
     assert how == "conditional" and detail == f"{key[2]} given {TYPED_ROWS[key]}"
-    assert {reading.name for reading in positivity.READINGS[key]} == {TYPED_ROWS[key]} and key in positivity.TYPED
+    assert {reading.name for reading in positivity.READINGS[key]} == {TYPED_ROWS[key]}
+    assert positivity.TYPED[key][0].name == TYPED_ROWS[key]
     assert CLAIMS[key[2]].bounds is not Bounds.UPPER
 
 
+# rows whose reason adds a clause no premise covers: a flat update's rank (linear's, a depth read query's), a hyper
+# mixing's change bounded by the stream's beside its ties
+FURTHER_CLAUSE = {
+    ("linear", "delta", "flat_update_action", 0, "emit prop_grown: dx0+factor+gain+grown"): "rank(G)",
+    ("depth_read", "delta", "flat_update_action", 0, "gain+mu+x0"): "rank(G)",
+    ("hyper_residual", "delta", "fixed_sum_annihilation", 0, "dx1+gain+gain+x0"): "bounded by the stream",
+}
+
+
+@pytest.mark.parametrize("key", FURTHER_CLAUSE, ids=lambda k: "/".join(map(str, k)))
+def test_a_row_with_a_further_clause_stays_upper_only(key):
+    """A premise covers its own clause only: a row whose reason adds another (a flat update's rank, a bound by the
+    stream beside a tie) is not typed, though its siblings without that clause are."""
+    how, detail = attains(*key)
+    assert how == "upper_only" and FURTHER_CLAUSE[key] in detail, detail
+    assert key not in positivity.TYPED and key not in positivity.READINGS
+
+
 def _given(premise) -> set:
-    """The ATTAINS rows conditional on ``premise``."""
-    return {key for key, value in ATTAINS.items() if value.startswith("conditional: ")
+    """The claims rows conditional on ``premise`` make conditional (a tie row's is `noncancel_sum`)."""
+    return {value.split()[1] for value in ATTAINS.values() if value.startswith("conditional: ")
             and premise.name in value.partition(" given ")[2].split("; ")}
 
 
-@pytest.mark.parametrize("premise", [premise for premise, _ in positivity.TYPED_PREMISES], ids=lambda p: p.name)
+TYPED_PREMISES = sorted({premise for premise, _ in positivity.TYPED.values()}, key=lambda p: p.name)
+
+
+@pytest.mark.parametrize("premise", TYPED_PREMISES, ids=lambda p: p.name)
 def test_a_typed_premise_links_exactly_the_claims_it_conditions(premise):
-    """A typed premise makes its rows' source claims conditional (`Stated.consequence`, which
-    `tools/formalization_map.py` credits): it links exactly the sources of the rows conditional on it."""
-    assert set(premise.consequence) == {key[2] for key in _given(premise)}
+    """A typed premise makes the claims of its rows conditional (`Stated.consequence`, which
+    `tools/formalization_map.py` credits): it links exactly those."""
+    assert set(premise.consequence) == _given(premise)
 
 
-@pytest.mark.parametrize("entry", positivity.TYPED_PREMISES, ids=lambda e: e[0].name)
-def test_every_typed_reason_pattern_types_a_row(entry):
-    """Typing matches free-text reasons: rewording every reason a pattern matches leaves it matching nothing, which
-    fails here (rewording only some moves those rows back to upper_only, which the derivation golden shows)."""
-    premise, patterns = entry
-    typed = {key for key in positivity.TYPED if premise in positivity.READINGS[key]}
-    for pattern in patterns:
-        assert any(pattern.fullmatch(positivity.TYPED[key]) for key in typed), pattern.pattern[:80]
-    assert typed <= _given(premise)
+def test_every_typed_row_is_resolved_and_charges_its_own_premise():
+    """`type_upper_only` resolves every `positivity.Typed` row: none is left, and each typed row's READINGS holds the
+    premise its definition names."""
+    assert not [key for key, value in ATTAINS.items() if isinstance(value, positivity.Typed)]
+    for key, (premise, _) in positivity.TYPED.items():
+        assert premise in positivity.READINGS[key], key
 
 
 def _charged(graph) -> set[str]:
@@ -1147,6 +1167,24 @@ def test_lerp_lower_needs_orthogonal_ends():
     init = attainment.InitStructure(hourglass, *zero_at_init(hourglass, set()), Assumptions())
     skip = next(op for op in hourglass.ops if op.kind == "lerp")
     assert {attainment.gated(key, attains(*key), lambda: init.met(skip))[0] for key in LERP_KEYS} == {"lower"}
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_a_depth_tied_weight_gives_a_repeated_lerp_no_orthogonal_ends(tied):
+    """lerp(h, W h) in a repeated block is odd in this layer's W, so its ends are orthogonal at every layer; tied
+    across depth, W also built the stream h, so its flip witnesses nothing (as for `_orthogonal_inputs`)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    y = g.lerp(h, g.linear(h, d, "W"), "y", "w")
+    g.loss(g.linear(g.residual(h, y, "res1"), vocab, "unembed"))
+    if tied:
+        g.tie_depth("W")
+    op = y.producer
+    init = attainment.InitStructure(g, *zero_at_init(g, set()), Assumptions())
+    assert ("W" in init.flip_sources(op)) is not tied
+    reads = {attainment.gated(key, attains(*key), lambda: init.met(op))[0] for key in LERP_KEYS}
+    assert reads == {"upper_only" if tied else "lower"}
 
 
 def test_normalized_residual_lower_matches_the_rule():

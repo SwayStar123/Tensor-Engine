@@ -337,6 +337,6 @@ def _accumulation(d, fmt: Format, upstream) -> list[tuple]:
         items.append(("accumulation", upstream(e.op),
                       f"{e.sum.what} sums of K terms in a {fmt.name} accumulator (u = 2^-{t}): relative error "
                       f"u K^(1/2) rms, u K worst; {swamps}",
-                      f"K like {e.sum.length}", f"{fix}; sizes: `AccumulationError.breaks` with base lengths",
+                      f"K like {e.sum.length}", f"{fix}; sizes: the `error` and `swamping` crossings with base lengths",
                       e.stated))
     return items
