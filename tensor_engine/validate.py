@@ -5845,8 +5845,9 @@ def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) 
     stating it (`sde.row_premises`), one margin per run, the fewer of the least-read row's expected hits within the
     normalising statistic's memory, step_tokens p / (1 - beta) (a step linear in the gradient, `step_degree` 1,
     normalises nothing: none), and within the run, tokens p (p the least positive token share). Exact expectations of
-    the declared law; it fires below one hit, the regime boundary. A parameter whose lookups read computed ids is
-    unmeasured (its rows' law is the token law's pushforward)."""
+    the declared law; it fires below one hit, the regime boundary. A step normalised by the whole matrix (a sphere's)
+    reads the term too, conservatively: its rare rows' steps are linear in their hits. A parameter whose lookups read
+    computed ids is unmeasured (its rows' law is the token law's pushforward)."""
     d = model.derivation
     shipped = isinstance(model, ShippedModel)
     data = model.data if shipped else model.data_law
