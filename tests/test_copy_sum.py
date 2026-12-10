@@ -1347,8 +1347,7 @@ def test_a_later_layers_draws_separate_a_broadcast_gates_copies_only_untied(tied
 
 
 def _heads_group(fn: str) -> Graph:
-    """tok -> E (fixed d) -> a broadcast group of G members growing in heads, at the fixed fan-in d -> ``fn`` -> the
-    members summed -> a readout over h (growing in width, fixed along heads)."""
+    """tok -> E -> G members growing in heads at the fixed fan-in d -> ``fn`` -> summed -> a readout over h."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8)
     members, h, k = g.dim("G", base_size=4, heads=1), g.dim("h", base_size=8, width=1), g.dim("classes", base_size=8)
@@ -1361,11 +1360,10 @@ def _heads_group(fn: str) -> Graph:
 
 @pytest.mark.parametrize("fn, planted", [("tanh", False), ("abs", True)], ids=["odd", "planted-even"])
 def test_a_member_sum_growing_at_a_fixed_fan_in_keeps_its_clt_size_executed(fn, planted, monkeypatch):
-    """`UNCORRELATED_COPY_GRADIENTS`' count condition: G members at a fixed fan-in d (heads axis), read mean zero (odd in
-    each W_c past tanh). The dropped Stein part is coherent, G copies' worth, but each copy's is set by its share of the
-    Theta(1) logits, G^-1/2: the sum stays the CLT size, which the engine reads and must not read below (measured, E's
-    init gradient conforms along heads). Planted: past abs (a common Stein mean, a bound) the members read mean zero
-    (`read_mean_zero`): measured, E's gradient sits above the CLT reading and the conformance fires."""
+    """`UNCORRELATED_COPY_GRADIENTS`' count condition along heads at a fixed fan-in: the members' coherent Stein terms
+    are each set by their share of the O(1) logits, so the mean-zero (tanh) sum stays CLT-sized: E's init gradient
+    conforms. The condition cannot fail at a stable init, so the plant is an under-read the check must catch: past abs
+    (a common mean, a bound) the members read mean zero (`read_mean_zero`), and the conformance fires."""
     graph = _heads_group(fn)
     if planted:
         read_mean_zero(monkeypatch, lambda graph, c: c.members)

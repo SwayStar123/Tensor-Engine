@@ -25,11 +25,13 @@ CASES = {
 }
 
 
-@cache
-def derived(case, form):
+def _derive(case, form):
     module, example, layouts, objective = CASES[case]
     return derive_for(trace(lambda width: module(width, form), example, WIDTHS, layouts, objective=objective).graph,
                       ADAM)
+
+
+derived = cache(_derive)
 
 
 @pytest.mark.parametrize("form, explicit", [
@@ -58,20 +60,22 @@ def _first_operands_axes(monkeypatch):
     monkeypatch.setattr(frontend._Builder, "broadcast_result", lambda self, n, a, b: list(a.axes))
 
 
-@pytest.mark.parametrize("plant, case, form, explicit", [
-    (_unskipped_single_axes, "outer", "three", "three_expand"),
-    (_unskipped_single_axes, "outer", "three_reversed", "three_expand"),
-    (_first_operands_axes, "modulate", "tokens_first_reversed", "batch_first")],
+@pytest.mark.parametrize("plant, case, form, explicit, moved", [
+    (_unskipped_single_axes, "outer", "three", "three_expand", {"B.weight"}),
+    (_unskipped_single_axes, "outer", "three_reversed", "three_expand", {"B.weight"}),
+    (_first_operands_axes, "modulate", "tokens_first_reversed", "batch_first",
+     {"attn.in_proj_weight", "attn.in_proj_bias"})],
     ids=["single-axes-three", "single-axes-three-reversed", "result-axes-modulate"])
-def test_a_planted_broadcast_link_fault_makes_a_form_derive_other_rules(plant, case, form, explicit, monkeypatch):
+def test_a_planted_broadcast_link_fault_makes_a_form_derive_other_rules(plant, case, form, explicit, moved,
+                                                                        monkeypatch):
     """Planted faults of the equivalences above: a broadcast's size-1 axis losing its lineage (a reshape link ended at
-    it; the result on the first operand's axes) leaves copies unseparated, and the implicit form's rules differ from
-    its expansion's."""
+    it; the result on the first operand's axes) changes how the copies it makes are read: the parameters ``moved``,
+    and only they, get another eps than the expansion's."""
     plant(monkeypatch)
-    module, example, layouts, objective = CASES[case]
-    implicit, expanded = (rendered(derive_for(trace(lambda width, f=f: module(width, f), example, WIDTHS, layouts,
-                                                    objective=objective).graph, ADAM)) for f in (form, explicit))
-    assert implicit != expanded
+    (implicit, factors), (expanded, expanded_factors) = (rendered(_derive(case, f)) for f in (form, explicit))
+    assert factors == expanded_factors
+    assert {name: [c for c in rule if rule[c] != expanded[name][c]] for name, rule in implicit.items()
+            if rule != expanded[name]} == dict.fromkeys(moved, ["eps"])
 
 
 @pytest.mark.parametrize("form", ["broadcast", "reversed"])

@@ -14,7 +14,7 @@ import torch
 from torch.utils.checkpoint import checkpoint
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
-                           effective_positions, finite_width, parts, solve, structural)
+                           effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
@@ -177,7 +177,6 @@ def routed_group() -> tuple:
 def read_mean_zero(monkeypatch, chosen) -> None:
     """Plants an under-read: each sum over copies ``chosen(graph, c)`` picks read mean zero (`provenance.copy_sums`'
     verdict, its ``bound`` dropped)."""
-    from tensor_engine import provenance
     memo = provenance.cached
 
     def cached(kind, graph, compute):

@@ -1185,7 +1185,7 @@ def test_concat_dilution_is_size_weighted(monkeypatch):
 def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4, positions: int = 8) -> np.ndarray:
     """Mean squares of the trained part dW^T g' on h's and on c's slice: one engine step of W_out, then g' on a fresh
     batch."""
-    shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+    shape = _concat_shape(ratio)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), shape)
     opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS / positions, optimizer=optimizer,
@@ -1427,6 +1427,10 @@ def test_a_shared_input_proportional_consumer_keeps_the_statement():
         assert (INPUT_PROPORTIONAL_UPDATE in derive_for(g, optimizer).stated) == (optimizer is SGD)
 
 
+def _concat_shape(ratio: float) -> _SumShape:
+    return _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+
+
 def _concat_inputs(graph, shape, shifted: tuple[str, ...]) -> dict:
     """`validate._inputs` (batch 4, 8 positions), the inputs ``shifted`` given a common mean 1."""
     inputs = validate._inputs(graph, shape, 4, 8)
@@ -1439,7 +1443,7 @@ def _step_change_energy(graph, optimizer, d, names: tuple[str, ...], seed: int, 
     ``shifted`` at mean 1), by `CONCAT_RATIOS` then name, at one seed."""
     energy = np.zeros((len(CONCAT_RATIOS), len(names)))
     for row, ratio in enumerate(CONCAT_RATIOS):
-        shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+        shape = _concat_shape(ratio)
         torch.manual_seed(seed)
         model = GraphModel(graph, d, parameterize(d, optimizer), shape)
         opt = EngineOptimizer(param_groups(model, 1e-2, validate.BASE_EPS / 8, optimizer=optimizer,
@@ -1569,19 +1573,17 @@ def _row_weighted_reader() -> Graph:
 ADAM_W = calculus.Assignment([(lambda p, _: p.name == "W", ADAM, None), (lambda p, _: True, SGD, None)], "Adam W")
 
 
-# W's gradient sums the joined rows, apart by data only: read coherent, a bound (`provenance.copy_sums`), attained where
-# the rows' data u and x share a mean, n^1/2 slack where they are mean zero
-ROW_MEANS = ("u", "x")
+ROW_MEANS = ("u", "x")      # the rows' data, given a common mean: W's bounded gradient is attained there
 
 
-@pytest.mark.parametrize("optimizer,init,shifted", [(SGD, None, ()), (ADAM_W, None, ()), (SGD, {"W": "zero"}, ROW_MEANS)],
+@pytest.mark.parametrize("optimizer,init,shifted",
+                         [(SGD, None, ()), (ADAM_W, None, ()), (SGD, {"W": "zero"}, ROW_MEANS)],
                          ids=["sgd", "adam-reader", "zero-sgd-reader"])
 def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer, init, shifted):
     """W reads y over out, not over the joined rows, so neither its init part nor its grown one is alike over the
     parts: the rows' downstream weights put c's slice n^1/2 above the reading. The reading stays stated, and it really
     fails: measured, W_c's change per step grows with width above the engine's delta (its SGD lr sized by the under-read
-    gradient). A zero-init SGD W is measured where its own bounded gradient is attained (``shifted``, `ROW_MEANS`): on
-    mean-zero rows its lr is n^1/2 low, which hides the under-read."""
+    gradient). A zero-init SGD W is measured on `ROW_MEANS`: on mean-zero rows its lr is n^1/2 low, hiding it."""
     graph = _row_weighted_reader()
     d = derive_for(graph, optimizer, init_independent_of=("depth",), init=init)
     (measured,) = _step_change_slopes(graph, optimizer, d, ("W_c",), shifted=shifted)
@@ -1593,7 +1595,7 @@ def _init_grad_slopes(graph, d, name: str, shifted: tuple[str, ...]) -> list[flo
     """The width slope of parameter ``name``'s init gradient rms (one backward, the inputs ``shifted`` at mean 1), one
     per seed set."""
     def rms(ratio: float, seed: int) -> float:
-        shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+        shape = _concat_shape(ratio)
         torch.manual_seed(seed)
         model = GraphModel(graph, d, parameterize(d, SGD), shape)
         logits, _ = model(None, inputs=_concat_inputs(graph, shape, shifted))
