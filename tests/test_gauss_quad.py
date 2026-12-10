@@ -15,7 +15,8 @@ from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound
 
 PROGRAMS = sorted(name for name, entry in ACTIVATIONS.items() if entry.program is not None)
-SMOOTH = ("tanh", "sigmoid", "silu", "gelu_tanh")
+SMOOTH = [name for name in PROGRAMS if not ACTIVATIONS[name].breakpoints]
+KINKED = [*(name for name in PROGRAMS if ACTIVATIONS[name].breakpoints), "leaky_relu@0.2"]
 
 
 def _run(instructions, x, ops):
@@ -78,10 +79,11 @@ def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
     assert hi - lo <= gauss_quad.TOLERANCE * max(abs(lo), abs(hi), Fraction(1)), float(hi - lo)
 
 
-@pytest.mark.parametrize("fn", [*(name for name in PROGRAMS if name not in SMOOTH), "leaky_relu@0.2"])
+@pytest.mark.parametrize("fn", KINKED)
 def test_kinked_and_other_programs_enclose_their_reference(fn):
-    """Programs through |x| = sqrt(x^2) and erf enclose the reference; within 1e-6 relative, not `TOLERANCE`: the cell
-    holding a kink takes the first-order flat rule, and kinks away from 0 (relu6, hardswish) sit where f is not small."""
+    """Programs with a kink (|x| = sqrt(x^2)) enclose the reference within 1e-6 relative, not `TOLERANCE`: the cell
+    holding a kink takes the flat rule (sqrt has no jet at 0), and kinks away from 0 (relu6, hardswish) sit where f is
+    not small."""
     for p in (2, 4) if ACTIVATIONS[fn].second_moment_claim is None else (4,):
         lo, hi = act_moment_bound(fn, p, 1.0)
         reference = _reference(fn, p, 1.0)

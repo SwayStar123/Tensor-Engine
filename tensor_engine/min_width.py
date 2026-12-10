@@ -707,7 +707,7 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
                      f"stated mean squares ({RESIDUAL_INIT_WINDOW.name})")
     if x.name in stated:
         notes.append(f"the mean squares of input {x.name!r} are stated (inputs=), not derived")
-    notes.append(f"sigma and s0 (floats, rounding assumed at most 1e-15 relative) widened by the relative margin "
+    notes.append(f"sigma, s0 and phi(0) (floats, rounding assumed at most 1e-15 relative) widened by the relative margin "
                  f"{float(MARGIN):g}; the constants, the window and the comparison are exact rational "
                  "arithmetic with outward rounding to 15 digits")
     return _UsedOnce(tensor.name, _names(dims), classes, tuple(notes))

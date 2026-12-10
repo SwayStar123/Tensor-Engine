@@ -183,7 +183,7 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = 10) -> tuple[Fraction,
     Mehler's formula E fn(x) fn(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`); its tail past ``degree`` is at most
     |rho|^(degree+1) (E fn(x)^2 - sum_(k <= degree) c_k^2 / k!) by Parseval, sum_k c_k^2 / k! = E fn(x)^2. Both are
     classical facts of the Hermite basis of L2(N(0, 1)), cited, not formalised: certified only given them. The engine
-    reads the float `constants.act_corr`; this bound checks it."""
+    reads the float `constants.act_corr`; `tests/test_gauss_quad.py` checks it against this bound."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
