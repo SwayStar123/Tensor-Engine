@@ -922,7 +922,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   do not read (`Wx · Wy` of one W on inputs of odd product) is read coherent (per-axis verdict, findings 2026-11-15):
   CLT by its Gaussian rows, which the lineage does not certify.
   - Over-stated by `product_coherence`: operands scaled by an even copy (the read-once guard takes any omitted
-    source for a joint flip). xfail regression in `tests/test_lineage.py`.
+    source for a joint flip). Two maps along c over a summed side h growing slower than c read as copies (1/2 against
+    1/2 - h/2). xfail regressions in `tests/test_lineage.py`.
   - A read through a fixed number of width sums (`lineage.diluted`) is still a same-coordinate meeting for
     `correlated_operands`: `first · k` of a query read from an attention over k refuses its first-step constant
     (correlation O(n^-1/2)). The dilution's non-saturating premise is stated (`DILUTED_READS`), not derived: the

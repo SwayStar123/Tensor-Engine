@@ -351,10 +351,9 @@ class MatrixUse(Primitive):
         # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
         # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side). An output
         # axis that is its input's and not the weight's (`axis_links`) reads the same weight entries at every index:
-        # sum_h W x_h = W sum_h x_h, so they are copies along it where the input's entries along it correlate
-        # (`provenance.correlated`) and read as distinct ones where they do not and the summed side grows (W x_c, W x_c'
-        # then decorrelate in law: their covariance s^2 x_c . x_c' is an O(n^-1/2) share); over a fixed side copies
-        # still (E[(w.x_c)(u.x_c)(w.x_c')(u.x_c')] = s^4 E[(x_c . x_c')^2] > 0)
+        # copies along it, read as distinct only where the input's entries along it are uncorrelated
+        # (`provenance.correlated`) and the summed side h grows at least as fast as its count C (W x_c, W x_c' correlate
+        # at an h^-1/2 share, which a product's C^2 pairs lift above its C diagonal terms unless C <= h)
         p, other, t = op.param, (op.param.name, not op.attrs.get("transpose")), op.inputs[0]
         links = [{end[0]: end[-1] for end in link} for link in self.axis_links(op)]
         carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
@@ -364,8 +363,10 @@ class MatrixUse(Primitive):
         def correlated(axis):
             (shared,) = provenance.repeated_axes(sweep.out.lineage[t.name], t, (axis,))
             return provenance.correlated(t, summed, shared, sweep.out)
+        side = total_size(summed_side(op))
+        along = tuple(k for k in range(len(op.output.dims)) if k not in carried
+                      or total_size((op.output.dims[k],)).le(side) and not correlated(carried[k]))
         grows = provenance.grows(summed_side(op))
-        along = tuple(k for k in range(len(op.output.dims)) if k not in carried or grows and not correlated(carried[k]))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]
         # `lineage.norms`: the pieces the input reads only through a fixed-size input's norm (`Coupling.NORMED`)
@@ -446,10 +447,14 @@ class MatrixUse(Primitive):
 
     def _contraction(self, op, src, x, sweep):
         """Records the sum over the growing summed side, coherent along every summed dim where the input is not odd in
-        the weight's own keys: a mean conditional on the other sources is shared by the terms (x = W h is odd in h's
-        sources, yet W^T x has the mean f s^2 h)."""
+        the weight and the sources each term reads apart (`lineage.bounded_along` on every summed axis), the rest
+        conditioned on: x = W h has the mean f s^2 h, x = (W h)(V h) a CLT sum over V's rows."""
+        read = sweep.out.lineage[op.inputs[0].name]
+        axes = [end[2] for link in rules.summed_links(op) for end in link if end[0] == "in"]
+        kept = {op.param.name} | set.intersection(*(set(lineage.bounded_along(read, k)) for k in axes))
+        apart = {k: v for k, v in x.items() if k.removesuffix(provenance.OWN) in kept}
+        shares = not provenance.odd_product(src, apart)
         grown = tuple(d for d in summed_side(op) if provenance.grows((d,)))
-        shares = not provenance.odd_product(src, {k: v for k, v in x.items() if k in src})
         reason = f"input shares source {op.param.name}" if shares else f"input independent of {op.param.name}"
         coherent = grown if shares else ()
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,

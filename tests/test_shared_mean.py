@@ -142,22 +142,26 @@ def test_a_reread_through_a_sum_over_a_dim_growing_along_another_axis_is_not_dil
     assert read({"width": 1, "fx": 1}) == ([], True)
 
 
-def _transposed(tied: bool) -> Graph:
-    """sum = W^T (W h), or U (W h) with a fresh U: W maps d ~ fx^1/2 to f ~ fx."""
+def _transposed(kind: str, d_size: dict) -> Graph:
+    """sum = W^T (W h) ("tied"), W^T ((W h) (V h)) ("gated": the own row's factor V h varies over f, so its mean is a
+    CLT sum) or U (W h) ("untied"): W maps d to f ~ fx."""
     g = Graph()
-    vocab, d, f = g.dim("vocab"), g.dim("d", fx=Fraction(1, 2)), g.dim("f", fx=1)
-    y = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln"), f, "W")
-    out = g.linear(y, d, "sum", shared="W", parameter_transpose=True) if tied else g.linear(y, d, "sum")
+    vocab, d, f = g.dim("vocab"), g.dim("d", **d_size), g.dim("f", fx=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    y = g.linear(h, f, "W")
+    y = g.mul(y, g.linear(h, f, "V"), "gated") if kind == "gated" else y
+    out = g.linear(y, d, "sum") if kind == "untied" else g.linear(y, d, "sum", shared="W", parameter_transpose=True)
     g.loss(g.linear(out, vocab, "unembed"))
     return g
 
 
-@pytest.mark.parametrize("tied", (True, False), ids=("tied", "untied"))
-def test_a_matrix_after_its_transpose_reads_its_mean_where_the_summed_side_outgrows_the_other(tied):
+@pytest.mark.parametrize("d_size", ({"fx": Fraction(1, 2)}, {}), ids=("both_sides_grow", "fixed_side"))
+@pytest.mark.parametrize("kind", ("tied", "gated", "untied"))
+def test_a_matrix_after_its_transpose_reads_its_mean_where_the_summed_side_outgrows_the_other(kind, d_size):
     """The executed slope along fx is the derived one, resolved against the readings half the fan ratio's exponent off
-    either way (below: the tied sum's CLT reading; the untied control must take neither). Finite size: ms = s^4 f (f + d + 1) puts the tied
-    slope ~0.07 below its exponent at these sizes, under the half gap."""
-    g = _transposed(tied)
+    either way (the tied sum's CLT reading below, the gated sum's coherent one above). Finite size: ms = s^4 f (f + d +
+    1) puts the tied slope at most ~0.07 below its exponent at these sizes, under the half gap."""
+    g = _transposed(kind, d_size)
     d = derive_for(g, ADAM)
     derived = float(d.forward["sum"].get(AXIS))
     gap = float((total_size((g.dims["f"],)) - total_size((g.dims["d"],))).get(AXIS)) / 2
