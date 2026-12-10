@@ -56,6 +56,7 @@ class Program:
         return self._push("inv", i)
 
     def sqrt(self, i: int) -> int:
+        """Real.sqrt: a negative argument reads as 0 in the tails (refused on the cells), so feed it non-negative."""
         return self._push("sqrt", i)
 
     def exp(self, i: int) -> int:
