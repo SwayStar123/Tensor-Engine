@@ -947,7 +947,8 @@ POPULATION_FRESH_SUM = Stated(
     "first-step population sum",
     "a sum's half-energy pulls back to each summand with its squared factor: all but one summand carry a private "
     "zero-mean draw linearly (`draws.fresh`), so the cross terms E[a_i . d a_j] vanish relative to the diagonal ones at "
-    "growing width")
+    "growing width (the verified core proves only that the init values' cross terms average to zero over the draws' "
+    "sign flips; the relative vanishing at growing width is an approximation)")
 
 POPULATION_CROSS_PATHS = Stated(
     "first-step population fan-out",

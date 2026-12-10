@@ -408,6 +408,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def linear_inputs(self, op):
         return () if _normalized(op) else (0, 1)
 
+    def slot_sum(self, op):
+        return not _normalized(op) and (op.param is None or unknown_value(op) is None)  # x + g f, g known at init
+
     def odd_slots(self, op):
         return ()
 

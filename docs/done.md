@@ -2483,4 +2483,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `independent_summands` / `fresh_sum` and `base.independent_operands`' disjointness are decided by `Core/Draws.lean`
   (`apart`, `isPrivate`, `freshSum`), proved in `Proofs/Core/Draws.lean` over a sign-flip model of the engine's facts;
   `draws.py` reads the facts. Without the core: dependent, not private, not fresh (`core.UNAVAILABLE`). Agrees with
-  the old Python on 22,933 grid queries.
+  the old Python on 22,933 grid queries. Not covered: that the facts hold, the protocol, the Gaussian / growth gates
+  and the limit step (the relative vanishing of first-step cross terms stays stated).

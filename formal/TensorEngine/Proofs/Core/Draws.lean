@@ -1,13 +1,15 @@
 /- Soundness of the draw-independence deciders (`Core/Draws.lean`, `tensor_engine/draws.py`).
 
    `apart_sound`: accepted source sets are pairwise disjoint, the streamed one beside empty sets only; `apart_indep`:
-   so functions of mutually independent sources, read through disjoint sets, are independent.
+   with the sources other than the streamed one mutually independent (graph inputs among them: an assumption of
+   `draws.summands_apart`), the source tuples of the sets without it are mutually independent, and a set with it
+   leaves every other set empty (its tuple constant).
 
    The flip model (`freshSum_sound`, `isPrivate_sound`). A value is a function of the draws' signs `σ` (the init
    with its draws' signs flipped) into an additive group `R`. `Interp` states what each fact the engine supplies says of
    the values (`Model`): a node's value reads only its `reads`, a zero node is zero, a fixed one constant; an op's
    output is its `map` of its input slots and its parameter, additive in each linear slot (in the parameter, an
-   unmapped matrix), a sum of one additive term per slot plus its parameter term (`sum`), affine at a fixed parameter
+   unmapped matrix), a sum of one additive term per slot plus its parameter term (`sum`, `Primitive.slot_sum`), affine at a fixed parameter
    and zero at zero inputs (`affine`, `zeroAffine`); a drawn parameter is odd in its draw's sign, an unmapped
    parameter term additive in it. `Balanced U v`: `v` averages to zero over the sign flips of the draws `U`, so its
    pairing with any value the flips fix does too (`pairing`), hence has expectation zero under an init law invariant
@@ -58,17 +60,85 @@ theorem apart_sound {s : ℕ} {parts : List (List ℕ)} (h : apart s [] parts = 
     parts.Pairwise fun a b => (∀ x ∈ a, x ∉ b) ∧ (s ∈ a ++ b → a = [] ∨ b = []) :=
   (apart_sound_aux s parts [] h).2
 
-/-- Two accepted summands without the streamed source read mutually independent sources through disjoint sets, so
-    their source tuples are independent. -/
-theorem apart_indep {Ω : Type*} [MeasurableSpace Ω] {μ : MeasureTheory.Measure Ω} {β : ℕ → Type*}
-    [∀ i, MeasurableSpace (β i)] {X : ∀ i, Ω → β i} (hX : ProbabilityTheory.iIndepFun X μ)
-    (hm : ∀ i, Measurable (X i)) {s : ℕ} {parts : List (List ℕ)} (h : apart s [] parts = true) {i j : ℕ}
-    (hij : i < j) (hj : j < parts.length) :
-    ProbabilityTheory.IndepFun (fun ω (k : (parts[i]'(hij.trans hj)).toFinset) => X k ω)
-      (fun ω (k : (parts[j]).toFinset) => X k ω) μ := by
-  refine hX.indepFun_finset _ _ (Finset.disjoint_left.2 fun x hx hy => ?_) hm
-  exact ((List.pairwise_iff_getElem.1 (apart_sound h)) i j (hij.trans hj) hj hij).1 x
-    (List.mem_toFinset.1 hx) (List.mem_toFinset.1 hy)
+open MeasureTheory ProbabilityTheory in
+/-- Mutually independent σ-algebras, joined over pairwise disjoint blocks, stay mutually independent. -/
+lemma iIndep_blocks {Ω ι κ : Type*} [mΩ : MeasurableSpace Ω] {μ : Measure Ω} {m : κ → MeasurableSpace Ω}
+    (h_le : ∀ i, m i ≤ mΩ) (h : iIndep m μ) {B : ι → Set κ} (hB : Pairwise fun a b => Disjoint (B a) (B b)) :
+    iIndep (fun b => ⨆ i ∈ B b, m i) μ := by
+  classical
+  refine iIndepSets.iIndep (fun b => iSup₂_le fun i _ => h_le i)
+    (fun b => piiUnionInter (fun n => {s | MeasurableSet[m n] s}) (B b))
+    (fun b => isPiSystem_piiUnionInter _ (fun n => @MeasurableSpace.isPiSystem_measurableSet Ω (m n)) _)
+    (fun b => (generateFrom_piiUnionInter_measurableSet m (B b)).symm) ?_
+  rw [iIndepSets_iff]
+  intro s f hf
+  have hex : ∀ b, ∃ (t : Finset κ) (g : κ → Set Ω), b ∈ s →
+      ↑t ⊆ B b ∧ (∀ x ∈ t, MeasurableSet[m x] (g x)) ∧ f b = ⋂ x ∈ t, g x := fun b => by
+    by_cases hb : b ∈ s
+    · obtain ⟨t, ht, g, hg, hfg⟩ := hf b hb
+      exact ⟨t, g, fun _ => ⟨ht, hg, hfg⟩⟩
+    · exact ⟨∅, fun _ => Set.univ, fun h => absurd h hb⟩
+  choose p g hpg using hex
+  have hdis : ∀ b ∈ s, ∀ b' ∈ s, ∀ i, i ∈ p b → i ∈ p b' → b = b' := fun b hb b' hb' i hi hi' => by
+    by_contra hne
+    exact Set.disjoint_left.1 (hB hne) ((hpg b hb).1 hi) ((hpg b' hb').1 hi')
+  let G : κ → Set Ω := fun i => ⋂ b ∈ s.filter (fun b => i ∈ p b), g b i
+  have hG : ∀ b ∈ s, ∀ i ∈ p b, G i = g b i := fun b hb i hi => by
+    have : s.filter (fun b => i ∈ p b) = {b} := by
+      ext b'
+      simp only [Finset.mem_filter, Finset.mem_singleton]
+      exact ⟨fun h => hdis b' h.1 b hb i h.2 hi, fun h => h ▸ ⟨hb, hi⟩⟩
+    change ⋂ b' ∈ s.filter (fun b => i ∈ p b), g b' i = g b i
+    rw [this, Finset.set_biInter_singleton]
+  have hGm : ∀ i ∈ s.biUnion p, MeasurableSet[m i] (G i) := fun i _ =>
+    @Finset.measurableSet_biInter _ _ (m i) _ _ fun b hb =>
+      (hpg b (Finset.mem_filter.1 hb).1).2.1 i (Finset.mem_filter.1 hb).2
+  have hinter : ⋂ b ∈ s, f b = ⋂ i ∈ s.biUnion p, G i := by
+    ext ω
+    simp only [Set.mem_iInter, Finset.mem_biUnion, G, Finset.mem_filter]
+    constructor
+    · intro hω i _ b hb
+      have := hω b hb.1
+      rw [(hpg b hb.1).2.2] at this
+      exact Set.mem_iInter₂.1 this i hb.2
+    · intro hω b hb
+      rw [(hpg b hb).2.2]
+      exact Set.mem_iInter₂.2 fun i hi => hω i ⟨b, hb, hi⟩ b ⟨hb, hi⟩
+  rw [hinter, h.meas_biInter hGm, Finset.prod_biUnion fun b hb b' hb' hne =>
+    Finset.disjoint_left.2 fun i hi hi' => hne (hdis b hb b' hb' i hi hi')]
+  refine Finset.prod_congr rfl fun b hb => ?_
+  rw [(hpg b hb).2.2, h.meas_biInter fun i hi => (hpg b hb).2.1 i hi]
+  exact Finset.prod_congr rfl fun i hi => by rw [hG b hb i hi]
+
+open MeasureTheory ProbabilityTheory in
+/-- With the sources other than the streamed `s` mutually independent, an accepted family's source tuples are: those
+    of the sets without `s` mutually independent, and a set holding `s` leaves every other set empty. -/
+theorem apart_indep {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {β : ℕ → Type*} [∀ i, MeasurableSpace (β i)]
+    {X : ∀ i, Ω → β i} {s : ℕ} (hX : iIndepFun (fun k : {k // k ≠ s} => X k) μ) (hm : ∀ i, Measurable (X i))
+    {parts : List (List ℕ)} (h : apart s [] parts = true) :
+    (∀ (i j : Fin parts.length), i ≠ j → s ∈ parts[i] → parts[j] = []) ∧
+      iIndepFun (fun (i : {i : Fin parts.length // s ∉ parts[i]}) ω (k : parts[i.1].toFinset) => X k ω) μ := by
+  have hpw := List.pairwise_iff_getElem.1 (apart_sound h)
+  have pair : ∀ i j : Fin parts.length, i ≠ j →
+      (∀ x ∈ parts[i], x ∉ parts[j]) ∧ (s ∈ parts[i] ++ parts[j] → parts[i] = [] ∨ parts[j] = []) := by
+    intro i j hij
+    rcases lt_or_gt_of_ne (Fin.val_ne_of_ne hij) with hlt | hlt
+    · exact hpw i j i.2 j.2 hlt
+    · obtain ⟨h1, h2⟩ := hpw j i j.2 i.2 hlt
+      exact ⟨fun x hx hx' => h1 x hx' hx, fun hs => (h2 (by simp only [List.mem_append] at hs ⊢; tauto)).symm⟩
+  refine ⟨fun i j hij hs => ((pair i j hij).2 (List.mem_append_left _ hs)).resolve_left
+    fun he => by simp [he] at hs, ?_⟩
+  rw [iIndepFun_iff_iIndep] at hX
+  refine (iIndepFun_iff_iIndep (fun _ => MeasurableSpace.pi) _ _).2 <| iIndep_of_iIndep_of_le (iIndep_blocks (fun k => (hm k.1).comap_le) hX
+    (B := fun i : {i : Fin parts.length // s ∉ parts[i]} => Set.ofPred fun k : {k // k ≠ s} => k.1 ∈ parts[i.1])
+    fun i j hij => Set.disjoint_left.2 fun k hk hk' => (pair i.1 j.1 fun he => hij (Subtype.ext he)).1 k.1 hk hk')
+    fun i => ?_
+  simp only [MeasurableSpace.pi, MeasurableSpace.comap_iSup, MeasurableSpace.comap_comp]
+  refine iSup_le fun k => ?_
+  have hk := List.mem_toFinset.1 k.2
+  have hks : (k : ℕ) ≠ s := fun he => i.2 (by rwa [he] at hk)
+  exact le_iSup₂ (f := fun (k' : {k // k ≠ s}) (_ : k' ∈ Set.ofPred fun k : {k // k ≠ s} => k.1 ∈ parts[i.1]) =>
+    MeasurableSpace.comap (X k') inferInstance) ⟨k, hks⟩ hk
 
 /-! ### Flips -/
 

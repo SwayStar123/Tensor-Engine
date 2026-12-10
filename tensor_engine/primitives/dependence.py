@@ -106,6 +106,9 @@ class Gather:
     before `Primitive`."""
     flip_sum = True             # each output entry is a sum of input entries (`Primitive.flip_sum`)
 
+    def slot_sum(self, op):
+        return True                         # copies of input entries, summed
+
     def constants(self, op, step):
         index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
         return gather_constants(index, inserted, step.constants)

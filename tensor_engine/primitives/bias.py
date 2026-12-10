@@ -48,6 +48,9 @@ def _random_bias_along(op, x, std: float, ctx):
 class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
     flip_sum = True             # x + b
+
+    def slot_sum(self, op):
+        return True                         # x + b (b's term the parameter's)
     adds_param = True
     sums = Sums.DECLARED
     elementwise = True

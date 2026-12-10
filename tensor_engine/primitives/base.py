@@ -1358,6 +1358,12 @@ class Primitive:
         f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
         return self.linear_inputs(op)
 
+    def slot_sum(self, op: Op) -> bool:
+        """Whether the output is a sum of one additive map of each slot (its parameter's term included), the maps fixed
+        at init (`draws.fresh`, `Interp.sum` in `Proofs/Core/Draws.lean`). Default: no.
+        Top: no summand is fresh through the op as a sum."""
+        return False
+
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;
         ``w``: the parameter's, None without one or at zero): their common parity through a sum (`flip_sum`), else odd

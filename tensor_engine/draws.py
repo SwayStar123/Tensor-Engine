@@ -28,7 +28,8 @@ def _dependent(*args) -> bool:
 @core.verified(_dependent)
 def apart(sources: Iterable[frozenset]) -> bool:
     """Values of these random sources are independent: pairwise disjoint, a residual stream's (`STREAMED`) meeting no
-    other (`apart_sound`, `apart_indep`)."""
+    nonempty other (`apart_sound`); with the sources other than the stream mutually independent, the sets' tuples
+    are (`apart_indep`)."""
     from .primitives.base import STREAMED
     ids = {STREAMED: 0}
     parts = [sorted(ids.setdefault(s, len(ids)) for s in part) for part in sources]
@@ -36,7 +37,8 @@ def apart(sources: Iterable[frozenset]) -> bool:
 
 
 def summands_apart(summands: Iterable[tuple[Tensor | Op, ...]], prov) -> bool:
-    """Every pair of summands (each its factors; an additive parameter's op) has disjoint data and init sources."""
+    """Every pair of summands (each its factors; an additive parameter's op) has disjoint data and init sources.
+    Assumed: distinct graph inputs are independent of each other and of the init draws (`apart_indep`'s premise)."""
     from .primitives.base import random_sources, unknown_value
 
     def sources(term):
@@ -93,7 +95,7 @@ class _Graph:
         linear, n = prim.linear_inputs(op), len(op.inputs)
         zero = p is not None and not op.value_mapped and p.name in self.prov.zero | self.prov.zero_constants
         random = p is not None and self._random(op)
-        sum_ = prim.flip_sum or bool(linear) and linear != prim.odd_slots(op)
+        sum_ = prim.slot_sum(op)
         affine = prim.affine and not random
         slots = [i for i in linear if isinstance(i, int)]
         return " ".join(["o", *_count(op.output.size), str(n), *(str(self.index[id(x)]) for x in op.inputs),
@@ -127,8 +129,9 @@ class _Graph:
 
 @core.verified(_dependent)
 def private(op: Op, prov, readers: Sequence[Tensor] = ()) -> bool:
-    """``op``'s parameter is an untied zero-mean draw that neither its inputs nor ``readers`` read: W x is then
-    independent of every vector built without W (`isPrivate_sound`)."""
+    """``op``'s parameter is an untied zero-mean draw that neither its inputs nor ``readers`` read: flipping W's sign
+    negates W and fixes the inputs and readers (`isPrivate_sound`). That W x is then independent of draw-free vectors
+    rests on W's Gaussian law given them, assumed, not proved."""
     g = _Graph(prov, [op.output], False, readers)
     return _ask(" ".join(["draws.private", g.text(), str(g.index[id(op.output)]), str(len(readers)),
                           *(str(g.index[id(t)]) for t in readers)]))
@@ -137,8 +140,10 @@ def private(op: Op, prov, readers: Sequence[Tensor] = ()) -> bool:
 @core.verified(_dependent)
 def fresh(summands: Sequence[tuple[Tensor | Op, ...]], prov, init_law) -> bool:
     """All but one random summand (each its factors, an additive parameter's op alone, or none for a constant) carry a
-    private Gaussian draw linearly at growing counts, so the draw and its transpose leave vanishing relative overlaps
-    with draw-free probes (`freshSum_sound`: their cross terms average to zero over the draws' sign flips)."""
+    private Gaussian draw linearly at growing counts. Proved (`freshSum_sound`): the init values' cross terms average
+    to zero over the draws' sign flips. Not proved: the growth and Gaussian gates, which carry the callers' reading
+    that the draw and its transpose leave vanishing relative overlaps with draw-free probes (the first step's
+    E[a_i . d a_j], `POPULATION_FRESH_SUM`), a stated approximation."""
     from .init_law import InitLaw
     terms = [t.output if isinstance(t, Op) else t for part in summands for t in part]
     g = _Graph(prov, terms, True)

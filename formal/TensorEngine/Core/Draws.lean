@@ -27,7 +27,7 @@ structure Op where
   count : List Rat    -- the exponents of the output's count
   args : List Nat
   linear : List Nat   -- the input slots the output is linear in
-  sum : Bool          -- a sum of one linear term per slot
+  sum : Bool          -- a sum of one additive map of each slot, fixed at init (`slot_sum`)
   affine : Bool       -- affine in its inputs at a fixed parameter
   zeroSum : Bool      -- zero at zero inputs and parameter
   zeroAffine : Bool   -- zero at zero inputs and the parameter as it is (`Param.zero`)
