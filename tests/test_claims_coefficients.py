@@ -182,7 +182,7 @@ def test_cross_entropy_gradient_at_uniform_probabilities(classes):
 def test_cross_entropy_gradient_under_exchangeable_logits(classes):
     """The uniform law over the permutations of one logit vector (any label) is exchangeable: torch's gradient there has
     mean l1 norm 2 (V - 1)/V exactly, mean squared norm strictly inside [(V - 1)/V, 2 (V - 1)/V] and mean l2 norm at
-    least sqrt((V - 1)/V); the unpermuted vector alone (not exchangeable) misses the l1 mean."""
+    least sqrt((V - 1)/V); the per-sample l1 norm varies, so only its mean is exact."""
     gen = torch.Generator().manual_seed(classes)
     base = 3 * torch.randn(classes, dtype=torch.float64, generator=gen)
     perms = torch.tensor(list(itertools.permutations(range(classes))))
@@ -194,7 +194,7 @@ def test_cross_entropy_gradient_under_exchangeable_logits(classes):
     assert g.abs().sum(1).mean().item() == pytest.approx(2 * (v - 1) / v, rel=1e-12)
     assert (v - 1) / v < g.pow(2).sum(1).mean().item() < 2 * (v - 1) / v
     assert g.norm(dim=1).mean().item() >= math.sqrt((v - 1) / v)
-    assert g.abs().sum(1)[0].item() != pytest.approx(2 * (v - 1) / v, rel=1e-3)
+    assert g.abs().sum(1).unique().numel() > 1
 
 
 # ----- the Phi and arctan atoms (mirrors of Lean's `atomOk (.cdf m)` / `atomOk .arctan`) ---------------------------

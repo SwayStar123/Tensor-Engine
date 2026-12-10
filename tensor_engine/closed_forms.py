@@ -37,12 +37,9 @@ def _width(rho: float) -> float:
 def bivariate_cdf(h: float, k: float, rho: float, c: float | None = None) -> float:
     """P(X <= h, Y <= k) for standard normals of correlation |rho| < 1, by Owen's T (Owen 1956); ``c`` is
     sqrt(1 - rho^2) when the caller has it more accurately than from rho."""
-    if h == -math.inf or k == -math.inf:
-        return 0.0
-    if h == math.inf:
-        return _cdf(k)
-    if k == math.inf:
-        return _cdf(h)
+    if math.isinf(h) or math.isinf(k):
+        low = min(h, k)
+        return 0.0 if math.isinf(low) and low < 0 else _cdf(low)
     c = _width(rho) if c is None else c
     if h == 0 and k == 0:
         return 0.25 + math.atan2(rho, c) / (2 * math.pi)
