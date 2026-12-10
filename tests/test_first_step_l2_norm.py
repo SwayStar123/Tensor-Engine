@@ -4,6 +4,7 @@ removed), the output n^-1/2 of the RMS norm's; averaged over the chi^2 law of Ga
 against closed forms, and on the shipped first step, each against a mutant: the clamp read as eps^2 added under the
 root, the RMS norm's scale. A refusal at one op refuses only the parameter uses whose forward input or gradient reads it
 (`step_constants.Refusal`)."""
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -232,12 +233,18 @@ def refusing_backward(monkeypatch, name, when):
     monkeypatch.setattr(Norm, "first_step", mutant)
 
 
+def _zipf(classes):
+    """Targets Zipf-distributed over ``classes`` (p_i proportional to 1 / i)."""
+    weights = [1 / (i + 1) for i in range(classes)]
+    return DataLaw(targets=tuple(w / math.fsum(weights) for w in weights))
+
+
 def test_a_backward_refused_on_the_iid_seed_alone_refuses_its_uses(monkeypatch):
     """Under skewed targets the uses' Gram matrix comes from a second sweep of an i.i.d. loss gradient (rho 0): a
     backward refusing only there refuses W_a as well."""
     g, base = branches(4)
     refusing_backward(monkeypatch, "head_norm", lambda index, g: g.rho == 0)
-    constants = predict(g, ADAM, base, {"width": 1.0}, BATCH, SEQ, data=DataLaw.zipf(base["out"]))
+    constants = predict(g, ADAM, base, {"width": 1.0}, BATCH, SEQ, data=_zipf(base["out"]))
     assert set(constants.refused) == {("W_a", 0)} and set(constants.params) == {("W_b", 0), ("readout", 0)}
 
 

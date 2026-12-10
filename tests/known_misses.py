@@ -435,7 +435,7 @@ MISSES: tuple[Miss, ...] = (
     *(Miss("first-step misses", ("written_shared", "adam", 8, 16, seeds, "head"),
            f"{r} predicted / measured (se {se}) against 0.15 (SGD within its budget)",
            "read at the mean: a normalised input of nonzero mean",
-           "todo 'First-step predictions' 'and `written_shared`'s head under Adam'", r)
+           "todo 'First-step predictions' 'Diagnose `written_shared`'s head under Adam'", r)
       for seeds, r, se in ((48, 1.64, 0.0182), (1024, 1.659, 0.0038))),
     *(Miss("first-step misses", ("mixed_biased_written_vocab2", "adam", 2, 4, 48, p),
            f"{r} predicted / measured (se {se}) against 0.15", "token collisions at a vocabulary of 2",
