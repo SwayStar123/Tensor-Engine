@@ -1,5 +1,6 @@
 """Optimizer calculus: rules of any optimizer from its gradient transform, against Qiu et al. 2025 Table 1."""
 import dataclasses
+import re
 from fractions import Fraction
 
 import pytest
@@ -14,10 +15,12 @@ from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNME
                                        UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.calculus import (check_betas, executed_transforms, Elementwise, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
-                                   Kronecker, Momentum, Orthogonal, Rotated)
+                                   Grafted, Kronecker, Momentum, Orthogonal, Rotated, Transform)
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
+from tensor_engine.claims.core import BetaEither
+from tensor_engine.relative import Relative
 from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -601,7 +604,7 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.dual import Dual
-    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, EIGENBASIS_DIAGONAL_GRADIENT,
+    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, EIGENBASIS_DIAGONAL_GRADIENT, STABLE_EIGENBASES,
                                         FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS,
                                         ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT)
     from tensor_engine.newton_schulz import ORTHOGONAL_LINEAR_BRANCH, orthogonal_saturated_branch
@@ -628,14 +631,14 @@ def test_assumptions_follow_the_rank_regime():
                 getattr(unresolved, read)
     assert Kronecker(rank=n(1)).assumes == (*grown, diagonal)
     assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal)
-    rotated = (FLAT_SPECTRUM, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
+    rotated = (FLAT_SPECTRUM, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
     assert Rotated(rank="full").assumes == Rotated().assumes == (*full, *rotated)
     for rank in (n(1), ExactRank(ONE)):
         assert Rotated(rank=rank).assumes == (*grown, *rotated)
-    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
-    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
+    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
     # One-sided rotation needs the one-coordinate model.
-    assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
+    assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
     one_sided = Rotated(True, False, rank="auto")
     one = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=1)
     few, many = (dataclasses.replace(one, base_uses=r) for r in (8, 1024))
@@ -722,10 +725,14 @@ def _hypotheses():
     return [(t, claim, h) for t in executed_transforms() for claim, hs in t.beta_domain().items() for h in hs]
 
 
-def test_each_declared_beta_hypothesis_is_a_hypothesis_of_its_claim_s_lean_text():
+def test_each_claim_states_its_declared_beta_hypotheses_jointly_in_the_statement_reading_the_betas():
+    from tensor_engine.claims.core import beta_hypotheses
     assert _hypotheses()
-    for _, claim, h in _hypotheses():
-        assert h.lean() in CLAIMS[claim].lean_identity + CLAIMS[claim].lean_scaling
+    for claim in {claim for _, claim, _ in _hypotheses()}:
+        claim = CLAIMS[claim]
+        scaling = claim.lean_scaling or ""
+        reading = scaling if re.search(r"\bb[12]\b", scaling) else claim.lean_identity
+        assert beta_hypotheses(claim.betas) in reading, claim.name
 
 
 BETAS_IN = [(0.9, 0.99), (0.0, 0.0), (0.0, 0.5), (0.9, 0.5), (0.0, 0.99)]
@@ -741,10 +748,48 @@ def test_adam_and_soap_take_b2_zero_only_at_b1_zero_and_name_the_claim(transform
             check_betas(transform, betas, "W")
 
 
-def test_sign_step_takes_every_beta_pair_in_the_unit_square():
-    sign = Elementwise(damped=False)
-    for betas in BETAS_IN + [(0.9, 0.0)]:
-        check_betas(sign, betas, "W")
+def _edge_betas(hypothesis):
+    """The beta pairs at and beside each end of a derived hypothesis, the other beta at an interior 0.5."""
+    ranges = hypothesis.alternatives if isinstance(hypothesis, BetaEither) else (hypothesis,)
+    pairs = []
+    for r in ranges:
+        for edge in (r.low, r.high):
+            if edge is not None:
+                for beta in (float(edge), float(edge) + 1e-3, float(edge) - 1e-3):
+                    pairs.append((beta, 0.5) if r.index == 0 else (0.5, beta))
+    return pairs + [(0.0, 0.0), (0.9, 0.0), (0.0, 0.99), (0.9, 0.99)]
+
+
+def test_a_group_is_refused_exactly_outside_each_transform_s_derived_domain():
+    from tensor_engine.filter_transforms import AdEMAMix
+    seen = 0
+    for transform in (*executed_transforms(), AdEMAMix()):
+        for claim, hypotheses in transform.beta_domain().items():
+            for betas in {pair for h in hypotheses for pair in _edge_betas(h)}:
+                inside = all(h.holds(betas) for hs in transform.beta_domain().values() for h in hs)
+                seen += 1
+                if inside:
+                    check_betas(transform, betas, "W")
+                else:
+                    with pytest.raises(ValueError, match="hypothesis"):
+                        check_betas(transform, betas, "W")
+    assert seen
+
+
+def _runs_damped_adam_step(transform):
+    if isinstance(transform, Elementwise):
+        return transform.damped
+    parts = (getattr(transform, f.name) for f in dataclasses.fields(transform))
+    return any(_runs_damped_adam_step(part) for part in parts if isinstance(part, Transform))
+
+
+def test_every_transform_running_a_damped_adam_step_refuses_b2_zero_with_momentum():
+    running = [t for t in executed_transforms() if _runs_damped_adam_step(t)]
+    running.append(Grafted(Elementwise(), MUON.transform))
+    assert any(isinstance(t, Relative) for t in running)
+    for transform in running:
+        with pytest.raises(ValueError, match="adam_step_bound"):
+            check_betas(transform, (0.9, 0.0), "W")
 
 
 def test_default_betas_pass_every_transform():

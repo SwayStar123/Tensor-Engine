@@ -415,9 +415,9 @@ theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
   refine ⟨?_, fun b1 b2 h0 h2 h2' hsq n => AttnCalc2.adam_bound_uniform b1 b2 h0 h2 h2' hsq n, ?_, ?_⟩
   rotate_left
   · -- constant gradient and same-sign gradients (round 3, `Proofs/AttnCalc2/AdamTwoSided.lean`)
-    intro b1 b2 ε hb1 hb1' hb2 hb2' g m v hm0 hv0 hm hv n
+    intro b1 b2 ε hb1 hb1' hb2 hb2' _hK g m v hm0 hv0 hm hv n
     exact AttnCalc2.adam_constant b1 b2 ε hb1 hb1' hb2 hb2' g m v hm0 hv0 hm hv n
-  · intro b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
+  · intro b1 b2 ε hb1 hb1' hb2 hb2' _hK hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
     exact AttnCalc2.adam_same_sign b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
   intro b1 b2 ε hb1 hb1' hb2n hb2' hK hε g m v hm0 hv0 hm hv n
   by_cases hb2 : 0 < b2
@@ -432,7 +432,7 @@ theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
     have hm1 : m (n + 1) = g n := by rw [hm n]; simp
     have hv1 : v (n + 1) = g n ^ 2 := by rw [hv n]; simp
     rw [hm1, hv1, h0, hS]
-    simp only [sub_zero, div_one, Real.sqrt_sq_eq_abs, one_mul, Real.sqrt_one, mul_one]
+    simp only [sub_zero, div_one, Real.sqrt_sq_eq_abs, Real.sqrt_one, mul_one]
     exact div_le_one_of_le₀ (le_add_of_nonneg_right hε) (add_nonneg (abs_nonneg _) hε)
   set t := n + 1 with ht
   have h1b2 : 0 < 1 - b2 := by linarith
@@ -604,7 +604,7 @@ theorem rotated_damping_scaling_holds : rotated_damping_scaling := by
   congr 1; ring
 
 theorem rotated_damping_identity_holds : rotated_damping_identity := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   rotate_left
   · -- while the bases are fixed: every slot's Adam step obeys `adam_step_bound`; orthogonal bases keep the Frobenius norm
     intro b1 b2 ε hb1 hb1' hb2 hb2' hK hε m n G Mo V hM0 hV0 QL QR hL hR hMo hV k
@@ -629,6 +629,42 @@ theorem rotated_damping_identity_holds : rotated_damping_identity := by
         add_nonneg (Real.sqrt_nonneg _) hε
       rw [← sq_abs, abs_div, abs_of_nonneg hden]
       exact pow_le_pow_left₀ (by positivity) h 2
+    refine (Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => hcell i j).trans (le_of_eq ?_)
+    simp [Finset.sum_const]
+    ring
+  · -- b1 = 0, bases changing every step: m is the current gradient and v ≥ (1 - b2) R² in the current bases
+    intro b2 ε hb2 hb2' hε m n G V hV0 QL QR hL hR hV k
+    rw [AttnCalc.frob_rot (QL k) (QR k) _ (hL k) (hR k)]
+    have hden : 0 < 1 - b2 ^ (k + 1) := AttnCalc2.one_sub_pow_pos b2 hb2 hb2' k
+    have h1b : 0 < 1 - b2 := by linarith
+    have hVnn : ∀ t a c, 0 ≤ V t a c := by
+      intro t a c
+      induction t with
+      | zero => simp [hV0]
+      | succ t ih =>
+        rw [hV t a c]
+        exact add_nonneg (mul_nonneg hb2 ih) (mul_nonneg h1b.le (sq_nonneg _))
+    have hcell : ∀ a c, (((QL k)ᵀ * G k * QR k) a c
+          / (Real.sqrt (V (k + 1) a c / (1 - b2 ^ (k + 1))) + ε)) ^ 2 ≤ (1 - b2 ^ (k + 1)) / (1 - b2) := by
+      intro a c
+      set x := ((QL k)ᵀ * G k * QR k) a c with hx
+      have hlow : (1 - b2) * x ^ 2 ≤ V (k + 1) a c := by
+        rw [hV k a c]
+        have := mul_nonneg hb2 (hVnn k a c)
+        linarith
+      by_cases hx0 : x = 0
+      · rw [hx0, zero_div, sq, mul_zero]
+        exact div_nonneg hden.le h1b.le
+      · have hxpos : 0 < x ^ 2 := by positivity
+        have hvpos : 0 < V (k + 1) a c := lt_of_lt_of_le (mul_pos h1b hxpos) hlow
+        set s := Real.sqrt (V (k + 1) a c / (1 - b2 ^ (k + 1))) with hs
+        have hspos : 0 < s := Real.sqrt_pos.mpr (div_pos hvpos hden)
+        have hd : 0 < s + ε := by linarith
+        have hs2 : s ^ 2 = V (k + 1) a c / (1 - b2 ^ (k + 1)) := Real.sq_sqrt (div_pos hvpos hden).le
+        have h1 : s ^ 2 ≤ (s + ε) ^ 2 := pow_le_pow_left₀ hspos.le (le_add_of_nonneg_right hε) 2
+        rw [hs2, div_le_iff₀ hden] at h1
+        rw [div_pow, div_le_div_iff₀ (pow_pos hd 2) h1b]
+        nlinarith
     refine (Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => hcell i j).trans (le_of_eq ?_)
     simp [Finset.sum_const]
     ring

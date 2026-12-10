@@ -359,6 +359,11 @@ class BetaRange:
     low_open: bool
     high: Fraction | None
     high_open: bool
+    symbol: str | None = None       # the Lean variable, where it is not b1 / b2
+
+    def __post_init__(self):
+        if self.high is None and self.high_open:
+            raise ValueError(f"{self.name}: an unbounded interval has no open upper end")
 
     @property
     def name(self) -> str:
@@ -369,15 +374,16 @@ class BetaRange:
         return ((self.low < beta if self.low_open else self.low <= beta)
                 and (self.high is None or (beta < self.high if self.high_open else beta <= self.high)))
 
-    def parts(self) -> tuple[str, ...]:
+    def parts(self, lean: bool = False) -> tuple[str, ...]:
+        name = self.symbol if lean and self.symbol else self.name
         if self.low == self.high and not (self.low_open or self.high_open):
-            return (f"{self.name} = {self.low}",)
-        low = f"{self.low} {'<' if self.low_open else '≤'} {self.name}"
-        return (low,) if self.high is None else (low, f"{self.name} {'<' if self.high_open else '≤'} {self.high}")
+            return (f"{name} = {self.low}",)
+        low = f"{self.low} {'<' if self.low_open else '≤'} {name}"
+        return (low,) if self.high is None else (low, f"{name} {'<' if self.high_open else '≤'} {self.high}")
 
     def lean(self) -> str:
         """The Lean hypotheses of this interval, as the claim states them."""
-        return " → ".join(self.parts())
+        return " → ".join(self.parts(lean=True))
 
     def __str__(self) -> str:
         return " ∧ ".join(self.parts())
@@ -392,7 +398,7 @@ class BetaEither:
         return any(a.holds(betas) for a in self.alternatives)
 
     def lean(self) -> str:
-        return "(" + " ∨ ".join(" ∧ ".join(a.parts()) for a in self.alternatives) + ")"
+        return "(" + " ∨ ".join(" ∧ ".join(a.parts(lean=True)) for a in self.alternatives) + ")"
 
     def __str__(self) -> str:
         return " ∨ ".join(f"({a})" for a in self.alternatives)

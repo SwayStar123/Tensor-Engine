@@ -3,13 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-10 — Adam's step is bounded exactly where b2 > 0 unless b1 = 0; SOAP's only between basis refreshes
+## 2026-12-10 — Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes
 
-`adam_step_bound` holds for 0 <= b1 < 1, 0 <= b2 < 1, `0 < b2 ∨ b1 = 0` (P450 T1a (K1)): at b1 = b2 = 0 the step is
-g / (|g| + eps) <= 1; at b2 = 0 < b1 a dying row reads a1 g / eps. SOAP's default (flat) rules read only
-optimizer-free claims, so `rotated_damping` carries the same bound for the steps with unchanged bases (m linear in G,
-v of the rotated squares: ||S||_F^2 <= m n B^2), declared by `Rotated.also_reads`. Across a refresh m and v hold
-differently rotated sequences and nothing bounds the step (an older lag over ~eps): unproved at any betas.
+`adam_step_bound` is proved for 0 <= b1 < 1, 0 <= b2 < 1, `0 < b2 ∨ b1 = 0` (P450 T1a (K1)): at b1 = b2 = 0 the step is
+g / (|g| + eps) <= 1; at b2 = 0 < b1 a dying row reads a1 g / eps (shown by example, not proved necessary). SOAP's
+default (flat) rules read only optimizer-free claims, so `rotated_damping` carries the same bound for the steps with
+unchanged bases since the state began, i.e. before the first refresh (m linear in G, v of the rotated squares: ||S||_F^2 <= m n B^2), declared by `Rotated.also_reads`.
+Past the first refresh with b1 > 0 m (original coordinates) and v (per slot of the then-current bases) can pair an older lag
+with another slot's second moment, so nothing bounds the step (a 2 x 2 witness with crossing eigenvalues: ||S||_F^2 ~ 1e5 at eps = 1e-3, `tests/test_claims_calculus.py`); `STABLE_EIGENBASES` states the assumption. At b1 = 0
+m is the current gradient and v >= (1 - b2) R^2 in the current bases, so ||S||_F^2 <= m n (1 - b2^t) / (1 - b2)
+across refreshes (proved).
 
 ## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
 
