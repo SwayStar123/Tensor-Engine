@@ -14,6 +14,14 @@ moments follow the minibatch-mean law exactly; Adam's v follows it when the row 
 (`ROW_MEMORY`, checked from the declared law). Below that a row's drift is linear in B, not B^1/2. parameterize,
 compounding and range now all read an untied token table's batch law under that premise (before, only parameterize
 did); a tied one stays refused by compounding and range and rendered by parameterize.
+## 2026-12-09 — The core decides lookup input; init coherence absent from `ic` is still a decision
+
+The core decides lookup input from the bound graph (`Core/Lookup.lean`); strict coverage stays 0 of 355, as every
+exponent that read it first reads init coherence (lookup_mlp 0/6, all six). An op without an `ic` entry is not the
+recipe's default: after `derive`, `ic` is `provenance.coherent_reads`' verdict, and the absent op's incoherent (CLT)
+reading is the smaller, unsafe one where a correlation was missed (statement review; `feature_reduce`, `mix`,
+`position_reduce` read it under no premise). Init coherence needs a core `coherent_reads`.
+
 ## 2026-12-09 — Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355
 
 The emitter now re-solves each step over only the rows the core's strict check accepts, with only earlier steps so
