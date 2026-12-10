@@ -810,9 +810,11 @@ def test_widths_beyond_float_range_are_exact_integers():
     points = [rms[p][0] ** 2 for p in ("W_in", "W_h1", "W_h2", "W_h3")]
     bound = lean_constants(model, "W_h3", "tanh", points)
     assert reachable(bound, points[-1], cert.width, 2.0, 0.25)               # the enclosure only widens the point bound
-    # the enclosure of the kernel recursion at sigma = 16 is ~1e-4 wide (its Lipschitz radius grows by about L sqrt(q)
-    # per layer), which moves the width by about twice that, 2e-4, of the point values' least: under 0.1%
-    assert not reachable(bound, points[-1], cert.width - cert.width // 1000, 2.0, 0.25)
+    # the enclosure of the kernel recursion at sigma = 16 widens by about L sqrt(q) per layer from the certified
+    # moments' width (its Lipschitz radius); the width moves by about twice its relative width w of the point values'
+    # least, under 3 w
+    w = (limit_high - limit_low) / limit_high
+    assert not reachable(bound, points[-1], cert.width - int(cert.width * 3 * w), 2.0, 0.25)
     assert bound(1) > 10 ** 30
     wide = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 1e4 for i in range(1, depth)})
     assert "enclosure of the limit q_l" in min_width.min_widths(wide, 2.0, 0.25)["W_h3"]["init"].reason
