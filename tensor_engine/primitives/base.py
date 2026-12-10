@@ -2517,14 +2517,9 @@ STREAMED = ("stream",)  # a residual stream's draws (`random_sources`): those of
 
 def independent_operands(op: Op, with_param: bool = False) -> bool:
     """Whether ``op``'s inputs (and its parameter, ``with_param``) are independent as whole vectors given the graph's
-    data: their random sources (`random_sources`) are disjoint, and a residual stream's (`STREAMED`) meet any other."""
-    sets = [random_sources(x) for x in op.inputs] + ([_draws(op)] if with_param else [])
-    seen: frozenset = frozenset()
-    for s in sets:
-        if s & seen or s and seen and STREAMED in s | seen:
-            return False
-        seen |= s
-    return True
+    data: their random sources (`random_sources`) are apart (`draws.apart`)."""
+    from ..draws import apart
+    return apart([random_sources(x) for x in op.inputs] + ([_draws(op)] if with_param else []))
 
 
 def random_sources(t) -> frozenset:

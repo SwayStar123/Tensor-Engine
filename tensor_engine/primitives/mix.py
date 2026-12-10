@@ -25,7 +25,7 @@ from scipy.integrate import quad
 
 from ..checks import Fired
 from ..objectives import CROSS_ENTROPY
-from .. import lineage, lost, provenance, rulelang, rules
+from .. import draws, lineage, lost, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, identical_axes, nonnegative, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
@@ -695,8 +695,7 @@ class Mix(BaseValue, Primitive):
         uniform = _uniform(op, sc.ctx)
         value_op = op.inputs[1].producer
         independent = (value_op is not None and of(value_op).applies_matrix and sc.provenance is not None
-                       and sc.ctx.init_law == InitLaw.GAUSSIAN and provenance.private_draw(value_op, sc.provenance)
-                       and provenance.unread_by(op.inputs[0], value_op.param.name, sc.provenance))
+                       and sc.ctx.init_law == InitLaw.GAUSSIAN and draws.private(value_op, sc.provenance, (op.inputs[0],)))
         orthogonal = (mapped and centred and directed_weights and not fixed_dims(op.output.dims)
                       and independent)
         probe_key = op.output.name, sc.layer

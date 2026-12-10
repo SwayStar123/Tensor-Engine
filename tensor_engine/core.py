@@ -10,7 +10,7 @@ written (equal scales written differently are separate entries), and read at eve
 ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
 Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
-at import): it proves less (an order is `UNKNOWN`), and every derivation run without the core states `UNAVAILABLE`."""
+at import): it proves less (an order is `UNKNOWN`, summands dependent: `draws`), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
@@ -29,7 +29,8 @@ LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "l
 
 UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
-                     "conservative fallbacks, which prove less (an order between scales reads as unknown)")
+                     "conservative fallbacks, which prove less (an order between scales reads as unknown, summands as "
+                     "dependent and no draw as private)")
 
 
 class CoreError(Exception):
