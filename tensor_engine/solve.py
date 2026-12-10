@@ -5701,7 +5701,7 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer neither sums nor
     averages over (`rules.coherence_dims`, or its sum over copies, `provenance.CopySum.over`; `rules.coherent_size`
     trusts the names) or more often than it does, or only part of the growing summed dims of a contraction whose rules
-    read its verdict as one (not `rulelang.COHERENT_SIZE`: a linear map, a delta rule's scores), or of a sum over
+    read its verdict as one (not `rulelang.COHERENT_SIZE`: a delta rule's scores), or of a sum over
     copies."""
     from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}

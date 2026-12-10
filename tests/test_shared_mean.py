@@ -142,12 +142,12 @@ def test_a_reread_through_a_sum_over_a_dim_growing_along_another_axis_is_not_dil
     assert read({"width": 1, "fx": 1}) == ([], True)
 
 
-def _transposed(kind: str, d_size: dict) -> Graph:
+def _transposed(kind: str, d_size: dict, k_size: dict | None = None, normed: bool = False) -> Graph:
     """sum = W^T (W h) ("tied"), W^T ((W h) (V h)) ("gated": the own row's factor V h varies over f, so its mean is a
-    CLT sum; "copied": W over (k, f), V h copied along the fixed k, still apart along f) or U (W h) ("untied"): W maps
-    d to f ~ fx."""
+    CLT sum; "copied": W over (k, f), V h copied along k, still apart along f) or U (W h) ("untied"): W maps d to
+    f ~ fx; `normed` reads sum through a norm."""
     g = Graph()
-    vocab, d, f, k = g.dim("vocab"), g.dim("d", **d_size), g.dim("f", fx=1), g.dim("k")
+    vocab, d, f, k = g.dim("vocab"), g.dim("d", **d_size), g.dim("f", fx=1), g.dim("k", **(k_size or {}))
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
     y = g.linear(h, (k, f) if kind == "copied" else f, "W")
     if kind == "gated":
@@ -155,6 +155,8 @@ def _transposed(kind: str, d_size: dict) -> Graph:
     if kind == "copied":
         y = g.mul(y, g.expand(g.linear(h, f, "V"), (k, f), "copies", new=(0,)), "gated")
     out = g.linear(y, d, "sum") if kind == "untied" else g.linear(y, d, "sum", shared="W", parameter_transpose=True)
+    if normed:
+        out = g.norm(out, "ln2")
     g.loss(g.linear(out, vocab, "unembed"))
     return g
 
@@ -182,3 +184,14 @@ def test_a_matrix_after_its_transpose_reads_its_mean_where_the_summed_side_outgr
         return math.log(rms[1] / rms[0]) / math.log(RATIOS[1] / RATIOS[0])
     executed = Mean.of([slope(seed) for seed in range(SEEDS)])
     assert all(executed.resolves(derived, derived + s * gap) for s in (-1, 1)), (derived, executed)
+
+
+@pytest.mark.parametrize("d_size", ({"fx": Fraction(1, 2)}, {}), ids=("both_sides_grow", "fixed_side"))
+def test_a_sum_coherent_along_part_of_its_summed_side_derives_through_a_norm(d_size):
+    """Copied along a growing k, the sum is coherent along k and CLT along f; a norm reading it neither refuses the
+    partial reading (its positivity is classified) nor changes the sum's derived scale."""
+    graphs = [_transposed("copied", d_size, {"fx": 1}, normed) for normed in (False, True)]
+    dims = graphs[1].dims
+    (verdict,) = [c for c in provenance.init_coherence(graphs[1]) if c.op == "sum"]
+    assert verdict.coherent == (dims["k"],) and set(verdict.over) == {dims["k"], dims["f"]}
+    assert len({derive_for(g, ADAM).forward["sum"] for g in graphs}) == 1
