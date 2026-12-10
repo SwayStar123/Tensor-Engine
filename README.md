@@ -48,8 +48,8 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
    finite depth, `depth_factors` takes how much the blocks' accumulated updates overlap on your run (a number from 0 to
    1 that you state; the engine does not derive it) and gives a factor between 1/L and 1/√L. That factor also assumes
    the blocks' part of the residual stream (their writes at init plus their accumulated updates) keeps its size
-   relative to the embedding's part as depth grows: an unproved premise with known counterexamples (pre-norm stacks
-   trained with Adam among them). Without it the depth factor is undetermined.
+   relative to the embedding's part (and how it drifts with depth): an unproved premise with known counterexamples
+   (pre-norm stacks trained with Adam among them). Without it the depth factor is undetermined.
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 
@@ -73,10 +73,11 @@ What they imply for plain MLPs and transformers (derived, not looked up):
 - **Verification: `stated` at best.** No coefficient is certified end to end yet. On every test graph each coefficient
   is `stated` or `undetermined`, none `proved` or `derived`, and the strict certificate checker certifies 0 of the 355
   exponents it was run on (eight test graphs, Adam, width): it does not yet accept the facts the Python derivation
-  decides (read and attainment bounds, frozen and pinned reads). From a clone, `python tools/derivation_certificate.py
-  <model>` prints each solve's `certified k/n` (`--help` lists the models). `stated` means the value follows from the
-  derivation under the named assumptions in `Derivation.stated`; whether they hold for your model is yours to check. The
-  Lean proofs (Status) cover claims the rules compute from, not whole coefficients.
+  decides (floor and init-coherence reads, frozen and pinned reads). From a clone with the core built (`python
+  tools/build_core.py`; without it every coefficient reads uncertified, core unavailable), `python
+  tools/derivation_certificate.py <model>` prints each solve's `certified k/n` (`--help` lists the models). `stated`
+  means the value follows from the derivation under the named assumptions in `Derivation.stated`; whether they hold for
+  your model is yours to check. The Lean proofs (Status) cover claims the rules compute from, not whole coefficients.
 - **Transfer evidence: small and so far negative.** On CPU, at width 512 after 400 steps, the engine with its
   transferred base lr ends 1.3% (Llama) and 5.5% (ViT) above tuned SP's test loss ("Tune small, then transfer").
   The width-transfer demos have no results yet.
@@ -528,13 +529,13 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 
 A sign or first-step Adam step's action has two terms whose energies are equal at the fan-in h (πP_eff/2 − 1 in the sign
 limit, where the action's slope is 3/4), P_eff the effective position count it reads (token collisions, a declared
-value, init kernels, a Gaussian law; for a lookup read at init, a cotangent-free bracket [1/T, E c_max / T]).
-Step one's action follows the derived lr exponent within a tolerance from that tolerance's onset
-(`finite_width.SignAction.onsets`). P_eff and h do not determine the width drift of the loss-optimal lr (a referee's
-two-group toy on its plateau has a drifting optimum). Predictions cover lookup reads (the collision count, only where
-the read's input is an odd position-wise map of one token lookup, at the id count and T it was computed for) and reads
-given a caller-supplied input law; every other sign read (no law declared or derived for it, mixed inputs, a parameter
-with several uses) and every axis along which P_eff is not fixed has an undetermined step-one crossover.
+value, init kernels, a Gaussian law; for a lookup read at init, a cotangent-free bracket [1/T, E c_max / T]). Step one's
+action follows the derived lr exponent within a tolerance from that tolerance's onset
+(`finite_width.SignAction.onsets`). P_eff and h do not determine the width drift of the loss-optimal lr (an independent
+two-group toy model on its plateau has a drifting optimum). Predictions cover lookup reads (the collision count, only
+where the read's input is an odd position-wise map of one token lookup, at the id count and T it was computed for) and
+reads given a caller-supplied input law; every other sign read (no law declared or derived for it, mixed inputs, a
+parameter with several uses) and every axis along which P_eff is not fixed has an undetermined step-one crossover.
 `finite_width.report(d, optimizer, positions, axis, ratios, damping=u)` gives each read's conditional step-one
 prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined (an
 uncertified estimate of P_eff, such as one kernel draw or the Poissonized collision count, decides nothing and is shown

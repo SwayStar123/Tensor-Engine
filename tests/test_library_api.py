@@ -92,8 +92,11 @@ def test_readme_decoder_quickstart_runs_alone_and_its_premises_gate_setup():
     exec(compile(decoder_block(), "README.md", "exec"), namespace)
     validate, derivation, traced, rules, scale = (namespace[name] for name in
                                                   ("validate", "derivation", "traced", "rules", "scale"))
-    premised = {op.output.name for found in validate.premised_locations(derivation).values() for op in found}
-    assert premised and premised <= namespace["confirmed"]
+    located = validate.premised_locations(derivation)
+    assert sorted(op.output.name for op in located) == ["normalize", "normalize_1"]
+    assert all(op.kind == "norm" and op.attrs["norm_kind"] == "l2" for op in located), "the QK-norms"
+    premised = {site.output.name for found in located.values() for site in found}
+    assert premised == {"blocks.0.attn_norm.weight"} <= namespace["confirmed"], "resting on the pre-norm's weight"
     with pytest.raises(DerivationError, match="located under the premises"):
         traced.init_(namespace["Decoder"](**scale), rules, scale)
     with pytest.raises(DerivationError, match="located under the premises"):

@@ -1,4 +1,4 @@
-"""Checks that read the private working docs (never exported, as they are not)."""
+"""Checks that read the private working docs; this file is not exported."""
 import re
 import subprocess
 
@@ -6,6 +6,7 @@ import pytest
 
 from tensor_engine.assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION_BEYOND_SAMPLE
 from tests.test_adam_uniform_constants import _quotes
+from tests.test_claims import removed_vocabulary_in
 from tests.test_library_api import MAP_COUNT, ROOT
 from tests.test_rulelang import single_source_count
 from tools.adam_uniform_constants import row
@@ -149,3 +150,8 @@ def test_the_findings_keep_the_budgets_sufficient_not_necessary():
     entry = log.split("The grown-map near-identity is not given by tested update gains")[1].split("\n## ")[0]
     assert "1/(L√h) is sufficient, not necessary" in summary
     assert "Not necessary" in entry and "sufficient certificates" in entry
+
+
+def test_the_working_docs_hold_no_removed_vocabulary():
+    """The dated findings log keeps the old names as history."""
+    assert not removed_vocabulary_in(ROOT / "docs", skip=ROOT / "docs/findings_log.md")
