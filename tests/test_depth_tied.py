@@ -1244,16 +1244,15 @@ def _act_write(fn: str, projected: bool, **params) -> Graph:
 
 
 def _refuted_writes(g: Graph) -> list[str]:
-    """The stream updates read as possibly mean zero over depth (`roles.unproved_writes`) for no reason but a summed
-    write whose producer has a derived mean on its centred inputs (`Primitive.centred_mean`): a premise the engine
-    refutes."""
+    """The stream updates read as possibly mean zero over depth (`roles.unproved_writes`) for a summed write whose
+    producer has a derived mean on its centred inputs (`Primitive.centred_mean`): a premise the engine refutes."""
     out = []
     for name, why in roles.unproved_writes(g).items():
         op = g.tensors[name].producer
         means = roles.write_means(g, op)
         for i in roles.summed_writes(op):
             p = op.inputs[i].producer
-            if (p is not None and of(p).centred_mean(p) is not None and "upper bound" not in why
+            if (p is not None and of(p).centred_mean(p) is not None and p.output.name in why
                     and all(means.get(id(t)) == roles.ZERO_MEAN for t in p.inputs)):
                 out.append(name)
     return out
@@ -1280,15 +1279,19 @@ def test_a_bare_homogeneous_write_adds_its_mean_coherently(fn, params, desiderat
 
 def test_the_engine_never_states_a_mean_it_refutes():
     """A bare relu or abs write is read by its mean, not stated mean zero; gelu's mean is derived only at a Theta(1)
-    input, so its write stays stated. A layer norm after the relu may centre the mean: read coherently, an upper bound,
-    and stated as one."""
+    input, so its write stays stated. A layer norm after the relu, directly or past an entrywise op, may centre the
+    mean: read coherently, an upper bound, and stated as one."""
     graphs = [_act_write(fn, False) for fn in ("relu", "abs", "gelu")]
     assert [_refuted_writes(g) for g in graphs] == [[]] * len(graphs)
     assert list(roles.unproved_writes(graphs[2])) == ["res"]
-    g = Graph()
-    d = g.dim("d", width=1)
-    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
-    h = g.residual(h, g.norm(g.act(g.linear(h, d, "W"), "relu", name="act"), "ln", kind="layer"), "res", scale=Mono())
-    g.loss(g.linear(h, g.dim("out"), "head"))
-    assert "carries act's mean as unchanged, an upper bound" in roles.unproved_writes(g)["res"]
-    assert "writes mean zero over depth" in [s.name for s in derive_for(g, ADAM).stated]
+    for between in (False, True):
+        g = Graph()
+        d = g.dim("d", width=1)
+        h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream",
+                     depth=Mono.of(depth=1))
+        w = g.act(g.linear(h, d, "W"), "relu", name="act")
+        w = g.scale(w, Mono(), "half") if between else w
+        h = g.residual(h, g.norm(w, "ln", kind="layer"), "res", scale=Mono())
+        g.loss(g.linear(h, g.dim("out"), "head"))
+        assert "carries act's mean as unchanged, an upper bound" in roles.unproved_writes(g)["res"]
+        assert "writes mean zero over depth" in [s.name for s in derive_for(g, ADAM).stated]

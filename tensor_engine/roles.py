@@ -204,12 +204,13 @@ class _Mean:
     (``carries``) and what the rest is: None nothing (the whole tensor is identical), MEAN_ZERO mean zero given the
     earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block, read at its
     output's scale: a bias or a table (an upper bound, in ``bounds``), or the mean of nonzero inputs mean zero given
-    the earlier blocks (`Primitive.centred_mean`: attained, until an op carries it on); ``bounds``: the upper-bound
-    ones, here and upstream."""
+    the earlier blocks (`Primitive.centred_mean`: attained); ``bounds``: the upper-bound ones, here and upstream;
+    ``centred``: the ops whose attained means it carries, the same in every coordinate (entrywise ops keep them so)."""
     carries: bool
     rest: str | None
     adds: bool = False
     bounds: tuple[str, ...] = ()
+    centred: tuple[str, ...] = ()
 
 
 MEAN_ZERO = "mean zero"
@@ -245,7 +246,7 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     if rule is None or rule.inexact not in (None, MOVES_COORDINATES):
         centred = bool(xs) and all(x == ZERO_MEAN and not zeros[t.name] for t, x in zip(op.inputs, xs))
         if centred and not per_block and of(op).centred_mean(op) is not None:
-            return _Mean(True, MEAN_ZERO, adds=True)    # a share of its output at any input scale: attained
+            return _Mean(True, MEAN_ZERO, adds=True, centred=(op.output.name,))    # a share of its output: attained
         return _Mean(False, differs or f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the "
                                        "blocks is not derived")
     algebra = Passes()
@@ -260,12 +261,13 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     elif per_block:
         rests.append(MEAN_ZERO)         # a fresh noise draw, whose mean the exact rule passes
     bounds = tuple(dict.fromkeys(b for x in passed for b in x.bounds))
-    if not of(op).elementwise:      # an entrywise op keeps a mean the same in every coordinate; a norm may centre it
-        bounds += tuple(f"{op.kind} {op.output.name} carries {t.name}'s mean as unchanged, an upper bound" for t, x, g
-                        in zip(op.inputs, xs, gains) if g is not None and x.adds and not x.bounds)
+    centred = tuple(dict.fromkeys(c for x in passed for c in x.centred))
+    if centred and not of(op).elementwise:      # a non-entrywise op (a norm) may centre a coordinate-constant mean
+        bounds += tuple(f"{op.kind} {op.output.name} carries {c}'s mean as unchanged, an upper bound" for c in centred)
+        centred = ()
     if adds:
         bounds += (f"{op.kind} {op.output.name} adds a term identical in every block, read at its output's scale",)
-    return _Mean(adds or any(x.carries for x in passed), _worst(rests), adds, bounds)
+    return _Mean(adds or any(x.carries for x in passed), _worst(rests), adds, bounds, centred)
 
 
 def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
