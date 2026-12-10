@@ -73,6 +73,18 @@ def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows(
         "the engine (solve._decide_desiderata): no core fact checker")
 
 
+@needs_core
+def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
+    """`_accepted_duals`: mlp's biases' strict LPs check as emitted, held back only by the recipe's rows, where the
+    solve's duals (`plants._emitted`) weigh a rejected row."""
+    _, emitted = _emitted()
+    strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
+    for name in ("mu[b_in]", plants.CLEAN, "mu[b_out]"):
+        v = emitted.variables[plants._index(name)]
+        assert strict.verdicts[v].startswith("uncertified: the recipe's rows are not rebuilt"), strict.verdicts[v]
+        assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
+
+
 def test_rows_of_the_derivation_left_out_move_an_exponent():
     """Without `plants.missing()` the rest's lex maximum puts `sigma[W_out]` at -1/2; the derivation's is -1."""
     derivation, _ = _emitted()
