@@ -170,7 +170,7 @@ SHIPPED_ADAM_MU_LIMIT = Claim(
     name="shipped_adam_mu_limit",
     used_by=("Forward matrix products use Ops.linear/linearT. Gradients use Lean deriv. "
              "adam_run_matches (axiom-checked) identifies the AdamMlp run at two hidden layers and B = 1 on x0. "
-             "Other depths and batches share the entrywise AdamMlp.adS formula."),
+             "Other depths and batches share the entrywise AdamMlp.adS formula"),
     statement=("For a finite-batch Gaussian μP MLP of any finite hidden depth with differentiable activation "
                "and pseudo-Lipschitz derivative and errors, use the bias-corrected Adam direction with any fixed β₁, "
                "fixed 0 ≤ β₂ < 1 and ε > 0 outside the square root. At every finite horizon, the ket limits of "

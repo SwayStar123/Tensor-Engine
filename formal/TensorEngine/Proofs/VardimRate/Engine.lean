@@ -1,10 +1,11 @@
 /- The rank-free engine for P72's shared-innovation coupling (gap G9). On one test-free event of the innovation
-   sequence (`Typical`: grid-cell frequencies and the envelopes e^{m‖u‖^β} have their Gaussian limits) prefix
-   averages of a measurable test family with a uniform controlled envelope, jointly continuous at almost every
-   point, converge jointly in the prefix length and the parameter (`Typical.tendsto_param`). Averages of f(θ, Λu)
-   along any Λ whose ΛΛᵀ converges and θ → x then reach E f(x, Aξ) for every A with that limit AAᵀ and f jointly
-   continuous at a.e. point (x, Aξ) (`Typical.tendsto_mv`): ΛΛᵀ bounds Λ, every cluster point has the same Gaussian
-   image (`map_mv_congr`), and no pivot or rank condition enters. -/
+   sequence (`Typical`: grid-cell frequencies and the envelopes e^{m‖u‖^β} have their Gaussian limits), or along any
+   filter where they do (`TypicalAlong`), prefix averages of a measurable test family with a uniform controlled
+   envelope, jointly continuous at almost every point, converge as the parameter converges
+   (`TypicalAlong.tendsto_param`). Averages of f(θ, Λu) along any Λ whose ΛΛᵀ converges and θ → x then reach
+   E f(x, Aξ) for every A with that limit AAᵀ and f jointly continuous at a.e. point (x, Aξ)
+   (`TypicalAlong.tendsto_mv`): ΛΛᵀ bounds Λ, every cluster point has the same Gaussian image (`map_mv_congr`), and no
+   pivot or rank condition enters. -/
 import Mathlib.MeasureTheory.Function.Floor
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.TPCor.Rows
@@ -83,6 +84,22 @@ lemma _root_.TensorEngine.Programs.Measurable.Controlled.memLp_two {f : (Fin k �
   (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2 (by
     simpa only [sq] using TPCor.RowProgram.controlled_integrable_stdPi (f := fun u => f u * f u) (hm.mul hm)
       (hf.mul hf))
+
+/-- Borel controlled functions have Gaussian moments of every order. -/
+lemma _root_.TensorEngine.Programs.Measurable.Controlled.memLp_nat {f : (Fin k → ℝ) → ℝ} (hf : Controlled f)
+    (hm : Measurable f) (q : ℕ) : MemLp f q (stdPi k) := by
+  have hpow (r : ℕ) : Controlled fun u => |f u| ^ r := by
+    induction r with
+    | zero => simpa only [pow_zero] using controlled_const (k := k) 1
+    | succ r ih =>
+      have habs : Controlled fun u => |f u| := hf.of_abs_le fun u => (abs_abs (f u)).le
+      simpa only [pow_succ] using ih.mul habs
+  rcases Nat.eq_zero_or_pos q with rfl | hq
+  · simpa using hm.aestronglyMeasurable
+  refine (integrable_norm_rpow_iff hm.aestronglyMeasurable (by exact_mod_cast hq.ne')
+    (ENNReal.natCast_ne_top q)).1 ?_
+  simp only [ENNReal.toReal_natCast, Real.rpow_natCast, Real.norm_eq_abs]
+  exact TPCor.RowProgram.controlled_integrable_stdPi (hm.abs.pow_const q) (hpow q)
 
 /-- (1 + ‖u‖)^q is controlled. -/
 lemma controlled_one_add_norm_pow (q : ℕ) : Controlled fun u : Fin k → ℝ => (1 + ‖u‖) ^ q := by
@@ -225,11 +242,23 @@ lemma le_norm_of_grid_not_mem {q R : ℕ} (hq : 0 < q) {u : Fin k → ℝ}
     rw [abs_of_pos (by linarith)]
     linarith
 
-/-- The innovation prefix is typical: grid-cell frequencies and envelope averages have their Gaussian limits. -/
-def Typical (k : ℕ) (E : ℕ → Fin T → ℝ) : Prop :=
-  (∀ (q : ℕ) (z : Fin k → ℤ), Tendsto (prefixAverage k ((cell q z).indicator 1) E) atTop
+/-- Along l, prefix averages of length N of the innovation sequences E reach the Gaussian grid-cell frequencies and
+envelope means. -/
+def TypicalAlong (k : ℕ) {ι : Type*} (l : Filter ι) (E : ι → ℕ → Fin T → ℝ) (N : ι → ℕ) : Prop :=
+  (∀ (q : ℕ) (z : Fin k → ℤ), Tendsto (fun i => prefixAverage k ((cell q z).indicator 1) (E i) (N i)) l
     (𝓝 (∫ ξ, (cell q z).indicator 1 ξ ∂stdPi k))) ∧
-  ∀ m j : ℕ, Tendsto (prefixAverage k (expEnv m j) E) atTop (𝓝 (∫ ξ, expEnv m j ξ ∂stdPi k))
+  ∀ m j : ℕ, Tendsto (fun i => prefixAverage k (expEnv m j) (E i) (N i)) l (𝓝 (∫ ξ, expEnv m j ξ ∂stdPi k))
+
+/-- The innovation prefix is typical: grid-cell frequencies and envelope averages have their Gaussian limits. -/
+def Typical (k : ℕ) (E : ℕ → Fin T → ℝ) : Prop := TypicalAlong k atTop (fun _ => E) id
+
+lemma TypicalAlong.mono {ι : Type*} {l l' : Filter ι} {E : ι → ℕ → Fin T → ℝ} {N : ι → ℕ}
+    (hE : TypicalAlong k l E N) (hl : l' ≤ l) : TypicalAlong k l' E N :=
+  ⟨fun q z => (hE.1 q z).mono_left hl, fun m j => (hE.2 m j).mono_left hl⟩
+
+lemma Typical.along {E : ℕ → Fin T → ℝ} (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : ι → ℕ}
+    (hN : Tendsto N l atTop) : TypicalAlong k l (fun _ => E) N :=
+  ⟨fun q z => (hE.1 q z).comp hN, fun m j => (hE.2 m j).comp hN⟩
 
 /-- Almost surely every innovation prefix is typical. -/
 theorem ae_typical : ∀ᵐ E ∂sharedLaw T, ∀ k ≤ T, Typical k E := by
@@ -247,9 +276,8 @@ theorem ae_typical : ∀ᵐ E ∂sharedLaw T, ∀ k ≤ T, Typical k E := by
     exact fun _ => ⟨h1, h2⟩
   · exact ae_of_all _ fun E h => absurd h hk
 
-variable {E : ℕ → Fin T → ℝ}
-
-lemma prefixAverage_le_add {f g h : (Fin k → ℝ) → ℝ} {c : ℝ} (hle : ∀ u, f u ≤ g u + c * h u) (M : ℕ) :
+lemma prefixAverage_le_add {f g h : (Fin k → ℝ) → ℝ} {c : ℝ} (hle : ∀ u, f u ≤ g u + c * h u)
+    (E : ℕ → Fin T → ℝ) (M : ℕ) :
     prefixAverage k f E M ≤ prefixAverage k g E M + c * prefixAverage k h E M := by
   simp only [prefixAverage]
   rw [mul_div_assoc', ← add_div, mul_sum, ← sum_add_distrib]
@@ -260,22 +288,23 @@ def nearValues {X : Type*} [PseudoMetricSpace X] (G : X → (Fin k → ℝ) → 
     Set ℝ :=
   {r | ∃ y v, dist y x ≤ 1 / q ∧ ‖v - fun t => (w t : ℝ) / q‖ ≤ 2 / q ∧ G y v = r}
 
-/-- **Lemma AB.** On a typical prefix, averages of a measurable test family with an envelope bound uniform near x,
-jointly continuous at (x, u) for almost every u, converge jointly as the prefix length grows and the parameter tends
-to x (a Riemann sandwich between cell-wise sup and inf step functions). -/
-theorem Typical.tendsto_param (hE : Typical k E) {X : Type*} [PseudoMetricSpace X]
+variable {ι : Type*} {l : Filter ι} {E : ι → ℕ → Fin T → ℝ} {N : ι → ℕ}
+
+/-- **Lemma AB.** Along a typical filter, averages of a measurable test family with an envelope bound uniform near x,
+jointly continuous at (x, u) for almost every u, converge as the parameter tends to x (a Riemann sandwich between
+cell-wise sup and inf step functions). -/
+theorem TypicalAlong.tendsto_param (hE : TypicalAlong k l E N) {X : Type*} [PseudoMetricSpace X]
     {G : X → (Fin k → ℝ) → ℝ} {x : X} (hm : Measurable (G x))
     (hc : ∀ᵐ u ∂stdPi k, ContinuousAt (Function.uncurry G) (x, u)) {A : ℝ} {m j : ℕ}
-    (hA : ∀ y ∈ Metric.closedBall x 1, ∀ u, |G y u| ≤ A * expEnv m j u) {ι : Type*} {l : Filter ι}
-    {N : ι → ℕ} {θ : ι → X} (hN : Tendsto N l atTop) (hθ : Tendsto θ l (𝓝 x)) :
-    Tendsto (fun z => prefixAverage k (G (θ z)) E (N z)) l (𝓝 (∫ ξ, G x ξ ∂stdPi k)) := by
+    (hA : ∀ y ∈ Metric.closedBall x 1, ∀ u, |G y u| ≤ A * expEnv m j u) {θ : ι → X} (hθ : Tendsto θ l (𝓝 x)) :
+    Tendsto (fun z => prefixAverage k (G (θ z)) (E z) (N z)) l (𝓝 (∫ ξ, G x ξ ∂stdPi k)) := by
   have hH (u : Fin k → ℝ) : 0 ≤ expEnv (m + 1) j u := (Real.exp_pos _).le
   have hHi : Integrable (expEnv (m + 1) j) (stdPi k) := integrable_expEnv (m + 1) j
   have hx1 : x ∈ Metric.closedBall x 1 := Metric.mem_closedBall_self zero_le_one
   have hGi : Integrable (G x) (stdPi k) :=
     ((integrable_expEnv m j).const_mul A).mono' hm.aestronglyMeasurable
       (Eventually.of_forall fun u => (Real.norm_eq_abs _).trans_le (hA x hx1 u))
-  refine tendsto_of_sandwich (((hE.2 (m + 1) j).comp hN).add_const 1) fun ε hε => ?_
+  refine tendsto_of_sandwich ((hE.2 (m + 1) j).add_const 1) fun ε hε => ?_
   -- Beyond the radius R the envelope bound is ε-small against e^{(m+1)‖u‖^β}.
   obtain ⟨R₀, hR₀⟩ := exists_nat_ge (A / ε)
   let R := R₀ + 1
@@ -340,16 +369,17 @@ theorem Typical.tendsto_param (hE : Typical k E) {X : Type*} [PseudoMetricSpace 
       Integrable (fun u => ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u) (stdPi k) :=
     integrable_finsetSum _ fun w _ => (hci q w).const_mul _
   have hgrid (q : ℕ) (v : (Fin k → ℤ) → ℝ) :
-      Tendsto (fun z => prefixAverage k (fun u => ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u) E (N z)) l
+      Tendsto (fun z => prefixAverage k (fun u => ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u) (E z) (N z)) l
         (𝓝 (∫ u, ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u ∂stdPi k)) := by
-    have hsplit (M : ℕ) : prefixAverage k (fun u => ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u) E M =
-        ∑ w ∈ gridBox k q R, v w * prefixAverage k ((cell q w).indicator 1) E M := by
+    have hsplit (E' : ℕ → Fin T → ℝ) (M : ℕ) :
+        prefixAverage k (fun u => ∑ w ∈ gridBox k q R, v w * (cell q w).indicator 1 u) E' M =
+          ∑ w ∈ gridBox k q R, v w * prefixAverage k ((cell q w).indicator 1) E' M := by
       simp only [prefixAverage, mul_sum, ← sum_div, mul_div_assoc']
       rw [sum_comm]
     simp only [hsplit]
     rw [integral_finsetSum _ fun w _ => (hci q w).const_mul _]
     simp only [integral_const_mul]
-    exact tendsto_finsetSum _ fun w _ => ((hE.1 q w).comp hN).const_mul _
+    exact tendsto_finsetSum _ fun w _ => (hE.1 q w).const_mul _
   -- Every parameter 1/q-near x is sandwiched, up to the tail.
   have hsand {q : ℕ} (hq : 0 < q) {y : X} (hy : dist y x ≤ 1 / q) (u : Fin k → ℝ) :
       L q u - ε * expEnv (m + 1) j u ≤ G y u ∧ G y u ≤ U q u + ε * expEnv (m + 1) j u := by
@@ -424,28 +454,26 @@ theorem Typical.tendsto_param (hE : Typical k E) {X : Type*} [PseudoMetricSpace 
     linarith [(hgx u).2]
   rw [integral_add' hGi (hHi.const_mul ε), integral_const_mul] at hL
   rw [integral_sub' hGi (hHi.const_mul ε), integral_const_mul] at hU
-  refine ⟨fun z => prefixAverage k (L (q₀ + 1)) E (N z), fun z => prefixAverage k (U (q₀ + 1)) E (N z),
+  refine ⟨fun z => prefixAverage k (L (q₀ + 1)) (E z) (N z), fun z => prefixAverage k (U (q₀ + 1)) (E z) (N z),
     ∫ u, L (q₀ + 1) u ∂stdPi k, ∫ u, U (q₀ + 1) u ∂stdPi k, hgrid (q₀ + 1) fun w => sInf (nearValues G x (q₀ + 1) w),
     hgrid (q₀ + 1) fun w => sSup (nearValues G x (q₀ + 1) w), ?_, by rw [mul_add_one]; linarith,
     by rw [mul_add_one]; linarith⟩
   filter_upwards [Metric.tendsto_nhds.1 hθ (1 / ((q₀ + 1 : ℕ) : ℝ)) (by positivity)] with z hz
-  have h1 := prefixAverage_le_add (E := E) (fun u => (hsand hq hz.le u).2) (N z)
-  have h2 := prefixAverage_le_add (E := E) (f := L (q₀ + 1)) (g := G (θ z)) (h := expEnv (m + 1) j) (c := ε)
-    (fun u => by linarith [(hsand hq hz.le u).1]) (N z)
-  simp only [Function.comp_apply]
+  have h1 := prefixAverage_le_add (fun u => (hsand hq hz.le u).2) (E z) (N z)
+  have h2 := prefixAverage_le_add (f := L (q₀ + 1)) (g := G (θ z)) (h := expEnv (m + 1) j) (c := ε)
+    (fun u => by linarith [(hsand hq hz.le u).1]) (E z) (N z)
   rw [mul_add_one]
   constructor <;> linarith
 
-/-- On a typical prefix, averages of f(θ, Λu) converge to E f(x, Aξ) as θ → x along any Λ whose ΛΛᵀ tends to AAᵀ,
-for f(x, ·) Borel, f(y, ·) under one controlled envelope for y near x, and f jointly continuous at (x, Aξ) for a.e.
-ξ: no convergence of Λ itself and no pivot condition. -/
-theorem Typical.tendsto_mv (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : ι → ℕ} (hN : Tendsto N l atTop)
-    {Λ : ι → Fin k → Fin k → ℝ} {A : Fin k → Fin k → ℝ}
+/-- Along a typical filter, averages of f(θ, Λu) converge to E f(x, Aξ) as θ → x along any Λ whose ΛΛᵀ tends to
+AAᵀ, for f(x, ·) Borel, f(y, ·) under one controlled envelope for y near x, and f jointly continuous at (x, Aξ) for
+a.e. ξ: no convergence of Λ itself and no pivot condition. -/
+theorem TypicalAlong.tendsto_mv (hE : TypicalAlong k l E N) {Λ : ι → Fin k → Fin k → ℝ} {A : Fin k → Fin k → ℝ}
     (hg : ∀ a b, Tendsto (fun z => ∑ t, Λ z a t * Λ z b t) l (𝓝 (∑ t, A a t * A b t)))
     {X : Type*} [PseudoMetricSpace X] {f : X → (Fin k → ℝ) → ℝ} {x : X} {θ : ι → X} (hθ : Tendsto θ l (𝓝 x))
     (hm : Measurable (f x)) (hf : ∃ g, Controlled g ∧ ∀ y ∈ Metric.closedBall x 1, ∀ v, |f y v| ≤ g v)
     (hc : ∀ᵐ ξ ∂stdPi k, ContinuousAt (Function.uncurry f) (x, mv A ξ)) :
-    Tendsto (fun z => prefixAverage k (fun u => f (θ z) (mv (Λ z) u)) E (N z)) l
+    Tendsto (fun z => prefixAverage k (fun u => f (θ z) (mv (Λ z) u)) (E z) (N z)) l
       (𝓝 (∫ ξ, f x (mv A ξ) ∂stdPi k)) := by
   have hsq (B : Fin k → Fin k → ℝ) (a s : Fin k) : B a s ^ 2 ≤ ∑ t, B a t * B a t := by
     rw [sq]
@@ -495,9 +523,10 @@ theorem Typical.tendsto_mv (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : 
     hcx.mono fun ξ h => ContinuousAt.comp (g := Function.uncurry f) (x := ((x, B₀), ξ)) h hmv.continuousAt
   have hpar : Tendsto (fun z => (θ z, Λ z)) (l ⊓ comap Λ (𝓝 B₀)) (𝓝 (x, B₀)) :=
     (hθ.mono_left inf_le_left).prodMk_nhds hΛ
-  refine hE.tendsto_param (G := fun (q : X × (Fin k → Fin k → ℝ)) u => f q.1 (mv q.2 u)) (x := (x, B₀))
-    (θ := fun z => (θ z, Λ z)) (A := A') (m := m) (j := j)
-    (hm.comp (continuous_mv B₀).measurable) hcont (fun y hy u => ?_) (hN.mono_left inf_le_left) hpar
+  refine (hE.mono (inf_le_left : l ⊓ comap Λ (𝓝 B₀) ≤ l)).tendsto_param
+    (G := fun (q : X × (Fin k → Fin k → ℝ)) u => f q.1 (mv q.2 u))
+    (x := (x, B₀)) (θ := fun z => (θ z, Λ z)) (A := A') (m := m) (j := j)
+    (hm.comp (continuous_mv B₀).measurable) hcont (fun y hy u => ?_) hpar
   have hy' := Metric.mem_closedBall.1 hy
   rw [Prod.dist_eq, max_le_iff] at hy'
   have hmv : ‖mv y.2 u‖ ≤ R * ‖u‖ := (norm_mv_le y.2 u).trans (mul_le_mul_of_nonneg_right
@@ -512,13 +541,13 @@ theorem Typical.tendsto_mv (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : 
         (Real.rpow_le_rpow (norm_nonneg _) hmv h0.le) hB)) hA₁
     _ ≤ A' * expEnv m j u := hle u
 
-/-- `Typical.tendsto_mv` with no parameter: a Borel controlled f, continuous at a.e. point Aξ. -/
-theorem Typical.tendsto_mv_fixed (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : ι → ℕ}
-    (hN : Tendsto N l atTop) {Λ : ι → Fin k → Fin k → ℝ} {A : Fin k → Fin k → ℝ}
+/-- `TypicalAlong.tendsto_mv` with no parameter: a Borel controlled f, continuous at a.e. point Aξ. -/
+theorem TypicalAlong.tendsto_mv_fixed (hE : TypicalAlong k l E N) {Λ : ι → Fin k → Fin k → ℝ}
+    {A : Fin k → Fin k → ℝ}
     (hg : ∀ a b, Tendsto (fun z => ∑ t, Λ z a t * Λ z b t) l (𝓝 (∑ t, A a t * A b t)))
     {f : (Fin k → ℝ) → ℝ} (hm : Measurable f) (hf : Controlled f) (hc : ∀ᵐ ξ ∂stdPi k, ContinuousAt f (mv A ξ)) :
-    Tendsto (fun z => prefixAverage k (fun u => f (mv (Λ z) u)) E (N z)) l (𝓝 (∫ ξ, f (mv A ξ) ∂stdPi k)) :=
-  hE.tendsto_mv hN hg (f := fun _ : Unit => f) (θ := fun _ => ()) tendsto_const_nhds hm
+    Tendsto (fun z => prefixAverage k (fun u => f (mv (Λ z) u)) (E z) (N z)) l (𝓝 (∫ ξ, f (mv A ξ) ∂stdPi k)) :=
+  hE.tendsto_mv hg (f := fun _ : Unit => f) (θ := fun _ => ()) tendsto_const_nhds hm
     ⟨fun v => |f v|, hf.of_abs_le fun _ => (abs_abs _).le, fun _ _ _ => le_rfl⟩
     (hc.mono fun _ h => ContinuousAt.comp (x := ((), _)) h continuousAt_snd)
 
