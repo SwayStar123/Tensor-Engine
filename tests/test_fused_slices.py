@@ -1217,7 +1217,7 @@ def test_a_slice_read_only_as_an_upper_bound_states_its_damped_onset(entries):
     found = solve.labelled_eps_readings(d, ADAM, ["W_ab"], other, solve._other_scale(d))[0]["W_ab"]
     states = [x.upper for x in found if x.slice == "a" and x.step is None]
     steps = [x.upper for x in parts.slice_steps(d, ADAM)["W_ab"] if x.slice == "a"]
-    assert states and steps and all(states) is weak and all(steps) is weak     # each path certifies on its own
+    assert states and steps and all((all(x) if weak else not any(x)) for x in (states, steps))   # each path alone
     assert not any(x.upper for x in found if x.slice == "b")
     assert (EPS_DAMPED_ONSET in d.param_stated.get("W_ab", ())) is weak
 
