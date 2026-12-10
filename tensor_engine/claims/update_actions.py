@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from fractions import Fraction as F
 
-from .core import BetaRange, Bounds, PROBABILITY, Claim, claim_exports
+from .core import ADAM_BETAS, ADAM_BOUND_BETAS, BetaRange, Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
@@ -124,11 +124,11 @@ ADAM_DIRECTION_BOUND = Claim(
              "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants"),
     statement=("The executed directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
                "(Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of "
-               "`calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1, "
+               "`calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1 (or b1 = b2 = 0, where the step is g / (|g| + eps) <= 1 = the bound), "
                "eps >= 0: Adam's step (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) has |step| <= (1 - b1) / ((1 - "
                "b1/sqrt(b2)) sqrt(1 - b2)) at EVERY step count t and for every gradient sequence (claims.ADAM_STEP_BOUND, "
                "the t = n + 1 bound and its uniform form); (b) a sharper bound at a fixed count t >= 1 (0 <= b1 < 1, "
-               "0 < b2 < 1, eps >= 0, no relation between the betas): |step| <= S_t = sqrt(Sum_k w_k^2 / u_k) with w_k, "
+               "0 <= b2 < 1, b2 > 0 unless b1 = 0, eps >= 0, no other relation between the betas): |step| <= S_t = sqrt(Sum_k w_k^2 / u_k) with w_k, "
                "u_k the weights of the bias-corrected first and second moments (Cauchy-Schwarz: m^ = Sum w_k g_k, v^ = "
                "Sum u_k g_k^2); (c) with b1 = b2 the step is at most 1 (S_t = 1: the weights coincide); (d) Lion's step "
                "sign(b1 m + (1 - b1) g) has |step| <= 1 (claims.SIGN_STEP); (e) the SGD momentum buffer is Sum_{k<s} "
@@ -140,12 +140,13 @@ ADAM_DIRECTION_BOUND = Claim(
                "exponent-0 reading of claims.ADAM_STEP_BOUND holds; its constant is not duration-independent. Lean "
                "reads x/0 as 0 (torch: nan) so the bounds hold also at zero gradients."),
     terms=(),
-    lean_identity="""
-(∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
+    betas=ADAM_BOUND_BETAS,
+    lean_identity=f"""
+(∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → (b1 ^ 2 < b2 ∨ b2 = 0) → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
   |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamBound b1 b2) ∧
-(∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
+(∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
   |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t) ∧
-(∀ (b ε : ℝ), 0 < b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → |Rules.Actions.adamDir b b ε g t| ≤ 1) ∧
+(∀ (b ε : ℝ), 0 ≤ b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → |Rules.Actions.adamDir b b ε g t| ≤ 1) ∧
 (∀ (b1 b2 : ℝ) (g : ℕ → ℝ) (s : ℕ), |Rules.Actions.lionDir b1 b2 g s| ≤ 1) ∧
 (∀ (b : ℝ) (g : ℕ → ℝ) (s : ℕ), Rules.Actions.sgdBuf b g s = ∑ k ∈ Finset.range s, b ^ (s - 1 - k) * g k)
 """,

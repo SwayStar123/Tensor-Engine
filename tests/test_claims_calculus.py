@@ -55,7 +55,7 @@ def test_every_claim_of_the_area_is_covered_here():
     names = {c.name for c in CALCULUS.CLAIMS}
     assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "tangent_duality",
                      "flat_singular_value", "gram_eigenvalue",
-                     "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
+                     "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "shampoo_step_bound", "sign_step", "sgd_momentum",
                      "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one",
                      "rotated_damping"}
 
@@ -619,7 +619,7 @@ def test_executed_soap_without_momentum_across_refreshes_is_the_conjuncts_model_
         bound = rows * cols * (1 - b2 ** t) / (1 - b2)
         assert step.square().sum() <= bound * (1 + 1e-9), t
         worst = max(worst, float(step.square().sum()) / bound)
-    assert worst > 0.01
+    assert worst > 0.5
 
 
 def test_executed_soap_with_momentum_is_unbounded_past_a_refresh_that_crosses_eigenvalues():
@@ -629,7 +629,56 @@ def test_executed_soap_with_momentum_is_unbounded_past_a_refresh_that_crosses_ei
     soap, state = dataclasses.replace(calculus.SOAP.transform, every=2), {}
     b1, b2 = 0.9, 0.99
     norms = [soap.execute(g, state, t, (b1, b2), 1e-3).square().sum().item() for t, g in enumerate(gradients, 1)]
-    assert max(norms[:2]) <= 4 * _adam_bound(b1, b2, 2) ** 2 and norms[2] > 1e3 * 4 * _adam_bound(b1, b2, 3) ** 2
+    within = [n <= 4 * _adam_bound(b1, b2, t) ** 2 for t, n in enumerate(norms[:2], 1)]
+    assert all(within) and norms[2] > 1e3 * 4 * _adam_bound(b1, b2, 3) ** 2
+
+
+def _shampoo(every):
+    return dataclasses.replace(calculus.SHAMPOO.transform, every=every)
+
+
+def _diagonal_pair():
+    return [torch.diag(torch.tensor(d, dtype=torch.float64)) for d in ([1.0, 0.0], [0.0, 1.0], [0.0, 0.0])]
+
+
+def test_executed_shampoo_without_second_moment_memory_is_unbounded_with_momentum():
+    """`shampoo_step_bound`'s refusal side: at b2 = 0 < b1 the statistics hold only the current gradient while the
+    momentum holds the previous direction, which meets eps^-(e_left + e_right) (~4e3 at eps = 1e-8); b2 > 0 or b1 = 0
+    keeps it within the bound."""
+    peaks = {}
+    for betas in ((0.9, 0.0), (0.9, 0.99), (0.0, 0.0)):
+        state, peak = {}, 0.0
+        for t, g in enumerate(_diagonal_pair(), 1):
+            peak = max(peak, _shampoo(1).execute(g, state, t, betas, 1e-8).abs().max().item())
+        peaks[betas] = peak
+    assert peaks[(0.9, 0.0)] > 1e3 and peaks[(0.9, 0.99)] < 1 and peaks[(0.0, 0.0)] <= 1 + 1e-9
+    with pytest.raises(ValueError, match="shampoo_step_bound"):
+        calculus.check_betas(calculus.SHAMPOO.transform, (0.9, 0.0), "W")
+
+
+@pytest.mark.parametrize("b1, b2", [(0.9, 0.99), (0.9, 0.5), (0.0, 0.5), (0.5, 0.1), (0.0, 0.0)])
+def test_executed_shampoo_with_fresh_roots_is_within_adams_constant(b1, b2):
+    """`shampoo_step_bound` on general (non-commuting) gradients: ||step||_F <= sqrt(min(m, n)) B (B = 1 at b2 = 0)."""
+    gen = torch.Generator().manual_seed(31)
+    rows, cols, worst = 4, 3, 0.0
+    for trial in range(10):
+        state = {}
+        for t in range(1, 9):
+            g = torch.randn(rows, cols, generator=gen, dtype=torch.float64) * 10.0 ** torch.randint(-4, 3, (rows, cols), generator=gen)
+            g = g * (0.0 if trial % 3 == 0 and t % 2 == 0 else 1.0)
+            step = _shampoo(1).execute(g, state, t, (b1, b2), 1e-12)
+            bound = math.sqrt(min(rows, cols)) * (_adam_bound(b1, b2, t) if b2 else 1.0)
+            worst = max(worst, step.norm().item() / bound)
+    assert 0.9 < worst <= 1 + 1e-6
+
+
+def test_executed_shampoo_with_a_stale_root_is_unbounded_at_default_betas():
+    """`EIGENBASIS_DIAGONAL_GRADIENT`'s stale-root clause: a root computed before the gradient it multiplies (`every` > 1)
+    leaves the step unbounded at every beta."""
+    state, peak = {}, 0.0
+    for t, g in enumerate(_diagonal_pair() + _diagonal_pair(), 1):
+        peak = max(peak, _shampoo(10).execute(g, state, t, (0.9, 0.99), 1e-8).abs().max().item())
+    assert peak > 1e3
 
 
 def test_one_sided_soap_damping_formula():
