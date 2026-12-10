@@ -21,8 +21,11 @@ inductive Instr
   | exp (i : Nat)
   | tanh (i : Nat)
   | erf (i : Nat)
+  | sin (i : Nat)
+  | softplus (i : Nat)
 
-/-- An evaluation algebra; `inv` and `sqrt` refuse (`none`) where their enclosure is not proved sound. -/
+/-- An evaluation algebra; `inv`, `sqrt`, `sin` and `softplus` refuse (`none`) where their enclosure is not proved
+    sound (or the algebra has no rule for them). -/
 structure Ops (α : Type) where
   rat : Rat → α
   pi : α
@@ -38,6 +41,8 @@ structure Ops (α : Type) where
   exp : α → α
   tanh : α → α
   erf : α → α
+  sin : α → Option α
+  softplus : α → Option α
 
 /-- The k-th entry of a list, `d` past its end. -/
 def nth {α : Type} (d : α) : List α → Nat → α
@@ -102,6 +107,8 @@ def step (o : Ops α) (st : Slots α) (n : Nat) : Instr → Option α
   | .exp i => some (o.exp (o.slot st n i))
   | .tanh i => some (o.tanh (o.slot st n i))
   | .erf i => some (o.erf (o.slot st n i))
+  | .sin i => o.sin (o.slot st n i)
+  | .softplus i => o.softplus (o.slot st n i)
 
 /-- Runs a program, pushing each slot. -/
 def run (o : Ops α) : List Instr → Slots α → Nat → Option (Slots α)
@@ -130,6 +137,8 @@ def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   exp := Ival.exp
   tanh := Ival.tanh
   erf := Ival.erf
+  sin A := some A.sin
+  softplus A := some A.softplus
 
 /-- Intervals for a value, its first derivative and half its second derivative. -/
 structure IJ where
@@ -180,5 +189,10 @@ def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
   exp A := A.comp A.v.exp A.v.exp (A.v.exp.mul IJ.half)
   tanh A := A.comp A.v.tanh (Ival.one.sub A.v.tanh.sq) (A.v.tanh.mul (Ival.one.sub A.v.tanh.sq)).neg
   erf A := A.comp A.v.erf (Ival.erfC.mul A.v.sq.neg.exp) (A.v.mul (Ival.erfC.mul A.v.sq.neg.exp)).neg
+  sin A := some (A.comp A.v.sin A.v.cos (A.v.sin.mul IJ.half).neg)
+  -- softplus′ = σ = (1 + tanh(x/2))/2, σ′ = σ(1 − σ)
+  softplus A :=
+    let S := IJ.half.mul (Ival.one.add (IJ.half.mul A.v).tanh)
+    some (A.comp A.v.softplus S ((S.mul (Ival.one.sub S)).mul IJ.half))
 
 end TensorEngine.Core.Interval

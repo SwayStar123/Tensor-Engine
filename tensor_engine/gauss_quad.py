@@ -70,6 +70,12 @@ class Program:
     def erf(self, i: int) -> int:
         return self._push("erf", i)
 
+    def sin(self, i: int) -> int:
+        return self._push("sin", i)
+
+    def softplus(self, i: int) -> int:
+        return self._push("softplus", i)
+
     def scaled(self, q, i: int) -> int:
         return self.mul(self.rat(q), i)
 
@@ -141,8 +147,8 @@ def _activation(fn: str, b: Program, x: int) -> int:
     """The slot of registry activation ``fn`` (a family member's key too) applied to slot x (`Activation.program`)."""
     program = ACTIVATIONS[fn].program
     if program is None:
-        raise DerivationError(f"{fn}: no program the verified core's quadrature reads (`Activation.program`): its "
-                              "Gaussian expectations have no certified enclosure")
+        raise DerivationError(f"{fn}: floored (`Activation.floored`), it is NaN on a Gaussian input's negative half: "
+                              "its Gaussian expectations do not exist")
     return program(b, x)
 
 

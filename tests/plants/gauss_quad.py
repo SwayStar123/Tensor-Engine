@@ -58,7 +58,7 @@ PLANTS = {
     "tensor_engine.gauss_quad:act_moment_bound": Plant(lambda: act_moment_bound("tanh", 2, 2.0 ** -40),
                                                        lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
                                                        raises=DerivationError, core=True),
-    "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("softplus", Program(), 0),
+    "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("sqrt", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),
     "tensor_engine.gauss_quad:act_corr_bound": (
