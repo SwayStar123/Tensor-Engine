@@ -1838,6 +1838,7 @@ formal/TensorEngine/Proofs/Programs/Measurable/FlowSign.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GSRegress.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GaussShift.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GaussStein.lean
+formal/TensorEngine/Proofs/Programs/Measurable/GramStability.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Heat.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Identify.lean
 formal/TensorEngine/Proofs/Programs/Measurable/IdentifyAdjoint.lean
@@ -1857,6 +1858,7 @@ formal/TensorEngine/Proofs/Programs/Measurable/PolyClass.lean
 formal/TensorEngine/Proofs/Programs/Measurable/PopGS.lean
 formal/TensorEngine/Proofs/Programs/Measurable/ProductIneq.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Projected.lean
+formal/TensorEngine/Proofs/Programs/Measurable/RankStability.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RateSucc.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RegressionForm.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RestrictedStep.lean
