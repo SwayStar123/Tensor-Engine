@@ -6,13 +6,13 @@ PAPERS = "docs/papers/"
 CITATIONS = PAPERS + "licences.md"
 # dirs whose files are cited, never pointed at, and ignored by the public tree's .gitignore
 CITED_DIRS = (PAPERS,)
-# files reviewed as private (the manifest never lists them): agent instructions, task briefs, pro prompts
-# and answers, the working notes (research notes, todo, done, findings, the formalization checklist and map), a
-# generated coverage snapshot, the merge trains' full-tier record (private commits), the transcriptions and the tests
-# that read them or the working notes, and this list with its test
+# files reviewed as private (the manifest never lists them): agent instructions, task briefs, pro prompts and answers,
+# the working notes (research notes, todo, done, findings, the formalization checklist and map, the internal probes'
+# notes), a generated coverage snapshot, the merge trains' full-tier record (private commits), the transcriptions and
+# the tests that read them or the working notes, and this list with its test
 EXCLUDE = ("CLAUDE.md", "AGENTS.md", "results/", "docs/cloud_leads/", "docs/cloud_tasks.md", "docs/research/",
            "docs/todo.md", "docs/done.md", "docs/findings.md", "docs/findings_log.md", "docs/formalization.md",
-           "docs/formalization_map.md", "docs/coverage_unchecked.md", "tests/full_tier.json", PAPERS,
+           "docs/formalization_map.md", "docs/probes.md", "docs/coverage_unchecked.md", "tests/full_tier.json", PAPERS,
            "tests/test_paper_references.py", "tests/test_reverse_audit.py", "tools/release_tree.private.py",
            "tests/test_release_private.py", "tests/test_private_docs.py")
 # the .gitignore blocks naming private local material: dropped from the public one

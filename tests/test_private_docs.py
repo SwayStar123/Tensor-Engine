@@ -1,5 +1,6 @@
 """Checks that read the private working docs (never exported, as they are not)."""
 import re
+import subprocess
 
 import pytest
 
@@ -8,6 +9,7 @@ from tests.test_adam_uniform_constants import _quotes
 from tests.test_library_api import MAP_COUNT, ROOT
 from tests.test_rulelang import single_source_count
 from tools.adam_uniform_constants import row
+from tools.code_check import BUDGET
 
 
 def test_no_working_doc_copies_the_formalization_maps_claim_counts():
@@ -15,6 +17,45 @@ def test_no_working_doc_copies_the_formalization_maps_claim_counts():
     for doc in ("docs/findings.md", "docs/formalization.md", "docs/todo.md", "docs/done.md"):
         assert not MAP_COUNT.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
 
+
+
+def findings_by_date() -> dict[str, str]:
+    """{date: the text of that date's entries} of the findings log."""
+    out: dict[str, str] = {}
+    date = ""
+    for line in (ROOT / "docs" / "findings_log.md").read_text(encoding="utf-8").splitlines():
+        date = line[3:13] if line.startswith("## ") else date
+        out[date] = out.get(date, "") + line + "\n"
+    return out
+
+
+def uncited_budgets(sources: dict[str, str], findings: dict[str, str]) -> list[str]:
+    """`path: NAME (findings DATE)` for each `NAME = ...  # budget: ...` (`code_check.BUDGET`) whose cited entry does not
+    name it."""
+    found = []
+    for path, text in sources.items():
+        for line in text.splitlines():
+            name, _, comment = line.partition("#")
+            assignment = re.match(r"\s*([A-Za-z_]\w*)\s*(?::[^=]*)?=", name)
+            cited = BUDGET.match("#" + comment)
+            if assignment and cited and not re.search(rf"\b{assignment.group(1)}\b", findings.get(cited.group(1), "")):
+                found.append(f"{path}: {assignment.group(1)} (findings {cited.group(1)})")
+    return found
+
+
+def test_uncited_budgets_fires_on_an_entry_not_naming_the_budget_and_passes_one_that_does():
+    findings = {"2026-11-06": "## 2026-11-06 - the SIGNAL_BUDGET error\n"}
+    assert uncited_budgets({"t.py": "SLACK = 0.1  # budget: error (findings 2026-11-06)\n"}, findings) == [
+        "t.py: SLACK (findings 2026-11-06)"]
+    assert uncited_budgets({"t.py": "SIGNAL_BUDGET = 0.1  # budget: error (findings 2026-11-06)\n"}, findings) == []
+
+
+def test_every_budget_names_itself_in_its_cited_finding():
+    """`code_check` accepts a `# budget:` constant citing a dated finding; the entry must name the constant."""
+    tracked = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True,
+                             check=True).stdout.split()
+    sources = {path: (ROOT / path).read_text(encoding="utf-8") for path in tracked}
+    assert not uncited_budgets(sources, findings_by_date())
 
 def test_the_formalization_checklist_states_the_single_source_count():
     checklist = ROOT / "docs" / "formalization.md"

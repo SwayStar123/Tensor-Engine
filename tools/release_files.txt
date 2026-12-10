@@ -5,7 +5,6 @@ LICENSE
 MANIFEST.in
 NOTICE
 README.md
-docs/probes.md
 experiments/__init__.py
 experiments/_context.py
 experiments/activation_readout_bracket.py

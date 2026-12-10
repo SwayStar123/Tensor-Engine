@@ -58,7 +58,6 @@ ROLE = re.compile(r"(attn|attention|embed\w*|wte|wpe|lm_head|head|heads|norm|ln_
                   r"[qkvo]_proj|qkv|query|key|value|router|gate|experts?|up|down|readout|unembed|bias|weight|"
                   r"c_attn|c_proj|c_fc)\d*")         # one dotted component of a parameter or module name
 BUDGET = re.compile(r"#\s*budget:.*\bfindings (\d{4}-\d{2}-\d{2})\b")  # a stated approximation budget: its finding
-FINDINGS = "docs/findings_log.md"                # the dated entries a budget cites
 BOUNDARY = re.compile(r"#\s*boundary:\s*float(?:\s*—|\s+-)\s+(.+)")
 NAMED_ITERS = {"named_parameters", "named_modules", "named_children", "named_buffers"}
 READ_LOG_FORMS = {"__dict__", "_args", "_kwargs", "raw_modules"}     # attributes that reach around the read log
@@ -1689,23 +1688,11 @@ def literal(project: Project, src: Source, node) -> bool:
 
 def parameter(project: Project, src: Source, b: Binding, tolerance: set) -> bool:
     """A constant the test also computes with (read outside the tolerance), or a `# budget:` constant: a stated
-    approximation budget whose cited findings entry names it."""
-    cited = BUDGET.match(src.comments.get(b.node.lineno, ""))
-    if cited and isinstance(b.node, ast.Name) and re.search(rf"\b{b.node.id}\b", findings().get(cited.group(1), "")):
+    approximation budget citing a dated finding (that the entry names it is checked beside the findings log)."""
+    if isinstance(b.node, ast.Name) and BUDGET.match(src.comments.get(b.node.lineno, "")):
         return True
     return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n not in tolerance and n.id == b.node.id
                and computed_with(project, src, n) and b in project.lookup(src, n) for n in src.nodes)
-
-
-@functools.cache
-def findings() -> dict[str, str]:
-    """{date: the text of that date's entries} of the findings log."""
-    out: dict[str, str] = defaultdict(str)
-    date = ""
-    for line in (ROOT / FINDINGS).read_text(encoding="utf-8").splitlines():
-        date = line[3:13] if line.startswith("## ") else date
-        out[date] += line + "\n"
-    return dict(out)
 
 
 def computed_with(project: Project, src: Source, node) -> bool:
