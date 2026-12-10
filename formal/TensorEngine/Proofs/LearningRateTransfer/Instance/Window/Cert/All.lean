@@ -20,6 +20,8 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Cert.End5
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window.Check.Data
 
+open TensorEngine.Core.Interval
+
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
 
 /-- The order-one window certificate. -/

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import math
+from fractions import Fraction
 
 import numpy as np
 from scipy.integrate import quad
@@ -126,14 +127,14 @@ def _derivative(fn: str):
     return derivative
 
 
-def claimed_second_moment(fn: str) -> float | None:
-    """E[fn(z)^2] for z ~ N(0, 1) from the activation's claim (`Activation.second_moment_claim`; a family member's
-    through the claim's evaluator at its parameter value), None without one."""
+def claimed_second_moment(fn: str) -> Fraction | None:
+    """E[fn(z)^2] for z ~ N(0, 1), exactly, from the activation's claim (`Activation.second_moment_claim`; a family
+    member's through the claim's evaluator at its parameter value, taken as a rational), None without one."""
     activation = _gaussian(fn)
     if activation.second_moment_claim is None:
         return None
     claim = getattr(claims, activation.second_moment_claim)
-    return float(claim.value("second_moment") if activation.value is None else claim.evaluate(s=activation.value))
+    return claim.value("second_moment") if activation.value is None else claim.evaluate(s=Fraction(activation.value))
 
 
 def _abs_breaks(g, r: float, breaks: tuple[float, ...]) -> tuple[float, ...]:
