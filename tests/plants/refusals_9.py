@@ -314,6 +314,26 @@ def _partial(gains):
                                                      ("V", 0): entry(1.0)}, sc=None, refused={}) for g in gains])
 
 
+@dataclasses.dataclass(frozen=True)
+class _Drawn:
+    law: object
+    gain: float
+    jacobian: float = 1.0
+
+    def step(self, key, law, sc):
+        return SimpleNamespace(gain=self.gain)
+
+
+def _vanishing(gain):
+    """`latent._entries` over two draws, W present in one only with ``gain`` beside V's 1 (real laws, so a gain at the
+    composed moments' resolution is zeroed, not refused)."""
+    def entry(value):
+        return _Drawn(_law(), value)
+    state = SimpleNamespace(state=lambda assumption: None)
+    return latent._entries([SimpleNamespace(entries={("W", 0): entry(gain), ("V", 0): entry(1.0)}, sc=state, refused={}),
+                            SimpleNamespace(entries={("V", 0): entry(1.0)}, sc=state, refused={})])
+
+
 LATENT = {
     "tensor_engine.latent:Latent.admit": Plant(lambda: _few("written_tanh"),
                                                lambda: Latent.admit(*_latent_calls("admit", Latent)[0]),
@@ -338,7 +358,8 @@ LATENT = {
         ("written_whole", "muon"), ("written_whole", "sgd", 0.0), ("written_whole", "sgd", stdtrit(1, 0.975), True)],
         raises=DerivationError),
     "tensor_engine.latent:_entries": guards(_partial, ((1.0, 1.0),), [((math.nan, None),), ((1.0, None),)],
-                                            raises=DerivationError),
+                                            raises=DerivationError)
+    + guards(_vanishing, (latent.PREDICTED_ZERO / 2,), [(2 * latent.PREDICTED_ZERO,)], raises=DerivationError),
     "tensor_engine.latent:_unconfined": guards(
         lambda *refused: latent._unconfined([SimpleNamespace(refused={}), SimpleNamespace(refused=dict(refused))]),
         (), [((("W", 0), FirstStepRefused("W")),)], raises=FirstStepRefused),
