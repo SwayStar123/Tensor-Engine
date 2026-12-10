@@ -936,6 +936,19 @@ def certificate(name, act, factor, delta):
     return min_width.min_widths(model_of(mlp(depth=2, act=act), width=16), factor, delta)[name]["init"]
 
 
+@pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
+@pytest.mark.parametrize("name, factor, delta", [("W_in", 2.0, 0.25), ("W_h1", 2.0, 0.25), ("W_in", 1.5, 0.1)])
+def test_reported_width_holds_on_executed_networks(act, name, factor, delta):
+    """At the reported width and at twice it (200 seeds; 100 and 50 for a layer-1 width, for the CPU) the failure rate
+    is consistent with <= delta. The bound is sufficient, so this can reject a width that is too small, not one that is
+    too large (see the calibration test)."""
+    cert = certificate(name, act, factor, delta)
+    for multiple, seeds in ((1, 200 if name == "W_in" else 100), (2, 200 if name == "W_in" else 50)):
+        width = multiple * cert.width
+        fails = outside(mean_squares(name, act, width, seeds), cert.scale, factor)
+        assert not_rejected(fails, seeds, delta), (act, name, width, fails, seeds)
+
+
 def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
     """Depth 0: X / q ~ chi2_n / n exactly (one position), so the measured failure rate must match the exact chi2
     probability (two-sided binomial, n = 4 and 16), the detector of the test above must reject a width whose exact
@@ -963,3 +976,37 @@ def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
     assert small.width < cert.width and exact(small.width) > delta
     assert not not_rejected(outside(mean_squares("W_in", "tanh", small.width, seeds), small.scale, factor), seeds,
                             delta)
+
+
+@pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
+def test_engine_path_mean_square_bound_smoke(act):
+    """Smoke check, not validation: at widths 64-1024, where the reported width is out of CPU reach, the sample mean of
+    (X - q)² (32 seeds, layers 2 and 3, three positions) is below M(n) / n of `_Chain.bound`, the engine path's bound.
+    Both layers must offer the generic claim and, for ReLU, the homogeneous claim. The bound is 1e1-1e3 times looser
+    than the sample, so this only catches a grossly wrong bound or limit."""
+    names = ("W_h2", "W_h3")
+    claims = (MLP_INIT_RATE.name, MLP_INIT_RATE_HOMOGENEOUS.name) if act == "relu" else (MLP_INIT_RATE.name,)
+    for n in (64, 256, 1024):
+        model = model_of(mlp(depth=4, act=act), width=n)
+        runs = [executed_mean_squares(4, act, n, seed, 3, names) for seed in range(32)]
+        for name, samples in zip(names, zip(*runs)):
+            tensor = model.graph.tensors[name]
+            chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
+            assert tuple(c.claim.name for c in chain.certificates) == claims
+            q = float(chain.predicted())
+            mse = np.mean([(sample - q) ** 2 for sample in samples])
+            for certificate in chain.certificates:
+                bound = float(chain.bound(certificate, n))
+                assert mse <= bound / n, (act, name, n, certificate.claim.name, mse, bound / n)
+
+
+@pytest.mark.parametrize("name", ["W_h1", "W_h2"])
+def test_homogeneous_width_holds_on_executed_chains(name):
+    """relu, depth 3 (width ~50-90, well below the generic constant's): the failure rate at the reported width and at
+    twice it (200 / 100 seeds) is consistent with <= delta, mean square of the executed output against its scale."""
+    cert = min_width.min_widths(model_of(mlp(depth=3, act="relu"), width=16), 2.0, 0.25)[name]["init"]
+    assert cert.claim.startswith(MLP_INIT_RATE_HOMOGENEOUS.name)
+    for multiple, seeds in ((1, 200), (2, 100)):
+        width = multiple * cert.width
+        fails = outside(mean_squares(name, "relu", width, seeds, depth=3), cert.scale, 2.0)
+        assert not_rejected(fails, seeds, 0.25), (name, width, fails, seeds)

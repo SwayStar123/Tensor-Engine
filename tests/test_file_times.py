@@ -6,6 +6,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 from tests.schedule import (FILE_MEMORY, FILE_TIMES, MARGIN_GIB, REFERENCE_GIB, ROOT, SUITE_SECONDS, WORKERS,
                             projected_run, read, unit_of, weights)
 
@@ -37,12 +39,15 @@ if os.environ.get("PLANT_CHILDLESS"):      # the planted fault: a worker's own R
 def pytest_configure(config):
     config.stash[suite.FREEZING] = False
     if config.getoption("record_times") and not hasattr(config, "workerinput"):
-        config.pluginmanager.register(schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only")), "record times")
+        recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
+        config.pluginmanager.register(recorder, "record times")
 """
 SYNTHETIC_TEST = """
 import os
 import subprocess
 import sys
+
+import pytest
 import time
 
 import pytest
@@ -86,17 +91,21 @@ SHORT_LIVED = """
 import subprocess
 import sys
 
+import pytest
+
 import psutil
 
 from tests.conftest import TreePeak
 
 TreePeak.INTERVAL = 3600     # no sample falls in the child's life
 peak = TreePeak()
+assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
 subprocess.run([sys.executable, "-c", "held = b'x' * 2**30"], check=True)
 print(peak.stop() - psutil.Process().memory_info().rss / 2**30)
 """
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
 def test_a_units_peak_counts_a_child_that_lived_between_two_samples():
     run = subprocess.run([sys.executable, "-c", SHORT_LIVED], cwd=ROOT, capture_output=True, text=True, check=True)
     assert float(run.stdout) >= 1.0
@@ -107,7 +116,8 @@ def test_a_worker_refused_beside_a_drained_one_waits_for_its_removal():
     refused beside it, waits for the removal instead of being shut down with units queued."""
     units = {"test_a.py": (4.0, 0.0, 4.0), "test_c.py": (3.0, 0.0, 1.0), "test_d.py": (3.0, 0.0, 1.0),
              "test_e.py": (3.0, 2.0, 0.0), "test_f.py": (6.0, 0.0, 2.0)}
-    times = {"calibration": {}, "factor": 1.0, "seconds": {unit: [seconds, 1] for unit, (seconds, _, _) in units.items()}}
+    times = {"calibration": {}, "factor": 1.0,
+             "seconds": {unit: [seconds, 1] for unit, (seconds, _, _) in units.items()}}
     memory = {"fresh": 1.0, "units": {unit: [increase, held] for unit, (_, increase, held) in units.items()}}
     _, decisions = projected_run(times, memory, 2, 10.0)
     assert {unit for _, _, unit in decisions} - {None} == units.keys()

@@ -14,9 +14,9 @@ Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the te
 `BY_FIRST_PARAMETER` file) go out longest first (`tests/schedule.py`: `file_times.json`), each only while every worker's
 live RSS (its process tree's) plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux
 default: MemTotal, or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere).
-`--record-times LOG` appends each report's unit, seconds and RSS readings (the peak on Linux only) to LOG as the run goes, so a killed run keeps
-them; at the end of a run of whole files it rewrites the rows of each unit that ran without a failure (`--record-only`
-limits that to one table).
+`--record-times LOG` appends each report's unit, seconds and RSS readings (the peak on Linux only) to LOG as the run
+goes, so a killed run keeps them; at the end of a run of whole files it rewrites the rows of each unit that ran
+without a failure (`--record-only` limits that to one table).
 """
 import ctypes
 import gc
@@ -24,6 +24,7 @@ import importlib.metadata
 import math
 import os
 import platform
+import shutil
 import sys
 import threading
 import uuid
@@ -162,10 +163,11 @@ def tree_gib() -> float:
 
 class TreePeak:
     """An estimate of the peak RSS of this process's tree over a unit (Linux): this process's own peak (VmHWM, reset at
-    the start), plus the largest sum of its live descendants' peaks (VmHWM, sampled every `INTERVAL` s), plus the peak of
-    the largest reaped descendant when it set a new `RUSAGE_CHILDREN` maximum. It over-counts peaks that did not
-    coincide, and under-counts descendants that lived between two samples beyond the largest reaped one (several at
-    once, or one not reaped by its parent). None when VmHWM did not reset."""
+    the start), plus the largest sum of its live descendants' peaks (VmHWM, sampled every `INTERVAL` s), plus the peak
+    of the largest reaped descendant when it set a new `RUSAGE_CHILDREN` maximum. Over-counts: peaks that did not
+    coincide, a long-lived descendant's peak from an earlier unit, a sampled descendant reaped later (counted twice).
+    Under-counts: descendants that lived between two samples beyond the largest reaped one (several at once, one not
+    reaped by its parent, or one smaller than a child an earlier unit reaped). None when VmHWM did not reset."""
     INTERVAL = 0.05
 
     def __init__(self):
@@ -235,6 +237,9 @@ def memory_gib() -> float:
 def pytest_unconfigure(config):
     if config.stash.get(FREEZING, False):
         gc.unfreeze()       # `module_boundary`'s freezes end with the run
+    if not hasattr(config, "workerinput") and "DISK_CACHE_ROOT" in os.environ:   # a root that outlives the run
+        shutil.rmtree(disk_cache.cache_root(config) / "derive_cache" / config.stash[disk_cache.RUN_NONCE],
+                      ignore_errors=True)
 
 
 def module_boundary(config):

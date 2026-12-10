@@ -390,6 +390,7 @@ def test_the_derivation_states_the_joint_ray_it_reads(monkeypatch):
     assert JOINT_RAY_READING not in derive_for(fixed_router("experts"), ADAM).stated
 
 
+@pytest.mark.parametrize("axis", ["width", "ray"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model(optimizer, axis):
     """An empirical comparison (`softmax_change_audit`): one step of the logits' weight alone moves `joint_router`'s

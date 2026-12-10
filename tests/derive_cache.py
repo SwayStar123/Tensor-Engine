@@ -1,6 +1,6 @@
 """One derivation per run: a `BOUNDARIES` call outside another, made while the engine is as imported (`Pristine`),
 runs in the first process of the run to ask; the others read its outcome from an entry under `tests.disk_cache.ROOT`
-in the run's own folder (the tests are not keyed, so no entry outlives its run), keyed on the engine's sources
+in the run's own folder (the tests are not keyed: the run deletes it at its end), keyed on the engine's sources
 (`disk_cache.source_key`) and the call's pickled arguments, filled memos aside (`memos`).
 
 An entry is written only when the call left its arguments as it found them (their key's pickle unchanged), warned of
@@ -368,7 +368,7 @@ def wrap(original):
         if raised:
             raise value
         return value
-    # filed as the engine's: a forward-state digest (`frontend._library`) reads it by name, not through the cache's state
+    # filed as the engine's: a forward-state digest (`frontend._library`) reads it by name, not through the cache
     call.__code__ = call.__code__.replace(co_filename=original.__code__.co_filename)
     return call
 
