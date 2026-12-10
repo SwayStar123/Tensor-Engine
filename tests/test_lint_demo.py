@@ -1,7 +1,7 @@
 """The architecture-lint demo (`experiments/lint_demo.py`) on real Hugging Face / timm / diffusers models: the README's
 claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters), or the exact
-`FrontendError` the frontend rejects it with, and a pinned part of some reasons (a case listed in `FOCUS` pins only
-the kinds it demonstrates); and lint's findings checked against the executed models in float64."""
+`FrontendError` the frontend rejects it with, and a pinned part of some reasons. A case listed in `FOCUS` pins only
+the kinds it demonstrates."""
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -76,6 +76,10 @@ MOE_GAUGES = [
 QK_NORM_GAUGES = [       # Qwen3-MoE and OLMoE normalise q and k: each projection's scale cancels in its norm
     ("gauge", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq")),
     *(("gauge", (MOE_LAYER + f"self_attn.{p}_proj.weight",)) for p in "kq")]
+# Qwen3's per-head q / k norm gains are shared across the heads: their gradient sums the heads' terms, whose coherent
+# part (`gain_param_gradient`'s first term) is an upper bound only, n^1/2 above the witnessed noise term (OLMoE's norms
+# span the whole width: no copies)
+QK_NORM_ONE_SIDED = ("one_sided", tuple(MOE_LAYER + f"self_attn.{p}_norm.weight" for p in "kq"))
 # OLMoE's padding row (pad_token_id 1) is read but gets no gradient: nn.Embedding's padding_idx
 OLMOE_PADDING = ("dead", (MOE + "embed_tokens.weight",), "reads n8 [1] of its parameter and passes them no gradient")
 # the key third of GPT-2's fused c_attn.bias (n24: queries, keys, values of width 8), in each of the two layers
@@ -106,16 +110,22 @@ def undetermined(dense, members):
 
 
 STARVED = "falls as experts^-1, and these rules do not follow it: `training=` leaves their lr, weight_decay undetermined"
-RAW_EXPERTS = [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
-               ("starved", EXPERTS, STARVED), HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
-               *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
+
+
+def raw_experts(*one_sided):
+    return [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
+            ("starved", EXPERTS, STARVED), *one_sided, HELD_ROUTER, *MOE_GAUGES, *QK_NORM_GAUGES,
+            *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
 # (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
 # apart: no rescaling, no placement
 ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
-NORMALIZED_EXPERTS = [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
-                      *undetermined(DENSE, (*EXPERTS, ROUTER))]
+
+
+def normalized_experts(*one_sided):
+    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, HELD_ROUTER, *ROUTED_GAUGES, *QK_NORM_GAUGES,
+            *undetermined(DENSE, (*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
     "mlp.down_proj", "mlp.gate_proj", "mlp.up_proj", "self_attn.k_proj", "self_attn.o_proj", "self_attn.q_proj",
@@ -179,12 +189,12 @@ EXPECTED = {
     "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
         *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
-    "hf_qwen3_moe": [MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_qwen3_moe": [MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_olmoe": [OLMOE_PADDING, MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
-    "hf_qwen3_moe_experts": RAW_EXPERTS,
-    "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
-    "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],
-    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *NORMALIZED_EXPERTS],
+    "hf_qwen3_moe_experts": raw_experts(QK_NORM_ONE_SIDED),
+    "hf_qwen3_moe_normalized_experts": normalized_experts(QK_NORM_ONE_SIDED),
+    "hf_olmoe_experts": [OLMOE_PADDING, *raw_experts()],
+    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts()],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
     "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
     "hf_glm4_moe": GLM_FINDINGS,
@@ -203,6 +213,7 @@ def _llama_case():
     return model, derive_for(model.graph, ADAM)
 
 
+@pytest.mark.slow
 def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
     """timm's JAX init zeroes the head: the parameters upstream of its input (structure of the traced graph) have
     one-sided gradients, cut at the head."""
@@ -218,6 +229,7 @@ def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
         one_sided.reason)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", EXPECTED)
 def test_lint_demo(name):
     require_pinned(PACKAGES[name.split("_")[0]])
@@ -240,6 +252,7 @@ def test_lint_demo(name):
         assert len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}", (f, e)
 
 
+@pytest.mark.slow
 def test_llama_gauge_directions_leave_the_real_logits_invariant():
     """Every direction lint reports for hf_llama, applied with c = 2 to the real 2-layer model in float64 (generic norm
     gains, tiny rms_norm_eps): a per-layer one to layer 0's copy, any other to every layer's copy, leaves the logits
@@ -291,15 +304,16 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
             assert deviation(vector, per_layer, only=p) > control, (vector, p)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_olmoe_experts",
                                   "hf_olmoe_normalized_experts", "hf_glm4_moe_experts", "hf_glm4_moe_raw_experts"])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
-    position, relative to the selected ones', exactly where lint finds the router not starved
+    position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
     (unnormalised softmax weights); under normalised softmax weights only the float32 rounding of the model's softmax is
     left, and sigmoid scores, normalised or not, give them none."""
     require_pinned("transformers")
-    exposed = any(f.kind == "starved" and ROUTER in f.params for f in lint(traced(name), **CASES[name].lint))
+    exposed = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
     torch.manual_seed(0)
     model = CASES[name].build(WIDTHS[-1], 8).double()
     captured = []
@@ -326,6 +340,7 @@ def biases(name: str, parameter) -> tuple:
     return (parameter if name.endswith("k_proj.bias") else None, parameter if name.endswith("q_proj.bias") else None)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["hf_vit", "timm_vit"])
 def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
     """A random perturbation of every layer's key bias moves the logits by rounding only: softmax over keys is
@@ -353,6 +368,7 @@ def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
     assert change(1) > live
 
 
+@pytest.mark.slow
 def test_sd3_last_block_text_queries_get_no_gradient_on_the_real_model():
     """sd3's dead finding on the real model in float64: with 2 blocks exactly the last block's text queries (add_q_proj)
     get no gradient, the first block's and the last block's text keys (the controls) do; the demo's 1-block build has
@@ -373,6 +389,7 @@ def test_sd3_last_block_text_queries_get_no_gradient_on_the_real_model():
     assert largest[attention.format(0, "add_q_proj", "weight")] > 1e-6
 
 
+@pytest.mark.slow
 def test_sd3_gauge_directions_leave_the_real_output_invariant():
     """Every direction lint reports for sd3 (the text stream against its norm, q against k, v against to_out), applied
     with c = 2 to the real model in float64 with its LayerNorms' eps at 0 (the context gauge rests on eps dominance),
