@@ -1189,17 +1189,18 @@ def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str
 def _exchangeable_producer(t, cfg: Config) -> str | None:
     """Why the logits' law may not be exchangeable over the classes given the label (None: it is): the logits must be
     an untied, untransposed random linear map, followed only by unshared biases."""
+    from ..primitives.base import sign_symmetric_draw     # lazy: the primitives import the claims
     op = t.producer
     while op is not None and op.kind == "bias":
-        if sum(other.param is op.param for other in cfg.graph.ops) != 1:
-            return f"shared class bias {op.param.name}"
+        if sum(other.param is op.param for other in cfg.graph.ops) != 1 or op.param.pretrained is not None:
+            return f"shared or pretrained class bias {op.param.name}"
         op = op.inputs[0].producer
     if op is None or op.kind != "linear":
         return f"the logits are not produced by a linear map ({'an input' if op is None else op.kind})"
     p = op.param.name
     if (op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None
-            or sum(other.param is op.param for other in cfg.graph.ops) != 1):
-        return f"readout weight {p} is shared, transposed or zero-init"
+            or not sign_symmetric_draw(op) or sum(other.param is op.param for other in cfg.graph.ops) != 1):
+        return f"readout weight {p} is shared, transposed, pretrained or not a random draw"
     return None
 
 
