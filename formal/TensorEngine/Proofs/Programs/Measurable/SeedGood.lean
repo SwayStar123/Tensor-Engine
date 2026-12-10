@@ -101,6 +101,42 @@ theorem exists_seed_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 ν) (hq : 0 < qSta
     unfold invNormF at this e4 ⊢
     linarith
 
+variable (mat tr σ φ ν) in
+/-- The seed Gram of M1: the empirical Γ on same-class pairs, the population Gram elsewhere. -/
+def blockGram (Γ : ℕ → ℕ → ℝ) (a b : ℕ) : ℝ := if cls mat tr a = cls mat tr b then Γ a b else popGram σ φ ν a b
+
+/-- Each retained Gram reads only same-class pairs. -/
+lemma gramMat_blockGram (Γ : ℕ → ℕ → ℝ) (w : Fin (2 * M)) :
+    gramMat (blockGram mat tr σ φ ν Γ) (retained mat tr σ φ ν w) = gramMat Γ (retained mat tr σ φ ν w) :=
+  Matrix.ext fun a b => if_pos ((mem_retained_iff.1 a.2).2.1.trans (mem_retained_iff.1 b.2).2.1.symm)
+
+lemma invNormF_blockGram (Γ : ℕ → ℕ → ℝ) (w : Fin (2 * M)) :
+    invNormF (retained mat tr σ φ ν w) (blockGram mat tr σ φ ν Γ) = invNormF (retained mat tr σ φ ν w) Γ := by
+  rw [invNormF, invNormF, gramMat_blockGram]
+
+/-- q(Γ) reads only the pairs of k's class. -/
+lemma qF_blockGram (Γ : ℕ → ℕ → ℝ) :
+    qF (retained mat tr σ φ ν (cls mat tr k)) k (blockGram mat tr σ φ ν Γ)
+      = qF (retained mat tr σ φ ν (cls mat tr k)) k Γ := by
+  set SX := retained mat tr σ φ ν (cls mat tr k)
+  have hSX : ∀ j ∈ SX, blockGram mat tr σ φ ν Γ j k = Γ j k := fun j hj => if_pos (mem_retained_iff.1 hj).2.1
+  have hsol : solveMat (blockGram mat tr σ φ ν Γ) SX (fun j => blockGram mat tr σ φ ν Γ j k)
+      = solveMat Γ SX fun j => Γ j k := by
+    unfold solveMat
+    funext j
+    split_ifs
+    · rw [gramMat_blockGram]
+      congr 1
+      exact funext fun i => hSX i i.2
+    · rfl
+  unfold qF
+  rw [hsol, show blockGram mat tr σ φ ν Γ k k = Γ k k from if_pos rfl]
+  congr 1
+  refine sum_congr rfl fun j _ => ?_
+  by_cases hj : j ∈ SX
+  · rw [hSX j hj]
+  · rw [solveMat_of_not_mem hj, zero_mul, zero_mul]
+
 section Leverage
 
 variable {n : ℕ} (x : ℕ → Fin n → ℝ) (S : Finset ℕ) {H Mf : ℝ}
@@ -151,26 +187,20 @@ lemma gsNrm_sq_eq_qF {N n : ℕ} (c : ℕ → Fin N) (x : ℕ → Fin n → ℝ)
     rw [ip_sub_left, sum_range_solveMat (fun j hj => mem_range.2 (hSX j hj).1),
       ip_solveOn_span (v := x) hC (x k) ⟨α, hx, hx⟩, ip_comm, sub_self]
 
-variable (hφ : ∀ a, Measurable (φ a))
-
-/-- **A good prefix from the seeds** (P76 (5.16)–(5.21)): rows satisfying the population zero-pivot relations,
-    invertible retained Grams, q_n > 0 and leverages < 1. -/
-theorem goodPrefix_of_seeds {n : ℕ} {f : Fin n → Fin k → ℝ}
+/-- **A good prefix from the seeds** (P76 (5.16)–(5.21)): rows of a row-weighted program satisfying the population
+    zero-pivot relations, invertible retained Grams, q_n > 0 and leverages < 1. -/
+theorem goodPrefix_of_seeds {n : ℕ} {X : GenX.InMap} {w : ℕ → ℕ → ℝ} (hW : RowWeighted mat tr σ φ X n w)
+    {f : Fin n → Fin k → ℝ}
     (hrel : ∀ s < k, cholRec (cls mat tr) (popGram σ φ ν) s s = 0 → ∀ i,
-      relRes mat tr σ φ ν s (GenX.resGen mat tr (rowX σ φ) k f i) = 0)
-    (hC : IsUnit (gramOn (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f))
-      (retained mat tr σ φ ν (cls mat tr k))).det)
-    (hD : IsUnit (gramOn (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f))
-      (retained mat tr σ φ ν (oppClass mat tr k))).det)
+      relRes mat tr σ φ ν s (GenX.resGen mat tr X k f i) = 0)
+    (hC : IsUnit (gramOn (GenX.xin X (GenX.resGen mat tr X k f)) (retained mat tr σ φ ν (cls mat tr k))).det)
+    (hD : IsUnit (gramOn (GenX.xin X (GenX.resGen mat tr X k f)) (retained mat tr σ φ ν (oppClass mat tr k))).det)
     (hq : 0 < qF (retained mat tr σ φ ν (cls mat tr k)) k
-      fun a b => ip (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f) a)
-        (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f) b))
-    (hlev : ∀ i, projU (GenX.xin (rowX σ φ) (GenX.resGen mat tr (rowX σ φ) k f))
-      (retained mat tr σ φ ν (oppClass mat tr k)) i i < 1) :
-    GoodPrefix mat tr (rowX σ φ) (retained mat tr σ φ ν (cls mat tr k))
-      (retained mat tr σ φ ν (oppClass mat tr k)) f := by
-  set G := GenX.resGen mat tr (rowX σ φ) k f
-  set x := GenX.xin (rowX σ φ) G
+      fun a b => ip (GenX.xin X (GenX.resGen mat tr X k f) a) (GenX.xin X (GenX.resGen mat tr X k f) b))
+    (hlev : ∀ i, projU (GenX.xin X (GenX.resGen mat tr X k f)) (retained mat tr σ φ ν (oppClass mat tr k)) i i < 1) :
+    GoodPrefix mat tr X (retained mat tr σ φ ν (cls mat tr k)) (retained mat tr σ φ ν (oppClass mat tr k)) f := by
+  set G := GenX.resGen mat tr X k f
+  set x := GenX.xin X G
   set SX := retained mat tr σ φ ν (cls mat tr k)
   set SU := retained mat tr σ φ ν (oppClass mat tr k)
   have hzero : ∀ s < k, s ∉ retained mat tr σ φ ν (cls mat tr s) →
@@ -179,10 +209,9 @@ theorem goodPrefix_of_seeds {n : ℕ} {f : Fin n → Fin k → ℝ}
     have h0 : cholRec (cls mat tr) (popGram σ φ ν) s s = 0 := by
       by_contra h
       exact hn (mem_retained_iff.2 ⟨hs, rfl, h⟩)
-    funext i
+    refine hW.xin_comb (fun j hj => (mem_retained_iff.1 (mem_filter.1 hj).1).2.1) fun i => ?_
     have h := hrel s hs h0 i
-    rw [relRes, sub_eq_zero] at h
-    simpa only [x, xin_rowX, Finset.sum_apply, Pi.smul_apply, smul_eq_mul] using h
+    rwa [relRes, sub_eq_zero] at h
   have hspanX : ∀ s < k, cls mat tr s = cls mat tr k → ∃ α : ℕ → ℝ, x s = ∑ j ∈ SX, α j • x j := by
     intro s hs hc
     by_cases hm : s ∈ SX

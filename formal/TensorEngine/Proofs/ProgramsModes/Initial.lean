@@ -89,10 +89,10 @@ theorem initialRows_symmetric : (initialRowModel mat tr σ φ ψ μ S K).Symmetr
   refine ⟨hrow, ?_, ?_, ?_⟩
   · rw [← hlim]
     exact hd.comp hE.measurable_limit
-  · intro f L p hf
+  · rintro f ⟨L, p, hf⟩
     obtain ⟨L', p', hg⟩ := decodeInitialRow_pl μ S K hf
     rw [← hlim]
-    exact hE.integrable_limit (f ∘ decode) L' p' hg
+    exact hE.integrable_limit (f ∘ decode) ⟨L', p', hg⟩
   · intro n
     let split := fun W : Idx (M + d) n → ℝ => (IV.vOf μ A W, IV.restr W)
     have hs : Measurable split := IV.measurable_encSplit μ A
@@ -125,7 +125,7 @@ theorem initialRows_symmetric : (initialRowModel mat tr σ φ ψ μ S K).Symmetr
 
 /-- The Gaussian-pair pushforward transfers each row's PL integral through the exact decoder. -/
 theorem initialRows_integrable : (initialRowModel mat tr σ φ ψ μ S K).IntegrableRows := by
-  intro f L p hf n i
+  rintro f ⟨L, p, hf⟩ n i
   let D := initialRowModel mat tr σ φ ψ μ S K
   let A := CFC.sqrt S
   let split := fun W : Idx (M + d) n → ℝ => (IV.vOf μ A W, IV.restr W)
@@ -139,7 +139,7 @@ theorem initialRows_integrable : (initialRowModel mat tr σ φ ψ μ S K).Integr
   -- The encoded row law is the Gaussian law of all M + d matrices.
   have hi : Integrable (fun W => f (decodeInitialRow μ S K (E.row n W i))) (matsLaw (M + d) n) :=
     feedbackRows_integrable (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d) (d + K)
-      (IV.jointPL_encPhi μ A hφ) (IV.jointPL_encPsi μ A hψ) (f ∘ decodeInitialRow μ S K) L' p' hg n i
+      (IV.jointPL_encPhi μ A hφ) (IV.jointPL_encPsi μ A hψ) (f ∘ decodeInitialRow μ S K) ⟨L', p', hg⟩ n i
   have hF := hf.continuous.measurable.comp ((measurable_pi_apply i).comp
     ((initialRows_symmetric mat tr σ μ S K hφ hψ).measurable_row n))
   -- Pull the integrability goal back along the Gaussian seed split.
@@ -152,7 +152,7 @@ theorem initialRows_integrable : (initialRowModel mat tr σ φ ψ μ S K).Integr
 
 /-- Transfer every mean power through the finite-width encoding before taking a width coupling. -/
 theorem initialAverage_powerMeans : (initialRowModel mat tr σ φ ψ μ S K).PowerMeans := by
-  intro f L p hf r hr
+  rintro f ⟨L, p, hf⟩ r hr
   let A := CFC.sqrt S
   let D := initialRowModel mat tr σ φ ψ μ S K
   let E := feedbackRowModel (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d)
@@ -162,7 +162,7 @@ theorem initialAverage_powerMeans : (initialRowModel mat tr σ φ ψ μ S K).Pow
   obtain ⟨L', p', hg⟩ := decodeInitialRow_pl μ S K hf
   have he : MeanPower E.law (E.average g) (E.expectation g) r :=
     feedbackAverage_powerMeans (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d) (d + K)
-      (IV.jointPL_encPhi μ A hφ) (IV.jointPL_encPsi μ A hψ) g L' p' hg r hr
+      (IV.jointPL_encPhi μ A hφ) (IV.jointPL_encPsi μ A hψ) g ⟨L', p', hg⟩ r hr
   have hdecode := initialRows_decode mat tr σ φ ψ μ S K
   -- Decode each summand on the finite seed and the integrand on the common limit seed.
   have havg : E.average g = fun n W => D.average f n (split n W) := by
@@ -194,13 +194,13 @@ theorem initialAverage_powerMeans : (initialRowModel mat tr σ φ ψ μ S K).Pow
 /-- P68 (4)–(5) for a PL read of the actual initial vectors, G-vars and moments. -/
 theorem initialAverage_complete : (initialRowModel mat tr σ φ ψ μ S K).CompleteAverages := by
   have hc := (ProgramsAS.iv_master_complete mat tr σ μ S K hφ hψ).2.1
-  intro f L p hf
+  rintro f ⟨L, p, hf⟩
   apply hc (fun m u => f (Fin.append m u)) L p
   simpa only [Fin.append_castAdd_natAdd] using hf
 
 /-- Gaussian input modes (P67 Theorem 1, P68 (5), TP3 [N:54], [X:11-32], [X:103-116], [X:148-161]). -/
 theorem netsor_initial_vectors_modes.{u} : RowModel.Modes.{u} (initialRowModel mat tr σ φ ψ μ S K) :=
-  (initialRowModel mat tr σ φ ψ μ S K).modes_of_estimates tendsto_id
+  (initialRowModel mat tr σ φ ψ μ S K).modes_of_estimates (plTests_testClass _) tendsto_id
     (initialRows_symmetric mat tr σ μ S K hφ hψ) (initialRows_integrable mat tr σ μ S K hφ hψ)
     (initialAverage_powerMeans mat tr σ μ S K hφ hψ)
     (initialAverage_complete mat tr σ μ S K hφ hψ)

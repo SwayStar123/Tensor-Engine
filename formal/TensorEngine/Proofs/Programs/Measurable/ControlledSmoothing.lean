@@ -2,7 +2,7 @@
 
    For |f(u, y)| ≤ A e^{B_f(‖u‖ + |y|)^β} (0 < β < 2), ‖v(u)‖ ≤ V‖u‖, ‖a‖ ≤ B and s ∈ [0, S]:
    |f(u, ⟪a, v(u)⟫ + sx)| ≤ A e^{D‖u‖^β} e^{E|x|^β} with D = B_f c_β (1 + BV)^β, E = B_f c_β S^β, c_β = 2^{max(β−1, 0)}
-   (`abs_ctrl_integrand_le`). Hence the twelfth-moment envelope H_f (6.11)–(6.12) (`ctrl_moment_le`), the bound (6.16)
+   (`abs_ctrl_integrand_le`). Hence the order-r moment envelope H_f (6.11)–(6.12) (`ctrl_moment_le`), the bound (6.16)
    (`abs_smoothK_ctrl_le`) and, for s, s' ∈ [s₀, S], the Lipschitz envelope (6.13)–(6.14) (`abs_smoothK_ctrl_sub_le`,
    from `abs_gauss_affine_sub_le`). -/
 import TensorEngine.Proofs.Programs.Measurable.Smoothing
@@ -62,20 +62,19 @@ lemma abs_ctrl_integrand_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + 
 
 variable {a : H} {s : ℝ}
 
-/-- P76 (6.11)–(6.12): E|f(u, ⟪a, v(u)⟫ + sN)|¹² ≤ H_f(u) = A¹² e^{12D‖u‖^β} M₀(12E, β). -/
+/-- P76 (6.11)–(6.12) at order r: E|f(u, ⟪a, v(u)⟫ + sN)|^r ≤ H_f(u) = A^r e^{rD‖u‖^β} M₀(rE, β). -/
 theorem ctrl_moment_le (hf : ∀ u y, |f u y| ≤ A * exp (Bf * (‖u‖ + |y|) ^ β)) (hBf : 0 ≤ Bf)
     (hβ0 : 0 < β) (hβ2 : β < 2) (hV : 0 ≤ V) (hv : ∀ u, ‖v u‖ ≤ V * ‖u‖) (ha : ‖a‖ ≤ B) (hs0 : 0 ≤ s)
-    (hsS : s ≤ S) (u : U) :
-    ∫ x, |f u (⟪a, v u⟫ + s * x)| ^ 12 ∂gaussianReal 0 1 ≤
-      A ^ 12 * exp (12 * (Bf * cBeta β * (1 + B * V) ^ β) * ‖u‖ ^ β) *
-        subquadM 0 (12 * (Bf * cBeta β * S ^ β)) β := by
-  have hE : 0 ≤ 12 * (Bf * cBeta β * S ^ β) :=
-    mul_nonneg (by norm_num) (mul_nonneg (mul_nonneg hBf (cBeta_nonneg β)) (rpow_nonneg (hs0.trans hsS) _))
-  have hpt : ∀ x, |f u (⟪a, v u⟫ + s * x)| ^ 12 ≤ A ^ 12 * exp (12 * (Bf * cBeta β * (1 + B * V) ^ β) * ‖u‖ ^ β) *
-      (|x| ^ 0 * exp (12 * (Bf * cBeta β * S ^ β) * |x| ^ β)) := fun x => by
-    refine (pow_le_pow_left₀ (abs_nonneg _) (abs_ctrl_integrand_le hf hBf hβ0.le hV hv ha hs0 hsS u x) 12).trans_eq ?_
+    (hsS : s ≤ S) (r : ℕ) (u : U) :
+    ∫ x, |f u (⟪a, v u⟫ + s * x)| ^ r ∂gaussianReal 0 1 ≤
+      A ^ r * exp (r * (Bf * cBeta β * (1 + B * V) ^ β) * ‖u‖ ^ β) *
+        subquadM 0 (r * (Bf * cBeta β * S ^ β)) β := by
+  have hE : 0 ≤ r * (Bf * cBeta β * S ^ β) :=
+    mul_nonneg (Nat.cast_nonneg r) (mul_nonneg (mul_nonneg hBf (cBeta_nonneg β)) (rpow_nonneg (hs0.trans hsS) _))
+  have hpt : ∀ x, |f u (⟪a, v u⟫ + s * x)| ^ r ≤ A ^ r * exp (r * (Bf * cBeta β * (1 + B * V) ^ β) * ‖u‖ ^ β) *
+      (|x| ^ 0 * exp (r * (Bf * cBeta β * S ^ β) * |x| ^ β)) := fun x => by
+    refine (pow_le_pow_left₀ (abs_nonneg _) (abs_ctrl_integrand_le hf hBf hβ0.le hV hv ha hs0 hsS u x) r).trans_eq ?_
     rw [mul_pow, mul_pow, ← exp_nat_mul, ← exp_nat_mul, pow_zero, one_mul]
-    push_cast
     ring_nf
   refine (integral_mono_of_nonneg (Eventually.of_forall fun _ => by positivity)
     ((integrable_subquad 0 hE hβ0 hβ2).const_mul _) (Eventually.of_forall hpt)).trans_eq ?_

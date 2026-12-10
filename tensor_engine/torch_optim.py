@@ -32,7 +32,7 @@ import math
 import torch
 
 from .calculus import (Constraint, Manifold, ManifoldPer, ManifoldStep, Optimizer, SpectralBall, Stiefel,
-                       group_transform, no_unit_ball, with_settings)
+                       check_betas, group_transform, no_unit_ball, with_settings)
 from .contract import describes, item
 from .damped import REUSED, Recording, recording
 from .errors import UnsupportedMeasurementError
@@ -217,6 +217,8 @@ class EngineOptimizer(torch.optim.Optimizer):
         if not group["transform"].executable:
             raise UnsupportedMeasurementError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
+        if "betas" in group:
+            check_betas(group["transform"], group["betas"], group.get("name", ""))
         if group["transform"].damping is not None and not self._undamped_step(group) and group.get("eps") is None:
             raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
                              "and the group carries no eps")

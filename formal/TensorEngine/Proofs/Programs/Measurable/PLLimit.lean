@@ -6,7 +6,8 @@
    Lipschitz, so the laws agree: μ_K = law of `zG K θ*` ξ (`limLaw_eq_map_zG`). -/
 import Mathlib.MeasureTheory.Measure.HasOuterApproxClosed
 import TensorEngine.Proofs.Programs.Measurable.Master
-import TensorEngine.Proofs.ProgramsAS.Cor
+import TensorEngine.Proofs.Programs.General.RowCvp
+import TensorEngine.Proofs.Programs.Rate.Rank
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -56,32 +57,32 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} 
 /-- **E_μ_K ψ = E ψ(Z)** for pseudo-Lipschitz φ and ψ: Theorem A's limit is the PL theory's. -/
 theorem integral_limLaw_eq_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) {K : ℕ}
     {ψ : (Fin K → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hψ : Limits.PseudoLipschitz ψ L p) :
-    ∫ u, ψ u ∂(limLaw mat tr σ φ K) = ∫ ξ, ψ (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K) := by
+    ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K) = ∫ ξ, ψ (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K) := by
   have hφm : ∀ k, Measurable (φ k) := fun k =>
     (Exists.choose_spec (Exists.choose_spec (hφ k))).continuous.measurable
   have hφb : ∀ k, PolyBounded (φ k) := fun k =>
     PolyBounded.of_pseudoLipschitz (Exists.choose_spec (Exists.choose_spec (hφ k)))
   exact eq_of_invSqRate (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n)
-    (fun ε hε => netsor_measurable_master_rate hφm hφb hψ.continuous.measurable
-      (PolyBounded.of_pseudoLipschitz hψ) hε)
-    (fun ε hε => (ProgramsAS.netsor_general_master_as.{0} mat tr σ φ hφ K ψ L p hψ).1 ε hε)
+    (fun ε hε => (netsor_measurable_master_rate hφm hφb hψ.continuous.measurable
+      (PolyBounded.of_pseudoLipschitz hψ) hε).invSqRate)
+    (Rate.netsor_general_master_invSq mat tr σ hφ K hψ)
 
 /-- **μ_K is the law of Z = `zG K θ*` ξ** for pseudo-Lipschitz φ. -/
 theorem limLaw_eq_map_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) (K : ℕ) :
-    limLaw mat tr σ φ K = (stdPi K).map (zG mat tr σ φ K (thetaStarG mat tr σ φ K K)) := by
+    limLaw mat tr σ φ 1 K = (stdPi K).map (zG mat tr σ φ K (thetaStarG mat tr σ φ K K)) := by
   have hφm : ∀ k, Measurable (φ k) := fun k =>
     (Exists.choose_spec (Exists.choose_spec (hφ k))).continuous.measurable
-  have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) hφm K
+  have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) (θ := 1) hφm K
   have hz := (continuous_zG mat tr σ φ hφ (thetaStarG mat tr σ φ K K)).measurable
   have : IsProbabilityMeasure ((stdPi K).map (zG mat tr σ φ K (thetaStarG mat tr σ φ K K))) :=
     (Measure.isProbabilityMeasure_map_iff hz.aemeasurable).2 inferInstance
   -- the two laws agree on closed sets: thickened indicators are Lipschitz tests
   have hclosed : ∀ F : Set (Fin K → ℝ), IsClosed F →
-      limLaw mat tr σ φ K F = (stdPi K).map (zG mat tr σ φ K (thetaStarG mat tr σ φ K K)) F := by
+      limLaw mat tr σ φ 1 K F = (stdPi K).map (zG mat tr σ φ K (thetaStarG mat tr σ φ K K)) F := by
     intro F hF
     have hδ : ∀ m : ℕ, 0 < 1 / ((m : ℝ) + 1) := fun m => Nat.one_div_pos_of_nat
     have hlim : Tendsto (fun m : ℕ => 1 / ((m : ℝ) + 1)) atTop (𝓝 0) := tendsto_one_div_add_atTop_nhds_zero_nat
-    have heq : ∀ m : ℕ, ∫ u, (thickenedIndicator (hδ m) F u : ℝ) ∂(limLaw mat tr σ φ K)
+    have heq : ∀ m : ℕ, ∫ u, (thickenedIndicator (hδ m) F u : ℝ) ∂(limLaw mat tr σ φ 1 K)
         = ∫ u, (thickenedIndicator (hδ m) F u : ℝ)
           ∂((stdPi K).map (zG mat tr σ φ K (thetaStarG mat tr σ φ K K))) := fun m => by
       have hL := lipschitzWith_thickenedIndicator (hδ m) F
@@ -91,7 +92,7 @@ theorem limLaw_eq_map_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLip
           rw [NNReal.dist_eq, NNReal.coe_inv, Real.coe_toNNReal _ (hδ m).le, dist_eq_norm] at h
           simpa only [pow_zero, mul_one] using h
       rw [integral_limLaw_eq_zG hφ hPL, integral_map hz.aemeasurable (by fun_prop)]
-    have h1 := tendsto_integral_thickenedIndicator_of_isClosed (limLaw mat tr σ φ K) hF hδ hlim
+    have h1 := tendsto_integral_thickenedIndicator_of_isClosed (limLaw mat tr σ φ 1 K) hF hδ hlim
     have h2 := tendsto_integral_thickenedIndicator_of_isClosed
       ((stdPi K).map (zG mat tr σ φ K (thetaStarG mat tr σ φ K K))) hF hδ hlim
     simp_rw [heq] at h1

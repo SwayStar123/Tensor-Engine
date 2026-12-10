@@ -3,9 +3,9 @@
    `Proofs/Programs/NoRank/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NoRank
+import TensorEngine.Proofs.NoRank.Initial.DependentWitness
 import TensorEngine.Proofs.NoRank.Initial.Master
 import TensorEngine.Proofs.Programs.ClipMom.Netsor
-import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.NoRank.MlpStep
 import TensorEngine.Proofs.Programs.NoRank.ScalarWitness
 import TensorEngine.Proofs.Programs.NoRank.Stable
@@ -92,5 +92,11 @@ theorem master_initial_vectors_ae_identity_holds : master_initial_vectors_ae_ide
 
 theorem master_initial_complete_identity_holds : master_initial_complete_identity :=
   @Programs.NoRank.Initial.master_initial_complete
+
+theorem master_initial_identification_identity_holds : master_initial_identification_identity :=
+  @Programs.NoRank.Initial.master_initial_identification
+
+theorem master_initial_dependent_witness_identity_holds : master_initial_dependent_witness_identity :=
+  Programs.NoRank.Initial.master_initial_dependent_witness
 
 end TensorEngine

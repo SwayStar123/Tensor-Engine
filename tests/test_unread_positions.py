@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import core, index_maps
+from tensor_engine import index_maps
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve, trace
 from tensor_engine.assumptions import BLOCKS_FIT
 from tensor_engine.graph import count_value
@@ -23,8 +23,6 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
 from tests import bands
-
-pytestmark = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
 WIDTH, DEPTHS, SEEDS, TOKENS, FEATURES, CLASSES, HEADS, STD, LAYERSCALE = 32, (1, 4, 16), 4, 4, 8, 10, 2, 0.02, 0.1
 TOLERANCE = 0.2

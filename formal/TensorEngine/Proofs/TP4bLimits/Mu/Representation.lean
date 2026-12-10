@@ -82,8 +82,8 @@ theorem prefix_eval (P : PrimitiveProgram M V (S+d)) (ξ : Fin d → ℝ) (k : �
     have hg : g.eval w i = z i := by
       simp only [z, PrimitiveProgram.gvars, Fin.snoc_last]
       cases hs : P.step k with
-      | input v => simp only [g, hs, Row.eval, x, Weights.toPrimitiveDraw]
-      | register => simp only [g, hs, Row.const, eval_point, Pi.zero_apply]
+      | input v => simp only [g, hs, stepValue, Row.eval, x, Weights.toPrimitiveDraw]
+      | register => simp only [g, hs, stepValue, Row.const, eval_point, Pi.zero_apply]
       | matMul m tr s =>
         have hu : (Row.point (k := 1) (fun v => s * v 0) (fun _ => H)).eval w =
             fun a => s * Outer.reg P.order (P.lineKernel c) G k a := by
@@ -94,7 +94,7 @@ theorem prefix_eval (P : PrimitiveProgram M V (S+d)) (ξ : Fin d → ℝ) (k : �
           calc
             _ = (p * q) * (Real.sqrt (n : ℝ) * (1 / Real.sqrt n)) := by ring
             _ = p * q := by rw [mul_one_div, div_self hroot, mul_one]
-        simp only [g, hs]
+        simp only [g, hs, stepValue]
         rw [Row.eval, hu]
         cases tr with
         | false =>

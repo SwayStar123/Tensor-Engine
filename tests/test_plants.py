@@ -31,13 +31,14 @@ import pytest
 
 import tests.plants
 from experiments.fuzz.mutants import Recovery
+from tensor_engine import core
 from tensor_engine.validate import CheckReading
 from tensor_engine.checks import Record
 from tests.plants import Plant, merged
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("tensor_engine", "experiments", "tests/branch_coverage.py", "tests/primcheck_audit.py", "tests/tp_checks.py",
-           "tests/copy_deviation_audit.py", "tests/softmax_change_audit.py")
+SOURCES = ("tensor_engine", "experiments", "tests/conftest.py", "tests/branch_coverage.py", "tests/primcheck_audit.py",
+           "tests/tp_checks.py", "tests/copy_deviation_audit.py", "tests/softmax_change_audit.py")
 LAYER = ("tensor_engine.validate", "tensor_engine.verification", "experiments.verdicts", "experiments.fuzz.gate",
          "experiments.fuzz.understate", "experiments.fuzz.mutants", "experiments.fuzz.controls",
          "experiments.fuzz.clocks", "experiments.release.coord", "experiments.release.collect",
@@ -422,8 +423,12 @@ def test_every_def_of_the_layer_states_its_return_type():
     assert not bare, f"{len(bare)} defs without a return annotation: {bare}"
 
 
+NO_CORE = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
+
+
 @pytest.mark.parametrize("key", [pytest.param(key, marks=[pytest.mark.slow] * any(p.slow for p in plants)
-                                              + [pytest.mark.corpus] * any(p.corpus for p in plants))
+                                              + [pytest.mark.corpus] * any(p.corpus for p in plants)
+                                              + [NO_CORE] * any(p.core for p in plants))
                                  for key, plants in sorted(PLANTS.items())])
 def test_the_plants_fire_and_the_clean_cases_are_silent(key):
     assert not (found := check_problems(discovered()[key], PLANTS[key])), found

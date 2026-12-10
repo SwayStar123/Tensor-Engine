@@ -44,17 +44,7 @@ theorem netsor_moment_master_rate : netsor_moment_master_rate_identity := by
 /-- **General NETSOR⊤ master theorem, almost surely at rate n⁻².** -/
 theorem netsor_general_master_as : TensorEngine.netsor_general_master_as_identity := by
   intro M mat tr σ φ hφ K ψ L p hψ
-  have hMF := Programs.momentFree_phiMF φ
-  have hφ' := Programs.jointPL_phiMF φ hφ
-  have hOK := pivotsOKI_of_rankStableI mat tr σ
-    (rankStableI_of_degMomentFree (I := InvSqRate) mat tr σ rateIdeal_invSqRate hφ' Programs.jointPL_psi0
-      (Programs.GenX.degMomentFree_of_momentFree mat tr σ _ _ hMF K)) K
-  have h : ∀ ε > 0, InvSqRate fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n
-      - ∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ) ∂(Programs.stdPi K)|} := by
-    intro ε hε
-    have := netsorGenM_master_I mat tr σ rateIdeal_invSqRate hφ' Programs.jointPL_psi0 le_rfl hOK ψ L p hψ ε hε
-    simp_rw [Programs.gvarsT_eq_genX mat tr σ φ, Programs.zG_eq_genX mat tr σ φ K]
-    exact this
+  have h := netsor_general_master_invSq mat tr σ hφ K hψ
   exact ⟨h, fun P W hW hlaw => ae_tendsto_of_invSq (μ := fun n => Programs.matsLaw M n)
     (X := fun n Ws => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n) h P W hW hlaw⟩
 

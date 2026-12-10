@@ -38,6 +38,14 @@ def ScalarProgram.avg {K : ℕ} (f : (Fin (K + K) → ℝ) → ℝ) (c : Fin d �
 abbrev ScalarProgram.ketRow (c : Fin d → ℝ) (K k : ℕ) :=
   Outer.ket P.mat P.tr P.scale P.order (P.kernel c) K k
 
+/-- The G-var ket Z_k of line k (MatMul output, initial vector, 0 on a register line) at the latent row ξ. -/
+abbrev ScalarProgram.ketZ (c : Fin d → ℝ) {K : ℕ} (ξ : Fin K → ℝ) (k : Fin K) : ℝ :=
+  P.ketRow c K K ξ (Fin.castAdd K k)
+
+/-- The ket x̃^k = σ_k H_k of the vector line k multiplies, H_k its register ket. -/
+abbrev ScalarProgram.ketIn (c : Fin d → ℝ) {K : ℕ} (ξ : Fin K → ℝ) (k : Fin K) : ℝ :=
+  P.scale k * P.ketRow c K K ξ (Fin.natAdd K k)
+
 /-- The integration uses the ket of the program at the deterministic limiting scalars. -/
 def ScalarProgram.ketAvg {K : ℕ} (f : (Fin (K + K) → ℝ) → ℝ) (c : Fin d → ℝ) : ℝ :=
   ∫ ξ, f (P.ketRow c K K ξ) ∂stdPi K

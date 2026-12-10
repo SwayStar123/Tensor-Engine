@@ -1,7 +1,9 @@
 /- Proofs of the generated claim statements of area Outer (`TensorEngine/Generated/Outer.lean`, generated from
    `tensor_engine/claims/outer.py`). Lemmas under `Proofs/Programs/{Outer,OuterAS,OuterRate,OuterNG}/`. -/
 import TensorEngine.Generated.Outer
+import TensorEngine.Proofs.Programs.OuterNG.InterleavedMaster
 import TensorEngine.Proofs.Programs.OuterNG.RateReplacements
+import TensorEngine.Proofs.Programs.OuterNG.ScalarPartials
 
 namespace TensorEngine
 
@@ -12,7 +14,7 @@ theorem nexort_language_identity_holds : nexort_language_identity :=
       fun _ _ hb γ => Programs.Outer.reg_embed_mom mat tr σ φ ψ Ws hb γ⟩⟩
 
 theorem nexort_master_identity_holds : nexort_master_identity :=
-  fun _mat _tr _σ _r _ψ K hψ => ⟨Programs.Outer.momBdd_xO hψ K, Programs.Outer.master_xO hψ K⟩
+  fun _mat _tr _σ _r _ψ K hψ => ⟨Programs.Outer.momBdd_xO hψ.unif K, Programs.Outer.master_xO hψ K⟩
 
 theorem nexort_witness_identity_holds : nexort_witness_identity :=
   ⟨Programs.Outer.kernW_pl, fun _ _ G ha α => Programs.Outer.reg_kernW_one G ha α,
@@ -105,5 +107,45 @@ theorem complete_order_iff_subpower_envelope_identity_holds : complete_order_iff
 
 theorem gaussian_quantization_floor_identity_holds : gaussian_quantization_floor_identity :=
   @Programs.OuterNG.gaussian_quantization_floor
+
+theorem nexort_master_theorem_identity_holds : nexort_master_theorem_identity :=
+  @Programs.OuterNG.nexort_master_theorem
+
+theorem nexort_ket_clauses_identity_holds : nexort_ket_clauses_identity :=
+  @Programs.OuterNG.nexort_ket_clauses
+
+theorem nexort_ket_law_identity_holds : nexort_ket_law_identity :=
+  @Programs.OuterNG.nexort_ket_law
+
+theorem nexort_wasserstein_witness_identity_holds : nexort_wasserstein_witness_identity :=
+  Programs.OuterNG.nexort_wasserstein_witness
+
+theorem nexort_scalar_wasserstein_identity_holds : nexort_scalar_wasserstein_identity :=
+  @Programs.OuterNG.nexort_scalar_wasserstein
+
+theorem nexort_pl_wasserstein_identity_holds : nexort_pl_wasserstein_identity :=
+  @Programs.OuterNG.nexort_pl_wasserstein
+
+theorem nexort_vector_wasserstein_identity_holds : nexort_vector_wasserstein_identity :=
+  @Programs.OuterNG.nexort_vector_wasserstein
+
+theorem nexort_scalar_partials_identity_holds : nexort_scalar_partials_identity :=
+  @Programs.OuterNG.nexort_scalar_partials
+
+theorem nexort_scalar_partials_random_identity_holds : nexort_scalar_partials_random_identity :=
+  @Programs.OuterNG.nexort_scalar_partials_random
+
+theorem nexort_vector_partials_identity_holds : nexort_vector_partials_identity :=
+  @Programs.OuterNG.nexort_vector_partials
+
+theorem nexort_vector_partials_random_identity_holds : nexort_vector_partials_random_identity :=
+  @Programs.OuterNG.nexort_vector_partials_random
+
+theorem nexort_vector_wasserstein_nongaussian_identity_holds : nexort_vector_wasserstein_nongaussian_identity :=
+  @Programs.OuterNG.nexort_vector_wasserstein_nongaussian
+
+theorem nexort_vector_wasserstein_nongaussian_witness_identity_holds :
+    nexort_vector_wasserstein_nongaussian_witness_identity :=
+  Programs.OuterNG.nexort_vector_wasserstein_nongaussian_witness
 
 end TensorEngine

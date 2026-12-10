@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.NoRank.Initial.Program
 import TensorEngine.Proofs.NoRank.Initial.Uniform
 import TensorEngine.Proofs.Programs.Initial.Law
+import TensorEngine.Proofs.Programs.Initial.Limit
 import TensorEngine.Proofs.Programs.Initial.PL
 
 open MeasureTheory Filter Topology Matrix
@@ -246,25 +247,8 @@ theorem moment_as_test (b : Fin (K + 1)) (hψ : Joint (P.ψ K)) :
         dif_pos (le_refl K), Fin.castLE_refl, fixed] using
         (IV.momV_eq (ψ := fixed P.ψ c) q.1 (P.rows K c q) K)
     · intro c s
-      let A := CFC.sqrt S
-      let θ := IV.thetaV P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ A K (d + K)
-      -- The encoded coefficient at d + j stores the population Moment at j.
-      have hm (j : Fin K) : eg (fun t : Fin (d + K) => GenX.pg θ 4 t t) (d + j) =
-          P.starMoment μ S K c j := by
-        have hj : d + (j : ℕ) < d + K := Nat.add_lt_add_left j.isLt d
-        rw [eg, dif_pos hj]
-        exact GenX.pg_star4_eq (IV.encMat P.matIndex d) (IV.encTr P.tr d) (IV.encSig P.σ d)
-          (IV.encPhi μ A (fixed P.input c)) (IV.encPsi μ A (fixed P.ψ c)) (K := d + K) hj
-      -- ZMoment integrates the same kernel on the decoded row at horizon K.
       simp only [Program.limitWith, h, Fin.append_snoc, Fin.init_snoc, Fin.val_last]
-      change IV.momLimV P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ A K K = _
-      rw [IV.momLimV]
-      refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
-      -- Decode the kernel at this Gaussian draw before replacing its scalar coordinates.
-      let z := GenX.zG (IV.encMat P.matIndex d) (IV.encTr P.tr d) (IV.encSig P.σ d)
-        (IV.encPhi μ A (fixed P.input c)) (d + K) θ ξ
-      exact (IV.encPsi_add (ψ := fixed P.ψ c) (μ := μ) (A := A) K (fun t => GenX.pg θ 4 t t) z).trans
-        (congrArg (fun m : Fin K → ℝ => fixed P.ψ c K m (P.limitRow μ S K c ξ)) (funext hm))
+      exact IV.momLimV_top P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ (CFC.sqrt S) K
   · -- An earlier Moment is already available at the same scalar coordinate in every row.
     let h : Test r d K := fun m _ => m (Fin.natAdd r j.castSucc)
     refine ⟨h, ⟨1, 0, pseudoLipschitz_coord (Fin.castAdd (d + K) (Fin.natAdd r j.castSucc))⟩, ?_, ?_⟩

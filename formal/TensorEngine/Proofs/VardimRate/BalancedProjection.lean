@@ -93,4 +93,27 @@ theorem spectralProjection_retraction (R : ℝ) :
     -- Testing against the feasible point x forces its projection residual to vanish.
     exact (sub_eq_zero.mp (real_inner_self_nonpos.mp (hnormal x x hx))).symm
 
+/-- One projected seed supplies every instruction, including repeated and transposed uses. -/
+def projectedWeights (R : ℝ) (W : WIdx S n → ℝ) : WIdx S n → ℝ :=
+  WithLp.ofLp (spectralProjection S n R (WithLp.toLp 2 W))
+
+/-- The projected seed satisfies the operator bound. -/
+theorem projectedWeights_mem (R : ℝ) (W : WIdx S n → ℝ) :
+    projectedWeights S n R W ∈ operatorEvent S n (Kstar R ((S.M : ℝ) + 1)) :=
+  (spectralProjection_minimizes S n R (WithLp.toLp 2 W)).1
+
+/-- The projection fixes seeds that already satisfy the operator bound. -/
+theorem projectedWeights_eq {R : ℝ} {W : WIdx S n → ℝ}
+    (hW : W ∈ operatorEvent S n (Kstar R ((S.M : ℝ) + 1))) :
+    projectedWeights S n R W = W :=
+  congrArg (fun x : EuclideanSpace ℝ (WIdx S n) => WithLp.ofLp x) ((spectralProjection_retraction S n R).2 hW)
+
+/-- The projection contracts the raw Euclidean distance of seeds. -/
+theorem projectedWeights_dist_le (R : ℝ) (W W' : WIdx S n → ℝ) :
+    Real.sqrt (∑ i, (projectedWeights S n R W i - projectedWeights S n R W' i) ^ 2) ≤
+      Real.sqrt (∑ i, (W i - W' i) ^ 2) := by
+  have h := (spectralProjection_retraction S n R).1.dist_le_mul (WithLp.toLp 2 W) (WithLp.toLp 2 W')
+  rw [NNReal.coe_one, one_mul, EuclideanSpace.dist_eq, EuclideanSpace.dist_eq] at h
+  simpa only [projectedWeights, Real.dist_eq, sq_abs] using h
+
 end TensorEngine.VardimRate

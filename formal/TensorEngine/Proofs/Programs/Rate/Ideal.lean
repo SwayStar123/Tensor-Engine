@@ -1,5 +1,5 @@
 /- The rate ideals `ProbRate`, `SummableRate`, `InvSqRate`, `InvRate` and the closure lemmas the
-   rate-ideal version of the in-probability proof uses (zero, domination, finite sums, C/n² bounds). -/
+   rate-ideal version of the in-probability proof uses (zero, domination, finite sums, C/n^k bounds). -/
 import Mathlib.Analysis.PSeries
 import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
 import TensorEngine.Proofs.Programs.Rate.Defs
@@ -39,25 +39,25 @@ lemma tsum_inv_sq_ne_top {C : ℝ≥0∞} (hC : C ≠ ∞) : ∑' n : ℕ, C / (
   rw [← ENNReal.ofReal_tsum_of_nonneg (fun n => by positivity) hs]
   exact ENNReal.ofReal_ne_top
 
-theorem rateIdeal_probRate : RateIdeal ProbRate where
+theorem rateIdeal_probRate : RateIdeal ProbRate 2 where
   null h := h
   mono h hb := tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hb (fun n => zero_le) h
   add ha hb := by
     have h := Tendsto.add ha hb
     rw [add_zero] at h
     exact h
-  inv_sq C hC := (tsum_inv_sq_ne_top hC |> ENNReal.tendsto_atTop_zero_of_tsum_ne_top)
+  inv_pow C hC := (tsum_inv_sq_ne_top hC |> ENNReal.tendsto_atTop_zero_of_tsum_ne_top)
 
-theorem rateIdeal_summableRate : RateIdeal SummableRate where
+theorem rateIdeal_summableRate : RateIdeal SummableRate 2 where
   null := ENNReal.tendsto_atTop_zero_of_tsum_ne_top
   mono h hb := ne_top_of_le_ne_top hb (ENNReal.tsum_le_tsum h)
   add {a b} ha hb := by
     show ∑' n, (a n + b n) ≠ ∞
     rw [ENNReal.tsum_add]
     exact ENNReal.add_ne_top.2 ⟨ha, hb⟩
-  inv_sq C hC := tsum_inv_sq_ne_top hC
+  inv_pow C hC := tsum_inv_sq_ne_top hC
 
-theorem rateIdeal_invSqRate : RateIdeal InvSqRate where
+theorem rateIdeal_invSqRate : RateIdeal InvSqRate 2 where
   null {a} := by
     rintro ⟨C, hC, h⟩
     exact tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (tendsto_div_sq hC)
@@ -68,11 +68,11 @@ theorem rateIdeal_invSqRate : RateIdeal InvSqRate where
     refine ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn => ?_⟩
     rw [Pi.add_apply, ENNReal.add_div]
     exact add_le_add (ha n hn) (hb n hn)
-  inv_sq C hC := ⟨C, hC, fun n hn => by
+  inv_pow C hC := ⟨C, hC, fun n hn => by
     refine ENNReal.div_le_div_left ?_ C
     exact_mod_cast Nat.pow_le_pow_left (Nat.le_succ n) 2⟩
 
-theorem rateIdeal_invRate : RateIdeal InvRate where
+theorem rateIdeal_invRate : RateIdeal InvRate 2 where
   null {a} := by
     rintro ⟨C, hC, h⟩
     have h0 : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞)) atTop (𝓝 0) := by
@@ -86,33 +86,36 @@ theorem rateIdeal_invRate : RateIdeal InvRate where
     refine ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n hn => ?_⟩
     rw [Pi.add_apply, ENNReal.add_div]
     exact add_le_add (ha n hn) (hb n hn)
-  inv_sq C hC := ⟨C, hC, fun n _ => by
+  inv_pow C hC := ⟨C, hC, fun n _ => by
     refine ENNReal.div_le_div_left ?_ C
     exact_mod_cast (by nlinarith : n ≤ (n + 1) ^ 2)⟩
 
 namespace RateIdeal
 
-variable {I : (ℕ → ℝ≥0∞) → Prop}
+variable {I : (ℕ → ℝ≥0∞) → Prop} {k : ℕ}
 
-lemma zero (hI : RateIdeal I) : I 0 := by
-  have h := hI.inv_sq 0 ENNReal.zero_ne_top
+lemma zero (hI : RateIdeal I k) : I 0 := by
+  have h := hI.inv_pow 0 ENNReal.zero_ne_top
   simp only [ENNReal.zero_div] at h
   exact h
 
+lemma of_eq_zero (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} (h : ∀ n, a n = 0) : I a :=
+  hI.mono (fun n => (h n).le) hI.zero
+
 /-- Eventual domination of a sequence bounded by 1: off the first N terms it is dominated, and those are at most
-    N²/(n+1)². -/
-lemma mono_eventually (hI : RateIdeal I) {a b : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) (h : ∀ᶠ n in atTop, a n ≤ b n)
+    N^k/(n+1)^k. -/
+lemma mono_eventually (hI : RateIdeal I k) {a b : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) (h : ∀ᶠ n in atTop, a n ≤ b n)
     (hb : I b) : I a := by
   obtain ⟨N, hN⟩ := eventually_atTop.1 h
-  refine hI.mono (fun n => ?_) (hI.add hb (hI.inv_sq ((N : ℝ≥0∞) ^ 2) (by simp)))
+  refine hI.mono (fun n => ?_) (hI.add hb (hI.inv_pow ((N : ℝ≥0∞) ^ k) (by simp)))
   rw [Pi.add_apply]
   by_cases hn : N ≤ n
   · exact (hN n hn).trans le_self_add
   · refine (h1 n).trans (le_add_left ?_)
     rw [ENNReal.le_div_iff_mul_le (Or.inl (by positivity)) (Or.inl (by simp)), one_mul]
-    exact_mod_cast Nat.pow_le_pow_left (by omega : n + 1 ≤ N) 2
+    exact_mod_cast Nat.pow_le_pow_left (by omega : n + 1 ≤ N) k
 
-lemma finset_sum (hI : RateIdeal I) {ι : Type*} {a : ι → ℕ → ℝ≥0∞} (s : Finset ι) (h : ∀ i ∈ s, I (a i)) :
+lemma finset_sum (hI : RateIdeal I k) {ι : Type*} {a : ι → ℕ → ℝ≥0∞} (s : Finset ι) (h : ∀ i ∈ s, I (a i)) :
     I fun n => ∑ i ∈ s, a i n := by
   classical
   induction s using Finset.induction_on with
@@ -123,30 +126,34 @@ lemma finset_sum (hI : RateIdeal I) {ι : Type*} {a : ι → ℕ → ℝ≥0∞}
       simp_rw [Finset.sum_insert hj]
       exact hI.add (h j (Finset.mem_insert_self j s)) (ih fun i hi => h i (Finset.mem_insert_of_mem hi))
 
-/-- A bound C/n² (n ≥ 1) on a sequence bounded by 1 puts it in the ideal. -/
-lemma of_inv_sq (hI : RateIdeal I) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ≥0∞} (hC : C ≠ ∞)
-    (h : ∀ n, 1 ≤ n → a n ≤ C / (n : ℝ≥0∞) ^ 2) : I a := by
-  refine hI.mono_eventually h1 ((eventually_ge_atTop 1).mono fun n hn => (h n hn).trans ?_) (hI.inv_sq (4 * C) (ENNReal.mul_ne_top (by simp) hC))
-  have h4 : ((n : ℝ≥0∞) + 1) ^ 2 ≤ 4 * (n : ℝ≥0∞) ^ 2 := by
-    exact_mod_cast (by nlinarith : (n + 1) ^ 2 ≤ 4 * n ^ 2)
-  calc C / (n : ℝ≥0∞) ^ 2 = 4 * C / (4 * (n : ℝ≥0∞) ^ 2) := (ENNReal.mul_div_mul_left _ _ (by simp) (by simp)).symm
-    _ ≤ 4 * C / ((n : ℝ≥0∞) + 1) ^ 2 := ENNReal.div_le_div_left h4 _
+/-- A bound C/n^k at positive widths on a sequence bounded by 1 puts it in the ideal. -/
+lemma of_le_div_pow (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ≥0∞} (hC : C ≠ ∞)
+    (h : ∀ n, 1 ≤ n → a n ≤ C / (n : ℝ≥0∞) ^ k) : I a := by
+  let D : ℝ≥0∞ := 1 + 2 ^ k * C
+  refine hI.mono (fun n => ?_) (hI.inv_pow D (by simp [D, hC, ENNReal.mul_ne_top]))
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · simpa [D] using (h1 0).trans le_self_add
+  -- Widths are at least one, so n + 1 ≤ 2n.
+  have h2 : ((n : ℝ≥0∞) + 1) ^ k ≤ 2 ^ k * (n : ℝ≥0∞) ^ k := by
+    rw [← mul_pow]
+    exact pow_le_pow_left₀ zero_le (by
+      rw [two_mul]
+      exact add_le_add_right ((Nat.one_le_cast (α := ℝ≥0∞)).mpr hn) _) _
+  calc a n ≤ C / (n : ℝ≥0∞) ^ k := h n hn
+    _ = 2 ^ k * C / (2 ^ k * (n : ℝ≥0∞) ^ k) := (ENNReal.mul_div_mul_left _ _ (by simp) (by simp)).symm
+    _ ≤ 2 ^ k * C / ((n : ℝ≥0∞) + 1) ^ k := ENNReal.div_le_div_left h2 _
+    _ ≤ D / ((n : ℝ≥0∞) + 1) ^ k := ENNReal.div_le_div_right le_add_self _
 
-lemma ofReal_inv_sq (hI : RateIdeal I) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ}
+lemma ofReal_inv_sq (hI : RateIdeal I 2) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ}
     (h : ∀ n, 0 < n → a n ≤ ENNReal.ofReal (C / (n : ℝ) ^ 2)) : I a :=
-  hI.of_inv_sq h1 ENNReal.ofReal_ne_top fun n hn => by
+  hI.of_le_div_pow h1 ENNReal.ofReal_ne_top fun n hn => by
     rw [← ofReal_div_sq C (by omega)]
     exact h n hn
-
-lemma measure_zero (hI : RateIdeal I) {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    {A : ∀ n, Set (Ω n)} (h : ∀ n, μ n (A n) = 0) : I fun n => μ n (A n) := by
-  rw [show (fun n => μ n (A n)) = 0 from funext h]
-  exact hI.zero
 
 end RateIdeal
 
 theorem invSq_summable {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) : InvSqRate a → SummableRate a := by
   rintro ⟨C, hC, h⟩
-  exact rateIdeal_summableRate.of_inv_sq h1 hC h
+  exact rateIdeal_summableRate.of_le_div_pow h1 hC h
 
 end TensorEngine.Rate

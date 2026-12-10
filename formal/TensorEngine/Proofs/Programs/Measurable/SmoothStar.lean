@@ -17,7 +17,7 @@ namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
 
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) {k : ℕ}
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (θ : ℕ → ℝ) {k : ℕ}
   (ν : Measure (Fin k → ℝ))
 
 /-- The index type S_X ⊕ S_U of the retained bases. -/
@@ -34,9 +34,9 @@ def regCoef (c d : ℕ → ℝ) : EuclideanSpace ℝ (RegIdx mat tr σ φ ν) :=
 /-- The smoothed test F_*(u) = E f(u, m_*(u) + √q_* N). -/
 def smoothStar (f : (Fin (k + 1) → ℝ) → ℝ) : (Fin k → ℝ) → ℝ :=
   smoothK (fun u y => f (Fin.snoc (α := fun _ => ℝ) u y)) (regVec mat tr σ φ ν)
-    (regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ ν)) √(qStar mat tr σ φ ν)
+    (regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ θ ν)) √(qStar mat tr σ φ ν)
 
-variable {mat tr σ φ ν}
+variable {mat tr σ φ θ ν}
 
 lemma inner_regCoef_regVec (c d : ℕ → ℝ) (u : Fin k → ℝ) :
     ⟪regCoef mat tr σ φ ν c d, regVec mat tr σ φ ν u⟫ =
@@ -49,11 +49,12 @@ lemma inner_regCoef_regVec (c d : ℕ → ℝ) (u : Fin k → ℝ) :
   congr 1 <;> exact Finset.sum_congr rfl fun i _ => mul_comm _ _
 
 lemma meanStar_eq_inner (u : Fin k → ℝ) :
-    meanStar mat tr σ φ ν u = ⟪regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ ν), regVec mat tr σ φ ν u⟫ :=
+    meanStar mat tr σ φ θ ν u =
+      ⟪regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ θ ν), regVec mat tr σ φ ν u⟫ :=
   (inner_regCoef_regVec _ _ u).symm
 
 lemma smoothStar_apply (f : (Fin (k + 1) → ℝ) → ℝ) (u : Fin k → ℝ) :
-    smoothStar mat tr σ φ ν f u = ∫ z, f (stepRow mat tr σ φ ν (u, z)) ∂gaussianReal 0 1 := by
+    smoothStar mat tr σ φ θ ν f u = ∫ z, f (stepRow mat tr σ φ θ ν (u, z)) ∂gaussianReal 0 1 := by
   simp only [smoothStar, smoothK, stepRow, meanStar_eq_inner]
 
 variable (hφm : ∀ a, Measurable (φ a))
@@ -67,19 +68,19 @@ lemma measurable_regVec : Measurable (regVec mat tr σ φ ν) :=
 
 /-- **(2.4)**: μ_(k+1) f = μ_k F_*. -/
 theorem integral_limLaw_succ {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f)
-    (hint : Integrable f (limLaw mat tr σ φ (k + 1))) :
-    ∫ y, f y ∂(limLaw mat tr σ φ (k + 1)) =
-      ∫ u, smoothStar mat tr σ φ (limLaw mat tr σ φ k) f u ∂(limLaw mat tr σ φ k) := by
-  have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) hφm k
-  have hst := measurable_stepRow (mat := mat) (tr := tr) (σ := σ) hφm (limLaw mat tr σ φ k)
+    (hint : Integrable f (limLaw mat tr σ φ θ (k + 1))) :
+    ∫ y, f y ∂(limLaw mat tr σ φ θ (k + 1)) =
+      ∫ u, smoothStar mat tr σ φ θ (limLaw mat tr σ φ θ k) f u ∂(limLaw mat tr σ φ θ k) := by
+  have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφm k
+  have hst := measurable_stepRow (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφm (limLaw mat tr σ φ θ k)
   rw [limLaw] at hint ⊢
   rw [integral_map hst.aemeasurable hf.aestronglyMeasurable,
-    integral_prod (f := fun x => f (stepRow mat tr σ φ (limLaw mat tr σ φ k) x))
+    integral_prod (f := fun x => f (stepRow mat tr σ φ θ (limLaw mat tr σ φ θ k) x))
       ((integrable_map_measure hf.aestronglyMeasurable hst.aemeasurable).1 hint)]
   simp only [smoothStar_apply]
 
 lemma measurable_smoothStar {f : (Fin (k + 1) → ℝ) → ℝ} (hf : Measurable f) :
-    Measurable (smoothStar mat tr σ φ ν f) :=
+    Measurable (smoothStar mat tr σ φ θ ν f) :=
   measurable_smoothK (f := fun u y => f (Fin.snoc (α := fun _ => ℝ) u y)) (hf.comp (measurable_snoc k))
     (measurable_regVec hφm) _ _
 
@@ -115,7 +116,7 @@ lemma exists_regVec_bound (hφ : ∀ a, PolyBounded (φ a)) :
 
 omit hφm in
 lemma polyBounded_smoothStar (hφ : ∀ a, PolyBounded (φ a)) {f : (Fin (k + 1) → ℝ) → ℝ} (hf : PolyBounded f) :
-    PolyBounded (smoothStar mat tr σ φ ν f) := by
+    PolyBounded (smoothStar mat tr σ φ θ ν f) := by
   obtain ⟨A, hA, p, hp⟩ := hf.exists_nonneg
   obtain ⟨V, hV, d, hd, hvn⟩ := exists_regVec_bound (mat := mat) (tr := tr) (ν := ν) hφ
   exact ⟨_, _, fun u => abs_smoothK_le (abs_comp_snoc_le hA hp) hd hV hvn le_rfl (Real.sqrt_nonneg _) le_rfl u⟩
