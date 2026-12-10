@@ -9209,8 +9209,8 @@ def _mean_parts(graph: Graph, op: Op, a: Assumptions, buffers_differ: bool = Fal
 def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers_differ: bool = False) -> dict | None:
     """By summed write of the stream update ``op`` (its input index, `roles.summed_writes`), the scales of its part
     identical in every block (`_mean_parts`: tensors computed outside the block or from nothing that differs across
-    blocks, carried by exact linear own rules, `Primitive.own_gains`, read on exponents at ``fwd``). None: no such
-    part."""
+    blocks, or the mean an op adds, `roles._Mean.adds`, carried by exact linear own rules, `Primitive.own_gains`, read
+    on exponents at ``fwd``). None: no such part."""
     from . import roles
     if (found := _mean_parts(graph, op, algebra.ctx.assumptions, buffers_differ)) is None:
         return None
@@ -9220,11 +9220,12 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers
         mean = found.get(id(o.output))
         if mean is None or not mean.carries or mean == roles.WHOLE:
             continue
-        gains = primitives.of(o).own_gains(o).gains([fwd[t] for t in o.inputs], fwd[o.output], algebra)
+        rule = primitives.of(o).own_gains(o)
+        gains = [] if rule is None else rule.gains([fwd[t] for t in o.inputs], fwd[o.output], algebra)
         terms = [c + g for t, g in zip(o.inputs, gains) if g is not None
                  for c in scales.get(t, (fwd[t],) if found.get(id(t), roles.WHOLE) == roles.WHOLE else ())]
         if mean.adds:
-            terms.append(fwd[o.output])          # an added constant at the output's scale, an upper bound
+            terms.append(fwd[o.output])          # an added term at the output's scale (`roles._Mean.adds`)
         scales[o.output] = tuple(dict.fromkeys(terms))
     return {i: scales.get(op.inputs[i], (fwd[op.inputs[i]],)) for i in indices}
 
