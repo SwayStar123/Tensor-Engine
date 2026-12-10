@@ -4231,6 +4231,7 @@ tests/test_init.py
 tests/test_init_coherence.py
 tests/test_init_law.py
 tests/test_input_set.py
+tests/test_interval_upper.py
 tests/test_intervals.py
 tests/test_keymask_diagonal.py
 tests/test_knorm_attained.py
