@@ -6,6 +6,7 @@ import re
 from fractions import Fraction
 from itertools import product
 
+import numpy as np
 import pytest
 
 from tensor_engine import ADAM, core, derive_for, index_maps, rule_memo, solve
@@ -191,3 +192,69 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
             assert not p.unproven and f.unproven, name
         else:
             assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name
+
+
+def _c2(prog, a, b) -> str:
+    """The core's C2 reply on a program (instructions as `Core/SupportApi.lean` spells them)."""
+    return core.request(" ".join(["support", str(len(prog)), *prog, str(a), str(b)]))
+
+
+def _flip_average(prog, a, b, n=5, seed=0):
+    """The average over every generator flip of ⟨value a, value b⟩, the program run in ℝ^n (entrywise ring ops, a fixed
+    matmul for `b`, tanh for `o`, cos for `e`), as `Proofs/Core/Support.lean`'s `values` reads it."""
+    rng = np.random.default_rng(seed)
+    gens = {int(p.split()[1]) for p in prog if p.startswith("g ")}
+    inits, consts = ([rng.standard_normal(n) for _ in prog] for _ in range(2))
+    mats = [rng.standard_normal((n, n)) for _ in prog]
+    total = 0.0
+    for signs in product((1, -1), repeat=len(gens)):
+        flip = dict(zip(sorted(gens), signs))
+        vs = []
+        for k, ins in enumerate(prog):
+            op, *t = ins.split()
+            arg = list(map(int, t))
+            value = {"g": lambda: flip[arg[0]] * inits[k], "k": lambda: consts[k],
+                     "q": lambda: np.full(n, arg[0] / arg[1]),
+                     "l": lambda: sum(arg[i] / arg[i + 1] * vs[arg[i + 2]] for i in range(1, len(arg), 3)),
+                     "m": lambda: vs[arg[0]] * vs[arg[1]], "b": lambda: mats[k] @ vs[arg[0]] * vs[arg[1]],
+                     "o": lambda: np.tanh(sum(vs[i] for i in arg[2:])),
+                     "e": lambda: np.cos(sum(vs[i] for i in arg[2:])), "w": lambda: vs[arg[0]]}[op]()
+            vs.append(value)
+        total += vs[a] @ vs[b]
+    return total / 2 ** len(gens)
+
+
+# CX0 (P450 T2 §4(d)): h, h' two generators, x = (1 + h)(1 + h') - 1 against a constant: C2 certifies it only through
+# constant folding (each side alone carries the trivial character)
+CX0 = ["g 0", "g 1", "q 1 1", "l 2 1 1 2 1 1 0", "l 2 1 1 2 1 1 1", "m 3 4", "l 2 1 1 5 -1 1 2", "k"]
+# P450 R2-E §1.1's D2 at an even phi: <W h, W phi(h) - (W h) phi'(h)>, h = U xi; phi(h) carries 0 and phi'(h) e_U, so
+# W h carries e_W + e_U and the other side e_W
+D2_EVEN = ["g 0", "g 1", "k", "b 1 2", "e 2 1 3", "o 2 1 3", "b 0 3", "b 0 4", "m 6 5", "l 2 1 1 7 -1 1 8"]
+# a bilinear op's support is a sumset: W x against w x (two generators) meets at e_W + e_x; a union would miss it
+SUMSET_FAULT = ["g 0", "g 1", "k", "b 0 1", "m 0 1"]
+# T2 §4(d): C2 misses a = x + y, b = x y^2 - x^2 y (a zero inside one character); it must certify nothing
+INSIDE_ONE_CHARACTER = ["g 0", "g 1", "l 2 1 1 0 1 1 1", "m 0 1", "m 3 1", "m 3 0", "l 2 1 1 4 -1 1 5"]
+
+
+@pytest.mark.parametrize("prog, a, b", [(CX0, 6, 7), (D2_EVEN, 6, 9)], ids=["cx0", "d2_even"])
+def test_c2_certifies_a_flip_odd_sum(prog, a, b):
+    """Clean: certified, and the sum's average over the flips is zero when run (`check_average`)."""
+    assert _c2(prog, a, b) == "ok true"
+    assert _flip_average(prog, a, b) == pytest.approx(0, abs=1e-9)
+
+
+@pytest.mark.parametrize("prog, a, b", [(SUMSET_FAULT, 3, 4), (INSIDE_ONE_CHARACTER, 2, 6)],
+                         ids=["sumset", "inside_one_character"])
+def test_c2_refuses_a_sum_with_a_flip_invariant_part(prog, a, b):
+    """Planted: a sum whose flip average is not zero (a dropped sumset would certify it), and a zero C2 cannot see."""
+    assert _c2(prog, a, b) == "ok false"
+    if prog is SUMSET_FAULT:
+        assert abs(_flip_average(prog, a, b)) > 1e-3
+
+
+def test_c2_refuses_a_flip_that_keeps_an_input_and_a_dropped_fold():
+    """An odd map's flip must negate every input; CX0 without its - 1 keeps the trivial character."""
+    assert _c2(["g 0", "g 1", "o 1 1 1"], 2, 1).startswith("error flip 1 keeps input character 2")
+    assert _c2([*CX0[:6], "k"], 5, 6) == "ok false"
+    assert abs(_flip_average([*CX0[:6], "k"], 5, 6)) > 1e-3
+    assert _c2(CX0, 6, 8).startswith("error ")

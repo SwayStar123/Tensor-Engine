@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.ReadsPull
+import TensorEngine.Proofs.Core.Support
 
 namespace TensorEngine.Core.Scale
 
@@ -70,3 +71,17 @@ namespace TensorEngine.Core.Reads
 #print axioms seedEventually_sound
 
 end TensorEngine.Core.Reads
+
+namespace TensorEngine.Core.Support
+
+#print axioms sgn_xor
+#print axioms sgn_flipOf
+#print axioms has_bil
+#print axioms has_depends
+#print axioms Has.parity
+#print axioms step_sound
+#print axioms run_sound
+#print axioms check_sound
+#print axioms check_average
+
+end TensorEngine.Core.Support
