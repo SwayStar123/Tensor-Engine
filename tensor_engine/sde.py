@@ -9,7 +9,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
+                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
@@ -22,7 +22,8 @@ from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefix
 from .exponents import Mono, is_mono
 from .grades import MARK
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
-from .graph import Graph
+from .graph import ONE_HOT, Graph
+from .param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
     from .solve import Derivation
@@ -123,7 +124,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
-        result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
+        result[name] = replace(scheduled, assumes=scheduled.assumes + coupled + row_premises(d, name))
     return result
 
 
@@ -529,17 +530,31 @@ class Undetermined:
         return f"undetermined ({self.reason})"
 
 
-def sparse_batch_law(name: str, geometry) -> Undetermined | None:
-    """Refuse the generic entrywise batch law without primitive-declared full gradient support. A lookup reads the
-    columns of the ids its batch holds, so the read share and the gradient on a read column move with B as the batch's
-    ids fill the table, which the minibatch-mean law (every entry a mean of B samples) does not describe."""
-    if geometry.gradient_support == "full":
-        return None
-    if not geometry.lookup_only:
-        return Undetermined(f"{name}: no primitive-declared full gradient support; its entrywise batch law "
-                            "is not derived")
-    return Undetermined(f"{name}: a lookup's step reads the columns of the ids its batch holds; how that support and "
-                        "the gradient on a read column scale with the batch is not derived")
+def row_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
+    """What the minibatch-mean law rests on for parameter ``name``: for a lookup at ids (no full gradient support),
+    `ROW_MEMORY` (a read row's gradient sums the batch's hits of its id, so its mean and variance follow the law
+    exactly, and its statistics average many hits under the premise); nothing for a position table (every row read
+    by every example) or a parameter with full support."""
+    r = d.params[name]
+    if not r.geometry.lookup_only or r.geometry.gradient_support == "full":
+        return ()
+    ids = any(op.param is r.param and is_lookup_input(op.inputs[0]) and op.inputs[0].encoding == ONE_HOT
+              for op in d.graph.ops)
+    return (ROW_MEMORY,) if ids else ()
+
+
+def entrywise_batch_law(d: Derivation, name: str, b: Mono, error: str | None) -> tuple[Mono | Undetermined,
+                                                                                      tuple[Stated, ...]]:
+    """Parameter ``name``'s gradient batch law, the minibatch-mean law ``b`` (`TrainingScale.moments`'; ``error``: why
+    it is not derived), and what it rests on (`row_premises`); refused without primitive-declared full gradient
+    support or a lookup's."""
+    if error:
+        return Undetermined(error), ()
+    geometry = d.params[name].geometry
+    if geometry.gradient_support != "full" and not geometry.lookup_only:
+        return Undetermined(f"{name}: no primitive-declared full gradient support; its entrywise batch law is not "
+                            "derived"), ()
+    return b, row_premises(d, name)
 
 
 @dataclass(frozen=True)

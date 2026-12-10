@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — A skewed token law moves no exponent at a fixed vocabulary; uniform ids were never needed there
+
+Theory audit (`pro-answers:results/audits/embedding_frequency_theory.md`), re-derived. A lookup row's share is
+c_t / U <= 1 for any id law (`LINEAR_LOOKUP_ROWS`), so at a fixed V no width, depth or context exponent reads the
+law; it sets only per-row O(1) constants (eps up to ~10x on text, SGD row steps up to ~V), which transfer while the law
+is fixed. `UNIFORM_IDS` (refuted on any real text by its collision check) is replaced by `FIXED_ID_LAW` (checked on
+the sweep's declared laws) and, where V grows, `UNIFORM_GROWTH`. A row's gradient sums its batch hits, so its first two
+moments follow the minibatch-mean law exactly; Adam's v follows it when the row is hit many times per memory window
+(`ROW_MEMORY`, checked from the declared law). Below that a row's drift is linear in B, not B^1/2. parameterize,
+compounding and range now all read an untied token table's batch law under that premise (before, only parameterize
+did); a tied one stays refused by compounding and range and rendered by parameterize.
+
 ## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
 
 Since #647 `provenance.grows` reads every scaling axis, so `joint_router`'s logits input is Gaussian at init on the

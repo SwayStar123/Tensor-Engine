@@ -24,7 +24,7 @@ from ..exponents import ONE, Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
-from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
+from ..sde import B, D, TrainingScale, Undetermined, entrywise_batch_law, parameter_schedules
 from ..onset import Orders, gradient_rests, orders
 from ..solve import Derivation
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
@@ -230,9 +230,9 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             group = training[name] if isinstance(training, Mapping) else training
             _, b, dominance, error = group.moments(batch=B + s.exposure.scale, tokens=D + s.exposure.scale,
                                                    require_first=False)
-            batch = Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b
+            batch, rows = entrywise_batch_law(d, name, b, error)
             step, axes = s.update, s.axes
-            moments, schedule = (*loss, dominance), s.assumes
+            moments, schedule = (*loss, dominance, *rows), s.assumes
             stated += [dominance, *s.assumes]
         dense = support_premises(r.geometry)       # what the rows reading full support rest on
         premises = d.param_stated.get(name, ())

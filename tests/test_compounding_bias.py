@@ -10,6 +10,7 @@ from scipy import special, stats
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
+from tensor_engine.assumptions import ROW_MEMORY
 from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.update_norms import PostSecondMoment
@@ -333,10 +334,12 @@ def test_exponents_on_gpt():
     assert q.freeze == Mono.of(batch=1, tokens=-1)
     assert q.flush == Mono.of(width=-1, tokens="-1/2")       # n^-1 gradient, B^-1/2 minibatch mean, (B/D)^1/2
     assert q.update == Mono.of(width="-1/2", batch="1/2", tokens="-1/2")     # the SDE lr factor (B/D)^1/2
-    # eps tracks the gradient, so its margin moves with it; a lookup's gradient has no batch law (`sde.sparse_batch_law`)
+    # eps tracks the gradient, so its margin moves with it; a token table's batch law rests on `ROW_MEMORY`, a position
+    # table (every row read by every example) on nothing (`sde.row_premises`)
     lookups = {name for name, r in d.params.items() if r.geometry.lookup_only}
-    assert lookups == {"wte", "wpe"} and all(isinstance(trained[name].flush, Undetermined) for name in lookups)
-    assert all(e.eps == e.flush for name, e in trained.items() if name not in lookups)
+    assert lookups == {"wte", "wpe"} and trained["wte"].flush == trained["wpe"].flush == q.flush
+    assert ROW_MEMORY in trained["wte"].assumes and ROW_MEMORY not in trained["wpe"].assumes
+    assert all(e.eps == e.flush for e in trained.values())
     sgd = exponents(derive_for(gpt(), SGD), SGD, training=MATCHED_SCALE)["W_q0"]
     assert sgd.freeze is sgd.flush is sgd.eps is None
     assert sgd.update == q.update

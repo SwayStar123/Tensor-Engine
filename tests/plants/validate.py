@@ -15,7 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, derive_for, exponents, parameterize, validate, verification
-from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw, GradientScale
+from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, GradientScale
 from tensor_engine.bounds import UNDETERMINED, Bound
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
@@ -29,9 +29,9 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
-                                    spread_attention, stale, uniform_ids, use_sum_noncancellation)
+                                    SweepRun, fixed_id_law, spread_attention, stale, use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
-from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_uniform_ids as ids
+from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
@@ -427,11 +427,16 @@ PLANTS = {
         *(lambda edit=edit: bounded_radial_share(gradient._shipped(gradient._dense_mlp(radial=True), gradient.MLP,
                                                                    edit=edit), seeds=gradient.SEEDS)
           for edit in (gradient._columns_equal, lambda model: None))),
-    "tensor_engine.validate:uniform_ids": (
-        Plant(lambda: uniform_ids(ids._shipped(DataLaw(tokens=tuple(map(float, ids._zipf_law(BASE["vocab"])))))),
-              lambda: uniform_ids(ids._shipped())),
-        Plant(lambda: uniform_ids(ids._shipped(), seeds=0), lambda: uniform_ids(ids._shipped(), seeds=1),
-              raises=ValueError)),
+    "tensor_engine.validate:fixed_id_law": (
+        Plant(lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.UNIFORM}),
+              lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF})),
+        Plant(lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF}),
+              lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF}), raises=ValueError)),
+    "tensor_engine.validate:row_memory": (
+        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(8, 0.5, 10 ** 6),)),
+              lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),))),
+        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 16),)),
+              lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),)))),
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),

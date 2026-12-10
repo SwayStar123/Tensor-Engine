@@ -185,8 +185,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during
     derivation) is not the way; derive gradient support per slice (O13 phase 3: the query and value slices are
     dense); proofs of cancellations no declared invariance covers (a normalised row's mean: zero at every seed,
-    partial). Data-gated checks (uniform ids,
-    spread attention, use-sum noncancellation) stay unmeasured until the user declares data (`inputs_are_data`).
+    partial). Data-gated checks (spread attention, use-sum noncancellation) stay unmeasured until the user declares
+    data (`inputs_are_data`).
   - **O12 Pool waste.** Push after every commit; ccpool: resume a stalled task from its branch (28 % of tasks stalled
     or stopped). The repository part is done (the map is train-only, the derivation golden per model).
   - **O13 Derive primitive facts from executable definitions.** `primitives/base.py` grew 51 → 137 hooks in a month;
@@ -621,7 +621,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   a rank-one lift across a damping-regime change (`bounds._damping_change`) is refused, not derived.
   Refused (r5): a nonzero rank-one lift where a parameter's executed uses (depth-tied layers included) are unrecorded;
   range event rates of block statistics and eps-floored v (`Stored.law`); a lookup's gradient and v along batch
-  (`sde.sparse_batch_law`; position tables included, whose support is full).
+  without `ROW_MEMORY` (`sde.entrywise_batch_law`); a tied table's (lookup plus dense readout, no declared support),
+  which parameterize still renders: derive its support or refuse it in `parameter_schedules` too.
   Refused (r6): a first-step rank-one lift on an undeclared constraint, or on a tangent step whose rules do not read
   its LMO (`Transform.rules_read_lmo`); all running second-moment event rates until their temporal law and clock are
   derived (scale exponents remain stated).

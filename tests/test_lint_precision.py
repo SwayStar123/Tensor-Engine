@@ -7,7 +7,7 @@ import pytest
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
-                                       TRAINED_GAIN_READING, UNIFORM_IDS)
+                                       FIXED_ID_LAW, ROW_MEMORY, TRAINED_GAIN_READING)
 from tensor_engine.findings import KINDS
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
 from tensor_engine.graph import Count, Reduction
@@ -120,21 +120,19 @@ def test_range_toward_overflow():
     assert update.scaling == ("entries like B D^-1: toward overflow along batch; toward underflow along tokens; out of "
                               "any fixed scale within a size ratio of 2^30.0 along batch, 2^30.0 along tokens")
     premises = {s for name in update.params for s in d.param_stated.get(name, ())}
-    assert set(update.assumes) == set(schedule.assumes) | premises and premises
+    assert set(update.assumes) == set(schedule.assumes) | premises | {ROW_MEMORY} and premises     # W_in: a lookup
 
 
 def test_zero_init_rows_are_skipped():
     """A zero-init bias's init weight is exact zeros, inside every format: the analysis marks it `ZERO_INIT` and lint
-    reports no unchecked row for it. The lookup gradient and v report both their open batch axes and entry law."""
+    reports no unchecked row for it. The lookup gradient and v read the dense batch law under `ROW_MEMORY`; only their
+    entry law stays unchecked."""
     _, d = _mlp_adam()
     tensors, _ = stored_tensors(d, ADAM)
     assert {t.key: t for t in tensors}[Kind.WEIGHT, "b_in", Regime.INIT].rms is ZERO_INIT
     found = _mlp_findings(training=WEAK, precision=Precision(BF16, FP16))
     unchecked = [f for f in of_kind(found, "precision unchecked") if f.params and "batch, tokens:" in f.reason]
-    assert [(f.params, f.reason.split(":")[0]) for f in unchecked] == [
-        (("W_in",), "range (gradient entries, trained)"), (("W_in",), "range (second moment entries, trained)")]
-    assert all(f.scaling == "not checked along batch, tokens" and "W_in: a lookup's step reads the columns" in f.reason
-               for f in unchecked)
+    assert unchecked == []
     laws = [f for f in of_kind(found, "precision unchecked") if "sparse-support-range" in f.reason]
     assert {(f.params, f.reason.split(":")[0], f.scaling) for f in laws} == {
         (("W_in",), "range (gradient entries, trained)", "not checked"),
@@ -567,13 +565,13 @@ def test_batch_statistics_need_declared_uses():
 
 def test_gpt_sums_are_all_declared():
     """Every sum of the model zoo's GPT is declared, its lookups' row gradients too: no accumulation is unchecked; the
-    token table's (K like B: B x uses / vocab, both fixed) rests on `UNIFORM_IDS`, the position table's (one position
+    token table's (K like B: B x uses / vocab, both fixed) rests on `FIXED_ID_LAW`, the position table's (one position
     per sequence) on nothing."""
     found = lint(gpt(), ADAM, sizes={"ctx": 9, "d_model": 16}, precision=Precision(BF16, BF16, BF16))
     assert not [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("accumulation:")]
     rows = {f.params: f for f in of_kind(found, "accumulation") if f.reason.startswith("row gradient")}
     assert set(rows) == {("wte",), ("wpe",)} and {f.scaling for f in rows.values()} == {"K like B"}
-    assert UNIFORM_IDS in rows[("wte",)].assumes and UNIFORM_IDS not in rows[("wpe",)].assumes
+    assert FIXED_ID_LAW in rows[("wte",)].assumes and FIXED_ID_LAW not in rows[("wpe",)].assumes
 
 
 def test_analyses_that_cannot_run_are_unchecked():
