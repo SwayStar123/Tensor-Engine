@@ -373,11 +373,11 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
 
 def fresh_summands(sc: "StepContext", summands: tuple[tuple[Tensor | Op, ...], ...]) -> bool:
     """`draws.fresh` of ``summands``, cached on ``sc`` (shared by the latent's draws)."""
-    from .draws import fresh
-    fresh = sc.fresh_sums.get(summands)
-    if fresh is None:
-        fresh = sc.fresh_sums[summands] = fresh(summands, sc.provenance, sc.ctx.init_law)
-    return fresh
+    from . import draws
+    found = sc.fresh_sums.get(summands)
+    if found is None:
+        found = sc.fresh_sums[summands] = draws.fresh(summands, sc.provenance, sc.ctx.init_law)
+    return found
 
 
 def summand_energy(sc: "StepContext", summands: tuple[tuple[Tensor | Op, ...], ...], scales: tuple[float, ...]) -> dict:
