@@ -1232,6 +1232,7 @@ formal/TensorEngine/Proofs/Core/Erf.lean
 formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
+formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Program.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
