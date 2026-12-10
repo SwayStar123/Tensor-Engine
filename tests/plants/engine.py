@@ -20,7 +20,8 @@ from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Kronecker, Orthogonal,
-                                    Orthogonaliser, Sphere, _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
+                                    Orthogonaliser, Sphere, _check_spectral_cap, _checked_rank, check_betas,
+                                    check_rank_one, clip_binds)
 from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants

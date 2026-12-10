@@ -29,8 +29,7 @@ from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_gra
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
-from .test_interval_upper import SHAMPOO2_EVERY_STEP
-from .tp_models import attention_graph, mlp_zero_readout
+from .tp_models import SHAMPOO2_EVERY_STEP, attention_graph, mlp_zero_readout
 
 HALF = Mono.of(width=Fraction(1, 2))
 
@@ -272,7 +271,8 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     retained); a normaliser makes its step-2 gradient (n^1/2) exceed its training one (1); SGD's lr is sized by that
     peak, so W_r's and embed's delayed steps fall n^1/2 short; Shampoo's falling step (degree -1) is sized by the
     training gradient, so with matched memory (its root refreshed every step) they are full. Reusing a root for 10
-    steps (Shampoo2's default) its step reads its window's largest gradient (Thm O10.1 (i)): step 2's n^1/2 over-steps."""
+    steps (Shampoo2's default) its step is read at its window's largest gradient (Thm O10.1 (i)): that upper reading
+    over-steps at step 2's n^1/2, and the derivation is unsettled."""
     g = Graph()
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
@@ -280,6 +280,8 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     g.loss(g.linear(y, vocab, "unembed", zero_init=True))
     with pytest.raises(Overstep, match="W_r exceeds its steady bound"):
         orders(derive_for(g, SHAMPOO2), SHAMPOO2)
+    (why,) = derive_for(g, SHAMPOO2).unsettled
+    assert "a step over-steps in the damped recurrence" in why and "W_r" in why
     for optimizer, deficit in ((SGD, HALF), (SHAMPOO2_EVERY_STEP, ONE)):
         r = _report(g, optimizer)
         assert (r.retained["W_r"], r.training["W_r"]) == (None, ONE)

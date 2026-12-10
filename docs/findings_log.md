@@ -31,10 +31,12 @@ a min envelope or damping min breaks, and the centre probe checks one point. Fal
 (`Transform.matched_memory`: Kronecker refreshed every step, β₁ = 0 or β₂ > 0). Shampoo2's default (`every` = 10)
 reads Thm O10.1 (i), the cap times its window's largest gradient over eps's size; β₂ = 0 < β₁ is refused at
 execution where the cap was read. A cap read off eps's size is an upper reading (`Orders.upper`): what it moves is
-read as upper bounds, attained at no step, and its eps states `EPS_DAMPED_ONSET`; hybrid memory states the H^½
-factor. Open: ε-dominated inputs (N2), forward rules' boxes, fuzz 34's per-block zero, deriving max-plus form, ε
-damping where a reading over-reads without a structural cause (Prop 3's R₀ row cells, second-generation sources, an
-isolated t with χ̄_k(t) = 0) and the regime (a) / (b) label (referee §3.3).
+read as upper bounds, attainment not shown, and its eps states `EPS_DAMPED_ONSET`; hybrid memory states the H^½
+factor. Behind a normaliser that (i) reading over-steps the damped recurrence, so default Shampoo2 is unsettled there
+(`every` = 1 settles). A step read at an earlier, larger gradient states `HISTORY_CARRIED` (no suite graph's
+recurrence gradient falls). Open: ε-dominated inputs (N2), forward rules' boxes, fuzz 34's per-block zero, deriving
+max-plus form, ε damping where a reading over-reads without a structural cause (Prop 3's R₀ row cells,
+second-generation sources, an isolated t with χ̄_k(t) = 0) and the regime (a) / (b) label (referee §3.3).
 
 ## 2026-12-09 — P450 refines P448 §8: K_S is a set, k_S = ∞ needs a certificate
 

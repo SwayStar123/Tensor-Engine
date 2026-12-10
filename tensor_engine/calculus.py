@@ -1055,8 +1055,9 @@ SHARED_DAMPING = Stated(
 
 def falling_step_cap(degree: int, power: int, k: float) -> float:  # boundary: float — numeric cap constant
     """The largest x (x^p + eps)^((d - 1) / p) over gradients x at or below the training scale, over its value at x = 1
-    (eps = k), for one gradient (a memoryless step; `FALLING_STEP`'s C_m for a history): the peak sits at x^p = k / -d, so the cap is 1 where k >= -d and
-    (k / -d)^(1/p) ((1 + k) (-d) / ((1 - d) k))^((1 - d) / p) below it ((1 + k) / (2 sqrt k) at d = -1, p = 2)."""
+    (eps = k), for one gradient (a history adds `FALLING_STEP`'s C_m): the peak sits at x^p = k / -d, so the cap is 1
+    where k >= -d and (k / -d)^(1/p) ((1 + k) (-d) / ((1 - d) k))^((1 - d) / p) below it ((1 + k) / (2 sqrt k) at
+    d = -1, p = 2)."""
     if degree >= 0 or k <= 0:
         raise ValueError(f"falling step cap: degree {degree} < 0 and k {k} > 0 expected")
     if k >= -degree:
@@ -1066,11 +1067,11 @@ def falling_step_cap(degree: int, power: int, k: float) -> float:  # boundary: f
 
 FALLING_STEP = Stated(
     "step falling with the gradient",
-    "an update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. Where "
-    "its damped statistic carries every gradient its momentum does (`Transform.matched_memory`), its damping caps it "
-    "where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p) (P452 onset Thm O10.1 (ii)), at most "
-    "C_m `falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = eps over the "
-    "damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and statistic "
+    "an update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. "
+    "Where its damped statistic carries every gradient its momentum does (`Transform.matched_memory`), its damping "
+    "caps it where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p) (P452 onset Thm O10.1 (ii)), at "
+    "most C_m `falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = eps over the"
+    " damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and statistic "
     "filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a root reused "
     "between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (Thm O10.1 (i)): the step is "
     "read at its window's largest gradient (`onset._step_order`). A cap read is an upper reading unless the gradient "

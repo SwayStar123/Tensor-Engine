@@ -617,9 +617,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   34's first-block zero, the Lean port of the corner read, deriving max-plus form (`BOX_CORNER_PEAK` is stated),
   `INIT_KINK_DENSITY` narrowed to singular laws, ε damping where a reading over-reads without a structural cause
   (P452 Prop 3's R₀ row cells, second-generation sources, isolated t with χ̄_k(t) = 0; `EPS_DAMPED_ONSET` is stated
-  only where the init gradient is structurally unattained) and the regime (a) / (b) label, `FALLING_STEP`'s C_m
-  derived per filter pair (it is stated), and the stale `orders` memo that hides the INIT-scale Shampoo2 cap's
-  Overstep (onset referee B's config). Next (P450 §2, §5,
+  only where the init gradient is structurally unattained or read upper-only) and the regime (a) / (b) label,
+  `FALLING_STEP`'s C_m derived per filter pair (it is stated), an upper mark that clears once a step attains (it is
+  sticky). Next (P450 §2, §5,
   refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
   scalar gates and logits: at the engine's ε ≍ σ (P452 regime (b)) sign and Adam have no atom at k = 2, 3 (Thm 4,

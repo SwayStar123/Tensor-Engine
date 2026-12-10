@@ -16,11 +16,11 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, SHAMPOO2, Chain, Graph, Mono, derive_for, parameterize, provenance, rule_memo
+from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, parameterize, provenance, rule_memo
 from tensor_engine import onset as onset_module
-from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY, NORMALISER_ATTAINED,
-                                      NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, SYMMETRIC_ACT_INPUT,
-                                      UNIT_LOSS_GRADIENT)
+from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, HISTORY_CARRIED, INIT_KINK_DENSITY,
+                                      NORMALISER_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
+                                      SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
 from tensor_engine.calculus import Kronecker
 from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo.models import transformer
@@ -34,6 +34,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _mean, _objective, mean_loss
 from tests.slope_null import Mean
 from tests.test_centred_norm_backward import fixed_norm_graph
+from tests.tp_models import SHAMPOO2_EVERY_STEP, attention_graph
 
 GAUGE = PRESETS["mup"].gauge
 WIDTHS = [2 ** k for k in range(6, 13)]
@@ -312,9 +313,6 @@ def test_a_momentum_step_reads_the_largest_gradient_so_far():
     assert step(n(-1), None) == r.mu + n(-1) and step(n(-1), n(-2)) == r.mu + n(-1)
 
 
-SHAMPOO2_EVERY_STEP = Chain(Kronecker(Fraction(1, 2), Fraction(1, 2), every=1), "shampoo2 every step")
-
-
 def test_a_falling_step_reads_at_its_cap_whatever_its_gradient():
     """A step falling with its gradient (Shampoo2's matrices, degree -1) is largest where its damping meets eps
     (`calculus.FALLING_STEP`): with matched memory (its root refreshed every step) an upper reading of its gradient
@@ -336,16 +334,17 @@ def test_a_falling_step_reads_at_its_cap_whatever_its_gradient():
 
 
 def _executed_falling_steps(transform, gradients, betas, eps):
-    """The executed step's size at each of ``gradients`` (1 x 1, so the step is m / (L + eps)), with the matched-memory
-    bound C_t K(-1, 2) eps^(-1/2) at each step: C_t^2 = sum a_l^2 / b_l over the bias-corrected filters."""
+    """The executed step's size at each of ``gradients`` (1 x 1, so the step is m / (L + eps)), with Thm O10.1's
+    bounds there: (ii) C_t K(-1, 2) eps^(-1/2) under matched memory, C_t^2 = sum a_l^2 / b_l over the bias-corrected
+    filters (None where b has a zero weight: beta2 = 0), and (i) max |G| / eps, which holds without it."""
     state, out = {}, []
     b1, b2 = betas
     for t, g in enumerate(gradients, 1):
         q = transform.execute(torch.tensor([[g]], dtype=torch.float64), state, t, betas, eps)
         a = [(1 - b1) * b1 ** (t - l) / (1 - b1 ** t) for l in range(1, t + 1)]
         b = [(1 - b2) * b2 ** (t - l) / (1 - b2 ** t) for l in range(1, t + 1)]
-        bound = (sum(x * x / y for x, y in zip(a, b)) if b2 > 0 else float("inf")) ** 0.5 * 0.5 * eps ** -0.5
-        out.append((abs(float(q)), bound))
+        cap = sum(x * x / y for x, y in zip(a, b)) ** 0.5 * 0.5 * eps ** -0.5 if b2 > 0 else None
+        out.append((abs(float(q)), cap, max(abs(h) for h in gradients[:t]) / eps))
     return out
 
 
@@ -355,17 +354,16 @@ def _executed_falling_steps(transform, gradients, betas, eps):
     (1, (0.9, 0.0), [1.0] + [1e-6] * 9, False),                             # beta2 = 0: L forgets what m carries
 ])
 def test_an_executed_falling_step_stays_under_its_cap_only_with_matched_memory(every, betas, gradients, within):
-    """P452 onset Thm O10.1 on Shampoo2's executed step (d = -1, p = 2): with matched memory
-    (`Kronecker.matched_memory`) every step is at most C_t K eps^(-1/2); a root reused between refreshes, or beta2 = 0
-    < beta1, leaves only max |G| / eps, which a gradient growing inside the window, or a falling one, exceeds."""
+    """P452 onset Thm O10.1 on Shampoo2's executed step (d = -1, p = 2): every step is at most max |G| / eps (i), the
+    engine's reading without matched memory; with it (`Kronecker.matched_memory`) at most C_t K eps^(-1/2) (ii),
+    which a root reused while the gradient grows, or beta2 = 0 < beta1 with a falling gradient, exceeds."""
     transform, eps = Kronecker(Fraction(1, 2), Fraction(1, 2), every=every), 1e-6
     assert transform.matched_memory(betas) is within
     steps = _executed_falling_steps(transform, gradients, betas, eps)
-    if within:
-        assert all(q <= bound * (1 + 1e-6) for q, bound in steps)
-    else:
-        # beta2 = 0: C_t is unbounded, K eps^(-1/2) times the step count stands in for it
-        assert max(q for q, _ in steps) > 10 * max(min(b, 0.5 * eps ** -0.5 * len(steps)) for _, b in steps)
+    assert all(q <= wide * (1 + 1e-6) for q, _, wide in steps)         # (i), the reading without matched memory
+    # (ii), the cap the engine reads under matched memory (at C_t = 1 where beta2 = 0 leaves C_t unbounded)
+    caps = [(q, 0.5 * eps ** -0.5 if cap is None else cap) for q, cap, _ in steps]
+    assert all(q <= cap * (1 + 1e-6) for q, cap in caps) is within
 
 
 def test_a_cap_read_above_its_gradient_is_an_upper_reading_downstream():
@@ -373,16 +371,53 @@ def test_a_cap_read_above_its_gradient_is_an_upper_reading_downstream():
     eps at the training n^-1) is an upper reading (`onset._step_attained`): the gradients its change reaches are
     upper readings next step (`Orders.upper`), no attainment step rests on them (`Orders.first`), and their eps
     states `EPS_DAMPED_ONSET`."""
-    from tests.tp_models import attention_graph
     d = derive_for(attention_graph(scale_heads=False), SHAMPOO2_EVERY_STEP)
     run = orders(d, SHAMPOO2_EVERY_STEP)
     assert "W_q" in run.upper[0]["update"] and "W_o" in run.upper[1]["grad"]
     assert EPS_DAMPED_ONSET in d.param_stated["W_o"]
     steady = {q: {"W": n(0)} for q in ("grad", "update", "tensor_grad", "delta")}
-    for upper, first in ((frozenset({"W"}), None), (frozenset(), 1)):
-        held = onset_module.Orders([{"W": n(0)}], [{"W": n(0)}], [{}], [{}], steady, (),
-                                   upper=[dict.fromkeys(steady, frozenset()) | {"update": upper}])
-        assert held.first("update", "W") == first
+    for marked, first in (((), 1), ((1,), 2), ((2,), None)):     # the steps reading W's update as an upper bound
+        held = onset_module.Orders([{"W": n(0)}] * 2, [{"W": n(0)}] * 2, [{}] * 2, [{}] * 2, steady, (), upper=[
+            dict.fromkeys(steady, frozenset()) | {"update": frozenset({"W"} if k in marked else ())} for k in (1, 2)])
+        assert held.first("update", "W") == first and held.bounded_only("update", "W") == bool(marked)
+
+
+def test_an_upper_readout_makes_the_gradients_through_it_upper_readings():
+    """A readout grown by an upper reading only moves the logits its seed reads and is the weight its backward reads:
+    its own gradient (the seed reads the moved logits), the hidden tensors' and the earlier layer's are upper readings
+    too (`onset._upper_reads`), as the gradients reading a tensor it moves are (`onset._moved_by`)."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "relu")
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    upper = onset_module._upper_reads(g, {"W_out"}, ["W_in", "W_out"])
+    assert upper["grad"] == {"W_in", "W_out"} and h.name in upper["tensor_grad"]
+    assert onset_module._moved_by(g, {"W_out"}) == {"W_in", "W_out"}
+
+
+def test_the_init_scale_falling_step_reads_one_eps_for_its_memo_and_its_size():
+    """A falling step's eps defaults to its training-scale gradient (`solve.training_gradient`, `onset._eps_at`) under
+    either gradient scale, and keys `orders`' memo on the size set: memoised and fresh recurrences agree, and no
+    over-step hides behind a memo (onset referee B's config: W_q's init gradient n^-3/2, training n^-1)."""
+    for optimizer in (SHAMPOO2, SHAMPOO2_EVERY_STEP):
+        d = derive_for(attention_graph(scale_heads=False), optimizer, Assumptions(gradient_scale=GradientScale.INIT))
+        assert d.params["W_q"].eps_gradient != d.params["W_q"].grad and EPS_DAMPED_ONSET in d.param_stated["W_q"]
+        for damping in (True, False):
+            memoised = orders(d, optimizer, damping).update
+            d.orders_memo.clear()
+            assert orders(d, optimizer, damping).update == memoised
+
+
+def test_a_step_read_at_an_earlier_larger_gradient_states_it_is_carried(monkeypatch):
+    """A step read at an earlier, larger gradient (`Orders.history_read`, P452 Thm 6) is attained only where momentum
+    carries that gradient: the parameter and those reading what it moves (`onset._moved_by`) state `HISTORY_CARRIED`.
+    No suite graph's recurrence gradient falls, so the recurrence's record is stubbed."""
+    e = model_c(gain=True)
+    assert not orders(e, SGD).history_read
+    monkeypatch.setattr(onset_module, "orders", lambda *_: SimpleNamespace(history_read={"V"}, interval_inputs={}))
+    found = interval_params(e, SGD)
+    assert set(found) == onset_module._moved_by(e.graph, {"V"}) & e.stepped
+    assert all(found[p] == (HISTORY_CARRIED,) for p in found) and "V" in found
 
 
 @pytest.mark.parametrize("objective, seeded", [(MSE, True), (CROSS_ENTROPY, False)])
