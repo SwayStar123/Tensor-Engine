@@ -82,10 +82,10 @@ def test_repository_paths_reads_literals_and_joins():
 
 
 def test_repository_paths_follow_a_name_bound_to_a_join():
-    planted = 'docs = Path(__file__).parents[1] / "docs"\ntext = (docs / "findings.md").read_text()\n'
-    clean = 'docs = tmp_path\ntext = (docs / "findings.md").read_text()\n'
-    assert "docs/findings.md" in _repository_paths(planted)
-    assert "docs/findings.md" not in _repository_paths(clean)
+    planted = 'notes = Path(__file__).parents[1] / "notes"\ntext = (notes / "log.md").read_text()\n'
+    clean = 'notes = tmp_path\ntext = (notes / "log.md").read_text()\n'
+    assert "notes/log.md" in _repository_paths(planted)
+    assert "notes/log.md" not in _repository_paths(clean)
 
 
 def _dirs(paths) -> set[str]:
