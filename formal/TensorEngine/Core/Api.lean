@@ -5,14 +5,15 @@
    `<name> <num> <den>`; a name is UTF-8 with `%`, whitespace and control bytes written `%XX`. Ops: `le f g` answers
    `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
    scale. Read ops (`reads.*`): `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian
-   expectation (`quad`): `Core/GaussApi.lean`. A request whose first line is `cert` is a derivation certificate
-   (`Core/Cert.lean`): the reply is its report; `cert-whatif <family>|...` reports what it would be with those blocker
-   families accepted (`Cert.accepts`; `decided`: the engine's decisions), a what-if, never a verdict. -/
+   expectation (`quad`): `Core/GaussApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`. A request whose first
+   line is `cert` is a derivation certificate (`Core/Cert.lean`): the reply is its report; `cert-whatif
+   <family>|...` reports what it would be with those blocker families accepted (`Cert.accepts`; `decided`: the
+   engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.Scale
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.SupportApi
-import TensorEngine.Core.GaussApi
+import TensorEngine.Core.VanishApi
 
 namespace TensorEngine.Core.Api
 
@@ -82,6 +83,7 @@ def call (request : String) : String :=
   let other := fun (_ : Unit) => match tokens.head? with
     | some "support" => SupportApi.run.run' tokens
     | some "quad" => GaussApi.run.run' tokens
+    | some "vanish" => VanishApi.run.run' tokens
     | some t => if t.startsWith "reads." then ReadsApi.run.run' tokens else run.run' tokens
     | none => run.run' tokens
   let reply := match request.splitOn "\n" with

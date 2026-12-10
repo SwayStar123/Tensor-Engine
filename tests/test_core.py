@@ -10,7 +10,7 @@ from itertools import product
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, CoreUnavailableWarning, core, derive_for, index_maps, lint, rule_memo, solve
+from tensor_engine import ADAM, CoreUnavailableWarning, core, derive_for, index_maps, lint, rule_memo, solve, vanish
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -98,9 +98,9 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, and read operations make no new certainty claims."""
+    a max or sum is exact, read operations make no new certainty claims and a zero set is undecided."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined",
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "zero_set",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -125,6 +125,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.ALL, im.NONE) == im.ALL
     assert not im._at_least(1, 1)
     assert im._combined(im.TOP, im.ALL) == im.TOP
+    assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
 
 
 def _certain_positions(read, n):
