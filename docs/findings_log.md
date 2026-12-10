@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — Audit E14/E15: a key restriction's empty rows were claimed shown through an earlier mask, a queries join or a zeroing op; probes now check them
+
+`KeyRestriction.empty` (read by attend's and mix's `unsure` maps, `emptied_rows` and the keymask index map) said every row shows a
+key for a window over scores an earlier mask restricted (`shows_every_row` walked through it: a blocks mask's empty
+first block), for a concat along queries unless every part's rows could be empty (`union_restrictions` read all, right
+only along keys), for weights summed with others of another sign (a differential attention's p1 - p2 cancels), and for weights
+through dropout, mul, gain, relu or a zero scale (`hidden_after` KEPT though a 0
+multiplier joins visible weights to the held ones). Now those rows are empty (a new `NARROWED` state); a window over
+another own-pairs window is read empty too (sound, coarse). `unmasked` still ignores `empty` (its pool and
+feature_softmax users read other axes). Probes `hidden_after` (kept, narrowed and released states executed) and
+`visible_keys` (a not-empty restriction shows every row a finite logit or a nonzero weight) refute each old derivation
+executed; corpus clean. No derivation-grid golden moved.
+
 ## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
 
 E1: `contract`, a fixed-side `linear` over its growing side and the delta rule's scores returned an even parity after

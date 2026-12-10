@@ -12,8 +12,8 @@ from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from ..index_maps import position_map, position_wise
-from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NONNEGATIVE, POSITION, BaseValue, Dependence, InitRows,
-                   OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail,
+from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
+                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail,
                    multiplied_ceiling, passes, rescaled,
                    same_axes)
 from .offset import _constant, table_rows
@@ -125,12 +125,14 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
 
     def hidden_after(self, op, hidden):
-        # a finite recorded multiplier keeps 0 (a derived factor is positive); -inf only a positive one (a negative or
-        # zero one makes +inf or NaN); a buffer's entries are not recorded
-        test = (lambda c: c > 0) if hidden == MASKED else math.isfinite
-        keeps = ("buffer" not in op.attrs and test(op.attrs.get("base_factor", 1.0))
-                 and every_entry(op.attrs.get("table_value", 1.0), test))
-        return KEPT if keeps else None
+        # a finite recorded multiplier keeps 0 (a derived factor is positive), a zero one narrows it; -inf only a
+        # positive one (a negative or zero one makes +inf or NaN); a buffer's entries are not recorded
+        def every(test):
+            return "buffer" not in op.attrs and all(every_entry(op.attrs.get(a, 1.0), test)
+                                                     for a in ("base_factor", "table_value"))
+        if hidden == MASKED:
+            return KEPT if every(lambda c: c > 0) else None
+        return KEPT if every(lambda c: math.isfinite(c) and c != 0) else NARROWED if every(math.isfinite) else None
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # times (or over) fixed values
