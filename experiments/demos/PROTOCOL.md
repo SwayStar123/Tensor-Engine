@@ -28,8 +28,8 @@ change-log entry before its first GPU run. Dense runs first.
 | architecture | model | gate (2026-12-09) |
 |---|---|---|
 | dense Llama | `experiments/models/llama.py` (below) | ready |
-| DeepSeek-V4.1-Flash, reduced | the `deepseek_v41` replica (`docs/papers/deepseek_v41_flash.md`) | not ready: width targets apply given their premises; the replica gate (`tests/test_conformance_coverage_replica.py`) fails on 8 listed width misses (`tests/known_misses.py`, `replica_group("deepseek_v41")`; todo O21) and lost coverage (todo R9) |
-| Kimi K3, reduced | `experiments/models/kimi.py` | not ready: width targets apply; the replica gate lists no miss but loses coverage on 53 of 60 parameter tests (findings 2026-12-01, "A depth read's pseudo-query has no derived P_eff"; todo R9) |
+| DeepSeek-V4.1-Flash, reduced | the `deepseek_v41` replica (`docs/papers/deepseek_v41_flash.md`) | not ready: width targets apply given their premises; the replica gate (`tests/test_conformance_coverage_replica.py`) fails on 8 listed width misses (`tests/known_misses.py`, `replica_group("deepseek_v41")`) and lost coverage |
+| Kimi K3, reduced | `experiments/models/kimi.py` | not ready: width targets apply; the replica gate lists no miss but loses coverage on 53 of 60 parameter tests (a depth read's pseudo-query has no derived P_eff) |
 
 ## Model
 
@@ -127,7 +127,7 @@ Ranges over the laws:
 | option | seeds | size | outcome |
 |---|---|---|---|
 | fixed 40 | 40 | generated block | the baseline |
-| (a) per-seed interpolant optima, t on their slopes | 15–31 at f = 1 | 0.74 on the double well | rejected: a per-seed argmin's mean is not the estimand (findings 2026-11-07) |
+| (a) per-seed interpolant optima, t on their slopes | 15–31 at f = 1 | 0.74 on the double well | rejected: a per-seed argmin's mean is not the estimand |
 | (a) one parabola per width, delta-method t on the vertex slope | > 64 (cubic) or 2–3 | 1.00 on the double well | rejected: the vertex's shape bias |
 | (b) blinded re-estimation from seeds 1–3 | E 15 / 36 at f = 0.5 / 1 | ≤ 0.005 (level by construction) | rejected: power 0.55 / 0.65 / 0.08 on the divergence laws and the double well at f = 0.5 |
 | (c) looks at equal shares | generated block | generated block | rejected: less power than the registered spending's on every law at f = 1 |
@@ -198,19 +198,19 @@ Ranges over the laws:
   "mixed" otherwise, "none" if all vanish. Init mismatches and the engine's derived multipliers (`Derivation.factors`,
   which the baselines lack) are listed, not read.
 - **Finite-width sign crossover** (`predictions.plateau`): the derived width exponents of a sign-like (Adam) step hold
-  for step one's action only past each read's crossover (P300 (8)), and P_eff and the meeting fan do not determine the
+  for step one's action only past each read's crossover, and P_eff and the meeting fan do not determine the
   width drift of the loss-optimal lr: an engine-rendered toy on its plateau drifts −0.27 / −0.17 octaves per doubling
-  (referee of crossover round 2, `cl-ref-crossover-demo-2`). So no width drift is derived for an arm that steps a sign
+  (an independent referee's toy). So no width drift is derived for an arm that steps a sign
   read, on or off its plateau: the Engine and μP (which carries the Engine's update exponents) are
   **undetermined, not tested**; no slope interval is registered and no verdict is given; the OLS slope and its
   bounds are reported descriptively where the data show an optimum, and no slope refutes an engine exponent. The
   plateau is reported as a necessary condition: every stepped sign read (enumerated from the graph) at its hard use
   count at the run's shape, T = 256 × 1024: h = (π/2)T − 1 ≈ 412,000, slope onset at τ ≈ 2.06·10⁶ against fans
-  256-704 (T is a threshold, not a bound on every input law: correlated uses can exceed it, P300 (9)). SP stays
+  256-704 (T is a threshold, not a bound on every input law: correlated uses can exceed it). SP stays
   "falls" by its update mismatch, but the same underived drift rides on every Adam arm, so a "falls" pass does not
   isolate SP's mismatch from it (testing SP against the Engine's measured slope is the round-2 referee's open item).
   Advisory, not a test: the step-one meeting fans measured on dense's Engine arm at this shape are 61-122 (referee of
-  the crossover demo, `cl-ref-crossover-demo`); a step-one count does not bound the trained one.
+  the crossover demo); a step-one count does not bound the trained one.
 - `python -m experiments.demos.analyze --root ROOT` computes every verdict; a section still waiting for runs says which.
 
 ## Predictions
@@ -260,42 +260,42 @@ priced.
 ## Change log
 
 - 2026-11-12: registered.
-- 2026-11-12, before any run: arm (d) across each pair registered, κ at init from `cross_arch.architecture_part`
-  (task 134), on per-group optima of both variants; not run until its preconditions hold.
+- 2026-11-12, before any run: arm (d) across each pair registered, κ at init from `cross_arch.architecture_part`,
+  on per-group optima of both variants; not run until its preconditions hold.
 - 2026-11-13, before any run: depth fixed at 4 and untraced (the engine traces width and the ablation axis only);
   TOKENS 2²⁸ → 2²⁷; compared seeds 16 → 40 (Engine, SP), μP 3 and descriptive (the owner's budget); edge optima
   extended up to 3 times, then "beyond grid"; μP's proxy runs are SP's; X drops seed 1; the headline comparison
   added; refused variants have no runs; the predictions generated and frozen.
 - 2026-11-13, before any run: arm (d)'s inputs frozen (`arm_d_inputs.json`, generated block), its conversion and
   verdict committed (`arm_d.py`), a per-group lr in the runner (`RunConfig.group_lr`) and phase D; no registered pair can
-  fire (qk_norm vacuous, decay unconverted, granularity pending task 132's depth-4 derivation and #235's route step).
+  fire (qk_norm vacuous, decay unconverted, granularity pending a depth-4 derivation and the route's step).
 - 2026-11-13, before any run, the owner's new scope: the QK-norm, decay and granularity pairs replaced by three
   architectures (dense, 3:1 GDN and KDA hybrids) and the cross-architecture headline (the Engine's base lr tuned once on
   dense, Δ = κ_lcb h²/8 non-inferiority against SP / μP tuned per condition); X now runs only the hybrids' Engine at
   dense's optimum; compared seeds run in looks 8 / 16 / 24 / 40 ("Seeds"); every
   verdict reads the EMA weights' loss; predictions and arm (d)'s inputs regenerated for dense → hybrid (no pair fires).
-- 2026-11-13, before any run: blinded re-estimation of the compared seeds (registered in 96f2f95) replaced by looks at
+- 2026-11-13, before any run: blinded re-estimation of the compared seeds replaced by looks at
   1 / 3 / 6 / 10 twentieths of the level, for the "Seeds" table's power on the divergence laws and the double well; the
   headline, Δ and the cross-architecture cost read the first look's 8 seeds, not a gate-selected count.
-- 2026-11-14, before any run (independent review of #241): the looks named for what they are, a weighted Bonferroni
+- 2026-11-14, before any run (independent review): the looks named for what they are, a weighted Bonferroni
   (not O'Brien–Fleming), and resimulated at 300 draws through the shipped `plan.look`; the rule diff by structural role
   (`roles.role_writes`), not by name; the Engine's predicted drift its own (`predictions.drift`, "none"); a gate fails
   only on the data's `verdicts.NoOptimum`; every verdict reads the loss through `plan.loss`; arm (d)'s block one line per
   pair; the rejected seed options' code removed; a seed-1 block under 3 points is a FAIL decided without the test
   (`verdicts.NoOptimum` in the gate).
-- 2026-11-18, before any run: predictions and arm (d)'s inputs regenerated on train 1123 (#283's ε sizing, #277's
-  κ particle-bias refusal, #259's gates): KDA's `f_down` / `f_up` ε exponents and the stated sets move; no pair fires.
-- 2026-11-24, before any run (owner decision after the P410 referee): arm (d)'s κ is an estimate, not certified. The
+- 2026-11-18, before any run: predictions and arm (d)'s inputs regenerated on the current engine (its ε sizing,
+  κ particle-bias refusal and gates): KDA's `f_down` / `f_up` ε exponents and the stated sets move; no pair fires.
+- 2026-11-24, before any run (owner decision after a referee): arm (d)'s κ is an estimate, not certified. The
   conversion applies the κ_g/κ_h finite-2V estimate with its Monte Carlo SE, probed at 1 sequence (the only batch
-  whose gate regression clears by count at V = 64, P411; not run end to end), not 256, on production rows independent
-  of the pilot that fixes the step and the controls; the legacy bound is not run. κ is uncertified at any R. The P306
+  whose gate regression clears by count at V = 64; not run end to end), not 256, on production rows independent
+  of the pilot that fixes the step and the controls; the legacy bound is not run. κ is uncertified at any R. The
   tolerance (on the band's farthest endpoint) and the regret logic are kept, on the estimated band; the power screen
   is best case. The committed export's fields were renamed to this schema by hand (its refusals unchanged, all κ
   undetermined); it stays stale.
 - 2026-11-24, before any run (referee of the crossover demo): a "none" width drift needs every stepped sign read past
   its hard-uses crossover at the run's shape (`predictions.plateau`); none is, so the Engine and μP cells on dense, GDN
   and KDA are undetermined, not tested; SP's "falls" stands.
-- 2026-11-24, before any run (second review of #418): the crossover gate enumerates every stepped sign read from the
+- 2026-11-24, before any run (second review): the crossover gate enumerates every stepped sign read from the
   graph; an undetermined cell registers no slope interval and gets no verdict, its slope and bounds descriptive.
 - 2026-11-24, before any run (referee of crossover round 2): a sign-stepped arm's "none" is undetermined on or off its
   plateau (P_eff does not fix the optimum's drift); the plateau is reported as a necessary condition.
@@ -307,17 +307,17 @@ priced.
   dense, DeepSeek-V4.1-Flash and Kimi K3 (reduced), each behind its readiness gate ("Architectures and readiness"):
   dense ready, the other two not. Predictions regenerated for dense alone (its entry unchanged); compute re-derived per
   architecture.
-- 2026-12-01, before any run (independent reviews of #521): the headline's baseline lr is selected on seed 1 (its best
+- 2026-12-01, before any run (independent reviews): the headline's baseline lr is selected on seed 1 (its best
   at that width), not on the compared seeds' mean, which gave no bound on the following t-test; level ≤ 0.10 for that
   estimand, no extra runs. Δ keeps κ's lower bound only (its upper bound served arm (d)). K3's cost is left unpriced.
-- 2026-12-01, before any run (round-3 review of #521): the headline's ≤ 0.10 is per comparison and assumes Gaussian
+- 2026-12-01, before any run (round-3 review): the headline's ≤ 0.10 is per comparison and assumes Gaussian
   independent paired differences and proxy second differences; its estimand is conditional on both runs finishing,
   baseline-only divergences dropped, counted and reported beside the Engine's divergence bound; "seed-1 tuned" named
   in the table.
-- 2026-12-01, before any run (round-4 review of #521): the ≤ 0.10 bounds false declarations only, given the seed-1
+- 2026-12-01, before any run (round-4 review): the ≤ 0.10 bounds false declarations only, given the seed-1
   selection and i.i.d. Gaussian draws; the divergence bound assumes i.i.d. Bernoulli divergences; Δ reads the 8 Engine
   proxy seeds for every baseline; an Engine divergence fails the verdict even without Δ.
-- 2026-12-09, before any run (master merged into #521): readiness statuses updated. DeepSeek's width targets apply
-  given their premises (O26a done), K3's apply, and both have a release-tier gate (the replica coverage test); both
-  stay not ready on it (todo R9; DeepSeek also O21). No plan change.
-- 2026-12-09, before any run (review of #521): the readiness table cites its counts' sources. No plan change.
+- 2026-12-09, before any run (engine updated): readiness statuses updated. DeepSeek's width targets apply
+  given their premises, K3's apply, and both have a release-tier gate (the replica coverage test); both
+  stay not ready on it (lost coverage; DeepSeek also listed width misses). No plan change.
+- 2026-12-09, before any run (review): the readiness table cites its counts' sources. No plan change.

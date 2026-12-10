@@ -62,8 +62,14 @@ check_library(Path("README.md").read_text(encoding="utf-8"), torch=False)
     assert result.returncode == 0, result.stderr
 
 
+def decoder_block() -> str:
+    (block,) = [block for block in readme_blocks(README) if "class Decoder" in block]
+    return block
+
+
 def test_readme_library_python_blocks_run(capsys):
-    blocks = readme_blocks(README)
+    """Every block but the standalone decoder quickstart, in one namespace (`test_readme_decoder_quickstart` runs it)."""
+    blocks = [block for block in readme_blocks(README) if block != decoder_block()]
     assert blocks
     (hand_built,) = readme_blocks(README, torch=False)
     namespace = {"__name__": "__readme__"}
@@ -73,6 +79,23 @@ def test_readme_library_python_blocks_run(capsys):
         output[block] = capsys.readouterr().out
     table = output[hand_built]
     assert any(line.split()[:1] == ["W_h"] for line in table.splitlines()), table
+
+
+def test_readme_decoder_quickstart_runs_alone_and_its_premises_gate_setup():
+    """The decoder block runs in a fresh namespace; its QK-norms' crossovers rest on premises (the prose says so), and
+    setup refuses the target without the premises `held` reads, which it confirms."""
+    import torch
+
+    from tensor_engine import DerivationError
+    namespace = {"__name__": "__readme__"}
+    exec(compile(decoder_block(), "README.md", "exec"), namespace)
+    validate, derivation, traced, rules, scale = (namespace[name] for name in
+                                                  ("validate", "derivation", "traced", "rules", "scale"))
+    premised = {op.output.name for found in validate.premised_locations(derivation).values() for op in found}
+    assert premised and premised <= namespace["confirmed"]
+    with pytest.raises(DerivationError, match="located under the premises"):
+        traced.init_(namespace["Decoder"](**scale), rules, scale)
+    assert all(torch.isfinite(p).all() for p in namespace["model"].parameters())
 
 
 @pytest.mark.parametrize("seed", range(16))
@@ -104,7 +127,8 @@ MAP_COUNT = re.compile(r"\b\d+ of (the )?\d+ (read )?claims\b|\b\d+ (of those )?
 
 
 def test_no_shipped_doc_copies_the_formalization_maps_claim_counts():
-    """The map is the only home of its figures (regenerated with the Lean); a copy would go stale."""
+    """The formalization map (a maintainer document) is the only home of its claim counts; a shipped copy would go
+    stale."""
     for doc in ("README.md", "CONTRIBUTING.md"):
         assert not MAP_COUNT.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
 

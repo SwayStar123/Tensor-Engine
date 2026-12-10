@@ -39,8 +39,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
   `tests/test_plants.py`); a bool verdict names its polarity (`tensor_engine.checks`).
 - Every statistic is calibrated against its null at the operating point; detectors must be shown able to fire at
   different times.
-- Constants are selected on held-out data; baselines are tuned per condition; three seeds before a claim enters
-  findings; validate the shipped code path, not a reimplementation.
+- Constants are selected on held-out data; baselines are tuned per condition; three seeds before a result is
+  claimed; validate the shipped code path, not a reimplementation.
 - A conformance or first-step miss beyond its calibrated band is a failing test or a listed known miss
   (`tests/known_misses.py`: the list only shrinks, and is empty for the release models at release).
 
@@ -71,6 +71,8 @@ runs as a module, e.g. `python -m experiments.coord_check --axis depth`.
 names, plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `tools/code_check_allow.py` (BENIGN / DEFECTS), on a
 stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
+A tolerance the theory does not derive is a named constant with a `# budget: <what it allows> (findings DATE)`
+comment citing the maintainers' dated finding that names it; the source checker accepts it as stated, not derived.
 
 ```bash
 python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
@@ -99,7 +101,7 @@ at least every `FULL_EVERY` (30) first-parent commits: on a train ref a fast-tie
 refs (a task PR's fast tier) both only print the note:
 
 ```bash
-python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per session
+python tools/shard_run.py prompts --shards 12 --tier full --ref <branch>   # an invocation id, one prompt per machine
 python tools/shard_run.py run I/12 --tier full --invocation ID              # what each prompt runs: tests, upload
 python tools/shard_run.py collect --sha SHA --ref <branch> --tier full --shards 12 --invocation ID --base MASTER_SHA MASTER_ID [--write-times]
 python tools/shard_run.py rerun --sha SHA --tier full --shards 12 --invocation ID [--at origin/master]   # bar (b) / bar (a)
@@ -211,7 +213,7 @@ verification therefore runs `build --no-cache`, which re-elaborates and kernel-c
 locally (~70 min on 4 cores). A `leanchecker` kernel replay of the cached oleans costs more than that
 (~4.5 s per module), so it is not used.
 
-Trust boundary of `lean_cache.py`: the bucket's writers (our agents) are trusted, so a forged artifact with a matching
+Trust boundary of `lean_cache.py`: the bucket's writers (the maintainers' machines) are trusted, so a forged artifact with a matching
 mapping is out of scope; machines are single-user; toolchains are elan's and immutable (any other is refused before
 building, also by `--no-cache`, as is one changed in place; a compiler replaced during a build fails it with exit 4).
 Within it the tool never reports success for code that does not elaborate and never exposes credentials; outside it, it
@@ -227,7 +229,8 @@ allowlist, each reference to a paper source rewritten into the paper's citation.
 a secret-shaped string, a local path or a mention of a file the export drops; `tests/test_release_tree.py` keeps
 secrets and local paths out of the tree at every commit.
 
-1. Set the version in `tensor_engine/_version.py`.
+1. Set the version in `tensor_engine/_version.py`. Check that the maintainers' formalization map is current
+   (`python -m tools.formalization_map --check`; the map does not ship).
 2. `python tools/release_tree.py <empty dir>`: fix every blocker it lists, commit, rerun until it writes the tree.
    It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux:
@@ -245,8 +248,8 @@ secrets and local paths out of the tree at every commit.
    - `python tools/package_check.py`: builds the sdist and wheel twice, checks they reproduce, installs each into fresh
      venvs with and without `[torch]` and runs the README's library workflow (active pip configuration; never uploads);
    - Lean: `python tools/lean_cache.py build --no-cache`, then `lake build TwoStepCert` in `formal/`;
-   - `python -m tools.formalization_map --check` (the published map is current).
-4. On the Windows reference machine: `python -m pytest tests/test_behaviour_dump_execution.py` (the execution golden).
+4. The maintainer checks the execution golden on its reference machine
+   (`python -m pytest tests/test_behaviour_dump_execution.py`); contributors never regenerate it.
 5. Squash: the exported tree becomes the public repository's single commit, `Tensor Engine <version>`.
 
 Owner actions:

@@ -36,14 +36,13 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
 `Derivation.stated`):
 
 1. **At init, a weight and its input are independent.** A sum of n independent terms grows like √n (CLT).
-2. **Training aligns.** A gradient is a sum of outer products of the backward signal with the layer's inputs, so an
-   update acts on later inputs like n aligned terms and grows like n (LLN). This is the largest action any update of
-   a given entry size can have (Cauchy–Schwarz). Declaring weaker coherence, such as an effective position count
-   `Graph(positions=...)`, gives larger rates under `derive_for` (e.g. Adam's sign reading), valid only if the
-   declaration is true.
-3. **A change of a weight's input built through its own transpose acts coherently with the weight.**
-   Backpropagation builds such changes along the weight's rows, so a weight is sized for that coherent action, not
-   only for its variance at init (`Assumptions.propagation`).
+2. **Training aligns.** A weight's update is built from the inputs the layer has seen, so it acts on later inputs
+   like n terms pointing the same way and grows like n, not √n (LLN). No update of the same size can do more. If you
+   know your updates are less aligned, declare it (e.g. how many effectively independent positions a step sees,
+   `Graph(positions=...)`): the engine then allows larger learning rates, which are right only if the declaration is.
+3. **A weight meets the input changes it caused.** Backpropagation sends the gradient through a weight's transpose,
+   so the changes upstream layers make to that weight's input line up with the weight. Weights are sized for that
+   aligned effect, not only for their random size at init (`Assumptions.propagation`).
 4. **Every update moves its output by Θ(1); a residual block's update by Θ(1/L).** By default the L blocks' updates are
    assumed to add up in the same direction, so each residual branch is scaled by 1/L (CompleteP's α = 1). For a
    finite depth, `depth_factors` takes how much the blocks' accumulated updates overlap on your run (a number from 0 to
@@ -134,10 +133,10 @@ for _ in range(100):
     optimizer.step()
 ```
 
-`widths=(4, 8)` are the two builds the trace compares to read each size's power law; the smaller is the trace's base
-build. `reference={"width": 8}` is the build the base constants were tuned at, which can be any build. The base
-constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small model and
-reuse them at scale (section 3). Each value has one anchor:
+`widths=(4, 8)` are the two builds the trace reads each dimension's width exponent from, plus a third at 8²/4 = 16 that
+checks every exponent read; the smaller is the trace's base build. `reference={"width": 8}` is the build the base
+constants were tuned at, which can be any build. The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers
+the theory leaves open: tune them on a small model and reuse them at scale (section 3). Each value has one anchor:
 - optimizer values (lr, eps, weight decay, betas) are the base constants at `reference`, the build they were tuned at:
   `param_groups` returns base × F(scale) / F(reference) (for a beta, its complement: 1 - beta = (1 - base beta) ×
   F(scale) / F(reference));
@@ -323,8 +322,8 @@ convention, or one of the open kinds nondegeneracy, bound, crossover and refused
 rows (neither confirmed nor refuted), and in `out_of_reach` every op and trained parameter the limit has no rule for, or
 whose rules read an update rank its fixed batch does not realise (full-rank Muon: `derive_in_limit_regime` derives at
 the limit's counted rank), or the refusal its run raised (other errors propagate, and `real` raises on a refused
-reference). The limit shares code with the engine (`provenance`, `onset`, `roles`, claims, `parameterization.rule_for`),
-so there its comparison is a consistency check of two engine paths, not an independent derivation.
+reference). The limit shares code with the engine (its vector bookkeeping, onset and role analyses, claims and rule
+rendering), so there its comparison is a consistency check of two engine paths, not an independent derivation.
 
 ```python
 from tensor_engine import limit_reference
@@ -380,9 +379,10 @@ width 64 to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls 0.5-0.8 o
 engine's paired test-loss excess over tuned SP at width 512 is +0.016 (1.3% of tuned SP's loss) on Llama, one-sided 95%
 bound +0.034 to +0.038 (2.8-3.1%; worse in 3/3 seeds), and +0.089 (5.5%) on ViT (3/3 seeds, bound not recorded). The
 curvature-derived margin Δ, and with it the difference in units of Δ and a non-inferiority verdict, is not computable
-from the stored data: apply your own budget to the bound. 400 steps, far below TP5's minimum scale. Confounds and run
-commands (about 4.3 h plus 2.8 h for the matched follow-up on 4 CPU cores): the module's docstring. A per-role lr
-diagnostic (`experiments/hf_pergroup.py`) puts ViT's gap in per-role base constants.
+from the stored data: apply your own budget to the bound. 400 steps, far below TP5's minimum scale. These numbers are
+unpublished measurements: the run data is not shipped. The run commands are in the module's docstring, the confounds
+in `experiments/hf_transfer_preregistration.md` ("Known limits, stated now"). A per-role lr diagnostic
+(`experiments/hf_pergroup.py`) puts ViT's gap in per-role base constants.
 
 Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when composed of supported primitives. Pass
 `axes={"width": (32, 64), "depth": (1, 2)}` for multiple axes; repeated residual stacks are discovered structurally.
@@ -541,8 +541,8 @@ optimum.
 
 ### Quickstart: a decoder language model
 
-A Llama-style decoder (token ids, pre-norm attention and MLP blocks) traced along width and depth, derived under a
-cross-entropy objective and set up at a wider, deeper target. This block is standalone:
+A Llama-style decoder (token ids, pre-norm blocks of QK-normed attention and an MLP) traced along width and depth,
+derived under a cross-entropy objective and set up at a wider, deeper target. This block is standalone:
 
 ```python
 import torch
@@ -563,6 +563,7 @@ class Block(nn.Module):
         batch, seq, _ = x.shape
         z = self.attn_norm(x)
         q, k, v = (proj(z).view(batch, seq, self.heads, -1).transpose(1, 2) for proj in (self.q, self.k, self.v))
+        q, k = F.normalize(q, dim=-1), F.normalize(k, dim=-1)       # QK-norm
         x = x + self.o(F.scaled_dot_product_attention(q, k, v, is_causal=True).transpose(1, 2).reshape(x.shape))
         return x + self.down(F.gelu(self.up(self.mlp_norm(x))))
 
@@ -586,8 +587,8 @@ traced = trace(Decoder, example, None, {"ids": "BT"}, axes={"width": (16, 32), "
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 
-def held(at):    # the sites whose premises hold at init on the build at `at`
-    module = validate.UserModule(Decoder, example, traced, derivation, rules, scale=at)
+def held(at):    # the sites whose premises hold at init on the build at `at`, read on the training batch
+    module = validate.UserModule(Decoder, example, traced, derivation, rules, scale=at, inputs_are_data=True)
     return frozenset().union(*(reading.held for reading in validate.build_readings(module).values()))
 
 scale, reference = {"width": 64, "depth": 4}, {"width": 32, "depth": 2}
@@ -604,12 +605,13 @@ F.cross_entropy(model(tokens[:, :-1]).flatten(0, 1), tokens[:, 1:].flatten()).ba
 optimizer.step()
 ```
 
-Some coefficients hold only on one side of a norm's eps crossover, and the location of that crossover can rest on a
-premise about the model's activations (`validate.premised_locations(derivation)` lists them: none for this decoder).
-Setup refuses such a coefficient until the premise is read on the build it is applied at: `confirmed=` for the target,
-`reference_confirmed=` for the build the base constants were tuned at, each from `held` above. The reading uses the
-example's random ids; pass `inputs_are_data=True` to `UserModule` when the example is your data. Rules that read the
-run length (a `training=` schedule) also need the reference run's steps, `base_steps=`.
+Some coefficients hold only on one side of a norm's eps crossover, and where that crossover lies can rest on a
+premise about the model's activations. Here the QK-norms' crossover rests on the pre-norm's rows staying above its
+eps (`validate.premised_locations(derivation)` lists such sites). Setup refuses those coefficients until the premise
+is read on the build they are applied at: `confirmed=` for the target, `reference_confirmed=` for the build the base
+constants were tuned at, each from `held` above. `inputs_are_data=True` declares the example (here the training batch
+itself) your data; without it only data-independent readings count. Rules that read the run length (a `training=`
+schedule) also need the reference run's steps, `base_steps=`.
 
 ## Width-transfer demos (pending)
 
@@ -654,7 +656,7 @@ area:
 | Compressed / sparse attention, sinks (Compression) | `pool`, `keymask`, `sink_softmax`, `stop_gradient` |
 | Block attention residuals, cross-layer reuse (DepthMix) | `depth_stack`, `depth_push`, `depth_read` |
 | Post-norm blocks: `x = N(x + f(x))` | `stream_map` (the stream continued at a per-block normaliser of it) |
-| Muon variants (UpdateNorms) | `UnitRMS` (update-RMS matching), `Balanced`, `ScoreClip` (QK-Clip) |
+| Muon variants (UpdateNorms) | `UnitRMS` (update-RMS matching), balanced update norms, QK-Clip score clipping |
 
 Experts are a scaling axis. Each expert's data exposure k/N enters through the route's sparse gradient, so its
 Adam ε scales as (k/N)^½ with no MoE rule of its own. The replicas (`experiments/models/`) derive under Adam, Muon,
@@ -680,7 +682,7 @@ CompleteP's reference code agrees.
 ~0.2–0.3 on ViT and ResNet; LoRA is the exception (tuned SP 1.498 vs HyperP 1.593 at width 256).
 
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib). It verifies parts the coefficients are computed
-from, not the coefficients themselves: no coefficient is certified end to end yet ("What is ready").
+from, not the coefficients themselves ("What is ready").
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
 - **The rule model:** 44 of the 44 primitives write their rules once in a small rule language
@@ -703,7 +705,7 @@ Building the proofs: `CONTRIBUTING.md`.
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
 | `tensor_engine/` (optimizer execution) | `torch_optim` (`EngineOptimizer`, running each calculus transform's `execute`), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
 | `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). A check, as `tests/test_plants.py` finds it in the source of `tensor_engine/` and `experiments/` (a def or lambda named check / checked / verify…, a def returning a verdict type or judging `Check`s, a bool in the validation layer, a raising renderer; a plain bool elsewhere counts as a predicate and is not found), registers in `tests/plants/` a planted fault and a clean case, both judged through the check's own call, or a named exclusion with its reason. |
-| `tools/` | Scripts: the behaviour dump, the release package check (`package_check.py`), the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
+| `tools/` | Scripts: the behaviour dump, the release package check (`package_check.py`), the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map generator (`formalization_map.py`: which Lean verifies which engine computation; the map itself is a maintainer document). |
 | `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps. Each module's docstring says what it tests. |
 | `formal/` | Lean proofs (generated claims, proofs, executable ops, the rule model). |
 

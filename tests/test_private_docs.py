@@ -18,7 +18,6 @@ def test_no_working_doc_copies_the_formalization_maps_claim_counts():
         assert not MAP_COUNT.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
 
 
-
 def findings_by_date() -> dict[str, str]:
     """{date: the text of that date's entries} of the findings log."""
     out: dict[str, str] = {}
