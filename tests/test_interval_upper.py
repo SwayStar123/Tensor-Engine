@@ -18,7 +18,6 @@ import torch
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine import onset as onset_module
 from tensor_engine.assumptions import NORMALISER_ATTAINED, NORMALISER_INPUT
-from tensor_engine.errors import DerivationError
 from tensor_engine.geometry import PRESETS
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.onset import _step_order, normaliser_params, onset, orders, peak_gradients, zero_params
@@ -232,19 +231,20 @@ def test_model_d_the_upper_reading_states_the_normaliser_input_premise():
 
 def test_d1_a_one_source_depth_reads_query_never_moves():
     """A softmax over one source weighs it 1 whatever the query: the structural-zero pass reads the query's gradient
-    exactly zero (`DepthRead.flat_at`), so the loss does not use it; zero at init, the derivation refuses it (an
-    identically zero gradient on an op that is no identity at zero), random at init, it is not stepped."""
+    exactly zero (`DepthRead.flat_at`), so the loss does not use it, and the output does not depend on it: zero or
+    random at init, the derivation holds it at its init, never stepped."""
     g = one_source_read()
     on = onset(g, zero_params(g), strict=False)
     assert on.update["read"] is None and "read" in on.unused
-    with pytest.raises(DerivationError, match="identically zero gradient"):
-        derive_for(g, SGD)
-    assert derive_for(one_source_read(zero_init=False), SGD).params["read"].mu is None
+    for zero_init in (True, False):
+        d = derive_for(one_source_read(zero_init=zero_init), SGD)
+        assert d.params["read"].mu is None and not d.graph.params["read"].trainable and "read" in d.unstepped
 
 
+@pytest.mark.parametrize("zero_init", [True, False])
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
-def test_d1_the_executed_query_gradient_is_exactly_zero(optimizer):
-    g = one_source_read(zero_init=False)
+def test_d1_the_executed_query_gradient_is_exactly_zero(optimizer, zero_init):
+    g = one_source_read(zero_init=zero_init)
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer, GAUGE)
     for w in (16, 256):
