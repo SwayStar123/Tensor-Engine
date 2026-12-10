@@ -410,6 +410,7 @@ class InitProvenance:
     mixed: dict[str, frozenset] = field(default_factory=dict)        # tensor -> inputs it reads across positions
     deterministic: frozenset = frozenset()  # tensors fixed at init: zero, or of such by an op adding no lineage
                                             # source and reading no random parameter (dropout masks are not read)
+    zeros: frozenset = frozenset()          # tensors exactly zero at init (`onset.zero_at_init`)
     reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
@@ -664,7 +665,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
                          fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)),
-                         mixed=mixed)
+                         mixed=mixed, zeros=zeros)
     deterministic = set(zeros)
     par, data, trans, lin = out.parity, out.data_parity, out.transposes, out.lineage
     sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]), data=True)
@@ -1083,7 +1084,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
                        across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
-        means = tuple(op.inputs[i] for i in dependence.means)
+        means = tuple(op.inputs[i] for i in dependence.means if op.inputs[i].name not in prov.zeros)
         read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
         if growing and means and not read_coherent and (mean := position_mean(means, prov))[0] != ZERO:
             shares = (f"they share a mean or mix of the sign-symmetric data {_names(mean[1])}" if mean[0] == SHARED

@@ -1919,26 +1919,25 @@ def _ids_graph(own_values: bool) -> Graph:
 def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_values):
     """P52: ids of a fixed vocabulary have direction overlap f = pi + (1 - pi) / d >= pi, so the memory's mean square
     grows as its count's square (coherent), not the CLT count; values of ids of their own are independent of the
-    scores (CLT, exact). The read over the values grows as seq (coherent) or seq^1/2."""
+    scores but share their vocabulary's mean (no flip cancels it): coherent too, past the crossover (executed slope
+    -0.19 at 4 ids, -0.5 at 64 below it). The read over the values grows as seq."""
     graph = _ids_graph(own_values)
     d = derive_for(graph, ADAM)
     memory = effective_memory(graph.seq, Mono.of(), False, False)
-    assert coherent_average_names(d.assumptions) == (() if own_values else ("o",))
-    assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "independent" if own_values else "aligned")
+    assert coherent_average_names(d.assumptions) == ("o",)
+    assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "aligned")
 
 
 @pytest.mark.parametrize("own_values", [False, True])
 def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_values):
     """`TRAINED_MEMORY` (P53: no universal trained alignment): stated where the memory grows, not over a fixed one,
     where its aligned and CLT readings agree in exponent. Stating it leaves the exponents: the read's one-step change
-    gains the memory's whole derived count over the value's (the aligned reading), also for values of their own ids,
-    whose init read is the CLT one."""
+    gains the memory's whole derived count over the value's (the aligned reading), as does the init read."""
     growing = _ids_graph(own_values)
     derived = derive_for(growing, ADAM)
     memory = effective_memory(growing.seq, Mono.of(), False, False)
     assert TRAINED_MEMORY in derived.stated
-    assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(
-        memory, "independent" if own_values else "aligned")
+    assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(memory, "aligned")
     assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")
     assert TRAINED_MEMORY not in derive_for(conformance_graph(), ADAM).stated
 

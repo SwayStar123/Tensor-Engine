@@ -2237,11 +2237,11 @@ def test_a_broadcast_mean_is_an_exact_zero_only_where_a_normaliser_its_eps_sets_
 
 
 def _sums_of_one_product():
-    """Sums over a growing dim d of terms odd under W_a and W_b (each a CLT sum): a contraction, a fixed-side linear
-    (W_a's columns times h), a delta rule's scores, and a feature sum of the same contraction's terms; ``same`` is the
+    """Sums over a growing dim d of terms odd under W_a and W_b (each a CLT sum): a contraction, a delta rule's scores,
+    and a feature sum of the same contraction's terms; ``same`` is the
     contraction times that feature sum (one CLT sum squared), ``apart`` the contraction times an independent one."""
     g = Graph()
-    d, out = g.dim("d", width=1), g.dim("out", base_size=4)
+    d = g.dim("d", width=1)
     x = g.input("x", g.dim("in", base_size=16), encoding="dense")
     a, b, c = (g.linear(x, d, f"W_{n}") for n in "abc")
     summed = g.contract(a, b, over=d, name="summed")
@@ -2250,13 +2250,11 @@ def _sums_of_one_product():
     g.mul(summed, terms, "same")
     g.mul(summed, g.feature_reduce(g.mul(a, c, "ac"), over=d, out=(), name="other", operation="sum", axes=(-1,),
                                    keepdim=False), "apart")
-    g.linear(b, out, "W_out")
     g.delta_rule(a, b, g.linear(x, d, "W_v"), None, None, "scan")
     return g
 
 
-@pytest.mark.parametrize("name, sources", [("summed", ("W_a", "W_b")), ("W_out", ("W_b", "W_out")),
-                                           ("scan", ("W_a", "W_b", "W_v"))])
+@pytest.mark.parametrize("name, sources", [("summed", ("W_a", "W_b")), ("scan", ("W_a", "W_b", "W_v"))])
 def test_a_sum_read_clt_keeps_its_terms_parity(name, sources):
     """A source's sign flip maps each sum to plus or minus itself exactly, at any size: a sum over a growing dim, CLT
     or coherent, is odd where its terms are (the CLT limit is a Gaussian fluctuation of that parity, not a constant);

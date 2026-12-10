@@ -5,15 +5,20 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
 
-E1: `contract`, a fixed-side `linear` over its growing side and the delta rule's scores returned an even parity after
-a sum read CLT ("an LLN limit is deterministic"). A source flip maps a sum to plus or minus itself exactly, so a CLT
-limit is a fluctuation of the terms' parity: `contract(a, b)` times `sum(a * b)` (mean E[(a.b)^2] > 0) was read
-zero-mean. Every sum over a growing dim (`provenance.summed`, with mix and feature_reduce) now keeps the terms' exact
-keys and mixes their own-values keys; a coherent sum of mixed terms stays mixed (conservative). E3: attend, pool and
-the delta rule read an UNDECIDED position mean (ids, position indices, fixed maps) through the `value_independence`
-setting (default 1, independent); values of ids over a fixed vocab averaged over T keys were derived T^-1/2 against
-Theta(1) (collisions). The derived coherent record now overrides that setting, as `position_reduce` reads it: an
-upper bound where execution averages down (position indices). No derivation-grid golden moved.
+E1: `contract` and the delta rule's scores returned an even parity after a sum read CLT ("an LLN limit is
+deterministic"). A source flip maps a sum to plus or minus itself exactly, so a CLT limit is a fluctuation of the
+terms' parity: `contract(a, b)` times `sum(a * b)` (mean E[(a.b)^2] > 0) was read zero-mean. Every such sum
+(`provenance.summed`, with mix and feature_reduce) now keeps the terms' exact keys and mixes their own-values keys; a
+coherent sum of mixed terms stays mixed (conservative). Open: a fixed-side `linear` over its growing side still reads
+even; keeping its terms' parity makes a tied W_r's sum over W_r^T writes CLT, since the shares test reads a nonzero
+mean, not W W^T u's coherent diagonal (a stream does not carry its layers' transpose history). E3: attend, pool and the
+delta rule read an UNDECIDED position mean (ids, position indices, fixed maps) through the `value_independence` setting
+(default 1, independent); values of ids over a fixed vocab averaged over T keys were derived T^-1/2 against Theta(1)
+(collisions). The derived coherent record now overrides that setting, as `position_reduce` reads it, skipping operands
+exactly zero at init: an upper bound below the vocab crossover (zero queries over values of 64 ids: executed T^-0.32;
+linear attention over values of their own ids: T^-0.5 at 64 ids, T^-0.19 at 4). Three tests that pinned the
+independent reading (zero queries, values of their own ids in attention and in a growing memory) now pin the coherent
+one. No derivation-grid golden moved.
 
 ## 2026-12-10 — A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2
 
