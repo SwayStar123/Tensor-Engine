@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.beta2Ch0
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def beta2Ch : Channel := ⟨[beta2Ch_0, beta2Ch_1],
   [⟨11742046043936637560, 11742302877585665504⟩]⟩

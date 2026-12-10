@@ -386,6 +386,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def renormalises_output(self, op):
         return _normalized(op)
 
+    def projects_backward(self, op):
+        return _normalized(op)          # nGPT's RMS norm of the updated stream over its features
+
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
 
