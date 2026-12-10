@@ -3,10 +3,11 @@
 Python emits one certificate per final LP solve (`tensor_engine/certificate.py`); the verified core checks it
 (`Core/Cert.lean`, `cert` request) and reports each solved exponent `certified <x*> fragment|syntactic <claims>
 <premises>` or `uncertified: <first rejected row and reason>`, each pinned one uncertified, and each rejected row's
-reason. Without the core every exponent is `uncertified (core unavailable)`. `check(..., what_if=True)`
-(`cert-whatif`) accepts the reads the engine decided: a what-if, never a verdict; its report is marked
-(`Report.what_if`) and `check` refuses a report of the other mode. Report and coverage:
-`tools/derivation_certificate.py`.
+reason, and each uncertified one's blocker family (`familyOf`). Without the core every exponent is `uncertified (core
+unavailable)`. `check(..., accept=families)` (`cert-whatif`) accepts those blocker families (`all`: every one but the
+verdict families and unstated premises): a what-if, never a verdict; its report names them (`Report.accepted`) and
+`check` refuses a report of another mode. Report and coverage: `tools/derivation_certificate.py`; each coefficient's
+blocker stack and the smallest family sets that certify given counts: `tools/cert_whatif.py`.
 
 ## Trusted boundary
 
