@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-09 — Beyond Tier 1 a non-PL kernel refutes bounded moments; a norm then relu puts sign-type steps in law
+
+P450 round 2 (refereed, `results/pro_answers/P450.md` on `pro-answers`) answers the 2026-10-31 gap. All-PL programs
+need no moment assumption; with a non-PL kernel (relu' anywhere, Lion, sign / Adam at vanishing relative eps) bounded
+moments are refuted beyond Tier 1 (Prop R: a vanishing-support vector read by a non-PL consumer) and the limit holds
+under (RS_lim) on each two-sided hidden matrix. Separately, W -> norm -> relu under a sign-type step at batch 1 moves
+the dead rows by the norm's CLT-scale projection with one global random sign (Example K): step 1 is in law, NA0(ii)
+not automatic. Both are now stated from the graph (`RANK_STABLE_LIMIT`, `KINKED_NORM_STEP`), not checked.
 ## 2026-12-10 — F1: at a graph-fixed branch multiplier the depth law's one whole-write ratio misreads the learned change
 
 `depth_factors` read every coefficient through the whole writes' Gram ratio rho_T. With the branch multiplier fixed in
