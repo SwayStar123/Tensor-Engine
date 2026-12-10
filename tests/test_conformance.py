@@ -30,6 +30,8 @@ from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from tensor_engine import primitives
+from tensor_engine.activations import ACTIVATIONS, resolve
+from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
@@ -681,6 +683,25 @@ def test_mlp_width_leaky_relu(slope):
     checks = conformance(g, ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(g, first_step=True)
     assert off(checks, MLP_SIZES) == []
+
+
+_KINK_ACTIVATIONS = [*ACTIVATIONS, "leaky_relu@0.3", "leaky_relu@0.7"]
+
+
+@pytest.mark.parametrize("activation", _KINK_ACTIVATIONS)
+def test_each_activation_declares_exactly_the_kinks_it_executes(activation):
+    """The executed torch function jumps (phi or phi') at every declared breakpoint (`Act.kinked`) and nowhere else
+    that `kinks.check_kinks` sees."""
+    a = ACTIVATIONS[activation]
+    assert check_kinks(resolve(a.torch), a.breakpoints) == []
+
+
+@pytest.mark.parametrize("activation", _KINK_ACTIVATIONS)
+def test_the_kink_band_sits_far_above_each_activations_smooth_null(activation):
+    """Off its kinks, over one bisection width, every activation moves `kinks`' jump readings by at most 1e-3 of the
+    band."""
+    a = ACTIVATIONS[activation]
+    assert null_residual(resolve(a.torch), a.breakpoints) < 1e-3 * BAND
 
 
 def _floored_sqrt() -> Graph:
