@@ -1,7 +1,11 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Cert
+import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.ReadsPull
+import TensorEngine.Proofs.Core.Support
 
 namespace TensorEngine.Core.Scale
 
@@ -26,6 +30,37 @@ namespace TensorEngine.Core.Scale
 
 end TensorEngine.Core.Scale
 
+namespace TensorEngine.Core.Cert
+
+#print axioms verdict_none_lexMax
+#print axioms masked_row
+#print axioms errors_none
+#print axioms feasible_masked
+#print axioms violated_none
+#print axioms certified
+#print axioms callFields_selects
+#print axioms fieldsOf_selects
+
+end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Lookup
+
+#print axioms selects_iff
+
+end TensorEngine.Core.Lookup
+
+namespace TensorEngine.Rules
+
+#print axioms Exp.subst_add
+#print axioms Exp.subst_sub
+#print axioms Exp.subst_smul
+#print axioms Exp.subst_one
+#print axioms Exp.subst_plain
+#print axioms Exp.eq_of_canon
+#print axioms eval_subst
+
+end TensorEngine.Rules
+
 namespace TensorEngine.Core.Reads
 
 #print axioms eval_of_inClass
@@ -45,3 +80,19 @@ namespace TensorEngine.Core.Reads
 #print axioms seedEventually_sound
 
 end TensorEngine.Core.Reads
+
+namespace TensorEngine.Core.Support
+
+#print axioms sgn_xor
+#print axioms sgn_flipOf
+#print axioms has_bil
+#print axioms has_depends
+#print axioms Has.parity
+#print axioms step_sound
+#print axioms run_sound
+#print axioms check_sound
+#print axioms check_average
+#print axioms values_flip
+#print axioms check_expectation
+
+end TensorEngine.Core.Support

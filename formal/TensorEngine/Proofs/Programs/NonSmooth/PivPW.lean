@@ -11,7 +11,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.Master
-import TensorEngine.Proofs.Programs.NonSmooth.PB
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

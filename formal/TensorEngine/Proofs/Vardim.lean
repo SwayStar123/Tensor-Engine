@@ -241,7 +241,8 @@ theorem vardim_shared_vs_product_identity_holds : vardim_shared_vs_product_ident
   VardimRate.vardim_shared_vs_product
 
 theorem vardim_shared_innovations_rate_identity_holds : vardim_shared_innovations_rate_identity :=
-  fun S _ _ _ _ _ P hf c ψ hψ ε hε s => VardimReal.vardim_shared_innovations_rate S P hf c ψ hψ ε hε s
+  fun S _ P hf hφ hφc c ψ hψm hψ hψc ε hε s =>
+    VardimReal.vardim_shared_innovations_rate S P hf hφ hφc c ψ hψm hψ hψc ε hε s
 
 theorem vardim_borel_forward_rate_identity_holds : vardim_borel_forward_rate_identity :=
   ⟨fun S _ _ _ hmf hm hf hφ _ _ hψm hψ _ hε s =>

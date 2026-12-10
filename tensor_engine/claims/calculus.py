@@ -14,7 +14,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Calculus.lean`; p
 `formal/TensorEngine/Proofs/Calculus.lean`."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, claim_exports  # noqa: F401
+from .core import BetaEither, BetaRange, Bounds, F, Claim, beta_hypotheses, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Calculus"
@@ -25,7 +25,12 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCal
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
 # `torch_optim.EngineOptimizer._direction` / `Transform.execute`): zero-initialised EMAs
 # m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2, step m_t / (1 - b1^t) / (sqrt(v_t / (1 - b2^t)) + eps).
-_ADAM_BETAS = "0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1"
+_B1_RANGE = BetaRange(0, F(0), False, F(1), True)
+_B2_RANGE = BetaRange(1, F(0), False, F(1), True)
+# the step is unbounded at b2 = 0 < b1 (dying rows read a1 g / eps): b2 > 0 unless b1 = 0 (P450 T1a Prop 1.4(a), K1)
+_B2_UNLESS_B1_ZERO = BetaEither((BetaRange(1, F(0), True, None, False), BetaRange(0, F(0), False, F(0), False)))
+_ADAM_BOUND_BETAS = (_B1_RANGE, _B2_RANGE, _B2_UNLESS_B1_ZERO)
+_ADAM_BETAS = beta_hypotheses(_ADAM_BOUND_BETAS)
 
 
 def _adam_moments(g: str, m: str, v: str) -> str:
@@ -527,9 +532,11 @@ KRONECKER_SINGULAR_MAP = Claim(
 ADAM_STEP_BOUND = Claim(
     name="adam_step_bound",
     bounds=Bounds.EXACT,
-    used_by="calculus.Elementwise.entry (the damped Adam family, any second-moment estimator: entries O(1), exponent 0)",
+    used_by=("calculus.Elementwise.entry (the damped Adam family, any second-moment estimator: entries O(1), exponent 0) "
+             "and calculus.Elementwise.also_reads (the step a wrapper scales without reading its entry)"),
     statement=("The executed Adam step u_t = (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) with zero-initialised "
-               "EMAs m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2 (0 <= b1 < 1, 0 < b2 < 1, eps >= 0) "
+               "EMAs m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2 (0 <= b1 < 1, 0 <= b2 < 1, 0 < b2 or b1 = 0, eps >= 0) "
+               "(the executed step at eps = 0 is 0 / 0 = nan where a slot's state is zero, Lean's total division 0) "
                "satisfies, for t = n + 1 updates, |u_t| <= (1 - b1)/(1 - b1^t) * sqrt((1 - b2^t)/(1 - b2)) * "
                "sum_{k<t} (b1/sqrt(b2))^k, a number depending on (b1, b2, t) only, not on the gradients "
                "(equality 1 at t = 1; tends to (1 - b1)/sqrt(1 - b2) / (1 - b1/sqrt b2) as t grows if "
@@ -551,6 +558,7 @@ ADAM_STEP_BOUND = Claim(
                "sqrt((1 - b1)/(1 + b1)) for i.i.d. noise (a heuristic, not a Lean statement): O(1) for fixed b1, "
                "but not if the duration rules scale 1 - b1 with the axes."),
     terms=((("grad", F(0)),),),
+    betas=_ADAM_BOUND_BETAS,
     lean_identity=f"""
 (∀ (b1 b2 ε : ℝ), {_ADAM_BETAS} → 0 ≤ ε →
   ∀ (g m v : ℕ → ℝ), {_adam_moments('g', 'm', 'v')} →
@@ -650,8 +658,9 @@ ADAM_DAMPING = Claim(
                "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
                "gradient makes Adam momentum SGD with lr / eps."),
     terms=((("grad", F(1)),),),
-    lean_identity="""
-(∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
+    betas=(_B2_RANGE,),
+    lean_identity=f"""
+(∀ (b2 : ℝ), {beta_hypotheses((_B2_RANGE,))} →
   ∀ (c : ℝ), 0 < c →
     ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
       (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
@@ -683,13 +692,13 @@ ADAM_DAMPING = Claim(
       (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
         Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
 """,
-    lean_scaling="""
-∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
+    lean_scaling=f"""
+∀ (b2 : ℝ), {beta_hypotheses((_B2_RANGE,))} →
   ∀ (N γ : ℝ), 0 < N →
     ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
       (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
       (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
-      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({c0_grad} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({{c0_grad}} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 """,
 )
 
@@ -877,7 +886,8 @@ ROTATED_DAMPING = Claim(
     name="rotated_damping",
     conditional_on=("the step-1 reading holding at later steps (EMA statistics, stale bases)", "the spread reduction"),
     used_by=("calculus.Rotated.eps (SOAP, rank one: eps is added to the rotated entry, g + the rotated sides' "
-             "fans / 2) and calculus.Rotated._rotated (the norm a rotation collects into one coordinate)"),
+             "fans / 2), calculus.Rotated._rotated (the norm a rotation collects into one coordinate) and "
+             "calculus.Rotated.also_reads (SOAP's step bound, which its flat model does not read)"),
     statement=("SOAP's first step as executed (`Rotated.execute` at t = 1: zero-initialised "
                "EMAs, so the bias-corrected first moment is G and the second moment the squared rotated gradient "
                "R*R; step QL (R / (sqrt(R^2) + eps)) QR^T entrywise; the eigenbases do not depend on the eps "
@@ -898,14 +908,23 @@ ROTATED_DAMPING = Claim(
                "the executed `torch_optim` code (the one-sided variant is not executed anywhere). Blocked "
                "SOAP (the rule passes block sizes: rotated_out = the block's fan) is covered by applying the "
                "identity per block (each block is its own rank-one problem with its own bases). The claim is "
-               "about step 1 (zero EMAs, fresh bases); that the same reading holds at every later step (EMA "
-               "statistics, stale bases) is an assumption. torch's `eigh` orders the eigenvectors differently "
+               "about step 1 (zero EMAs, fresh bases), the bounds below reach the steps before the first refresh; that the "
+               "same reading holds at every later step (EMA statistics, stale bases) is an assumption. torch's `eigh` orders the eigenvectors differently "
                "(ascending eigenvalues) and with arbitrary signs; the step is invariant under reordering and "
                "sign flips of the basis vectors, which is checked numerically only (not proved: the executed "
-               "step matches the formula in test_executed_soap_first_step_damping)."),
+               "step matches the formula in test_executed_soap_first_step_damping). While the bases are unchanged since "
+               "the state began (the first `every` steps), the executed step is Adam in the slots of the rotated "
+               "gradient (m is linear in G, v accumulates the rotated squares): every slot obeys `adam_step_bound`'s "
+               "bound B (0 <= b1 < 1, 0 <= b2 < 1, b2 > 0 unless b1 = 0) and, the bases orthogonal, "
+               "||S||_F^2 <= m n B^2. Outside that domain it is unbounded (at b2 = 0 < b1 a dying row reads a1 g / "
+               "eps). Past the first refresh with b1 > 0, m (kept in the original coordinates) and v (per slot of the "
+               "bases then current) pair an older lag with another slot's second moment and the step is not "
+               "bounded (`STABLE_EIGENBASES`); at b1 = 0 it is: m is the current gradient and v >= (1 - b2) R^2 in "
+               "the current bases, so ||S||_F^2 <= m n (1 - b2^t) / (1 - b2) for bases changing every step."),
     terms=((("grad", F(1)), ("rotated_out", F(1, 2)), ("rotated_in", F(1, 2))),),
-    lean_identity="""
-∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 → ∀ ε : ℝ, 0 < ε →
+    betas=_ADAM_BOUND_BETAS,
+    lean_identity=f"""
+(∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 → ∀ ε : ℝ, 0 < ε →
   ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ),
     Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
     (∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)) →
@@ -919,7 +938,31 @@ ROTATED_DAMPING = Claim(
       (∀ i j, (QL * Matrix.of (fun k l => (Matrix.transpose QL * G) k l
             / (Real.sqrt ((Matrix.transpose QL * G) k l ^ 2) + ε))) i j
         = a i / Real.sqrt (dotProduct a a)
-          * (Real.sqrt (dotProduct a a) * b j / (Real.sqrt (dotProduct a a) * |b j| + ε)))
+          * (Real.sqrt (dotProduct a a) * b j / (Real.sqrt (dotProduct a a) * |b j| + ε))))
+∧ (
+∀ (b1 b2 ε : ℝ), {_ADAM_BETAS} → 0 ≤ ε →
+  ∀ (m n : ℕ) (G Mo : ℕ → Matrix (Fin m) (Fin n) ℝ) (V : ℕ → Matrix (Fin m) (Fin n) ℝ), Mo 0 = 0 → V 0 = 0 →
+    ∀ (QL : Matrix (Fin m) (Fin m) ℝ) (QR : Matrix (Fin n) (Fin n) ℝ),
+      Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
+      (∀ t, Mo (t + 1) = b1 • Mo t + (1 - b1) • G t) →
+      (∀ t i j, V (t + 1) i j = b2 * V t i j + (1 - b2) * (Matrix.transpose QL * G t * QR) i j ^ 2) →
+      ∀ k : ℕ,
+        ∑ i, ∑ j, (QL * Matrix.of (fun a c => (Matrix.transpose QL * Mo (k + 1) * QR) a c / (1 - b1 ^ (k + 1))
+            / (Real.sqrt (V (k + 1) a c / (1 - b2 ^ (k + 1))) + ε)) * Matrix.transpose QR) i j ^ 2
+          ≤ m * n * ((1 - b1) / (1 - b1 ^ (k + 1)) * Real.sqrt ((1 - b2 ^ (k + 1)) / (1 - b2))
+              * ∑ l ∈ Finset.range (k + 1), (b1 / Real.sqrt b2) ^ l) ^ 2
+)
+∧ (
+∀ (b2 ε : ℝ), {beta_hypotheses((_B2_RANGE,))} → 0 ≤ ε →
+  ∀ (m n : ℕ) (G V : ℕ → Matrix (Fin m) (Fin n) ℝ), V 0 = 0 →
+    ∀ (QL : ℕ → Matrix (Fin m) (Fin m) ℝ) (QR : ℕ → Matrix (Fin n) (Fin n) ℝ),
+      (∀ t, Matrix.transpose (QL t) * QL t = 1) → (∀ t, Matrix.transpose (QR t) * QR t = 1) →
+      (∀ t i j, V (t + 1) i j = b2 * V t i j + (1 - b2) * (Matrix.transpose (QL t) * G t * QR t) i j ^ 2) →
+      ∀ k : ℕ,
+        ∑ i, ∑ j, (QL k * Matrix.of (fun a c => (Matrix.transpose (QL k) * G k * QR k) a c
+            / (Real.sqrt (V (k + 1) a c / (1 - b2 ^ (k + 1))) + ε)) * Matrix.transpose (QR k)) i j ^ 2
+          ≤ m * n * ((1 - b2 ^ (k + 1)) / (1 - b2))
+)
 """,
     lean_scaling="""
 ∀ (N α β fo fi : ℝ), 0 < N →

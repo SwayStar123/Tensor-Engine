@@ -383,6 +383,7 @@ formal/TensorEngine/Axioms/Blocks.lean
 formal/TensorEngine/Axioms/CLT.lean
 formal/TensorEngine/Axioms/Calculus.lean
 formal/TensorEngine/Axioms/Capture.lean
+formal/TensorEngine/Axioms/CharSupport.lean
 formal/TensorEngine/Axioms/Coefficients.lean
 formal/TensorEngine/Axioms/Composition.lean
 formal/TensorEngine/Axioms/Compression.lean
@@ -474,16 +475,25 @@ formal/TensorEngine/Axioms/UpdateActions.lean
 formal/TensorEngine/Axioms/UpdateNorms.lean
 formal/TensorEngine/Axioms/Updates.lean
 formal/TensorEngine/Axioms/Vardim.lean
+formal/TensorEngine/Axioms/VardimModes.lean
 formal/TensorEngine/Axioms/VardimPL.lean
 formal/TensorEngine/Axioms/VardimPoincare.lean
+formal/TensorEngine/Axioms/VardimStretched.lean
 formal/TensorEngine/Axioms/VardimUniform.lean
 formal/TensorEngine/Axioms/VardimZdot.lean
 formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
+formal/TensorEngine/Core/Cert.lean
+formal/TensorEngine/Core/Linear.lean
+formal/TensorEngine/Core/Lookup.lean
+formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
+formal/TensorEngine/Core/Sha256.lean
+formal/TensorEngine/Core/Support.lean
+formal/TensorEngine/Core/SupportApi.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
@@ -508,6 +518,7 @@ formal/TensorEngine/Generated/Blocks.lean
 formal/TensorEngine/Generated/CLT.lean
 formal/TensorEngine/Generated/Calculus.lean
 formal/TensorEngine/Generated/Capture.lean
+formal/TensorEngine/Generated/CharSupport.lean
 formal/TensorEngine/Generated/CoefficientReadoutBrackets.lean
 formal/TensorEngine/Generated/Coefficients.lean
 formal/TensorEngine/Generated/Composition.lean
@@ -558,6 +569,7 @@ formal/TensorEngine/Generated/RatesPair.lean
 formal/TensorEngine/Generated/Readouts.lean
 formal/TensorEngine/Generated/Recurrence.lean
 formal/TensorEngine/Generated/ResidualLimit.lean
+formal/TensorEngine/Generated/Rests.lean
 formal/TensorEngine/Generated/RouteFlips.lean
 formal/TensorEngine/Generated/RoutedCount.lean
 formal/TensorEngine/Generated/Routing.lean
@@ -600,8 +612,10 @@ formal/TensorEngine/Generated/UpdateActions.lean
 formal/TensorEngine/Generated/UpdateNorms.lean
 formal/TensorEngine/Generated/Updates.lean
 formal/TensorEngine/Generated/Vardim.lean
+formal/TensorEngine/Generated/VardimModes.lean
 formal/TensorEngine/Generated/VardimPL.lean
 formal/TensorEngine/Generated/VardimPoincare.lean
+formal/TensorEngine/Generated/VardimStretched.lean
 formal/TensorEngine/Generated/VardimUniform.lean
 formal/TensorEngine/Generated/VardimZdot.lean
 formal/TensorEngine/Ops.lean
@@ -1166,6 +1180,7 @@ formal/TensorEngine/Proofs/Calculus/Moments.lean
 formal/TensorEngine/Proofs/Calculus/Semi.lean
 formal/TensorEngine/Proofs/Calculus/Tangent.lean
 formal/TensorEngine/Proofs/Capture.lean
+formal/TensorEngine/Proofs/CharSupport.lean
 formal/TensorEngine/Proofs/Coefficients.lean
 formal/TensorEngine/Proofs/Coefficients/ActSups.lean
 formal/TensorEngine/Proofs/Coefficients/Atoms.lean
@@ -1202,12 +1217,16 @@ formal/TensorEngine/Proofs/Composition3/ReuseRound3.lean
 formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
+formal/TensorEngine/Proofs/Core/Cert.lean
+formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
 formal/TensorEngine/Proofs/Core/ReadsJoin.lean
 formal/TensorEngine/Proofs/Core/ReadsPull.lean
+formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
+formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
 formal/TensorEngine/Proofs/DepthMix.lean
@@ -1618,6 +1637,7 @@ formal/TensorEngine/Proofs/NormStreamJoint/Floor.lean
 formal/TensorEngine/Proofs/Outer.lean
 formal/TensorEngine/Proofs/Pairing.lean
 formal/TensorEngine/Proofs/Pairing/Lemmas.lean
+formal/TensorEngine/Proofs/Poincare/Concentration.lean
 formal/TensorEngine/Proofs/Poincare/Defs.lean
 formal/TensorEngine/Proofs/Poincare/EfronStein.lean
 formal/TensorEngine/Proofs/Poincare/Gradient.lean
@@ -1831,6 +1851,7 @@ formal/TensorEngine/Proofs/Programs/Measurable/FlowSign.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GSRegress.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GaussShift.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GaussStein.lean
+formal/TensorEngine/Proofs/Programs/Measurable/GramStability.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Heat.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Identify.lean
 formal/TensorEngine/Proofs/Programs/Measurable/IdentifyAdjoint.lean
@@ -1850,6 +1871,7 @@ formal/TensorEngine/Proofs/Programs/Measurable/PolyClass.lean
 formal/TensorEngine/Proofs/Programs/Measurable/PopGS.lean
 formal/TensorEngine/Proofs/Programs/Measurable/ProductIneq.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Projected.lean
+formal/TensorEngine/Proofs/Programs/Measurable/RankStability.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RateSucc.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RegressionForm.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RestrictedStep.lean
@@ -1900,6 +1922,8 @@ formal/TensorEngine/Proofs/Programs/NoRank/Witness.lean
 formal/TensorEngine/Proofs/Programs/NoRank/Zdot.lean
 formal/TensorEngine/Proofs/Programs/NoRank/ZdotMaster.lean
 formal/TensorEngine/Proofs/Programs/NoRank/ZdotSplit.lean
+formal/TensorEngine/Proofs/Programs/NonSmooth/ClassA.lean
+formal/TensorEngine/Proofs/Programs/NonSmooth/ClassADefs.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/ColAC.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Defs.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Diag.lean
@@ -1912,6 +1936,7 @@ formal/TensorEngine/Proofs/Programs/NonSmooth/MlpDefs.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/MlpInit.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/MlpInitThm.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/NoAtom.lean
+formal/TensorEngine/Proofs/Programs/NonSmooth/Osc.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PB.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PW.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PivPW.lean
@@ -1926,6 +1951,7 @@ formal/TensorEngine/Proofs/Programs/NonSmooth/RowReg.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/StagePW.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Tent.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Thm.lean
+formal/TensorEngine/Proofs/Programs/NonSmooth/ThmA.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/TrainDefs.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/TrainEval.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/TrainKinks.lean
@@ -2179,8 +2205,11 @@ formal/TensorEngine/Proofs/ProgramsAS/YangDefs.lean
 formal/TensorEngine/Proofs/ProgramsAS/YangWitness.lean
 formal/TensorEngine/Proofs/ProgramsMeasurable.lean
 formal/TensorEngine/Proofs/ProgramsModes.lean
+formal/TensorEngine/Proofs/ProgramsModes/AdversarialFields.lean
+formal/TensorEngine/Proofs/ProgramsModes/BoxModes.lean
 formal/TensorEngine/Proofs/ProgramsModes/Bridge.lean
 formal/TensorEngine/Proofs/ProgramsModes/ClassRows.lean
+formal/TensorEngine/Proofs/ProgramsModes/ConditionalTails.lean
 formal/TensorEngine/Proofs/ProgramsModes/Dist.lean
 formal/TensorEngine/Proofs/ProgramsModes/Exchange.lean
 formal/TensorEngine/Proofs/ProgramsModes/Feedback.lean
@@ -2190,6 +2219,7 @@ formal/TensorEngine/Proofs/ProgramsModes/Measurable.lean
 formal/TensorEngine/Proofs/ProgramsModes/MeasurablePoly.lean
 formal/TensorEngine/Proofs/ProgramsModes/MeasurableWitness.lean
 formal/TensorEngine/Proofs/ProgramsModes/Models.lean
+formal/TensorEngine/Proofs/ProgramsModes/RatioModes.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowLimits.lean
 formal/TensorEngine/Proofs/ProgramsModes/RowModel.lean
 formal/TensorEngine/Proofs/ProgramsModes/VarDim.lean
@@ -3103,6 +3133,7 @@ formal/TensorEngine/Proofs/VardimEpsFree/Normalization.lean
 formal/TensorEngine/Proofs/VardimEpsFree/Projection.lean
 formal/TensorEngine/Proofs/VardimEpsFree/RatioBox.lean
 formal/TensorEngine/Proofs/VardimEpsFree/Vectors.lean
+formal/TensorEngine/Proofs/VardimModes.lean
 formal/TensorEngine/Proofs/VardimPL.lean
 formal/TensorEngine/Proofs/VardimPL/Bridge.lean
 formal/TensorEngine/Proofs/VardimPL/Clip.lean
@@ -3149,6 +3180,7 @@ formal/TensorEngine/Proofs/VardimRate/ForwardFeedback.lean
 formal/TensorEngine/Proofs/VardimRate/GaussianRow.lean
 formal/TensorEngine/Proofs/VardimRate/GaussianStepWitness.lean
 formal/TensorEngine/Proofs/VardimRate/Initial.lean
+formal/TensorEngine/Proofs/VardimRate/LipschitzConcentration.lean
 formal/TensorEngine/Proofs/VardimRate/RateSummability.lean
 formal/TensorEngine/Proofs/VardimRate/Resampling.lean
 formal/TensorEngine/Proofs/VardimRate/Shared.lean
@@ -3158,6 +3190,10 @@ formal/TensorEngine/Proofs/VardimRate/SharedStepWitness.lean
 formal/TensorEngine/Proofs/VardimRate/SharedWitness.lean
 formal/TensorEngine/Proofs/VardimRate/SlowMin.lean
 formal/TensorEngine/Proofs/VardimRate/SlowMinTwoLayer.lean
+formal/TensorEngine/Proofs/VardimRate/Stretched.lean
+formal/TensorEngine/Proofs/VardimRate/StretchedSchedule.lean
+formal/TensorEngine/Proofs/VardimRate/StretchedWitness.lean
+formal/TensorEngine/Proofs/VardimRate/SubWeibull.lean
 formal/TensorEngine/Proofs/VardimRate/Summability.lean
 formal/TensorEngine/Proofs/VardimRate/Support.lean
 formal/TensorEngine/Proofs/VardimRate/TransposeExponent.lean
@@ -3197,6 +3233,7 @@ formal/TensorEngine/Proofs/VardimReal/TailMoments.lean
 formal/TensorEngine/Proofs/VardimReal/UniformJoint.lean
 formal/TensorEngine/Proofs/VardimReal/UniformMoments.lean
 formal/TensorEngine/Proofs/VardimReal/UniformNet.lean
+formal/TensorEngine/Proofs/VardimStretched.lean
 formal/TensorEngine/Proofs/VardimUniform.lean
 formal/TensorEngine/Proofs/VardimZdot.lean
 formal/TensorEngine/Rules/AttnHeadDim.lean
@@ -3327,6 +3364,7 @@ formal/TensorEngine/Rules/ExamplesBasic.lean
 formal/TensorEngine/Rules/ExamplesMore.lean
 formal/TensorEngine/Rules/ExamplesParallel.lean
 formal/TensorEngine/Rules/Exp.lean
+formal/TensorEngine/Rules/Fields.lean
 formal/TensorEngine/Rules/Forward.lean
 formal/TensorEngine/Rules/Gains.lean
 formal/TensorEngine/Rules/Gen.lean
@@ -3415,6 +3453,7 @@ tensor_engine/bounds.py
 tensor_engine/buffers.py
 tensor_engine/calculus.py
 tensor_engine/capture.py
+tensor_engine/certificate.py
 tensor_engine/certified.py
 tensor_engine/channel_law.py
 tensor_engine/checks.py
@@ -3444,6 +3483,7 @@ tensor_engine/claims/blocks.py
 tensor_engine/claims/bplike_plus.py
 tensor_engine/claims/calculus.py
 tensor_engine/claims/capture.py
+tensor_engine/claims/char_support.py
 tensor_engine/claims/clt.py
 tensor_engine/claims/coefficient_certificates.py
 tensor_engine/claims/coefficients.py
@@ -3498,6 +3538,7 @@ tensor_engine/claims/rates_pair.py
 tensor_engine/claims/readouts.py
 tensor_engine/claims/recurrence.py
 tensor_engine/claims/residual_limit.py
+tensor_engine/claims/rests.py
 tensor_engine/claims/route_flips.py
 tensor_engine/claims/routed_count.py
 tensor_engine/claims/routing.py
@@ -3540,9 +3581,11 @@ tensor_engine/claims/update_actions.py
 tensor_engine/claims/update_norms.py
 tensor_engine/claims/updates.py
 tensor_engine/claims/vardim.py
+tensor_engine/claims/vardim_modes.py
 tensor_engine/claims/vardim_pl.py
 tensor_engine/claims/vardim_poincare.py
 tensor_engine/claims/vardim_recursion.py
+tensor_engine/claims/vardim_stretched.py
 tensor_engine/claims/vardim_uniform.py
 tensor_engine/claims/vardim_zdot.py
 tensor_engine/codegen.py
@@ -3684,6 +3727,7 @@ tensor_engine/rescaling.py
 tensor_engine/roles.py
 tensor_engine/roundoff.py
 tensor_engine/rule_memo.py
+tensor_engine/rulecheck_fields.py
 tensor_engine/rulelang/__init__.py
 tensor_engine/rulelang/__main__.py
 tensor_engine/rulelang/lean.py
@@ -3819,6 +3863,7 @@ tests/patching.py
 tests/plants/__init__.py
 tests/plants/blocks.py
 tests/plants/bound_types.py
+tests/plants/certificate.py
 tests/plants/copies.py
 tests/plants/core.py
 tests/plants/coverage.py
@@ -4077,6 +4122,7 @@ tests/test_depth_tied.py
 tests/test_depth_write_gram.py
 tests/test_depth_zero_init.py
 tests/test_depthmix.py
+tests/test_derivation_certificate.py
 tests/test_derivation_grid.py
 tests/test_desiderata.py
 tests/test_desiderata_scan.py
@@ -4534,6 +4580,7 @@ tools/core_reads_differential.py
 tools/dep_map.py
 tools/dep_map_mutation.py
 tools/dep_map_store.py
+tools/derivation_certificate.py
 tools/desiderata_scan.py
 tools/formalization_map.py
 tools/golden_diff.py

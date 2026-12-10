@@ -12,7 +12,8 @@ AREA = "NonSmooth"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenLimit",
                                  "TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs",
-                                 "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs")
+                                 "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs",
+                                 "TensorEngine.Proofs.Programs.NonSmooth.ClassADefs")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -370,8 +371,54 @@ NETSOR_RELU_MLP_T_STEPS = Claim(
 """,
 )
 
+_GXA = "Programs.GenX"
+_TSA = f"{_GXA}.thetaStarG mat tr σ φ ψ K"
+
+NETSOR_PARAM_CONTROLLED_MASTER = Claim(
+    name="netsor_param_controlled_master",
+    used_by=("G5b: the class-𝒜 form of TP III's parameter-controlled NETSOR⊤+ master theorem [A:144-159] (TP I "
+             "[L:2464], [L:2650], TP2 [F:270-294] part 1), false as printed (P70 §1). Generalises "
+             "`netsor_piecewise_master_theorem`, a corollary through `classA_of_pw`"),
+    statement=("Master theorem for NETSOR⊤+ programs in class 𝒜, in probability (P447 Thm 1.4). Program as in "
+               "`netsor_piecewise_master_theorem`, with arbitrary φ, ψ. Class 𝒜 (`NonSmooth.ClassA`): every φ_a, ψ_b "
+               "is jointly Borel in (m; u) (`NonSmooth.stacked`), and every φ_a (a < K) and ψ_b (b ≤ K) is "
+               "polynomially bounded and continuous at its limit point (m*_(<c); Z^(<c)(ξ)), c its index, for a.e. "
+               "ξ ~ N(0, I_c) (`NonSmooth.RegAt`, `NonSmooth.limPtA`). (1) Under `Programs.GenX.RankStableG`, "
+               "(1/n) Σ_i f(g_i) → E f(Z) for every Borel test f of the K G-vars that is polynomially bounded and "
+               "continuous at Z(ξ) for a.e. ξ (Z = `zG K θ*`, θ* = `thetaStarG`), and every moment m_b, b ≤ K, "
+               "converges to E ψ_b(m*_(<b); Z^(<b)). (2) Parameter control |φ(m; u) − φ(m₀; u)| ≤ f(m) φ̄(u) for m "
+               "near m₀, with f continuous at m₀, f(m₀) = 0 and φ̄ polynomially bounded, makes φ jointly continuous "
+               "at (m₀; u₀) wherever φ(m₀; ·) is continuous at u₀; it does not give the joint polynomial bound "
+               "(e^m u). (3) Piecewise programs without kink atoms (`NonSmooth.KinksOK`) are in class 𝒜. Continuity "
+               "at the limit a.e. is the hypothesis TP III lacks (P70 §1's test 𝟏{x ≠ y}, not formalised). Open: "
+               "tests reading m_K, external parameters, local growth in m (𝒜_loc), a.s. and complete modes."),
+    terms=(),
+    lean_identity=f"""
+(∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
+  {NS}.ClassA mat tr σ φ ψ K → {_GXA}.RankStableG mat tr σ φ ψ K →
+  (∀ (f : (Fin K → ℝ) → ℝ), Measurable f → {NS}.RegAt f ({_GXA}.zG mat tr σ φ K ({_TSA} K)) →
+    ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw M n
+        {{Ws | ε ≤ |(∑ i, f ({_GXA}.gvarsT mat tr ({_GXA}.xM σ φ ψ) n K Ws i)) / n
+          - ∫ ξ, f ({_GXA}.zG mat tr σ φ K ({_TSA} K) ξ) ∂(Programs.stdPi K)|}})
+      Filter.atTop (nhds 0)) ∧
+  (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw M n
+        {{Ws | ε ≤ |{_GXA}.momF ψ ({_GXA}.gvarsT mat tr ({_GXA}.xM σ φ ψ) n K Ws) b
+          - ∫ ξ, ψ b (fun c : Fin b => {_GXA}.pg ({_TSA} b) 4 c c)
+              ({_GXA}.zG mat tr σ φ b ({_TSA} b) ξ) ∂(Programs.stdPi b)|}})
+      Filter.atTop (nhds 0))) ∧
+(∀ {{a : ℕ}} {{φ : (Fin a → ℝ) → (Fin a → ℝ) → ℝ}} {{m₀ u₀ : Fin a → ℝ}} {{f φbar : (Fin a → ℝ) → ℝ}},
+  f m₀ = 0 → ContinuousAt f m₀ → ∀ {{C : ℝ}} {{p : ℕ}}, (∀ u, |φbar u| ≤ C * (1 + ‖u‖) ^ p) →
+  (∀ᶠ m in nhds m₀, ∀ u, |φ m u - φ m₀ u| ≤ f m * φbar u) → ContinuousAt (φ m₀) u₀ →
+  ContinuousAt ({NS}.stacked φ) (Fin.append m₀ u₀)) ∧
+(∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → {NS}.PExpr (a + a)),
+  {NS}.PWF eφ → {NS}.PWF eψ → ∀ (K : ℕ), {NS}.KinksOK mat tr σ eφ eψ K →
+  {NS}.ClassA mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (NONSMOOTH_NO_ATOM, NETSOR_PIECEWISE_MASTER_THEOREM, NETSOR_PIECEWISE_RANK_STABLE,
                              NETSOR_PIECEWISE_MASTER_FROZEN, NETSOR_GIA_DIAGONAL_LIMIT, NETSOR_RELU_MLP_INIT,
-                             NETSOR_RELU_MLP_T_STEPS)
+                             NETSOR_RELU_MLP_T_STEPS, NETSOR_PARAM_CONTROLLED_MASTER)
 
 __all__ = claim_exports(globals())
