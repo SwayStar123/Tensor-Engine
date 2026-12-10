@@ -18,8 +18,9 @@ import torch
 
 from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, parameterize, provenance, rule_memo
 from tensor_engine import onset as onset_module
-from tensor_engine.assumptions import (EPS_DAMPED_ONSET, INIT_KINK_DENSITY, NORMALISER_ATTAINED, NORMALISER_INIT_ROWS,
-                                      NORMALISER_NO_CANCELLATION, SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT)
+from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY, NORMALISER_ATTAINED,
+                                      NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, SYMMETRIC_ACT_INPUT,
+                                      UNIT_LOSS_GRADIENT)
 from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
@@ -269,7 +270,7 @@ def test_a_blocks_own_norm_input_at_its_earliest_layer_is_read_at_its_upper_orde
     branch = g.linear(g.norm(g.linear(x, d, "M"), "norm", gain=False, eps=0.0), d, "V")
     g.loss(g.linear(g.residual(x, branch, "res"), o, "w"), CROSS_ENTROPY)
     run = orders(derive_for(g, SGD), SGD)
-    assert {NORMALISER_ATTAINED, NORMALISER_NO_CANCELLATION} <= set(run.interval_inputs["M"])
+    assert {NORMALISER_ATTAINED, NORMALISER_NO_CANCELLATION, BOX_CORNER_PEAK} <= set(run.interval_inputs["M"])
 
 
 def _cancelled_norm_input(dead_relu: bool) -> Graph:
@@ -322,6 +323,7 @@ def test_a_falling_step_reads_at_its_cap_whatever_its_gradient():
         return _step_order(SHAMPOO2, r.param, r.geometry, r.mu, g, n(0), eps, history)
     assert step(n(0)) == step(n(-1)) == step(n(0), n(1)) == r.mu + n(-1) * degree
     assert not step(n(-1)).le(r.mu + n(0) * degree)       # the gradient's upper reading alone reads it lower
+    assert orders(d, SHAMPOO2).converged        # the cap does not over-step the transformer's recurrence
 
 
 @pytest.mark.parametrize("objective, seeded", [(MSE, True), (CROSS_ENTROPY, False)])

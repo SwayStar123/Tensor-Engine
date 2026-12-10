@@ -25,7 +25,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
-from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY, NESTED_BUILT_SHARE,
+from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY, NESTED_BUILT_SHARE,
                           NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS,
                           NORMALISER_NO_CANCELLATION, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, floor_attained, joint_rule)
@@ -1193,7 +1193,7 @@ def _start(derivation, reading) -> tuple:
 
 
 def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
-    """By trained parameter, what its readings rest on where some step passed a rule falling in an input
+    """By trained parameter, what its readings rest on where some step passed a rule falling in an input or a kink
     (`Orders.interval_inputs`): the parameters upstream of each such input, then every parameter whose later
     gradient reads a tensor one of those moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params`
     states that)."""
@@ -1238,7 +1238,7 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
     """What the reads of input ``t`` that a rule falls in rest on at a state whose accumulated change of it is
     ``change`` (nothing where none: the init forward the derivation reads). Read at its upper order alone (``boxed``
     holds False): Cor 3b (N3), `NORMALISER_ATTAINED`, or why its box was dropped (``dropped``). Read through its box
-    (True): where it is pinned (N2: a renormalised output), its floor's attainment in training; where its init order
+    (True): `BOX_CORNER_PEAK`; where it is pinned (N2: a renormalised output), its floor's attainment in training; where its init order
     ``x0`` is attained by its rows (`Derivation.attained_forward`) and the change strictly below it (N1),
     `NORMALISER_INIT_ROWS` and those rows' premises (`solve.forward_premises`); else what is missing of N1:
     `NORMALISER_INIT_ATTAINED`, `NORMALISER_NO_CANCELLATION`."""
@@ -1246,6 +1246,7 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
         return ()
     found = [dropped.get(t, NORMALISER_ATTAINED)] if False in boxed else []
     if True in boxed:
+        found.append(BOX_CORNER_PEAK)
         producer = derivation.graph.tensors[t].producer
         if producer is not None and of(producer).renormalises_output(producer):
             found.append(floor_attained("output", t).remainder)
@@ -1333,7 +1334,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     def at(sizes):
         return {p: replace(s, mu=sizes[p], grown=sizes[p]) if p in sizes else s for p, s in scales.items()}
 
-    # by (parameter, copy: "representative" or "earliest" layer), the largest gradient read so far, in either recurrence
+    # by (parameter, copy: "representative" or "earliest" layer), the largest gradient this recurrence read so far
     # (`_step_order`)
     history: dict[tuple[str, str], Scale] = {}
 

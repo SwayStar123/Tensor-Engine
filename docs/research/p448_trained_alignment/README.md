@@ -314,13 +314,13 @@ random limit. j₀ = first live step of the path's backward.
 | Depth softmax | **exact 0 at every step** under D1 (i)–(iii); else as attention, k_S = 3 | logit change 2 in law | as SGD | 2 in law |
 | Lookups | Θ(1) after a use iff exposure is bounded below: fixed V from step 2; V = n^c uniform ids **never at fixed k** | same (exposure, not scale) | same | same |
 | Top-k routing | positive margin: frozen selection, reduce; μP router at init: random selection, deterministic from step 3 | same, given H_ε for the router | same | same |
+| Linear attention / delta rule | as attention without CE1: zero at j₀, aligned j₀+1 (g) | in law at j₀ | as SGD | in law |
+| Cumsum / cumprod | copies its input | same | same | same |
+| **Graph-level k*** | k* ≤ K + ℓ with K = max k_S (Thm 4, needs (M)); exact from step 1 with no window (Thm 2) | same | same | same + Frobenius attainment |
 
 The "Adam ε-damped" column ("as SGD"; the score change "inherits the SGD zero") is refuted by P452 T5 (refereed): it is
 false at super-CLT ε (regime (c)), where 3 ∉ K_S (regime (e)), and for type F; damping is decided by the exact scale
 of each step's window leader (Thm 1), with history-max readings (Thm 6).
-| Linear attention / delta rule | as attention without CE1: zero at j₀, aligned j₀+1 (g) | in law at j₀ | as SGD | in law |
-| Cumsum / cumprod | copies its input | same | same | same |
-| **Graph-level k*** | k* ≤ K + ℓ with K = max k_S (Thm 4, needs (M)); exact from step 1 with no window (Thm 2) | same | same | same + Frobenius attainment |
 
 ## 6. Hypotheses that cannot be dropped (one example each)
 

@@ -888,9 +888,16 @@ NORMALISER_INIT_ROWS = Stated(
 INIT_KINK_DENSITY = Stated(
     "init kinks at bounded density",
     "the interval recurrence reads a kink's response to its input's step-1 change as for a bounded input density at "
-    "the kink; where the input is not an affine function of one Gaussian tensor (`scalar_maps.scalar_map_of`), its "
-    "density there may be singular (a product unit's, log-singular; a power's, kappa > 0) and a shift with a zero "
-    "limit moves the kink's mean response by a log or an exponent more (P452 Prop 5)")
+    "the kink; where the input is not an affine function of one Gaussian tensor (`scalar_maps.scalar_map_of`; a sum of "
+    "two is flagged too, its density bounded), its density there may be singular (a product unit's, log-singular; a "
+    "power's, kappa > 0) and a shift with a zero limit moves the kink's mean response by a log or an exponent more "
+    "(P452 Prop 5)")
+
+BOX_CORNER_PEAK = Stated(
+    "boxed rule peaks at a corner",
+    "the interval recurrence reads a rule over an input's [init order, upper order] box at the box's corners: the "
+    "largest value over the box for a max-plus rule (P448 Lemma 0), not shown for a rule with a min envelope or damping "
+    "min, which may peak inside (P448 section 3, candidate a); the centre probe (`solve._boxed`) checks one point")
 
 NORMALISER_NO_CANCELLATION = Stated(
     "normaliser input not cancelled, generic constants",

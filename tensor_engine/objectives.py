@@ -44,6 +44,13 @@ def law(graph, t) -> str | Callable:
     return found
 
 
+def seed_attained(graph, t) -> bool:
+    """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: cross-entropy's p - onehot and a
+    traced value's one; mse's vanishes as the output nears its target (P452 Ex Z), an undeclared or supplied law's
+    is not known."""
+    return graph.objectives[t].law in ("cross_entropy", "value")
+
+
 def seed(graph, t) -> Mono:
     """Loss input ``t``'s backward seed per entry, one at the base, relative to the solver's convention (a sum over its
     feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,

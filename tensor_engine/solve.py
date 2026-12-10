@@ -110,7 +110,7 @@ from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
-from .objectives import seed as objective_seed
+from .objectives import seed as objective_seed, seed_attained
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
@@ -3868,8 +3868,9 @@ def _state_eps_damped(d: Derivation, damped: list[str], sized: list[str]) -> Non
     """States `EPS_DAMPED_ONSET` where a step may stay damped: ``damped`` (`size_eps`), and those of ``sized`` whose
     init gradient is only an upper bound by structure (`unattained_gradients`), which the exact scale damping is
     decided by may undercut (P452 T5 Thm 1)."""
+    from .provenance import zero_params, zero_set     # cycle: provenance imports solve
     init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-    weak = unattained_gradients(d.graph, init, {n for n, p in d.graph.params.items() if p.zero_init})[0]
+    weak = unattained_gradients(d.graph, init, set(zero_params(d.graph, zero_set(d))))[0]
     for name in dict.fromkeys([*damped, *(n for n in sized if n in weak)]):
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
 
@@ -4098,9 +4099,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
     # the backward's seed (`_backward_sweep`): Theta(1) per entry before the declared reduction, a reading where the
-    # loss's input scales or its law's derivative may vanish at init (all but cross-entropy and a traced value)
-    seeded = [t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims)
-              or getattr(graph.objectives.get(t), "law", None) not in ("cross_entropy", "value")]
+    # loss's input scales or its law's derivative may vanish at init (`objectives.seed_attained`)
+    seeded = [t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims) or not seed_attained(graph, t)]
     for name in upstream_params(seeded):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
@@ -9935,8 +9935,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             _boxed(ctx, op, [t.name for t in op.inputs], stream_of.get(op), free, gxs,
                    lambda xs, run=run: run([xs])[0], xs)
         if ctx.fell is not None:
-            _record_falls(ctx, list(op.inputs), xs, free, gxs, lambda xs, op=op, g=g, p=p, factor=factor:
-                          rules.backward(op, xs, g, p, factor, ctx.assumptions))
+            _record_falls(ctx, list(op.inputs), xs, free, gxs, lambda xs, run=run: run([xs])[0])
         u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
 
         def unread_run(corners=corners, op=op, u=u, p=p, factor=factor):
