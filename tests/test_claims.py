@@ -38,7 +38,8 @@ def test_removed_schedule_vocabulary_is_absent():
     roots = ("tensor_engine", "tests", "tools", "experiments", "docs")
     for root in roots:
         for path in (REPO / root).rglob("*"):
-            if not path.is_file() or "tests/golden" in path.as_posix() or path.name == "findings_log.md":
+            log = (path.parent, path.name) == (REPO / "docs", "findings_log.md")
+            if not path.is_file() or "tests/golden" in path.as_posix() or log:
                 continue
             try:
                 content = path.read_text(encoding="utf-8")

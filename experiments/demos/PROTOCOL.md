@@ -133,7 +133,7 @@ Ranges over the laws:
 | (c) looks at equal shares | generated block | generated block | rejected: less power than the registered spending's on every law at f = 1 |
 | **(c) looks at 1 / 3 / 6 / 10 twentieths** | generated block | generated block | **registered** |
 
-(a) and (b) were simulated at 100 and 200 draws by code removed after the decision (`seed_design.py` at 510ace7).
+(a) and (b) were simulated at 100 and 200 draws by code removed after the decision (`seed_design.py` in the frozen version of that date).
 
 **Registered (2026-11-13, before any run): (c) weighted-Bonferroni looks, with (d) the EMA loss.**
 
@@ -208,7 +208,7 @@ Ranges over the laws:
   count at the run's shape, T = 256 × 1024: h = (π/2)T − 1 ≈ 412,000, slope onset at τ ≈ 2.06·10⁶ against fans
   256-704 (T is a threshold, not a bound on every input law: correlated uses can exceed it). SP stays
   "falls" by its update mismatch, but the same underived drift rides on every Adam arm, so a "falls" pass does not
-  isolate SP's mismatch from it (testing SP against the Engine's measured slope is the round-2 referee's open item).
+  isolate SP's mismatch from it (testing SP against the Engine's measured slope is a referee's open item).
   Advisory, not a test: the step-one meeting fans measured on dense's Engine arm at this shape are 61-122 (referee of
   the crossover demo); a step-one count does not bound the trained one.
 - `python -m experiments.demos.analyze --root ROOT` computes every verdict; a section still waiting for runs says which.
@@ -297,7 +297,7 @@ priced.
   and KDA are undetermined, not tested; SP's "falls" stands.
 - 2026-11-24, before any run (second review): the crossover gate enumerates every stepped sign read from the
   graph; an undetermined cell registers no slope interval and gets no verdict, its slope and bounds descriptive.
-- 2026-11-24, before any run (referee of crossover round 2): a sign-stepped arm's "none" is undetermined on or off its
+- 2026-11-24, before any run (a second referee of the crossover demo): a sign-stepped arm's "none" is undetermined on or off its
   plateau (P_eff does not fix the optimum's drift); the plateau is reported as a necessary condition.
 - 2026-12-01, before any run (owner decisions 2026-11-27 and 2026-12-01): the cross-architecture claim dropped. No base
   constant crosses architectures: each architecture tunes its base lr at its own proxy and transfers zero-shot along
@@ -310,11 +310,11 @@ priced.
 - 2026-12-01, before any run (independent reviews): the headline's baseline lr is selected on seed 1 (its best
   at that width), not on the compared seeds' mean, which gave no bound on the following t-test; level ≤ 0.10 for that
   estimand, no extra runs. Δ keeps κ's lower bound only (its upper bound served arm (d)). K3's cost is left unpriced.
-- 2026-12-01, before any run (round-3 review): the headline's ≤ 0.10 is per comparison and assumes Gaussian
+- 2026-12-01, before any run (a third review): the headline's ≤ 0.10 is per comparison and assumes Gaussian
   independent paired differences and proxy second differences; its estimand is conditional on both runs finishing,
   baseline-only divergences dropped, counted and reported beside the Engine's divergence bound; "seed-1 tuned" named
   in the table.
-- 2026-12-01, before any run (round-4 review): the ≤ 0.10 bounds false declarations only, given the seed-1
+- 2026-12-01, before any run (a fourth review): the ≤ 0.10 bounds false declarations only, given the seed-1
   selection and i.i.d. Gaussian draws; the divergence bound assumes i.i.d. Bernoulli divergences; Δ reads the 8 Engine
   proxy seeds for every baseline; an Engine divergence fails the verdict even without Δ.
 - 2026-12-09, before any run (engine updated): readiness statuses updated. DeepSeek's width targets apply

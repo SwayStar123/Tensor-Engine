@@ -68,8 +68,9 @@ def decoder_block() -> str:
 
 
 def test_readme_library_python_blocks_run(capsys):
-    """Every block but the standalone decoder quickstart, in one namespace (`test_readme_decoder_quickstart` runs it)."""
-    blocks = [block for block in readme_blocks(README) if block != decoder_block()]
+    """Every block but the decoder quickstart, in one namespace (`test_readme_decoder_quickstart...` runs it alone)."""
+    decoder = decoder_block()
+    blocks = [block for block in readme_blocks(README) if block != decoder]
     assert blocks
     (hand_built,) = readme_blocks(README, torch=False)
     namespace = {"__name__": "__readme__"}
@@ -83,10 +84,10 @@ def test_readme_library_python_blocks_run(capsys):
 
 def test_readme_decoder_quickstart_runs_alone_and_its_premises_gate_setup():
     """The decoder block runs in a fresh namespace; its QK-norms' crossovers rest on premises (the prose says so), and
-    setup refuses the target without the premises `held` reads, which it confirms."""
+    setup refuses the target, and the reference behind its optimizer groups, without the premises `held` reads."""
     import torch
 
-    from tensor_engine import DerivationError
+    from tensor_engine import ADAM, DerivationError
     namespace = {"__name__": "__readme__"}
     exec(compile(decoder_block(), "README.md", "exec"), namespace)
     validate, derivation, traced, rules, scale = (namespace[name] for name in
@@ -95,6 +96,9 @@ def test_readme_decoder_quickstart_runs_alone_and_its_premises_gate_setup():
     assert premised and premised <= namespace["confirmed"]
     with pytest.raises(DerivationError, match="located under the premises"):
         traced.init_(namespace["Decoder"](**scale), rules, scale)
+    with pytest.raises(DerivationError, match="located under the premises"):
+        traced.param_groups(namespace["model"], rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
+                            optimizer=ADAM, reference=namespace["reference"], confirmed=namespace["confirmed"])
     assert all(torch.isfinite(p).all() for p in namespace["model"].parameters())
 
 

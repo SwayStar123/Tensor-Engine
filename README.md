@@ -43,12 +43,13 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
 3. **A weight meets the input changes it caused.** Backpropagation sends the gradient through a weight's transpose,
    so the changes upstream layers make to that weight's input line up with the weight. Weights are sized for that
    aligned effect, not only for their random size at init (`Assumptions.propagation`).
-4. **Every update moves its output by Θ(1); a residual block's update by Θ(1/L).** By default the L blocks' updates are
-   assumed to add up in the same direction, so each residual branch is scaled by 1/L (CompleteP's α = 1). For a
+4. **Every update moves its output by Θ(1); a residual block's update by Θ(1/L).** By default the L blocks' updates
+   are assumed to add up in the same direction, so each residual branch is scaled by 1/L (CompleteP's α = 1). For a
    finite depth, `depth_factors` takes how much the blocks' accumulated updates overlap on your run (a number from 0 to
    1 that you state; the engine does not derive it) and gives a factor between 1/L and 1/√L. That factor also assumes
-   each block's write keeps its size relative to the embedding as depth grows: an unproved premise with known
-   counterexamples (pre-norm stacks trained with Adam among them). Without it the depth factor is undetermined.
+   the blocks' part of the residual stream (their writes at init plus their accumulated updates) keeps its size
+   relative to the embedding's part as depth grows: an unproved premise with known counterexamples (pre-norm stacks
+   trained with Adam among them). Without it the depth factor is undetermined.
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 
@@ -337,7 +338,7 @@ assert reference.applicable and not reference.real
 ### 3. Tune small, then transfer
 
 ```python
-train_x, train_y = torch.randn(8, 8), torch.randn(8, 2)
+train_x, train_y = torch.randn(32, 8), torch.randn(32, 2)    # the traced batch shape
 base_weight_decay = 0.01
 
 proxy = {"width": 8}
@@ -591,8 +592,10 @@ rules = parameterize(derivation, ADAM)
 def read(at):    # the model at build `at` (None: the trace's base build), read on the training batch
     return validate.UserModule(Decoder, example, traced, derivation, rules, scale=at, inputs_are_data=True)
 
+base = read(None)
+
 def held(at):    # the premised sites read as holding at init on the build at `at` (and at the base build)
-    return frozenset().union(*(reading.held for reading in validate.premise_readings(read(at), read(None)).values()))
+    return frozenset().union(*(reading.held for reading in validate.premise_readings(read(at), base).values()))
 
 scale, reference = {"width": 64, "depth": 4}, {"width": 32, "depth": 2}
 confirmed = held(scale)
@@ -613,8 +616,8 @@ premise about the model's activations. Here the QK-norms' crossover rests on the
 eps (`validate.premised_locations(derivation)` lists such sites). Setup refuses those coefficients until
 `confirmed=` (the target) and `reference_confirmed=` (the build the base constants were tuned at) name their sites.
 Naming a site there is your claim that you read its premise on that build; `held` above reads it there and, for a
-premise placed by a base value, also at the base build (`validate.premise_readings`). `inputs_are_data=True` declares the example (here the training batch
-itself) your data; without it only data-independent readings count. Rules that read the run length (a `training=`
+premise placed by a base value, also at the base build (`validate.premise_readings`). `inputs_are_data=True` declares
+the example (here the training batch itself) your data; without it only data-independent readings count. Rules that read the run length (a `training=`
 schedule) also need the reference run's steps, `base_steps=`.
 
 ## Width-transfer demos (pending)
