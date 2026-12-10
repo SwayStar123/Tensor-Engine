@@ -47,12 +47,10 @@ def test_a_blocks_step_share_is_l_to_the_alpha_minus_one(alpha):
     assert {share for share in shares.values()} == {ONE, Mono.of(depth=alpha - 1)}
 
 
-@pytest.mark.parametrize("name, optimizer", [(name, ADAM) for name in sorted(GRAPHS)] + [("deep_alpha_half", SGD)],
-                         ids=lambda v: v if isinstance(v, str) else v.name)
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_unit_share_groups_move_no_coefficient(name, optimizer):
-    """Where the step share is 1, every run renders the rule without a run: its shared lr wd is the only reading.
-    The share is a ratio of output changes fixed by the maximal-update desiderata, so Adam covers every graph; SGD's
-    own rendering is covered on the one graph mixing unit and sub-unit shares."""
+    """Where the step share is 1, every run renders the rule without a run: its shared lr wd is the only reading."""
     d = _derived(name, optimizer)
     plain = parameterize(d, optimizer)
     for run in RUNS:

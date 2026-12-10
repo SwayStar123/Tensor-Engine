@@ -1816,18 +1816,34 @@ def _rewired(kind: str, fn: str, wrong):
     return patched
 
 
-# Re-introduce a rule bug (sigmoid read as a bounded activation: output scale = the input's) into rules.py, in memory: the
-# comparison must see it. Every bug takes this path (the same queries, the same comparison), so one stands for all.
+# Re-introduce the two rule bugs found earlier (and one more wiring slip) into rules.py, in memory: the comparison must
+# see each one. 1: attention backward to the values without the sum over the keys; 2: sigmoid read as a bounded
+# activation (output scale = the input's); 3: contract backward with the operands swapped.
+WIRING_BUGS = {
+    "attend_values_no_key_sum": ("ATTEND_BACKWARD_VALUES", None),
+    "sigmoid_as_bounded": ("forward", _rewired("act", "forward", lambda real, op, xs, p, ctx:
+                                               [xs[0]] if op.attrs["fn"] == "sigmoid" else real(op, xs, p, ctx))),
+    "contract_backward_swapped": ("backward", _rewired("contract", "backward", lambda real, op, xs, g, p, f, a:
+                                                       real(op, xs[::-1], g, p, f, a))),
+}
+
+
+@pytest.mark.parametrize("bug", sorted(WIRING_BUGS))
 @requires_lean
-def test_comparison_sees_a_wiring_bug(monkeypatch):
-    wrong = _rewired("act", "forward", lambda real, op, xs, p, ctx:
-                     [xs[0]] if op.attrs["fn"] == "sigmoid" else real(op, xs, p, ctx))
+def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
+    name, value = WIRING_BUGS[bug]
+    if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
+        original = getattr(claims, name)
+        value = replace(original, terms=(tuple((k, c) for k, c in original.terms[0] if k != "count"),)
+                        + original.terms[1:])
+    else:
+        original = getattr(rules, name)
     # Patch every module that holds the object (rules may move into per-primitive modules), not only `rules`.
-    patch_everywhere(monkeypatch, "forward", rules.forward, wrong)
+    patch_everywhere(monkeypatch, name, original, value)
     queries: dict = {}
     for gname in ("attn_norm_unit", "structural"):
         _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
-    assert _mismatches(queries)
+    assert _mismatches(queries), bug
 
 
 @requires_lean
@@ -1953,12 +1969,16 @@ def _kind_mutation_baseline(factory):
     return args, tuple(q for q in queries if any(field in q for field in fields))
 
 
-# The comparison path is kind-agnostic: one kind with all four rule directions (pool) stands for the others.
-@pytest.mark.parametrize("direction", ("forward", "delta", "backward", "param_activation"))
+@pytest.mark.parametrize(("kind", "direction"), [
+    (kind, direction)
+    for kind in NEW_KIND_GRAPHS
+    for direction in (("forward", "delta", "backward", "param_activation") if kind in
+                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax", "score_bias"}
+                      else ("forward", "delta", "backward"))
+])
 @requires_lean
-def test_comparison_sees_each_new_kind_direction_mutated(direction, monkeypatch):
-    """Every rule direction is queried, and changing its result is detected by the Lean comparison."""
-    kind = "pool"
+def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
+    """Every new rule direction is queried, and changing its result is detected by the Lean comparison."""
     baseline, queries = _kind_mutation_baseline(NEW_KIND_GRAPHS[kind])
     selected = [q for q in queries if q.startswith(direction + " ") and f" kind={kind} " in q]
     assert selected, (kind, direction)

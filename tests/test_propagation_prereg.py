@@ -381,17 +381,8 @@ def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name, w
 
 # ----- the fixed point of the share iteration is the same from every start ---------------------------------------------
 
-# One case per share-iteration structure (the use graph the iteration runs on): `mlp_tanh_readout` repeats
-# `mlp_readout`'s chain of plain contractions with an activation. Adam everywhere; sgd (a gradient-linear update) where
-# the gradient path differs from the plain chain's: the chain itself, a weight read twice (its gradient adds over both
-# uses), a detached read (its gradient is cut) and a zero-init readout (no gradient at init).
-ITERATED = [(case.name, opt) for case in (*P.CASES, *P.POSTHOC) if case.name != "mlp_tanh_readout"
-            for opt in ("adam", "sgd")
-            if opt == "adam" or case.name in {"mlp_readout", "mlp_zero_readout", "mlp_tied_autoencoder", "mlp_looped",
-                                              "transformer_tied_blocks", "two_heads_detached"}]
-
-
-@pytest.mark.parametrize("name, opt", ITERATED)
+@pytest.mark.parametrize("opt", ["sgd", "adam"])
+@pytest.mark.parametrize("name", [c.name for c in (*P.CASES, *P.POSTHOC)])
 def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt):
     """Whole change built, nothing built, and a weak share (n^-1/4 everywhere) reach the same shares and the same
     parameterization, with no 'did not settle' issue, for every case of the study (the frontier replicas: run offline,

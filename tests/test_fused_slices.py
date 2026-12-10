@@ -94,6 +94,12 @@ def outputs(derivation, projections):
                  if op.param is not None and op.param.name == f"{p}.weight") for p in projections]
 
 
+def branch(derivation):
+    """The attention branch the stream adds: the stream add's input that is not the embedding."""
+    add = next(op for op in derivation.graph.ops if op.kind == "add")
+    return next(t.name for t in add.inputs if t.name != "emb.weight")
+
+
 @copied
 def separate_without_output(optimizer):
     """The separate-projection model's derivation, once per optimizer for the slicings that compare with it."""
@@ -569,6 +575,17 @@ def test_fused_projection_is_the_separate_rule_up_to_exchanges(float64):
             assert (f, s) not in shared and diff.rejects(0, at=engine), (quantity, f, s, diff)
             moved.add(s)
     assert moved == {"v.weight"}
+
+
+def test_starved_value_slice_moves_the_stream_less_than_the_separate_one(float64):
+    """Without an output projection the fused rule's attention branch (the value slice's write to the stream) is
+    measured below the separate model's at init and per step, by the engine's gap; the gap is not zero."""
+    d, fused = measured(lambda w: Attention(w, out_proj=False))
+    e, separate = measured(lambda w: Attention(w, "separate", out_proj=False))
+    for (quantity, f, s), (engine, diff) in differential(fused, separate, [(branch(d), branch(e))]).items():
+        assert engine < 0
+        assert diff.within(engine), (quantity, diff)
+        assert diff.rejects(0, at=engine), (quantity, diff)
 
 
 # ----- one step over the row slices (`calculus.RowBlocks`, `parts.row_block_steps`) --------------------------------
@@ -1076,17 +1093,17 @@ def test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum(step, ranks, 
     assert abs(gap.value - expected) + gap.band < abs(gap.value - other), gap
 
 
-# Adam (also RowBlocks.OWN: SGD's row-block path) is not repeated here
+# Adam at a base eps far above the gradients': its eps, sized at the hidden slice, still damps none (the rule end)
 @pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end, ratios", [
-    (SGD, (2, T), 2, BASE_EPS, "ratio", RATIOS),
+    (SGD, (2, T), 2, BASE_EPS, "ratio", RATIOS), (ADAM, (2, T), 2, 10.0, "fill", RATIOS),
     # one token: a rank-one step with no unit rows; at widths 16 .. 128 its hidden gradient and pooled step sit +0.07
     # and +0.08 above their exponents (-1.85 against -2 at 32 seeds), at 64 .. 512 within 0.02
     (MUON, (1, 1), 8, BASE_EPS, "ratio", (8, 16, 32, 64)),
     (MUON, (2, T), 2, BASE_EPS, "fill", RATIOS)],   # the hidden slice fills singular directions in the polar band
-    ids=["sgd", "muon-one-token", "muon-tokens"])
+    ids=["sgd", "adam", "muon-one-token", "muon-tokens"])
 def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end, ratios):
     """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived; Muon
-    with one token: the bracket's ratio end) or at the rule (Muon over several
+    with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
     tokens: the bracket's fill end); the other end lies outside the band."""
     traced, d, (a, z) = pooled(optimizer, tokens)
     rendered = parameterize(d, optimizer)

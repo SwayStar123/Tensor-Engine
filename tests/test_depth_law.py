@@ -113,7 +113,7 @@ def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(base
         assert factor.ratio is None and factor.bounds == pytest.approx(tuple(ends), rel=1e-12), key
 
 
-@pytest.mark.parametrize("rho", (None, Fraction(1, 7)))      # the ends' ratios come from the same exponents
+@pytest.mark.parametrize("rho", (None, Fraction(0), Fraction(1, 7), Fraction(1)))
 def test_zero_query_attnres_and_prenorm_get_the_same_factors(rho):
     """One function at init: every coefficient they share gets the same factor at every rho."""
     coherence = None if rho is None else RunCoherence(rho, 0)

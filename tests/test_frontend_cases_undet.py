@@ -12,10 +12,13 @@ CASES = {
     "zero_adaln": (ZeroAdaLN, adaln_example, {"x": "BTF", "c": "BF"}, {"width": (32, 64)}, ADAM),
     "film": (FiLM, film_example, {"x": "BCHW", "c": "BF"}, {"width": (8, 16), "depth": (1, 2)}, ADAM),
     "fused_qkv": (Attention, attention_example, {"x": "BTF"}, {"width": (32, 64)}, MUON),
+    "fused_qkv_adam": (Attention, attention_example, {"x": "BTF"}, {"width": (32, 64)}, ADAM),
     "separate_qkv": (lambda width: Attention(width, fused=False), attention_example, {"x": "BTF"},
                      {"width": (32, 64)}, MUON),
 }
-MAMBA = {"mamba": (Mamba, mamba_example, {"tokens": "BT"}, AXES, ADAM)}       # a chunked in_proj
+MAMBA = {"mamba": (Mamba, mamba_example, {"tokens": "BT"}, AXES, ADAM),       # a chunked in_proj
+         "mamba_broadcast": (lambda width, depth: Mamba(width, depth, drive="broadcast"), mamba_example,
+                             {"tokens": "BT"}, AXES, ADAM)}
 SLICED = [name for name in CASES if name != "separate_qkv"] + ["mamba"]
 
 
@@ -54,17 +57,18 @@ def test_the_report_of_a_graph_with_a_sliced_parameter_reads_the_solve_that_retu
     assert {v.owner for v in named} <= set(d.graph.params) | {op.output.name for op in d.graph.free_scales}
 
 
-def test_the_report_of_mambas_chunked_in_proj_names_only_its_final_solve():
+def test_the_report_of_mambas_chunked_in_proj_names_only_its_final_solve_and_both_forms_of_its_product_agree():
     """Mamba's choices (`Derivation.undetermined` raised on the parts check's variables) name only the final solve's
-    variables."""
+    variables, and the case's two equivalent forms of its product report the same choices."""
     d, report = reported("mamba")
     final = {v for s in report.solves for v in s.call.variables}
     found = d.undetermined()
     named = {v for t in found for v in (t.objective, t.partner, *t.competitors, *t.comoving)}
     assert found and named <= final
+    assert sorted(map(str, found)) == sorted(map(str, reported("mamba_broadcast")[0].undetermined()))
 
 
-ATTENTION = {"fused_qkv": {"qkv"}, "separate_qkv": {"q", "k", "v"}}     # its projections
+ATTENTION = {"fused_qkv": {"qkv"}, "fused_qkv_adam": {"qkv"}, "separate_qkv": {"q", "k", "v"}}     # its projections
 
 
 @pytest.mark.parametrize("name", ATTENTION)

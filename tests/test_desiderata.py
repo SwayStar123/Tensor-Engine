@@ -165,12 +165,9 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
         assert ONE.le(r.scale(d))          # its bound reaches Theta(1): open, not degenerate
 
 
-# The conflict (the softmax scores' L^-1/2 read) is the same issue under all five grid optimizers
-# (`tests/golden/derivation/deep_alpha_half.txt`, `deep_normalized_alpha_half.txt`): the gradient-linear and the
-# scale-invariant one stand for them
 HALF_DEPTH = [case[:4] for case in derivation_cases()
               if case[0].split(" / ")[0] in ("deep_alpha_half", "deep_normalized_alpha_half")
-              and case[0].split(" / ")[1] in ("sgd", "adam") and case[0].endswith(" / default")]
+              and case[0].endswith(" / default")]
 
 
 @pytest.mark.parametrize("label, make, optimizer, assumptions", HALF_DEPTH, ids=[case[0] for case in HALF_DEPTH])

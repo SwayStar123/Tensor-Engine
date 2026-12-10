@@ -859,37 +859,41 @@ def test_a_diagnosed_miss_excuses_its_rows_alone():
         gate_rows([replace(hit, engine=math.nan, undetermined="crossed"), ok], validate.SMALL_SIZES, miss)
 
 
+INIT_LAWS = ("gaussian", "uniform", "orthogonal")
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
 
 
 @cache
-def _transformer_width(opt):
-    """One width run of the transformer (the head's deviation attached). Gaussian init: `test_mlp_width` runs the other
-    init laws, and none changes an exponent."""
+def _transformer_width(opt, init_law):
+    """One width run of the transformer (the head's deviation attached)."""
     checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
                          base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
-                         gradient_scale="init")
+                         gradient_scale="init", init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return tuple(expect(checks, HEAD, "width"))
 
 
-# the diagnosed first-step misses of `test_transformer_width`, by optimizer
-WIDTH_MISSES = {"adamuon": lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is unaligned "
-                                   "below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
-                                   *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up")))}
+# the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
+# own row detects the same miss (-0.35 se 0.013, as when #476 listed these); under the others it stays in the allowance
+WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
+                                          "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
+                                          *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up",
+                                                                       *("W_down",) * (law == "uniform"))))
+                for law in INIT_LAWS}
 
 
+@pytest.mark.parametrize("init_law", INIT_LAWS)
 @pytest.mark.parametrize("opt", WIDTH_OPTIMIZERS)
-def test_transformer_width(opt):
+def test_transformer_width(opt, init_law):
     """Every row passes but those the derivation leaves undetermined over these widths: AdaMuon's eps, sized on its
     step's entry, which a read fixed term count fixes only past an undetermined width (`SIGN_TERM_COUNT`, at 4 uses),
     and the full-rank entry of the unembedding only past width = vocab (`FULL_RANK_GRADIENT`'s fans meeting)."""
-    checks = _transformer_width(opt)
+    checks = _transformer_width(opt, init_law)
     undetermined = [c for c in checks if c.undetermined is not None]
     assert all(c.quantity == "damped" and ("sign_term_count" in c.undetermined or "full_rank_gradient"
                                            in c.undetermined) for c in undetermined)
     assert bool(undetermined) == (opt == "adamuon")
-    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get(opt))
+    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get((opt, init_law)))
 
 
 @pytest.mark.parametrize("batch", [4, 16])
@@ -909,9 +913,10 @@ def test_final_gain_gradient_mean_bends_its_width_slope(batch):
     assert abs(check.measured - float(check.engine)) > margin, (check, margin)
 
 
-def test_transformer_depth():
+@pytest.mark.parametrize("init_law", INIT_LAWS)
+def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS)
+                         base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS, init_law=init_law)
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
