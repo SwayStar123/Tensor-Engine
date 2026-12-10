@@ -13,7 +13,8 @@ from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNME
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
-                                       UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
+                                       FIXED_ID_LAW, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT,
+                                       declared_positions)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.calculus import (check_betas, executed_transforms, Elementwise, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Grafted, Kronecker, Momentum, Orthogonal, Rotated, Transform)
@@ -445,7 +446,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         # the primitives' attained rows' readings (`positivity.READINGS`); the init-scale random backward: an eps onset reading's (`solve.eps_readings`), not a transform's
         primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
                      SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
-                     RANDOM_FORWARD_INDEPENDENCE, UNIFORM_IDS, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
+                     RANDOM_FORWARD_INDEPENDENCE, FIXED_ID_LAW, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
                      DENSE_GRADIENT_SUPPORT,
                      DENSE_GRADIENT_SUPPORT.remainder, *READINGS.values(),
                      declared_positions(Mono())}

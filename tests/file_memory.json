@@ -595,7 +595,7 @@
  "tests/test_two_moment_protocol.py": 2.1,
  "tests/test_two_step_cert.py": 1.6,
  "tests/test_typed_refusals.py": 6.1,
- "tests/test_uniform_ids.py": 1.9,
+ "tests/test_id_law_premises.py": 1.9,
  "tests/test_uniqueness.py": 2.6,
  "tests/test_uniqueness_anomalies.py": 4.3,
  "tests/test_unit_traced.py": 1.8,
