@@ -373,10 +373,10 @@ def kernel_reference(act, rms):
 
 
 @pytest.mark.parametrize("act", sorted(fn for fn in _MP_ACT if f"lipschitz_{fn}" in dict(ACT_LIPSCHITZ.constants)))
-def test_kernel_is_as_accurate_as_the_certificate_assumes(act):
-    """`min_width.MARGIN` (1e-9) is the relative widening of every q_l, and its justification is that `predicted_rms`'s
-    q_l is accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is
-    within 1e-14 of an independent 30-digit quadrature."""
+def test_kernel_prediction_is_accurate(act):
+    """The engine's predicted q_l (the value `min_width` reports; its enclosures are the core's certified ones) is
+    accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is within
+    1e-14 of an independent 30-digit quadrature."""
     model = model_of(dense_mlp(1, act))
     unit = model.predicted_rms(1, inputs={"x": 1.0})["W0"][0]       # linear: the pre-activation RMS is unit * sqrt(ms)
     for rms in (1e-4, 1e-2, 0.3, 1.0, 3.0, 10.0, 50.0):
@@ -392,7 +392,7 @@ def test_scale_is_the_engine_prediction(act, rel):
     """The certified limit is `predicted_rms`, which is the claim's `Limits.kernel` recursion: for a one-hot input, and
     for stated dense inputs (one mean square, and two positions of different mean squares). `rel` is the resolution of
     the Gauss-Hermite reference here; the engine's own accuracy is
-    `test_kernel_is_as_accurate_as_the_certificate_assumes`."""
+    `test_kernel_prediction_is_accurate`."""
     one_hot = model_of(mlp(depth=3, act=act, biases=False))
     result = min_width.min_widths(one_hot, 2.0, 0.25)
     rms = one_hot.predicted_rms(1)

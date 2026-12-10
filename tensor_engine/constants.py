@@ -115,7 +115,7 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     """RMS of fn(x) for x ~ N(0, input_rms^2). Exact for an activation that declares its second moment
     (`Activation.second_moment_claim`, e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2); the others by
     composite Gauss-Legendre quadrature at the activation's own length scale (O(1) in x, so 1 / input_rms in z):
-    accurate at every input scale (`gaussian_mean`), but with no certified error bound."""
+    accurate at every input scale (`gaussian_mean`); its certified enclosure is `gauss_quad.act_moment_bound`."""
     claim = _gaussian(fn).second_moment_claim
     if claim is not None:
         return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))

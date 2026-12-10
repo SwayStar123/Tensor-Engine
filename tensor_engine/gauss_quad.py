@@ -1,0 +1,186 @@
+"""Certified Gaussian expectations: E g(Z), Z ~ N(0, 1), enclosed by the verified core's quadrature checker
+(`Core/Gauss.lean`, soundness `expect_sound`) for g a straight-line `Program`. Python only chooses the cells; the
+core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound)."""
+from __future__ import annotations
+
+import math
+from fractions import Fraction
+from functools import lru_cache
+
+from . import claims, core
+from .activations import ACTIVATIONS
+from .errors import DerivationError
+
+GRID = 12               # finest cells 2^-GRID wide (in z) at unit scale
+REFINEMENTS = 3         # each halves the cells twice and widens the range
+TOLERANCE = 1e-9        # relative width an expectation is refined to reach (past it the wider enclosure stands)
+
+
+class Program:
+    """A straight-line program in the core's instruction syntax (`Core/GaussApi.lean`): each method appends one
+    instruction and returns its slot."""
+
+    def __init__(self):
+        self.instructions: list[str] = []
+
+    def _push(self, *tokens) -> int:
+        self.instructions.append(" ".join(map(str, tokens)))
+        return len(self.instructions) - 1
+
+    def rat(self, q) -> int:
+        q = Fraction(q)
+        return self._push("r", q.numerator, q.denominator)
+
+    def var(self) -> int:
+        return self._push("x")
+
+    def pi(self) -> int:
+        return self._push("pi")
+
+    def add(self, i: int, j: int) -> int:
+        return self._push("+", i, j)
+
+    def sub(self, i: int, j: int) -> int:
+        return self._push("-", i, j)
+
+    def mul(self, i: int, j: int) -> int:
+        return self._push("*", i, j)
+
+    def neg(self, i: int) -> int:
+        return self._push("neg", i)
+
+    def sq(self, i: int) -> int:
+        return self._push("sq", i)
+
+    def inv(self, i: int) -> int:
+        return self._push("inv", i)
+
+    def sqrt(self, i: int) -> int:
+        return self._push("sqrt", i)
+
+    def exp(self, i: int) -> int:
+        return self._push("exp", i)
+
+    def tanh(self, i: int) -> int:
+        return self._push("tanh", i)
+
+    def erf(self, i: int) -> int:
+        return self._push("erf", i)
+
+    def scaled(self, q, i: int) -> int:
+        return self.mul(self.rat(q), i)
+
+    def power(self, i: int, p: int) -> int:
+        """Slot i to the p-th power (p >= 1), by squaring."""
+        result = None
+        while True:
+            if p & 1:
+                result = i if result is None else self.mul(result, i)
+            p >>= 1
+            if not p:
+                return result
+            i = self.sq(i)
+
+
+def _points(width: float, grid: int) -> tuple[int, ...]:
+    """Grid indices (cells n 2^-grid) covering [-width, width]: cells 2^-grid wide inside |z| <= 4, each further unit's
+    four times wider, at most 1/4 (the density falls faster than finer cells would gain)."""
+    unit, edge = 1 << grid, math.ceil(width * (1 << grid))
+    right, n = [0], 0
+    while n < edge:
+        beyond = n // unit - 3
+        n = min(n + (1 if beyond < 1 else min(unit >> 2, 1 << 2 * beyond)), edge)
+        right.append(n)
+    return tuple(-m for m in reversed(right[1:])) + tuple(right)
+
+
+@lru_cache(maxsize=4096)
+def _request(instructions: tuple[str, ...], slot: int, grid: int, points: tuple[int, ...]) -> tuple[Fraction, Fraction]:
+    text = " ".join(["quad 0", str(len(instructions)), *instructions, str(slot), str(grid), str(len(points)),
+                     *map(str, points)])
+    status, _, answer = core.request(text).partition(" ")
+    if status != "ok":
+        raise core.CoreError(f"quad: {answer}")
+    lo_num, lo_den, hi_num, hi_den = map(int, answer.split())
+    return Fraction(lo_num, lo_den), Fraction(hi_num, hi_den)
+
+
+def expectation(program: Program, slot: int, scale: float = 1.0) -> tuple[Fraction, Fraction]:
+    """A certified enclosure of E g(Z), g = ``slot`` of ``program`` at var = Z, its features ~1/``scale`` wide in z:
+    refined until its relative width is at most `TOLERANCE` (or `REFINEMENTS` run out: the last enclosure, still
+    certified). Refused without the compiled core (its conservative path has no enclosure to give)."""
+    if not core.available():
+        raise DerivationError(f"no certified Gaussian expectation: {core.UNAVAILABLE.text}")
+    base = GRID + max(0, math.ceil(math.log2(max(scale, 1.0))))
+    instructions = tuple(program.instructions)
+    for refinement in range(REFINEMENTS):
+        grid = base + 2 * refinement
+        lo, hi = _request(instructions, slot, grid, _points(12.0 + 4 * refinement, grid))
+        if hi - lo <= TOLERANCE * max(abs(lo), abs(hi)):
+            break
+    return lo, hi
+
+
+def _activation(fn: str, b: Program, x: int) -> int:
+    """The slot of registry activation ``fn`` (a family member's key too) applied to slot x (`Activation.program`)."""
+    program = ACTIVATIONS[fn].program
+    if program is None:
+        raise DerivationError(f"{fn}: no program the verified core's quadrature reads (`Activation.program`): its "
+                              "Gaussian expectations have no certified enclosure")
+    return program(b, x)
+
+
+def act_moment_bound(fn: str, p: int, input_rms) -> tuple[Fraction, Fraction]:
+    """A certified enclosure of E fn(x)^p, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational): exact where
+    p = 2 and the activation's second moment is a claim (`Activation.second_moment_claim`)."""
+    r = Fraction(abs(input_rms))
+    claim = ACTIVATIONS[fn].second_moment_claim
+    if p == 2 and claim is not None:
+        exact = r * r * Fraction(getattr(claims, claim).value("second_moment"))
+        return exact, exact
+    b = Program()
+    out = b.power(_activation(fn, b, b.scaled(r, b.var())), p)
+    return expectation(b, out, float(r))
+
+
+def hermite_coefficients(fn: str, input_rms, degree: int) -> list[tuple[Fraction, Fraction]]:
+    """Certified enclosures of c_k = E fn(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials)."""
+    r = Fraction(abs(input_rms))
+    out = []
+    for k in range(degree + 1):
+        b = Program()
+        z = b.var()
+        f = _activation(fn, b, b.scaled(r, z))
+        previous, current = b.rat(1), z
+        for j in range(1, k):       # He_(j+1) = z He_j - j He_(j-1)
+            previous, current = current, b.sub(b.mul(z, current), b.scaled(j, previous))
+        out.append(expectation(b, b.mul(f, previous if k == 0 else current), float(max(r, 1))))
+    return out
+
+
+def _square(c: tuple[Fraction, Fraction]) -> tuple[Fraction, Fraction]:
+    lo, hi = c
+    return (min(lo * lo, hi * hi) if lo * hi > 0 else Fraction(0)), max(lo * lo, hi * hi)
+
+
+def act_corr_bound(fn: str, input_rms, rho, degree: int = 10) -> tuple[Fraction, Fraction]:
+    """A certified enclosure of E fn(x) fn(y) / E fn(x)^2 for x, y ~ N(0, input_rms^2) with correlation ``rho``, by
+    Mehler's formula E fn(x) fn(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`); its tail past ``degree`` is at most
+    |rho|^(degree+1) (E fn(x)^2 - sum_(k <= degree) c_k^2 / k!) by Parseval, sum_k c_k^2 / k! = E fn(x)^2. Both are
+    classical facts of the Hermite basis of L2(N(0, 1)), cited, not formalised."""
+    rho = Fraction(rho)
+    if not -1 <= rho <= 1:
+        raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
+    energy = act_moment_bound(fn, 2, input_rms)
+    if energy[0] <= 0:
+        raise DerivationError(f"{fn}: E fn(x)^2 is not certified positive at input RMS {input_rms}")
+    low = high = captured = Fraction(0)
+    for k, c in enumerate(hermite_coefficients(fn, input_rms, degree)):
+        square = _square(c)
+        weight = rho ** k / math.factorial(k)
+        low += min(square[0] * weight, square[1] * weight)
+        high += max(square[0] * weight, square[1] * weight)
+        captured += square[0] / math.factorial(k)
+    tail = abs(rho) ** (degree + 1) * max(energy[1] - captured, Fraction(0))
+    low, high = low - tail, high + tail
+    return (min(low / energy[0], low / energy[1]), max(high / energy[0], high / energy[1]))

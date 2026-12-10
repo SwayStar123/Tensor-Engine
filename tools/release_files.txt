@@ -3621,6 +3621,7 @@ tensor_engine/frozen_reads.py
 tensor_engine/fused_reference.py
 tensor_engine/fx_ops.py
 tensor_engine/fx_rewrites.py
+tensor_engine/gauss_quad.py
 tensor_engine/gaussian_quadrature.py
 tensor_engine/geometry.py
 tensor_engine/grades.py
@@ -3876,6 +3877,7 @@ tests/plants/first_step.py
 tests/plants/floors.py
 tests/plants/forward_check.py
 tests/plants/frontend.py
+tests/plants/gauss_quad.py
 tests/plants/grown.py
 tests/plants/memo.py
 tests/plants/objectives.py
@@ -4229,6 +4231,7 @@ tests/test_fuzz_understate_long_hunt.py
 tests/test_fuzz_understate_pipeline.py
 tests/test_fuzz_understate_planted_controls.py
 tests/test_gain_lr.py
+tests/test_gauss_quad.py
 tests/test_gaussian_blocks.py
 tests/test_generality_audit_calculus.py
 tests/test_generality_audit_frontend.py
