@@ -349,10 +349,6 @@ MISSES: tuple[Miss, ...] = (
          "not recorded (behind the strict xfail's first assert; attn / W_v out's miss carries into it)",
          "the read's miss (`attn / W_v out`)",
          "findings 2026-11-08 'Attention over one input's maps reads its values' scale; an issue through ids'"),
-    Miss("lineage growth", "two maps along c", "growth exponent 0.45 executed vs derived 0 (ratio bound 1.15)",
-         "`Linear.lineage` lays one weight's entries as distinct along an axis its input carries, but "
-         "E[T_c T_c'] = sigma^4 E[(x_c . x_c')^2] > 0: under-stated",
-         "todo 'Copy-axis coherence, over-stated' (under-stated, O16 axes re-review)"),
     Miss("lineage growth", "_even_scaled", "growth exponent -0.35 executed vs derived 1/2 (band 0.15)",
          "`provenance.product_coherence`'s read-once guard takes an even factor for a joint flip: over-stated",
          "todo 'Copy-axis coherence, over-stated'"),

@@ -351,14 +351,21 @@ class MatrixUse(Primitive):
         # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
         # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side). An output
         # axis that is its input's and not the weight's (`axis_links`) reads the same weight entries at every index:
-        # copies along it, even where the input's entries along it are uncorrelated (a product of two reads of x_c is
-        # correlated across c: E[(w.x_c)(u.x_c)(w.x_c')(u.x_c')] = s^4 E[(x_c.x_c')^2] > 0)
+        # sum_h W x_h = W sum_h x_h, so they are copies along it where the input's entries along it correlate
+        # (`provenance.correlated`) and read as distinct ones where they do not and the summed side grows (W x_c, W x_c'
+        # then decorrelate in law: their covariance s^2 x_c . x_c' is an O(n^-1/2) share); over a fixed side copies
+        # still (E[(w.x_c)(u.x_c)(w.x_c')(u.x_c')] = s^4 E[(x_c . x_c')^2] > 0)
         p, other, t = op.param, (op.param.name, not op.attrs.get("transpose")), op.inputs[0]
         links = [{end[0]: end[-1] for end in link} for link in self.axis_links(op)]
         carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
         x = provenance.without_sources(sweep.out.parity[t.name], sweep.out.pretrained)
-        along = tuple(k for k in range(len(op.output.dims)) if k not in carried)
+        summed = provenance.summed_parity(x, sweep.out)
+
+        def correlated(axis):
+            (shared,) = provenance.repeated_axes(sweep.out.lineage[t.name], t, (axis,))
+            return provenance.correlated(t, summed, shared, sweep.out)
         grows = provenance.grows(summed_side(op))
+        along = tuple(k for k in range(len(op.output.dims)) if k not in carried or grows and not correlated(carried[k]))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]
         # `lineage.norms`: the pieces the input reads only through a fixed-size input's norm (`Coupling.NORMED`)
