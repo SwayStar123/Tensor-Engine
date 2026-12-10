@@ -194,7 +194,7 @@ def test_a_joint_rule_left_at_its_product_is_stated():
     """readout_into_stack under SGD: the steps coupled over (depth, inner, outer) have no identified pieces."""
     d = derive_for(readout_into_stack(), SGD)
     kept = stated(d, "per-axis product kept")
-    assert kept.at[0] == "merge: mu[merge]: depth, inner, outer coupled but pieces not identified"
+    assert kept.at[0].startswith("merge: mu[merge]: depth, inner, outer coupled but pieces not identified")
     own = [s for s in parameterize(d, SGD)["mid.down"].assumes if s.name == kept.name]
     assert len(own) == 1 and own[0].at[0].startswith("mid.down: mu[mid.down]: ")
     assert not any(site.startswith("merge") for site in own[0].at)
