@@ -290,6 +290,7 @@ def freeze_rules() -> None:
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
                     "numeric_scales": [[op, attribute, _mono_json(scale), reason]
                                        for (op, attribute), (scale, reason) in sorted(d.numeric_scales.items())],
+                    "copy_sites": [sorted(sites) for sites in d.copy_sites],
                     "rules": {n: {"shape": r.shape, "stock": r.stock, "role": _role_json(r.role),
                                   **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
                               for n, r in rules.items()},
@@ -315,7 +316,7 @@ def _load_frozen():
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
                                     numeric_scales=scales, derived_with=(("depth",), {}),
-                                    assumptions=SimpleNamespace(init_coherent=None)), rules)   # as frozen
+                                    copy_sites=tuple(frozenset(sites) for sites in entry["copy_sites"])), rules)
     return out
 
 

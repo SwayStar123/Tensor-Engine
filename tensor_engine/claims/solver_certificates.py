@@ -119,7 +119,7 @@ def pruning_witnesses(call: LexSolve) -> list[PruningWitness]:
             target = _row_of(target_expr, index, _weights(call))
             dual = exact_dual(poly, {}, target[0], [] if source is None else [source])
             assumptions = rows + ([] if source is None else [source])
-            if dual is None or _dual_value(assumptions, dual, target[0], [Fraction(0)] * len(index)) > target[1]:
+            if dual is None or dual_value(assumptions, dual, target[0], [Fraction(0)] * len(index)) > target[1]:
                 raise ValueError(f"{step.kind} pruning witness is not implied on {call.axis}: {target_expr}")
             out.append(PruningWitness(step.kind, source, target, dual))
     return out
@@ -308,7 +308,7 @@ def certify(call: LexSolve, label: str) -> Certificate:
     poly = Polyhedron(rows, n)
     for t in order:
         y = exact_dual(poly, prefix, {t: Fraction(1)})
-        if y is not None and _dual_value(rows, y, {t: Fraction(1)}, point) > point[t]:
+        if y is not None and dual_value(rows, y, {t: Fraction(1)}, point) > point[t]:
             y = None
         if y is None:
             raise ValueError(f"step {call.variables[t]}: not bounded above on its selected search piece")
@@ -413,7 +413,7 @@ def _bound_problems(rows: list[Row], x: list[Fraction], fixed: set[int], form: d
     return problems
 
 
-def _dual_value(rows: list[Row], dual: dict[int, Fraction], form: dict[int, Fraction], x: list[Fraction]) -> Fraction:
+def dual_value(rows: list[Row], dual: dict[int, Fraction], form: dict[int, Fraction], x: list[Fraction]) -> Fraction:
     """The bound on ``form`` the multipliers give: sum y_r b_r - (sum y_r form_r - form) . x (as Lean's `boundOk`)."""
     f = combination(rows, dual)
     for i, c in form.items():

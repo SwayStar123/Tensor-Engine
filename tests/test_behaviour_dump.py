@@ -109,12 +109,25 @@ def test_frozen_rules_round_trip_stock(monkeypatch, tmp_path, stock):
     monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
     monkeypatch.setattr(behaviour_dump, "_model_cases", lambda: {"model": (lambda: None, None, None)})
     monkeypatch.setattr(behaviour_dump, "_optimizers", lambda: {"opt": None})
-    monkeypatch.setattr(tensor_engine, "derive_for", lambda *args, **kw: SimpleNamespace(factors={}, numeric_scales={}))
+    sites = (frozenset({"s", "t"}), frozenset({"t"}))
+    monkeypatch.setattr(tensor_engine, "derive_for",
+                        lambda *args, **kw: SimpleNamespace(factors={}, numeric_scales={}, copy_sites=sites))
     monkeypatch.setattr(tensor_engine, "parameterize", lambda *args, **kw: {"w": rule})
     behaviour_dump.freeze_rules()
     loaded = behaviour_dump._load_frozen()
     assert loaded["model/opt/mup"][1]["w"] == rule
     assert loaded["model/opt/unit"][1]["w"] == rule
+    assert loaded["model/opt/mup"][0].copy_sites == sites
+
+
+def test_model_builds_from_the_frozen_derivation():
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    make, base, base_depth = behaviour_dump._model_cases()["mlp"]
+    graph = make()
+    derivation, rules = behaviour_dump._load_frozen()["mlp/adam/mup"]
+    model = GraphModel(graph, derivation, rules, Shape(base, {"width": 2.0, "depth": 1.5}, base_depth))
+    assert (model.coherent_copies, model.bounded_copies) == derivation.copy_sites
 
 
 def test_table_dump_distinguishes_executed_contents():

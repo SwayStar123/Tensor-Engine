@@ -1,10 +1,10 @@
 """Derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`): a clean
-certificate's what-if (decided reads accepted: the strict check certifies none of mlp's exponents, each first rejection
-a decided read) certifies exponents equal to the derivation's, its report echoes the premises and names what each
-certified exponent read, emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step
-reading no decided fact is held back only by the recipe's rows; a certificate leaving rows out is not certified (the
-core rebuilds the recipe's rows); every premise's claims are in the core's table. The planted holes are in
-`tests/plants/certificate.py`."""
+certificate's what-if (the engine's decisions accepted: the strict check certifies none of mlp's exponents, each
+first rejection a decided read) certifies exponents equal to the derivation's, accepting a blocker's family moves it
+on, no what-if accepts a refutation, its report echoes the premises and names what each certified exponent read,
+emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step reading no decided fact is
+held back only by the recipe's rows; a certificate leaving rows out is not certified (the core rebuilds the recipe's
+rows); every premise's claims are in the core's table. The planted holes are in `tests/plants/certificate.py`."""
 from __future__ import annotations
 
 import re
@@ -17,7 +17,7 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, certificate, core, derive_for, rules
+from tensor_engine import ADAM, certificate, core, derive_for, param_geometry, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.claims import rests
 from tensor_engine.model_zoo import models as M
@@ -36,7 +36,7 @@ def _emitted():
 @needs_core
 def test_clean_certifies_the_derivations_exponents():
     derivation, emitted = _emitted()
-    report = certificate.check(emitted, what_if=True)
+    report = certificate.check(emitted, accept=certificate.DECIDED)
     certified = [v for v, verdict in report.verdicts.items() if verdict == "certified"]
     assert certified, report.verdicts
     point = [line for line in emitted.text.split("\n") if line.startswith("point ")][0].split()[1:]
@@ -49,15 +49,30 @@ def test_clean_certifies_the_derivations_exponents():
 @needs_core
 def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
     derivation, emitted = _emitted()
-    report = certificate.check(emitted, what_if=True)
+    report = certificate.check(emitted, accept=certificate.DECIDED)
     stated = {s.name for s in derivation.stated} | {s.name for ss in derivation.param_stated.values() for s in ss}
     assert set(report.stated) == stated
     assert report.assume.startswith("ua=") and " aas=" in report.assume
-    assert report.what_if
+    assert report.accepted == certificate.DECIDED
     assert report.reads.keys() == report.fragment.keys() == {v for v, verdict in report.verdicts.items()
                                                               if verdict == "certified"}
     for claims, premises in report.reads.values():
         assert claims and set(premises) <= stated
+
+
+@needs_core
+def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refutation():
+    """`cert-whatif`: accepting the family (`Cert.familyOf`) of an exponent's strict blocker gives it another blocker or
+    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`)."""
+    _, emitted = _emitted()
+    strict = certificate.check(emitted)
+    assert strict.blockers
+    for v, (family, open_) in strict.blockers.items():
+        if open_:
+            moved = certificate.check(emitted, frozenset({family}))
+            assert moved.verdicts[v] == "certified" or moved.blockers[v][0] != family, (v, family)
+    with pytest.raises(core.CoreError, match="no what-if accepts family 'recipe row'"):
+        certificate.check(emitted, frozenset({"recipe row"}))
 
 
 @needs_core
@@ -66,10 +81,22 @@ def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows(
     decided fact, so its rows and LP check strictly; the recipe's rows, which read the desiderata's decided coverage,
     keep it uncertified."""
     report = plants._strict_clean()
-    assert not report.what_if
+    assert not report.accepted
     assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == (
         "uncertified: the recipe's rows are not rebuilt: which tensors the non_lazy desideratum covers is decided by "
         "the engine (solve._decide_desiderata): no core fact checker")
+
+
+@needs_core
+def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
+    """`redual`: mlp's biases' strict LPs check as emitted, held back only by the recipe's rows, where the
+    solve's duals (`plants._emitted`) weigh a rejected row."""
+    _, emitted = _emitted()
+    strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
+    for name in ("mu[b_in]", plants.CLEAN, "mu[b_out]"):
+        v = emitted.variables[plants._index(name)]
+        assert strict.verdicts[v].startswith("uncertified: the recipe's rows are not rebuilt"), strict.verdicts[v]
+        assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
 
 
 def test_rows_of_the_derivation_left_out_move_an_exponent():
@@ -124,6 +151,29 @@ def test_the_cores_noise_channels_are_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Cert.lean").read_text(encoding="utf-8")
     listed = re.search(r"def noiseChannels : List String := \[(.*?)\]", source).group(1)
     assert re.findall(r'"([^"]+)"', listed) == [str(c) for c in rules.NOISE_CHANNELS]
+
+
+def test_the_cores_lookup_encodings_are_the_engines():
+    """`Core/Lookup.lean`'s `encodings` are `param_geometry.LOOKUP_ENCODINGS`."""
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Lookup.lean").read_text(encoding="utf-8")
+    listed = re.search(r"def encodings : List String := \[(.*?)\]", source).group(1)
+    assert set(re.findall(r'"([^"]+)"', listed)) == set(param_geometry.LOOKUP_ENCODINGS)
+
+
+@needs_core
+def test_the_core_decides_lookup_input_whatever_the_op_line_says():
+    """An op line's `selects` (the engine's `is_lookup_input`) is not read: lookup_mlp's what-if is the same with every
+    op line claiming the opposite."""
+    e = plants._lookup_emitted()
+    flip = {"selects=1": "selects=0", "selects=0": "selects=1"}
+    lines = [re.sub(r"selects=[01]", lambda m: flip[m.group(0)], line) if line.startswith("op ") else line
+             for line in e.text.split("\n")]
+    assert lines != e.text.split("\n")
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    flipped = certificate.check(replace(e, text="\n".join(lines), bound_digest=bound), accept=certificate.DECIDED)
+    report = certificate.check(e, accept=certificate.DECIDED)
+    assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
+    assert any(verdict == "certified" for verdict in report.verdicts.values())
 
 
 def _context(assumptions: Assumptions, channel: str):
