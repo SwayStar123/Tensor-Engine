@@ -403,7 +403,8 @@ def test_new_claims_drive_their_rules(monkeypatch):
 
 
 def _act_mlp(fn: str):
-    """A trained MLP with activation ``fn``: its act delta reads ``fn``'s change claim (`Activation.lipschitz_claim`)."""
+    """A trained MLP with activation ``fn``: its act delta reads ``fn``'s change claim
+    (`Activation.lipschitz_claim`)."""
     from tensor_engine import Graph
     g = Graph()
     hidden = g.dim("hidden", width=1)
@@ -416,9 +417,9 @@ def _act_mlp(fn: str):
 def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
     each primitive that reads the claim (`claim_readers.readers`), every op of its kinds (of a variant reading it) in
-    graphs where the derivation reads the claim states the regime (a backward reading: per input whose gradient reads it, on a trained parameter
-    upstream of that input; some reader has one). A reader outside the primitives, or one without such an op here,
-    fails: extend the graphs or this test."""
+    graphs where the derivation reads the claim states the regime (a backward reading: per input whose gradient reads
+    it, on a trained parameter upstream of that input; some reader has one). A reader outside the primitives, or one
+    without such an op here, fails: extend the graphs or this test."""
     import inspect
 
     from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for
@@ -506,6 +507,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
             else:               # where the rule's rows name variants (`positivity.ATTAINS`): the ops of a variant
                 rule = label.rsplit(".", 1)[1]                                          # reading the claim
                 rows = [key for key in ATTAINS if key[1:3] == (rule, claim.name)]
+                # no ATTAINS row names a variant (an EXACT claim's rule lists none): every op of the kind reads it
                 ops = [entry for entry in ops if not rows or any(
                     key[0] == entry[1].kind and key[4].startswith(role_prefix(entry[1])) for key in rows)]
                 assert ops, f"no op of {sorted(kinds)} reads {claim.name} in its {rule} rows ({label})"
@@ -635,8 +637,9 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     from tensor_engine.primitives.route import moe_block
 
     read_in = []                                    # per graph: its derivation and the claims it read
+    # attention_block: attend's overlap read (claims.ATTENTION_SCORE_SCALE_MOMENT)
     for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _act_mlp("softplus"),
-                  _act_mlp("relu"), moe_block(), attention_block()):              # attend's overlap read: claims.ATTENTION_SCORE_SCALE_MOMENT
+                  _act_mlp("relu"), moe_block(), attention_block()):
         for optimizer in (ADAM, SGD):
             with claims_used() as read:
                 derivation = derive_for(graph, optimizer)

@@ -20,8 +20,9 @@ from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
-from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
-                                  ACT_RELU_CHANGE, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
+from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD,
+                                  ACT_LIPSCHITZ, ACT_RELU_CHANGE, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD,
+                                  ADD_BOUND, ADD_FORWARD,
                                   BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
                                   LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
@@ -795,8 +796,8 @@ def test_relu_change_floor_holds_on_symmetric_pairs_and_fails_on_the_inactive_ha
 
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid"])
 def test_saturating_change_floor_holds_in_range_and_collapses_when_saturated(fn):
-    """ACT_SATURATING_CHANGE through `torch_ops.act`: 0 < c(R)^2 ms(d_R) <= ms(Delta) (R = 1, 3); with
-    the input pushed into saturation (x = s + |z|) ms(Delta) / ms(d) collapses, the case `ACT_CHANGE_IN_RANGE` excludes."""
+    """ACT_SATURATING_CHANGE through `torch_ops.act`: 0 < c(R)^2 ms(d_R) <= ms(Delta) (R = 1, 3); with the input
+    pushed into saturation (x = s + |z|) ms(Delta) / ms(d) collapses, the case `ACT_CHANGE_IN_RANGE` excludes."""
     gen = torch.Generator().manual_seed(0)
     z, d = (torch.randn(200000, generator=gen, dtype=torch.float64) for _ in range(2))
 

@@ -659,10 +659,10 @@ def test_reads_are_found_from_the_rules_not_from_names():
 def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch):
     """A relu MLP's hidden scales are a gauge (homogeneous); after a tanh the pre-activation's scale is pinned to Theta(1):
     no pivot, every objective determined. Without the desideratum the LP cannot see the nonlinearity and the gauge is
-    there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays. After a silu
-    (its change only its Lipschitz bound) W_in's is pinned through its bias's attained own update (`BIAS_UPDATE`), and
-    stays a gauge with that row read upper_only; after a tanh its attained change (claims.ACT_SATURATING_CHANGE) pins
-    it without that row."""
+    there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays. After a
+    silu (its change only its Lipschitz bound) W_in's is pinned through its bias's attained own update (`BIAS_UPDATE`),
+    and stays a gauge with that row read upper_only; after a tanh its attained change (claims.ACT_SATURATING_CHANGE)
+    pins it without that row."""
     relu = derive_for(mlp(act="relu", biases=False), ADAM).uniqueness().solves[0]
     tanh = derive_for(mlp(act="tanh", biases=False), ADAM).uniqueness().solves[0]
     assert len(relu.pivots) == 2 and tanh.pivots == [] and len(tanh.determined) == len(tanh.lp.order)
