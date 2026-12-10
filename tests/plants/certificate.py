@@ -73,9 +73,10 @@ def _lines() -> list[str]:
     return _emitted().text.split("\n")
 
 
-def _checked(lines: list[str], what_if: bool = True, rebound: bool = False):
-    """``lines`` checked; ``rebound``: as a derivation whose bound lines they are (their digest recomputed)."""
-    e = _emitted()
+def _checked(lines: list[str], what_if: bool = True, rebound: bool = False, of=_emitted):
+    """``lines`` checked as ``of()``'s; ``rebound``: as a derivation whose bound lines they are (their digest
+    recomputed)."""
+    e = of()
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)]) if rebound \
         else e.bound_digest
     return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), what_if)
@@ -380,6 +381,23 @@ def _union_relabelled():
     return _checked([re.sub("^why none .*union%20piece.*", "why desideratum non_lazy", line) for line in _lines()])
 
 
+@cache
+def _attention() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(M.attention_block(), ADAM))[1][0]
+
+
+def _attend_reads(drop: bool):
+    """attention_block's first certificate in a what-if, as a derivation whose bound lines these are; ``drop``: each op
+    line binding operands past its inputs (attend's scores) binds none."""
+    lines = [re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
+             for line in _attention().text.split("\n")]
+    return _checked(lines, rebound=True, of=_attention)
+
+
+def _reads_unbound(report) -> bool:
+    return any("reads its inputs as variable" in v for v in report.verdicts.values())
+
+
 PLANTS = {
     "tensor_engine.certificate:check": (
         Plant(lambda: _stand_in("error bad certificate line [row]"), lambda: _stand_in(OK), raises=core.CoreError,
@@ -493,6 +511,9 @@ PLANTS = {
               silent=_certified(CLEAN), core=True),
         Plant(lambda: _op("split", "1"), lambda: _op("split", "0"),
               fired=_uncertified(CLEAN, "W_in's forward reads are split"), silent=_certified(CLEAN), core=True),
+        # the recipe's calls read every operand the op line binds: attend's scores past its inputs
+        Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
+              silent=lambda r: not _reads_unbound(r), core=True),
         # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, and (which
         # tensors it covers being the engine's decision) never in the strict check
         Plant(lambda: _assume("ds=non_lazy|", "ds="), _clean, fired=_rejected(_desideratum_row, "does not enable"),

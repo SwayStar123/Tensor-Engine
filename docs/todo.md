@@ -33,12 +33,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
-- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 /
-  Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
+- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
+  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
   certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
   (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
-  mlp and lookup_mlp). Next, in order: the rebuild's gaps (attend's operand count against its graph inputs, norm's
-  delta rule comparing an unknown, negative forward reads' held and exact forms, split forward reads, `M`/`T`
+  mlp and lookup_mlp). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads unknowns,
+  deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked against the
+  rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads, `M`/`T`
   variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads (init
   coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
   structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained
@@ -53,8 +54,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
   - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): P446's on-paper theorems into Lean (`formalization.md` G5).
   - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`); open items in `formalization.md` G5b.
-  - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
-    without summable w⁻ˢ: `formalization.md` "Sharp stretched rates", Not covered.
+  - G9 (TP3 VarDim, TP2 VarDim⁺): a.s. class averages on ratio schedules without summable w⁻ˢ (conditional a.s. fails
+    there: `vardim_shared_adversarial_fields`; `formalization.md` "Sharp stretched rates", Not covered).
+  - G9: β* for VarDim transposes (P445): `docs/formalization.md` G9.
   - P449 (refereed answers on `pro-answers`, `results/pro_answers/P449*`): the other refereed results (G9 β ≥ β_graph
     without (MDT)/(LND), VarDim repaired Thms 1.2/1.3, unbalanced transposes) have no Lean objects yet.
   → `cloud_leads/136.md`
@@ -1152,6 +1154,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Shampoo step bound, general matrices.** `shampoo_step_bound` is proved for gradients diagonal in a common basis;
+  the operator-norm bound ≤ B on any gradients (L^ ⪰ u G Gᵀ, operator monotonicity of the square root, push-through, triangle over the momentum lags) is
+  checked on the executed step only.
 - **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 64 open obligations (tasks 70–72).
 - **P0.3 Nondegeneracy.** 16 of 121 coefficients uncertified (eight per transformer: `mu[W_q]`, `mu[W_k]`, …);
   GELU / SiLU readouts for every lr.

@@ -70,7 +70,8 @@ class AdEMAMix(Wrapper):
 
     @property
     def also_reads(self):
-        # the slow term's bound needs beta2 > 0: beta3 = 1 - (1 - beta1) / memory is positive at every beta1
+        # the slow term's bound needs beta2 > 0 since beta3 >= beta1 is positive; only at memory = 1, beta1 = 0 is
+        # beta3 = 0 and the term bounded at beta2 = 0 too, so the refusal there is conservative
         return (*self.inner.also_reads, *((ADEMAMIX_SLOW_MOMENT,) if self.alpha > 0 else ()))
 
     def __post_init__(self):
