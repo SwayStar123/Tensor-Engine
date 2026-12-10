@@ -410,6 +410,12 @@ def traced_section() -> list[str]:
 
 # ----- param groups, models ------------------------------------------------------------------------------
 
+def model_ratios():
+    """The scaling point the model cases run at; axes not listed (seq, ...) stay at base."""
+    from tensor_engine.torch_model import AxisRatios
+    return AxisRatios({"width": 2.0, "depth": 1.5})
+
+
 def model_section(frozen) -> list[str]:
     import torch
 
@@ -432,7 +438,7 @@ def model_section(frozen) -> list[str]:
                 geometry = param_geometry(graph)     # frozen rules record no contract: the optimizer they were derived for
                 rules = {n: replace(r, contract=update_contract(opt, graph.params[n], geometry[n]))
                          for n, r in rules.items()}
-                shape = Shape(base, {"width": 2.0, "depth": 1.5}, base_depth)
+                shape = Shape(base, model_ratios(), base_depth)
                 unit = gauge_name == "unit"
                 torch.manual_seed(0)
                 model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
