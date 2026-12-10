@@ -12,9 +12,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/DepthMix.lean`, p
 `formal/TensorEngine/Proofs/DepthMix.lean`; self-contained Mathlib statements (no `Ops.*`)."""
 from __future__ import annotations
 
-from ..assumptions import ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION
 from .core import Bounds, F, Claim, claim_exports
-from .positivity import Typed
+from .positivity import ATTAINS, Typed
 
 AREA = "DepthMix"
 
@@ -79,12 +78,8 @@ _QUERY = ("the pseudo-query's update moves the weights coherently with the sourc
           "depth_read.QUERY_UPDATE): an assumption, and a training statement (one step's update)")
 _RANDOM_QUERY = ("upper_only: a random query on a changed key, the key's change read at its unit bound; exact only when "
                  "the change is independent of the query; " + _QUERY)
-# the further clause no premise covers, per update claim whose linear use's term 0 keeps it (upper_only there too)
-_CLAUSES = {"aligned_update_action": "a sum of squares a|x|^2, attained iff a != 0",
-            "sign_update_coherence": "its coherent part rests on the P_eff assumption",
-            "equicorrelated_sum": "assumed coherence of a fractional update structure",
-            "flat_update_action": "a flat (Muon) update also needs rank(G) = Theta(min fan) (R1)"}
-
+_UPDATE_CLAIMS = ("aligned_update_action", "sign_update_coherence", "equicorrelated_sum", "flat_update_action",
+                  "independent_update_action")
 
 def _logit_roles(part: str, emitted: str) -> tuple[str, ...]:
     """The roles of a logit change from the query's ``part`` re-weighting the state's init (x0) and change (dx0) and
@@ -96,12 +91,16 @@ def _logit_roles(part: str, emitted: str) -> tuple[str, ...]:
 _QUERY_ROLES = _logit_roles("mu", "prop_grown")[:4] + _logit_roles("grown", "prop_grown")
 
 
-def _query_premise(role: str):
-    """What a query update role's reading rests on, as its linear analogue's: one step acting on the state (x0, x1),
-    the accumulated (grown) query acting on it, or either acting on a change it was not built from (dx0, dx1)."""
-    if "dx" in role:
-        return ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR
-    return ATTAINED_STEP_ACTION if "mu" in role else ATTAINED_ACCUMULATED_UPDATE
+def _query_row(claim: str, role: str) -> str:
+    """A query update role's row, read as its linear analogue's (`positivity.ATTAINS`): one step on the state as the
+    own update, the grown query on the state as the grown part, either on a change (dx0, dx1) as the grown part on
+    the input's change. Its status and premise, or its clause, are the analogue's."""
+    key = (("delta", "dx0+factor+gain+grown") if "dx" in role else ("delta", "factor+gain+mu+x0") if "mu" in role
+           else ("forward", "factor+gain+grown+x0"))
+    row = ATTAINS[("linear", key[0], claim, 0, key[1])]
+    if isinstance(row, Typed):
+        return Typed(row.premise, _QUERY)
+    return f"upper_only: {_QUERY}; as its linear analogue: {row.removeprefix('upper_only: ')}"
 
 
 _SIGMA_ROLES = _logit_roles("sigma", "prop")
@@ -127,10 +126,8 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'forward', 'depthmix_uniform_weights', 0, 'x0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
-    **{('depth_read', 'delta', 'independent_update_action', 0, role): Typed(_query_premise(role), _QUERY)
-       for role in _QUERY_ROLES},
-    **{('depth_read', 'delta', claim, 0, role): f"upper_only: {_QUERY}; {clause}"
-       for claim, clause in _CLAUSES.items() for role in _QUERY_ROLES},
+    **{('depth_read', 'delta', claim, 0, role): _query_row(claim, role)
+       for claim in _UPDATE_CLAIMS for role in _QUERY_ROLES},
     **{('depth_read', 'delta', claim, 0, role): _RANDOM_QUERY
        for claim in ('linear_init_forward', 'propagation_split') for role in _SIGMA_ROLES},
     # the weights' change, a factor of the query's update terms: read at its bound

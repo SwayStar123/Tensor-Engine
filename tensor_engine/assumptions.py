@@ -2252,7 +2252,8 @@ ATTAINED_SCAN_GRADIENT = Stated(
     "readings up to a constant, uniformly along the ray (claims.delta_rule_backward_key / _beta / _decay bound "
     "them above by sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over "
     "the key and value channels does not cancel below its read channel sums, and with erasure the two paths do not "
-    "cancel each other (write/erasure path noncancellation)",
+    "cancel each other (write/erasure path noncancellation). Likewise a key's or write strength's change through the "
+    "state (the forward change, J dk) reaches the larger of its two paths' readings: they do not cancel each other",
     consequence=("delta_rule_backward_beta", "delta_rule_backward_decay", "delta_rule_backward_key",
                  "equicorrelated_sum"))
 

@@ -644,8 +644,8 @@ def _flipped(op, init) -> bool:
 
 
 def _orthogonal_inputs(op, init) -> bool:
-    """Both inputs nonzero at init (a zero tensor has every parity) and `_flipped`: the cross moment's width-limit value
-    is 0."""
+    """Both inputs nonzero at init (a zero tensor has every parity) and `_flipped`: the cross moment's mean is 0, its
+    per-draw coordinate average reaching it in the width limit."""
     return all(init.nonzero(t) for t in op.inputs[:2]) and _flipped(op, init)
 
 
@@ -818,8 +818,7 @@ _OWN = "a training statement (one step's update): " + _PAIRING
 # a linear weight's grown part at init (only a zero-init or pretrained weight has one)
 _LINEAR_GROWN = "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); "
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
-_GROWN_ON_CHANGE = "grown map acting on the input change, routed separately because the map and change are correlated; "
-# a flat update's further clause (no premise covers it: its rows stay upper_only)
+_GROWN_ON_CHANGE = "routed separately (the grown map and the input's change are correlated); "
 # an aligned changed sum, attained where activation_alignment is aligned (`ATTAINED_ALIGNMENT`)
 ALIGNED_ROW = Typed(ATTAINED_ALIGNMENT, "assumed alignment (activation_alignment aligned)")
 COMMON_PART = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equicorrelated_sum read at the stated "

@@ -1099,7 +1099,7 @@ def test_a_row_with_a_further_clause_stays_upper_only(key):
 
 def test_a_term_has_one_status_on_every_channel():
     """A term routed to another change channel (``emit <channel>: <role>``) is the term of ``<role>``: its rows
-    share one status (and one premise), so a channel's row carries the clauses its base row's reason states."""
+    share one status and one premise."""
     status: dict[tuple, set] = {}
     for key, value in ATTAINS.items():
         base = (*key[:4], key[4].split(": ", 1)[1] if key[4].startswith("emit ") else key[4])

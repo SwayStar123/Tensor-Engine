@@ -926,8 +926,8 @@ ASSUMPTION_DISPOSITIONS = {
                             "query and value gradients (delta_rule_readout_moment, delta_rule_state_bound, "
                             "delta_rule_backward_query, delta_rule_backward_value) are attained up to a constant"),
     "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
-                               "(delta_rule_backward_*) and its write path's equicorrelated sum are attained up to a "
-                               "constant"),
+                               "(delta_rule_backward_*) and a key's or write strength's change through the write and "
+                               "erasure paths are attained up to a constant"),
     "attained step action": ("conditional modelling assumption — one step's update acts on its layer's input at its "
                              "structure's reading, uniformly in N and at every step read; the Pairing area proves "
                              "only the first step's pairing"),
