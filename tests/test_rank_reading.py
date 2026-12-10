@@ -821,8 +821,9 @@ def test_a_declared_shrinking_rank_is_refused_as_a_mono_or_an_exact_rank(optimiz
 
 
 def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
-    """A routed member whose exposure is not recorded has no share to read: "auto" refuses it, naming why. Declared on
-    a use no route carries (`refresh_routed_support` keeps it; a route's own exposure it copies onto its members)."""
+    """A routed member whose exposure is not recorded has no share to read: "auto" refuses it, naming why; a step
+    reading no rank derives. The support is declared on a use no route carries, which `refresh_routed_support` keeps
+    (a routed member's exposure it rewrites from its route)."""
     graph = Graph(uses=ONE)
     d, ff = graph.dim("d", width=1, base_size=FAN), graph.dim("ff", width=1, base_size=FAN)
     experts, top = graph.dim("experts", base_size=8), graph.dim("top", base_size=2)
@@ -832,6 +833,8 @@ def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
     assert param_geometry(graph)["up"].routed == (UNRECORDED,) == (Share(None, None),)
     with pytest.raises(DerivationError, match="parameter up: rank 'auto': a routed member's share k / N is not recorded"):
         derive_for(graph, Chain(Orthogonal(rank="auto")))
+    for optimizer in (ADAM, Chain(Orthogonal())):
+        assert derive_for(graph, optimizer).issues == []
 
 
 @pytest.mark.parametrize("base_uses", [FEW, MANY])

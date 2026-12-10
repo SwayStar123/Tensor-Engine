@@ -511,8 +511,9 @@ class MatrixUse(Primitive):
                   BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
                             None if None in fans else min(fans))]
         if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-            top = None if over.base_size is None else routed_share(over.base_size, op.attrs["exposure_constant"],
-                                                                   f"members selected of {over.name}")
+            constant = op.attrs.get("exposure_constant")        # None: unrecorded, the base unknown
+            top = None if over.base_size is None or constant is None else routed_share(
+                over.base_size, constant, f"members selected of {over.name}")
             counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
                        BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
         return tuple(counts)
