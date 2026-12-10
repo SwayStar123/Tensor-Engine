@@ -922,6 +922,22 @@ EPS_BELOW_TRAINED_GRADIENT = Stated(
     "against the gradient (above the arithmetic's roundoff, below a cancellation residue) holds only up to a width "
     "ratio, which is not derived")
 
+RANK_STABLE_LIMIT = Stated(
+    "rank-stable limit",
+    "the program reads a kernel that is not pseudo-Lipschitz (a kink's derivative below a trained parameter, or a "
+    "sign-type step; `kernel_regularity`), where the Master Theorem's moment bound is not implied beyond Tier 1 "
+    "(linear-growth kernels, degree-2 moments; P450 Prop R). Readings beyond Tier 1 rest on (RS_lim) at this two-sided "
+    "hidden matrix: the limit Grams of the Gram-Schmidt residuals of its forward and backward query families are "
+    "nonsingular after structural zeros. Not checked")
+
+KINKED_NORM_STEP = Stated(
+    "sign-type step through a norm and a kink",
+    "this parameter feeds a normalisation, then a kink with dead entries, under a sign-type step (`kernel_regularity`; "
+    "eps compared with the live gradient, not the dead entries' smaller one): a dead entry gets only the norm's "
+    "CLT-scale projection y_i <y, dy> / n, which the step moves a full entry with one global sign. Its step-1 update "
+    "and the readings through it are in law (P450 Example K at batch 1; larger batches not analysed), not the "
+    "deterministic values the first-step rules read")
+
 ONSET_EPS_SCHEDULE = Stated(
     "onset eps under the batch law",
     "an eps sized at an onset reading below the trained gradient takes the training noise's batch / duration factor "

@@ -418,6 +418,12 @@ class Route(Primitive):
     def keeps_entries(self, op):
         return False
 
+    def kinked(self, op):
+        return not op.attrs["selects_all"]      # the selection jumps where two members' scores cross
+
+    def dead_entries(self, op):
+        return not op.attrs["selects_all"]      # an unselected member passes no gradient
+
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)
         return [[("in", 0, 0), ("in", 1, 0)]] + [[("out", k), ("in", 1, k + 1)] for k in range(len(op.output.dims))]
