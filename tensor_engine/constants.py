@@ -129,7 +129,8 @@ def _derivative(fn: str):
 
 def claimed_second_moment(fn: str) -> Fraction | None:
     """E[fn(z)^2] for z ~ N(0, 1), exactly, from the activation's claim (`Activation.second_moment_claim`; a family
-    member's through the claim's evaluator at its parameter value, taken as a rational), None without one."""
+    member's through the claim's evaluator at its parameter value, the float64 slope taken as a rational), None without
+    one."""
     activation = _gaussian(fn)
     if activation.second_moment_claim is None:
         return None
@@ -163,13 +164,6 @@ def _quadrature(g, r: float, points: tuple[float, ...], absolute: bool = False) 
         breaks = _abs_breaks(g, r, breaks)
         return gaussian_mean(lambda z: np.abs(g(r * z)), feature=1.0 / r, breaks=breaks)
     return gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=breaks)
-
-
-def closed_moment(fn: str, p: int) -> bool:
-    """Whether `act_moment` reads E[fn(x)^p] from a claim or a closed form rather than quadrature."""
-    forms = _forms(fn)
-    claimed = p == 2 and _gaussian(fn).second_moment_claim is not None
-    return claimed or forms is not None and forms.moment(p, 1.0) is not None
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:

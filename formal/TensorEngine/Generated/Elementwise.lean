@@ -28,7 +28,7 @@ def act_gelu_exact_identity : Prop :=
 /-- ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py): E[relu(z)^2] = v / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; Gauss-Hermite quadrature on the kink is not.
     Used by: rules.forward (act, relu: output scale = input scale), constants.act_rms (relu).
     Read by (generated): constants.claimed_second_moment, primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): constants.closed_moment, constants.act_rms, gauss_quad.act_moment_bound, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.base_value, primitives.act.Act.netsor. -/
+    Mentioned, not read, by (generated): constants.act_rms, gauss_quad.act_moment_bound, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.base_value, primitives.act.Act.netsor. -/
 def act_relu_forward_identity : Prop :=
   (∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
     ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 : ℝ) / 2)
@@ -98,7 +98,7 @@ def act_hardsigmoid_forward_scaling : Prop :=
 /-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1.
     Used by: rules.forward (act, abs: output scale = input scale), constants.act_rms (abs).
     Read by (generated): constants.claimed_second_moment, primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): constants.closed_moment, constants.act_rms, gauss_quad.act_moment_bound, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.base_value, primitives.act.Act.netsor. -/
+    Mentioned, not read, by (generated): constants.act_rms, gauss_quad.act_moment_bound, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.base_value, primitives.act.Act.netsor. -/
 def act_abs_forward_identity : Prop :=
   (∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧
     ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * (1 : ℝ)
@@ -111,7 +111,7 @@ def act_abs_forward_scaling : Prop :=
 /-- Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) phi(z)^2 + phi(-z)^2 = (1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly (s = 0: relu's 1/2). (3) For 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law).
     Used by: rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs (activations.Parameter); constants.act_rms (its evaluator at the member's slope).
     Read by (generated): constants.claimed_second_moment, primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): constants.closed_moment, constants.act_rms, gauss_quad.act_moment_bound, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.base_value. -/
+    Mentioned, not read, by (generated): constants.act_rms, gauss_quad.act_moment_bound, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.base_value. -/
 def act_leaky_relu_forward_identity : Prop :=
   (∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
     ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) =
