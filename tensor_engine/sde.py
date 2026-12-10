@@ -531,12 +531,12 @@ class Undetermined:
 
 
 def row_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
-    """What the minibatch-mean law rests on for parameter ``name``: for a lookup at ids (no full gradient support),
+    """What the minibatch-mean law rests on for parameter ``name``: for a lookup at ids (column support),
     `ROW_MEMORY` (a read row's gradient sums the batch's hits of its id, so its mean and variance follow the law
     exactly, and its statistics average many hits under the premise); nothing for a position table (every row read
-    by every example) or a parameter with full support."""
+    by every example) or a parameter without column support."""
     r = d.params[name]
-    if not r.geometry.lookup_only or r.geometry.gradient_support == "full":
+    if r.geometry.gradient_support != "columns":
         return ()
     ids = any(op.param is r.param and is_lookup_input(op.inputs[0]) and op.inputs[0].encoding == ONE_HOT
               for op in d.graph.ops)
@@ -547,13 +547,12 @@ def entrywise_batch_law(d: Derivation, name: str, b: Mono, error: str | None) ->
                                                                                       tuple[Stated, ...]]:
     """Parameter ``name``'s gradient batch law, the minibatch-mean law ``b`` (`TrainingScale.moments`'; ``error``: why
     it is not derived), and what it rests on (`row_premises`); refused without primitive-declared full gradient
-    support or a lookup's."""
+    or column support."""
     if error:
         return Undetermined(error), ()
-    geometry = d.params[name].geometry
-    if geometry.gradient_support != "full" and not geometry.lookup_only:
-        return Undetermined(f"{name}: no primitive-declared full gradient support; its entrywise batch law is not "
-                            "derived"), ()
+    if d.params[name].geometry.gradient_support not in ("full", "columns"):
+        return Undetermined(f"{name}: no primitive-declared full or column gradient support; its entrywise batch law "
+                            "is not derived"), ()
     return b, row_premises(d, name)
 
 
