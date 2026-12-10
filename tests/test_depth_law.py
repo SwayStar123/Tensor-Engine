@@ -13,7 +13,6 @@ from tensor_engine.assumptions import Beta
 from tensor_engine.depth_law import RunCoherence
 from tensor_engine import depth_law
 from tensor_engine.assumptions import ASSERTED_DEPTH_COHERENCE
-from tensor_engine.decay_reading import step_shares
 from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, OP_FACTOR, RUN_DEPTH_COHERENCE, SPLIT_SHARE, _solution
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
@@ -101,19 +100,19 @@ def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(case
 
 
 def test_a_graph_fixed_branch_leaves_the_split_share_coefficients_undetermined():
-    """A branch multiplier fixed at L^-1/2: the ends give the block parameters different step shares, so their
-    coefficients whose ends differ (the hidden lr among them) are undetermined (`SPLIT_SHARE`); their init and
-    multiplier, and every other coefficient, keep the law's factor (the derived-multiplier cases split none)."""
+    """A branch multiplier fixed at L^-1/2: the parameters whose init keeps its depth exponent at both ends while their
+    lr's moves (an init write without the depth factor, a learned write with it) have every coefficient whose ends
+    differ undetermined (`SPLIT_SHARE`), the hidden lr among them; the rest keep the law's factor. The derived
+    multiplier splits none."""
     derivation = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM)
-    (coherent, aligned), (independent, ind) = (_solution(derivation, ADAM, MultiplierFree(), how)
-                                               for how in (Coherence.ALIGNED, Coherence.INDEPENDENT))
-    shares = step_shares(coherent), step_shares(independent)
-    split = {name for name in shares[0] if shares[0][name] != shares[1][name]}
+    ends = [_solution(derivation, ADAM, MultiplierFree(), how)[1] for how in (Coherence.ALIGNED, Coherence.INDEPENDENT)]
+    split = {name for name, f in ends[0] if f == "lr" and ends[0][name, f] != ends[1][name, f]
+             and ends[0][name, "init_std"] == ends[1][name, "init_std"]}
     law = depth_factors(derivation, ADAM, L0, L, RunCoherence(Fraction(1, 4), Fraction(1)))
-    assert {key for key, why in law.undetermined.items() if why == SPLIT_SHARE} == {
-        key for key in aligned if key[0] in split and key[1] != OP_FACTOR and aligned[key] != ind[key]}
-    assert ("W_up", "lr") in law.undetermined and law.factors.keys() | law.undetermined.keys() == aligned.keys()
-    assert all((name, f) in law.factors for name in split for f in ("init_std", "multiplier"))
+    assert {key for key, why in law.undetermined.items() if why.startswith(SPLIT_SHARE)} == {
+        key for key in ends[0] if key[0] in split and ends[0][key] != ends[1][key]}
+    assert ("W_up", "lr") in law.undetermined and law.factors.keys() | law.undetermined.keys() == ends[0].keys()
+    assert not depth_factors(derive_for(deep_transformer(), ADAM), ADAM, L0, L).undetermined
 
 
 @pytest.mark.parametrize("rho", (None, Fraction(0), Fraction(1, 7), Fraction(1)))

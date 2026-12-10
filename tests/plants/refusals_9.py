@@ -602,7 +602,9 @@ def _split_law(branch_scale=None):
 
 
 def _split(law) -> bool:
-    return depth_law.SPLIT_SHARE in law.undetermined.values()
+    """Some lr refused for a split share while that parameter's init keeps its factor."""
+    return any(f == "lr" and why.startswith(depth_law.SPLIT_SHARE) and (name, "init_std") in law.factors
+               for (name, f), why in law.undetermined.items())
 
 
 def _dropped(how, exponents):
@@ -633,7 +635,7 @@ DEPTH_LAW = {
         (lambda: _depth_factors(0, 32), ValueError), (lambda: _depth_factors(solution=_dropped), DerivationError),
         (lambda: _depth_factors(solution=_kinked), DerivationError)) + (
         Plant(lambda: _split_law(Mono.of(depth="-1/2")), _split_law, fired=_split,
-              silent=lambda law: not _split(law)),),
+              silent=lambda law: not law.undetermined),),
     "tensor_engine.model_zoo.models:prenorm_mlp_stack": guards(prenorm_mlp_stack, (), [
         (None, False, False, "postnorm"), (None, True, False, "normalized")]),
 }

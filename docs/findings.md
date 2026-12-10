@@ -16,7 +16,11 @@ A depth stack's zero-query read is its state over n: zero-query Block AttnRes an
 factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
 asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
 drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2) for ρ_0 > 0, g ≥ 0, ½ at ρ_0 = 0; g < 0 while ρ_T ≤ 1), each unit's write norm over the trained embedding
-norm depth-free. A parameter whose step share differs between the ends (a graph-fixed branch multiplier) has its ρ-dependent factors undetermined: there ρ_T falls with depth while the learned writes' ρ_V stays Θ(1) ([log](findings_log.md#2026-12-10--f1-at-a-graph-fixed-branch-multiplier-the-depth-laws-one-whole-write-ratio-misreads-the-learned-change)). It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
+norm depth-free. A parameter whose
+own change over own init differs between the ends (a graph-fixed branch multiplier) has its ρ-dependent
+factors undetermined: there ρ_T falls with depth while the learned writes' ρ_V stays Θ(1)
+([log](findings_log.md#2026-12-10--f1-at-a-graph-fixed-branch-multiplier-the-depth-laws-one-whole-write-ratio-misreads-the-learned-change)).
+It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
 (solvable models, pre-norm stacks under Adam included); without
 it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2, which fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20 (makeup ×1.3 at 4L_0, from 1 + (L − 1)ρ; ρ_1 compared with Theorem A's recursion at finite width) ([log](findings_log.md#2026-11-21--the-depth-laws-ρ--0-end-fails-for-a-pre-norm-relu-mlp-stack-under-adam-at-t--1-5-20)). The horizon floor ρ_t ≥ ρ_1 is proved only at branch strength a ≤ 2·10⁻⁵ (engine builds: 1.26); executed ρ_T rose with T in every cell, unproved ([log](findings_log.md#2026-11-23--ρs-horizon-floor-ρ_t--ρ_1-is-vacuous-on-engine-builds-executed-ρ_t-rose-with-t-in-every-cell)). The push's per-step summed
 change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).

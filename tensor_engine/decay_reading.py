@@ -67,7 +67,7 @@ class DecayReading(Choice):
 class DecayRun:
     """The declared base run: lr, weight decay and optimizer steps at the base build. Its horizon c = lr wd steps is
     what the batch / duration rules hold fixed, so the base run's c is every transferred run's. ``coherent``: the user
-    declares the learned part a coherent mean step over the decay's memory (`DECAY_FIXED_POINT`); the engine does not
+    declares the learned part mean-dominated with a size-invariant mean share (`DECAY_FIXED_POINT`); the engine does not
     derive it, and without it no run past the horizon reading's edge has a reading."""
     lr: float
     weight_decay: float
@@ -101,10 +101,10 @@ class Reading:
     holds: tuple[Crossover, ...]
 
 
-def step_shares(d) -> dict:
+def step_shares(d, capped: bool = True) -> dict:
     """By stepped parameter, one copy's step relative to what it stores, read where the decay recurrence acts: its own
-    change at a use's output over its own init's contribution there (the larger of it and the change: the stored
-    weight includes its steps); ONE for a zero init, whose stored weight is its steps. The own init contribution is
+    change at a use's output over its own init's contribution there (``capped``: over the larger of it and the change,
+    the stored weight including its steps); ONE for a zero init, whose stored weight is its steps. The own init contribution is
     `own_init`'s, also where another operand leads the output (a nonzero bias added to a larger input). `Undetermined`
     where a use's forward carries no own init term or merges it with others, where no use carries its change, or where
     its uses' shares differ (one decay coefficient, unequal shares)."""
@@ -118,7 +118,7 @@ def step_shares(d) -> dict:
         if r.sigma is None:
             shares[name] = ONE
             continue
-        found = {op.output.name: _share(op, d, ctx) for op in d.graph.ops if op.param is not None
+        found = {op.output.name: _share(op, d, ctx, capped) for op in d.graph.ops if op.param is not None
                  and op.param.name == name}
         missing = [use for use, share in found.items() if isinstance(share, str)]
         distinct = set(found.values())
@@ -144,8 +144,8 @@ def own_init(op, d, ctx):
     return None if "decay_probe" in stored.axes else stored
 
 
-def _share(op, d, ctx):
-    """The use's own change over its own init's contribution (a str: why it is not derived)."""
+def _share(op, d, ctx, capped: bool):
+    """The use's own change over its own init's contribution, ``capped`` at 1 (a str: why it is not derived)."""
     ctx.channel = Channel.SHARED
     ctx.emitted = {c: [] for c in Channel}
     xs = [d.forward[t.name] for t in rules.operands(op)]
@@ -155,7 +155,7 @@ def _share(op, d, ctx):
     stored = own_init(op, d, ctx)
     if stored is None:
         return "its forward does not carry its own init apart from other terms"
-    return own - mono_max([stored, own])
+    return own - (mono_max([stored, own]) if capped else stored)
 
 
 def holds_at(reading: DecayReading, share: float, lr: float, base_lr: float, weight_decay: float,

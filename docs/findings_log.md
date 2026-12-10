@@ -21,10 +21,10 @@ I_l = block l's write through its own init weights at the trained stream, V_l = 
   minus L = 4 +0.199 [+0.149, +0.250] (aligned: -0.350 [-0.412, -0.288]); paired against aligned at L = 64 +0.550
   [+0.533, +0.566]. At g = 1: +0.822 [+0.779, +0.865].
 F1 stands. `depth_factors` now leaves undetermined (`SPLIT_SHARE`) every coefficient whose ends differ of a parameter
-whose step share (`decay_reading.step_shares`) differs between the ends; `TRAINED_DEPTH_COHERENCE` puts its premise on
+whose own change over own init (`decay_reading.step_shares`, uncapped) differs between the ends or is underived; `TRAINED_DEPTH_COHERENCE` puts its premise on
 rho_V, `RUN_DEPTH_COHERENCE` says rho_T follows rho_V along the law, and `DECAY_FIXED_POINT` reads "mean-dominated with
 a size-invariant mean share". No release coefficient moves (the release never calls `depth_factors`); with derived
-multipliers no share splits. Open: derive the rho_V split (RESULT P4).
+multipliers none splits on the tested stacks. Open: derive the rho_V split (RESULT P4).
 
 ## 2026-12-10 — Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes
 
