@@ -860,7 +860,7 @@ def test_approximations_name_the_numerical_steps():
     assert len(relu.approximations) == 2 and "widened by the relative margin 1e-09" in relu.approximations[1]
     assert "E phi(Z)^4 of relu" in relu.approximations[0]         # relu's second moment is the claim's, not its fourth
     tanh = min_width.min_widths(model_of(dense_mlp(2, "tanh")), 2.0, 0.25, {"x": [1.0]})["W1"]["init"]
-    assert any("Gauss-Legendre" in a and "tanh" in a for a in tanh.approximations)
+    assert any("quadrature checker" in a and "tanh" in a for a in tanh.approximations)
     assert any("stated" in a and "'x'" in a for a in tanh.approximations)
 
 

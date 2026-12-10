@@ -13,6 +13,7 @@ from .errors import DerivationError
 
 GRID = 11               # finest cells 2^-GRID wide (in z) at unit scale
 REFINEMENTS = 2         # each halves the cells and widens the range
+MAX_SHIFT = 40          # finest cells 2^-(GRID + MAX_SHIFT): features narrower get wider (still certified) enclosures
 TOLERANCE = 1e-7        # relative width an expectation is refined to reach (past it the wider enclosure stands)
 
 
@@ -83,22 +84,25 @@ class Program:
             i = self.sq(i)
 
 
-def _points(width: float, grid: int) -> tuple[int, ...]:
-    """Grid indices (cells n 2^-grid) covering [-width, width]: on the unit [u, u+1) cells 2^(round(u^2 / (6 ln 2)) - 1
-    - grid) wide (at least 2^-grid, at most 1/16): a cell's midpoint error ~ h^3 phi, so h ~ phi^(-1/3) = e^(z^2/6)
-    balances them, halved for the interval jets' overestimate on wider cells."""
-    unit, edge = 1 << grid, math.ceil(width * (1 << grid))
-    right, n = [0], 0
+def _points(width: float, level: int, shift: int) -> tuple[int, ...]:
+    """Grid indices (cells n 2^-(level + shift)) covering [-width, width], cells h(z) = 2^-level max(1, e^(z^2/6) / 4)
+    min(1, max(2^-shift, |z|)) wide (at most 1/16): a cell's midpoint error ~ h^3 |(g phi)''| balances along the
+    density (h ~ phi^(-1/3)) and, for features 2^-shift wide at 0 that flatten like a power of |z| beyond them
+    (|g''/g| ~ 1/z^2), along z."""
+    unit = 1 << level + shift
+    right, n, edge = [0], 0, math.ceil(width * unit)
     while n < edge:
-        u = n // unit
-        n = min(n + min(unit >> 4, 1 << max(0, round(u * u / (6 * math.log(2))) - 1)), edge)
+        z = n / unit
+        h = max(1.0, math.exp(z * z / 6) / 4) * min(1.0, max(2.0 ** -shift, z)) * (1 << shift)
+        n = min(n + min(unit >> 4, max(1, int(h))), edge)
         right.append(n)
     return tuple(-m for m in reversed(right[1:])) + tuple(right)
 
 
 @lru_cache(maxsize=4096)
-def _request(instructions: tuple[str, ...], slot: int, grid: int, points: tuple[int, ...]) -> tuple[Fraction, Fraction]:
-    text = " ".join(["quad 0", str(len(instructions)), *instructions, str(slot), str(grid), str(len(points)),
+def _request(instructions: tuple[str, ...], slot: int, level: int, shift: int, width: float) -> tuple[Fraction, Fraction]:
+    points = _points(width, level, shift)
+    text = " ".join(["quad 0", str(len(instructions)), *instructions, str(slot), str(level + shift), str(len(points)),
                      *map(str, points)])
     status, _, answer = core.request(text).partition(" ")
     if status != "ok":
@@ -115,12 +119,11 @@ def expectation(program: Program, slot: int, scale: float = 1.0, size: float = 0
     enclosure)."""
     if not core.available():
         raise DerivationError(f"no certified Gaussian expectation: {core.UNAVAILABLE.text}")
-    base = GRID + max(0, math.floor(math.log2(max(scale, 1.0))))
+    shift = min(MAX_SHIFT, max(0, math.ceil(math.log2(max(scale, 1.0)))))
     instructions = tuple(program.instructions)
     for refinement in range(REFINEMENTS):
-        grid = base + refinement
         try:
-            lo, hi = _request(instructions, slot, grid, _points(12.0 + 4 * refinement, grid))
+            lo, hi = _request(instructions, slot, GRID + refinement, shift, 12.0 + 4 * refinement)
         except core.CoreError as error:
             raise DerivationError(f"no certified Gaussian expectation: {error}") from error
         if hi - lo <= TOLERANCE * max(abs(lo), abs(hi), size):
@@ -139,15 +142,18 @@ def _activation(fn: str, b: Program, x: int) -> int:
 
 def act_moment_bound(fn: str, p: int, input_rms) -> tuple[Fraction, Fraction]:
     """A certified enclosure of E fn(x)^p, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational): exact where
-    p = 2 and the activation's second moment is a claim (`Activation.second_moment_claim`)."""
+    p = 2 and the activation's second moment is a claim (`Activation.second_moment_claim`). Below input RMS 1 the
+    program is (fn(rZ) / r)^p and the enclosure is scaled by r^p, so the core's absolute precision stays relative."""
     r = Fraction(abs(input_rms))
     claim = ACTIVATIONS[fn].second_moment_claim
     if p == 2 and claim is not None:
-        exact = r * r * Fraction(getattr(claims, claim).value("second_moment"))
-        return exact, exact
+        second = r * r * Fraction(getattr(claims, claim).value("second_moment"))
+        return second, second
+    unit = r if 0 < r < 1 else Fraction(1)
     b = Program()
-    out = b.power(_activation(fn, b, b.scaled(r, b.var())), p)
-    return expectation(b, out, float(r))
+    out = b.power(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var()))), p)
+    low, high = expectation(b, out, float(r))
+    return low * unit ** p, high * unit ** p
 
 
 def hermite_coefficients(fn: str, input_rms, degree: int, energy: float) -> list[tuple[Fraction, Fraction]]:
@@ -176,20 +182,21 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = 10) -> tuple[Fraction,
     """A certified enclosure of E fn(x) fn(y) / E fn(x)^2 for x, y ~ N(0, input_rms^2) with correlation ``rho``, by
     Mehler's formula E fn(x) fn(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`); its tail past ``degree`` is at most
     |rho|^(degree+1) (E fn(x)^2 - sum_(k <= degree) c_k^2 / k!) by Parseval, sum_k c_k^2 / k! = E fn(x)^2. Both are
-    classical facts of the Hermite basis of L2(N(0, 1)), cited, not formalised."""
+    classical facts of the Hermite basis of L2(N(0, 1)), cited, not formalised: certified only given them. The engine
+    reads the float `constants.act_corr`; this bound checks it."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
-    energy = act_moment_bound(fn, 2, input_rms)
-    if energy[0] <= 0:
+    floor, energy = act_moment_bound(fn, 2, input_rms)
+    if floor <= 0:
         raise DerivationError(f"{fn}: E fn(x)^2 is not certified positive at input RMS {input_rms}")
     low = high = captured = Fraction(0)
-    for k, c in enumerate(hermite_coefficients(fn, input_rms, degree, float(energy[1]))):
+    for k, c in enumerate(hermite_coefficients(fn, input_rms, degree, float(energy))):
         square = _square(c)
         weight = rho ** k / math.factorial(k)
         low += min(square[0] * weight, square[1] * weight)
         high += max(square[0] * weight, square[1] * weight)
         captured += square[0] / math.factorial(k)
-    tail = abs(rho) ** (degree + 1) * max(energy[1] - captured, Fraction(0))
+    tail = abs(rho) ** (degree + 1) * max(energy - captured, Fraction(0))
     low, high = low - tail, high + tail
-    return (min(low / energy[0], low / energy[1]), max(high / energy[0], high / energy[1]))
+    return min(low / floor, low / energy), max(high / floor, high / energy)

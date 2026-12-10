@@ -2465,5 +2465,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Certified activation moments (2026-12-10, O17(h)).** `Core/Gauss.lean` `expect` encloses E g(Z) for a
   straight-line program g (midpoint rule with interval jets met with the flat rule per cell, Chernoff tails from a
   growth bound; `expect_sound`), served as the core's `quad` op; the dyadic / elementary / program machinery moved from
-  Window/Check into `Core/` (single source). `gauss_quad` gives activation moments to relative 1e-7 and Mehler's series
+  Window/Check into `Core/` (single source). `gauss_quad` targets relative 1e-7 for activation moments (1e-6 at a kink's cell) and gives Mehler's series
   with its Parseval tail for the correlation map; `min_width._moment` reads them in place of its assumed 1e-15 error.

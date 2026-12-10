@@ -314,7 +314,7 @@ class Activation:
     nonpositive: tuple[float, float, tuple[str, str, str]] | None = None   # on_range, x <= 0: sup |phi|, |phi'|, claims
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
     reflection: float | None = None          # f(x) + f(-x) for every x, where constant and the function not odd
-    program: Callable | None = None          # (b, x[, parameter]) -> slot: phi in `gauss_quad.Program`, read by the core
+    program: Callable | None = None          # (b, x) -> slot: phi in `gauss_quad.Program`, read by the core
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):

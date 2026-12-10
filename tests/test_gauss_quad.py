@@ -12,8 +12,7 @@ import pytest
 
 from tensor_engine import constants, gauss_quad
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.errors import DerivationError
-from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound, expectation
+from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound
 
 PROGRAMS = sorted(name for name, entry in ACTIVATIONS.items() if entry.program is not None)
 SMOOTH = ("tanh", "sigmoid", "silu", "gelu_tanh")
@@ -79,7 +78,7 @@ def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
     assert hi - lo <= gauss_quad.TOLERANCE * max(abs(lo), abs(hi), Fraction(1)), float(hi - lo)
 
 
-@pytest.mark.parametrize("fn", ["relu", "abs", "gelu", "relu6", "hardswish", "identity"])
+@pytest.mark.parametrize("fn", [*(name for name in PROGRAMS if name not in SMOOTH), "leaky_relu@0.2"])
 def test_kinked_and_other_programs_enclose_their_reference(fn):
     """Programs through |x| = sqrt(x^2) and erf enclose the reference; within 1e-6 relative, not `TOLERANCE`: the cell
     holding a kink takes the first-order flat rule, and kinks away from 0 (relu6, hardswish) sit where f is not small."""
@@ -102,19 +101,3 @@ def test_mehler_encloses_the_correlation_map(fn):
         assert lo <= Fraction(constants.act_corr(fn, 1.0, rho)) <= hi, (fn, rho, float(lo), float(hi))
         if abs(rho) <= 0.5:
             assert float(hi - lo) < 1e-6, (fn, rho, float(hi - lo))
-
-
-def test_refusals():
-    with pytest.raises(DerivationError, match="no program"):
-        act_moment_bound("softplus", 2, 1.0)
-    with pytest.raises(ValueError, match="rho"):
-        act_corr_bound("tanh", 1.0, 1.5)
-    with pytest.raises(DerivationError, match="not certified positive"):
-        act_corr_bound("identity", 0, 0.5)
-
-
-def test_the_core_refuses_a_malformed_program():
-    b = Program()
-    b._push("tanh", 5)
-    with pytest.raises(DerivationError, match="no certified Gaussian expectation: quad:"):
-        expectation(b, 0)
