@@ -3,10 +3,11 @@
 Python emits one certificate per final LP solve (`tensor_engine/certificate.py`); the verified core checks it
 (`Core/Cert.lean`, `cert` request) and reports each solved exponent `certified <x*> fragment|syntactic <claims>
 <premises>` or `uncertified: <first rejected row and reason>`, each pinned one uncertified, and each rejected row's
-reason. Without the core every exponent is `uncertified (core unavailable)`. `check(..., what_if=True)`
-(`cert-whatif`) accepts the reads the engine decided: a what-if, never a verdict; its report is marked
-(`Report.what_if`) and `check` refuses a report of the other mode. Report and coverage:
-`tools/derivation_certificate.py`.
+reason, and each uncertified one's blocker family (`familyOf`). Without the core every exponent is `uncertified (core
+unavailable)`. `check(..., accept=families)` (`cert-whatif`) accepts those blocker families (`all`: every one but the
+verdict families and unstated premises): a what-if, never a verdict; its report names them (`Report.accepted`) and
+`check` refuses a report of another mode. Report and coverage: `tools/derivation_certificate.py`; each coefficient's
+blocker stack and the smallest family sets that certify given counts: `tools/cert_whatif.py`.
 
 ## Trusted boundary
 
@@ -32,7 +33,8 @@ are built from; each mapped parameter's step bound. Every coefficient is uncerti
 replay error, a rebuilt row reading a forward scale negatively, a unit tensor, split forward reads, a variable kind
 outside the recipe, and in the strict check a copy axis or a decided coverage; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
-engine's LP; the op lines' `budget`, `unit`, `mapped` and `split` are Python analyses.
+engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped` and
+`split` are Python analyses.
 
 ## Rows
 

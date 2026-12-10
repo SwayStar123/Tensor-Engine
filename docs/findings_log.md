@@ -17,6 +17,16 @@ reading of an even map's (abs) sum fires (-0.14). The premise now states the con
 mean it is attained (W's init gradient slope +0.47 vs +0.50) and the control fires again. Regression H (`three` vs
 `three_expand`) was fixed by #676's single-axis skip in `reshape.row_major_kept`, not by `broadcast_result`: re-planting
 only the old result axes leaves it passing (it breaks `modulate`'s `tokens_first_reversed` instead).
+## 2026-12-10 — Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53
+
+`cert-whatif <families>` accepts named blocker families (`Cert.familyOf`; refutations, unstated premises and pins
+never); `tools/cert_whatif.py` follows each coefficient's blockers, then prunes the smallest covering family sets by
+joint re-checks (duals re-solved). On the 8 models (355 coefficients, strict 0): >= 1 needs desideratum coverage, init
+coherence, propagation share, update attained, update rank and update structure (9: mlp, lookup_mlp, each family
+necessary); >= 10 adds decided premise (11); >= 50 instead adds floor bound and symbolic branch, norm's saturate
+replay (53); all 15 accepted families reach 153. Frozen reads are not needed below 53. Per-coefficient stacks
+overstate: 179 end in an unclassified refusal that a joint set's duals avoid; the residue is `input <x> is not read at
+its forward variable` (embed, res). The rest end in pins (44) and unstated premises (32).
 
 ## 2026-12-10 — Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes
 
@@ -37,6 +47,17 @@ flips is zero, and so is its expectation under any flip-invariant init law (`che
 T1b's joint convergence) is not formalised, so a K_S = ∅ from C2 still rests on P450 there. Constant folding is what
 certifies CX0 (without the - 1 it is refused); the D2 zero at an even phi is certified, the x y^2 - x^2 y zero inside
 one character is not (C2 is incomplete, as P450 says).
+
+## 2026-12-09 — Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if
+
+An op line now binds the tensors its rules read past its inputs (`reads=`, `rules.operands`: attend's scores, a
+ranked input's ranking tensor), and the core's operand list is the inputs then those. `reads` is a new trusted Python
+analysis: a wrong tensor there (one not produced, read at `1` with no change) drops rows from both the listed and the
+rebuilt sets (statement review). The checker now matches attend's recipe calls; the what-if blocker on
+attention_block, transformer and gpt moves to norm's delta rule, whose `saturate` compares an unknown, and on
+deep_transformer to a shared delta call whose parameter `mu` is not its variable. Strict coverage 0 of 355; what-ifs
+mlp 6, lookup_mlp 3, the rest 0.
+
 ## 2026-12-09 — The core decides lookup input; init coherence absent from `ic` is still a decision
 
 The core decides lookup input from the bound graph (`Core/Lookup.lean`); strict coverage stays 0 of 355, as every

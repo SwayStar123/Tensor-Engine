@@ -1,5 +1,6 @@
 """Optimizer calculus: rules of any optimizer from its gradient transform, against Qiu et al. 2025 Table 1."""
 import dataclasses
+import itertools
 import re
 from fractions import Fraction
 
@@ -19,7 +20,7 @@ from tensor_engine.calculus import (check_betas, executed_transforms, Elementwis
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
-from tensor_engine.claims.core import BetaEither
+from tensor_engine.claims.core import beta_hypotheses
 from tensor_engine.relative import Relative
 from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
 
@@ -748,31 +749,29 @@ def test_adam_and_soap_take_b2_zero_only_at_b1_zero_and_name_the_claim(transform
             check_betas(transform, betas, "W")
 
 
-def _edge_betas(hypothesis):
-    """The beta pairs at and beside each end of a derived hypothesis, the other beta at an interior 0.5."""
-    ranges = hypothesis.alternatives if isinstance(hypothesis, BetaEither) else (hypothesis,)
-    pairs = []
-    for r in ranges:
-        for edge in (r.low, r.high):
-            if edge is not None:
-                for beta in (float(edge), float(edge) + 1e-3, float(edge) - 1e-3):
-                    pairs.append((beta, 0.5) if r.index == 0 else (0.5, beta))
-    return pairs + [(0.0, 0.0), (0.9, 0.0), (0.0, 0.99), (0.9, 0.99)]
+def _lean_hypotheses_hold(claim, b1, b2):
+    """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2): an oracle independent of
+    `BetaRange.holds`, which `check_betas` calls. A claim's own variable (`b`) is read as b2."""
+    text = beta_hypotheses(CLAIMS[claim].betas).replace("≤", "<=").replace("∨", " or ").replace("∧", " and ")
+    text = re.sub(r"(?<![<>=])=(?!=)", "==", text)
+    return all(eval(part, {"b1": b1, "b2": b2, "b": b2}) for part in text.split(" → "))
 
 
-def test_a_group_is_refused_exactly_outside_each_transform_s_derived_domain():
-    from tensor_engine.filter_transforms import AdEMAMix
+BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.9, 0.99, 0.999, 1.0]
+
+
+def test_a_group_is_refused_exactly_where_the_lean_hypotheses_fail():
     seen = 0
-    for transform in (*executed_transforms(), AdEMAMix()):
-        for claim, hypotheses in transform.beta_domain().items():
-            for betas in {pair for h in hypotheses for pair in _edge_betas(h)}:
-                inside = all(h.holds(betas) for hs in transform.beta_domain().values() for h in hs)
-                seen += 1
-                if inside:
+    for transform in executed_transforms():
+        domain = transform.beta_domain()
+        for betas in itertools.product(BETA_GRID, repeat=2):
+            inside = all(_lean_hypotheses_hold(claim, *betas) for claim in domain)
+            seen += 1
+            if inside:
+                check_betas(transform, betas, "W")
+            else:
+                with pytest.raises(ValueError, match="hypothesis"):
                     check_betas(transform, betas, "W")
-                else:
-                    with pytest.raises(ValueError, match="hypothesis"):
-                        check_betas(transform, betas, "W")
     assert seen
 
 

@@ -12,7 +12,7 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.BPLikePlus.VarDimScalars",
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology")
 LEAN_UNIVERSES = ("u",)
 _USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and "
-         "tests; no engine rule consumes it.")
+         "tests; no engine rule consumes it")
 
 UNIFORM_MOMENTS_FEEDBACK = Claim(
     name="uniform_moments_feedback",
@@ -249,7 +249,7 @@ NETSOR_MASTER_VARDIM_REAL_PL = Claim(
     name="netsor_master_vardim_real_pl",
     used_by=("the TP calculator's VarDim limit for SwiGLU/GELU at non-commensurate shapes: tp/program.py "
              "LimitModel from base sizes rho = (sqrt 2, 1) on SwiGLU/GEGLU-type graphs with W^T reuse, checked against "
-             "this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it."),
+             "this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it"),
     statement=(
         "p7c Theorem 9.1-9.2 on the shipped evaluator: for a moment-free engine program (VardimReal.execute) whose "
         "nonlinearities are pseudo-Lipschitz, |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such "
@@ -375,7 +375,7 @@ VardimReal.PLProgram VardimReal.gegluSpec 5 2 1 ∧ (∀ L, ¬ VardimReal.PLProg
 EXECUTED_FROZEN_GAP = Claim(
     name="executed_frozen_gap",
     used_by=("Ingredient of cdc_plus_master_real_ratios (P71 Theorem 1 with moment feedback at real ratios); no engine "
-             "rule consumes it."),
+             "rule consumes it"),
     statement=(
         "P71 Proposition 12 on the shipped evaluator: for a program whose inputs and moment maps are jointly "
         "pseudo-Lipschitz of any degree in (moments, history row) (VardimReal.FeedbackPLProgram) and widths "
