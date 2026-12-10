@@ -21,9 +21,9 @@ from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
 from ..rulelang import semantics
-from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
-                        Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
-                        Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
+from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do,
+                        Else, Emit, Expr, Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str,
+                        StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
@@ -99,8 +99,11 @@ BACKWARD = Cat(
 FORWARD = If(Absent(SIGMA),
              # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
              claim("LINEAR_ZERO_INIT_GROWN", grown=GROWN, gain=GAINS, x=X, factor=K),
-             # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
-             If(Flag("init_coherent"), claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
+             # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT) over
+             # the dims it is coherent along, a CLT sum over the rest
+             If(Flag("init_coherent"),
+                Sum(claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=COHERENT_SIZE, x=X, factor=K),
+                    SumGains(Sub(FAN_IN, COHERENT_SIZE), "independent")),
                 claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K)))
 
 SHARE = Var("share")
@@ -463,8 +466,10 @@ class MatrixUse(Primitive):
             grown.append(t.dims[k])
             coherent += [t.dims[k]] * (not names)
             odd.update(name.removesuffix(provenance.OWN) for name in names)
-        reason = (f"input odd under {', '.join(sorted(odd))} apart" if odd else "") + (
-            f"{'; ' if odd else ''}input shares source {op.param.name}" if coherent else "")
+        if not grown:
+            return
+        reason = "; ".join([f"input odd under {', '.join(sorted(odd))} apart"] * bool(odd)
+                           + [f"input shares source {op.param.name}"] * bool(coherent))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, tuple(grown), tuple(coherent),
                                                              tuple(coherent), reason))
 
