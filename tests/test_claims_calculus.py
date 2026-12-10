@@ -666,17 +666,18 @@ def test_executed_shampoo_with_fresh_roots_is_within_adams_constant(b1, b2):
         for t in range(1, 9):
             g = torch.randn(rows, cols, generator=gen, dtype=torch.float64) * 10.0 ** torch.randint(-4, 3, (rows, cols), generator=gen)
             g = g * (0.0 if trial % 3 == 0 and t % 2 == 0 else 1.0)
-            step = _shampoo(1).execute(g, state, t, (b1, b2), 1e-12)
+            step = _shampoo(1).execute(g, state, t, (b1, b2), 1e-6)
             worst = max(worst, torch.linalg.matrix_norm(step, 2).item() / _adam_bound(b1, b2, t))
     assert 0.9 < worst <= 1 + 1e-6
 
 
-@pytest.mark.parametrize("rows, cols", [(3, 3), (5, 3), (2, 4)])
-def test_executed_shampoo_on_commuting_gradients_is_adam_with_eps_inside_the_root(rows, cols):
+@pytest.mark.parametrize("rows, cols, b1, b2", [(3, 3, 0.9, 0.99), (5, 3, 0.9, 0.99), (2, 4, 0.9, 0.99), (4, 4, 0.0, 0.0),
+                                                 (3, 5, 0.5, 0.1)])
+def test_executed_shampoo_on_commuting_gradients_is_adam_with_eps_inside_the_root(rows, cols, b1, b2):
     """`shampoo_step_bound`'s Lean model: gradients U diag(d_t) V^T in a common basis give the step
     U diag(m^ / sqrt(v^ + eps)) V^T (the bias corrections and eps inside the root as in the claim)."""
     gen = torch.Generator().manual_seed(41)
-    rank, b1, b2, eps = min(rows, cols), 0.9, 0.99, 1e-3
+    rank, eps = min(rows, cols), 1e-3
     u = torch.linalg.qr(torch.randn(rows, rows, generator=gen, dtype=torch.float64))[0][:, :rank]
     v = torch.linalg.qr(torch.randn(cols, cols, generator=gen, dtype=torch.float64))[0][:, :rank]
     mom = second = torch.zeros(rank, dtype=torch.float64)
@@ -689,9 +690,19 @@ def test_executed_shampoo_on_commuting_gradients_is_adam_with_eps_inside_the_roo
         assert torch.allclose(step, u @ torch.diag(slots) @ v.T, rtol=1e-8, atol=1e-10), t
 
 
+def test_executed_shampoo_with_a_stale_in_span_root_is_unbounded_too():
+    """The stale root's eigenvalues, not only its span: every gradient diagonal in one basis, the second direction inside
+    the span (eigenvalue 1e-6 >> eps), yet the cached root over-weights it by 1e6."""
+    state, peak = {}, 0.0
+    for t, d in enumerate(([1.0, 1e-3],) + ([0.0, 1.0],) * 5, 1):
+        g = torch.diag(torch.tensor(d, dtype=torch.float64))
+        peak = max(peak, _shampoo(10).execute(g, state, t, (0.9, 0.99), 1e-8).abs().max().item())
+    assert peak > 1e2
+
+
 def test_executed_shampoo_with_a_stale_root_is_unbounded_at_default_betas():
     """`EIGENBASIS_DIAGONAL_GRADIENT`'s stale-root clause: a root computed before the gradient it multiplies (`every` > 1)
-    leaves the step unbounded at every beta."""
+    leaves the step unbounded at the default betas."""
     state, peak = {}, 0.0
     for t, g in enumerate(_diagonal_pair() + _diagonal_pair(), 1):
         peak = max(peak, _shampoo(10).execute(g, state, t, (0.9, 0.99), 1e-8).abs().max().item())

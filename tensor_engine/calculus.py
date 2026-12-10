@@ -2788,8 +2788,9 @@ EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
     "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
     "noisy regime is not derived (tests/test_soap_premises.py). Shampoo's bound (`shampoo_step_bound`, fresh roots) "
-    "also needs no gradient direction outside the span (eigenvalue > eps) of the root in use within a refresh "
-    "window; the default `every` = 10 rests on it, else the step is ~eps^-(e_left + e_right).", gradient_rank=True)
+    "also needs, within a refresh window, the statistics in use to stay within an O(1) factor of the current ones "
+    "along every gradient direction (a direction outside their span is the extreme: the step is ~eps^-(e_left + "
+    "e_right)); the default `every` = 10 rests on it.", gradient_rank=True)
 
 
 @dataclass(frozen=True)

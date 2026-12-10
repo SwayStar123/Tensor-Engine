@@ -598,11 +598,11 @@ SHAMPOO_STEP_BOUND = Claim(
                "|step| <= B, `adam_step_bound`'s constant (0 <= b1 < 1, 0 <= b2 < 1, 0 < b2 or b1 = 0, eps >= 0). For "
                "general matrices the operator norm of the step is at most B on every executed sequence tried (eps above "
                "the statistics' roundoff, `DAMPING_ABOVE_ROUNDOFF`; tight at step 1), not proved. Other exponents: "
-               "the domain is necessary (the unbounded witness below holds for any e_left + e_right > 0), its bound "
-               "is not proved, and above 1/2 its constant grows with t. Outside the domain the step is unbounded: at b2 = 0 < b1, "
+               "the domain is necessary (the unbounded witness below holds for any e_left + e_right > 0) and no "
+               "gradient-scale-free bound exists (the step scales as gradient^(1 - 2 (e_left + e_right))). Outside the domain the step is unbounded: at b2 = 0 < b1, "
                "L^ holds only the current gradient while M^ holds older directions, which meet eps^-(e_left + "
-               "e_right) (gradients diag(1, 0) then diag(0, 1) at eps 1e-8 give a step of ~5e3). A root older than "
-               "the gradients it multiplies (`every` > 1, a gradient outside its span) is unbounded at every beta "
+               "e_right) (gradients diag(1, 0) then diag(0, 1) at eps 1e-8 give a step of ~5e3). Roots "
+               "whose statistics have drifted from the gradients they multiply (`every` > 1) leave it unbounded "
                "(`EIGENBASIS_DIAGONAL_GRADIENT`). Lean reads x / 0 as 0 (torch: nan at eps = 0)."),
     terms=(),
     betas=ADAM_BOUND_BETAS,
