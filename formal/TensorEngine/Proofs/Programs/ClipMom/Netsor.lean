@@ -75,7 +75,7 @@ theorem Outer.kernPL_kernM (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) :
 theorem NoRank.netsor_moment_mom_bdd_jointPL (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ) :
     NoRank.MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) := by
   have hB := Outer.momBdd_xO (mat := Outer.matM mat) (tr := Outer.trM tr) (σ := Outer.sigM σ)
-    (Outer.kernPL_kernM φ ψ hφ hψ) (2 * K)
+    (Outer.kernPL_kernM φ ψ hφ hψ).unif (2 * K)
   intro q
   refine Tight.mono (Eventually.of_forall fun n Ws => div_le_div_of_nonneg_right
     (sum_le_sum fun i _ => pow_le_pow_left₀ (norm_nonneg _) ?_ q) (Nat.cast_nonneg n)) (hB q)

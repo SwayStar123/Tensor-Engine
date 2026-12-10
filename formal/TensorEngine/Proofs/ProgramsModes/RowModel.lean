@@ -15,6 +15,17 @@ def MeanPower {A : ℕ → Type*} [∀ n, MeasurableSpace (A n)] (μ : ∀ n, Me
   (∀ᶠ n in atTop, Integrable (fun a => |X n a - c| ^ r) (μ n)) ∧
     Tendsto (fun n => ∫ a, |X n a - c| ^ r ∂μ n) atTop (𝓝 0)
 
+/-- Pseudo-Lipschitz tests of a row. -/
+def plTests (d : ℕ) : Set ((Fin d → ℝ) → ℝ) := {f | ∃ L p, Limits.PseudoLipschitz f L p}
+
+/-- A class of Borel tests that contains every bounded pseudo-Lipschitz test. -/
+structure TestClass {d : ℕ} (T : Set ((Fin d → ℝ) → ℝ)) : Prop where
+  measurable : ∀ f ∈ T, Measurable f
+  bounded_pl : ∀ f ∈ plTests d, (∃ C, ∀ x, |f x| ≤ C) → f ∈ T
+
+theorem plTests_testClass (d : ℕ) : TestClass (plTests d) :=
+  ⟨fun _ ⟨_, _, hf⟩ => hf.continuous.measurable, fun _ hf _ => hf⟩
+
 /-- The finite row array and the seed of one limiting row, with their sampling laws. -/
 structure RowModel (A : ℕ → Type) [∀ m, MeasurableSpace (A m)] (Ξ : Type) [MeasurableSpace Ξ]
     (width : ℕ → ℕ) (d : ℕ) where
@@ -53,33 +64,35 @@ def SingleMean (f : (Fin d → ℝ) → ℝ) : Prop :=
     ∀ ε > 0, ∀ᶠ m in atTop, ∀ i : Fin (width m),
       |∫ a, f (D.row m a i) ∂D.law m - D.expectation f| < ε
 
-def IntegrableRows : Prop :=
-  ForPL fun f => ∀ m (i : Fin (width m)), Integrable (fun a => f (D.row m a i)) (D.law m)
+/-! The predicates below take the test class T, by default the pseudo-Lipschitz tests. -/
 
-def PowerMeans : Prop :=
-  ForPL fun f => ∀ r : ℕ, 1 ≤ r → MeanPower D.law (D.average f) (D.expectation f) r
+def IntegrableRows (T : Set ((Fin d → ℝ) → ℝ) := plTests d) : Prop :=
+  ∀ f ∈ T, ∀ m (i : Fin (width m)), Integrable (fun a => f (D.row m a i)) (D.law m)
 
-def RealPowerMeans : Prop :=
-  ForPL fun f => ∀ r : ℝ, 1 ≤ r →
+def PowerMeans (T : Set ((Fin d → ℝ) → ℝ) := plTests d) : Prop :=
+  ∀ f ∈ T, ∀ r : ℕ, 1 ≤ r → MeanPower D.law (D.average f) (D.expectation f) r
+
+def RealPowerMeans (T : Set ((Fin d → ℝ) → ℝ) := plTests d) : Prop :=
+  ∀ f ∈ T, ∀ r : ℝ, 1 ≤ r →
     let Y := fun m (a : A m) => D.average f m a - D.expectation f
     (∀ᶠ m in atTop, MemLp (Y m) (ENNReal.ofReal r) (D.law m)) ∧
       Tendsto (fun m => lpNorm (Y m) (ENNReal.ofReal r) (D.law m)) atTop (𝓝 0)
 
-def CompleteAverages : Prop :=
-  ForPL fun f => CvI InvSqRate D.law (D.average f) (D.expectation f)
+def CompleteAverages (T : Set ((Fin d → ℝ) → ℝ) := plTests d) : Prop :=
+  ∀ f ∈ T, CvI InvSqRate D.law (D.average f) (D.expectation f)
 
-structure SymmetricRows : Prop where
+structure SymmetricRows (T : Set ((Fin d → ℝ) → ℝ) := plTests d) : Prop where
   measurable_row : ∀ m, Measurable (D.row m)
   measurable_limit : Measurable D.limitRow
-  integrable_limit : ForPL fun f => Integrable (f ∘ D.limitRow) D.noise
+  integrable_limit : ∀ f ∈ T, Integrable (f ∘ D.limitRow) D.noise
   exchangeable : ∀ m, Blocks.Exchangeable ((D.law m).map (D.row m))
 
 /-- P71's mean and TP3's sampling conclusions along a diverging width sequence. -/
-structure MeanModes : Prop extends SymmetricRows D where
-  averages : D.PowerMeans
-  averages_real : D.RealPowerMeans
-  mean : ForPL D.SingleMean
-  conditionalL1 : ForPL fun f => ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω)
+structure MeanModes (T : Set ((Fin d → ℝ) → ℝ) := plTests d) : Prop extends SymmetricRows D T where
+  averages : D.PowerMeans T
+  averages_real : D.RealPowerMeans T
+  mean : ∀ f ∈ T, D.SingleMean f
+  conditionalL1 : ∀ f ∈ T, ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω)
     [IsProbabilityMeasure P] (W : ∀ m, Ω → A m), (∀ m, MeasurePreserving (W m) P (D.law m)) →
     ∀ B : ℕ → MeasurableSpace Ω, (∀ m, B m ≤ mΩ) →
       Tendsto (fun m => ∫ ω, |condExp (B m) P (D.average f m ∘ W m) ω - D.expectation f| ∂P)
@@ -87,8 +100,8 @@ structure MeanModes : Prop extends SymmetricRows D where
   distinct : ∀ r (F : BoundedContinuousFunction (Fin r → Fin d → ℝ) ℝ), D.SampleLimit F
 
 /-- The inverse-square rate also controls moving conditional means almost surely. -/
-structure Modes : Prop extends MeanModes.{u} D where
-  conditionalAS : ForPL fun f => ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω)
+structure Modes (T : Set ((Fin d → ℝ) → ℝ) := plTests d) : Prop extends MeanModes.{u} D T where
+  conditionalAS : ∀ f ∈ T, ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω)
     [IsProbabilityMeasure P] (W : ∀ m, Ω → A m), (∀ m, MeasurePreserving (W m) P (D.law m)) →
     ∀ B : ℕ → MeasurableSpace Ω, (∀ m, B m ≤ mΩ) →
       ∀ᵐ ω ∂P, Tendsto (fun m => condExp (B m) P (D.average f m ∘ W m) ω) atTop (𝓝 (D.expectation f))

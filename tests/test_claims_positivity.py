@@ -28,14 +28,14 @@ import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules,
-                           torch_ops)
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, primitives,
+                           roles, rules, torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
+from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LOSS_INVARIANT_PARAMETER
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
@@ -49,7 +49,8 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
 from tensor_engine.graph import AVERAGED, Tensor, total_size
-from tensor_engine.solve import Infeasible, resolve_assumptions
+from tensor_engine import solve
+from tensor_engine.solve import Infeasible, derive, resolve_assumptions
 from tensor_engine.primitives.base import entry_ceiling, entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
@@ -1055,6 +1056,182 @@ def test_normalized_residual_lower_matches_the_rule():
     assert NORMALIZED_RESIDUAL_FORWARD_LOWER.exponent() == rules.forward(op, [X, X], rules.ParamScales(SIGMA, None),
                                                                          _Ctx())
     assert set(positivity.STRUCTURAL[NORMALIZED_KEY]) == ALL_MET
+
+
+@pytest.mark.parametrize("case", ["members", "fixed members", "grouped", "one member", "untraced", "shrinking",
+                                  "mixed"])
+def test_a_feature_softmax_derivative_is_conditional_only_where_its_op_states_its_spread(case):
+    """The block softmax's derivative rows rest on `SPREAD_MEMBERS_DERIVATIVE` where the op states its spread over
+    members known to be several (growing, or a fixed count above one) and read upper only, charging nothing, where it
+    does not state it (a grouped softmax over a position axis) or has one member (weight 1, J = 0), an untraced fixed
+    count, or members shrinking along some axis (toward one member there)."""
+    g = Graph()
+    if case == "grouped":
+        x = g.input("x", g.dim("feature"), encoding="dense")
+        x.layout = ("batch", Mono(), x.dims[0])
+        p = g.group_softmax(x, 1, (0, 2, 0, 1, 2, 2), "p")
+    else:
+        members = g.dim("members", **{"members": {"experts": 1}, "fixed members": {"base_size": 4},
+                                      "one member": {"base_size": 1}, "untraced": {},
+                                      "shrinking": {"experts": -1, "base_size": 8},
+                                      "mixed": {"width": 1, "experts": -1}}[case])
+        p = g.feature_softmax(g.input("x", members, encoding="dense"), members, "p")
+    init = attainment.InitStructure(g, *zero_at_init(g), Assumptions())
+    spread = case in ("members", "fixed members")
+    for key in positivity.SPREAD_FEATURE_READINGS:
+        how, detail = positivity.ATTAINS[key].split(": ", 1)
+        read = attainment.gated(key, (how, detail), lambda: init.met(p.producer))[0]
+        assert read == ("conditional" if spread else "upper_only"), (key, read)
+    assert (positivity.SPREAD_MEMBERS_DERIVATIVE in init.charged()) is spread
+
+
+@pytest.mark.parametrize("members, spread", [({"experts": 1}, True), ({"base_size": 1}, False)])
+def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(members, spread):
+    """The weight bound (`SPREAD_MEMBERS`, on every row of the softmax) is in `Rule.assumes` of every rule reading
+    them, the router readout W_out's included (its gradient reads the weights' forward); the derivative premise, charged
+    over several members, in those reading its change or backward rows: W_logits's, the embedding's, and W_out's (its
+    training-scale gradient reads the weights' change). Over one member the weights are 1: what is upstream is
+    loss-invariant, its rule unstepped, and W_out reads the weight bound alone."""
+    g = Graph()
+    n = g.dim("members", **members)
+    x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("source", width=1), "embed"), "ln")
+    g.loss(g.linear(g.feature_softmax(g.linear(x, n, "W_logits"), n, "p"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM), ADAM)
+    for name in ("W_logits", "embed"):
+        assert (positivity.SPREAD_MEMBERS in found[name].assumes) is spread, name
+        assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found[name].assumes) is spread, name
+        assert (LOSS_INVARIANT_PARAMETER in found[name].assumes) is not spread, name
+    assert positivity.SPREAD_MEMBERS in found["W_out"].assumes
+    assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found["W_out"].assumes) is spread
+
+
+ZERO_BRANCHES = {"W_a": "zero", "W_b": "zero"}
+ENTRY_POINTS = {"derive_for": lambda g, init: derive_for(g, ADAM, init=init),
+                "derive": lambda g, init: derive(g, init=init)}
+
+
+@pytest.mark.parametrize("entry", ENTRY_POINTS)
+def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation(entry):
+    """Two zero-init branches summed: the sum's change charges `NONCANCELLING_CHANGE_TERMS`, and the readout W_out's
+    rows read that change (its input's), so its rule carries the premise as the branches' do, through either entry
+    point."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
+    g.loss(g.linear(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), g.dim("classes"), "W_out"),
+           CROSS_ENTROPY)
+    found = parameterize(ENTRY_POINTS[entry](g, ZERO_BRANCHES), ADAM)
+    for name in ("W_a", "W_b", "W_out"):
+        assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
+
+
+@pytest.mark.parametrize("reused", [False, True])
+def test_an_ops_readings_are_exported_upstream_unless_discharged_at_the_use(reused):
+    """A linear's `VANISHING_Z_DOT` / `RANDOM_FORWARD_INDEPENDENCE` are discharged at a use whose weight is an
+    independent draw (`measurable.independent_of_weight`): no rule carries them. Reusing that weight on its own output
+    leaves them stated, on every rule reading the second use's rows, the embedding upstream of it included."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln"), d, "W")
+    h = g.linear(h, d, "W2", **({"shared": "W"} if reused else {}))
+    g.loss(g.linear(h, g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM), ADAM)
+    for name in ("embed", "W", "W_out"):
+        for premise in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE):
+            assert (premise in found[name].assumes) is reused, (name, premise.name)
+
+
+def test_a_parameterless_ops_premise_reaches_every_rule_reading_its_rows():
+    """A gated product W_a(h) * W_b(h): the mul has no parameter, yet its change-moment premise
+    (`PRODUCT_CHANGE_MOMENTS`) is on both factors' rules, the readout's and the embedding's; not on an independent
+    loss branch's."""
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+    g = Graph()
+    d, vocab, classes = g.dim("d", width=1), g.dim("vocab"), g.dim("classes")
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    g.loss(g.linear(g.mul(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "gated"), classes, "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(g.input("side", vocab), classes, "independent"), CROSS_ENTROPY)
+    found = parameterize(derive_for(g, ADAM), ADAM)
+    for name in ("embed", "W_a", "W_b", "W_out"):
+        assert PRODUCT_CHANGE_MOMENTS in found[name].assumes, name
+    assert PRODUCT_CHANGE_MOMENTS not in found["independent"].assumes
+
+
+def test_a_parameters_own_gradient_reading_reaches_the_rules_upstream_of_it():
+    """On the grid's deep transformer under Adam, each gradient-sized parameter's own gradient reading's regimes
+    (`provenance.own_reading`) are on every stepped rule upstream of it: those rules read its change row, which reads
+    its gradient (`rests_on`)."""
+    from tensor_engine import provenance
+    from tensor_engine.solve import upstream_params
+    from tests.derivation_grid import GRAPHS
+    g = GRAPHS["deep"]()
+    d = derive_for(g, ADAM)
+    found = parameterize(d, ADAM)
+    checked = 0
+    for op in g.ops:
+        if op.param is None or op.param.name not in d.gradient_sized:
+            continue
+        for name in upstream_params(list(op.inputs)) & found.keys():
+            if g.params[name].trainable and (regimes := provenance.own_reading(op, d.assumptions)[1]):
+                assert set(regimes) <= set(found[name].assumes), (op.param.name, name)
+                checked += 1
+    assert checked, "no gradient-sized parameter with an own reading upstream of a stepped rule"
+
+
+@pytest.mark.parametrize("entry", ["derive_for", "derive"])      # derive given the optimizer: its eps sized
+def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds(entry):
+    """On the grid's plain attention under Adam, the scores' contraction charges `CONTRACT_GRADIENT_INDEPENDENCE` on
+    its backward rows only; W_v's rule reads it through the steps upstream of the scores, sized from their gradients
+    (eps, the `gradient_sized` edge of `rests_on`): without those edges it does not."""
+    from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE
+    from tests.derivation_grid import GRAPHS
+    g = GRAPHS["attn_plain"]()
+    d = derive_for(g, ADAM) if entry == "derive_for" else derive(g, optimizer=ADAM)
+    assert CONTRACT_GRADIENT_INDEPENDENCE in parameterize(d, ADAM)["W_v"].assumes
+    (scores,) = [op for op in d.graph.ops if op.kind == "contract"]
+    gradient_sized = set(d.graph.params) - solve.upstream_params(list(scores.inputs))
+    structure = solve._init_structure(d.graph, {name for name, s in d.scales.items() if s.sigma is None},
+                                           d.assumptions)
+    assert CONTRACT_GRADIENT_INDEPENDENCE not in solve._premises_by_rule(d, structure, gradient_sized)["W_v"]
+
+
+@pytest.mark.parametrize("entry", ENTRY_POINTS)
+def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation(entry):
+    """The sum read by the loss itself (no op consumes it): the branches' rules read its change row, so carry the
+    premise its change charges."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
+    g.loss(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), CROSS_ENTROPY)
+    found = parameterize(ENTRY_POINTS[entry](g, ZERO_BRANCHES), ADAM)
+    for name in ("W_a", "W_b"):
+        assert positivity.NONCANCELLING_CHANGE_TERMS in found[name].assumes, name
+
+
+def test_a_nested_pretraining_solve_exports_under_its_own_zero_set():
+    """A tied W(h + W(h)) feeding a pretrained head, W zero-init outside: the head's pretraining solve draws W at
+    random (the outer init is not its), so its export states W's `RANDOM_FORWARD_INDEPENDENCE` (the reused weight
+    leaves it undischarged) and decides its records as the same graph derived on its own does."""
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+
+    def graph(pretrained):
+        g = Graph()
+        d = g.dim("d", width=1)
+        h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
+        z = g.add(h, g.linear(h, d, "W"), "z")
+        g.loss(g.linear(g.linear(z, d, "W2", shared="W"), g.dim("classes"), "head"), CROSS_ENTROPY)
+        if pretrained:
+            g.freeze("head", pretrained=True)
+        return g
+    exported = []
+    export = solve._export_premises
+    with mock.patch.object(solve, "_export_premises", lambda d, sized: (export(d, sized), exported.append(d))):
+        derive(graph(True), init={"W": "zero"})
+    nested = [d for d in exported if d.graph.params["head"].trainable]
+    alone = derive(graph(False))
+    assert len(nested) == 1 and RANDOM_FORWARD_INDEPENDENCE in alone.param_stated["W"]
+    assert nested[0].param_stated["W"] == alone.param_stated["W"] and nested[0].decided == alone.decided
 
 
 @pytest.mark.parametrize("bounded", [True, False])

@@ -37,7 +37,7 @@ section Calculus
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
 
 /-- The error profile of the mean-square estimates tends to 0 with rate I when its pieces converge. -/
-lemma cvI_err (hI : RateIdeal I) {D Δ W2 W4 : ∀ n, Ω n → ℝ} {w2 w4 : ℝ} (hD : CvI I μ D 0) (hΔ : CvI I μ Δ 0)
+lemma cvI_err (hI : RateIdeal I 2) {D Δ W2 W4 : ∀ n, Ω n → ℝ} {w2 w4 : ℝ} (hD : CvI I μ D 0) (hΔ : CvI I μ Δ 0)
     (h2 : CvI I μ W2 w2) (h4 : CvI I μ W4 w4) :
     CvI I μ (fun n ω => D n ω + Δ n ω * W2 n ω + √(W4 n ω) * √(D n ω)) 0 :=
   ((hD.add hI (hΔ.mul hI h2)).add hI ((h4.sqrt hI).mul hI (hD.sqrt hI))).congr_lim (by simp)
@@ -47,7 +47,7 @@ variable {a k : ℕ} {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {m0 : Fin
 
 /-- Degree 0 (inputs): h(Mo; A) and h(m0; B) are close in mean square with rate I when the rows A, B are close in
     mean square, the moments Mo are close to m0 and the weight averages of B converge, all with rate I. -/
-lemma cvI_ms_stableLip (hI : RateIdeal I) (hr : 0 < r) (hh : StableLipBnd 0 h m0 r L p)
+lemma cvI_ms_stableLip (hI : RateIdeal I 2) (hr : 0 < r) (hh : StableLipBnd 0 h m0 r L p)
     (hD : CvI I μ (fun n ω => (∑ i, ‖A n ω i - B n ω i‖ ^ 2) / n) 0)
     (hΔ : CvI I μ (fun n ω => ‖Mo n ω - m0‖) 0)
     (h2 : ∃ w, CvI I μ (fun n ω => (∑ i, (1 + ‖B n ω i‖) ^ (2 * p)) / n) w)
@@ -65,7 +65,7 @@ lemma cvI_ms_stableLip (hI : RateIdeal I) (hr : 0 < r) (hh : StableLipBnd 0 h m0
 
 /-- Degree 1 (moments): the averages of h(Mo; A) and h(m0; B) are close with rate I under the same conditions, and
     the mean squared norm of B converges. -/
-lemma cvI_avg_stableLip (hI : RateIdeal I) (hr : 0 < r) (hh : StableLipBnd 1 h m0 r L p)
+lemma cvI_avg_stableLip (hI : RateIdeal I 2) (hr : 0 < r) (hh : StableLipBnd 1 h m0 r L p)
     (hD : CvI I μ (fun n ω => (∑ i, ‖A n ω i - B n ω i‖ ^ 2) / n) 0)
     (hΔ : CvI I μ (fun n ω => ‖Mo n ω - m0‖) 0)
     (h2 : ∃ w, CvI I μ (fun n ω => (∑ i, (1 + ‖B n ω i‖) ^ (2 * p)) / n) w)
@@ -87,11 +87,11 @@ lemma cvI_avg_stableLip (hI : RateIdeal I) (hr : 0 < r) (hh : StableLipBnd 1 h m
 
 
 /-- A deterministic convergent sequence converges with bad events in every rate ideal. -/
-lemma CvI.of_tendsto (hI : RateIdeal I) {a : ℕ → ℝ} {c : ℝ} (h : Tendsto a atTop (𝓝 c)) :
+lemma CvI.of_tendsto (hI : RateIdeal I 2) {a : ℕ → ℝ} {c : ℝ} (h : Tendsto a atTop (𝓝 c)) :
     CvI I μ (fun n _ => a n) c := by
   intro ε hε
   obtain ⟨N, hN⟩ := Metric.tendsto_atTop.1 h ε hε
-  refine hI.mono (fun n => ?_) (hI.inv_sq ((N : ℝ≥0∞) ^ 2) (by simp))
+  refine hI.mono (fun n => ?_) (hI.inv_pow ((N : ℝ≥0∞) ^ 2) (by simp))
   by_cases hn : N ≤ n
   · have he : {ω : Ω n | ε ≤ |a n - c|} = ∅ := by
       ext ω
@@ -107,7 +107,7 @@ lemma CvI.of_tendsto (hI : RateIdeal I) {a : ℕ → ℝ} {c : ℝ} (h : Tendsto
     exact h1
 
 /-- (c n, Z) → (c₀, z) in sup norm, with bad events in I. -/
-lemma cvI_append (hI : RateIdeal I) {r k : ℕ} {c : ℕ → Fin r → ℝ} {c₀ : Fin r → ℝ} (hc : Tendsto c atTop (𝓝 c₀))
+lemma cvI_append (hI : RateIdeal I 2) {r k : ℕ} {c : ℕ → Fin r → ℝ} {c₀ : Fin r → ℝ} (hc : Tendsto c atTop (𝓝 c₀))
     {Z : Fin k → ∀ n, Ω n → ℝ} {z : Fin k → ℝ} (hZ : ∀ i, CvI I μ (Z i) (z i)) :
     CvI I μ (fun n ω => ‖Fin.append (c n) (fun i => Z i n ω) - Fin.append c₀ z‖) 0 := by
   refine CvI.norm_pi hI (Z := fun i n ω => Fin.append (c n) (fun i => Z i n ω) i) (z := Fin.append c₀ z) fun i => ?_
@@ -138,7 +138,7 @@ lemma cols_restrict_I (X X' : InMap) {k K : ℕ} (hk : k ≤ K)
   rw [← congrFun (congrFun (gvars_restrict mat tr X Ws hk) i) c, ← congrFun (congrFun (gvars_restrict mat tr X' Ws hk) i) c]
 
 /-- The mean squared distance of the rows is controlled by the columns (rate I). -/
-lemma cvI_rowDist {X X' : InMap} {k : ℕ} (hI : RateIdeal I)
+lemma cvI_rowDist {X X' : InMap} {k : ℕ} (hI : RateIdeal I 2)
     (hcols : ∀ c : Fin k, CvI I (fun n => matsLaw M n)
       (fun n Ws => ms fun i => gvarsT mat tr X n k Ws i c - gvarsT mat tr X' n k Ws i c) 0) :
     CvI I (fun n => matsLaw M n)
@@ -149,7 +149,7 @@ lemma cvI_rowDist {X X' : InMap} {k : ℕ} (hI : RateIdeal I)
   exact ms_sub_comm (fun i => gvarsT mat tr X' n k Ws i c) (fun i => gvarsT mat tr X n k Ws i c)
 
 /-- The weight averages (1/n) Σ_i (1 + ‖F_i‖)^(2(p+1)) and (…)^(4(p+1)) of the frozen rows converge with rate I. -/
-lemma frozen_weights_pow_I (hI : RateIdeal I) {K : ℕ}
+lemma frozen_weights_pow_I (hI : RateIdeal I 2) {K : ℕ}
     (hφP : ∀ a < K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)) L p)
     (hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)) L p)
     {k : ℕ} (hk : k ≤ K) (p : ℕ) :
@@ -179,7 +179,7 @@ lemma pl_of_stableLipAt {q : ℕ} (f : (k : ℕ) → (Fin r → ℝ) → (Fin k 
   have := hp u u'
   simpa only [joinS_append] using this
 
-variable (hI : RateIdeal I) {K : ℕ} (hc : Tendsto c atTop (𝓝 c₀))
+variable (hI : RateIdeal I 2) {K : ℕ} (hc : Tendsto c atTop (𝓝 c₀))
   (hφS : ∀ k < K, StableLipAt 0 (joinS φ k)
     (Fin.append c₀ fun b : Fin k => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b))
   (hψS : ∀ b ≤ K, StableLipAt 1 (joinS ψ b)
@@ -329,7 +329,7 @@ lemma stableLipAt_noScalar {q a k : ℕ} {h : (Fin a → ℝ) → (Fin k → ℝ
 section Frozen
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
-  (hI : RateIdeal I) {K : ℕ}
+  (hI : RateIdeal I 2) {K : ℕ}
   (hφS : ∀ k < K, StableLipAt 0 (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
   (hψS : ∀ b ≤ K, StableLipAt 1 (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c))
 include hI hφS hψS

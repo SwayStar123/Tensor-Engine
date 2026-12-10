@@ -275,7 +275,7 @@ def _softmax_graph() -> Graph:
     ("norm", lambda: _norm_on(ONE), (("input", False, True, False),)),
     ("softmax", _softmax_graph, (("input", True, True, True),)),
     ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(),
-     (("logits", True, True, True), ("positional bias", True, False, False))),
+     (("logits", True, True, True), ("positional bias", True, True, True))),
     ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(),
      (("input", True, True, True), ("sink logit", True, True, True))),
     ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(),
@@ -285,7 +285,7 @@ def _softmax_graph() -> Graph:
 def test_every_regime_primitive_declares_its_reads(kind, graph, reads):
     """A zero-init parameter read (a pool's positional bias, a sink logit) is read at its update, unattained where its
     gradient is an upper bound (`Derivation.unattained_grads`: it passes an upper_only backward row,
-    `_PARAMETER_READ_CUTS`); a sink logit's gradient passes a conditional row (`_parameter_read_cut`): attained."""
+    `_PARAMETER_READ_CUTS`); both gradients pass a conditional row (`_parameter_read_cut`): attained."""
     d = derive_for(graph(), ADAM)
     found = [r for r in d.reads if r.kind == kind]
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in found} == set(reads)
@@ -414,7 +414,6 @@ def test_a_rule_sets_out_of_range_input_read_is_an_error():
 
 
 def test_identical_operand_scales_keep_the_declared_input():
-    from tensor_engine import rules
     from tensor_engine.assumptions import Assumptions
     from tensor_engine.solve import _LPContext
     g = Graph()
@@ -672,10 +671,10 @@ def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
 @pytest.mark.slow
 def test_the_mhc_gate_fires_on_a_shifted_init():
     """The pre and residual maps' init raised by depth^1/2: each trained read leaves the engine's."""
-    def edit(rules):
+    def edit(scales):
         for name in ("W_pre", "W_res"):
-            rules[name] = replace(rules[name], init_std=rules[name].init_std + Mono.of(depth=Fraction(1, 2)))
-        return rules
+            scales[name] = replace(scales[name], init_std=scales[name].init_std + Mono.of(depth=Fraction(1, 2)))
+        return scales
 
     _, checks = _mhc_checks(ADAM, 1, edit)
     failing = fired(checks, MHC_SIZES)

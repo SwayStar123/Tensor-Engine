@@ -20,6 +20,7 @@ class Plant:
     raises: type[BaseException] | None = None
     slow: bool = False
     corpus: bool = False      # needs `tests/requirements-corpus.txt` (the `corpus` mark)
+    core: bool = False        # needs the built verified core (`tools/build_core.py`; `test_core` requires it with Lean)
 
 
 def merged(*areas: dict[str, Plant | tuple[Plant, ...]]) -> dict[str, tuple[Plant, ...]]:

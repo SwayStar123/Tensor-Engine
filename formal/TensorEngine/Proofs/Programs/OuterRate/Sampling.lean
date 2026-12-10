@@ -461,9 +461,9 @@ theorem pinned_vstat_moment (hΦ : Outer.CoordPL Φ) {p : ℕ} (hp : 0 < p) :
     exact pinned_vstat_moment_succ hΦ hp ih hq
 
 /-- P74 (2), the normalized error of the whole anchored vector, using one shared iid array. -/
-theorem iid_anchored_vstat_rate (hΦ : Outer.CoordPL Φ)
+theorem iid_anchored_vstat_rate {I : TailIdeal} (hΦ : Outer.CoordPL Φ)
     {q : (Fin k → ℝ) × Rows r k → ℝ} {L : ℝ} {b : ℕ} (hq : Limits.PLn q L b) :
-    RootRate (fun n => Limits.weightLaw n j) fun _ E => Real.sqrt (Stab.ms fun i =>
+    RootRate I (fun n => Limits.weightLaw n j) fun _ E => Real.sqrt (Stab.ms fun i =>
       Outer.vstat (fun w => q (Φ (E i), w)) (fun a => Φ (E a)) -
         Outer.vlim Φ r (fun w => q (Φ (E i), w))) := by
   classical
@@ -479,7 +479,7 @@ theorem iid_anchored_vstat_rate (hΦ : Outer.CoordPL Φ)
     pinned_vstat_moment hΦ hd r 1 _ |L| b (hq.comp_hom anchor hanchor)
   let R {n : ℕ} (E : Rows n j) (i : Fin n) : ℝ :=
     pinnedResidual Φ (fun x => q (anchor x)) (fun _ : Fin 1 => i) E
-  change RootRate (fun n => Limits.weightLaw n j) fun _ E => Real.sqrt (Stab.ms (R E))
+  change RootRate I (fun n => Limits.weightLaw n j) fun _ E => Real.sqrt (Stab.ms (R E))
   apply rootRate_of_even_moments
   intro p hp
   obtain ⟨C, hC⟩ := hpin p hp

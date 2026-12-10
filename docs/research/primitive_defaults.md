@@ -10,7 +10,7 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 | gradient_positions | `effective_positions`, else the graph's P_eff | — | `solve._use_counts`, `weight_gradient`, `bounds._lift` | `USE_EFFECTIVE_POSITIONS` stated where not derived |
 | limit_fluctuation | None | — | `tp.program._carry_fluctuation` | refused on the tensor and its readers |
 | multiplicative_inputs | () | `absorption` (fewer factors: fewer rescalings) | `roles` gates, writers, `_pure_factors` | probed both ways (unpaired linear part refuted) |
-| parameter_multiplied_inputs | () | `absorption`, `tp.kappa` | `roles` gates | probed both ways for entrywise parameters |
+| parameter_multiplied_inputs | () | `absorption` | `roles` gates | probed both ways for entrywise parameters |
 | noise_channel | None | — | `solve` noise sweep, `roles`, `measurable`, `tp.program` | default probed (determinism) |
 | constant_param | False | — | `attainment`, `copies.differs_at_init`, `init_law` | default probed (init entries) |
 | variant | None | `role_path` (a variant-free unary op is transparent) | `claims.attainment.role_prefix` | test: variant-specific `ATTAINS` rows only on kinds declaring a variant |

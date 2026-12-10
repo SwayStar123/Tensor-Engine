@@ -1,6 +1,9 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.Replay
+import TensorEngine.Proofs.Core.ReadsPull
 
 namespace TensorEngine.Core.Scale
 
@@ -24,3 +27,46 @@ namespace TensorEngine.Core.Scale
 #print axioms AtLeast.mul
 
 end TensorEngine.Core.Scale
+
+namespace TensorEngine.Core.Cert
+
+#print axioms verdict_none_lexMax
+#print axioms masked_row
+#print axioms errors_none
+#print axioms feasible_masked
+#print axioms violated_none
+#print axioms certified
+
+end TensorEngine.Core.Cert
+
+namespace TensorEngine.Rules
+
+#print axioms Exp.subst_add
+#print axioms Exp.subst_sub
+#print axioms Exp.subst_smul
+#print axioms Exp.subst_one
+#print axioms Exp.subst_plain
+#print axioms Exp.eq_of_canon
+#print axioms eval_subst
+
+end TensorEngine.Rules
+
+namespace TensorEngine.Core.Reads
+
+#print axioms eval_of_inClass
+#print axioms valueWith_mono
+#print axioms lower_mono
+#print axioms lower_le_extent
+#print axioms valueWith_le_limit
+#print axioms floorCmp_atLeast
+#print axioms floorCmp_values
+#print axioms atLeastAt_sound
+#print axioms join_sound
+#print axioms combine_sound
+#print axioms seedAt_sound
+#print axioms pullAt_length
+#print axioms pullAt_sound
+#print axioms pullEventually_sound
+#print axioms seedEventually_sound
+
+end TensorEngine.Core.Reads

@@ -220,6 +220,10 @@ def _nonpositive_claims() -> tuple[str, ...]:
                                for c in nonpositive_claims(fn)))
 
 
+# functions building a `Stated` named `<family> at <op>`: site -> (the family's argument, the consequence's); a call
+# is read as that `Stated` at its caller, the factory's own computed name as its callers'
+STATED_FACTORIES = {"assumptions.per_op": (0, 3)}
+
 # `Stated(...)` sites whose linked claims the call computes: site -> the claims it can link, read from the registry
 COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions.positive_input_floor": _floor_claims,
                   "assumptions.subgaussian_input": _subgaussian_claims,
@@ -352,28 +356,9 @@ ASSUMPTION_DISPOSITIONS = {
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
-    "kappa at init": "transfer reading, approximation, stated — kappa is E[b] / E[a] of the loss's quadratic model "
-                     "along the first step at init, exact in the width limit, Monte Carlo with a stated error",
-    "kappa step expansion": "estimator premise, stated — `tp.kappa._step_bound` widens the removed h^2 term by a "
-                            "remainder bounded only if kappa's step expansion decays at the nearest recorded "
-                            "singularity's rate",
-    "kappa rounding estimate": "estimator component, stated — `tp.kappa` estimates each stencil's float64 rounding "
-                               "from the final readout's terms (not a bound) and refuses an unresolved stencil",
-    "kappa particle bias": "estimator caveat, stated — `tp.kappa` reads kappa at 2V for its width limit; the "
-                           "particle bias is uncertified (a reported extrapolation, never a bound) unless a width "
-                           "certificate bounds a mean (`tp.width`)",
-    "width certificate": "estimator premise, supplied — a mean's width limit lies in a derived certificate's "
-                         "identified set (`tp.width`), refuted only by the widths",
     "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
                         "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "
                         "not derived",
-    "kappa limit readout": "transfer reading, approximation, stated — `tp.kappa` reads the readout in its width limit "
-                           "(the logits' own curvature vanishing is given); the finite-K term b_perp is 0 behind a "
-                           "fixed-gain producer, read for an input affine in the step, refused otherwise",
-    "kappa sampling normal": "estimator premise, stated — `tp.kappa`'s replica means are read within a Student-t "
-                             "quantile of their expectations, as if the replicas were normal (they are skewed)",
-    "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
-                             "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
     "over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow "
     "polylogarithmically",
@@ -656,6 +641,8 @@ ASSUMPTION_DISPOSITIONS = {
     "grown update operator: sign": "conditional modelling assumption — a sign update's operator needs best-direction coherence P_* and t = O(fan_out); tested positions do not certify it (rank-one counterexample tested)",
     "grown update operator: independent": "conditional modelling assumption — random-matrix asymptotics (Bai-Yin) for iid Rademacher / normalised Gaussian updates, not formalised; refuted for draw-then-normalise heavy tails",
     "grown update operator: fractional coherence": "conditional modelling assumption — only the deterministic bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved",
+    "build below certified reads": ("conditional modelling assumption — a traced build shorter than the length the "
+                                    "loss's certain position reads are proven from reads as the longer builds do"),
     "grown response unchecked": ("conditional modelling assumption — a stream update with no near-identity check "
                                  "(a depth stack's push) sums its blocks' grown-map changes linearly; a uniform "
                                  "mixture compounds a per-entry action a as L^(a - 1), bounded only for a <= 1, an "
@@ -709,8 +696,7 @@ ASSUMPTION_DISPOSITIONS = {
                               "at most 4; a bounded input density near 0, and the lower orders' tails, are stated"),
     "fixed-eps particles": ("limit-calculator assumption, not a derivation rule — where the limit keeps eps (order 0) "
                             "a normaliser over a fixed statistic of a low-order input has finite but uncertified "
-                            "particle moments; its error is the replicas' t-interval, its bias uncertified, "
-                            "with a variance-doubling detector"),
+                            "particle moments, their error unbounded"),
     "clamp branch particles": ("limit-calculator assumption, not a derivation rule — a clamp's branch on untracked "
                                "particle noise, read continuous across its threshold"),
     "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
@@ -880,10 +866,14 @@ ASSUMPTION_DISPOSITIONS = {
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
+    "spread feature softmax derivative": "conditional modelling assumption — a signal concentrated on its mean over "
+                                         "the members has J v ~ 0; not derived from the graph",
     "feature softmax joint-ray reading": "conditional modelling assumption, not validated and partly contradicted — on "
                                          "a ray mixing an axis N grows on with one a sum computing the logits grows on, "
                                          "the rules read as each axis's added; the one-axis case departs under Muon",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
+    "spread pooling derivative": "conditional modelling assumption — a signal concentrated on its mean over the live "
+                                 "slots has J v ~ 0; not derived from the graph",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
@@ -952,6 +942,14 @@ ASSUMPTION_DISPOSITIONS = {
                           "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
                           "solutions "
                           "(`solve._order_choices`): the gauge point no spelling picks"),
+    "premises read broadly": ("attribution convention, not proved — an op premise no row's rule logs "
+                              "(`claims.core.regimes_read`) is placed on every row of its op "
+                              "(`solve._premises_by_rule`): it over-states, and misses none only while every read is "
+                              "logged"),
+    "blocks fit their positions": ("conditional modelling assumption, not proved — a block map's T // r output has a "
+                                   "position only while r <= T: true at operating shapes, not in the limit along a "
+                                   "growing compression; assumed where the core certifies none "
+                                   "(`index_maps.fitted_blocks`, `index_maps.rests_on_fitted`)"),
     "verified core unavailable": ("environment, not an assumption — the verified core's library is not built in "
                                   "this process (`tensor_engine.core`): its conservative fallbacks answered, so an "
                                   "order between scales reads as unknown and the derivation proves no more than with "
@@ -1233,6 +1231,7 @@ RESEARCH_AREA_REASONS = {
               "`DECAY_EQUILIBRIUM_TANGENT`'s decision, and the certificates and witnesses refuting K_a = Theta(1) in "
               "general; no rule computes from them"),
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
+    "VardimZdot": "TP3's ZVarDim identification for local feedback and initial vectors (G3), not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",
@@ -1975,7 +1974,16 @@ class _StatedCalls(ast.NodeVisitor):
         return tuple(p.elts[1].value for p in pairs)
 
     def visit_Call(self, node):
-        if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
+        called = getattr(node.func, "id", getattr(node.func, "attr", None))
+        factory = next((args for site, args in STATED_FACTORIES.items() if site.rpartition(".")[2] == called), None)
+        if factory is not None:
+            family, consequence = (node.args[i] if i < len(node.args) else None for i in factory)
+            names = [n + " at " + PREFIX_MARK for n in _literal_names(family, self.constants)]
+            if not names:
+                raise ValueError(f"{'.'.join(self.scope)}: a {called} call's family is not literal")
+            links = self._links(consequence, "consequence") if consequence is not None else ()
+            self.calls.append((names, ".".join(self.scope), links, (), ()))
+        elif called == "Stated" and ".".join(self.scope) not in STATED_FACTORIES:
             keywords = {k.arg: k.value for k in node.keywords}
             name = node.args[0] if node.args else keywords["name"]
             names = _literal_names(name, self.constants)
@@ -2268,9 +2276,9 @@ def grid_shares() -> dict[str, dict[str, float]]:
 
 def release_rules() -> dict[str, dict]:
     """The release models' rules under Adam (`tests.known_misses.RELEASE_MODELS`), rendered as the engine arm renders
-    them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama and its
-    GDN / KDA hybrids at the proxy (as their predictions trace them), and each release replica (`tests.coverage_replica
-    .MODELS`, at its reduced form) along its trace axes. Expensive (minutes, gigabytes)."""
+    them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama at the
+    proxy (as its predictions trace it), and each release replica (`tests.coverage_replica.MODELS`, at its reduced form)
+    along its trace axes. Expensive (minutes, gigabytes)."""
     import torch
     from experiments.demos.predictions import TRACE_SEQ, proxy_config
     from experiments.demos.plan import VARIANTS

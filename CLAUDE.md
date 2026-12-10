@@ -53,6 +53,10 @@ or stated, never filled in empirically. Results resting on an approximation say 
   soundness proofs, compiled into the native library the engine calls (`tensor_engine/core.py`, `tools/build_core.py`).
   No Python twin. Without the compiled core the engine takes a conservative path, sound by construction, and states
   that the core was unavailable. The Lean-model-vs-torch boundary stays covered by differential tests.
+- **Certified derivations.** Coefficients are proved by checking each derivation's certificate (its LP, each row's
+  rule instance, facts and stated premises, an exact dual), not by porting the Python that found them. The verified
+  checker reports each coefficient certified or uncertified with its first rejected row; ported deciders are its fact
+  checkers. Credit kinds follow from what is certified.
 - **Lean, readable code.** No dead code, duplication, unneeded abstraction, or `;`-chained lines. One concept per module.
   Tests must test what they claim (no count-only asserts, no tolerances loosened to pass, no silent opt-outs).
 - **Short docs.** Docstrings do not restate signatures; comments are one line where possible; todo / done / findings /
@@ -153,7 +157,8 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - Run: `boat exec "$id" --cwd <dir> "<cmd>"` (30 s timeout; `--timeout 0` = no limit). Long jobs:
   `boat exec "$id" --detach "<cmd>"`, then `boat exec "$id" --status <pid>`.
 - Setup once per sandbox: a venv with `pip install -e '.[torch,dev]'`, elan with the toolchain in
-  `formal/lean-toolchain`, then `python tools/lean_cache.py build <targets>` (fetches the shared module cache).
+  `formal/lean-toolchain`, `python tools/build_core.py` (the verified core; the suite fails without it), then
+  `python tools/lean_cache.py build <targets>` (fetches the shared module cache).
   Keep the sandbox stopped, not deleted, to reuse it (`boat resume "$id"` takes seconds).
 - Always pass the sandbox id: `current` does not work in a non-interactive shell.
 - When done: `boat stop "$id"` (keeps the disk for at least 14 days) or `boat delete "$id" --yes` (erases it).

@@ -42,7 +42,7 @@
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'update-input alignment', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'dense gradient support', 'dense gradient support beyond the sample', 'random backward independence', 'sgd sized by its largest gradient', 'readout coherence']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'update-input alignment', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'dense gradient support', 'dense gradient support beyond the sample', 'random backward independence', 'sgd sized by its largest gradient', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -171,7 +171,7 @@ verified: 0 proved, 0 derived, 33 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -300,7 +300,7 @@ verified: 0 proved, 0 derived, 39 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'attained step magnitude', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'conditionally Gaussian update coherence', 'row-space share', 'dictionary frame gap', 'readout coherence']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'random backward independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'attained step magnitude', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'conditionally Gaussian update coherence', 'row-space share', 'dictionary frame gap', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -429,7 +429,7 @@ verified: 0 proved, 0 derived, 21 stated, 0 conformance-failed, 18 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'readout coherence, generic constants']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'readout coherence, generic constants']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -558,7 +558,7 @@ verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 13 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence, generic constants']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence, generic constants']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -687,7 +687,7 @@ verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^(-1/2)
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'update-input alignment', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'dense gradient support', 'dense gradient support beyond the sample', 'trained random backward independence', 'backward alignment', 'step sized at the init gradient']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'update-input alignment', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'premises read broadly', 'dense gradient support', 'dense gradient support beyond the sample', 'trained random backward independence', 'backward alignment', 'step sized at the init gradient']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -816,7 +816,7 @@ verified: 0 proved, 0 derived, 33 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^(-1/2)
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'trained random backward independence', 'backward alignment', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'premises read broadly', 'trained random backward independence', 'backward alignment', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -945,7 +945,7 @@ verified: 0 proved, 0 derived, 39 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^(-1/2)
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'trained random backward independence', 'backward alignment', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'attained step magnitude', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'conditionally Gaussian update coherence', 'row-space share', 'dictionary frame gap']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'premises read broadly', 'trained random backward independence', 'backward alignment', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'attained step magnitude', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'conditionally Gaussian update coherence', 'row-space share', 'dictionary frame gap']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -1074,7 +1074,7 @@ verified: 0 proved, 0 derived, 21 stated, 0 conformance-failed, 18 undetermined
   grad W_in: n^(-1/2)
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'trained random backward independence', 'backward alignment', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'premises read broadly', 'trained random backward independence', 'backward alignment', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -1203,7 +1203,7 @@ verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 13 undetermined
   grad W_in: n^(-1/2)
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'trained random backward independence', 'backward alignment', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'unbuilt change independence', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'non-lazy tensors', 'random backward independence', 'summed backward noncancellation', 'premises read broadly', 'trained random backward independence', 'backward alignment', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -1332,7 +1332,7 @@ verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'update-input alignment', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'dense gradient support', 'dense gradient support beyond the sample', 'random backward independence', 'sgd sized by its largest gradient', 'readout coherence']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'update-input alignment', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'dense gradient support', 'dense gradient support beyond the sample', 'random backward independence', 'sgd sized by its largest gradient', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -1461,7 +1461,7 @@ verified: 0 proved, 0 derived, 33 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -1590,7 +1590,7 @@ verified: 0 proved, 0 derived, 39 stated, 0 conformance-failed, 0 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'attained step magnitude', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'conditionally Gaussian update coherence', 'row-space share', 'dictionary frame gap', 'readout coherence']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'random backward independence', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'orthogonal input-covariance capture', 'attained step magnitude', 'post-filter normalisation memory class', 'dense gradient support', 'dense gradient support beyond the sample', 'conditionally Gaussian update coherence', 'row-space share', 'dictionary frame gap', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -1719,7 +1719,7 @@ verified: 0 proved, 0 derived, 21 stated, 0 conformance-failed, 18 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'readout coherence, generic constants']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'orthogonal_flat_spectrum', 'orthogonal saturated Newton-Schulz branch', 'uncertified input capture', 'post-filter normalisation memory class', 'full_rank_gradient', 'readout coherence, generic constants']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -1848,7 +1848,7 @@ verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 13 undetermined
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence, generic constants']
+  stated=['uniform ids', 'relu change unmasked', 'vanishing Z-dot', 'random forward independence', 'tested-use noncancellation', 'declared P_eff', 'canonical built part', 'unit crossover constant', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'attained change not cancelled', 'non-lazy tensors', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'premises read broadly', 'random backward independence', 'conditionally Gaussian update coherence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence, generic constants']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]

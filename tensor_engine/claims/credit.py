@@ -40,7 +40,7 @@ BRIDGES = {
     'balanced_diagonal': 'undeclared',
     'balanced_rank_one_sign': 'undeclared',
     'balanced_unit_rows': 'undeclared',
-    'block_softmax_derivative': 'one-sided',
+    'block_softmax_derivative': 'conditional',
     'block_softmax_weights': 'conditional',
     'bounded_decay_forward': 'rule',
     'broadcast_backward_sum': 'conditional',
