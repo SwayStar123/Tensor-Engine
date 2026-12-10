@@ -5440,7 +5440,8 @@ def unstepped_graph(graph: Graph, init: dict | None
     structure cuts every path (`onset.gradient_cut`: zero in any arithmetic); the loss's invariance and the
     assumptions it rests on (`LOSS_INVARIANT_PARAMETER`, `onset.invariant_reliance`); else a path through a use or
     tensor the loss is invariant to, every other cut (`GRADIENT_CUT_PARAMETER`, and what that invariance rests on). A
-    frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped."""
+    frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped; one no
+    op's output depends on (`_forward_free`) is kept, frozen at zero."""
     from .onset import (eps_dominated, gradient_cut, invariances, invariant_reliance, onset, untrained,
                         zero_params)        # cycle: onset imports solve
     reached = graph.reaching()
@@ -5454,7 +5455,7 @@ def unstepped_graph(graph: Graph, init: dict | None
     zeros = zero_params(graph, zero)
     g = copy.deepcopy(graph)
     for name in ignored:
-        if name not in zeros:
+        if name not in zeros or _forward_free(g, name):
             g.params[name].trainable = False
             continue
         for op in [op for op in g.ops if op.param is not None and op.param.name == name]:
@@ -5469,6 +5470,13 @@ def unstepped_graph(graph: Graph, init: dict | None
     return g, unreached, {name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
                           if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ()))
                           for name in ignored}
+
+
+def _forward_free(graph: Graph, name: str) -> bool:
+    """Whether no op's output depends on the parameter ``name``: each op reading it is flat in it at any inputs
+    (`Primitive.flat_at`)."""
+    return all(primitives.of(op).flat_at(op, [None] * len(op.inputs), graph)[1]
+               for op in graph.ops if op.param is not None and op.param.name == name)
 
 
 def _bypass(g: Graph, op: Op) -> None:
@@ -5488,8 +5496,10 @@ def _bypass(g: Graph, op: Op) -> None:
 
 
 def _check_frozen(graph: Graph, zero) -> None:
-    """A frozen zero-initialised parameter is identically zero (unless pretrained): nothing can be derived for it."""
-    dead = sorted(name for name in zero if not graph.params[name].trainable and not graph.params[name].pretrained)
+    """A frozen zero-initialised parameter is identically zero (unless pretrained): nothing can be derived for it, unless
+    no output depends on it (`_forward_free`)."""
+    dead = sorted(name for name in zero if not graph.params[name].trainable and not graph.params[name].pretrained
+                  and not _forward_free(graph, name))
     if dead:
         raise DerivationError(f"frozen parameters {dead} are zero-initialised, hence identically zero; "
                               "remove them from the graph (a zero bias) or give them a nonzero init")

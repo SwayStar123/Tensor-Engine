@@ -55,6 +55,7 @@ from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum,
                    gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
 from .base import ForwardSum, forward_accumulation
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
+from .stream import stream_updates
 
 RANDOM_QUERY = Stated(
     "random depth query",
@@ -347,10 +348,7 @@ class DepthRead(Primitive):
     def flat_at(self, op, values, graph):
         # one source at every block (the start alone: no push on the stack, no partial): its weight is 1 whatever the
         # logits, so the query's gradient is exactly zero
-        from . import of
-        start = stack_start(op.inputs[0])
-        one = not _partial(op) and not any(of(o).stream_role == "update" and stack_start(o.output) is start
-                                           for o in graph.ops)
+        one = not _partial(op) and not stream_updates(Graph.stream_of(op.inputs[0]), graph)
         return [False] * len(op.inputs), one and op.param is not None
 
     def changes(self, op, d, z0, z1, dp, pz0):
@@ -461,7 +459,6 @@ def most_sources(op, graph: Graph, ratios) -> int | None:
     most: the start, the entries pushed before it ((blocks - 1) x the block's pushes, plus the pushes its stack input
     is behind in the block: all of them for a read after the blocks) and its partial sum. None: the stack's base depth
     is unknown."""
-    from . import of
     start = stack_start(op.inputs[0])
     base = graph.base_depths.get(start.output.name)
     if base is None:
@@ -470,8 +467,7 @@ def most_sources(op, graph: Graph, ratios) -> int | None:
     behind, stack = 0, op.inputs[0]
     while stack.producer is not start:
         behind, stack = behind + 1, stack.producer.inputs[0]
-    pushes = sum(1 for o in graph.ops if of(o).stream_role == "update" and stack_start(o.output) is start)
-    return 1 + (blocks - 1) * pushes + behind + (len(op.inputs) - 1)
+    return 1 + (blocks - 1) * len(stream_updates(start.output, graph)) + behind + (len(op.inputs) - 1)
 
 
 def source_keys(values, features: tuple, eps: float = KEY_EPS):

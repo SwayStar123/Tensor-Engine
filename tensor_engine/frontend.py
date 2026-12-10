@@ -113,6 +113,7 @@ from .primitives import PRIMITIVES, of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.route import Run
+from .primitives.stream import stream_updates
 from .primitives.stop_gradient import StopGradient
 from .roles import maps_stream
 from .sde import B
@@ -5097,8 +5098,8 @@ class _Builder:
     def stream_head(self, prefix: str) -> Tensor:
         """The stack's stream after its last update so far."""
         start = self.streams[prefix].tensor
-        return next((op.output for op in reversed(self.g.ops)
-                     if of(op).stream_role == "update" and Graph.stream_of(op.output) is start), start)
+        updates = stream_updates(start, self.g)
+        return updates[-1].output if updates else start
 
     def continuation(self, m, prefix: str) -> Value | None:
         """The value of node ``m`` if it is the stack's stream mapped: its head in its own coordinates
@@ -5129,7 +5130,7 @@ class _Builder:
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""
-        return any(of(op).stream_role == "update" and Graph.stream_of(op.output) is start for op in self.g.ops)
+        return bool(stream_updates(start, self.g))
 
     def is_stream(self, v, prefix: str) -> bool:
         if not isinstance(v, Value) or v.tensor is None or prefix not in self.streams:

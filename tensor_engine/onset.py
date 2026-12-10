@@ -1055,9 +1055,9 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
 
 def _zeroed(derivation, now: dict, zero: Collection[str]) -> tuple[dict, set[str]]:
     """``now`` with each parameter in ``zero`` exactly zero, which no exponent is: its steady grown part times zeta^-1
-    on a fresh axis of its own; and those axes."""
-    zetas = {p: f"zero[{p}]" for p in zero}
-    return ({p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
+    on a fresh axis of its own (one frozen at zero has none: no scale at all); and those axes."""
+    zetas = {p: f"zero[{p}]" for p in zero if derivation.scales[p].grown is not None}
+    return ({p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zetas else s
              for p, s in now.items()}, set(zetas.values()))
 
 
