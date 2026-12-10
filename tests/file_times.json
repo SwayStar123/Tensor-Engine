@@ -11763,7 +11763,7 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:spread_attention]": 7.6,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:stale]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:transferable]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:uniform_ids]": 14.5,
+   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:row_memory]": 14.5,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:upstream_floor_rows]": 0.6,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:use_sum_noncancellation]": 2.4,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:verify]": 9.6,
@@ -15557,7 +15557,7 @@
    "test_zoo_executor_and_limit_stages_refuse_with_a_reason[two_stage_stack-sgd]": 7.7
   }
  },
- "tests/test_uniform_ids.py": {
+ "tests/test_id_law_premises.py": {
   "fast": 15.3
  },
  "tests/test_uniqueness.py": {
