@@ -33,38 +33,44 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
-- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 /
-  Kimi K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
-  certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
-  (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
-  mlp and lookup_mlp). Next, in order: the rebuild's gaps (attend's operand count against its graph inputs, norm's
-  delta rule comparing an unknown, negative forward reads' held and exact forms, split forward reads, `M`/`T`
-  variables, unit tensors, copy deviations, desideratum coverage); duals that
-  avoid decided rows where an undecided bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup
-  input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
-  lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
-  (per-coefficient attribution by `closure`, each row replayed from its call). → `research/derivation_certificates.md`
+- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
+  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
+  checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
+  2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond mlp and
+  lookup_mlp). Checker order from the per-family what-if (findings 2026-12-10, `tools/cert_whatif.py`): init coherence,
+  desideratum coverage, update attained / rank / structure and propagation share together (9), then floor bound and
+  norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
+  each a structured family). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads
+  unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
+  against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
+  `M`/`T` variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads
+  (init coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
+  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained certificates
+  for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
+  then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
+  call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
     or in a backward pass is open maths; both orientations together may follow from Fang–Su–Wang–Wang
     (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
-  - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
+  - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): P446's on-paper theorems into Lean (`formalization.md` G5).
   - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`); open items in `formalization.md` G5b.
-  - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
-    without summable w⁻ˢ.
+  - G9 (TP3 VarDim, TP2 VarDim⁺): a.s. class averages on ratio schedules without summable w⁻ˢ (conditional a.s. fails
+    there: `vardim_shared_adversarial_fields`; `formalization.md` "Sharp stretched rates", Not covered).
+  - G9: β* for VarDim transposes (P445): `docs/formalization.md` G9.
   - P449 (refereed answers on `pro-answers`, `results/pro_answers/P449*`): the other refereed results (G9 β ≥ β_graph
     without (MDT)/(LND), VarDim repaired Thms 1.2/1.3, unbalanced transposes) have no Lean objects yet.
-  - G9: port `vardim_shared_innovations_rate` off the PL pivot path (`ae_shared_zero_pivot`).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
   code and logs, `references/` paths, the release model's known misses; bare pro-answer ids (`p8`) are not scanned;
   generated code for SGD with momentum has no stock class until codegen emits `momentum` (setup-boundary lead);
   `solve.evaluate` takes no optimizer contract; a layout-viewed weight states no dense gradient support (findings
-  2026-11-28); demo results and the Lean status (task 136). Owner actions: licence (Apache-2.0 placeholder),
-  borderline paper rows, PyPI, the public push. → `cloud_leads/135.md`
+  2026-11-28); macOS and Windows core wheels, manylinux wheel repair (`setup.py`); demo results and the Lean status
+  (task 136). Owner actions: licence (Apache-2.0 placeholder), borderline paper rows, PyPI, the public push.
+  → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
@@ -211,8 +217,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
-    (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
-    moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
+    (a) One softmax row is exact (`softmax_moments`, bounded). Open: `pair_moments` (two correlated rows: two Gamma
+    variables, a 2-D per-key factor), `member_moments`' E Σ√w, pool's shared-Gram stream, score RMS > 48 (refused);
+    top-k `Visibility.mask` → hypergeometric weights.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
@@ -221,7 +228,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (d) Soundness gaps: `_lifted_crossings` misses two crossings in one step; `schedule_tail` misses a stretch inside a
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
-    Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
+    Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`. (h) tanh, sigmoid, silu,
+    gelu_tanh: certified quadrature (rational brackets over monotone pieces checked in `Core/`, Mehler series with a
+    tail bound for the correlation map); `min_width._moment` still assumes its error ≤ 1e-15.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
@@ -743,6 +752,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Revive #598's own-row non-laziness.** An exempt op (an unattained delta claim upstream, e.g. relu's) drops its
+  own ΔW·x row too, so no non-lazy row survives in a relu stack; #598 kept the witnessed own SHARED/LOCAL terms.
+  Train v57 dropped it over a DeepSeek issue, not on merit: port it and fix that issue.
+- **A mean carried through a norm.** `roles._op_mean` reads an activation's mean carried by a non-entrywise op
+  (LN(relu(W x))) as unchanged, a stated upper bound (L^-1); layer norm centres it exactly (a CLT sum, L^-1/2). Derive
+  the mean through centring ops.
+- **Opportunity: abc trades in `_order_choices`.** A multiplier against the init / lr of the parameters it scales is
+  an abc trade; the lex order picks raw coordinates, so a marker can change the trained function where the effective
+  face is a segment (x + m·W2 relu(W1 x)). Detect such trades and state or quotient them.
+
 - **Muon: the momentum history's directions beyond one gradient.** Derive in the engine's spectrum theory when they
   fall below the polar edge (O(lr) span move?), replacing `test_tp_grouped._beyond_one_gradient`'s lr-bound assumption.
 - **TP limit: the mHC head pre-gate's step-1 gradient.** Finite width has it (r^-1) in every seed; the limit agrees,
@@ -1159,6 +1178,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Shampoo step bound, general matrices.** `shampoo_step_bound` is proved for gradients diagonal in a common basis;
+  the operator-norm bound ≤ B on any gradients (L^ ⪰ u G Gᵀ, operator monotonicity of the square root, push-through, triangle over the momentum lags) is
+  checked on the executed step only.
 - **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 64 open obligations (tasks 70–72).
 - **P0.3 Nondegeneracy.** 16 of 121 coefficients uncertified (eight per transformer: `mu[W_q]`, `mu[W_k]`, …);
   GELU / SiLU readouts for every lr.

@@ -220,9 +220,7 @@ CALCULUS = {
                                                 lambda: _rank_terms(_geometry()), raises=DerivationError),
     "tensor_engine.calculus:Kronecker.matched_memory": (
         Plant(lambda: Kronecker(Fraction(1, 2), Fraction(1, 2)).matched_memory(),       # a root reused for 10 steps
-              lambda: Kronecker(Fraction(1, 2), Fraction(1, 2), every=1).matched_memory()),
-        Plant(lambda: Kronecker(Fraction(1, 2), Fraction(1, 2), every=1).matched_memory((0.9, 0.0)),
-              lambda: Kronecker(Fraction(1, 2), Fraction(1, 2), every=1).matched_memory((0.9, 0.99)))),
+              lambda: Kronecker(Fraction(1, 2), Fraction(1, 2), every=1).matched_memory()),),
     "tensor_engine.calculus:falling_step_cap": Plant(lambda: falling_step_cap(0, 2, 0.5),
                                                      lambda: falling_step_cap(-1, 2, 0.5), raises=ValueError),
     "tensor_engine.calculus:full_rank_reading": guards(

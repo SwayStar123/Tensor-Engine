@@ -202,15 +202,21 @@ def _per_block_param(op: Op, graph: Graph) -> bool:
 class _Mean:
     """A block tensor's mean over the blocks (`_block_means`): whether it carries a part identical in every block
     (``carries``) and what the rest is: None nothing (the whole tensor is identical), MEAN_ZERO mean zero given the
-    earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block (a bias, a table),
-    read at its output's scale, an upper bound; ``bounds``: such ops upstream, carried along."""
+    earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block, read at its
+    output's scale: a bias or a table (an upper bound, in ``bounds``), or the mean of nonzero inputs mean zero given
+    the earlier blocks (`Primitive.centred_mean`: attained); ``bounds``: the upper-bound ones, here and upstream;
+    ``centred``: the ops whose attained means it carries alone, the same in every coordinate (as entrywise ops keep
+    them)."""
     carries: bool
     rest: str | None
     adds: bool = False
     bounds: tuple[str, ...] = ()
+    centred: tuple[str, ...] = ()
 
 
 MEAN_ZERO = "mean zero"
+
+
 WHOLE, ZERO_MEAN = _Mean(True, None), _Mean(False, MEAN_ZERO)
 
 
@@ -221,11 +227,11 @@ def _worst(rests) -> str | None:
 
 
 def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], zero: frozenset,
-             buffers_differ: bool) -> _Mean:
+             fixed: frozenset, buffers_differ: bool) -> _Mean:
     """`_block_means` of one op, from its inputs' (``xs``); ``odd``: its output is odd under a sign flip of one of the
     block's own symmetric draws (provenance's parity);
     ``draws``: the block's own symmetric draws no other op reads, whose sign flip negates an output linear in them;
-    ``zero``: the parameters zero at init."""
+    ``zero``: the parameters zero at init, ``fixed``: the tensors fixed at init (mean zero: zero)."""
     if of(op).stream_role is not None:
         return _Mean(False, f"{op.kind} {op.output.name} is a stream, which evolves with depth")
     per_block, param = _per_block(op, graph, buffers_differ), _per_block_param(op, graph)
@@ -239,6 +245,9 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
     rule = of(op).own_gains(op)
     if rule is None or rule.inexact not in (None, MOVES_COORDINATES):
+        centred = bool(xs) and all(x == ZERO_MEAN and t.name not in fixed for t, x in zip(op.inputs, xs))
+        if centred and not per_block and of(op).centred_mean(op) is not None:
+            return _Mean(True, MEAN_ZERO, adds=True, centred=(op.output.name,))    # a share of its output: attained
         return _Mean(False, differs or f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the "
                                        "blocks is not derived")
     algebra = Passes()
@@ -253,9 +262,14 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     elif per_block:
         rests.append(MEAN_ZERO)         # a fresh noise draw, whose mean the exact rule passes
     bounds = tuple(dict.fromkeys(b for x in passed for b in x.bounds))
+    centred = tuple(dict.fromkeys(c for x in passed for c in x.centred))
+    # a non-entrywise op (a norm) may centre a coordinate-constant mean, and parts meeting may cancel it
+    if centred and (not of(op).elementwise or sum(x.carries for x in passed) > 1):
+        bounds += tuple(f"{op.kind} {op.output.name} carries {c}'s mean as unchanged, an upper bound" for c in centred)
+        centred = ()
     if adds:
         bounds += (f"{op.kind} {op.output.name} adds a term identical in every block, read at its output's scale",)
-    return _Mean(adds or any(x.carries for x in passed), _worst(rests), adds, bounds)
+    return _Mean(adds or any(x.carries for x in passed), _worst(rests), adds, bounds, centred)
 
 
 def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
@@ -286,7 +300,7 @@ def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> d
     for op in block.ops:
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
         odd = any(found.parity[op.output.name].get(k) == -1 for k in local)
-        means[id(op.output)] = _op_mean(op, xs, graph, odd, draws, found.zero, buffers_differ)
+        means[id(op.output)] = _op_mean(op, xs, graph, odd, draws, found.zero, found.deterministic, buffers_differ)
     return means
 
 

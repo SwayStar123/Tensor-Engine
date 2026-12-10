@@ -22,7 +22,7 @@ from tensor_engine import solve as solve_module
 from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY,
                                       NORMALISER_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
                                       SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
-from tensor_engine.calculus import Kronecker
+from tensor_engine.calculus import Kronecker, check_betas
 from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
@@ -357,9 +357,15 @@ def _executed_falling_steps(transform, gradients, betas, eps):
 def test_an_executed_falling_step_stays_under_its_cap_only_with_matched_memory(every, betas, gradients, within):
     """P452 onset Thm O10.1 on Shampoo2's executed step (d = -1, p = 2): every step is at most max |G| / eps (i), the
     engine's reading without matched memory; with it (`Kronecker.matched_memory`) at most C_t K eps^(-1/2) (ii),
-    which a root reused while the gradient grows, or beta2 = 0 < beta1 with a falling gradient, exceeds."""
+    which a root reused while the gradient grows, or beta2 = 0 < beta1 (refused, `check_betas`) with a falling
+    gradient, exceeds."""
     transform, eps = Kronecker(Fraction(1, 2), Fraction(1, 2), every=every), 1e-6
-    assert transform.matched_memory(betas) is within
+    try:
+        check_betas(transform, betas, "W")
+        refused = False
+    except ValueError:
+        refused = True
+    assert (transform.matched_memory() and not refused) is within
     steps = _executed_falling_steps(transform, gradients, betas, eps)
     assert all(q <= wide * (1 + 1e-6) for q, _, wide in steps)         # (i), the reading without matched memory
     # (ii), the cap the engine reads under matched memory (at C_t = 1 where beta2 = 0 leaves C_t unbounded)

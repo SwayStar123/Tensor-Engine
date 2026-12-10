@@ -62,6 +62,8 @@ import copy
 import itertools
 import math
 import re
+import sys
+import warnings
 from functools import cache, cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
@@ -100,8 +102,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
-from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
-                     ScaleTooComplex)
+from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
+                     DerivationError, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
@@ -523,6 +525,12 @@ class Derivation(DesiderataReport):
     def stepped(self) -> frozenset[str]:
         """The parameters with a step (mu is not None): neither frozen nor unstepped."""
         return frozenset(name for name, r in self.params.items() if r.mu is not None)
+
+    @property
+    def copy_sites(self) -> tuple[frozenset[str], frozenset[str]]:
+        """`provenance.copy_sum_sites` at its graph, assumptions and zero set."""
+        from .provenance import copy_sum_sites, zero_set     # cycle: provenance imports solve
+        return copy_sum_sites(self.graph, self.assumptions, zero_set(self))
 
     @property
     def trained_uses(self) -> frozenset[str]:
@@ -3550,6 +3558,32 @@ def _certify_infeasible(exact_rows: list[Row], n: int, pins: dict[int, Fraction]
 
 
 
+_deriving: ContextVar[bool] = ContextVar("_deriving", default=False)
+
+
+def _warning_without_core(entry):
+    """``entry`` warns `CoreUnavailableWarning` before it derives without the core, once per outermost derivation, at
+    the first frame outside the package."""
+    @wraps(entry)
+    def warned(*args, **kwargs):
+        if not _deriving.get() and not core_available():
+            caller = sys._getframe(1)
+            while caller.f_back is not None and caller.f_globals.get("__name__", "").split(".")[0] == __package__:
+                caller = caller.f_back
+            warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
+                "the verified core is not built: coefficients resting on orders its fallbacks cannot prove may differ "
+                "(see Derivation.stated); build it from a clone with `python tools/build_core.py` (README, Install)",
+                CoreUnavailableWarning,
+                caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
+        token = _deriving.set(True)
+        try:
+            return entry(*args, **kwargs)
+        finally:
+            _deriving.reset(token)
+    return warned
+
+
+@_warning_without_core
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive scales using an optimizer's per-parameter update structure.
@@ -4731,6 +4765,7 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
     return any(optimizer.sized_by_peak(p, geometry[name]) for name, p in graph.params.items() if p.trainable)
 
 
+@_warning_without_core
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
@@ -9323,8 +9358,8 @@ def _mean_parts(graph: Graph, op: Op, a: Assumptions, buffers_differ: bool = Fal
 def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers_differ: bool = False) -> dict | None:
     """By summed write of the stream update ``op`` (its input index, `roles.summed_writes`), the scales of its part
     identical in every block (`_mean_parts`: tensors computed outside the block or from nothing that differs across
-    blocks, carried by exact linear own rules, `Primitive.own_gains`, read on exponents at ``fwd``). None: no such
-    part."""
+    blocks, or the mean an op adds, `roles._Mean.adds`, carried by exact linear own rules, `Primitive.own_gains`, read
+    on exponents at ``fwd``). None: no such part."""
     from . import roles
     if (found := _mean_parts(graph, op, algebra.ctx.assumptions, buffers_differ)) is None:
         return None
@@ -9334,11 +9369,12 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers
         mean = found.get(id(o.output))
         if mean is None or not mean.carries or mean == roles.WHOLE:
             continue
-        gains = primitives.of(o).own_gains(o).gains([fwd[t] for t in o.inputs], fwd[o.output], algebra)
+        rule = primitives.of(o).own_gains(o)
+        gains = [] if rule is None else rule.gains([fwd[t] for t in o.inputs], fwd[o.output], algebra)
         terms = [c + g for t, g in zip(o.inputs, gains) if g is not None
                  for c in scales.get(t, (fwd[t],) if found.get(id(t), roles.WHOLE) == roles.WHOLE else ())]
         if mean.adds:
-            terms.append(fwd[o.output])          # an added constant at the output's scale, an upper bound
+            terms.append(fwd[o.output])          # an added term at the output's scale (`roles._Mean.adds`)
         scales[o.output] = tuple(dict.fromkeys(terms))
     return {i: scales.get(op.inputs[i], (fwd[op.inputs[i]],)) for i in indices}
 
