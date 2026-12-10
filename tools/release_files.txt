@@ -659,6 +659,7 @@ formal/TensorEngine/Proofs/ActLower/CdfCheck.lean
 formal/TensorEngine/Proofs/ActLower/Check.lean
 formal/TensorEngine/Proofs/ActLower/Compose.lean
 formal/TensorEngine/Proofs/ActLower/Gaussian.lean
+formal/TensorEngine/Proofs/ActLower/HomMean.lean
 formal/TensorEngine/Proofs/ActLower/Moments.lean
 formal/TensorEngine/Proofs/ActLower/Pointwise.lean
 formal/TensorEngine/Proofs/AdamBatch.lean
