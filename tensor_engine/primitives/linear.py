@@ -8,7 +8,7 @@ from functools import reduce
 
 import numpy as np
 
-from .. import certified, lineage, measurable, provenance, rulelang, rules
+from .. import certified, draws, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, COMMON_PART_POSITIONS,
                            PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
                            TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
@@ -821,7 +821,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         fixed_rows = fixed_size(op.inputs[0].dims, ctx)
         summing_rows = (copies == 1 and fixed_rows == 1 and any(d.size.powers for d in summed_side(op))
                         and any(d.size.powers for d in p.out_dims))
-        independent = ctx.init_law == InitLaw.GAUSSIAN and provenance.private_draw(op, sc.provenance)
+        independent = ctx.init_law == InitLaw.GAUSSIAN and draws.private(op, sc.provenance)
         alpha2 = factor ** 2 * sigma ** 2 * rows
         head_variance = (alpha2 / rows if independent and not selects and copies == 1
                          and not op.attrs.get("parameter_map") and measurable.independent_of_weight(sc.facts, op)

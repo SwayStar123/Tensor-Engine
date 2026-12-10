@@ -337,7 +337,7 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
     """Keep each summand's component of the probe when the other components can be dropped."""
     from .primitives import of
     from .primitives.base import UnsupportedFirstStepError
-    from .provenance import independent_summands
+    from .draws import summands_apart
 
     if g.lost is None or g.lost.empty or g.lost.stored:
         return (g,) * len(projections)
@@ -345,7 +345,7 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
     if len(active) > 1:
         if not fresh_summands(sc, active):
             reason = "summand freshness is not established"
-            if not of(op).first_step_requires_lost or independent_summands(active, sc.provenance):
+            if not of(op).first_step_requires_lost or summands_apart(active, sc.provenance):
                 dropped = sc.drop_lost(op, g, reason)
                 return (dropped,) * len(projections)
             raise UnsupportedFirstStepError(op.kind, op,
@@ -372,12 +372,12 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
 
 
 def fresh_summands(sc: "StepContext", summands: tuple[tuple[Tensor | Op, ...], ...]) -> bool:
-    """`provenance.fresh_sum` of ``summands``, cached on ``sc`` (shared by the latent's draws)."""
-    from .provenance import fresh_sum
-    fresh = sc.fresh_sums.get(summands)
-    if fresh is None:
-        fresh = sc.fresh_sums[summands] = fresh_sum(summands, sc.provenance, sc.ctx.init_law)
-    return fresh
+    """`draws.fresh` of ``summands``, cached on ``sc`` (shared by the latent's draws)."""
+    from . import draws
+    found = sc.fresh_sums.get(summands)
+    if found is None:
+        found = sc.fresh_sums[summands] = draws.fresh(summands, sc.provenance, sc.ctx.init_law)
+    return found
 
 
 def summand_energy(sc: "StepContext", summands: tuple[tuple[Tensor | Op, ...], ...], scales: tuple[float, ...]) -> dict:
@@ -946,8 +946,9 @@ POPULATION_GRADIENT_MSE = Stated(
 POPULATION_FRESH_SUM = Stated(
     "first-step population sum",
     "a sum's half-energy pulls back to each summand with its squared factor: all but one summand carry a private "
-    "zero-mean draw linearly (`fresh_sum`), so the cross terms E[a_i . d a_j] vanish relative to the diagonal ones at "
-    "growing width")
+    "zero-mean draw linearly (`draws.fresh`), so the cross terms E[a_i . d a_j] vanish relative to the diagonal ones at "
+    "growing width (the verified core proves only that the init values' cross terms average to zero over the draws' "
+    "sign flips; the relative vanishing at growing width is an approximation)")
 
 POPULATION_CROSS_PATHS = Stated(
     "first-step population fan-out",

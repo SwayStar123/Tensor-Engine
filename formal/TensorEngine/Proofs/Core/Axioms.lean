@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Cert
+import TensorEngine.Proofs.Core.Draws
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
@@ -97,3 +98,15 @@ namespace TensorEngine.Core.Support
 #print axioms check_expectation
 
 end TensorEngine.Core.Support
+
+namespace TensorEngine.Core.Draws
+
+#print axioms apart_sound
+#print axioms iIndep_blocks
+#print axioms apart_indep
+#print axioms pairing
+#print axioms fresh_sound
+#print axioms isPrivate_sound
+#print axioms freshSum_sound
+
+end TensorEngine.Core.Draws

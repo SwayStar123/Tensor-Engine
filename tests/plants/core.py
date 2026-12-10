@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import core, index_maps
+from tensor_engine import core, draws, index_maps
 from tensor_engine.exponents import ONE
 from tests.conftest import check_core_built
 from tests.plants import Plant
@@ -61,6 +61,16 @@ def _read_answer(reply: str):
         index_maps._ask.cache_clear()
 
 
+def _draw_answer(reply: str):
+    """`draws._ask` on a stand-in reply, kept out of its cache before and after."""
+    draws._ask.cache_clear()
+    try:
+        with mock.patch.object(core, "request", return_value=reply):
+            return draws._ask("draws.apart 0 0")
+    finally:
+        draws._ask.cache_clear()
+
+
 def _session_check(built: bool):
     """The suite's session check with a stand-in library loaded or none."""
     with mock.patch.object(core, "_LIB", object() if built else None):
@@ -80,6 +90,10 @@ PLANTS = {
                                       raises=core.CoreError),
     "tensor_engine.index_maps:_ask": Plant(lambda: _read_answer("error bad request"),
                                           lambda: _read_answer("ok true"), raises=core.CoreError),
+    "tensor_engine.draws:_ask": (Plant(lambda: _draw_answer("error bad request"), lambda: _draw_answer("ok true"),
+                                       raises=core.CoreError),
+                                 Plant(lambda: _draw_answer("ok maybe"), lambda: _draw_answer("ok false"),
+                                       raises=core.CoreError)),
     "tensor_engine.index_maps:_Encoder.flat": Plant(
         lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
         lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),

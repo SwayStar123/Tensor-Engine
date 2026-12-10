@@ -10,7 +10,7 @@ import torch
 from scipy.integrate import quad
 from scipy.special import expit, hyp2f1
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize, provenance
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, draws, parameterize, provenance
 from tensor_engine import latent as latent_module
 from tensor_engine.along import Along, of_second, summand_projections
 from tensor_engine.errors import FirstStepRefused
@@ -652,8 +652,8 @@ def test_a_sum_without_freshness_refuses_uncorrelated_summands_that_share_source
     draw = graph.bias(graph.linear(u, d, "weight"), "zero_bias")
     fresh = graph.add(u, draw, "fresh").producer
     prov = provenance.init_provenance(graph)
-    assert not provenance.fresh_sum(((p,), (q,)), prov, InitLaw.GAUSSIAN)
-    assert not provenance.fresh_sum(((u,), (fresh.output,)), prov, InitLaw.GAUSSIAN)
+    assert not draws.fresh(((p,), (q,)), prov, InitLaw.GAUSSIAN)
+    assert not draws.fresh(((u,), (fresh.output,)), prov, InitLaw.GAUSSIAN)
     sc = StepContext(SimpleNamespace(numel=lambda dims: 8 if dims else 1, init_law=InitLaw.GAUSSIAN),
                      1, 1, frozenset(), provenance=prov)
     one = np.ones((1, 1))
@@ -684,10 +684,10 @@ def test_an_affine_offset_does_not_supply_summand_freshness():
     b = g.expand(g.bias(seed, "bias", zero_init=False), (d,), "broadcast", new=())
     y = g.add(a, b, "sum")
     prov = provenance.init_provenance(g)
-    assert provenance.fresh_sum(((draw,), (b,)), prov, InitLaw.GAUSSIAN)
-    assert provenance.fresh_sum(((zero_shift,), (b,)), prov, InitLaw.GAUSSIAN)
-    assert not provenance.fresh_sum(((a,), (b,)), prov, InitLaw.GAUSSIAN)
-    assert not provenance.fresh_sum(((shifted_sum,), (b,)), prov, InitLaw.GAUSSIAN)
+    assert draws.fresh(((draw,), (b,)), prov, InitLaw.GAUSSIAN)
+    assert draws.fresh(((zero_shift,), (b,)), prov, InitLaw.GAUSSIAN)
+    assert not draws.fresh(((a,), (b,)), prov, InitLaw.GAUSSIAN)
+    assert not draws.fresh(((shifted_sum,), (b,)), prov, InitLaw.GAUSSIAN)
     delta = 0.01
     parts = [(Along(1 / math.sqrt(2)), math.sqrt(2)), (Along(0.0), delta)]
     assert summand_projections(parts)[1] == pytest.approx(delta ** 2 / (2 + delta ** 2))

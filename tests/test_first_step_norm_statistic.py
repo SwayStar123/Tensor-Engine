@@ -545,12 +545,12 @@ def test_a_tied_head_refuses_population_gradient():
 
 
 def test_a_nonindependent_head_reads_the_population_term_linearised_and_states_it(monkeypatch):
-    from tensor_engine import provenance
+    from tensor_engine import draws
 
     g = population_graph()
-    private = provenance.private_draw
+    private = draws.private
     head = g.tensors["head"].producer
-    monkeypatch.setattr(provenance, "private_draw", lambda op, prov: op is not head and private(op, prov))
+    monkeypatch.setattr(draws, "private", lambda op, prov, readers=(): op is not head and private(op, prov, readers))
     predicted = predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4)
     assert POPULATION_LINEARISED in predicted.stated
     assert predicted.params[FINAL_GAIN].law.mean > 0

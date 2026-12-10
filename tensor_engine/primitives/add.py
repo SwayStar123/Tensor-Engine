@@ -23,6 +23,9 @@ class Add(BaseValue, InitRows, Primitive):
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
+
+    def slot_sum(self, op):
+        return True                         # x + y, each weighted by a constant
     elementwise = True
     layout_preserving = True
     equivariant = True

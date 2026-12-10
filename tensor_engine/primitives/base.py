@@ -1358,6 +1358,12 @@ class Primitive:
         f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
         return self.linear_inputs(op)
 
+    def slot_sum(self, op: Op) -> bool:
+        """Whether the output is a sum of one additive map of each slot (its parameter's term included), the maps fixed
+        at init (`draws.fresh`, `Interp.sum` in `Proofs/Core/Draws.lean`). Default: no.
+        Top: no summand is fresh through the op as a sum."""
+        return False
+
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;
         ``w``: the parameter's, None without one or at zero): their common parity through a sum (`flip_sum`), else odd
@@ -2517,14 +2523,9 @@ STREAMED = ("stream",)  # a residual stream's draws (`random_sources`): those of
 
 def independent_operands(op: Op, with_param: bool = False) -> bool:
     """Whether ``op``'s inputs (and its parameter, ``with_param``) are independent as whole vectors given the graph's
-    data: their random sources (`random_sources`) are disjoint, and a residual stream's (`STREAMED`) meet any other."""
-    sets = [random_sources(x) for x in op.inputs] + ([_draws(op)] if with_param else [])
-    seen: frozenset = frozenset()
-    for s in sets:
-        if s & seen or s and seen and STREAMED in s | seen:
-            return False
-        seen |= s
-    return True
+    data: their random sources (`random_sources`) are apart (`draws.apart`)."""
+    from ..draws import apart
+    return apart([random_sources(x) for x in op.inputs] + ([_draws(op)] if with_param else []))
 
 
 def random_sources(t) -> frozenset:
