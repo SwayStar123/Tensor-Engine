@@ -16,11 +16,11 @@ the refusal; any other refusal refuses. `NORMALISER_INPUT` splits into init-orde
 `NORMALISER_INIT_ROWS` with the rows' premises, which the h − h / relu(−relu) break-its falsify; N2 for a renormalised
 producer's output) and no cancellation at ties (`NORMALISER_NO_CANCELLATION`, generic constants; Model D). Premises
 attach by dependence in the unrolled steps, so downstream parameters carry them too. Both recurrences read the
-history-max. Release models (falling
-inputs; box kept; dropped; upper order only, zero at init or a block's own at its earliest layer): dense Llama 17; 17;
-0; 0. V4.1 42; 21; 4 (`pool`, `wkv_global`, both `wkv`); 17. K3 (Adam and Muon) 14; 4; 3 (`route`, `route_1`,
-`wkv_a`); 7. Every parameter of each carries the premises it reads; no coefficient changed. A one-source depth read's
-zero-init query is held at init (`solve._forward_free`). Open: ε-dominated inputs (N2), fuzz 34's per-block zero.
+history-max. Release models (falling inputs; box kept, of which also read at the upper order alone at some read: zero
+at init or a block's own at its earliest layer; dropped): dense Llama 17; 17, 0; 0. V4.1 42; 38, 32; 4 (`pool`,
+`wkv_global`, both `wkv`). K3 (Adam and Muon) 14; 11, 10; 3 (`route`, `route_1`, `wkv_a`). Every parameter of each
+carries the premises it reads; no coefficient changed. A one-source depth read's zero-init query is held at init
+(`solve._forward_free`). Open: ε-dominated inputs (N2), forward rules' boxes, fuzz 34's per-block zero.
 
 ## 2026-12-09 — P450 refines P448 §8: K_S is a set, k_S = ∞ needs a certificate
 
