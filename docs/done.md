@@ -2447,3 +2447,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
   by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
+- **Exact activation constants and the Theta(1)-logit loss gradient (O17 c, 2026-12-10).** `closed_forms.py`: exact
+  Gaussian moments, E|.| and correlation kernels of the piecewise-polynomial activations (relu, leaky, abs, relu6,
+  hardsigmoid, hardswish: truncated moments, Owen's T), exp, sin and erf-GELU; analytic derivatives replace central
+  differences; `act_abs` and leaky's second moment compute from their claims; the remaining 2-D quadrature aligns its
+  panels with the kink line. Largest error removed: exp's kurtosis at r = 2.5 was half its value (truncation).
+  `cross_entropy_exchangeable_gradient` (Lean): under exchangeable logits E|p - onehot| per class is 2 (V - 1)/V^2 and
+  its mean square lies in [(V - 1)/V^2, 2 (V - 1)/V^2] at any logit scale; Theta(1) logits now certify the readout's
+  own targets (+6 on standard-parameterisation MLPs, shipped certificates unchanged).

@@ -465,12 +465,16 @@ def test_field_reads_across_modules_spreads_and_lost_stores(reader, function, fo
 
 
 def test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field():
-    """`act_rms` reads relu's claim ACT_RELU_FORWARD through `Activation.second_moment_claim`, never by name."""
+    """`claimed_second_moment` reads relu's claim ACT_RELU_FORWARD through `Activation.second_moment_claim`, and `act_abs`
+    silu's ACT_ABS_MEAN through `Activation.abs_mean_claim`, never by name."""
     fields = claim_fields([ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()])
-    assert fields["second_moment_claim"] == {"ACT_RELU_FORWARD", "ACT_ABS_FORWARD"}
+    assert fields["second_moment_claim"] == {"ACT_RELU_FORWARD", "ACT_ABS_FORWARD", "ACT_LEAKY_RELU_FORWARD"}
+    assert fields["abs_mean_claim"] == {"ACT_ABS_MEAN"}
     assert fields["lipschitz_claim"] == {"ACT_SOFTPLUS_LIPSCHITZ", "ACT_EXP_LIPSCHITZ", "ACT_SQRT_LIPSCHITZ"}
-    assert "constants.act_rms" in readers()[claims.ACT_RELU_FORWARD.name]
-    assert "constants.act_rms" not in readers()[claims.ACT_SOFTPLUS_LIPSCHITZ.name]
+    assert "constants.claimed_second_moment" in readers()[claims.ACT_RELU_FORWARD.name]
+    assert "constants.claimed_second_moment" in readers()[claims.ACT_LEAKY_RELU_FORWARD.name]
+    assert "constants.act_abs" in readers()[claims.ACT_ABS_MEAN.name]
+    assert "constants.claimed_second_moment" not in readers()[claims.ACT_SOFTPLUS_LIPSCHITZ.name]
 
 
 def test_only_a_dataclass_field_and_only_its_own_readers_credit_a_claim():

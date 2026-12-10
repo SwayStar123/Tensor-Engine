@@ -239,15 +239,16 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return False
     def base_value(self, op, bases, graph):
         """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2 for a symmetric y,
-        ReLU's c = 1/2, which its claim proves for every symmetric law) at an input a fresh sign-symmetric draw makes
+        ReLU's c = 1/2, leaky ReLU's (1 + s^2) / 2, which their claims' pairing proves for every symmetric law) at an input a fresh sign-symmetric draw makes
         symmetric; else not derived."""
         a, x = ACTIVATIONS[executed(op)], op.inputs[0].producer
         if a.second_moment_claim is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
             return None
         if not sign_symmetric_draw(x):
             return None
+        from ..constants import claimed_second_moment
         with attributing(None):         # a base value, no rule term: nothing to attribute it to
-            c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
+            c = claimed_second_moment(executed(op))
         return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
 
     def conditional_mean(self, op, given):

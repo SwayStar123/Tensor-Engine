@@ -1,0 +1,287 @@
+"""Closed-form Gaussian expectations of activations, the exact side of `constants`.
+
+A piecewise-polynomial activation (`Piecewise`: identity, relu, leaky relu, abs, relu6, hardsigmoid, hardswish) has
+every moment, mean absolute value and correlation kernel in closed form: truncated Gaussian moments (Phi and phi at
+the breakpoints) in one dimension, and in two the same plus bivariate normal rectangle probabilities (Owen's T). exp,
+sin and exact GELU state their own (`Exp`, `Sin`, `Gelu`: lognormal, the Gaussian characteristic function, Stein's
+lemma with orthant probabilities). A form returns None for what it does not cover; `constants` integrates that by
+quadrature. Inputs are centred Gaussians of variance ``v``; a kernel reads two of them at correlation ``rho``.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.polynomial import Polynomial as P
+from scipy.special import ndtr, owens_t
+
+_INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
+_X = P([0.0, 1.0])
+
+
+def _pdf(x: float) -> float:
+    return _INV_SQRT_2PI * math.exp(-0.5 * x * x) if math.isfinite(x) else 0.0
+
+
+def _cdf(x: float) -> float:
+    return float(ndtr(x))
+
+
+def _width(rho: float) -> float:
+    """sqrt(1 - rho^2), accurate near |rho| = 1."""
+    return math.sqrt((1.0 - rho) * (1.0 + rho))
+
+
+def bivariate_cdf(h: float, k: float, rho: float, c: float | None = None) -> float:
+    """P(X <= h, Y <= k) for standard normals of correlation |rho| < 1, by Owen's T (Owen 1956); ``c`` is
+    sqrt(1 - rho^2) when the caller has it more accurately than from rho."""
+    if h == -math.inf or k == -math.inf:
+        return 0.0
+    if h == math.inf:
+        return _cdf(k)
+    if k == math.inf:
+        return _cdf(h)
+    c = _width(rho) if c is None else c
+    if h == 0 and k == 0:
+        return 0.25 + math.atan2(rho, c) / (2 * math.pi)
+
+    def t(a: float, b: float) -> float:          # T(a, (b - rho a) / (a c)), and its limit at a = 0
+        return math.copysign(0.25, b) if a == 0 else float(owens_t(a, (b - rho * a) / (a * c)))
+
+    jump = 0.0 if h * k > 0 or (h * k == 0 and h + k >= 0) else 0.5
+    return 0.5 * (_cdf(h) + _cdf(k)) - t(h, k) - t(k, h) - jump
+
+
+def _truncated(n: int, a: float, b: float) -> list[float]:
+    """[int_a^b z^j phi(z) dz for j = 0..n]: M_j = a^(j-1) phi(a) - b^(j-1) phi(b) + (j-1) M_(j-2)."""
+    pa, pb = _pdf(a), _pdf(b)
+    out = [_cdf(b) - _cdf(a), pa - pb]
+    for j in range(2, n + 1):
+        out.append((a ** (j - 1) * pa if pa else 0.0) - (b ** (j - 1) * pb if pb else 0.0) + (j - 1) * out[j - 2])
+    return out[:n + 1]
+
+
+def _poly_mean(poly: P, a: float, b: float) -> float:
+    """int_a^b poly(z) phi(z) dz."""
+    return float(np.dot(poly.coef, _truncated(len(poly.coef) - 1, a, b))) if a < b else 0.0
+
+
+def _shifted_mean(poly: P, a: float, b: float, s: float, mu: float) -> float:
+    """int_a^b poly(x) phi(s (x + mu)) dx (s > 0), by u = s (x + mu)."""
+    return _poly_mean(poly(P([-mu, 1.0 / s])), s * (a + mu), s * (b + mu)) / s
+
+
+def _cdf_moments(n: int, alpha: float, beta: float, a: float, b: float) -> list[float]:
+    """[int_a^b x^m phi(x) Phi(alpha + beta x) dx for m = 0..n], x^m phi(x) integrated by parts; m = 0 is a bivariate
+    normal probability."""
+    s = math.sqrt(1.0 + beta * beta)
+    mu, scale = alpha * beta / (s * s), _pdf(alpha / s)     # phi(x) phi(alpha + beta x) = scale phi(s (x + mu))
+    out = [bivariate_cdf(b, alpha / s, -beta / s, 1.0 / s) - bivariate_cdf(a, alpha / s, -beta / s, 1.0 / s)]
+    for m in range(1, n + 1):
+        ends = sum(sign * x ** (m - 1) * _pdf(x) * _cdf(alpha + beta * x)
+                   for sign, x in ((1.0, a), (-1.0, b)) if math.isfinite(x))
+        cross = beta * scale * _shifted_mean(_X ** (m - 1), a, b, s, mu) if scale else 0.0
+        out.append(ends + cross + (m - 1) * (out[m - 2] if m >= 2 else 0.0))
+    return out
+
+
+def _ladder(n: int, t: P) -> P:
+    """A_n(t): A_0 = 0, A_1 = 1, A_n = t^(n-1) + (n-1) A_(n-2), so int_L^U w^n phi = A_n(L) phi(L) - A_n(U) phi(U)
+    + (n-1)!! [Phi(U) - Phi(L)] (the double factorial for even n, else 0)."""
+    a = [P([0.0]), P([1.0])]
+    for j in range(2, n + 1):
+        a.append(t ** (j - 1) + (j - 1) * a[j - 2])
+    return a[n]
+
+
+def _bivariate_mean(f: P, a: tuple[float, float], g: P, b: tuple[float, float], rho: float) -> float:
+    """E[f(X) g(Y) 1{X in a} 1{Y in b}] for standard normals of correlation |rho| < 1: with Y = rho X + c W, the W
+    integral over [(b0 - rho X) / c, (b1 - rho X) / c] is Phi and phi of lines in X, integrated against f(X) phi(X)."""
+    if not (a[0] < a[1] and b[0] < b[1]):
+        return 0.0
+    c = _width(rho)
+    lines = [None if not math.isfinite(edge) else (edge / c, -rho / c) for edge in b]   # L(X), U(X) = alpha + beta X
+    total = 0.0
+    for n in range(len(g.coef)):                     # g(rho x + c w) = sum_n q_n(x) w^n
+        q = sum((P([0.0] * (k - n) + [g.coef[k] * math.comb(k, n) * rho ** (k - n) * c ** n])
+                 for k in range(n, len(g.coef))), P([0.0]))
+        weight = f * q
+        if not np.any(weight.coef):
+            continue
+        double = math.prod(range(n - 1, 0, -2)) if n % 2 == 0 else 0
+        for sign, line, edge in ((1.0, lines[1], b[1]), (-1.0, lines[0], b[0])):
+            if double:
+                if line is None:
+                    total += sign * double * (_poly_mean(weight, *a) if edge > 0 else 0.0)
+                else:
+                    total += sign * double * float(np.dot(weight.coef, _cdf_moments(len(weight.coef) - 1, *line, *a)))
+            if n >= 1 and line is not None:
+                alpha, beta = line
+                s = math.sqrt(1.0 + beta * beta)
+                if scale := _pdf(alpha / s):
+                    total -= sign * scale * _shifted_mean(weight * _ladder(n, P([alpha, beta])), *a, s,
+                                                          alpha * beta / (s * s))
+    return total
+
+
+Piece = tuple[float, float, tuple[float, ...]]       # (low, high, polynomial coefficients from degree 0)
+
+
+@dataclass(frozen=True)
+class Piecewise:
+    """phi(x) = a polynomial on each interval (low, high] (zero elsewhere); x in the activation's own input units."""
+    pieces: tuple[Piece, ...]
+
+    def _scaled(self, r: float) -> list[tuple[float, float, P]]:
+        """The pieces of phi(r z) in z."""
+        return [(lo / r, hi / r, P(coef)(P([0.0, r]))) for lo, hi, coef in self.pieces]
+
+    def derivative(self) -> Piecewise:
+        return Piecewise(tuple((lo, hi, tuple(P(coef).deriv().coef)) for lo, hi, coef in self.pieces))
+
+    def __call__(self, x):
+        x = np.asarray(x, dtype=float)
+        return sum((np.where((lo < x) & (x <= hi), P(coef)(x), 0.0) for lo, hi, coef in self.pieces), np.zeros_like(x))
+
+    def moment(self, p: int, v: float) -> float:
+        return sum(_poly_mean(poly ** p, lo, hi) for lo, hi, poly in self._scaled(math.sqrt(v)))
+
+    def abs_mean(self, v: float) -> float:
+        total = 0.0
+        for lo, hi, poly in self._scaled(math.sqrt(v)):
+            roots = sorted(z.real for z in poly.roots() if abs(z.imag) < 1e-12 and lo < z.real < hi)
+            for a, b in zip([lo, *roots], [*roots, hi]):
+                inside = (a + b) / 2 if math.isfinite(a) and math.isfinite(b) else (
+                    b - 1 if math.isfinite(b) else a + 1 if math.isfinite(a) else 0.0)
+                total += math.copysign(1.0, float(poly(inside))) * _poly_mean(poly, a, b)
+        return total
+
+    def kernel(self, v: float, rho: float) -> float:
+        """E[phi(x) phi(y)] for x, y ~ N(0, v) of correlation rho."""
+        pieces = self._scaled(math.sqrt(v))
+        if rho == 1:
+            return self.moment(2, v)
+        if rho == -1:
+            return sum(_poly_mean(f * g(-_X), max(a0, -b1), min(a1, -b0))
+                       for a0, a1, f in pieces for b0, b1, g in pieces)
+        return sum(_bivariate_mean(f, (a0, a1), g, (b0, b1), rho) for a0, a1, f in pieces for b0, b1, g in pieces)
+
+
+class Exp:
+    """exp of N(0, v): lognormal, E e^(p x) = e^(p^2 v / 2), E e^(x + y) = e^(v (1 + rho)); exp' = exp."""
+
+    @staticmethod
+    def derivative() -> type:
+        return Exp
+
+    @staticmethod
+    def moment(p: int, v: float) -> float:
+        return math.exp(p * p * v / 2)
+
+    @staticmethod
+    def abs_mean(v: float) -> float:
+        return math.exp(v / 2)
+
+    @staticmethod
+    def kernel(v: float, rho: float) -> float:
+        return math.exp(v * (1 + rho))
+
+
+class Sin:
+    """sin of N(0, v), from E cos(k x) = e^(-k^2 v / 2): E sin x sin y = e^(-v) sinh(rho v), E sin^2 = (1 - e^(-2v)) / 2,
+    E sin^4 = (3 - 4 e^(-2v) + e^(-8v)) / 8; E|sin| has no closed form."""
+
+    @staticmethod
+    def derivative() -> type:
+        return Cos
+
+    @staticmethod
+    def moment(p: int, v: float) -> float | None:
+        return {1: 0.0, 2: (1 - math.exp(-2 * v)) / 2, 4: (3 - 4 * math.exp(-2 * v) + math.exp(-8 * v)) / 8}.get(p)
+
+    @staticmethod
+    def abs_mean(v: float) -> None:
+        return None
+
+    @staticmethod
+    def kernel(v: float, rho: float) -> float:
+        return math.exp(-v) * math.sinh(rho * v)
+
+
+class Cos:
+    """sin' = cos of N(0, v): E cos x cos y = e^(-v) cosh(rho v), E cos = e^(-v/2), E cos^2 = (1 + e^(-2v)) / 2,
+    E cos^4 = (3 + 4 e^(-2v) + e^(-8v)) / 8."""
+
+    @staticmethod
+    def moment(p: int, v: float) -> float | None:
+        return {1: math.exp(-v / 2), 2: (1 + math.exp(-2 * v)) / 2,
+                4: (3 + 4 * math.exp(-2 * v) + math.exp(-8 * v)) / 8}.get(p)
+
+    @staticmethod
+    def abs_mean(v: float) -> None:
+        return None
+
+    @staticmethod
+    def kernel(v: float, rho: float) -> float:
+        return math.exp(-v) * math.cosh(rho * v)
+
+
+def _orthant(rho: float) -> float:
+    """P(A >= 0, B >= 0) for centred normals of correlation rho (Sheppard)."""
+    return 0.25 + math.asin(max(-1.0, min(1.0, rho))) / (2 * math.pi)
+
+
+class Gelu:
+    """Exact GELU x Phi(x) of N(0, v). Phi(x) = P(U <= x) for an independent standard U, so with A = x - U, B = y - U'
+    (variance 1 + v, covariance rho v) Stein's lemma gives E[x Phi(x)] = v / sqrt(2 pi (1 + v)) and
+    E[x Phi(x) y Phi(y)] = rho v P(A, B >= 0) + v (v - rho^2 v (v - 1) / (1 + v)) / (2 pi sqrt((1 + v)^2 - rho^2 v^2))
+    with P(A, B >= 0) = 1/4 + arcsin(rho v / (1 + v)) / (2 pi). E|gelu| is `act_abs_mean`'s E|x| / 2; E gelu^4 is not
+    closed here."""
+
+    @staticmethod
+    def derivative() -> type:
+        return GeluDerivative
+
+    @staticmethod
+    def moment(p: int, v: float) -> float | None:
+        if p == 1:
+            return v * _INV_SQRT_2PI / math.sqrt(1 + v)
+        return Gelu.kernel(v, 1.0) if p == 2 else None
+
+    @staticmethod
+    def abs_mean(v: float) -> None:
+        return None
+
+    @staticmethod
+    def kernel(v: float, rho: float) -> float:
+        s = 1 + v
+        return (rho * v * _orthant(rho * v / s)
+                + v * (v - rho * rho * v * (v - 1) / s) / (2 * math.pi * math.sqrt(s * s - rho * rho * v * v)))
+
+
+class GeluDerivative:
+    """gelu' = Phi(x) + x phi(x) of N(0, v), Sigma = v [[1, rho], [rho, 1]]: E[Phi Phi] = P(A, B >= 0);
+    E[Phi(x) y phi(y)] tilts y's law by phi(y) (Sigma'' = Sigma (I + D Sigma)^-1, D = diag(0, 1), mass
+    1 / sqrt(2 pi (1 + v))) and is then Sigma''_12 / sqrt(2 pi (1 + Sigma''_11)); E[x phi(x) y phi(y)] =
+    Sigma'_12 / (2 pi sqrt(det(I + Sigma))), Sigma' = Sigma (I + Sigma)^-1. E gelu' = 1/2."""
+
+    @staticmethod
+    def moment(p: int, v: float) -> float | None:
+        if p == 1:
+            return 0.5
+        return GeluDerivative.kernel(v, 1.0) if p == 2 else None
+
+    @staticmethod
+    def abs_mean(v: float) -> None:
+        return None
+
+    @staticmethod
+    def kernel(v: float, rho: float) -> float:
+        sigma = v * np.array([[1.0, rho], [rho, 1.0]])
+        eye = np.eye(2)
+        both = sigma @ np.linalg.inv(eye + sigma)
+        tilt = sigma @ np.linalg.inv(eye + np.diag([0.0, 1.0]) @ sigma)
+        cross = tilt[0, 1] / math.sqrt(2 * math.pi * (1 + tilt[0, 0])) / math.sqrt(2 * math.pi * (1 + v))
+        return (_orthant(rho * v / (1 + v)) + 2 * cross
+                + both[0, 1] / (2 * math.pi * math.sqrt(np.linalg.det(eye + sigma))))

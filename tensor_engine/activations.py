@@ -29,7 +29,12 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``homogeneity_claim``: the claim whose statement is phi(c y) = c phi(y) for c >= 0 for the executed function (the
   hypothesis of `claims.MLP_INIT_RATE_HOMOGENEOUS`, read by `min_width`); None where none is proved.
 * ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
-  E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
+  E[phi(z)^2] for z ~ N(0, 1) (a family's: its ``evaluator`` at the member's ``value``), so its unit-scaling constant
+  is exact (`constants.act_rms`). ``abs_mean_claim``: the claim ``abs_ratio`` with E|phi(z)| = abs_ratio E|z| at every
+  variance (`constants.act_abs`).
+* ``derivative``: phi' on numpy arrays (the backward constants). ``gaussian``: its closed-form Gaussian expectations
+  (`closed_forms`: the pieces of a piecewise polynomial, or exp's, sin's or exact GELU's forms); without it, or for
+  what it leaves open, `constants` integrates numerically.
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M
@@ -70,6 +75,9 @@ from functools import lru_cache
 from typing import Any, Callable
 
 import numpy as np
+from scipy.special import ndtr
+
+from .closed_forms import Exp, Gelu, Piecewise, Sin
 from .errors import DerivationError
 
 
@@ -212,6 +220,58 @@ def _leaky_relu_numpy(x, slope):
     return np.where(x > 0, x, x * slope)
 
 
+def _leaky_pieces(slope: float) -> Piecewise:
+    return Piecewise(((-math.inf, 0.0, (0.0, slope)), (0.0, math.inf, (0.0, 1.0))))
+
+
+IDENTITY = Piecewise(((-math.inf, math.inf, (0.0, 1.0)),))
+RELU = Piecewise(((0.0, math.inf, (0.0, 1.0)),))
+RELU6 = Piecewise(((0.0, 6.0, (0.0, 1.0)), (6.0, math.inf, (6.0,))))
+HARDSIGMOID = Piecewise(((-3.0, 3.0, (0.5, 1 / 6)), (3.0, math.inf, (1.0,))))
+HARDSWISH = Piecewise(((-3.0, 3.0, (0.0, 0.5, 1 / 6)), (3.0, math.inf, (0.0, 1.0))))
+ABS = Piecewise(((-math.inf, 0.0, (0.0, -1.0)), (0.0, math.inf, (0.0, 1.0))))
+
+
+def _sigmoid(x):
+    return 1.0 / (1.0 + np.exp(-x))
+
+
+def _tanh_derivative(x):
+    return 1.0 - np.tanh(x) ** 2
+
+
+def _gelu_derivative(x):
+    return ndtr(x) + x * np.exp(-0.5 * x * x) / math.sqrt(2.0 * math.pi)
+
+
+def _gelu_tanh_derivative(x):
+    """In ATen's GeluBackward (tanh) order of operations."""
+    k = math.sqrt(2.0 / math.pi)
+    t = np.tanh(k * (x + 0.044715 * x * x * x))
+    return 0.5 * (1.0 + t) + 0.5 * x * (1.0 - t * t) * k * (1.0 + 3 * 0.044715 * x * x)
+
+
+def _silu_derivative(x):
+    s = _sigmoid(x)
+    return s * (1.0 + x * (1.0 - s))
+
+
+def _sigmoid_derivative(x):
+    s = _sigmoid(x)
+    return s * (1.0 - s)
+
+
+def _bounded_decay_derivative(x):
+    """exp(g sigmoid(x))' = g sigmoid'(x) exp(g sigmoid(x)); 0 where the executed cap holds the value."""
+    raw = np.exp(DECAY_LOG_FLOOR * _sigmoid(x))
+    capped = raw >= min(np.nextafter(1.0, 0.0), 1.0 - DECAY_FLOAT32_GAP)
+    return np.where(capped, 0.0, raw * DECAY_LOG_FLOOR * _sigmoid_derivative(x))
+
+
+def _sqrt_softplus_derivative(x):
+    return _sigmoid(x) / (2.0 * np.sqrt(_softplus(x)))
+
+
 def _with_option(ref: str, option: str, value: float) -> Callable:
     """The torch function ``ref`` with ``option`` set to ``value`` (resolved on use)."""
     def call(x):
@@ -263,6 +323,10 @@ class Activation:
     derivative_at_zero: float = 1.0
     taylor: tuple[F, ...] | None = None     # exact Taylor coefficients at 0, degree 0 up (`jets`); None: not stated
     second_moment_claim: str | None = None
+    abs_mean_claim: str | None = None
+    derivative: Callable | None = None       # phi' on numpy arrays
+    gaussian: Any = None                     # closed-form Gaussian expectations (`closed_forms`), None: quadrature
+    value: float | None = None               # a family member's parameter value
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
@@ -346,7 +410,8 @@ def _leaky_relu(slope: float) -> Activation:
     return Activation("homogeneous", _with_option("torch.nn.functional.leaky_relu", "negative_slope", slope),
                       lambda x: _leaky_relu_numpy(x, slope), modules=("torch.nn.LeakyReLU",),
                       functions=("torch.nn.functional.leaky_relu",), monotone=True, strictly_monotone=True,
-                      forward_claim="ACT_LEAKY_RELU_FORWARD",
+                      forward_claim="ACT_LEAKY_RELU_FORWARD", second_moment_claim="ACT_LEAKY_RELU_FORWARD",
+                      derivative=_leaky_pieces(slope).derivative(), gaussian=_leaky_pieces(slope), value=slope,
                       derivative_at_zero=slope, breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
                       magnitude=(0.0, 1.0, None),
                       parameter=Parameter("negative_slope", 0.01, 0.0, 1.0, "s", ((0.0, "relu"), (1.0, "identity")),
@@ -400,42 +465,47 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
+                           derivative=IDENTITY.derivative(), gaussian=IDENTITY,
                            magnitude=(0.0, 1.0, None), taylor=(F(0), F(1), *[F(0)] * 6)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_RELU_FORWARD", derivative_at_zero=0.0,
-                       second_moment_claim="ACT_RELU_FORWARD",
+                       second_moment_claim="ACT_RELU_FORWARD", derivative=RELU.derivative(), gaussian=RELU,
                        homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), flat=((-math.inf, 0.0),),
                        gaussian_mean_nonzero=True,
                        lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",), monotone=True,
                         one_signed=True, nonnegative=True, forward_claim="ACT_BOUNDED_FORWARD",
-                        derivative_at_zero=0.0,
+                        derivative_at_zero=0.0, derivative=RELU6.derivative(), gaussian=RELU6,
                         breakpoints=(0.0, 6.0), flat=((-math.inf, 0.0), (6.0, math.inf)), gaussian_mean_nonzero=True,
                         lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
     "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
                               modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
                               monotone=True, one_signed=True, nonnegative=True,
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
-                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0),
+                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0), derivative=HARDSIGMOID.derivative(),
+                              gaussian=HARDSIGMOID,
                               flat=((-math.inf, -3.0), (3.0, math.inf)), gaussian_mean_nonzero=True, reflection=1.0,
                               lipschitz=1 / 6,
                               magnitude=(0.5, 1 / 6, 1.0)),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
                             forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
+                            derivative=HARDSWISH.derivative(), gaussian=HARDSWISH,
                             flat=((-math.inf, -3.0),), gaussian_mean_nonzero=True, lipschitz=1.5,
                             magnitude=(0.0, 1.0, None)),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
                        strictly_monotone=True, taylor=(F(0), F(1), F(0), F(-1, 3), F(0), F(2, 15), F(0), F(-17, 315)),
-                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative=_tanh_derivative, lipschitz=1.0,
+                       magnitude=(0.0, 1.0, 1.0)),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, abs_mean_claim="ACT_ABS_MEAN",
+                       derivative=_gelu_derivative, gaussian=Gelu,
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
@@ -446,11 +516,12 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "gelu_tanh": Activation("bounded_input", gelu_tanh, _gelu_tanh_numpy,
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
                             options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
-                            derivative_at_zero=0.5, gaussian_mean_nonzero=True, lipschitz=1.12900,
+                            derivative_at_zero=0.5, derivative=_gelu_tanh_derivative, gaussian_mean_nonzero=True, lipschitz=1.12900,
                             magnitude=(0.0, 1.0, None)),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, abs_mean_claim="ACT_ABS_MEAN",
+                       derivative=_silu_derivative,
                        taylor=(F(0), F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0)),
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
@@ -461,6 +532,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                           methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
                           nonnegative=True, forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
                           derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
+                          derivative=_sigmoid_derivative,
                           taylor=(F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0), F(-17, 80640)),
                           gaussian_mean_nonzero=True, reflection=1.0,
                           lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
@@ -471,13 +543,15 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       one_signed=True, nonnegative=True, forward_claim="ACT_ABS_FORWARD",
                       derivative_at_zero=0.0,
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
+                      derivative=ABS.derivative(), gaussian=ABS,
                       gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     # exp(0) = 1, positive and monotone: O(1) on an O(1) input like sigmoid, but Lipschitz and bounded only on a bounded
     # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `subgaussian_input`), hence its own
     # claims
     "exp": Activation("bounded_input", "torch.exp", np.exp, functions=("torch.exp",), methods=("exp",), monotone=True,
                       strictly_monotone=True, one_signed=True, nonnegative=True, forward_claim="ACT_EXP_FORWARD",
-                      zero_at_zero=False, taylor=tuple(F(1, math.factorial(k)) for k in range(8)),
+                      zero_at_zero=False, taylor=tuple(F(1, math.factorial(k)) for k in range(8)), derivative=np.exp,
+                      gaussian=Exp,
                       lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD",
                       positive_floor="bounded_input", strictly_positive=True,
                       gaussian_mean_nonzero=True, on_range=lambda m: m.exp(),
@@ -491,13 +565,13 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # (claims.ACT_SIN_LOWER).
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
                       taylor=(F(0), F(1), F(0), F(-1, 6), F(0), F(1, 120), F(0), F(-1, 5040)),
-                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
+                      derivative=np.cos, gaussian=Sin, lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
                                 strictly_monotone=True, one_signed=True, nonnegative=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
-                                derivative_at_zero=-1.25 * math.exp(-2.5),
+                                derivative_at_zero=-1.25 * math.exp(-2.5), derivative=_bounded_decay_derivative,
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
                                 magnitude=(1.0, 0.0, 1.0)),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
@@ -507,7 +581,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), monotone=True, strictly_monotone=True,
                            one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
-                           zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
+                           zero_at_zero=False, derivative_at_zero=0.5, derivative=_sigmoid,
+                           lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                            backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
                            gaussian_mean_nonzero=True,
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
@@ -515,7 +590,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True,
                                 strictly_monotone=True, one_signed=True, nonnegative=True,
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
-                                derivative_at_zero=0.25 / math.sqrt(math.log(2)),
+                                derivative_at_zero=0.25 / math.sqrt(math.log(2)), derivative=_sqrt_softplus_derivative,
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
                                 positive_floor="bounded_input", gaussian_mean_nonzero=True, lipschitz=0.31909,
                                 magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None)),
@@ -525,7 +600,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # elsewhere. ms(sqrt x) = mean(x): O(1) on an O(1) input
     "sqrt": Activation("bounded_input", "torch.sqrt", np.sqrt, functions=("torch.sqrt",), methods=("sqrt",),
                        monotone=True, strictly_monotone=True, one_signed=True, nonnegative=True,
-                       forward_claim="ACT_SQRT_FORWARD",
+                       forward_claim="ACT_SQRT_FORWARD", derivative=lambda x: 0.5 / np.sqrt(x),
                        lipschitz_claim="ACT_SQRT_LIPSCHITZ", backward_claim="ACT_SQRT_BACKWARD",
                        gaussian_mean_nonzero=True, floored=True),
 })

@@ -187,7 +187,7 @@ theorem pool_convexRead {load : ℕ → ℝ} {n : Node Ω} {ins : Inputs Ω}
     exact ⟨h1, h3⟩
   · by_cases h : i < od N ∧ k < R N
     · simp only [poolWt, h, and_self, ↓reduceDIte]
-      refine measurable_softmaxRow (measurable_pi_iff.mpr fun s' => ?_) _
+      refine Ops.measurable_softmaxRow (measurable_pi_iff.mpr fun s' => ?_) _
       exact (measurable_inputEntry (by simp [hdims]) hin).add (hb.2 N m hsrc _)
     · simp only [poolWt, h, ↓reduceDIte]
       exact @measurable_const _ _ _ m _
@@ -370,7 +370,7 @@ theorem depthRead_convexRead {load : ℕ → ℝ} {n : Node Ω} {ins : Inputs Ω
       exact ⟨h1.symm, by omega⟩
   · by_cases h : i < od N ∧ k < Sd N + P N
     · simp only [depthWt, h, and_self, ↓reduceDIte]
-      refine measurable_softmaxRow (measurable_pi_iff.mpr fun s' => ?_) _
+      refine Ops.measurable_softmaxRow (measurable_pi_iff.mpr fun s' => ?_) _
       simp only [Ops.dot_eq]
       refine Finset.measurable_sum _ fun f _ => (Ops.measurable_rmsnorm eps (fun f' => ?_) f).mul (hq.2 N m hsrc f)
       unfold Ops.depthSources

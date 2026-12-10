@@ -14,12 +14,11 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Mapping, NamedTuple, Sequence
 
-from .activations import ACTIVATIONS
 from .claims import (FIRST_LAYER_RATE, GAUSS_ITER_WSUM, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
                      MLP_TRAINING_STEP_RATE, MSE_WINDOW, MSE_WINDOW_INTERVAL, RESIDUAL_INIT_WINDOW,
                      USED_ONCE_INIT_RATE)
 from .claims.coefficient_certificates import claim_enclosure, theta, upper_sqrt
-from .constants import act_moment, act_rms
+from .constants import act_moment, act_rms, closed_moment
 from .errors import DerivationError
 from .exponents import ONE
 from .netsor import Combine, Identity, MatMul, Nonlin, Outside, Step, instructions, program
@@ -507,10 +506,10 @@ def _kernels(model, names, silent, x, phi, sigmas, first, stated, predict) -> li
 
 def _approximations(acts, x, stated, homogeneous: bool) -> tuple[str, ...]:
     out = []
-    if acts and ACTIVATIONS[acts[0][1].fn].second_moment_claim is None:
+    if acts and not closed_moment(acts[0][1].fn, 2):
         out.append(f"q_l: E phi(sqrt(q) Z)^2 of {acts[0][1].fn} by composite Gauss-Legendre quadrature "
-                   "(constants.act_rms), not a closed form")
-    if homogeneous:
+                   "(constants.act_moment)")
+    if homogeneous and not closed_moment(acts[0][1].fn, 4):
         out.append(f"{MLP_INIT_RATE_HOMOGENEOUS.name}: E phi(Z)^4 of {acts[0][1].fn} by composite Gauss-Legendre "
                    "quadrature (constants.act_moment)")
     if x.name in stated:

@@ -36,8 +36,10 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   t = eps (1 - delta) / delta (`fixed_norm_output_lower`, proved in Lean), a lower bound only (no law, no E|.|);
 * attend: ms >= ms(v) / K over K keys (`attend_noise_lower` with `softmax_spread_lower`; assumption
   `value_independence`: values at different keys uncorrelated at init);
-* loss gradient at vanishing logits (logit scale -> 0, assumption `vanishing_logits`: p -> uniform): p - onehot
-  over V classes: ms = (V - 1) / V^2, E|.| = 2 (V - 1) / V^2 (`cross_entropy_uniform_gradient`);
+* loss gradient p - onehot over V classes: at vanishing logits (logit scale -> 0, assumption `vanishing_logits`: p ->
+  uniform) ms = (V - 1) / V^2, E|.| = 2 (V - 1) / V^2 (`cross_entropy_uniform_gradient`); at Theta(1) logits
+  (assumption `exchangeable_logits`) the same E|.| and ms in [(V - 1) / V^2, 2 (V - 1) / V^2]
+  (`cross_entropy_exchangeable_gradient`);
 * linear backward W^T delta: Gaussian, ms = s^2 N^(2 sigma) fan_out ms(delta) (`linear_backward_random`, assumption
   `gradient_independence`), and records the fresh weight which conditionally centres it. This provenance is preserved
   by backward maps linear in the gradient (activation/norm/reshape/residual); a sum is conditionally centred relative
@@ -1184,22 +1186,21 @@ def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str
 
 def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono):
     """The cross-entropy gradient's per-entry reading, times its objective's seed (`objectives.seed`, one at the
-    base); another law has none."""
+    base); another law has none. Vanishing logits: exact; otherwise mean square within a factor 2, E|.| exact."""
     if law != "cross_entropy":
         return Unavailable(f"loss gradient: law {law!r} has no reading")
     logits = fwd[t.name]
     if isinstance(logits, Unavailable):
         return Unavailable(f"loss gradient: {logits.reason}")
-    if not _dominated(logits.ms.x, Mono()):
-        return Unavailable(f"loss gradient: logits are Theta(1) at init (scale {logits.ms.x}): E|p - y| has no "
-                           "closed form")
-    v = cfg.size(t.dims)
-    vi = v.inv()
+    vi = cfg.size(t.dims).inv()
     one_minus = Q(sub(ONE_E, vi.e))
     reduced = Q(ONE_E, seed)
-    return _reading(vi * one_minus * reduced * reduced, None, "deterministic", ("cross_entropy_uniform_gradient",),
-                    ("vanishing_logits",),
-                    abs_=vi * one_minus * C(2) * reduced, exact=True)
+    ms, abs_ = vi * one_minus * reduced * reduced, vi * one_minus * C(2) * reduced
+    if _dominated(logits.ms.x, Mono()):
+        return _reading(ms, None, "deterministic", ("cross_entropy_uniform_gradient",), ("vanishing_logits",),
+                        abs_=abs_, exact=True)
+    return _reading(ms, C(2) * ms, "other", ("cross_entropy_exchangeable_gradient",), ("exchangeable_logits",),
+                    abs_=abs_)
 
 
 def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=None):
@@ -1683,9 +1684,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
 # where |g| >= eps (relu, tanh, sigmoid: `adam_step_half`); with relu under Adam the tail H(L) >= L (1 - Phi(L / sqrt v))
 READOUT_CITES = ("gaussian_regression",)
 # assumptions: the readout's init weights and the forward pre-activations are independent centred Gaussians (the executed
-# init, `gp_limit` for the forward ones), the sum's mean square is at least its mean's square (Jensen), delta uniform
+# init, `gp_limit` for the forward ones), the sum's mean square is at least its mean's square (Jensen); delta's own come
+# with its reading
 READOUT_ASSUMPTIONS = ("init_independence", "readout_mean_lower_bound", "readout_term_noncancellation",
-                       "vanishing_logits", "one_sample_one_position")
+                       "one_sample_one_position")
 
 # one line per named assumption, printed into every generated Lean file that uses it (so the file is self-contained)
 ASSUMPTION_TEXT = {
@@ -1716,6 +1718,9 @@ ASSUMPTION_TEXT = {
                               "through the later layers), and ms(delta), ms(x_hat) lower-bound every coordinate's "
                               "second moment (exchangeable coordinates): the hypotheses of `gain_sgd_step`",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
+    "exchangeable_logits": "permuting the classes of the logits leaves the joint law of (logits, label) unchanged (iid "
+                           "readout rows independent of the data at init), the hypothesis of "
+                           "`cross_entropy_exchangeable_gradient`",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",
     "attended_input_correlation": "a value projection's inputs at different visible keys have normalised inner "
@@ -1789,6 +1794,10 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             return
     if u.law != "gaussian" or u.ms_hi is None or u.abs is None:
         t.reason = f"gradient of {op.inputs[0].name}: needs a centred Gaussian with E|u| and an upper bound on E u^2"
+        return
+    if delta.law != "deterministic":
+        t.reason = (f"loss gradient of a {delta.law} law: the readout's regression coefficient delta_i / |delta|^2 needs "
+                    "a deterministic |delta| (vanishing logits)")
         return
     pre = fwd[src.output.name]
     x = None if src.kind == "bias" else _norm_input_reading(fwd[src.inputs[0].name])

@@ -60,6 +60,28 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
     assert certificate.coefs == baseline.coefs
 
 
+@pytest.mark.parametrize("shipped", ["MlpAdam", "MlpSgd", "MlpMuon"])
+def test_theta_one_logits_read_the_exchangeable_gradient_claim(shipped):
+    """Standard-parameterisation inits (Theta(1) logits): the readout's own targets certify from
+    `cross_entropy_exchangeable_gradient` (a lower bound) under `exchangeable_logits`, not `vanishing_logits`."""
+    from tensor_engine import MultiplierFree, derive_for
+    from tensor_engine.exponents import Mono
+    from tensor_engine.model_zoo.models import mlp
+
+    opt = SHIPPED[shipped].optimizer
+    init = {"W_h1": Mono.of(width=Q(-1, 2)), "W_out": Mono.of(width=Q(-1, 2))}
+    spec = CertificateDerivation("Sp", "Theta(1) logits", lambda: derive_for(mlp(act="gelu"), opt, init=init), opt,
+                                 MultiplierFree())
+    _, _, targets, certificate = certify(spec)
+    readout = [t for t in targets if t.target in ("mu[W_out]", "mu[b_out]")]
+    assert len(readout) == 2
+    for t in readout:
+        assert t.certified and not t.exact, t.target
+        assert "cross_entropy_exchangeable_gradient" in t.cites and "cross_entropy_uniform_gradient" not in t.cites
+        assert "exchangeable_logits" in t.assumptions and "vanishing_logits" not in t.assumptions
+    assert cc.verify(certificate) == []
+
+
 def test_unsupported_transform_marks_only_affected_targets_undetermined():
     from tensor_engine import LION, UnitInit, derive_for
     from tensor_engine.model_zoo.models import mlp

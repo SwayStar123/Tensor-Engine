@@ -1,5 +1,5 @@
 """Claims of area Coefficients (`tensor_engine/claims/coefficients.py`): the interval checker's soundness, the atom
-enclosures, analyticity and the cross-entropy gradient at uniform probabilities.
+enclosures, analyticity and the cross-entropy gradient (uniform probabilities, exchangeable logits).
 
 The Lean proofs are checked by `tests/test_claims.py -k Coefficients`. Here: the Python mirror of the checker
 (`coefficient_certificates.interval`, used by the emitter and its `verify`) behaves as the Lean definitions say (sound
@@ -7,6 +7,7 @@ on random expressions and points, rejects what Lean's `check` rejects), the atom
 normal CDF, arctan) hold numerically, the cross-entropy claim matches torch's gradient, and the readout certificates
 (a readout's init constant through its input's shifted layer: the Gaussian-CDF / orthant-probability targets) are what
 the formulas say and what the executed model does (validation on CPU, never an input to a certificate)."""
+import itertools
 import math
 import random
 from fractions import Fraction
@@ -31,6 +32,7 @@ def test_area_and_claims_registered():
     assert AREAS["Coefficients"] is coefficients
     for name in ("coefficient_certificate", "atom_sqrt_enclosure", "atom_pi_enclosure", "atom_cdf_enclosure",
                  "atom_arctan_enclosure", "coef_algebraic_analytic", "cross_entropy_uniform_gradient",
+                 "cross_entropy_exchangeable_gradient",
                  "relu_shift_tail_lower", "gaussian_regression", "adam_step_lower", "adam_step_half",
                  "fixed_norm_output_lower", "smooth_shift_lower", "smooth_readout_bracket_silu",
                  "smooth_readout_bracket_gelu"):
@@ -172,6 +174,25 @@ def test_cross_entropy_gradient_at_uniform_probabilities(classes):
     assert g.pow(2).sum().item() == pytest.approx((classes - 1) / classes)
     assert g.abs().sum().item() == pytest.approx(2 * (classes - 1) / classes)
     assert bool((g != 0).all())
+
+
+# ----- cross_entropy_exchangeable_gradient ------------------------------------------------------------------------
+
+@pytest.mark.parametrize("classes", [2, 3, 5])
+def test_cross_entropy_gradient_under_exchangeable_logits(classes):
+    """The uniform law over the permutations of one logit vector (any label) is exchangeable: torch's gradient there has
+    mean l1 norm 2 (V - 1)/V exactly and mean squared norm in [(V - 1)/V, 2 (V - 1)/V]; the unpermuted vector is not."""
+    gen = torch.Generator().manual_seed(classes)
+    base = 3 * torch.randn(classes, dtype=torch.float64, generator=gen)
+    perms = torch.tensor(list(itertools.permutations(range(classes))))
+    logits = base[perms].requires_grad_(True)
+    y = torch.full((len(perms),), classes - 1)
+    F.cross_entropy(logits, y, reduction="sum").backward()
+    g = logits.grad
+    v = classes
+    assert g.abs().sum(1).mean().item() == pytest.approx(2 * (v - 1) / v, rel=1e-12)
+    assert (v - 1) / v <= g.pow(2).sum(1).mean().item() <= 2 * (v - 1) / v
+    assert g.abs().sum(1)[0].item() != pytest.approx(2 * (v - 1) / v, rel=1e-3)
 
 
 # ----- the Phi and arctan atoms (mirrors of Lean's `atomOk (.cdf m)` / `atomOk .arctan`) ---------------------------
