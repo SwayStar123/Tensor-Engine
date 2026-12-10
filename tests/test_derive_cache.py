@@ -108,7 +108,7 @@ def test_the_run_shares_a_derivation_and_binds_what_it_shares_to_the_callers_arg
     graph = mlp()
     shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
     computed = shared(graph, ADAM)
-    assert len(list((tmp_path / "derive_cache").glob("*.pkl"))) == 1
+    assert len(list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.pkl"))) == 1
     again = shared(graph, ADAM)
     assert again is not computed
     assert exponents(again) == exponents(computed)
@@ -121,7 +121,7 @@ def test_a_derivation_made_after_a_monkeypatch_is_not_shared(tmp_path, monkeypat
     shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
     monkeypatch.setattr(solve.Derivation, "settled", property(lambda self: True))
     shared(mlp(), ADAM)
-    assert not list((tmp_path / "derive_cache").glob("*.pkl"))
+    assert not list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.pkl"))
 
 
 def warning_original(graph, optimizer):
@@ -134,7 +134,7 @@ def test_a_derivation_that_warns_is_not_shared_and_its_warning_still_reaches_the
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
     with pytest.warns(UserWarning, match="a derivation's warning"):
         derive_cache.wrap(warning_original)(mlp(), ADAM)
-    assert not list((tmp_path / "derive_cache").glob("*.pkl"))
+    assert not list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.pkl"))
 
 
 class _Memoed:
@@ -170,7 +170,7 @@ def test_a_result_held_by_a_filled_memo_loads_for_a_caller_whose_memo_is_unfille
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
     shared = derive_cache.wrap(memo_of)
     assert shared(_Memoed(1)) == [1, 1]
-    assert len(list((tmp_path / "derive_cache").glob("*.pkl"))) == 1
+    assert len(list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.pkl"))) == 1
     fresh = _Memoed(1)
     assert shared(fresh) == [1, 1]
     assert "pair" not in vars(fresh)
