@@ -54,10 +54,10 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
 4. **Every update moves its output by Θ(1); a residual block's update by Θ(1/L).** By default the L blocks' updates
    are assumed to add up in the same direction, so each residual branch is scaled by 1/L (CompleteP's α = 1). For a
    finite depth, `depth_factors` takes how much the blocks' accumulated updates overlap on your run (a number from 0 to
-   1 that you state; the engine does not derive it) and gives a factor between 1/L and 1/√L. That factor also assumes
-   the blocks' part of the residual stream (their writes at init plus their accumulated updates) keeps its size
-   relative to the embedding's part (and how it drifts with depth): an unproved premise with known counterexamples
-   (pre-norm stacks trained with Adam among them). Without it the depth factor is undetermined.
+   1 at the base depth and its drift with depth, both stated by you; the engine derives neither) and gives a factor
+   between 1/L and 1/√L. That factor also assumes the blocks' part of the residual stream (their writes at init plus
+   their accumulated updates) keeps its size relative to the embedding's part: an unproved premise with known
+   counterexamples (pre-norm stacks trained with Adam among them). Without it the depth factor is undetermined.
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 
@@ -86,7 +86,7 @@ What they imply for plain MLPs and transformers (derived, not looked up):
   tools/derivation_certificate.py <model>` prints each solve's `certified k/n` (`--help` lists the models). `stated`
   means the value follows from the derivation under the named assumptions in `Derivation.stated`; whether they hold for
   your model is yours to check. The Lean proofs (Status) cover claims the rules compute from, not whole coefficients.
-- **Transfer evidence: small and so far negative.** On CPU, at width 512 after 400 steps, the engine with its
+- **Transfer evidence: small and mixed.** On CPU, at width 512 after 400 steps, the engine with its
   transferred base lr ends 1.3% (Llama) and 5.5% (ViT) above tuned SP's test loss ("Tune small, then transfer").
   The width-transfer demos have no results yet.
 - **Frontier replicas.** The dense Llama replica passes its width-transfer readiness gate. DeepSeek-V4.1-Flash and
