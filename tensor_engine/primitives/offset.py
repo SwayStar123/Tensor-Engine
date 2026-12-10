@@ -240,7 +240,9 @@ def table_rows(op) -> int | None:
     if "table_value" not in op.attrs or {"buffer", "table_selection"} & set(op.attrs):
         return None
     import torch
-    table, layout = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64), op.inputs[0].physical_layout
+    # its recorded entries, on the CPU whatever the default device (a meta one builds models without values)
+    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
+    layout = op.inputs[0].physical_layout
     if table.ndim == 0:
         return 1
     if layout is None or len(layout) != table.ndim:

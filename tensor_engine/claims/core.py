@@ -350,6 +350,38 @@ class Enclosure:
             raise ValueError(f"an enclosure needs rational 0 < lo < hi, not {self.lo}, {self.hi}")
 
 
+@dataclass(frozen=True)
+class BetaRange:
+    """The interval of one optimizer beta (``index`` 0: b1, 1: b2) a claim's Lean hypotheses state; a group's betas
+    outside it are outside the claim."""
+    index: int
+    low: Fraction
+    low_open: bool
+    high: Fraction
+    high_open: bool
+
+    @property
+    def name(self) -> str:
+        return f"b{self.index + 1}"
+
+    def holds(self, beta: float) -> bool:
+        return ((self.low < beta if self.low_open else self.low <= beta)
+                and (beta < self.high if self.high_open else beta <= self.high))
+
+    def lean(self) -> str:
+        """The Lean hypotheses of this interval, as the claim states them."""
+        return (f"{self.low} {'<' if self.low_open else '≤'} {self.name} → "
+                f"{self.name} {'<' if self.high_open else '≤'} {self.high}")
+
+    def __str__(self) -> str:
+        return (f"{self.low} {'<' if self.low_open else '≤'} {self.name} "
+                f"{'<' if self.high_open else '≤'} {self.high}")
+
+
+def beta_hypotheses(ranges: tuple[BetaRange, ...]) -> str:
+    return " → ".join(r.lean() for r in ranges)
+
+
 @cached_hash         # its generated hash reads every field
 @dataclass(frozen=True)
 class Claim:
@@ -388,6 +420,8 @@ class Claim:
     read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
+    ``betas``: the intervals of the optimizer betas its Lean hypotheses state (`BetaRange`, the source of that Lean
+    text: `beta_hypotheses`); `calculus.check_betas` refuses a group outside them.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
     its `premises`. ``entails``: (parent, child) names of `Stated` assumptions it proves the first implies the second
     (`Stated.entails`).
@@ -420,6 +454,7 @@ class Claim:
     witness: History | None = None
     discharges: tuple[str, ...] = ()
     entails: tuple[tuple[str, str], ...] = ()
+    betas: tuple[BetaRange, ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}

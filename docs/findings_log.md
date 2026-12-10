@@ -21,6 +21,14 @@ checker checks whatever duals it gets). Before the recipe rebuild this certified
 coherence), 62 frozen read, 29 pinned, 18 recipe rows not rebuilt (desideratum coverage), 15 reads a pinned variable,
 9 premise not stated, 1 union piece, 1 attained update, 7 other.
 
+## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
+
+Since #647 `provenance.grows` reads every scaling axis, so `joint_router`'s logits input is Gaussian at init on the
+(width, experts) ray as along the width, and the conditional model (2026-12-01) applies there. 24 seeds, ratios
+(1, 2, 4): Adam model +0.299 (0.004), measured +0.317 ± 0.017; Muon +0.432 (0.006), +0.482 ± 0.030: the 2026-12-01
+historical rows, within band. `test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model` gates
+both axes.
+
 ## 2026-12-09 — The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp
 
 The verified checker now rebuilds the rows the recipe imposes on the bound graph (`Core/Cert.lean` `required`): each
