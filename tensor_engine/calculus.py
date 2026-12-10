@@ -52,6 +52,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
+from .claims.core import BetaRange, claims_used
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
@@ -698,6 +699,16 @@ class Transform:
 
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
+
+    def beta_domain(self) -> dict[str, tuple[BetaRange, ...]]:
+        """The beta intervals (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
+        by claim name. Only what claims state: a transform whose claims state no beta hypothesis (`Rotated`'s, whose
+        executed step is Adam's in the rotated basis) gets none."""
+        probe = Mono.of(gradient=1)
+        with claims_used() as read:
+            self.entry(probe, ONE, ONE)
+            self.eps(probe, ONE, ONE)
+        return {claim.name: claim.betas for claim in read if claim.betas}
 
     def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
         """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
@@ -3264,6 +3275,15 @@ class Grafted(Transform):
 
 
 # ----- executed transform registry -------------------------------------------------------------------------
+
+def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> None:
+    """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis."""
+    for claim, ranges in transform.beta_domain().items():
+        for r in ranges:
+            if not r.holds(betas[r.index]):
+                raise ValueError(f"param group {name!r}: betas {tuple(betas)} are outside claim {claim}'s hypothesis "
+                                 f"{r} (its step reading, which {transform.name} reads, holds only there)")
+
 
 def executed_transforms() -> tuple[Transform, ...]:
     """Every transform class's executed variants (`Transform.variants`), in definition order."""
