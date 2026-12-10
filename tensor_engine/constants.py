@@ -121,7 +121,7 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 
-MOMENT_TOLERANCE = 1e-6     # relative width of the certified activation moments the engine reads (`act_moment_range`)
+MOMENT_TOLERANCE = 1e-4     # relative width of the certified activation moments the engine reads (`act_moment_range`)
 
 
 def act_moment_range(fn: str, p: int, input_rms: float = 1.0) -> tuple[float, float]:

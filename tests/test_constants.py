@@ -144,9 +144,13 @@ def test_act_rms_matches_adaptive_quadrature_at_large_scale(fn, r):
     assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(value), rel=1e-11)
 
 
-def test_act_rms_sin_has_a_closed_form_at_every_scale():
-    for r in (0.5, 3.0, 50.0, 800.0):
+def test_act_rms_sin_has_a_closed_form_at_every_certified_scale():
+    """sin's RMS matches its closed form; at input RMS 800 (2^10 oscillations per unit of z) the core's enclosure is
+    wider than `MOMENT_TOLERANCE`, so the moment is refused rather than read uncertified."""
+    for r in (0.5, 3.0, 50.0):
         assert constants.act_rms("sin", r) == pytest.approx(math.sqrt((1 - math.exp(-2 * r * r)) / 2), rel=1e-13)
+    with pytest.raises(DerivationError, match="certified only to"):
+        constants.act_rms("sin", 800.0)
 
 
 def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
