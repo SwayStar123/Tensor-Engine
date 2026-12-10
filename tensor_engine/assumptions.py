@@ -332,7 +332,7 @@ class Stated:
         return f"{self.name}{_at(self.at)}: {self.statement}"
 
     @property
-    def how_to_check(self) -> str:
+    def evidence(self) -> str:
         """How a user checks it, from its evidence (`rung`)."""
         rung = self.rung
         if rung is Rung.CHECKABLE:
@@ -356,7 +356,7 @@ def format_stated(stated) -> str:
     ops listed, and how to check it."""
     groups: dict[tuple[str, str, str], list[str]] = {}
     for item in stated:
-        ops = groups.setdefault((item.family or item.name, item.statement, item.how_to_check), [])
+        ops = groups.setdefault((item.family or item.name, item.statement, item.evidence), [])
         ops += [op for op in item.at if op not in ops]
     return "\n".join(f"{name}{_at(ops)}: {statement} [{how}]" for (name, statement, how), ops in groups.items())
 

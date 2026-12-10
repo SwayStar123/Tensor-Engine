@@ -9,8 +9,8 @@ import pytest
 from tensor_engine import Assumptions, BroadcastMean, Coherence, GradientScale, Mono, Propagation, Structure, TrainingScale
 from tensor_engine.assumptions import Beta
 from tensor_engine import rules
-from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, SPREAD_ATTENTION_BEYOND_SAMPLE,
-                                       DataLaw, Rung, Stated)
+from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, SPREAD_ATTENTION_BEYOND_SAMPLE, UNIFORM_IDS,
+                                       DataLaw, Rung, Stated, format_stated, per_op)
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -350,3 +350,17 @@ def test_attention_prose_keeps_the_gaussian_head_bound_and_collision_and_calibra
     claim = ATTENTION_SCORE_SCALE_MOMENT.statement
     assert "exactly E[o_j^2] = sigma_v^2 (m + lambda A)" in claim
     assert "not m + lambda P" in claim and "for every draw" in claim
+
+
+def test_format_stated_lists_each_assumption_once_with_its_ops_and_how_to_check_it():
+    """Per-op instances of one family merge into one line naming every op; each line says how to check it, read from
+    its evidence (a validate check, claims, the user's own input, or none)."""
+    law = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
+    referenced = Stated("moving-beta step bound", "R.", references=("adam_clock_bound", "adam_horizon_bound"))
+    items = (per_op("fam", "op1", "S.", ()), UNIFORM_IDS, per_op("fam", "op2", "S.", ()), referenced, law,
+             per_op("fam", "op1", "S.", ()))
+    assert format_stated(items).splitlines() == [
+        "fam (at op1, op2): S. [untestable: no validate check]",
+        f"uniform ids: {UNIFORM_IDS.statement} [check: validate.uniform_ids]",
+        "moving-beta step bound: R. [proved in a stated setting: claims adam_clock_bound, adam_horizon_bound]",
+        f"{law.name}: {law.statement} [decided by your input: DataLaw(tokens, targets)]"]
