@@ -421,6 +421,17 @@ def _experts():                                     # a broadcast then a batched
     return g
 
 
+def _routed():                                      # a router on the routed experts dim, a trained V upstream
+    from tensor_engine import Graph
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    group, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    scores = g.act(g.linear(h, group, "W_r"), "sigmoid", "scores")
+    g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
+    return g
+
+
 def _routed_linear():                               # zero-init members as one linear map onto (experts, hidden): its
     from tensor_engine import Graph
     g = Graph(positions=Mono.of(positions=1))       # grown part acts at init (linear's claims.SPARSE_ALIGNED_SUM)
@@ -436,14 +447,22 @@ def _routed_linear():                               # zero-init members as one l
 def _regime_runs():
     """name -> (graph factory, optimizer): the graphs whose derivations the regime tests read."""
     from tensor_engine import ADAM, SGD
-    from tensor_engine.model_zoo.models import attention_block, deep_transformer
+    from tensor_engine.model_zoo.models import (attention_block, completep_transformer, deep_transformer,
+                                                hdit_graph)
+    from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.route import moe_block
-    return {"deep sgd": (deep_transformer, SGD), "experts adam": (_experts, ADAM), "experts sgd": (_experts, SGD),
+    normalized = functools.partial(deep_transformer, stream="normalized")
+    return {"deep adam": (deep_transformer, ADAM), "deep sgd": (deep_transformer, SGD),
+            "normalized adam": (normalized, ADAM), "normalized sgd": (normalized, SGD),
+            "hdit adam": (hdit_graph, ADAM), "hdit sgd": (hdit_graph, SGD),
+            "experts adam": (_experts, ADAM), "experts sgd": (_experts, SGD), "routed adam": (_routed, ADAM),
             "routed_linear adam": (_routed_linear, ADAM),
+            "hyper_residual adam": (hyper_residual.conformance_graph, ADAM),   # claims.COEFFICIENT_GRADIENT
             "attention adam": (attention_block, ADAM),    # growing keys: the contraction's backward sums grow
             "attention sgd": (attention_block, SGD),
             "softplus adam": (_softplus_mlp, ADAM),       # act: claims.ACT_SOFTPLUS_LIPSCHITZ
-            "softplus sgd": (_softplus_mlp, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD)}
+            "softplus sgd": (_softplus_mlp, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD),
+            "completep adam": (completep_transformer, ADAM)}      # centred norms: claims.LAYER_NORM_BACKWARD
 
 
 @functools.cache
@@ -466,13 +485,10 @@ def _read_run(name, gradient_scale):
     return graph, derivation, scales, {claim.name for claim in read}
 
 
-# One run per distinct (reader, op kind, gradient scale, trained-upstream) reading of a regime claim; the pre-norm,
-# normalised-stream, hdit, completep, hyper-residual and Adam pre-norm graphs read the regime claims only through
-# linear's backward (random), which deep / SGD (aligned and random), the experts and the attention run read as well.
-BACKWARD_RUNS = ("deep sgd", "experts adam", "experts sgd", "routed_linear adam", "attention adam", "softplus adam")
-# The claims read by forward readers only are read by the attention, softplus and MoE graphs alone; every other graph
-# reads none, so its derivation checks nothing here.
-FORWARD_RUNS = ("softplus adam", "softplus sgd", "moe adam", "moe sgd", "attention adam", "attention sgd")
+BACKWARD_RUNS = ("deep adam", "normalized adam", "hdit adam", "experts adam", "deep sgd", "experts sgd", "routed adam",
+                 "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "completep adam")
+FORWARD_RUNS = tuple(f"{graph} {optimizer}" for graph in ("deep", "normalized", "hdit", "softplus", "moe", "attention")
+                     for optimizer in ("adam", "sgd"))
 
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
@@ -630,7 +646,8 @@ def test_sde_computes_from_exactly_the_claims_it_reads_statically():
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the softplus MLP, MoE and attention test graphs under Adam and SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
+    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs under Adam and
+    SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
     `Derivation.stated`; every such claim read by an engine function (`claim_readers.readers`) is read by one of these
     derivations (none has no reader). Only claims read by forward readers only: a backward
     regime is stated only when a trained parameter is upstream

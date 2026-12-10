@@ -158,13 +158,12 @@ def _split_rules(pieces, operation, batch):
 
 
 @pytest.mark.parametrize("operation", ["chunk", "split", "unbind"])
-def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operation):
-    """The slice reads the layout's feature axes, never a size match: the batch equals the piece count, either base
-    width or the fused width (3 pieces: the piece size is the base width) without changing the graph check or the
-    derived rules."""
-    pieces = 3
+@pytest.mark.parametrize("pieces", [2, 3, 4])
+def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operation, pieces):
+    """The slice reads the layout's feature axes, never a size match: the batch equals the base width, the piece
+    count or the piece size without changing the graph check or the derived rules."""
     expected = _split_rules(pieces, operation, 13)
-    for batch in (pieces, 8, 16, 8 * pieces):
+    for batch in dict.fromkeys((pieces, 8, 16, 8 * pieces, 8 // pieces if 8 % pieces == 0 else 5)):    # 8 * 2 == 16
         assert _split_rules(pieces, operation, batch) == expected
 
 
@@ -1587,7 +1586,8 @@ def test_graph_check_enables_autograd_and_checks_constant_and_random_projections
         trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 2), {"x": "BF"})
 
 
-@pytest.mark.parametrize("input_scale, corruption", [(scale, "all") for scale in (1e-4, 1e-8, 1e-10)] + [(1e-10, "small")])
+@pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
+@pytest.mark.parametrize("corruption", ["all", "small"])
 def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, input_scale, corruption):
     from tensor_engine.torch_model import GraphModel
 
@@ -8484,10 +8484,11 @@ _SCALAR_LAYOUT_CONSTRUCTS = {
 }
 
 
+@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("construct", _SCALAR_LAYOUT_CONSTRUCTS)
 @pytest.mark.parametrize("order", ["before", "after"])
 @pytest.mark.parametrize("unsqueeze", [False, True])
-def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_composition(construct, order, unsqueeze):
+def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_composition(construct, order, unsqueeze, check):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8531,7 +8532,7 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
             return y.reshape(2, -1, 2)
 
     inputs = (torch.randn(2, 5, 3),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"})
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
     model = Model(4)
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
