@@ -3528,7 +3528,7 @@ def _certify_infeasible(exact_rows: list[Row], n: int, pins: dict[int, Fraction]
 
 
 
-_in_public_derive: ContextVar[bool] = ContextVar("_in_public_derive", default=False)
+_deriving: ContextVar[bool] = ContextVar("_deriving", default=False)
 
 
 def _warning_without_core(entry):
@@ -3536,7 +3536,7 @@ def _warning_without_core(entry):
     the first frame outside the package."""
     @wraps(entry)
     def warned(*args, **kwargs):
-        if not _in_public_derive.get() and not core_available():
+        if not _deriving.get() and not core_available():
             caller = sys._getframe(1)
             while caller.f_back is not None and caller.f_globals.get("__name__", "").split(".")[0] == __package__:
                 caller = caller.f_back
@@ -3545,11 +3545,11 @@ def _warning_without_core(entry):
                 "(see Derivation.stated); build it from a clone with `python tools/build_core.py` (README, Install)",
                 CoreUnavailableWarning,
                 caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
-        token = _in_public_derive.set(True)
+        token = _deriving.set(True)
         try:
             return entry(*args, **kwargs)
         finally:
-            _in_public_derive.reset(token)
+            _deriving.reset(token)
     return warned
 
 
