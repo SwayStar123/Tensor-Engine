@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Core.Program
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Jet4
 
 /-! Soundness of the interval 4-jets: over an input interval, the jet of every slot encloses the value and the Taylor
@@ -10,7 +11,7 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
-open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 /-- Componentwise membership. -/
 abbrev J4.Mem (A : J4) (a₀ a₁ a₂ a₃ a₄ : ℝ) : Prop :=
