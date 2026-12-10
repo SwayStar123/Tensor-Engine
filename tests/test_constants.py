@@ -117,6 +117,19 @@ def test_act_moment_matches_a_high_precision_reference(fn, p, r):
     assert constants.act_moment(fn, p, 0.0) == float(constants.ACTIVATIONS[fn](np.array(0.0))) ** p
 
 
+@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])
+@pytest.mark.parametrize("p", [1, 2, 4])
+@pytest.mark.parametrize("r", [1e-3, 0.3, 1.0, 4.0])
+def test_act_moment_range_encloses_a_high_precision_reference(fn, p, r):
+    """`act_moment_range` (the verified core's enclosure every engine moment is checked inside) contains mpmath's
+    30-digit value and is at most `MOMENT_TOLERANCE` of max(|value|, `moment_unit`^p) wide."""
+    from tensor_engine.gauss_quad import moment_unit
+    low, high = constants.act_moment_range(fn, p, r)
+    exact = _mpmath_act_moment(fn, p, r)
+    assert low <= exact <= high
+    assert high - low <= constants.MOMENT_TOLERANCE * max(abs(exact), float(moment_unit(fn, r)) ** p) * (1 + 1e-9)
+
+
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
 @pytest.mark.parametrize("r", [100.0, 1000.0])
 def test_act_rms_matches_adaptive_quadrature_at_large_scale(fn, r):
@@ -427,12 +440,13 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
         return len(computed) == before + 2
 
     assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
-    gelu = constants.ACTIVATIONS["gelu"]
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))
+    gelu, declared = constants.ACTIVATIONS["gelu"], REGISTRY["gelu"]
+    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))      # its certified program doubled too
+    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, program=lambda b, x: b.scaled(2, declared.program(b, x))))
     assert misses()
     monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
+    monkeypatch.setitem(REGISTRY, "gelu", declared)
     assert not misses()
-    declared = REGISTRY["gelu"]
     monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
     assert misses()
     monkeypatch.setitem(REGISTRY, "gelu", declared)

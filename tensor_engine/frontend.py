@@ -1281,8 +1281,8 @@ class Traced:
         (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
         moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
         name would need two factors (uses or layers of one stored tensor that differ). Approximate: the op constants
-        come from activation quadrature (`constants.act_rms`, no certified bound) and each factor is a product of
-        separately rounded floats, not one rounding."""
+        are midpoints of certified activation moments (`constants.act_moment_range`, within `MOMENT_TOLERANCE`) and
+        each factor is a product of separately rounded floats, not one rounding."""
         from .rescaling import absorbed
         if derivation is None or seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "

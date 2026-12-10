@@ -11,7 +11,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   its input's (None: output ~ input, as for the identity or sin at an O(1) input).
 * ``torch``: the executed function (`torch_ops.act`), a callable or the dotted path of a torch function
   (resolved on use, so that this module, and the IR importing it, do not need torch).
-* ``numpy``: the same function on numpy arrays, for the unit-scaling quadrature (`constants.act_rms`).
+* ``numpy``: the same function on numpy arrays, for the float quadratures (`constants`).
 * ``modules`` / ``functions`` / ``methods``: what traces to it in torch code (`frontend`): module classes,
   functions (dotted paths) and tensor-method names, called with exactly the non-default ``options`` (e.g. GELU's
   ``approximate="tanh"``; a module's options are its attributes). ``formulas``: torch functions of one tensor that
@@ -29,7 +29,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``homogeneity_claim``: the claim whose statement is phi(c y) = c phi(y) for c >= 0 for the executed function (the
   hypothesis of `claims.MLP_INIT_RATE_HOMOGENEOUS`, read by `min_width`); None where none is proved.
 * ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
-  E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
+  E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else certified by `program`).
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M

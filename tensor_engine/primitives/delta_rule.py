@@ -333,39 +333,51 @@ def independent_inputs(op) -> bool:
 
 
 def _atoms(law, moments, ctx):
-    """A gate's channel atoms (probability, mean, mean square): its law's (`channel_law.ChannelLaw.scales`), the
-    act's moments at each scale (Gaussian, or the sphere projection after a norm) around its input's pooled RMS (the
-    pass's `ctx.moments`), times the executed output's ratio to the pooled act (an op scale); one pooled atom without a
-    law."""
+    """A gate's channel atoms: probability, and the (low, mid, high) rows of their mean and mean square: its law's
+    (`channel_law.ChannelLaw.scales`), the act's moments at each scale (Gaussian, or the sphere projection after a
+    norm) around its input's pooled RMS (the pass's `ctx.moments`), times the executed output's ratio to the pooled act
+    (an op scale); one pooled atom without a law. The rows are the low end of the certified Gaussian moments' enclosures
+    (`constants.act_moment_range`), their value (`constants.act_moment`) and the high end (the sphere's moments are
+    its quadrature's value in all three rows)."""
     import numpy as np
     from ..activations import ACTIVATIONS
     from ..channel_law import sphere_moment
-    from ..constants import act_moment, act_rms
+    from ..constants import act_moment, act_moment_range
     from ..init_law import InitLaw
     from .act import executed
     rms, rho = moments
+
+    def rows(value):
+        return np.tile(np.asarray(value, dtype=float), (3, 1))
     if law is None or not (law.fan_ins or law.sphere):
-        return np.ones(1), np.array([math.sqrt(rho) * rms]), np.array([rms ** 2])
+        return np.ones(1), rows([math.sqrt(rho) * rms]), rows([rms ** 2])
     if ctx.init_law != InitLaw.GAUSSIAN:
         raise DerivationError(f"a delta-rule gate's per-channel law is derived for Gaussian maps, not the "
                               f"{ctx.init_law.value} init law (`ISOTROPIC_SOURCE`)")
     ratio, weight = law.scales(ctx.numel)
     if law.act is None:
-        return weight, np.zeros_like(ratio), rms ** 2 * ratio
+        return weight, rows(np.zeros_like(ratio)), rows(rms ** 2 * ratio)
     pre = law.act.inputs[0]
     if ctx.moments is None or pre not in ctx.moments:
         raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
                               "which only a prediction pass holds (`GraphModel.predicted_rms`)")
     fn, pooled = executed(law.act), ctx.moments[pre][0]
     if rms == 0:
-        return weight, np.zeros_like(ratio), np.zeros_like(ratio)
-    factor = rms / act_rms(fn, pooled)
+        return weight, rows(np.zeros_like(ratio)), rows(np.zeros_like(ratio))
+    low, high = act_moment_range(fn, 2, pooled)
+    factor = rms ** 2 / np.array([high, act_moment(fn, 2, pooled), low])[:, None]   # the squared op scale's rows
     scales = pooled * np.sqrt(ratio)
     if law.sphere is not None:
         f, n = ACTIVATIONS[fn].numpy, ctx.numel(law.sphere)
-        return weight, factor * sphere_moment(f, scales, n, 1), factor ** 2 * sphere_moment(f, scales, n, 2)
-    return (weight, factor * np.array([act_moment(fn, 1, x) for x in scales]),
-            factor ** 2 * np.array([act_rms(fn, x) ** 2 for x in scales]))
+        means, squares = rows(sphere_moment(f, scales, n, 1)), rows(sphere_moment(f, scales, n, 2))
+    else:
+        means, squares = (np.array([[act_moment_range(fn, p, x)[0] for x in scales],
+                                    [act_moment(fn, p, x) for x in scales],
+                                    [act_moment_range(fn, p, x)[1] for x in scales]]) for p in (1, 2))
+    scale = np.sqrt(factor)         # positive: a mean's ends are those of its own ends times either end of the scale
+    mean = np.stack([np.minimum(scale[0] * means[0], scale[2] * means[0]), scale[1] * means[1],
+                     np.maximum(scale[0] * means[2], scale[2] * means[2])])
+    return weight, mean, factor * squares
 
 
 def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
@@ -899,17 +911,24 @@ class DeltaRule(Primitive):
                 raise FirstStepRefused(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
                                        "nonnegative gate i.i.d. across positions, which the init moments read")
         laws = gate_laws(op)
-        wb, mb, sb = _atoms(laws.get("beta"), (beta, rho_beta), ctx)
-        wa, ma, sa = _atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
+        wb, mbs, sbs = _atoms(laws.get("beta"), (beta, rho_beta), ctx)
+        wa, mas, sas = _atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
         key = dk * k ** 2                                           # K^2
-        kap = sb * key ** 2 / (dk * (dk + 2)) if op.attrs["erase"] else np.zeros_like(sb)
-        lam = 1 - 2 * mb * key / dk + 2 * kap if op.attrs["erase"] else np.ones_like(sb)
-        phi = 1 - mb * key / dk if op.attrs["erase"] else np.ones_like(sb)
+
+        def recursion(mb, sb):
+            """kap, lam and phi at the beta atoms' mean and mean square."""
+            if not op.attrs["erase"]:
+                return np.zeros_like(sb), np.ones_like(sb), np.ones_like(sb)
+            kap = sb * key ** 2 / (dk * (dk + 2))
+            return kap, 1 - 2 * mb * key / dk + 2 * kap, 1 - mb * key / dk
         mean_field = "decay" in s and semantics.condition(CHANNEL_DECAY, op)
-        if _grows(lam, dk * kap, sa, wa, mean_field):
+        # the radius rises with lam, kap and E[alpha^2], so the moments' enclosures decide it at their growing ends
+        kap, lam, _ = recursion(mbs[0], sbs[2])
+        if _grows(lam, dk * kap, sas[2], wa, mean_field):
             raise FirstStepRefused(f"{op.output.name}: the state's energy step has radius > 1 (E[alpha^2] psi > 1 "
                                    "for one law), a state growing geometrically with the sequence (no "
                                    "contraction), which the scan's rules do not read")
+        (kap, lam, phi), sb, ma, sa = recursion(mbs[1], sbs[1]), sbs[1], mas[1], sas[1]
         inject = (sb / beta ** 2 if beta > 0 else np.ones_like(sb))[:, None]
         carry = phi[:, None] * ma[None, :]
         weight = wb[:, None] * wa[None, :]
