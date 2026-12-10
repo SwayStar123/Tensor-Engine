@@ -173,7 +173,6 @@ def StrVar.decided (env : Env) (aaEntry : Bool) : StrVar → Option String
   | _ => none
 
 def Flag.decided (env : Env) : Flag → Option String
-  | .selects => some "lookup input (param_geometry.is_lookup_input)"
   | .subgaussianInput => some "subgaussian input (act.subgaussian_read)"
   | .nonpositiveInput => some "nonpositive input (act.nonpositive_read)"
   | .floorBound => some "floor bound (base.floor_bound)"
