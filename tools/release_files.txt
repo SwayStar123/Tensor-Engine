@@ -4261,6 +4261,7 @@ tests/test_held_rules.py
 tests/test_hf_pergroup.py
 tests/test_hf_transfer.py
 tests/test_hyper_depth_tied.py
+tests/test_id_law_premises.py
 tests/test_identity_streams.py
 tests/test_import_root.py
 tests/test_imposed_scale.py
@@ -4547,7 +4548,6 @@ tests/test_transpose_bounds.py
 tests/test_two_moment_protocol.py
 tests/test_two_step_cert.py
 tests/test_typed_refusals.py
-tests/test_uniform_ids.py
 tests/test_uniqueness.py
 tests/test_uniqueness_anomalies.py
 tests/test_unit_traced.py

@@ -42,7 +42,7 @@ from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
-from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, GROWN_MAP_ATTAINMENT, UNIFORM_IDS, GradientScale,
+from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, GradientScale,
                                        bounded_input_range, nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
@@ -1329,7 +1329,7 @@ def test_a_position_rows_gradient_is_its_share_of_the_mean_loss(opt):
     """Fuzzer A2: under the mean loss over the B T uses of a step, row t of a position table gets
     (1 / (B T)) sum_b g_{b,t}: only the B uses at position t read it, a share B / (B T) of one use's gradient (the
     output gradient times the one-hot entry and the factor). The engine read one use's. Adam's eps tracks that
-    gradient; the token rows' share rests on `UNIFORM_IDS`."""
+    gradient; the token rows' share, at a fixed vocabulary, on `FIXED_ID_LAW`."""
     g = learned_positions()
     d = derive_for(g, opt)
     batch = Mono.of(batch=1)
@@ -1339,7 +1339,7 @@ def test_a_position_rows_gradient_is_its_share_of_the_mean_loss(opt):
     rules = parameterize(d, opt)
     if opt is ADAM:
         assert rules["pos_embed"].eps.get("seq") == share.get("seq")
-    assert UNIFORM_IDS in rules["embed"].assumes and UNIFORM_IDS in d.stated
+    assert FIXED_ID_LAW in rules["embed"].assumes and FIXED_ID_LAW in d.stated
 
 
 def position_mean_loss() -> Graph:
