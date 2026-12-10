@@ -39,18 +39,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
   mlp and lookup_mlp). Next, in order: the rebuild's gaps (attend's operand count against its graph inputs, norm's
   delta rule comparing an unknown, negative forward reads' held and exact forms, split forward reads, `M`/`T`
-  variables, unit tensors, copy deviations, desideratum coverage); duals that
-  avoid decided rows where an undecided bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup
-  input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
-  lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
-  (per-coefficient attribution by `closure`, each row replayed from its call). → `research/derivation_certificates.md`
+  variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads (init
+  coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
+  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained
+  certificates for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following
+  certification; then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row
+  replayed from its call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
     or in a backward pass is open maths; both orientations together may follow from Fang–Su–Wang–Wang
     (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
-  - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
+  - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): P446's on-paper theorems into Lean (`formalization.md` G5).
   - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`); open items in `formalization.md` G5b.
   - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
     without summable w⁻ˢ.

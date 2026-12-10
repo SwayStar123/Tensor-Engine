@@ -17,7 +17,7 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, certificate, core, derive_for, rules
+from tensor_engine import ADAM, certificate, core, derive_for, param_geometry, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.claims import rests
 from tensor_engine.model_zoo import models as M
@@ -73,6 +73,18 @@ def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows(
         "the engine (solve._decide_desiderata): no core fact checker")
 
 
+@needs_core
+def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
+    """`_accepted_duals`: mlp's biases' strict LPs check as emitted, held back only by the recipe's rows, where the
+    solve's duals (`plants._emitted`) weigh a rejected row."""
+    _, emitted = _emitted()
+    strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
+    for name in ("mu[b_in]", plants.CLEAN, "mu[b_out]"):
+        v = emitted.variables[plants._index(name)]
+        assert strict.verdicts[v].startswith("uncertified: the recipe's rows are not rebuilt"), strict.verdicts[v]
+        assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
+
+
 def test_rows_of_the_derivation_left_out_move_an_exponent():
     """Without `plants.missing()` the rest's lex maximum puts `sigma[W_out]` at -1/2; the derivation's is -1."""
     derivation, _ = _emitted()
@@ -125,6 +137,29 @@ def test_the_cores_noise_channels_are_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Cert.lean").read_text(encoding="utf-8")
     listed = re.search(r"def noiseChannels : List String := \[(.*?)\]", source).group(1)
     assert re.findall(r'"([^"]+)"', listed) == [str(c) for c in rules.NOISE_CHANNELS]
+
+
+def test_the_cores_lookup_encodings_are_the_engines():
+    """`Core/Lookup.lean`'s `encodings` are `param_geometry.LOOKUP_ENCODINGS`."""
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Lookup.lean").read_text(encoding="utf-8")
+    listed = re.search(r"def encodings : List String := \[(.*?)\]", source).group(1)
+    assert set(re.findall(r'"([^"]+)"', listed)) == set(param_geometry.LOOKUP_ENCODINGS)
+
+
+@needs_core
+def test_the_core_decides_lookup_input_whatever_the_op_line_says():
+    """An op line's `selects` (the engine's `is_lookup_input`) is not read: lookup_mlp's what-if is the same with every
+    op line claiming the opposite."""
+    e = plants._lookup_emitted()
+    flip = {"selects=1": "selects=0", "selects=0": "selects=1"}
+    lines = [re.sub(r"selects=[01]", lambda m: flip[m.group(0)], line) if line.startswith("op ") else line
+             for line in e.text.split("\n")]
+    assert lines != e.text.split("\n")
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    flipped = certificate.check(replace(e, text="\n".join(lines), bound_digest=bound), what_if=True)
+    report = certificate.check(e, what_if=True)
+    assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
+    assert any(verdict == "certified" for verdict in report.verdicts.values())
 
 
 def _context(assumptions: Assumptions, channel: str):

@@ -2446,6 +2446,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
+- **Certificate duals over accepted rows (2026-12-09).** Each step's duals re-solved over the rows the strict check
+  accepts (`certificate._accepted_duals`): 18 strict LPs check (mlp 3, gpt 15), held at 0 by desideratum coverage.
+- **Core fact checker: lookup input (2026-12-09).** Decided in Lean from the bound graph (`Core/Lookup.lean`) with
+  soundness proofs; strict coverage still 0 of 355 (init coherence is read first).
 - **Certificate completeness (2026-12-09).** The verified checker rebuilds the rows the recipe imposes from the bound
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed

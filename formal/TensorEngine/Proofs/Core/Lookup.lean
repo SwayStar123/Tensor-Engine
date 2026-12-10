@@ -1,0 +1,36 @@
+/- Soundness of the lookup-input fact checker (`Core/Lookup.lean`): `selects` holds exactly where the op's input 0 is a
+   graph input (no op of the bound graph produces it) of a lookup encoding, the hypothesis of claim `linear_lookup`
+   (a one-hot input, which the declared encoding states); and every rule call the certificate checker replays
+   (`Core/Cert.lean`'s `fieldsOf`) reads that decision, whatever the op line, the assumptions or the call set. -/
+import TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Lookup
+
+theorem selects_iff (produced : String → Bool) (ins encs : List String) :
+    selects produced ins encs = true ↔
+      ∃ t e, ins.head? = some t ∧ encs.head? = some e ∧ produced t = false ∧ e ∈ encodings := by
+  cases ins <;> cases encs <;> simp [selects]
+
+end TensorEngine.Core.Lookup
+
+namespace TensorEngine.Core.Cert
+
+open TensorEngine.Rules
+
+theorem callFields_selects (c : Cert) (g : GOp) (call : Call) (factor aa : String) :
+    Protocol.bool (callFields c g call factor aa) "selects" = Lookup.selects (produced c) g.ins g.encs := by
+  by_cases h : Lookup.selects (produced c) g.ins g.encs <;>
+    simp [callFields, h, Protocol.bool, Protocol.str, Protocol.lookupField]
+
+/-- A replayed call's fields read `selects` as `Lookup.selects` decides it on the bound graph. -/
+theorem fieldsOf_selects (c : Cert) (k : Nat) (call : Call) (g : GOp) (f : Protocol.Fields) (own : Bool)
+    (h : fieldsOf c k call = .ok (g, f, own)) :
+    Protocol.bool f "selects" = Lookup.selects (produced c) g.ins g.encs := by
+  unfold fieldsOf at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  repeat' split at h
+  all_goals first
+    | (simp only [reduceCtorEq] at h)
+    | (cases h; exact callFields_selects ..)
+
+end TensorEngine.Core.Cert

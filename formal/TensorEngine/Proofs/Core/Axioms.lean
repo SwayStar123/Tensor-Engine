@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Cert
+import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.ReadsPull
@@ -37,8 +38,16 @@ namespace TensorEngine.Core.Cert
 #print axioms feasible_masked
 #print axioms violated_none
 #print axioms certified
+#print axioms callFields_selects
+#print axioms fieldsOf_selects
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Lookup
+
+#print axioms selects_iff
+
+end TensorEngine.Core.Lookup
 
 namespace TensorEngine.Rules
 

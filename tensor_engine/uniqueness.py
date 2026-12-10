@@ -551,7 +551,7 @@ def _face(space: Space, call: sc.LexSolve):
                 dual = {}
             else:
                 dual = sc.exact_dual(space.poly, fixed, form)
-            value = sc._dual_value(cert.rows, dual, form, space.x)
+            value = sc.dual_value(cert.rows, dual, form, space.x)
             ends.append(value)
             if value <= sign * space.x[i]:
                 bounds.append((form, dual))
