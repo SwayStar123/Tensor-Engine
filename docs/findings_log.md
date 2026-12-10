@@ -16,6 +16,32 @@ A linear use's sum is coherent where its input is odd neither in the weight nor 
 an upstream use carries is one term s k x. A weight stays copies along a carried axis unless its summed side h grows
 at least as fast; h between fixed and c is over-stated (1/2 against 1/2 - h/2, listed). Derivation goldens unchanged.
 
+## 2026-12-10 — A copy sum's dropped Stein terms stay CLT-sized at any count; #641's reader control was slack
+
+PR #656's theory calls held that `UNCORRELATED_COPY_GRADIENTS` under-reads by (G d_out / fan_in)^1/2 along an axis
+growing G at a fixed fan-in. It does not where the fixed loss inputs z are first order in each copy's draw (the members'
+sum read by a linear readout, as here): flipping copy c's draw moves the loss gradient by H z_c, z_c its part of z;
+those parts are then uncorrelated, sum |z_c|^2 <= |z|^2 = O(1), and the coherent Stein sum is at most |z| |H| / |grad L|
+= O(1) times the CLT sum (cross-entropy, MSE). A nonlinear mix of the copies before z can break it. numpy (d = h = K =
+8, tanh members, readout at 1 / (G h)): the mean stays 7% of the fluctuation for G = 4..256. Executed (`test_copy_sum`,
+one run): E's init gradient along heads at fixed d conforms to the CLT reading (-0.45 vs -0.50); a planted mean-zero
+reading of an even map's (abs) sum fires (-0.14). The premise now states the condition.
+#641's zero-init SGD reader control fed mean-zero rows, where W's coherent bound is n^1/2 slack; on rows with a common
+mean it is attained (W's init gradient slope +0.47 vs +0.50) and the control fires again. Regression H (`three` vs
+`three_expand`) was fixed by #676's single-axis skip in `reshape.row_major_kept`, not by `broadcast_result`: re-planting
+only the old result axes leaves it passing (it breaks `modulate`'s `tokens_first_reversed` instead).
+## 2026-12-10 — A skewed token law moves no exponent at a fixed vocabulary; uniform ids were never needed there
+
+Theory audit (`pro-answers:results/audits/embedding_frequency_theory.md`), re-derived. A lookup row's share is
+c_t / U <= 1 for any id law (`LINEAR_LOOKUP_ROWS`), so at a fixed V no width, depth or context exponent reads the
+law; it sets only per-row O(1) constants (eps up to ~10x on text, SGD row steps up to ~V), which transfer while the law
+is fixed. `UNIFORM_IDS` (refuted on any real text by its collision check) is replaced by `FIXED_ID_LAW` (checked on
+the sweep's declared laws) and, where V grows, `UNIFORM_GROWTH`. A row's gradient sums its batch hits, so its first two
+moments follow the minibatch-mean law exactly; Adam's v follows it when the row is hit many times per memory window
+(`ROW_MEMORY`, checked from the declared law). Below that a row's drift is linear in B, not B^1/2. The stored per-step
+gradient needs many hits per step (`ROW_STEP_HITS`): on one hit a read entry falls like B^-1 (executed,
+`test_precision_range`). parameterize, compounding and range now all read an untied token table's batch law under
+these (before, only parameterize did); a tied one stays refused by compounding and range and rendered by parameterize.
 ## 2026-12-10 — A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2
 
 x <- x + relu(W x), W iid N(0, s^2/n), n = 512, 3 seeds, L in {16..256}. Init s = L^-1/2: stream RMS 2.80, 5.06,
