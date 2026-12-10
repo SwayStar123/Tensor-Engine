@@ -121,6 +121,16 @@ def test_frozen_rules_round_trip_stock(monkeypatch, tmp_path, stock):
     assert loaded["model/opt/mup"][0].copy_sites == sites
 
 
+def test_model_builds_from_the_frozen_derivation():
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    make, base, base_depth = behaviour_dump._model_cases()["mlp"]
+    graph = make()
+    derivation, rules = behaviour_dump._load_frozen()["mlp/adam/mup"]
+    model = GraphModel(graph, derivation, rules, Shape(base, {"width": 2.0, "depth": 1.5}, base_depth))
+    assert (model.coherent_copies, model.bounded_copies) == derivation.copy_sites
+
+
 def test_table_dump_distinguishes_executed_contents():
     from tensor_engine import Graph
 

@@ -41,7 +41,7 @@ from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
 from .primitives.route import Run
-from .provenance import copy_sum_sites, correlated_operands, init_provenance
+from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
@@ -172,9 +172,12 @@ class GraphModel(torch.nn.Module):
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
         # the sums over copies read coherent at init (a derivation's: on its stepped graph, the uses it pruned pass no
         # gradient; unsupplied: the graph's defaults): the first step's backward reads them so
-        self.coherent_copies, self.bounded_copies = (
-            copy_sum_sites(graph, resolve_assumptions(graph, Assumptions()), {}) if derivation is None
-            else derivation.copy_sites)
+        if derivation is None:
+            with scoped({}):
+                self.coherent_copies, self.bounded_copies = copy_sum_sites(
+                    graph, resolve_assumptions(graph, Assumptions()), {})
+        else:
+            self.coherent_copies, self.bounded_copies = derivation.copy_sites
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}

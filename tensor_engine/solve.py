@@ -525,7 +525,7 @@ class Derivation(DesiderataReport):
 
     @property
     def copy_sites(self) -> tuple[frozenset[str], frozenset[str]]:
-        """The sums over copies it reads coherent at init and, of those, the bounded ones (`provenance.copy_sum_sites`)."""
+        """`provenance.copy_sum_sites` at its graph, assumptions and zero set."""
         from .provenance import copy_sum_sites, zero_set     # cycle: provenance imports solve
         return copy_sum_sites(self.graph, self.assumptions, zero_set(self))
 
