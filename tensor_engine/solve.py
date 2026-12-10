@@ -3992,8 +3992,8 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
 
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
-    stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
-    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+    d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer,
+                        read_steps=True)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     _descriptor_operators(d, optimizer, geometry)
@@ -4715,13 +4715,16 @@ def _stepped_init(full: Graph, stepped: tuple, init: dict[str, Mono | str] | Non
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                    init: dict[str, Mono | str] | None, optimizer) -> Derivation:
-    """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
+                    init: dict[str, Mono | str] | None, optimizer, read_steps: bool = False) -> Derivation:
+    """`derive` on ``full`` given its `unstepped_graph` ``stepped``; ``read_steps``: ``assumptions`` take
+    ``optimizer``'s steps (`_for`, whose entries name only what the derivation steps)."""
     from .provenance import scoped     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     with scoped(dict(init or {})):        # the user's graph, at its zero set
         _refresh(graph)     # before any memo of the enclosing scope reads the graph (`provenance.refreshing`)
+        if read_steps:
+            assumptions = _for(graph, optimizer, assumptions)
         assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = _stepped_init(full, stepped, init)
     with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
