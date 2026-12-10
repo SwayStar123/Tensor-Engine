@@ -832,9 +832,9 @@ def unrecorded_member_graph() -> Graph:
     return graph
 
 
-def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
+def test_an_unrecorded_member_share_refuses_the_rank_reading_and_parameterize_not_the_derive():
     """A routed member whose exposure is not recorded has no share to read: "auto" refuses it, naming why; a step
-    reading no rank derives (its clocks, which read the share too, refuse)."""
+    reading no rank derives; `parameterize` refuses (every rule records its parameter's exposure)."""
     graph = unrecorded_member_graph()
     assert param_geometry(graph)["up"].routed == (UNRECORDED,) == (Share(None, None),)
     with pytest.raises(DerivationError, match="parameter up: rank 'auto': a routed member's share k / N is not recorded"):
@@ -843,7 +843,7 @@ def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
         d = derive_for(graph, optimizer)
         assert d.settled and d.issues == []
         with pytest.raises(DerivationError, match="up: a routed share k / N is not recorded .*data exposure"):
-            parameterize(d, optimizer)        # the batch / duration clocks read the share too
+            parameterize(d, optimizer)
 
 
 @pytest.mark.parametrize("base_uses", [FEW, MANY])
