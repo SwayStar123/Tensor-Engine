@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — The interval read's premise splits; corners reach forward changes and earliest layers
+
+Review of #670. Forward change rules and a block's own reads at its earliest layer now take the corner read; a block's
+own norm input there is read at its upper order under `NORMALISER_ATTAINED` (stream Model C). The global fallback is
+gone: a stream solve with no finite state (derived divergence, or a refusal) through some boxes drops those boxes alone
+(the stream's own, else those off every stream), naming the refusal; any other refusal refuses. `NORMALISER_INPUT`
+splits into init-order attainment (`NORMALISER_INIT_ATTAINED`; certified as Cor 3b N1 from the init-attainment rows
+when the change is strictly below, `NORMALISER_INIT_ROWS`, which the h − h / relu(−relu) break-its falsify through
+their row premises; N2 for a renormalised producer's output) and no cancellation at ties (`NORMALISER_NO_CANCELLATION`,
+generic constants; Model D). Premises attach by dependence in the unrolled steps, so downstream parameters carry them
+too. Corners are probed at both ends and the box's centre (a non-monotone rule refuses). Release models (falling
+inputs; box kept; dropped; upper order only, zero at init or a block's own at its earliest layer): dense Llama 17; 17;
+0; 0. V4.1 42; 21; 4 (`pool`, `wkv_global`, both `wkv`); 17. K3 (Adam and Muon) 14; 4; 3 (`route`, `route_1`,
+`wkv_a`); 7. Every parameter of each carries the premises it reads; no coefficient changed. A one-source depth read's
+zero-init query is held at init (`solve._forward_free`). Open: ε-dominated inputs (N2), fuzz 34's per-block zero.
+
 ## 2026-12-09 — P450 refines P448 §8: K_S is a set, k_S = ∞ needs a certificate
 
 P450 (refereed, `pro-answers:results/pro_answers/P450.md` §2, §5) refutes P448 §8.4 / §8.5 as worded. K_S is the set of steps
