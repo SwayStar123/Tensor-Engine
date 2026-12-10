@@ -2706,6 +2706,38 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
     `BROAD_PREMISE_EXPORT`). `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
+    own, closure = _row_premises(d, structure, gradient_sized)
+    found = {}
+    for name, p in d.graph.params.items():
+        uses = [op.output for op in d.graph.ops if op.param is p]
+        fed = downstream(d.graph, uses)
+        rows = [(quantity, t.name) for t in uses for quantity in ("forward", "delta")] + [("param", name)]
+        crossed = (own.get(("delta", t.name), ()) for t in fed)
+        if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows), *crossed)):
+            found[name] = tuple(sorted(premises, key=lambda s: s.name))    # canonical: no op order leaks in
+    return found
+
+
+def forward_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
+    """What tensor ``name``'s init order rests on: the premises under its forward row and the rows it rests on, those on
+    its cone's rows (`_row_premises`: a positivity reading sits on its op's gradient rows) and the init law's
+    noncancellation of the cone's correlated operands (`provenance.correlated_operands`)."""
+    from .provenance import correlated_operands, noncancelling, scoped, zero_set     # cycle: provenance imports solve
+    cone = upstream_ops([d.graph.tensors[name]])
+    with scoped(zero_set(d)):
+        zero = {p for p, s in d.scales.items() if s.sigma is None}
+        own, closure = _row_premises(d, _init_structure(d.graph, zero, d.assumptions), d.gradient_sized)
+    rows = [row for op in cone for row in (("forward", op.output.name), *(("grad", t.name) for t in op.inputs))]
+    met = [c for c in correlated_operands(d.graph)[0]
+           if c.op in {op.output.name for op in cone} and (not c.derived or c.growing)]
+    found = _union(closure.get(("forward", name), ()), *(own.get(row, ()) for row in rows))
+    found = {s for s in found if s is not BROAD_PREMISE_EXPORT} | ({noncancelling(met)} if met else set())
+    return tuple(sorted(found, key=lambda s: s.name))
+
+
+def _row_premises(d: Derivation, structure: InitStructure, gradient_sized) -> tuple[dict, dict]:
+    """(by row, the premises on it; by row, those under it and the rows it rests on: `rests_on`), as
+    `_premises_by_rule` places them."""
     facts, own = measurable.analyse(d.graph), {}
     trained = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     logging = _op_rows_logging(d, trained)
@@ -2722,16 +2754,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
             read = [row for row in rows if _matches(premise, logging.get((id(op), row), set()))]
             for row in read or rows:
                 own[row] = _union(own.get(row, ()), (premise,) if read else (premise, BROAD_PREMISE_EXPORT))
-    closure = rests_on(d.graph, own, trained, gradient_sized)
-    found = {}
-    for name, p in d.graph.params.items():
-        uses = [op.output for op in d.graph.ops if op.param is p]
-        fed = downstream(d.graph, uses)
-        rows = [(quantity, t.name) for t in uses for quantity in ("forward", "delta")] + [("param", name)]
-        crossed = (own.get(("delta", t.name), ()) for t in fed)
-        if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows), *crossed)):
-            found[name] = tuple(sorted(premises, key=lambda s: s.name))    # canonical: no op order leaks in
-    return found
+    return own, rests_on(d.graph, own, trained, gradient_sized)
 
 
 def _matches(premise: Stated, logged) -> bool:
@@ -6837,7 +6860,10 @@ class _EvalContext(_Channels):
         self.fell: dict[str, set[bool]] | None = None if like is None else like.fell
         # by stream (None: outside one), the inputs whose box raised a backward reading above its upper corner's
         self.boxed: dict[str | None, set[str]] = {} if like is None else like.boxed
-        self.diverged: set[str] = set() if like is None else like.diverged     # streams with no finite state solved
+        # by issue, the boxes it rests on: a requirement or probe failed at a box (`_corner_issues`, `_boxed`), or the
+        # streams a stream solve found no finite state for (`_unsolved_streams`; their boxes, `_refused`)
+        self.box_issues: dict[str, frozenset[str]] = {} if like is None else like.box_issues
+        self.unsolved: dict[str, set[str]] = {} if like is None else like.unsolved
         self.issues: list[str] = []
         self.violations: list[Violation] = []      # failed requirements attributed to a row (`Derivation.violations`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
@@ -7494,9 +7520,10 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     why = _outcome(found)
     if (bound := above(f"the exact solve: {why}")) is not None:
         return bound
-    ctx.diverged.update(_unsolved_streams(found, streams))
     with message():
-        ctx.unsettle(f"residual stream changes {why}; last iterate: {streams}")
+        issue = f"residual stream changes {why}; last iterate: {streams}"
+    ctx.unsettle(issue)
+    ctx.unsolved[issue] = _unsolved_streams(found, streams)
     return ctx, fwd, change, streams
 
 
@@ -8040,7 +8067,7 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: 
 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None = None,
           layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None,
-          low: dict[str, Scale] | None = None, fell: set[str] | None = None) -> tuple[dict, dict, dict, dict]:
+          low: dict[str, Scale] | None = None, fell: dict[str, set[bool]] | None = None) -> tuple[dict, dict, dict, dict]:
     """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
     parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
     parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a
@@ -8050,8 +8077,8 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     ``forward_at`` the same at the earliest layer (`earliest_layer`), whose copies' parameters are at ``earliest``
     (default ``scales``: grown as the representative's). ``low``: by tensor name, a lower bound on its forward the
     rules read it at too (`_corners`; at the earliest layer only where held at the representative's); ``fell`` collects
-    the inputs a rule falls in (`_EvalContext.fell`). Refused with `BoxDiverges` where a stream's fixed point diverges
-    through a box that raised a reading in it."""
+    the inputs a rule falls in (`_EvalContext.fell`). Refused with `BoxDiverges` where every issue rests on boxes
+    (`_refused`)."""
     forward = d.forward if forward is None else forward
     seed = _EvalContext(d.graph, a, d.evaluated_factors)
     seed.low = {t: low[t.name] for t in d.graph.tensors.values() if (low or {}).get(t.name) is not None}
@@ -8064,40 +8091,47 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
                                             d.evaluated_factors, *_mean_scales(d.graph, fwd, scales, ctx)))
     param_grads = _param_grads(d.graph, grad, acts, ctx, seen)
     if ctx.issues:
-        raise _refused(ctx, "invalid training state: " + "; ".join(ctx.issues))
+        raise _refused(ctx, ctx.issues)
     read = {}
     if layers:          # a step whose earliest layer gives no reading has no smallest reading: refused
         read, _, missing = _read_earliest(d.graph, scales if earliest is None else earliest, a, d.evaluated_factors,
                                           fwd, change, ctx.stream_gradients, seen, ctx, grad, param_grads, forward_at)
         if missing:
-            raise _refused(ctx, "invalid training state: " + "; ".join(missing))
+            raise _refused(ctx, missing)
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
             {t.name: v for t, v in grad.items()}, param_grads, read)
 
 
 def _unsolved_streams(error: Exception, streams: dict) -> set[str]:
     """The streams a failed stream solve leaves with no finite state: a derived divergence's own, else all it swept."""
-    path = getattr(error, "path", None)
-    keys = [path[0]] if isinstance(error, Diverges) and path else list(streams)
+    keys = [error.path[0]] if isinstance(error, Diverges) and error.path else list(streams)
     return {key[0] if isinstance(key, tuple) else key for key in keys}
 
 
 class BoxDiverges(InvalidState):
-    """A training state refused because a stream's fixed point has no finite state solved (diverges, or the solve
-    refused) where ``tensors``' boxes (`_corners`) raised a reading in that stream or, where none did, off every stream:
-    the interval read has no finite state there."""
+    """A training state refused only through ``tensors``' boxes (`_corners`): the interval read has no valid state
+    there (`_refused`)."""
 
     def __init__(self, why: str, tensors: frozenset[str]):
         super().__init__(why)
         self.tensors = tensors
 
 
-def _refused(ctx: _EvalContext, why: str) -> InvalidState:
-    """`BoxDiverges` naming the boxes raising a reading in a diverging stream, else those off every stream (a retry
-    without the first narrows to the second), else `InvalidState`."""
-    tensors = (frozenset().union(*(ctx.boxed.get(stream, ()) for stream in ctx.diverged))
-               or frozenset(ctx.boxed.get(None, ()) if ctx.diverged else ()))
-    return BoxDiverges(why, tensors) if tensors else InvalidState(why)
+def _refused(ctx: _EvalContext, issues: list[str]) -> InvalidState:
+    """`BoxDiverges` where every issue rests on boxes: a requirement or probe failed at one, or a stream solve found no
+    finite state through those raising a reading in its streams (else, none doing so, through those off every stream:
+    a retry without the first narrows to the second); else `InvalidState`."""
+    why = "invalid training state: " + "; ".join(issues)
+    tensors = set()
+    for issue in issues:
+        found = ctx.box_issues.get(issue)
+        if found is None and issue in ctx.unsolved:
+            found = (frozenset().union(*(ctx.boxed.get(stream, ()) for stream in ctx.unsolved[issue]))
+                     or frozenset(ctx.boxed.get(None, ())))
+        if not found:
+            return InvalidState(why)
+        tensors |= found
+    return BoxDiverges(why, frozenset(tensors))
 
 
 def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
@@ -9518,18 +9552,22 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         operands = rules.operands(op)
         operand_xs = [fwd[t] for t in operands]
         free = _free(operand_xs, [ctx.low.get(t) for t in operands])
-
-        bound = ctx         # a bound's reads (other corners, probes): on a scratch context, no requirements
+        probe = ctx         # probes' reads: on a scratch context, no requirements
         if free or ctx.fell is not None:
-            bound = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
-            bound.deviations = ctx.deviations
+            probe = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
+            probe.deviations = ctx.deviations
 
-        def delta_at(xs, on=bound, op=op, name=name):
+        def delta_at(xs, on=probe, op=op, name=name):
             return rule_memo.delta_terms(_delta_terms, op, xs, change, scales.get(name), frozen.get(name), on)
+        free = _falling(lambda xs: _by_channel(delta_at(xs)), operand_xs, free)
+        corner_ctx = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)    # the other corners' requirements
+        corner_ctx.deviations, corner_ctx.checking = ctx.deviations, ctx.checking
         with claims_used() as used, ctx.rule(op, "delta"):
             terms = delta_at(operand_xs, ctx)
-            for corner in _corners(operand_xs, free)[1:]:      # the change at the box's other corners
-                terms = {c: found + terms[c] for c, found in delta_at(corner).items()}
+            with corner_ctx.rule(op, "delta"):
+                for corner in _corners(operand_xs, free)[1:]:      # the change at the box's other corners
+                    terms = {c: found + terms[c] for c, found in delta_at(corner, corner_ctx).items()}
+        _box_issues(ctx, op, [t.name for t in operands], free, corner_ctx.issues, "at a corner of")
         if free:
             _boxed(ctx, op, [t.name for t in operands], graph.stream_of(out).name if _in_stream(op) else None, free,
                    _by_channel(terms), lambda xs: _by_channel(delta_at(xs)), operand_xs)
@@ -9796,9 +9834,10 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
                     streams = updated
             except ScaleTooComplex as cap:
                 capped = f" (a sweep outgrew the scale cap: {cap})"
-        ctx.diverged.update(_unsolved_streams(error, streams))
         with message():
-            ctx.unsettle(f"residual stream gradients {_outcome(error)}{capped}; last iterate: {streams}")
+            issue = f"residual stream gradients {_outcome(error)}{capped}; last iterate: {streams}"
+        ctx.unsettle(issue)
+        ctx.unsolved[issue] = _unsolved_streams(error, streams)
         return grad, centered
     _check_solved_streams(least, updated, mark is not None and len(bounds) > mark)
     return settled(least, solved_grad, solved_centered, solved_reads)
@@ -9869,7 +9908,6 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         factor = ctx.factor(op) if op.has_factor else None
         xs = [fwd[t] for t in op.inputs]
         free = _free(xs, [ctx.low.get(t) for t in op.inputs])
-        corners = _corners(xs, free)
 
         def run(corners, op=op, g=g, p=p, factor=factor):
             if symmetry is None:
@@ -9882,6 +9920,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                     [{a: mono_max(c[i][a] for _, c in found if c[i].get(a) is not None)
                       for a in dict.fromkeys(a for _, c in found for a in c[i])} for i in range(len(found[0][1]))])
 
+        free = _falling(lambda xs, run=run: run([xs])[0], xs, free)
+        corners = _corners(xs, free)
         gxs, cxs = run(corners)
         if free:
             _boxed(ctx, op, [t.name for t in op.inputs], stream_of.get(op), free, gxs,
@@ -9961,6 +10001,25 @@ def _free(xs: list, lows: list) -> dict[int, Scale]:
     return found
 
 
+def _falling(run: Callable[[list], list], xs: list, free: dict[int, Scale]) -> dict[int, Scale]:
+    """``free`` narrowed to the inputs ``run`` falls in (`_falls`, at the upper corner): over the box of one it does not
+    fall in, a max-plus rule's largest value sits at its upper end (P448 Lemma 0)."""
+    if not free:
+        return free
+    with _isolated():
+        upper = run(xs)
+    return {i: free[i] for i in _falls(run, xs, free, upper, set(range(len(xs))) - free.keys())}
+
+
+def _box_issues(ctx, op: Op, names: list[str], free: dict[int, Scale], issues: list[str], where: str) -> None:
+    """Each of ``issues`` (a requirement or probe failing in ``free``'s box) as ``ctx``'s, resting on those boxes."""
+    boxes = frozenset(names[i] for i in free)
+    for issue in issues:
+        text = f"{op.output.name}: {issue} {where} the box of {sorted(boxes)}"
+        ctx.issue(text)
+        ctx.box_issues[text] = boxes
+
+
 def _corners(xs: list, free: dict[int, Scale]) -> list[list]:
     """The corners of the box each input in ``free`` spans from its lower end to its scale, the upper corner (``xs``)
     first: a max-plus rule's largest value over the box sits at one of them (P448 Lemma 0)."""
@@ -9993,9 +10052,11 @@ def _isolated() -> ExitStack:
 def _boxed(ctx, op: Op, names: list[str], stream: str | None, free: dict[int, Scale], largest: list,
            run: Callable[[list], list], xs: list) -> None:
     """Records in ``ctx.boxed`` the inputs (by name) of ``free`` whose box raised ``largest`` (the corners' reading)
-    above the upper corner's, and refuses a rule whose reading at the box's centre exceeds its corners' (not max-plus
-    there: Lemma 0 does not bound it)."""
-    if run(xs) != largest:
+    above the upper corner's; where the rule reads above its corners' at the box's centre (not max-plus there, so Lemma
+    0 does not bound it: a probe, not a proof of the form), an issue resting on those boxes (`_box_issues`)."""
+    with _isolated():
+        upper = run(xs)
+    if upper != largest:
         ctx.boxed.setdefault(stream, set()).update(names[i] for i in free)
     centre = [(x + free[i]) / 2 if i in free and isinstance(x, Mono) and isinstance(free[i], Mono) else x
               for i, x in enumerate(xs)]
@@ -10003,7 +10064,7 @@ def _boxed(ctx, op: Op, names: list[str], stream: str | None, free: dict[int, Sc
         with _isolated():
             inside = run(centre)
         if any(r is not None and (h is None or not r.le(h)) for r, h in zip(inside, largest)):
-            ctx.issue(f"{op.output.name}: {op.kind}'s rule at its box's centre exceeds its corners': no interval read")
+            _box_issues(ctx, op, names, free, [f"{op.kind}'s rule exceeds its corners' reading"], "at the centre of")
 
 
 def _record_falls(ctx, tensors: list[Tensor], xs: list, free: dict[int, Scale], largest: list,

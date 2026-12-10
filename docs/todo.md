@@ -607,12 +607,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
   indep), `readout_into_stack(final_norm=True)` exact only on the axes. Exchange: no Lean certificate.
 - **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement. (i) Done: the
-  aligned recurrence is the interval recurrence (P448 Thm 1), each rule (forward changes and earliest-layer reads
+  aligned recurrence is the interval recurrence (P448 Thm 1), each backward and change rule (earliest-layer reads
   included) read at the corners of its falling inputs' [init, upper] boxes under init-order attainment (N1 from the
   init rows, N2 renormalised outputs) and no cancellation; a box a stream solve fails through dropped alone
   (`NORMALISER_ATTAINED`, the reason named); history-max steps; the one-source depth read held. Open there:
   ε-dominated inputs as N2 (ε's dominance over the whole box per step is not derived), init-order attainment past the
-  rows (V4.1 19, K3 3 inputs), fuzz 34's first-block zero, the Lean port of the corner read. Next (P450 §2, §5, refining P448
+  rows, forward rules' boxes (or a conformance check that none falls in an input), a box in another stream feeding a
+  divergence (refused, not dropped), premises of `orders` readings other than the default reaching parameters, fuzz
+  34's first-block zero, the Lean port of the corner read. Next (P450 §2, §5, refining P448
   §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
   scalar gates and logits under sign-type optimizers: 2 in law only, k = 3 can fail (Program G). (5) k_S = ∞ only with

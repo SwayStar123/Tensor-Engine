@@ -37,8 +37,8 @@ from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
-                    InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales, state,
-                    upstream_params)
+                    InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
+                    forward_premises, state, upstream_params)
 
 
 class NoLimit(DerivationError):
@@ -898,8 +898,9 @@ def common_parts(derivation) -> tuple[CommonPart, ...]:
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, sized_by: Scale,
                 eps_at: Scale | None, history: Scale | None = None) -> Mono | None:
     """Step k's update order at gradient ``g``, its lr sized at ``sized_by`` (`_recurrence`'s ``sized``). ``history``:
-    the largest gradient of the steps before, which a step nondecreasing in its gradient reads at too (momentum and a
-    damped second moment carry earlier gradients: P448 §3, history-max form)."""
+    the largest gradient of the steps before, which every step nondecreasing in its gradient reads at too (P448 §3's
+    history-max form: momentum and a damped second moment carry earlier gradients; a memoryless step is only bounded
+    looser)."""
     if g is None:
         return None
     degree = optimizer.noise_powers(param, geometry)[0]
@@ -1223,10 +1224,10 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
     """What the reads of input ``t`` that a rule falls in rest on at a state whose accumulated change of it is
     ``change`` (nothing where none: the init forward the derivation reads). Read at its upper order alone (``boxed``
     holds False): Cor 3b (N3), `NORMALISER_ATTAINED`, or why its box was dropped (``dropped``). Read through its box
-    (True): nothing where it is pinned (N2: a renormalised output, resting on its floor's attainment) or where its init
-    order ``x0`` is attained by its rows (`Derivation.attained_forward`) and the change strictly below it (N1:
-    `NORMALISER_INIT_ROWS`, resting on the rows' premises); else what is missing of N1: `NORMALISER_INIT_ATTAINED`,
-    `NORMALISER_NO_CANCELLATION`."""
+    (True): where it is pinned (N2: a renormalised output), its floor's attainment in training; where its init order
+    ``x0`` is attained by its rows (`Derivation.attained_forward`) and the change strictly below it (N1),
+    `NORMALISER_INIT_ROWS` and those rows' premises (`solve.forward_premises`); else what is missing of N1:
+    `NORMALISER_INIT_ATTAINED`, `NORMALISER_NO_CANCELLATION`."""
     if change is None:
         return ()
     found = [dropped.get(t, NORMALISER_ATTAINED)] if False in boxed else []
@@ -1237,7 +1238,7 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
         else:
             rows = derivation.forward.get(t) == derivation.attained_forward.get(t) == x0
             strict = isinstance(change, Mono) and isinstance(x0, Mono) and change.strictly_below(x0)
-            found.extend([NORMALISER_INIT_ROWS] if rows and strict else
+            found.extend([NORMALISER_INIT_ROWS, *forward_premises(derivation, t)] if rows and strict else
                          [s for s, missing in ((NORMALISER_INIT_ATTAINED, not rows),
                                                (NORMALISER_NO_CANCELLATION, not strict)) if missing])
     return tuple(found)
@@ -1270,13 +1271,21 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         order (N3), the reason stated."""
         while True:
             try:
-                return state(derivation, *args, low=low, fell=fell, **kwargs)
+                found = state(derivation, *args, low=low, fell=fell, **kwargs)
+                break
             except BoxDiverges as error:
                 if not error.tensors & low.keys():
                     raise
                 for t in error.tensors:
                     low.pop(t, None)
                     dropped[t] = NORMALISER_ATTAINED.refused_by(error)
+        for t, boxed in (fell or {}).items():
+            rests = _falls_reads(derivation, t, boxed, init.get(t), out.delta[-1].get(t) if out.delta else None,
+                                 dropped)
+            if rests:
+                out.normaliser_inputs[t] = tuple(dict.fromkeys((*out.normaliser_inputs.get(t, ()), *rests)))
+                out.stated = tuple(dict.fromkeys((*out.stated, *rests)))
+        return found
     read, shares, change, tensor_grad, training = start()
     eps_at = {p: _eps_at(derivation, optimizer, p, geometry[p], training[p], damping) for p in trained}
     sized = {p: training[p].max(peak[p]) if p in peak else training[p] for p in trained}
@@ -1307,13 +1316,13 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     def at(sizes):
         return {p: replace(s, mu=sizes[p], grown=sizes[p]) if p in sizes else s for p, s in scales.items()}
 
-    # by (parameter, copy: "representative" or "earliest" layer), the largest gradient read so far: the upper reading's
-    # history (`_step_order`)
+    # by (parameter, copy: "representative" or "earliest" layer), the largest gradient read so far, in either recurrence
+    # (`_step_order`)
     history: dict[tuple[str, str], Scale] = {}
 
     def order(p, g, copy):
         seen = history.get((p, copy))
-        if aligned and g is not None:
+        if g is not None:
             history[(p, copy)] = g if seen is None else seen.max(g)
         return _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, g, sized[p], eps_at[p], seen)
     while True:
@@ -1331,12 +1340,6 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
         _, tensor_grad, grads, layers = boxed_state(now, before, forward, earliest=now_early,
                                                     forward_at=None if plain and early == grown else forward_at)
-        for t, boxed in (fell or {}).items():
-            rests = _falls_reads(derivation, t, boxed, init.get(t), out.delta[-1].get(t) if out.delta else None,
-                                 dropped)
-            if rests:
-                out.normaliser_inputs[t] = tuple(dict.fromkeys((*out.normaliser_inputs.get(t, ()), *rests)))
-                out.stated = tuple(dict.fromkeys((*out.stated, *rests)))
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         readings = {p: layers.get(p, (grads[p],)) if grads[p] is not None else (None,) for p in trained}

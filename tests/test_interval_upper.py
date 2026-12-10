@@ -25,7 +25,7 @@ from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.onset import _step_order, normaliser_params, onset, orders, peak_gradients, zero_params
 from tensor_engine.provenance import NONCANCELLING
 from tensor_engine.rules import ParamScales
-from tensor_engine.solve import BoxDiverges, InvalidState, _refused, evaluate, state
+from tensor_engine.solve import BoxDiverges, InvalidState, _boxed, _refused, evaluate, state
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _mean, _objective, mean_loss
@@ -165,16 +165,33 @@ def test_a_box_a_stream_diverges_through_is_dropped_alone_and_states_why(monkeyp
     assert lows[-1] and "M" not in lows[-1]
 
 
-def test_a_failed_stream_solve_names_its_own_boxes_then_those_off_every_stream():
-    """`solve._refused`: the boxes in a stream with no finite state solved, else (K3's depth stack: boxes on its
-    blocks' inner ops) those off every stream; no such stream, or no box, is a plain refusal."""
-    ctx = SimpleNamespace(boxed={None: {"a"}, "s": {"b"}, "t": {"c"}}, diverged={"s"})
-    assert _refused(ctx, "why").tensors == {"b"}
-    ctx.diverged = {"u"}
-    assert _refused(ctx, "why").tensors == {"a"}
-    for boxed, diverged in (({None: {"a"}}, set()), ({}, {"s"})):
-        refused = _refused(SimpleNamespace(boxed=boxed, diverged=diverged), "why")
-        assert type(refused) is InvalidState
+def test_a_refusal_drops_boxes_only_where_every_issue_rests_on_them():
+    """`solve._refused`: a stream solve with no finite state names the boxes in its streams, else (K3's depth stack:
+    boxes on its blocks' inner ops) those off every stream; a requirement or probe failed at a box names that box; any
+    other issue, or one naming no box, is a plain refusal."""
+    def refused(issues, unsolved, box_issues=None):
+        ctx = SimpleNamespace(boxed={None: {"a"}, "s": {"b"}, "t": {"c"}}, unsolved=unsolved, box_issues=box_issues or {})
+        return _refused(ctx, issues)
+    assert refused(["i"], {"i": {"s"}}).tensors == {"b"}
+    assert refused(["i"], {"i": {"u"}}).tensors == {"a"}
+    assert refused(["i", "c"], {"i": {"s"}}, {"c": frozenset({"x"})}).tensors == {"b", "x"}
+    for issues, unsolved, box_issues in ((["i", "r"], {"i": {"s"}}, None), (["c"], {}, {"c": frozenset()})):
+        assert type(refused(issues, unsolved, box_issues)) is InvalidState
+
+
+@pytest.mark.parametrize("peaks", [False, True])
+def test_a_rule_peaking_inside_its_box_is_an_issue_on_that_box(peaks):
+    """`solve._boxed`'s centre probe: a rule whose reading at the box's centre exceeds its corners' (planted) is an issue
+    resting on that box; a monotone one (the clean case) none. A probe, not a proof of max-plus form."""
+    x, low = Mono.of(n=1), Mono.of(n=0)
+    centre = (x + low) / 2
+
+    def run(xs):
+        return [Mono.of(n=2) if peaks and xs[0] == centre else xs[0]]
+    ctx = SimpleNamespace(boxed={}, box_issues={}, issues=[])
+    ctx.issue = ctx.issues.append
+    _boxed(ctx, SimpleNamespace(output=SimpleNamespace(name="y"), kind="planted"), ["x"], None, {0: low}, [x], run, [x])
+    assert list(ctx.box_issues.values()) == ([frozenset({"x"})] if peaks else []) and len(ctx.issues) == peaks
 
 
 def test_a_refusal_that_is_no_box_divergence_refuses(monkeypatch):
@@ -274,10 +291,10 @@ def test_a_change_below_an_unattained_init_order_states_the_premise(dead_relu, r
     """The break-it pass measured Z's gradient n^-1/2 (slopes -0.475 +- 0.035, -0.416 +- 0.095) where it is read n^-1:
     the read rests on x's init order, which the init attainment rows show attained only on a premise this graph
     breaks (h - h cancels; relu(-relu(h)) has no symmetric input). Cor 3b (N1) is read off those rows, so Z states
-    `NORMALISER_INIT_ROWS` and the derivation the row premise that fails."""
+    `NORMALISER_INIT_ROWS` and the row premise that fails."""
     d = derive_for(_cancelled_norm_input(dead_relu), SGD)
     assert NORMALISER_INIT_ROWS in d.param_stated["Z"]
-    assert row_premise.name in {s.name for s in d.stated}         # stated in a variant naming its reads
+    assert row_premise.name in {s.name for s in d.param_stated["Z"]}      # stated in a variant naming its reads
 
 
 def test_a_momentum_step_reads_the_largest_gradient_so_far():

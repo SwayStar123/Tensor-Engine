@@ -78,11 +78,11 @@ class _Parametric(Unsolved):
 
 class Diverges(DerivationError):
     """Derived: the system has no finite fixed point on the rays of a cell (``ray`` one of them): no pre-fixed point of
-    a variable's equation there (``variable`` the one)."""
+    a variable's equation there (``variable`` the one; ``path`` its stream path, where the stream solve names it)."""
 
     def __init__(self, why: str, ray: dict[str, Fraction], variable=None):
         super().__init__(why)
-        self.ray, self.variable = ray, variable
+        self.ray, self.variable, self.path = ray, variable, None
 
 
 class Jumps(DerivationError):
