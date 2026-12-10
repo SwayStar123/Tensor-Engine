@@ -11,6 +11,16 @@ moments are refuted beyond Tier 1 (Prop R: a vanishing-support vector read by a 
 under (RS_lim) on each two-sided hidden matrix. Separately, W -> norm -> relu under a sign-type step at batch 1 moves
 the dead rows by the norm's CLT-scale projection with one global random sign (Example K): step 1 is in law, NA0(ii)
 not automatic. Both are now stated from the graph (`RANK_STABLE_LIMIT`, `KINKED_NORM_STEP`), not checked.
+## 2026-12-09 — Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355
+
+The emitter now re-solves each step over only the rows the core's strict check accepts, with only earlier steps so
+certified fixed (no pins), and keeps those duals where they attain the optimum (`certificate._accepted_duals`; the
+checker checks whatever duals it gets). Before the recipe rebuild this certified 18 of 355 strictly (mlp 3/9, gpt
+15/57). With it, those 18 LPs still check but strict mode refuses the recipe's `non_lazy` desideratum coverage
+(`solve._decide_desiderata`), so strict stays 0 of 355. First blockers: 213 decided read (157 floor bound, 56 init
+coherence), 62 frozen read, 29 pinned, 18 recipe rows not rebuilt (desideratum coverage), 15 reads a pinned variable,
+9 premise not stated, 1 union piece, 1 attained update, 7 other.
+
 ## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
 
 Since #647 `provenance.grows` reads every scaling axis, so `joint_router`'s logits input is Gaussian at init on the

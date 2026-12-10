@@ -1,7 +1,7 @@
 """Plants of the derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`):
 the binding on stand-ins for the core's replies, and each hole the Phase 2b reviews found, planted in `mlp`'s
 certificate under Adam and checked by the built core in a what-if (decided reads accepted: the strict check
-certifies none of mlp's exponents as emitted; its clean case: the certificate as emitted, `mu[b_h1]` certified), the
+certifies none of mlp's exponents with the solve's duals; its clean case: that certificate, `mu[b_h1]` certified), the
 decided reads in the strict check against `_strict_clean` (`mu[b_h1]`'s step weighing its change-bound rows, which
 read no decided fact: only the recipe's rows, which do, keep it uncertified). The rule-call serializer the certificate
 writes calls with (`rulecheck_fields`) too."""
@@ -37,7 +37,10 @@ OK = "ok rows 1 1 graph g\nassume -\n0 0 certified 0 fragment - -"
 
 @cache
 def _emitted() -> certificate.Emitted:
-    return certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
+    """mlp's certificate with each step weighing the rows the solve's duals weigh (not `_accepted_duals`'), so that
+    the planted holes sit in rows a step reads."""
+    with mock.patch.object(certificate, "_accepted_duals", lambda cert, rejected: cert.steps):
+        return certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
 
 
 def _lines() -> list[str]:
@@ -135,7 +138,7 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
     poly = Polyhedron(kept, n)
     for t in order:
         steps[t] = sc.exact_dual(poly, fixed, {t: Fraction(1)})
-        fixed[t] = sc._dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
+        fixed[t] = sc.dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
     point = sc._complete_point(kept, n, fixed)
     rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
     whys_at = [i for i, line in enumerate(lines) if line.startswith("why ")]
