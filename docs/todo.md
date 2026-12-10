@@ -34,18 +34,21 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
-  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
-  certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
-  (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
-  mlp and lookup_mlp). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads unknowns,
-  deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked against the
-  rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads, `M`/`T`
-  variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads (init
-  coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
-  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained
-  certificates for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following
-  certification; then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row
-  replayed from its call). → `research/derivation_certificates.md`
+  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
+  checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
+  2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond mlp and
+  lookup_mlp). Checker order from the per-family what-if (findings 2026-12-10, `tools/cert_whatif.py`): init coherence,
+  desideratum coverage, update attained / rank / structure and propagation share together (9), then floor bound and
+  norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
+  each a structured family). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads
+  unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
+  against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
+  `M`/`T` variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads
+  (init coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
+  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained certificates
+  for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
+  then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
+  call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs

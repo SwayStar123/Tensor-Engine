@@ -27,6 +27,16 @@ puts its premise on rho_V, `RUN_DEPTH_COHERENCE` says rho_T follows rho_V along 
 "mean-dominated with a size-invariant mean share". No release coefficient moves (the release never calls
 `depth_factors`); with derived multipliers none splits on the tested stacks.
 Open: derive the rho_V split (RESULT P4).
+## 2026-12-10 — Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53
+
+`cert-whatif <families>` accepts named blocker families (`Cert.familyOf`; refutations, unstated premises and pins
+never); `tools/cert_whatif.py` follows each coefficient's blockers, then prunes the smallest covering family sets by
+joint re-checks (duals re-solved). On the 8 models (355 coefficients, strict 0): >= 1 needs desideratum coverage, init
+coherence, propagation share, update attained, update rank and update structure (9: mlp, lookup_mlp, each family
+necessary); >= 10 adds decided premise (11); >= 50 instead adds floor bound and symbolic branch, norm's saturate
+replay (53); all 15 accepted families reach 153. Frozen reads are not needed below 53. Per-coefficient stacks
+overstate: 179 end in an unclassified refusal that a joint set's duals avoid; the residue is `input <x> is not read at
+its forward variable` (embed, res). The rest end in pins (44) and unstated premises (32).
 
 ## 2026-12-10 — Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes
 

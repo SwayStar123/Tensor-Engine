@@ -524,6 +524,12 @@ class Derivation(DesiderataReport):
         return frozenset(name for name, r in self.params.items() if r.mu is not None)
 
     @property
+    def copy_sites(self) -> tuple[frozenset[str], frozenset[str]]:
+        """`provenance.copy_sum_sites` at its graph, assumptions and zero set."""
+        from .provenance import copy_sum_sites, zero_set     # cycle: provenance imports solve
+        return copy_sum_sites(self.graph, self.assumptions, zero_set(self))
+
+    @property
     def trained_uses(self) -> frozenset[str]:
         """The output names of the stepped parameters' uses a gradient reaches (`gradient_uses`): the data they see."""
         stepped = self.stepped
