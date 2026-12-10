@@ -2475,14 +2475,15 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     """Per live path from the copies along ``t``'s ``axis`` (already ``apart`` by those sources) to the loss or to an op
     summing them: the sources separating them (a parameter drawn per entry along them, a non-affine op's operand read
     apart, `own_odd`'s draws, `Apart`) and whether they are mean zero there (`own_odd` finds a draw). Inputs given no
-    gradient (`Primitive.backward_zero`) are not followed; a stream carries the copies into its next block."""
+    gradient (`Primitive.backward_zero`) are not followed; a stream carries the copies into its next block, whose own
+    parameters (`local_sources`) are fresh draws there."""
     from .copies import exact_axes, shared
     from .onset import loss_upstream
     from .primitives import of
     from .primitives.base import PARAM, Sums, backward_cuts, linked_slots
     from .roles import blocks
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
-    streams = {b.output.name: b.stream for b in blocks(graph).values()}
+    streams = {b.output.name: (b.stream, frozenset(local_sources(graph, b))) for b in blocks(graph).values()}
     facts, zeros, exact = slice_facts(graph), zero_tensors(graph), exact_axes(graph)
     lineages = init_provenance(graph).lineage
     site = t.producer
@@ -2510,15 +2511,17 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
         pairs = frozenset(pair for axis, pair, _ in facts.sliced[y.name].get(w, ()) if axis == j)
         return pairs or (frozenset() if facts.independent(y, w) else None)
 
-    def own_odd(op, ins, params) -> frozenset[str]:
+    def own_odd(op, ins, params, fresh) -> frozenset[str]:
         """The draws whose slice flip (a symmetry of their law) negates one copy's gradient summand at ``op`` alone: of
         its factors (the value at ``t``'s derivative, operands ``ins``, parameter slots ``params``, ``t``'s Jacobian)
-        each flips alone or not, an odd number flipping. A draw outside ``t``'s lineage moves neither the value nor
-        the Jacobian; where ``t``'s parameter multiplies, their flips cancel."""
+        each flips alone or not, an odd number flipping. A draw outside ``t``'s lineage (or a later layer's, ``fresh``)
+        moves neither the value nor the Jacobian; where ``t``'s parameter multiplies, their flips cancel."""
         out = set()
         for w in facts.flips:
             value = None if zeros[t.name] else flipped(t, axis, w)      # at a zero value, facts are the point's
-            if not constant:
+            if w in fresh:
+                value = frozenset()
+            elif not constant:
                 value = frozenset() if w not in lineages[t.name] or (multiplied and value is not None) else None
             own = [frozenset((s[1:],)) if not shared(op) else None for s in params if op.param.name == w]
             factors = [value, *(flipped(y, j, w) for y, j in ins), *own]
@@ -2527,33 +2530,34 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
                 out.add(w)
         return frozenset(out)
 
-    paths, seen, todo = set(), set(), [(t, axis, apart)]
+    paths, seen, todo = set(), set(), [(t, axis, apart, frozenset())]
     while todo:
-        x, k, carried = todo.pop()
-        if (x.name, k, carried) in seen:
+        x, k, carried, fresh = todo.pop()
+        if (x.name, k, carried, fresh) in seen:
             continue
-        seen.add((x.name, k, carried))
+        seen.add((x.name, k, carried, fresh))
         if x.name in loss:
             paths.add((carried | {Apart.TARGETS}, False))
         if x.name in streams:
-            todo.append((streams[x.name], k, carried))
+            stream, local = streams[x.name]
+            todo.append((stream, k, carried, fresh | local))
         for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):
             linked = linked_slots(op, of(op).axis_links(op))
             cut, _ = backward_cuts(op)
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])
                 read = carried.union(*(sources(op, slot) for slot in group))
-                outs = [slot[1] for slot in group if slot[0] == "out"]
+                outs = [slot[1] for slot in group if slot[0] == "out"] or list(of(op).repeats(op, i, k))
                 if not outs and of(op).sums is Sums.NONE:      # regrouped, not summed: kept apart along its output
                     outs = list(range(len(op.output.dims)))
-                todo += [(op.output, m, read) for m in outs]
+                todo += [(op.output, m, read, fresh) for m in outs]
                 if not outs:
                     ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
                     params = [s for s in group if s[0] == "param" and of(op).affine]
                     if len(ins) + len(params) < 2 and not of(op).affine:
                         paths.add((read, False))            # a nonlinear sum of one operand: not read
                         continue
-                    odd = own_odd(op, ins, params)
+                    odd = own_odd(op, ins, params, fresh)
                     paths.add((read | odd, bool(odd)))
     return paths
 

@@ -86,6 +86,7 @@ from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph
 from tensor_engine.primitives.grouped import grouped_block
+from tensor_engine.primitives.base import refresh_use_attrs
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
 from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
@@ -1447,6 +1448,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "coherent_reduction": ((), lambda queries: queries.update(_coherent_reduction_query())),
     "partial_coherence": ((), lambda queries: queries.update(_partial_coherence_queries())),
     "coherent_params": ((), lambda queries: queries.update(_coherent_param_queries())),
+    "coherent_members": ((), lambda queries: queries.update(_coherent_members_queries())),
     "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
 }
 
@@ -1686,11 +1688,10 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
         assert seen == {(rule, fn, value) for rule in rules_ for fn in fns for value in (False, True)}, (flag, seen)
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
-    module = importlib.import_module(__name__)
     real = rf.op_fields
     for flag in ("subgaussian_input", "nonpositive_input"):
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(module, "rf.op_fields", lambda op, a: {**real(op, a), flag: "0"})
+            patch.setattr(rf, "op_fields", lambda op, a: {**real(op, a), flag: "0"})
             assert _flag_mismatches(_flag_queries(("act_ranges",))), flag
 
 
@@ -1704,10 +1705,9 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
     assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
-    module = importlib.import_module(__name__)
     real = rf.op_fields
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "rf.op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
+        patch.setattr(rf, "op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
         assert _flag_mismatches(_flag_queries(graphs))
 
 
@@ -2061,10 +2061,20 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
     default the first op of the kind)."""
     op = next(op for op in graph.ops if op.kind == kind and name in (None, op.output.name))
     a = assumptions or Assumptions()
-    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
-                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
-    assert (expected == ERROR) == expected_error
-    return {q: expected}
+    g, factor, impl = Mono.of(batch=Fraction(-1, 7)), Mono.of(depth=Fraction(-1, 11)), {fn: getattr(rules, fn)}
+    try:
+        calls = [_call(impl, fn, op, xs, dxs, g, p, factor, None, a, channel, deviation_axis, deviations)]
+    except rf.Piecewise:      # compared along rays (module doc), as `_record` does
+        calls = []
+        for rates in _rays(_axes(op, *xs, *(dxs or ()), g, factor, *((p.sigma, p.mu, p.grown) if p else ()),
+                                 *(t for d in deviations or () for t in d or ()))):
+            h = graph.along(rates)
+            calls.append(_call(impl, fn, h.ops[graph.ops.index(op)], [_along(x, rates) for x in xs],
+                               dxs and [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
+                               _along(factor, rates), None, solve._along_assumptions(a, rates, graph, h), channel,
+                               deviation_axis, _map_devs(deviations, lambda t: _along(t, rates))))
+    assert all((expected == ERROR) == expected_error for _, expected in calls)
+    return dict(calls)
 
 
 def _mixing_cases() -> tuple:
@@ -2157,6 +2167,25 @@ def _partial_coherence_queries() -> dict:
             queries.update(_direct_query(graph, kind, "forward", xs[:len(graph.tensors[name].producer.inputs)],
                                          p=None, assumptions=a))
     return queries
+
+
+def _coherent_members_queries() -> dict:
+    """A broadcast group's backward where its members' sum is read coherent: G growing members of one input, through
+    abs (even in each W_c), averaged into a fixed readout, so `provenance.copy_sums` reads the sum a bound and
+    `refresh_use_attrs` sets ``coherent_members`` (the graph of `test_copy_sum._grouped_members`)."""
+    g = Graph()
+    members, h, one = g.dim("G", width=1), g.dim("h", base_size=8), g.dim("one", base_size=1)
+    e = g.linear(g.input("tok", (g.dim("vocab", base_size=16),), "one_hot"), (g.dim("d", base_size=8),), "E")
+    y = g.act(g.grouped(e, members, (h,), "W_g"), "abs", "a")
+    y.layout = ("batch", Mono(), members, h)
+    g.loss(g.linear(g.feature_reduce(y, members, (one, h), "mean", "mean", (2,), True), (g.dim("classes", base_size=8),),
+                    "W_out"), CROSS_ENTROPY)
+    refresh_use_attrs(g)
+    op = next(op for op in g.ops if op.kind == "grouped")
+    assert op.attrs["coherent_members"]
+    return _direct_query(g, "grouped", "backward", [Mono.of(width=Fraction(1, 3))],
+                         p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None),
+                         assumptions=solve.resolve_assumptions(g, Assumptions(gradient_scale="init")))
 
 
 def _coherent_param_queries() -> dict:
@@ -2808,13 +2837,24 @@ def _fields(obj) -> dict:
 def _build_attribute_corpus(units=None):
     """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
     with the attributes each read, and the rule-set arms."""
-    gather = collect if units is None else (lambda: _collect_units(units))
     calls = {}
     snapshots = {}
     copies = _SharedCopies()
     real = _call
     module = importlib.import_module(__name__)
     active_reads = [None]
+
+    def gather():
+        """`collect` (patched by probes), or ``units`` with a copier each: a unit's graphs are its own, so a copier
+        kept across units merges no call while its check rescans every earlier unit's copies (quadratic)."""
+        nonlocal copies
+        if units is None:
+            return collect()
+        queries, failed = {}, []
+        for unit in units:
+            copies = _SharedCopies()
+            _collect_unit(unit, queries, failed)
+        return queries, failed
 
     def record(*args):
         reads = {}
@@ -3283,7 +3323,7 @@ def test_slots_attribute_witness_encoding(monkeypatch):
         fields["slots"] = "q|k|v|beta|decay"
         return fields
 
-    monkeypatch.setattr(module, "rf.op_fields", discard)
+    monkeypatch.setattr(rf, "op_fields", discard)
     with pytest.raises(AssertionError, match="slots"):
         _assert_attribute_encoding({key: witness})
 
@@ -3687,13 +3727,12 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     witnesses = _attribute_encoding_witnesses()
     _assert_attribute_encoding(witnesses)
     real = rf.op_fields
-    module = importlib.import_module(__name__)
     # Emptying rf.op_fields for every op suppresses every witness field, so one key detects it.
     key = next(iter(witnesses))
-    monkeypatch.setattr(module, "rf.op_fields", lambda op, a: {})
+    monkeypatch.setattr(rf, "op_fields", lambda op, a: {})
     with pytest.raises((AssertionError, KeyError)):
         _assert_attribute_encoding({key: witnesses[key]})
-    monkeypatch.setattr(module, "rf.op_fields", real)
+    monkeypatch.setattr(rf, "op_fields", real)
     for key, witness in witnesses.items():
         *_, field, _ = witness
         def discard(op, a):
@@ -3702,10 +3741,10 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
                 result.pop(field, None)
             return result
 
-        monkeypatch.setattr(module, "rf.op_fields", discard)
+        monkeypatch.setattr(rf, "op_fields", discard)
         with pytest.raises((AssertionError, KeyError)):
             _assert_attribute_encoding({key: witness})
-        monkeypatch.setattr(module, "rf.op_fields", real)
+        monkeypatch.setattr(rf, "op_fields", real)
 
 
 @pytest.mark.parametrize(("field", "encoded", "discarded"), [
@@ -3740,7 +3779,7 @@ def test_rule_attribute_values_cannot_be_discarded(monkeypatch, field, encoded, 
         fields[field] = discarded.split("=", 1)[1]
         return fields
 
-    monkeypatch.setattr(__import__(__name__, fromlist=["rf.op_fields"]), "rf.op_fields", discard)
+    monkeypatch.setattr(rf, "op_fields", discard)
     with pytest.raises(AssertionError):
         serialize()
 

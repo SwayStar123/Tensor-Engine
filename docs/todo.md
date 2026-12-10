@@ -39,24 +39,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
   mlp and lookup_mlp). Next, in order: the rebuild's gaps (attend's operand count against its graph inputs, norm's
   delta rule comparing an unknown, negative forward reads' held and exact forms, split forward reads, `M`/`T`
-  variables, unit tensors, copy deviations, desideratum coverage); duals that
-  avoid decided rows where an undecided bound exists; core fact checkers for the decided reads (init coherence, floor bound, lookup
-  input, update attained: the reason names each decider); chained certificates for frozen reads and pins; union pieces; the replay
-  lemma beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter
-  (per-coefficient attribution by `closure`, each row replayed from its call). → `research/derivation_certificates.md`
+  variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads (init
+  coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
+  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained
+  certificates for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following
+  certification; then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row
+  replayed from its call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
     or in a backward pass is open maths; both orientations together may follow from Fang–Su–Wang–Wang
     (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
     instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
-  - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): rank stability and modes beyond PL φ; non-PL VarDim with feedback.
+  - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): P446's on-paper theorems into Lean (`formalization.md` G5).
   - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`); open items in `formalization.md` G5b.
-  - G9 (TP3 modes, TP3 VarDim, TP2 VarDim⁺): VarDim modes beyond proportional schedules; a.s. on ratio schedules
-    without summable w⁻ˢ.
+  - G9 (TP3 VarDim, TP2 VarDim⁺): a.s. class averages on ratio schedules without summable w⁻ˢ (conditional a.s. fails
+    there: `vardim_shared_adversarial_fields`; `formalization.md` "Sharp stretched rates", Not covered).
   - P449 (refereed answers on `pro-answers`, `results/pro_answers/P449*`): the other refereed results (G9 β ≥ β_graph
     without (MDT)/(LND), VarDim repaired Thms 1.2/1.3, unbalanced transposes) have no Lean objects yet.
-  - G9: port `vardim_shared_innovations_rate` off the PL pivot path (`ae_shared_zero_pivot`).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
@@ -314,8 +314,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     rules as each axis's added, `JOINT_RAY_READING`, refuted under Muon (`tests/known_misses.py`). Have `solve` leave
     such sampled rays undetermined instead, keeping the per-axis coefficients, and drop the stated reading
     (docs/research/feature_softmax_joint_growth.md).
-  - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width with a
-    conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
+  - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width and the mixed ray
+    with a conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
     propagated part (the logits' input changing); until then `joint_router`'s rows keep their bound and Muon's ray
     miss, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
@@ -1153,6 +1153,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Shampoo step bound, general matrices.** `shampoo_step_bound` is proved for gradients diagonal in a common basis;
+  the operator-norm bound ≤ B on any gradients (L^ ⪰ u G Gᵀ, operator monotonicity of the square root, push-through, triangle over the momentum lags) is
+  checked on the executed step only.
 - **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 64 open obligations (tasks 70–72).
 - **P0.3 Nondegeneracy.** 16 of 121 coefficients uncertified (eight per transformer: `mu[W_q]`, `mu[W_k]`, …);
   GELU / SiLU readouts for every lr.

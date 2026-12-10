@@ -46,6 +46,10 @@ class Expand(BaseValue, Gather, Primitive):
         return [[("out", j), ("in", 0, i)] for j, i in enumerate(op.attrs["sources"])
                 if i is not None and out[j] == x[i]]
 
+    def repeats(self, op, i, k):
+        x, out = op.inputs[0].dims, op.output.dims
+        return tuple(j for j, src in enumerate(op.attrs["sources"]) if src == k and out[j] != x[k])
+
     builders = ("expand",)
 
     def base_value(self, op, bases, graph):

@@ -19,8 +19,8 @@ from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
-from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
-                                    _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
+from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
+                                    _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
 from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
@@ -502,6 +502,9 @@ def _hidden(optimizer):
 
 
 CALCULUS = {
+    "tensor_engine.calculus:check_betas": guards(
+        check_betas, (Elementwise(), (0.9, 0.99), "W"),
+        [(Elementwise(), (0.9, 0.0), "W"), (SOAP.transform, (0.9, 0.0), "W"), (SHAMPOO.transform, (0.9, 0.0), "W")]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
