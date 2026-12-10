@@ -367,6 +367,37 @@ ACT_ABS_MEAN = Claim(
 """,
 )
 
+ACT_HOMOGENEOUS_MEAN = Claim(
+    name="act_homogeneous_mean",
+    used_by=("`Act.centred_mean` (a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2), read by "
+             "`roles._op_mean` (at init such a write of inputs mean zero given the earlier blocks adds a mean of a "
+             "Theta(1) share, read coherently over depth at its output's scale) and `Act.capture_law` (Law.MEAN)"),
+    statement=("(1) For every integrable law of z with mean zero, the executed homogeneous activations have "
+               "E relu(z) = E|z| / 2, E leaky_relu_s(z) = (1 - s) E|z| / 2 (every real s), E |z| = E|z|: each is "
+               "(phi(1) + phi(-1)) E|z| / 2, since phi(z) = ((phi(1) + phi(-1)) |z| + (phi(1) - phi(-1)) z) / 2. "
+               "(2) The mean's share: (E z^2)^3 <= (E|z|)^2 E z^4 (Hoelder), so with kurtosis at most k, "
+               "(E|z|)^2 >= E z^2 / k: on a Gaussian (k = 3; E|z| = 2 sqrt(v / (2 pi)), so E relu(z) = "
+               "sqrt(v / (2 pi))) the mean is a fixed share of the output's scale, E phi^2 being "
+               "(phi(1)^2 + phi(-1)^2) E z^2 / 2 (act_relu_forward, act_leaky_relu_forward). (3) Writes y_m whose every "
+               "coordinate has mean at least c_m >= 0 sum to E ms(sum_m y_m) >= (sum_m c_m)^2 (Jensen). The depth "
+               "reading is the engine's: (1)-(3) give the L writes' sum at least (L c)^2 at mean c, coherent; with z "
+               "Gaussian given the past at a random variance, c is read at the variance's typical value (it "
+               "concentrates at large width). No exponent reading."),
+    terms=(),
+    lean_identity="""
+(∀ (μ : Measure ℝ) [IsProbabilityMeasure μ], Integrable (fun z => z) μ → ∫ z, z ∂μ = 0 →
+  ∫ z, Ops.relu z ∂μ = (∫ z, |z| ∂μ) / 2 ∧
+  (∀ s : ℝ, ∫ z, Ops.leakyRelu s z ∂μ = (1 - s) * (∫ z, |z| ∂μ) / 2) ∧
+  ∫ z, Ops.absAct z ∂μ = ∫ z, |z| ∂μ) ∧
+(∀ (μ : Measure ℝ) [IsProbabilityMeasure μ], MemLp (fun z => z) 4 μ →
+  (∫ z, z ^ 2 ∂μ) ^ 3 ≤ (∫ z, |z| ∂μ) ^ 2 * ∫ z, z ^ 4 ∂μ) ∧
+(∀ v : NNReal, ∫ z, |z| ∂(gaussianReal 0 v) = 2 * Real.sqrt (v / (2 * Real.pi))) ∧
+(""" + PROBABILITY + """ (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ) (c : Fin M → ℝ), 0 < n →
+  (∀ m i, MemLp (y m i) 2) → (∀ m, 0 ≤ c m) → (∀ m i, c m ≤ ∫ ω, y m i ω) →
+  (∑ m, c m) ^ 2 ≤ ∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω))
+""",
+)
+
 # ----- rational brackets (coefficient-checker atoms) ---------------------------------------------------------------
 
 ACT_GAUSSIAN_BRACKETS = Claim(
@@ -472,7 +503,7 @@ CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER,
                              ACT_GELU_BACKWARD_LOWER, ACT_LEAKY_RELU_BACKWARD_LOWER, ACT_LEAKY_RELU_CHANGE_LOWER,
                              ACT_BOUNDED_DECAY_BACKWARD_LOWER,
                              ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
-                             ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
+                             ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_HOMOGENEOUS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
                              ACT_KERNEL_POS)
 
 # further Lean theorems whose axioms the tests check: the closed-form brackets, the moment-only lower bounds, the
