@@ -26,6 +26,7 @@ from . import core, solve
 from .assumptions import Assumptions, Decision
 from .claims import solver_certificates as sc
 from .graph import Op
+from .lp import Inexact, Polyhedron
 from .roles import stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, monos, op_fields, param_fields, token
 
@@ -93,16 +94,17 @@ def _deciders(reason: str) -> str:
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
     """The graph IR the certificate binds (`Core/Cert.lean`'s `op` and `var` lines): each op's fields (`op_fields`
-    under the derivation's assumptions), inputs, output, stream (`-`: none), factor (`_` none, `free` the engine
-    derives it), own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter
-    is mapped (`Graph.fixed_inits`) and whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`),
-    then each LP variable's kind and owner."""
+    under the derivation's assumptions), inputs, their declared encodings (`_`: none), output, stream (`-`: none),
+    factor (`_` none, `free` the engine derives it), own-change budget (`solve._own_budget`), whether its output is
+    exactly unit, whether its parameter is mapped (`Graph.fixed_inits`) and whether its forward reads are split
+    (`solve.reads_own_row`, `solve._mean_parts`), then each LP variable's kind and owner."""
     lines = []
     maps, mapped = stream_maps(graph), graph.fixed_inits
     for i, op in enumerate(graph.ops):
         stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
-        head = {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
+        head = {"in": ";".join(token(t.name) for t in op.inputs) or "-",
+                "enc": ";".join(token(t.encoding or "_") for t in op.inputs) or "-", "out": token(op.output.name),
                 "stream": "-" if stream is None else token(stream), "factor": factor,
                 "budget": enc(solve._own_budget(op, maps)), "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
@@ -206,14 +208,39 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
         lines += pins
         lines.append("point " + " ".join(str(q) for q in cert.point))
-        lines += [f"step {t} {_form(y)}" for t, y in cert.steps]
-        lines += [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
-        lines += [f"why {w}" for w in _whys(lex, cert, build, calls)]
+        tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
+        tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
         index = {v: i for i, v in enumerate(lex.variables)}
         solution = {index[v]: q for v, q in [*lex.pinned.items(), *((v, lex.solution[v]) for v in lex.order)]
                     if v in index}
-        out.append(Emitted("\n".join(lines + premises), list(lex.variables), bound, solution))
+
+        def emitted(steps: list) -> Emitted:
+            text = "\n".join(lines + [f"step {t} {_form(y)}" for t, y in steps] + tail + premises)
+            return Emitted(text, list(lex.variables), bound, solution)
+
+        first = emitted(cert.steps)
+        out.append(emitted(_accepted_duals(cert, check(first).rejected)) if core.available() else first)
     return derivation, out
+
+
+def _accepted_duals(cert, rejected: dict) -> list:
+    """Each step's duals over only the rows the strict check accepts (``rejected``: the others), with only the earlier
+    targets so certified fixed (not the pins), where they attain its optimum; else (none do, or none is made exact)
+    the solve's duals. An untrusted choice among optimal duals: the checker checks whichever it gets."""
+    keep = [r for r in range(len(cert.rows)) if r not in rejected]
+    rows = [cert.rows[r] for r in keep]
+    poly = Polyhedron(rows, len(cert.names))
+    accepted, steps = {}, []
+    for t, y in cert.steps:
+        try:
+            z = sc.exact_dual(poly, accepted, {t: Fraction(1)})
+        except Inexact:
+            z = None
+        if z is not None and sc.dual_value(rows, z, {t: Fraction(1)}, cert.point) <= cert.point[t]:
+            accepted[t] = cert.point[t]
+            y = {keep[r]: q for r, q in z.items()}
+        steps.append((t, y))
+    return steps
 
 
 def _names(text: str) -> tuple[str, ...]:

@@ -225,7 +225,7 @@ theorem prefix_measurePreserving {k : ℕ} (hk : k ≤ T) :
   rw [heq]
   exact ⟨measurable_restrict_castLE hk, stdPi_map_castLE T k hk⟩
 
-private lemma classPrefix_measurePreserving {k : ℕ} (hk : k ≤ T) (n : C → ℕ) (c : C) :
+lemma classPrefix_measurePreserving {k : ℕ} (hk : k ≤ T) (n : C → ℕ) (c : C) :
     MeasurePreserving (fun (E : Seeds n T) (i : Fin (n c)) => prefixRows (n := n) k E (rowIndex n c i))
       (Limits.weightLaw (outerWidth n) T) (Limits.weightLaw (n c) k) := by
   -- Selecting distinct rows preserves their product law.
@@ -276,41 +276,44 @@ theorem fixed_class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C) (f : (Fin k 
 /-- A fixed polynomial envelope controls coefficient perturbations on the reference unit ball. -/
 lemma linear_test_envelope {k : ℕ} (A₀ : Fin k → Fin k → ℝ)
     {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f L p) :
-    ∃ (w : (Fin k → ℝ) → ℝ) (Lw : ℝ) (q : ℕ), Limits.PseudoLipschitz w Lw q ∧
+    ∃ (w : (Fin k → ℝ) → ℝ) (Lw : ℝ), Limits.PseudoLipschitz w Lw p ∧
       ∀ (D : Fin k → Fin k → ℝ) (u : Fin k → ℝ), ‖D - A₀‖ ≤ 1 →
         |f (mv D u) - f (mv A₀ u)| ≤ ‖D - A₀‖ * w u := by
-  -- Each output coordinate is a sum of products of a matrix entry and a row entry.
-  have hloc : LocPL (fun D u => f (mv D u)) A₀ := by
-    refine LocPL.comp_pl hf (F := fun a D u => mv D u a) fun a => ?_
-    refine LocPL.finset_sum univ
-      (F := fun (b : Fin k) (D : Fin k → Fin k → ℝ) (u : Fin k → ℝ) => D a b * u b) fun b _ => ?_
-    refine LocPL.mul (F := fun (D : Fin k → Fin k → ℝ) (_ : Fin k → ℝ) => D a b)
-      (G := fun _ u => u b) ?_ (LocPL.of_pl (pseudoLipschitz_coord b))
-    -- Bound the change in one matrix entry by the row norm and then the matrix norm.
-    refine LocPL.param (f := fun (D : Fin k → Fin k → ℝ) => D a b) ?_
-    intro D D'
-    simpa only [Pi.sub_apply, Real.norm_eq_abs] using
-      (norm_le_pi_norm ((D - D') a) b).trans (norm_le_pi_norm (D - D') a)
-  obtain ⟨H, q, hH, hloc'⟩ := hloc.abs
-  let w (u : Fin k → ℝ) := H * 2 ^ q * (1 + ‖u‖) ^ (q + 1)
-  refine ⟨w, _, q, (Limits.pseudoLipschitz_one_add_norm_pow (k := k) q).const_mul (H * 2 ^ q), ?_⟩
-  intro D u hD
-  -- With the row held fixed, only the coefficient distance survives in the local PL bound.
-  have h := hloc' D A₀ u u hD (by simp)
-  simp only [sub_self, norm_zero, add_zero] at h
-  have hbase : 1 + ‖u‖ + ‖u‖ ≤ 2 * (1 + ‖u‖) := by linarith
-  have hpow : (1 + ‖u‖ + ‖u‖) ^ q ≤ 2 ^ q * (1 + ‖u‖) ^ (q + 1) := by
+  -- Bound the sup norm of any matrix-vector product by k times the matrix and vector norms.
+  have hmv (Λ : Fin k → Fin k → ℝ) (u : Fin k → ℝ) : ‖mv Λ u‖ ≤ k * ‖Λ‖ * ‖u‖ := by
+    refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun a => ?_
     calc
-      _ ≤ (2 * (1 + ‖u‖)) ^ q := pow_le_pow_left₀ (by positivity) hbase q
-      _ = (2 : ℝ) ^ q * (1 + ‖u‖) ^ q := mul_pow _ _ _
-      _ ≤ _ := mul_le_mul_of_nonneg_left
-        (pow_le_pow_right₀ (by linarith [norm_nonneg u]) (Nat.le_succ q)) (by positivity)
+      ‖mv Λ u a‖ ≤ ∑ b, ‖Λ a b * u b‖ := norm_sum_le _ _
+      _ ≤ ∑ _b : Fin k, ‖Λ‖ * ‖u‖ := sum_le_sum fun b _ => by
+        rw [norm_mul]
+        exact mul_le_mul ((norm_le_pi_norm (Λ a) b).trans (norm_le_pi_norm Λ a)) (norm_le_pi_norm u b)
+          (norm_nonneg _) (norm_nonneg _)
+      _ = k * ‖Λ‖ * ‖u‖ := by
+        rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_assoc]
+  let R : ℝ := k * (‖A₀‖ + 1)
+  have hR : 0 ≤ R := mul_nonneg (Nat.cast_nonneg k) (by positivity)
+  let H : ℝ := |L| * k * (1 + 2 * R) ^ p
+  let w (u : Fin k → ℝ) : ℝ := H * (1 + ‖u‖) ^ (p + 1)
+  refine ⟨w, _, (Limits.pseudoLipschitz_one_add_norm_pow (k := k) p).const_mul H, fun D u hD => ?_⟩
+  have hDn : ‖D‖ ≤ ‖A₀‖ + 1 := by linarith [norm_sub_norm_le D A₀]
+  have h1 : ‖mv D u‖ ≤ R * ‖u‖ :=
+    (hmv D u).trans (mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left hDn (Nat.cast_nonneg k)) (norm_nonneg u))
+  have h2 : ‖mv A₀ u‖ ≤ R * ‖u‖ :=
+    (hmv A₀ u).trans (mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left (by linarith : ‖A₀‖ ≤ ‖A₀‖ + 1) (Nat.cast_nonneg k)) (norm_nonneg u))
+  have h3 : ‖mv D u - mv A₀ u‖ ≤ k * ‖D - A₀‖ * (1 + ‖u‖) := by
+    rw [mv_sub_left]
+    exact (hmv (D - A₀) u).trans (mul_le_mul_of_nonneg_left (by linarith) (by positivity))
+  have hb1 : 1 + ‖mv D u‖ + ‖mv A₀ u‖ ≤ (1 + 2 * R) * (1 + ‖u‖) := by
+    nlinarith [norm_nonneg u]
   calc
-    |f (mv D u) - f (mv A₀ u)| ≤ H * (1 + ‖u‖ + ‖u‖) ^ q * ‖D - A₀‖ := h
-    _ ≤ H * (2 ^ q * (1 + ‖u‖) ^ (q + 1)) * ‖D - A₀‖ :=
-      mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hpow hH) (norm_nonneg _)
+    |f (mv D u) - f (mv A₀ u)| ≤ |L| * (1 + ‖mv D u‖ + ‖mv A₀ u‖) ^ p * ‖mv D u - mv A₀ u‖ :=
+      hf.abs_const (mv D u) (mv A₀ u)
+    _ ≤ |L| * ((1 + 2 * R) * (1 + ‖u‖)) ^ p * (k * ‖D - A₀‖ * (1 + ‖u‖)) := by gcongr
     _ = ‖D - A₀‖ * w u := by
-      dsimp only [w]
+      dsimp only [w, H]
+      rw [mul_pow]
       ring
 
 open Filter Topology
@@ -398,7 +401,7 @@ theorem class_average_tracks {k : ℕ} (hk : k ≤ T) (c : C)
     (hf : Limits.PseudoLipschitz f L p) :
     Tracks T (fun n E => linearAverage n c f (A n E) E)
       (∫ ξ, f (mv A₀ ξ) ∂stdPi k) := by
-  obtain ⟨w, Lw, q, hw, hrow⟩ := linear_test_envelope A₀ hf
+  obtain ⟨w, Lw, hw, hrow⟩ := linear_test_envelope A₀ hf
   refine tracks_of_tendsto fun s l hl => ?_
   have hw' : Tendsto (fun z : Σ n : C → ℕ, Seeds n T => rowAverage z.1 c w z.2) l
       (𝓝 (∫ ξ, w ξ ∂stdPi k)) := (fixed_class_average_tracks hk c w hw).tendsto hl
