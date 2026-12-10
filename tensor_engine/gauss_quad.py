@@ -118,7 +118,7 @@ def expectation(program: Program, slot: int, scale: float = 1.0, size: float = 0
     path has no enclosure to give), and where the core refuses the program (no growth bound, a cell without an
     enclosure)."""
     if not core.available():
-        raise DerivationError(f"no certified Gaussian expectation: {core.UNAVAILABLE.text}")
+        raise DerivationError(f"no certified Gaussian expectation: {core.UNAVAILABLE.name}")
     shift = min(MAX_SHIFT, max(0, math.ceil(math.log2(max(scale, 1.0)))))
     instructions = tuple(program.instructions)
     for refinement in range(REFINEMENTS):
