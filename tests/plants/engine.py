@@ -14,12 +14,12 @@ import torch
 from torch.utils.checkpoint import checkpoint
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
-                           effective_positions, finite_width, parts, solve, structural)
+                           effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
-from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
+from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
 from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
@@ -172,6 +172,17 @@ def routed_group() -> tuple:
     g.loss(g.linear(g.route(scores, y, members, g.dim("top", base_size=2), "routed"),
                     (g.dim("classes", base_size=8),), "W_out"), CROSS_ENTROPY)
     return g, y.producer
+
+
+def read_mean_zero(monkeypatch, chosen) -> None:
+    """Plants an under-read: each sum over copies ``chosen(graph, c)`` picks read mean zero (`provenance.copy_sums`'
+    verdict, its ``bound`` dropped)."""
+    memo = provenance.cached
+
+    def cached(kind, graph, compute):
+        out = memo(kind, graph, compute)
+        return [replace(c, bound=None) if chosen(graph, c) else c for c in out] if kind == ("copy sums",) else out
+    monkeypatch.setattr(provenance, "cached", cached)
 
 
 def _unrouted_group():
@@ -504,7 +515,7 @@ def _hidden(optimizer):
 CALCULUS = {
     "tensor_engine.calculus:check_betas": guards(
         check_betas, (Elementwise(), (0.9, 0.99), "W"),
-        [(Elementwise(), (0.9, 0.0), "W"), (SOAP.transform, (0.9, 0.0), "W")]),
+        [(Elementwise(), (0.9, 0.0), "W"), (SOAP.transform, (0.9, 0.0), "W"), (SHAMPOO.transform, (0.9, 0.0), "W")]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
@@ -966,6 +977,7 @@ NOT_CHECKS = {
                                                  "lookup; `_bounds_grown_response` decides",
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
     "tensor_engine.primitives.base:Primitive.added_table": "the default: no fixed table added",
+    "tensor_engine.primitives.base:Primitive.centred_mean": "the default: no mean derived on centred inputs",
     "tensor_engine.primitives.base:Primitive.coherence_sign": "the conservative base default, constant: an op "
                                                               "without its own sign rule is read as able to flip signs",
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",

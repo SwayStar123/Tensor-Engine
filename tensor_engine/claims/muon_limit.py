@@ -273,7 +273,7 @@ _TAU0 = ("Programs.GenX.Muon.tauM 1 0 (Programs.GenX.Muon.muMomStar 1 0 ks (Prog
 MUON_EPS0_ONE_STEP = Claim(
     name="muon_eps0_one_step",
     used_by=("`muon_eps0_degenerate_no_limit`, `muon_eps0_degenerate_undetermined`: the exact executed output of one "
-             "Muon step at ε0 = 0."),
+             "Muon step at ε0 = 0"),
     statement=("Exact, every width n ≥ 1, every weight value (U, W, v), every ks, λ, ℓ'. Setting: μ = 0, act = id, "
                "act' = 1, η = 0 (U and v frozen), ε0 = 0, x0 = (1, 0), network of `muon_mlp_t_steps_executed` "
                "(`Programs.GenX.Muon.muRun`). The output after one executed Muon step is f_0 − λ s_ks sign(ℓ'(f_0)) "
@@ -321,7 +321,7 @@ MUON_EPS0_DEGENERATE_NO_LIMIT = Claim(
 MUON_TAU_ALTERNATIVE_NEEDED = Claim(
     name="muon_tau_alternative_needed",
     used_by=("`muon_mlp_t_steps_limit` fails without its hypothesis `0 < ε0 ∨ τ*_w > 0` (witness of "
-             "`muon_eps0_degenerate_no_limit`)."),
+             "`muon_eps0_degenerate_no_limit`)"),
     statement=("The setting of `muon_eps0_degenerate_no_limit`. The hypotheses of `muon_mlp_t_steps_limit` other than the alternative "
                "(act, act', ℓ' Lipschitz, act' bounded, ε0 ≥ 0) do not imply its conclusion (3) (the executed output "
                "converges to its limit moment f*_1 at t ≤ T): the witness satisfies them, has τ*_0 = 0 and ε0 = 0, and "
@@ -336,7 +336,7 @@ MUON_TAU_ALTERNATIVE_NEEDED = Claim(
 
 MUON_EPS0_DEGENERATE_UNDETERMINED = Claim(
     name="muon_eps0_degenerate_undetermined",
-    used_by=("at τ*_w = 0 the limit program need not determine the executed limit at ε0 = 0."),
+    used_by=("at τ*_w = 0 the limit program need not determine the executed limit at ε0 = 0"),
     statement=("The setting of `muon_eps0_degenerate_no_limit`. An existence statement (the losses ℓ'' = |·|, −|·| below are not standard losses; "
                "they are Lipschitz, vanish at 0 and have constant sign elsewhere). For every normalisation map nz "
                "(any function of τ, replacing τ ↦ 1/(√τ + ε0)) and every ℓ'' with ℓ''(0) = 0: (1) the limit row map "

@@ -411,15 +411,17 @@ theorem adam_step_bound_scaling_holds : adam_step_bound_scaling := by
   rw [e3, e4, sqrt_sq_mul hc, ← mul_add, zero_mul, Real.rpow_zero, one_mul, mul_div_mul_left _ _ hc.ne']
 
 
-theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
-  refine ⟨?_, fun b1 b2 h0 h2 h2' hsq n => AttnCalc2.adam_bound_uniform b1 b2 h0 h2 h2' hsq n, ?_, ?_⟩
-  rotate_left
-  · -- constant gradient and same-sign gradients (round 3, `Proofs/AttnCalc2/AdamTwoSided.lean`)
-    intro b1 b2 ε hb1 hb1' hb2 hb2' _hK g m v hm0 hv0 hm hv n
-    exact AttnCalc2.adam_constant b1 b2 ε hb1 hb1' hb2 hb2' g m v hm0 hv0 hm hv n
-  · intro b1 b2 ε hb1 hb1' hb2 hb2' _hK hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
-    exact AttnCalc2.adam_same_sign b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
-  intro b1 b2 ε hb1 hb1' hb2n hb2' hK hε g m v hm0 hv0 hm hv n
+/-- Adam's bias-corrected first moment is at most B times the root of the bias-corrected second (the step bound
+    without ε; `adam_step_bound`'s B, 1 at b₁ = b₂ = 0), with B ≥ 0. -/
+theorem adam_hat_le_bound_mul_root {b1 b2 : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2n : 0 ≤ b2) (hb2' : b2 < 1)
+    (hK : 0 < b2 ∨ b1 = 0) (g m v : ℕ → ℝ) (hm0 : m 0 = 0) (hv0 : v 0 = 0)
+    (hm : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * g t) (hv : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) (n : ℕ) :
+    0 ≤ (1 - b1) / (1 - b1 ^ (n + 1)) * Real.sqrt ((1 - b2 ^ (n + 1)) / (1 - b2))
+          * ∑ k ∈ Finset.range (n + 1), (b1 / Real.sqrt b2) ^ k ∧
+      |m (n + 1) / (1 - b1 ^ (n + 1))|
+        ≤ ((1 - b1) / (1 - b1 ^ (n + 1)) * Real.sqrt ((1 - b2 ^ (n + 1)) / (1 - b2))
+            * ∑ k ∈ Finset.range (n + 1), (b1 / Real.sqrt b2) ^ k)
+          * Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) := by
   by_cases hb2 : 0 < b2
   swap
   · -- b2 = 0 forces b1 = 0 (sign descent): the step is g / (|g| + ε), at most 1 = the bound
@@ -432,8 +434,8 @@ theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
     have hm1 : m (n + 1) = g n := by rw [hm n]; simp
     have hv1 : v (n + 1) = g n ^ 2 := by rw [hv n]; simp
     rw [hm1, hv1, h0, hS]
-    simp only [sub_zero, div_one, Real.sqrt_sq_eq_abs, Real.sqrt_one, mul_one]
-    exact div_le_one_of_le₀ (le_add_of_nonneg_right hε) (add_nonneg (abs_nonneg _) hε)
+    simp only [sub_zero, div_one, Real.sqrt_sq_eq_abs, Real.sqrt_one, mul_one, one_mul]
+    exact ⟨zero_le_one, le_rfl⟩
   set t := n + 1 with ht
   have h1b2 : 0 < 1 - b2 := by linarith
   have h1b1 : 0 < 1 - b1 := by linarith
@@ -458,15 +460,44 @@ theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
     field_simp
   set B := (1 - b1) / (1 - b1 ^ t) * Real.sqrt ((1 - b2 ^ t) / (1 - b2)) * S with hBdef
   have hBnn : 0 ≤ B := by positivity
-  have hx : |m t / (1 - b1 ^ t)| ≤ B * d := by
-    rw [abs_div, abs_of_pos hA, div_le_iff₀ hA]
-    calc |m t| ≤ (1 - b1) * S * Real.sqrt (v t / (1 - b2)) := hm_bound
-      _ = (1 - b1) * S * (Real.sqrt ((1 - b2 ^ t) / (1 - b2)) * d) := by rw [hroot]
-      _ = B * d * (1 - b1 ^ t) := by rw [hBdef]; field_simp
+  refine ⟨hBnn, ?_⟩
+  rw [abs_div, abs_of_pos hA, div_le_iff₀ hA]
+  calc |m t| ≤ (1 - b1) * S * Real.sqrt (v t / (1 - b2)) := hm_bound
+    _ = (1 - b1) * S * (Real.sqrt ((1 - b2 ^ t) / (1 - b2)) * d) := by rw [hroot]
+    _ = B * d * (1 - b1 ^ t) := by rw [hBdef]; field_simp
+
+theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
+  refine ⟨?_, fun b1 b2 h0 h2 h2' hsq n => AttnCalc2.adam_bound_uniform b1 b2 h0 h2 h2' hsq n, ?_, ?_⟩
+  rotate_left
+  · -- constant gradient and same-sign gradients (round 3, `Proofs/AttnCalc2/AdamTwoSided.lean`)
+    intro b1 b2 ε hb1 hb1' hb2 hb2' _hK g m v hm0 hv0 hm hv n
+    exact AttnCalc2.adam_constant b1 b2 ε hb1 hb1' hb2 hb2' g m v hm0 hv0 hm hv n
+  · intro b1 b2 ε hb1 hb1' hb2 hb2' _hK hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
+    exact AttnCalc2.adam_same_sign b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
+  intro b1 b2 ε hb1 hb1' hb2n hb2' hK hε g m v hm0 hv0 hm hv n
+  obtain ⟨hBnn, hx⟩ := adam_hat_le_bound_mul_root hb1 hb1' hb2n hb2' hK g m v hm0 hv0 hm hv n
+  set d := Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) with hd
+  have hdnn : 0 ≤ d := Real.sqrt_nonneg _
+  set B := (1 - b1) / (1 - b1 ^ (n + 1)) * Real.sqrt ((1 - b2 ^ (n + 1)) / (1 - b2))
+    * ∑ k ∈ Finset.range (n + 1), (b1 / Real.sqrt b2) ^ k with hBdef
   rcases eq_or_lt_of_le (add_nonneg hdnn hε) with h0 | hpos
   · rw [← h0, div_zero]; exact hBnn
   · rw [div_le_iff₀ hpos]
     nlinarith [mul_nonneg hBnn hε]
+
+
+/-- Shampoo's step on gradients diagonal in a common basis is Adam with ε inside the root (the executed
+    (L̂ + εI)^(-1/4) M̂ (R̂ + εI)^(-1/4), entry by entry), bounded by the same B. -/
+theorem shampoo_step_bound_identity_holds : shampoo_step_bound_identity := by
+  intro b1 b2 ε hb1 hb1' hb2n hb2' hK hε g m v hm0 hv0 hm hv n
+  obtain ⟨hBnn, hx⟩ := adam_hat_le_bound_mul_root hb1 hb1' hb2n hb2' hK g m v hm0 hv0 hm hv n
+  have hD : Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) ≤ Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)) + ε) :=
+    Real.sqrt_le_sqrt (le_add_of_nonneg_right hε)
+  rcases (Real.sqrt_nonneg (v (n + 1) / (1 - b2 ^ (n + 1)) + ε)).eq_or_lt with h0 | hpos
+  · rw [← h0, div_zero]
+    exact hBnn
+  · rw [div_le_iff₀ hpos]
+    exact hx.trans (mul_le_mul_of_nonneg_left hD hBnn)
 
 /-! ### Sign descent -/
 

@@ -23,10 +23,28 @@ theorem muon_operator_norm_identity_holds : muon_operator_norm_identity := by
   intro m n steps eps heps g u
   exact Rules.Actions.orthogonalise_opBound steps eps heps g u
 
+/-- The step at β₁ = β₂ = 0 (the one point of the domain `0 < β₂ ∨ β₁ = 0` where β₂ is not positive). -/
+private theorem zero_zero {b1 b2 : ℝ} (hK : 0 < b2 ∨ b1 = 0) (h : b2 = 0) : b1 = 0 ∧ b2 = 0 :=
+  ⟨hK.resolve_left (by rw [h]; exact lt_irrefl 0), h⟩
+
 theorem adam_direction_bound_identity_holds : adam_direction_bound_identity :=
-  ⟨fun b1 b2 ε hb1 hb hb2 hε g t => Rules.Actions.abs_adamDir_le hb1 hb hb2 hε g t,
-    fun b1 b2 ε hb1 hb1' hb2 hb2' hε g t ht => Rules.Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε g ht,
-    fun b ε hb hb' hε g t ht => Rules.Actions.abs_adamDir_le_one_of_eq hb hb' hε g ht,
+  ⟨fun b1 b2 ε hb1 _ _ hb2 hK hsq hε g t => by
+      rcases hsq with h | h
+      · exact Rules.Actions.abs_adamDir_le hb1 h hb2 hε g t
+      · obtain ⟨rfl, rfl⟩ := zero_zero hK h
+        refine (Rules.Actions.abs_adamDir_zero_le_one hε g t).trans (le_of_eq ?_)
+        simp [Rules.Actions.adamBound],
+    fun b1 b2 ε hb1 hb1' hb2 hb2' hK hε g t ht => by
+      rcases hb2.eq_or_lt with h | h
+      · obtain ⟨rfl, rfl⟩ := zero_zero hK h.symm
+        rw [Rules.Actions.adamCS_zero_zero ht]
+        exact Rules.Actions.abs_adamDir_zero_le_one hε g t
+      · exact Rules.Actions.abs_adamDir_le_cs hb1 hb1' h hb2' hε g ht,
+    fun b ε hb hb' hε g t ht => by
+      rcases hb.eq_or_lt with h | h
+      · subst h
+        exact Rules.Actions.abs_adamDir_zero_le_one hε g t
+      · exact Rules.Actions.abs_adamDir_le_one_of_eq h hb' hε g ht,
     fun b1 b2 g s => Rules.Actions.abs_lionDir_le b1 b2 g s, fun b g s => Rules.Actions.sgdBuf_eq b g s⟩
 
 theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
