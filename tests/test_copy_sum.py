@@ -1362,7 +1362,7 @@ def _heads_group(fn: str) -> Graph:
 def test_a_member_sum_growing_at_a_fixed_fan_in_keeps_its_clt_size_executed(fn, planted, monkeypatch):
     """`UNCORRELATED_COPY_GRADIENTS`' count condition along heads at a fixed fan-in: the members' coherent Stein terms
     are each set by their share of the O(1) logits, so the mean-zero (tanh) sum stays CLT-sized: E's init gradient
-    conforms. Read linearly, the logits are first order in each W_c, so the condition holds; the plant is an under-read
+    conforms. Read linearly, the logits are additive over the W_c, so the condition holds; the plant is an under-read
     the check must catch: past abs (a common mean, a bound) the members read mean zero (`read_mean_zero`), and the
     conformance fires."""
     graph = _heads_group(fn)
