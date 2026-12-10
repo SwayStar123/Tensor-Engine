@@ -2466,6 +2466,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   2 (V - 1)/V^2 and its mean square lies in [(V - 1)/V^2, 2 (V - 1)/V^2] at any logit scale; Theta(1) logits now
   certify the readout's own targets (+5 on standard-parameterisation gelu MLPs; shipped certificates
   unchanged).
+- **Per-family what-if (2026-12-10).** `cert-whatif <families>`, a `blocker` line per uncertified coefficient,
+  `certificate.redual`, `tools/cert_whatif.py` (blocker stacks, smallest family sets pruned jointly). Counts: >= 1: 6
+  families (9), >= 10: 7 (11), >= 50: 8 (53).
 - **Exact softmax moments (2026-12-10, O17(a)).** One row's moments over Gaussian scores, constant keys and a sink
   (`softmax_moments`: Gamma identity, trapezoid quadrature with a stated per-entry bound <= 1e-10 relative, KeyPoly
   expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
