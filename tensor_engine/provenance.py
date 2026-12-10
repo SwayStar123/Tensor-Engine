@@ -902,7 +902,8 @@ GRAM_ACROSS_POSITIONS = Stated(
     "the kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves an upper bound. A score-value covariance "
     "read (`Assumptions.across_overlaps`; p36, claims.attention_score_scale_moment) needs one normed input of fresh "
     "i.i.d. Gaussian q, k, v maps, every op from it declared (`overlap`; P its Gram's inverse effective rank: through a "
-    "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab under `UNIFORM_IDS`, a skewed law raises it), "
+    "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab for uniform ids, any fixed law a constant at "
+    "a fixed vocab), "
     "score variance lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), and a stated "
     "value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no unit-scaling "
     "constant comes from m + lambda P: it needs p36's integral (6)), the crossover (the values' common part against "
@@ -2194,6 +2195,13 @@ def bounded_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
     (`solve.unattained_gradients`)."""
     return [c for c in coherent_copy_sums(graph, assumptions)
             if not c.identical and (c.bound or sum_kind(graph, c) != "use")]
+
+
+def copy_sum_sites(graph: Graph, assumptions, init: dict) -> tuple[frozenset[str], frozenset[str]]:
+    """The sites of `coherent_copy_sums` and of `bounded_copy_sums`, at the zero set ``init``."""
+    with scoped(init):
+        return (frozenset(c.site for c in coherent_copy_sums(graph, assumptions)),
+                frozenset(c.site for c in bounded_copy_sums(graph, assumptions)))
 
 
 def sum_kind(graph: Graph, c: CopySum) -> str:

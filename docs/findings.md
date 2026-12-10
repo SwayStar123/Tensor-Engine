@@ -726,6 +726,15 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A skewed token law moves no exponent at a fixed vocabulary; uniform ids were never needed there](findings_log.md#2026-12-10--a-skewed-token-law-moves-no-exponent-at-a-fixed-vocabulary-uniform-ids-were-never-needed-there)
+- [A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2](findings_log.md#2026-12-10--a-bare-relu-write-into-the-stream-needs-l-1-its-mean-compounds-as-coshsqrtl2pi-at-l-12)
+- [A copy sum's dropped Stein terms stay CLT-sized at any count; #641's reader control was slack](findings_log.md#2026-12-10--a-copy-sums-dropped-stein-terms-stay-clt-sized-at-any-count-641s-reader-control-was-slack)
+- [Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53](findings_log.md#2026-12-10--per-family-what-if-coherence-desideratum-coverage-and-four-updatepropagation-reads-gate-every-coefficient-8-families-reach-53)
+- [Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes](findings_log.md#2026-12-10--adams-step-bound-holds-for-b2--0-unless-b1--0-soaps-holds-before-its-first-basis-refresh-and-at-b1--0-across-refreshes)
+- [C2 certifies a sum flip-odd at every size; the limit step stays P450's](findings_log.md#2026-12-10--c2-certifies-a-sum-flip-odd-at-every-size-the-limit-step-stays-p450s)
+- [Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if](findings_log.md#2026-12-09--op-lines-bind-the-operands-past-the-inputs-norms-saturated-change-now-blocks-every-attention-what-if)
+- [The core decides lookup input; init coherence absent from `ic` is still a decision](findings_log.md#2026-12-09--the-core-decides-lookup-input-init-coherence-absent-from-ic-is-still-a-decision)
+- [Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355](findings_log.md#2026-12-09--duals-over-the-rows-the-strict-check-accepts-check-18-lps-the-recipe-gate-keeps-0-of-355)
 - [A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too](findings_log.md#2026-12-09--a-sharp-softmaxs-own-step-change-factor-agrees-with-its-conditional-model-on-the-mixed-ray-too)
 - [The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp](findings_log.md#2026-12-09--the-checker-rebuilds-the-recipes-rows-what-ifs-drop-to-mlp-and-lookup_mlp)
 - [Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked](findings_log.md#2026-12-09--strict-derivation-certificates-certify-0-of-355-coefficients-the-row-set-is-unchecked)

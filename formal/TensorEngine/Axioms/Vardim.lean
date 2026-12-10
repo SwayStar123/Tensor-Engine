@@ -80,6 +80,8 @@ namespace TensorEngine
 #print axioms vardim_borel_ratio_tendsto_identity_holds
 #print axioms vardim_borel_reallimit_continuous_identity_holds
 #print axioms vardim_borel_witness_identity_holds
+#print axioms vardim_transpose_spike_degree_identity_holds
+#print axioms vardim_transpose_refocus_identity_holds
 #print axioms VardimReal.ClassSeeds.bplike_of_signed
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy

@@ -40,7 +40,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import ORTHOGONAL_KEYS
 from tests import bands
 from tests.cached import cache, copied
-from tests.plants.engine import routed_group
+from tests.plants.engine import read_mean_zero, routed_group
 from tests.test_conformance import MLP_SIZES
 from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import Family, Sizing, converged, limit_vs_finite, series_at, visible_rms
@@ -1311,18 +1311,70 @@ def test_a_broadcast_groups_members_are_summed_as_copies_executed(fn, readout, r
     assert grads and validate.off(grads, MLP_SIZES) == []
 
 
-def test_a_repeat_carries_the_members_to_their_readout():
+@pytest.mark.parametrize("summed", [False, True], ids=["read-out", "summed"])
+def test_a_repeat_carries_the_members_to_their_readout(summed):
     """A repeat of the members' axis (repeat_interleave, as GQA's or GDN's shared q / k heads) copies each member's
     entries apart, summing none (`Primitive.repeats`): the members' copies reach the readout's rows odd in each one's
-    slice past an even map (abs), so their sum stays CLT; read as summed at the repeat, they would be a bound."""
+    slice past an even map (abs), so their sum stays CLT; read as summed at the repeat, they would be a bound. Planted
+    (``summed``): the repeated axis summed before the readout, the copies meet behind the even map there: a bound."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8, width=1)
-    members, h, k = g.dim("G", base_size=4, width=1), g.dim("h", base_size=8), g.dim("classes", base_size=8)
+    members, h, k = g.dim("G", base_size=4, width=1), g.dim("h", base_size=8, width=1), g.dim("classes", base_size=8)
     y = g.act(g.grouped(g.linear(g.input("tok", (vocab,), "one_hot"), (d,), "E"), members, (h,), "W_g"), "abs", "a")
-    y = g.expand(y, (g.dim("G2", base_size=8, width=1), h), "repeat", new=())
-    g.loss(g.linear(g.reshape(y, (g.dim("merged", width=1),), "merge"), (k,), "W_out"), CROSS_ENTROPY)
+    repeated = g.dim("G2", base_size=8, width=1)
+    y = g.expand(y, (repeated, h), "repeat", new=())
+    if summed:
+        y.layout = ("batch", ONE, repeated, h)
+        y = g.feature_reduce(y, repeated, (g.dim("one", base_size=1), h), "sum", "sum", (2,), True)
+    else:
+        y = g.reshape(y, (g.dim("merged", width=2),), "merge")
+    g.loss(g.linear(y, (k,), "W_out"), CROSS_ENTROPY)
     (c,) = [c for c in provenance.copy_sums(g) if c.members]
-    assert _reading(c) == "mean-zero"
+    assert _reading(c) == ("bound" if summed else "mean-zero")
+    assert not summed or "not odd on every path" in c.bound
+
+
+@pytest.mark.parametrize("tied", [(), ("W_gate",), ("W_up",)], ids=["untied", "tied-gate", "tied-up"])
+def test_a_later_layers_draws_separate_a_broadcast_gates_copies_only_untied(tied):
+    """x + g(x) f(x), the gate one scalar per position expanded over d: its copies reach the next layer's W_up and
+    W_gate through the stream, odd in their column slices there, a fresh draw (`separated`'s ``fresh``), so the sum is
+    mean zero. Planted: one of them depth-tied, the same draw as the layer's own, it moves the copies' value: a bound."""
+    g = M.gated_residual(broadcast=True)
+    if tied:
+        g.tie_depth(*tied)
+    (c,) = provenance.copy_sums(g)
+    assert c.site == "gate_d" and _reading(c) == ("bound" if tied else "mean-zero")
+
+
+def _heads_group(fn: str) -> Graph:
+    """tok -> E -> G members growing in heads at the fixed fan-in d -> ``fn`` -> summed -> a readout over h."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8)
+    members, h, k = g.dim("G", base_size=4, heads=1), g.dim("h", base_size=8, width=1), g.dim("classes", base_size=8)
+    y = g.act(g.grouped(g.linear(g.input("tok", (vocab,), "one_hot"), (d,), "E"), members, (h,), "W_g"), fn, "a")
+    y.layout = ("batch", ONE, members, h)
+    g.loss(g.linear(g.feature_reduce(y, members, (g.dim("one", base_size=1), h), "sum", "sum", (2,), True), (k,),
+                    "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("fn, planted", [("tanh", False), ("abs", True)], ids=["odd", "planted-even"])
+def test_a_member_sum_growing_at_a_fixed_fan_in_keeps_its_clt_size_executed(fn, planted, monkeypatch):
+    """`UNCORRELATED_COPY_GRADIENTS`' count condition along heads at a fixed fan-in: the members' coherent Stein terms
+    are each set by their share of the O(1) logits, so the mean-zero (tanh) sum stays CLT-sized: E's init gradient
+    conforms. Read linearly, the logits are additive over the W_c, so the condition holds; the plant is an under-read
+    the check must catch: past abs (a common mean, a bound) the members read mean zero (`read_mean_zero`), and the
+    conformance fires."""
+    graph = _heads_group(fn)
+    if planted:
+        read_mean_zero(monkeypatch, lambda graph, c: c.members)
+    (c,) = provenance.copy_sums(graph)
+    assert c.members and _reading(c) == "mean-zero"
+    base = {"vocab": 16, "d": 8, "G": 4, "h": 8, "classes": 8, "one": 1}
+    checks = validate.conformance(graph, SGD, "heads", ratios=(1, 4, 16, 64), base=base, gradient_scale="init",
+                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    grads = [c for c in checks if c.name == "E" and c.quantity in ("grad", "param")]
+    assert grads and bool(validate.off(grads, MLP_SIZES)) is planted
 
 
 @pytest.mark.parametrize("routed", [True, False])

@@ -9,7 +9,7 @@ import pytest
 from tensor_engine import Assumptions, BroadcastMean, Coherence, GradientScale, Mono, Propagation, Structure, TrainingScale
 from tensor_engine.assumptions import Beta
 from tensor_engine import rules
-from tensor_engine.assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, SPREAD_ATTENTION_BEYOND_SAMPLE, UNIFORM_IDS,
+from tensor_engine.assumptions import (FIXED_ID_LAW, GAUSSIAN_SCORE_MOMENT_REGIME, SPREAD_ATTENTION_BEYOND_SAMPLE,
                                        DataLaw, Rung, Stated, format_stated, per_op)
 from tensor_engine.solve import CHANNELS
 
@@ -357,10 +357,10 @@ def test_format_stated_lists_each_assumption_once_with_its_ops_and_how_to_check_
     its evidence (a validate check, claims, the user's own input, or none)."""
     law = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
     referenced = Stated("moving-beta step bound", "R.", references=("adam_clock_bound", "adam_horizon_bound"))
-    items = (per_op("fam", "op1", "S.", ()), UNIFORM_IDS, per_op("fam", "op2", "S.", ()), referenced, law,
+    items = (per_op("fam", "op1", "S.", ()), FIXED_ID_LAW, per_op("fam", "op2", "S.", ()), referenced, law,
              per_op("fam", "op1", "S.", ()))
     assert format_stated(items).splitlines() == [
         "fam (at op1, op2): S. [untestable: no validate check]",
-        f"uniform ids: {UNIFORM_IDS.statement} [check: validate.uniform_ids]",
+        f"fixed id law: {FIXED_ID_LAW.statement} [check: validate.fixed_id_law]",
         "moving-beta step bound: R. [proved in a stated setting: claims adam_clock_bound, adam_horizon_bound]",
         f"{law.name}: {law.statement} [decided by your input: DataLaw(tokens, targets)]"]

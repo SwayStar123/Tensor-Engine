@@ -172,7 +172,8 @@ class Rung(Choice):
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
-          "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
+          "bounded_radial_share": ("bounded radial share",), "fixed_id_law": ("fixed id law",),
+          "row_memory": ("row memory",), "row_step_hits": ("row step hits",),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
           "sinkhorn_logit_range": ("sinkhorn logits within the retention bound",),
@@ -788,7 +789,8 @@ FINITE_PRODUCT_MOMENTS = Stated(
 UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Gradients of copies that a random weight or the data separates, and a readout reads, are pairwise uncorrelated, "
-    "so their sum grows like the square root of the copy count.",
+    "so their sum grows like the square root of the copy count, given a loss (cross-entropy or MSE against targets "
+    "independent of the init outputs) whose curvature times its inputs stays of the order of its gradient.",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise",
                  "grouped_member_sum"),
 )
@@ -1881,13 +1883,32 @@ TRAINED_GAIN_READING = Stated(
     "trained gain reading",
     "A sum's gain is read at the trained scales, where training has made it as coherent as it gets.")
 
-# `param_geometry.LOOKUP_ENCODINGS`, `vocabulary.read_share`
-UNIFORM_IDS = Stated(
-    "uniform ids",
-    "Token ids are drawn uniformly over the vocabulary (two uses share an id with chance 1 / size); this is false "
-    "for natural-language data, whose token frequencies are Zipfian, and the embedding's lr, eps and weight decay "
-    "rest on it.",
-    check="uniform_ids")
+# `param_geometry.LOOKUP_ENCODINGS`, `vocabulary.read_share`; Zipf frequencies are allowed, as long as fixed
+FIXED_ID_LAW = Stated(
+    "fixed id law",
+    "Every size in the sweep trains on the same tokenizer and data mix, so each lookup row's token frequency is the "
+    "same at every size.",
+    check="fixed_id_law")
+
+# below one hit within the memory a row's drift grows linearly with the batch
+ROW_MEMORY = Stated(
+    "row memory",
+    "Every lookup row the data reads is hit many times within the memory of the statistic normalising its step and "
+    "within the run, at every swept batch: batch x sequence length x p / (1 - beta) >> 1 and training tokens x p >> 1, "
+    "p the least-read row's frequency and beta Adam's beta2 or Lion's or Muon's momentum.",
+    check="row_memory")
+
+# below one hit a read entry falls like 1 / batch, not 1 / sqrt(batch)
+ROW_STEP_HITS = Stated(
+    "row step hits",
+    "Every lookup row the data reads is hit many times in each step, batch x sequence length x p >> 1 for the "
+    "least-read row's frequency p at every swept batch, so a read row's stored gradient is a mean over its hits.",
+    check="row_step_hits")
+
+UNIFORM_GROWTH = Stated(
+    "uniform id growth",
+    "Where the vocabulary grows along the sweep, token ids stay uniform over it, so a row's share of them falls as "
+    "1 / vocabulary (Zipf ids with s >= 1 would keep the top row's share fixed).")
 
 # an enumerated map (`graph.IdMap`) is exact at the traced builds, replayed elsewhere
 WINDOW_IDS = Stated(
@@ -1897,9 +1918,8 @@ WINDOW_IDS = Stated(
 # refused where a map of the tokens alone reaches rows growing slower than its table
 SPREAD_IDS = Stated(
     "spread ids",
-    "Computed ids that are not enumerated (e.g. an n-gram hash) spread over a number of rows proportional to the "
-    "table.",
-    check="uniform_ids")
+    "Computed ids that are not enumerated (e.g. an n-gram hash, or a map reading other values) spread over a number "
+    "of rows proportional to the table.")
 
 
 # the first-step constants' model of the data (`DataLaw`)

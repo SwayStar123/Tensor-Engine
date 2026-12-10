@@ -1,9 +1,9 @@
 /- Forward moment feedback under P72's shared-innovation coupling (Prop 20; numbering cited from P72, not in
    docs/papers) on the whole profile lattice (our extension of `vardim_shared_innovations_as`). The stage induction
    carries the moments μ_{<k} with ΛΛᵀ of the stage-k sample factor (`stage_tendsto`): each Gram entry and each moment
-   is a class average of a jointly pseudo-Lipschitz test at the converging parameter μ (`Typical.tendsto_mv`), and the
-   limits are those of the program frozen at α = `Spec.alpha 1` (`alpha_eq_integral`), so the centre is the ratio-free
-   class-row limit (`vardim_shared_feedback_as`). -/
+   is a class average of a jointly pseudo-Lipschitz test at the converging parameter μ
+   (`TypicalAlong.tendsto_mv`), and the limits are those of the program frozen at α = `Spec.alpha 1`
+   (`alpha_eq_integral`), so the centre is the ratio-free class-row limit (`vardim_shared_feedback_as`). -/
 import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 import TensorEngine.Proofs.VardimPL.FeedbackContinuity
 import TensorEngine.Proofs.VardimPL.FeedbackWitness
@@ -50,7 +50,7 @@ namespace Forward
 variable {T k : ℕ} {E : ℕ → Fin T → ℝ}
 
 /-- A family growing like K((1 + R)(1 + ‖v‖))^q on ‖μ‖ ≤ R and jointly continuous: its class averages along a converging
-parameter and a converging ΛΛᵀ converge (`Typical.tendsto_mv`). -/
+parameter and a converging ΛΛᵀ converge (`TypicalAlong.tendsto_mv`). -/
 theorem Typical.tendsto_family (hE : Typical k E) {ι : Type*} {l : Filter ι} {N : ι → ℕ} (hN : Tendsto N l atTop)
     {Λ : ι → Fin k → Fin k → ℝ} {A : Fin k → Fin k → ℝ}
     (hg : ∀ a b, Tendsto (fun z => ∑ t, Λ z a t * Λ z b t) l (𝓝 (∑ t, A a t * A b t)))
@@ -59,7 +59,7 @@ theorem Typical.tendsto_family (hE : Typical k E) {ι : Type*} {l : Filter ι} {
     (hK : ∀ μ v (R : ℝ), ‖μ‖ ≤ R → |f μ v| ≤ K * ((1 + R) * (1 + ‖v‖)) ^ q) :
     Tendsto (fun z => prefixAverage k (fun u => f (θ z) (mv (Λ z) u)) E (N z)) l
       (𝓝 (∫ ξ, f x (mv A ξ) ∂stdPi k)) :=
-  hE.tendsto_mv hN hg hθ (hc.comp (continuous_const.prodMk continuous_id)).measurable
+  (hE.along hN).tendsto_mv hg hθ (hc.comp (continuous_const.prodMk continuous_id)).measurable
     ⟨_, (controlled_const (K * (1 + (‖x‖ + 1)) ^ q)).mul (controlled_one_add_norm_pow q), fun y hy v =>
       (hK y v _ (norm_le_of_mem_closedBall hy)).trans_eq (by rw [mul_pow, ← mul_assoc])⟩
     (ae_of_all _ fun _ => hc.continuousAt)
