@@ -1255,7 +1255,7 @@ def _refuted_writes(g: Graph) -> list[str]:
         for i in roles.summed_writes(op):
             p = op.inputs[i].producer
             if (p is not None and all(means.get(id(t)) == roles.ZERO_MEAN for t in p.inputs)
-                    and of(p).capture_law(p, [Law.DIFFUSE] * len(p.inputs), {}) is Law.MEAN):
+                    and of(p).capture_law(p, [Law.DIFFUSE] * len(p.inputs), roles._ScaleFree()) is Law.MEAN):
                 out.append(name)
     return out
 

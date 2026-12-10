@@ -204,9 +204,10 @@ class _Mean:
     """A block tensor's mean over the blocks (`_block_means`): whether it carries a part identical in every block
     (``carries``) and what the rest is: None nothing (the whole tensor is identical), MEAN_ZERO mean zero given the
     earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block, read at its
-    output's scale: a bias or a table (an upper bound, in ``bounds``), or the mean of a function of inputs mean zero
-    given the earlier blocks (`Primitive.capture_law` Law.MEAN on centred inputs: a Theta(1) share, attained,
-    claims.ACT_HOMOGENEOUS_MEAN); ``bounds``: the upper-bound ones, here and upstream."""
+    output's scale: a bias or a table (an upper bound, in ``bounds``), or at init the mean of a function of nonzero
+    inputs mean zero given the earlier blocks, where its `Primitive.capture_law` gives centred inputs Law.MEAN at every
+    scale (a Theta(1) share of its energy: attained; an activation's, claims.ACT_HOMOGENEOUS_MEAN); ``bounds``: the
+    upper-bound ones, here and upstream."""
     carries: bool
     rest: str | None
     adds: bool = False
@@ -214,6 +215,15 @@ class _Mean:
 
 
 MEAN_ZERO = "mean zero"
+
+
+class _ScaleFree(dict):
+    """`Primitive.capture_law`'s ``scales`` holding none, under default assumptions: what it decides at every scale."""
+
+    @property
+    def assumptions(self):
+        from .assumptions import Assumptions     # cycle: assumptions reads the roles
+        return Assumptions()
 WHOLE, ZERO_MEAN = _Mean(True, None), _Mean(False, MEAN_ZERO)
 
 
@@ -224,11 +234,11 @@ def _worst(rests) -> str | None:
 
 
 def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], zero: frozenset,
-             buffers_differ: bool) -> _Mean:
+             zeros: dict[str, bool], buffers_differ: bool) -> _Mean:
     """`_block_means` of one op, from its inputs' (``xs``); ``odd``: its output is odd under a sign flip of one of the
     block's own symmetric draws (provenance's parity);
     ``draws``: the block's own symmetric draws no other op reads, whose sign flip negates an output linear in them;
-    ``zero``: the parameters zero at init."""
+    ``zero``: the parameters zero at init, ``zeros``: by tensor name, whether it is zero at init."""
     if of(op).stream_role is not None:
         return _Mean(False, f"{op.kind} {op.output.name} is a stream, which evolves with depth")
     per_block, param = _per_block(op, graph, buffers_differ), _per_block_param(op, graph)
@@ -242,8 +252,8 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
     rule = of(op).own_gains(op)
     if rule is None or rule.inexact not in (None, MOVES_COORDINATES):
-        if xs and not per_block and all(x == ZERO_MEAN for x in xs) and of(op).capture_law(
-                op, [Law.DIFFUSE] * len(xs), {}) is Law.MEAN:
+        centred = xs and all(x == ZERO_MEAN for x in xs) and not any(zeros[t.name] for t in op.inputs)
+        if centred and not per_block and of(op).capture_law(op, [Law.DIFFUSE] * len(xs), _ScaleFree()) is Law.MEAN:
             return _Mean(True, MEAN_ZERO, adds=True)    # its mean, a share of its output at any input scale
         return _Mean(False, differs or f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the "
                                        "blocks is not derived")
@@ -285,14 +295,14 @@ def _local_draws(graph: Graph, block: Block) -> tuple[set[str], set[str]]:
 
 
 def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
-    from .provenance import init_provenance      # cycle: provenance reads the roles
-    found = init_provenance(graph)
+    from .provenance import init_provenance, zero_tensors      # cycle: provenance reads the roles
+    found, zeros = init_provenance(graph), zero_tensors(graph)
     local, draws = _local_draws(graph, block)
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}
     for op in block.ops:
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
         odd = any(found.parity[op.output.name].get(k) == -1 for k in local)
-        means[id(op.output)] = _op_mean(op, xs, graph, odd, draws, found.zero, buffers_differ)
+        means[id(op.output)] = _op_mean(op, xs, graph, odd, draws, found.zero, zeros, buffers_differ)
     return means
 
 
