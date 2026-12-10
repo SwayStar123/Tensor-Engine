@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.hi_fin0
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def hi_fin : Channel2 := ⟨
   ⟨ (.split false (.split true (.split false .chunk (.split true (.split false (.split true (.split false (.split true

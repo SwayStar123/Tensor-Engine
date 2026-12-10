@@ -14,6 +14,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check TensorEngine.LearningRateTransfer.Instance.Window
+open TensorEngine.Core.Interval
 
 /-- φ(x)φ(y) as the plane programs compute it (`program._pdf2`). -/
 lemma pdf_mul_pdf (x y : ℝ) : gaussianPDFReal 0 1 x * gaussianPDFReal 0 1 y =
