@@ -17,6 +17,17 @@ reading of an even map's (abs) sum fires (-0.14). The premise now states the con
 mean it is attained (W's init gradient slope +0.47 vs +0.50) and the control fires again. Regression H (`three` vs
 `three_expand`) was fixed by #676's single-axis skip in `reshape.row_major_kept`, not by `broadcast_result`: re-planting
 only the old result axes leaves it passing (it breaks `modulate`'s `tokens_first_reversed` instead).
+## 2026-12-10 — A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2
+
+x <- x + relu(W x), W iid N(0, s^2/n), n = 512, 3 seeds, L in {16..256}. Init s = L^-1/2: stream RMS 2.80, 5.06,
+12.7, 47.3, 305; pooled log-log slope 1.68 (SE 0.10), local slope rising 0.85 -> 2.69. s = L^-1: 1.090 -> 1.078,
+slope -0.004 (SE 0.001). An independent re-derivation (exact given the past: E m_l = m + s sqrt(q/2pi), the coordinate
+mean m feeding back through q) gives RMS ~ cosh(sqrt(L/2pi)) at L^-1/2 and cosh(1/sqrt(2pi)) = 1.081 at L^-1, matching
+both; a mean-zero write (V relu(W x)) stays e^(1/4) at L^-1/2. So alpha = 1 holds for this stack, as the audit
+`relu_depth_theory_call.md` (branch pro-answers) said, though its sqrt(L/2pi) growth law understates the growth. The engine read the write as a CLT sum under
+a stated "writes mean zero over depth" it refutes (`Act.capture_law` already gave Law.MEAN); now `roles._op_mean` reads
+such a mean coherently (claim `act_homogeneous_mean`). The depth conformance check passed master's wrong rules
+(stream slope 0.12 at L <= 16 against 0.4); its ReluStack sweep is recalibrated to (8, 32, 128) at 0.2.
 ## 2026-12-10 — Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53
 
 `cert-whatif <families>` accepts named blocker families (`Cert.familyOf`; refutations, unstated premises and pins

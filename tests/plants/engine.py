@@ -977,6 +977,7 @@ NOT_CHECKS = {
                                                  "lookup; `_bounds_grown_response` decides",
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
     "tensor_engine.primitives.base:Primitive.added_table": "the default: no fixed table added",
+    "tensor_engine.primitives.base:Primitive.centred_mean": "the default: no mean derived on centred inputs",
     "tensor_engine.primitives.base:Primitive.coherence_sign": "the conservative base default, constant: an op "
                                                               "without its own sign rule is read as able to flip signs",
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",
