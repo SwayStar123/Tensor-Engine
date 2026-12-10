@@ -21,8 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, fields, replace
-from types import MappingProxyType
-from typing import AbstractSet, Callable, Mapping, Sequence
+from typing import AbstractSet, Callable, Sequence
 
 import numpy as np
 from scipy.special import gammaincinv, ndtr, stdtrit
@@ -99,15 +98,15 @@ RESOLVED = 1e-3             # the largest rounding of a fluctuation's use correl
 class Latent:
     """One draw of the latent: each source instance's offset into ``normals`` (its per-use part) and ``common`` (its
     part every use shares), and each input row's offset of its chi^2 scale in ``normals`` (``scales``; None: a probe
-    recording which rows need one in ``wanted`` and each source's shared fraction in ``shared``, None where it varies
-    within the draw); the draws carry the probe's records frozen."""
+    recording which rows need one in ``wanted``); each source's shared fraction as this draw reads it (``shared``, its
+    own record; None: it varies within the draw)."""
     sources: dict[int, int]
     size: int
     scales: dict | None
     normals: np.ndarray
     common: np.ndarray
     wanted: AbstractSet = field(default_factory=set, compare=False)
-    shared: Mapping = field(default_factory=dict, compare=False)
+    shared: dict = field(default_factory=dict, compare=False)
 
     @staticmethod
     def executes(op, xs: Sequence[Stat]) -> bool:
@@ -153,10 +152,9 @@ class Latent:
                                             "sequences is no shared part (negative or above 1)")
         shared = min(max(shared, 0.0), 1.0)
         sc.state(LATENT_SHARED_PART)
-        if self.scales is None:         # the probe records it; varying with its call site: no density given c
-            recorded = self.shared.setdefault(iid, shared)
-            if recorded is not None and abs(recorded - shared) > ROUNDING:
-                self.shared[iid] = None
+        recorded = self.shared.setdefault(iid, shared)
+        if recorded is not None and abs(recorded - shared) > ROUNDING:
+            self.shared[iid] = None     # varies with its call site: no density given a common draw
         size = sc.ctx.numel(op.output.dims)
         offset = self.sources[iid]
         normals = (math.sqrt(shared) * self.common[offset:offset + size]
@@ -478,7 +476,7 @@ def _drawn(latent: Latent, seeds, compose: Callable):
         for replica, draw in zip(replicas, streams):
             for z in draw(points - len(replica) // GROUP).numpy():
                 for k in range(GROUP):
-                    at = replace(latent, common=z[:common], normals=z[common + k * own:][:own])
+                    at = replace(latent, common=z[:common], normals=z[common + k * own:][:own], shared={})
                     replica.append((at, compose(at)))
         return [d for replica in replicas for d in replica]
     return [[] for _ in streams], extend
@@ -499,7 +497,7 @@ def conditional(latents: Sequence[Latent]) -> np.ndarray:
     kappa = np.zeros(first.size)
     starts = list(first.sources.values())
     for iid, start, end in zip(first.sources, starts, starts[1:] + [first.size]):
-        rho = first.shared.get(iid)     # the probe's record; none: read each group's own
+        rho = _agreed([d.shared.get(iid) for d in latents])
         kappa[start:end] = math.inf if rho is None or rho == 1 else math.sqrt(rho / (1.0 - rho))
     groups = len(latents) // GROUP
     common = np.array([latents[i * GROUP].common for i in range(groups)])
@@ -514,6 +512,12 @@ def conditional(latents: Sequence[Latent]) -> np.ndarray:
     density = np.exp(log - log.max(0))
     balance = density / density.sum(0)
     return balance / balance.sum(1, keepdims=True)
+
+
+def _agreed(records) -> float | None:
+    """The shared fraction every draw records alike (within `ROUNDING`); None where one varies, or misses it."""
+    first = records[0]
+    return first if None not in records and all(abs(r - first) <= ROUNDING for r in records) else None
 
 
 def conditioned(model, instances, compose: Callable, refused: Exception):
@@ -535,7 +539,7 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
                                        "carried)")
         latent = replace(probe, scales={origin: probe.size + k
                                         for k, origin in enumerate(sorted(probe.wanted, key=str))},
-                         wanted=frozenset(probe.wanted), shared=MappingProxyType(dict(probe.shared)))
+                         wanted=frozenset(probe.wanted))
         replicas, extend = _drawn(latent, range(REPLICAS), compose)
         points = POINTS
         while True:
