@@ -5,13 +5,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
 
-E1: `contract` and the delta rule's scores returned an even parity after a sum read CLT ("an LLN limit is
-deterministic"). A source flip maps a sum to plus or minus itself exactly, so a CLT limit is a fluctuation of the
-terms' parity: `contract(a, b)` times `sum(a * b)` (mean E[(a.b)^2] > 0) was read zero-mean. Every such sum
-(`provenance.own_mixed`, with mix and feature_reduce) now keeps the terms' exact keys and mixes their own-values keys; a
-coherent sum of mixed terms stays mixed (conservative). Open: a fixed-side `linear` over its growing side still reads
-even; keeping its terms' parity makes a tied W_r's sum over W_r^T writes CLT, since the shares test reads a nonzero
-mean, not W W^T u's coherent diagonal (a stream does not carry its layers' transpose history). E3: attend, pool and the
+E1: `contract`, a fixed-side `linear` over its growing side and the delta rule's scores returned an even parity after
+a sum read CLT ("an LLN limit is deterministic"). A source flip maps a sum to plus or minus itself exactly, so a CLT
+limit is a fluctuation of the terms' parity: `contract(a, b)` times `sum(a * b)` (mean E[(a.b)^2] > 0) was read
+zero-mean. Every such sum (`provenance.own_mixed`, with mix and feature_reduce) now keeps the terms' exact keys and
+mixes their own-values keys; a coherent sum of mixed terms stays mixed (conservative). The linear readout reads its own
+weight's flip mixed, not odd: the shares test reads a nonzero mean, not W W^T u's coherent diagonal, so an odd key
+there made a tied W_r's read of its own transpose writes CLT (conservative; a stream does not carry its layers'
+transpose history). E3: attend, pool and the
 delta rule read an UNDECIDED position mean (ids, position indices, fixed maps) through the `value_independence` setting
 (default 1, independent); values of ids over a fixed vocab averaged over T keys were derived T^-1/2 against Theta(1)
 (collisions). The derived coherent record now overrides that setting, as `position_reduce` reads it, skipping operands

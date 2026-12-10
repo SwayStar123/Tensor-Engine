@@ -744,9 +744,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Revive #598's own-row non-laziness.** An exempt op (an unattained delta claim upstream, e.g. relu's) drops its
   own ΔW·x row too, so no non-lazy row survives in a relu stack; #598 kept the witnessed own SHARED/LOCAL terms.
   Train v57 dropped it over a DeepSeek issue, not on merit: port it and fix that issue.
-- **A fixed-side readout's parity (audit E1, open).** `Linear.init_parity` reads a readout over its growing side even,
-  so its product with a sum of its own terms can be read zero-mean. Keeping its terms' parity needs the coherence test
-  to see W W^T u through a stream's layers (their transpose history); findings 2026-12-10 'Audit E1/E3'.
 - **A mean carried through a norm.** `roles._op_mean` reads an activation's mean carried by a non-entrywise op
   (LN(relu(W x))) as unchanged, a stated upper bound (L^-1); layer norm centres it exactly (a CLT sum, L^-1/2). Derive
   the mean through centring ops.

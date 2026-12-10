@@ -558,8 +558,7 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
         return g.norm(g.linear(g.input(name, d_in, encoding="dense"), d, f"W_{name}"), f"h_{name}")
     h = normed("x")
     own = normed if own_inputs else lambda name: h
-    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}", zero_init=f"W_{c}" in zero), c, gain=False, over=(dk,),
-                   kind="l2") for c in "qk")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
     v = g.linear(own("x_v"), (heads, dv), "W_v")
     beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
     a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
