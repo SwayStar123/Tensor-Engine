@@ -197,6 +197,11 @@ ACT_ABS_FORWARD = Claim(
 """,
 )
 
+
+def _leaky_second_moment(k, s):
+    return k["second_moment"] + k["slope_second_moment"] * s * s
+
+
 ACT_LEAKY_RELU_FORWARD = Claim(
     name="act_leaky_relu_forward",
     bounds=Bounds.EXACT,
@@ -211,7 +216,7 @@ ACT_LEAKY_RELU_FORWARD = Claim(
                "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law)."),
     terms=((("x", F(1)),),),
     constants=(("second_moment", F(1, 2)), ("slope_second_moment", F(1, 2))),
-    evaluator=lambda k, s: k["second_moment"] + k["slope_second_moment"] * s * s,
+    evaluator=_leaky_second_moment,
     lean_identity="""
 (∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
   ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) =
