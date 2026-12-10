@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.Programs.OuterRate.InputLaw
 import TensorEngine.Proofs.Programs.OuterRate.Shadow
 import TensorEngine.Proofs.Programs.OuterRate.Transfer
-import TensorEngine.Proofs.Programs.Rate.Stab
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open MeasureTheory
@@ -13,7 +12,7 @@ namespace TensorEngine.Programs.OuterRate
 open OuterAS
 
 variable {M d : ℕ} (P : ScalarProgram M d) {μ : ∀ n, Measure (Input M d n)}
-    [∀ n, IsProbabilityMeasure (μ n)]
+    [∀ n, IsProbabilityMeasure (μ n)] {I : TailIdeal}
 
 /-- The simulated G-vars of the integrated program depend only on the Gaussian driver. -/
 abbrev resampledShadow (K : ℕ) {n : ℕ} (E : Rows n K) :=
@@ -44,30 +43,30 @@ theorem glue_shadow_driver (hμ : GaussianInputs μ) (K : ℕ) :
 
 variable {K : ℕ} {γ : ∀ n, Measure (CoupledInput M d K n)}
 
-abbrev ShadowApprox (γ : ∀ n, Measure (CoupledInput M d K n)) {k : ℕ} (hk : k ≤ K) :=
-  TraceRate γ (fun n v => shadowRows P K k n v.1) (fun _ v => ketPrefix P hk v.2)
+abbrev ShadowApprox (I : TailIdeal) (γ : ∀ n, Measure (CoupledInput M d K n)) {k : ℕ} (hk : k ≤ K) :=
+  TraceRate I γ (fun n v => shadowRows P K k n v.1) (fun _ v => ketPrefix P hk v.2)
 
-abbrev ExecutedApprox (γ : ∀ n, Measure (CoupledInput M d K n)) {k : ℕ} (hk : k ≤ K) :=
-  TraceRate γ (fun n v => inputRows P k n v.1) (fun _ v => ketPrefix P hk v.2)
+abbrev ExecutedApprox (I : TailIdeal) (γ : ∀ n, Measure (CoupledInput M d K n)) {k : ℕ} (hk : k ≤ K) :=
+  TraceRate I γ (fun n v => inputRows P k n v.1) (fun _ v => ketPrefix P hk v.2)
 
 private theorem traceRate_rowMap {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {ν : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (ν n)] {j l : ℕ}
-    {A B : ∀ n, Ω n → Rows n j} (hA : CompleteOrder ν 0 fun n v => ‖A n v‖)
-    (hB : CompleteOrder ν 0 fun n v => ‖B n v‖) (hAB : TraceRate ν A B)
+    {A B : ∀ n, Ω n → Rows n j} (hA : CompleteOrder I ν 0 fun n v => ‖A n v‖)
+    (hB : CompleteOrder I ν 0 fun n v => ‖B n v‖) (hAB : TraceRate I ν A B)
     {F : (Fin j → ℝ) → Fin l → ℝ} (hF : Outer.CoordPL F) :
-    TraceRate ν (fun n v i => F (A n v i)) (fun n v i => F (B n v i)) := by
+    TraceRate I ν (fun n v i => F (A n v i)) (fun n v i => F (B n v i)) := by
   let e (c : Fin l) (n : ℕ) (v : Ω n) :=
     Real.sqrt (Stab.ms fun i => F (A n v i) c - F (B n v i) c)
   -- With zero summed slots the empirical kernel is just a function of the anchor.
-  have he (c : Fin l) : RootRate ν (e c) := by
+  have he (c : Fin l) : RootRate I ν (e c) := by
     obtain ⟨L, p, hc⟩ := hF c
     let anchor : ((Fin 0 → ℝ) × ((Fin j → ℝ) × Rows 0 j)) →+ (Fin j → ℝ) :=
       { toFun := fun x => x.2.1, map_zero' := rfl, map_add' := fun _ _ => rfl }
     have hq : Limits.PLn (fun x => F (anchor x) c) |L| p :=
       Limits.PLn.comp_hom (f := fun u => F u c) hc anchor fun x =>
         (le_max_left ‖x.2.1‖ ‖x.2.2‖).trans (le_max_right ‖x.1‖ ‖x.2‖)
-    have hz : RootRate ν (fun _ _ => ‖(0 : Fin 0 → ℝ)‖) := by
-      simpa only [norm_zero] using rootRate_zero ν
+    have hz : RootRate I ν (fun _ _ => ‖(0 : Fin 0 → ℝ)‖) := by
+      simpa only [norm_zero] using rootRate_zero I ν
     -- Evaluating the projection discards the empty tuple returned by the order-zero statistic.
     have anchor_eval (u : Fin j → ℝ) (w : Rows 0 j) :
         anchor ((0 : Fin 0 → ℝ), u, w) = u := rfl
@@ -75,7 +74,7 @@ private theorem traceRate_rowMap {Ω : ℕ → Type*} [∀ n, MeasurableSpace (�
       (empirical_outer_perturbation (t := fun _ _ => (0 : Fin 0 → ℝ)) hq hz hA hB hAB)
   -- The joint Frobenius distance is at most the sum of the column RMS errors.
   refine rootRate_of_polynomial_bound (bad := fun _ => ∅) (C := 1) (q := 0)
-    (Rate.rateIdeal_summableRate.measure_zero fun _ => by simp only [measure_empty]) hA he ?_
+    (I.ideal.of_eq_zero fun _ => measure_empty) hA he ?_
   intro n _ v _
   simp only [traceDistance, e, pow_zero, one_mul, abs_of_nonneg (Real.sqrt_nonneg _)]
   apply Real.sqrt_le_iff.mpr
@@ -87,7 +86,7 @@ private theorem traceRate_rowMap {Ω : ℕ → Type*} [∀ n, MeasurableSpace (�
 /-- P74 §4.5, one frozen coupling controls the registers and G-vars of all its prefixes. -/
 theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
     (hmatch : ∀ n, ∀ᵐ v ∂(γ n), Outer.frG P.mat P.tr P.scale P.order (P.kernel 0) K n K v.1.1 =
-      resampledShadow P K v.2) {k : ℕ} (hk : k ≤ K) : ShadowApprox P γ hk := by
+      resampledShadow P K v.2) {k : ℕ} (hk : k ≤ K) : ShadowApprox P I γ hk := by
   letI : ∀ n, IsProbabilityMeasure (γ n) := fun n => by
     haveI : IsProbabilityMeasure ((γ n).map Prod.snd) := by
       rw [hc.driver n]
@@ -104,12 +103,12 @@ theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
   have hZ : Outer.CoordPL Z := fun c =>
     (GenX.locPL_stGM P.mat P.tr P.scale φ hφ K _ c 0).pl_at
   -- Pull the full trace estimate back along the driver marginal using the matched shadow.
-  have hAB : TraceRate γ A B := by
-    have hr := momentFree_resampled_trace_rate P.mat P.tr P.scale φ hφ (fun _ _ _ _ => rfl) K
+  have hAB : TraceRate I γ A B := by
+    have hr := momentFree_resampled_trace_rate (I := I) P.mat P.tr P.scale φ hφ (fun _ _ _ _ => rfl) K
     intro ε hε δ hδ
     let bad (n : ℕ) := {E : Rows n K | δ * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤
       |traceDistance (resampledShadow P K E) (fun i => Z (E i))|}
-    refine Rate.rateIdeal_summableRate.mono (b := fun m => Limits.weightLaw (m + 1) K (bad (m + 1)))
+    refine I.ideal.mono (b := fun m => Limits.weightLaw (m + 1) K (bad (m + 1)))
       (fun m => ?_) (hr ε hε δ hδ)
     let n := m + 1
     calc
@@ -123,9 +122,9 @@ theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
       _ ≤ (γ n).map Prod.snd (bad n) := Measure.le_map_apply measurable_snd.aemeasurable _
       _ = _ := by rw [hc.driver n]
   have hA := coupled_coordinate_envelope (fun _ => measurable_snd) hc.driver hZ hAB
-  have hBB : TraceRate γ B B := by
+  have hBB : TraceRate I γ B B := by
     simpa only [TraceRate, traceDistance, sub_self, Stab.ms, zero_pow (by norm_num : 2 ≠ 0),
-      Finset.sum_const_zero, zero_div, Real.sqrt_zero] using (rootRate_zero γ)
+      Finset.sum_const_zero, zero_div, Real.sqrt_zero] using (rootRate_zero I γ)
   have hB := coupled_coordinate_envelope (fun _ => measurable_snd) hc.driver hZ hBB
   -- Restriction followed by the frozen registers is a coordinatewise PL test of the full row.
   let F (u : Fin K → ℝ) := Outer.rowF H k (fun a => u (Fin.castLE hk a))
@@ -153,8 +152,8 @@ theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
 
 /-- P74 §5 (11), the new executed register versus the integrated register on the iid prefix. -/
 theorem executed_register_rate (hc : DriverCoupling μ γ) {k : ℕ} (hk : k ≤ K)
-    (hi : RootRate μ fun _ x => ‖x.2‖) (ih : ExecutedApprox P γ hk) :
-    RootRate γ fun n v => Real.sqrt (Stab.ms fun i =>
+    (hi : RootRate I μ fun _ x => ‖x.2‖) (ih : ExecutedApprox P I γ hk) :
+    RootRate I γ fun n v => Real.sqrt (Stab.ms fun i =>
       Outer.reg P.order (P.kernel v.1.2)
         (Outer.exG P.mat P.tr P.scale P.order (P.kernel v.1.2) n k v.1.1) k i -
       Outer.vlim (P.ketRow 0 K k) (P.order k)
@@ -173,7 +172,7 @@ theorem executed_register_rate (hc : DriverCoupling μ γ) {k : ℕ} (hk : k ≤
     rw [← Measure.map_map (StableDeg.measurable_firstCols hk) measurable_snd,
       hc.driver n, StableDeg.weightLaw_map_firstCols]
   -- Each scalar tail event has its original probability under the input marginal.
-  have ht : RootRate γ (fun _ v => ‖v.1.2‖) := by
+  have ht : RootRate I γ (fun _ v => ‖v.1.2‖) := by
     intro ε hε δ hδ
     have tail (n : ℕ) (a : ℝ) :
         γ n {v | a ≤ |‖v.1.2‖|} = μ n {x | a ≤ |‖x.2‖|} := by
@@ -338,31 +337,31 @@ private lemma executed_trace_step_lt {n k : ℕ} (hk : k < K) (v : CoupledInput 
 
 /-- P74 §5 (10)–(13), a shared MatMul transfers the new register error in either orientation. -/
 theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ) {k : ℕ} (hk : k < K)
-    (hs : ShadowApprox P γ hk) (ih : ExecutedApprox P γ hk.le)
-    (hr : RootRate γ fun n v => Real.sqrt (Stab.ms fun i =>
+    (hs : ShadowApprox P I γ hk) (ih : ExecutedApprox P I γ hk.le)
+    (hr : RootRate I γ fun n v => Real.sqrt (Stab.ms fun i =>
       Outer.reg P.order (P.kernel v.1.2)
         (Outer.exG P.mat P.tr P.scale P.order (P.kernel v.1.2) n k v.1.1) k i -
       Outer.vlim (P.ketRow 0 K k) (P.order k)
         (fun w => P.kernel 0 k (ketPrefix P hk.le v.2 i) w))) :
-    ExecutedApprox P γ hk := by
+    ExecutedApprox P I γ hk := by
   classical
   let bad (n : ℕ) : Set (Idx M n → ℝ) :=
     {W | ¬ Stab.OpNormLe (fun i j => blk W (P.mat k) i j / Real.sqrt n) 8}
   let exc (n : ℕ) : Set (CoupledInput M d K n) := {v | v.1.1 ∈ bad n}
-  -- Pull the Gaussian matrix tail back through the two first marginals.
-  have hbad : Rate.SummableRate (fun n => γ n (exc n)) := by
-    refine Rate.rateIdeal_summableRate.mono (fun n => ?_)
-      (Rate.opNorm_I Rate.rateIdeal_summableRate (P.mat k))
+  -- Pull the exponential Gaussian matrix tail (`opNorm_bad_le`) back through the two first marginals.
+  have hbadPos : I.rate (fun m => γ (m + 1) (exc (m + 1))) := by
+    refine I.ideal.of_geometric (by positivity) Stab.eighty_one_exp_lt_one fun m => ?_
+    let n := m + 1
     have law : (γ n).map (fun v => v.1.1) = matsLaw M n := by
       calc
         _ = ((γ n).map Prod.fst).map Prod.fst := (Measure.map_map measurable_fst measurable_fst).symm
         _ = matsLaw M n := by rw [hc.input n, hμ n]
-    change γ n (exc n) ≤ matsLaw M n (bad n)
-    rw [← law]
-    exact Measure.le_map_apply (measurable_fst.comp measurable_fst).aemeasurable (bad n)
-  have hbadPos : Rate.SummableRate (fun m => γ (m + 1) (exc (m + 1))) :=
-    ne_top_of_le_ne_top hbad (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective
-      (fun n => γ n (exc n)))
+    calc γ n (exc n) ≤ matsLaw M n (bad n) := by
+          rw [← law]
+          exact Measure.le_map_apply (measurable_fst.comp measurable_fst).aemeasurable (bad n)
+      _ ≤ ENNReal.ofReal ((81 * Real.exp (-8)) ^ n) := Stab.opNorm_bad_le M (P.mat k) n
+      _ ≤ _ := ENNReal.ofReal_le_ofReal (pow_le_pow_of_le_one (by positivity)
+          Stab.eighty_one_exp_lt_one.le (Nat.le_succ m))
   let prev (n : ℕ) (v : CoupledInput M d K n) :=
     traceDistance (inputRows P k n v.1) (ketPrefix P hk.le v.2)
   let shadow (n : ℕ) (v : CoupledInput M d K n) :=
@@ -376,13 +375,13 @@ theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ
   have hC : 0 < C := Real.sqrt_pos.2 (by positivity)
   let cutoff (n : ℕ) := δ / C * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε)
   let tail (f : ∀ n, CoupledInput M d K n → ℝ) (n : ℕ) := {v | cutoff n ≤ |f n v|}
-  have summableTail (f : ∀ n, CoupledInput M d K n → ℝ) (hf : RootRate γ f) :
-      Rate.SummableRate (fun m => γ (m + 1) (tail f (m + 1))) :=
+  have summableTail (f : ∀ n, CoupledInput M d K n → ℝ) (hf : RootRate I γ f) :
+      I.rate (fun m => γ (m + 1) (tail f (m + 1))) :=
     hf ε hε (δ / C) (div_pos hδ hC)
   -- A successor deviation requires the matrix event or one of the three smaller deviations.
-  refine Rate.rateIdeal_summableRate.mono (fun m => ?_)
-    (Rate.rateIdeal_summableRate.add (Rate.rateIdeal_summableRate.add hbadPos (summableTail prev ih))
-      (Rate.rateIdeal_summableRate.add (summableTail shadow hs) (summableTail reg hr)))
+  refine I.ideal.mono (fun m => ?_)
+    (I.ideal.add (I.ideal.add hbadPos (summableTail prev ih))
+      (I.ideal.add (summableTail shadow hs) (summableTail reg hr)))
   let n := m + 1
   calc
     _ ≤ γ n ((exc n ∪ tail prev n) ∪ (tail shadow n ∪ tail reg n)) := by
@@ -412,10 +411,10 @@ theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ
     _ ≤ _ := (measure_union_le _ _).trans (add_le_add (measure_union_le _ _) (measure_union_le _ _))
 
 /-- P74 (13)–(14), the finite induction on one coupling from initialization through the final trace. -/
-theorem executed_driver_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x => ‖x.2‖) (K : ℕ) :
-    ∃ γ : ∀ n, Measure (CoupledInput M d K n), DriverCoupling μ γ ∧ ExecutedApprox P γ (k := K) le_rfl := by
+theorem executed_driver_rate (hμ : GaussianInputs μ) (hi : RootRate I μ fun _ x => ‖x.2‖) (K : ℕ) :
+    ∃ γ : ∀ n, Measure (CoupledInput M d K n), DriverCoupling μ γ ∧ ExecutedApprox P I γ (k := K) le_rfl := by
   obtain ⟨γ, hc, hmatch⟩ := glue_shadow_driver P hμ K
-  have step : ∀ k (hk : k ≤ K), ExecutedApprox P γ hk := by
+  have step : ∀ k (hk : k ≤ K), ExecutedApprox P I γ hk := by
     intro k
     induction k with
     | zero =>
@@ -424,9 +423,9 @@ theorem executed_driver_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x
       have empty_dist {n : ℕ} (A B : Rows n 0) : traceDistance A B = 0 := by
         unfold traceDistance
         rw [Fin.sum_univ_zero, Real.sqrt_zero]
-      change RootRate γ (fun n ω =>
+      change RootRate I γ (fun n ω =>
         traceDistance (k := 0) (inputRows P 0 n ω.1) (ketPrefix P hk ω.2))
-      simpa only [empty_dist] using (rootRate_zero γ)
+      simpa only [empty_dist] using (rootRate_zero I γ)
     | succ k ih =>
       intro hk
       have h := ih (Nat.le_of_succ_le hk)

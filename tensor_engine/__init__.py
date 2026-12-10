@@ -31,7 +31,6 @@ _EXPORTS = {
     "exponents": ("Envelope", "Mono"),
     "depth_law": ("depth_factors",),
     "sde": ("Exposure", "TrainingScale", "Undetermined"),
-    "cross_arch": ("architecture_part",),
     "solve": ("Derivation", "DerivationError", "derive", "derive_for"),
     "step_damping": ("damping",),
     "frontend": ("trace", "Traced"),

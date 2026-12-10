@@ -117,8 +117,8 @@ COUNTS = [MOE_BASE["experts"] * r for r in RATIOS]
 # quantity, and the stated deviation's, which must lie beyond it. 12 seeds give every check k se within them
 LAW_SIZES, DEVIATION_SIZES = 0.1, 0.3
 RAW_SEEDS = 12
-ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`): the "
-                   "selected weights' slope is above the engine's")
+ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`, "
+                   "docs/research/feature_softmax_joint_growth.md): the selected weights' slope is above the engine's")
 
 
 @pytest.fixture(scope="module")
@@ -163,10 +163,9 @@ def _predicted(sigma: float) -> dict[str, float]:
     (("grad", "gate"), "values"), (("grad", "glu"), "values"),
     (("grad", "W_router"), "logits")], ids=str)
 def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_router, quantity, law):
-    """A stated deviation, not a tolerance (`SPREAD_MEMBERS`: at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on
-    the largest weights; the conformance case's expected entries cite this test): read without renormalising, each
-    quantity carrying the selected weights follows its slope under the stated Gaussian logit law at the measured logit
-    RMS, not the engine's exponent."""
+    """A stated deviation, not a tolerance (`ORDER_STATISTIC`; the conformance case's expected entries cite this
+    test): read without renormalising, each quantity carrying the selected weights follows its slope under the stated
+    Gaussian logit law at the measured logit RMS, not the engine's exponent."""
     checks, sigma, _ = raw_router
     check = checks[quantity]
     assert off([replace(check, engine=_predicted(round(sigma, 2))[law], bound=None)], LAW_SIZES) == []
@@ -627,16 +626,14 @@ def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer, rat
             assert fired([replace(c, engine=c.engine + shift)], SMALL_SIZES), (c, shift)
 
 
+@pytest.mark.parametrize("axis", ["width", "ray"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model(optimizer):
+def test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model(optimizer, axis):
     """An empirical comparison (`softmax_change_audit`): one step of the logits' weight alone moves `joint_router`'s
-    change factor along the width by the conditional model's slope, within the band of the seeds' spread and the
-    quadrature's SE, no finite-size allowance (its plants: the self term dropped, a step not following its gradient).
-    The model's cotangent premise is assumed (the readout's cross-entropy breaks it). On the mixed ray the input's init
-    law is not classified (`provenance.grows` reads the width), so the model is refused."""
-    assert not audit.own_change_misses(optimizer), audit.measured(optimizer)
-    with pytest.raises(DerivationError, match="its input is not Gaussian at init"):
-        audit.own_change_misses(optimizer, "ray")
+    change factor along the width and on the mixed ray by the conditional model's slope, within the band of the seeds'
+    spread and the quadrature's SE, no finite-size allowance (its plants: the self term dropped, a step not following
+    its gradient). The model's cotangent premise is assumed (the readout's cross-entropy breaks it)."""
+    assert not audit.own_change_misses(optimizer, axis), audit.measured(optimizer, axis)
 
 
 def fed_router(logits_input: bool, members) -> Graph:

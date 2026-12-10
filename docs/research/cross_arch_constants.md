@@ -19,7 +19,7 @@ functionals). $R_X(c)$ is the init-averaged expected terminal loss; $c^*_X$ a mi
 (fan growth, input norm, lookup-only, vector), equal assigned transform and manifold, equal derived forward exponents
 (`Rule` init and multiplier; the lr / ε / decay exponents carry the gradient's scale, which the Jacobian and exposure
 changes move), and the same stream position (reads a graph input, written to the loss, inside a residual branch);
-executed as `cross_arch.architecture_part`.
+historically executed as `cross_arch.architecture_part` (removed 2026-12-01 with the claim).
 For Llama → V4.1 this matches embedding, head and final gain, K / V ↔ the shared KV latent (both fixed fan-out when
 the GQA KV heads are held fixed), W_o ↔ `wo_b`, the FFN gate / up / down ↔ the shared expert, and the FFN ↔ each
 routed expert up to the exposure $k/N$ of its gradient (`claims.ROUTE_BACKWARD_VALUES`). Unmatched in B: router,

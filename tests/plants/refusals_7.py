@@ -1,6 +1,6 @@
-"""Planted faults of the engine's refusals: the measurement layer's gates and recorders, the kappa probes, the primitive
-base and reshape / mix / scale rules, crossovers, parameter geometry, the fx rewrites, series, score clipping, the rule
-language, grades, the strict feasibility LP, depth push, formats and the top-k regions."""
+"""Planted faults of the engine's refusals: the measurement layer's gates and recorders, the primitive base and reshape
+/ mix / scale rules, crossovers, parameter geometry, the fx rewrites, series, score clipping, the rule language, grades,
+the strict feasibility LP, depth push, formats and the top-k regions."""
 from __future__ import annotations
 
 import contextlib
@@ -14,8 +14,8 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
-from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw
+from tensor_engine import ADAM, Graph, Mono, derive_for
+from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
@@ -34,7 +34,7 @@ from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
 from tensor_engine.intervals import I
 from tensor_engine.model_zoo import models as M
-from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang import X
 from tensor_engine.score_clip import clip_plan
@@ -42,7 +42,7 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.tp import kappa, series
+from tensor_engine.tp import series
 from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
 from tests.first_step_mhc_cases import BASE as MHC_BASE, _predict as mhc_predict
@@ -52,12 +52,7 @@ from tests.plants.validate import AT
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
 from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
-from tests.test_kappa_radial import model as radial_model
-from tests.test_tp_kappa import _estimate as estimate
 from tests.test_update_norms import _concatenated_score as concatenated_score
-from tests.tp_kappa_helpers import CONSTANT_BASE, MLP_BASE as KAPPA_BASE, PROBE as KAPPA_PROBE, \
-    _constant_layer_norm, _model as kappa_model, mlp as kappa_mlp
-from tests.tp_models import mlp_zero_readout
 
 U = UnsupportedMeasurementError
 
@@ -293,166 +288,6 @@ VALIDATE = {
     "tensor_engine.validate:measure_first_step": guards(_first_step, (False,), [(True,)], U),
     "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
     "tensor_engine.validate:measure_spectra.<locals>.eigenvalues": guards(_spectra, (False,), [(True,)], U),
-}
-
-
-
-# ----- tp.kappa -------------------------------------------------------------------------------------------------------
-def _sphere_mlp(tail: str = "sphere", objective: Objective = CROSS_ENTROPY) -> Graph:
-    """`tp_kappa_helpers.mlp` with its readout input on a sphere ("sphere"), a tanh ("tanh"), a pooled tanh ("pooled"),
-    a zero-initialised readout ("zero"),
-    a norm of a zero-initialised map ("vanishing"); or readouts that are not the limit's: two loss inputs ("two"), an
-    activation ("act"), growing classes ("growing"), two class dims ("classes"); each loss under ``objective``."""
-    if tail in ("sphere", "tanh"):
-        return kappa_mlp(sphere=tail == "sphere")
-    if tail == "zero":
-        return mlp_zero_readout()
-    g = Graph()
-    n, out = g.dim("hidden", width=1), g.dim("out")
-    h = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "tanh")
-    match tail:
-        case "pooled":
-            g.loss(g.linear(g.position_reduce(h, "pooled"), out, "W_out"), objective)
-        case "vanishing":
-            g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), out, "W_out"), objective)
-        case "two":
-            g.loss(g.linear(h, out, "W_out"), objective)
-            g.loss(g.linear(h, out, "W_aux"), objective)
-        case "act":
-            g.loss(g.act(g.linear(h, out, "W_out"), "tanh"), objective)
-        case "growing":
-            g.loss(g.linear(h, g.dim("wide", width=1), "W_out"), objective)
-        case "classes":
-            g.loss(g.linear(h, (out, g.dim("out2")), "W_out"), objective)
-    return g
-
-
-def _raised(rule, field: str, power=1):
-    """``rule`` with its ``field`` exponent raised by width^``power``."""
-    return replace(rule, **{field: getattr(rule, field) + Mono.of(width=power)})
-
-
-def _kappa_run(group: str, tail: str = "sphere", optimizer=SGD, data=None, edit=None):
-    """`kappa._run` (one replica at V = 4, its step piloted) of ``group`` on `_sphere_mlp`(``tail``), its rules edited
-    by ``edit`` ({param: (field, power)}: that exponent raised, `_raised`)."""
-    model = kappa_model(_sphere_mlp(tail), optimizer, KAPPA_BASE)
-    rules = {name: rule if name == group else replace(rule, lr=None) for name, rule in model.rules.items()}
-    rules |= {name: _raised(rules[name], *change) for name, change in (edit or {}).items()}
-    data = data or KAPPA_PROBE["data"]
-    gen = torch.Generator().manual_seed(0)
-    batches = [kappa.probe(model.graph, model.shape.base, KAPPA_PROBE["batch"], KAPPA_PROBE["seq_len"], data, gen)
-               for _ in range(2)]
-    return kappa._run(model, group, rules, optimizer, KAPPA_PROBE["betas"], 4, 0, data, batches, None)
-
-
-def _unreached():
-    with mock.patch.object(kappa, "take_unreached", side_effect=[[], [1e9]]):
-        return _kappa_run("W_out")
-
-
-def _fake_line(init: float, reach: float):
-    """A run's line whose forward at c gives logits ``init`` + c and whose rules reach ``reach`` of their smooth
-    region."""
-    return SimpleNamespace(forward=lambda c: torch.full((2,), init + c), limit=SimpleNamespace(
-        smooth_reach={"n": reach}), readout=SimpleNamespace(classes=None))
-
-
-def _readout_op(model):
-    return model.graph.tensors[model.graph.loss_inputs[0].name].producer
-
-
-def _perp(group: str):
-    model = radial_model(64)
-    integrated = kappa._classes(torch.tensor(DataLaw.zipf(64).targets), torch.zeros(4, dtype=torch.long), 4, True,
-                                torch.Generator())
-    return kappa._perp(model, group, _readout_op(model), integrated)
-
-
-def _radial(group: str):
-    model = kappa_model(_sphere_mlp("tanh"), ADAM, KAPPA_BASE)
-    return kappa._radial(model, group, _readout_op(model))
-
-
-def _group(averaged: bool):
-    """`kappa._group` of Adam on `_constant_layer_norm`'s S (no growing dim), else of SGD on the MLP's readout."""
-    optimizer = ADAM if averaged else SGD
-    model = (kappa_model(_constant_layer_norm(None), optimizer, CONSTANT_BASE) if averaged else
-             kappa_model(_sphere_mlp(), optimizer, KAPPA_BASE))
-    return kappa._group(model, "S" if averaged else "W_out", optimizer, **KAPPA_PROBE, replicas=2, virtual=2, seed=0,
-                        certificates={})
-
-
-def _moving(c: float) -> torch.Tensor:
-    """Logits moving linearly in the step c."""
-    return torch.full((2,), c)
-
-
-def _moving_at_one(c: float) -> torch.Tensor:
-    """Logits moving at c = 1 only: still at the pilot's step."""
-    return torch.full((2,), float(c >= 1))
-
-
-def _ratio(rows: int):
-    gen = torch.Generator().manual_seed(0)
-    side = lambda n: estimate(1 + 0.1 * torch.rand(n, 12, generator=gen, dtype=torch.float64))  # noqa: E731
-    return kappa.ratio(side(4), side(rows))
-
-
-def _executed(group: str = "W_out", tail: str = "sphere", data=None, negated: bool = False):
-    model = kappa_model(_sphere_mlp(tail), SGD, KAPPA_BASE)
-    probe = KAPPA_PROBE | ({"data": data} if data is not None else {})
-    with mock.patch.object(kappa, "_adjusted", lambda y, c: -y) if negated else contextlib.nullcontext():
-        return kappa.executed(model, SGD, group, **probe, seeds=range(2))
-
-
-def _first_steps(**kwargs):
-    return kappa.first_steps(kappa_model(_sphere_mlp(), SGD, KAPPA_BASE), SGD, **KAPPA_PROBE, groups=set(), **kwargs)
-
-
-def _drawn_probe(targets):
-    graph = _sphere_mlp()
-    return kappa.probe(graph, KAPPA_BASE, 2, 2, DataLaw(targets=targets), torch.Generator().manual_seed(0))
-
-
-KAPPA = {
-    "tensor_engine.tp.kappa:_Line.forward": Plant(lambda: _kappa_run("W_h", "tanh", edit={"W_h": ("lr",)}),
-                                                  lambda: _kappa_run("W_out"), raises=LimitRefusal, slow=True),
-    "tensor_engine.tp.kappa:_admissible": guards(kappa._admissible, (_fake_line(0.0, 0.5), 0.1),
-                                                 [(_fake_line(0.0, 1.5), 0.1)], LimitRefusal),
-    "tensor_engine.tp.kappa:_group": Plant(lambda: _group(True), lambda: _group(False), raises=LimitRefusal,
-                                           slow=True),
-    "tensor_engine.tp.kappa:_logits": guards(
-        lambda group, tail, optimizer, edit: _kappa_run(group, tail, optimizer, edit=edit),
-        ("W_out", "sphere", SGD, None),
-        [("Z", "vanishing", ADAM, None), ("W_out", "tanh", SGD, {"W_out": ("lr",)}), ("W_out", "pooled", SGD, None)],
-        LimitRefusal, slow=True),
-    "tensor_engine.tp.kappa:_perp": guards(_perp, ("W",), [("norm",)], LimitRefusal),
-    "tensor_engine.tp.kappa:_pilot": (Plant(lambda: _kappa_run("W_in", "zero"), lambda: _kappa_run("W_out"),
-                                            raises=LimitRefusal),
-                                      *guards(kappa._pilot, (_moving,), [(_moving_at_one,)], LimitRefusal)),
-    "tensor_engine.tp.kappa:_quadratic": guards(kappa._quadratic, (torch.ones(3, 4),), [(-torch.ones(3, 4),)],
-                                                LimitRefusal),
-    "tensor_engine.tp.kappa:_radial": guards(_radial, ("W_out",), [("W_h",)], LimitRefusal),
-    "tensor_engine.tp.kappa:_readout": guards(
-        lambda tail, objective=CROSS_ENTROPY: kappa._readout(_sphere_mlp(tail, objective)), ("sphere",),
-        [("two",), ("pooled", MSE), ("act",), ("growing",), ("classes",)], LimitRefusal),
-    "tensor_engine.tp.kappa:_replica": (
-        Plant(lambda: kappa._replica(_fake_line(1.0, 0.5), 0.1, False), lambda: _kappa_run("W_out"),
-              raises=LimitRefusal),
-        Plant(_unreached, lambda: _kappa_run("W_out"), raises=LimitRefusal)),
-    "tensor_engine.tp.kappa:_step_bound": guards(kappa._step_bound, (1.0, 0.1), [(1.0, 0.7)], LimitRefusal),
-    "tensor_engine.tp.kappa:_stepped": guards(
-        lambda tail, data, edit: _kappa_run("W_out", tail, data=data, edit=edit), ("sphere", None, None),
-        [("sphere", DataLaw(), None), ("tanh", None, {"W_h": ("init_std",)}),
-         ("tanh", None, {"W_out": ("init_std", Fraction(1, 2))})], LimitRefusal, slow=True),
-    "tensor_engine.tp.kappa:executed": (
-        Plant(lambda: _executed(tail="zero", data=DataLaw()), _executed, raises=UnsupportedMeasurementError),
-        Plant(lambda: _executed("W_in", "zero"), _executed, raises=UnsupportedMeasurementError),
-        Plant(lambda: _executed(negated=True), _executed, raises=UnsupportedMeasurementError)),
-    "tensor_engine.tp.kappa:first_steps": guards(lambda kw: _first_steps(**kw), ({},),
-                                                 [({"replicas": 1},), ({"virtual": 3},)]),
-    "tensor_engine.tp.kappa:probe.<locals>.draw": guards(_drawn_probe, (None,), [((0.5, 0.5),)]),
-    "tensor_engine.tp.kappa:ratio": guards(_ratio, (4,), [(3,)]),
 }
 
 
@@ -978,5 +813,5 @@ REST = {
         moe_trace, raises=FrontendError),
 }
 
-PLANTS = (VALIDATE | KAPPA | BASE | RESHAPE_PLANTS | MIX | CROSSOVER | PARAM_GEOMETRY | FX_REWRITES | SERIES
+PLANTS = (VALIDATE | BASE | RESHAPE_PLANTS | MIX | CROSSOVER | PARAM_GEOMETRY | FX_REWRITES | SERIES
           | SCORE_CLIP | RULELANG | SCALE_PLANTS | REST)

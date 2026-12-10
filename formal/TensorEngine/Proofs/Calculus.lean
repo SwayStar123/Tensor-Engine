@@ -393,7 +393,7 @@ theorem adam_damping_identity_holds : adam_damping_identity := by
         (fun t => hw t j) (fun t => hw' t j) t, mul_div_assoc]
 
 theorem adam_damping_scaling_holds : adam_damping_scaling := by
-  intro b2 N γ hN g v v' hv0 hv0' hv hv' t
+  intro b2 hb2 hb2' N γ hN g v v' hv0 hv0' hv hv' t
   have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
   rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
 

@@ -1,0 +1,338 @@
+/- The linearity guard of a derivation certificate's rule replay (`Core/Cert.lean`). The rule model (`Rules/Lang.lean`)
+   is run there on exponent vectors whose keys are the scaling axis and the LP's unknowns (`$i`): sums, differences,
+   rational multiples, concatenations, claims and routes then compute each term as an affine form of the unknowns, but
+   a comparison (`Exp.le`, `max`, `min`, pruning, the gains' caps) would compare unknowns coefficient by coefficient,
+   which is not their order. `linear` holds where no comparison reads a value that may hold an unknown: decided from the
+   syntax of the branches an evaluation takes (`specialize`), every branch of an `each` body. `decided` lists the
+   vocabulary items a replay reads whose value the engine's Python decided. Lean core only. -/
+import TensorEngine.Rules.Lang
+
+namespace TensorEngine.Rules
+
+/-- A `Var` that is an LP unknown in the solver's symbolic pass: the parameter's scales, the gradient, the
+    multiplier. -/
+def Var.unknown : Var → Bool
+  | .sigma | .mu | .grown | .grad | .factor => true
+  | _ => false
+
+def ItemRead.unknown : ItemRead → Bool
+  | .input | .change => true
+  | .size | .featureSize => false
+
+mutual
+/-- `e`'s terms may hold an unknown (`bound`: the let-names bound to such values). -/
+def Expr.tainted (bound : List String) : Expr → Bool
+  | .input _ | .change _ | .deviation _ _ _ => true
+  | .var v => v.unknown
+  | .item r _ => r.unknown
+  | .attr _ | .unit | .none | .fail _ | .require _ _ | .regime _ _ _ | .emit _ _ => false
+  | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .seq _ b =>
+    b.tainted bound
+  | .effectiveCount s _ | .sumGains s _ => s.tainted bound
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .saturate a b | .ite _ a b => a.tainted bound || b.tainted bound
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.tainted bound
+  | .case _ cs => cs.tainted bound
+  | .letE n v b => b.tainted (if v.tainted bound then n :: bound else bound)
+  | .ref n => bound.contains n
+  | .acting parts _ _ _ => parts.tainted bound
+  | .updateGains fi fo _ pos rank _ => fi.tainted bound || fo.tainted bound || pos.tainted bound || rank.tainted bound
+  | .propagationGain fi fo share _ => fi.tainted bound || fo.tainted bound || share.tainted bound
+
+def Args.tainted (bound : List String) : Args → Bool
+  | .nil => false
+  | .cons _ e rest => e.tainted bound || rest.tainted bound
+
+def Parts.tainted (bound : List String) : Parts → Bool
+  | .nil => false
+  | .cons e rest => e.tainted bound || rest.tainted bound
+
+def Cases.tainted (bound : List String) : Cases → Bool
+  | .nil => false
+  | .cons _ e rest => e.tainted bound || rest.tainted bound
+end
+
+mutual
+/-- No comparison in `e` (any branch) reads a value that may hold an unknown. -/
+def Expr.linear (bound : List String) : Expr → Bool
+  | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => true
+  | .deviation _ _ o => o.linear bound
+  | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b => b.linear bound
+  | .maxOf b | .prune b => !b.tainted bound && b.linear bound
+  | .effectiveCount s _ | .sumGains s _ => !s.tainted bound && s.linear bound
+  | .saturate a b => !a.tainted bound && !b.tainted bound && a.linear bound && b.linear bound
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ =>
+    a.linear bound && b.linear bound
+  | .ite c a b => c.linear bound && a.linear bound && b.linear bound
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.linear bound
+  | .case _ cs => cs.linear bound
+  | .letE n v b => v.linear bound && b.linear (if v.tainted bound then n :: bound else bound)
+  | .acting parts _ _ _ => parts.linear bound
+  | .updateGains fi fo _ pos rank _ =>
+    !(fi.tainted bound || fo.tainted bound || pos.tainted bound || rank.tainted bound) &&
+      fi.linear bound && fo.linear bound && pos.linear bound && rank.linear bound
+  | .propagationGain fi fo share _ =>
+    !(fi.tainted bound || fo.tainted bound || share.tainted bound) &&
+      fi.linear bound && fo.linear bound && share.linear bound
+
+def Args.linear (bound : List String) : Args → Bool
+  | .nil => true
+  | .cons _ e rest => e.linear bound && rest.linear bound
+
+def Parts.linear (bound : List String) : Parts → Bool
+  | .nil => true
+  | .cons e rest => e.linear bound && rest.linear bound
+
+def Cases.linear (bound : List String) : Cases → Bool
+  | .nil => true
+  | .cons _ e rest => e.linear bound && rest.linear bound
+
+def Cond.linear (bound : List String) : Cond → Bool
+  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .absent e => e.linear bound
+  | .le a b => !a.tainted bound && !b.tainted bound && a.linear bound && b.linear bound
+  | .not c => c.linear bound
+  | .and a b | .or a b => a.linear bound && b.linear bound
+end
+
+mutual
+/-- The claims `e` reads (any branch): the readings whose stated premises a replay of it rests on. -/
+def Expr.claims : Expr → List String
+  | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => []
+  | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b
+  | .effectiveCount b _ | .sumGains b _ => b.claims
+  | .scale c _ _ b => c.name :: b.claims
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _
+  | .letE _ a b => a.claims ++ b.claims
+  | .ite c a b => c.claims ++ a.claims ++ b.claims
+  | .claim c args _ | .actingClaim c args _ _ _ => c.name :: args.claims
+  | .case _ cs => cs.claims
+  | .acting parts _ _ _ => parts.claims
+  | .updateGains fi fo _ pos rank _ => fi.claims ++ fo.claims ++ pos.claims ++ rank.claims
+  | .propagationGain fi fo share _ => fi.claims ++ fo.claims ++ share.claims
+
+def Args.claims : Args → List String
+  | .nil => []
+  | .cons _ e rest => e.claims ++ rest.claims
+
+def Parts.claims : Parts → List String
+  | .nil => []
+  | .cons e rest => e.claims ++ rest.claims
+
+def Cases.claims : Cases → List String
+  | .nil => []
+  | .cons _ e rest => e.claims ++ rest.claims
+
+def Cond.claims : Cond → List String
+  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => []
+  | .absent e => e.claims
+  | .le a b => a.claims ++ b.claims
+  | .not c => c.claims
+  | .and a b | .or a b => a.claims ++ b.claims
+end
+
+/-- The first alternative listing `v` (`evalCase`'s choice; `fail` where none does, as `evalCase` throws). -/
+def Cases.pick (v : String) : Cases → Expr
+  | .nil => .fail s!"no rule for '{v}'"
+  | .cons values e rest => if values.contains v then e else Cases.pick v rest
+
+/-! ### Decided reads
+
+A vocabulary item whose value the engine's Python decided (an analysis of the graph, or an assumption the engine
+derives), with no core fact checker yet: a replay that reads one rests on that decision, so `Core/Cert.lean` rejects
+it naming the decider. Graph IR fields, the stated assumption settings and the LP's unknowns are not decided. -/
+
+/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set; unset, the recipe's default
+    reads every sum incoherent). -/
+def Env.coherenceDecided (env : Env) : Option String :=
+  if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
+
+def Var.decided (env : Env) : Var → Option String
+  | .readShare => some "read_share (overlap.read_share)"
+  | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
+  | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
+  | .rank => some "update rank (Assumptions.update_ranks, param_geometry.is_lookup_input)"
+  | .share => some "propagation share (Assumptions.propagation)"
+  | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
+  | .acrossOverlap | .acrossEffectiveCount =>
+    some "across overlap (Assumptions.across_overlaps, overlap.mean_collision)"
+  | .coherentSize => env.coherenceDecided
+  | _ => none
+
+def Attr.decided : Attr → Option String
+  | .depth => some "depth (vocabulary.earliest)"
+  | _ => none
+
+/-- `aaEntry`: the op has its own `Assumptions.activation_alignments` entry (the global setting is stated). -/
+def StrVar.decided (env : Env) (aaEntry : Bool) : StrVar → Option String
+  | .structure => match env.op.paramName with
+    | some n => if env.ctx.assumptions.structures.any (·.1 == n) then
+        some "update structure (the optimizer's, rules.param_structure)" else none
+    | none => none
+  | .activationAlignment => if aaEntry then some "activation alignment (Assumptions.activation_alignments)" else none
+  | .depthHow => some "depth tying (Assumptions.depth_tied)"
+  | _ => none
+
+def Flag.decided (env : Env) : Flag → Option String
+  | .selects => some "lookup input (param_geometry.is_lookup_input)"
+  | .subgaussianInput => some "subgaussian input (act.subgaussian_read)"
+  | .nonpositiveInput => some "nonpositive input (act.nonpositive_read)"
+  | .floorBound => some "floor bound (base.floor_bound)"
+  | .privateInput => some "private input (route.member_private)"
+  | .initCoherent | .coherentAverage => env.coherenceDecided
+  | .depthTied => some "depth tying (Assumptions.depth_tied)"
+  | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
+    else none
+  | _ => none
+
+def Str.decided (env : Env) (aaEntry : Bool) : Str → List String
+  | .var v => (v.decided env aaEntry).toList
+  | .lit _ => []
+
+mutual
+/-- The decided items `e` reads (any branch). -/
+def Expr.decided (env : Env) (aa : Bool) : Expr → List String
+  | .var v => (v.decided env).toList
+  | .attr a => a.decided.toList
+  | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
+  | .deviation _ _ b | .each _ b | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b | .scale _ _ _ b =>
+    b.decided env aa
+  | .times b r | .effectiveCount b r | .sumGains b r => b.decided env aa ++ r.decided env aa
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _
+  | .letE _ a b => a.decided env aa ++ b.decided env aa
+  | .ite c a b => c.decided env aa ++ a.decided env aa ++ b.decided env aa
+  | .case s cs => s.decided env aa ++ cs.decided env aa
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env aa
+  | .acting parts _ _ _ => parts.decided env aa
+  | .updateGains fi fo how pos rank _ =>
+    fi.decided env aa ++ fo.decided env aa ++ how.decided env aa ++ pos.decided env aa ++ rank.decided env aa
+  | .propagationGain fi fo share _ => fi.decided env aa ++ fo.decided env aa ++ share.decided env aa
+
+def Args.decided (env : Env) (aa : Bool) : Args → List String
+  | .nil => []
+  | .cons _ e rest => e.decided env aa ++ rest.decided env aa
+
+def Parts.decided (env : Env) (aa : Bool) : Parts → List String
+  | .nil => []
+  | .cons e rest => e.decided env aa ++ rest.decided env aa
+
+def Cases.decided (env : Env) (aa : Bool) : Cases → List String
+  | .nil => []
+  | .cons _ e rest => e.decided env aa ++ rest.decided env aa
+
+def Cond.decided (env : Env) (aa : Bool) : Cond → List String
+  | .flag f => (f.decided env).toList
+  | .fixedSums _ _ => ["fixed sums (vocabulary.fixes_sums)"]
+  | .strIn s _ => s.decided env aa
+  | .deviatingAlong _ | .onCopies _ _ => []
+  | .absent e => e.decided env aa
+  | .le a b => a.decided env aa ++ b.decided env aa
+  | .not c => c.decided env aa
+  | .and a b | .or a b => a.decided env aa ++ b.decided env aa
+end
+
+mutual
+/-- The fragment `eval_commutes` (`Proofs/Core/Replay.lean`) covers: no comparison anywhere (`maxOf`, `prune`, `effectiveCount`, `saturate`, the
+    gains and `Cond.le` are out, whatever they read). -/
+def Expr.substFrag : Expr → Bool
+  | .maxOf _ | .prune _ | .effectiveCount _ _ | .saturate _ _ | .updateGains .. | .sumGains _ _
+  | .propagationGain .. => false
+  | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => true
+  | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .deviation _ _ b => b.substFrag
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ | .letE _ a b =>
+    a.substFrag && b.substFrag
+  | .ite c a b => c.substFrag && a.substFrag && b.substFrag
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.substFrag
+  | .case _ cs => cs.substFrag
+  | .acting parts _ _ _ => parts.substFrag
+
+def Args.substFrag : Args → Bool
+  | .nil => true
+  | .cons _ e rest => e.substFrag && rest.substFrag
+
+def Parts.substFrag : Parts → Bool
+  | .nil => true
+  | .cons e rest => e.substFrag && rest.substFrag
+
+def Cases.substFrag : Cases → Bool
+  | .nil => true
+  | .cons _ e rest => e.substFrag && rest.substFrag
+
+def Cond.substFrag : Cond → Bool
+  | .le _ _ => false
+  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .absent e => e.substFrag
+  | .not c => c.substFrag
+  | .and a b | .or a b => a.substFrag && b.substFrag
+end
+
+/-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
+    `orElse`'s empty first operand's). -/
+abbrev SpecM := StateT (List String × List String) RuleM
+
+def noteDecided (items : List String) : SpecM Unit := modify fun (d, k) => (d ++ items, k)
+def noteClaims (claims : List String) : SpecM Unit := modify fun (d, k) => (d, k ++ claims)
+
+mutual
+/-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
+    `holds`, `eval` and `Env.str`, so that `linear`, `claims` and `decided` see only what that evaluation reads; the
+    decided items a choice reads are recorded (`aa`: `Str.decided`'s). A choice that may read an unknown is refused
+    (`tainted`: the let-names bound to values that may hold one): a condition that compares one, an `orElse` whose
+    first operand is not `linear`. An `each` is kept whole: its body runs once per input. -/
+partial def Expr.specialize (env : Env) (aa : Bool) (tainted : List String) : Expr → SpecM Expr
+  | .ite c a b => do
+    if !c.linear tainted then throw "a branch condition compares an unknown"
+    noteDecided (c.decided env aa)
+    noteClaims c.claims
+    if ← holds env c then a.specialize env aa tainted else b.specialize env aa tainted
+  | .case s cs => do
+    noteDecided (s.decided env aa)
+    Cases.pick (← env.str s) cs |>.specialize env aa tainted
+  | .orElse a b => do
+    if !a.linear tainted then throw "an orElse's first operand compares an unknown"
+    noteDecided (a.decided env aa)
+    if (← eval env a).isEmpty then
+      noteClaims a.claims
+      b.specialize env aa tainted
+    else a.specialize env aa tainted
+  | .letE n v b => do
+    let v' ← v.specialize env aa tainted
+    let inner := { env with bound := (n, ← eval env v) :: env.bound }
+    return .letE n v' (← b.specialize inner aa (if v.tainted tainted then n :: tainted else tainted))
+  | .sum a b => return .sum (← a.specialize env aa tainted) (← b.specialize env aa tainted)
+  | .sub a b => return .sub (← a.specialize env aa tainted) (← b.specialize env aa tainted)
+  | .cat a b => return .cat (← a.specialize env aa tainted) (← b.specialize env aa tainted)
+  | .saturate a b => return .saturate (← a.specialize env.atExact aa tainted) (← b.specialize env aa tainted)
+  | .require a b => return .require (← a.specialize env aa tainted) (← b.specialize env aa tainted)
+  | .seq a b => return .seq (← a.specialize env aa tainted) (← b.specialize env aa tainted)
+  | .regime a b s => return .regime (← a.specialize env aa tainted) (← b.specialize env aa tainted) s
+  | .scale c n t b => return .scale c n t (← b.specialize env aa tainted)
+  | .times b r => return .times (← b.specialize env aa tainted) r
+  | .maxOf b => return .maxOf (← b.specialize env aa tainted)
+  | .prune b => return .prune (← b.specialize env aa tainted)
+  | .term b i n => return .term (← b.specialize env aa tainted) i n
+  | .need b w => return .need (← b.specialize env aa tainted) w
+  | .emit ch b => return .emit ch (← b.specialize env aa tainted)
+  | .deviation i ax o => return .deviation i ax (← o.specialize env aa tainted)
+  | .effectiveCount s how => return .effectiveCount (← s.specialize env aa tainted) how
+  | .sumGains s how => return .sumGains (← s.specialize env aa tainted) how
+  | .claim c args p => return .claim c (← args.specialize env aa tainted) p
+  | .actingClaim c args i g d => return .actingClaim c (← args.specialize env aa tainted) i g d
+  | .acting parts i g d => return .acting (← parts.specialize env aa tainted) i g d
+  | .updateGains fi fo how pos rank part =>
+    return .updateGains (← fi.specialize env aa tainted) (← fo.specialize env aa tainted) how
+      (← pos.specialize env aa tainted) (← rank.specialize env aa tainted) part
+  | .propagationGain fi fo share part =>
+    return .propagationGain (← fi.specialize env aa tainted) (← fo.specialize env aa tainted)
+      (← share.specialize env aa tainted) part
+  | e => pure e
+
+partial def Args.specialize (env : Env) (aa : Bool) (tainted : List String) : Args → SpecM Args
+  | .nil => pure .nil
+  | .cons n e rest => return .cons n (← e.specialize env aa tainted) (← rest.specialize env aa tainted)
+
+partial def Parts.specialize (env : Env) (aa : Bool) (tainted : List String) : Parts → SpecM Parts
+  | .nil => pure .nil
+  | .cons e rest => return .cons (← e.specialize env aa tainted) (← rest.specialize env aa tainted)
+end
+
+end TensorEngine.Rules

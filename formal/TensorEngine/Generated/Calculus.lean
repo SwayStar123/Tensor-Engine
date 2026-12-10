@@ -392,11 +392,12 @@ def adam_damping_identity : Prop :=
 
 /-- Exponent reading of `adam_damping_identity` (coefficients generated from the engine). -/
 def adam_damping_scaling : Prop :=
-  ∀ (b2 N γ : ℝ), 0 < N →
-    ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
-      (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
-      (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
-      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+  ∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
+    ∀ (N γ : ℝ), 0 < N →
+      ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
+        (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
+        (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2) →
+        ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 
 /-- The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent is `entry_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the mathematical normalisation, not an executable op (the executed `orthogonalise` also runs Newton-Schulz, a separate item).
     Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), dual.Dual.eps (each block's G / (||G||_F + eps)).

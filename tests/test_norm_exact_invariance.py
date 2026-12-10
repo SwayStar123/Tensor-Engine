@@ -10,7 +10,6 @@ import torch
 from tensor_engine import ADAM, SGD, derive_for, exchange, parameterize, rescaling
 from tensor_engine.assumptions import (BOUNDED_RADIAL_SHARE, DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT,
                                        LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE, Assumptions, Decision)
-from tensor_engine.errors import LimitRefusal
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import executed, liveness
@@ -23,8 +22,7 @@ from tensor_engine.provenance import gradient_premises
 from tensor_engine.rescaling import gauges, scale_invariant
 from tensor_engine.solve import rescalings, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.tp import kappa
-from tensor_engine.validate import SMALL_SIZES, _ratios_of, conformance, off
+from tensor_engine.validate import SMALL_SIZES, conformance, off
 
 FLOORS = {"eps": dict(eps=1e-6), "machine eps": dict(default_eps=True), "tiny eps": dict(eps=1e-300)}
 MLP = {"in": 16, "hidden": 32, "out": 8}
@@ -49,11 +47,11 @@ def test_a_floored_norm_states_no_premise_that_could_stand_in_for_exactness():
 
 def test_only_an_eps_free_divisor_is_exactly_scale_free():
     exact = _norm_op(_normed(eps=0.0))
-    assert Norm().exactly_scale_free(exact) and Norm().fixed_radius(exact) and not Norm().rescaling(exact).stated
+    assert Norm().exactly_scale_free(exact) and not Norm().rescaling(exact).stated
     floors = {**FLOORS, "clamp": dict(kind="l2", clamp=True, gain=False)}
     for name, norm in floors.items():
         op = _norm_op(_normed(**norm))
-        assert not Norm().exactly_scale_free(op) and not Norm().fixed_radius(op), name
+        assert not Norm().exactly_scale_free(op), name
         assert Norm().rescaling(op).stated == {0: (NORM_EPS_NEGLIGIBLE,)}, name
     assert Norm().unit_l2_over(_norm_op(_normed(kind="l2", gain=False, eps=0.0)))[1] == ()
     assert Norm().unit_l2_over(_norm_op(_normed(**floors["clamp"])))[1] == (NORM_EPS_NEGLIGIBLE,)
@@ -189,22 +187,6 @@ def test_the_scale_cone_stops_only_at_an_exact_norm(monkeypatch):
     found = {eps: gradient_premises(d.graph, d.assumptions, d.scales) for eps, d in derivations.items()}
     assert all(marker in premises["W_in"] for premises in found.values())
     assert marker not in found[0.0]["W_out"] and marker in found[1e-6]["W_out"]
-
-
-@pytest.mark.parametrize("norm, refused", [(dict(eps=0.0), False), (dict(default_eps=True), True),
-                                           (dict(eps=1e-6), True)], ids=["exact", "machine eps", "eps"])
-def test_kappa_reads_a_fixed_radius_only_from_an_exact_norm(norm, refused):
-    """b_perp reads d^2 ||z||^2 = 0 along W_in's step from the readout input's sphere: exact at eps 0 only; under any
-    floor the radius moves with the input, so it is refused, not read as 0."""
-    graph = _normed(**norm)
-    d = derive_for(graph, ADAM)
-    m = GraphModel(graph, d, parameterize(d, ADAM), Shape(MLP, _ratios_of({"width": 1.0}), {}))
-    readout = graph.tensors[graph.loss_inputs[0].name].producer
-    if refused:
-        with pytest.raises(LimitRefusal, match="neither on a fixed sphere"):
-            kappa._radial(m, "W_in", readout)
-    else:
-        assert kappa._radial(m, "W_in", readout) is False
 
 
 @pytest.mark.parametrize("eps", [0.0, 1e-12])

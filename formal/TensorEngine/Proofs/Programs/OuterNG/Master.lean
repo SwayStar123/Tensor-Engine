@@ -25,7 +25,7 @@ theorem measurable_readout (hf : Continuous f) (n : ℕ) :
     the paper defers this proof to a future paper [TP4b:5423]. -/
 theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f) (c₀ : Fin d → ℝ) :
     ∃ (A : ℝ) (U : ∀ n, PrimitiveDraw M V n → ℝ), (∀ n, Measurable (U n)) ∧
-      RootRate (drawLaw E V) U ∧ CvI InvSqRate (drawLaw E V) U 0 ∧
+      RootRate .summable (drawLaw E V) U ∧ CvI InvSqRate (drawLaw E V) U 0 ∧
       ∀ n c x, ‖c - c₀‖ ≤ 1 →
         |P.avg f c x - P.encoded.ketAvg f c₀| ≤ A * ‖c - c₀‖ + |U n x| := by
   let m := readoutMean P E f
@@ -104,7 +104,7 @@ theorem local_readout_control (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
         simp only [div_eq_mul_inv, mul_assoc]
       _ ≤ _ := div_le_div_of_nonneg_left (mul_nonneg (pow_nonneg hr _) (le_max_right _ _))
         (pow_pos hn' _) (pow_le_pow_left₀ hn'.le (by linarith) _)
-  have hSr : RootRate (drawLaw E V) S := rootRate_of_even_moments hMom
+  have hSr : RootRate .summable (drawLaw E V) S := rootRate_of_even_moments hMom
   have hSi : CvI InvSqRate (drawLaw E V) S 0 := by
     intro ε hε
     obtain ⟨C, hC⟩ := hMom 2 (by norm_num)
@@ -201,7 +201,7 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measu
 
 /-- Transfer the uniform local estimate to the realized, possibly dependent initial scalars. -/
 theorem readout_cvI (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
-    {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I)
+    {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
     (hθ : ∀ a, CvI I μ (fun n ω => θ n ω a) (c₀ a)) :
     CvI I μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) := by
@@ -215,7 +215,7 @@ theorem readout_cvI (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
   let bad (n : ℕ) := {x : PrimitiveDraw M V n | ε / 2 ≤ |U n x - 0|}
   have hbad : I (fun n => drawLaw E V n (bad n)) := by
     obtain ⟨C, hC, hbound⟩ := hUi (ε / 2) (by positivity)
-    exact hI.of_inv_sq (fun _ => prob_le_one) hC hbound
+    exact hI.of_le_div_pow (fun _ => prob_le_one) hC hbound
   refine hI.mono (fun n => ?_) (hI.add ((CvI.norm_pi hI hθ) δ hδ) hbad)
   have hsub : {ω | ε ≤ |P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀|} ⊆
       {ω | δ ≤ |‖θ n ω - c₀‖ - 0|} ∪ (X n) ⁻¹' bad n := by
@@ -546,9 +546,9 @@ theorem nongaussian_scalar_lp (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmo
 /-- A local linear error bound preserves complete root rates under a pullback of the error law. -/
 theorem rootRate_of_local_bound {T : ℕ → Type*} [∀ n, MeasurableSpace (T n)]
     {ρ : ∀ n, Measure (T n)} {Z : ∀ n, Ω n → T n} (hZ : ∀ n, MeasurePreserving (Z n) (μ n) (ρ n))
-    {U : ∀ n, T n → ℝ} (hU : RootRate ρ U)
-    {H Y : ∀ n, Ω n → ℝ} (hH : RootRate μ H) {A : ℝ}
-    (h : ∀ n ω, |H n ω| ≤ 1 → |Y n ω| ≤ A * |H n ω| + |U n (Z n ω)|) : RootRate μ Y := by
+    {U : ∀ n, T n → ℝ} (hU : RootRate .summable ρ U)
+    {H Y : ∀ n, Ω n → ℝ} (hH : RootRate .summable μ H) {A : ℝ}
+    (h : ∀ n ω, |H n ω| ≤ 1 → |Y n ω| ≤ A * |H n ω| + |U n (Z n ω)|) : RootRate .summable μ Y := by
   classical
   intro ε hε δ hδ
   have hA : 0 < |A| + 1 := by linarith only [abs_nonneg A]
@@ -588,8 +588,8 @@ theorem rootRate_of_local_bound {T : ℕ → Type*} [∀ n, MeasurableSpace (T n
 /-- P74's coupling-free scalar rate transfers under complete-rate inputs [TP4b:1219-1239]. -/
 theorem nongaussian_scalar_rate (hs : SmoothPrefix P.encoded K) (hf : Univ.PolySmooth f)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (drawLaw E V n))
-    (hθ : RootRate μ (fun n ω => ‖θ n ω - c₀‖)) :
-    RootRate μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀) := by
+    (hθ : RootRate .summable μ (fun n ω => ‖θ n ω - c₀‖)) :
+    RootRate .summable μ (fun n ω => P.avg f (θ n ω) (X n ω) - P.encoded.ketAvg f c₀) := by
   obtain ⟨A, U, _, hu, _, h⟩ := local_readout_control P E hs hf c₀
   apply rootRate_of_local_bound hX hu hθ (A := A)
   intro n ω hn

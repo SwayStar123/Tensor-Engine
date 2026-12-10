@@ -85,7 +85,7 @@ private lemma gaussianMean_center : avgInputProgram.encoded.ketAvg (K := 1) firs
   simp only [hz, integral_const_mul, integral_coord, mul_zero]
 
 private lemma gaussianMean_sharp {η : ℝ} (hη : 0 < η) :
-    ¬ CompleteOrder gaussianMeanLaw (-(1 / 2 : ℝ) - η) gaussianMean := by
+    ¬ CompleteOrder .summable gaussianMeanLaw (-(1 / 2 : ℝ) - η) gaussianMean := by
   intro h
   have hs := h η hη 1 zero_lt_one
   simp only [sub_add_cancel, one_mul] at hs
@@ -116,10 +116,10 @@ private lemma gaussianMean_sharp {η : ℝ} (hη : 0 < η) :
 set_option maxHeartbeats 800000 in
 /-- P74 §8: allowing ε = η leaves a fixed positive Gaussian tail at every improved order. -/
 theorem nexort_scalar_rate_witness :
-    RootRate gaussianMeanLaw gaussianMean ∧
+    RootRate .summable gaussianMeanLaw gaussianMean ∧
     (∀ n : ℕ, 0 < n →
       (gaussianMeanLaw n).map (fun x => Real.sqrt n * gaussianMean n x) = gaussianReal 0 1) ∧
-    ∀ η : ℝ, 0 < η → ¬ CompleteOrder gaussianMeanLaw (-(1 / 2 : ℝ) - η) gaussianMean := by
+    ∀ η : ℝ, 0 < η → ¬ CompleteOrder .summable gaussianMeanLaw (-(1 / 2 : ℝ) - η) gaussianMean := by
   refine ⟨?_, fun _ hn => gaussianMean_scaled_law hn, fun _ hη => gaussianMean_sharp hη⟩
   -- The first marginal of the product law is the Gaussian matrix law at each width.
   have hG : GaussianInputs (M := 2) (d := 0) gaussianMeanLaw := fun n =>
@@ -127,11 +127,11 @@ theorem nexort_scalar_rate_witness :
   letI : ∀ n : ℕ, IsProbabilityMeasure (gaussianMeanLaw n) := fun n =>
     inferInstanceAs (IsProbabilityMeasure ((matsLaw 2 n).prod (Measure.dirac (0 : Fin 0 → ℝ))))
   -- With no scalar coordinates the input norm is the zero process.
-  have hi : RootRate gaussianMeanLaw (fun _ x => ‖x.2‖) := by
+  have hi : RootRate .summable gaussianMeanLaw (fun _ x => ‖x.2‖) := by
     have h0 : (fun (n : ℕ) (x : Input 2 0 n) => ‖x.2‖) = (fun _ _ => (0 : ℝ)) := by
       funext n x
       rw [show x.2 = 0 from Subsingleton.elim _ _, norm_zero]
-    exact (congrArg (RootRate gaussianMeanLaw) h0).mpr (rootRate_zero gaussianMeanLaw)
+    exact (congrArg (RootRate .summable gaussianMeanLaw) h0).mpr (rootRate_zero .summable gaussianMeanLaw)
   let f := fun q : (Fin 0 → ℝ) × (Fin (1 + 1) → ℝ) => firstColumn q.2
   -- The coordinate difference is bounded first by the row norm, then by the product norm.
   have hf : Limits.PLn f 1 0 := fun x y => by
@@ -144,7 +144,7 @@ theorem nexort_scalar_rate_witness :
   let e (n : ℕ) (x : Input 2 0 n) : ℝ :=
     avgInputProgram.encoded.avg (K := 1) firstColumn x.2 n x.1 -
       avgInputProgram.encoded.ketAvg (K := 1) firstColumn 0
-  have hr : RootRate gaussianMeanLaw e :=
+  have hr : RootRate .summable gaussianMeanLaw e :=
     encoded_scalar_rate (μ := gaussianMeanLaw) avgInputProgram.encoded hG hi 1 (f := f) hf
   -- Decoding preserves the executed average, and its ket center is zero.
   have he : e = gaussianMean := by
@@ -153,6 +153,6 @@ theorem nexort_scalar_rate_witness :
       avg_of_completion avgInputProgram (W := x.1) (x := (decodeVectorInput (M := 0) (V := 1) x).1)
         ⟨fun _ => rfl, rfl⟩ (K := 1) firstColumn x.2
     exact (congrArg₂ (fun a b : ℝ => a - b) havg gaussianMean_center).trans (sub_zero _)
-  exact (congrArg (RootRate gaussianMeanLaw) he).mp hr
+  exact (congrArg (RootRate .summable gaussianMeanLaw) he).mp hr
 
 end TensorEngine.Programs.OuterRate

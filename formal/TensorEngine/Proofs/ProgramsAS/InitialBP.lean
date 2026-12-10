@@ -31,7 +31,7 @@ theorem bplike_inputs {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ 
         ∫ ξ, φ s (fun c => Z ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le d) c)) *
           φ t (fun c => Z ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le d) c)) ∂ν
       else 0) ∧
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ),
+    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ),
       Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
         I (fun n => Programs.IV.ivLaw M n μ S {q | ε ≤ |avg n q f - ∫ ξ, f (Z ξ) ∂ν|})) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
@@ -52,7 +52,7 @@ theorem bplike_inputs {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ 
     rw [Matrix.mul_apply]
     exact Finset.sum_congr rfl fun l _ => by rw [hsym l j]
   · obtain ⟨C, hC', hb⟩ := hC.1 f L p hf ε hε
-    have h := hI.of_inv_sq (fun n => prob_le_one) hC' hb
+    have h := hI.of_le_div_pow (fun n => prob_le_one) hC' hb
     simp only [hz] at h
     exact h
   · have h := ae_tendsto_of_invSq (hC.1 f L p hf) P q hq hlaw

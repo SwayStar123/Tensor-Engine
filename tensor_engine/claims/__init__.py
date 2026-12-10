@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import rests
 from . import (act_lower, adam_limit, attention, calculus, coefficients, composition, elementwise, gaussian, limits,
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
@@ -118,6 +119,7 @@ from . import tp_rmt
 from . import tp4b_mu
 from . import tp_cor
 from . import tp4b_dich
+from . import vardim_zdot
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -236,6 +238,8 @@ from .tp_rmt import *  # noqa: F401,F403
 from .tp4b_mu import *  # noqa: F401,F403
 from .tp_cor import *  # noqa: F401,F403
 from .tp4b_dich import *  # noqa: F401,F403
+from .vardim_zdot import (CLASS_ZDOT_IDENTIFICATION as CLASS_ZDOT_IDENTIFICATION,
+                          LOCAL_FEEDBACK_ZDOT_IDENTIFICATION as LOCAL_FEEDBACK_ZDOT_IDENTIFICATION)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -256,7 +260,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
-                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich)}
+                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
@@ -264,6 +268,7 @@ for _m in AREAS.values():
     positivity.add_readings(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
     if _m is not positivity:     # its own READINGS is the table `add_readings` extends
         positivity.add_readings(getattr(_m, "READINGS", {}))
+    positivity.STRUCTURAL.update(getattr(_m, "STRUCTURAL", {}))
 positivity.add_readings(positivity.gradient_readings())
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
@@ -356,6 +361,7 @@ def generated_files() -> dict[Path, str]:
             files[AXIOMS_DIR / f"{proof_stem(area, library)}.lean"] = axioms_lean(area, library)
         files.update(getattr(AREAS[area], "extra_generated_files", lambda: {})())
     files[GENERATED_DIR / "CoefficientReadoutBrackets.lean"] = coefficients.readout_bracket_instances_lean()
+    files[GENERATED_DIR / "Rests.lean"] = rests.lean()
     return files
 
 

@@ -4,6 +4,7 @@ for each, a graph just outside the guard where the assumption really fails, meas
 import math
 from fractions import Fraction as F
 
+import numpy as np
 import pytest
 import torch
 from scipy import integrate
@@ -250,8 +251,8 @@ def test_executed_reads_the_graph_as_it_is_now():
 
 
 def _read_past_bias(biased: bool, n: int, seeds: range):
-    """x -> W1 (+ b, zero-init, if ``biased``) -> W2, its derivation and the executed ms(W2 h) over the CLT reading
-    k^2 s^2 n ms(h), pooled over seeds, after the bias steps once along its gradient (W2^T g summed over the batch) to
+    """x -> W1 (+ b, zero-init, if ``biased``) -> W2, its derivation and per seed the executed ms(W2 h) and the CLT
+    reading k^2 s^2 n ms(h), after the bias steps once along its gradient (W2^T g summed over the batch) to
     the size of h at init (the grown size the rules read it at: `Facts.grown`)."""
     from tensor_engine.calculus import SGD
     from tensor_engine.graph import Graph
@@ -264,7 +265,7 @@ def _read_past_bias(biased: bool, n: int, seeds: range):
     y = g.linear(h, out, "W2")
     g.loss(y)
     d = derive_for(g, SGD)
-    num = den = 0.0
+    num, den = [], []
     for seed in seeds:
         torch.manual_seed(seed)
         m = GraphModel(g, d, parameterize(d, SGD), Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
@@ -277,9 +278,9 @@ def _read_past_bias(biased: bool, n: int, seeds: range):
                 b -= b.grad * rec[h.name][0].pow(2).mean().sqrt() / b.grad.pow(2).mean().sqrt()
         with torch.no_grad():
             _, rec = m(None, inputs={"x": xs}, record=True)
-        num += rec["W2"][0].pow(2).mean().item()
-        den += m.factor(y.producer) ** 2 * m.weight_std(y.producer) ** 2 * n * rec[h.name][0].pow(2).mean().item()
-    return d, num / den
+        num.append(rec["W2"][0].pow(2).mean().item())
+        den.append(m.factor(y.producer) ** 2 * m.weight_std(y.producer) ** 2 * n * rec[h.name][0].pow(2).mean().item())
+    return d, np.array(num), np.array(den)
 
 
 def test_a_zero_init_bias_keeps_the_next_weights_forward_premises_stated():
@@ -290,14 +291,14 @@ def test_a_zero_init_bias_keeps_the_next_weights_forward_premises_stated():
     from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
     premises = {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name}
     for biased in (True, False):
-        d, _ = _read_past_bias(biased, 32, range(1))
+        d, *_ = _read_past_bias(biased, 32, range(1))
         assert (premises <= {s.name for s in d.stated}) is biased, biased
         assert (premises <= {x.name for x in d.decided if "W2" in x.reason}) is not biased, biased
-    small, large = (_read_past_bias(True, n, range(5))[1] for n in (32, 256))
+    small, large = (num.mean() / den.mean() for _, num, den in (_read_past_bias(True, n, range(5)) for n in (32, 256)))
     assert small > 2 and large > 4 * small, (small, large)
     for n in (32, 256):
-        ratio = _read_past_bias(False, n, range(20))[1]
-        assert abs(ratio - 1) < 0.3, (n, ratio)
+        _, num, den = _read_past_bias(False, n, range(20))
+        assert abs(num.mean() / den.mean() - 1) < bands.ratio(num, den, 1.0, tests=2), (n, num.mean() / den.mean())
 
 
 def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
@@ -353,7 +354,7 @@ def test_evaluate_reads_a_parameter_given_no_init_scale_as_zero():
 
 def _score_ratio(zero_query: bool, n: int, seeds: range):
     """scores = contract(Wq x, Wk x) under SGD (Wq zero-init and stepped once if ``zero_query``): the derivation, and
-    the executed ms(scores) over the product-law reading k^2 n ms(q) ms(k), pooled over seeds."""
+    per seed the executed ms(scores) and the product-law reading k^2 n ms(q) ms(k)."""
     from tensor_engine.calculus import SGD
     from tensor_engine.graph import Graph
     from tensor_engine.parameterization import parameterize
@@ -365,7 +366,7 @@ def _score_ratio(zero_query: bool, n: int, seeds: range):
     scores = g.contract(q, k, over=hd, name="scores", scale=None)
     g.loss(scores)
     derived = derive_for(g, SGD)
-    num = den = 0.0
+    num, den = [], []
     for seed in seeds:
         torch.manual_seed(seed)
         m = GraphModel(g, derived, parameterize(derived, SGD), Shape({"d": n, "hd": n}, {"width": 1.0}, {})).double()
@@ -378,9 +379,10 @@ def _score_ratio(zero_query: bool, n: int, seeds: range):
                 dict(m.named_parameters())["params.Wq__0"].sub_(0.1 * dict(m.named_parameters())["params.Wq__0"].grad)
         with torch.no_grad():
             _, rec = m(None, inputs={"x": xs}, record=True)
-        num += rec["scores"][0].pow(2).mean().item()
-        den += m.factor(scores.producer) ** 2 * n * rec["Wq"][0].pow(2).mean().item() * rec["Wk"][0].pow(2).mean().item()
-    return derived, num / den
+        num.append(rec["scores"][0].pow(2).mean().item())
+        den.append(m.factor(scores.producer) ** 2 * n * rec["Wq"][0].pow(2).mean().item()
+                   * rec["Wk"][0].pow(2).mean().item())
+    return derived, np.array(num), np.array(den)
 
 
 def test_a_grown_operand_keeps_the_contraction_product_law_stated():
@@ -388,10 +390,11 @@ def test_a_grown_operand_keeps_the_contraction_product_law_stated():
     product-law CLT sum: after one step ms(scores) / k^2 n ms(q) ms(k) grows ~n / 8. The premise stays stated there
     (`contract._distinct_sources` refuses a grown operand). Control: with Wq a fresh draw it is decided and reads 1."""
     from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW as LAW
-    (d, small), (_, large) = (_score_ratio(True, n, range(5)) for n in (32, 256))
+    (d, *small), (_, *large) = (_score_ratio(True, n, range(5)) for n in (32, 256))
     assert LAW.name in {s.name for s in d.stated} and LAW.name not in {x.name for x in d.decided}
+    small, large = (num.mean() / den.mean() for num, den in (small, large))
     assert small > 2 and large > 4 * small, (small, large)
     for n in (32, 256):
-        d, ratio = _score_ratio(False, n, range(20))
+        d, num, den = _score_ratio(False, n, range(20))
         assert LAW.name in {x.name for x in d.decided} and LAW.name not in {s.name for s in d.stated}
-        assert abs(ratio - 1) < 0.3, (n, ratio)
+        assert abs(num.mean() / den.mean() - 1) < bands.ratio(num, den, 1.0, tests=2), (n, num.mean() / den.mean())

@@ -22,9 +22,10 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                            ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_SCORE_SCALE, ATTAINED_STEP_ACTION,
-                           ATTAINED_TRAINING_GRADIENT_SUM,
-                           COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
-                           INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, SYMMETRIC_ACT_INPUT, Stated,
+                           ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT, INIT_STREAM_BRANCH_ORTHOGONALITY,
+                           NONCANCELLING_CHANGE_TERMS, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT,
+                           Stated,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
@@ -672,8 +673,33 @@ def _backward_entries(op, init) -> bool:
     return backward_entries(op, init.graph)
 
 
+def _spread_members(op, init) -> bool:
+    """The op states `SPREAD_MEMBERS` itself (a grouped softmax over a position axis does not: `own_stated`)."""
+    from ..primitives import of  # Import cycle: primitives -> rules -> claims -> positivity.
+    return SPREAD_MEMBERS in of(op).own_stated(op)
+
+
+def several(dim) -> bool:
+    """Whether ``dim`` has more than one entry asymptotically: it grows on every axis it moves on (a shrinking one
+    does not), or its fixed extent is above 1 (one entry's softmax weight is 1, its derivative 0)."""
+    powers = dim.size.powers
+    return all(power > 0 for _, power in powers) if powers else (dim.extent or 0) > 1
+
+
+def _several_members(op, init) -> bool:
+    """A softmax over `several` members (a grouped one has no ``over``: `_spread_members` already withholds it)."""
+    return "groups" not in op.attrs and several(op.attrs["over"])
+
+
 # a norm's backward roles on its floor-bound branch (`norm.through_floor`)
 _FLOOR_BOUND_BACKWARD = ('in0: g+sigma', 'in0: g')
+# the block softmax's derivative under its op's stated spread: |J v| >= (a/n) |v - mean v| for weights >= a/n, so
+# two-sided for a cotangent not concentrated on its mean (as `softmax_derivative_noncancellation` (17)/(19) for
+# attention); over one member J = 0
+SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'):
+                           SPREAD_MEMBERS_DERIVATIVE}
+
+
 def _keeps_input_scale(op, init) -> bool:
     from ..primitives.keymask import keeps_input_scale  # Import cycle: primitives -> rules -> claims -> positivity.
     return keeps_input_scale(op, init.assumptions)
@@ -690,6 +716,8 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
+    **{key: {"spread members stated": _spread_members, "several members": _several_members}
+       for key in SPREAD_FEATURE_READINGS},
     ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): {"visible scores kept": _keeps_input_scale},
 }
 
@@ -992,6 +1020,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('expand', 'backward', 'broadcast_backward_sum', 0, 'in0: g'):
         Typed(ATTAINED_TRAINING_GRADIENT_SUM, 'coherent sum over copies rests on training alignment'),
     ('expand', 'backward', 'broadcast_backward_sum', 1, 'in0: g'): 'exact',
+    # ----- grouped ----- (a broadcast group's input gradient: the CLT sum over its members, exact as a copy sum's)
+    ('grouped', 'backward', 'grouped_member_sum', 1, 'in0: factor+g+sigma'): 'exact',
     # ----- spatial transform -----
     ('spatial_transform', 'forward', 'passthrough', 0, 'x0'):
         ('upper_only: padding/cropping can remove all input energy; attained for interpolation and when retained '
@@ -1321,9 +1351,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('feature_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'):
         ('upper_only: attained at constant logits for a change not concentrated on its mean, and for spread weights, '
          'but a sharp softmax gives dp -> 0 (and a change constant along the dim cancels)'),
-    ('feature_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'):
-        ('upper_only: attained at constant logits for a gradient not concentrated on its mean, and for spread '
-         'weights, but a sharp softmax gives a vanishing logit gradient'),
+    **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in SPREAD_FEATURE_READINGS.items()},
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): 'lower: normalized_residual_forward_lower',
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
@@ -1382,11 +1410,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- softmax -----
     ('softmax', 'forward', 'softmax_uniform_init', 0, '1'): 'lower: softmax_spread_lower',
     ('softmax', 'delta', 'softmax_derivative', 0, 'dx0'):
-        ('upper_only: attained at init (softmax_backward_lower_init) and for spread attention, but sharp '
-         'attention gives dS -> 0 (and ds parallel to a constant shift cancels)'),
+        ('upper_only: attained at init (softmax_backward_lower_init) and for spread attention, but trained '
+         'attention need not stay spread (P49: it concentrates), giving dS -> 0 (and ds parallel to a constant shift '
+         'cancels)'),
     ('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'):
         ('upper_only: attained at init (softmax_backward_lower_init: constant 1 - 1/K) and for spread '
-         "attention (softmax_derivative's e^(-4M) bound), but sharp attention gives dS -> 0 (R3)"),
+         "attention (softmax_derivative's e^(-4M) bound), but trained attention need not stay spread (P49: it "
+         "concentrates), giving dS -> 0 (R3)"),
     # ----- spatial pool -----
     ('spatial_pool', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('spatial_pool', 'delta', 'passthrough', 0, 'dx0'): 'exact',
@@ -1476,7 +1506,7 @@ READINGS = {key: (reading,) for key, reading in {
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
        if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN},
-    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS}.items()}
+    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS}.items()}
 assert not {key for key, how in ATTAINS.items() if _paired(key, how)} & {
     key for key, how in ATTAINS.items() if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}, \
     'a key with both a symmetric and a Gaussian reading would be overwritten in READINGS'
@@ -1497,7 +1527,7 @@ def gradient_readings() -> dict:
 
 
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
-# flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
+# flip (`attainment.InitStructure.charged`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated
 _GAUSSIAN_ONLY = frozenset(f'lower: {claim.name}' for claim in (ACT_RELU6_LOWER, ACT_BACKWARD_LOWER,
                                                                 ACT_GELU_BACKWARD_LOWER))

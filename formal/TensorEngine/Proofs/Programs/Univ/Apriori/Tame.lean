@@ -123,31 +123,32 @@ private theorem norm_pow_le {j : ℕ} (y : Fin j → ℝ) (N : ℕ) :
     _ = (abs (∑ a, |y a|)) ^ N := by rw [abs_of_nonneg hS]
     _ ≤ _ := by simpa using abs_sum_pow_le Finset.univ (fun a => |y a|) N
 
-/-- Polynomial growth turns bounded `N`-th moments of the `u a` into a bounded `q`-th moment of `f ∘ u`. -/
-theorem PolySmooth.momLe_comp {j : ℕ} {f : (Fin j → ℝ) → ℝ} (hf : PolySmooth f) (q : ℕ) :
-    ∃ (N : ℕ) (K₁ K₂ : ℝ), 0 ≤ K₂ ∧ ∀ {n : ℕ} (P : Measure (Idx M n → ℝ)) [IsProbabilityMeasure P]
+/-- Polynomial growth turns bounded `N`-th moments of the `u a` into a bounded `q`-th moment of `f t ∘ u`, uniformly
+    over a family sharing one profile. -/
+theorem PolySmoothFam.momLe_comp {α : Type*} {j : ℕ} {f : α → (Fin j → ℝ) → ℝ} (hf : PolySmoothFam f) (q : ℕ) :
+    ∃ (N : ℕ) (K₁ K₂ : ℝ), 0 ≤ K₂ ∧ ∀ (t : α) {n : ℕ} (P : Measure (Idx M n → ℝ)) [IsProbabilityMeasure P]
       (u : Fin j → (Idx M n → ℝ) → ℝ), (∀ a, Continuous (u a)) → ∀ B : ℝ,
       (∀ a, MomLe P (u a) N B) →
-      MomLe P (fun W => f fun a => u a W) q (K₁ + K₂ * B) := by
+      MomLe P (fun W => f t fun a => u a W) q (K₁ + K₂ * B) := by
   obtain ⟨C, p, hC⟩ := hf.growth
   refine ⟨p * q, |C| ^ q * 2 ^ (p * q) * (1 + ((j : ℝ) + 1) ^ (p * q)),
-    |C| ^ q * 2 ^ (p * q) * ((j : ℝ) + 1) ^ (p * q) * j, by positivity, fun {n} P _ u hu B hB => ?_⟩
+    |C| ^ q * 2 ^ (p * q) * ((j : ℝ) + 1) ^ (p * q) * j, by positivity, fun t {n} P _ u hu B hB => ?_⟩
   have hint : ∀ a, Integrable (fun W => |u a W| ^ (p * q)) P := fun a => (hB a).1
   have hsum : Integrable (fun W => ∑ a, |u a W| ^ (p * q)) P := integrable_finsetSum _ fun a _ => hint a
   refine MomLe.of_le
     (g := fun W => |C| ^ q * 2 ^ (p * q) * (1 + ((j : ℝ) + 1) ^ (p * q))
       + |C| ^ q * 2 ^ (p * q) * ((j : ℝ) + 1) ^ (p * q) * ∑ a, |u a W| ^ (p * q))
-    (hf.1.continuous.comp (continuous_pi hu))
+    ((hf.1 t).continuous.comp (continuous_pi hu))
     ((integrable_const _).add (hsum.const_mul (|C| ^ q * 2 ^ (p * q) * ((j : ℝ) + 1) ^ (p * q))))
     (fun W => ?_) ?_
   · set y : Fin j → ℝ := fun a => u a W
-    have h1 : |f y| ^ q ≤ (|C| * (1 + ‖y‖) ^ p) ^ q :=
-      pow_le_pow_left₀ (abs_nonneg _) ((hC y).trans (mul_le_mul_of_nonneg_right (le_abs_self C) (by positivity))) q
+    have h1 : |f t y| ^ q ≤ (|C| * (1 + ‖y‖) ^ p) ^ q :=
+      pow_le_pow_left₀ (abs_nonneg _) ((hC t y).trans (mul_le_mul_of_nonneg_right (le_abs_self C) (by positivity))) q
     have h2 : (1 + ‖y‖) ^ (p * q) ≤ 2 ^ (p * q) * (1 + ‖y‖ ^ (p * q)) := by
       simpa using Limits.one_add_pow_le ‖y‖ (norm_nonneg y) (p * q)
     have h3 := norm_pow_le y (p * q)
     have hC0 : 0 ≤ |C| ^ q := by positivity
-    calc |f y| ^ q ≤ |C| ^ q * (1 + ‖y‖) ^ (p * q) := by
+    calc |f t y| ^ q ≤ |C| ^ q * (1 + ‖y‖) ^ (p * q) := by
           rw [mul_pow, ← pow_mul] at h1
           exact h1
       _ ≤ |C| ^ q * (2 ^ (p * q) * (1 + ((j : ℝ) + 1) ^ (p * q) * (1 + ∑ a, |y a| ^ (p * q)))) := by
@@ -284,12 +285,12 @@ private theorem TameUpTo.comp_zero (hu : ∀ n i a, ContDiff ℝ ∞ (u n i a))
     (h : TameUpTo m 0 (fun n (p : ι n × Fin j) => u n p.1 p.2)) {f : (Fin j → ℝ) → ℝ} (hf : PolySmooth f) :
     TameUpTo m 0 (fun n i W => f fun a => u n i a W) := by
   intro q
-  obtain ⟨N, K₁, K₂, -, hmom⟩ := hf.momLe_comp q
+  obtain ⟨N, K₁, K₂, -, hmom⟩ := (hf.fam Unit).momLe_comp q
   obtain ⟨B, hB⟩ := h N
   refine ⟨K₁ + K₂ * B, fun n ν hν i es hes => ?_⟩
   obtain rfl : es = [] := List.length_eq_zero_iff.1 (Nat.le_zero.1 hes)
   have := isProbabilityMeasure_prodLaw hν
-  exact hmom (prodLaw ν) (fun a => u n i a) (fun a => (hu n i a).continuous) B
+  exact hmom () (prodLaw ν) (fun a => u n i a) (fun a => (hu n i a).continuous) B
     fun a => hB n ν hν (i, a) [] hes
 
 theorem TameUpTo.comp (hu : Tame m (fun n (p : ι n × Fin j) => u n p.1 p.2)) :

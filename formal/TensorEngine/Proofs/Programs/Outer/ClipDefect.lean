@@ -2,7 +2,7 @@
    array is `MomDom` when it is at most A · momA m G; sums, products and powers of dominated functionals are dominated
    (power means), and so are the row moments of every line (`momDom_row`). The defect of the registers under
    clipping is a V-statistic of the kernel defect, so ((1/n) Σ_α (x̃^a − x̃^{a,K})_α²)² ≤ C K^-s momA m G for every s
-   (`defect_le`). -/
+   (`defect_le`). Both hold for width-indexed kernels ψ_n with constants uniform in n (`KernPLU`). -/
 import TensorEngine.Proofs.Programs.Outer.Clip
 import TensorEngine.Proofs.Programs.Outer.ClipReg
 import TensorEngine.Proofs.Programs.Outer.Moments
@@ -108,30 +108,20 @@ lemma momDom_sum {ι : Type*} (s : Finset ι) {F : ι → ∀ n : ℕ, (Fin n �
 
 end MomDom
 
-/-- **Row moments are dominated** by moments of the G-vars, every line and every order. -/
-theorem momDom_row (hψ : KernPL r ψ) {a : ℕ} :
-    ∀ c (h : c ≤ a) (t : ℕ), MomDom fun n (G : Fin n → Fin a → ℝ) => momA t (row r ψ G c h) := by
-  intro c
-  induction c with
-  | zero =>
-      intro h t
-      refine (momDom_const 1).mono fun n _ G => ?_
-      have e : ∀ α, ‖row r ψ G 0 h α‖ = 0 := fun α => by
-        rw [norm_eq_zero]
-        funext i
-        exact i.elim0
-      simp only [momA, e, add_zero, one_pow]
-      exact avg_const_le zero_le_one
-  | succ c ih =>
-      intro h t
-      obtain ⟨L, p, hc⟩ := hψ c
-      have hC : 0 ≤ |ψ c 0 0| + |L| := by positivity
-      have hX := ((ih (Nat.le_of_succ_le h) (p + 1)).pow (fun _ _ => momA_nonneg _ _) (r c)).const_mul hC
-      refine ((((momDom_const 1).add hX).pow (fun n G => by
-          have := momA_nonneg (p + 1) (row r ψ G c (Nat.le_of_succ_le h))
-          positivity) t).mul ((momDom_momA (2 * t)).add (ih (Nat.le_of_succ_le h) (2 * t * (p + 1))))
-          fun n G => add_nonneg (momA_nonneg _ _) (momA_nonneg _ _)).mono fun n _ G => ?_
-      exact momA_row_succ_le hc G h t
+/-- Width-indexed kernels, pseudo-Lipschitz with the value at zero and the constants uniform over the width. -/
+def KernPLU (r : ℕ → ℕ) (ψ : ℕ → Kern r) : Prop :=
+  ∀ b, ∃ (A L : ℝ) (p : ℕ), ∀ n, |ψ n b 0 0| ≤ A ∧
+    PLn (fun q : (Fin (b + b) → ℝ) × (Fin (r b) → Fin (b + b) → ℝ) => ψ n b q.1 q.2) L p
+
+/-- A fixed pseudo-Lipschitz kernel is a uniform constant family. -/
+lemma KernPL.unif (hψ : KernPL r ψ) : KernPLU r fun _ => ψ := fun b =>
+  let ⟨L, p, h⟩ := hψ b
+  ⟨|ψ b 0 0|, L, p, fun _ => ⟨le_rfl, h⟩⟩
+
+/-- Every member of a uniform family is pseudo-Lipschitz. -/
+lemma KernPLU.kernPL {ψ : ℕ → Kern r} (hψ : KernPLU r ψ) (n : ℕ) : KernPL r (ψ n) := fun b =>
+  let ⟨_, L, p, h⟩ := hψ b
+  ⟨L, p, (h n).2⟩
 
 /-- The kernel defect of ψ^K at the rows, a V-statistic, is dominated by the row moments. -/
 lemma kgap_clip_le {b : ℕ} {L : ℝ} {p : ℕ}
@@ -182,12 +172,42 @@ lemma vn_kgap_sq_le {b : ℕ} {L : ℝ} {p : ℕ}
         unfold momA
         ring
 
+/-- **Row moments are dominated** by moments of the G-vars, every line and every order. -/
+theorem momDom_row {ψ : ℕ → Kern r} (hψ : KernPLU r ψ) {a : ℕ} :
+    ∀ c (h : c ≤ a) (t : ℕ), MomDom fun n (G : Fin n → Fin a → ℝ) => momA t (row r (ψ n) G c h) := by
+  intro c
+  induction c with
+  | zero =>
+      intro h t
+      refine (momDom_const 1).mono fun n _ G => ?_
+      have e : ∀ α, ‖row r (ψ n) G 0 h α‖ = 0 := fun α => by
+        rw [norm_eq_zero]
+        funext i
+        exact i.elim0
+      simp only [momA, e, add_zero, one_pow]
+      exact avg_const_le zero_le_one
+  | succ c ih =>
+      intro h t
+      obtain ⟨A, L, p, hc⟩ := hψ c
+      have hC : 0 ≤ A + |L| := add_nonneg ((abs_nonneg _).trans (hc 0).1) (abs_nonneg L)
+      have hX := ((ih (Nat.le_of_succ_le h) (p + 1)).pow (fun _ _ => momA_nonneg _ _) (r c)).const_mul hC
+      refine ((((momDom_const 1).add hX).pow (fun n G => add_nonneg zero_le_one (mul_nonneg hC
+          (pow_nonneg (momA_nonneg _ _) _))) t).mul ((momDom_momA (2 * t)).add
+          (ih (Nat.le_of_succ_le h) (2 * t * (p + 1)))) fun n G => add_nonneg (momA_nonneg _ _)
+          (momA_nonneg _ _)).mono fun n _ G => ?_
+      -- The kernel value at zero varies with the width; its uniform bound A replaces it.
+      refine (momA_row_succ_le (hc n).2 G h t).trans (mul_le_mul_of_nonneg_right ?_
+        (add_nonneg (momA_nonneg _ _) (momA_nonneg _ _)))
+      have := momA_nonneg (p + 1) (row r (ψ n) G c (Nat.le_of_succ_le h))
+      gcongr
+      exact (hc n).1
+
 /-- **The register defect under clipping**: ((1/n) Σ_α (x̃^a − x̃^{a,K})_α²)² ≤ C K^-s momA m G for every s. -/
-theorem defect_le (hψ : KernPL r ψ) (σ : ℕ → ℝ) (a s : ℕ) : ∃ (C : ℝ) (m : ℕ), 0 ≤ C ∧ ∀ K : ℝ, 1 ≤ K →
-    ∀ n, 1 ≤ n → ∀ G : Fin n → Fin a → ℝ,
-      ((∑ j, (xO r ψ σ a G j - xO r (clipK K ψ) σ a G j) ^ 2) / n) ^ 2 ≤ C / K ^ s * momA m G := by
+theorem defect_le {ψ : ℕ → Kern r} (hψ : KernPLU r ψ) (σ : ℕ → ℝ) (a s : ℕ) :
+    ∃ (C : ℝ) (m : ℕ), 0 ≤ C ∧ ∀ K : ℝ, 1 ≤ K → ∀ n, 1 ≤ n → ∀ G : Fin n → Fin a → ℝ,
+      ((∑ j, (xO r (ψ n) σ a G j - xO r (clipK K (ψ n)) σ a G j) ^ 2) / n) ^ 2 ≤ C / K ^ s * momA m G := by
   have hψ' := hψ
-  choose L p hc using hψ'
+  choose _A L p hc using hψ'
   set Ls := ∑ b ∈ range (a + 1), |L b|
   set ps := ∑ b ∈ range (a + 1), p b
   set ρ := ∑ b ∈ range (a + 1), r b
@@ -200,11 +220,11 @@ theorem defect_le (hψ : KernPL r ψ) (σ : ℕ → ℝ) (a s : ℕ) : ∃ (C : 
   set s' := s + a * ps
   set t : ℕ → ℕ := fun b => p b + 1 + s'
   set N : Fin (a + 1) → ∀ n : ℕ, (Fin n → Fin a → ℝ) → ℝ := fun b n G =>
-    L b ^ 2 * 4 ^ t b * (momA (2 * t b) (row r ψ G b (Nat.lt_succ_iff.1 b.isLt)) *
-      momA (t b) (row r ψ G b (Nat.lt_succ_iff.1 b.isLt)) ^ (2 * r b))
+    L b ^ 2 * 4 ^ t b * (momA (2 * t b) (row r (ψ n) G b (Nat.lt_succ_iff.1 b.isLt)) *
+      momA (t b) (row r (ψ n) G b (Nat.lt_succ_iff.1 b.isLt)) ^ (2 * r b))
   have hN0 : ∀ b n G, 0 ≤ N b n G := fun b n G => by
-    have := momA_nonneg (2 * t b) (row r ψ G b (Nat.lt_succ_iff.1 b.isLt))
-    have := momA_nonneg (t b) (row r ψ G b (Nat.lt_succ_iff.1 b.isLt))
+    have := momA_nonneg (2 * t b) (row r (ψ n) G b (Nat.lt_succ_iff.1 b.isLt))
+    have := momA_nonneg (t b) (row r (ψ n) G b (Nat.lt_succ_iff.1 b.isLt))
     positivity
   have hNd : ∀ b : Fin (a + 1), MomDom (N b) := fun b =>
     ((momDom_row hψ b (Nat.lt_succ_iff.1 b.isLt) (2 * t b)).mul
@@ -218,32 +238,33 @@ theorem defect_le (hψ : KernPL r ψ) (σ : ℕ → ℝ) (a s : ℕ) : ∃ (C : 
   set ℓ := Ls * (1 + 2 * K) ^ ps
   have hℓ : 0 ≤ ℓ := by positivity
   have hL : ∀ b ≤ a, ∀ x y : (Fin (b + b) → ℝ) × (Fin (r b) → Fin (b + b) → ℝ),
-      |clipK K ψ b x.1 x.2 - clipK K ψ b y.1 y.2| ≤ ℓ * ‖x - y‖ := fun b hb x y => by
-    refine (clipK_lip (hc b) hK0.le x y).trans (mul_le_mul_of_nonneg_right ?_ (norm_nonneg _))
+      |clipK K (ψ n) b x.1 x.2 - clipK K (ψ n) b y.1 y.2| ≤ ℓ * ‖x - y‖ := fun b hb x y => by
+    refine (clipK_lip (hc b n).2 hK0.le x y).trans (mul_le_mul_of_nonneg_right ?_ (norm_nonneg _))
     exact mul_le_mul (hLs b hb) (pow_le_pow_right₀ (by linarith) (hps b hb)) (by positivity) hLs0
-  set Δ := reg r ψ G a - reg r (clipK K ψ) G a
-  set S := ∑ b : Fin (a + 1), vn (kgap ψ (clipK K ψ) G b (Nat.lt_succ_iff.1 b.isLt))
+  set Δ := reg r (ψ n) G a - reg r (clipK K (ψ n)) G a
+  set S := ∑ b : Fin (a + 1), vn (kgap (ψ n) (clipK K (ψ n)) G b (Nat.lt_succ_iff.1 b.isLt))
   have hS0 : 0 ≤ S := sum_nonneg fun _ _ => vn_nonneg _
   set Λ' := 1 + ℓ * (1 + ρ)
   have hΛ' : 1 ≤ Λ' := by
     have : 0 ≤ ℓ * (1 + ρ) := by positivity
     linarith
   have hΔ : vn Δ ≤ S * Λ' ^ a := by
-    have h := vn_reg_sub_le (ψ := ψ) hℓ hr hL G G
+    have h := vn_reg_sub_le (ψ := ψ n) hℓ hr hL G G
     have h0 : ∀ c : Fin a, vn (fun i => G i c - G i c) = 0 := fun c => by
       simp only [sub_self]
       rw [ClipMom.vn_const, abs_zero, zero_mul]
     simpa only [h0, sum_const_zero, mul_zero, zero_add] using h
   have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
   have hS : S ^ 2 ≤ (a + 1) * (n / K ^ (2 * s') * ∑ b, N b n G) := by
-    have h1 : S ^ 2 ≤ (a + 1) * ∑ b : Fin (a + 1), vn (kgap ψ (clipK K ψ) G b (Nat.lt_succ_iff.1 b.isLt)) ^ 2 := by
+    have h1 : S ^ 2 ≤
+        (a + 1) * ∑ b : Fin (a + 1), vn (kgap (ψ n) (clipK K (ψ n)) G b (Nat.lt_succ_iff.1 b.isLt)) ^ 2 := by
       have := sum_mul_sq_le_sq_mul_sq univ (fun _ : Fin (a + 1) => (1 : ℝ))
-        fun b => vn (kgap ψ (clipK K ψ) G b (Nat.lt_succ_iff.1 b.isLt))
+        fun b => vn (kgap (ψ n) (clipK K (ψ n)) G b (Nat.lt_succ_iff.1 b.isLt))
       simpa using this
     refine h1.trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
     rw [mul_sum]
     refine sum_le_sum fun b _ => ?_
-    have h2 := vn_kgap_sq_le (hc b) hK s' G (Nat.lt_succ_iff.1 b.isLt)
+    have h2 := vn_kgap_sq_le (hc b n).2 hK s' G (Nat.lt_succ_iff.1 b.isLt)
     rw [div_le_iff₀ hn0] at h2
     refine h2.trans (le_of_eq ?_)
     simp only [N, t]
@@ -253,7 +274,7 @@ theorem defect_le (hψ : KernPL r ψ) (σ : ℕ → ℝ) (a s : ℕ) : ∃ (C : 
     have e2 : (K ^ s') ^ 2 = K ^ (2 * s') := by rw [← pow_mul, mul_comm]
     rw [div_pow, mul_pow, sq_abs, e1, e2]
     field_simp
-  have hx : ∑ j, (xO r ψ σ a G j - xO r (clipK K ψ) σ a G j) ^ 2 = σ a ^ 2 * vn Δ ^ 2 := by
+  have hx : ∑ j, (xO r (ψ n) σ a G j - xO r (clipK K (ψ n)) σ a G j) ^ 2 = σ a ^ 2 * vn Δ ^ 2 := by
     rw [ClipMom.vn_sq, mul_sum]
     refine sum_congr rfl fun j _ => ?_
     simp only [xO, Δ, Pi.sub_apply]

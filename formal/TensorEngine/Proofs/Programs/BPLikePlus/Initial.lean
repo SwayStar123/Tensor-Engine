@@ -97,6 +97,21 @@ private theorem seed_sum_law (n : ℕ) (hn : 0 < n) :
   -- Distribute the common scale under the sum in the finite Gaussian product.
   simpa only [stdG, Finset.sum_mul] using hm
 
+omit [Fintype C] in
+/-- An input slot multiplies its fresh matrix by the ones vector, whatever the moment maps. -/
+theorem execute_seed (N : C → ℕ) (W : WIdx S N → ℝ) (s : Fin D) (j : ℕ) (hj : j < N (S.target (S.mat s))) :
+    execute E.encoded N W D s j = (∑ l, matrix S W (S.mat s) ⟨j, hj⟩ l) * factor S N (S.mat s) := by
+  have hx (l : ℕ) : input E.encoded N (execute E.encoded N W s) l = 1 := by
+    simp only [input, encoded, body, if_pos s.isLt, mul_one]
+  have htr : E.encoded.tr s.val = false := E.forward s
+  have hj' : j < N (E.encoded.target (E.encoded.mat s)) := hj
+  calc
+    execute E.encoded N W D s j = next E.encoded N W (execute E.encoded N W s) j :=
+      congrFun (execute_at E.encoded N W s) j
+    _ = _ := by
+      simp only [next, htr, Bool.false_eq_true, if_false, eg, dif_pos hj', Ops.linear_apply, hx, mul_one]
+      rfl
+
 /-- The orthonormal seed row sums and all untouched entries have their full product law. -/
 theorem fresh_class_seed_law (N : C → ℕ) (hN : ∀ c, 0 < N c) :
     MeasurePreserving (fun W : WIdx S N → ℝ =>
@@ -153,23 +168,7 @@ theorem fresh_class_seed_law (N : C → ℕ) (hN : ∀ c, 0 < N c) :
   have hraw (W : WIdx S N → ℝ) :
       E.rawRows N W = gather (fun p => W (entry (.inl p))) := by
     funext c j i
-    let s : Fin D := E.slot ⟨c, i⟩
-    let U : WIdx E.encoded N → ℝ := W
-    let G := execute E.encoded N U s.val
-    change execute E.encoded N U D s j =
-      (∑ l : Fin (width c i), W ⟨label c i, row c j i, l⟩) * (1 / Real.sqrt (width c i))
-    have hx (l : ℕ) : input E.encoded N G l = 1 := by
-      simp only [input, encoded, body, if_pos s.isLt, mul_one]
-    have htr : E.encoded.tr s.val = false := E.forward s
-    have hj : j.val < N (E.encoded.target (E.encoded.mat s.val)) := (row c j i).isLt
-    calc
-      -- Evaluate the vector identity at the requested row coordinate.
-      execute E.encoded N U D s j = next E.encoded N U G j :=
-        congrFun (execute_at E.encoded N U s) j.val
-      _ = (∑ l, matrix E.encoded U (E.encoded.mat s.val) ⟨j.val, hj⟩ l) *
-          factor E.encoded N (E.encoded.mat s.val) := by
-        simp only [next, htr, Bool.false_eq_true, if_false, eg, dif_pos hj, Ops.linear_apply, hx, mul_one]
-      _ = _ := rfl
+    exact E.execute_seed N W (E.slot ⟨c, i⟩) j (row c j i).isLt
   simp_rw [hraw]
   -- Split the independent entries before applying the row sums to the seed block.
   have hsplit := measurePreserving_sumPiEquivProdPi (X := fun _ : Entries ⊕ Rest => ℝ)

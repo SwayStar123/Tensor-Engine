@@ -103,6 +103,18 @@ def role_prefix(op: Op) -> str:
     return "" if variant is None else f"{variant}: "
 
 
+def role_terms(key, op: Op) -> tuple[str, list[str], set[str]]:
+    """An ATTAINS ``key``'s role at op: its backward head (``in<name>``; "" without one), its term tokens, and the
+    operand names they read (``x<name>``, ``dx<name>``, a backward head's)."""
+    role = key[4].removeprefix(role_prefix(op))
+    head, named, terms = role.partition(": ")
+    tokens = [token.rpartition("*")[2] for token in re.split("[+-]", terms if named else role)]
+    read = {token[token.startswith("dx") + 1:] for token in tokens if token.startswith(("x", "dx"))}
+    if named and key[1] == "backward":
+        read.add(head.removeprefix("in"))
+    return (head if named else ""), tokens, read
+
+
 def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
     """Name a term's variables as positivity-table roles name the rule's inputs."""
     out: dict[str, Fraction] = {}
@@ -333,18 +345,23 @@ class InitStructure:
             self._met[op] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
         return self._met[op]
 
-    def readings(self) -> tuple:
-        """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
-        prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
-        (`positivity.SYMMETRIC_READS`). Charged per op kind meeting the conditions, whether or not a result reads the
-        row (conservative)."""
+    def charged(self) -> dict:
+        """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging
+        it: ops of the entry's kind and role prefix with the operands its role reads (a read without its optional
+        partial has no row on it) meeting its structural conditions, their input not discharging it
+        (`positivity.SYMMETRIC_READS`), whether or not a result reads the row (conservative)."""
         facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
-        return tuple(dict.fromkeys(
-            reading for key, readings in READINGS.items() for reading in readings
-            if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
-                   and set(STRUCTURAL.get(key, {})) <= self.met(o)
-                   and not (reading is SYMMETRIC_ACT_INPUT and key in SYMMETRIC_READS
-                            and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
+        found: dict = {}
+        for key, readings in READINGS.items():
+            for reading in readings:
+                for o in self.graph.ops:
+                    if (o.kind == key[0] and key[4].startswith(role_prefix(o))
+                            and role_terms(key, o)[2] <= set(operand_names(o))
+                            and set(STRUCTURAL.get(key, {})) <= self.met(o)
+                            and not (reading is SYMMETRIC_ACT_INPUT and key in SYMMETRIC_READS
+                                     and measurable.symmetric_input(facts, o))):
+                        found.setdefault(reading, []).append((key, o))
+        return found
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:

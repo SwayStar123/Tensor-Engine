@@ -79,6 +79,19 @@ lemma cholRec_inner_offdiag0 {E : Type*} [AddCommGroup E] [Module ℝ E] (B : E 
     exact (gram_offdiag_of_pivot_zero B mat X hB hpos hba hm h0).symm
   · exact cholRec_inner_offdiag mat (gramB B X) hba haK hm h0
 
+/-- Σ_t L_at L_bt = [mat a = mat b] Γ_ab for the Cholesky factor of a Gram matrix of a positive semidefinite form. -/
+lemma cholRec_gram_sum {E : Type*} [AddCommGroup E] [Module ℝ E] (B : E →ₗ[ℝ] E →ₗ[ℝ] ℝ) (X : ℕ → E)
+    (hB : ∀ x y, B x y = B y x) (hpos : ∀ x, 0 ≤ B x x) {a b K : ℕ} (ha : a < K) (hb : b < K) :
+    ∑ t : Fin K, cholRec mat (gramB B X) a t * cholRec mat (gramB B X) b t =
+      if mat a = mat b then gramB B X a b else 0 := by
+  split_ifs with hm
+  · rcases lt_trichotomy b a with h | rfl | h
+    · exact cholRec_inner_offdiag0 mat B X hB hpos h ha hm.symm
+    · exact cholRec_inner_diag mat _ ha (gram_radicand_nonneg B mat X hB hpos b)
+    · rw [show gramB B X a b = gramB B X b a from hB _ _, ← cholRec_inner_offdiag0 mat B X hB hpos h hb hm]
+      exact sum_congr rfl fun t _ => mul_comm _ _
+  · exact cholRec_inner_ne mat _ hm
+
 include φ in
 /-- **The limit is Yang's kernel, no nondegeneracy hypothesis.** -/
 theorem limit_kernel_free (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ m) L p) (k : ℕ) (a b : Fin k) :
@@ -104,19 +117,7 @@ theorem limit_kernel_free (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz
     exact integral_nonneg fun ξ => mul_self_nonneg _
   rw [integral_mv_mul]
   simp_rw [limStage_eq_cholRec mat σ φ hφc k]
-  by_cases hm : mat (a : ℕ) = mat b
-  · rw [if_pos hm]
-    rcases lt_trichotomy (b : ℕ) a with h | h | h
-    · rw [← hΓ]
-      exact cholRec_inner_offdiag0 mat (GenX.l2Form k) X hsymm hpos h a.isLt hm.symm
-    · have hab : a = b := Fin.ext h.symm
-      subst hab
-      exact cholRec_inner_diag mat Γs a.isLt (gram_radicand_nonneg (GenX.l2Form k) mat X hsymm hpos a)
-    · have hsym : Γs a b = Γs b a := by simp only [Γs, limGram, mul_comm]
-      rw [hsym, ← hΓ, ← cholRec_inner_offdiag0 mat (GenX.l2Form k) X hsymm hpos h b.isLt hm]
-      exact sum_congr rfl fun t _ => mul_comm _ _
-  · rw [if_neg hm]
-    exact cholRec_inner_ne mat Γs hm
+  exact cholRec_gram_sum mat (GenX.l2Form k) X hsymm hpos a.isLt b.isLt
 
 include φ in
 /-- **Second moments of the G-vars, no nondegeneracy hypothesis.** -/

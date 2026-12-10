@@ -1467,3 +1467,103 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
             checked = {(step, *key) for step, key in family.match(cmp, ratio, {"grad ln"}, floor=0, faults=(1 / 3,))
                        + family.match(cmp, ratio, {"stream"}, floor=0)}
             assert {(1, "stream", 0), (0, "grad ln", 0), (0, "grad ln", 1), (0, "grad ln", 2)} <= checked
+
+
+def test_a_checkpoints_replay_reads_no_unread_id():
+    """The replay allocates fresh nodes, which may take a released node's id: it runs with no unread ids."""
+    from tensor_engine.tp.series import Scalar
+    from tensor_engine.tp.tape import Layout, Node, Tape
+    tape = Tape(Layout(Graph(), {}, 1))
+    x = Node.leaf(Series.of(torch.ones(3, dtype=torch.float64)), ("F",), (3,), "x")
+    seen = []
+
+    def fn(a):
+        if tape.recording:
+            seen.append(tape.unread)
+        return tape.scale(a, Scalar(2.0))
+    y = tape.checkpoint(fn, [x])
+    tape.backward([(y, Series.of(torch.ones(3, dtype=torch.float64)))], unread=frozenset({id(x)}))
+    assert seen == [frozenset()]
+
+
+
+def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
+    """Common random numbers: a parameter's init is drawn from its own stream at the run's seed, so a model with an
+    extra parameter traced before it draws it identically; another seed does not."""
+    def graph(extra: bool) -> Graph:
+        g = Graph()
+        x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
+        h = g.act(g.linear(x, n, "W_in"), "tanh")
+        if extra:
+            h = g.add(h, g.linear(x, n, "E"), "plus")
+        g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
+        return g
+
+    def draws(extra: bool, seed: int) -> dict:
+        g = graph(extra)
+        d = derive_for(g, ADAM)
+        limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, seed=seed)
+        return {k: v.coef(v.lead) for k, v in limit.param_init.items() if k.startswith(("W_in", "W_out"))}
+    plain, extra, other = draws(False, 0), draws(True, 0), draws(False, 1)
+    assert plain.keys() == extra.keys() and plain
+    assert all(torch.equal(plain[k], extra[k]) for k in plain)
+    assert not any(torch.equal(plain[k], other[k]) for k in plain)
+
+
+def _frozen_embedding(mixer: str) -> tuple[Graph, dict]:
+    """A token embedding read by an MLP layer or by a delta-rule mixer (its scan a `Tape.checkpoint`), and its base."""
+    g = Graph()
+    vocab, classes, d_model = g.dim("vocab"), g.dim("classes"), g.dim("d_model", width=1)
+    h = g.act(g.linear(g.input("tokens", vocab), d_model, "embed"), "tanh", name="h")
+    if mixer == "mlp":
+        g.loss(g.linear(g.linear(h, d_model, "W"), classes, "unembed"), CROSS_ENTROPY)
+        return g, {"vocab": 32, "classes": 8, "d_model": 8}
+    heads, dk, dv, hv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("hv", width=1)
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads,), "a_proj"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o")
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), classes, "unembed"), CROSS_ENTROPY)
+    return g, {"vocab": 32, "classes": 8, "d_model": 8, "heads": 2, "dk": 8, "dv": 8, "hv": 16}
+
+
+@pytest.mark.parametrize("mixer", ["mlp", "delta_rule"])
+def test_a_backward_skips_what_only_frozen_parameters_feed_and_changes_nothing(monkeypatch, mixer):
+    """A frozen embedding (lr None), with or without a checkpoint (the delta
+    rule's scan): the backward does not pull its lookup into the table (`Tape.backward`'s ``unread``: pure maps of
+    frozen parameters alone). Against a run where nothing is pure (never skipped): the other pulls, the update, the
+    stepped forward, the refusals, the statements and the null tests' accounting (`nulltest.Resolution`) are equal."""
+    from tensor_engine.tp.tape import Tape
+    g, base = _frozen_embedding(mixer)
+    d = derive_for(g, ADAM)
+    rules = {name: replace(rule, lr=None) if name == "embed" else rule for name, rule in parameterize(d, ADAM).items()}
+    tokens, targets = torch.tensor([[3, 7, 1], [7, 20, 5]]), torch.tensor([[1, 5, 2], [0, 2, 7]])
+    pulled, pull, record = [], Tape._pull, Tape.record
+
+    def tracked(self, entry, g):
+        pulled.append(entry.out.name)
+        return pull(self, entry, g)
+
+    def run():
+        pulled.clear()
+        limit = LimitModel(g, d, rules, ADAM, base, virtual=16, test_updates=True)     # the step's sums are tested
+        limit.forward(tokens)
+        limit.backward(targets)
+        table = limit.params["embed__0"].cotangent()
+        update = limit.step(1)
+        stepped = {k: v.value for k, v in limit.forward(tokens, step=1).items()}
+        tests = {k: v for k, v in vars(limit.resolution).items() if k != "step"}
+        return Counter(pulled), table, update, stepped, list(limit.refusals), list(limit.stated), tests
+    monkeypatch.setattr(Tape, "_pull", tracked)
+    with monkeypatch.context() as unpruned:      # nothing is pure: no entry is ever skipped
+        unpruned.setattr(Tape, "record", lambda self, *args, pure=False, **kwargs: record(self, *args, **kwargs))
+        full = run()
+    pruned = run()
+    assert full[1] is not None and pruned[1] is None
+    assert full[0] - pruned[0] == Counter({"embed@0": 2}) and not pruned[0] - full[0]   # the lookup, its multiplier
+    assert pruned[2] == full[2] and pruned[4:] == full[4:]
+    assert full[6]["tested"] > 0 and pruned[3].keys() == full[3].keys()
+    for key, series in pruned[3].items():
+        assert series.terms.keys() == full[3][key].terms.keys(), key
+        assert all(torch.equal(t.coef, full[3][key].terms[e].coef) for e, t in series.terms.items()), key

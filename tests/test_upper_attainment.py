@@ -31,7 +31,8 @@ def test_upper_backward_cuts_the_upstream_gradient(act, how, weak):
 
 
 @pytest.mark.parametrize("act, claim, how", [("relu6", "act_lipschitz", "upper_only"),
-                                             ("relu", "act_relu_change", "lower"), ("identity", "act_lipschitz", "exact")])
+                                             ("relu", "act_relu_change", "lower"),
+                                             ("identity", "act_lipschitz", "exact")])
 def test_attained_change_excludes_the_unattained_act_term(act, claim, how):
     """An activation's change is its change claim's term on the input's change (relu's `act_relu_change`, the others'
     `act_lipschitz`): relu6's entry is upper_only, so the attained change leaves it out (none is left) and it bounds the

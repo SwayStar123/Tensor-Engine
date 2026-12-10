@@ -33,6 +33,7 @@ FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 NONPOSITIVE_INPUT = rulelang.Flag("nonpositive_input")     # `nonpositive_read`
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
+FLOORED = "floored"         # a floored activation's input (`Activation.floored`)
 
 
 def executed(op) -> str:
@@ -76,20 +77,45 @@ def input_regime(fn: str, x: Tensor) -> str | None:
     return SUBGAUSSIAN_LAW if subgaussian(tail) and a.subgaussian_claims is not None else None
 
 
+def regimes(fn: str) -> tuple[str, ...]:
+    """The input regimes ``fn``'s rules have a premise for (`regime_premise`): a floored one's floor, an on-range one's
+    bounded range and, where it has claims there, a nonpositive input and a sub-Gaussian law."""
+    a = ACTIVATIONS[fn]
+    if a.floored:
+        return (FLOORED,)
+    if a.on_range is None:
+        return ()
+    return (BOUNDED_RANGE, *[NONPOSITIVE_RANGE] * (a.nonpositive is not None),
+            *[SUBGAUSSIAN_LAW] * (a.subgaussian_claims is not None))
+
+
+def regime_premise(regime: str, name: str, fn: str) -> Stated:
+    """The premise ``fn``'s rules at op ``name`` read its input under in ``regime``."""
+    if regime == FLOORED:
+        return positive_input_floor(name, fn, range_claims(fn))
+    if regime == NONPOSITIVE_RANGE:
+        return nonpositive_input(name, fn, nonpositive_claims(fn))
+    return (bounded_input_range if regime == BOUNDED_RANGE else subgaussian_input)(name, fn, range_claims(fn))
+
+
+def per_op_premises(name: str) -> tuple[Stated, ...]:
+    """Every premise an activation's rules can state at op ``name`` (`claims.rests.by_family`)."""
+    return tuple(regime_premise(regime, name, fn) for fn in ACTIVATIONS for regime in regimes(fn))
+
+
 def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     """The premises an on-range activation's rules read its input under (`Activation.on_range`, `input_regime`): a
     bounded range or a sub-Gaussian law at init, with the data assumptions that rests on (`data_premises`), or entries
     nonpositive at every step; a floored one's (`Activation.floored`): a positive floor (`entry_floor`). None for any
     other input, which no rule reads (`_unranged`)."""
     if ACTIVATIONS[fn].floored:
-        return (positive_input_floor(name, fn, range_claims(fn)),) if entry_floor(x) == POSITIVE else None
+        return (regime_premise(FLOORED, name, fn),) if entry_floor(x) == POSITIVE else None
     regime = input_regime(fn, x)
     if regime is None:
         return None
     if regime == NONPOSITIVE_RANGE:
-        return (nonpositive_input(name, fn, nonpositive_claims(fn)),)
-    premise = (bounded_input_range if regime == BOUNDED_RANGE else subgaussian_input)(name, fn, range_claims(fn))
-    return (premise, *map(bounded_data, data_premises(x)))
+        return (regime_premise(regime, name, fn),)
+    return (regime_premise(regime, name, fn), *map(bounded_data, data_premises(x)))
 
 
 def _read(op, regime: str) -> bool:
@@ -546,15 +572,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
                         row_atom=row_atom)
 
     def limit(self, op, model, xs, layer, name):
-        """The map expanded in r; a kinked one records how far the step takes its input toward a kink
-        (`LimitModel.crossing_reach`)."""
-        x, kinks = xs[0], ACTIVATIONS[op.attrs["fn"]].breakpoints
-        if kinks:
-            init = model.init_input(name, x.value)
-            if not model.at_init:
-                model.record_reach(name, max(model.crossing_reach(x.axes, x.shape, init, x.value, k).max().item()
-                                             for k in kinks))
-        return model.smooth(model.fn(op), op, x, model.act_axes(op.output), name)
+        """The map expanded in r."""
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
 
 
 _UNDERIVED = object()

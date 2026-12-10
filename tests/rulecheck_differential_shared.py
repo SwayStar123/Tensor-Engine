@@ -42,7 +42,6 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import copy
-import functools
 import gc
 import importlib
 import io
@@ -53,7 +52,6 @@ import pickle
 import re
 from collections import Counter
 import random
-from types import SimpleNamespace
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -62,8 +60,8 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
-                           solve)
+from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo,
+                           rulecheck_fields, rules, solve)
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.exponents import Envelope, exact_key, sweeping
 from tensor_engine.claims.core import shifted, unlogged
@@ -71,7 +69,6 @@ from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
-from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, unreviewed, window
@@ -90,25 +87,25 @@ from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph
 from tensor_engine.primitives.grouped import grouped_block
+from tensor_engine.primitives.base import refresh_use_attrs
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
 from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
-from tensor_engine.primitives.act import nonpositive_read, subgaussian_read
 from tensor_engine.primitives.spatial_transform import conformance_graph as spatial_transform_graph, inserts_constant
 from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
 from tensor_engine.primitives.feature_reduce import conformance_graph as feature_reduce_graph
 from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
+from tensor_engine import rulecheck_fields as rf
 from tensor_engine import rulelang
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang import lean as rulelang_lean
 from tensor_engine.rulelang.lean import camel
-from tensor_engine.rulelang.vocabulary import fixes_sums
 from tests.lean_runner import build_exe, requires_lean, run_exe
-from tests.patching import patch_everywhere
+from tests.patching import holders_of, patch_everywhere
 
 READS = pytest.mark.usefixtures("rulecheck_corpus")     # a test reading the corpus or the witnesses
 
@@ -617,47 +614,6 @@ RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
 
-class _Piecewise(Exception):
-    """A piecewise scale in a query: the call is compared along rays instead (module doc)."""
-
-
-@functools.cache
-def _powers(powers: tuple) -> str:
-    return "1" if not powers else ",".join(f"{a}:{p}" for a, p in powers)
-
-
-def _m(m: Mono) -> str:
-    if isinstance(m, Envelope):
-        raise _Piecewise(str(m))
-    return _powers(m.powers)
-
-
-def _rank(m) -> str:
-    """An update rank (`RankSetting`): a cap's mono, or `=` and an exact rank's (`ExactRank`); `_` none."""
-    return "_" if m is None else f"={_m(m.r)}" if isinstance(m, ExactRank) else _m(m)
-
-
-def _o(m) -> str:
-    return "_" if m is None else _m(m)
-
-
-def _dev(terms) -> str:
-    """`ctx.deviation`'s answer: None absent, [] exact copies, [value]."""
-    return "_" if terms is None else "exact" if not terms else _m(terms[0])
-
-
-def _devs(op, deviations) -> str:
-    """Each input's copy deviation along the op's copy axis (``deviations``: per input, None: all absent); `-` for an op
-    without one."""
-    if "copy_axis" not in op.attrs:
-        return "-"
-    return ";".join(_dev(d) for d in deviations or [None] * len(op.inputs)) or "-"
-
-
-def _l(ms) -> str:
-    return "-" if not ms else ";".join(_o(m) for m in ms)
-
-
 def _parse_mono(s: str) -> Mono:
     if s == "1":
         return Mono()
@@ -666,111 +622,6 @@ def _parse_mono(s: str) -> Mono:
 
 def _parse_opt(s: str):
     return None if s == "_" else _parse_mono(s)
-
-
-@functools.cache
-def _name(name: str) -> str:
-    """A tensor or parameter name as one protocol token (names are compared, never interpreted)."""
-    return quote(name, safe="")
-
-
-def _assumption_fields(a: Assumptions) -> dict:
-    ic = "_" if a.init_coherent is None else "|".join(
-        f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
-        for t, _ in a.init_coherent) or "-"
-    return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
-            "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
-            "prd": _o((a.propagation or Propagation()).default),
-            "aa": a.activation_alignment, "gs": a.gradient_scale,
-            "vi": a.value_independence, "dc": a.depth_coherence,
-            # a name's rank is the last entry of the dict
-            "ur": "|".join(f"{_name(n)}>{_rank(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
-            "ao": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.across_overlaps or ()) or "-",
-            "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
-            "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
-            "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
-            or "-", "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}
-
-
-def _dims(d) -> tuple:
-    # a norm's `over` is a Reduction, rope's a Dim: each has a `.size` (a scan's is None along a position axis)
-    return d if isinstance(d, tuple) else (d,)
-
-
-def _op_fields(op, a: Assumptions) -> dict:
-    """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
-    layer, `vocabulary.attr`)."""
-    p, at, env = op.param, op.attrs, SimpleNamespace(op=op, a=a)
-    f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
-         "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
-         "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
-         "selects_entries": "1" if at.get("slice") else "0",
-         "over": _m(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
-         "normalized": "1" if at.get("normalized") else "0",
-         # defined for an op with a transform (`vocabulary._inserts_constant`)
-         "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",
-         "normalize": "1" if at.get("normalize") else "0",
-         "member_values": "1" if at.get("member_values") else "0",
-         "selects_all": "1" if at.get("selects_all") else "0",
-         "zero_gain": "1" if at.get("constant_gain", 1.0) == 0 else "0",
-         "private_input": "1" if at.get("private_input") else "0",
-         "coherent_members": "1" if at.get("coherent_members") else "0",
-         "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
-         "nonpositive_input": "1" if op.kind == "act" and nonpositive_read(op) else "0",
-         "floor_bound": "1" if vocabulary.FLAGS["floor_bound"](SimpleNamespace(op=op)) else "0",
-         "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
-         "insizes": _l([t.size for t in op.inputs]),
-         "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
-         "oname": _name(op.output.name), "per": at.get("per", "-"),
-         # input 0 is a one-hot graph input (a linear map of it is a column lookup, claims.LINEAR_LOOKUP)
-         "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
-                "size"):
-        f[key] = _o(vocabulary.attr(env, key)) if key in at else "_"
-    f["top"] = _o(at.get("top"))
-    f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
-    f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
-    f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](env))
-    lookup = p is not None and is_lookup_input(op.inputs[0])
-    f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
-    from tensor_engine.overlap import mean_collision
-    f["mean_collision"] = _o(mean_collision(op))
-    masked = op.kind == "keymask"
-    f["hidden_diagonal"] = _o(vocabulary.VARS["hidden_diagonal"](SimpleNamespace(op=op)) if masked else None)
-    f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"
-    f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
-    f["group"] = _o(p.group if p else None)
-    f["support"] = _o(at.get("support"))
-    over = at.get("support_over")
-    f["support_over"] = "_" if over is None else _m(over.size)
-    f["batched"] = "1" if at.get("batched") else "0"
-    f["slots"] = "|".join(at["slots"]) if "slots" in at else "-"
-    f["memory"] = _o(at.get("memory"))
-    f["erase"] = "1" if at.get("erase") else "0"
-    f["defect"] = _o(at.get("defect"))
-    f["copy_axis"] = at["copy_axis"].name if "copy_axis" in at else "-"
-    f["copy_axis_size"] = _o(at["copy_axis"].size) if "copy_axis" in at else "_"
-    fixed = [str(int(fixes_sums(op, i, "copy_axis"))) for i in range(len(op.inputs))] if "copy_axis" in at else []
-    f["fixed_sums"] = ";".join(fixed) or "-"
-    # a route is read through the parameter (`vocabulary._active_members`, `_routed_output`): defined with one
-    if p is None or over is None:
-        f["routed_group"], f["routed_output"] = "0", "_"
-    else:
-        f["routed_group"] = "1" if over in p.group_dims else "2"
-        f["routed_output"] = _o(vocabulary.VARS["routed_output"](SimpleNamespace(op=op)))
-    return f
-
-
-def _param_fields(p) -> dict:
-    if p is None:
-        return {"p": "0"}
-    return {"p": "1", "sigma": _o(p.sigma), "mu": _o(p.mu), "grown": _o(p.grown)}
-
-
-def _query(fn: str, fields: dict) -> str:
-    for k, v in fields.items():
-        assert v and " " not in v, (k, v)
-    return fn + " " + " ".join(f"{k}={v}" for k, v in fields.items())
 
 
 class _Context:
@@ -864,28 +715,29 @@ def _rule_window():
 def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
     """The fields of `_call`'s query."""
     # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
-    fields = {**_op_fields(op, a), **_assumption_fields(a), "aa": rules.activation_alignment(op, a), "xs": _l(xs)}
+    fields = {**rf.op_fields(op, a), **rf.assumption_fields(a), "aa": rules.activation_alignment(op, a),
+              "xs": rf.monos(xs)}
     if fn in ("forward", "delta"):
-        fields.update(_param_fields(p), channel=channel,
-                      factor=_o(factor if "factor" in op.attrs else None), exact=_o(exact),
-                      deviation_axis=deviation_axis or "-", deviations=_devs(op, deviations))
+        fields.update(rf.param_fields(p), channel=channel,
+                      factor=rf.opt(factor if "factor" in op.attrs else None), exact=rf.opt(exact),
+                      deviation_axis=deviation_axis or "-", deviations=rf.deviations(op, deviations))
         if fn == "delta":
-            fields.update(dxs=_l(dxs))
+            fields.update(dxs=rf.monos(dxs))
     elif fn == "backward":
-        fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
+        fields.update(rf.param_fields(p), factor=rf.opt(factor), g=rf.mono(g))
     else:
-        fields.update(factor=_m(factor))
+        fields.update(factor=rf.mono(factor))
     return fields
 
 
 def _call(impl: dict, fn: str, *args):
     """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
-    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+    return rf.query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
 
 
 def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
                      deviation_axis="", deviations=None):
-    """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `_Piecewise` where a term is piecewise."""
+    """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `rf.Piecewise` where a term is piecewise."""
     has_factor = "factor" in op.attrs
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
@@ -904,7 +756,7 @@ def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, c
         expected = ERROR
     if expected != ERROR:
         terms, requires, emits = expected
-        _l([*terms, *(m for pair in requires for m in pair), *(m for _, m in emits)])
+        rf.monos([*terms, *(m for pair in requires for m in pair), *(m for _, m in emits)])
     return expected
 
 
@@ -994,7 +846,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
         axis, devs = copies
         try:
             calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)]
-        except _Piecewise:
+        except rf.Piecewise:
             calls = []
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()),
                                      *(t for d in devs or () for t in d or ()))):
@@ -1074,19 +926,20 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
         # replay on a fresh evaluation context (the same multipliers and assumptions)
         replay = solve._EvalContext(graph, a, factors)
         expected = real_terms(op, xs, change, live, frozen, replay)
-        fields = {**_op_fields(op, a), **_param_fields(live), **_assumption_fields(a),
-                  "factor": _o(replay.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
-                  "deviations": _devs(op, _copies(op, replay)[1]), "xs": _l(xs)}
+        fields = {**rf.op_fields(op, a), **rf.param_fields(live), **rf.assumption_fields(a),
+                  "factor": rf.opt(replay.factor(op)) if "factor" in op.attrs else "_",
+                  "exact": rf.opt(xs[0] if xs else None),
+                  "deviations": rf.deviations(op, _copies(op, replay)[1]), "xs": rf.monos(xs)}
         for c, key in DELTA_TERMS_CHANNELS:
-            fields[key] = _l([change[t][c] for t in rules.operands(op)])
+            fields[key] = rf.monos([change[t][c] for t in rules.operands(op)])
         # the channels' terms, `None`-separated
         terms: tuple = ()
         for i, (c, _) in enumerate(DELTA_TERMS_CHANNELS):
             terms += ((None,) if i else ()) + tuple(expected[c])
         answer = (terms, (), ())
-        _l([m for m in terms if m is not None])     # a piecewise term raises: the call is compared along rays
+        rf.monos([m for m in terms if m is not None])     # a piecewise term raises: the call is compared along rays
         if only is None:
-            q = _query("delta_terms", fields)
+            q = rf.query("delta_terms", fields)
             assert queries.setdefault(q, answer) == answer, q
 
     def delta_terms(op, xs, change, live, frozen, ctx):
@@ -1095,7 +948,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
         def queries_of():
             try:
                 delta_terms_query(ctx.graph, op, xs, change, live, frozen, ctx.assumptions, ctx.factors)
-            except _Piecewise:
+            except rf.Piecewise:
                 axes = _axes(op, *xs, *(v for t in rules.operands(op) for v in change[t].values()),
                              *((live.sigma, live.mu, live.grown) if live else ()))
                 for rates in _rays(axes):
@@ -1190,21 +1043,22 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     for op in graph.ops:
         name = op.param.name if op.param else None
         a = ctx.assumptions
-        fields = {**_op_fields(op, a), **_param_fields(scales.get(name)), **_assumption_fields(a),
-                  "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
-                  "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
+        fields = {**rf.op_fields(op, a), **rf.param_fields(scales.get(name)), **rf.assumption_fields(a),
+                  "factor": rf.opt(ctx.factor(op)) if "factor" in op.attrs else "_",
+                  "exact": rf.opt(fwd[op.inputs[0]]) if op.inputs else "_",
                   # its operands (`rules.operands`): the inputs, then any further tensor its change rule reads
                   "in": ".".join(str(index[t]) for t in rules.operands(op)) or "-",
-                  "stream": _name(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
+                  "stream": rf.token(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
         if "copy_axis" in op.attrs:     # solve's copy deviation of each input along it (`Deviation`, `OnCopies`)
-            fields.update(deviations=_devs(op, _copies(op, ctx)[1]))
+            fields.update(deviations=rf.deviations(op, _copies(op, ctx)[1]))
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
-    query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
+    query = rf.query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
     converged = updated == streams_in
     final = streams_in if converged else updated
-    vals = ";".join("~".join([_m(fwd[t]), *(_o(change[t][c]) for c in rules.CHANGE_CHANNELS)]) for t in order) or "-"
-    streams = "|".join(f"{_name(k)}>{_o(v[rules.Channel.PROP])}~{_o(v[rules.Channel.PROP_GROWN])}"
+    vals = ";".join("~".join([rf.mono(fwd[t]), *(rf.opt(change[t][c]) for c in rules.CHANGE_CHANNELS)])
+                    for t in order) or "-"
+    streams = "|".join(f"{rf.token(k)}>{rf.opt(v[rules.Channel.PROP])}~{rf.opt(v[rules.Channel.PROP_GROWN])}"
                        for k, v in final.items()) or "-"
     return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
 
@@ -1216,7 +1070,7 @@ def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
         calls = _propagate_calls(args)
     try:
         return [_sweep_query(args, calls=calls)]
-    except _Piecewise:
+    except rf.Piecewise:
         return [_sweep_query(_along_args(args, rates)) for rates in _rays(_evaluation_axes(calls))]
 
 
@@ -1339,8 +1193,8 @@ def test_copy_axis_name_is_encoded():
     is what `DeviatingAlong` compares the context's deviation axis with."""
     op = next(op for op in hyper_residual_graph().ops if op.kind == "hyper_residual")
     other = next(op for op in GRAPHS["mlp2_relu"]().ops if op.kind == "linear")
-    assert _op_fields(op, Assumptions())["copy_axis"] == op.attrs["copy_axis"].name != "-"
-    assert _op_fields(other, Assumptions())["copy_axis"] == "-"
+    assert rf.op_fields(op, Assumptions())["copy_axis"] == op.attrs["copy_axis"].name != "-"
+    assert rf.op_fields(other, Assumptions())["copy_axis"] == "-"
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -1386,8 +1240,8 @@ def _helper_queries(queries: dict) -> None:
     def add(name, fn, **fields):
         """One helper call; a piecewise result is compared along rays (`_rays`), every argument projected."""
         def encode(v):
-            return _l(v) if isinstance(v, list) else v if isinstance(v, str) else _rank(v) if isinstance(
-                v, ExactRank) else _o(v)
+            return rf.monos(v) if isinstance(v, list) else v if isinstance(v, str) else rf.rank(v) if isinstance(
+                v, ExactRank) else rf.opt(v)
 
         def at(v, rates):
             if isinstance(v, ExactRank):
@@ -1396,13 +1250,13 @@ def _helper_queries(queries: dict) -> None:
 
         expected = _expect(fn, *fields.values())
         if expected == ERROR or not any(isinstance(m, Envelope) for m in expected[0]):
-            queries[_query(name, {k: encode(v) for k, v in fields.items()})] = expected
+            queries[rf.query(name, {k: encode(v) for k, v in fields.items()})] = expected
             return
         monos = [m.r if isinstance(m, ExactRank) else m for v in fields.values()
                  for m in (v if isinstance(v, list) else [v]) if isinstance(v, (list, Mono, ExactRank))]
         for rates in _rays(sorted({a for m in monos if m is not None for a in m.axes})):
             projected = {k: at(v, rates) for k, v in fields.items()}
-            queries[_query(name, {k: encode(v) for k, v in projected.items()})] = _expect(fn, *projected.values())
+            queries[rf.query(name, {k: encode(v) for k, v in projected.items()})] = _expect(fn, *projected.values())
 
     sizes = [Mono(), n, n * 2, n + L, n * Fraction(1, 2) + P, L - n]
     hows = ["aligned", "independent", "1/2", "1/3", "0", "2"]
@@ -1414,7 +1268,7 @@ def _helper_queries(queries: dict) -> None:
         for alignment in ("aligned", "independent"):
             for beta in ("1", "1/2", "0"):
                 a = Assumptions(activation_alignment=alignment, value_independence=beta)
-                queries[_query("value_change_gains", {"size": _o(size), **_assumption_fields(a)})] = _expect(
+                queries[rf.query("value_change_gains", {"size": rf.opt(size), **rf.assumption_fields(a)})] = _expect(
                     rules.value_change_gains, size, a)
     for fi in sizes:
         for fo in sizes:
@@ -1558,9 +1412,10 @@ def _builtin(queries: dict, name: str, args) -> None:
     (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
     try:
         _, expected = _sweep_query(args)
-    except _Piecewise:
+    except rf.Piecewise:
         expected = ("sweep_bound", _sweep_query(args, values_only=True))
-    queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS)})] = expected
+    builtin = {"name": name, "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS)}
+    queries[rf.query("sweep_builtin", builtin)] = expected
 
 
 def _slow_stream_args():
@@ -1610,6 +1465,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "coherent_reduction": ((), lambda queries: queries.update(_coherent_reduction_query())),
     "partial_coherence": ((), lambda queries: queries.update(_partial_coherence_queries())),
     "coherent_params": ((), lambda queries: queries.update(_coherent_param_queries())),
+    "coherent_members": ((), lambda queries: queries.update(_coherent_members_queries())),
     "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
 }
 
@@ -1768,7 +1624,7 @@ def _regime_evaluator_query(xs, saturates: bool):
     graph = Graph()
     dim = graph.dim("hidden", width=1)
     op = graph.act(graph.input("x", dim), "relu").producer
-    fields = {**_op_fields(op, Assumptions()), **_assumption_fields(Assumptions()), "xs": _l(xs),
+    fields = {**rf.op_fields(op, Assumptions()), **rf.assumption_fields(Assumptions()), "xs": rf.monos(xs),
               "saturates": "1" if saturates else "0"}
     ctx = _Context(Assumptions())
     rule_set = RuleSet("regime_probe", Regime(0, "input", saturates, Input(1)), NOTHING, ())
@@ -1776,7 +1632,7 @@ def _regime_evaluator_query(xs, saturates: bool):
         expected = _expected(semantics.forward(rule_set, op, xs, None, ctx), ctx.requires, ctx.emits)
     except Exception:  # noqa: BLE001  (the Lean evaluator must reject the same missing gain)
         expected = ERROR
-    return _query("eval_regime", fields), expected
+    return rf.query("eval_regime", fields), expected
 
 
 @requires_lean
@@ -1818,7 +1674,7 @@ def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
             if read and fn in ("forward", "delta", "backward"):
                 names = sorted(read)
                 fields = {**_call_fields(fn, *args), "names": "|".join(map(camel, names))}
-                queries[_query("flags", fields)] = (fn, {n: read[n] for n in names})
+                queries[rf.query("flags", fields)] = (fn, {n: read[n] for n in names})
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(module, "_call", call)
@@ -1849,11 +1705,10 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
         assert seen == {(rule, fn, value) for rule in rules_ for fn in fns for value in (False, True)}, (flag, seen)
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
-    module = importlib.import_module(__name__)
-    real = _op_fields
+    real = rf.op_fields
     for flag in ("subgaussian_input", "nonpositive_input"):
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), flag: "0"})
+            patch.setattr(rf, "op_fields", lambda op, a: {**real(op, a), flag: "0"})
             assert _flag_mismatches(_flag_queries(("act_ranges",))), flag
 
 
@@ -1867,10 +1722,9 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
     assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
-    module = importlib.import_module(__name__)
-    real = _op_fields
+    real = rf.op_fields
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
+        patch.setattr(rf, "op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
         assert _flag_mismatches(_flag_queries(graphs))
 
 
@@ -1916,7 +1770,7 @@ def test_lean_rule_model_equals_rules_py():
                for q in lines)
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
     # coherent averages: each mixing kind read by no op coherent, and an averaging one also with its count named
-    averaged = _name(AVERAGED)
+    averaged = rf.token(AVERAGED)
     for graph, kind, _ in _mixing_cases():
         forwards = [q for q in lines if q.startswith("forward ") and f" kind={kind} " in q]
         if _averaged_count(next(op for op in graph.ops if op.kind == kind)):
@@ -2221,10 +2075,20 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
     default the first op of the kind)."""
     op = next(op for op in graph.ops if op.kind == kind and name in (None, op.output.name))
     a = assumptions or Assumptions()
-    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
-                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviations)
-    assert (expected == ERROR) == expected_error
-    return {q: expected}
+    g, factor, impl = Mono.of(batch=Fraction(-1, 7)), Mono.of(depth=Fraction(-1, 11)), {fn: getattr(rules, fn)}
+    try:
+        calls = [_call(impl, fn, op, xs, dxs, g, p, factor, None, a, channel, deviation_axis, deviations)]
+    except rf.Piecewise:      # compared along rays (module doc), as `_record` does
+        calls = []
+        for rates in _rays(_axes(op, *xs, *(dxs or ()), g, factor, *((p.sigma, p.mu, p.grown) if p else ()),
+                                 *(t for d in deviations or () for t in d or ()))):
+            h = graph.along(rates)
+            calls.append(_call(impl, fn, h.ops[graph.ops.index(op)], [_along(x, rates) for x in xs],
+                               dxs and [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
+                               _along(factor, rates), None, solve._along_assumptions(a, rates, graph, h), channel,
+                               deviation_axis, _map_devs(deviations, lambda t: _along(t, rates))))
+    assert all((expected == ERROR) == expected_error for _, expected in calls)
+    return dict(calls)
 
 
 def _mixing_cases() -> tuple:
@@ -2319,9 +2183,29 @@ def _partial_coherence_queries() -> dict:
     return queries
 
 
+def _coherent_members_queries() -> dict:
+    """A broadcast group's backward where its members' sum is read coherent: G growing members of one input, through
+    abs (even in each W_c), averaged into a fixed readout, so `provenance.copy_sums` reads the sum a bound and
+    `refresh_use_attrs` sets ``coherent_members`` (the graph of `test_copy_sum._grouped_members`)."""
+    g = Graph()
+    members, h, one = g.dim("G", width=1), g.dim("h", base_size=8), g.dim("one", base_size=1)
+    e = g.linear(g.input("tok", (g.dim("vocab", base_size=16),), "one_hot"), (g.dim("d", base_size=8),), "E")
+    y = g.act(g.grouped(e, members, (h,), "W_g"), "abs", "a")
+    y.layout = ("batch", Mono(), members, h)
+    g.loss(g.linear(g.feature_reduce(y, members, (one, h), "mean", "mean", (2,), True), (g.dim("classes", base_size=8),),
+                    "W_out"), CROSS_ENTROPY)
+    refresh_use_attrs(g)
+    op = next(op for op in g.ops if op.kind == "grouped")
+    assert op.attrs["coherent_members"]
+    return _direct_query(g, "grouped", "backward", [Mono.of(width=Fraction(1, 3))],
+                         p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None),
+                         assumptions=solve.resolve_assumptions(g, Assumptions(gradient_scale="init")))
+
+
 def _coherent_param_queries() -> dict:
-    """Each broadcast parameter use's gradient read coherent (`Assumptions.init_coherent`) along its copies
-    (`provenance.broadcast_axes`), or along its whole output where the parameter indexes every output axis."""
+    """Each broadcast parameter use's gradient with its mean resolved as the solver resolves it
+    (`solve.resolve_assumptions`, `provenance.broadcast_parameter_means`), at both gradient scales, and with a supplied
+    Theta(1) mean, which applies at init too: its sum read coherent along its copies."""
     graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
     queries = {}
     for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
@@ -2330,10 +2214,11 @@ def _coherent_param_queries() -> dict:
                         ("hdit", "skip")):
         graph = graphs[gname]()
         op = graph.tensors[name].producer
-        copies = [op.output.dims[k] for k in provenance.broadcast_axes(op)] or op.output.dims
         xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
-        queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name, assumptions=Assumptions(
-            init_coherent=((op.output, tuple(d.name for d in copies)),))))
+        for a in (Assumptions(), Assumptions(gradient_scale="init"),
+                  Assumptions(gradient_scale="init", broadcast_means=((name, BroadcastMean(Mono())),))):
+            queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
+                                         assumptions=solve.resolve_assumptions(graph, a)))
     return queries
 
 
@@ -2966,13 +2851,24 @@ def _fields(obj) -> dict:
 def _build_attribute_corpus(units=None):
     """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
     with the attributes each read, and the rule-set arms."""
-    gather = collect if units is None else (lambda: _collect_units(units))
     calls = {}
     snapshots = {}
     copies = _SharedCopies()
     real = _call
     module = importlib.import_module(__name__)
     active_reads = [None]
+
+    def gather():
+        """`collect` (patched by probes), or ``units`` with a copier each: a unit's graphs are its own, so a copier
+        kept across units merges no call while its check rescans every earlier unit's copies (quadratic)."""
+        nonlocal copies
+        if units is None:
+            return collect()
+        queries, failed = {}, []
+        for unit in units:
+            copies = _SharedCopies()
+            _collect_unit(unit, queries, failed)
+        return queries, failed
 
     def record(*args):
         reads = {}
@@ -3223,7 +3119,7 @@ def test_a_call_answers_what_expected_answer_does():
             for args in itertools.islice(_attribute_rule_args(impl, op), 0, None, 11):
                 try:
                     _, answer = _call(*args)
-                except _Piecewise:
+                except rf.Piecewise:
                     continue
                 assert answer == _expected_answer(*args)
                 compared += 1
@@ -3256,7 +3152,7 @@ def _attribute_reads(active_reads, *, trust_recorded_reads):
         if replay:
             try:
                 _replay_attribute_reads(args, actual_reads, active_reads)
-            except _Piecewise:
+            except rf.Piecewise:
                 pass
         for owner, attrs in actual_reads.items():
             for attr in attrs:
@@ -3298,7 +3194,7 @@ def _encoding_witness(key, args, owner, values, fields):
         calls = []
         try:
             # queries are serialized only where the answers differ: a pair rejected on its answers is rejected by
-            # `_call` too (`_call` answers what `_expected_answer` does, and raises `_Piecewise` only into None)
+            # `_call` too (`_call` answers what `_expected_answer` does, and raises `rf.Piecewise` only into None)
             answers = []
             for value in pair:
                 owner.attrs[attr] = value
@@ -3308,7 +3204,7 @@ def _encoding_witness(key, args, owner, values, fields):
             for value in pair:
                 owner.attrs[attr] = value
                 calls.append(_call(*args))
-        except _Piecewise:
+        except rf.Piecewise:
             return None                       # no witness here: this context's mutated answer is piecewise
         # another owner's attribute has only the fields of `UPSTREAM_FIELDS` (None: none, which fails the check)
         field = fields.get(attr, attr) if owner is op else UPSTREAM_FIELDS.get(attr)
@@ -3316,13 +3212,13 @@ def _encoding_witness(key, args, owner, values, fields):
         for value in pair:
             if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
                 owner.attrs[attr] = value
-                encoded.append(_op_fields(op, a)[field])
+                encoded.append(rf.op_fields(op, a)[field])
             elif attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
                 if isinstance(value, tuple):
                     size = total_size(value)
                 else:
                     size = value.size if value is not None else None
-                encoded.append(_o(size))
+                encoded.append(rf.opt(size))
             elif attr == "transform":
                 encoded.append(str(int(inserts_constant(value))))
             elif attr == "constant_gain":
@@ -3330,7 +3226,7 @@ def _encoding_witness(key, args, owner, values, fields):
             elif isinstance(value, bool):
                 encoded.append(str(int(value)))
             elif isinstance(value, Mono):
-                encoded.append(_m(value))
+                encoded.append(rf.mono(value))
             elif isinstance(value, tuple):
                 encoded.append("|".join(value))
             else:
@@ -3371,7 +3267,7 @@ def _equal_reading_flags(kind: str) -> frozenset[str]:
 
 def _equal_reading_exemption(key, args, owner, values) -> bool:
     """Whether ``key``'s attribute is encoded and decides only choices between identical readings, in this context:
-    flipping it changes the op's encoded fields (`_op_fields`), each a flag of `_equal_reading_flags`."""
+    flipping it changes the op's encoded fields (`rulecheck_fields.op_fields`), each a flag of `_equal_reading_flags`."""
     kind, attr = key
     op, a = args[2], args[9]
     pair = values.get(key, values.get(attr))      # a flag's attribute has a declared pair of values
@@ -3382,7 +3278,7 @@ def _equal_reading_exemption(key, args, owner, values) -> bool:
     try:
         for value in pair:
             op.attrs[attr] = value
-            encoded.append(_op_fields(op, a))
+            encoded.append(rf.op_fields(op, a))
     finally:
         op.attrs.clear()
         op.attrs.update(saved)
@@ -3487,14 +3383,14 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     witness = witnesses[key]
     assert witness[-1] == ["q|k|v|beta|decay", "q|k|v|decay|beta"]
     _assert_attribute_encoding({key: witness})
-    real = _op_fields
+    real = rf.op_fields
 
     def discard(op, a):
         fields = real(op, a)
         fields["slots"] = "q|k|v|beta|decay"
         return fields
 
-    monkeypatch.setattr(module, "_op_fields", discard)
+    monkeypatch.setattr(rf, "op_fields", discard)
     with pytest.raises(AssertionError, match="slots"):
         _assert_attribute_encoding({key: witness})
 
@@ -3518,8 +3414,8 @@ def test_equal_reading_choices_are_exempt_only_when_checked(monkeypatch, mutatio
         monkeypatch.setattr(claims, "SELECT_BACKWARD_SCATTER",
                             replace(scatter, terms=scatter.terms * 2, counts=(), terms_kind="alternatives"))
     if mutation == "unencoded":
-        real = _op_fields
-        monkeypatch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "selects_entries": "0"})
+        real = rf.op_fields
+        monkeypatch.setattr(rf, "op_fields", lambda op, a, enc=None: {**real(op, a, enc), "selects_entries": "0"})
     _equal_reading_flags.cache_clear()
     try:
         if mutation is None:
@@ -3797,14 +3693,14 @@ def test_supplemental_calls_are_built_independently():
 
 def test_serialization_caches_equal_fresh_formatting():
     names = ["W", "h.0.attn q", "a/b", "w%1", "é"]
-    assert [_name(n) for n in names] == [_name(n) for n in names] == [quote(n, safe="") for n in names]
-    assert len({_name(n) for n in names}) == len(names)
+    assert [rf.token(n) for n in names] == [rf.token(n) for n in names] == [quote(n, safe="") for n in names]
+    assert len({rf.token(n) for n in names}) == len(names)
     monos = [Mono(), Mono.of(width=1), Mono.of(width=Fraction(1, 2), depth=-3), Mono.of(width=Fraction(1, 3))]
     fresh = [("1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)) for m in monos]
-    assert [_m(m) for m in monos] == [_m(m) for m in monos] == fresh
+    assert [rf.mono(m) for m in monos] == [rf.mono(m) for m in monos] == fresh
     assert len(set(fresh)) == len(monos)
-    with pytest.raises(_Piecewise):
-        _m(Envelope(((Mono(), Mono.of(width=1)),)))
+    with pytest.raises(rf.Piecewise):
+        rf.mono(Envelope(((Mono(), Mono.of(width=1)),)))
 
 
 @pytest.mark.slow
@@ -3929,14 +3825,13 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     """Different Python answers require distinct serialized attribute values."""
     witnesses = _attribute_encoding_witnesses()
     _assert_attribute_encoding(witnesses)
-    real = _op_fields
-    module = importlib.import_module(__name__)
-    # Emptying _op_fields for every op suppresses every witness field, so one key detects it.
+    real = rf.op_fields
+    # Emptying rf.op_fields for every op suppresses every witness field, so one key detects it.
     key = next(iter(witnesses))
-    monkeypatch.setattr(module, "_op_fields", lambda op, a: {})
+    monkeypatch.setattr(rf, "op_fields", lambda op, a: {})
     with pytest.raises((AssertionError, KeyError)):
         _assert_attribute_encoding({key: witnesses[key]})
-    monkeypatch.setattr(module, "_op_fields", real)
+    monkeypatch.setattr(rf, "op_fields", real)
     for key, witness in witnesses.items():
         *_, field, _ = witness
         def discard(op, a):
@@ -3945,10 +3840,10 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
                 result.pop(field, None)
             return result
 
-        monkeypatch.setattr(module, "_op_fields", discard)
+        monkeypatch.setattr(rf, "op_fields", discard)
         with pytest.raises((AssertionError, KeyError)):
             _assert_attribute_encoding({key: witness})
-        monkeypatch.setattr(module, "_op_fields", real)
+        monkeypatch.setattr(rf, "op_fields", real)
 
 
 @pytest.mark.parametrize(("field", "encoded", "discarded"), [
@@ -3976,14 +3871,14 @@ def test_rule_attribute_values_cannot_be_discarded(monkeypatch, field, encoded, 
         assert encoded in query
 
     serialize()
-    real = _op_fields
+    real = rf.op_fields
 
     def discard(value, a):
         fields = real(value, a)
         fields[field] = discarded.split("=", 1)[1]
         return fields
 
-    monkeypatch.setattr(__import__(__name__, fromlist=["_op_fields"]), "_op_fields", discard)
+    monkeypatch.setattr(rf, "op_fields", discard)
     with pytest.raises(AssertionError):
         serialize()
 
@@ -4129,11 +4024,15 @@ def _lookup_queries() -> dict:
 @requires_lean
 def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
     """A one-hot input over a growing dim is compared: the real rules agree with the model, and a lookup read as a dense
-    sum over its fan-in (the old rule), or the claim's one-term constant changed, is seen."""
+    sum over its fan-in (the old rule), or the claim's one-term constant changed, is seen. The misread is the Python
+    rules' alone: the query (`rulecheck_fields`) still describes the lookup, so the Lean model reads it correctly (before
+    the fields moved there, the patch reached the query too and both sides misread it)."""
     from tensor_engine import param_geometry
     assert not _mismatches(_lookup_queries())
     with monkeypatch.context() as m:
-        patch_everywhere(m, "is_lookup_input", param_geometry.is_lookup_input, lambda t: False)
+        for holder in holders_of("is_lookup_input", param_geometry.is_lookup_input):
+            if holder is not rulecheck_fields:      # the rules misread the lookup; the query still describes it
+                m.setattr(holder, "is_lookup_input", lambda t: False)
         assert _mismatches(_lookup_queries())
     original = claims.LINEAR_LOOKUP
     patch_everywhere(monkeypatch, "LINEAR_LOOKUP", original, replace(original, constants=(("fan_in", Fraction(1)),)))

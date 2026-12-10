@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimEpsFree.Master
-import TensorEngine.Proofs.VardimRate.Defs
 
 open MeasureTheory Filter Topology Finset
 

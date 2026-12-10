@@ -12,7 +12,8 @@ from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNME
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
                                        UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
-from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
+from tensor_engine.claims import CLAIMS
+from tensor_engine.calculus import (check_betas, executed_transforms, Elementwise, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
 from tensor_engine.dual import DUAL
 from tensor_engine.exponents import ONE
@@ -734,3 +735,56 @@ def test_a_sign_step_states_that_its_arguments_are_nonzero():
     assert NONZERO_SIGN_ARGUMENTS in Elementwise(damped=False).assumes
     assert NONZERO_SIGN_ARGUMENTS not in Elementwise().assumes
     assert NONZERO_SIGN_ARGUMENTS in derive_for(mlp(), LION).stated
+
+
+def _ranges():
+    return [(t, claim, r) for t in executed_transforms() for claim, rs in t.beta_domain().items() for r in rs]
+
+
+def test_each_declared_beta_interval_is_a_hypothesis_of_its_claim_s_lean_scaling():
+    assert _ranges()
+    for _, claim, r in _ranges():
+        assert r.lean() in CLAIMS[claim].lean_scaling
+
+
+def test_a_group_is_refused_exactly_outside_each_transform_s_derived_domain():
+    for transform, claim, r in _ranges():
+        for beta in (float(r.low) - 0.1, float(r.low), float(r.high), float(r.high) + 0.1):
+            betas = [0.5, 0.5]
+            betas[r.index] = beta
+            if not r.holds(beta):
+                with pytest.raises(ValueError, match="outside claim .* hypothesis"):
+                    check_betas(transform, tuple(betas), "W")
+        betas = [0.5, 0.5]
+        betas[r.index] = float(r.low)
+        if r.low_open:
+            with pytest.raises(ValueError, match=f"claim {claim}'s hypothesis {r}"):
+                check_betas(transform, tuple(betas), "W")
+        else:
+            check_betas(transform, tuple(betas), "W")
+
+
+def test_adam_refuses_zero_second_beta_naming_its_claim_and_lion_takes_it():
+    with pytest.raises(ValueError, match=r"claim adam_step_bound's hypothesis 0 < b2 < 1"):
+        check_betas(Elementwise(), (0.9, 0.0), "W")
+    sign = Elementwise(damped=False)
+    check_betas(sign, (0.9, 0.0), "W")
+    check_betas(sign, (0.0, 0.0), "W")
+
+
+def test_default_betas_pass_every_transform():
+    for transform in executed_transforms():
+        check_betas(transform, (0.9, 0.99), "W")
+
+
+def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():
+    from tests.plants.refusals_0 import BatchNormStack, _batch_norm_stack
+    traced = _batch_norm_stack()
+    scale = {"width": 16, "depth": 1}
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    def build(betas):
+        return traced.param_groups(BatchNormStack(**scale), rules, scale, 1e-3, 1e-8, reference=scale, optimizer=ADAM,
+                                    base_betas=betas)
+    build((0.9, 0.99))
+    with pytest.raises(DerivationError, match="claim adam_step_bound's hypothesis 0 < b2 < 1"):
+        build((0.9, 0.0))
