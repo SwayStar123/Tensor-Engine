@@ -3742,6 +3742,7 @@ tensor_engine/sde.py
 tensor_engine/seeded.py
 tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
+tensor_engine/softmax_moments.py
 tensor_engine/solve.py
 tensor_engine/soundness.py
 tensor_engine/step_constants.py
@@ -3905,6 +3906,7 @@ tests/plants/route_gradient.py
 tests/plants/scripts.py
 tests/plants/setup.py
 tests/plants/softmax_change.py
+tests/plants/softmax_moments.py
 tests/plants/streams.py
 tests/plants/tp_bands.py
 tests/plants/validate.py
@@ -3972,6 +3974,7 @@ tests/test_cached.py
 tests/test_calculus.py
 tests/test_capture.py
 tests/test_centred_norm_backward.py
+tests/test_cert_whatif.py
 tests/test_certified.py
 tests/test_certified_differential.py
 tests/test_channel_law_breakit.py
@@ -4478,6 +4481,7 @@ tests/test_sign_response.py
 tests/test_sinkhorn_quadrature.py
 tests/test_soap_premises.py
 tests/test_soap_spread.py
+tests/test_softmax_moments.py
 tests/test_solve_lp.py
 tests/test_soundness.py
 tests/test_spatial_pool_layout.py
@@ -4573,6 +4577,7 @@ tools/axis_rule_diff.py
 tools/behaviour_dump.py
 tools/bootstrap.sh
 tools/build_core.py
+tools/cert_whatif.py
 tools/code_check.py
 tools/code_check_allow.py
 tools/coefficient_certificates.py

@@ -1,8 +1,8 @@
 """Certify a model's derivation under Adam (`tensor_engine.certificate`) and report: rows justified, the solved
-exponents certified, the first blockers by class, and what-ifs (never verdicts): the coverage with the engine's decided
-premises stated, with the decided reads accepted (the core's `cert-whatif`), and with both.
+exponents certified, the first blockers by class, and a what-if (never a verdict): the coverage with blocker families
+accepted (the core's `cert-whatif`; `decided`: the engine's decisions; `tools/cert_whatif.py` searches them).
 
-    python tools/derivation_certificate.py <model> [--save <dir>]
+    python tools/derivation_certificate.py <model> [--save <dir>] [--accept <family>|...]
 
 Models: `llama-dense` (the dense Llama release proxy, as `experiments.release.arms` traces it) and the model zoo's
 `ZOO`."""
@@ -12,7 +12,6 @@ import argparse
 import re
 import time
 from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 
 from tensor_engine import ADAM, certificate, derive_for
@@ -55,25 +54,16 @@ def classify(verdict: str) -> str:
     return next((name for name, pattern in CLASSES if re.search(pattern, verdict)), "other")
 
 
-def stating_decided(text: str) -> str:
-    """The certificate with the engine's decided premises stated instead (a what-if)."""
-    lines = text.split("\n")
-    stated = [f"stated {line.split()[1]}" for line in lines if line.startswith("decided ")]
-    return "\n".join([line for line in lines if not line.startswith("decided ")] + stated)
-
-
-def what_if(e: certificate.Emitted, text: str, reads: bool) -> int:
-    """Exponents certified in a what-if: ``text`` checked as bound lines, with the decided reads accepted where
-    ``reads``."""
-    bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    report = certificate.check(replace(e, text=text, bound_digest=bound), what_if=reads)
-    return sum(v == "certified" for v in report.verdicts.values())
+def checked(e: certificate.Emitted, accept: frozenset) -> certificate.Report:
+    """``e`` checked in the what-if accepting ``accept``, its duals re-solved over the rows that what-if accepts."""
+    return certificate.check(certificate.redual(e, certificate.check(e, accept).rejected), accept)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("model", choices=("llama-dense", *ZOO))
     parser.add_argument("--save", type=Path, help="write each certificate's text there")
+    parser.add_argument("--accept", default="decided", help="the families the what-if accepts, |-separated")
     args = parser.parse_args()
     start = time.perf_counter()
     base = plain(args.model)
@@ -102,10 +92,9 @@ def main() -> None:
         for name, n in Counter(classify(v) for v in verdicts.values() if v != "certified").most_common():
             print(f"  {n:3d}  {name}")
         if report.rows:
-            print("what-ifs (not verdicts), certified:")
-            print(f"  decided premises stated: {what_if(e, stating_decided(e.text), False)}")
-            print(f"  decided reads accepted: {what_if(e, e.text, True)}")
-            print(f"  both: {what_if(e, stating_decided(e.text), True)}")
+            accept = frozenset(args.accept.split("|"))
+            certified = sum(v == "certified" for v in checked(e, accept).verdicts.values())
+            print(f"what-if (not a verdict) accepting {args.accept}: certified {certified}")
 
 
 if __name__ == "__main__":
