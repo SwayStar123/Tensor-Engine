@@ -446,19 +446,27 @@ class MatrixUse(Primitive):
         return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
 
     def _contraction(self, op, src, x, sweep):
-        """Records the sum over the growing summed side, coherent along every summed dim where the input is not odd in
-        the weight and the sources each term reads apart (`lineage.bounded_along` on every summed axis), the rest
-        conditioned on: x = W h has the mean f s^2 h, x = (W h)(V h) a CLT sum over V's rows."""
-        read = sweep.out.lineage[op.inputs[0].name]
-        axes = [end[2] for link in rules.summed_links(op) for end in link if end[0] == "in"]
-        kept = {op.param.name} | set.intersection(*(set(lineage.bounded_along(read, k)) for k in axes))
-        apart = {k: v for k, v in x.items() if k.removesuffix(provenance.OWN) in kept}
-        shares = not provenance.odd_product(src, apart)
-        grown = tuple(d for d in summed_side(op) if provenance.grows((d,)))
-        reason = f"input shares source {op.param.name}" if shares else f"input independent of {op.param.name}"
-        coherent = grown if shares else ()
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                             reason))
+        """Records the sum over the growing summed side, coherent along a summed axis where the input is not odd in the
+        weight and the sources each term reads apart along it (`lineage.bounded_along`), the rest (and pretrained
+        sources, which have no sign symmetry) conditioned on: x = W h has the mean f s^2 h, x = (W h)(V h) a CLT sum
+        over V's rows."""
+        t = op.inputs[0]
+        read = sweep.out.lineage[t.name]
+        x = provenance.without_sources(x, sweep.out.pretrained - {op.param.name})
+        grown, coherent, odd = [], [], set()
+        for k in (end[2] for link in rules.summed_links(op) for end in link if end[0] == "in"):
+            if not provenance.grows((t.dims[k],)):
+                continue
+            kept = {op.param.name} | lineage.bounded_along(read, k)
+            names = provenance.odd_sources(src, {key: v for key, v in x.items()
+                                                 if key.removesuffix(provenance.OWN) in kept})
+            grown.append(t.dims[k])
+            coherent += [t.dims[k]] * (not names)
+            odd.update(name.removesuffix(provenance.OWN) for name in names)
+        reason = (f"input odd under {', '.join(sorted(odd))} apart" if odd else "") + (
+            f"{'; ' if odd else ''}input shares source {op.param.name}" if coherent else "")
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, tuple(grown), tuple(coherent),
+                                                             tuple(coherent), reason))
 
     def change_coherence(self, op, trained, assumptions, zero):
         if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:

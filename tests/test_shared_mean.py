@@ -144,19 +144,23 @@ def test_a_reread_through_a_sum_over_a_dim_growing_along_another_axis_is_not_dil
 
 def _transposed(kind: str, d_size: dict) -> Graph:
     """sum = W^T (W h) ("tied"), W^T ((W h) (V h)) ("gated": the own row's factor V h varies over f, so its mean is a
-    CLT sum) or U (W h) ("untied"): W maps d to f ~ fx."""
+    CLT sum; "copied": W over (k, f), V h copied along the fixed k, still apart along f) or U (W h) ("untied"): W maps
+    d to f ~ fx."""
     g = Graph()
-    vocab, d, f = g.dim("vocab"), g.dim("d", **d_size), g.dim("f", fx=1)
+    vocab, d, f, k = g.dim("vocab"), g.dim("d", **d_size), g.dim("f", fx=1), g.dim("k")
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
-    y = g.linear(h, f, "W")
-    y = g.mul(y, g.linear(h, f, "V"), "gated") if kind == "gated" else y
+    y = g.linear(h, (k, f) if kind == "copied" else f, "W")
+    if kind == "gated":
+        y = g.mul(y, g.linear(h, f, "V"), "gated")
+    if kind == "copied":
+        y = g.mul(y, g.expand(g.linear(h, f, "V"), (k, f), "copies", new=(0,)), "gated")
     out = g.linear(y, d, "sum") if kind == "untied" else g.linear(y, d, "sum", shared="W", parameter_transpose=True)
     g.loss(g.linear(out, vocab, "unembed"))
     return g
 
 
 @pytest.mark.parametrize("d_size", ({"fx": Fraction(1, 2)}, {}), ids=("both_sides_grow", "fixed_side"))
-@pytest.mark.parametrize("kind", ("tied", "gated", "untied"))
+@pytest.mark.parametrize("kind", ("tied", "gated", "copied", "untied"))
 def test_a_matrix_after_its_transpose_reads_its_mean_where_the_summed_side_outgrows_the_other(kind, d_size):
     """The executed slope along fx is the derived one, resolved against the readings half the fan ratio's exponent off
     either way (the tied sum's CLT reading below, the gated sum's coherent one above). Finite size: ms = s^4 f (f + d +
@@ -165,7 +169,7 @@ def test_a_matrix_after_its_transpose_reads_its_mean_where_the_summed_side_outgr
     d = derive_for(g, ADAM)
     derived = float(d.forward["sum"].get(AXIS))
     gap = float((total_size((g.dims["f"],)) - total_size((g.dims["d"],))).get(AXIS)) / 2
-    sizes = {"vocab": 8, "d": 32, "f": 32}
+    sizes = {"vocab": 8, "d": 32, "f": 32, "k": 4}
     rules = parameterize(d, ADAM)
 
     def slope(seed):
