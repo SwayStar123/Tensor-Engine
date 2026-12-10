@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Pairing.lean`; pr
 `formal/TensorEngine/Proofs/Pairing.lean`."""
 from __future__ import annotations
 
-from .core import Claim, PROBABILITY, claim_exports  # noqa: F401
+from .core import B1_RANGE, B2_RANGE, Claim, PROBABILITY, beta_hypotheses, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 _BAND_STEPS = NEWTON_SCHULZ_BAND.value("steps")       # the Newton-Schulz steps from which the band holds
@@ -136,7 +136,7 @@ ADAM_FIRST_STEP_PAIRING = Claim(
              "`calculus.Elementwise.execute`)"),
     statement=("The executed Adam direction U_t = (M_t / (1 - b1^t)) / (sqrt(V_t / (1 - b2^t)) + eps) with "
                "zero-initialised EMAs M_{t+1} = b1 M_t + (1 - b1) G_t, V_{t+1} = b2 V_t + (1 - b2) G_t^2 "
-               "(`calculus.Elementwise.execute`, entrywise), 0 <= b1 < 1, 0 < b2 < 1, eps >= 0. Step 1: U_1 = G_0 / (|G_0| + "
+               "(`calculus.Elementwise.execute`, entrywise), 0 <= b1 < 1, 0 <= b2 < 1, eps >= 0 (every conclusion holds at b2 = 0: V_1 = G_0^2, and the b1 = 0 pairing needs only a denominator >= 0). Step 1: U_1 = G_0 / (|G_0| + "
                "eps) entrywise (exact), so <G_0, U_1>_F = sum G^2 / (|G| + eps) >= 0, > 0 whenever G_0 != 0, at least "
                "||G_0||_1^2 / (||G_0||_1 + nnz(G_0) eps) (Cauchy-Schwarz over the nonzero entries), and every nonzero "
                "entry with eps <= |G_ij| has |U_ij| >= 1/2 and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0) EVERY "
@@ -145,8 +145,9 @@ ADAM_FIRST_STEP_PAIRING = Claim(
                "With b1 > 0, steps t >= 2 need not pair (`momentum_late_step_no_pairing`). In Lean 0/0 = 0; the "
                "executed torch code gives NaN for an entry with G = 0 when eps = 0 (eps > 0 in every executed config)." + _FREE),
     terms=(),
-    lean_identity="""
-∀ (m n : ℕ) (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε →
+    betas=(B1_RANGE, B2_RANGE),
+    lean_identity=f"""
+∀ (m n : ℕ) (b1 b2 ε : ℝ), {beta_hypotheses((B1_RANGE, B2_RANGE))} → 0 ≤ ε →
   ∀ (G M V U : ℕ → Fin m → Fin n → ℝ),
     (∀ i j, M 0 i j = 0) → (∀ i j, V 0 i j = 0) →
     (∀ t i j, M (t + 1) i j = b1 * M t i j + (1 - b1) * G t i j) →
