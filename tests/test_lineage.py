@@ -2515,12 +2515,12 @@ def test_attention_with_zero_init_values_meets_nothing_at_init(zero):
 
 def test_uniform_weights_over_values_of_ids_are_read_coherent():
     """Zero queries (the muP recipe: uniform weights reading no source) average values of a fixed vocabulary's ids, whose
-    mean no sign flip cancels: read coherent, an upper bound on the executed T^-0.3 (T^-1/2 under-reads it)."""
+    mean no sign flip cancels: read coherent, as executed past the crossover (4 ids; at 64, T^-0.3 lies below it)."""
     (found,) = correlated_operands(_mla("W_q"))[0]
     assert (found.op, found.growing) == ("o", ("seq",)) and "averaged terms (W_vb)" in found.reason
-    base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 64, "out": 3}
+    base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 4, "out": 3}
     check = _conformance(_mla("W_q"), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
-    assert check.engine == 0 and -0.5 + 4 * check.se < check.measured < check.engine
+    assert check.engine == 0 and validate.off([check], READ_SIZES) == []
 
 
 def test_copies_along_a_fixed_contracted_dim_are_stated():

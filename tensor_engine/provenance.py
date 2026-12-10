@@ -759,16 +759,11 @@ def without_own(p: Mapping) -> Parity:
 
 def own_mixed(p: Mapping) -> Parity:
     """The parity with its odd own-values keys mixed: a part added alike at several coordinates (a broadcast draw) is
-    flipped by no one coordinate's own values."""
+    flipped by no one coordinate's own values. Also a sum's over a growing dim, CLT or coherent: a source's flip maps it
+    to plus or minus itself exactly, so it keeps its terms' exact keys."""
     p = Parity.of(p)
     own = p.odd & _SOURCES.marked
     return Parity(p.odd & ~own, p.mixed | own)
-
-
-def summed(terms: Mapping) -> Parity:
-    """Parity of a sum over a growing dim of terms of parity ``terms``, CLT or coherent: a source's flip maps it to
-    plus or minus itself exactly; no one coordinate's own values flip it (`own_mixed`)."""
-    return own_mixed(terms)
 
 
 def without_fixed(parity: Mapping, out: InitProvenance) -> Parity:
@@ -1084,9 +1079,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
                        across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
-        means = tuple(op.inputs[i] for i in dependence.means if op.inputs[i].name not in prov.zeros)
+        means = tuple(op.inputs[i] for i in dependence.means)
         read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
-        if growing and means and not read_coherent and (mean := position_mean(means, prov))[0] != ZERO:
+        if (growing and means and not read_coherent and op.output.name not in prov.zeros     # 0 shares no mean
+                and (mean := position_mean(means, prov))[0] != ZERO):
             shares = (f"they share a mean or mix of the sign-symmetric data {_names(mean[1])}" if mean[0] == SHARED
                       else "no flip of declared sign-symmetric data makes them odd across positions"
                            + f" ({_names(mean[1])})" * bool(mean[1]) + ": they may share a mean")

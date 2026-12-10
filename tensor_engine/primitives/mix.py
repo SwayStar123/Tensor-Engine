@@ -460,7 +460,7 @@ class Mix(BaseValue, Primitive):
                 reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason, diluted=diluted))
-            out = provenance.summed(out)
+            out = provenance.own_mixed(out)
         return out
 
     def change_coherence(self, op, trained, assumptions, zero):

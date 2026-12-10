@@ -437,7 +437,7 @@ class MatrixUse(Primitive):
             coherent = grown if shares else ()
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason))
-            return {}                                          # an LLN limit is deterministic
+            return {}                                          # read even: open (findings 2026-12-10 'Audit E1/E3')
         y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
         if not after:
             return y

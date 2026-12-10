@@ -43,6 +43,7 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, e
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
 from tests.known_misses import listed
+from tests.test_lineage import READ_SIZES, _conformance
 from tests.patching import register_activation
 from tests.slope_null import expected_miss
 from tests.rank_counts import first_step_crossed
@@ -557,7 +558,8 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
         return g.norm(g.linear(g.input(name, d_in, encoding="dense"), d, f"W_{name}"), f"h_{name}")
     h = normed("x")
     own = normed if own_inputs else lambda name: h
-    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}", zero_init=f"W_{c}" in zero), c, gain=False, over=(dk,),
+                   kind="l2") for c in "qk")
     v = g.linear(own("x_v"), (heads, dv), "W_v")
     beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
     a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
@@ -1899,16 +1901,17 @@ def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
         f"o: {GRAM_ACROSS_POSITIONS.statement}"]
 
 
-def _ids_graph(own_values: bool) -> Graph:
+def _ids_graph(own_values: bool, zero: tuple = ()) -> Graph:
     """Linear attention (memory = seq) over embedded one-hot ids of a fixed vocabulary; values of the same ids or of
-    ids of their own."""
+    ids of their own; the maps named in ``zero`` zero-initialised."""
     g = Graph(seq=Mono.of(seq=1))
     vocab, d, heads, dk, dv = (g.dim(s) for s in ("vocab", "d", "heads", "dk", "dv"))
 
     def embedded(name):
         return g.norm(g.linear(g.input(name, vocab, encoding="one_hot"), d, f"E_{name}"), f"h_{name}")
     h = embedded("x")
-    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}", zero_init=f"W_{c}" in zero), c, gain=False, over=(dk,),
+                   kind="l2") for c in "qk")
     o = g.delta_rule(q, k, g.linear(embedded("x_v") if own_values else h, (heads, dv), "W_v"), None, None, "o",
                      erase=False)
     g.loss(g.linear(g.reshape(o, (g.dim("hv"),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
@@ -1919,13 +1922,22 @@ def _ids_graph(own_values: bool) -> Graph:
 def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_values):
     """P52: ids of a fixed vocabulary have direction overlap f = pi + (1 - pi) / d >= pi, so the memory's mean square
     grows as its count's square (coherent), not the CLT count; values of ids of their own are independent of the
-    scores but share their vocabulary's mean (no flip cancels it): coherent too, past the crossover (executed slope
-    -0.19 at 4 ids, -0.5 at 64 below it). The read over the values grows as seq."""
+    scores but share their vocabulary's mean (no flip cancels it): coherent too, as executed past the crossover (4 ids;
+    at 64, T^-1/2 lies below it). The read over the values grows as seq."""
     graph = _ids_graph(own_values)
     d = derive_for(graph, ADAM)
     memory = effective_memory(graph.seq, Mono.of(), False, False)
     assert coherent_average_names(d.assumptions) == ("o",)
     assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "aligned")
+    base = {"vocab": 4, "d": 16, "heads": 1, "dk": 8, "dv": 8, "hv": 8, "out": 3}
+    check = _conformance(graph, "seq", base, "o", seq=16, positions=Mono.of(seq=1))
+    assert validate.off([check], READ_SIZES) == []
+
+
+def test_a_memory_of_zero_keys_shares_no_mean():
+    """Zero keys make the memory read exactly zero at init: no coherent average is read, though the values' ids would."""
+    d = derive_for(_ids_graph(True, ("W_k",)), ADAM)
+    assert coherent_average_names(d.assumptions) == ()
 
 
 @pytest.mark.parametrize("own_values", [False, True])

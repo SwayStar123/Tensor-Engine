@@ -753,7 +753,7 @@ class DeltaRule(Primitive):
         over = q.dims[-1:]
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, over, over * coherent,
                                                              over * coherent, reason, q is k, of_output=False))
-        return provenance.summed(out)
+        return provenance.own_mixed(out)
 
     def change_coherence(self, op, trained, assumptions, zero):
         q, k = op.inputs[0], op.inputs[1]

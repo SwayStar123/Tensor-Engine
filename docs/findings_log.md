@@ -8,7 +8,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 E1: `contract` and the delta rule's scores returned an even parity after a sum read CLT ("an LLN limit is
 deterministic"). A source flip maps a sum to plus or minus itself exactly, so a CLT limit is a fluctuation of the
 terms' parity: `contract(a, b)` times `sum(a * b)` (mean E[(a.b)^2] > 0) was read zero-mean. Every such sum
-(`provenance.summed`, with mix and feature_reduce) now keeps the terms' exact keys and mixes their own-values keys; a
+(`provenance.own_mixed`, with mix and feature_reduce) now keeps the terms' exact keys and mixes their own-values keys; a
 coherent sum of mixed terms stays mixed (conservative). Open: a fixed-side `linear` over its growing side still reads
 even; keeping its terms' parity makes a tied W_r's sum over W_r^T writes CLT, since the shares test reads a nonzero
 mean, not W W^T u's coherent diagonal (a stream does not carry its layers' transpose history). E3: attend, pool and the

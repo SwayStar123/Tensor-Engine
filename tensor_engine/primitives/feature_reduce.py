@@ -236,7 +236,7 @@ class FeatureReduce(Primitive):
             along = tuple(provenance.correlated(x, parity, shared, sweep.out) for shared in repeated)
             provenance.record_sum(op, sweep.out, tuple(x.dims[k] for k in axes), along, repeated,
                                   provenance.feature_mean(x, sweep.out))
-            return provenance.summed(xs[0])
+            return provenance.own_mixed(xs[0])
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):

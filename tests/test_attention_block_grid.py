@@ -63,7 +63,7 @@ def test_an_attention_block_derives_in_every_gauge_and_optimizer(block_derivatio
 def test_the_shared_input_meeting_is_detected_and_stated(own_values):
     """What the grid's derivations rest on: the attend over one token input keeps an across-only record
     (`Correlated.across`) and states `GRAM_ACROSS_POSITIONS` with its init-moment clause; values of tokens of their
-    own meet the weights nothing across positions, but ids share a mean: their average is read coherent (not across)."""
+    own are independent of the weights across positions, but ids share a mean: their average is read coherent."""
     graph = M.attention_block("norm", unit=True, own_values=own_values)
     found = [c for c in correlated_operands(graph)[0] if c.op == "attn"]
     assert [(c.across, bool(c.growing)) for c in found] == [(not own_values, True)]
