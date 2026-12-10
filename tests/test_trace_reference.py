@@ -16,7 +16,6 @@ from tensor_engine.exponents import ONE, Envelope, mono_max, mono_min, moved
 from tensor_engine import frontend
 from tensor_engine.frontend import multiplier
 from tensor_engine.parameterization import UnitInit, factor_branches
-from tensor_engine.setup_runtime import APPLIED, Applied
 
 # (outer, inner) = merge's (fan-in, fan-out): A a first trace, B the tuning proxy, C the target
 A, B, C = {"outer": 16, "inner": 16}, {"outer": 16, "inner": 256}, {"outer": 256, "inner": 256}
@@ -56,8 +55,10 @@ def _traced(outer: int, inner: int, frozen: tuple[str, ...] = ()):
 
 
 def _applied(traced, d, rules, scale, model=None) -> nn.Module:
-    """``model`` (default: the module at ``scale``) with the rules' multipliers applied, which groups and init need."""
+    """``model`` (default: the module at ``scale``) with the rules' multipliers applied and the markers set, which groups
+    and init need."""
     model = model or Hourglass(**scale)
+    traced.set_multipliers(d.factors, scale, factor_branches(d))
     traced.apply_multipliers(model, rules, scale, factors=d.factors, branches=factor_branches(d))
     return model
 
@@ -126,7 +127,7 @@ def test_param_groups_check_only_the_coefficients_they_read():
     frozen, frozen_d = _traced(**A, frozen=("merge", "W_b", "split"))     # the target's trainability is the trace's
     model = _hourglass(**C, frozen=("merge", "W_b", "split"))
     unread = {**parameterize(frozen_d, ADAM), "W_b.weight": replace(rules["W_b.weight"], eps=Mono.of(batch=1))}
-    setattr(model, APPLIED, Applied())      # merge's refused rule blocks `apply_multipliers`; groups never read it
+    frozen.set_multipliers(frozen_d.factors, C, factor_branches(frozen_d))
     groups = frozen.param_groups(model, unread, C, 1.0, 1.0, reference=B, base_betas=BETAS, stock=True)
     assert {group["name"] for group in groups} == {"W_in.weight", "W_a.weight", "W_out.weight"}
 
@@ -144,6 +145,23 @@ def test_gauge_multipliers_move_from_the_traced_build():
     with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.multiplier = .*\(1 to 4\)"):
         traced.apply_multipliers(model, rules, B, factors=d.factors, branches=factor_branches(d))
     assert not any(hasattr(module, "parametrizations") for module in model.modules())
+
+
+def test_a_parameter_multiplier_off_one_must_be_applied_before_init_and_groups_under_a_plain_gauge():
+    """Merge's multiplier carrying its init envelope (1/4 at C): init and groups refuse a model without it applied,
+    naming the parameter, and run once `apply_multipliers` has."""
+    traced, d = _traced(**A)
+    rules = parameterize(d, ADAM)
+    rules = {**rules, "merge.weight": replace(rules["merge.weight"], multiplier=rules["merge.weight"].init_std)}
+    traced.set_multipliers(d.factors, C, factor_branches(d))
+    model = Hourglass(**C)
+    with pytest.raises(ValueError, match=r"multipliers \['merge\.weight'\] that `apply_multipliers` sets"):
+        traced.init_(model, rules, C)
+    with pytest.raises(ValueError, match=r"multipliers \['merge\.weight'\] that `apply_multipliers` sets"):
+        traced.param_groups(model, rules, C, 1.0, 1.0, reference=A, base_betas=BETAS, stock=True)
+    traced.apply_multipliers(model, rules, C, factors=d.factors, branches=factor_branches(d))
+    traced.init_(model, rules, C)
+    assert traced.param_groups(model, rules, C, 1.0, 1.0, reference=A, base_betas=BETAS, stock=True)
 
 
 def test_unit_factors_check_each_rule_coefficient_beside_a_factor_of_its_name():

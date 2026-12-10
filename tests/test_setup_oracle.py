@@ -307,8 +307,8 @@ def test_every_order_of_the_setup_steps_gives_the_same_outputs_gradients_and_wei
         _refused_alike(name, ADAM, gauge, 0.1)
         return
     orders = list(itertools.permutations(("init", "apply", "groups")))
-    traced_runs = [_traced_leg(name, ADAM, gauge, 0.1, stock=True, order=order)[2]
-                   for order in orders if order[0] == "apply"]     # Traced refuses the others (`test_setup_path`)
+    orders = [order for order in orders if order[0] == "apply"]     # both refuse the others (`test_setup_path`)
+    traced_runs = [_traced_leg(name, ADAM, gauge, 0.1, stock=True, order=order)[2] for order in orders]
     generated_runs = [_generated_leg(name, ADAM, gauge, 0.1, order=order)[0] for order in orders]
     for run in traced_runs[1:] + generated_runs:
         _same(run, traced_runs[0], exact=True)

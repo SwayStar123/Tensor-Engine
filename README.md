@@ -224,7 +224,7 @@ traced.init_(model, rules, scale)
 groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
                              base_weight_decay=0.01, reference={"width": 8}, stock=True)
 optimizer = torch.optim.AdamW(groups)
-verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)})
+verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)}, objective=MSE)
 print(summary(verified.rules))     # every coefficient not passed on this model, with what was measured and why
 ```
 

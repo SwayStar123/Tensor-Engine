@@ -4,17 +4,18 @@ from __future__ import annotations
 
 from dataclasses import replace
 from fractions import Fraction
+from unittest import mock
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize, trace
+from tensor_engine import ADAM, Mono, derive_for, frontend, parameterize, trace
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.parameterization import PastCrossover, coefficient_premises
+from tensor_engine.parameterization import PastCrossover, coefficient_premises, factor_branches
 from tensor_engine.read_log import Reads
 from tensor_engine.rules_data import _load_stock, _load_update
 from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters
@@ -23,7 +24,7 @@ from tensor_engine.torch_bridge import param_groups
 from tests.plants import Plant, guards
 from tests.plants.render import _alias_generated, _generated, _marked
 from tests.cached import cache
-from tests.setup_cases import CASES, MHC, HeldBlock, rules_case, traced_case
+from tests.setup_cases import CASES, MHC, HeldBlock, derived_case, rules_case, traced_case
 
 
 def _initialised(value: float):
@@ -66,6 +67,16 @@ def _applied(case: str):
         multipliers["alias.weight"] = 3.0
     return apply_multipliers(model, multipliers, {"ghost": 2.0} if case == "ghost" else {},
                              [("", "eps", 2.0 if case == "stale" else 1.0, 0.5)])
+
+
+def _marked_init(values: bool):
+    """`Traced.init_` of the marker GPT, its marker values written (`Traced.set_multipliers`) or not."""
+    scale = CASES["marker"][3]
+    traced, d = traced_case("marker"), derived_case("marker")
+    with mock.patch.object(frontend, "_MULTIPLIERS", {}):
+        if values:
+            traced.set_multipliers(d.factors, scale, factor_branches(d))
+        return traced.init_(CASES["marker"][0](scale), parameterize(d, ADAM), scale)
 
 
 def _numeric(name: str = "held", applied: bool = True):
@@ -237,7 +248,8 @@ PLANTS = {
         Plant(lambda: _alias_generated((DECAY_EQUILIBRIUM,)), _alias_generated, raises=ValueError)),
     "tensor_engine.setup_plan:setup_plan": (
         *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
-        Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError)),
+        Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError),
+        Plant(lambda: _marked_init(False), lambda: _marked_init(True), raises=ValueError)),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
     + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching), (None, _Normed), (None, _Shifted)],
              raises=FrontendError),

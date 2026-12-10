@@ -827,7 +827,7 @@ class Transform:
         raise FirstStepRefused(
             f"first-step coefficients of transform {self}: it defines no first-step rule (no claim of area "
             "StepConstants gives its gain and step size), which `step_constants` reads for every transform of the "
-            "optimizer; use an optimizer whose transforms define one, or skip the first-step coefficients")
+            "optimizer; do not use this optimizer's first-step coefficients")
 
     def step_scale_filter(self, betas) -> Filter:
         """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
@@ -2484,7 +2484,7 @@ class Orthogonal(Transform):
         maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
             raise FirstStepRefused("first-step coefficients of Muon on a vector: it orthogonalises matrices (give "
-                                   "vector parameters another optimizer with an `Assignment`, or skip the first step)")
+                                   "vector parameters another optimizer with an `Assignment`, or do not use its first-step coefficients)")
         return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio

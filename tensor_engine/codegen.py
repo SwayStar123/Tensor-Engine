@@ -48,13 +48,21 @@ _BINDINGS = '''
 _init, _groups, _apply = init_, param_groups, apply_multipliers
 
 
+def _require_applied(model):
+    if (PARAMETER_MULTIPLIERS or FACTORS or NUMERIC_WRITES) and not is_applied(model):
+        raise ValueError("this setup has multipliers, factors or numeric writes that apply_multipliers sets and the "
+                         "model has none applied: call apply_multipliers first")
+
+
 def init_(model):
     """Re-initialise fresh parameters; pretrained checkpoint parameters are omitted."""
+    _require_applied(model)
     _init(model, INIT)
 
 
 def param_groups(model):
     """One param group per trainable parameter, for STOCK_OPTIMIZER."""
+    _require_applied(model)
     return _groups(model, GROUPS)
 
 
@@ -66,8 +74,8 @@ def optimizer(model):
 
 
 def apply_multipliers(model):
-    """Apply parameter and free-module multipliers and write the numeric constants, once, in any order relative to
-    init_/param_groups."""
+    """Apply parameter and free-module multipliers and write the numeric constants, once, before init_/param_groups
+    (which refuse a model without them where there are any)."""
     return _apply(model, PARAMETER_MULTIPLIERS, FACTORS, NUMERIC_WRITES)
 
 

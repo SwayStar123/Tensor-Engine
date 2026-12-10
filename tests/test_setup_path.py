@@ -89,21 +89,21 @@ def test_a_second_apply_multipliers_is_refused_without_parameter_multipliers(gen
 def test_a_parent_weight_tied_to_a_child_keeps_its_name_and_init_draws_in_every_order():
     """Bug 3: after `apply_multipliers` parametrized the parent's ``weight``, `named_parameters` yielded the child's
     ``b.weight`` and dropped ``weight``: the generated init_ and param_groups raised KeyError, Traced named the group
-    and drew the init in another order. Traced runs only the orders applying first (it refuses the rest)."""
+    and drew the init in another order. Both run only the orders applying first (they refuse the rest)."""
     name, scale = "tied", CASES["tied"][3]
     d = derived_case(name)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     traced, build = traced_case(name), CASES[name][0]
     runtime = _generated(name, rules, d, scale).load()
     outcomes = []
-    for order in itertools.permutations(("init", "apply", "groups")):
+    for order in (o for o in itertools.permutations(("init", "apply", "groups")) if o[0] == "apply"):
         engine = {"init": lambda m: traced.init_(m, rules, scale),
                   "apply": lambda m: traced.apply_multipliers(m, rules, scale, derivation=d, seq_len=1),
                   "groups": lambda m: traced.param_groups(m, rules, scale, 1e-3, 1e-8, base_betas=BETAS,
                                                           reference=traced.bases, stock=True)}
         generated = {"init": runtime["init_"], "apply": runtime["apply_multipliers"],
                      "groups": runtime["param_groups"]}
-        for steps in ((engine, generated) if order[0] == "apply" else (generated,)):
+        for steps in (engine, generated):
             model = build(scale)
             torch.manual_seed(0)
             groups = [steps[step](model) for step in order][order.index("groups")]
@@ -137,6 +137,42 @@ def test_init_and_param_groups_refuse_a_model_whose_multipliers_were_not_applied
             steps[step]()
     assert all(torch.equal(model.state_dict()[key], value) for key, value in before.items())
     steps["apply"]()
+    steps["init_"]()
+    assert steps["param_groups"]()
+
+
+def test_the_generated_runtime_refuses_init_groups_and_optimizer_before_apply_multipliers():
+    """The generated module guards its own entries as `Traced` does: a unit-gauge MLP has multipliers to apply, so
+    `init_`, `param_groups` and `optimizer` refuse a model that has none applied, leaving it as it was, and run after."""
+    name, scale = "mlp", CASES["mlp"][3]
+    d = derived_case(name)
+    rules = parameterize(d, ADAM, gauge=UnitInit())
+    runtime = _generated(name, rules, d, scale).load()
+    model = CASES[name][0](scale)
+    before = {key: value.clone() for key, value in model.state_dict().items()}
+    for step in ("init_", "param_groups", "optimizer"):
+        with pytest.raises(ValueError, match="call apply_multipliers first"):
+            runtime[step](model)
+    assert all(torch.equal(model.state_dict()[key], value) for key, value in before.items())
+    runtime["apply_multipliers"](model)
+    runtime["init_"](model)
+    assert runtime["param_groups"](model)
+    assert runtime["optimizer"](model)
+
+
+def test_init_and_param_groups_refuse_a_model_whose_markers_have_no_values_and_run_once_set(monkeypatch):
+    """A `multiplier` marker reads a table only `Traced.set_multipliers` fills (`apply_multipliers` never does): both
+    steps refuse naming it while a reached marker has no value."""
+    from tensor_engine import frontend
+    monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
+    name, scale = "marker", CASES["marker"][3]
+    d = derived_case(name)
+    rules, traced = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name)
+    steps = _setup_steps(name, rules, d, CASES[name][0](scale), scale, traced)
+    for step in ("init_", "param_groups"):
+        with pytest.raises(ValueError, match="markers .* are unset: call `Traced.set_multipliers`"):
+            steps[step]()
+    traced.set_multipliers(d.factors, scale, factor_branches(d))
     steps["init_"]()
     assert steps["param_groups"]()
 

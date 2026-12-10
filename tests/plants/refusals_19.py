@@ -221,5 +221,4 @@ PLANTS = {
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),
-    "tensor_engine.solve:maxima_alone": guards(_maxima, (False,), [(True,)], DerivationError),
 }

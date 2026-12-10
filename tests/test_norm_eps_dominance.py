@@ -1649,7 +1649,10 @@ def test_a_refusal_names_the_confirmation_that_would_place_its_location_only_whe
     edited = replace(rule, past_crossover=(premised,))
     with pytest.raises(DerivationError, match=r"pass `confirmed=` \(and `reference_confirmed=` for the reference "
                                               r"build\) the ops h,"):
+        require_branch(edited, {"width": 128}, STEP_FIELDS, reference={"width": 64})
+    with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h,") as error:
         require_branch(edited, {"width": 128}, STEP_FIELDS)
+    assert "reference_confirmed" not in str(error.value)
     with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h,") as error:
         require_factor_branch({"free": (premised,)}, ("free",), {"width": 128})
     assert "reference_confirmed" not in str(error.value)
@@ -1658,6 +1661,25 @@ def test_a_refusal_names_the_confirmation_that_would_place_its_location_only_whe
         with pytest.raises(DerivationError, match="W_out at ratios") as error:
             refused()
         assert "confirmed=" not in str(error.value)
+
+
+def test_a_refusal_names_the_divisor_rows_that_would_place_an_eps_dominated_location_with_none_derived():
+    """An eps-dominated location with no derived `at` is placed by the divisor's rows shown above eps at the build
+    (`validate.divisor_rows`): the refusal names that `at_build` entry for `confirmed=`, and passing it places
+    the location; a location with one derived names none."""
+    from dataclasses import replace
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, at_build, require_branch
+    rule = parameterize(derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM)["W_out"]
+    (end,) = rule.past_crossover
+    ratios = {"width": 128}
+    edited = replace(rule, past_crossover=(replace(end, at=None),))
+    with pytest.raises(DerivationError, match=r"pass `confirmed=` norm at width=128, once .*`validate\.divisor_rows`"):
+        require_branch(edited, ratios, STEP_FIELDS)
+    require_branch(edited, ratios, STEP_FIELDS, frozenset({at_build("norm", ratios)}))
+    with pytest.raises(DerivationError, match="W_out at ratios") as error:
+        require_branch(rule, ratios, STEP_FIELDS)
+    assert "divisor_rows" not in str(error.value)
 
 
 @pytest.mark.parametrize("at, refused", [(4.0, False), (1.5, True)], ids=["inside", "past"])

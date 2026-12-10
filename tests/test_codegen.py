@@ -400,7 +400,7 @@ def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
                                                              stock=True),
                        "apply": lambda: traced.apply_multipliers(model, rules, {"width": 128}, derivation=d,
                                                                  seq_len=1)})
-        if not generated and order[0] != "apply":       # Traced refuses a model whose multipliers are not applied
+        if order[0] != "apply":     # both refuse a model whose multipliers are not applied
             with pytest.raises(ValueError, match="call apply_multipliers first"):
                 operations[order[0]]()
             continue
