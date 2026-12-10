@@ -1,9 +1,7 @@
 /- Mean identities of the homogeneous activations under any centred law (relu = (|z| + z)/2), the moment inequality
    (E z^2)^3 <= (E|z|)^2 E z^4, E|z| under a centred Gaussian, and the Jensen lower bound
    (sum_m c_m)^2 <= E ms(sum_m y_m) for writes whose coordinate means are at least c_m >= 0. -/
-import TensorEngine.OpsReal
 import TensorEngine.OpsReal.ElementwiseVjp
-import TensorEngine.Proofs.ActLower.AbsMean
 import TensorEngine.Proofs.UpdatesBasic
 
 open MeasureTheory ProbabilityTheory

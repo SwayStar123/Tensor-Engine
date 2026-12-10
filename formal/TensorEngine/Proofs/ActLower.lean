@@ -15,7 +15,6 @@ import TensorEngine.Proofs.ActLower.Brackets
 import TensorEngine.Proofs.ActLower.HomMean
 import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Gelu.CdfSeries
-import TensorEngine.OpsReal.ElementwiseVjp
 
 open MeasureTheory ProbabilityTheory
 
