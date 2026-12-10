@@ -1,6 +1,6 @@
 """Plants of the derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`):
 the binding on stand-ins for the core's replies, and each hole the Phase 2b reviews found, planted in `mlp`'s
-certificate under Adam and checked by the built core in a what-if (decided reads accepted: the strict check
+certificate under Adam and checked by the built core in a what-if (every blocker family accepted: the strict check
 certifies none of mlp's exponents with the solve's duals; its clean case: that certificate, `mu[b_h1]` certified), the
 decided reads in the strict check against `_strict_clean` (`mu[b_h1]`'s step weighing its change-bound rows, which
 read no decided fact: only the recipe's rows, which do, keep it uncertified), and the core's lookup-input fact checker
@@ -24,22 +24,28 @@ from tests.plants import Plant
 CLEAN = "mu[b_h1]"      # certified in the emitted certificate's what-if
 
 
-def _stand_in(reply: str, what_if: bool = False, solution: dict | None = None):
+def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
     """`check` of a one-step certificate of bound digest `g` (the engine's exponent 0, and ``solution``'s) against a
     stand-in core answering ``reply``."""
     emitted = certificate.Emitted("step 0 0:1", ["x", "y"], "g", solution or {0: Fraction(0)})
     with mock.patch.object(core, "available", lambda: True), mock.patch.object(core, "request", lambda text: reply):
-        return certificate.check(emitted, what_if)
+        return certificate.check(emitted, accept)
 
 
 OK = "ok rows 1 1 graph g\nassume -\n0 0 certified 0 fragment - -"
+FROZEN = frozenset({"frozen"})
+
+
+def _head(accept: frozenset) -> str:
+    """`OK` as a report of a what-if accepting ``accept``."""
+    return "ok " + certificate.what_if_head(accept) + OK[3:]
 
 
 @cache
 def _emitted() -> certificate.Emitted:
-    """mlp's certificate with each step weighing the rows the solve's duals weigh (not `_accepted_duals`'), so that
+    """mlp's certificate with each step weighing the rows the solve's duals weigh (not `redual`'s), so that
     the planted holes sit in rows a step reads."""
-    with mock.patch.object(certificate, "_accepted_duals", lambda cert, rejected: cert.steps):
+    with mock.patch.object(certificate, "redual", lambda emitted, rejected: emitted):
         return certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
 
 
@@ -66,20 +72,20 @@ def _lookup_checked(enc: str):
     e = _lookup_emitted()
     lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), what_if=True)
+    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), certificate.ALL)
 
 
 def _lines() -> list[str]:
     return _emitted().text.split("\n")
 
 
-def _checked(lines: list[str], what_if: bool = True, rebound: bool = False, of=_emitted):
+def _checked(lines: list[str], accept: frozenset = certificate.ALL, rebound: bool = False, of=_emitted):
     """``lines`` checked as ``of()``'s; ``rebound``: as a derivation whose bound lines they are (their digest
     recomputed)."""
     e = of()
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)]) if rebound \
         else e.bound_digest
-    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), what_if)
+    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), accept)
 
 
 def _index(name: str) -> int:
@@ -92,10 +98,6 @@ def _of(lines: list[str], prefix: str) -> list[str]:
 
 def _point() -> list[Fraction]:
     return [Fraction(q) for q in _of(_lines(), "point ")[0].split()[1:]]
-
-
-def _form(text: str) -> dict[int, Fraction]:
-    return {} if text == "-" else {int(i): Fraction(q) for i, q in (e.split(":") for e in text.split(","))}
 
 
 def _appended(lines: list[str], row: str, why: str, target: int, dual: str) -> list[str]:
@@ -140,12 +142,12 @@ def _strict_clean_lines() -> list[str]:
 
 
 def _strict_clean():
-    return _checked(_strict_clean_lines(), what_if=False)
+    return _checked(_strict_clean_lines(), frozenset())
 
 
 def _strict(edit):
     """`_strict_clean`'s lines edited by ``edit``, checked strictly."""
-    return _checked(edit(_strict_clean_lines()), what_if=False)
+    return _checked(edit(_strict_clean_lines()), frozenset())
 
 
 def _rows_checked(report) -> bool:
@@ -158,7 +160,7 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
     """The emitted certificate with rows ``drop`` left out and x* the lex maximum of the rest, as an engine whose LP
     lacked them would emit it (its solution that maximum)."""
     emitted, lines = _emitted(), _lines()
-    rows = [(_form(line.split()[2]), Fraction(line.split()[1])) for line in _of(lines, "row ")]
+    rows = [(certificate.entries(line.split()[2]), Fraction(line.split()[1])) for line in _of(lines, "row ")]
     kept = [r for k, r in enumerate(rows) if k not in drop]
     order = [int(line.split()[1]) for line in _of(lines, "step ")]
     n, fixed, steps = len(emitted.variables), {}, {}
@@ -202,7 +204,7 @@ def _missing(drop: set[int]):
     emitted = _without_rows(drop)
     text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
     bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    return certificate.check(replace(emitted, text=text, bound_digest=bound), what_if=True)
+    return certificate.check(replace(emitted, text=text, bound_digest=bound), certificate.ALL)
 
 
 def _emitted_term(report) -> bool:
@@ -213,14 +215,14 @@ def _emitted_term(report) -> bool:
         and str(_emitted().variables[int(found[2])]).startswith("Dlocal[")
 
 
-def _op(field: str, value: str, what_if: bool = True):
+def _op(field: str, value: str, accept: frozenset = certificate.ALL):
     """Mlp's certificate with the premises its rows rest on stated (`UNSTATED`) and op 0's ``field`` at ``value`` (in
     the strict check no desideratum enabled), checked as a derivation whose bound lines these are."""
     def edit(line: str) -> str:
         if line.startswith("op 0 "):
             return re.sub(rf" {field}=\S+", f" {field}={value}", line)
-        return line.replace("ds=non_lazy|", "ds=") if line.startswith("assume ") and not what_if else line
-    return _checked([edit(line) for line in _lines()] + [f"stated {quote(p, safe='')}" for p in UNSTATED], what_if,
+        return line.replace("ds=non_lazy|", "ds=") if line.startswith("assume ") and not accept else line
+    return _checked([edit(line) for line in _lines()] + [f"stated {quote(p, safe='')}" for p in UNSTATED], accept,
                     rebound=True)
 
 
@@ -266,14 +268,14 @@ def _other_tensor():
     rows, whys = _of(lines, "row "), [line.split()[1:] for line in _of(lines, "why ")]
     variables = _emitted().variables
     target = _index(CLEAN)
-    dual = _form(next(line for line in _of(lines, "step ") if line.split()[1] == str(target)).split()[2])
+    dual = certificate.entries(next(line for line in _of(lines, "step ") if line.split()[1] == str(target)).split()[2])
     for i in dual:
         if whys[i][0] != "rule":
             continue
         a = int(whys[i][1])
         bound = next((j for j in dual if whys[j] == ["bound", str(a)]), None)
         for b, v in enumerate(variables):
-            moved = {(b if k == a else k): q for k, q in _form(rows[i].split()[2]).items()}
+            moved = {(b if k == a else k): q for k, q in certificate.entries(rows[i].split()[2]).items()}
             b_bound = next((j for j, w in enumerate(whys) if w == ["bound", str(b)]), None)
             fits = sum(q * point[k] for k, q in moved.items()) <= Fraction(rows[i].split()[1])
             if bound is None or b_bound is None or v.kind != variables[a].kind or v.owner == variables[a].owner \
@@ -298,7 +300,7 @@ def _infeasible():
     whys = _of(lines, "why ")
     i = next(k for k, w in enumerate(whys) if w.startswith("why none "))
     _, _, form = _of(lines, "row ")[i].split()
-    value = sum(q * point[k] for k, q in _form(form).items())
+    value = sum(q * point[k] for k, q in certificate.entries(form).items())
     rows = [k for k, line in enumerate(lines) if line.startswith("row ")]
     return _checked([f"row {value - 1} {form}" if k == rows[i] else line for k, line in enumerate(lines)])
 
@@ -319,9 +321,9 @@ def _graph_edited():
                      for line in lines])
 
 
-def _assume(old: str, new: str, what_if: bool = True, rebound: bool = True):
+def _assume(old: str, new: str, accept: frozenset = certificate.ALL, rebound: bool = True):
     lines = [line.replace(old, new) if line.startswith("assume ") else line for line in _lines()]
-    return _checked(lines, what_if, rebound)
+    return _checked(lines, accept, rebound)
 
 
 def _added(call: str, row: str, why: str):
@@ -410,10 +412,12 @@ PLANTS = {
         Plant(lambda: _stand_in(OK + "\n1 0 uncertified: planted"), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
         # M5: a report is of the mode asked
-        Plant(lambda: _stand_in("ok " + certificate.WHAT_IF + OK[3:]), lambda: _stand_in(OK), raises=core.CoreError,
-              silent=lambda r: not r.what_if),
-        Plant(lambda: _stand_in(OK, what_if=True), lambda: _stand_in("ok " + certificate.WHAT_IF + OK[3:], True),
-              raises=core.CoreError, silent=lambda r: r.what_if),
+        Plant(lambda: _stand_in(_head(FROZEN)), lambda: _stand_in(OK), raises=core.CoreError,
+              silent=lambda r: not r.accepted),
+        Plant(lambda: _stand_in(OK, FROZEN), lambda: _stand_in(_head(FROZEN), FROZEN), raises=core.CoreError,
+              silent=lambda r: r.accepted == FROZEN),
+        Plant(lambda: _stand_in(_head(certificate.ALL), FROZEN), lambda: _stand_in(_head(FROZEN), FROZEN),
+              raises=core.CoreError, silent=lambda r: r.accepted == FROZEN),
         # pinned exponents keep a verdict: one per exponent the solve solved or pinned
         Plant(lambda: _stand_in(OK, solution={0: Fraction(0), 1: Fraction(1)}),
               lambda: _stand_in(OK + "\npin 1 uncertified: pinned", solution={0: Fraction(0), 1: Fraction(1)}),
@@ -477,7 +481,7 @@ PLANTS = {
         Plant(lambda: _calls(r"channel=", "exact=$0:1 channel="), _clean,
               fired=_uncertified(CLEAN, "an unknown in exact"), silent=_certified(CLEAN), core=True),
         # hole 9: a decided read names its decider; a premise stated and decided is rejected where read
-        Plant(lambda: _checked(_lines(), what_if=False), lambda: _assume("ic=-", "ic=_", what_if=False),
+        Plant(lambda: _checked(_lines(), frozenset()), lambda: _assume("ic=-", "ic=_", frozenset()),
               fired=_uncertified("sigma[W_in]", "init coherence"),
               silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
         # lookup input is the core's, from the bound encodings (`Core/Lookup.lean`): rows built on a lookup do not
@@ -485,7 +489,7 @@ PLANTS = {
         Plant(lambda: _lookup_checked("enc=dense"), lambda: _lookup_checked("enc=one_hot"),
               fired=lambda r: "no replayed term" in r.rejected.get(_lookup_row(), ""),
               silent=lambda r: _lookup_row() not in r.rejected, core=True),
-        Plant(lambda: _checked(_lines(), what_if=False), _clean,
+        Plant(lambda: _checked(_lines(), frozenset()), _clean,
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
         Plant(lambda: _gate(True), lambda: _gate(False),
@@ -525,7 +529,7 @@ PLANTS = {
                                 for line in _lines()], rebound=True),
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
-        Plant(lambda: _checked(_lines(), what_if=False), _clean,
+        Plant(lambda: _checked(_lines(), frozenset()), _clean,
               fired=_rejected(_desideratum_row, "solve._decide_desiderata"),
               silent=_kept, core=True),
         # M4: the steps follow the bound lex order, which the digest binds

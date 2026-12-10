@@ -4547,6 +4547,7 @@ tools/axis_rule_diff.py
 tools/behaviour_dump.py
 tools/bootstrap.sh
 tools/build_core.py
+tools/cert_whatif.py
 tools/code_check.py
 tools/code_check_allow.py
 tools/coefficient_certificates.py

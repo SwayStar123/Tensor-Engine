@@ -5,8 +5,8 @@
    `<name> <num> <den>`; a name is UTF-8 with `%`, whitespace and control bytes written `%XX`. Ops: `le f g` answers
    `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
    scale. Read ops (`reads.*`): `Core/ReadsApi.lean`. A request whose first line is `cert` is a derivation certificate
-   (`Core/Cert.lean`): the reply is its report; `cert-whatif` reports what it would be with the decided reads accepted
-   (a what-if, never a verdict). -/
+   (`Core/Cert.lean`): the reply is its report; `cert-whatif <family>|...` reports what it would be with those blocker
+   families accepted (`Cert.familyOf`; `all`: every one), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.Scale
 import TensorEngine.Core.ReadsApi
@@ -76,12 +76,14 @@ def run : Parser String := do
 @[export te_core_call]
 def call (request : String) : String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
+  let other := fun (_ : Unit) =>
+    if tokens.head?.any (·.startsWith "reads.") then ReadsApi.run.run' tokens else run.run' tokens
   let reply := match request.splitOn "\n" with
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
-    | "cert-whatif" :: certificate => Cert.answer ("\n".intercalate certificate) (whatIf := true)
-    | _ =>
-      let reads := tokens.head?.any fun t : String => t.startsWith "reads."
-      if reads then ReadsApi.run.run' tokens else run.run' tokens
+    | first :: certificate => match first.dropPrefix? "cert-whatif " with
+      | some families => Cert.answer ("\n".intercalate certificate) (families.toString.splitOn "|")
+      | Option.none => other ()
+    | [] => other ()
   match reply with
   | .ok answer => "ok " ++ answer
   | .error e => "error " ++ e
