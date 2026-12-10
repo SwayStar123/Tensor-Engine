@@ -15,12 +15,12 @@ open scoped MatrixOrder
 
 namespace TensorEngine
 
-/-- A rate ideal (`Rate.RateIdeal`) is a class of null sequences of bad-event probabilities closed under domination by any smaller sequence and under sums, containing C/(n+1)² for every finite C; instances `ProbRate` (→ 0), `SummableRate` (∑ < ∞) and `InvSqRate` (∃ C < ∞, ∀ n >= 1, a_n <= C/n²). Each of the three instances is a rate ideal, and every rate ideal sits between them: for a sequence bounded by 1, O(n⁻²) implies membership in I, and membership in I implies → 0 (so `InvSqRate` is the smallest and `ProbRate` the largest; with I = `SummableRate`, O(n⁻²) probabilities are summable).
+/-- A rate ideal of order 2 (`Rate.RateIdeal I 2`) is a class of null sequences of bad-event probabilities closed under domination by any smaller sequence and under sums, containing C/(n+1)² for every finite C; instances `ProbRate` (→ 0), `SummableRate` (∑ < ∞) and `InvSqRate` (∃ C < ∞, ∀ n >= 1, a_n <= C/n²). Each of the three instances is a rate ideal, and every rate ideal sits between them: for a sequence bounded by 1, O(n⁻²) implies membership in I, and membership in I implies → 0 (so `InvSqRate` is the smallest and `ProbRate` the largest; with I = `SummableRate`, O(n⁻²) probabilities are summable).
     Used by: the rate ideals every other claim of the area is stated in (non-vacuity of `Rate.RateIdeal`); `ProbRate` recovers the in-probability theorems of area Programs. -/
 def as_rate_ideals_identity : Prop :=
-  Rate.RateIdeal Rate.ProbRate ∧ Rate.RateIdeal Rate.SummableRate ∧
-    Rate.RateIdeal Rate.InvSqRate ∧
-    ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
+  Rate.RateIdeal Rate.ProbRate 2 ∧ Rate.RateIdeal Rate.SummableRate 2 ∧
+    Rate.RateIdeal Rate.InvSqRate 2 ∧
+    ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
       (Rate.InvSqRate a → I a) ∧ (I a → Rate.ProbRate a)
 
 /-- (1) First Borel–Cantelli under any coupling: if X_n on (Ω_n, μ_n) has ∑_n μ_n(|X_n − c| >= ε) < ∞ for every ε > 0, then for every space (Ω', P) with measurable W_n : Ω' → Ω_n of law μ_n (no independence across n, X_n need not be measurable), X_n(W_n ω) → c for P-a.e. ω. (2) Under the independent product coupling (`Measure.infinitePi`, μ_n probability measures, X_n measurable) a.s. convergence is EQUIVALENT to that summability (second Borel–Cantelli on the independent coordinate events). So complete convergence is the coupling-free form of Yang's a.s. statement, not a stronger one.
@@ -83,7 +83,7 @@ def netsor_bplike_witness_identity : Prop :=
 def netsor_moment_master_rate_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
     Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → Rate.RankStableI I mat tr σ φ ψ K →
+    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → Rate.RankStableI I mat tr σ φ ψ K →
       (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
       I (fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
         - ∫ ξ, f (Programs.GenX.zG mat tr σ φ K
@@ -194,7 +194,7 @@ def netsor_rank_stability_rate_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
     Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
     (Rate.RankStableI Rate.ProbRate mat tr σ φ ψ K ↔ Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
-    ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+    ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
       (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
       (Programs.GenX.DegMomentFree mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
       (Programs.GenX.MomentFree φ → Rate.RankStableI I mat tr σ φ ψ K) ∧
@@ -450,7 +450,7 @@ def rank_stability_witness_identity : Prop :=
     Used by: reading the hidden vectors of transformer-shaped programs (rectangular weights, MLP expansion ratios, per-head nonlinearities; head_dim fixed, number of blocks m growing) as converging a.s., with bad events in every rate ideal: strengthens `block_master_theorem`, `block_moments` and `block_master_free`. -/
 def block_master_rate_identity : Prop :=
   ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ (K : ℕ),
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
       (Blocks.BlockMomentFree S ∨ Rate.RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) →
       (∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
         I (fun m => Blocks.denseLaw S m {Wd | ε ≤ |(∑ j, f (Blocks.bvars S m Wd K j)) / m - Blocks.blockLimit S K f|})) ∧
@@ -522,7 +522,7 @@ def netsor_bplike_inputs_identity : Prop :=
         * ∫ ξ, φ s (fun c => Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le d) c))
           * φ t (fun c => Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le d) c)) ∂(Programs.stdPi (d + K))
         else 0) ∧
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
       I (fun n => Programs.IV.ivLaw M n μ S {q | ε ≤ |(∑ j, f (Fin.append (q.1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n q.1 K q.2 j))) / n - ∫ ξ, f (Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))|})) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
       (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
@@ -541,7 +541,7 @@ def netsor_initial_scalars_identity : Prop :=
       (Fin.append c₀ fun b : Fin k => Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b)) →
     (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ProgramsAS.joinS ψ b)
       (Fin.append c₀ fun b' : Fin b => Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b')) →
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
       (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
         I (fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (ProgramsAS.xS σ φ ψ c) n K Ws i)) / n - ∫ ξ, f (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ c₀) K (Programs.GenX.thetaStarG mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K K) ξ) ∂(Programs.stdPi K)|})) ∧
       (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →

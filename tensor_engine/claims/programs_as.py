@@ -31,8 +31,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.ProductMeasure", "TensorEn
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "scoped MatrixOrder")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-_IDEAL = ("A rate ideal (`Rate.RateIdeal`) is a class of null sequences of bad-event probabilities closed "
-          "under domination by any smaller sequence and under sums, containing C/(n+1)² for every finite C; "
+_IDEAL = ("A rate ideal of order 2 (`Rate.RateIdeal I 2`) is a class of null sequences of bad-event probabilities "
+          "closed under domination by any smaller sequence and under sums, containing C/(n+1)² for every finite C; "
           "instances `ProbRate` (→ 0), `SummableRate` (∑ < ∞) and `InvSqRate` (∃ C < ∞, ∀ n >= 1, "
           "a_n <= C/n²). ")
 _COUPLING_NOTE = ("A.s. is over ANY coupling of the widths (any probability space with measurable maps W_n of law "
@@ -161,9 +161,9 @@ AS_RATE_IDEALS = Claim(
                "probabilities are summable)."),
     terms=(),
     lean_identity="""
-Rate.RateIdeal Rate.ProbRate ∧ Rate.RateIdeal Rate.SummableRate ∧
-  Rate.RateIdeal Rate.InvSqRate ∧
-  ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
+Rate.RateIdeal Rate.ProbRate 2 ∧ Rate.RateIdeal Rate.SummableRate 2 ∧
+  Rate.RateIdeal Rate.InvSqRate 2 ∧
+  ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
     (Rate.InvSqRate a → I a) ∧ (I a → Rate.ProbRate a)
 """,
 )
@@ -312,7 +312,7 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
     terms=(),
     lean_identity=f"""
 {_HEAD}
-  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → Rate.RankStableI I mat tr σ φ ψ K →
+  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → Rate.RankStableI I mat tr σ φ ψ K →
     {_rate_concl(_GEN, "M", "K")}) ∧
   (Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K →
     {_coupling("M")}
@@ -484,7 +484,7 @@ NETSOR_RANK_STABILITY_RATE = Claim(
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
   Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
   (Rate.RankStableI Rate.ProbRate mat tr σ φ ψ K ↔ Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
-  ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+  ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
     (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
     (Programs.GenX.DegMomentFree mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
     (Programs.GenX.MomentFree φ → Rate.RankStableI I mat tr σ φ ψ K) ∧
@@ -823,7 +823,7 @@ BLOCK_MASTER_RATE = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{D : ℕ}} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ (K : ℕ),
-  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
     (Blocks.BlockMomentFree S ∨ Rate.RankStableI I {_BLOCK_EMB}) →
     ({_BLOCK_TEST} ∀ (ε : ℝ), 0 < ε →
       I (fun m => Blocks.denseLaw S m {{Wd | ε ≤ |{_BLOCK_AVG.format("Wd")} - Blocks.blockLimit S K f|}})) ∧
@@ -962,7 +962,7 @@ NETSOR_BPLIKE_INPUTS = Claim(
       * ∫ ξ, φ s (fun c => {_BPI_Z} ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le d) c))
         * φ t (fun c => {_BPI_Z} ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le d) c)) ∂(Programs.stdPi (d + K))
       else 0) ∧
-  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I → {_IV_TEST} ∀ (ε : ℝ), 0 < ε →
+  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → {_IV_TEST} ∀ (ε : ℝ), 0 < ε →
     I (fun n => Programs.IV.ivLaw M n μ S {{q | ε ≤ |{_bpi_avg("q")} - {_BPI_LIM}|}})) ∧
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
     (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
@@ -1007,7 +1007,7 @@ NETSOR_INITIAL_SCALARS = Claim(
     (Fin.append c₀ fun b : Fin k => Programs.GenX.momStar {_S_P} b)) →
   (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ProgramsAS.joinS ψ b)
     (Fin.append c₀ fun b' : Fin b => Programs.GenX.momStar {_S_P} b')) →
-  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I →
+  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
     (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
       I (fun n => Programs.matsLaw M n {{Ws | ε ≤ |{_S_AVG.format("Ws")} - {_S_LIM}|}})) ∧
     (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →

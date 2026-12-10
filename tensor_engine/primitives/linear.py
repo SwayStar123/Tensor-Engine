@@ -13,7 +13,7 @@ from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CON
                            PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
                            TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, member_share, routed_share,
                               sequence_uses, use_terms)
@@ -58,7 +58,8 @@ BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
 
 
 def _forward_gains(part: str) -> Expr:
-    gains = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, part)
+    """The update's gains on its tested input x, reading its tested-use conditions (`OnTestedInput`)."""
+    gains = OnTestedInput(UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, part), READS_M)
     return If(And(str_eq(STRUCTURE, "flat"), present_(ROUTED)),
               Under((POLAR_ROUTER_ROWS,), claim("SELECTED_RMS", x=gains, total=ROUTED, active=Attr("support"))),
               gains)
@@ -107,7 +108,7 @@ SHARE = Var("share")
 # claims.SIGN_UPDATE_COHERENCE), W's random part on the part of dx built through W^T and its CLT action on the rest
 # (claims.PROPAGATION_SPLIT)
 COHERENT_GAINS = _forward_gains("coherent")
-OWN_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "own")
+OWN_GAINS = OnTestedInput(UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "own"), READS_M)
 SHARED = str_eq(Str("channel"), "shared")
 
 
@@ -598,6 +599,8 @@ class Linear(BaseValue, InitRows, MatrixUse):
         common = total_size(tuple(d for d in coherent if d.size.powers))
         positions, attrs = op.attrs["positions"] - common, {"common_part": True} if common != ONE else {}
         rank = span_rank(op, *use_axes(op))
+        if rank is not None:        # a count of entries, so at least one: a P_eff at most one is never capped
+            rank = mono_max([rank, ONE])
         if rank is not None and not positions.le(rank):
             if rank.le(positions):
                 positions, attrs["span_rank"] = rank, True

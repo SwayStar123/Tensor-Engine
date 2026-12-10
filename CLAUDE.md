@@ -157,7 +157,8 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - Run: `boat exec "$id" --cwd <dir> "<cmd>"` (30 s timeout; `--timeout 0` = no limit). Long jobs:
   `boat exec "$id" --detach "<cmd>"`, then `boat exec "$id" --status <pid>`.
 - Setup once per sandbox: a venv with `pip install -e '.[torch,dev]'`, elan with the toolchain in
-  `formal/lean-toolchain`, then `python tools/lean_cache.py build <targets>` (fetches the shared module cache).
+  `formal/lean-toolchain`, `python tools/build_core.py` (the verified core; the suite fails without it), then
+  `python tools/lean_cache.py build <targets>` (fetches the shared module cache).
   Keep the sandbox stopped, not deleted, to reuse it (`boat resume "$id"` takes seconds).
 - Always pass the sandbox id: `current` does not work in a non-interactive shell.
 - When done: `boat stop "$id"` (keeps the disk for at least 14 days) or `boat delete "$id" --yes` (erases it).

@@ -16,7 +16,7 @@ open Rate OuterAS OuterRate
 /-- P74 §8, [TP4b:433]: outside summable exceptions the exact allowance is a deterministic subpower factor. -/
 theorem complete_order_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)] (a : ℝ) (X : ∀ n, Ω n → ℝ) :
-    CompleteOrder μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
+    CompleteOrder .summable μ a X ↔ ∃ (u : ℕ → ℝ) (B : ∀ n, Set (Ω n)),
       (∀ n, 0 < u n) ∧ (∀ ε : ℝ, 0 < ε →
         Tendsto (fun n : ℕ => (n : ℝ) ^ (-ε) * u n) atTop (𝓝 0)) ∧
       (∀ n, MeasurableSet (B n)) ∧ SummableRate (fun n => μ n (B n)) ∧
@@ -38,7 +38,7 @@ theorem complete_order_iff_subpower_envelope {Ω : ℕ → Type*} [∀ n, Measur
       exact h1
     let budget (j : ℕ) : ℝ≥0∞ := 1 / ((j + 1 : ℕ) : ℝ≥0∞) ^ 2
     have hbudget : SummableRate budget := by
-      simpa only [budget, Nat.cast_add, Nat.cast_one] using rateIdeal_summableRate.inv_sq 1 (by simp)
+      simpa only [budget, Nat.cast_add, Nat.cast_one] using rateIdeal_summableRate.inv_pow 1 (by simp)
     have hcut (j : ℕ) : ∃ s : Finset ℕ,
         (∑' n, ((↑s : Set ℕ)ᶜ).indicator (fun k => μ k (E j k)) n) ≤ budget j := by
       have hb : 0 < budget j := by
@@ -141,7 +141,7 @@ def logCopy (amplitude : CopySpace → ℝ) (n : ℕ) (ω : CopySpace) : ℝ :=
 /-- P74 §8: scaled moments of this executed Avg diverge after every summable deletion [TP4b:433]. -/
 theorem logCopy_scaled_moments (amplitude : CopySpace → ℝ) (hm : Measurable amplitude)
     (ha : ∀ᵐ ω ∂copyLaw, amplitude ω ∈ Set.Icc (1 : ℝ) 2) :
-    RootRate (fun _ => copyLaw) (logCopy amplitude) ∧
+    RootRate .summable (fun _ => copyLaw) (logCopy amplitude) ∧
       ∀ (k : ℕ), 0 < k → ∀ B : ℕ → Set CopySpace, (∀ n, MeasurableSet (B n)) →
         SummableRate (fun n => copyLaw (B n)) →
         Tendsto (fun n : ℕ => ∫ ω in (B n)ᶜ, |Real.sqrt n * logCopy amplitude n ω| ^ k ∂copyLaw)

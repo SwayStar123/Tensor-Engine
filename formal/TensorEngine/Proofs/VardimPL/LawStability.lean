@@ -659,11 +659,12 @@ theorem Spec.realLimit_pl_stability {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
   obtain ⟨Bψ, -, hψb, -⟩ := exists_abs_le_of_tendsto (hψ 0)
   exact Spec.Stable.realLimit_tendsto ⟨P, Ps, hφ, hρs, hρ, hlim, hB, hb, hb₀⟩ c hψs hψb hψ
 
-/-- ρ ↦ E ψ(Z_ρ) is continuous at every positive ρ₀ for a pseudo-Lipschitz program and test. -/
-theorem Spec.realLimit_pl_continuousAt [Fintype C] {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : PLProgram S T L p)
-    (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ρ₀ : C → ℝ)
-    (hρ₀ : ∀ c, 0 < ρ₀ c) :
-    ContinuousAt (fun ρ => S.realLimit ρ c ψ) ρ₀ := by
+omit [DecidableEq C] in
+/-- A map of the ratios is continuous at a positive ρ₀ if it converges along all positive sequences ρs → ρ₀. -/
+theorem continuousAt_of_pos_seq [Fintype C] {F : (C → ℝ) → ℝ} {ρ₀ : C → ℝ} (hρ₀ : ∀ c, 0 < ρ₀ c)
+    (h : ∀ ρs : ℕ → C → ℝ, (∀ j c, 0 < ρs j c) → Tendsto ρs atTop (𝓝 ρ₀) →
+      Tendsto (fun j => F (ρs j)) atTop (𝓝 (F ρ₀))) :
+    ContinuousAt F ρ₀ := by
   rw [ContinuousAt, tendsto_nhds_iff_seq_tendsto]
   intro u hu
   have hopen : IsOpen {ρ : C → ℝ | ∀ c, 0 < ρ c} := by
@@ -671,9 +672,15 @@ theorem Spec.realLimit_pl_continuousAt [Fintype C] {T : ℕ} {L Lψ : ℝ} {p p�
     exact isOpen_iInter_of_finite fun c => isOpen_lt continuous_const (continuous_apply c)
   obtain ⟨N, hN⟩ := eventually_atTop.1 (hu.eventually (hopen.mem_nhds hρ₀))
   rw [← tendsto_add_atTop_iff_nat N]
-  exact S.realLimit_pl_stability (fun _ => S.φ) P (fun _ => P) (fun _ _ _ => tendsto_const_nhds) (fun _ => ψ) ψ
-    (fun _ => hψ) (fun _ => tendsto_const_nhds) (fun j => hN (j + N) (by omega)) hρ₀
-    ((tendsto_add_atTop_iff_nat N).2 hu) c
+  exact h (fun j => u (j + N)) (fun j => hN (j + N) (by omega)) ((tendsto_add_atTop_iff_nat N).2 hu)
+
+/-- ρ ↦ E ψ(Z_ρ) is continuous at every positive ρ₀ for a pseudo-Lipschitz program and test. -/
+theorem Spec.realLimit_pl_continuousAt [Fintype C] {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : PLProgram S T L p)
+    (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ρ₀ : C → ℝ)
+    (hρ₀ : ∀ c, 0 < ρ₀ c) :
+    ContinuousAt (fun ρ => S.realLimit ρ c ψ) ρ₀ :=
+  continuousAt_of_pos_seq hρ₀ fun _ hρs hu => S.realLimit_pl_stability (fun _ => S.φ) P (fun _ => P)
+    (fun _ _ _ => tendsto_const_nhds) (fun _ => ψ) ψ (fun _ => hψ) (fun _ => tendsto_const_nhds) hρs hρ₀ hu c
 
 #print axioms Spec.realLimit_pl_stability
 #print axioms Spec.realLimit_pl_continuousAt

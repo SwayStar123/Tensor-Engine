@@ -92,23 +92,25 @@ private theorem twoLayer_energy (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
     integral_sq_gaussianReal_zero,
     Real.coe_toNNReal _ (by norm_num : (0 : ℝ) ≤ 1 / 2)]
 
+/-- Both gates of the two-layer witness are pseudo-Lipschitz. -/
+theorem slowMinTwo_gate_pl : ∀ k < 2, ∃ L p, Limits.PseudoLipschitz
+    (fun u => slowMinTwoSpec.σ k * slowMinTwoGate k u) L p := by
+  intro k hk
+  interval_cases k
+  · exact ⟨0, 0, Blocks.pl_const (1 * 1)⟩
+  · refine ⟨1, 0, fun u v => ?_⟩
+    change |1 * max (u 1) 0 - 1 * max (v 1) 0| ≤ 1 * (1 + ‖u‖ + ‖v‖) ^ 0 * ‖u - v‖
+    simpa only [pow_zero, one_mul] using
+      (abs_max_sub_max_le_abs (u 1) (v 1) 0).trans (norm_le_pi_norm (u - v) 1)
+
 /-- The native prediction is E[ReLU(Z)²] at every positive class ratio. -/
 theorem slowMin_two_realLimit (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
     (slowMinInputs.encoded slowMinTwoSpec slowMinTwoGate).realLimit ρ false
       (slowMinInputs.encodedTest (T := 2) false (fun u => u 2 ^ 2)) = 1 / 2 := by
-  have hgate : ∀ k < 2, ∃ L p, Limits.PseudoLipschitz
-      (fun u => slowMinTwoSpec.σ k * slowMinTwoGate k u) L p := by
-    intro k hk
-    interval_cases k
-    · exact ⟨0, 0, Blocks.pl_const (1 * 1)⟩
-    · refine ⟨1, 0, fun u v => ?_⟩
-      change |1 * max (u 1) 0 - 1 * max (v 1) 0| ≤ 1 * (1 + ‖u‖ + ‖v‖) ^ 0 * ‖u - v‖
-      simpa only [pow_zero, one_mul] using
-        (abs_max_sub_max_le_abs (u 1) (v 1) 0).trans (norm_le_pi_norm (u - v) 1)
   have hsq {d : ℕ} (i : Fin d) : Limits.PseudoLipschitz (fun u : Fin d → ℝ => u i ^ 2) 1 1 := by
     simpa only [pow_two] using pseudoLipschitz_mul_coord i i
   exact (slowMinInputs.realLimit_of_inputAverage_eq slowMinTwoSpec slowMinTwoGate
-    slowMin_two_controlled.1 hgate false (fun u => u 2 ^ 2) (hsq 2) twoLayer_pl
+    slowMin_two_controlled.1 slowMinTwo_gate_pl false (fun u => u 2 ^ 2) (hsq 2) twoLayer_pl
     (fun u => u 1 ^ 2) (hsq 1) (fun _ _ => rfl) ρ hρ).trans (twoLayer_energy ρ hρ)
 
 private abbrev Draw (n : Bool → ℕ) := slowMinInputs.Rows n × (WIdx slowMinTwoSpec n → ℝ)

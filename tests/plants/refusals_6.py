@@ -374,7 +374,7 @@ TORCH_OPTIM = {
             ({"kind": "adam"},), ({"memory_class": "slow"},), ({"optimizer": None},), ({"optimizer": SGD},)]),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate": (
-        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [({"eps": None},)]),
+        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [({"eps": None},), ({"betas": (0.9, 0.0)},)]),
         Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(

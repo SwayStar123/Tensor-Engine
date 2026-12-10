@@ -25,11 +25,15 @@ abbrev primitiveLaw (M V n : ℕ) : Measure (PrimitiveDraw M V n) :=
 
 variable {M V d : ℕ} (P : PrimitiveProgram M V d)
 
-/-- The companion register on a vector-input line is the constant one. -/
-def PrimitiveProgram.lineKernel (c : Fin d → ℝ) : Outer.Kern P.order := fun k =>
-  match P.step k with
+/-- The kernel a step executes: the companion register of an initial vector is the constant one. -/
+@[simp] def stepKernel {X Y : Type*} (s : PrimitiveStep M V) (κ : X → Y → ℝ) : X → Y → ℝ :=
+  match s with
+  | .register => κ
+  | .matMul _ _ _ => κ
   | .input _ => fun _ _ => 1
-  | _ => P.kernel c k
+
+def PrimitiveProgram.lineKernel (c : Fin d → ℝ) : Outer.Kern P.order := fun k =>
+  stepKernel (P.step k) (P.kernel c k)
 
 /-- The extra matrix has scale zero on register-only lines. -/
 def PrimitiveProgram.encoded : ScalarProgram ((M + 1) + V) d where
@@ -48,9 +52,18 @@ def PrimitiveProgram.encoded : ScalarProgram ((M + 1) + V) d where
   kernel := P.lineKernel
   regular k := by
     cases h : P.step k with
-    | register => simpa only [PrimitiveProgram.lineKernel, h] using P.regular k
-    | matMul w t s => simpa only [PrimitiveProgram.lineKernel, h] using P.regular k
+    | register => simpa only [PrimitiveProgram.lineKernel, stepKernel, h] using P.regular k
+    | matMul w t s => simpa only [PrimitiveProgram.lineKernel, stepKernel, h] using P.regular k
     | input v => exact ⟨0, 0, fun x y => by simp [PrimitiveProgram.lineKernel, h]⟩
+
+/-- The G-var a step produces from its register. -/
+@[simp] def stepValue (s : PrimitiveStep M V) {n : ℕ} (x : PrimitiveDraw M V n) (h : Fin n → ℝ) : Fin n → ℝ :=
+  match s with
+  | .register => 0
+  | .input v => fun i => x.1 i v
+  | .matMul w t s =>
+    if t then Ops.linearT (1 / Real.sqrt n) (blk x.2 w) (fun i => s * h i)
+    else Ops.linear (1 / Real.sqrt n) (blk x.2 w) (fun i => s * h i)
 
 /-- Execute each MatMul on the supplied matrix and read each initial vector from the draw. -/
 def PrimitiveProgram.gvars (P : PrimitiveProgram M V d) (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) :
@@ -58,20 +71,118 @@ def PrimitiveProgram.gvars (P : PrimitiveProgram M V d) (c : Fin d → ℝ) {n :
   | 0 => fun _ => Fin.elim0
   | k + 1 =>
     let G := PrimitiveProgram.gvars P c x k
-    let z : Fin n → ℝ := match P.step k with
-      | .register => 0
-      | .input v => fun i => x.1 i v
-      | .matMul w t s =>
-        let h := fun i => s * Outer.reg P.order (P.lineKernel c) G k i
-        if t then Ops.linearT (1 / Real.sqrt n) (blk x.2 w) h
-        else Ops.linear (1 / Real.sqrt n) (blk x.2 w) h
-    fun i => Fin.snoc (α := fun _ => ℝ) (G i) (z i)
+    fun i => Fin.snoc (α := fun _ => ℝ) (G i) (stepValue (P.step k) x (Outer.reg P.order (P.lineKernel c) G k) i)
 
 abbrev PrimitiveProgram.rows (K : ℕ) (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) :=
   Outer.row P.order (P.lineKernel c) (P.gvars c x K) K le_rfl
 
 def PrimitiveProgram.avg {K : ℕ} (f : (Fin (K + K) → ℝ) → ℝ) (c : Fin d → ℝ)
     {n : ℕ} (x : PrimitiveDraw M V n) : ℝ := (∑ i, f (P.rows K c x i)) / n
+
+/-- One line with its order and scalar-reading kernel kept together. -/
+structure Line (M V d k : ℕ) where
+  step : PrimitiveStep M V
+  order : ℕ
+  kernel : (Fin d → ℝ) → (Fin (k + k) → ℝ) → (Fin order → Fin (k + k) → ℝ) → ℝ
+  regular : ∃ (L : ℝ) (p : ℕ),
+    Limits.PLn (fun z : (Fin d → ℝ) × Slots k order => kernel z.1 z.2.1 z.2.2) L p
+
+def PrimitiveProgram.line (k : ℕ) : Line M V d k := ⟨P.step k, P.order k, fun c => P.kernel c k, P.regular k⟩
+
+def ofLines (T : (k : ℕ) → Line M V d k) : PrimitiveProgram M V d where
+  step k := (T k).step
+  order k := (T k).order
+  kernel c k := (T k).kernel c
+  regular k := (T k).regular
+
+/-- A line without kernel: an initial vector, or an empty register. -/
+def constLine {k : ℕ} (s : PrimitiveStep M V) : Line M V d k :=
+  ⟨s, 0, fun _ _ _ => 0, 0, 0, fun _ _ => by simp⟩
+
+/-- A MatMul whose register copies slot i. -/
+def matMulLine {k : ℕ} (W : Fin M) (t : Bool) (i : Fin (k + k)) : Line M V d k :=
+  ⟨.matMul W t 1, 0, fun _ R _ => R i, 1, 0, fun z z' => by
+    simpa only [pow_zero, mul_one, one_mul, Pi.sub_apply, Real.norm_eq_abs] using
+      (norm_le_pi_norm (z.2.1 - z'.2.1) i).trans ((norm_fst_le (z.2 - z'.2)).trans (norm_snd_le (z - z')))⟩
+
+/-- Overwrite line a and keep every other line. -/
+def PrimitiveProgram.setLine (a : ℕ) (ℓ : Line M V d a) : PrimitiveProgram M V d :=
+  ofLines fun k => if h : k = a then h ▸ ℓ else P.line k
+
+lemma setLine_line_self (a : ℕ) (ℓ : Line M V d a) : (P.setLine a ℓ).line a = ℓ :=
+  dite_eq_left rfl
+
+lemma setLine_line_of_ne {a k : ℕ} (ℓ : Line M V d a) (h : k ≠ a) : (P.setLine a ℓ).line k = P.line k :=
+  dite_eq_right h
+
+/-- `Outer.reg` at a line's own stage, read from the rows before it (`reg_line`). -/
+def Line.reg {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ} (X : Fin n → Fin (k + k) → ℝ)
+    (α : Fin n) : ℝ :=
+  (∑ β : Fin ℓ.order → Fin n, stepKernel ℓ.step (ℓ.kernel c) (X α) fun l => X (β l)) /
+    (n : ℝ) ^ ℓ.order
+
+lemma reg_line (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) (k : ℕ) :
+    Outer.reg P.order (P.lineKernel c) (P.gvars c x k) k = (P.line k).reg c (P.rows k c x) :=
+  funext fun α => Outer.reg_of_le _ _ _ le_rfl α
+
+/-- The rows after one more line: its G-var and register join the two halves. -/
+def Line.next {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n)
+    (X : Fin n → Fin (k + k) → ℝ) (α : Fin n) : Fin ((k + 1) + (k + 1)) → ℝ :=
+  Fin.append (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.castAdd k j)) (stepValue ℓ.step x (ℓ.reg c X) α))
+    (Fin.snoc (α := fun _ => ℝ) (fun j => X α (Fin.natAdd k j)) (ℓ.reg c X α))
+
+theorem rows_succ (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) (k : ℕ) :
+    P.rows (k + 1) c x = (P.line k).next c x (P.rows k c x) := by
+  let G := P.gvars c x k
+  have hG : P.gvars c x (k + 1) = fun i => Fin.snoc (α := fun _ => ℝ) (G i)
+      (stepValue (P.step k) x ((P.line k).reg c (P.rows k c x)) i) := by
+    rw [← reg_line]
+    rfl
+  funext α j
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) j
+  · simp only [PrimitiveProgram.rows, Outer.row, Line.next, Fin.append_left, hG]
+    rfl
+  · simp only [PrimitiveProgram.rows, Outer.row, Line.next, Fin.append_right]
+    refine Fin.lastCases ?_ (fun j => ?_) j
+    · rw [Fin.snoc_last, ← reg_line, hG, Fin.val_last]
+      exact congrFun (Outer.reg_snoc G _ k le_rfl) α
+    · rw [Fin.snoc_castSucc, hG, Fin.val_castSucc]
+      exact congrFun (Outer.reg_snoc G _ j j.isLt.le) α
+
+/-- Rows depend only on the lines before them. -/
+theorem rows_congr {P Q : PrimitiveProgram M V d} {K : ℕ} (h : ∀ k < K, P.line k = Q.line k)
+    (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) : P.rows K c x = Q.rows K c x := by
+  induction K with
+  | zero => exact funext fun _ => funext fun j => Fin.elim0 j
+  | succ K ih =>
+    rw [rows_succ, rows_succ, h K K.lt_succ_self, ih fun k hk => h k (hk.trans K.lt_succ_self)]
+
+theorem rows_setLine (a : ℕ) (ℓ : Line M V d a) (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n) :
+    (P.setLine a ℓ).rows (a + 1) c x = ℓ.next c x (P.rows a c x) := by
+  rw [rows_succ, setLine_line_self, rows_congr fun k hk => setLine_line_of_ne P ℓ hk.ne]
+
+/-- Slots of the first k lines inside l lines: G-vars and registers stay in their halves. -/
+def mapSlot {k l : ℕ} (f : Fin k → Fin l) : Fin (k + k) → Fin (l + l) :=
+  Fin.addCases (fun j => Fin.castAdd l (f j)) (fun j => Fin.natAdd l (f j))
+
+section Next
+
+variable {k : ℕ} (ℓ : Line M V d k) (c : Fin d → ℝ) {n : ℕ} (x : PrimitiveDraw M V n)
+  (X : Fin n → Fin (k + k) → ℝ) (α : Fin n)
+
+@[simp] lemma next_mapSlot (j : Fin (k + k)) : ℓ.next c x X α (mapSlot Fin.castSucc j) = X α j := by
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) j <;>
+    simp only [mapSlot, Line.next, Fin.addCases_left, Fin.addCases_right, Fin.append_left, Fin.append_right,
+      Fin.snoc_castSucc]
+
+@[simp] lemma next_last_gvar :
+    ℓ.next c x X α (Fin.castAdd (k + 1) (Fin.last k)) = stepValue ℓ.step x (ℓ.reg c X) α := by
+  simp only [Line.next, Fin.append_left, Fin.snoc_last]
+
+@[simp] lemma next_last_reg : ℓ.next c x X α (Fin.natAdd (k + 1) (Fin.last k)) = ℓ.reg c X α := by
+  simp only [Line.next, Fin.append_right, Fin.snoc_last]
+
+end Next
 
 /-- The completion keeps the original matrices and has the prescribed normalized vector row sums. -/
 structure Completes {n : ℕ} (W : Idx ((M + 1) + V) n → ℝ) (x : PrimitiveDraw M V n) : Prop where
@@ -208,16 +319,16 @@ theorem rows_of_completion {n : ℕ} {W : Idx ((M + 1) + V) n → ℝ} {x : Prim
         have hw : blk W (Fin.castAdd V w.castSucc) = blk x.2 w := by
           funext a b
           exact h.matrices (w, a, b)
-        simp only [PrimitiveProgram.encoded, hs, hw]
+        simp only [PrimitiveProgram.encoded, stepValue, hs, hw]
       | input v =>
         -- The normalized sum of the constant kernel is one at every existing row.
         have hone (j : Fin n) : Outer.reg P.order (P.lineKernel c) (P.gvars c x k) k j = 1 := by
           have hn : (n : ℝ) ≠ 0 := by exact_mod_cast j.pos.ne'
           rw [Outer.reg_of_le _ _ _ le_rfl]
-          simp only [PrimitiveProgram.lineKernel, hs, Finset.sum_const, Finset.card_univ,
+          simp only [PrimitiveProgram.lineKernel, stepKernel, hs, Finset.sum_const, Finset.card_univ,
             Fintype.card_fun, Fintype.card_fin, nsmul_eq_mul, mul_one, Nat.cast_pow]
           exact div_self (pow_ne_zero _ hn)
-        simpa only [PrimitiveProgram.encoded, hs, Bool.false_eq_true, if_false, hone, one_mul,
+        simpa only [PrimitiveProgram.encoded, stepValue, hs, Bool.false_eq_true, if_false, hone, one_mul,
           IV.xiOf] using congrFun (congrFun h.vectors i) v
   exact congrArg (fun G => Outer.row P.order (P.lineKernel c) G K le_rfl) (hg K)
 

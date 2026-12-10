@@ -35,7 +35,7 @@ def GoodI (I : (ℕ → ENNReal) → Prop) {k j : ℕ} (G : (n : ℕ) → (Idx M
 
 /-- **The frozen program obeys the master theorem at every stage with bad events in I**, for any jointly
     pseudo-Lipschitz frozen program. -/
-theorem good_frozen_I_of_jointPL (hI : RateIdeal I) (hψ : JointPL ψ) {K : ℕ}
+theorem good_frozen_I_of_jointPL (hI : RateIdeal I 2) (hψ : JointPL ψ) {K : ℕ}
     (hφF : JointPL (phiFrozen mat tr σ φ ψ K)) {k : ℕ} (hk : k ≤ K) :
     GoodI I (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
       (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) := by
@@ -58,7 +58,7 @@ theorem good_frozen_I_of_jointPL (hI : RateIdeal I) (hψ : JointPL ψ) {K : ℕ}
 
 /-- The frozen program obeys the master theorem at every stage with bad events in I, for nonlinearities
     pseudo-Lipschitz in the row at the limit moments (no joint regularity in the moments). -/
-theorem good_frozen_I (hI : RateIdeal I) {K : ℕ}
+theorem good_frozen_I (hI : RateIdeal I 2) {K : ℕ}
     (hφP : ∀ a < K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)) L p)
     (hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)) L p)
     {k : ℕ} (hk : k ≤ K) :
@@ -95,7 +95,7 @@ lemma frozen_mom_I {K b : ℕ} {P : (n : ℕ) → Measure (Idx M n → ℝ)}
 
 /-- The weight averages of the frozen rows converge with bad events in I: (1/n) Σ_i (1 + ‖F_i‖)^(q+1) and
     (1/n) Σ_i ‖F_i‖² (sup norms), F the frozen G-vars at a stage k ≤ K, to their limit-row expectations. -/
-theorem frozen_weights_I (hI : RateIdeal I) {K : ℕ}
+theorem frozen_weights_I (hI : RateIdeal I 2) {K : ℕ}
     (hφP : ∀ a < K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)) L p)
     (hψP : ∀ b ≤ K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)) L p)
     {k : ℕ} (hk : k ≤ K) :

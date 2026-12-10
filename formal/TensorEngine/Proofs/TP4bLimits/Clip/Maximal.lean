@@ -241,15 +241,6 @@ private def RowLine.regValue {p k : ℕ} (l : RowLine H d p k) (w : MuSample H d
     | .input _ => (1 : ℝ)
     | _ => l.kernel (w.c, x i, fun a => x (b a))) / (w.n : ℝ) ^ l.order
 
-private def vectorValue {p : ℕ} (s : PrimitiveStep H (d+1)) (w : MuSample H d p)
-    (h : Fin w.n → ℝ) : Fin w.n → ℝ :=
-  match s with
-  | .register => 0
-  | .input a => fun i => w.z.1 i a
-  | .matMul a tr scale =>
-    if tr then Ops.linearT (1 / Real.sqrt w.n) (Programs.blk w.z.2 a) (fun j => scale * h j)
-    else Ops.linear (1 / Real.sqrt w.n) (Programs.blk w.z.2 a) (fun j => scale * h j)
-
 private def snocRow {k : ℕ} (x : Rows (k+k)) (g h : ℝ) : Rows ((k+1)+(k+1)) :=
   Fin.append (Fin.snoc (α := fun _ => ℝ) (fun a => x (Fin.castAdd k a)) g)
     (Fin.snoc (α := fun _ => ℝ) (fun a => x (Fin.natAdd k a)) h)
@@ -257,7 +248,7 @@ private def snocRow {k : ℕ} (x : Rows (k+k)) (g h : ℝ) : Rows ((k+1)+(k+1)) 
 private def RowLine.next {p k : ℕ} (l : RowLine H d p k) (w : MuSample H d p)
     (x : Fin w.n → Rows (k+k)) (i : Fin w.n) : Rows ((k+1)+(k+1)) :=
   let h := l.regValue w x
-  snocRow (x i) (vectorValue l.step w h i) (h i)
+  snocRow (x i) (stepValue l.step w.z h i) (h i)
 
 /-- The primitive evaluator appends one vector coordinate and its companion register. -/
 private lemma primitive_rows_succ {p : ℕ} (P : PrimitiveProgram H (d+1) p) (k : ℕ)
@@ -265,12 +256,8 @@ private lemma primitive_rows_succ {p : ℕ} (P : PrimitiveProgram H (d+1) p) (k 
       (RowLine.ofProgram P k).next w (P.rows k w.c w.z) := by
   let G := P.gvars w.c w.z k
   let h := Programs.Outer.reg P.order (P.lineKernel w.c) G k
-  let g := vectorValue (P.step k) w h
-  have hg : P.gvars w.c w.z (k+1) = fun i => Fin.snoc (α := fun _ => ℝ) (G i) (g i) := by
-    funext i
-    simp only [g, h, G]
-    rw [PrimitiveProgram.gvars]
-    cases P.step k <;> rfl
+  let g := stepValue (P.step k) w.z h
+  have hg : P.gvars w.c w.z (k+1) = fun i => Fin.snoc (α := fun _ => ℝ) (G i) (g i) := rfl
   have hh : (RowLine.ofProgram P k).regValue w (P.rows k w.c w.z) = h := by
     funext i
     rw [show h i = _ from Programs.Outer.reg_of_le P.order (P.lineKernel w.c) G le_rfl i] <;>
@@ -460,14 +447,14 @@ private lemma replay_probe {p : ℕ} (Q : PrimitiveProgram H (d+1) 0) (s : ℕ) 
     have hh : m.regValue w (T.row w) = l.regValue w₀ x := by
       funext j
       cases hs : l.step <;> simp only [m, RowLine.regValue, RowLine.replay, hs, ha w, w₀] <;> rfl
-    have hg : vectorValue m.step w (m.regValue w (T.row w)) =
-        vectorValue l.step w₀ (l.regValue w₀ x) := by
-      change vectorValue l.step w _ = _
-      cases l.step <;> simp only [vectorValue, hh] <;> rfl
+    have hg : stepValue m.step w.z (m.regValue w (T.row w)) =
+        stepValue l.step w₀.z (l.regValue w₀ x) := by
+      change stepValue l.step w.z _ = _
+      cases l.step <;> simp only [stepValue, hh] <;> rfl
     rw [primitive_rows_succ Q s w₀]
-    change snocRow (T.row w i) (vectorValue m.step w (m.regValue w (T.row w)) i)
+    change snocRow (T.row w i) (stepValue m.step w.z (m.regValue w (T.row w)) i)
         (m.regValue w (T.row w) i) (nextAddr a b) =
-      snocRow (x i) (vectorValue l.step w₀ (l.regValue w₀ x) i) (l.regValue w₀ x i) b
+      snocRow (x i) (stepValue l.step w₀.z (l.regValue w₀ x) i) (l.regValue w₀ x i) b
     rw [hg, hh]
     exact snocRow_project a (x i) (T.row w i) (ha w i) _ _ b
 
@@ -567,7 +554,7 @@ private lemma emit_reg {p : ℕ} (S : RowPrefix H d p) (l : RowLine H d p S.leng
 
 /-- An input or matrix output occupies the newest coordinate in the first half. -/
 private lemma emit_vec {p : ℕ} (S : RowPrefix H d p) (l : RowLine H d p S.length) :
-    (S.emit l).Stores (fun w i => vectorValue l.step w (l.regValue w (S.row w)) i) := by
+    (S.emit l).Stores (fun w i => stepValue l.step w.z (l.regValue w (S.row w)) i) := by
   refine ⟨vecAddr S.length, fun w i => ?_⟩
   change snocRow _ _ _ (Fin.castAdd (S.length+1) (Fin.last S.length)) = _
   simp only [snocRow, Fin.append_left, Fin.snoc_last]
@@ -603,9 +590,9 @@ private lemma store_mat {p : ℕ} (S : RowPrefix H d p) {v : RowField H d p}
   rw [hb]
   have hpow : (w.n : ℝ) ^ (-(1/2) : ℝ) = 1 / Real.sqrt w.n := by
     rw [Real.rpow_neg (Nat.cast_nonneg _), ← Real.sqrt_eq_rpow, one_div]
-  change vectorValue (.matMul a tr 1) w (l.regValue w (S.row w)) i = _
+  change stepValue (.matMul a tr 1) w.z (l.regValue w (S.row w)) i = _
   cases tr <;>
-    simp only [vectorValue, matrixEdge, Edge.noise, Programs.blk, Bool.false_eq_true, if_false,
+    simp only [stepValue, matrixEdge, Edge.noise, Programs.blk, Bool.false_eq_true, if_false,
       if_pos rfl, if_true, Ops.linear_apply, Ops.linearT_apply, one_mul, hr, hpow, Finset.mul_sum,
       Finset.sum_mul] <;>
     exact Finset.sum_congr rfl fun _ _ => by ring

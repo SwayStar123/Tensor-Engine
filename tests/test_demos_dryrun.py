@@ -43,19 +43,18 @@ def engine_none(monkeypatch):
 
 
 def tiny(variant, arm="engine", depth=None):
-    """The variant's run config at CPU sizes: width 32 (heads of 8), one layer pattern of blocks unless ``depth``, 2
-    scan tiles of positions."""
+    """The variant's run config at CPU sizes: width 32 (heads of 8), one layer pattern of blocks unless ``depth``,
+    sequence 32."""
     c = plan.config(variant, arm, plan.PROXY, sweep.PROTOCOL["centres"]["llama"][arm], 1)
-    tokens = 2 * 4 * 2 * llama.SCAN_CHUNK
-    c.update(width=32, depth=depth or len(c["mixers"]), vocab=64, seq=2 * llama.SCAN_CHUNK, head_dim=8, batch_seqs=4,
+    tokens = 8 * 32
+    c.update(width=32, depth=depth or len(c["mixers"]), vocab=64, seq=32, head_dim=8, batch_seqs=4,
              micro_seqs=4, tokens=tokens, reference={"width": 32, "batch_seqs": 4, "tokens": tokens}, mup_base_width=32,
              compile=False, trace_axes={**c["trace_axes"], "width": [32, 64]})
     return RunConfig(**c)
 
 
 def delta(mixer, arm="engine"):
-    """`tiny` dense with a ``mixer`` (gdn or kda) delta layer before its attention layer: the release Llama's fast delta
-    executor (`llama.chunked_delta_rule`; no run trains it since the hybrids were dropped, todo R1)."""
+    """`tiny` dense with a ``mixer`` (gdn or kda) delta layer before its attention layer."""
     return replace(tiny("dense", arm), mixers=(mixer, "attention"), depth=2)
 
 
@@ -79,38 +78,6 @@ def test_variant_derives_builds_and_steps(variant):
             assert math.isfinite(loss.item()), (variant, arm)
         moved = [not torch.equal(a, b) for a, b in zip(before, model.parameters())]
         assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
-
-
-
-
-@pytest.mark.parametrize("mixer", ["gdn", "kda"])
-def test_the_fast_executor_check_fires_on_a_perturbed_executor(mixer, monkeypatch):
-    """Negative control: a fast path off by 1% of v is refused (a change the delta mixers' output norm, which cancels
-    any per-head scale, keeps)."""
-    model = arms.construct(delta(mixer))
-    arms.assert_fast_matches_reference(model)
-    original = llama.chunked_delta_rule
-    monkeypatch.setattr(llama, "chunked_delta_rule", lambda q, k, v, *a: original(q, k, v, *a) + 0.01 * v)
-    with pytest.raises(RuntimeError, match="fast executor"):
-        arms.assert_fast_matches_reference(model)
-
-
-@pytest.mark.parametrize("decay_shape", ["head", "channel"])
-def test_chunked_delta_rule_matches_the_scan_across_tiles_and_bounded_decays(decay_shape):
-    """`chunked_delta_rule` equals `torch_ops.delta_rule` in float64 over 4 tiles, with decays down to the bounded map's
-    floor e^-5 (a tile's cumulative decay at its extreme)."""
-    generator = torch.Generator().manual_seed(3)
-    B, T, H, d = 2, 4 * llama.SCAN_CHUNK, 3, 5
-    q, k = (F.normalize(torch.randn(B, T, H, d, dtype=torch.float64, generator=generator), dim=-1) for _ in range(2))
-    v = torch.randn(B, T, H, d, dtype=torch.float64, generator=generator)
-    logits = 8 * torch.randn(B, T, H, *((d,) if decay_shape == "channel" else ()), dtype=torch.float64,
-                             generator=generator)
-    decay = llama.bounded_decay(logits)
-    beta = torch.sigmoid(torch.randn(B, T, H, dtype=torch.float64, generator=generator))
-    expected = llama.delta_rule(q, k, v, decay, beta)
-    assert torch.allclose(llama.chunked_delta_rule(q, k, v, decay, beta), expected, rtol=0,
-                          atol=1e-10 * float(expected.abs().max()))
-    assert float(decay.min()) < math.exp(-4.9)
 
 
 def _rows(optimum, loss=None):
@@ -680,61 +647,6 @@ def test_the_decay_bias_is_its_constant_after_initialize_in_every_arm_and_width(
             model, _, _ = arms.build(replace(delta(mixer, arm), width=width))
             biases = [m.decay_bias for m in model.modules() if isinstance(m, llama.DeltaMixer)]
             assert biases and all(torch.equal(b, torch.full_like(b, llama.DECAY_BIAS)) for b in biases), (arm, width)
-
-
-class _GradientScaled(torch.autograd.Function):
-    @staticmethod
-    def forward(ctx, x):
-        return x.clone()
-
-    @staticmethod
-    def backward(ctx, grad):
-        return grad * (1 + 1e-8)
-
-
-def test_the_fast_executor_check_fires_on_a_gradient_only_perturbation(monkeypatch):
-    """Negative control: a fast path whose output is exact but whose backward is off by 1e-8 is refused."""
-    model = arms.construct(delta("gdn"))
-    original = llama.chunked_delta_rule
-    monkeypatch.setattr(llama, "chunked_delta_rule", lambda *a: _GradientScaled.apply(original(*a)))
-    with pytest.raises(RuntimeError, match="fast executor's gradient"):
-        arms.assert_fast_matches_reference(model)
-
-
-def _delta_inputs(decay_shape, dtype, d, logit):
-    generator = torch.Generator().manual_seed(5)
-    B, T, H = 2, 4 * llama.SCAN_CHUNK, 3
-    q, k = (F.normalize(torch.randn(B, T, H, d, dtype=torch.float64, generator=generator), dim=-1) for _ in range(2))
-    v = torch.randn(B, T, H, d, dtype=torch.float64, generator=generator)
-    logits = logit(torch.randn(B, T, H, *((d,) if decay_shape == "channel" else ()), dtype=torch.float64,
-                               generator=generator))
-    beta = torch.sigmoid(torch.randn(B, T, H, dtype=torch.float64, generator=generator))
-    return [t.to(dtype).requires_grad_() for t in (q, k, v, llama.bounded_decay(logits), beta)]
-
-
-@pytest.mark.parametrize("decay_shape", ["head", "channel"])
-def test_chunked_delta_rule_backward_matches_the_scan_at_the_decay_floor(decay_shape):
-    """Every input's gradient of `chunked_delta_rule` equals the scan's in float64 with every decay at the bounded map's
-    floor (a tile's inverse cumulative decay at its largest), within 1e-10 of its largest entry."""
-    inputs = _delta_inputs(decay_shape, torch.float64, 5, lambda x: x.abs() + 40)
-    assert float(inputs[3].detach().max()) == pytest.approx(math.exp(llama.DECAY_LOG_FLOOR), rel=1e-12)
-    cotangent = torch.randn(2, 4 * llama.SCAN_CHUNK, 3, 5, dtype=torch.float64, generator=torch.Generator().manual_seed(6))
-    grads = [torch.autograd.grad(rule(*inputs), inputs, cotangent) for rule in (llama.delta_rule, llama.chunked_delta_rule)]
-    for name, expected, found in zip("q k v decay beta".split(), *grads):
-        assert torch.allclose(found, expected, rtol=0, atol=1e-10 * float(expected.abs().max())), name
-
-
-@pytest.mark.parametrize("decay_shape", ["head", "channel"])
-def test_chunked_delta_rule_in_float32_matches_the_float64_scan(decay_shape):
-    """`chunked_delta_rule` as trained (float32 inputs) against the float64 scan at head dim 64: within the float32
-    rounding bound of its longest accumulations, (head dim + SCAN_CHUNK) ulps of the output's largest entry."""
-    d = 64
-    inputs = _delta_inputs(decay_shape, torch.float64, d, lambda x: 8 * x)
-    expected = llama.delta_rule(*inputs).detach()
-    found = llama.chunked_delta_rule(*(t.detach().float() for t in inputs))
-    assert found.dtype == torch.float32
-    bound = (d + llama.SCAN_CHUNK) * torch.finfo(torch.float32).eps * float(expected.abs().max())
-    assert float((found.double() - expected).abs().max()) <= bound
 
 
 class _Store:

@@ -1310,6 +1310,20 @@ def test_a_broadcast_groups_members_are_summed_as_copies_executed(fn, readout, r
     assert grads and validate.off(grads, MLP_SIZES) == []
 
 
+def test_a_repeat_carries_the_members_to_their_readout():
+    """A repeat of the members' axis (repeat_interleave, as GQA's or GDN's shared q / k heads) copies each member's
+    entries apart, summing none (`Primitive.repeats`): the members' copies reach the readout's rows odd in each one's
+    slice past an even map (abs), so their sum stays CLT; read as summed at the repeat, they would be a bound."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8, width=1)
+    members, h, k = g.dim("G", base_size=4, width=1), g.dim("h", base_size=8), g.dim("classes", base_size=8)
+    y = g.act(g.grouped(g.linear(g.input("tok", (vocab,), "one_hot"), (d,), "E"), members, (h,), "W_g"), "abs", "a")
+    y = g.expand(y, (g.dim("G2", base_size=8, width=1), h), "repeat", new=())
+    g.loss(g.linear(g.reshape(y, (g.dim("merged", width=1),), "merge"), (k,), "W_out"), CROSS_ENTROPY)
+    (c,) = [c for c in provenance.copy_sums(g) if c.members]
+    assert _reading(c) == "mean-zero"
+
+
 @pytest.mark.parametrize("routed", [True, False])
 def test_identical_members_of_a_routed_group_are_a_bound(routed, monkeypatch):
     """Members nothing separates are identical, but a route reaches only k of the G: their sum over all G, read

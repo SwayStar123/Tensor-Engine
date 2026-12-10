@@ -30,14 +30,15 @@ from pathlib import Path
 import pytest
 
 import tests.plants
+from tensor_engine import core
 from tensor_engine.validate import CheckReading
 from tensor_engine.checks import Record
 from tests.plants import Plant, merged
 
 ROOT = Path(__file__).resolve().parents[1]
 # the shipped engine, and the test-side audits that guard it
-SOURCES = ("tensor_engine", "tests/branch_coverage.py", "tests/primcheck_audit.py", "tests/tp_checks.py",
-           "tests/copy_deviation_audit.py", "tests/softmax_change_audit.py")
+SOURCES = ("tensor_engine", "tests/conftest.py", "tests/branch_coverage.py", "tests/primcheck_audit.py",
+           "tests/tp_checks.py", "tests/copy_deviation_audit.py", "tests/softmax_change_audit.py")
 LAYER = ("tensor_engine.validate", "tensor_engine.verification", "tests.branch_coverage", "tests.primcheck_audit")
 RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data",
              "tensor_engine.parameterization")
@@ -417,7 +418,11 @@ def test_every_def_of_the_layer_states_its_return_type():
     assert not bare, f"{len(bare)} defs without a return annotation: {bare}"
 
 
-@pytest.mark.parametrize("key", sorted(PLANTS))
+NO_CORE = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
+
+
+@pytest.mark.parametrize("key", [pytest.param(key, marks=[NO_CORE] * any(p.core for p in plants))
+                                 for key, plants in sorted(PLANTS.items())])
 def test_the_plants_fire_and_the_clean_cases_are_silent(key):
     assert not (found := check_problems(discovered()[key], PLANTS[key])), found
 

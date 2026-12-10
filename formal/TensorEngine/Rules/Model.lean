@@ -7,6 +7,13 @@ import TensorEngine.Rules.Forward
 
 namespace TensorEngine.Rules
 
+/-- The grown part's call a forward call also makes (`forward`; `Core/Cert.lean` replays the same): its live
+    parameter scales and context. -/
+def grownRun (p : Option ParamScales) (ctx : Ctx) : Option (ParamScales × Ctx) :=
+  match p with
+  | some ⟨some σ, none, some g⟩ => some (⟨some σ, some g, none⟩, { ctx with channel := "shared" })
+  | _ => none
+
 /-- `rules.forward`: the primitive's forward terms, plus, for a pretrained weight with a random part
     (`ParamScales(sigma, None, grown)`), the primitive's change rule for a live update of the grown part's size (`mu = grown`, the
     random part's `sigma` kept) with no input changing: the grown part acts on the input as an update of that size
@@ -14,10 +21,10 @@ namespace TensorEngine.Rules
     it emits to other channels count too (`rules._Emitted`). -/
 def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
   let terms ← forwardPrim op xs p ctx
-  match p with
-  | some ⟨some σ, none, some g⟩ =>
-    let extra ← withEmits (delta op xs (xs.map fun _ => none) (some ⟨some σ, some g, none⟩) { ctx with channel := "shared" })
+  match grownRun p ctx with
+  | some (live, shared) =>
+    let extra ← withEmits (delta op xs (xs.map fun _ => none) (some live) shared)
     pure (terms ++ extra)
-  | _ => pure terms
+  | none => pure terms
 
 end TensorEngine.Rules

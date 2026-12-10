@@ -20,10 +20,17 @@ namespace TensorEngine
 #print axioms event_poincare_moments_identity_holds
 #print axioms lipschitz_program_estimates_identity_holds
 #print axioms executed_frozen_gap_identity_holds
+#print axioms vardim_initial_scalars_balanced_rate_identity_holds
+#print axioms vardim_initial_scalars_as_of_summable_identity_holds
+#print axioms vardim_initial_scalars_in_probability_identity_holds
+#print axioms vardim_initial_scalars_as_identity_holds
 #print axioms VardimReal.rowGap_sq_le
 #print axioms VardimReal.avg_transfer_sq_le
 #print axioms VardimReal.FeedbackPLProgram.freeze_pl
 #print axioms VardimReal.FeedbackPLProgram.freeze
 #print axioms VardimReal.frozenGap_cvp_pl
+#print axioms VardimReal.VarDimWitness.random_scalars
+#print axioms VardimReal.VarDimWitness.random_scalars_alternating
+#print axioms VardimReal.ClassSeeds.feedbackPL_setScalars
 
 end TensorEngine

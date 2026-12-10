@@ -878,7 +878,7 @@ theorem diagonal_joint_moments (X : SquareDraw P M)
     (hφm : ∀ k, Measurable (φ k)) (hφ : ∀ k, Programs.Measurable.PolyBounded (φ k))
     (ψ : Fin D → (Fin K → ℝ) → ℝ) (hψ : ∀ d, Measurable (ψ d))
     (hψb : ∀ d, Programs.Measurable.PolyBounded (ψ d)) (v : List (Fin D)) :
-    let μ := Programs.Measurable.limLaw mat tr σ φ K
+    let μ := Programs.Measurable.limLaw mat tr σ φ 1 K
     let T := fun n ω => normalizedTrace ((v.map fun d => Matrix.diagonal fun i =>
       ψ d (Programs.gvarsT mat tr σ φ (n + 1) K (X.raw n ω) i)).prod)
     ASLimit P T (∫ u, (v.map fun d => ψ d u).prod ∂μ) ∧
@@ -886,7 +886,7 @@ theorem diagonal_joint_moments (X : SquareDraw P M)
         ASLimit P T (∏ d, ∫ u, (ψ d u) ^ v.count d ∂μ)) := by
   dsimp only
   simp only [normalizedTrace_diagonal_prod]
-  let μ := Programs.Measurable.limLaw mat tr σ φ K
+  let μ := Programs.Measurable.limLaw mat tr σ φ 1 K
   let f : (Fin K → ℝ) → ℝ := fun u => (v.map fun d => ψ d u).prod
   have htest (w : List (Fin D)) : Measurable (fun u => (w.map fun d => ψ d u).prod) ∧
       Programs.Measurable.PolyBounded (fun u => (w.map fun d => ψ d u).prod) := by
@@ -908,8 +908,8 @@ theorem diagonal_joint_moments (X : SquareDraw P M)
     let bad (n : ℕ) := Programs.matsLaw M n {G | ε ≤ |avg n G - c|}
     change (∑' n, bad (n + 1)) ≠ ∞
     have hrate : Rate.InvSqRate bad :=
-      Programs.Measurable.netsor_measurable_master_rate (mat := mat) (tr := tr) (σ := σ)
-        hφm hφ hfm hfb hε
+      (Programs.Measurable.netsor_measurable_master_rate (mat := mat) (tr := tr) (σ := σ)
+        hφm hφ hfm hfb hε).invSqRate
     exact ne_top_of_le_ne_top (Rate.invSq_summable (fun _ => prob_le_one) hrate)
       (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective bad)
   refine ⟨hlim, ?_⟩

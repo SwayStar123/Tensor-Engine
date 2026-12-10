@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import Graph, derive_for, parameterize, validate
-from tensor_engine.assumptions import LIMITING_MEMBER_TAIL
+from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, SPREAD_POOLING
 from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
                                     Grafted, Identity, Kronecker, Orthogonal, Rotated, executed_transforms)
 from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
@@ -257,8 +257,9 @@ def test_only_a_read_of_its_own_growing_history_sizes_eps_at_its_earliest_layer(
 def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
     """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of K terms is max(m, s K^-1/2), m not derived. Every parameter whose
     gradient terms the pool merges into its T / r blocks (`solve.merged_counts`: its maps, its bias, the readout after
-    it) has a row one-sided at the coherent reading, naming that open mean, and passing; one whose gradient rests on
-    an upper-only reading (the pooling weights' `block_softmax_derivative`) is undetermined, naming it."""
+    it) has a row one-sided at the coherent reading, naming that open mean, and passing: the maps building the logits
+    and the pools' biases too, their gradient passing the pooling weights' `block_softmax_derivative`, attained under
+    the stated `spread pooling`."""
     from tensor_engine.primitives.pool import Pool
     case = Pool().conformance_case()
     checks = case.measure("compression", ADAM)
@@ -269,12 +270,12 @@ def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
     graph = case.graph()
     logits = {op.param.name for pool in graph.ops if pool.kind == "pool" for op in (pool, pool.inputs[1].producer)}
     assert logits == {"W_z", "W_z2", "pooled_bias", "pooled_overlap_bias"}
-    assert {name for name, c in rows.items() if c.undetermined} == logits
-    assert all("block_softmax_derivative" in rows[name].undetermined for name in logits)
-    assert all(rows[name].bound.side == "lower" and "is not derived" in rows[name].incomplete
-               for name in set(merged) - logits)
+    d = derive_for(graph, ADAM)
+    assert SPREAD_POOLING in d.stated and not logits & d.unattained_grads[0]
+    assert all(not c.undetermined and c.bound.side == "lower" and "is not derived" in c.incomplete
+               for c in rows.values())
     level = ERROR_RATE / n_tests(checks)
-    assert all(c.failure(case.allowance, level) is None for c in rows.values() if not c.undetermined)
+    assert all(c.failure(case.allowance, level) is None for c in rows.values())
 
 
 def _pooled(squash: bool = False, twice: bool = False, offset: bool = False):

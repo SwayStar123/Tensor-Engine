@@ -20,7 +20,7 @@ from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
 from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
-                                    _check_spectral_cap, _checked_rank, check_rank_one, clip_binds)
+                                    _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
 from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
@@ -383,7 +383,18 @@ def _writes(cancelling: bool, start_trains: bool = False) -> Graph:
     return g
 
 
+def _entry_rows(role: str, direction: str = "delta") -> list:
+    """`solve._entry_rows` of a linear's ``direction`` entry naming operand ``role`` (its one operand is 0)."""
+    g = Graph()
+    g.loss(g.linear(g.input("tokens", g.dim("vocab")), g.dim("out"), "W"))
+    return solve._entry_rows(derive_for(g, ADAM), ("linear", direction, "", 0, role), g.tensors["W"].producer)
+
+
 SOLVE = {
+    # a positional operand the op lacks is a mistag, not an absent slot; an entry's direction is one of the four
+    "tensor_engine.solve:_entry_rows": (
+        Plant(lambda: _entry_rows("x5", "forward"), lambda: _entry_rows("x0", "forward"), raises=ValueError),
+        Plant(lambda: _entry_rows("x0", "sideways"), lambda: _entry_rows("x0", "forward"), raises=ValueError)),
     "tensor_engine.solve:_accumulation_checked": (
         Plant(lambda: solve._accumulation_checked(_writes(True), "stream"),
               lambda: solve._accumulation_checked(_writes(False), "stream")),
@@ -491,6 +502,8 @@ def _hidden(optimizer):
 
 
 CALCULUS = {
+    "tensor_engine.calculus:check_betas": guards(
+        check_betas, (Elementwise(), (0.9, 0.99), "W"), [(Elementwise(), (0.9, 0.0), "W")]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),

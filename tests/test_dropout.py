@@ -1,12 +1,12 @@
 """Dropout: execution, derivation invariance, the engine's noise-to-signal exponents, and their numerical conformance.
 
-The mask's mean passes (so no rule of the network changes: the derived parameterization is the same with or without
-dropout) and its fresh-per-step noise is tracked by `Derivation.noise` / `noise_ratio`. The measured noise-to-signal
+The mask's mean passes (so no coefficient of the network changes: the derived parameterization is the same with or
+without dropout, each rule resting on the mask's premises where the engine's reads place them) and its fresh-per-step
+noise is tracked by `Derivation.noise` / `noise_ratio`. The measured noise-to-signal
 slopes (`validate.measure_noise`, through the shipped path: derive_for -> parameterize -> GraphModel -> param_groups ->
 EngineOptimizer) are compared with them at several widths and depths; `experiments/dropout_noise.py` is the wider run.
 """
 import functools
-from dataclasses import replace
 import importlib
 import math
 from fractions import Fraction
@@ -29,6 +29,7 @@ from tensor_engine.validate import measure_noise, measure_noise_layers
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 from tests import bands
 from tests.cached import copied
+from tests.inserted_ops import assert_only_inserted_premises_added
 from tests.known_misses import listed
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
@@ -114,11 +115,12 @@ def test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument():
 @pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
 @pytest.mark.parametrize("per", ["coordinate", "example"])
 @pytest.mark.parametrize("case", range(len(CASES)), ids=["mlp", "stack-half", "stack-one"])
-def test_dropout_changes_no_parameterization(case, per, opt):
+def test_dropout_changes_no_coefficient_and_adds_only_its_premises(case, per, opt):
     """The mask has mean one, so every parameter's (sigma, mu), every derived factor and the rendered rules are those of
-    the graph without the dropout ops, and the dropout adds no issue. Their statements but one: a dropout output is a
-    tensor of its own, non-lazy through the same attained change as its input, so 'attained change not cancelled'
-    lists those found non-lazy so (`Derivation.uncancelled_non_lazy`) too, on the parameters nearest them."""
+    the graph without the dropout ops, and the dropout adds no issue. Their statements but these: each rule also rests
+    on the masks' own premises its rows read (`assert_only_inserted_premises_added`), and a dropout output is a tensor
+    of its own, non-lazy through the same attained change as its input, so 'attained change not cancelled' lists those
+    found non-lazy so (`Derivation.uncancelled_non_lazy`) too, on the parameters nearest them."""
     build_graph, kwargs, independent = CASES[case]
     graph = build_graph(per=per, **kwargs)
     with_ = derive_for(graph, opt, init_independent_of=independent)
@@ -129,11 +131,8 @@ def test_dropout_changes_no_parameterization(case, per, opt):
         assert (with_.params[name].sigma, with_.params[name].mu) == (r.sigma, r.mu), name
     masks = {op.output.name for op in graph.ops if op.kind == "dropout"}
     assert set(with_.uncancelled_non_lazy()) - set(without.uncancelled_non_lazy()) <= masks
-
-    def others(rules):
-        return {name: replace(r, assumes=tuple(s for s in r.assumes if s.name != "attained change not cancelled"))
-                for name, r in rules.items()}
-    assert others(parameterize(with_, opt)) == others(rules_without)
+    assert_only_inserted_premises_added(with_, "dropout", parameterize(with_, opt), rules_without,
+                                        ("attained change not cancelled",))
     for name, forward in without.forward.items():
         assert with_.forward[name] == forward and with_.delta[name] == without.delta[name], name
 
@@ -416,12 +415,13 @@ def test_a_hand_written_mask_names_the_supported_dropouts():
         _trace_stack(Hand)
 
 
-def test_traced_dropout_changes_no_rule():
-    """As for a built graph (`test_dropout_changes_no_parameterization`): a traced dropout leaves every rule alone."""
+def test_traced_dropout_changes_no_coefficient_and_adds_only_its_premises():
+    """As for a built graph (`test_dropout_changes_no_coefficient_and_adds_only_its_premises`): a traced dropout leaves
+    every coefficient alone, its rules adding only the masks' premises their rows read."""
     with_ = _trace_mlp(p=0.2)
     without = _trace_mlp(p=0.0)
     a, b = (derive_for(t.graph, ADAM) for t in (with_, without))
-    assert parameterize(a, ADAM) == parameterize(b, ADAM)
+    assert_only_inserted_premises_added(a, "dropout", parameterize(a, ADAM), parameterize(b, ADAM))
 
 
 # ----- the mask on the attention probabilities: its sequence-length rule ----------------------------------------------------

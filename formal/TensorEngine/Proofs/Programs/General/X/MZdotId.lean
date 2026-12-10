@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Programs.General.X.MZdotDefs
 import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.General.X.MLinPivot
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
+import TensorEngine.Proofs.Programs.ClassIndep
 
 set_option linter.unusedSectionVars false
 
@@ -236,95 +237,23 @@ lemma zHat_eq_sum (K j : ℕ) (ξ : Fin K → ℝ) :
 theorem zHat_cov {K i j : ℕ} (hi : i < K) (hj : j < K) :
     ∫ ξ, zHat mat tr σ φ ψ K i ξ * zHat mat tr σ φ ψ K j ξ ∂(stdPi K)
       = if cls mat tr i = cls mat tr j then gramG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) i j else 0 := by
-  set Γ := gramG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) with hΓ
   rw [zHat_cov_sum mat tr σ ψ hi hj]
   have hL0 : ∀ (a : ℕ) (s : Fin K), (if cls mat tr s = cls mat tr a then cholK mat tr σ φ ψ K K a s else 0)
       = cholK mat tr σ φ ψ K K a s := fun a s => by
     split_ifs with h
     · rfl
     · exact (cholRec_eq_zero_of_ne (cls mat tr) _ h).symm
-  have hsym : ∀ x y, Γ x y = Γ y x := fun x y => by
-    simp only [hΓ, gramG]
-    congr 1
-    funext ξ
-    ring
-  have hB := l2Form_symm K
-  have hP := l2Form_self_nonneg K
-  by_cases hc : cls mat tr i = cls mat tr j
-  · rw [if_pos hc]
-    simp only [hL0]
-    rcases lt_trichotomy j i with hji | rfl | hij
-    · exact cholRec_inner_offdiag0 (cls mat tr) (l2Form K) (xP mat tr σ ψ hφ K) hB hP hji hi hc.symm
-    · exact cholRec_inner_diag (cls mat tr) _ hi
-        (gram_radicand_nonneg (l2Form K) (cls mat tr) (xP mat tr σ ψ hφ K) hB hP j)
-    · simp_rw [mul_comm (cholK mat tr σ φ ψ K K i _)]
-      rw [hsym]
-      exact cholRec_inner_offdiag0 (cls mat tr) (l2Form K) (xP mat tr σ ψ hφ K) hB hP hij hj hc
-  · rw [if_neg hc]
-    refine Finset.sum_eq_zero fun s _ => ?_
-    split_ifs with h1 h2
-    · exact absurd (h1.symm.trans h2) hc
-    · rw [mul_zero]
-    · rw [zero_mul]
-    · rw [zero_mul]
+  simp only [hL0]
+  exact cholRec_gram_sum (cls mat tr) (l2Form K) (xP mat tr σ ψ hφ K) (l2Form_symm K) (l2Form_self_nonneg K) hi hj
 
 omit hφ in
 /-- **Ẑ is independent across classes**: the Ẑ of class c are functions of the coordinates ξ_s, s in c, the others of
     the remaining coordinates. -/
 theorem zHat_indep (K : ℕ) (c : Fin (2 * M)) :
     IndepFun (fun ξ (j : Fin K) => if cls mat tr j = c then zHat mat tr σ φ ψ K j ξ else 0)
-      (fun ξ (j : Fin K) => if cls mat tr j = c then 0 else zHat mat tr σ φ ψ K j ξ) (stdPi K) := by
-  classical
-  set S : Finset (Fin K) := univ.filter fun s => cls mat tr s = c
-  set T : Finset (Fin K) := univ.filter fun s => cls mat tr s ≠ c
-  have hST : Disjoint S T := Finset.disjoint_filter.2 fun s _ h1 h2 => h2 h1
-  have hI : iIndepFun (fun i (ξ : Fin K → ℝ) => ξ i) (stdPi K) := by
-    unfold stdPi
-    exact iIndepFun_pi (X := fun _ x => x) fun _ => aemeasurable_id
-  have h := hI.indepFun_finset S T hST fun i => measurable_pi_apply i
-  set f : (S → ℝ) → Fin K → ℝ := fun y j =>
-    if cls mat tr j = c then ∑ s : S, cholK mat tr σ φ ψ K K j s * y s else 0
-  set g : (T → ℝ) → Fin K → ℝ := fun y j =>
-    if cls mat tr j = c then 0 else ∑ s : T, cholK mat tr σ φ ψ K K j s * y s
-  have hf : Measurable f := measurable_pi_iff.2 fun j => by
-    by_cases hj : cls mat tr j = c
-    · simp only [f, hj, if_true]
-      fun_prop
-    · simp only [f, hj, if_false]
-      fun_prop
-  have hg : Measurable g := measurable_pi_iff.2 fun j => by
-    by_cases hj : cls mat tr j = c
-    · simp only [g, hj, if_true]
-      fun_prop
-    · simp only [g, hj, if_false]
-      fun_prop
-  -- each Ẑ_j reads only the coordinates of its class
-  have hsub : ∀ (P : Fin K → Prop) [DecidablePred P] (j : Fin K) (ξ : Fin K → ℝ),
-      (∀ s : Fin K, cls mat tr s = cls mat tr j → P s) →
-      zHat mat tr σ φ ψ K j ξ = ∑ s : (univ.filter P : Finset (Fin K)), cholK mat tr σ φ ψ K K j s * ξ s := by
-    intro P _ j ξ hP
-    rw [zHat_eq_sum, Finset.sum_coe_sort (univ.filter P) (fun s => cholK mat tr σ φ ψ K K j s * ξ s),
-      Finset.sum_filter]
-    refine Finset.sum_congr rfl fun s _ => ?_
-    by_cases hs : P s
-    · rw [if_pos hs]
-    · rw [if_neg hs, cholK, cholRec_eq_zero_of_ne (cls mat tr) _ (fun h => hs (hP s h)), zero_mul]
-  have e1 : (fun ξ (j : Fin K) => if cls mat tr j = c then zHat mat tr σ φ ψ K j ξ else 0)
-      = f ∘ fun ξ (i : S) => ξ i := by
-    funext ξ j
-    simp only [f, Function.comp_apply]
-    split_ifs with hj
-    · exact hsub _ j ξ fun s hs => hs.trans hj
-    · rfl
-  have e2 : (fun ξ (j : Fin K) => if cls mat tr j = c then 0 else zHat mat tr σ φ ψ K j ξ)
-      = g ∘ fun ξ (i : T) => ξ i := by
-    funext ξ j
-    simp only [g, Function.comp_apply]
-    split_ifs with hj
-    · rfl
-    · exact hsub _ j ξ fun s hs => hs.trans_ne hj
-  rw [e1, e2]
-  exact h.comp hf hg
+      (fun ξ (j : Fin K) => if cls mat tr j = c then 0 else zHat mat tr σ φ ψ K j ξ) (stdPi K) :=
+  indepFun_class_linear (cls mat tr)
+    (fun j s => if cls mat tr s = cls mat tr j then cholK mat tr σ φ ψ K K j s else 0) (fun _ _ h => ite_eq_right h) c
 
 variable (φ) in
 /-- ξ ↦ (Ẑ_j(ξ))_(j<k) as a continuous linear map. -/

@@ -391,15 +391,12 @@ def test_the_derivation_states_the_joint_ray_it_reads(monkeypatch):
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model(optimizer):
+def test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model(optimizer, axis):
     """An empirical comparison (`softmax_change_audit`): one step of the logits' weight alone moves `joint_router`'s
-    change factor along the width by the conditional model's slope, within the band of the seeds' spread and the
-    quadrature's SE, no finite-size allowance (its plants: the self term dropped, a step not following its gradient).
-    The model's cotangent premise is assumed (the readout's cross-entropy breaks it). On the mixed ray the input's init
-    law is not classified (`provenance.grows` reads the width), so the model is refused."""
-    assert not audit.own_change_misses(optimizer), audit.measured(optimizer)
-    with pytest.raises(DerivationError, match="its input is not Gaussian at init"):
-        audit.own_change_misses(optimizer, "ray")
+    change factor along the width and on the mixed ray by the conditional model's slope, within the band of the seeds'
+    spread and the quadrature's SE, no finite-size allowance (its plants: the self term dropped, a step not following
+    its gradient). The model's cotangent premise is assumed (the readout's cross-entropy breaks it)."""
+    assert not audit.own_change_misses(optimizer, axis), audit.measured(optimizer, axis)
 
 
 def fed_router(logits_input: bool, members) -> Graph:

@@ -7,9 +7,9 @@ namespace TensorEngine.Programs.OuterNG
 
 open OuterAS
 
-/- Encoding Def 2.6.1's interleaved program as a `ScalarHistory` (each Avg reads a primitive prefix on the
-   same draw) is a convention, not a theorem. `replayPrefix` checks one step of it: a later prefix replays an
-   earlier vector line by reading its original scalar slots, shifted past the newer averages. -/
+/- A `ScalarHistory` is the compiled form of Def 2.6.1's interleaved program (`Nexort.hist`, proved by
+   `Nexort.compile_exec`): each Avg reads a primitive prefix on the same draw, and `replayPrefix` lets a later
+   prefix replay an earlier vector line by reading its original scalar slots, shifted past the newer averages. -/
 
 /-- A finite sequence of Avg instructions, with the newest scalar in slot zero [TP4b:1020-1046]. -/
 inductive ScalarHistory (M V d : ℕ) : ℕ → Type where
@@ -91,7 +91,7 @@ theorem replayPrefix_smooth (P : PrimitiveProgram M V r) (h : SmoothPrefix P.enc
       fun u => flatKernel P.encoded.toScalarKernels k (A u) := by
     funext u
     cases hs : P.step k <;>
-      simp only [flatKernel, PrimitiveProgram.encoded, PrimitiveProgram.lineKernel, replayPrefix, hs] <;>
+      simp only [flatKernel, PrimitiveProgram.encoded, PrimitiveProgram.lineKernel, stepKernel, replayPrefix, hs] <;>
       exact congr (congr (congrArg (fun a => P.kernel a k) (funext fun i => (hA u (.inl i)).symm))
         (funext fun j => (hA u (.inr (none, j))).symm))
         (funext fun t => funext fun j => (hA u (.inr (some t, j))).symm)

@@ -1,0 +1,266 @@
+"""Derivation certificates (`docs/research/derivation_certificates.md`): each final solve of a derivation written over
+the derivation's graph IR with what justifies every LP row, for the verified core's checker
+(`formal/TensorEngine/Core/Cert.lean`) to report each solved exponent certified or uncertified with its first rejected
+row, and each pinned one uncertified.
+
+The bound lines (`op`: each op's fields, inputs, output, stream, factor and own-change budget; `var`: each LP
+variable's kind and owner; the axis, the assumptions, the lex order, the pins, the stated and decided premises) are the
+trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the other mode, of
+other exponents than the solve's, or a certified value other than the engine's. The core rebuilds from them the rows
+the recipe imposes (`op` lines carry `unit`, `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
+built is written as the engine made it (its context snapshot at call time); the core takes the op fields, factor and unknowns from the graph lines, not from the call, and
+refuses a call that leaves out a change or sets what the engine decides. Rows are attributed as the log records them
+(`solve.RowSource`); a row the certificate cannot justify is written with the reason. The certificate states every
+premise `Derivation.stated` and `param_stated` list and the premises the engine decided; which claim rests on which
+premise is the core's own table (`Generated/Rests.lean`, per-op premises by family)."""
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from fractions import Fraction
+from urllib.parse import quote, unquote
+
+from . import core, solve
+from .assumptions import Assumptions, Decision
+from .claims import solver_certificates as sc
+from .graph import Op
+from .roles import stream_maps
+from .rulecheck_fields import Along, assumption_fields, deviations, monos, op_fields, param_fields, token
+
+UNAVAILABLE = "uncertified (core unavailable)"
+BOUND = ("op ", "var ", "axis ", "assume ", "order ", "pin ", "stated ", "decided ")    # the bound lines' prefixes
+
+
+@dataclass(frozen=True)
+class Call:
+    """A rule call made while the LP was built (`solve.RowLog`'s record), snapshot as it ran: its op, inputs,
+    parameter scales and every context field its rule reads; ``feeds``: the id of the rows its terms bound (which
+    build it belongs to, `RowLog.keep`)."""
+    op: Op
+    direction: str
+    channel: str | None
+    xs: tuple
+    dxs: tuple | None
+    p: object
+    assumptions: Assumptions
+    deviation_axis: str | None
+    deviations: tuple | None
+    feeds: int
+
+
+def _record(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> Call:
+    devs = (tuple(None if d is None else tuple(d) for d in (ctx.deviation(t, op.attrs["copy_axis"].name)
+                                                             for t in op.inputs))
+            if "copy_axis" in op.attrs else None)
+    return Call(op, direction, None if direction == "forward" else str(ctx.channel), tuple(xs),
+                None if dxs is None else tuple(dxs), p, ctx.assumptions, ctx.deviation_axis, devs, id(ctx.feeds))
+
+
+def _fields(call: Call, enc: Along) -> str:
+    """The call's own fields (its inputs and context) in the rulecheck protocol (`Rules/Fields.lean`): the core adds its
+    op's and the certificate's assumptions (`assume`)."""
+    fields = {"xs": monos(call.xs, enc), **param_fields(call.p, enc), "channel": call.channel or "shared",
+              "deviation_axis": call.deviation_axis or "-",
+              "deviations": deviations(call.op, call.deviations and list(call.deviations), enc)}
+    if call.direction != "forward":
+        fields["dxs"] = monos(call.dxs, enc)
+    return " ".join(f"{k}={v}" for k, v in fields.items())
+
+
+def _assume(a: Assumptions, enc: Along) -> str:
+    """The derivation's assumptions as the core reads them (`assume`): rulecheck fields, each op's own activation
+    alignment (`aas`) and the enabled desiderata (`ds`)."""
+    fields = {**assumption_fields(a, None, enc),
+              "aas": "|".join(f"{token(n)}>{how}" for n, how in a.activation_alignments) or "-",
+              "ds": "|".join(a.desiderata) or "-"}
+    return " ".join(f"{k}={v}" for k, v in fields.items())
+
+
+def _token(text: str) -> str:
+    return quote(text, safe="")
+
+
+def _form(entries: dict[int, Fraction]) -> str:
+    return ",".join(f"{i}:{q}" for i, q in sorted(entries.items()) if q != 0) or "-"
+
+
+def _deciders(reason: str) -> str:
+    """The functions a `Decided` reason names (its backticked names), else the reason."""
+    return ", ".join(dict.fromkeys(re.findall(r"`([^`]+)`", reason))) or reason
+
+
+def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
+    """The graph IR the certificate binds (`Core/Cert.lean`'s `op` and `var` lines): each op's fields (`op_fields`
+    under the derivation's assumptions), inputs, output, stream (`-`: none), factor (`_` none, `free` the engine
+    derives it), own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter
+    is mapped (`Graph.fixed_inits`) and whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`),
+    then each LP variable's kind and owner."""
+    lines = []
+    maps, mapped = stream_maps(graph), graph.fixed_inits
+    for i, op in enumerate(graph.ops):
+        stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
+        factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
+        head = {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
+                "stream": "-" if stream is None else token(stream), "factor": factor,
+                "budget": enc(solve._own_budget(op, maps)), "unit": "1" if op.output in graph.unit_tensors else "0",
+                "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
+                "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0"}
+        fields = {**head, **op_fields(op, a, enc)}
+        lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
+    lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
+    return lines
+
+
+def digest(lines: list[str]) -> str:
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Emitted:
+    """One solve's certificate text, its variables (by index), the digest of its bound lines and the engine's value of
+    each exponent the solve solved or pinned (by index)."""
+    text: str
+    variables: list
+    bound_digest: str
+    solution: dict
+
+
+@dataclass(frozen=True)
+class Report:
+    """The core's report of one certificate: whether it is a what-if (decided reads accepted, not a verdict), rows
+    justified of all, the assumptions and premises it echoes, why each rejected row is (by index), each solved or
+    pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and, for a certified one, the claims
+    its rows read, the premises they rest on and whether every replay it read stays in the proved fragment
+    (`Expr.substFrag`)."""
+    what_if: bool
+    rows: tuple[int, int] | None
+    assume: str
+    stated: tuple[str, ...]
+    verdicts: dict
+    rejected: dict = field(default_factory=dict)
+    reads: dict = field(default_factory=dict)
+    fragment: dict = field(default_factory=dict)
+
+
+def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
+    """One justification per certificate row (`Core/Cert.lean`'s `Why`)."""
+    rows, sources, records, _ = build
+    by_op: dict[int, list[int]] = {}
+    for (op_id, _), made in records.items():
+        by_op.setdefault(op_id, []).extend(calls[c] for c in made)
+    index = {v: i for i, v in enumerate(lex.variables)}
+    whys = []
+    for (_, reason), (op, _, source) in zip(rows, sources):
+        candidates = ",".join(map(str, sorted(set(by_op.get(id(op), ()))))) or "-"
+        if isinstance(reason, solve.Frozen):
+            whys.append("none " + _token("reads the previous solve's exact scale (frozen_reads), not replayed"))
+        elif source is not None and source.kind == "bound":
+            whys.append(f"bound {index[source.var]}")
+        elif source is not None:
+            whys.append(f"rule {index[source.var]} {candidates}")
+        elif op is not None:
+            whys.append(f"require {candidates}")
+        else:
+            whys.append("none " + _token(f"no rule emitted it: {reason}"))
+    plain = [(d, level) for d, level in zip(lex.desiderata, cert.levels) if len(d.alternatives) == 1]
+    for k, reason in enumerate(cert.whys[len(rows):]):
+        if k >= len(plain):
+            whys.append("none " + _token(f"{reason}: a union piece, its uniqueness not in the certificate"))
+        elif plain[k][1] != 0:
+            whys.append("none " + _token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
+        else:
+            whys.append(f"desideratum {plain[k][0].family}")
+    return whys
+
+
+def emit(run: Callable) -> tuple[object, list[Emitted]]:
+    """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
+    box = {}
+    with solve.row_log(_record) as log:
+        lexes = sc.capture(lambda: box.setdefault("d", run()))
+    derivation = box["d"]
+    graph = derivation.graph
+    stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
+    decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]
+    ops = {id(op): i for i, op in enumerate(graph.ops)}
+    out = []
+    for k, lex in enumerate(lexes):
+        build = log.builds[id(lex.rows)]
+        cert = sc.certify(lex, f"solve{k}")
+        calls: dict[Call, int] = {}
+        for made in build[2].values():
+            for call in made:
+                calls.setdefault(call, len(calls))
+        axis = lex.axis if isinstance(lex.axis, str) else "ray"
+        weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
+        enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
+        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions)
+        lines += [f"axis {axis}", f"assume {_assume(derivation.assumptions, enc)}",
+                  "order " + (",".join(map(str, cert.order)) or "-")]
+        pins = [f"pin {i}" for i in cert.pins]
+        premises = [f"stated {_token(s.name)}" for s in stated]
+        premises += [f"decided {_token(d.name)} {_token(_deciders(d.reason))}" for d in decided]
+        bound = digest(lines + pins + premises)
+        lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
+        lines += pins
+        lines.append("point " + " ".join(str(q) for q in cert.point))
+        lines += [f"step {t} {_form(y)}" for t, y in cert.steps]
+        lines += [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
+        lines += [f"why {w}" for w in _whys(lex, cert, build, calls)]
+        index = {v: i for i, v in enumerate(lex.variables)}
+        solution = {index[v]: q for v, q in [*lex.pinned.items(), *((v, lex.solution[v]) for v in lex.order)]
+                    if v in index}
+        out.append(Emitted("\n".join(lines + premises), list(lex.variables), bound, solution))
+    return derivation, out
+
+
+def _names(text: str) -> tuple[str, ...]:
+    return () if text == "-" else tuple(unquote(n) for n in text.split(","))
+
+
+WHAT_IF = "what-if (decided reads accepted) "
+
+
+def check(emitted: Emitted, what_if: bool = False) -> Report:
+    """The core's report of ``emitted`` (every exponent `UNAVAILABLE` without the core); ``what_if``: with the reads
+    the engine decided accepted (`cert-whatif`, not a verdict). Raises unless the report is of the bound lines, in the
+    mode asked, with one verdict per exponent the solve solved or pinned and every certified value the engine's."""
+    if not core.available():
+        return Report(what_if, None, "", (), {v: UNAVAILABLE for i, v in enumerate(emitted.variables)
+                                               if i in emitted.solution})
+    status, _, answer = core.request(("cert-whatif" if what_if else "cert") + "\n" + emitted.text).partition(" ")
+    if status != "ok":
+        raise core.CoreError(f"cert: {answer}")
+    head, assume, *lines = answer.split("\n")
+    if head.startswith(WHAT_IF) != what_if:
+        raise core.CoreError(f"cert: a {'strict' if what_if else 'what-if'} report to a "
+                             f"{'what-if' if what_if else 'strict'} request")
+    _, justified, total, _, bound = head.removeprefix(WHAT_IF).split()
+    if bound != emitted.bound_digest:
+        raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
+    stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
+    rejected = {int(i): why for i, why in (line.split(" ", 2)[1:] for line in lines if line.startswith("rejected "))}
+    verdicts, reads, fragment = {}, {}, {}
+    for line in lines:
+        if line.startswith(("stated ", "rejected ")):
+            continue
+        _, target, verdict = line.split(" ", 2)
+        variable = emitted.variables[int(target)]
+        if variable in verdicts:
+            raise core.CoreError(f"cert: two verdicts of variable {target}")
+        if verdict.startswith("certified "):
+            _, value, frag, claims, premises = verdict.split(" ")
+            if Fraction(value) != emitted.solution.get(int(target)):
+                raise core.CoreError(f"cert: {variable} certified at {value}, the engine's is "
+                                     f"{emitted.solution.get(int(target))}")
+            verdict, reads[variable], fragment[variable] = "certified", (_names(claims), _names(premises)), \
+                frag == "fragment"
+        verdicts[variable] = verdict
+    solved = {emitted.variables[i] for i in emitted.solution}
+    if set(verdicts) != solved:
+        raise core.CoreError(f"cert: verdicts of {sorted(map(str, set(verdicts) ^ solved))}, not of exactly the "
+                             f"exponents the solve solved or pinned")
+    return Report(what_if, (int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, rejected,
+                  reads, fragment)

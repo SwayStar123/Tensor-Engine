@@ -134,7 +134,7 @@ def netsor_moment_rank_unstable_witness_identity : Prop :=
 def netsor_moment_joint_pl_witness_identity : Prop :=
   Programs.GenX.JointPL Programs.GenX.NoRankWitness.wPhi ∧ Programs.GenX.JointPL Programs.GenX.NoRankWitness.wPsi ∧
     ¬ Programs.NoRank.RankStableOpp Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi 4 ∧ ¬ Programs.GenX.RankStableG Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi 4 ∧
-    (∀ I : (ℕ → ENNReal) → Prop, Rate.RateIdeal I → ¬ Rate.RankStableI I Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi 4) ∧
+    (∀ I : (ℕ → ENNReal) → Prop, Rate.RateIdeal I 2 → ¬ Rate.RankStableI I Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi 4) ∧
     Programs.NoRank.MomBdd (fun n Ws => Programs.GenX.gvarsT Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) (Programs.GenX.xM Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi) n 4 Ws) ∧
     (∀ p : ℕ, Programs.StableDeg.ConvDeg p (fun n Ws => Programs.GenX.gvarsT Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) (Programs.GenX.xM Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi) n 4 Ws)
       (Programs.GenX.zG Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi 4 (Programs.GenX.thetaStarG Programs.GenX.NoRankWitness.wMat (Programs.GenX.NoRankWitness.wTr true) Programs.GenX.NoRankWitness.wSig Programs.GenX.NoRankWitness.wPhi Programs.GenX.NoRankWitness.wPsi 4 4))) ∧
@@ -235,7 +235,7 @@ def netsor_moment_random_scalars_identity : Prop :=
       ∀ b ≤ K, Programs.CvP (fun n => Programs.matsLaw M n)
         (fun n Ws => Programs.GenX.momF (ProgramsAS.atS ψ (θ n Ws)) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ (ProgramsAS.atS φ (θ n Ws)) (ProgramsAS.atS ψ (θ n Ws))) n K Ws) b) (Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ θ0) (ProgramsAS.atS ψ θ0) K b)
 
-/-- For a finite NETSOR⊤⁺ program, each width uses independent square matrices with iid standard Gaussian entries and iid N(μ, S) initial vector rows independent of the matrices, with positive semidefinite S. Each matrix use scales by σ_k/√n, and matrix-free slots allow consecutive moments. Measurable initial scalars may depend on the entire draw. If they converge in probability to deterministic c₀, every selected moment and every jointly pseudo-Lipschitz test average of the row and scalars through the terminal moment converges in probability to its population limit at c₀. Matrix inputs and row-dependent moments are jointly pseudo-Lipschitz of arbitrary degree, and parameter-only moments may be continuous (TP4 A3(1)). There is no rank hypothesis.
+/-- For a finite NETSOR⊤⁺ program, each width uses independent square matrices with iid standard Gaussian entries and iid N(μ, S) initial vector rows independent of the matrices, with positive semidefinite S. Each matrix use scales by σ_k/√n, and matrix-free slots allow consecutive moments. Measurable initial scalars may depend on the entire draw. If they converge in probability to deterministic c₀, every selected moment and every jointly pseudo-Lipschitz test average of the row and scalars through the terminal moment converges in probability to its population limit at c₀. Matrix inputs and row-dependent moments are jointly pseudo-Lipschitz of arbitrary degree, and parameter-only moments may be continuous (TP4 A3(1)). There is no rank hypothesis. The population limit is TP4 Def 7.3's Z and θ̊ (`master_initial_identification`).
     Used by: In-probability form of the TP4 master theorem with initial data (P67 R2a). No rule consumes it. -/
 def master_initial_in_probability_identity : Prop :=
   ∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ)
@@ -250,7 +250,7 @@ def master_initial_in_probability_identity : Prop :=
       (o : Programs.NoRank.Initial.Readout r d K) (ho : o.Regular),
     Programs.CvP ν (fun n x => P.eval o (θ n x) (Q n x)) (P.limit μ S o c₀)
 
-/-- On a given probability space, each width has the Gaussian initialization of `master_initial_in_probability`, with σ per matrix use and matrix-free slots for consecutive moments. If the initial scalars converge almost surely to deterministic c₀, each selected moment and each jointly pseudo-Lipschitz readout average converges almost surely to its population limit at c₀. Scalars may depend on the draw. Matrix inputs and row-dependent moments are jointly pseudo-Lipschitz of any degree, and parameter-only moments may be continuous (TP4 A3(1)). There is no rank hypothesis. Almost-sure scalar convergence alone does not guarantee summability (P70 §4).
+/-- On a given probability space, each width has the Gaussian initialization of `master_initial_in_probability`, with σ per matrix use and matrix-free slots for consecutive moments. If the initial scalars converge almost surely to deterministic c₀, each selected moment and each jointly pseudo-Lipschitz readout average converges almost surely to its population limit at c₀. Scalars may depend on the draw. Matrix inputs and row-dependent moments are jointly pseudo-Lipschitz of any degree, and parameter-only moments may be continuous (TP4 A3(1)). There is no rank hypothesis. Almost-sure scalar convergence alone does not guarantee summability (P70 §4). The population limit is TP4 Def 7.3's (`master_initial_identification`).
     Used by: Almost-sure readout and moment limits for TP4 Theorem 7.4 (P68 R2, P73 E1). No rule consumes it. -/
 def master_initial_ae_identity : Prop :=
   ∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ)
@@ -265,7 +265,7 @@ def master_initial_ae_identity : Prop :=
       (o : Programs.NoRank.Initial.Readout r d K) (ho : o.Regular),
     ∀ᵐ ω ∂ν, Tendsto (fun n => P.eval o (θ n ω) (Q n ω)) atTop (𝓝 (P.limit μ S o c₀))
 
-/-- Under the Gaussian initialization and TP4 A3 hypotheses of `master_initial_ae`, with σ per matrix use and matrix-free slots for consecutive moments, take any fixed finite list of vector outputs given by jointly pseudo-Lipschitz row kernels. They may read the initial vectors, matrix outputs and all scalar registers through the terminal moment. The width average of any pseudo-Lipschitz test of that list converges almost surely on the given space to the corresponding population expectation at the deterministic initial-scalar limit. The same pseudo-Lipschitz composition gives the in-probability and complete modes under their respective scalar hypotheses.
+/-- Under the Gaussian initialization and TP4 A3 hypotheses of `master_initial_ae`, with σ per matrix use and matrix-free slots for consecutive moments, take any fixed finite list of vector outputs given by jointly pseudo-Lipschitz row kernels. They may read the initial vectors, matrix outputs and all scalar registers through the terminal moment. The width average of any pseudo-Lipschitz test of that list converges almost surely on the given space to the corresponding population expectation at the deterministic initial-scalar limit. The same pseudo-Lipschitz composition gives the in-probability and complete modes under their respective scalar hypotheses. The expectation is over TP4 Def 7.3's Z (`master_initial_identification`).
     Used by: Vector-test clause of TP4 Theorem 7.4. No rule consumes it. -/
 def master_initial_vectors_ae_identity : Prop :=
   ∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ)
@@ -282,7 +282,7 @@ def master_initial_vectors_ae_identity : Prop :=
     let o : Programs.NoRank.Initial.Readout r d K := .test (fun a u => f (fun j => v j a u))
     ∀ᵐ ω ∂ν, Tendsto (fun n => P.eval o (θ n ω) (Q n ω)) atTop (𝓝 (P.limit μ S o c₀))
 
-/-- For the finite square Gaussian program and TP4 A3 readouts of `master_initial_in_probability`, with σ per matrix use and matrix-free slots for consecutive moments, suppose the measurable initial scalars converge completely to deterministic c₀. They may depend on the entire draw. Each regular readout has summable deviation probabilities from its population limit at c₀ at every positive tolerance. Remark. Borel–Cantelli gives almost-sure convergence under every coupling of the full per-width laws.
+/-- For the finite square Gaussian program and TP4 A3 readouts of `master_initial_in_probability`, with σ per matrix use and matrix-free slots for consecutive moments, suppose the measurable initial scalars converge completely to deterministic c₀. They may depend on the entire draw. Each regular readout has summable deviation probabilities from its population limit at c₀ at every positive tolerance. Remark. Borel–Cantelli gives almost-sure convergence under every coupling of the full per-width laws. The population limit is TP4 Def 7.3's (`master_initial_identification`).
     Used by: Complete-convergence form for TP4 initialization (P73 E1). No rule consumes it. -/
 def master_initial_complete_identity : Prop :=
   ∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ)
@@ -296,5 +296,75 @@ def master_initial_complete_identity : Prop :=
       (hθ : ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ ‖θ n x - c₀‖})
       (o : Programs.NoRank.Initial.Readout r d K) (ho : o.Regular),
     ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ |P.eval o (θ n x) (Q n x) - P.limit μ S o c₀|}
+
+/-- For the program of `master_initial_in_probability` under its hypotheses (inputs before the horizon K jointly pseudo-Lipschitz; each moment jointly pseudo-Lipschitz or continuous parameter-only), at the scalar limit c, Z = `P.limitRow μ S K c` on ξ ~ N(0, I_(d+K)) and θ̊ = `P.starMoment μ S K c` satisfy TP4 Def 7.3 [TP4:1473-1508] with Remark F.2 [TP4:2456-2466]. x̃^k = σ_k φ_k(c, θ̊_(<k); Z_(<d+k)) is the limit input; Yang's σ_W² sits in x̃, with σ per use. Z^v is the initial-vector block. (ZNonlin⁺) Every readout limit is E h(c, θ̊; Z) or θ̊_b, by definition. (ZInit) Z^v has law `ivRow μ S` (N(μ, S) when S ⪰ 0); Ẑ^v := Z^v is definitional. (ZMoment) For b ≤ K, θ̊_b = E ψ_b(c, θ̊_(<b); Z_(<d+b)), with an integrable integrand. (ZHat) Some family Ẑ_k = Σ_s L_ks ξ_s is jointly Gaussian with mean zero. It has Cov(Ẑ_i, Ẑ_j) = [same matrix and orientation] E x̃^i x̃^j. Each class is independent of Z^v and of the other classes. (ZDot) For k < K: E[x̃^t Ż_k] = E[Ẑ_t x̃^k] for earlier uses t of the opposite class. Rem F.2's normal equations Σ_t' a_t' E x̃^t x̃^t' = E Ẑ_t x̃^k have a solution. Every solution gives Z_(d+k) = Ẑ_k + Σ_t a_t x̃^t at every row, so C⁺b does. Every differentiable pseudo-Lipschitz unwinding x̃^k = Φ(Z^v, Ẑ_(<k)) gives eqn:Zdot, Z_(d+k) = Ẑ_k + Σ_t E[∂Φ/∂Ẑ_t] x̃^t. One exists when the inputs before K are differentiable in the row. Classes include the zero matrix of the matrix-free slots, whose Z is 0. Def 7.3 assumes Ẑ independent of the initial vectors, which Setup 7.2 [TP4:1456-1459] does not state (`master_initial_dependent_witness`). Proof: the encoding with inputs truncated after K satisfies `netsor_zdot_identification` at horizon d + K. The fresh classes of the initial vectors are neither an instruction's class nor its opposite, so the sums reindex to the program's uses.
+    Used by: Identifies the limit of `master_initial_in_probability`, `master_initial_ae`, `master_initial_vectors_ae` and `master_initial_complete` with TP4 Def 7.3 (gap G1). No rule consumes it. -/
+def master_initial_identification_identity : Prop :=
+  ∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)
+      (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
+      (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
+      (c : Fin r → ℝ),
+    let Z := P.limitRow μ S K c
+    let θ := P.starMoment μ S K c
+    let x : ℕ → (Fin (d + K) → ℝ) → ℝ := fun k ξ =>
+      P.σ k * P.input k (Fin.append c fun j : Fin k => θ j) fun l : Fin (d + k) => Programs.eg (Z ξ) l
+    let v : (Fin (d + K) → ℝ) → Fin d → ℝ := fun ξ i => Z ξ (Fin.castAdd K i)
+    (∀ h : Programs.NoRank.Initial.Test r d K, P.limit μ S (.test h) c
+      = ∫ ξ, h (Fin.append c fun b : Fin (K + 1) => θ b) (Z ξ) ∂(Programs.stdPi (d + K))) ∧
+    (∀ b : Fin (K + 1), P.limit μ S (.moment b) c = θ b) ∧
+    (Programs.stdPi (d + K)).map v = Programs.IV.ivRow μ S ∧
+    (∀ b ≤ K, Integrable (fun ξ => P.ψ b (Fin.append c fun j : Fin b => θ j)
+        fun l : Fin (d + b) => Programs.eg (Z ξ) l) (Programs.stdPi (d + K)) ∧
+      θ b = ∫ ξ, P.ψ b (Fin.append c fun j : Fin b => θ j) (fun l : Fin (d + b) => Programs.eg (Z ξ) l)
+        ∂(Programs.stdPi (d + K))) ∧
+    ∃ L : ℕ → Fin (d + K) → ℝ,
+      let Zh : ℕ → (Fin (d + K) → ℝ) → ℝ := fun k ξ => ∑ s, L k s * ξ s
+      (∀ i < K, ∀ j < K, ∫ ξ, Zh i ξ * Zh j ξ ∂(Programs.stdPi (d + K))
+        = if Programs.cls P.matIndex P.tr i = Programs.cls P.matIndex P.tr j then
+            ∫ ξ, x i ξ * x j ξ ∂(Programs.stdPi (d + K)) else 0) ∧
+      (∀ cc : Fin (2 * (M + 1)), ProbabilityTheory.IndepFun
+        (fun ξ (j : Fin K) => if Programs.cls P.matIndex P.tr j = cc then Zh j ξ else 0)
+        (fun ξ => (v ξ, fun j : Fin K => if Programs.cls P.matIndex P.tr j = cc then 0 else Zh j ξ))
+        (Programs.stdPi (d + K))) ∧
+      ∀ k (hk : k < K),
+        (P.mat k = none → ∀ ξ, Z ξ (Fin.natAdd d ⟨k, hk⟩) = 0) ∧
+        (∀ t < k, Programs.cls P.matIndex P.tr t = Programs.oppClass P.matIndex P.tr k →
+          ∫ ξ, x t ξ * (Z ξ (Fin.natAdd d ⟨k, hk⟩) - Zh k ξ) ∂(Programs.stdPi (d + K))
+            = ∫ ξ, Zh t ξ * x k ξ ∂(Programs.stdPi (d + K))) ∧
+        (∃ a : ℕ → ℝ, ∀ t < k, Programs.cls P.matIndex P.tr t = Programs.oppClass P.matIndex P.tr k →
+          ∑ t' : Fin k, (if Programs.cls P.matIndex P.tr t' = Programs.oppClass P.matIndex P.tr k then
+              a t' * ∫ ξ, x t ξ * x t' ξ ∂(Programs.stdPi (d + K)) else 0)
+            = ∫ ξ, Zh t ξ * x k ξ ∂(Programs.stdPi (d + K))) ∧
+        (∀ a : ℕ → ℝ, (∀ t < k, Programs.cls P.matIndex P.tr t = Programs.oppClass P.matIndex P.tr k →
+            ∑ t' : Fin k, (if Programs.cls P.matIndex P.tr t' = Programs.oppClass P.matIndex P.tr k then
+                a t' * ∫ ξ, x t ξ * x t' ξ ∂(Programs.stdPi (d + K)) else 0)
+              = ∫ ξ, Zh t ξ * x k ξ ∂(Programs.stdPi (d + K))) →
+          ∀ ξ, Z ξ (Fin.natAdd d ⟨k, hk⟩) = Zh k ξ + ∑ t : Fin k,
+            if Programs.cls P.matIndex P.tr t = Programs.oppClass P.matIndex P.tr k then a t * x t ξ else 0) ∧
+        (∀ Φ : (Fin (d + k) → ℝ) → ℝ, Differentiable ℝ Φ → (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) →
+          (∀ ξ, x k ξ = Φ (Fin.append (v ξ) fun j : Fin k => Zh j ξ)) →
+          ∀ ξ, Z ξ (Fin.natAdd d ⟨k, hk⟩) = Zh k ξ + ∑ t : Fin k,
+            if Programs.cls P.matIndex P.tr t = Programs.oppClass P.matIndex P.tr k then
+              (∫ η, fderiv ℝ Φ (Fin.append (v η) fun j : Fin k => Zh j η) (Pi.single (Fin.natAdd d t) 1)
+                ∂(Programs.stdPi (d + K))) * x t ξ
+            else 0) ∧
+        ((∀ k' < K, ∀ a, Differentiable ℝ (P.input k' a)) →
+          ∃ Φ : (Fin (d + k) → ℝ) → ℝ, Differentiable ℝ Φ ∧ (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz Φ L p) ∧
+            ∀ ξ, x k ξ = Φ (Fin.append (v ξ) fun j : Fin k => Zh j ξ))
+
+/-- TP4 Setup 7.2 [TP4:1456-1459] samples each matrix iid N(0, σ_W²/n), "independent of other W′", and the initial-vector rows iid from Z^𝒱, but does not say the vectors are independent of the matrices; Def 7.3's ZHat [TP4:1497] takes Ẑ independent of Ẑ^𝒱 = Z^𝒱. Witness: one square matrix W with iid N(0, 1) entries (`Programs.matsLaw`), the initial vector v = W 1/√n (`Programs.IV.vOf` with μ = 0, A = 1) and one transposed use g = Wᵀ v/√n, read as (1/n) Σ_β g_β. The program's input and moment are jointly pseudo-Lipschitz and the readout regular; v has the iid N(0, 1) rows Setup 7.2 asks for; the limit of `master_initial_identification` (Def 7.3) is 0; yet the readout is (1/n) Σ_α v_α², which converges in probability to 1. So Def 7.3 needs the joint independence that `Programs.NoRank.Initial.Draw`'s law (matrices and Gaussian rows drawn independently) supplies.
+    Used by: Shows that `master_initial_identification` needs the initial vectors independent of the matrices, which TP4 Setup 7.2 omits and `Programs.NoRank.Initial` builds in. No rule consumes it. -/
+def master_initial_dependent_witness_identity : Prop :=
+  let P : Programs.NoRank.Initial.Program 1 1 0 :=
+    { mat := fun _ => some 0, tr := fun _ => true, σ := fun _ => 1, φ := fun k _ u => u (Fin.castAdd k 0),
+      ψ := fun _ _ _ => 0 }
+  let o : Programs.NoRank.Initial.Readout 0 1 1 := .test fun _ u => u (Fin.natAdd 1 0)
+  let Q : ∀ n, (Programs.Idx 1 n → ℝ) → Programs.NoRank.Initial.Draw 1 1 n :=
+    fun _ W => (Programs.IV.vOf (M := 0) 0 1 W, W)
+  (∀ k < 1, Programs.NoRank.Initial.Joint (P.input k)) ∧ (∀ b ≤ 1, Programs.NoRank.Initial.Joint (P.ψ b)) ∧
+    o.Regular ∧
+    (∀ n, (Programs.matsLaw 1 n).map (fun W => (Q n W).1) = Measure.pi fun _ => Programs.IV.ivRow 0 1) ∧
+    P.limit 0 1 o Fin.elim0 = 0 ∧
+    Programs.CvP (fun n => Programs.matsLaw 1 n) (fun n W => P.eval o Fin.elim0 (Q n W)) 1
 
 end TensorEngine

@@ -1,8 +1,9 @@
 #!/bin/sh
 # One-command setup of a fresh Linux cloud VM, idempotent: the package with its dev extra (pytest, xdist), the pinned
-# corpus packages (tests/requirements-corpus.txt), full git history (a test reads it). With --lean also elan, the
-# toolchain of formal/lean-toolchain and Mathlib's prebuilt modules (`lake exe cache get`, as tools/lean_cache.py;
-# this VM's proxy needed no login for it). Ends with a self-check and prints BOOTSTRAP OK; any failure exits non-zero.
+# corpus packages (tests/requirements-corpus.txt), full git history (a test reads it), elan with the toolchain of
+# formal/lean-toolchain and the verified core (tools/build_core.py; the suite fails without it). With --lean also
+# Mathlib's prebuilt modules (`lake exe cache get`, as tools/lean_cache.py; this VM's proxy needed no login for it).
+# Ends with a self-check and prints BOOTSTRAP OK; any failure exits non-zero.
 #   tools/bootstrap.sh [--lean]
 set -eu
 cd "$(dirname "$0")/.."
@@ -21,13 +22,18 @@ done
 if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch -q --unshallow; fi
 python -m pip install -q -e ".[dev]" -r tests/requirements-corpus.txt
 
+export PATH="$HOME/.elan/bin:$PATH"
+if ! command -v elan >/dev/null 2>&1; then
+    curl -sSfL -o "${TMPDIR:-/tmp}/elan-init.sh" https://elan.lean-lang.org/elan-init.sh
+    sh "${TMPDIR:-/tmp}/elan-init.sh" -y --default-toolchain none
+fi
+elan toolchain install "$(cat formal/lean-toolchain)"
+# the core's runtime build needs cmake and the gmp and libuv headers
+if command -v apt-get >/dev/null 2>&1 && ! dpkg -s cmake libgmp-dev libuv1-dev >/dev/null 2>&1; then
+    apt-get update -q && apt-get install -y -q cmake libgmp-dev libuv1-dev
+fi
+python tools/build_core.py
 if [ "$lean" = 1 ]; then
-    export PATH="$HOME/.elan/bin:$PATH"
-    if ! command -v elan >/dev/null 2>&1; then
-        curl -sSfL -o "${TMPDIR:-/tmp}/elan-init.sh" https://elan.lean-lang.org/elan-init.sh
-        sh "${TMPDIR:-/tmp}/elan-init.sh" -y --default-toolchain none
-    fi
-    elan toolchain install "$(cat formal/lean-toolchain)"
     (cd formal && lake exe cache get)
 fi
 

@@ -20,19 +20,19 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} 
 /-- With x⁰ = σ_0φ_0 = ±1, μ_1 is the law of g⁰ ~ N(0, 1). -/
 lemma integral_limLaw_one (hφ : ∀ a, Measurable (φ a)) (h1 : (σ 0 * φ 0 Fin.elim0) ^ 2 = 1)
     {g : (Fin 1 → ℝ) → ℝ} (hg : Measurable g) :
-    ∫ u, g u ∂(limLaw mat tr σ φ 1) = ∫ z, g (fun _ => z) ∂gaussianReal 0 1 := by
-  have hstep : ∀ z, stepRow mat tr σ φ (limLaw mat tr σ φ 0) (Fin.elim0, z) = fun _ => z := fun z => by
+    ∫ u, g u ∂(limLaw mat tr σ φ 1 1) = ∫ z, g (fun _ => z) ∂gaussianReal 0 1 := by
+  have hstep : ∀ z, stepRow mat tr σ φ 1 (limLaw mat tr σ φ 1 0) (Fin.elim0, z) = fun _ => z := fun z => by
     funext i
     have hi : i = Fin.last 0 := Fin.fin_one_eq_zero i
-    have hq : qStar mat tr σ φ (limLaw mat tr σ φ 0) = 1 := by
-      rw [← h1, qStar, show limLaw mat tr σ φ 0 = Measure.dirac Fin.elim0 from rfl, integral_dirac]
+    have hq : qStar mat tr σ φ (limLaw mat tr σ φ 1 0) = 1 := by
+      rw [← h1, qStar, show limLaw mat tr σ φ 1 0 = Measure.dirac Fin.elim0 from rfl, integral_dirac]
       simp only [resStar, retained, range_zero, filter_empty, sum_empty, sub_zero]
       rw [inp, dite_eq_left le_rfl]
       exact congrArg (fun t => (σ 0 * φ 0 t) ^ 2) (funext fun i => i.elim0)
     simp only [hi, stepRow, Fin.snoc_last]
     simp [meanStar, retained, hq]
-  rw [show limLaw mat tr σ φ 1 = ((Measure.dirac Fin.elim0).prod (gaussianReal 0 1)).map
-    (stepRow mat tr σ φ (limLaw mat tr σ φ 0)) from rfl, Measure.dirac_prod,
+  rw [show limLaw mat tr σ φ 1 1 = ((Measure.dirac Fin.elim0).prod (gaussianReal 0 1)).map
+    (stepRow mat tr σ φ 1 (limLaw mat tr σ φ 1 0)) from rfl, Measure.dirac_prod,
     Measure.map_map (measurable_stepRow hφ _) measurable_prodMk_left,
     integral_map ((measurable_stepRow hφ _).comp measurable_prodMk_left).aemeasurable hg.aestronglyMeasurable]
   simp only [Function.comp_apply, hstep]
@@ -47,19 +47,19 @@ private abbrev σW : ℕ → ℝ := fun _ => 1
 
 lemma popGram_zero_zero {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} (hφm : ∀ a, Measurable (φ a))
     (h0 : ∀ u : Fin 0 → ℝ, φ 0 u = 1) {tr : ℕ → Bool} :
-    popGram σW φ (limLaw matW tr σW φ 1) 0 0 = 1 := by
-  have := isProbabilityMeasure_limLaw (mat := matW) (tr := tr) (σ := σW) hφm 1
+    popGram σW φ (limLaw matW tr σW φ 1 1) 0 0 = 1 := by
+  have := isProbabilityMeasure_limLaw (mat := matW) (tr := tr) (σ := σW) (θ := 1) hφm 1
   simp [popGram, inp, h0]
 
-local notation "νW" => limLaw matW trW σW phiW 1
+local notation "νW" => limLaw matW trW σW phiW 1 1
 
 /-- **The witness's Stein term is live**: g¹'s only retained regressor is x⁰ = 1 (opposite class), its coefficient
     d_* = E[g⁰𝟏{g⁰ > 0}] is positive, and it is the limit mean E_μ₂ g¹. -/
 theorem witness_stein :
     retained matW trW σW phiW νW (cls matW trW 1) = ∅ ∧
     retained matW trW σW phiW νW (oppClass matW trW 1) = {0} ∧
-    0 < dStar matW trW σW phiW νW 0 ∧
-    ∫ u, u 1 ∂(limLaw matW trW σW phiW 2) = dStar matW trW σW phiW νW 0 := by
+    0 < dStar matW trW σW phiW 1 νW 0 ∧
+    ∫ u, u 1 ∂(limLaw matW trW σW phiW 1 2) = dStar matW trW σW phiW 1 νW 0 := by
   have hΓ : popGram σW phiW νW 0 0 = 1 := popGram_zero_zero measurable_phiW fun u => by simp [phiW]
   have hpiv : cholRec (cls matW trW) (popGram σW phiW νW) 0 0 = 1 := by
     rw [cholRec]
@@ -82,9 +82,9 @@ theorem witness_stein :
     have hij : i = j := Subtype.ext (hi.trans hj.symm)
     subst hij
     simp [gramMat, hi, hΓ]
-  have hd : dStar matW trW σW phiW νW 0 = ∫ z, z * (if 0 < z then 1 else 0) ∂gaussianReal 0 1 := by
+  have hd : dStar matW trW σW phiW 1 νW 0 = ∫ z, z * (if 0 < z then 1 else 0) ∂gaussianReal 0 1 := by
     rw [dStar, hU, solveMat, dite_eq_left (mem_singleton_self 0), hgram, inv_one, Matrix.one_mulVec]
-    simp only [resStar, hX, sum_empty, sub_zero]
+    simp only [resStar, hX, sum_empty, sub_zero, Pi.one_apply, one_mul]
     refine (integral_limLaw_one (mat := matW) (tr := trW) (σ := σW) (g := fun u => eg u 0 * inp σW phiW 1 1 u)
       measurable_phiW (by simp [phiW]) ((measurable_eg 1 0).mul (measurable_inp measurable_phiW 1 1))).trans ?_
     simp [eg, inp, phiW]
@@ -105,10 +105,10 @@ theorem witness_stein :
     rw [integral_limLaw_succ measurable_phiW hf ((polyMoments_limLaw measurable_phiW hφb 2).integrable
       hf.aestronglyMeasurable ⟨1, 1, fun u => by
         simpa using (norm_le_pi_norm u 1).trans (le_add_of_nonneg_left zero_le_one)⟩)]
-    have hm : ∀ u : Fin 1 → ℝ, meanStar matW trW σW phiW νW u = dStar matW trW σW phiW νW 0 := fun u => by
+    have hm : ∀ u : Fin 1 → ℝ, meanStar matW trW σW phiW 1 νW u = dStar matW trW σW phiW 1 νW 0 := fun u => by
       simp [meanStar, hX, hU, inp, phiW]
-    have hrow : ∀ (u : Fin 1 → ℝ) (z : ℝ), stepRow matW trW σW phiW νW (u, z) 1
-        = dStar matW trW σW phiW νW 0 + √(qStar matW trW σW phiW νW) * z := fun u z => by
+    have hrow : ∀ (u : Fin 1 → ℝ) (z : ℝ), stepRow matW trW σW phiW 1 νW (u, z) 1
+        = dStar matW trW σW phiW 1 νW 0 + √(qStar matW trW σW phiW νW) * z := fun u z => by
       rw [← hm u]
       exact Fin.snoc_last (α := fun _ => ℝ) _ _
     have hin : ∀ c s : ℝ, ∫ z, c + s * z ∂gaussianReal 0 1 = c := fun c s => by
@@ -117,12 +117,12 @@ theorem witness_stein :
       rw [integral_add (integrable_const _) hi, integral_const_mul, integral_id_gaussianReal]
       simp
     simp only [smoothStar_apply, hrow, hin]
-    have := isProbabilityMeasure_limLaw (mat := matW) (tr := trW) (σ := σW) measurable_phiW 1
+    have := isProbabilityMeasure_limLaw (mat := matW) (tr := trW) (σ := σW) (θ := 1) measurable_phiW 1
     simp
 
 private abbrev trC : ℕ → Bool := fun _ => false
 
-local notation "νC" => limLaw matW trC σW phiE 1
+local notation "νC" => limLaw matW trC σW phiE 1 1
 
 /-- **The controlled witness's g¹ has a fresh Gaussian part**: g¹ regresses on its retained same-class input x⁰ = 1,
     with innovation variance q_* = Var e^{|N|} > 0, so g¹ = c_*g⁰ + √q_* N' in the limit. -/
@@ -148,9 +148,10 @@ theorem witnessCtrl_innovation :
   rw [qStar, integral_congr_ae (Eventually.of_forall fun u => congrArg (· ^ 2) (hres u)),
     integral_limLaw_one (g := fun u => (exp |u 0| - c) ^ 2) hφm (by simp [phiE])
       (((hm.comp (measurable_pi_apply 0)).sub_const c).pow_const 2)]
-  have hL2 : MemLp (fun z : ℝ => exp |z| - c) 2 (gaussianReal 0 1) :=
-    ((memLp_twelve_of_ctrl hm zero_le_one one_pos one_lt_two (C := 1) fun z => by
-      simp [abs_of_pos (exp_pos _), Real.rpow_one]).mono_exponent (by norm_num)).sub (memLp_const c)
+  have he : MemLp (fun z : ℝ => exp |z|) 2 (gaussianReal 0 1) := by
+    exact_mod_cast memLp_of_ctrl hm zero_le_one one_pos one_lt_two 2 (C := 1) fun z => by
+      simp [abs_of_pos (exp_pos _)]
+  have hL2 : MemLp (fun z : ℝ => exp |z| - c) 2 (gaussianReal 0 1) := he.sub (memLp_const c)
   refine (integral_pos_iff_support_of_nonneg (fun z => sq_nonneg _) hL2.integrable_sq).2 ?_
   refine (gaussianReal_pos_of_volume (s := Set.Ioi (|c| + 1)) (by simp)).trans_le (measure_mono fun z hz => ?_)
   have hz : |c| + 1 < z := hz

@@ -1,9 +1,9 @@
 /- NE⊗OR⊤ programs: bounded moments and the master theorem with no rank, orientation or moment hypothesis (P71
    Prop 9 for outer nonlinearities). The input map x̃^a = σ_a h^a is clippable (`clippable_xO`): the K-clipped
    kernels give bounded registers, Lipschitz in the G-vars with constants polynomial in K (`vn_reg_sub_le`), with a
-   defect O(K^-s) for every s bounded by G-var moments (`defect_le`). So every G-var has bounded moments of every
-   order (`momBdd_xO`), whatever the orientations and reuse of the matrices, and `master_of_momBdd` applies
-   (`master_xO`). -/
+   defect O(K^-s) for every s bounded by G-var moments (`defect_le`); the kernels may vary with the width under
+   uniform constants (`KernPLU`). So every G-var has bounded moments of every order (`momBdd_xO`), whatever the
+   orientations and reuse of the matrices, and `master_of_momBdd` applies (`master_xO`). -/
 import TensorEngine.Proofs.Programs.ClipMom.Moments
 import TensorEngine.Proofs.Programs.Outer.ClipDefect
 import TensorEngine.Proofs.Programs.Outer.Master
@@ -62,15 +62,16 @@ lemma momA_le_cols {n a : ℕ} (hn : 1 ≤ n) (m : ℕ) (G : Fin n → Fin a →
         nlinarith [pow_pos (two_pos (α := ℝ)) m]
 
 /-- **The outer input map is clippable** (constants uniform over the lines before T). -/
-theorem clippable_xO (hψ : KernPL r ψ) (σ : ℕ → ℝ) (T : ℕ) :
-    ∃ (Λ : ℝ) (P : ℕ), ClipMom.Clippable (xO r ψ σ) (fun K => xO r (clipK K ψ) σ) T Λ P := by
+theorem clippable_xO {ψ : ℕ → Kern r} (hψ : KernPLU r ψ) (σ : ℕ → ℝ) (T : ℕ) :
+    ∃ (Λ : ℝ) (P : ℕ), ClipMom.Clippable (fun {n} => xO r (ψ n) σ (n := n))
+      (fun K {n} => xO r (clipK K (ψ n)) σ (n := n)) T Λ P := by
   have hψ' := hψ
-  choose L p hc using hψ'
+  choose A L p hc using hψ'
   set Ls := ∑ b ∈ range T, |L b|
   set ps := ∑ b ∈ range T, p b
   set ρ := ∑ b ∈ range T, r b
   set σs := ∑ b ∈ range T, |σ b|
-  set Bs := ∑ b ∈ range T, (|ψ b 0 0| + |L b|)
+  set Bs := ∑ b ∈ range T, (|A b| + |L b|)
   set c := Ls * 3 ^ ps * (1 + ρ)
   have hLs0 : 0 ≤ Ls := sum_nonneg fun _ _ => abs_nonneg _
   have hσs0 : 0 ≤ σs := sum_nonneg fun _ _ => abs_nonneg _
@@ -82,7 +83,8 @@ theorem clippable_xO (hψ : KernPL r ψ) (σ : ℕ → ℝ) (T : ℕ) :
   have hΛ0 : 0 ≤ Λ := by positivity
   set P := (ps + 1) * (T + 1)
   refine ⟨Λ, P, fun K hK => ⟨by positivity, by positivity, fun n a ha G G' => ?_, fun n a ha G j => ?_,
-    xO_equiv _ σ, meas_xO σ (hψ.meas_clip K)⟩, meas_xO σ hψ.meas, fun s => ?_⟩
+    fun n => xO_equiv _ σ n, fun n => meas_xO σ ((hψ.kernPL n).meas_clip K) n⟩,
+    fun n => meas_xO σ (hψ.kernPL n).meas n, fun s => ?_⟩
   · -- Lipschitz
     have hK0 : 0 < K := by linarith
     set ℓ := Ls * (1 + 2 * K) ^ ps
@@ -90,16 +92,16 @@ theorem clippable_xO (hψ : KernPL r ψ) (σ : ℕ → ℝ) (T : ℕ) :
     have hr : ∀ b ≤ a, r b ≤ ρ := fun b hb =>
       single_le_sum (f := r) (fun _ _ => Nat.zero_le _) (mem_range.2 (lt_of_le_of_lt hb ha))
     have hL : ∀ b ≤ a, ∀ x y : (Fin (b + b) → ℝ) × (Fin (r b) → Fin (b + b) → ℝ),
-        |clipK K ψ b x.1 x.2 - clipK K ψ b y.1 y.2| ≤ ℓ * ‖x - y‖ := fun b hb x y => by
+        |clipK K (ψ n) b x.1 x.2 - clipK K (ψ n) b y.1 y.2| ≤ ℓ * ‖x - y‖ := fun b hb x y => by
       have hbT := mem_range.2 (lt_of_le_of_lt hb ha)
-      refine (clipK_lip (hc b) hK0.le x y).trans (mul_le_mul_of_nonneg_right ?_ (norm_nonneg _))
+      refine (clipK_lip (hc b n).2 hK0.le x y).trans (mul_le_mul_of_nonneg_right ?_ (norm_nonneg _))
       exact mul_le_mul (single_le_sum (f := fun b => |L b|) (fun _ _ => abs_nonneg _) hbT)
         (pow_le_pow_right₀ (by linarith) (single_le_sum (f := p) (fun _ _ => Nat.zero_le _) hbT))
         (by positivity) hLs0
-    have h1 := vn_reg_sub_le (ψ := clipK K ψ) hℓ hr hL G G'
+    have h1 := vn_reg_sub_le (ψ := clipK K (ψ n)) hℓ hr hL G G'
     simp only [kgap_self, ClipMom.vn_zero, sum_const_zero, add_zero] at h1
-    have e : xO r (clipK K ψ) σ a G - xO r (clipK K ψ) σ a G' =
-        σ a • (reg r (clipK K ψ) G a - reg r (clipK K ψ) G' a) := by
+    have e : xO r (clipK K (ψ n)) σ a G - xO r (clipK K (ψ n)) σ a G' =
+        σ a • (reg r (clipK K (ψ n)) G a - reg r (clipK K (ψ n)) G' a) := by
       funext i
       simp only [xO, Pi.sub_apply, Pi.smul_apply, smul_eq_mul, mul_sub]
     set SG := ∑ c, vn fun i => G i c - G' i c
@@ -120,7 +122,7 @@ theorem clippable_xO (hψ : KernPL r ψ) (σ : ℕ → ℝ) (T : ℕ) :
         _ ≤ ((1 + c) * K ^ ps) ^ T := pow_le_pow_right₀ (one_le_mul_of_one_le_of_one_le (by linarith) hKps) ha.le
         _ = (1 + c) ^ T * K ^ (ps * T) := by rw [mul_pow, ← pow_mul]
     rw [e, ClipMom.vn_smul]
-    calc |σ a| * vn (reg r (clipK K ψ) G a - reg r (clipK K ψ) G' a)
+    calc |σ a| * vn (reg r (clipK K (ψ n)) G a - reg r (clipK K (ψ n)) G' a)
         ≤ σs * (ℓ * (1 + ρ) * SG * (1 + ℓ * (1 + ρ)) ^ a) :=
           mul_le_mul (hσ a ha) h1 (vn_nonneg _) hσs0
       _ ≤ σs * (c * K ^ ps * SG * ((1 + c) ^ T * K ^ (ps * T))) := by gcongr
@@ -134,11 +136,11 @@ theorem clippable_xO (hψ : KernPL r ψ) (σ : ℕ → ℝ) (T : ℕ) :
     have hK0 : 0 < K := by linarith
     have hab := mem_range.2 ha
     have hB : ∀ x : (Fin (a + a) → ℝ) × (Fin (r a) → Fin (a + a) → ℝ),
-        |clipK K ψ a x.1 x.2| ≤ (|ψ a 0 0| + |L a|) * (1 + K) ^ (p a + 1) :=
-      fun x => clipK_abs_le (hc a) hK0.le x
+        |clipK K (ψ n) a x.1 x.2| ≤ (|ψ n a 0 0| + |L a|) * (1 + K) ^ (p a + 1) :=
+      fun x => clipK_abs_le (hc a n).2 hK0.le x
     have h1 := abs_reg_le le_rfl hB G j
-    have hBa : |ψ a 0 0| + |L a| ≤ Bs := single_le_sum (f := fun b => |ψ b 0 0| + |L b|)
-      (fun _ _ => by positivity) hab
+    have hBa : |ψ n a 0 0| + |L a| ≤ Bs := (add_le_add ((hc a n).1.trans (le_abs_self _)) le_rfl).trans
+      (single_le_sum (f := fun b => |A b| + |L b|) (fun _ _ => by positivity) hab)
     have hpa : p a + 1 ≤ ps + 1 := Nat.succ_le_succ (single_le_sum (f := p) (fun _ _ => Nat.zero_le _) hab)
     have h2 : (1 + K) ^ (p a + 1) ≤ 2 ^ (ps + 1) * K ^ P := by
       calc (1 + K) ^ (p a + 1) ≤ (2 * K) ^ (ps + 1) :=
@@ -148,9 +150,9 @@ theorem clippable_xO (hψ : KernPL r ψ) (σ : ℕ → ℝ) (T : ℕ) :
         _ ≤ 2 ^ (ps + 1) * K ^ P := by
             gcongr
             exact Nat.le_mul_of_pos_right _ T.succ_pos
-    show |σ a * reg r (clipK K ψ) G a j| ≤ Λ * K ^ P
+    show |σ a * reg r (clipK K (ψ n)) G a j| ≤ Λ * K ^ P
     rw [abs_mul]
-    calc |σ a| * |reg r (clipK K ψ) G a j| ≤ σs * (Bs * (2 ^ (ps + 1) * K ^ P)) :=
+    calc |σ a| * |reg r (clipK K (ψ n)) G a j| ≤ σs * (Bs * (2 ^ (ps + 1) * K ^ P)) :=
           mul_le_mul (hσ a ha) (h1.trans (mul_le_mul hBa h2 (by positivity) hBs0)) (abs_nonneg _) hσs0
       _ = σs * Bs * 2 ^ (ps + 1) * K ^ P := by ring
       _ ≤ Λ * K ^ P := by
@@ -185,8 +187,8 @@ theorem clippable_xO (hψ : KernPL r ψ) (σ : ℕ → ℝ) (T : ℕ) :
 /-- **Bounded moments of NE⊗OR⊤ programs** (P71 Prop 9 for outer nonlinearities): every G-var has bounded empirical
     moments of every order in probability, for pseudo-Lipschitz kernels, any orientations and reuse of the matrices,
     no rank hypothesis. -/
-theorem momBdd_xO (hψ : KernPL r ψ) (K : ℕ) :
-    NoRank.MomBdd fun n Ws => GenX.gvarsT mat tr (xO r ψ σ) n K Ws := by
+theorem momBdd_xO {ψ : ℕ → Kern r} (hψ : KernPLU r ψ) (K : ℕ) :
+    NoRank.MomBdd fun n Ws => GenX.gvarsT mat tr (fun {m} => xO r (ψ m) σ (n := m)) n K Ws := by
   obtain ⟨Λ, P, h⟩ := clippable_xO hψ σ K
   exact ClipMom.momBdd_of_clippable h
 
@@ -198,6 +200,6 @@ theorem master_xO (hψ : KernPL r ψ) (K : ℕ) :
     (∀ c < K, Stab.MsToZero fun n Ws α => frz mat tr σ r ψ K c (frG mat tr σ r ψ K n c Ws α)
       - reg r ψ (exG mat tr σ r ψ n c Ws) c α) ∧
     GenX.Good (exRows mat tr σ r ψ K) (ket mat tr σ r ψ K K) :=
-  master_of_momBdd hψ (momBdd_xO hψ K)
+  master_of_momBdd hψ (momBdd_xO hψ.unif K)
 
 end TensorEngine.Programs.Outer

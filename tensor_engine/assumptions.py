@@ -245,7 +245,8 @@ class Stated:
     ``trained``: what the same init reading becomes at training gradient scale (`GradientScale.TRAINING`,
     `provenance.backward_regimes`); not part of its identity. ``summed``: for a reading of one backward vector, the
     premise on the sums of such vectors that a stored gradient upstream reads, stated with it there
-    (`provenance._gradient_flow`); not part of its identity."""
+    (`provenance._gradient_flow`); not part of its identity. ``family``: a premise stated per op (`per_op`), its name
+    the family's at the op; not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -261,6 +262,7 @@ class Stated:
     references: tuple[str, ...] = ()
     check: str = ""
     irreducible: Irreducible | None = None
+    family: str | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self):
         if self.irreducible is not None:
@@ -877,6 +879,18 @@ PEAK_STEP_ONSET = Stated(
     "aligned; under the non-cancellation the recurrence reads); derived where it is 1 at every step, bounded otherwise "
     "(a refused or cut recurrence leaves the derivation unsettled: `onset.peak_gradients`)")
 
+BROAD_PREMISE_EXPORT = Stated(
+    "premises read broadly",
+    "an op premise no row's rule logs (`claims.core.regimes_read`) is placed on every row of its op, so the rules "
+    "reading any of those rows carry it (`solve._premises_by_rule`), a superset of those whose exponents read it")
+
+BLOCKS_FIT = Stated(
+    "blocks fit their positions",
+    "a block map's output (a pool's T // r blocks) has at least one position: its block fits in its input's "
+    "positions (r <= T). False once r outgrows T along a scaled axis (a pool's compression): it holds at the "
+    "operating shapes, not in the limit. Assumed where the core certifies no position (`index_maps.fitted_blocks`) "
+    "and a read rests on it (`index_maps.rests_on_fitted`)")
+
 INIT_SIZED_STEP = Stated(
     "step sized at the init gradient",
     "under `GradientScale.INIT` a step linear in the gradient is sized by its init-scale gradient; where the "
@@ -1238,11 +1252,17 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
 )
 
+def per_op(family: str, op: str, statement: str, consequence: tuple[str, ...]) -> Stated:
+    """A premise stated at op ``op`` (named `<family> at <op>`): the core keys its claims by ``family``
+    (`claims.rests.by_family`)."""
+    return Stated(f"{family} at {op}", statement, consequence=consequence, family=family)
+
+
 def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     """An on-range activation's input whose entries the graph bounds (`primitives.base.entry_tail`); ``claims``: its
     forward, Lipschitz and backward claims (`primitives.act.range_claims`)."""
-    return Stated(
-        f"bounded input range at {op}",
+    return per_op(
+        "bounded input range", op,
         f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on a bounded input range |x| <= M. The graph bounds "
         "its "
         "input's entries at init (`primitives.base.entry_tail`, derived in Python, not formalised in Lean), with M = "
@@ -1250,26 +1270,26 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "certificate's max-norm bound of the input; that certificate refuses a constant M reaching the activation's "
         "overflow at the execution dtype (exp: 88.72 in float32, 11.09 in float16), while the derived exponents, which "
         "read no constant, still hold M = O(1).",
-        consequence=claims)
+        claims)
 
 
 def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     """A floored activation's input (`Activation.floored`) whose entries the graph bounds below by a positive constant
     (`primitives.base.entry_floor`); ``claims``: its forward, Lipschitz and backward claims."""
-    return Stated(
-        f"positive input floor at {op}",
+    return per_op(
+        "positive input floor", op,
         f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on inputs at least a positive m. The graph floors its "
         "input's entries at every size and step (`primitives.base.entry_floor`, e.g. var + eps), with m fixed by the "
         "graph but not derived.",
-        consequence=claims)
+        claims)
 
 
 def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     """An on-range activation's input the graph bounds above by 0 at every step (`primitives.base.entry_ceiling`) but
     not in range; ``claims``: its claims on a nonpositive input (`Activation.nonpositive`), which its rules
     cite there."""
-    return Stated(
-        f"nonpositive input at {op}",
+    return per_op(
+        "nonpositive input", op,
         f"{op} is {fn} of an input whose entries the graph's structure keeps <= 0 at every size and step "
         "(`primitives.base.entry_ceiling`, derived in Python, not formalised in Lean: e.g. -exp(w) softplus(z), a "
         "nonpositive parameter map times a nonnegative activation), with O(1) mean square (the bounded-input "
@@ -1279,7 +1299,7 @@ def nonpositive_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "where no product with a function of the same entry or softmax-like normalisation reaches the gradient); "
         "the change is bounded above by the input's (exp is 1-Lipschitz there), its lower bound not derived "
         "(entries can sink toward -inf).",
-        consequence=claims)
+        claims)
 
 
 def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
@@ -1288,8 +1308,8 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
     premises this states."""
     from .primitives.act import subgaussian_claims
     cited = subgaussian_claims(fn)
-    return Stated(
-        f"sub-Gaussian input at {op}",
+    return per_op(
+        "sub-Gaussian input", op,
         f"{op} is {fn}, whose range claims ({', '.join(claims)}) need a bounded input range. Its input is derived "
         "sub-Gaussian at init, not bounded (`primitives.base.entry_tail`, derived in Python, not formalised in Lean): "
         "its psi2 norm is O(1) at every size, so E e^(lambda x) <= e^(lambda^2 v / 2) at each fixed |lambda| >= 2 with "
@@ -1315,7 +1335,7 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "approximate, and it fails where the output reaches its own gradient through a product with a function of the "
         "same entry or a division by a sum of the output over a fixed count (a softmax-like normalisation). Typical "
         "values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v)), not derived.",
-        consequence=cited)
+        cited)
 
 
 def bounded_data(name: str) -> Stated:
@@ -1742,6 +1762,29 @@ SPREAD_ATTENTION_BEYOND_SAMPLE = Stated(
     consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
                  "sink_softmax_normalisation"),
     special_cases=("softmax_uniform_init",))
+# the block softmaxes' spread premises (the pool and feature_softmax primitives): the weight bound every row of the op
+# rests on (`solve._premises_by_rule`), and the derivative's, its conditional reading's (`positivity.READINGS`)
+SPREAD_POOLING = Stated(
+    "spread pooling",
+    "each of a block's n live slots (finite logit) has weight in [a/n, b/n], a, b > 0 fixed. An exponent only along "
+    "a growing block size",
+    consequence=("convex_mean_plus_noise", "block_softmax_weights"))
+SPREAD_POOLING_DERIVATIVE = Stated(
+    "spread pooling derivative",
+    "under spread pooling's weight bounds, each signal the pooling weights' derivative maps (the values, the logits' "
+    "change, the positional bias's update) is not concentrated on its mean over the live slots (|v - mean v| >= "
+    "eps |v|, eps fixed; not derived from the graph): then |J v| >= (a/n) |v - mean v|",
+    consequence=("block_softmax_derivative",))
+SPREAD_MEMBERS = Stated(
+    "spread feature softmax",
+    "each of the N weights is in [a/N, b/N], a, b > 0 fixed",
+    consequence=("block_softmax_weights",))
+SPREAD_MEMBERS_DERIVATIVE = Stated(
+    "spread feature softmax derivative",
+    "under spread feature softmax's weight bounds, the weights' cotangent (the backward row's) is not concentrated on "
+    "its mean over the N entries (|v - mean v| >= eps |v|, eps fixed; not derived from the graph); then |J v| >= "
+    "(a/N) |v - mean v|",
+    consequence=("block_softmax_derivative",))
 SPREAD_ATTENTION = Stated(
     "spread attention",
     "at init on the base build, the scores' variance over each sampled row's unmasked keys, averaged over the rows, "
