@@ -5839,15 +5839,14 @@ class SweepRun:
     tokens: int
 
 
-def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) -> CheckReading:
-    """`assumptions.ROW_MEMORY` from the model's declared token law (`ShippedModel.data`, `UserModule.data_law`) at
-    ``runs`` (the base and every swept batch; none: unmeasured, as the generic runner calls it): per lookup parameter
-    stating it (`sde.row_premises`), one margin per run, the fewer of the least-read row's expected hits within the
-    normalising statistic's memory, step_tokens p / (1 - beta) (a step linear in the gradient, `step_degree` 1,
-    normalises nothing: none), and within the run, tokens p (p the least positive token share). Exact expectations of
-    the declared law; it fires below one hit, the regime boundary. A step normalised by the whole matrix (a sphere's)
-    reads the term too, conservatively: its rare rows' steps are linear in their hits. A parameter whose lookups read
-    computed ids is unmeasured (its rows' law is the token law's pushforward)."""
+def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_step: bool) -> CheckReading:
+    """Per lookup parameter stating the premise (`sde.row_premises`), one margin per run: the least-read row's
+    expected hits (p the least positive token share of the model's declared law, `ShippedModel.data`,
+    `UserModule.data_law`) per step, step_tokens p (``per_step``), else the fewer of those within the normalising
+    statistic's memory, step_tokens p / (1 - beta) (none for a step linear in the gradient, `step_degree` 1), and
+    within the run, tokens p. Exact expectations of the declared law; it fires below one hit, the regime boundary.
+    Unmeasured without a law or runs (as the generic runner calls it), or on computed ids (whose rows' law is the
+    token law's pushforward)."""
     d = model.derivation
     shipped = isinstance(model, ShippedModel)
     data = model.data if shipped else model.data_law
@@ -5863,16 +5862,19 @@ def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) 
                for op in d.graph.ops):
             unmeasured[name] = "it reads computed ids, whose rows' law is the token law's pushforward"
             continue
-        update = update_descriptor(model.optimizer, r.param, r.geometry) if shipped else model.rules[name].update
-        if update is None:
+        update = None if per_step else (update_descriptor(model.optimizer, r.param, r.geometry) if shipped else
+                                        model.rules[name].update)
+        if not per_step and update is None:
             unmeasured[name] = "its rule records no update"
             continue
-        normalised = step_degree(*update[:2]) != 1
         found = []
         for run in runs:
-            hits = {"the run": run.tokens * p}
-            if normalised:
-                hits["the normalising statistic's memory"] = run.step_tokens * p / (1 - run.beta)
+            if per_step:
+                hits = {"one step": run.step_tokens * p}
+            else:
+                hits = {"the run": run.tokens * p}
+                if step_degree(*update[:2]) != 1:
+                    hits["the normalising statistic's memory"] = run.step_tokens * p / (1 - run.beta)
             where, least = min(hits.items(), key=lambda item: item[1])
             found.append(least)
             if least < 1 and name not in failures:
@@ -5881,7 +5883,22 @@ def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) 
     return CheckReading(margins, unmeasured, failures=failures)
 
 
+def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) -> CheckReading:
+    """`assumptions.ROW_MEMORY` at ``runs`` (the base and every swept batch, `_row_hits`). A step normalised by the
+    whole matrix (a sphere's) reads the memory term too, conservatively: its rare rows' steps are linear in their
+    hits."""
+    return _row_hits(model, runs, per_step=False)
+
+
 row_memory.checks = CHECKS[row_memory.__name__]
+
+
+def row_step_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) -> CheckReading:
+    """`assumptions.ROW_STEP_HITS` at ``runs`` (`_row_hits`)."""
+    return _row_hits(model, runs, per_step=True)
+
+
+row_step_hits.checks = CHECKS[row_step_hits.__name__]
 
 
 def _normaliser(op) -> tuple | None:

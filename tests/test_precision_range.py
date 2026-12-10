@@ -10,7 +10,7 @@ import torch
 from tensor_engine import Graph, Mono, compounding, derive, derive_for, parameterize
 from tensor_engine.exponents import mono_min
 from tensor_engine.onset import orders
-from tensor_engine.assumptions import GAUSSIAN_ENTRIES, ROW_MEMORY, DataLaw
+from tensor_engine.assumptions import GAUSSIAN_ENTRIES, ROW_MEMORY, ROW_STEP_HITS, DataLaw
 from tensor_engine.calculus import ADAM, SGD, SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.errors import DerivationError
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
@@ -21,7 +21,7 @@ from tensor_engine.precision.range import (
     block_fractions, crossings, fixed_scale, fractions, loss_scale, stored_tensors, window)
 from tensor_engine.sde import TrainingScale, Undetermined
 from tensor_engine.update_norms import PostSecondMoment
-from tensor_engine.validate import ShippedModel, SweepRun, row_memory
+from tensor_engine.validate import ShippedModel, SweepRun, row_step_hits
 
 MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
@@ -368,6 +368,7 @@ def test_gradient_support_discharge_requires_declared_support(monkeypatch, undec
                                                {"batch": 4}, 1e-3, 0.05))
     scale = loss_scale(rows, FP16, {t.key: 1.0 for t in rows}, {}, {"batch": 4}, 1e-3, 0.05, TRAINED, "embed")
     assert scale.low is scale.high is None and scale.why
+    assert ROW_MEMORY in parameterize(d, optimizer, training=MATCHED_SCALE)["embed"].assumes    # its schedule's premise
 
 
 @pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)
@@ -468,28 +469,34 @@ def _lookup_gradient(batch: int, seed: int, detached_readout: bool = False) -> t
 
 
 @pytest.mark.parametrize("detached_readout", [False, True], ids=["lookup", "detached-readout"])
-def test_a_lookups_batch_law_rests_on_row_memory(detached_readout):
-    """Executed: on B distinct ids of 1024 (every read row hit once) the read share grows like B and a read entry
-    falls like B^-1, not the minibatch mean's B^-1/2; the stored active column statistics fall like B^-2. The engine
-    derives the dense law only on `ROW_MEMORY`, which `validate.row_memory` refutes at exactly that operating point."""
+def test_a_lookups_batch_law_rests_on_row_step_hits(detached_readout):
+    """Executed: on B distinct ids of 1024 (every read row hit once in the step) the read share grows like B and a
+    read entry falls like B^-1, not the minibatch mean's B^-1/2; the stored active column statistics fall like B^-2.
+    The engine derives the dense law for the gradient only on `ROW_STEP_HITS` (its statistics on `ROW_MEMORY`), which
+    `validate.row_step_hits` refutes there: a uniform law over 1024 ids expects B / 1024 < 1 hits per row and step."""
     batches = (4, 32)
     measured = [[sum(x) / 3 for x in zip(*(_lookup_gradient(b, seed, detached_readout) for seed in range(3)))]
                 for b in batches]
     share, read, column = (_slope([m[i] for m in measured], batches) for i in range(3))
     assert (share, read, column) == pytest.approx((1, -1, -2), abs=1e-10)
-    for optimizer in (Chain(Elementwise(moment="factored")), ADAM):
+    def derived(optimizer):
         graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
         if detached_readout:
             graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
-        d = derive_for(graph, optimizer)
-        rows = [t for t in stored_tensors(d, optimizer, training=MATCHED_SCALE)[0]
-                if t.param == "embed" and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
-        assert rows and all(t.open is None and ROW_MEMORY in t.assumes for t in rows), rows
-    e = compounding.exponents(d, ADAM, training=MATCHED_SCALE)["embed"]
-    assert not isinstance(e.flush, Undetermined) and ROW_MEMORY in e.assumes
-    runs = tuple(SweepRun(b, 0.95, 10 ** 9) for b in batches)
-    found = row_memory(ShippedModel(d, ADAM, data=DataLaw(tokens=(1 / 1024,) * 1024)), runs)
-    assert found.refuted == ("embed",) and found.margins["embed"] == pytest.approx(tuple(b / 1024 / 0.05 for b in batches))
+        return derive_for(graph, optimizer)
+    for optimizer in (Chain(Elementwise(moment="factored")), ADAM):
+        d = derived(optimizer)
+        rows = [t for t in stored_tensors(d, optimizer, training=MATCHED_SCALE)[0] if t.param == "embed"]
+        gradients = [t for t in rows if t.kind is Kind.GRADIENT]
+        statistics = [t for t in rows if t.kind is Kind.SECOND_MOMENT]
+        assert gradients and all(t.open is None and ROW_STEP_HITS in t.assumes for t in gradients), gradients
+        assert statistics and all(t.open is None and ROW_MEMORY in t.assumes for t in statistics), statistics
+    adam = derived(ADAM)
+    e = compounding.exponents(adam, ADAM, training=MATCHED_SCALE)["embed"]
+    assert not isinstance(e.flush, Undetermined) and ROW_STEP_HITS in e.assumes
+    found = row_step_hits(ShippedModel(adam, ADAM, data=DataLaw(tokens=(1 / 1024,) * 1024)),
+                          tuple(SweepRun(b, 0.95, 10 ** 9) for b in batches))
+    assert found.refuted == ("embed",) and found.margins["embed"] == pytest.approx(tuple(b / 1024 for b in batches))
 
 
 def _first_statistic(transform, sigma: float, eps: float) -> torch.Tensor:

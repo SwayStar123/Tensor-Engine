@@ -8,12 +8,12 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, LION, SGD, derive_for, parameterize
-from tensor_engine.assumptions import FIXED_ID_LAW, ROW_MEMORY, UNIFORM_GROWTH, DataLaw, Rung
+from tensor_engine.assumptions import FIXED_ID_LAW, ROW_MEMORY, ROW_STEP_HITS, UNIFORM_GROWTH, DataLaw, Rung
 from tensor_engine.compounding import exponents
 from tensor_engine.model_zoo import models as M
 from tensor_engine.precision.range import Kind, Regime, stored_tensors
 from tensor_engine.sde import TrainingScale
-from tensor_engine.validate import ShippedModel, SweepRun, fixed_id_law, row_memory
+from tensor_engine.validate import ShippedModel, SweepRun, fixed_id_law, row_memory, row_step_hits
 
 VOCAB = 64
 TRAINING = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
@@ -28,8 +28,9 @@ UNIFORM, ZIPF = DataLaw(tokens=(1 / VOCAB,) * VOCAB), _zipf(VOCAB)
 
 
 def test_each_premise_is_checked_by_its_function():
-    assert FIXED_ID_LAW.rung is ROW_MEMORY.rung is Rung.CHECKABLE
+    assert FIXED_ID_LAW.rung is ROW_MEMORY.rung is ROW_STEP_HITS.rung is Rung.CHECKABLE
     assert fixed_id_law.checks == (FIXED_ID_LAW.name,) and row_memory.checks == (ROW_MEMORY.name,)
+    assert row_step_hits.checks == (ROW_STEP_HITS.name,)
 
 
 def test_a_fixed_table_states_the_fixed_law_and_a_growing_one_the_uniform_growth():
@@ -61,9 +62,9 @@ def test_the_fixed_law_check_needs_two_sizes():
         fixed_id_law(_transformer(), {"base": ZIPF})
 
 
-def _memory(law, runs, optimizer=ADAM, positions=False):
+def _memory(law, runs, optimizer=ADAM, positions=False, check=row_memory):
     d = derive_for(M.lookup_mlp(vocab_grows=False, positions=positions), optimizer)
-    return row_memory(ShippedModel(d, optimizer, data=law), runs)
+    return check(ShippedModel(d, optimizer, data=law), runs)
 
 
 def test_row_memory_margins_are_the_least_read_rows_expected_hits():
@@ -105,18 +106,33 @@ def test_a_position_table_states_no_row_memory():
 
 @pytest.mark.parametrize("grows", [False, True], ids=["fixed", "growing"])
 def test_parameterize_compounding_and_range_agree_on_a_lookups_batch_law(grows):
-    """All three read the token table's gradient at the dense batch law, under `ROW_MEMORY`: its lr's batch and token
-    factors are the hidden layer's, its v's clock is parameterize's, and range's gradient times compounding's clock
-    is compounding's flush gradient; without training none states the premise."""
+    """All three read the token table at the dense batch law: its lr's batch and token factors are the hidden layer's
+    and its v's clock is parameterize's, under `ROW_MEMORY`; range's per-step gradient times compounding's clock is
+    compounding's flush gradient, under `ROW_STEP_HITS`; without training none states either premise."""
     d = derive_for(M.lookup_mlp(vocab_grows=grows), ADAM)
     rules = parameterize(d, ADAM, training=TRAINING)
     embed, hidden = rules["embed"], rules["W_h"]
     assert ROW_MEMORY in embed.assumes and ROW_MEMORY not in hidden.assumes
     assert all(embed.lr.get(axis) == hidden.lr.get(axis) != 0 for axis in ("batch", "tokens"))
-    assert ROW_MEMORY not in parameterize(d, ADAM)["embed"].assumes
+    assert not {ROW_MEMORY, ROW_STEP_HITS} & set(parameterize(d, ADAM)["embed"].assumes)
     compounded = exponents(d, ADAM, training=TRAINING)["embed"]
-    assert compounded.freeze == embed.one_minus_beta2 and ROW_MEMORY in compounded.assumes
+    assert compounded.freeze == embed.one_minus_beta2 and ROW_STEP_HITS in compounded.assumes
     stored, stated = stored_tensors(d, ADAM, training=TRAINING)
     gradient = next(t for t in stored if t.param == "embed" and t.kind is Kind.GRADIENT and t.regime is Regime.TRAINED)
     assert compounded.flush == gradient.rms + compounded.freeze * Fraction(1, 2)
-    assert gradient.rms.get("batch") == Fraction(-1, 2) and ROW_MEMORY in gradient.assumes and ROW_MEMORY in stated
+    assert gradient.rms.get("batch") == Fraction(-1, 2) and ROW_STEP_HITS in gradient.assumes
+    assert ROW_MEMORY not in gradient.assumes and {ROW_MEMORY, ROW_STEP_HITS} <= set(stated)
+    v = [t for t in stored if t.param == "embed" and t.kind is Kind.SECOND_MOMENT]
+    assert v and all(ROW_MEMORY in t.assumes and ROW_STEP_HITS not in t.assumes for t in v)
+
+
+def test_row_step_hits_reads_one_step_whatever_the_optimizer():
+    """The stored per-step gradient needs many hits per step, step_tokens p, for SGD as for Adam; the memory does not
+    help (`ROW_MEMORY` holds at both runs)."""
+    runs = (SweepRun(4096, 0.999, 10 ** 9), SweepRun(64, 0.999, 10 ** 9))
+    p = min(ZIPF.tokens)
+    for optimizer in (SGD, ADAM):
+        found = _memory(ZIPF, runs, optimizer, check=row_step_hits)
+        assert found.margins["embed"] == pytest.approx((4096 * p, 64 * p))
+        assert found.refuted == ("embed",) and "one step" in found.failures["embed"]
+        assert _memory(ZIPF, runs, optimizer).confirmed

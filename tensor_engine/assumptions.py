@@ -173,7 +173,7 @@ class Rung(Choice):
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "fixed_id_law": ("fixed id law",),
-          "row_memory": ("row memory",),
+          "row_memory": ("row memory",), "row_step_hits": ("row step hits",),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
           "sinkhorn_logit_range": ("sinkhorn logits within the retention bound",),
@@ -2276,18 +2276,26 @@ TRAINED_GAIN_READING = Stated(
 
 FIXED_ID_LAW = Stated(
     "fixed id law",
-    "Every size in the sweep trains on the same tokenizer and data mix, so each embedding row's token frequency is the "
+    "Every size in the sweep trains on the same tokenizer and data mix, so each lookup row's token frequency is the "
     "same at every size. Check: declare each size's token frequencies and confirm they are one law.",
     check="fixed_id_law")
 
 ROW_MEMORY = Stated(
     "row memory",
-    "Every embedding row the data reads is hit many times within the memory of the statistic normalising its step "
+    "Every lookup row the data reads is hit many times within the memory of the statistic normalising its step "
     "and within the run: batch x sequence length x p / (1 - beta) >> 1 (beta: Adam's beta2, Lion's or Muon's "
     "momentum; plain SGD has no such term) and training tokens x p >> 1, p the least-read row's frequency, at every "
     "swept batch. Check: compute both from the declared token frequencies; below one hit a row's drift grows "
     "linearly with the batch.",
     check="row_memory")
+
+ROW_STEP_HITS = Stated(
+    "row step hits",
+    "Every lookup row the data reads is hit many times in each step: batch x sequence length x p >> 1, p the "
+    "least-read row's frequency, at every swept batch, so a read row's stored gradient is a mean over its hits. Check: "
+    "compute it from the declared token frequencies; below one hit a read entry falls like 1 / batch, not "
+    "1 / sqrt(batch).",
+    check="row_step_hits")
 
 UNIFORM_GROWTH = Stated(
     "uniform id growth",

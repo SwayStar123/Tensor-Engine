@@ -9,7 +9,8 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
+                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, ROW_STEP_HITS, RUN_WITHIN_STEPS, Choice, Decided,
+                          Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
@@ -530,30 +531,28 @@ class Undetermined:
         return f"undetermined ({self.reason})"
 
 
-def row_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
-    """What the minibatch-mean law rests on for parameter ``name``: for a lookup at ids (column support),
-    `ROW_MEMORY` (a read row's gradient sums the batch's hits of its id, so its mean and variance follow the law
-    exactly, and its statistics average many hits under the premise); nothing for a position table (every row read
-    by every example) or a parameter without column support."""
+def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
+    """What the minibatch-mean law rests on for parameter ``name`` where a gradient-contributing use looks it up at
+    ids: a read row's gradient sums the batch's hits of its id, so its statistics follow the law on `ROW_MEMORY` and
+    its per-step gradient (``per_step``) on `ROW_STEP_HITS`. Nothing otherwise (a position table's rows are read by
+    every example)."""
     r = d.params[name]
-    if r.geometry.gradient_support != "columns":
-        return ()
-    ids = any(op.param is r.param and is_lookup_input(op.inputs[0]) and op.inputs[0].encoding == ONE_HOT
-              for op in d.graph.ops)
-    return (ROW_MEMORY,) if ids else ()
+    ids = any(op.param is r.param and not op.attrs.get("parameter_detached") and is_lookup_input(op.inputs[0])
+              and op.inputs[0].encoding == ONE_HOT for op in d.graph.ops)
+    return ((ROW_STEP_HITS if per_step else ROW_MEMORY),) if ids else ()
 
 
 def entrywise_batch_law(d: Derivation, name: str, b: Mono, error: str | None) -> tuple[Mono | Undetermined,
                                                                                       tuple[Stated, ...]]:
-    """Parameter ``name``'s gradient batch law, the minibatch-mean law ``b`` (`TrainingScale.moments`'; ``error``: why
-    it is not derived), and what it rests on (`row_premises`); refused without primitive-declared full gradient
+    """Parameter ``name``'s per-step gradient batch law, the minibatch-mean law ``b`` (`TrainingScale.moments`';
+    ``error``: why it is not derived), and what it rests on (`row_premises`); refused without primitive-declared full
     or column support."""
     if error:
         return Undetermined(error), ()
     if d.params[name].geometry.gradient_support not in ("full", "columns"):
         return Undetermined(f"{name}: no primitive-declared full or column gradient support; its entrywise batch law "
                             "is not derived"), ()
-    return b, row_premises(d, name)
+    return b, row_premises(d, name, per_step=True)
 
 
 @dataclass(frozen=True)

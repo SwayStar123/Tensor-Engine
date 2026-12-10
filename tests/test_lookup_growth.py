@@ -54,12 +54,12 @@ def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
     swap = {FIXED_ID_LAW: UNIFORM_GROWTH}
     assert {k: {swap.get(a, a) for a in r.assumes} for k, r in fixed.items()} == \
         {k: set(r.assumes) for k, r in grows.items()}
-    assert FIXED_ID_LAW in d_fixed.stated and UNIFORM_GROWTH in d_grows.stated
+    assert FIXED_ID_LAW in fixed["embed"].assumes and UNIFORM_GROWTH in grows["embed"].assumes
     if opt is MUON:
         assert {r.capture.law for r in fixed.values()} == {Law.FRAME}
         assert {r.capture.law for r in grows.values()} == {Law.UNKNOWN}
     else:
-        assert {k: r.capture for k, r in grows.items()} == {k: r.capture for k, r in fixed.items()}
+        assert all(grows[k].capture == r.capture and grows[k].deduplicated == r.deduplicated for k, r in fixed.items())
     assert d_grows.forward == d_fixed.forward and d_grows.delta == d_fixed.delta
     lr, eps = EMBED[opt.name]
     assert grows["embed"].init_std == ONE and grows["embed"].lr == lr and grows["embed"].eps == eps

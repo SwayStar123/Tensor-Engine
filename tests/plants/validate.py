@@ -29,7 +29,8 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
-                                    SweepRun, fixed_id_law, spread_attention, stale, use_sum_noncancellation)
+                                    SweepRun, fixed_id_law, row_step_hits, spread_attention, stale,
+                                    use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
@@ -437,6 +438,9 @@ PLANTS = {
               lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),))),
         Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 16),)),
               lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),)))),
+    "tensor_engine.validate:row_step_hits": (
+        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),), check=row_step_hits),
+              lambda: ids._memory(ids.ZIPF, (SweepRun(4096, 0.999, 10 ** 9),), check=row_step_hits)),),
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),

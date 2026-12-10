@@ -2453,7 +2453,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
 - **Token-id premises (2026-12-10).** `UNIFORM_IDS` replaced by `FIXED_ID_LAW` (one id law at every size; at a fixed
   vocabulary no exponent reads the law) and `UNIFORM_GROWTH` (a growing one); `ROW_MEMORY` states where a token table's
-  batch and duration factors hold, and parameterize, compounding and range now agree on an untied one through it
-  (`sde.entrywise_batch_law`).
-  Checks `validate.fixed_id_law`, `validate.row_memory` replace the collision check `uniform_ids`; `SPREAD_IDS` is
-  stated.
+  batch and duration factors and statistics hold, `ROW_STEP_HITS` where its per-step gradient does; parameterize,
+  compounding and range now agree on an untied one through them (`sde.entrywise_batch_law`). Checks
+  `validate.fixed_id_law`, `validate.row_memory`, `validate.row_step_hits` replace the collision check `uniform_ids`;
+  `SPREAD_IDS` is stated.

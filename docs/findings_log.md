@@ -11,9 +11,10 @@ law; it sets only per-row O(1) constants (eps up to ~10x on text, SGD row steps 
 is fixed. `UNIFORM_IDS` (refuted on any real text by its collision check) is replaced by `FIXED_ID_LAW` (checked on
 the sweep's declared laws) and, where V grows, `UNIFORM_GROWTH`. A row's gradient sums its batch hits, so its first two
 moments follow the minibatch-mean law exactly; Adam's v follows it when the row is hit many times per memory window
-(`ROW_MEMORY`, checked from the declared law). Below that a row's drift is linear in B, not B^1/2. parameterize,
-compounding and range now all read an untied token table's batch law under that premise (before, only parameterize
-did); a tied one stays refused by compounding and range and rendered by parameterize.
+(`ROW_MEMORY`, checked from the declared law). Below that a row's drift is linear in B, not B^1/2. The stored per-step
+gradient needs many hits per step (`ROW_STEP_HITS`): on one hit a read entry falls like B^-1 (executed,
+`test_precision_range`). parameterize, compounding and range now all read an untied token table's batch law under
+these (before, only parameterize did); a tied one stays refused by compounding and range and rendered by parameterize.
 ## 2026-12-09 — The core decides lookup input; init coherence absent from `ic` is still a decision
 
 The core decides lookup input from the bound graph (`Core/Lookup.lean`); strict coverage stays 0 of 355, as every
