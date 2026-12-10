@@ -3992,8 +3992,8 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
 
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
-    d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer,
-                        read_steps=True)
+    stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
+    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     _descriptor_operators(d, optimizer, geometry)
@@ -4715,16 +4715,12 @@ def _stepped_init(full: Graph, stepped: tuple, init: dict[str, Mono | str] | Non
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                    init: dict[str, Mono | str] | None, optimizer, read_steps: bool = False) -> Derivation:
-    """`derive` on ``full`` given its `unstepped_graph` ``stepped``; ``read_steps``: ``assumptions`` take
-    ``optimizer``'s steps (`_for`, whose entries name only what the derivation steps)."""
+                    init: dict[str, Mono | str] | None, optimizer) -> Derivation:
+    """`derive` on ``full`` given its `unstepped_graph` ``stepped``."""
     from .provenance import scoped     # cycle: provenance imports solve
     graph, unreached, invariant = stepped
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     with scoped(dict(init or {})):        # the user's graph, at its zero set
-        _refresh(graph)     # before any memo of the enclosing scope reads the graph (`provenance.refreshing`)
-        if read_steps:
-            assumptions = _for(graph, optimizer, assumptions)
         assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = _stepped_init(full, stepped, init)
     with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
@@ -5445,7 +5441,8 @@ def unstepped_graph(graph: Graph, init: dict | None
     structure cuts every path (`onset.gradient_cut`: zero in any arithmetic); the loss's invariance and the
     assumptions it rests on (`LOSS_INVARIANT_PARAMETER`, `onset.invariant_reliance`); else a path through a use or
     tensor the loss is invariant to, every other cut (`GRADIENT_CUT_PARAMETER`, and what that invariance rests on). A
-    frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped."""
+    frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped. The graph
+    is refreshed at ``init`` (`_refreshed`)."""
     from .onset import (eps_dominated, gradient_cut, invariances, invariant_reliance, onset, untrained,
                         zero_params)        # cycle: onset imports solve
     reached = graph.reaching()
@@ -5454,7 +5451,7 @@ def unstepped_graph(graph: Graph, init: dict | None
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     ignored = sorted(untrained(graph, zero))
     if not ignored:
-        return graph, unreached, {}
+        return _refreshed(graph, init), unreached, {}
     reliance = invariant_reliance(graph, zero=zero)
     zeros = zero_params(graph, zero)
     g = copy.deepcopy(graph)
@@ -5471,9 +5468,18 @@ def unstepped_graph(graph: Graph, init: dict | None
             _bypass(g, op)
         del g.params[name]
     cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph, zero)).reliance
-    return g, unreached, {name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
-                          if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ()))
-                          for name in ignored}
+    return _refreshed(g, init), unreached, {
+        name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
+        if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ())) for name in ignored}
+
+
+def _refreshed(graph: Graph, init: dict | None) -> Graph:
+    """``graph`` refreshed (`_refresh`) at ``init``, before any memo of the enclosing scope reads it
+    (`provenance.refreshing`)."""
+    from .provenance import scoped      # cycle: provenance imports solve
+    with scoped(dict(init or {})):
+        _refresh(graph)
+    return graph
 
 
 def _bypass(g: Graph, op: Op) -> None:
@@ -5536,6 +5542,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if op.output.name in multipliers:
                 del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
+        _refreshed(pre, own)        # `_for` reads it as trained
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
             if name in d.unstepped:
