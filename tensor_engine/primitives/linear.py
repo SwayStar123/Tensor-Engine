@@ -437,7 +437,9 @@ class MatrixUse(Primitive):
             coherent = grown if shares else ()
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason))
-        y = provenance.par_mul(x, src)                         # its terms' parity, kept by any sum (a flip is exact)
+            y = provenance.summed(provenance.par_mul(x, src))
+        else:
+            y = provenance.par_mul(x, src)                     # columns times fixed-size inputs
         if not after:
             return y
         # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),

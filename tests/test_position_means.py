@@ -1,7 +1,7 @@
 """A mean shared across positions, read by every reduction over a growing count (`provenance.position_mean`): zero
 where a flip of sign-symmetric data read position-wise makes the entries odd (CLT), shared where every input read is
-such data (coherent), undecided otherwise (read coherent, the stable side). Each check
-is the executed slope along the count against the derivation's; negative controls show it can fire."""
+such data (coherent), undecided otherwise (read coherent, the stable side). Each check is the executed slope along
+the count against the derivation's; negative controls show it can fire."""
 from collections import defaultdict
 
 import pytest

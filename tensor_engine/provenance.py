@@ -764,6 +764,12 @@ def own_mixed(p: Mapping) -> Parity:
     return Parity(p.odd & ~own, p.mixed | own)
 
 
+def summed(terms: Mapping) -> Parity:
+    """Parity of a sum over a growing dim of terms of parity ``terms``, CLT or coherent: a source's flip maps it to
+    plus or minus itself exactly; no one coordinate's own values flip it (`own_mixed`)."""
+    return own_mixed(terms)
+
+
 def without_fixed(parity: Mapping, out: InitProvenance) -> Parity:
     """The part of ``parity`` that can zero a sum over a growing dim: a fixed-size parameter is one draw shared by every
     term (whatever reshapes or broadcasts follow), so a part odd under it keeps a nonzero mean for that draw. Only

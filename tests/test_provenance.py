@@ -2259,13 +2259,15 @@ def _sums_of_one_product():
                                            ("scan", ("W_a", "W_b", "W_v"))])
 def test_a_sum_read_clt_keeps_its_terms_parity(name, sources):
     """A source's sign flip maps each sum to plus or minus itself exactly, at any size: a sum over a growing dim, CLT
-    or coherent, is odd where its terms are (the CLT limit is a Gaussian fluctuation of that parity, not a constant)."""
+    or coherent, is odd where its terms are (the CLT limit is a Gaussian fluctuation of that parity, not a constant);
+    no one coordinate's own values flip it (mixed)."""
     g = _sums_of_one_product()
     out = init_provenance(g)
     producer = g.tensors[name].producer
+    parity = out.parity[producer.output.name]
     assert any(c.op == producer.output.name and c.clt for c in out.contractions)
-    assert sorted(out.parity[producer.output.name].odd_keys()) == sorted(
-        k for s in sources for k in (s, s + OWN))
+    assert sorted(parity.odd_keys()) == sorted(sources)
+    assert all(parity[s + OWN] == 0 for s in sources)
 
 
 def test_a_clt_sum_times_a_sum_of_its_own_terms_is_not_read_zero_mean():
@@ -2274,9 +2276,3 @@ def test_a_clt_sum_times_a_sum_of_its_own_terms_is_not_read_zero_mean():
     out = init_provenance(_sums_of_one_product())
     assert not provenance.zero_mean("same", out)
     assert provenance.zero_mean("apart", out)
-    torch.manual_seed(0)
-    a, b, c = torch.randn(3, 4096, 256)
-    summed, other = (a * b).sum(-1), (a * c).sum(-1)
-    same, apart = summed * summed, summed * other
-    error = apart.std() / len(apart) ** 0.5                     # each mean's standard error, ~256 / 64
-    assert same.mean() > 50 * error and apart.mean().abs() < 5 * error

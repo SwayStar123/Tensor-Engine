@@ -3,15 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-10 — Audit E1/E3: a CLT sum keeps its terms' parity; an average over an undecided position mean is read coherent
+## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
 
 E1: `contract`, a fixed-side `linear` over its growing side and the delta rule's scores returned an even parity after
-a sum read CLT ("an LLN limit is deterministic"), while `mix` and `feature_reduce` kept the terms'. A source flip maps
-a sum to plus or minus itself exactly, so a CLT limit is a fluctuation of the terms' parity: `contract(a, b)` times
-`sum(a * b)` (mean E[(a.b)^2] > 0) was read zero-mean. All now keep the terms' parity. E3: attend, pool and the delta
-rule read an UNDECIDED position mean (ids, position indices, fixed maps) as independent through the unstated
-`value_independence` default; values of ids over a fixed vocab averaged over T keys were derived T^-1/2 against Theta(1)
-(collisions). They now read it coherent, as `position_reduce` did. No derivation-grid golden moved.
+a sum read CLT ("an LLN limit is deterministic"). A source flip maps a sum to plus or minus itself exactly, so a CLT
+limit is a fluctuation of the terms' parity: `contract(a, b)` times `sum(a * b)` (mean E[(a.b)^2] > 0) was read
+zero-mean. Every sum over a growing dim (`provenance.summed`, with mix and feature_reduce) now keeps the terms' exact
+keys and mixes their own-values keys; a coherent sum of mixed terms stays mixed (conservative). E3: attend, pool and
+the delta rule read an UNDECIDED position mean (ids, position indices, fixed maps) through the `value_independence`
+setting (default 1, independent); values of ids over a fixed vocab averaged over T keys were derived T^-1/2 against
+Theta(1) (collisions). The derived coherent record now overrides that setting, as `position_reduce` reads it: an
+upper bound where execution averages down (position indices). No derivation-grid golden moved.
 
 ## 2026-12-10 — A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2
 

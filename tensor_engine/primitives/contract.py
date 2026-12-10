@@ -263,7 +263,7 @@ class Contract(Primitive):
                                               for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                              reason, a is b, lineage=True, diluted=diluted))
-        return provenance.par_mul(xs[0], xs[1])     # a sum keeps its terms' parity (a flip is exact at any size)
+        return provenance.summed(provenance.par_mul(xs[0], xs[1]))
 
     def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):

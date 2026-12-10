@@ -423,7 +423,7 @@ class Mix(BaseValue, Primitive):
 
     # ----- parities and coherence --------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
-        out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
+        out = provenance.par_mul(xs[0], xs[1])                  # each term's parity
         axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
         if axes[0]:
             w, v = op.inputs
@@ -460,6 +460,7 @@ class Mix(BaseValue, Primitive):
                 reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason, diluted=diluted))
+            out = provenance.summed(out)
         return out
 
     def change_coherence(self, op, trained, assumptions, zero):
