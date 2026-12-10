@@ -1,7 +1,6 @@
 """`solve.evaluate`'s stream loop: the streams' fixed point is decided exactly with no sweep count (a slow stream
 solved, a diverging one derived to diverge); a copy-deviation growth per round proved constant
 (`solve._constant_growth`) is reported and extrapolated to the round cap exactly."""
-from tensor_engine.objectives import CROSS_ENTROPY
 import ast
 import builtins
 import threading

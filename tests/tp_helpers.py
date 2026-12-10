@@ -48,6 +48,11 @@ def _chol_rec_c(gram, cl, k, s, memo):
     return val
 
 
+def _gam(s, lam, L, xi, c, dirs, cl, mat, tr):
+    """The limit row map's pending term gamma_s of a use whose matrix is used again."""
+    return lam[s] * (L[s, s] * xi[s] + sum(c[s, t] * dirs[t] for t in range(s) if cl[t] == _opp_g(mat, tr, s)))
+
+
 def _moment(prog, g, m, b, lib):
     val = prog[4](g, m, b, lib)
     return 0.0 if val is None else float(val.mean())
@@ -82,11 +87,8 @@ def _limit_m_xi(prog, samples=1_000_000, seed=0):
             c[k, t] = float(np.mean(xi[t] * xs[k])) - sum(L[k, u] * float(np.mean(xi[t] * dirs[u])) for u in same)
         used_later = any(mat[j] == mat[k] for j in range(k + 1, K))
         lam[k] = 1.0 / L[k, k] if used_later and L[k, k] != 0 else 0.0
-
-        def gam(s):
-            return lam[s] * (L[s, s] * xi[s] + sum(c[s, t] * dirs[t] for t in range(s)
-                                                  if cl[t] == _opp_g(mat, tr, s)))
-        z.append(L[k, k] * xi[k] + sum(L[k, s] * gam(s) for s in same) + sum(c[k, t] * dirs[t] for t in opp))
+        z.append(L[k, k] * xi[k] + sum(L[k, s] * _gam(s, lam, L, xi, c, dirs, cl, mat, tr) for s in same)
+                 + sum(c[k, t] * dirs[t] for t in opp))
         dirs.append(lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same)))
     m.append(_moment(prog, z, m, K, np))
     return c, L, z, m, xi

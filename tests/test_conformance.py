@@ -26,7 +26,7 @@ from torch import nn
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine import exchange, measurable, solve, validate
+from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -81,6 +81,7 @@ from tests.derivation_grid import GRAPHS as DERIVATION_GRAPHS
 from tests.lipschitz_harness import OpCheck
 from tests.references import KIMI_K2_MLA_QK_CLIP
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
+from tests.test_exchange import points
 from tests.test_lineage import _coherent, _correlated, _mla
 from tests.test_lipschitz import TOL as LIPSCHITZ_TOL, made, survey
 from tests.test_recurrence import _kda_graph
@@ -2817,13 +2818,6 @@ def test_unit_gauge_coherent_forward_conforms_at_three_widths():
 EXCHANGE_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 
 
-def _exchange_points(graph, optimizer):
-    """The derivation, and its exchange at each order's maximal point."""
-    d = derive_for(graph, optimizer)
-    (traded,) = d.exchanges
-    return d, [exchange.order_point(d, optimizer, Assumptions(), (), None, traded, k) for k in range(traded.orders)]
-
-
 def _exchange_losses(d, rules, optimizer, shape, steps=6, scale=1.0, degree=1):
     """The loss before each of ``steps`` steps (lr 0.1 / ``scale`` ** ``degree`` on the loss times ``scale``: for a
     step of that gradient degree, the same unclipped dynamics on gradients ``scale`` times larger; eps 1e-3, decoupled
@@ -2858,7 +2852,7 @@ def test_certified_points_train_identically_at_two_depths():
     """Fourth-power depth ratios make the quarter-power gain shifts binary: identical loss trajectories.
     The check can fire: the order's point with one coefficient of a moved gain left at the
     midpoint's departs."""
-    d, others = _exchange_points(DERIVATION_GRAPHS["deep_alpha_half"](), ADAM)
+    d, others = points(DERIVATION_GRAPHS["deep_alpha_half"](), ADAM)
     assert d.exchange_certificates
     rules = parameterize(d, ADAM)
     for ratio in (1 / 16, 16):

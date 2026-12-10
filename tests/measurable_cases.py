@@ -1,27 +1,4 @@
-"""Conformance of `measurable.analyse` (atoms, parity, slices: claimed exact at every width) against the executor.
-
-The analysis of the executed graph (`GraphModel.graph`) is checked on small float64 models, three ways, by perturbing
-stored parameters and comparing every recorded tensor with the unperturbed run (dropout seeded alike in both):
-
-* dependence: redrawing an atom's parameter leaves bit-identical every tensor whose atoms exclude it;
-* parity: negating a certified flip's parameter negates every tensor of parity -1 and leaves every tensor without the
-  flip bit-identical;
-* slices: negating the parameter's slice e along a stored axis negates the tensor's entries at index e along its linked
-  axis and leaves the rest bit-identical.
-
-A parameter read at every layer of a repeated block and nowhere else (`provenance.local_sources`) is stored once per
-layer (`GraphModel.key`), and a tensor inside the block is recorded once per layer. The analysis' atom or flip P at
-such a tensor is the SAME layer's copy, "P@" the other layers' copies. So for local P and the copy of layer l: a tensor
-of layer l depends on it iff P is in its atoms, a tensor of another layer iff P@ is, a tensor outside the block (one
-record, reading the last layer's copy as P and the others as P@) iff either is. Parity and slices of a local flip are
-claimed only for the tensors of the perturbed layer inside the block (other layers carry it as P@, outside tensors mix
-the layers). A parameter that is not local has one draw: every stored copy of it is perturbed together.
-
-Exactness: negation and equal-operand arithmetic are bitwise under IEEE rounding at a fixed reduction order, so
-comparisons are `torch.equal`, except that a structural -inf (a masked score) is a position, not a value, and stays
--inf when the entries around it are negated.
-"""
-
+"""Executed models of `measurable.analyse`'s conformance (tests/test_measurable.py): builds, perturbation runs, tapes."""
 import pytest
 import torch
 
@@ -41,6 +18,8 @@ EXECUTED = ("mlp2_relu", "mlp2_unitbias", "transformer", "transformer_heads_qk_g
 BASE = {"heads": 2, "head_dim": 4, "topk": 2, "experts": 4, "ctx": 3}     # d_model = heads * head_dim at the base
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
 SIZE, DEPTH, BATCH, SEQ = 8, 2, 2, 3
+
+
 def build(graph, base=None, base_depth=None, batch=BATCH, seq=SEQ):
     """The shipped model at its base shape (float64, seeded) and a batch of its inputs."""
     base = base or {d.name: d.extent or BASE.get(d.name, SIZE) for d in graph.dims.values()}
@@ -87,6 +66,14 @@ class Experiment:
         def edit(params):
             for key in self.keys(name, layer):
                 params[key].copy_(self.model._init(self.drawn_by[key]))
+        return self.run(edit)
+
+    def draw(self, seed: int):
+        """A run from a fresh init draw of every stored parameter (seeded), the data fixed."""
+        def edit(params):
+            torch.manual_seed(seed)
+            for key, op in self.drawn_by.items():
+                params[key].copy_(self.model._init(op))
         return self.run(edit)
 
     def negate(self, name: str, layer: int | None, axis: int | None = None, index: int = 0):

@@ -7,14 +7,10 @@ import torch
 from tensor_engine import torch_ops
 
 from .tp_helpers import _moment, _tsteps_layout
+from .tp_programs import _lib_fns
 
 D = torch.float64
 T_STEPS, ETA_T = 2, 0.5
-
-
-def _lib_fns():
-    """act = tanh, act' = 1 - tanh^2, and the logistic loss derivative l'(f) = -1/(1 + e^f) (label +1)."""
-    return torch.tanh, (lambda v: 1 - torch.tanh(v) ** 2), (lambda f: -1.0 / (1.0 + math.exp(f)))
 
 
 def _prog_tsteps(T=T_STEPS):
@@ -27,7 +23,7 @@ def _prog_tsteps(T=T_STEPS):
     tr = tuple(k >= 2 and pos(k) == 2 * T + 2 and step(k) < T for k in range(K))
 
     def h1(g, m, t):
-        act, dact, _ = _lib_fns()
+        act, dact, _ = _lib_fns(torch)
         if t == 0:
             return g[0]
         s = t - 1
@@ -40,15 +36,15 @@ def _prog_tsteps(T=T_STEPS):
         return g[lay["f"](t)] - ETA_T * sum((m[lay["p"](r, t)] * d2(g, m, r) for r in range(t)), 0 * g[0])
 
     def vt(g, m, t):
-        act, _, dl = _lib_fns()
+        act, _, dl = _lib_fns(torch)
         return g[1] - ETA_T * sum((dl(m[lay["out"](s)]) * act(h2(g, m, s)) for s in range(t)), 0 * g[0])
 
     def d2(g, m, t):
-        _, dact, dl = _lib_fns()
+        _, dact, dl = _lib_fns(torch)
         return dl(m[lay["out"](t)]) * vt(g, m, t) * dact(h2(g, m, t))
 
     def inputs(g, m, k, n, lib):
-        act, _, _ = _lib_fns()
+        act, _, _ = _lib_fns(torch)
         if k >= 2 and pos(k) == T:
             return act(h1(g, m, step(k)))
         if k >= 2 and pos(k) == 2 * T + 2 and step(k) < T:
@@ -56,7 +52,7 @@ def _prog_tsteps(T=T_STEPS):
         return torch.ones(n, dtype=D)
 
     def moments(g, m, b, lib):
-        act, _, _ = _lib_fns()
+        act, _, _ = _lib_fns(torch)
         if b < 2:
             return None
         p, t = pos(b), step(b)
