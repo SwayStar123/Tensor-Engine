@@ -229,11 +229,15 @@ def ratios_of_gain(sc, ms):
     return out
 
 
-def assert_gains_within(sc, ms, keep, tol, gaps=(), refused=()):
+PIN = 1e-3      # the pins' recorded precision: the hashed seeds make a measurement move only with the code
+
+
+def assert_gains_within(sc, ms, keep, tol, gaps=(), refused=(), pins=None):
     """Every kept measured parameter's predicted / measured gain within ``tol(key)`` plus the sampling margin
     (`sampling_sds`, the kept parameters the comparisons), which ``tol`` must exceed (else the seeds are too few to
-    resolve it). A parameter in ``gaps`` (a listed miss, `tests/known_misses.py`) must instead lie beyond it: it fails
-    when the gap closes. A kept parameter the prediction refuses (`StepConstants.refused`) fails unless its name is in
+    resolve it). A parameter in ``gaps`` (a mutant control) or ``pins`` (a listed miss, `tests/known_misses.py`, mapped to
+    its pinned ratio) must instead lie beyond it: it fails when the gap closes, and a pinned one when it moves off its
+    pin by more than `PIN`. A kept parameter the prediction refuses (`StepConstants.refused`) fails unless its name is in
     ``refused``, which must then refuse it; one derived of zero gradient (`StepConstants.zero`) must measure 0. All
     failures are reported."""
     kept = [key for key in ms[0].gain if keep(key)]
@@ -244,7 +248,8 @@ def assert_gains_within(sc, ms, keep, tol, gaps=(), refused=()):
     failures += [(key, "neither derived nor refused") for key in kept
                  if key not in sc.params and key not in refusals and key not in sc.zero]
     gains = {key: v for key, v in ratios_of_gain(sc, ms).items() if key in kept}
-    gaps = set(gaps)
+    pins = pins or {}
+    gaps = set(gaps) | pins.keys()
     assert gaps <= gains.keys(), ("listed gaps not measured", gaps - gains.keys())
     k = sampling_sds(len(ms), len(gains)) if gains else 0.0
     for key, (ratio, se) in gains.items():
@@ -255,11 +260,13 @@ def assert_gains_within(sc, ms, keep, tol, gaps=(), refused=()):
         elif beyond != (key in gaps):
             failures.append((key, "gap closed: remove it from tests/known_misses.py" if key in gaps else "off", ratio,
                              se))
+        elif key in pins and abs(ratio - pins[key]) > PIN:
+            failures.append((key, "moved off its pin", ratio, pins[key]))
     assert not failures, failures
 
 
-def check(sc, ms, names, tol, gaps=(), refused=()):
-    assert_gains_within(sc, ms, lambda key: key[0] in names, lambda key: tol, gaps, refused)
+def check(sc, ms, names, tol, gaps=(), refused=(), pins=None):
+    assert_gains_within(sc, ms, lambda key: key[0] in names, lambda key: tol, gaps, refused, pins)
 
 
 def test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one():

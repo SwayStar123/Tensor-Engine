@@ -23,7 +23,7 @@ from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.known_misses import listed
-from tests.step_constants_cases import hashed_seeds
+from tests.step_constants_cases import PIN, hashed_seeds
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64, "half": 16, "joined": 64}
 BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 48, 5
@@ -473,7 +473,6 @@ def quadrature(step) -> float:
 
 
 LISTED = listed("first-step misses")    # (case, optimizer, batch, seq, seeds, parameter) -> its pinned ratio
-PIN = 1e-3      # the pins' recorded precision: the hashed seeds make a measurement move only with the code
 
 
 def _assert_listed_misses(case, name, predicted, batch=BATCH, seq=SEQ, seeds=SEEDS):

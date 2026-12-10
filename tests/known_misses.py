@@ -455,8 +455,9 @@ MISSES: tuple[Miss, ...] = (
           ("sgd", 2, 32, "embed", 0.379, 0.0988), ("sgd", 2, 32, "ln_in", 0.418, 0.0882),
           ("sgd", 2, 32, "W_up", 0.371, 0.0778), ("sgd", 2, 32, "W_down", 0.463, 0.0727),
           ("sgd", 2, 32, "head", 0.454, 0.0676))),
-    # tests/test_first_step_norm_statistic.py `test_the_gains_behind_a_final_norm_at_64_by_32_are_listed_misses`:
-    # (graph, loss, optimizer, batch, seq, parameter), `BRANCH_SEEDS`, beyond the 0.15 band
+    # tests/test_first_step_norm_statistic.py `_check_at_64_by_32`:
+    # (graph, loss, optimizer, batch, seq, parameter), `BRANCH_SEEDS`, beyond the band; pinned: each ratio within
+    # `step_constants_cases.PIN` of its value (hashed seeds), so a move either way fails
     *(Miss("first-step population spread gaps", ("branch_graph final norm", "cross_entropy", "adam", 64, 32, p),
            f"{r} predicted / measured (se {se}), first step, against 0.15",
            "the gradient's mean given the weights, omitted (`POPULATION_COHERENT`; energy ~0.006 K of the per-use "
@@ -464,6 +465,15 @@ MISSES: tuple[Miss, ...] = (
            "todo O33 'Coherent population term'", r)
       for p, r, se in (("head", 0.517, 0.0095), ("W_up", 0.391, 0.0168), ("W_down", 0.695, 0.0177),
                        ("embed", 0.434, 0.0137), ("ln1", 0.381, 0.0223))),
+    *(Miss("first-step population spread gaps", ("branch_graph no final norm", "cross_entropy", name, 64, 32, p),
+           f"{r} predicted / measured (se {se}), first step, against {budget}",
+           "the gradient's mean given the weights, omitted (`POPULATION_COHERENT`); as behind a final norm",
+           "todo O33 'Coherent population term'", r)
+      for name, budget, p, r, se in (
+          ("adam", 0.15, "head", 0.4600, 0.0139), ("adam", 0.15, "W_up", 0.2823, 0.0173),
+          ("adam", 0.15, "W_down", 0.5329, 0.0233), ("adam", 0.15, "embed", 0.3352, 0.0146),
+          ("sgd", 0.25, "head", 0.1593, 0.0421), ("sgd", 0.25, "W_up", 0.0644, 0.0372),
+          ("sgd", 0.25, "W_down", 0.2300, 0.0512), ("sgd", 0.25, "embed", 0.0993, 0.0304))),
     # tests/test_attention_mask_signals.py `OPEN_RMS`: (case, target) -> r, pinned two-sided against the test block
     Miss('mask signal rms pins', ('causal_4q_6k', 'W_q'),
          'r 0.7973 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
