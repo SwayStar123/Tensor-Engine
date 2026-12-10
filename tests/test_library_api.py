@@ -100,11 +100,13 @@ def test_readme_quickstart_training_learns(seed):
     assert loss() < 0.8 * first, (first, loss())
 
 
-def test_no_doc_copies_the_formalization_maps_claim_counts():
-    """The map is the only home of its figures (an integration train regenerates it); a copy would go stale."""
-    count = re.compile(r"\b\d+ of (the )?\d+ (read )?claims\b|\b\d+ (of those )?(claims )?(are )?credited\b")
-    for doc in ("README.md", "docs/findings.md", "docs/formalization.md"):
-        assert not count.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
+MAP_COUNT = re.compile(r"\b\d+ of (the )?\d+ (read )?claims\b|\b\d+ (of those )?(claims )?(are )?credited\b")
+
+
+def test_no_shipped_doc_copies_the_formalization_maps_claim_counts():
+    """The map is the only home of its figures (regenerated with the Lean); a copy would go stale."""
+    for doc in ("README.md", "CONTRIBUTING.md"):
+        assert not MAP_COUNT.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
 
 
 def test_every_documented_call_passing_derived_factors_passes_their_branches():
