@@ -1,0 +1,8 @@
+(a) n=1e+03: Euler T/n^(2/3) = 3.2400  (ODE constant 3.2102)
+(a) n=1e+06: Euler T/n^(2/3) = 3.2113  (ODE constant 3.2102)
+(a) n=1e+09: Euler T/n^(2/3) = 3.2102  (ODE constant 3.2102)
+(a) n=1e9: L at u0=2 is 1.8957; steps after u0: 1210216 = 1.2102 tau; lemma allows 2 tau/(kappa' L) = 6.33 tau (+O(1))
+(b) H1 literal: x after 1e6 Euler steps = 0.001 (no onset; Thm A promises T <= C n ln n)
+(c) n=1e+02: T = 49, T/n = 0.490000; the LP with A_12=-1 gives sigma*=2 (delta=0), i.e. T >= c n^2: false
+(c) n=1e+03: T = 499, T/n = 0.499000; the LP with A_12=-1 gives sigma*=2 (delta=0), i.e. T >= c n^2: false
+(c) n=1e+04: T = 4999, T/n = 0.499900; the LP with A_12=-1 gives sigma*=2 (delta=0), i.e. T >= c n^2: false

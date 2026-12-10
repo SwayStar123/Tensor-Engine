@@ -1,0 +1,28 @@
+Thm 4.2(i): closed form vs quadrature
+  max relative error over 30 draws: 2.985e-17
+Thm 4.2(v): Euler/ODE ratio, e > 0 (c=c2=1, e2=0, p=2)
+  e=1.0 d=3.0 n=1e+03: T_E/T_ODE=1.00098
+  e=1.0 d=3.0 n=1e+05: T_E/T_ODE=1.00001
+  e=1.0 d=3.0 n=1e+07: T_E/T_ODE=1.00000
+  e=0.5 d=2.0 n=1e+03: T_E/T_ODE=1.02540
+  e=0.5 d=2.0 n=1e+05: T_E/T_ODE=1.00255
+  e=0.5 d=2.0 n=1e+07: T_E/T_ODE=1.00026
+  e=1.0 d=0.5 n=1e+03: T_E/T_ODE=1.09833
+  e=1.0 d=0.5 n=1e+05: T_E/T_ODE=1.01680
+  e=1.0 d=0.5 n=1e+07: T_E/T_ODE=1.00229
+Thm 4.1 scalar: c=-2 and c in (-2,-1): Euler |x_k| for x0=1e-3
+  c=-2.0: max|x| over 2000 steps = 1.000e-03
+  c=-1.5: max|x| over 2000 steps = 5.000e-04
+  c=-1.9: max|x| over 2000 steps = 9.000e-04
+  c=-2.1: max|x| over 2000 steps = 6.101e+79
+c = -2 (kappa = 2) inside slaving.py's system: Euler x1+=-2x1+x2, x2+=x1^2 ; x(0)=(n^-2, n^-1)
+  n=1000: T/n=2.0120 (ODE slaved: T/n -> 4)
+  n=10000: T/n=2.0016 (ODE slaved: T/n -> 4)
+  n=100000: T/n=2.0002 (ODE slaved: T/n -> 4)
+same system at kappa = 2 with x1(0) = n^-1/2 (seed above forcing/2)
+  n=1000: T=65, T/n^0.5=2.0555, T/n=0.0650
+  n=10000: T=203, T/n^0.5=2.0300, T/n=0.0203
+  n=100000: T=639, T/n^0.5=2.0207, T/n=0.0064
+Thm 4.4(b): x_{k+1} = m x_k + F_k, m=-1.5, F_k = n^-f cos(k), x0 = n^-1/2 z
+  n=1e+04: T=9, ln(eps0/|S_inf|)/ln r=8.010, f ln n/ln r=6.815
+  n=1e+08: T=15, ln(eps0/|S_inf|)/ln r=14.172, f ln n/ln r=13.629

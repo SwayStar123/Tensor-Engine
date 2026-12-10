@@ -1,0 +1,9 @@
+n=  10000 k=2: max|sqrt(n) rho_k| = 1.208; max|sqrt(n) rho_k - pred| = 0.0044
+n=  10000 k=3: max|sqrt(n) rho_k| = 1.193; max|sqrt(n) rho_k - pred| = 0.0042
+n=  10000 k=4: max|sqrt(n) rho_k| = 1.177; max|sqrt(n) rho_k - pred| = 0.0041
+n= 100000 k=2: max|sqrt(n) rho_k| = 1.859; max|sqrt(n) rho_k - pred| = 0.0020
+n= 100000 k=3: max|sqrt(n) rho_k| = 1.850; max|sqrt(n) rho_k - pred| = 0.0019
+n= 100000 k=4: max|sqrt(n) rho_k| = 1.848; max|sqrt(n) rho_k - pred| = 0.0019
+n=1000000 k=2: max|sqrt(n) rho_k| = 3.074; max|sqrt(n) rho_k - pred| = 0.0004
+n=1000000 k=3: max|sqrt(n) rho_k| = 3.069; max|sqrt(n) rho_k - pred| = 0.0004
+n=1000000 k=4: max|sqrt(n) rho_k| = 3.064; max|sqrt(n) rho_k - pred| = 0.0003

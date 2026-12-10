@@ -1,0 +1,2 @@
+author's full n x n, n=2500, t=0.5, 40 fresh antithetic pairs (seeds 7000+): 0.002826 +- 0.000042 (per-pair sd 0.00027); closed-form limit 0.002797
+author's full n x n, n=1250, t=0.5, 40 fresh antithetic pairs (seeds 7000+): 0.002863 +- 0.000061 (per-pair sd 0.00038); closed-form limit 0.002797

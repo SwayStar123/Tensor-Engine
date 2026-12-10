@@ -1,0 +1,5 @@
+incoherent n=2000 P=20: max|rho - pred(m_P)| = 0.0513; mean rho = 0.5082 +- 0.0323; law(kappa=sqrt(P/n)) mean = 0.5052; c<1 law mean 0.5058, c>1 law mean 0.3987
+incoherent n=2000 P=2000: max|rho - pred(m_P)| = 0.0534; mean rho = 0.4872 +- 0.0319; law(kappa=sqrt(P/n)) mean = 0.4676; c<1 law mean 0.5058, c>1 law mean 0.3987
+incoherent n=2000 P=200000: max|rho - pred(m_P)| = 0.0563; mean rho = 0.3841 +- 0.0324; law(kappa=sqrt(P/n)) mean = 0.4007; c<1 law mean 0.5058, c>1 law mean 0.3987
+coherent n=2000 P=2000: mean rho = 0.5710, sd 0.0211; limit sqrt(2/pi)|cos(mu,xi')| = 0.5642
+coherent n=2000 P=200000: mean rho = 0.5668, sd 0.0185; limit sqrt(2/pi)|cos(mu,xi')| = 0.5642

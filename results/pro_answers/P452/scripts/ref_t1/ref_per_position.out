@@ -1,0 +1,9 @@
+E[Y_w sign(aY)] MC [4.000e-04 4.886e-01 4.886e-01]  closed form [0.     0.4886 0.4886]  (K a) = [0.    0.375 0.375]  aKa = 0.375
+sign: S(theta_1) at t=0.3 = [ 0.       -0.125247 -0.125247], z_u,1 = [0. 0.]; S_u(theta_2)/t^2: [np.float64(-0.321389), np.float64(-0.319857), np.float64(-0.319086)], Richardson -0.318314, target -0.318310
+   c_w (numerical d/dt S_w at theta_1): [ 0.     -0.4886 -0.4886]
+sgd: S(theta_1) at t=0.3 = [ 0.       -0.099897 -0.099897], z_u,1 = [0. 0.]; S_u(theta_2)/t^2: [np.float64(-0.187482), np.float64(-0.187496), np.float64(-0.187499)], Richardson -0.187502, target -0.187500
+   c_w (numerical d/dt S_w at theta_1): [ 0.    -0.375 -0.375]
+   predicted c (sign): 0, -0.5*sqrt(3/pi) = -0.48860; (sgd): 0, -0.375
+one-hot n=1000: sqrt(n) S_u(th1) [np.float64(0.716), np.float64(0.651), np.float64(-0.334)], rho_u [np.float64(0.0443), np.float64(0.0404), np.float64(-0.0213)], rho_u'' [np.float64(-0.8947), np.float64(-0.8885), np.float64(-0.8862)], max|G row from A-context| check (rows of G are chi_u''*y_B): [0.777 0.777]
+one-hot n=4000: sqrt(n) S_u(th1) [np.float64(-0.185), np.float64(-0.921), np.float64(-0.035)], rho_u [np.float64(-0.0059), np.float64(-0.0295), np.float64(-0.0011)], rho_u'' [np.float64(-0.8853), np.float64(-0.8896), np.float64(-0.8843)], max|G row from A-context| check (rows of G are chi_u''*y_B): [0.795 0.795]
+one-hot n=16000: sqrt(n) S_u(th1) [np.float64(-0.018), np.float64(0.694), np.float64(0.955)], rho_u [np.float64(-0.0003), np.float64(0.0109), np.float64(0.015)], rho_u'' [np.float64(-0.8855), np.float64(-0.8836), np.float64(-0.885)], max|G row from A-context| check (rows of G are chi_u''*y_B): [0.798 0.798]

@@ -1,0 +1,2 @@
+eps=0.5: Cov(IF, v tanh h1)=+0.3139  Cov(IF, v^2)=+0.2450  Cov(IF, h1^2-stat)=-0.0271
+eps=0.0: Cov(IF, v tanh h1)=+0.2794  Cov(IF, v^2)=+0.3009  Cov(IF, h1^2-stat)=-0.0943

@@ -1,0 +1,3 @@
+n=  2000: median |Q| 0.0506, P(Q>0) 0.7170 (limit 0.7048); sqrt(n) eps = 0.15, n eps = 6.687
+n= 20000: median |Q| 0.0300, P(Q>0) 0.7203 (limit 0.7048); sqrt(n) eps = 0.08, n eps = 11.892
+n=200000: median |Q| 0.0175, P(Q>0) 0.7123 (limit 0.7048); sqrt(n) eps = 0.05, n eps = 21.147

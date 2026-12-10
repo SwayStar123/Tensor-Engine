@@ -1,0 +1,7 @@
+t=0.05 FB   : P(E) = 0.600 (40 data draws); max|rho_3| on E = 0.0047; min|rho_3| off E = 0.4653; alpha_2/t on E: [0.]
+t=0.05 fixed: P(E) = 0.050 (40 data draws); max|rho_3| on E = 0.0023; min|rho_3| off E = 0.4649; alpha_2/t on E: [0.]
+t=0.2 FB   : P(E) = 0.700 (40 data draws); max|rho_3| on E = 0.0033; min|rho_3| off E = 0.4693; alpha_2/t on E: [0.]
+t=0.2 fixed: P(E) = 0.500 (40 data draws); max|rho_3| on E = 0.0039; min|rho_3| off E = 0.4688; alpha_2/t on E: [0.]
+n=10000: rho_3 on E (labels +1.0, -0.7), 3 seeds: [np.float64(-0.00362), np.float64(0.00774), np.float64(-0.0016)], sqrt(n)*max|rho| = 0.77
+n=100000: rho_3 on E (labels +1.0, -0.7), 3 seeds: [np.float64(0.00297), np.float64(0.00056), np.float64(0.00193)], sqrt(n)*max|rho| = 0.94
+n=1000000: rho_3 on E (labels +1.0, -0.7), 3 seeds: [np.float64(0.00043), np.float64(3e-05), np.float64(-0.00198)], sqrt(n)*max|rho| = 1.98

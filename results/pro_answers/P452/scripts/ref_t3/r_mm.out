@@ -1,0 +1,4 @@
+b=1.0 t=0.1: exact limit m2/t^2 = 0.11648, leading-order pred 0.11844; n=2500: 0.11630 +- 0.00024 (pair sd 0.0133); n=100000: 0.11671 +- 0.00016 (pair sd 0.0023)
+b=1.0 t=0.2: exact limit m2/t^2 = 0.11421, leading-order pred 0.11844; n=2500: 0.11436 +- 0.00017 (pair sd 0.0094); n=100000: 0.11433 +- 0.00011 (pair sd 0.0016)
+b=0.0 t=0.1: exact limit m2/t^2 = 0.02245, leading-order pred 0.02245; n=2500: 0.02223 +- 0.00008 (pair sd 0.0044); n=100000: 0.02247 +- 0.00005 (pair sd 0.0007)
+b=0.0 t=0.2: exact limit m2/t^2 = 0.02244, leading-order pred 0.02245; n=2500: 0.02252 +- 0.00006 (pair sd 0.0032); n=100000: 0.02246 +- 0.00003 (pair sd 0.0005)

@@ -1,0 +1,23 @@
+Model T, regime (a) eps=1/n, k=3: predicted rho3 = 0 iff xi<0 (sign); Adam: 0.2262 (xi>0) / -0.0395 (xi<0)
+  sign sign(xi)=+1: 4 seeds, rho3 in [0.2453, 0.2494]
+  sign sign(xi)=-1: 12 seeds, rho3 in [-0.0013, 0.0021]
+  adam sign(xi)=+1: 4 seeds, rho3 in [0.2209, 0.2263]
+  adam sign(xi)=-1: 12 seeds, rho3 in [-0.0426, -0.0378]
+Model T, regime (c), k=3: measured alpha2/t vs plug-in a2|g1|/(sqrt(b2)|g1|+e_n) and limit kappa2
+  sign n=  10000: alpha2/t mean=0.4381 sd=0.0534; plug-in 0.4086; limit 1.0000; rho3 plug-in 0.0615
+  sign n= 100000: alpha2/t mean=0.5484 sd=0.0333; plug-in 0.5513; limit 1.0000; rho3 plug-in 0.0821
+  sign n=1000000: alpha2/t mean=0.6876 sd=0.0136; plug-in 0.6860; limit 1.0000; rho3 plug-in 0.1010
+  adam n=  10000: alpha2/t mean=0.2827 sd=0.0691; plug-in 0.2443; limit 0.7441; rho3 plug-in 0.0371
+  adam n= 100000: alpha2/t mean=0.3426 sd=0.0419; plug-in 0.3460; limit 0.7441; rho3 plug-in 0.0523
+  adam n=1000000: alpha2/t mean=0.4536 sd=0.0162; plug-in 0.4518; limit 0.7441; rho3 plug-in 0.0678
+Model F, regime (c): per-seed sqrt(n) e_n rho_k / xi_n vs B_k sqrt(v_u)/(k-1)
+  sign n=  10000: k=2: 0.4589 (pred 0.2887) k=3: 0.4266 (pred 0.2541) k=4: 0.3939 (pred 0.2196)
+  sign n= 100000: k=2: 0.2970 (pred 0.2887) k=3: 0.2645 (pred 0.2541) k=4: 0.2316 (pred 0.2196)
+  sign n=1000000: k=2: 0.2985 (pred 0.2887) k=3: 0.2656 (pred 0.2541) k=4: 0.2324 (pred 0.2196)
+  adam n=  10000: k=2: 0.4589 (pred 0.2887) k=3: 0.4419 (pred 0.2705) k=4: 0.4244 (pred 0.2519)
+  adam n= 100000: k=2: 0.2970 (pred 0.2887) k=3: 0.2799 (pred 0.2705) k=4: 0.2623 (pred 0.2519)
+  adam n=1000000: k=2: 0.2985 (pred 0.2887) k=3: 0.2812 (pred 0.2705) k=4: 0.2634 (pred 0.2519)
+Model F, regime (c): sqrt(n)|rho2| / (|xi| sqrt(v_u) / e_n) -> 1
+  n=  10000: median 1.5901, range [0.2928, 58.3022]; 1/e_n = 10.0
+  n= 100000: median 1.0645, range [0.0178, 19.9884]; 1/e_n = 17.8
+  n=1000000: median 1.0328, range [0.7352, 4.3392]; 1/e_n = 31.6

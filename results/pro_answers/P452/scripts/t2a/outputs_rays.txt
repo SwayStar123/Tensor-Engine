@@ -1,0 +1,22 @@
+== R1  xdot=x^2+n^-r2, d=3r1: 2 distinct dual-vertex linear forms a_k (sigma*(r) = min_k a_k . r):
+   a = ['0', '1/2']
+   a = ['3', '0']
+   exact checks over 40 random rational rays: homogeneity 40/40, midpoint concavity 40/40, sigma* = min_k a_k.r 40/40
+== R2  x1'=x2^2, x2'=x1+n^-r3, d=(r1,r2): 3 distinct dual-vertex linear forms a_k (sigma*(r) = min_k a_k . r):
+   a = ['0', '0', '1/3']
+   a = ['0', '1/2', '0']
+   a = ['1/3', '0', '0']
+   exact checks over 40 random rational rays: homogeneity 40/40, midpoint concavity 40/40, sigma* = min_k a_k.r 40/40
+== R3  loop + sum term, d=(r1,r2,r2), e=r1+r3: 3 distinct dual-vertex linear forms a_k (sigma*(r) = min_k a_k . r):
+   a = ['0', '1/2', '0']
+   a = ['1/3', '1/3', '0']
+   a = ['2', '0', '1']
+   exact checks over 40 random rational rays: homogeneity 40/40, midpoint concavity 40/40, sigma* = min_k a_k.r 40/40
+== per-quantity exponent is NOT concave: x1'=x1^2 (d1=r1), x2'=n^-r2 x1 (d2=r1+r2); L_2(r)=max(r1, r2)
+   r = ['1', '1/10']  L = ['1', '1']
+   r = ['1/10', '1']  L = ['1/10', '1']
+   r = ['11/20', '11/20']  L = ['11/20', '11/20']
+== ODE confirmation of R1 on two rays (slope of ln T vs ln n, n = 1e6..1e12; the ray is r, sizes n^r)
+   r = ['1', '1']  sigma*(r) = 1/2  slopes: [0.5002, 0.5]  T/n^sigma* (n=1e12): 1.5708
+   r = ['1/10', '4']  sigma*(r) = 3/10  slopes: [0.3041, 0.3005]  T/n^sigma* (n=1e12): 0.9995
+   r = ['1', '8']  sigma*(r) = 3  slopes: [3.0, 3.0]  T/n^sigma* (n=1e12): 1.0

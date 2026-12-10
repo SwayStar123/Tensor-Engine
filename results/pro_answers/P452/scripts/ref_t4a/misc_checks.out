@@ -1,0 +1,10 @@
+(a) n=10000: E sqrt(n)P_n|D|^2 = 1.2614 (se 0.0448; theory 1.2732); D' mean / (2Phi(theta c)-1) regression slope = 1.012 (answer's formula implies 2)
+(a) n=100000: E sqrt(n)P_n|D|^2 = 1.2236 (se 0.0449; theory 1.2732); D' mean / (2Phi(theta c)-1) regression slope = 1.010 (answer's formula implies 2)
+(b) eps=1e-01: f1_lim(eps) - f1_lim(0) = -4.181e-02, ratio to eps = -0.4181
+(b) eps=3e-02: f1_lim(eps) - f1_lim(0) = -1.619e-02, ratio to eps = -0.5397
+(b) eps=1e-02: f1_lim(eps) - f1_lim(0) = -6.187e-03, ratio to eps = -0.6187
+(b) eps=3e-03: f1_lim(eps) - f1_lim(0) = -2.015e-03, ratio to eps = -0.6718
+(b) eps=1e-03: f1_lim(eps) - f1_lim(0) = -6.981e-04, ratio to eps = -0.6981
+(c) s=1e-01: P(|rho|<s) B=1 1.81e-01, B=2 7.71e-02
+(c) s=1e-02: P(|rho|<s) B=1 1.61e-02, B=2 7.93e-04
+(c) s=1e-03: P(|rho|<s) B=1 1.62e-03, B=2 1.40e-05

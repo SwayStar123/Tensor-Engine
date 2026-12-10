@@ -1,0 +1,6 @@
+A n=10000: k=2 distinct tokens rho_2 = [-0.00088  0.00759 -0.0031 ] | same token rho_2 = [-0.2183 -0.2614 -0.2371] | k=3 same token labels (+1,-1) rho_3 = [ 0.01446 -0.03293 -0.00668]
+A n=1000000: k=2 distinct tokens rho_2 = [-6.60e-04 -2.00e-05  1.56e-03] | same token rho_2 = [-0.2293 -0.2297 -0.2289] | k=3 same token labels (+1,-1) rho_3 = [ 0.0002  -0.00059  0.00039]
+B n=1000 t=0.1: k=2 distinct tokens, antithetic-pair rho_2/t = [-0.2788 -0.2575 -0.292  -0.2805]
+B n=1000 t=0.3: k=2 distinct tokens, antithetic-pair rho_2/t = [-0.2732 -0.2527 -0.2863 -0.2752]
+B n=3000 t=0.1: k=2 distinct tokens, antithetic-pair rho_2/t = [-0.2441 -0.271  -0.2867 -0.2981]
+B n=3000 t=0.3: k=2 distinct tokens, antithetic-pair rho_2/t = [-0.2397 -0.2659 -0.2814 -0.2924]

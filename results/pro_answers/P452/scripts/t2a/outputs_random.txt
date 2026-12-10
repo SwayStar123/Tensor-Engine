@@ -1,0 +1,5 @@
+systems 206 quantities compared 618
+max |slope-L_i| = 0.1268  mean abs = 0.0123
+first-onset (uncapped) slope - sigma*: max abs 0.0669
+systems with max L_i > min L_i + 0.1 (slowest quantity differs from sigma*): 109
+outliers (>0.2): 0

@@ -1,0 +1,13 @@
+tau=1e-8: I=29.346591 slope per ln(1/tau)=1.6178485 target 1.6178485
+n=1e3: sqrt(n) M/zeta = -1.32660; (sqrt n/log n) M/zeta = -0.19204
+n=1e4: sqrt(n) M/zeta = -1.77574; (sqrt n/log n) M/zeta = -0.19280; decrease per ln n = 0.19506 (kappa 0.19542)
+n=1e5: sqrt(n) M/zeta = -2.22571; (sqrt n/log n) M/zeta = -0.19332; decrease per ln n = 0.19542 (kappa 0.19542)
+n=1e6: sqrt(n) M/zeta = -2.67570; (sqrt n/log n) M/zeta = -0.19367; decrease per ln n = 0.19543 (kappa 0.19542)
+n=1e7: sqrt(n) M/zeta = -3.12568; (sqrt n/log n) M/zeta = -0.19392; decrease per ln n = 0.19543 (kappa 0.19542)
+n=1e8: sqrt(n) M/zeta = -3.57566; (sqrt n/log n) M/zeta = -0.19411; decrease per ln n = 0.19542 (kappa 0.19542)
+n=1e9: sqrt(n) M/zeta = -4.02564; (sqrt n/log n) M/zeta = -0.19426; decrease per ln n = 0.19542 (kappa 0.19542)
+n=1e10: sqrt(n) M/zeta = -4.47562; (sqrt n/log n) M/zeta = -0.19437; decrease per ln n = 0.19542 (kappa 0.19542)
+n=1e11: sqrt(n) M/zeta = -4.92561; (sqrt n/log n) M/zeta = -0.19447; decrease per ln n = 0.19542 (kappa 0.19542)
+n=1e12: sqrt(n) M/zeta = -5.37559; (sqrt n/log n) M/zeta = -0.19455; decrease per ln n = 0.19542 (kappa 0.19542)
+
+[exited with code 0]

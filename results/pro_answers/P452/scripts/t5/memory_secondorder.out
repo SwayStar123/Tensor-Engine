@@ -1,0 +1,5 @@
+limits: chi1 = 0.2585, gamma1 = 0.0905, chi2 = -0.8786; Adam step 3 -> -a2/sqrt(b2) = -0.5752
+ n=  10000 e_n=0.1000: max|R2-R0|=4.4e-16; sqrt(n) g2/xi = -0.8793 (chi2); Adam dalpha3/t = -0.1929 (plug-in -0.1974); sign sqrt(n) e dalpha3/(t xi) = 0.8310 (pred 0.8786)
+ n= 100000 e_n=0.0562: max|R2-R0|=4.4e-16; sqrt(n) g2/xi = -0.8793 (chi2); Adam dalpha3/t = -0.2765 (plug-in -0.2770); sign sqrt(n) e dalpha3/(t xi) = 0.8640 (pred 0.8786)
+ n=1000000 e_n=0.0316: max|R2-R0|=4.4e-16; sqrt(n) g2/xi = -0.8785 (chi2); Adam dalpha3/t = -0.3576 (plug-in -0.3583); sign sqrt(n) e dalpha3/(t xi) = 0.8636 (pred 0.8786)
+second order: P(g>0) = 0.7060 (limit 0.7048); mean n g = 0.5968 (limit E[x u] = 0.6); sd n g = 1.1705 (limit sqrt(1+rho^2) = 1.1662)

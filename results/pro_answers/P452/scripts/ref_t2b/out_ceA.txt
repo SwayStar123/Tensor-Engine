@@ -1,0 +1,16 @@
+T(n) series in h = n^-1/2: h**2/5 - 1/3 + h**(-2) - 1/epsilon0
+  => T = n - (1/eps0 + 1/3) + n^-1/5 + ...
+eps0=0.5 n=100: closed=97.6686551578223 quad=97.6686551578223 T-n=-2.3313448 pred=-2.3313333
+eps0=0.5 n=10000: closed=9997.66668666524 quad=9997.66668666524 T-n=-2.3333133 pred=-2.3333133
+eps0=0.3 n=100: closed=96.3353315034254 quad=96.3353315034254 T-n=-3.6646685 pred=-3.6646667
+eps0=0.3 n=10000: closed=9996.33335333192 quad=9996.33335333192 T-n=-3.6666467 pred=-3.6666467
+Euler zeta=1 n=100: T_E=102 T_E-T_ODE=4.3313  minus ln n: -0.2738
+Euler zeta=1 n=1000: T_E=1004 T_E-T_ODE=6.3331  minus ln n: -0.5746
+Euler zeta=1 n=10000: T_E=10006 T_E-T_ODE=8.3333  minus ln n: -0.8770
+Euler zeta=1 n=100000: T_E=100009 T_E-T_ODE=11.3333  minus ln n: -0.1796
+Euler zeta=1 n=1000000: T_E=1000011 T_E-T_ODE=13.3333  minus ln n: -0.4822
+Euler zeta=-1 n=100: x*n^1.5 after 2000000 steps = 1.00000000
+Euler zeta=-1 n=1000: x*n^1.5 after 2000000 steps = 1.00000000
+Euler zeta=0 n=10: T=400 ceil formula=400
+Euler zeta=0 n=20: T=3600 ceil formula=3600
+Euler zeta=0 n=30: T=12600 ceil formula=12600

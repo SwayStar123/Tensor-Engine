@@ -1,0 +1,25 @@
+== E1: xi1=e1, xi2=e2, read (e1-e2)/sqrt2, labels +1, k=3
+sign  {}: limit rho_* = 0.0002; finite n=4e5, t=1e-3, 3 seeds: [0.0001 0.0003 0.0019]
+adam  {'b1': 0.9, 'b2': 0.999}: limit rho_* = 0.3461; finite n=4e5, t=1e-3, 3 seeds: [0.3465 0.3465 0.3454]
+adam  {'b1': 0.0, 'b2': 0.999}: limit rho_* = 0.0440; finite n=4e5, t=1e-3, 3 seeds: [0.0435 0.0448 0.0456]
+adam  {'b1': 0.5, 'b2': 0.5}: limit rho_* = 0.2750; finite n=4e5, t=1e-3, 3 seeds: [0.2753 0.2753 0.2742]
+lion  {'b1': 0.9, 'b2': 0.99}: limit rho_* = 0.0365; finite n=4e5, t=1e-3, 3 seeds: [0.0361 0.0362 0.0354]
+Adam exact numerator (b1,b2)=(0.9,0.999): +0.75135
+Adam exact numerator (b1,b2)=(0.0,0.999): -0.08823
+Adam exact numerator (b1,b2)=(0.5,0.5): +0.57392
+/home/user/Tensor-Engine/results/pro_answers/P452/scripts/t3/lrm.py:80: IntegrationWarning: The maximum number of subdivisions (50) has been achieved.
+  If increasing the limit yields no improvement it is advised to analyze 
+  the integrand in order to determine the difficulties.  If the position of a 
+  local difficulty can be determined (singularity, discontinuity) one will 
+  probably gain from splitting up the interval and calling the integrator 
+  on the subranges.  Perhaps a special-purpose integrator should be used.
+  f1 = integrate.quad(lambda th: np.cos(th) ** 2 / np.sqrt(b[0] * np.cos(th) ** 2 + b[1] * np.sin(th) ** 2), 0, 2 * np.pi)[0] / (2 * np.pi)
+Adam exact numerator (b1,b2)=(0.0,1e-09): +0.00000
+== E2: one-hot token e1 twice, labels +1, -1; ratio rms(q_2)/rms(Q_1) at small t
+/home/user/Tensor-Engine/results/pro_answers/P452/scripts/t3/lrm.py:61: RuntimeWarning: invalid value encountered in scalar divide
+  rho = abs(q @ xr / n) / (np.sqrt((q ** 2).mean()) * np.sqrt((xr ** 2).mean()))
+sign  {}: rms(q_2) at t=1e-2,1e-3: [0. 0.]; t->0 prediction 0.00000
+adam  {'b1': 0.9, 'b2': 0.999}: rms(q_2) at t=1e-2,1e-3: [0.94493 0.94777]; t->0 prediction 0.94737
+adam  {'b1': 0.0, 'b2': 0.999}: rms(q_2) at t=1e-2,1e-3: [0.00244 0.0004 ]; t->0 prediction 0.00000
+lion  {'b1': 0.9, 'b2': 0.99}: rms(q_2) at t=1e-2,1e-3: [0. 0.]; t->0 prediction 0.00000
+lion  {'b1': 0.99, 'b2': 0.9}: rms(q_2) at t=1e-2,1e-3: [2. 2.]; t->0 prediction 2.00000
