@@ -21,9 +21,11 @@ def _fresh_request(slot: str):
     return gauss_quad._request(instructions, out, 4, gauss_quad._points(12.0, 4))
 
 
-def _tanh_program() -> Program:
+def _tanh_program(slot: int = 0) -> Program:
+    """tanh(var); ``slot`` the argument tanh reads (past the program: malformed, refused by the core)."""
     b = Program()
-    b.tanh(b.var())
+    b.var()
+    b._push("tanh", slot)
     return b
 
 
@@ -35,8 +37,10 @@ def _without_core():
 PLANTS = {
     "tensor_engine.gauss_quad:_request": Plant(lambda: _fresh_request("5"), lambda: _fresh_request("0"),
                                                raises=gauss_quad.core.CoreError, core=True),
-    "tensor_engine.gauss_quad:expectation": Plant(_without_core, lambda: expectation(_tanh_program(), 1),
-                                                  raises=DerivationError, core=True),
+    "tensor_engine.gauss_quad:expectation": (
+        Plant(_without_core, lambda: expectation(_tanh_program(), 1), raises=DerivationError, core=True),
+        Plant(lambda: expectation(_tanh_program(5), 1), lambda: expectation(_tanh_program(), 1),
+              raises=DerivationError, core=True)),
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("softplus", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),

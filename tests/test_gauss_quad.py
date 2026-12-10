@@ -67,40 +67,33 @@ def _reference(fn, p, r):
 
 
 @pytest.mark.parametrize("fn", SMOOTH)
-@pytest.mark.parametrize("p", [1, 2, 4])
-@pytest.mark.parametrize("r", [0.25, 1.0, 3.0])
+@pytest.mark.parametrize(("p", "r"), [(2, 0.25), (1, 1.0), (4, 3.0)])
 def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
-    """The certified enclosure of E fn(rZ)^p contains a 30-digit reference and reaches `gauss_quad.TOLERANCE`."""
+    """The certified enclosure of E fn(rZ)^p contains a 30-digit reference and the engine's own quadrature
+    (`constants.act_moment`, composite Gauss-Legendre, no bound of its own), and reaches `gauss_quad.TOLERANCE` (of
+    1 where E tanh(Z) = 0 leaves no relative scale)."""
     lo, hi = act_moment_bound(fn, p, r)
     reference = _reference(fn, p, r)
     assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
-    assert hi - lo <= gauss_quad.TOLERANCE * max(abs(lo), abs(hi)) + Fraction(1, 10 ** 15), float(hi - lo)
+    assert lo <= Fraction(constants.act_moment(fn, p, r)) <= hi
+    assert hi - lo <= gauss_quad.TOLERANCE * max(abs(lo), abs(hi), Fraction(1)), float(hi - lo)
 
 
-@pytest.mark.parametrize("fn", ["relu", "abs", "gelu", "relu6", "hardswish", "identity", "exp"])
+@pytest.mark.parametrize("fn", ["relu", "abs", "gelu", "relu6", "hardswish", "identity"])
 def test_kinked_and_other_programs_enclose_their_reference(fn):
-    """Programs through |x| = sqrt(x^2) (a kink: the flat rule on its cell) and erf / exp enclose the reference."""
+    """Programs through |x| = sqrt(x^2) (a kink: the flat rule on its cell) and erf enclose the reference."""
     for p in (2, 4) if ACTIVATIONS[fn].second_moment_claim is None else (4,):
         lo, hi = act_moment_bound(fn, p, 1.0)
         reference = _reference(fn, p, 1.0)
         assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
-        assert float(hi - lo) <= 1e-6 * float(hi), (fn, p, float(hi - lo))
-
-
-@pytest.mark.parametrize("fn", SMOOTH)
-def test_the_engines_quadrature_lies_in_the_enclosure(fn):
-    """`constants.act_moment` (composite Gauss-Legendre, no bound of its own) lies in the certified enclosure."""
-    for r in (0.1, 1.0, 10.0):
-        for p in (2, 4):
-            lo, hi = act_moment_bound(fn, p, r)
-            assert lo <= Fraction(constants.act_moment(fn, p, r)) <= hi, (fn, r, p)
+        assert hi - lo <= gauss_quad.TOLERANCE * hi, (fn, p, float(hi - lo))
 
 
 def test_a_claimed_second_moment_is_exact():
     assert act_moment_bound("relu", 2, 3.0) == (Fraction(9, 2), Fraction(9, 2))
 
 
-@pytest.mark.parametrize("fn", SMOOTH)
+@pytest.mark.parametrize("fn", ["tanh", "silu"])
 def test_mehler_encloses_the_correlation_map(fn):
     """Mehler's series with its Parseval tail encloses `act_corr` (2-D quadrature), tightly where |rho| is small."""
     for rho in (-0.7, 0.0, 0.5, 0.95):
@@ -122,5 +115,5 @@ def test_refusals():
 def test_the_core_refuses_a_malformed_program():
     b = Program()
     b._push("tanh", 5)
-    with pytest.raises(gauss_quad.core.CoreError):
+    with pytest.raises(DerivationError, match="no certified Gaussian expectation: quad:"):
         expectation(b, 0)

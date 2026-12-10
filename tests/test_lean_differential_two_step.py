@@ -22,6 +22,7 @@ pytestmark = requires_lean
 MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs"
 HEADER = f"""import {MODULE}
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 open TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 def fmt (I : Ival) : String := s!"{{I.lo}} {{I.hi}}"

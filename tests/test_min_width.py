@@ -213,8 +213,8 @@ def test_moment_enclosure_does_not_assume_monotonicity(monkeypatch):
     not."""
     second = lambda r: r * r / (1 + 2 * r * r) ** 1.5
     fourth = lambda r: 3 * r ** 4 / (1 + 4 * r * r) ** 2.5
-    monkeypatch.setattr(min_width, "act_rms", lambda fn, r: math.sqrt(second(r)))
-    monkeypatch.setattr(min_width, "act_moment", lambda fn, p, r: fourth(r))
+    exact = lambda fn, p, r: (Fraction((second if p == 2 else fourth)(float(r))),) * 2
+    monkeypatch.setattr(min_width, "act_moment_bound", exact)
     phi = min_width.Nonlin("bump", Fraction(1), 0.0)
     q = (Fraction(81, 100), Fraction(289, 100))
     rs = np.linspace(0.9, 1.7, 801)

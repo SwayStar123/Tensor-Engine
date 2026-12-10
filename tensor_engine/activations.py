@@ -518,7 +518,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       reaches=math.log, subgaussian_claims=("ACT_EXP_SUBGAUSSIAN_FORWARD", "ACT_EXP_SUBGAUSSIAN_CHANGE",
                                                             "ACT_EXP_SUBGAUSSIAN_BACKWARD"),
                       nonpositive=(1.0, 1.0, ("ACT_EXP_NONPOSITIVE_FORWARD", "ACT_EXP_NONPOSITIVE_CHANGE",
-                                              "ACT_EXP_NONPOSITIVE_BACKWARD")), program=lambda b, x: b.exp(x)),
+                                              "ACT_EXP_NONPOSITIVE_BACKWARD"))),
     # |sin z| <= min(|z|, 1), |sin'| <= 1: the bounds the bounded-input rules use for tanh (output ~ input for an O(1)
     # input, 1-Lipschitz, derivative O(1)); for a large input it is not even monotone, hence the O(1)-input requirement.
     # No forward claim (output ~ input); on z ~ N(0, v), E sin(z)^2 = (1 - e^(-2v))/2 is in [v/4, v] for v <= 1

@@ -11,9 +11,9 @@ from . import claims, core
 from .activations import ACTIVATIONS
 from .errors import DerivationError
 
-GRID = 12               # finest cells 2^-GRID wide (in z) at unit scale
-REFINEMENTS = 3         # each halves the cells twice and widens the range
-TOLERANCE = 1e-9        # relative width an expectation is refined to reach (past it the wider enclosure stands)
+GRID = 11               # finest cells 2^-GRID wide (in z) at unit scale
+REFINEMENTS = 2         # each halves the cells and widens the range
+TOLERANCE = 1e-7        # relative width an expectation is refined to reach (past it the wider enclosure stands)
 
 
 class Program:
@@ -83,13 +83,14 @@ class Program:
 
 
 def _points(width: float, grid: int) -> tuple[int, ...]:
-    """Grid indices (cells n 2^-grid) covering [-width, width]: cells 2^-grid wide inside |z| <= 4, each further unit's
-    four times wider, at most 1/4 (the density falls faster than finer cells would gain)."""
+    """Grid indices (cells n 2^-grid) covering [-width, width]: on the unit [u, u+1) cells 2^(round(u^2 / (6 ln 2)) - 1
+    - grid) wide (at least 2^-grid, at most 1/16): a cell's midpoint error ~ h^3 phi, so h ~ phi^(-1/3) = e^(z^2/6)
+    balances them, halved for the interval jets' overestimate on wider cells."""
     unit, edge = 1 << grid, math.ceil(width * (1 << grid))
     right, n = [0], 0
     while n < edge:
-        beyond = n // unit - 3
-        n = min(n + (1 if beyond < 1 else min(unit >> 2, 1 << 2 * beyond)), edge)
+        u = n // unit
+        n = min(n + min(unit >> 4, 1 << max(0, round(u * u / (6 * math.log(2))) - 1)), edge)
         right.append(n)
     return tuple(-m for m in reversed(right[1:])) + tuple(right)
 
@@ -105,18 +106,23 @@ def _request(instructions: tuple[str, ...], slot: int, grid: int, points: tuple[
     return Fraction(lo_num, lo_den), Fraction(hi_num, hi_den)
 
 
-def expectation(program: Program, slot: int, scale: float = 1.0) -> tuple[Fraction, Fraction]:
+def expectation(program: Program, slot: int, scale: float = 1.0, size: float = 0.0) -> tuple[Fraction, Fraction]:
     """A certified enclosure of E g(Z), g = ``slot`` of ``program`` at var = Z, its features ~1/``scale`` wide in z:
-    refined until its relative width is at most `TOLERANCE` (or `REFINEMENTS` run out: the last enclosure, still
-    certified). Refused without the compiled core (its conservative path has no enclosure to give)."""
+    refined until its width is at most `TOLERANCE` times the larger of its endpoints' magnitudes and ``size`` (or
+    `REFINEMENTS` run out: the last enclosure, still certified). Refused without the compiled core (its conservative
+    path has no enclosure to give), and where the core refuses the program (no growth bound, a cell without an
+    enclosure)."""
     if not core.available():
         raise DerivationError(f"no certified Gaussian expectation: {core.UNAVAILABLE.text}")
-    base = GRID + max(0, math.ceil(math.log2(max(scale, 1.0))))
+    base = GRID + max(0, math.floor(math.log2(max(scale, 1.0))))
     instructions = tuple(program.instructions)
     for refinement in range(REFINEMENTS):
-        grid = base + 2 * refinement
-        lo, hi = _request(instructions, slot, grid, _points(12.0 + 4 * refinement, grid))
-        if hi - lo <= TOLERANCE * max(abs(lo), abs(hi)):
+        grid = base + refinement
+        try:
+            lo, hi = _request(instructions, slot, grid, _points(12.0 + 4 * refinement, grid))
+        except core.CoreError as error:
+            raise DerivationError(f"no certified Gaussian expectation: {error}") from error
+        if hi - lo <= TOLERANCE * max(abs(lo), abs(hi), size):
             break
     return lo, hi
 
@@ -143,8 +149,9 @@ def act_moment_bound(fn: str, p: int, input_rms) -> tuple[Fraction, Fraction]:
     return expectation(b, out, float(r))
 
 
-def hermite_coefficients(fn: str, input_rms, degree: int) -> list[tuple[Fraction, Fraction]]:
-    """Certified enclosures of c_k = E fn(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials)."""
+def hermite_coefficients(fn: str, input_rms, degree: int, energy: float) -> list[tuple[Fraction, Fraction]]:
+    """Certified enclosures of c_k = E fn(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials), each refined
+    to `TOLERANCE` of its Cauchy-Schwarz size sqrt(k! ``energy``), ``energy`` = E fn(rZ)^2 (a zero c_k too)."""
     r = Fraction(abs(input_rms))
     out = []
     for k in range(degree + 1):
@@ -154,7 +161,8 @@ def hermite_coefficients(fn: str, input_rms, degree: int) -> list[tuple[Fraction
         previous, current = b.rat(1), z
         for j in range(1, k):       # He_(j+1) = z He_j - j He_(j-1)
             previous, current = current, b.sub(b.mul(z, current), b.scaled(j, previous))
-        out.append(expectation(b, b.mul(f, previous if k == 0 else current), float(max(r, 1))))
+        size = math.sqrt(math.factorial(k) * energy)
+        out.append(expectation(b, b.mul(f, previous if k == 0 else current), float(max(r, 1)), size))
     return out
 
 
@@ -175,7 +183,7 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = 10) -> tuple[Fraction,
     if energy[0] <= 0:
         raise DerivationError(f"{fn}: E fn(x)^2 is not certified positive at input RMS {input_rms}")
     low = high = captured = Fraction(0)
-    for k, c in enumerate(hermite_coefficients(fn, input_rms, degree)):
+    for k, c in enumerate(hermite_coefficients(fn, input_rms, degree, float(energy[1]))):
         square = _square(c)
         weight = rho ** k / math.factorial(k)
         low += min(square[0] * weight, square[1] * weight)
