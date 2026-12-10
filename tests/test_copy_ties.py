@@ -13,6 +13,7 @@ from tensor_engine.assumptions import (COPY_TIE_PAIRING, TESTED_USE_NONCANCELLAT
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Reduction
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import fixed_alike
 from tensor_engine.model_zoo import models as M
 from tensor_engine.claims.core import captured_regimes, log_regimes
 from tests import copy_deviation_audit as audit
@@ -45,6 +46,19 @@ def test_a_fixed_table_breaks_copies_and_tie_only_along_the_axis(table, exact):
     (flow,) = copies.flows(graph)
     assert set(flow.exact) == exact
     assert flow.tie == (exact != {"copies"})
+
+
+def test_a_table_on_a_packed_axis_is_alike_only_if_constant_along_it():
+    """A packed copy x feature storage axis (`physical_layout.factors`) carries the copy axis: a table varying along
+    that storage axis may vary across copies."""
+    op = next(o for o in audit.tied_copies(table=audit.OFF_AXIS_TABLE).ops if o.output.name == "tabled")
+    n, d = op.inputs[0].dims[-2:]
+    op.inputs[0].layout = ("batch", ("mul", n, d))
+    count = audit.TIE_BASE["n"] * audit.TIE_BASE["d"]
+    op.attrs["table_value"] = [[1.0 + k // audit.TIE_BASE["d"] for k in range(count)]]
+    assert not fixed_alike(op, "n")
+    op.attrs["table_value"] = [[3.0] * count]
+    assert fixed_alike(op, "n")
 
 
 @pytest.mark.parametrize("breaks", audit.TIE_BREAKS)

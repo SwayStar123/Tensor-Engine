@@ -44,7 +44,7 @@ class Expand(BaseValue, Gather, Primitive):
     def permutes(self, op, axis):
         """Not along a repeat (an output axis repeating another input axis's features): permuting one side alone."""
         x, out = op.inputs[0].dims, op.output.dims
-        return not any(i is not None and out[j] != x[i] and axis in (out[j].name, x[i].name)
+        return super().permutes(op, axis) and not any(i is not None and out[j] != x[i] and axis in (out[j].name, x[i].name)
                        for j, i in enumerate(op.attrs["sources"]))
 
     def repeats(self, op, i, k):

@@ -79,6 +79,7 @@ from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
+from ..physical_layout import factors
 
 if TYPE_CHECKING:
     from ..effective_positions import EffectivePositions
@@ -2416,7 +2417,8 @@ def fixed_alike(op: Op, axis: str) -> bool:
     layout = op.inputs[0].physical_layout
     if "table_selection" in op.attrs or layout is None or table.ndim > len(layout):
         return False
-    along = [k for k, dim in enumerate(layout[len(layout) - table.ndim:]) if isinstance(dim, Dim) and dim.name == axis]
+    along = [k for k, entry in enumerate(layout[len(layout) - table.ndim:])     # a packed axis carries its factors
+             if any(isinstance(d, Dim) and d.name == axis for d in factors(entry))]
     return all(bool((table == table.narrow(k, 0, 1)).all()) for k in along)
 
 

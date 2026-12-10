@@ -218,7 +218,8 @@ class Bias(AddedParameter):
 
     def permutes(self, op, axis):
         """Not along a dim a sliced bias adds to: its stored dim, of another name, is not permuted with it."""
-        return op.attrs.get("param_slice") is None or all(d.name != axis for d in op.attrs["bias_dims"])
+        return super().permutes(op, axis) and (op.attrs.get("param_slice") is None
+                                               or all(d.name != axis for d in op.attrs["bias_dims"]))
 
     def index_map(self, op):
         return position_wise(op)

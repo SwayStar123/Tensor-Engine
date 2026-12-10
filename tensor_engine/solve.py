@@ -4273,11 +4273,14 @@ def _tied_updates(d: Derivation) -> None:
     """Each rule run that read a tied update (`copies.trained_terms`, logging `COPY_TIE_PAIRING`): its copies' update
     difference, an exact zero, read at the whole update. A sound bound: decided BOUNDED, reported `NotMaximal` for the
     op's parameter, never stated."""
-    tied = [op for op in d.graph.ops if COPY_TIE_PAIRING in d.row_regimes.get(("delta", op.output.name), ())]
+    tied = dict.fromkeys(op.param.name for op in d.graph.ops
+                         if COPY_TIE_PAIRING in d.row_regimes.get(("delta", op.output.name), ()))
+    d.stated = tuple(s for s in d.stated if s is not COPY_TIE_PAIRING)
+    d.param_stated = {name: tuple(s for s in items if s is not COPY_TIE_PAIRING)
+                      for name, items in d.param_stated.items()}
     if not tied or any(o.name == COPY_TIE_PAIRING.name for o in d.decided):    # decided where `derive` evaluates
         return
-    for op in tied:
-        name = op.param.name
+    for name in tied:
         decide(d, COPY_TIE_PAIRING, Decision.BOUNDED, f"{name}: its copies' update difference read at its whole update "
                                                       "(`copies.trained_terms`, NotMaximal)")
         d.issues.append(NotMaximal(
@@ -4285,9 +4288,6 @@ def _tied_updates(d: Derivation) -> None:
             "pass reads their difference at the whole update, an upper bound on that zero: a row it tightens holds "
             "its rule below what it could be", (name,), "a derived pairing of a tied update with its operands' copy "
             "deviations (`Core/Ties.lean`: not formalised)"))
-    d.stated = tuple(s for s in d.stated if s is not COPY_TIE_PAIRING)
-    d.param_stated = {name: tuple(s for s in items if s is not COPY_TIE_PAIRING)
-                      for name, items in d.param_stated.items()}
 
 
 def _post_solve_premises(d: Derivation) -> None:
