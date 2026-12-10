@@ -101,9 +101,9 @@ FORWARD = If(Absent(SIGMA),
              # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
              claim("LINEAR_ZERO_INIT_GROWN", grown=GROWN, gain=GAINS, x=X, factor=K),
              # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT) over
-             # the dims it is coherent along, a CLT sum over the rest where the rest grows
+             # the dims it is coherent along, a CLT sum over the rest where the rest grows (a lookup has no sum to split)
              If(Flag("init_coherent"),
-                If(Le(FAN_IN, COHERENT_SIZE), claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
+                If(Or(Flag("selects"), Le(_USED_FAN_IN, COHERENT_SIZE)), claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
                    Sum(claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=COHERENT_SIZE, x=X, factor=K),
                        SumGains(Sub(FAN_IN, COHERENT_SIZE), "independent"))),
                 claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K)))

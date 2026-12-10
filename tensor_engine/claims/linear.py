@@ -62,7 +62,7 @@ LINEAR_INIT_COHERENT = Claim(
              "component's scale `solve._own_scales` derives, beside the remainder's CLT sum (`linear_init_forward`, "
              "`solve._forward`); where no own rule derives it, at the input's full scale, an overestimate "
              "`solve.evaluate` reports. Coherent along only some summed dims, each slice over them reads this at n = the coherent dims' size "
-             "and the slices add as a CLT sum over the rest (`rulelang.COHERENT_SIZE`)"),
+             "and the slices add as a CLT sum over the rest where it grows (`rulelang.COHERENT_SIZE`)"),
     statement=("A random linear map at init whose input contains the weights' own row, as executed (`Ops.linear`: "
                "y_i = (sum_j W_ij x_j) * k with the fused factor k). Model: x_j = c W_ij + z_j, the row's own "
                "component with a deterministic coefficient c plus a remainder z. Hypotheses (exactly what the proof "

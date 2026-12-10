@@ -171,6 +171,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
+    - A linear sum coherent along every growing summed dim reads `linear_init_coherent` as a lower bound, but a
+      fixed summed dim its slices vary along (copies' coefficients c_r) is outside the claim's single c: the
+      slice means' sum is not shown non-cancelling.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.
