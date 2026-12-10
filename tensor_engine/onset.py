@@ -25,7 +25,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, roles, rule_memo, rules
-from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, HISTORY_CARRIED, INIT_KINK_DENSITY,
+from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY,
                           NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS,
                           NORMALISER_NO_CANCELLATION, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, floor_attained, joint_rule)
@@ -777,11 +777,10 @@ class Orders:
     # by input tensor, what its interval read rests on: a rule falling in it at some step (`_falls_reads`), or a kink
     # reading it at a possibly singular density (`_singular_kinks`)
     interval_inputs: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
-    # by step and quantity, the names read there as an upper bound only: moved by a falling step read above what it
-    # attains (`_step_attained`), so nothing is sized at them or attained there (`first`)
+    # by step and quantity, the names read there as an upper bound only: moved by a step read above what it attains
+    # (a falling step's cap, `_step_attained`; an earlier, larger gradient, which a memoryless step does not carry),
+    # so nothing is sized at them or attained there (`first`)
     upper: list[dict[str, frozenset[str]]] = field(default_factory=list)
-    # the parameters some step of which read an earlier, larger gradient (`HISTORY_CARRIED`)
-    history_read: set[str] = field(default_factory=set)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -1239,15 +1238,14 @@ def _start(derivation, reading) -> tuple:
 
 def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     """By trained parameter, what its readings rest on: where some step passed a rule falling in an input or a kink
-    (`Orders.interval_inputs`), the parameters upstream of each such input; where a step read an earlier gradient,
-    `HISTORY_CARRIED` (`Orders.history_read`); then every parameter whose later gradient reads a tensor one of those
-    moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params` states that)."""
+    (`Orders.interval_inputs`), the parameters upstream of each such input, then every parameter whose later gradient
+    reads a tensor one of those moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params` states
+    that)."""
     try:
         out = orders(derivation, optimizer)
     except DerivationError:
         return {}
-    found: dict[str, tuple[Stated, ...]] = {p: (HISTORY_CARRIED,) for p in
-                                            _moved_by(derivation.graph, out.history_read) & derivation.stepped}
+    found: dict[str, tuple[Stated, ...]] = {}
     for t, stated in out.interval_inputs.items():
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
             found[p] = tuple(dict.fromkeys((*found.get(p, ()), *stated)))
@@ -1334,6 +1332,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         """`solve.state` under the boxes kept: a box with no finite state there is dropped, its input read at its upper
         order (N3), the reason stated."""
         while True:
+            if fell is not None:
+                fell.clear()        # this state's falls only, read against its own step's change
             try:
                 found = state(derivation, *args, low=low, fell=fell, **kwargs)
                 break
@@ -1398,9 +1398,10 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         value = _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, g, sized[p], eps_at[p], seen)
         if g is None:
             return value, True
-        upper = upper or (p, copy) in history_upper and not seen.le(g)     # its window's largest, an upper reading
-        if seen is not None and not seen.le(g) and optimizer.noise_powers(graph.params[p], geometry[p])[0] >= 0:
-            out.history_read.add(p)
+        # read at its window's largest gradient, which a memoryless step does not carry, or at an upper one
+        upper = upper or seen is not None and not seen.le(g) and (
+            (p, copy) in history_upper
+            or value != _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, g, sized[p], eps_at[p]))
         history[(p, copy)] = g if seen is None else seen.max(g)
         if upper:
             history_upper.add((p, copy))

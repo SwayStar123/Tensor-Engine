@@ -893,12 +893,6 @@ INIT_KINK_DENSITY = Stated(
     "power's, kappa > 0) and a shift with a zero limit moves the kink's mean response by a log or an exponent more "
     "(P452 Prop 5)")
 
-HISTORY_CARRIED = Stated(
-    "earlier gradient carried by the step",
-    "the onset recurrence reads a step nondecreasing in its gradient at the largest gradient of the steps before (P452 "
-    "Thm 6, `onset._step_order`): attained where momentum or a damped second moment carries that gradient, only an "
-    "upper bound for a memoryless step (beta1 = 0 below its damping)")
-
 BOX_CORNER_PEAK = Stated(
     "boxed rule peaks at a corner",
     "the interval recurrence reads a rule over an input's [init order, upper order] box at the box's corners: the "

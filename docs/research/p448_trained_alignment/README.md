@@ -42,8 +42,8 @@ are not revised, so where they differ this document wins. Section numbers like "
   pairing must then be exactly 0. (T1a §7 and T2 §6 gave a different, heuristic layer-0/1 story; it is withdrawn.)
 - **SGD W_q/W_k at the unaligned order at steps 2–4: a small constant, not Θ(log n) and not a zero.** Three things
   combine.
-  - Parity makes the score gradient's limit 0 at step 1, so under SGD the score change has a one-step window (k_S = 3,
-    §2).
+  - Parity makes the score gradient's limit 0 at step 1, so under SGD the score change has a one-step window (k_S = 3
+    for type T with a training-scale unaligned competitor, §2).
   - From step 2 the coefficient is first order in η. P1 (PROVED) gives
     dS̄⁽²⁾(p,q) = −3η c₀ₚ P_pq [h_q − ⟨h⟩_{P_p}], h = C Pᵀc₀.
   - The CLT part therefore dominates until n ≳ (a·η)^{−2}. T1b measured a₂ ≈ 1e-4·η in the engine's check, whose
@@ -290,37 +290,36 @@ closed null set, and false at isolated multipliers (Model D).
 k is counted in steps. (g) = generic: off a closed null set (polynomial φ). (s) = small η only. "in law" = Θ(1) with a
 random limit. j₀ = first live step of the path's backward.
 
-| Primitive / sum | SGD (± momentum) | Adam / sign / Lion (ε below grad, H_ε) | Adam ε-damped (refuted: below) | Muon |
-|---|---|---|---|---|
-| Linear ΔW·x | k_S = 2 (g; s for smooth φ); never under orthogonal test input + odd φ | k_S = 2 (s), needs NA existence; generic OPEN | as SGD | as SGD, analytic (g) |
-| Linear trained backward gain | k_S = 2 (g/s); vector outputs need ⟨χ_u, χ⟩ ≠ 0 at init, else an O(η) constant | 2 (s) | as SGD | as SGD |
-| Weight gradient, fixed P | live iff χ ∉ ker(K^{dh}∘K^x) (g) | G1/G2 entry shares | as SGD | live iff momentum live |
-| Weight gradient, P = n^c | OPEN | OPEN | OPEN | OPEN (spectral spread) |
-| W₀·Δx_built | 2 (g/s) | 2 (s) | as SGD | as SGD |
-| Entrywise smooth monotone | inherits Δx | same | same | same |
-| Entrywise ReLU | live for every η > 0 in the example; generic OPEN; linearised rule unsound | needs NA | as SGD | as SGD |
-| Product / gate (live factors) | (g) | (g) OPEN | (g) | (g) |
-| Product saddle (both factors small) | **Θ(log n)** (exact count) | one-step escape | Θ(log n) until the ε crossing | one-step escape |
-| θ > 1 cycle | **n^{Θ(1)}** | broken | polynomial until ε | broken |
-| Residual add | (g) | (g) OPEN | (g) | (g) |
-| RMSNorm projection ⟨y, dy⟩ | k_S = 3 (parity at step 1), then (g/s); never at K = 0 with odd φ | 3, OPEN sketch | as SGD | as SGD |
-| LayerNorm centring / width means | **k_S = 3** (zero at j₀+1 for any φ); j₀+2 measured only; **never** for odd networks | same | same | same |
-| Position / batch mean, fixed P | (g) | (g) OPEN | (g) | (g) |
-| Position / batch mean, P = n^c | OPEN | OPEN | OPEN | OPEN |
-| Attention dP, dS | zero limit at j₀ (H_sym); aligned j₀+1 (g), O(η) coefficient (P1); **never** under mean-blindness (CE1) | the gradient is optimizer-independent at step 1 | as SGD | as SGD |
-| Attention score change | **k_S = 3** (window at step 2; L2 + P1); never under CE1 | **2 in law** (A1, layer 0; deeper layers / β1 > 0 OPEN) | degree 1: inherits the SGD zero (the TP reference's n^{−½} for Adam) | 2 in law (NS quintic positive) |
-| Attention value sum, fixed T | Θ(1) whenever V is | same | same | same |
-| Attention value sum, T = n^c | OPEN | OPEN | OPEN | OPEN |
-| Depth softmax | **exact 0 at every step** under D1 (i)–(iii); else as attention, k_S = 3 | logit change 2 in law | as SGD | 2 in law |
-| Lookups | Θ(1) after a use iff exposure is bounded below: fixed V from step 2; V = n^c uniform ids **never at fixed k** | same (exposure, not scale) | same | same |
-| Top-k routing | positive margin: frozen selection, reduce; μP router at init: random selection, deterministic from step 3 | same, given H_ε for the router | same | same |
-| Linear attention / delta rule | as attention without CE1: zero at j₀, aligned j₀+1 (g) | in law at j₀ | as SGD | in law |
-| Cumsum / cumprod | copies its input | same | same | same |
-| **Graph-level k*** | k* ≤ K + ℓ with K = max k_S (Thm 4, needs (M)); exact from step 1 with no window (Thm 2) | same | same | same + Frobenius attainment |
+| Primitive / sum | SGD (± momentum) | Adam / sign / Lion (ε below grad, H_ε) | Muon |
+|---|---|---|---|
+| Linear ΔW·x | k_S = 2 (g; s for smooth φ); never under orthogonal test input + odd φ | k_S = 2 (s), needs NA existence; generic OPEN | as SGD, analytic (g) |
+| Linear trained backward gain | k_S = 2 (g/s); vector outputs need ⟨χ_u, χ⟩ ≠ 0 at init, else an O(η) constant | 2 (s) | as SGD |
+| Weight gradient, fixed P | live iff χ ∉ ker(K^{dh}∘K^x) (g) | G1/G2 entry shares | live iff momentum live |
+| Weight gradient, P = n^c | OPEN | OPEN | OPEN (spectral spread) |
+| W₀·Δx_built | 2 (g/s) | 2 (s) | as SGD |
+| Entrywise smooth monotone | inherits Δx | same | same |
+| Entrywise ReLU | live for every η > 0 in the example; generic OPEN; linearised rule unsound | needs NA | as SGD |
+| Product / gate (live factors) | (g) | (g) OPEN | (g) |
+| Product saddle (both factors small) | **Θ(log n)** (exact count) | one-step escape | one-step escape |
+| θ > 1 cycle | **n^{Θ(1)}** | broken | broken |
+| Residual add | (g) | (g) OPEN | (g) |
+| RMSNorm projection ⟨y, dy⟩ | k_S = 3 (parity at step 1), then (g/s); never at K = 0 with odd φ | 3, OPEN sketch | as SGD |
+| LayerNorm centring / width means | **k_S = 3** (zero at j₀+1 for any φ); j₀+2 measured only; **never** for odd networks | same | same |
+| Position / batch mean, fixed P | (g) | (g) OPEN | (g) |
+| Position / batch mean, P = n^c | OPEN | OPEN | OPEN |
+| Attention dP, dS | zero limit at j₀ (H_sym); aligned j₀+1 (g), O(η) coefficient (P1); **never** under mean-blindness (CE1) | the gradient is optimizer-independent at step 1 | as SGD |
+| Attention score change | **k_S = 3** (window at step 2; L2 + P1); never under CE1 | **2 in law** (A1, layer 0; deeper layers / β1 > 0 OPEN) | 2 in law (NS quintic positive) |
+| Attention value sum, fixed T | Θ(1) whenever V is | same | same |
+| Attention value sum, T = n^c | OPEN | OPEN | OPEN |
+| Depth softmax | **exact 0 at every step** under D1 (i)–(iii); else as attention, k_S = 3 | logit change 2 in law | 2 in law |
+| Lookups | Θ(1) after a use iff exposure is bounded below: fixed V from step 2; V = n^c uniform ids **never at fixed k** | same (exposure, not scale) | same |
+| Top-k routing | positive margin: frozen selection, reduce; μP router at init: random selection, deterministic from step 3 | same, given H_ε for the router | same |
+| Linear attention / delta rule | as attention without CE1: zero at j₀, aligned j₀+1 (g) | in law at j₀ | in law |
+| Cumsum / cumprod | copies its input | same | same |
+| **Graph-level k*** | k* ≤ K + ℓ with K = max k_S (Thm 4, needs (M)); exact from step 1 with no window (Thm 2) | same | same + Frobenius attainment |
 
-The "Adam ε-damped" column ("as SGD"; the score change "inherits the SGD zero") is refuted by P452 T5 (refereed): it is
-false at super-CLT ε (regime (c)), where 3 ∉ K_S (regime (e)), and for type F; damping is decided by the exact scale
-of each step's window leader (Thm 1), with history-max readings (Thm 6).
+Adam with ε damping has no column: whether ε damps a step is decided by the exact scale of its window leader, not by
+SGD's (P452 T5 Thm 1, refereed; regimes (a)–(e)), with history-max readings (Thm 6).
 
 ## 6. Hypotheses that cannot be dropped (one example each)
 

@@ -18,7 +18,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, parameterize, provenance, rule_memo
 from tensor_engine import onset as onset_module
-from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, HISTORY_CARRIED, INIT_KINK_DENSITY,
+from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY,
                                       NORMALISER_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
                                       SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
 from tensor_engine.calculus import Kronecker
@@ -396,28 +396,25 @@ def test_an_upper_readout_makes_the_gradients_through_it_upper_readings():
 
 
 def test_the_init_scale_falling_step_reads_one_eps_for_its_memo_and_its_size():
-    """A falling step's eps defaults to its training-scale gradient (`solve.training_gradient`, `onset._eps_at`) under
-    either gradient scale, and keys `orders`' memo on the size set: memoised and fresh recurrences agree, and no
-    over-step hides behind a memo (onset referee B's config: W_q's init gradient n^-3/2, training n^-1)."""
+    """A falling step's eps is sized at its training-scale gradient (`solve.training_gradient`) under either gradient
+    scale: the executed eps (`Chain.eps`) and the recurrence's (`onset._eps_at`) read that one size, the init reading
+    below it states `EPS_DAMPED_ONSET`, and `orders`' memo keys on it (onset referee B's config: W_q's init gradient
+    n^-3/2, training n^-1)."""
     for optimizer in (SHAMPOO2, SHAMPOO2_EVERY_STEP):
-        d = derive_for(attention_graph(scale_heads=False), optimizer, Assumptions(gradient_scale=GradientScale.INIT))
-        assert d.params["W_q"].eps_gradient != d.params["W_q"].grad and EPS_DAMPED_ONSET in d.param_stated["W_q"]
-        for damping in (True, False):
-            memoised = orders(d, optimizer, damping).update
-            d.orders_memo.clear()
-            assert orders(d, optimizer, damping).update == memoised
-
-
-def test_a_step_read_at_an_earlier_larger_gradient_states_it_is_carried(monkeypatch):
-    """A step read at an earlier, larger gradient (`Orders.history_read`, P452 Thm 6) is attained only where momentum
-    carries that gradient: the parameter and those reading what it moves (`onset._moved_by`) state `HISTORY_CARRIED`.
-    No suite graph's recurrence gradient falls, so the recurrence's record is stubbed."""
-    e = model_c(gain=True)
-    assert not orders(e, SGD).history_read
-    monkeypatch.setattr(onset_module, "orders", lambda *_: SimpleNamespace(history_read={"V"}, interval_inputs={}))
-    found = interval_params(e, SGD)
-    assert set(found) == onset_module._moved_by(e.graph, {"V"}) & e.stepped
-    assert all(found[p] == (HISTORY_CARRIED,) for p in found) and "V" in found
+        sized = {}
+        for scale in GradientScale:
+            d = derive_for(attention_graph(scale_heads=False), optimizer, Assumptions(gradient_scale=scale))
+            r = d.params["W_q"]
+            training = orders(d, optimizer).steady["grad"]["W_q"]
+            assert r.eps_gradient == training == onset_module._eps_at(d, optimizer, "W_q", r.geometry, training, False)
+            assert EPS_DAMPED_ONSET in d.param_stated["W_q"] and not d.unsettled
+            sized[scale] = (r.grad, optimizer.eps(r, r.mu - r.mu))
+            for damping in (True, False):
+                memoised = orders(d, optimizer, damping).update
+                d.orders_memo.clear()
+                assert orders(d, optimizer, damping).update == memoised
+        assert sized[GradientScale.INIT][0] != sized[GradientScale.TRAINING][0]
+        assert sized[GradientScale.INIT][1] == sized[GradientScale.TRAINING][1]
 
 
 @pytest.mark.parametrize("objective, seeded", [(MSE, True), (CROSS_ENTROPY, False)])
