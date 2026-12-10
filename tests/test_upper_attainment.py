@@ -23,7 +23,7 @@ def test_upper_backward_cuts_the_upstream_gradient(act, how, weak):
     d = derive_for(mlp(2, act, biases=False), ADAM)
     assert d.unattained_grads[0] == weak
     stated = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
-    assert all(any(at.startswith(f"{name}: ") for at in stated[0].at) for name in weak) if weak else not stated
+    assert all(name in stated[0].at for name in weak) if weak else not stated
 
 
 @pytest.mark.parametrize("act, how", [("relu", "upper_only"), ("identity", "exact")])

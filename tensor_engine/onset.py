@@ -1170,7 +1170,7 @@ def _start(derivation, reading) -> tuple:
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
         shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
-                  *(joint_rule(Checked.BOUNDED, (note.reason,)) for note in evaluated.joint_optimality_unchecked
+                  *(joint_rule(Checked.BOUNDED, (), (note.reason,)) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
                   *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
     return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]

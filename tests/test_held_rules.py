@@ -52,13 +52,14 @@ def test_every_verdict_is_stated_for_its_parameters():
     merge, split = issues
     assert group in merge and group in split and "init_independent_of" in split and "init_independent_of" not in merge
     assert held.statement.startswith("W_in, W_out: ")
-    assert kept.at[:2] == ("W_a: alpha[W_a]: coupled in axis groups that do not add up",
-                           "W_b: mu[W_b]: inner, outer coupled but pieces not identified")
-    assert f"merge: {group}" in kept.at and kept.at[3].startswith(f"split: {group}, sigma[split]: ")  # a product kept
+    assert kept.at == ("W_a", "W_b", "merge", "split")
+    assert kept.reasons[:2] == ("W_a: alpha[W_a]: coupled in axis groups that do not add up",
+                                "W_b: mu[W_b]: inner, outer coupled but pieces not identified")
+    assert f"merge: {group}" in kept.reasons and kept.reasons[3].startswith(f"split: {group}, sigma[split]: ")
     assert {name for name, s in by_param.items() if s[-1].name == "per-axis product kept"} == {
         "W_b", "W_a", "merge", "split"}
     own = {name: [item.statement for item in items] for name, items in by_param.items()}
-    assert by_param["merge"] == (replace(kept, at=(f"merge: {group}",)),)
+    assert by_param["merge"] == (replace(kept, at=("merge",), reasons=(f"merge: {group}",)),)
     assert own["W_in"] == [held.statement.replace("W_in, W_out", "W_in")]
     whole = SimpleNamespace(joint_optimality_unchecked=[Verdict(Checked.KEPT, None, "every coupled rule: not sampled")],
                             coupled={}, held_inits=(), held_maximal=(), params=dict.fromkeys(graph.params),
@@ -194,10 +195,9 @@ def test_a_joint_rule_left_at_its_product_is_stated():
     """readout_into_stack under SGD: the steps coupled over (depth, inner, outer) have no identified pieces."""
     d = derive_for(readout_into_stack(), SGD)
     kept = stated(d, "per-axis product kept")
-    assert kept.at[0].startswith("merge: mu[merge]: depth, inner, outer coupled but pieces not identified")
+    assert kept.reasons[0].startswith("merge: mu[merge]: depth, inner, outer coupled but pieces not identified")
     own = [s for s in parameterize(d, SGD)["mid.down"].assumes if s.name == kept.name]
-    assert len(own) == 1 and own[0].at[0].startswith("mid.down: mu[mid.down]: ")
-    assert not any(site.startswith("merge") for site in own[0].at)
+    assert len(own) == 1 and own[0].at == ("mid.down",) and own[0].reasons[0].startswith("mid.down: mu[mid.down]: ")
 
 
 def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(held_stack, monkeypatch):

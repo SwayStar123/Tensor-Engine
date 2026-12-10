@@ -22,11 +22,11 @@ def _at_product(d, *names: str):
 
 def _sampled_statements(rule) -> list[str]:
     """The reasons each sampled-coupled-rules statement of ``rule`` lists, joined."""
-    return ["; ".join(s.at) for s in rule.assumes if s.name == SAMPLED_COUPLED_RULES.name]
+    return ["; ".join(s.reasons) for s in rule.assumes if s.name == SAMPLED_COUPLED_RULES.name]
 
 
 def _exported(exported, name) -> set[str]:
-    return {"; ".join(item["at"]) for item in exported["parameters"][name]["rests_on"]}
+    return {"; ".join(item["reasons"]) for item in exported["parameters"][name]["rests_on"]}
 
 
 def test_a_sampled_coupled_rule_is_stated_on_its_rule():
@@ -36,7 +36,7 @@ def test_a_sampled_coupled_rule_is_stated_on_its_rule():
     d = derive_for(moe_block(fixed_top=True), ADAM)
     marker = "certificate-checked on the samples"
     assert all(marker in d.coupled[k].text() for k in ("mu[embed]", "mu[ln]", "mu[W_down]"))
-    assert any(marker in site for s in d.stated for site in s.at)
+    assert any(marker in why for s in d.stated for why in s.reasons)
     rules = parameterize(d, ADAM)
     moved = _at_product(d, "W_down")
     exported = export_rules(d, rules, optimizer=ADAM, base_sizes={"experts": 8, "granularity": 2, "width": 64})

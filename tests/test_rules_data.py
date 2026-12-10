@@ -480,7 +480,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 36     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 37     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -554,7 +554,8 @@ def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
     assert checked.rung.value == "checkable"
     decided = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
     assert _stated(decided) == {"name": decided.name, "statement": decided.statement, "consequence": [],
-                                "special_cases": [], "references": [], "check": "", "at": [],
+                                "special_cases": [], "references": [], "check": "", "at": [], "reasons": [],
+                                "family": None, "convention": False,
                                 "irreducible": {"owner": "DataLaw", "values": {"tokens": (0.5, 0.5),
                                                                                "targets": (0.25, 0.75)}}}
     for item in (replace(DECAY_EQUILIBRIUM, references=("a", "b")), checked, decided, DECAY_EQUILIBRIUM):

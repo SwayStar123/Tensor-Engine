@@ -29,17 +29,18 @@ def witness(monkeypatch):
 
 
 def _coherence(graph, optimizer):
-    """{stated name: the readouts it is stated at} of the readout coherence a derivation states."""
+    """{stated name: (the readouts it is stated at, why each is generic)} of the readout coherence a derivation
+    states."""
     found = [s for s in derive_for(graph, optimizer).stated if s.name in (READOUT_COHERENCE, READOUT_COHERENCE_GENERIC)]
     assert all("(1/n) sum_j W_j dx_j stays bounded away from zero" in s.statement for s in found)
-    return {s.name: s.at for s in found}
+    return {s.name: (s.at, s.reasons) for s in found}
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 @pytest.mark.parametrize("fn", ["tanh", "identity", "softplus", "sigmoid", "relu"])
 def test_monotone_odd_or_one_signed_activations_state_it_at_every_constant(fn, optimizer):
     found = _coherence(mlp(2, fn, biases=False), optimizer)
-    assert found == {READOUT_COHERENCE: ("W_out",)}
+    assert found == {READOUT_COHERENCE: (("W_out",), ())}
 
 
 @pytest.mark.parametrize("fn, reason", [
@@ -47,7 +48,7 @@ def test_monotone_odd_or_one_signed_activations_state_it_at_every_constant(fn, o
     (WITNESS, f"{WITNESS} feeds a trained matrix and is neither odd nor of one sign")])
 def test_other_activations_state_it_for_generic_constants_with_the_reason(witness, fn, reason):
     found = _coherence(mlp(2, fn, biases=False), SGD)
-    assert found == {READOUT_COHERENCE_GENERIC: (f"W_out ({reason})",)}
+    assert found == {READOUT_COHERENCE_GENERIC: (("W_out",), (f"W_out: {reason}",))}
 
 
 def test_only_an_activation_a_trained_matrix_reads_needs_odd_or_one_sign(witness):
@@ -64,8 +65,8 @@ def test_a_first_step_that_does_not_keep_the_gradients_signs_makes_it_generic():
     for optimizer in (MUON, SHAMPOO, Chain(Balanced(tau=0.0), "sinkhorn_untrimmed")):
         assert set(_coherence(graph, optimizer)) == {READOUT_COHERENCE}, optimizer.name
     for optimizer in (Chain(Balanced(), "sinkhorn"), Chain(Rotated(True, False, rank="one"), "soap_left")):
-        (at,) = _coherence(graph, optimizer).values()
-        assert at == ("W_out (no sign rule for the first step of W_h1, W_in)",), optimizer.name
+        (found,) = _coherence(graph, optimizer).values()
+        assert found == (("W_out",), ("W_out: no sign rule for the first step of W_h1, W_in",)), optimizer.name
 
 
 def _mlp_with(hidden_use):
@@ -85,8 +86,8 @@ def _mlp_with(hidden_use):
      "W_h used more than once per step (no one-use sign rule)")], ids=["shared", "growing_uses"])
 def test_a_matrix_used_more_than_once_per_step_makes_it_generic(hidden_use, reason):
     """A shared matrix or one applied at a growing number of positions has a gradient of rank above one."""
-    (at,) = _coherence(_mlp_with(hidden_use), SGD).values()
-    assert at == (f"W_out ({reason})",)
+    (found,) = _coherence(_mlp_with(hidden_use), SGD).values()
+    assert found == (("W_out",), (f"W_out: {reason}",))
 
 
 def test_each_readout_states_its_own_reasons():
@@ -95,8 +96,8 @@ def test_each_readout_states_its_own_reasons():
     h = g.linear(g.input("x", d_in), n, "W_in")
     heads = [g.linear(g.act(h, fn, name=f"h_{fn}"), d_out, f"W_{fn}") for fn in ("tanh", "gelu", "silu")]
     g.loss(g.add(g.add(heads[0], heads[1], "s"), heads[2], "y"))
-    assert _coherence(g, SGD) == {READOUT_COHERENCE: ("W_tanh",), READOUT_COHERENCE_GENERIC: (
-        "W_gelu (gelu is not monotone)", "W_silu (silu is not monotone)")}
+    assert _coherence(g, SGD) == {READOUT_COHERENCE: (("W_tanh",), ()), READOUT_COHERENCE_GENERIC: (
+        ("W_gelu", "W_silu"), ("W_gelu: gelu is not monotone", "W_silu: silu is not monotone"))}
 
 
 def test_a_zero_initialised_readout_states_nothing():

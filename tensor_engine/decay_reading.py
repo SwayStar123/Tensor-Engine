@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .assumptions import Choice, Decided, Decision, Stated
-from .crossover import UNIT_CROSSOVER_CONSTANT, Crossover
+from .crossover import Crossover
 from .exponents import ONE, Envelope, Mono, mono_max
 from . import rules
 from .rules import Channel, ParamScales
@@ -29,6 +29,14 @@ DECAY_BOX = Stated(
     "X^-rho only for a stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
     consequence=("decay_box",),
 )
+
+# `readings`: ln((1 - q) / (q wd)) picks the reading, so it sets the decay exponent; ||W_0|| and U are not derived
+DECAY_EDGE = Stated(
+    "decay edge at unit sizes",
+    "The weight-decay reading is chosen as if the weight's init norm ||W_0|| and its uniform step bound U were equal "
+    "in base units: the horizon reading is taken where (1 - q) / q <= wd, q = (1 - lr wd)^steps, while the true edge "
+    "is (1 - q) / q <= wd ||W_0|| / U, so a ratio ||W_0|| / U away from 1 can change which weight-decay exponent is "
+    "chosen.")
 
 DECAY_HORIZON = Stated(
     "decay horizon",
@@ -184,7 +192,7 @@ def readings(name: str, horizon_wd: Mono | Envelope, share, run: DecayRun, invar
         return horizon_wd, DecayReading.HORIZON, (), ()
     decayed = -run.steps * math.log1p(-d)                    # -ln q
     edge = decayed + math.log(-math.expm1(-decayed)) - math.log(run.weight_decay)     # ln((1 - q) / (q wd))
-    stated = (DECAY_BOX, UNIT_CROSSOVER_CONSTANT)
+    stated = (DECAY_BOX, DECAY_EDGE)
     if isinstance(share, Undetermined):
         if edge <= 0:       # the base edge reads no share; at other sizes `holds_at` has none to read (refused)
             return horizon_wd, DecayReading.HORIZON, (), (*stated, DECAY_HORIZON)

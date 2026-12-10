@@ -1232,8 +1232,10 @@ def _held_renamed(s, params):
 def _relisted(s, names, ordered: bool):
     """``s`` with what it is stated at renamed, sorted again by name unless ``ordered`` (graph order, which renaming
     keeps)."""
-    at = tuple(_renamed(item, names) for item in s.at)
-    return dataclasses.replace(s, at=at if ordered else tuple(sorted(at, key=lambda item: item.split(": ", 1)[0])))
+    at, reasons = (tuple(_renamed(item, names) for item in items) for items in (s.at, s.reasons))
+    if not ordered:
+        at, reasons = (tuple(sorted(items, key=lambda item: item.split(": ", 1)[0])) for items in (at, reasons))
+    return dataclasses.replace(s, at=at, reasons=reasons)
 
 
 def _rule_renamed(rule, tensors, params):

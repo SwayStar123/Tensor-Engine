@@ -49,11 +49,12 @@ from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive,
                    backward_cuts, backward_sum, forward_accumulation, gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
+# P52
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
     "at init the scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they weight and the "
     "sums over key and value channels are sums of independent mean-zero terms: CLT sums (claims.DELTA_RULE_READOUT_MOMENT). "
-    "Keys and values of one input meet across positions (P52, tests/test_recurrence.py): for Gaussian projections "
+    "Keys and values of one input meet across positions (tests/test_recurrence.py): for Gaussian projections "
     "independent of each other and of the inputs, a fixed unit probe and nonnegative weights, the memory sum's mean "
     "square is n mu, mu = H2 + f (H1^2 - H2) (H1, H2 the weights' sum and sum of squares, f = tr(E[u u^T]^2) over the "
     "input directions u), so the CLT reading is exact in exponent iff (N - 1) f = O(1), N = H1^2 / H2: at a fixed "
@@ -70,16 +71,17 @@ UNCORRELATED_SCORES = Stated(
     "at the others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs "
     "whose features grow")
 
+# P54, Thm 10
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "the state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
     "declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a contraction "
     "gap (`DeltaRule.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
-    "(P54, tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
+    "(tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
     "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
     "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), "
     "gamma = rho^2 (1 - h / r). Centred keys of second-moment rank r < dk (a span-preserving map of a fixed-size "
-    "input) hold r / h whatever dk (P54 Thm 10, test_i_*): reading dk then over-estimates the horizon, which can only "
+    "input) hold r / h whatever dk (test_i_*): reading dk then over-estimates the horizon, which can only "
     "refuse an erasing memory that is in fact fixed (the key's rank is not derived from the graph). Reading these "
     "energies as positions of memory is a modelling convention. Not covered: "
     "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
@@ -108,22 +110,24 @@ GRADIENT_INDEPENDENCE = Stated(
     "growing memory an upper bound, `TRAINED_MEMORY`); a real backward pass computes the gradient from a forward pass "
     "that used them")
 
+# P53
 TRAINED_MEMORY = Stated(
     "trained memory alignment",
     "the sum over a growing memory is read aligned in training (`activation_alignment`): the count H1 of its weights, "
-    "the Cauchy-Schwarz upper bound, not derived. P53 certifies a trained memory sum only for deterministic weights "
+    "the Cauchy-Schwarz upper bound, not derived. A trained memory sum is certified only for deterministic weights "
     "and an L2 projection of its terms onto one common component whose size and the residual sum's second moment are "
     "bounded uniformly along the scaling: sqrt(H2) with no common component, H1 with one of order 1, "
     "sqrt(H2 + H1^2 / d) with one of order d^-1/2. Input geometry alone does not fix it, and the diffuse "
     "averaged-loss classification is open")
 
+# P54's rank law
 POOLED_GATE_ENERGY = Stated(
     "pooled gate energy",
     "the init state energy (`DeltaRule.predict`, the init RMS constant) reads a gate whose per-channel law is not "
     "derived (`gate_laws`: the decay, and with erasure the write strength) at its pooled moments, exact for channels of "
     "one law drawn afresh at each position. A gate made by a weight fixed across positions has persistent, unequal "
     "channel laws wherever its producer's input covariance has a fixed effective rank (a fixed-size input, a "
-    "fixed-rank bottleneck: P54's rank law): the energy is a mean over channels of geometric sums sum_t g_c^t, above "
+    "fixed-rank bottleneck): the energy is a mean over channels of geometric sums sum_t g_c^t, above "
     "the pooled one by convexity (Jensen), and the pooled Gaussian reading of the channels' scale mixture moves g "
     "itself, so the constant can be off either way")
 

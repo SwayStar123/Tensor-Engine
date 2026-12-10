@@ -753,7 +753,7 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     for name in premises:           # every owner, those the note qualifies and the others
         noted = name in owners
         stored = data["parameters"][name] if name in rules else data["factors"][name]
-        assert any("injected" in " ".join(item["at"]) for item in stored["premises"]) == noted, name
+        assert any("injected" in " ".join(item["reasons"]) for item in stored["premises"]) == noted, name
         assert any("injected" in premise for premise in kept.get(name, ())) == noted, name
         if name in rules:
             assert any("injected" in s.line for s in rules[name].qualified_by) == noted, name

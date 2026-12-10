@@ -3566,8 +3566,9 @@ def test_spatial_pooling_graph_model_matches_values_and_gradients(module, functi
 
         def statement(s):
             listed, colon, rest = pattern.sub(lambda m: positions[m[0]], s.statement).partition(": ")
-            at = sorted(pattern.sub(lambda m: positions[m[0]], item) for item in s.at)
-            return replace(s, statement="; ".join(sorted(listed.split("; "))) + colon + rest, at=tuple(at))
+            at, reasons = (tuple(sorted(pattern.sub(lambda m: positions[m[0]], item) for item in items))
+                           for items in (s.at, s.reasons))
+            return replace(s, statement="; ".join(sorted(listed.split("; "))) + colon + rest, at=at, reasons=reasons)
         return {name: replace(rule, assumes=tuple(map(statement, rule.assumes)))
                 for name, rule in parameterize(derive(traced.graph), ADAM).items()}
     assert blind(module_trace) == blind(functional_trace)

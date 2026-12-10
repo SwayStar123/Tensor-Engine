@@ -247,10 +247,11 @@ class Stated:
     `provenance.backward_regimes`); not part of its identity. ``summed``: for a reading of one backward vector, the
     premise on the sums of such vectors that a stored gradient upstream reads, stated with it there
     (`provenance._gradient_flow`); not part of its identity. ``family``: a premise stated per op (`per_op`), its name
-    the family's at the op; not part of its identity. ``at``: the ops or tensors it is stated at, so ``statement`` reads
-    the same at each (`format_stated` lists them). ``convention``: engine bookkeeping, not a premise on the user's
-    model or data: a derivation records it in `Derivation.conventions`, never in ``stated``; not part of its
-    identity."""
+    the family's at the op; not part of its identity. ``at``: the ops, tensors or parameters it is stated at, so
+    ``statement`` reads the same at each (`format_stated` lists them). ``reasons``: why the engine states it there
+    (e.g. a verdict per parameter), free text shown after the statement. ``convention``: engine bookkeeping, not a
+    premise on the user's model or data: a derivation records it in `Derivation.conventions`, never in ``stated``,
+    and a rule never rests on it; not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -267,6 +268,7 @@ class Stated:
     check: str = ""
     irreducible: Irreducible | None = None
     at: tuple[str, ...] = ()
+    reasons: tuple[str, ...] = ()
     family: str | None = field(default=None, compare=False, repr=False)
     convention: bool = field(default=False, compare=False, repr=False)
 
@@ -329,8 +331,8 @@ class Stated:
 
     @property
     def line(self) -> str:
-        """Its name, where it applies (`at`) and its statement."""
-        return f"{self.name}{_at(self.at)}: {self.statement}"
+        """Its name (its family's, for a per-op one), where it applies (`at`), its statement and its reasons."""
+        return f"{self.family or self.name}{_at(self.at)}: {self.statement}{_why(self.reasons)}"
 
     @property
     def evidence(self) -> str:
@@ -355,15 +357,21 @@ class Stated:
 def format_stated(stated) -> str:
     """One line per assumption, those stated at several ops merged (by family or name, each statement once) with the
     ops listed, and how to check it."""
-    groups: dict[tuple[str, str, str], list[str]] = {}
+    groups: dict[tuple[str, str, str], tuple[list[str], list[str]]] = {}
     for item in stated:
-        ops = groups.setdefault((item.family or item.name, item.statement, item.evidence), [])
+        ops, reasons = groups.setdefault((item.family or item.name, item.statement, item.evidence), ([], []))
         ops += [op for op in item.at if op not in ops]
-    return "\n".join(f"{name}{_at(ops)}: {statement} [{how}]" for (name, statement, how), ops in groups.items())
+        reasons += [reason for reason in item.reasons if reason not in reasons]
+    return "\n".join(f"{name}{_at(ops)}: {statement}{_why(reasons)} [{how}]"
+                     for (name, statement, how), (ops, reasons) in groups.items())
 
 
 def _at(ops) -> str:
     return f" (at {', '.join(ops)})" if ops else ""
+
+
+def _why(reasons) -> str:
+    return f" ({'; '.join(reasons)})" if reasons else ""
 
 
 def beside(items: tuple) -> tuple:
@@ -511,7 +519,8 @@ def one_sided_gradient_coefficients(readers) -> Stated:
                   "These parameters' gradients, bounded only from above, reach their bounds (where one falls short, a "
                   "gradient-scaled step and its decay are off by the shortfall and eps exceeds the gradient it "
                   "tracks).",
-                  at=tuple(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items())))
+                  at=tuple(sorted(readers)),
+                  reasons=tuple(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items())))
 
 
 def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
@@ -522,9 +531,9 @@ def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
              for name in sorted(names)]
     return Stated("previous-solve fixed point",
                   "These reads, held at the previous solve's value, form a self-consistent fixed point that is not "
-                  "proved maximal or independent of where the solve starts"
-                  + "".join(f"; not exact for {name}: held at {read}, its scale at the returned point is {returned}"
-                            for name, (read, returned) in off.items()) + ".", at=tuple(reads))
+                  "proved maximal or independent of where the solve starts.", at=tuple(reads),
+                  reasons=tuple(f"not exact for {name}: held at {read}, its scale at the returned point is {returned}"
+                                for name, (read, returned) in off.items()))
 
 
 PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
@@ -532,7 +541,7 @@ PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
 MAXIMALITY_UNCHECKED = "per-axis product kept or built share bounded: maximality is not checked"
 
 
-# the statements `solve._held_stated` makes of the unexact kinds (`joint_rule` lists the reasons at their rules)
+# the statements `solve._held_stated` makes of the unexact kinds (`joint_rule` adds their owners and reasons)
 # each rule is a min or max of linear pieces, read by finite differences on sampled rays or summed from axis groups
 SAMPLED_COUPLED_RULES = Stated(
     "coupled rules sampled",
@@ -584,9 +593,9 @@ _JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.KEPT: PER_AXIS_P
                 Checked.BOUNDED: BUILT_SHARE_BOUNDED}
 
 
-def joint_rule(kind: Checked, reasons) -> Stated:
-    """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
-    return replace(_JOINT_RULES[kind], at=tuple(reasons))
+def joint_rule(kind: Checked, owners, reasons) -> Stated:
+    """The statement of the rules of one unexact `Checked` kind at ``owners``; ``reasons``: their verdicts'."""
+    return replace(_JOINT_RULES[kind], at=tuple(owners), reasons=tuple(reasons))
 
 
 NESTED_SHARE = "a built part passing its use again has at most that use's share"
@@ -616,7 +625,7 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
     condition = ("Each readout's init weight W acts coherently on its input's change dx: the coefficient (1/n) sum_j "
                  "W_j dx_j stays bounded away from zero")
     covered = tuple(name for name, reasons in sorted(readouts.items()) if not reasons)
-    generic = tuple(f"{name} ({'; '.join(reasons)})" for name, reasons in sorted(readouts.items()) if reasons)
+    generic = {name: reasons for name, reasons in sorted(readouts.items()) if reasons}
     out = []
     if covered:
         # a sign argument (`Primitive.coherence_sign`, `Transform.keeps_sign`) for the first step on one sample;
@@ -626,7 +635,8 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
     if generic:
         # where it vanishes a larger init of W is stable (docs/findings_log.md 2026-10-31)
         out.append(Stated(READOUT_COHERENCE_GENERIC, condition + " at your base constants (no sign argument covers "
-                          "every constant).", at=generic))
+                          "every constant).", at=tuple(generic),
+                          reasons=tuple(f"{name}: {'; '.join(reasons)}" for name, reasons in generic.items())))
     return tuple(out)
 
 
@@ -659,15 +669,15 @@ def declared_positions(positions: Mono) -> Stated:
 # aligned (LLN, gain K) overstates the change of unrelated activations; independent (CLT) understates aligned ones
 ACTIVATION_ALIGNMENT = Stated(
     "activation alignment",
-    "Activations and their changes contracted over a growing count (e.g. dq . k in attention) are as correlated as "
-    "Assumptions.activation_alignment declares (aligned by default: they add like K terms, not sqrt(K)).")
+    "Activations and their changes contracted over a growing count K (e.g. dq . k in attention) are as correlated as "
+    "Assumptions.activation_alignment declares, by default aligned so that they add like K terms rather than sqrt(K).")
 
 
 # a typical reading, not a bound (`rules.value_change_gains`)
 VALUE_CHANGE_COHERENCE = Stated(
     "value-change coherence",
     "A change of the values an average reads (attention over keys, pooling over a block) carries only their common "
-    "part over the positions; a change shared by every position (a value bias) is under-estimated unless "
+    "part over the positions, which under-estimates a change shared by every position (a value bias) unless "
     "activation_alignment is \"aligned\".")
 
 
@@ -691,8 +701,8 @@ UNBUILT_CHANGE_INDEPENDENCE = Stated(
 # every Z-dot coefficient E dZ^x / dZhat^{W^T y} vanishes (docs/papers/tp3.md 9b); decided where W is a fresh draw
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
-    "At init, a random weight's input does not depend on that weight through backpropagated signals, so their "
-    "product has the size of a sum of independent terms.",
+    "At init, the expected derivative of a random weight's input with respect to the backpropagated signal through "
+    "that weight is zero, so their product has the size of a sum of independent terms.",
     consequence=("linear_init_forward",),
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
@@ -875,7 +885,7 @@ INIT_SIZED_STEP = Stated(
 # a falling step keeps eps (`calculus.FALLING_STEP`), or a damped step lowers another's gradient
 EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
-    "Each eps stays below the gradient it is added to at every step of the run; a step damped anyway reaches its "
+    "Each eps stays below the gradient it is added to at every step of the run, else the damped step reaches its "
     "derived update only once its gradient grows back.")
 
 # eps's share falls as n^(e_min - e_trained) once the gradient grows to its trained order (`solve.size_eps`)
@@ -1036,7 +1046,7 @@ EXACT_CANCELLATION = Stated(
 CROSS_ENTROPY_SHIFT = Stated(
     "shift-invariant loss",
     "Your loss is cross-entropy over the loss input's classes (or keys), so a parameter that only shifts every class "
-    "alike is frozen; under another loss (MSE, BCE, a z-loss) it would train.")
+    "alike is frozen, whereas under another loss (MSE, BCE, a z-loss) it would train.")
 
 # `onset.invariant_params`: e.g. a key bias before a softmax, a gain before a normaliser, a router before normalised
 # top-1 weights (only locally)
@@ -1300,8 +1310,8 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
 # claims.ALIGNED_UPDATE_ACTION; an unrelated input gives fan_in^1/2 (CLT) and overstated coefficients
 UPDATE_INPUT_ALIGNMENT = Stated(
     "update-input alignment",
-    "An aligned update (rank one, built from past inputs, as SGD and Adam make) acts on later inputs as on the "
-    "inputs it was built from, so its action sums over fan-in coherently.",
+    "An aligned update (rank one, built from past inputs) acts on later inputs as on the inputs it was built from, so "
+    "its action sums over fan-in coherently.",
     consequence=("aligned_update_action", "aligned_readout_exponent"),
 )
 
@@ -1396,8 +1406,8 @@ UNSPLIT_ROUTED_UPDATE = Stated(
 # never stated: refused (`NotDerived`), the obligation recorded failed (`Derivation.decided`)
 RESCALED_ROUTED_UPDATE = Stated(
     "rescaled routed update",
-    "A routed member's step rescaled by a size of the whole step, on a route whose selection grows, has a derived "
-    "bound on its routed change.")
+    "A routed member's step rescaled by a size of the whole step, on a route whose selection grows, would need a "
+    "bound on its routed change that the engine does not derive, so its coefficients are refused.")
 
 # claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values
 ROUTER_OWN_DESCENT = Stated(
@@ -1510,8 +1520,8 @@ SPREAD_MEMBERS_DERIVATIVE = Stated(
     consequence=("block_softmax_derivative",))
 SPREAD_ATTENTION = Stated(
     "spread attention",
-    "At init on the base build, the scores' variance over each row's unmasked keys is at most the predicted score "
-    "mean square, and every unmasked score is finite.",
+    "At init on the base build, the scores' variance over a row's unmasked keys, averaged over the rows and in "
+    "expectation over the init draw, is at most the predicted score mean square, and every unmasked score is finite.",
     check="spread_attention",
     remainder=SPREAD_ATTENTION_BEYOND_SAMPLE)
 
@@ -1655,8 +1665,10 @@ def lower_premise(check: str, name: str, premises: list) -> Stated:
     raise ValueError(f"{name}: no premise is checked by {check!r}")
 
 
-# where a base value's premise is read (`validate.premise_readings`): at init at the base build and at the build
-# applying it, on the inputs read; nothing past them or past init is shown
+# where a base value's premise is read (`validate.premise_readings`): nothing past these builds or past init is shown
+_AT_BOTH_BUILDS = "read at init, at the base build and at the build applying it, on the inputs read"
+
+
 def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a multi-stream residual's mean rests on
     (`primitives.stream.Stream.base_value`): each mixing's logits within its derived bound H*, where the stream's mean
@@ -1664,7 +1676,7 @@ def sinkhorn_logits_bounded(name: str, premises: list) -> Stated:
     bounds = ", ".join(f"{p.source} (H* = {p.bound:.6g})" for p in premises)
     return Stated("sinkhorn logits within the retention bound",
                   f"Every executed mixing logit Z of {bounds} has |Z| <= H*, so the stream keeps at least half its "
-                  "start's mean square.", at=(name,), check=SINKHORN_RANGE_CHECK)
+                  f"start's mean square, {_AT_BOTH_BUILDS}.", at=(name,), check=SINKHORN_RANGE_CHECK)
 
 
 def pool_output_floored(name: str, premises: list) -> Stated:
@@ -1675,7 +1687,8 @@ def pool_output_floored(name: str, premises: list) -> Stated:
     floors = ", ".join(f"{p.source} (RMS >= {p.bound:.6g})" for p in premises)
     return Stated("pool output at its premised base value",
                   f"The executed pooled outputs {floors} have RMS at least the lower base value read, their values and "
-                  f"logits keeping a share {LOGIT_SHARE:g} of their base RMS under Gaussian logit-map entries.",
+                  f"logits keeping a share {LOGIT_SHARE:g} of their base RMS under Gaussian logit-map entries, "
+                  f"{_AT_BOTH_BUILDS}.",
                   at=(name,), check=POOL_OUTPUT_CHECK)
 
 
@@ -1719,7 +1732,7 @@ NORMALISER_TAIL = Stated(
 FIXED_EPS_PARTICLES = Stated(
     "fixed-eps particles",
     "A normaliser over a fixed statistic read per particle keeps its eps, so its pulled-back gradient's moments are "
-    "finite; its particle error is not bounded.")
+    "finite, although its particle error is not bounded.")
 # `norm._clamped_l2` where the clamp's branch reads an input whose particle noise the tape does not track
 # a smooth density of ||x0|| and a centred error do not imply it
 CLAMP_BRANCH_PARTICLES = Stated(
@@ -1814,7 +1827,7 @@ LAYER_NORM_UNCORRELATED = Stated(
 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
     "bounded radial share beyond the sample",
     "Each norm's output gradient keeps its radial share below a constant c < 1 at every size and in training: no "
-    "consumer, such as a loss, reads the output's magnitude.")
+    "consumer, such as a loss, reads the output's magnitude at a higher order than its direction.")
 # `rules.update_gains`; not derived where a fan sets the rank
 FIRST_STEP_ROW_SPACE = Stated(
     "first step row space",

@@ -43,9 +43,10 @@ TINY = 1e-280           # a node whose largest id's factor is below it contribut
 DRAWS = 256             # seeded id-count draws of the successor closure's expectation over the counts
 SIGMAS = 4              # its error estimate: this many standard errors of the draws' mean
 
+# P300 (8)
 SIGN_LAW = Stated(
     "Gaussian sign response",
-    "P_eff is the count of P300 (8) for a sign or eps -> 0 first-step Adam update: conditionally Gaussian input "
+    "P_eff is the effective count of uses for a sign or eps -> 0 first-step Adam update: conditionally Gaussian input "
     "coordinates, independent across coordinates, cotangents independent of the inputs, the tested use uniform over "
     "the batch's uses; A^2 = n<s>(1 + (2/pi)(n - 1)/P_eff)")
 
@@ -351,8 +352,9 @@ def gaussian(gram, cotangent_covariance=None) -> EffectivePositions:
     integral, error = _laplace(evaluate, float(j.sum()), float(lam.sum()))
     trace = float(np.trace(s))
     cotangents = "isotropic" if cotangent_covariance is None else "declared"
+    # P300 (9)
     law = Stated("Gaussian uses", f"inputs N(0, S) across T = {t_uses} uses with {cotangents} Gaussian cotangents; "
-                 f"1/P_eff by P300 (9)'s Laplace quadrature, estimated error {error / trace:.2g} (tail bounds plus a "
+                 f"1/P_eff by Laplace quadrature, estimated error {error / trace:.2g} (tail bounds plus a "
                  "trapezoid estimate, read as exact); every output row moving (d'Sd > 0 almost surely, L != 0)")
     return EffectivePositions(float(integral / trace), (law, SIGN_LAW), float(error / trace))
 

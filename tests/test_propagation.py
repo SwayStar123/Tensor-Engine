@@ -356,7 +356,7 @@ def assert_qualifies(d, note: Verdict) -> None:
         carried = [s for s in rule.qualified_by if note.reason in s.line]
         assert bool(carried) == owned and all(s in rule.assumes for s in carried), name
         exported = data["parameters"][name]
-        assert any(note.reason in " ".join(item["at"]) for item in exported["premises"]) == owned, name
+        assert any(note.reason in " ".join(item["reasons"]) for item in exported["premises"]) == owned, name
         assert (exported["entries"]["lr"]["status"] == "qualified") >= owned, name
     assert load_rules(data).rules == rules
 

@@ -893,6 +893,7 @@ GIVEN_INPUT = Stated(
     "its weights with its values' norms); over a fixed count of positions, also their meeting across positions "
     "through x_s . x_s', an O(1) constant that depends on the count")
 
+# p36, integral (6)
 GRAM_ACROSS_POSITIONS = Stated(
     "a shared input's Gram across positions",
     "averages whose operands meet across positions through one graph input (`Dependence.across`) are read coherent, "
@@ -900,13 +901,13 @@ GRAM_ACROSS_POSITIONS = Stated(
     "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant; the delta "
     "rule's bound, claims.DELTA_RULE_SHARED_PROJECTION), and through a nonlinear map an assumption on the data and "
     "the kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves an upper bound. A score-value covariance "
-    "read (`Assumptions.across_overlaps`; p36, claims.attention_score_scale_moment) needs one normed input of fresh "
+    "read (`Assumptions.across_overlaps`; claims.attention_score_scale_moment) needs one normed input of fresh "
     "i.i.d. Gaussian q, k, v maps, every op from it declared (`overlap`; P its Gram's inverse effective rank: through a "
     "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab for uniform ids, any fixed law a constant at "
     "a fixed vocab), "
     "score variance lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), and a stated "
     "value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no unit-scaling "
-    "constant comes from m + lambda P: it needs p36's integral (6)), the crossover (the values' common part against "
+    "constant comes from m + lambda P: it needs a further integral), the crossover (the values' common part against "
     "var(scores) P) at a constant the theory leaves undetermined. An average whose init moment carries the meeting "
     "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho the "
     "values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "

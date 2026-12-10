@@ -316,6 +316,7 @@ UNCORRELATED_OWN_CHANGES = Stated(
     "as sqrt(k)",
     consequence=("route_forward", "route_weights_split"))
 
+# P117 Thm 6B, 4A/4B, (69), 9.1; P107; P106
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "the k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
@@ -323,14 +324,14 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "Under SGD or any other update only this bound is derived. After one sign step (first Adam step as eps -> 0; "
     "fixed-eps Adam on raw scores is not derived) from Gaussian init, selection held, eta -> 0, i.i.d. tokens and "
     "labels (D the stream width, F the members' hidden width): "
-    "attained (count Theta(k)) by a trained stream into scores and values as k grows (P117 Thm 6B; P = 1 proved); "
-    "a fraction K / (K + J) T_V of k at fixed k by muP rates, D, F -> inf at fixed F / D (P117 4A/4B; P = 1, frozen); "
-    "sqrt(k), count bounded, with a frozen stream as k grows: count -> 1 + C, C in [-1, D T - 1], T tokens (P107); "
-    "equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F c_1 + O(1), count 1 + O(k F / D) (P106); "
+    "attained (count Theta(k)) by a trained stream into scores and values as k grows (P = 1 proved); "
+    "a fraction K / (K + J) T_V of k at fixed k by muP rates, D, F -> inf at fixed F / D (P = 1, frozen); "
+    "sqrt(k), count bounded, with a frozen stream as k grows: count -> 1 + C, C in [-1, D T - 1], T tokens; "
+    "equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F c_1 + O(1), count 1 + O(k F / D); "
     "c_1 has either sign (c_1 < 0 at V = P = 2, kappa = 1: numerical), so the count may fall below 1; "
-    "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; P117 (69)); "
+    "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen); "
     "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
-    "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
+    "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent). "
     "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative",
     consequence=("mul_delta",))
 

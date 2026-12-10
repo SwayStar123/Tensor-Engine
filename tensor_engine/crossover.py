@@ -205,8 +205,13 @@ class Crossover:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
+        return self.under
+
+    @property
+    def conventions(self) -> tuple[Stated, ...]:
+        """The engine conventions its location reads (`Stated.convention`): no premise on the model."""
         unit = self.span is None and (self.constant is None or self.unit)
-        return self.under + ((UNIT_CROSSOVER_CONSTANT,) if unit else ())
+        return (UNIT_CROSSOVER_CONSTANT,) if unit else ()
 
     def __str__(self) -> str:
         def base(c):
@@ -579,6 +584,11 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
 def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:
     """The assumptions the crossovers ``found`` rest on."""
     return tuple(dict.fromkeys(s for c in found for s in c.stated))
+
+
+def conventions(found: Iterable[Crossover]) -> tuple[Stated, ...]:
+    """The conventions the crossovers ``found`` are located under (`Crossover.conventions`)."""
+    return tuple(dict.fromkeys(s for c in found for s in c.conventions))
 
 
 def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...]) -> list[Crossover]:

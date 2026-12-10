@@ -74,7 +74,7 @@ def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_
     assert split.base == (BaseCount("fan_out", "fan-out vocab", Mono(), 50),)
     assert split.crossover == pytest.approx(50 / 64) and split.constant == 1.0 and split.unit == ("share",)
     assert not split.conservative and split.under == (CANONICAL_BUILT_PART,)
-    assert split.stated == (CANONICAL_BUILT_PART, UNIT_CROSSOVER_CONSTANT)
+    assert split.stated == (CANONICAL_BUILT_PART,) and split.conventions == (UNIT_CROSSOVER_CONSTANT,)
     assert CANONICAL_BUILT_PART in d.stated and UNIT_CROSSOVER_CONSTANT not in d.stated
     assert UNIT_CROSSOVER_CONSTANT in d.conventions
     assert CANONICAL_BUILT_PART.name in str(split)

@@ -21,7 +21,7 @@ from typing import ClassVar, NamedTuple
 
 from scipy import integrate
 
-from . import primitives, provenance
+from . import crossover, primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
@@ -29,12 +29,13 @@ from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
 
+# P300 T1
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
     "A conditional prediction of step one: a sign or first-step Adam update's action on its own input is its "
     "conditionally Gaussian law at init (`finite_width.SignAction`) at the declared input law's certified P_eff (or "
     "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. "
-    "Advisory past step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs. P_eff and "
+    "Advisory past step one (P_eff not derived past init); no error bound for non-Gaussian inputs. P_eff and "
     "the meeting fan do not determine the width drift of the loss-optimal lr: they fix step one's action, not the "
     "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).")
 
@@ -469,8 +470,10 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
         return (c,)
     crossovers = {key: tuple(dict.fromkeys(new for c in found for new in read(key, c)))
                   for key, found in d.crossovers.items()}
-    added = tuple(s for cs in crossovers.values() for c in cs for s in c.stated) + ((record,) if whys else ())
-    return replace(d, crossovers=crossovers, stated=tuple(dict.fromkeys(d.stated + added)), reach={})
+    found = [c for cs in crossovers.values() for c in cs]
+    added = crossover.stated(found) + ((record,) if whys else ())
+    return replace(d, crossovers=crossovers, stated=tuple(dict.fromkeys(d.stated + added)),
+                   conventions=tuple(dict.fromkeys(d.conventions + crossover.conventions(found))), reach={})
 
 
 def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePositions], axis: str,

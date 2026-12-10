@@ -422,7 +422,7 @@ class Derivation(DesiderataReport):
     under_read: dict[str, Verdict] = field(default_factory=dict)
     # use -> the change of its input, for every contraction (`provenance.derive_propagation`)
     built_changes: dict[str, Mono | Envelope | None] = field(default_factory=dict)
-    # the engine's conventions it read (`Stated.convention`), routed here from every assignment to ``stated``
+    # the engine's conventions it read (`Stated.convention`): no premise on the model, never in ``stated``
     conventions: tuple[Stated, ...] = ()
     # Graph.stated plus the primitives' assumptions, each once in graph order, the backward regimes (`derive`) and the
     # exported rule premises (`_export_premises`); `derive_for` appends those of the transforms the trained parameters
@@ -517,12 +517,6 @@ class Derivation(DesiderataReport):
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
     met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
-
-    def __setattr__(self, name, value):
-        if name == "stated":        # a convention is no premise on the user's model: kept in ``conventions``
-            self.conventions = tuple(dict.fromkeys(self.conventions + tuple(s for s in value if s.convention)))
-            value = tuple(s for s in value if not s.convention)
-        super().__setattr__(name, value)
 
     @property
     def settled(self) -> bool:
@@ -2803,7 +2797,9 @@ def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozens
         for name, found in _premises_by_rule(d, structure, gradient_sized, decided).items():
             stated = tuple(s for s in found if s is not BROAD_PREMISE_EXPORT)
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
-            d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in found if s.name not in HELD_KINDS)))
+            d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in stated if s.name not in HELD_KINDS)))
+            if len(stated) < len(found):        # some rule reads a premise placed on all its op's rows
+                d.conventions = tuple(dict.fromkeys(d.conventions + (BROAD_PREMISE_EXPORT,)))
 
 
 class RowSource(NamedTuple):
@@ -3863,6 +3859,7 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
             if crossed := other.crossovers.get(("param", name)):     # the other reading's gradient rule's own
                 d.crossovers["param", name] = _union(d.crossovers.get(("param", name), ()), crossed)
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
+                d.conventions = tuple(dict.fromkeys(d.conventions + crossover.conventions(crossed)))
     found = [name for name, size in sizes.items() if size is None]
     if not found:
         return found
@@ -5048,6 +5045,9 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
     def reasons(by_name: dict[str, list[str]]) -> tuple[str, ...]:
         return tuple(f"{name}: {', '.join(dict.fromkeys(why))}" for name, why in sorted(by_name.items()))
 
+    def joint(kind: Checked, by_name: dict[str, list[str]]) -> Stated:
+        return joint_rule(kind, sorted(by_name), reasons(by_name))
+
     def add(listing: Stated, each, names) -> None:
         """``listing`` in the derivation's statements; each parameter's rule rests on ``each(name)``, about itself."""
         stated.append(listing)
@@ -5056,8 +5056,7 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
 
     def state(kind: Checked) -> None:
         if notes[kind]:
-            add(joint_rule(kind, reasons(notes[kind])),
-                lambda name: joint_rule(kind, reasons({name: notes[kind][name]})), notes[kind])
+            add(joint(kind, notes[kind]), lambda name: joint(kind, {name: notes[kind][name]}), notes[kind])
 
     crossed = _crossed_fans(graph)
     issues = [_crossed_init_held(graph, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why})[0],
@@ -5346,8 +5345,9 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
                  "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
-    d.stated += tuple(s for s in crossover.stated(c for cs in returned.crossovers.values() for c in cs)
-                      if s not in d.stated)
+    found = [c for cs in returned.crossovers.values() for c in cs]
+    d.stated += tuple(s for s in crossover.stated(found) if s not in d.stated)
+    d.conventions = tuple(dict.fromkeys(d.conventions + crossover.conventions(found)))
 
 
 def _returned_scales(s: ParamScales, sigma, mu) -> ParamScales:
@@ -7878,6 +7878,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                    + tuple(coherent_copies_stated(c) for c in _stated_copy_sums(graph, assumptions))
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
+                   conventions=crossover.conventions(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
                    deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},

@@ -1333,7 +1333,7 @@ def test_a_streams_base_value_is_only_bounded_below_by_its_starts():
     assert declared_base(op.inputs[0], d.graph)[:2] == (pytest.approx(1e-4), AT_LEAST)
     (end,) = [c for c in d.crossovers["forward", "pre"] if c.tensor == "pre"]
     assert end.claim == FLOORED_DIVISOR and end.holds == "below" and end.unit == ("the moment's base value",)
-    assert end.crossover < 1 and UNIT_CROSSOVER_CONSTANT in end.stated
+    assert end.crossover < 1 and UNIT_CROSSOVER_CONSTANT in end.conventions
     assert all(p.excludes({"width": 2}) for rule in parameterize(d, ADAM).values() for p in rule.past_crossover
                if p.tensor == "pre")
     (branch,) = _branch(d)

@@ -371,6 +371,8 @@ ASSUMPTION_DISPOSITIONS = {
     "decay box": "proved bound, stated reading — the box itself is `claims.DECAY_BOX`; stated is what it caps (a "
     "step share below 1 under the horizon reading) and that past the remnant the radius carries lr's exponent only for "
     "a stationary gradient above eps",
+    "decay edge at unit sizes": "modelling premise, not proved — ||W_0|| and U read equal in base units place the "
+    "edge between the horizon and fixed-point readings, which picks the decay exponent",
     "decay fixed point": "user-declared premise (`DecayRun.coherent`), not proved — the learned part is a coherent "
     "mean step over the decay's memory, so the fixed-point reading holds its box",
     "decay horizon": "default reading, not proved — a group whose step share is below 1 keeps one horizon c = lr wd at "

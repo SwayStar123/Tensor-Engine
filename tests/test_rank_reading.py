@@ -203,7 +203,7 @@ def test_every_rank_reading_transform_reads_the_shared_rank_and_its_crossover(tr
     assert {RANK_READING, LAG_LIFT} <= set(d.stated) and {RANK_READING, LAG_LIFT} <= set(d.param_stated["W"])
     rank_crossovers = [c for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name]
     assert all(RANK_READING in c.stated for c in rank_crossovers)
-    assert all((UNIT_CROSSOVER_CONSTANT in c.stated) == (c.constant is None) for c in rank_crossovers)
+    assert all((UNIT_CROSSOVER_CONSTANT in c.conventions) == (c.constant is None) for c in rank_crossovers)
     if lifts and base_uses == FEW:      # 16 R below the fan, L R above it: the lift adds the width crossing
         assert {key for key in crossings if key[:2] not in step_one} == {("width", "above", "past step one")}
 

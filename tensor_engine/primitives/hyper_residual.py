@@ -35,13 +35,13 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
     "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)")
 
+# pro answer p21 Theorem 8, task 85
 STREAM_CONSENSUS = Stated(
     "stream consensus",
     "the mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
     "stays within O(one block's write) plus the column sums' spread times the mean (geometric memory, "
     "claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the mixing's parameters "
-    "then reach the consensus only through its column and row sums' defects (gpt-6-pro p21 Theorem 8, unverified, "
-    "task 85)")
+    "then reach the consensus only through its column and row sums' defects (unverified)")
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
