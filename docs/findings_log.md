@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — A sum's mean is read given the other sources: W^T W h's Z-dot part and two maps over a fixed side along c
+
+Oracle test of the tropical-ket calculus (pro-answers `RESULT.md` §4 F1, F2), both derived by hand twice (lead and a
+blind Opus derivation agreeing), run through `GraphModel` (float64), 3 disjoint blocks of 256 draws, bootstrap bands:
+- Tied z = W^T W h, f ~ fx, d ~ width, slope along fx: master -1/2; calculus 0 (exact ms = s^4 f (f + d + 1): -0.062
+  at f/d 4 -> 16); executed -0.059, -0.064, -0.062. Untied control U W h: -0.502, -0.502, -0.499 (both -1/2).
+- y = W x_c, s = U x_c over a fixed h, contracted over (c, b), growth along width: master 0; calculus 1/2 (exact
+  sqrt(B C (C + H + 1)): 0.481 at C 32 -> 256); executed 0.465, 0.449, 0.424. Control with s over its own map x':
+  +0.016, -0.019, +0.017 (both 0).
+Causes: `Linear.init_parity` decided a use's sum coherent by its input's parity in every source, so W h odd in a
+growing upstream source read W^T (W h) as CLT though its mean f s^2 h is shared given h; a two-sided-growing (Z-dot)
+use recorded no verdict at all. The own row an upstream use carries is one term s k x (as `own_rows` reads it), not its
+whole output. Over a fixed summed side W x_c and W x_c' stay correlated (s^2 x_c . x_c'), so the weight's entries are
+copies along c. Derivation goldens unchanged. W's two-axis coefficients in the first case stay refused (atlas budget).
+
 ## 2026-12-10 — A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2
 
 x <- x + relu(W x), W iid N(0, s^2/n), n = 512, 3 seeds, L in {16..256}. Init s = L^-1/2: stream RMS 2.80, 5.06,
