@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Literal, NamedTuple, get_args
 
@@ -152,13 +152,38 @@ def _eps(op, ctx=None) -> float:
     return op.attrs["eps"]
 
 
-def _population_energy_scale(gain, floor, ms, pullback, scale=1, clamp=False):
-    """d E y^2 / d m at the mean square ``ms``: gain^2 d(m / divisor(m))/dm / scale (`_divisor`); None: not derived."""
-    if floor == 0 or gain == 0:
-        return 0.0
+def _gains(op, ctx) -> tuple[float, float, float]:
+    """The constant gain, the parameter's mapped gain at init and the map's derivative (1, 1 without a parameter)."""
+    mapped, derivative = init_value_and_derivative(op, ctx) if op.param is not None else (1.0, 1.0)
+    return op.attrs.get("constant_gain", 1.0), mapped, derivative
+
+
+def _law(op, ctx, ms, dof=None) -> tuple[int, tuple]:
+    """The scale and the statistic's law (`_over_law`) at mean ``ms``: per mean square m an L2 norm is n^-1/2 times
+    the RMS norm of floor eps / n (a clamp's: eps^2 / n)."""
+    eps, clamp = _eps(op, ctx), op.attrs.get("clamp", False)
+    scale = reduction_count(op, ctx) if op.attrs["norm_kind"] == "l2" else 1
+    return scale, (ms, dof, (eps * eps if clamp else eps) / scale, clamp)
+
+
+def _energy_pullback(op, ctx, ms, dof, pullback, grouped, group_ms=None) -> tuple[float | None, bool]:
+    """`StepRule.energy_scale` and `energy_norm_negligible` at the statistic's law (``ms``, ``dof``: `_law`): d E y^2 /
+    d E m = gain^2 E[m t'(m)] / (scale E m) for t = m / divisor(m), averaged as the backward is (None: not derived
+    unless ``pullback``), and whether the floor is negligible at every use of a ``grouped`` statistic."""
+    constant, mapped, _ = _gains(op, ctx)
+    scale, law = _law(op, ctx, ms, dof)
+    _, _, floor, clamp = law
+    settled = grouped and _output_moments(*law).unsettled <= FIXED_EPS ** 2
+    negligible = settled and floor > 0 and (group_ms is None or floor <= FIXED_EPS * float(np.min(group_ms)))
+    if floor == 0 or constant * mapped == 0:
+        return 0.0, negligible
     if not pullback:
-        return None
-    return gain ** 2 * (float(ms <= floor) / floor if clamp else floor / (ms + floor) ** 2) / scale
+        return None, negligible
+
+    def slope(m):       # t'(m); a clamp's branch is linear
+        return float(m <= floor) / floor if clamp else floor / (m + floor) ** 2
+    weighted = (lambda m: slope(m) * m / ms) if ms > 0 else slope
+    return (constant * mapped) ** 2 * float(_over_law(weighted, *law)) / scale, negligible
 
 
 Kind = Literal["rms", "l2", "layer"]
@@ -681,45 +706,50 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return constant_start(op, shape, scale, ctx)
 
     def first_step_fixed_energy(self, op, xs, sc):
+        """At the latent's fixed values: one statistic, the values' own, over every entry, or no pullback."""
         if _not_feature_statistics(op):
             return None, False
-        ctx = sc.ctx
-        eps = _eps(op, ctx)
-        gain = op.attrs.get("constant_gain", 1.0) * (init_value(op, ctx) if op.param is not None else 1.0)
-        n = reduction_count(op, ctx)
+        whole = reduction_count(op, sc.ctx) == sc.ctx.numel(op.output.dims)
         kind = op.attrs["norm_kind"]
-        ms = xs[0].rms ** 2
-        whole = n == ctx.numel(op.output.dims)
-        if kind == "layer" and whole:
-            ms = float(xs[0].value.var())
-        radial = _population_energy_scale(gain, eps, ms, whole and kind == "rms")
-        return radial, whole and kind != "l2" and 0 < eps <= FIXED_EPS * ms
+        ms = float(xs[0].value.var()) if kind == "layer" and whole else xs[0].rms ** 2
+        return _energy_pullback(op, sc.ctx, ms, None, whole and kind != "layer", whole)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from .. import lost
-        from ..along import Along, fixed_dims, of_second, structured
-        from ..step_constants import (GAUSSIAN_ROWS, INHERITED, GradientLaw, StepRule, Stat, broadcast_gain_probe,
-                                      chi2_mean, dense_columns, gain_population, gaussian_factors, scaled, with_profile)
+        from ..step_constants import StepRule
         refuse_unknown_gain(op)
-        kind = op.attrs["norm_kind"]
         if why := _not_feature_statistics(op):
             raise FirstStepRefused(why)
-        ctx, x = sc.ctx, xs[0]
-        n, eps, clamp = reduction_count(op, ctx), _eps(op, ctx), op.attrs.get("clamp", False)
+        st = self._statistic(op, xs[0], sc)
+        kurt, unit_abs, direction = self._output_law(st)
+        # At a constant gain the output energy is fixed at eps=0; without centring its radial derivative is
+        # `_energy_pullback`'s, over m's law
+        energy_scale, negligible = _energy_pullback(op, sc.ctx, st.ms, st.law[1], st.kind != "layer"
+                                                    and st.row_scale is None and (st.whole or st.fixed),
+                                                    st.grouped, st.group_ms)
+        gain, along = st.gain, st.along
+        output_along = replace(along, mean=-along.mean) if gain < 0 and along is not None and along.mean else along
+        gradient = (None if op.param is None else
+                    functools.partial(self._gradient, op, st, sc, kurt=kurt, unit_abs=unit_abs, direction=direction))
+        return StepRule(functools.partial(self._backward, op, st, sc), gradient=gradient, kurt=kurt,
+                        abs_mean=None if unit_abs is None else abs(gain) * unit_abs, inherit=True,
+                        row=st.dims if st.settled else None, structured=True, fixed_directions=True,
+                        along=output_along, rms=abs(gain) * st.hat_rms, energy_scale=energy_scale,
+                        energy_norm_negligible=negligible, direction=direction)
+
+    def _statistic(self, op, x, sc) -> _Statistic:
+        """The statistic's law and normalisation groups as the first step reads them, refused where not derived."""
+        from .. import lost
+        from ..along import Along, fixed_dims, of_second
+        from ..step_constants import GAUSSIAN_ROWS, gaussian_factors
+        kind, ctx = op.attrs["norm_kind"], sc.ctx
+        n = reduction_count(op, ctx)
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
-        # per mean square m an L2 norm is n^-1/2 times the RMS norm of floor eps / n (a clamp's: eps^2 / n)
-        scale = n if kind == "l2" else 1
-        floor = (eps * eps if clamp else eps) / scale
+        scale, (_, _, floor, clamp) = _law(op, ctx, ms)
         if _divisor(ms, floor, clamp) == 0:
             raise UnsupportedFirstStepError(self.kind, op, "its normalisation statistic and epsilon are both zero")
-
-        def divisor(m):     # the squared divisor of x per mean square m
-            return scale * _divisor(m, floor, clamp)
-        constant_gain = op.attrs.get("constant_gain", 1.0)
-        fixed_gain = abs(constant_gain)
-        mapped_gain, map_derivative = init_value_and_derivative(op, ctx) if op.param is not None else (1.0, 1.0)
+        constant_gain, mapped_gain, map_derivative = _gains(op, ctx)
         # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
         # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
         # nonzero mean is not derived); fixed axes it does not reduce over get statistics of their own, which change a
@@ -731,13 +761,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             along = None
         else:
             along = Along(0.0) if kind == "layer" and x.along.mean else x.along
-        gain = constant_gain * mapped_gain
         over = op.attrs["over"]
         dims = frozenset(e for e in over.extents if isinstance(e, Dim))
         axes = fixed_dims(op.inputs[0].dims)
         growing = any(d.size.powers for d in op.inputs[0].dims)
         rows = math.prod(ctx.size(d) for d in axes) if growing else 1
-        norm = op.output.name, sc.layer
         # the entries' law (`GaussianProduct`) over a group's distinct entries (copies along fixed rows read once)
         factors = gaussian_factors(x)
         groups = self._lost_groups(ctx, axes, dims) if growing and lost.supported(rows) else None
@@ -754,7 +782,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         statistics = _product_statistics(factors, distinct) if product else None
         zero_mean = factors is not None if x.along is None or x.along.mean is None else x.along.mean == 0
         zero_mean = zero_mean and (x.value is None or not np.any(x.value))
-        reduces_growing = all(d in dims for d in op.inputs[0].dims if d.size.powers)
         # the statistic's degrees of freedom over Gaussian entries: n, centred n (1 - 1/n) (claim `centred_mean_square`)
         dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else distinct if gaussian else n
         # its output's statistic t = m / divisor(m) over m's law: chi^2_dof over Gaussian rows, else at its mean
@@ -778,14 +805,14 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 gram = x.along.second(rows)
             if gram is not None:
                 group_ms = ms * (groups.T @ np.diag(gram)) / group_sizes
-                if np.any(divisor(group_ms) == 0):
+                if np.any(_divisor(group_ms, floor, clamp) == 0):
                     raise UnsupportedFirstStepError(self.kind, op,
                                                     "a normalisation group has zero statistic and epsilon")
                 if not np.all(group_ms == group_ms[0]):
                     if gaussian or product:
                         raise UnsupportedFirstStepError(self.kind, op, "unequal random normalisation statistics whose "
                                                         "joint law is not derived")
-                    row_scale = groups @ np.sqrt(divisor(ms) / divisor(group_ms))
+                    row_scale = groups @ np.sqrt(_divisor(ms, floor, clamp) / _divisor(group_ms, floor, clamp))
                     row_scale2 = np.outer(row_scale, row_scale)
                     gram = gram * row_scale2
                     mean_square = float(np.trace(gram) / rows)
@@ -806,167 +833,188 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # fixed statistic, else m at its mean (stated)
         if not (gaussian or fixed or product):
             self._concentrates(op, x, dims, floor, ms, n if distinct is None else distinct, kind, clamp, unread)
+        return _Statistic(
+            kind=kind, n=n, ms=ms, scale=scale, floor=floor, clamp=clamp, dof=dof, law=law, t_out=t_out,
+            gain=constant_gain * mapped_gain, fixed_gain=abs(constant_gain), mapped_gain=mapped_gain,
+            map_derivative=map_derivative, x=x, along=along, dims=dims, whole=whole, grouped=grouped, fixed=fixed,
+            settled=settled, growing=growing, rows=rows, norm=(op.output.name, sc.layer), factors=factors,
+            distinct=distinct, row_kurt=row_kurt, row_abs=row_abs, gaussian=gaussian, product=product,
+            statistics=statistics, zero_mean=zero_mean,
+            reduces_growing=all(d in dims for d in op.inputs[0].dims if d.size.powers), groups=groups,
+            group_sizes=group_sizes, gram=gram, row_scale=row_scale, row_scale2=row_scale2, group_ms=group_ms,
+            probe_scale=probe_scale, hat_rms=hat_rms,
+            random_groups=gaussian and groups is not None and groups.shape[1] > 1,
+            fixed_gaussian_groups=(growing and gaussian and kind != "layer" and dims == frozenset(axes)
+                                   and not any(d.size.powers for d in dims)))
 
-        def expected(f):    # f of the radial lost 1 - u, exact where u rounds to 1
-            if product:     # u = 1 at the negligible floor
-                return f(0.0) * statistics[0] / (scale * ms)
-            return _over_law(lambda m: f(_radial_lost(m, floor, clamp)) / divisor(m), *law)
+    def _backward(self, op, st, sc, g):
+        from .. import lost
+        from ..along import Along, structured
+        from ..step_constants import scaled, with_profile
+        kind, n, ctx = st.kind, st.n, sc.ctx
+        # the forward reads only t, bounded: an unbounded E 1/m refuses the gradients through the norm alone
+        if st.gaussian and not inverse_bounded(st.dof, st.floor, st.ms):
+            raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {st.dof:g} Gaussian entries (chi^2) "
+                                            "has E 1/m infinite without eps, finite only through eps < E m: rare "
+                                            "uses where m nears 0 set the step's moments, whose law is not derived")
+        if st.product and not inverse_bounded(st.distinct, st.floor, st.ms):
+            raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {st.distinct:g} entries, each a "
+                                            f"product of {st.factors} Gaussians, has E 1/m infinite without eps: rare "
+                                            "uses where m nears 0 set the step's moments, whose law is not derived")
+        if not (st.gaussian or st.fixed or st.product):
+            sc.state(NORM_STATISTIC_AT_MEAN)
+        if g.profile is not None:
+            sc.state(NORM_PROFILE_FLOOR)
+            out = with_profile(scaled(g, abs(st.gain)), self._profile_floor(op, g, kind, st.expected, n))
+            reason = "the profiled normalisation reads only a variance floor"
+            return (replace(out, shared_scale=()).with_lost(None, reason),)
+        if g.lost is not None and g.lost.flat:
+            raise UnsupportedFirstStepError(self.kind, op, "its gradient carries only a pooled normalisation probe")
+        if g.lost is not None and not g.lost.empty and not st.reduces_growing:
+            raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions across growing "
+                                            "normalisation groups are not derived")
+        if g.lost is not None and g.lost.stored and ctx.numel(op.output.dims) > 1:
+            raise UnsupportedFirstStepError(self.kind, op, "a fixed gradient with lost directions whose joint law "
+                                            "with the normalisation's row is not derived")
+        done = already_removed(g, op.output.name, st.dims)
+        rows, groups, gram = st.rows, st.groups, st.gram
+        sigma = (np.ones((1, 1)) if rows == 1 else Along(0.0, g.along.cov).second(rows)
+                 if lost.supported(rows) and g.along is not None else None)
+        if sigma is not None:
+            sigma = sigma * g.base_ms
+        projection = (lost.Projection(g.lost, sigma, gram, groups)
+                      if g.lost is not None and sigma is not None and gram is not None else None)
+        # An isotropic gradient with nothing lost loses the same mean square along any unit probe, whatever the
+        # rows' Gram or centring; the probes are no derived rows, so only that mean square is kept (`Lost.opaque`)
+        dropped = (projection is None and groups is not None and g.lost is not None and g.lost.empty
+                   and sigma is not None and np.array_equal(sigma, sigma[0, 0] * np.eye(rows)))
+        if dropped:
+            projection = lost.Projection(g.lost, sigma, np.eye(rows), groups)
+        # The Gaussian radius average applies to each group's angular moments separately.
+        transport = projection is not None and (
+            not st.random_groups or self._separate_lost_groups(projection, groups))
+        radial = (projection.shares() if projection is not None else
+                  g.base_ms * self._lost_shares(op, g, sigma, gram, st.group_sizes))
+        centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
+        ms_in = g.rms ** 2
+        if st.row_scale is None:
+            mean_radial = float(np.mean(radial))
+            kept = st.expected(lambda r: 1 - centre - mean_radial * (1 - r * r) / (n * ms_in))
+        else:
+            if sigma is None:
+                raise UnsupportedFirstStepError(self.kind, op, "a gradient whose row covariance for different "
+                                                "normalisation gains is not derived")
+            t = st.t(st.group_ms)
+            actual = (groups.T @ np.diag(g.lost.covariance(sigma))) / st.group_sizes
+            kept = float(np.mean((actual * (1 - centre) - radial * t * (2 - t) / n) / st.divisor(st.group_ms)))
+            kept /= ms_in
+        moments, out_along = None, g.along
+        if transport:
+            moments, out_along = self._transported(st, g, projection, sigma, centre)
+        elif st.fixed_gaussian_groups and g.lost is not None and g.lost.empty and not structured(g.along):
+            moments = self._fixed_group_moments(st, g, kept)
+        directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
+        reason = g.lost_reason
+        if st.growing and kind == "layer" and not st.zero_mean:
+            reason = "LayerNorm centres rows with nonzero or underived means"
+        elif st.random_groups and not transport:
+            reason = "the joint law of the random group gains is underived"
+        elif moments is None:
+            reason = reason or "the normalisation's row or probe covariance is underived"
+        # A zero row contributes nothing to a nonzero group's radial direction.
+        if moments is not None and not moments.empty and st.x.rms == 0:
+            moments, reason = None, "a zero-valued normalisation row has no direction"
+        base = replace(g, lost=lost.Lost(), lost_reason=None)
+        out = replace(scaled(base, abs(st.gain) * math.sqrt(kept)), lost=moments,
+                      lost_reason=reason if moments is None else None, along=out_along, shared_scale=())
+        if dropped and moments is not None:
+            out = replace(out, lost=lost.Lost(deficit=np.diag(np.diag(moments.deficit)), opaque=True),
+                          lost_reason=reason or "the normalisation's row Gram is underived")
+        return (replace(out, removed=(op.inputs[0].name, st.dims, directions) if st.settled else None),)
 
-        random_groups = gaussian and groups is not None and groups.shape[1] > 1
-        fixed_gaussian_groups = (growing and gaussian and kind != "layer" and dims == frozenset(axes)
-                                 and not any(d.size.powers for d in dims))
+    @staticmethod
+    def _transported(st, g, projection, sigma, centre):
+        """The lost directions carried through the normalisation (`lost.Projection.normalised`) and the gradient's
+        row law: each group's radially kept t, over a Gaussian radius its mean and variance over the statistic's law."""
+        from .. import lost
+        from ..along import of_second
+        if st.row_scale is not None:
+            moments = projection.normalised(st.t(st.group_ms), st.n / st.group_sizes[0], st.norm, variance=0.0,
+                                            centre=centre)
+            _, out_along = of_second(sigma * st.row_scale2, 0.0)
+            return lost.rescaled(moments, abs(st.gain) * st.row_scale / math.sqrt(st.divisor(st.ms)),
+                                 st.probe_scale), out_along
+        t, variance = st.t(st.ms), 0.0
+        inv = st.expected(lambda _: 1.0)
+        if st.gaussian and st.floor:
+            radial_mean = st.expected(lambda r: r) / inv
+            t, variance = 1 - radial_mean, st.expected(lambda r: (r - radial_mean) ** 2) / inv
+        moments = projection.normalised(t, st.n / st.group_sizes[0], st.norm, variance=variance, centre=centre)
+        return lost.scaled(moments, abs(st.gain) * math.sqrt(inv)), g.along
 
-        def backward(g):
-            # the forward reads only t, bounded: an unbounded E 1/m refuses the gradients through the norm alone
-            if gaussian and not inverse_bounded(dof, floor, ms):
-                raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {dof:g} Gaussian entries (chi^2) "
-                                                "has E 1/m infinite without eps, finite only through eps < E m: rare "
-                                                "uses where m nears 0 set the step's moments, whose law is not derived")
-            if product and not inverse_bounded(distinct, floor, ms):
-                raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {distinct:g} entries, each a "
-                                                f"product of {factors} Gaussians, has E 1/m infinite without eps: rare "
-                                                "uses where m nears 0 set the step's moments, whose law is not derived")
-            if not (gaussian or fixed or product):
-                sc.state(NORM_STATISTIC_AT_MEAN)
-            if g.profile is not None:
-                sc.state(NORM_PROFILE_FLOOR)
-                out = with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n))
-                reason = "the profiled normalisation reads only a variance floor"
-                return (replace(out, shared_scale=()).with_lost(None, reason),)
-            if g.lost is not None and g.lost.flat:
-                raise UnsupportedFirstStepError(self.kind, op, "its gradient carries only a pooled normalisation probe")
-            if g.lost is not None and not g.lost.empty and not reduces_growing:
-                raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions across growing "
-                                                "normalisation groups are not derived")
-            if g.lost is not None and g.lost.stored and ctx.numel(op.output.dims) > 1:
-                raise UnsupportedFirstStepError(self.kind, op, "a fixed gradient with lost directions whose joint law "
-                                                "with the normalisation's row is not derived")
-            done = already_removed(g, op.output.name, dims)
-            sigma = (np.ones((1, 1)) if rows == 1 else Along(0.0, g.along.cov).second(rows)
-                     if lost.supported(rows) and g.along is not None else None)
-            if sigma is not None:
-                sigma = sigma * g.base_ms
-            projection = (lost.Projection(g.lost, sigma, gram, groups)
-                          if g.lost is not None and sigma is not None and gram is not None else None)
-            # An isotropic gradient with nothing lost loses the same mean square along any unit probe, whatever the
-            # rows' Gram or centring; the probes are no derived rows, so only that mean square is kept (`Lost.opaque`)
-            dropped = (projection is None and groups is not None and g.lost is not None and g.lost.empty
-                       and sigma is not None and np.array_equal(sigma, sigma[0, 0] * np.eye(rows)))
-            if dropped:
-                projection = lost.Projection(g.lost, sigma, np.eye(rows), groups)
-            # The Gaussian radius average applies to each group's angular moments separately.
-            transport = projection is not None and (
-                not random_groups or self._separate_lost_groups(projection, groups))
-            radial = (projection.shares() if projection is not None else
-                      g.base_ms * self._lost_shares(op, g, sigma, gram, group_sizes))
-            centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
-            moments = None
-            ms_in = g.rms ** 2
-            if row_scale is None:
-                mean_radial = float(np.mean(radial))
-                kept = expected(lambda r: 1 - centre - mean_radial * (1 - r * r) / (n * ms_in))
-                t, variance = 1 - _radial_lost(ms, floor, clamp), 0.0
-                inv = expected(lambda _: 1.0) if transport else None
-                if gaussian and floor and inv is not None:
-                    radial_mean = expected(lambda r: r) / inv
-                    t, variance = 1 - radial_mean, expected(lambda r: (r - radial_mean) ** 2) / inv
-            else:
-                if sigma is None:
-                    raise UnsupportedFirstStepError(self.kind, op, "a gradient whose row covariance for different "
-                                                    "normalisation gains is not derived")
-                t = 1 - _radial_lost(group_ms, floor, clamp)
-                variance = 0.0
-                actual = (groups.T @ np.diag(g.lost.covariance(sigma))) / group_sizes
-                kept = float(np.mean((actual * (1 - centre) - radial * t * (2 - t) / n) / divisor(group_ms)))
-                kept /= ms_in
-            out_along = g.along
-            if transport:
-                moments = projection.normalised(t, n / group_sizes[0], norm, variance=variance, centre=centre)
-                if row_scale is None:
-                    moments = lost.scaled(moments, abs(gain) * math.sqrt(inv))
-                else:
-                    _, out_along = of_second(sigma * row_scale2, 0.0)
-                    moments = lost.rescaled(moments, abs(gain) * row_scale / math.sqrt(divisor(ms)), probe_scale)
-            elif fixed_gaussian_groups and g.lost is not None and g.lost.empty and not structured(g.along):
-                k = abs(gain) * math.sqrt(kept)
+    @staticmethod
+    def _fixed_group_moments(st, g, kept):
+        """Independent fixed Gaussian groups: the probe's radial gain averaged over them, weighted by input power."""
+        from .. import lost
+        from ..step_constants import chi2_mean
+        k = abs(st.gain) * math.sqrt(kept)
 
-                def difference(p):
-                    return chi2_mean(lambda m: m * (k - abs(gain) * _radial_lost(m, floor, clamp)
-                                                    / math.sqrt(divisor(m))) ** p, ms, dof, floor) / ms
+        def difference(p):
+            return chi2_mean(lambda m: m * (k - abs(st.gain) * _radial_lost(m, st.floor, st.clamp)
+                                            / math.sqrt(st.divisor(m))) ** p, st.ms, st.dof, st.floor) / st.ms
 
-                # Average the probe's radial gain over the independent groups, weighted by their input power.
-                cross, square = (k * difference(1), difference(2)) if floor else (k ** 2, k ** 2)
-                moments = lost.Lost(((*norm, 0),), np.ones((1, 1, 1)), np.array([[[g.rms ** 2 * cross]]]),
-                                    np.array([[g.rms ** 2 * square]]), own_only=True, flat=True)
-            directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
-            reason = g.lost_reason
-            if growing and kind == "layer" and not zero_mean:
-                reason = "LayerNorm centres rows with nonzero or underived means"
-            elif random_groups and not transport:
-                reason = "the joint law of the random group gains is underived"
-            elif moments is None:
-                reason = reason or "the normalisation's row or probe covariance is underived"
-            # A zero row contributes nothing to a nonzero group's radial direction.
-            if moments is not None and not moments.empty and x.rms == 0:
-                moments, reason = None, "a zero-valued normalisation row has no direction"
-            base = replace(g, lost=lost.Lost(), lost_reason=None)
-            out = replace(scaled(base, abs(gain) * math.sqrt(kept)), lost=moments,
-                          lost_reason=reason if moments is None else None, along=out_along, shared_scale=())
-            if dropped and moments is not None:
-                out = replace(out, lost=lost.Lost(deficit=np.diag(np.diag(moments.deficit)), opaque=True),
-                              lost_reason=reason or "the normalisation's row Gram is underived")
-            return (replace(out, removed=(op.inputs[0].name, dims, directions) if settled else None),)
+        cross, square = (k * difference(1), difference(2)) if st.floor else (k ** 2, k ** 2)
+        return lost.Lost(((*st.norm, 0),), np.ones((1, 1, 1)), np.array([[[g.rms ** 2 * cross]]]),
+                         np.array([[g.rms ** 2 * square]]), own_only=True, flat=True)
 
+    @staticmethod
+    def _output_law(st):
+        """The output's kurtosis, E |y| per unit gain and `Stat.direction`: normalised Gaussian rows (a uniform
+        direction), a product of Gaussians' (by Laplace), else a rescale of the input's."""
+        from ..step_constants import INHERITED
+        x, t_out = st.x, st.t_out
         # normalised Gaussian rows: a uniform direction (coordinate kurtosis 3 dof / (dof + 2)) times an independent
         # length; centring an input with a mean (or one not derived) removes it from x.kurt, E|x|: read as Gaussian
-        centred_mean = kind == "layer" and not zero_mean
-        if gaussian or product:
-            kurt = ((statistics[1] if product else 3 * dof / (dof + 2)) * row_kurt * t_out.square / t_out.mean ** 2
-                    if t_out.mean else x.kurt)
+        centred_mean = st.kind == "layer" and not st.zero_mean
+        if st.gaussian or st.product:
+            kurt = ((st.statistics[1] if st.product else 3 * st.dof / (st.dof + 2)) * st.row_kurt * t_out.square
+                    / t_out.mean ** 2 if t_out.mean else x.kurt)
         else:
             kurt = 3.0 if centred_mean else x.kurt
         # y_i = gain (dof t / scale)^1/2 v_i over Gaussian rows, v a uniform direction over dof distinct entries
         # (`Stat.direction`; LayerNorm's in the centred subspace), E|v_i| = Gamma(dof/2) / (pi^1/2 Gamma((dof+1)/2));
         # else a rescale
-        if gaussian:
-            direction = dof if row_kurt == 1 else None      # rows of unequal scales: not one direction's coordinates
-            coordinate = math.exp(math.lgamma(dof / 2) - math.lgamma((dof + 1) / 2)) / math.sqrt(math.pi)
-            unit_abs = math.sqrt(dof / scale) * t_out.root * coordinate * row_abs
-        elif product:       # a product's normalised entries: E |z| / m^1/2 by Laplace, not a direction's coordinates
+        if st.gaussian:
+            direction = st.dof if st.row_kurt == 1 else None      # rows of unequal scales: not one direction's
+            coordinate = math.exp(math.lgamma(st.dof / 2) - math.lgamma((st.dof + 1) / 2)) / math.sqrt(math.pi)
+            unit_abs = math.sqrt(st.dof / st.scale) * t_out.root * coordinate * st.row_abs
+        elif st.product:    # a product's normalised entries: E |z| / m^1/2 by Laplace, not a direction's coordinates
             direction = None
-            unit_abs = statistics[2] * t_out.root * row_abs / math.sqrt(scale)
+            unit_abs = st.statistics[2] * t_out.root * st.row_abs / math.sqrt(st.scale)
         else:
             direction = INHERITED
-            rescaled_alike = not centred_mean and row_scale is None
-            unit_abs = (hat_rms * x.abs / x.rms if x.rms > 0 else 0.0) if rescaled_alike else None
+            rescaled_alike = not centred_mean and st.row_scale is None
+            unit_abs = (st.hat_rms * x.abs / x.rms if x.rms > 0 else 0.0) if rescaled_alike else None
+        return kurt, unit_abs, direction
 
-        def gradient(g):
-            broadcast_gain_probe(op, g)
-            rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            xhat = Stat(hat_rms, x.rho, abs_mean=unit_abs, kurt=kurt, rho_across=x.rho_across, uses=x.uses,
-                        positions=x.positions, along=along,
-                        direction=x.direction if direction is INHERITED else direction)
-            multiplier = ctx.multiplier(op) * map_derivative
-            energy = uses * mapped_gain * (fixed_gain * hat_rms) ** 2
-            spherical = (n == rows == ctx.numel(op.output.dims) and (settled or fixed) and not structured(along)
-                         and not along.mean and x.value is None and dof > 0)
-            mean, spread, g = gain_population(sc, op, g, xhat, energy, multiplier, dof if spherical else None)
-            return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier * fixed_gain, g, uses, False, xhat,
-                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g), mean=mean,
-                               mean_sd=spread, output_signal=rows == ctx.numel(op.output.dims))
-
-        # At a constant gain the output energy is fixed at eps=0; without centring its radial derivative is
-        # `_population_energy_scale`.
-        energy_scale = _population_energy_scale(gain, floor, ms, kind != "layer" and row_scale is None
-                                                and (whole or fixed), scale, clamp)
-        negligible = settled and floor > 0 and (group_ms is None or floor <= FIXED_EPS * float(group_ms.min()))
-        output_along = replace(along, mean=-along.mean) if gain < 0 and along is not None and along.mean else along
-        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt,
-                        abs_mean=None if unit_abs is None else abs(gain) * unit_abs, inherit=True,
-                        row=dims if settled else None, structured=True, fixed_directions=True,
-                        along=output_along, rms=abs(gain) * hat_rms, energy_scale=energy_scale,
-                        energy_norm_negligible=negligible, direction=direction)
+    def _gradient(self, op, st, sc, g, *, kurt, unit_abs, direction):
+        from ..along import structured
+        from ..step_constants import (INHERITED, GradientLaw, Stat, broadcast_gain_probe, dense_columns,
+                                      gain_population)
+        broadcast_gain_probe(op, g)
+        ctx, x, along = sc.ctx, st.x, st.along
+        rows = ctx.numel(op.param.shape)
+        uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
+        xhat = Stat(st.hat_rms, x.rho, abs_mean=unit_abs, kurt=kurt, rho_across=x.rho_across, uses=x.uses,
+                    positions=x.positions, along=along, direction=x.direction if direction is INHERITED else direction)
+        multiplier = ctx.multiplier(op) * st.map_derivative
+        energy = uses * st.mapped_gain * (st.fixed_gain * st.hat_rms) ** 2
+        spherical = (st.n == rows == ctx.numel(op.output.dims) and (st.settled or st.fixed) and not structured(along)
+                     and not along.mean and x.value is None and st.dof > 0)
+        mean, spread, g = gain_population(sc, op, g, xhat, energy, multiplier, st.dof if spherical else None)
+        return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier * st.fixed_gain, g, uses, False, xhat,
+                           corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g), mean=mean,
+                           mean_sd=spread, output_signal=rows == ctx.numel(op.output.dims))
 
     def _concentrates(self, op, x, dims, floor, ms, n, kind, clamp, unread=None):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
@@ -1153,6 +1201,67 @@ def _output_moments(ms, dof, floor, clamp) -> _Moments:
     return _Moments(moment(t) if ms > 0 else 0.0, moment(lambda m: t(m) ** 2),
                     moment(lambda m: ((max(floor - m, 0.0) if clamp else floor) / _divisor(m, floor, clamp)) ** 2),
                     moment(lambda m: math.sqrt(t(m))) if ms > 0 else 0.0)
+
+
+@dataclass(frozen=True, eq=False)
+class _Statistic:
+    """A norm's statistic and normalisation groups as `Norm.first_step` reads them (`Norm._statistic`)."""
+    kind: str
+    n: int
+    ms: float
+    scale: int
+    floor: float
+    clamp: bool
+    dof: float
+    law: tuple                  # m's law (`_over_law`): chi^2_dof over Gaussian rows, else at its mean
+    t_out: _Moments
+    gain: float
+    fixed_gain: float
+    mapped_gain: float
+    map_derivative: float
+    x: object                   # the input's `Stat`
+    along: object
+    dims: frozenset
+    whole: bool
+    grouped: bool
+    fixed: bool                 # one fixed statistic per group
+    settled: bool               # t fixed per group (`FIXED_EPS`)
+    growing: bool
+    rows: int
+    norm: tuple                 # (output name, layer)
+    factors: int | None
+    distinct: float | None
+    row_kurt: float
+    row_abs: float
+    gaussian: bool
+    product: bool
+    statistics: tuple | None    # a product's (`_product_statistics`)
+    zero_mean: bool
+    reduces_growing: bool
+    groups: np.ndarray | None
+    group_sizes: np.ndarray | None
+    gram: np.ndarray | None
+    row_scale: np.ndarray | None
+    row_scale2: np.ndarray | None
+    group_ms: np.ndarray | None
+    probe_scale: np.ndarray | None
+    hat_rms: float              # the output's RMS per unit gain
+    random_groups: bool
+    fixed_gaussian_groups: bool
+
+    def divisor(self, m):
+        """The squared divisor of x per mean square m."""
+        return self.scale * _divisor(m, self.floor, self.clamp)
+
+    def t(self, m):
+        """The radially kept u = 1 - `_radial_lost`."""
+        return 1 - _radial_lost(m, self.floor, self.clamp)
+
+    def expected(self, f):
+        """f of the radial lost 1 - u over m's law, over divisor(m), exact where u rounds to 1."""
+        if self.product:     # u = 1 at the negligible floor
+            return f(0.0) * self.statistics[0] / (self.scale * self.ms)
+        return _over_law(lambda m: f(_radial_lost(m, self.floor, self.clamp)) / self.divisor(m), *self.law)
 
 
 def _distinct_entries(x, n: int, groups, rows: int) -> tuple[float, float, float]:

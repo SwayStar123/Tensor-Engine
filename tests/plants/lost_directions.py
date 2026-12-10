@@ -77,7 +77,7 @@ def _mix(case):
 
 
 def _norm(case):
-    """A norm's backward (`Norm.first_step`) on a gradient whose lost directions or rows ``case`` it cannot read."""
+    """A norm's backward (`Norm._backward`) on a gradient whose lost directions or rows ``case`` it cannot read."""
     graph = Graph()
     groups = graph.dim("groups", width=1) if case == "growing_groups" else graph.dim("groups")
     d = graph.dim("d", width=1)
@@ -249,7 +249,7 @@ PLANTS = {
         ("zero_draws",), ("zero_trace",), ("quadrature",)], raises=FirstStepRefused),
     "tensor_engine.primitives.norm:Norm._lost_shares": guards(_lost_shares, (Lost(),), [(None,)],
                                                                raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.norm:Norm.first_step.<locals>.backward": guards(_norm, ("clean",), [
+    "tensor_engine.primitives.norm:Norm._backward": guards(_norm, ("clean",), [
         ("flat",), ("growing_groups",), ("stored",), ("row_scale",), ("unbounded",), ("unbounded_product",)],
         raises=UnsupportedFirstStepError),
     "tensor_engine.step_constants:_loss_hit_l1": guards(_loss_hits, (0.5,), [

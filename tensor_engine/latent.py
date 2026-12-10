@@ -40,7 +40,7 @@ LATENT_QUADRATURE = Stated(
     "per-use factors are read conditioned on their Gaussian sources (`latent`) by randomized QMC over groups of "
     "per-use draws sharing a common draw; the composition at a draw has no derived regularity bound, so no quadrature "
     "of it is certified. Its error is a 95% t-interval (t_7) over 8 independent scramblings fresh after a pilot set "
-    "the points (refused above `HALF_WIDTH`, a policy of half the 15% sign-gain budget), valid as the scramblings' "
+    "the points (refused above `HALF_WIDTH`: a 3% relative standard error, a policy), valid as the scramblings' "
     "gains are near normal (not checked). A conditional reading is a weighted mean of draws, its variance q sigma^2 "
     "(q = sum w^2) exact for i.i.d. draws and approximate for balance-pooled draws of other groups; the root, "
     "nonlinear in the means (`CONDITIONAL_ENERGY`, clipped branches), has its O(1 / n) bias removed by a weighted "
@@ -75,9 +75,10 @@ LATENT_ROUNDING = Stated(
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
 GROUP = 8                   # per-use draws given one common draw
 CONFIDENCE = 0.95           # of a gain's t-interval over the scramblings
-# the largest relative half-width of a gain's interval: a policy, not derived, half of the 15% first-step model error
-# sign gains are judged by (under a third of SGD's 25%)
-HALF_WIDTH = 0.075
+# the largest relative standard error of a gain over the scramblings: a policy, not derived; its interval (t_7 2.36:
+# 7.1%) is under half the 15% first-step model error sign gains are judged by (under a third of SGD's 25%)
+STANDARD_ERROR = 0.03
+HALF_WIDTH = STANDARD_ERROR * float(stdtrit(REPLICAS - 1, (1.0 + CONFIDENCE) / 2.0))
 PILOT = 0.7                 # the pilot's target, of HALF_WIDTH: 8 scramblings estimate a spread to ~27%
 NEGLIGIBLE = 1e-6           # a gain below this share of the total is judged against the total
 PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)  # composed second moments' amplitude resolution, depth 64 a policy
@@ -505,8 +506,8 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
     """The composition conditioned on the latent, its laws mixed over every draw and each gain's relative interval
     half-width over the scramblings (`_quadrature`): (composition, laws, errors). ``compose(latent)``: one composition
     (`step_constants`). The points double on pilot scramblings until every error is within `PILOT` of `HALF_WIDTH`;
-    the laws and errors are then read on as many fresh ones (the stopping rule biases its own errors low). A fresh
-    reading above `HALF_WIDTH` is a new pilot: its errors set the points (`_resized`), read once on fresh ones."""
+    the laws and errors are then read once on as many fresh ones (the stopping rule biases its own errors low), which
+    decide: above `HALF_WIDTH` refused."""
     import torch
     threads = torch.get_num_threads()
     torch.set_num_threads(1)                # the executed ops are tiny: a thread pool only adds its overhead
@@ -530,9 +531,6 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
             points *= 2
         if _within(errors):
             draws, held, laws, errors = _fresh(latent, REPLICAS, points, compose)
-            if not _within(errors) and points < MAX_POINTS:
-                points = _resized(points, errors)
-                draws, held, laws, errors = _fresh(latent, 2 * REPLICAS, points, compose)
     finally:
         torch.set_num_threads(threads)
     if not _within(errors):
@@ -574,15 +572,6 @@ def _fresh(latent, start: int, points: int, compose: Callable) -> tuple:
     replicas, extend = _drawn(latent, range(start, start + REPLICAS), compose)
     draws = [c for _, c in extend(replicas, points)]
     return (draws, *_quadrature(replicas))
-
-
-def _resized(points: int, errors: dict) -> int:
-    """The points that bring the widest of ``errors`` (read at ``points``) within `PILOT` of `HALF_WIDTH`, a half-width
-    falling as the root of the points: doublings of ``points``, at most `MAX_POINTS` (a NaN or infinite one's)."""
-    ratio = max(e / (PILOT * HALF_WIDTH) for e in errors.values())
-    if not math.isfinite(ratio):
-        return MAX_POINTS
-    return min(MAX_POINTS, points * 2 ** max(1, math.ceil(math.log2(ratio ** 2))))
 
 
 def _unconfined(compositions) -> None:

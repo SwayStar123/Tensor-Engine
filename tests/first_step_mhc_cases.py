@@ -436,8 +436,9 @@ def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
 
 def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS, *, measured=None,
             cancellations=()):
-    """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one,
-    structural zeros (``cancellations``) bounded apart, a prediction below `PREDICTED_ZERO` passing only with a
+    """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one
+    (plus two standard errors and the latent quadrature's interval half-width, `ParamStep.quadrature_error`), structural
+    zeros (``cancellations``) bounded apart, a prediction below `PREDICTED_ZERO` passing only with a
     measurement below `ZERO` or within budget; a refused use misses: (key, predicted or its refusal, measured mean, its
     standard error)."""
     if measured is None:
@@ -461,9 +462,14 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
                 misses.append((key, pred, mean, se))
         elif abs(pred) <= resolution and abs(mean) <= ZERO * total:
             continue
-        elif not mean or abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
+        elif not mean or abs(pred / mean - 1.0) > BUDGET[name] + (2.0 * se + quadrature(step) * abs(pred)) / mean:
             misses.append((key, pred, mean, se))
     return misses
+
+
+def quadrature(step) -> float:
+    """A latent-read gain's relative interval half-width (0: read without the latent)."""
+    return step.quadrature_error or 0.0
 
 
 LISTED = listed("first-step misses")    # (case, optimizer, batch, seq, seeds, parameter) -> its pinned ratio

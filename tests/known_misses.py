@@ -459,8 +459,9 @@ MISSES: tuple[Miss, ...] = (
     # (graph, loss, optimizer, batch, seq, parameter), `BRANCH_SEEDS`, beyond the 0.15 band
     *(Miss("first-step population spread gaps", ("branch_graph final norm", "cross_entropy", "adam", 64, 32, p),
            f"{r} predicted / measured (se {se}), first step, against 0.15",
-           "coherent population term not carried by the sweep (cross-use Wishart fourth moments)",
-           "todo O33 'Cross-use Wishart fourth moments'", r)
+           "the gradient's mean given the weights, omitted (`POPULATION_COHERENT`; energy ~0.006 K of the per-use "
+           "part's, measured); hypothesis: cross-use Wishart fourth moments",
+           "todo O33 'Coherent population term'", r)
       for p, r, se in (("head", 0.517, 0.0095), ("W_up", 0.391, 0.0168), ("W_down", 0.695, 0.0177),
                        ("embed", 0.434, 0.0137), ("ln1", 0.381, 0.0223))),
     # tests/test_attention_mask_signals.py `OPEN_RMS`: (case, target) -> r, pinned two-sided against the test block

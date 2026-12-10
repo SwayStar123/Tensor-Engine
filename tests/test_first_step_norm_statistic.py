@@ -26,8 +26,8 @@ from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
-from tensor_engine.step_constants import (GAUSSIAN_ROWS, POPULATION_CROSS_PATHS, POPULATION_GRADIENT_MSE,
-                                          POPULATION_LINEARISED, PointMass, PopulationPath, Stat, StepRule, Unavailable,
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, POPULATION_COHERENT, POPULATION_CROSS_PATHS,
+                                          POPULATION_GRADIENT_MSE, POPULATION_LINEARISED, PointMass, PopulationPath, Stat, StepRule, Unavailable,
                                           chi2_mean)
 from tensor_engine.validate import measure_first_step
 from tests import bands
@@ -618,9 +618,11 @@ SPREAD_GAPS = listed("first-step population spread gaps")
 
 def test_the_gains_behind_a_final_norm_at_64_by_32_are_listed_misses():
     """Behind ln_f the population term's Stein mean is 0, but its value given the head draw is coherent over the 2048
-    uses: every gain but ln_f's is under-predicted (listed); the test fails once a gap closes or ln_f's opens."""
+    uses (stated): every gain but ln_f's is under-predicted (listed); the test fails once a gap closes or ln_f's
+    opens."""
     g = branch_graph(True, CROSS_ENTROPY)
     predicted = predict(g, ADAM, BRANCH_BASE, POP_RATIOS, 64, 32)
+    assert POPULATION_COHERENT in predicted.stated
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     measured = [measure_first_step(g, ADAM, BRANCH_BASE, POP_RATIOS, batch=64, seq=32, seed=seed,
                                    derivation=derivation) for seed in BRANCH_SEEDS]

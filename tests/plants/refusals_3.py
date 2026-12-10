@@ -328,9 +328,9 @@ NORM = {
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
-    "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [("rms", 3)], FirstStepRefused)
-    + guards(_grouped_first_step, ("clean",), [("zero",), ("zero_group",), ("gaussian",), ("factors",)],
-             UnsupportedFirstStepError),
+    "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [("rms", 3)], FirstStepRefused),
+    "tensor_engine.primitives.norm:Norm._statistic": guards(_grouped_first_step, ("clean",), [
+        ("zero",), ("zero_group",), ("gaussian",), ("factors",)], UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {}),
         (False, {}, True)],

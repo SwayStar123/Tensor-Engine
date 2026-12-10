@@ -211,15 +211,15 @@ FEW = {"REPLICAS": 2, "POINTS": 1, "MAX_POINTS": 1, "GROUP": 4}    # a few draw 
 def _few(case: str = "written_whole", optimizer: str = "sgd", half_width: float = stdtrit(1, 0.975),
          fresh_wide: bool = False):
     """`_predict` on a few of the latent's draw groups (2 scramblings: an interval of t_1 standard errors, which a
-    relative standard error up to 1 keeps within the default ``half_width``); ``fresh_wide``: every fresh reading
-    infinitely wide, read once more at its `MAX_POINTS`."""
+    relative standard error up to 1 keeps within the default ``half_width``); ``fresh_wide``: the fresh reading
+    infinitely wide."""
     quadrature, reads = latent._quadrature, []
 
     def widened(replicas):
         entries, laws, errors = quadrature(replicas)
         reads.append(replicas)
         return entries, laws, dict.fromkeys(errors, math.inf if len(reads) > 1 else 0.0)
-    patched = {**FEW, "MAX_POINTS": 2, "_quadrature": widened} if fresh_wide else FEW
+    patched = {**FEW, "_quadrature": widened} if fresh_wide else FEW
     with mock.patch.multiple(latent, **patched, HALF_WIDTH=half_width):
         return _predict(case, optimizer)
 

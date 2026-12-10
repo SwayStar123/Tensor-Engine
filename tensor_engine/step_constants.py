@@ -966,8 +966,15 @@ POPULATION_RADIAL = Stated(
 
 POPULATION_NEGLIGIBLE_RADIAL = Stated(
     "negligible first-step population gradient",
-    "An underived population mean behind a normalisation is read as zero with relative factor eps/(m+eps) "
-    "≤ FIXED_EPS/(1+FIXED_EPS) on its Jacobian mean at the statistic m.")
+    "An underived population pullback behind a normalisation of radial share eps/(m+eps) ≤ FIXED_EPS/(1+FIXED_EPS) "
+    "at the statistic's mean m is read as zero: that factor scales its mean over the head draw only, and bounds no "
+    "gain (the term given the head draw: `POPULATION_COHERENT`).")
+
+POPULATION_COHERENT = Stated(
+    "first-step coherent population term",
+    "A parameter use's gradient carries the head draw's population term through its derived mean and spread "
+    "(`POPULATION_SPREAD`) only; where it carries no spread, the term given the head draw is omitted. Every one of "
+    "the K = batch·seq uses shares it, so its share of the gradient's energy grows linearly in K: not bounded.")
 
 POPULATION_SPREAD = Stated(
     "first-step population spread",
@@ -993,6 +1000,7 @@ def gain_population(sc: "StepContext", op: Op, g: Stat, x: Stat, energy: float, 
                     dof: float | None, *, gaussian: bool = False) -> tuple[float, float, Stat]:
     mean = population_gradient(sc, op, g, energy, multiplier)
     if not mean:
+        sc.state(Stated(POPULATION_SPREAD_UNDERIVED, "Population variance is omitted: a zero population mean."))
         return mean, 0.0, g
     path = sc.population
     reasons = [reason for applies, reason in (
@@ -2448,6 +2456,8 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
             if isinstance(law, Refusal):
                 refusals[key] = law.error
                 continue
+            if divergence is not None and not law.mean_sd:
+                sc.state(POPULATION_COHERENT)
             if law.output_signal:
                 law = replace(law, row_repeats=law.rows // fixed_size(op.output.dims, ctx))
                 if iid in loss_inputs:

@@ -222,7 +222,7 @@ class Gain(BaseValue, Primitive):
             return (scaled(g, w if g.lost is not None and g.lost.stored else abs(w)),)
 
         return StepRule(backward, gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, fixed_directions=True, along=along,
+                        structured=True, fixed_directions=True, along=along, row=x.row,     # w x: x's row law scaled
                         value=None if x.value is None else w * x.value, energy_scale=w ** 2)
 
     def limit(self, op, model, xs, layer, name):

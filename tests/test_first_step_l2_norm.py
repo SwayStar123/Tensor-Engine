@@ -131,16 +131,16 @@ def clamped_heads(eps):
     return g
 
 
-def measured_gains(g, optimizer, name):
+def measured_gains(g, optimizer, name, batch=BATCH, seq=SEQ):
     derivation = derive_for(g, optimizer, init_independent_of=("depth",))
-    return np.array([measure_first_step(g, optimizer, BASE, {}, batch=BATCH, seq=SEQ, seed=s,
+    return np.array([measure_first_step(g, optimizer, BASE, {}, batch=batch, seq=seq, seed=s,
                                         derivation=derivation).gain[(name, 0)]
                      for s in hashed_seeds(SEEDS, SEED_BLOCK)])
 
 
 def beyond(predicted, values, comparisons):
-    k = sampling_sds(SEEDS, comparisons)
-    return abs(predicted / values.mean() - 1) > GAIN_BUDGET + k * values.std() / np.sqrt(SEEDS) / values.mean()
+    k = sampling_sds(len(values), comparisons)
+    return abs(predicted / values.mean() - 1) > GAIN_BUDGET + k * values.std() / np.sqrt(len(values)) / values.mean()
 
 
 def clamp_as_added(monkeypatch):
@@ -167,6 +167,31 @@ def test_a_clamped_head_norm_predicts_the_gain_of_the_map_before_it(optimizer, m
     clamp_as_added(monkeypatch)
     assert beyond(predict(binding, optimizer, BASE, {"width": 1.0}, BATCH, SEQ).params[("W", 0)].gain,
                   measured[binding], 3)
+
+
+def gained_clamp(eps):
+    """x -> RMSNorm -> W -> a gain G -> a gained `F.normalize` over d at ``eps`` -> readout: Gaussian rows reach the
+    clamp, whose population pullback G's population mean reads."""
+    g = Graph()
+    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
+    q = g.gain(g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), d, "W"), "G", dims=(d,))
+    g.loss(g.linear(g.norm(q, "out_norm", kind="l2", eps=eps, clamp=True), out, "readout"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_binding_clamps_population_pullback_averages_its_branch_over_the_chi2_law(monkeypatch):
+    """The clamp at eps^2 = 0.95 E ||q||^2 binds on 45% of the rows (P(chi^2_32 < 30.4)): the population pullback
+    d E y^2 / d E m = E[m 1{m <= floor}] / (floor E m) (`_energy_pullback`) gives G's population mean, within budget of
+    the executed step at 64 x 32 under Adam; read at E m (above the floor: 0) G's gain misses."""
+    batch, seq = 64, 32
+    ms = predict(gained_clamp(1e-12), ADAM, BASE, {"width": 1.0}, batch, seq).forward["G"][0].rms ** 2
+    g = gained_clamp(float(np.sqrt(0.95 * BASE["d"] * ms)))
+    measured = measured_gains(g, ADAM, "G", batch, seq)
+    assert not beyond(predict(g, ADAM, BASE, {"width": 1.0}, batch, seq).params[("G", 0)].gain, measured, 2)
+    pullback = norm_module._energy_pullback
+    monkeypatch.setattr(norm_module, "_energy_pullback", lambda op, ctx, ms, dof, *rest: pullback(op, ctx, ms, None,
+                                                                                                  *rest))
+    assert beyond(predict(g, ADAM, BASE, {"width": 1.0}, batch, seq).params[("G", 0)].gain, measured, 2)
 
 
 def branches(head):
