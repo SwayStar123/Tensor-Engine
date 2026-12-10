@@ -22,19 +22,25 @@ exponents, and a certified value other than the engine's.
 Checked: each row is rebuilt from the graph and a replay of the Lean rule model (`Rules/Model.lean`) or rejected; call
 fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and channel,
 and a rule or require call leaves out no input change its channel has; what the engine decides (an exact point, a copy
-axis or deviations, an attained update, a desideratum's coverage, `Linear.decided` reads) is rejected in the strict
+axis or deviations, an attained update, `Linear.decided` reads) is rejected in the strict
 check, naming the decider; facts the core decides itself are not: lookup input from the bound graph (`Core/Lookup.lean`,
-the op line's `selects` ignored); pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
+the op line's `selects` ignored) and desideratum coverage (below); pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
 follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
 bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
 are built from; each mapped parameter's step bound. Every coefficient is uncertified on a missing recipe call, a
 replay error, a rebuilt row reading a forward scale negatively, a unit tensor, split forward reads, a variable kind
-outside the recipe, and in the strict check a copy axis or a decided coverage; and on `x*` violating a rebuilt row
+outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped` and
 `split` are Python analyses.
+
+Desideratum coverage (`Cert.uncovered`, spec `Desired`): an op is covered when outside a stream, with own change
+terms, every recipe call replays and is attained (no claim it reads, logged as the engine logs them, is an unattained
+reading: `Generated/Readings.lean`), and its own change reads no update unless the attained update is accepted. Each
+covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
+inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested).
 
 ## Rows
 
@@ -44,7 +50,7 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 | `rule A<c> calls` | as above, from calls reading each input at its attained part (`solve._attained_change`); a live update is a decided read (`solve.unattained_gradients`) |
 | `require calls` | the row is a replayed require of complete calls |
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
-| `desideratum non_lazy` | enabled (`assume ds`), on `non-lazy tensors` stated; its coverage is decided (strict: rejected); rebuilt as `1 + f - budget - o` from the op's forward term and single own-change term (complete shared and local calls), outside a stream |
+| `desideratum non_lazy` | enabled (`assume ds`), on `non-lazy tensors` stated; rebuilt as `1 + f - budget - o` from the op's forward term (its exact term where its inputs are exact) and single own-change term (complete shared and local calls at exact inputs), outside a stream |
 | `none reason` | masked |
 
 A replay rejects: a call key the op fixes, `$` outside unknown slots, unknowns not of the op's own tensors, noise

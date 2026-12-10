@@ -3,7 +3,7 @@ certificate's what-if (the engine's decisions accepted: the strict check certifi
 first rejection a decided read) certifies exponents equal to the derivation's, accepting a blocker's family moves it
 on, no what-if accepts a refutation, its report echoes the premises and names what each certified exponent read,
 emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step reading no decided fact is
-held back only by the recipe's rows; a certificate leaving rows out is not certified (the core rebuilds the recipe's
+held back only by the recipe's rows; the core's desideratum coverage is within the engine's; a certificate leaving rows out is not certified (the core rebuilds the recipe's
 rows); every premise's claims are in the core's table. The planted holes are in `tests/plants/certificate.py`."""
 from __future__ import annotations
 
@@ -20,10 +20,12 @@ import pytest
 from tensor_engine import ADAM, certificate, core, derive_for, param_geometry, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.claims import rests
+from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
 from tests.prebuild import default_derivation_case  # noqa: F401 (the fixture)
+from tools.derivation_certificate import ZOO
 
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
@@ -79,13 +81,13 @@ def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refuta
 @needs_core
 def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows():
     """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
-    decided fact, so its rows and LP check strictly; the recipe's rows, which read the desiderata's decided coverage,
-    keep it uncertified."""
+    decided fact, so its rows and LP check strictly; the recipe's rows keep it uncertified: `W_in`'s non-lazy row
+    rebuilds its own change from a delta call reading the decided update structure."""
     report = plants._strict_clean()
     assert not report.accepted
     assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == (
-        "uncertified: the recipe's rows are not rebuilt: which tensors the non_lazy desideratum covers is decided by "
-        "the engine (solve._decide_desiderata): no core fact checker")
+        "uncertified: the recipe's rows are not rebuilt: W_in's non-lazy row: call 1: the delta rule of linear reads "
+        "update structure (the optimizer's, rules.param_structure), decided by the engine: no core fact checker")
 
 
 @needs_core
@@ -175,6 +177,24 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
     report = certificate.check(e, accept=certificate.DECIDED)
     assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
     assert any(verdict == "certified" for verdict in report.verdicts.values())
+
+
+@needs_core
+@pytest.mark.parametrize("model", ZOO)
+def test_the_cores_desideratum_coverage_is_within_the_engines(model):
+    """Each zoo solve's ops the core shows the non-laziness desideratum covers (`Cert.covered`, the engine's decided
+    reads accepted) are among those the engine imposes it on, and on mlp they are the same."""
+    graph = getattr(M, model)()
+    lexes = sc.capture(lambda: derive_for(graph, ADAM))
+    _, emitted = certificate.emit(lambda: derive_for(graph, ADAM))
+    assert len(lexes) == len(emitted)
+    for lex, e in zip(lexes, emitted):
+        engine = {d.why.removesuffix("'s own change is not below its init scale") for d in lex.desiderata
+                  if d.family == "non_lazy"}
+        core_ = set(certificate.check(e, accept=certificate.DECIDED).covered)
+        assert core_ <= engine, core_ - engine
+        if model == "mlp":
+            assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out"}
 
 
 def _context(assumptions: Assumptions, channel: str):

@@ -217,11 +217,11 @@ def _emitted_term(report) -> bool:
         and str(_emitted().variables[int(found[2])]).startswith("Dlocal[")
 
 
-def _op(field: str, value: str, accept: frozenset = certificate.DECIDED):
-    """Mlp's certificate with the premises its rows rest on stated (`UNSTATED`) and op 0's ``field`` at ``value`` (in
-    the strict check no desideratum enabled), checked as a derivation whose bound lines these are."""
+def _op(field: str, value: str, accept: frozenset = certificate.DECIDED, op: int = 0):
+    """Mlp's certificate with the premises its rows rest on stated (`UNSTATED`) and op ``op``'s ``field`` at ``value``
+    (in the strict check no desideratum enabled), checked as a derivation whose bound lines these are."""
     def edit(line: str) -> str:
-        if line.startswith("op 0 "):
+        if line.startswith(f"op {op} "):
             return re.sub(rf" {field}=\S+", f" {field}={value}", line)
         return line.replace("ds=non_lazy|", "ds=") if line.startswith("assume ") and not accept else line
     return _checked([edit(line) for line in _lines()] + [f"stated {quote(p, safe='')}" for p in UNSTATED], accept,
@@ -526,8 +526,8 @@ PLANTS = {
         # the recipe's calls read every operand the op line binds: attend's scores past its inputs
         Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
               silent=lambda r: not _reads_unbound(r), core=True),
-        # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, and (which
-        # tensors it covers being the engine's decision) never in the strict check
+        # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, of an op the
+        # core shows covered, and in the strict check only where its op's calls replay
         Plant(lambda: _assume("ds=non_lazy|", "ds="), _clean, fired=_rejected(_desideratum_row, "does not enable"),
               silent=_kept, core=True),
         Plant(lambda: _checked([line for line in _lines() if line != "stated non-lazy%20tensors"], rebound=True),
@@ -538,8 +538,20 @@ PLANTS = {
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
-              fired=_rejected(_desideratum_row, "solve._decide_desiderata"),
+              fired=_rejected(_desideratum_row, "(W_in's is not rebuilt: call 0: the forward rule of linear reads"),
               silent=_kept, core=True),
+        Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
+              fired=_rejected(_desideratum_row, "W_in is in stream s"),
+              silent=lambda r: _desideratum_row() not in r.rejected, core=True),
+        # the core rebuilds each op's non-lazy row: imposed at an op it shows covered (W_in), refused where x* misses
+        # it at one it does not (W_h1, whose delta reads propagation_split upper only)
+        Plant(lambda: _op("budget", "width:-1"), lambda: _op("budget", "1"),
+              fired=_uncertified(CLEAN, "x* violates a row the recipe imposes (the non-lazy row of W_in)"),
+              silent=_certified(CLEAN), core=True),
+        Plant(lambda: _op("budget", "width:-1", op=3), lambda: _op("budget", "1", op=3),
+              fired=_uncertified(CLEAN, "x* misses the non-lazy row of W_h1, and the core does not show the "
+                                        "desideratum covers W_h1"),
+              silent=_certified(CLEAN), core=True),
         # M4: the steps follow the bound lex order, which the digest binds
         Plant(lambda: _checked(_swap_steps(_lines())), _clean, raises=core.CoreError, silent=_certified(CLEAN),
               core=True),
