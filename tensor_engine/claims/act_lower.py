@@ -369,9 +369,9 @@ ACT_ABS_MEAN = Claim(
 
 ACT_HOMOGENEOUS_MEAN = Claim(
     name="act_homogeneous_mean",
-    used_by=("`Act.capture_law` (a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2: Law.MEAN "
-             "unless odd) and `roles._op_mean` (at init such a write of inputs mean zero given the earlier blocks adds "
-             "a mean of a Theta(1) share, read coherently over depth at its output's scale)"),
+    used_by=("`Act.centred_mean` (a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2), read by "
+             "`roles._op_mean` (at init such a write of inputs mean zero given the earlier blocks adds a mean of a "
+             "Theta(1) share, read coherently over depth at its output's scale) and `Act.capture_law` (Law.MEAN)"),
     statement=("(1) For every integrable law of z with mean zero, the executed homogeneous activations have "
                "E relu(z) = E|z| / 2, E leaky_relu_s(z) = (1 - s) E|z| / 2 (every real s), E |z| = E|z|: each is "
                "(phi(1) + phi(-1)) E|z| / 2, since phi(z) = ((phi(1) + phi(-1)) |z| + (phi(1) - phi(-1)) z) / 2. "
