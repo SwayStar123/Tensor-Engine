@@ -10,6 +10,7 @@ there the norm's gradient is n^1/2 above every reading. D1: a depth read of a st
 gradient is exactly zero at every step.
 """
 from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -25,7 +26,7 @@ from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.onset import _step_order, normaliser_params, onset, orders, peak_gradients, zero_params
 from tensor_engine.provenance import NONCANCELLING
 from tensor_engine.rules import ParamScales
-from tensor_engine.solve import BoxDiverges, InvalidState, evaluate, state
+from tensor_engine.solve import BoxDiverges, InvalidState, _refused, evaluate, state
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _mean, _objective, mean_loss
@@ -163,6 +164,18 @@ def test_a_box_a_stream_diverges_through_is_dropped_alone_and_states_why(monkeyp
     (stated,) = run.normaliser_inputs["M"]
     assert stated.name == NORMALISER_ATTAINED.name and "planted" in stated.statement
     assert lows[-1] and "M" not in lows[-1]
+
+
+def test_a_failed_stream_solve_names_its_own_boxes_then_those_off_every_stream():
+    """`solve._refused`: the boxes in a stream with no finite state solved, else (K3's depth stack: boxes on its
+    blocks' inner ops) those off every stream; no such stream, or no box, is a plain refusal."""
+    ctx = SimpleNamespace(boxed={None: {"a"}, "s": {"b"}, "t": {"c"}}, diverged={"s"})
+    assert _refused(ctx, "why").tensors == {"b"}
+    ctx.diverged = {"u"}
+    assert _refused(ctx, "why").tensors == {"a"}
+    for boxed, diverged in (({None: {"a"}}, set()), ({}, {"s"})):
+        refused = _refused(SimpleNamespace(boxed=boxed, diverged=diverged), "why")
+        assert type(refused) is InvalidState
 
 
 def test_a_refusal_that_is_no_box_divergence_refuses(monkeypatch):

@@ -1323,6 +1323,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                                                       low=low, fell=fell)
                 break
             except BoxDiverges as error:    # those boxes dropped, their inputs read at their upper order (N3)
+                if not error.tensors & low.keys():
+                    raise
                 for t in error.tensors:
                     low.pop(t, None)
                     dropped[t] = NORMALISER_ATTAINED.refused_by(error)

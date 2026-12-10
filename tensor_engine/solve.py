@@ -6827,7 +6827,7 @@ class _EvalContext(_Channels):
         self.fell: dict[str, set[bool]] | None = None if like is None else like.fell
         # by stream (None: outside one), the inputs whose box raised a backward reading above its upper corner's
         self.boxed: dict[str | None, set[str]] = {} if like is None else like.boxed
-        self.diverged: set[str] = set() if like is None else like.diverged     # streams whose gradients diverge
+        self.diverged: set[str] = set() if like is None else like.diverged     # streams with no finite state solved
         self.issues: list[str] = []
         self.violations: list[Violation] = []      # failed requirements attributed to a row (`Derivation.violations`)
         self.reading: tuple[str, str] | None = None    # (output, quantity) of the rule running there
@@ -7484,8 +7484,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     why = _outcome(found)
     if (bound := above(f"the exact solve: {why}")) is not None:
         return bound
-    if isinstance(found, Diverges) and getattr(found, "path", None):
-        ctx.diverged.add(found.path[0])
+    ctx.diverged.update(_unsolved_streams(found, streams))
     with message():
         ctx.unsettle(f"residual stream changes {why}; last iterate: {streams}")
     return ctx, fwd, change, streams
@@ -8066,9 +8065,17 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
             {t.name: v for t, v in grad.items()}, param_grads, read)
 
 
+def _unsolved_streams(error: Exception, streams: dict) -> set[str]:
+    """The streams a failed stream solve leaves with no finite state: a derived divergence's own, else all it swept."""
+    path = getattr(error, "path", None)
+    keys = [path[0]] if isinstance(error, Diverges) and path else list(streams)
+    return {key[0] if isinstance(key, tuple) else key for key in keys}
+
+
 class BoxDiverges(InvalidState):
-    """A training state refused because a stream's fixed point diverges where ``tensors``' boxes (`_corners`) raised a
-    reading in that stream: the interval read has no finite state there."""
+    """A training state refused because a stream's fixed point has no finite state solved (diverges, or the solve
+    refused) where ``tensors``' boxes (`_corners`) raised a reading in that stream or, where none did, off every stream:
+    the interval read has no finite state there."""
 
     def __init__(self, why: str, tensors: frozenset[str]):
         super().__init__(why)
@@ -8076,8 +8083,10 @@ class BoxDiverges(InvalidState):
 
 
 def _refused(ctx: _EvalContext, why: str) -> InvalidState:
-    """`BoxDiverges` where a diverging stream passed boxes that raised a reading in it, else `InvalidState`."""
-    tensors = frozenset().union(*(ctx.boxed.get(stream, ()) for stream in ctx.diverged))
+    """`BoxDiverges` naming the boxes raising a reading in a diverging stream, else those off every stream (a retry
+    without the first narrows to the second), else `InvalidState`."""
+    tensors = (frozenset().union(*(ctx.boxed.get(stream, ()) for stream in ctx.diverged))
+               or frozenset(ctx.boxed.get(None, ()) if ctx.diverged else ()))
     return BoxDiverges(why, tensors) if tensors else InvalidState(why)
 
 
@@ -9777,9 +9786,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
                     streams = updated
             except ScaleTooComplex as cap:
                 capped = f" (a sweep outgrew the scale cap: {cap})"
-        if isinstance(error, Diverges) and getattr(error, "path", None):
-            key = error.path[0]
-            ctx.diverged.add(key[0] if isinstance(key, tuple) else key)
+        ctx.diverged.update(_unsolved_streams(error, streams))
         with message():
             ctx.unsettle(f"residual stream gradients {_outcome(error)}{capped}; last iterate: {streams}")
         return grad, centered
