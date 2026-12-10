@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from .assumptions import Stated
 from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
                        Wrapper, _inner)
-from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
+from .claims import (ADEMAMIX_SLOW_MOMENT, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
                      ADAM_SDE_MIXTURE_COVARIANCE_EFREE, ADAM_SDE_MIXTURE_EFREE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE,
                      ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SCALED_LINEAR_RESPONSE,
                      ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_SUSCEPTIBILITY)
@@ -67,6 +67,11 @@ class AdEMAMix(Wrapper):
         return (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND) if self.alpha > 0 else ()   # alpha = 0: Adam's step, no slow term
 
     covariant = _inner("covariant")     # its numerator stays linear in the gradients
+
+    @property
+    def also_reads(self):
+        # the slow term's bound needs beta2 > 0: beta3 = 1 - (1 - beta1) / memory is positive at every beta1
+        return (*self.inner.also_reads, *((ADEMAMIX_SLOW_MOMENT,) if self.alpha > 0 else ()))
 
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):
