@@ -205,7 +205,8 @@ class _Mean:
     earlier blocks, else why that is not shown. ``adds``: the op adds a term identical in every block, read at its
     output's scale: a bias or a table (an upper bound, in ``bounds``), or the mean of nonzero inputs mean zero given
     the earlier blocks (`Primitive.centred_mean`: attained); ``bounds``: the upper-bound ones, here and upstream;
-    ``centred``: the ops whose attained means it carries, the same in every coordinate (entrywise ops keep them so)."""
+    ``centred``: the ops whose attained means it carries alone, the same in every coordinate (as entrywise ops keep
+    them)."""
     carries: bool
     rest: str | None
     adds: bool = False
@@ -262,7 +263,8 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
         rests.append(MEAN_ZERO)         # a fresh noise draw, whose mean the exact rule passes
     bounds = tuple(dict.fromkeys(b for x in passed for b in x.bounds))
     centred = tuple(dict.fromkeys(c for x in passed for c in x.centred))
-    if centred and not of(op).elementwise:      # a non-entrywise op (a norm) may centre a coordinate-constant mean
+    # a non-entrywise op (a norm) may centre a coordinate-constant mean, and parts meeting may cancel it
+    if centred and (not of(op).elementwise or sum(x.carries for x in passed) > 1):
         bounds += tuple(f"{op.kind} {op.output.name} carries {c}'s mean as unchanged, an upper bound" for c in centred)
         centred = ()
     if adds:

@@ -1280,18 +1280,22 @@ def test_a_bare_homogeneous_write_adds_its_mean_coherently(fn, params, desiderat
 def test_the_engine_never_states_a_mean_it_refutes():
     """A bare relu or abs write is read by its mean, not stated mean zero; gelu's mean is derived only at a Theta(1)
     input, so its write stays stated. A layer norm after the relu, directly or past an entrywise op, may centre the
-    mean: read coherently, an upper bound, and stated as one."""
+    mean, and two means meeting may cancel (relu(z) - abs(z) / 2 = z / 2): read coherently, an upper bound, and
+    stated as one."""
     graphs = [_act_write(fn, False) for fn in ("relu", "abs", "gelu")]
     assert [_refuted_writes(g) for g in graphs] == [[]] * len(graphs)
     assert list(roles.unproved_writes(graphs[2])) == ["res"]
-    for between in (False, True):
+    for between in ("", "scale", "cancel"):
         g = Graph()
         d = g.dim("d", width=1)
         h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream",
                      depth=Mono.of(depth=1))
         w = g.act(g.linear(h, d, "W"), "relu", name="act")
-        w = g.scale(w, Mono(), "half") if between else w
-        h = g.residual(h, g.norm(w, "ln", kind="layer"), "res", scale=Mono())
+        if between == "scale":
+            w = g.scale(w, Mono(), "half")
+        elif between == "cancel":       # relu(z) - abs(z) / 2 = z / 2: mean zero
+            w = g.add(w, g.scale(g.act(w.producer.inputs[0], "abs", name="abs"), Mono(), "half", base_factor=-0.5), "w")
+        h = g.residual(h, w if between == "cancel" else g.norm(w, "ln", kind="layer"), "res", scale=Mono())
         g.loss(g.linear(h, g.dim("out"), "head"))
-        assert "carries act's mean as unchanged, an upper bound" in roles.unproved_writes(g)["res"]
+        assert "carries act's mean as unchanged, an upper bound" in roles.unproved_writes(g)["res"], between
         assert "writes mean zero over depth" in [s.name for s in derive_for(g, ADAM).stated]
