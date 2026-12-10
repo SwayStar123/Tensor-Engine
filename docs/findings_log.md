@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — nGPT's logit scale is decided by a sweep channel with no soundness proof
+
+`Proofs/RuleCheck/ForwardDirection.lean` proves only that the five-channel sweep (`sweepWithForwardDirection`) is the
+four-channel `sweep` when no op updates a forward direction and no input carries an init-direction change. On a graph
+with one (nGPT's normalised stream, so its logit scale) the init-direction channel is decided by code `evaluate_sound`
+does not cover.
+
 ## 2026-12-08 — L2 norms, confined first-step refusals, a direction's coordinates and a norm's row law
 
 - **L2 norms derive.** `F.normalize` is the general norm rule with divisor n max(m, eps^2/n) (a clamp, linear off its
