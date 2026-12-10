@@ -60,4 +60,8 @@ Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updat
 `propagationGain` and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. Python
 decided facts have no core checker yet; `parameterize` is not certified; credit does not follow certification yet.
 
-Coverage: findings 2026-12-09 "Strict derivation certificates certify 0 of 355 coefficients"; plan: todo R0.
+Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed
+(`certificate._accepted_duals`), where they attain its optimum; untrusted, checked like any.
+
+Coverage: findings 2026-12-09 "Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0
+of 355"; plan: todo R0.

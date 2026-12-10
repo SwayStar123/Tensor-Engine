@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-09 — Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355
+
+The emitter now re-solves each step over only the rows the core's strict check accepts, with only earlier steps so
+certified fixed (no pins), and keeps those duals where they attain the optimum (`certificate._accepted_duals`; the
+checker checks whatever duals it gets). Before the recipe rebuild this certified 18 of 355 strictly (mlp 3/9, gpt
+15/57). With it, those 18 LPs still check but strict mode refuses the recipe's `non_lazy` desideratum coverage
+(`solve._decide_desiderata`), so strict stays 0 of 355. First blockers: 213 decided read (157 floor bound, 56 init
+coherence), 62 frozen read, 29 pinned, 18 recipe rows not rebuilt (desideratum coverage), 15 reads a pinned variable,
+9 premise not stated, 1 union piece, 1 attained update, 7 other.
+
 ## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
 
 Since #647 `provenance.grows` reads every scaling axis, so `joint_router`'s logits input is Gaussian at init on the
