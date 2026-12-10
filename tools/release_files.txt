@@ -383,6 +383,7 @@ formal/TensorEngine/Axioms/Blocks.lean
 formal/TensorEngine/Axioms/CLT.lean
 formal/TensorEngine/Axioms/Calculus.lean
 formal/TensorEngine/Axioms/Capture.lean
+formal/TensorEngine/Axioms/CharSupport.lean
 formal/TensorEngine/Axioms/Coefficients.lean
 formal/TensorEngine/Axioms/Composition.lean
 formal/TensorEngine/Axioms/Compression.lean
@@ -482,12 +483,15 @@ formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/Linear.lean
+formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/Sha256.lean
+formal/TensorEngine/Core/Support.lean
+formal/TensorEngine/Core/SupportApi.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
@@ -512,6 +516,7 @@ formal/TensorEngine/Generated/Blocks.lean
 formal/TensorEngine/Generated/CLT.lean
 formal/TensorEngine/Generated/Calculus.lean
 formal/TensorEngine/Generated/Capture.lean
+formal/TensorEngine/Generated/CharSupport.lean
 formal/TensorEngine/Generated/CoefficientReadoutBrackets.lean
 formal/TensorEngine/Generated/Coefficients.lean
 formal/TensorEngine/Generated/Composition.lean
@@ -1171,6 +1176,7 @@ formal/TensorEngine/Proofs/Calculus/Moments.lean
 formal/TensorEngine/Proofs/Calculus/Semi.lean
 formal/TensorEngine/Proofs/Calculus/Tangent.lean
 formal/TensorEngine/Proofs/Capture.lean
+formal/TensorEngine/Proofs/CharSupport.lean
 formal/TensorEngine/Proofs/Coefficients.lean
 formal/TensorEngine/Proofs/Coefficients/ActSups.lean
 formal/TensorEngine/Proofs/Coefficients/Atoms.lean
@@ -1208,6 +1214,7 @@ formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
+formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
@@ -1215,6 +1222,7 @@ formal/TensorEngine/Proofs/Core/ReadsJoin.lean
 formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
+formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
 formal/TensorEngine/Proofs/DepthMix.lean
@@ -3459,6 +3467,7 @@ tensor_engine/claims/blocks.py
 tensor_engine/claims/bplike_plus.py
 tensor_engine/claims/calculus.py
 tensor_engine/claims/capture.py
+tensor_engine/claims/char_support.py
 tensor_engine/claims/clt.py
 tensor_engine/claims/coefficient_certificates.py
 tensor_engine/claims/coefficients.py
