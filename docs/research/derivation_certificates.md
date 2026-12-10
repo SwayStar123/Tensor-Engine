@@ -40,7 +40,10 @@ Desideratum coverage (`Cert.uncovered`, spec `Desired`): an op is covered when o
 terms, every recipe call replays and is attained (no claim it reads, logged as the engine logs them, is an unattained
 reading: `Generated/Readings.lean`), and its own change reads no update unless the attained update is accepted. Each
 covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
-inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested).
+inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested). The
+nondegenerate desideratum is refused at every logged call taking a `regime` branch or not replaying (its rows come only
+from those reads). Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
+lowers them (a weaker disjunction, met by `x*` or refused).
 
 ## Rows
 

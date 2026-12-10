@@ -122,7 +122,8 @@ def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
 
 /-- The row families the recipe's rebuild refuses are absent, unless the what-if accepts them (`Cert.accepts`,
     `Cert.acceptsDecided`; the strict check accepts none): every desideratum refusal (`desideratumEntries`: a row x*
-    misses at an op not shown covered, a row not rebuilt), no op it refuses (`refusedOp`: an exactly unit tensor,
+    misses at an op not shown covered, a row not rebuilt, a nondegenerate regime read: the engine's nondegenerate rows
+    come only from regime reads of logged calls), no op it refuses (`refusedOp`: an exactly unit tensor,
     split forward reads, a copy axis), and every variable of a kind whose rows are rebuilt or of a free one. -/
 def Rebuilt (c : Cert) (rs : List Replay) : Prop :=
   (∀ m, Except.error m ∈ desideratumEntries c rs → c.accepts (familyOf m) = true) ∧
@@ -146,17 +147,6 @@ theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : Stri
   refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩)
   simp only [hg, Option.any_some, ho, ite_true]
   exact List.mem_flatMap.mpr ⟨channel, hch, he⟩
-
-theorem mem_of_mapM_id {α : Type} : ∀ (alts : List (Option α)) (ys : List α), alts.mapM id = some ys →
-    ∀ y ∈ ys, some y ∈ alts
-  | [], ys, h, y, hy => by simp_all
-  | a :: as, ys, h, y, hy => by
-    simp only [List.mapM_cons, id, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-      Option.some.injEq] at h
-    obtain ⟨b, rfl, bs, hbs, rfl⟩ := h
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact List.mem_cons_self ..
-    · exact List.mem_cons_of_mem _ (mem_of_mapM_id as bs hbs y hy)
 
 /-- At an op shown covered, each forward term's alternatives give a `lazyEntries` entry holding one of them. -/
 theorem lazyEntries_covered {c : Cert} {rs : List Replay} {ex : List (String × Exact)} {j : Nat} {g : GOp}

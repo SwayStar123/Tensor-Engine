@@ -657,6 +657,7 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
         | some v => throw s!"call {k} reads variable {v} negatively (the engine reads its divisor)"
         | Option.none => pure rp.terms
       | .error e => throw s!"call {k}: {e}"
+  if forward.isEmpty then throw s!"{g.out} has no forward term"
   if own.isEmpty then
     let inherited ← changeTerms c rs j g ["prop", "prop_grown"] Option.none
     if !inherited.isEmpty || c.ops.any (!·.stream.isEmpty) then
@@ -723,7 +724,7 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
       | .ok rp => if rp.regimes then
           some (.error s!"the nondegenerate desideratum covers the regime reads of call {k}: not rebuilt by the checker")
         else Option.none
-      | .error _ => Option.none
+      | .error e => some (.error s!"the nondegenerate desideratum reads call {k}'s regime reads, but it does not replay: {e}")
     else [.error s!"which tensors the {family} desideratum covers: not rebuilt by the checker"]
 
 /-- What a justified row read: the claims, the premises they rest on, and whether every replay it read stays in
