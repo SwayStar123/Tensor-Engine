@@ -194,7 +194,8 @@ def test_cross_entropy_gradient_under_exchangeable_logits(classes):
     assert g.abs().sum(1).mean().item() == pytest.approx(2 * (v - 1) / v, rel=1e-12)
     assert (v - 1) / v < g.pow(2).sum(1).mean().item() < 2 * (v - 1) / v
     assert g.norm(dim=1).mean().item() >= math.sqrt((v - 1) / v)
-    assert g.abs().sum(1).unique().numel() > 1
+    l1 = g.abs().sum(1)
+    assert l1.max() - l1.min() > l1.mean() / 10
 
 
 # ----- the Phi and arctan atoms (mirrors of Lean's `atomOk (.cdf m)` / `atomOk .arctan`) ---------------------------

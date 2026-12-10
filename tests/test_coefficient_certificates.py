@@ -93,6 +93,29 @@ def test_theta_one_logits_read_the_exchangeable_gradient_claim(shipped):
     assert "W_out" not in bwd[w_out.inputs[0].name].centred_in
 
 
+def test_vanishing_logits_without_an_upper_bound_are_a_separate_stated_assumption():
+    """Vanishing logits read `vanishing_logits`; a vanishing lower bound with no upper bound only
+    `vanishing_logit_lower_bound` (stated); a Theta(1) lower bound with none has no reading."""
+    from dataclasses import replace
+    from tensor_engine import SGD, MultiplierFree, derive_for
+    from tensor_engine.exponents import Mono
+    from tensor_engine.model_zoo.models import mlp
+
+    d = derive_for(mlp(), SGD)
+    (t,) = d.graph.loss_inputs
+    cfg = cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
+    logits = cc.forward_readings(cfg)[t.name]
+    assert logits.ms.x != Mono() and logits.ms_hi is not None
+
+    def read(r):
+        return cc._loss_gradient(t, {t.name: r}, cfg, "cross_entropy", Mono(), ())
+
+    assert read(logits).assumptions == ("vanishing_logits",)
+    assert read(replace(logits, ms_hi=None)).assumptions == ("vanishing_logit_lower_bound",)
+    theta = read(replace(logits, ms=cc.Q(logits.ms.e), ms_hi=None))
+    assert isinstance(theta, cc.Unavailable) and "neither vanishing nor Theta(1)" in theta.reason
+
+
 def test_exchangeable_logits_need_an_untied_readout():
     """A tied unembedding (the input's embedding rows) breaks the exchangeability of (logits, label); an untied readout
     keeps it."""

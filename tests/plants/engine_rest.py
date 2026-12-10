@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import torch
 
@@ -280,6 +281,17 @@ def _logits(tied=False):
     return t, cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
 
 
+def _producer(fault=None):
+    """`_exchangeable_producer` on the untied MLP's logits; ``fault`` "act": a hidden activation in their place,
+    "bias": the class bias used twice."""
+    t, cfg = _logits()
+    if fault == "act":
+        t = next(op.output for op in cfg.graph.ops if op.kind == "act")
+    if fault == "bias":
+        cfg = SimpleNamespace(graph=SimpleNamespace(ops=(*cfg.graph.ops, t.producer)), d=cfg.d)
+    return _exchangeable_producer(t, cfg)
+
+
 PLANTS = {
     "tensor_engine.tp.compare:check_robust": (
         Plant(fault=lambda: check_robust(1), clean=lambda: check_robust(2, {"virtual": FEWER, "sample": 2 * FEWER}),
@@ -322,8 +334,9 @@ PLANTS = {
         Plant(fault=lambda optimizer=optimizer: entry_root_law(optimizer.transform),
               clean=lambda: entry_root_law(ADAM.transform))
         for optimizer in (SHAMPOO, MUON, ADAM_MINI, ADAFACTOR)),
-    "tensor_engine.claims.coefficient_certificates:_exchangeable_producer": Plant(
-        fault=lambda: _exchangeable_producer(*_logits(tied=True)), clean=lambda: _exchangeable_producer(*_logits())),
+    "tensor_engine.claims.coefficient_certificates:_exchangeable_producer": tuple(
+        Plant(fault=fault, clean=_producer) for fault in (lambda: _exchangeable_producer(*_logits(tied=True)),
+                                                          lambda: _producer("act"), lambda: _producer("bias"))),
     "tensor_engine.claims.coefficient_certificates:_unsupported_norm": tuple(
         Plant(fault=fault, clean=_norm) for fault in (lambda: _norm("layer"), lambda: _norm("l2"),
                                                       lambda: _norm(executed=True))),
