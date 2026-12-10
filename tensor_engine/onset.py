@@ -1264,6 +1264,19 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     fell: dict[str, set[bool]] | None = {} if aligned else None
     dropped: dict[str, Stated] = {}
     scales = derivation.scales
+
+    def boxed_state(*args, **kwargs):
+        """`solve.state` under the boxes kept: a box with no finite state there is dropped, its input read at its upper
+        order (N3), the reason stated."""
+        while True:
+            try:
+                return state(derivation, *args, low=low, fell=fell, **kwargs)
+            except BoxDiverges as error:
+                if not error.tensors & low.keys():
+                    raise
+                for t in error.tensors:
+                    low.pop(t, None)
+                    dropped[t] = NORMALISER_ATTAINED.refused_by(error)
     read, shares, change, tensor_grad, training = start()
     eps_at = {p: _eps_at(derivation, optimizer, p, geometry[p], training[p], damping) for p in trained}
     sized = {p: training[p].max(peak[p]) if p in peak else training[p] for p in trained}
@@ -1316,18 +1329,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        while True:
-            try:
-                _, tensor_grad, grads, layers = state(derivation, now, before, forward, earliest=now_early,
-                                                      forward_at=None if plain and early == grown else forward_at,
-                                                      low=low, fell=fell)
-                break
-            except BoxDiverges as error:    # those boxes dropped, their inputs read at their upper order (N3)
-                if not error.tensors & low.keys():
-                    raise
-                for t in error.tensors:
-                    low.pop(t, None)
-                    dropped[t] = NORMALISER_ATTAINED.refused_by(error)
+        _, tensor_grad, grads, layers = boxed_state(now, before, forward, earliest=now_early,
+                                                    forward_at=None if plain and early == grown else forward_at)
         for t, boxed in (fell or {}).items():
             rests = _falls_reads(derivation, t, boxed, init.get(t), out.delta[-1].get(t) if out.delta else None,
                                  dropped)
@@ -1354,7 +1357,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                 for p, value in over.items()))
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
         changed = GradientScale.TRAINING if aligned else GradientScale.INIT
-        change = state(derivation, step, built_by(k, changed), forward, layers=False, low=low, fell=fell)[0]
+        change = boxed_state(step, built_by(k, changed), forward, layers=False)[0]
         out.grad.append(grads)
         out.layer_grad.append({p: found for p, found in layers.items() if grads.get(p) is not None})
         out.update.append({p: mono_max(m for m in (update[p], update_early[p]) if m is not None) for p in trained})
