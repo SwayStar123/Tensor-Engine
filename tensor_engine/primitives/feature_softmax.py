@@ -382,8 +382,8 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "Moments of one row exact over that law (`member_moments`, but E Sum sqrt(w)), the rest by fixed-seed quadrature "
-    "(`pair_moments`, E Sum sqrt(w))")
+    "Moments of one row exact over that law (`member_moments`); E Sum sqrt(w) and two rows' (`pair_moments`) by "
+    "fixed-seed quadrature")
 
 
 @dataclass(frozen=True)

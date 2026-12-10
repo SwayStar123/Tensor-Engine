@@ -1,7 +1,6 @@
 """The two-class score-row law (`softmax.RowLaw`: Gaussian keys and constant keys, one score RMS per row) under `ScoreRows`
 and `attend`'s transports, against Monte Carlo of the shipped softmax and its backward under the stated law."""
 import dataclasses
-import math
 
 import numpy as np
 import pytest

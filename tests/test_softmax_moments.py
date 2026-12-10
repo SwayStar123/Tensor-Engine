@@ -7,8 +7,14 @@ import pytest
 
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT, WEIGHTED_SUM_FOURTH_MOMENT
 from tensor_engine.errors import DerivationError
-from tensor_engine.softmax_moments import KEY, SCORE_RMS_LIMIT, TOLERANCE, VARIANCE, expect, row_moments
+from tensor_engine.softmax_moments import KEY, SCORE_RMS_LIMIT, SINK_LIMIT, TOLERANCE, VARIANCE, expect, row_moments
 from tests import bands
+
+
+def _evaluate(poly, p, v=None):
+    """A summed `KeyPoly` at weights ``p`` (draws, keys) and per-key ``v``."""
+    v = np.ones(p.shape[-1]) if v is None else v
+    return sum(c * math.prod((v ** j * p ** r).sum(axis=-1) for r, j in key[1]) for key, c in poly.terms.items())
 
 
 def _gaussian_mean(f, sd):
@@ -82,12 +88,12 @@ def test_key_polynomials_evaluate_the_claims_formulas():
     """The claims' fixed-weight formulas run on `KEY` and `VARIANCE` give the same values as on arrays."""
     rng = np.random.default_rng(3)
     p, v = rng.dirichlet(np.ones(6), size=5), rng.uniform(0.5, 2.0, 6)
-    np.testing.assert_allclose(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(KEY).evaluate(p),
+    np.testing.assert_allclose(_evaluate(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(KEY), p),
                                SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p), rtol=1e-13)
     a = KEY ** 2 * VARIANCE
     fourth = WEIGHTED_SUM_FOURTH_MOMENT.formula(a.sum(), (a ** 2).sum(), 9.0)
     c2 = p ** 2 * v
-    np.testing.assert_allclose(fourth.evaluate(p, v), WEIGHTED_SUM_FOURTH_MOMENT.formula(
+    np.testing.assert_allclose(_evaluate(fourth, p, v), WEIGHTED_SUM_FOURTH_MOMENT.formula(
         c2.sum(1), (c2 ** 2).sum(1), 9.0), rtol=1e-13)
     with pytest.raises(ValueError, match="summed"):
         expect(KEY ** 2, 4, 0, 1.0)
@@ -104,6 +110,12 @@ def test_weighted_expectations_sum_over_distinct_keys():
     assert square == pytest.approx((v ** 2).sum() * m[(4,), 0] + cross * m[(2, 2), 0], rel=1e-13)
 
 
-def test_refuses_beyond_its_range():
-    with pytest.raises(DerivationError, match="beyond the exact quadrature"):
-        row_moments(4, 0, 2 * SCORE_RMS_LIMIT, 2)
+def test_its_range_edges_are_computed_and_beyond_them_refused():
+    """At the score RMS limit, at a 256k-key row and a strongly negative sink the tolerance is met; past the limits, a
+    NaN score RMS, or a large sink, refused."""
+    for args in ((4, 0, SCORE_RMS_LIMIT, 4), (262144, 0, 3.0, 4), (4, 1, 2.0, 4, -100.0), (4, 0, 2.0, 4, SINK_LIMIT)):
+        m = row_moments(*args)
+        assert all(m.bound[k] <= TOLERANCE * m.table[k] for k in m.table)
+    for args in ((4, 0, 1.01 * SCORE_RMS_LIMIT, 2), (4, 0, math.nan, 2), (4, 0, 1.0, 2, 1.01 * SINK_LIMIT)):
+        with pytest.raises(DerivationError, match="beyond the exact quadrature"):
+            row_moments(*args)

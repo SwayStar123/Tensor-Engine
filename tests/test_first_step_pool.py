@@ -7,7 +7,6 @@ map's gradient energy carries the derived factor F (`pool._shared_input`).
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import functools
-import math
 
 import numpy as np
 import pytest

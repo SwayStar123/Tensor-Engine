@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import itertools
-import math
 import string
 from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
@@ -380,7 +379,7 @@ def softmax_draws(gaussian: int, score_rms: float, constant: int = 0, sink: floa
 def row_moments(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None = None) -> dict:
     """E[q_1^l_1 ... q_s^l_s c^e] up to ``degree``, keyed (l descending, e): q the weights of distinct Gaussian keys,
     c the constant keys' common weight (equal scores); 0 where a row has fewer than s Gaussian keys or no constant key
-    (`softmax_moments.row_moments`: exact up to its bound)."""
+    (`softmax_moments.row_moments`: exact, each entry within `TOLERANCE` relative)."""
     return softmax_moments.row_moments(gaussian, constant, score_rms, degree, sink).table
 
 
@@ -421,8 +420,8 @@ def _union(pairs):
 class RowLaw:
     """Independent softmax rows over each query row's visible keys in two classes, each exchangeable: Gaussian keys (scores
     i.i.d. N(0, score_rms_t^2)) and constant keys (score exactly 0, so one common weight); a sink logit's weight is
-    dropped. Every expectation is exact under this law up to the moment tables' bound (`row_moments`). Built by
-    `row_law`."""
+    dropped. Every expectation is exact under this law, its moment tables within `softmax_moments.TOLERANCE`
+    relative per entry (`row_moments`). Built by `row_law`."""
     visible: np.ndarray             # (rows, keys) bool
     score_rms: tuple                # per row
     constant: np.ndarray            # (keys,) bool

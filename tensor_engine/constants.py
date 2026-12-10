@@ -338,7 +338,7 @@ def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0) -> float:
     """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
     target independent of them: (E |p|^2 - 2 / V + 1) / V. At zero logits (a muP readout at init: the logit scale tends
     to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise E |p|^2 exactly
-    (`softmax_moments.row_moments`, up to its bound)."""
+    (`softmax_moments.row_moments`, within its `TOLERANCE`)."""
     from .softmax_moments import row_moments
     if classes == 1:
         return 0.0

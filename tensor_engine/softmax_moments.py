@@ -11,7 +11,7 @@ With t = e^v the integrand is e^(e v - K t) prod_j E g_l_j(s + v) (1 - psi(v))^(
 and psi(v) = E[1 - exp(-e^(s + v))]. Both levels are trapezoid sums on R, whose error for an integrand analytic in the
 strip |Im| < a is at most 2 M / (e^(2 pi a / h) - 1), M bounding its L1 norm on the strip lines (Trefethen and
 Weideman, SIAM Rev. 56 (2014), Thm 5.1): inside (`_inner`) g_l is analytic for |Im x| < pi / 2; outside,
-|phi_l(t)| <= phi_l(Re t) bounds a strip line by cos(b)^-L times the moment, itself <= 1. Explicit tail bounds cover
+|phi_l(t)| <= phi_l(Re t) bounds a strip line by cos(b)^-L times the moment. Explicit tail bounds cover
 the truncations, the inner errors carry through each node's product as an interval, and float64 roundoff enters as
 (n + 8) u per sum of n terms plus u |argument| per exp, which assumes libm's exp / expm1 / log1p within one ulp.
 `Moments.bound` is the sum.
@@ -33,7 +33,8 @@ TOLERANCE = 1e-10       # relative bound each entry must reach
 REFINEMENTS = 4         # step halvings and range widenings before refusing
 INNER_STRIP = 1.0       # the inner strip's half-width in score units (cos 1 > 0)
 OUTER_STRIP = math.pi / 3
-SCORE_RMS_LIMIT = 64.0
+SCORE_RMS_LIMIT = 48.0
+SINK_LIMIT = 30.0        # beyond it the tolerance is not reached
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,7 @@ def _inner(sigma: float, degree: int, lo: int, hi: int, h_v: float, sharp: int):
     worth past the mode), or, where the integrand is monotone there, the integral beyond the edge."""
     a_z = min(INNER_STRIP / sigma, 6.0)             # the strip in z: |Im x| = sigma |Im z| <= INNER_STRIP
     h_z = 2 * math.pi * a_z / (120.0 * 2 ** sharp + a_z * a_z / 2)
-    width = math.ceil((70.0 + 22 * sharp) / (sigma * h_z)) + 1      # the most nodes a row reads
+    width = math.ceil(min(70.0 + 22 * sharp, 2 * sigma * (12.0 + 4 * sharp)) / (sigma * h_z)) + 1   # most nodes a row reads
     rows = max(1, (1 << 22) // width)
     blocks = [_inner_rows(np.arange(k, min(k + rows, hi + 1))[:, None] * h_v, sigma, degree, sharp, a_z, h_z)
               for k in range(lo, hi + 1, rows)]
@@ -107,8 +108,9 @@ def _inner_rows(v, sigma, degree, sharp, a_z, h_z):
     n = count[:, 0]
     values, bounds = np.zeros((degree + 1, len(v))), np.zeros((degree + 1, len(v)))
     with np.errstate(over="ignore"):
-        r = -np.expm1(-np.exp(x)) - ndtr(x)
-    terms = weight * r
+        rise = -np.expm1(-np.exp(x))
+    step = ndtr(x)
+    terms = weight * (rise - step)
     left = np.minimum(1.0, np.exp(np.minimum(a_edge, 0.0)) + ndtr(a_edge)) * left_mass
     right = np.minimum(1.0, np.exp(-np.exp(np.minimum(b_edge, 700.0))) + _tail(b_edge)) * right_mass
     with np.errstate(invalid="ignore"):
@@ -116,9 +118,11 @@ def _inner_rows(v, sigma, degree, sharp, a_z, h_z):
             2 * math.pi) + a_edge * ndtr(a_edge)), np.inf))
         right = np.minimum(right, np.where(b_edge >= 0, lead * (exp1(np.exp(np.minimum(b_edge, 700.0))) + np.exp(
             -b_edge * b_edge / 2) / math.sqrt(2 * math.pi) - b_edge * _tail(b_edge)), np.inf))
-    psi = ndtr(v / math.sqrt(1 + sigma * sigma))[:, 0] + terms.sum(axis=1)
+    smooth = ndtr(v / math.sqrt(1 + sigma * sigma))[:, 0]
+    psi = smooth + terms.sum(axis=1)
     values[0] = np.clip(psi, 0.0, 1.0)
-    rounding = (n + 8) * U * np.abs(terms).sum(axis=1) + 4 * U
+    # relative to each part, so the cancellation in r costs u times its parts, not times psi
+    rounding = (n + 8) * U * (weight * (rise + step + np.abs(rise - step))).sum(axis=1) + 4 * U * smooth
     bounds[0] = gauss * (3 + math.exp(a_x * a_x / 2)) + (left + right)[:, 0] + rounding
     for l in range(1, degree + 1):
         with np.errstate(over="ignore"):
@@ -149,7 +153,8 @@ def _upper_tail(parts, e, others, constant_mass, sigma, v_hi):
     if constant_mass > 0:       # t^e e^(-K t) <= (2e / (e K))^e e^(-K t / 2)
         log_shift = e * math.log(2 * e / (math.e * constant_mass)) if e else 0.0
         y = constant_mass * t_hi / 2            # E1(y) <= e^-y log(1 + 1 / y)
-        best = log_c0 + log_shift - y + math.log(math.log1p(1 / y))
+        decay = math.log1p(1 / y)
+        best = log_c0 + log_shift - y + math.log(decay) if decay > 0 else -math.inf
     for delta in (0.25, 0.5, 1.0, 2.0, 4.0):
         if others:              # each of the G - k other keys' phi_0 gives t^-delta
             log_c = log_c0 + others * (delta * math.log(delta / math.e) + delta * delta * sigma * sigma / 2)
@@ -166,10 +171,10 @@ def _upper_tail(parts, e, others, constant_mass, sigma, v_hi):
     return math.exp(min(best, 700.0))
 
 
-def _attempt(gaussian: int, constant_mass: float, sigma: float, degree: int, sharp: int):
+def _attempt(gaussian: int, constant: int, constant_mass: float, sigma: float, degree: int, sharp: int):
     h_v = 2 * math.pi * OUTER_STRIP / (45.0 * 2 ** sharp + degree * math.log(2))
     v_lo = -(degree * sigma * sigma / 2 + 45.0 + math.log(gaussian + constant_mass + 1)) - 40.0 * sharp
-    v_hi = 40.0 + 12 * sigma + 40.0 * sharp
+    v_hi = min(40.0 + 12 * sigma + 40.0 * sharp, 700.0)    # t = e^v stays finite
     lo, hi = math.floor(v_lo / h_v / 64) * 64, math.ceil(v_hi / h_v / 64) * 64
     v = np.arange(lo, hi + 1) * h_v
     t = np.exp(v)
@@ -181,7 +186,7 @@ def _attempt(gaussian: int, constant_mass: float, sigma: float, degree: int, sha
                  for l in range(1, degree + 1)]
     table, bound = {}, {}
     for parts, e in _keys(degree):
-        if len(parts) > gaussian or (e and constant_mass == 0):
+        if len(parts) > gaussian or (e and not constant):
             table[parts, e], bound[parts, e] = 0.0, 0.0
             continue
         total = sum(parts) + e
@@ -211,9 +216,9 @@ def _attempt(gaussian: int, constant_mass: float, sigma: float, degree: int, sha
 def row_moments(gaussian: int, constant: int, sigma: float, degree: int, sink: float | None = None) -> Moments:
     """The `Moments` of a row of ``gaussian`` N(0, sigma^2) scores, ``constant`` zero scores and a dropped ``sink``
     logit; refused above `SCORE_RMS_LIMIT` (the cost grows like sigma^2) or where the bound does not reach `TOLERANCE`."""
-    if sigma > SCORE_RMS_LIMIT:
-        raise DerivationError(f"softmax moments at score RMS {sigma:.4g}: beyond the exact quadrature's range "
-                              f"(score RMS <= {SCORE_RMS_LIMIT:g})")
+    if not sigma <= SCORE_RMS_LIMIT or (sink is not None and sink > SINK_LIMIT):
+        raise DerivationError(f"softmax moments at score RMS {sigma:.4g}, sink {sink}: beyond the exact quadrature's "
+                              f"range (score RMS <= {SCORE_RMS_LIMIT:g}, sink logit <= {SINK_LIMIT:g})")
     mass = constant + (math.exp(sink) if sink is not None else 0.0)
     if sigma == 0 or gaussian == 0 or gaussian + mass == 1:      # equal scores, or one key: p fixed
         weight = 1.0 / (gaussian + mass) if gaussian + mass else 0.0
@@ -221,10 +226,10 @@ def row_moments(gaussian: int, constant: int, sigma: float, degree: int, sink: f
                  for parts, e in _keys(degree)}
         return Moments(table, dict.fromkeys(table, 0.0), degree)
     for sharp in range(REFINEMENTS):
-        table, bound = _attempt(gaussian, mass, sigma, degree, sharp)
+        table, bound = _attempt(gaussian, constant, mass, sigma, degree, sharp)
         if all(bound[k] <= TOLERANCE * table[k] for k in table if table[k] or bound[k]):
             return Moments(table, bound, degree)
-    worst = max((k for k in table if table[k]), key=lambda k: bound[k] / table[k])
+    worst = max(table, key=lambda k: bound[k] - TOLERANCE * table[k])
     raise DerivationError(f"softmax moment {worst} of {gaussian} + {constant} keys at score RMS {sigma}: bound "
                           f"{bound[worst]:.3g} on {table[worst]:.3g} after {REFINEMENTS} refinements")
 
@@ -292,12 +297,6 @@ class KeyPoly:
     def sum(self, axis=-1, keepdims=False) -> KeyPoly:
         """Summed over the keys: the key's factor becomes a row sum."""
         return KeyPoly({((0, 0), tuple(sorted(sums + (key,)))): c for (key, sums), c in self.terms.items()})
-
-    def evaluate(self, p: np.ndarray, v: np.ndarray | None = None) -> np.ndarray:
-        """The summed polynomial at weights ``p`` (draws, keys) and per-key ``v``."""
-        v = np.ones(p.shape[-1]) if v is None else v
-        return sum(c * math.prod((v ** j * p ** r).sum(axis=-1) for r, j in sums)
-                   for (_, sums), c in self.terms.items())
 
 
 KEY = KeyPoly({((1, 0), ()): 1.0})
