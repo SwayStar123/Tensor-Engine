@@ -1225,6 +1225,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     PL, constant initial vectors, no initial scalars; witness `vardim_shared_feedback_witness`). Not covered: Borel
     feedback, and transposes, which have no row-shared coupling (`vardim_unbalanced_transpose_not_prob`). The
     whole-lattice statement fails for some bounded Borel test with a Lipschitz gate (tp1 9a#13, sketched, unproved).
+  - **Sharp transpose exponent β* (P445).** Refereed maths only; Lean has the lemmas `vardim_transpose_spike_degree`
+    and `vardim_transpose_refocus`. Next: Lemma 2's conditioning induction, Lemma 6a, the degree recursions.
   - **G6.** `vardim_modes` and `vardim_moment_free_modes` give a.s. for PL programs on positive proportional
     schedules, including rank-free feedback. The `_reindex` forms cover mean and distribution modes.
   - **Modes beyond proportional schedules** (refereed P444 T1(c), T2). Ratio and box modes come from (G1)

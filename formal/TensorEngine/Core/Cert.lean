@@ -3,9 +3,9 @@
 
    A certificate is one lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `var`), the axis,
    the assumptions (`assume`), the lex order (`order`), the pins, the stated and decided premises. The core reports
-   their SHA-256; that they are the traced model's and the derivation's is trusted (the op lines' `budget`, `unit`,
-   `mapped` and `split` are Python analyses), as are the generated rule sets (`Rules/Gen.lean`) and claim premises
-   (`Generated/Rests.lean`, per-op ones by family).
+   their SHA-256; that they are the traced model's and the derivation's is trusted (the op lines' `reads`, `budget`,
+   `unit`, `mapped` and `split` are Python analyses), as are the generated rule sets (`Rules/Gen.lean`) and claim
+   premises (`Generated/Rests.lean`, per-op ones by family).
 
    A row is justified when its justification checks: a term of a named call in the bounded variable's channels (the
    variable its op's; for an attained-change `A` variable, the call reading its inputs' attained parts); a `require_le`
@@ -44,7 +44,7 @@ inductive Why
 
 /-- One op of the graph IR. -/
 structure GOp where
-  ins : List String
+  ins : List String                       -- the tensors its rules read: its inputs, then its `reads` (`rules.operands`)
   encs : List String                      -- each input's declared encoding (`_`: none)
   out : String
   stream : String                         -- the residual stream the op is part of ("": none)
@@ -669,8 +669,9 @@ def why : List String → Except String Why
   | ["none", n] => do pure (.none (← Protocol.pctDecode n))
   | ts => throw s!"bad justification {ts}"
 
-/-- An `op` line's tokens: `in=a;b enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono> unit=0|1 mapped=0|1
-    split=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
+/-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
+    unit=0|1 mapped=0|1 split=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf`
+    decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
@@ -681,7 +682,8 @@ def gop (tokens : List String) : Except String GOp := do
     | "_" => pure Option.none
     | "free" => pure (some Option.none)
     | m => do pure (some (some (← Protocol.parseMono m)))
-  pure { ins := ← names (Protocol.str f "in" "-"), encs := ← names (Protocol.str f "enc" "-"),
+  pure { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
+         encs := ← names (Protocol.str f "enc" "-"),
          out := ← Protocol.pctDecode (Protocol.str f "out"),
          stream := ← match Protocol.str f "stream" "-" with
            | "-" => pure ""
@@ -689,7 +691,8 @@ def gop (tokens : List String) : Except String GOp := do
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1",
          fields := f.filter fun (k, _) =>
-           !["in", "enc", "out", "stream", "factor", "budget", "unit", "mapped", "split", "selects"].contains k }
+           !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped", "split", "selects"].contains
+             k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with

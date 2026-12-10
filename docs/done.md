@@ -2449,6 +2449,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P450 kernel regularity stated (2026-12-09).** `kernel_regularity`: (RS_lim) on two-sided hidden matrices of non-PL
   programs (`Primitive.kinked`, `Transform.sign_type`) and the in-law step-1 update of a sign-type step through a norm
   and a kink (`Primitive.projects_backward`, `dead_entries`); `netsor_moment_master_zdot` cites Prop R.
+- **Certificates bind the operands past the inputs (2026-12-09).** Op lines carry `reads=` (`rules.operands`);
+  the checker now matches attend's recipe calls. Plant: attend's scores unbound. What-ifs unchanged: norm's
+  saturate blocks next.
 - **Certificate duals over accepted rows (2026-12-09).** Each step's duals re-solved over the rows the strict check
   accepts (`certificate._accepted_duals`): 18 strict LPs check (mlp 3, gpt 15), held at 0 by desideratum coverage.
 - **Core fact checker: lookup input (2026-12-09).** Decided in Lean from the bound graph (`Core/Lookup.lean`) with
@@ -2460,3 +2463,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Kink probe (2026-12-09).** `kinks.check_kinks` reads where an executed scalar function jumps (phi or phi', float64
   autograd, bisected) against its declared breakpoints. Every activation (`test_conformance`) and every elementwise site
   of the soundness corpus (`soundness.check_kinked`) passes; none was misdeclared.
+- **Exact softmax moments (2026-12-10, O17(a)).** One row's moments over Gaussian scores, constant keys and a sink
+  (`softmax_moments`: Gamma identity, trapezoid quadrature with a stated per-entry bound <= 1e-10 relative, KeyPoly
+  expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
+  member moments and `cross_entropy_gradient_ms`; score RMS no longer rounded to 3 decimals. Largest move: E c^4 at
+  8+1 keys, sigma 3, 1.2107e-4 -> 1.5924e-4 (sampling error 24%). Derivation goldens unchanged.

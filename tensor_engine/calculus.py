@@ -41,13 +41,13 @@ from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           Monotonicity, Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
-from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
+from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
                      ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
                      ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS,
                      ADAM_SDE_LIMIT_DECAY, ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
-                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE,
+                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, SHAMPOO_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
@@ -1535,8 +1535,9 @@ class Elementwise(Transform):
 
     @property
     def also_reads(self):
-        # a wrapper (`Relative`) scales this step without reading its entry
-        return (ADAM_STEP_BOUND,) if self.damped else ()
+        # a wrapper (`Relative`) scales this step without reading its entry; the certificates and the equal-betas
+        # record rest on the pairing and the direction bound
+        return (ADAM_STEP_BOUND, ADAM_FIRST_STEP_PAIRING, ADAM_DIRECTION_BOUND) if self.damped else ()
 
     def below_damping_degree(self):
         return 1 if self.damped else None
@@ -2609,6 +2610,12 @@ class Kronecker(Transform):
     second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
+    @property
+    def also_reads(self):
+        # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
+        # the roots lack
+        return (SHAMPOO_STEP_BOUND,) if self.e_left + self.e_right > 0 else ()
+
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
 
@@ -2800,7 +2807,10 @@ EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
     "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
     "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
-    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True)
+    "noisy regime is not derived (tests/test_soap_premises.py). Shampoo's bound (`shampoo_step_bound`, fresh roots) "
+    "also needs, within a refresh window, the statistics in use to stay within an O(1) factor of the current ones "
+    "along every gradient direction (a direction outside their span is the extreme: the step is ~eps^-(e_left + "
+    "e_right)); the default `every` = 10 rests on it.", gradient_rank=True)
 
 
 @dataclass(frozen=True)
@@ -2826,7 +2836,7 @@ class Rotated(Transform):
     ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided needs a declared rank one to
     collect the rotated side into one coordinate.
     Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
-    it was accumulated in, which a basis refresh reorders, so past the first refresh (at beta1 > 0) an older lag is
+    it was accumulated in, which a basis refresh reorders, so past the first refresh (at beta1 > 0) an older lag can be
     divided by ~eps."""
     left: bool = True
     right: bool = True
