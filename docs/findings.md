@@ -726,6 +726,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [C2 certifies a sum flip-odd at every size; the limit step stays P450's](findings_log.md#2026-12-10--c2-certifies-a-sum-flip-odd-at-every-size-the-limit-step-stays-p450s)
 - [The core decides lookup input; init coherence absent from `ic` is still a decision](findings_log.md#2026-12-09--the-core-decides-lookup-input-init-coherence-absent-from-ic-is-still-a-decision)
 - [Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355](findings_log.md#2026-12-09--duals-over-the-rows-the-strict-check-accepts-check-18-lps-the-recipe-gate-keeps-0-of-355)
 - [A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too](findings_log.md#2026-12-09--a-sharp-softmaxs-own-step-change-factor-agrees-with-its-conditional-model-on-the-mixed-ray-too)

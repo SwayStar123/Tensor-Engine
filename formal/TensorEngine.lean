@@ -122,3 +122,4 @@ import TensorEngine.Axioms.TPCor
 import TensorEngine.Axioms.TP4bDich
 import TensorEngine.Axioms.VardimZdot
 import TensorEngine.Axioms.VardimStretched
+import TensorEngine.Axioms.CharSupport
