@@ -35,33 +35,33 @@ lemma one_sub_pow_pos (β : ℝ) (h0 : 0 ≤ β) (h1 : β < 1) (n : ℕ) : 0 < 1
   linarith
 
 /-- A constant gradient: the bias-corrected moments are g and g², so u = g / (|g| + ε) at every step. -/
-theorem adam_constant (b1 b2 ε : ℝ) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1)
+theorem adam_constant (b1 b2 ε : ℝ) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 ≤ b2) (hb2' : b2 < 1)
     (g : ℝ) (m v : ℕ → ℝ) (hm0 : m 0 = 0) (hv0 : v 0 = 0)
     (hm : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * g) (hv : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g ^ 2)
     (n : ℕ) :
     m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) = g / (|g| + ε) := by
   have em := ema_envelope b1 hb1 hb1'.le (fun _ => g) m g g hm0 hm (fun _ => ⟨le_rfl, le_rfl⟩) (n + 1)
-  have ev := ema_envelope b2 hb2.le hb2'.le (fun _ => g ^ 2) v (g ^ 2) (g ^ 2) hv0 hv
+  have ev := ema_envelope b2 hb2 hb2'.le (fun _ => g ^ 2) v (g ^ 2) (g ^ 2) hv0 hv
     (fun _ => ⟨le_rfl, le_rfl⟩) (n + 1)
   have hm' : m (n + 1) = (1 - b1 ^ (n + 1)) * g := le_antisymm em.2 em.1
   have hv' : v (n + 1) = (1 - b2 ^ (n + 1)) * g ^ 2 := le_antisymm ev.2 ev.1
   have p1 := one_sub_pow_pos b1 hb1 hb1' n
-  have p2 := one_sub_pow_pos b2 hb2.le hb2' n
+  have p2 := one_sub_pow_pos b2 hb2 hb2' n
   rw [hm', hv', mul_div_cancel_left₀ _ p1.ne', mul_div_cancel_left₀ _ p2.ne', Real.sqrt_sq_eq_abs]
 
 /-- Gradients of one sign in [g_min, g_max], g_min > 0: g_min / (g_max + ε) ≤ u ≤ g_max / (g_min + ε). -/
-theorem adam_same_sign (b1 b2 ε : ℝ) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε)
+theorem adam_same_sign (b1 b2 ε : ℝ) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 ≤ b2) (hb2' : b2 < 1) (hε : 0 ≤ ε)
     (g m v : ℕ → ℝ) (hm0 : m 0 = 0) (hv0 : v 0 = 0)
     (hm : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * g t) (hv : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
     (gmin gmax : ℝ) (hpos : 0 < gmin) (hg : ∀ t, gmin ≤ g t ∧ g t ≤ gmax) (n : ℕ) :
     gmin / (gmax + ε) ≤ m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ∧
       m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ≤ gmax / (gmin + ε) := by
   have p1 := one_sub_pow_pos b1 hb1 hb1' n
-  have p2 := one_sub_pow_pos b2 hb2.le hb2' n
+  have p2 := one_sub_pow_pos b2 hb2 hb2' n
   have em := ema_envelope b1 hb1 hb1'.le g m gmin gmax hm0 hm hg (n + 1)
   have hg2 : ∀ t, gmin ^ 2 ≤ g t ^ 2 ∧ g t ^ 2 ≤ gmax ^ 2 := fun t =>
     ⟨pow_le_pow_left₀ hpos.le (hg t).1 2, pow_le_pow_left₀ (hpos.le.trans (hg t).1) (hg t).2 2⟩
-  have ev := ema_envelope b2 hb2.le hb2'.le (fun t => g t ^ 2) v (gmin ^ 2) (gmax ^ 2) hv0 hv hg2 (n + 1)
+  have ev := ema_envelope b2 hb2 hb2'.le (fun t => g t ^ 2) v (gmin ^ 2) (gmax ^ 2) hv0 hv hg2 (n + 1)
   have hgmax : gmin ≤ gmax := (hg 0).1.trans (hg 0).2
   -- bias-corrected moments in the envelope
   have mlo : gmin ≤ m (n + 1) / (1 - b1 ^ (n + 1)) := by rw [le_div_iff₀ p1]; linarith [em.1]
