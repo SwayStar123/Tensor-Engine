@@ -265,7 +265,10 @@ SKIPPED = {
 
 # tensors whose extent `check_extents` cannot compare, by (kind, output or input, why): reported, so none is silent
 UNCHECKED_EXTENTS = {
-    *((kind, "output", "not derived") for kind in ("reshape", "spatial_pool", "spatial_transform", "unfold")),
+    *((kind, "output", "not derived") for kind in ("reshape", "spatial_pool", "spatial_transform")),
+    # a split-taps unfold's (batch, width, taps, conv grid) output, read by a reshape: positions after the dims
+    ("unfold", "output", "a feature axis or no batch axis leads"),
+    ("reshape", "input", "a feature axis or no batch axis leads"),
     ("linear", "output", "not derived"),            # a convolution's (channel-first) positions
     *((kind, "input", "not derived") for kind in ("linear", "position_reduce", "reshape", "spatial_pool",
                                                     "spatial_transform", "unfold")),
@@ -348,6 +351,10 @@ PLANTED = [
     ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
+    ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
+    ("projects_backward", "norm", "projects_backward", Primitive.projects_backward),      # the norm's y <y, g> / n
+    ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
+    ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("noncancelling", "linear", "noncancelling", _plant(True)),
     ("entry_floor", "linear", "entry_floor", _plant(POSITIVE)),
     ("entry_ceiling", "linear", "entry_ceiling", _plant(NONPOSITIVE)),

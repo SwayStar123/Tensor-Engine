@@ -383,6 +383,9 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
 
+    def dead_entries(self, op):
+        return bool(ACTIVATIONS[op.attrs["fn"]].flat)      # phi constant on a piece: phi' = 0 there
+
     def jet(self, op, xs):
         return xs[0].composed(ACTIVATIONS[op.attrs["fn"]].taylor)
 
