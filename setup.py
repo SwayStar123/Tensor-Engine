@@ -1,9 +1,9 @@
 """Builds the verified core's library into the package where a Lean toolchain is present (`tools/build_core.py`); the
 wheel is then platform-tagged and Python-independent (`py3-none`, the core is called through ctypes).
 
-The built wheel is tagged with the host platform (`linux_x86_64`), which PyPI rejects, and its library links gmp and libuv dynamically. Release
-it from a manylinux image (its glibc sets the floor) through `auditwheel repair <wheel>`, which vendors both and retags
-it `manylinux_2_N_x86_64`."""
+On Linux the built wheel is tagged with the host platform (`linux_x86_64`), which PyPI rejects, and its library links
+gmp and libuv dynamically. Release it from a manylinux image (its glibc sets the floor) through `auditwheel repair
+<wheel>`, which vendors both and retags it `manylinux_2_N_x86_64`."""
 import importlib.util
 import shutil
 from pathlib import Path

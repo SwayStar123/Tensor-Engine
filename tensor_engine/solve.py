@@ -3542,7 +3542,8 @@ def _warning_without_core(entry):
                 caller = caller.f_back
             warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
                 "the verified core is not built: coefficients resting on orders its fallbacks cannot prove may differ "
-                "(see Derivation.stated); build it with `python tools/build_core.py`", CoreUnavailableWarning,
+                "(see Derivation.stated); build it from a clone with `python tools/build_core.py` (README, Install)",
+                CoreUnavailableWarning,
                 caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
         token = _in_public_derive.set(True)
         try:
