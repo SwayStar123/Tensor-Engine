@@ -9,7 +9,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, at_shape, batch_scale, law
 from tensor_engine.sde import _objective_batch
-from tensor_engine.solve import eps_exact
+from tensor_engine.solve import eps_exact, unattained_readings
 from tests.plants import Plant, guards
 
 
@@ -31,6 +31,20 @@ def _gated(objective: Objective):
     d, out = g.dim("d", width=1), g.dim("out")
     g.loss(g.gain(g.linear(g.input("x", d, "dense"), out, "R"), "alpha", (out,)), objective)
     return derive_for(g, ADAM)
+
+
+def _normed(entries: int):
+    """x -> embed -> a LayerNorm over a fixed ``entries`` -> a readout to two classes, cross-entropy: two entries have
+    no tangent, so embed's gradient is an upper bound by structure (P452 T5 B2)."""
+    g = Graph()
+    d = g.dim("d", base_size=entries)
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed")
+    g.loss(g.linear(g.norm(h, "ln", kind="layer"), g.dim("classes", base_size=2), "head"), CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+def _exact(d, name):
+    return eps_exact(name, unattained_readings(d, None))
 
 
 def _read(reader, objective: Objective, *args):
@@ -55,8 +69,9 @@ UNDECLARED = Objective()
 WIDE = Mono.of(width=1)
 
 PLANTS = {
-    "tensor_engine.solve:eps_exact": Plant(lambda: eps_exact(_gated(MSE), "alpha", set()),
-                                           lambda: eps_exact(_gated(CROSS_ENTROPY), "alpha", set())),
+    "tensor_engine.solve:eps_exact": (
+        Plant(lambda: _exact(_gated(MSE), "alpha"), lambda: _exact(_gated(CROSS_ENTROPY), "alpha")),
+        Plant(lambda: _exact(_normed(2), "embed"), lambda: _exact(_normed(3), "embed"))),
     "tensor_engine.objectives:Objective.__post_init__": guards(
         Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
     "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),

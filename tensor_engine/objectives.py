@@ -46,10 +46,11 @@ def law(graph, t) -> str | Callable:
 
 
 def seed_attained(graph, t) -> bool:
-    """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: cross-entropy's p - onehot and a
-    traced value's one; mse's vanishes as the output nears its target (P452 Ex Z), an undeclared or supplied law's
-    is not known."""
-    return graph.objectives[t].law in ATTAINED_SEED_LAWS
+    """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: cross-entropy's p - onehot over
+    more than one class (one class: zero) and a traced value's one; mse's vanishes as the output nears its target
+    (P452 Ex Z), an undeclared or supplied law's is not known."""
+    single = all(dim.base_size == 1 and not dim.size.powers for dim in t.dims)
+    return graph.objectives[t].law in ATTAINED_SEED_LAWS and not (single and graph.objectives[t].law == "cross_entropy")
 
 
 def seed(graph, t) -> Mono:

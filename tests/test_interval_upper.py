@@ -443,15 +443,18 @@ def test_a_falling_steps_eps_is_its_training_gradient_without_readings(monkeypat
         assert r.eps_gradient is None and any("W_q: its falling step's eps" in u for u in d.unsettled)
 
 
-@pytest.mark.parametrize("objective, seeded", [(MSE, True), (CROSS_ENTROPY, False)])
-def test_a_regressions_seed_is_stated_where_its_derivative_may_vanish(objective, seeded):
-    """A fixed-size output's backward seed is read Theta(1): derived under cross-entropy (softmax - e_y), a premise
-    under a regression, whose derivative vanishes at a target equal to the output's zero init limit; there the
-    gradients over-read and eps sized below them damps (P452 Ex Z; T5 referee, B2)."""
+@pytest.mark.parametrize("objective, classes, seeded", [(MSE, 2, True), (CROSS_ENTROPY, 2, False),
+                                                       (CROSS_ENTROPY, 1, True)])
+def test_a_regressions_seed_is_stated_where_its_derivative_may_vanish(objective, classes, seeded):
+    """A fixed-size output's backward seed is read Theta(1): derived under cross-entropy over several classes
+    (softmax - e_y), a premise under a regression, whose derivative vanishes at a target equal to the output's zero
+    init limit, and under one class, where it is zero; there the gradients over-read and eps sized below them damps
+    (P452 Ex Z; T5 referee, B2)."""
     g = Graph()
-    d, o = g.dim("d", width=1), g.dim("o")
+    d, o = g.dim("d", width=1), g.dim("o", base_size=classes)
     g.loss(g.linear(g.input("u", d, "dense"), o, "W"), objective)
-    assert (UNIT_LOSS_GRADIENT in derive_for(g, ADAM).param_stated["W"]) is seeded
+    stated = derive_for(g, ADAM).param_stated["W"]
+    assert (UNIT_LOSS_GRADIENT in stated) is seeded and (EPS_DAMPED_ONSET in stated) is seeded
 
 
 @pytest.mark.parametrize("entries, weak", [(2, True), (3, False)])
