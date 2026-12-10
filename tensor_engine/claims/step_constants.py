@@ -248,8 +248,8 @@ STEP_NORM_MEAN = ConstClaim(
 )
 
 def softmax_backward_energies(p):  # boundary: float — numeric step constants
-    """E dS_k^2 / sigma^2 = p_k^2 (1 - 2 p_k + Sum_j p_j^2) per entry k of the last axis: the claim's identity."""
-    p = np.asarray(p, dtype=float)
+    """E dS_k^2 / sigma^2 = p_k^2 (1 - 2 p_k + Sum_j p_j^2) per entry k of the last axis: the claim's identity (on an
+    array or a `softmax_moments.KeyPoly`)."""
     return p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))
 
 
@@ -321,8 +321,8 @@ WEIGHTED_SUM_FOURTH_MOMENT = ConstClaim(
     statement=("For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's "
                "softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = "
                "3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum "
-               "(`SignStein.sum_fourth`). The weights' law, which the engine averages over by fixed-seed draws, is not "
-               "part of it."),
+               "(`SignStein.sum_fourth`). The weights' law, which the engine averages over exactly "
+               "(`softmax_moments`), is not part of it."),
     terms=(),
     formula=weighted_sum_fourth_moment,
     lean_identity=PROBABILITY + """
