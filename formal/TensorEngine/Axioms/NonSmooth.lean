@@ -13,5 +13,6 @@ namespace TensorEngine
 #print axioms netsor_gia_diagonal_limit_identity_holds
 #print axioms netsor_relu_mlp_init_identity_holds
 #print axioms netsor_relu_mlp_t_steps_identity_holds
+#print axioms netsor_param_controlled_master_identity_holds
 
 end TensorEngine

@@ -27,7 +27,7 @@ theorem forwardNode_localSound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option
     rw [forward_of_noGrown hng] at hrun
     exact (fwdHypPrim_sound hr h hes hrun hreq).1 e hmax
   | @grown σ g ctx qIn qy qb qg hnc hb hd h0 K hid =>
-    simp only [forward] at hrun
+    simp only [forward, grownRun] at hrun
     obtain ⟨ts1, s1, h1, hrun2⟩ := run_bind_ok' _ _ _ _ _ hrun
     obtain ⟨ts2, s2, h2, hrun3⟩ := run_bind_ok' _ _ _ _ _ hrun2
     obtain ⟨hts, hs⟩ := Prod.mk.inj (ok_pure_inj hrun3)
