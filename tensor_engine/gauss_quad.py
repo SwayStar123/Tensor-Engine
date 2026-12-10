@@ -13,7 +13,7 @@ from .errors import DerivationError
 
 GRID = 11               # finest cells 2^-GRID wide (in z) at unit scale
 REFINEMENTS = 2         # each halves the cells and widens the range
-MAX_SHIFT = 40          # finest cells 2^-(GRID + MAX_SHIFT): features narrower get wider (still certified) enclosures
+MAX_SHIFT = 12          # features at most 2^-MAX_SHIFT wide (the core's exact exp grows with its argument)
 TOLERANCE = 1e-7        # relative width an expectation is refined to reach (past it the wider enclosure stands)
 
 
@@ -115,11 +115,14 @@ def expectation(program: Program, slot: int, scale: float = 1.0, size: float = 0
     """A certified enclosure of E g(Z), g = ``slot`` of ``program`` at var = Z, its features ~1/``scale`` wide in z:
     refined until its width is at most `TOLERANCE` times the larger of its endpoints' magnitudes and ``size`` (or
     `REFINEMENTS` run out: the last enclosure, still certified). Refused without the compiled core (its conservative
-    path has no enclosure to give), and where the core refuses the program (no growth bound, a cell without an
-    enclosure)."""
+    path has no enclosure to give), beyond `MAX_SHIFT`, and where the core refuses the program (no growth bound, a cell
+    without an enclosure)."""
     if not core.available():
         raise DerivationError(f"no certified Gaussian expectation: {core.UNAVAILABLE.name}")
-    shift = min(MAX_SHIFT, max(0, math.ceil(math.log2(max(scale, 1.0)))))
+    shift = max(0, math.ceil(math.log2(max(scale, 1.0))))
+    if shift > MAX_SHIFT:
+        raise DerivationError(f"no certified Gaussian expectation at feature scale {scale:g}: beyond 2^{MAX_SHIFT} the "
+                              "core's exact elementary functions are too costly")
     instructions = tuple(program.instructions)
     for refinement in range(REFINEMENTS):
         try:

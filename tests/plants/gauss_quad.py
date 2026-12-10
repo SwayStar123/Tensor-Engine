@@ -34,6 +34,8 @@ PLANTS = {
     "tensor_engine.gauss_quad:expectation": (
         Plant(_without_core, lambda: expectation(_tanh_program(), 1), raises=DerivationError, core=True),
         Plant(lambda: expectation(_tanh_program(5), 1), lambda: expectation(_tanh_program(), 1),
+              raises=DerivationError, core=True),
+        Plant(lambda: expectation(_tanh_program(), 1, 2.0 ** 13), lambda: expectation(_tanh_program(), 1, 2.0 ** 12),
               raises=DerivationError, core=True)),
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("softplus", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
