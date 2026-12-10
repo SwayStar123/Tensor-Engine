@@ -123,3 +123,4 @@ import TensorEngine.Axioms.TP4bDich
 import TensorEngine.Axioms.VardimZdot
 import TensorEngine.Axioms.VardimModes
 import TensorEngine.Axioms.VardimStretched
+import TensorEngine.Axioms.CharSupport

@@ -122,7 +122,8 @@ REFUSALS = (ValueError, FrontendError, DerivationError, UnsupportedMeasurementEr
 RECORDS = {
     Rule: {"param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
            "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings",
-           "lr_crossovers"},    # a hint on which build decides the lr's branch (#501), not a claim the step reads
+           "lr_crossovers",     # a hint on which build decides the lr's branch (#501), not a claim the step reads
+           "deduplicated"},     # premises dropped beside a parent in ``assumes``: what the rule states, not executes
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
         "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",
@@ -134,7 +135,8 @@ RECORDS = {
         "orders_memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding", "coupled_unmet",
         "desiderata_conflicts", "desiderata_builder", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
-        "exchange_certificates", "uncertified_exchanges", "carried_reads", "met",
+        "exchange_certificates", "uncertified_exchanges", "carried_reads", "met", "deduplicated",
+        "row_regimes",      # the regimes each row's rule logged, which `_premises_by_rule` places premises on
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
 

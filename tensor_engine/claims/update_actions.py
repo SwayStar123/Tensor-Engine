@@ -21,7 +21,9 @@ No rule computes from these claims (terms = ()): they validate the engine's `upd
 """
 from __future__ import annotations
 
-from .core import Bounds, PROBABILITY, Claim, claim_exports
+from fractions import Fraction as F
+
+from .core import BetaRange, Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
@@ -241,7 +243,8 @@ ADAM_HORIZON_BOUND = Claim(
 ADEMAMIX_SLOW_MOMENT = Claim(
     name="ademamix_slow_moment",
     used_by=("`ADEMAMIX_SLOW_BOUND`'s statement (`filter_transforms.AdEMAMix` at alpha > 0, its degree-0 entries): "
-             "(a)-(c) bound the unmultiplied slow term `slowDir`, (d) the step at a given alpha"),
+             "(a)-(c) bound the unmultiplied slow term `slowDir`, (d) the step at a given alpha), and "
+             "`AdEMAMix.also_reads` (its beta2 domain)"),
     statement=("AdEMAMix's step past its warmup, (m_hat_1 + alpha m_2)/(sqrt(v_hat) + eps) with the uncorrected slow "
                "EMA m_2 of beta3 = c, one entry normalised by its own second moment (the per-entry estimator, not the "
                "factored or block ones), 0 < beta2 < 1, every gradient sequence, eps >= 0, t >= 1 (pro answer P45, "
@@ -257,6 +260,7 @@ ADEMAMIX_SLOW_MOMENT = Claim(
                "the paper's defaults (0.9, 0.999, 0.9999, alpha = 5) it is unbounded at eps = 0. Not covered: the "
                "alpha / beta3 warmups, eps > 0 with bounded gradients, stochastic gradients."),
     terms=(),
+    betas=(BetaRange(1, F(0), True, F(1), True, "b"),),
     lean_identity="""
 (∀ (a c b α ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.ademamixDir a c b α ε g t
     = Rules.Actions.adamDir a b ε g t + α * Rules.Actions.slowDir c b ε g t) ∧

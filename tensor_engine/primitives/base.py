@@ -992,6 +992,12 @@ class Primitive:
         Top: the frontend measures nothing through the input node."""
         return ()
 
+    def repeats(self, op: Op, i: int, k: int) -> tuple[int, ...]:
+        """The output axes repeating axis ``k`` of input ``i`` into a larger dim, which `axis_links` does not link: each
+        of their entries holds one of its entries, so `provenance.separated` follows the copies there.
+        Top: none, the op read as summing them (their mean then derived at it, else a bound)."""
+        return ()
+
     def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
         """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),
         e.g. a residual stream copied into n streams, which then deviate from their mean only through what the
