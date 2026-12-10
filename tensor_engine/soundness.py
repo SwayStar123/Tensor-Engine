@@ -1198,7 +1198,12 @@ def check_hidden_after(site: Site):
         if state == RELEASED:
             if laid_out_pairwise(op.output):
                 checked = True
-                if (rows := int(out.all(2).sum())):
+                g = torch.Generator().manual_seed(0)   # zero co-inputs or weights hold rows for a releasing op too
+                xs = tuple(torch.full_like(y, HOLDS[hidden]) if j == i else
+                           y + noise_like(y, g) if j in site.free and y.is_floating_point() else y
+                           for j, y in enumerate(site.xs))
+                w = None if site.w is None else site.w + noise_like(site.w, g)
+                if (rows := int(_held(site.run(xs, w), hidden).all(2).sum())):
                     found.append(refute(site, "hidden_after", f"input {i} held at {HELD[hidden]} holds {rows} output "
                                                               "rows, declared released"))
             continue
