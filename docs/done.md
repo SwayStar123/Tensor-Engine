@@ -2457,6 +2457,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
   by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
+- **Token-id premises (2026-12-10).** `UNIFORM_IDS` replaced by `FIXED_ID_LAW` (one id law at every size; at a fixed
+  vocabulary no exponent reads the law) and `UNIFORM_GROWTH` (a growing one); `ROW_MEMORY` states where a token table's
+  batch and duration factors and statistics hold, `ROW_STEP_HITS` where its per-step gradient does; parameterize,
+  compounding and range now agree on an untied one through them (`sde.entrywise_batch_law`). Checks
+  `validate.fixed_id_law`, `validate.row_memory`, `validate.row_step_hits` replace the collision check `uniform_ids`;
+  `SPREAD_IDS` is stated.
 - **Per-family what-if (2026-12-10).** `cert-whatif <families>`, a `blocker` line per uncertified coefficient,
   `certificate.redual`, `tools/cert_whatif.py` (blocker stacks, smallest family sets pruned jointly). Counts: >= 1: 6
   families (9), >= 10: 7 (11), >= 50: 8 (53).

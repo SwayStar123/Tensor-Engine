@@ -284,7 +284,7 @@ class MatrixUse(Primitive):
         update = () if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
             semantics.condition(READS_M, op))
-        rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
+        rows = _row_law(op).stated(lookup_ids(op.inputs[0])) if _selects(op) else ()      # `read_share`'s law
         rows += (COMMON_PART_POSITIONS,) if op.attrs.get("common_part") else ()
         rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
         if provenance.zero_at_init(op.param):
@@ -925,4 +925,4 @@ def _row_gradient(op, d) -> Accumulation:
             "of the id's positions), which the graph structure does not give")
     law = _row_law(op)
     s = weight_gradient(op, d, use_positions(op, d.graph), law.share(lookup_ids(op.inputs[0]), sequence_uses(op)))
-    return replace(s, what="row gradient", assumes=s.assumes + law.stated)
+    return replace(s, what="row gradient", assumes=s.assumes + law.stated(lookup_ids(op.inputs[0])))
