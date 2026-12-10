@@ -2,9 +2,15 @@ import TensorEngine.Proofs.ErfBridge.Total
 import TensorEngine.Proofs.Core.Dyadic
 import TensorEngine.Core.Elementary
 
-/-! Soundness of the exp, tanh and erf enclosures (`Core/Elementary.lean`). -/
+/-! Soundness of the exp, tanh, sin, cos, softplus and erf enclosures (`Core/Elementary.lean`). -/
 
 namespace TensorEngine.Core.Interval
+
+/-- softplus over ℝ. -/
+noncomputable def softplusR (t : ℝ) : ℝ := Real.log (1 + Real.exp t)
+
+/-- The logistic function over ℝ, softplus′. -/
+noncomputable def sigmoidR (t : ℝ) : ℝ := (1 + Real.exp (-t))⁻¹
 
 namespace Ival
 
@@ -627,6 +633,233 @@ theorem mem_erf {I : Ival} {x : ℝ} (hx : Mem I x) : Mem (erf I) (ScalarErf.erf
   have h := memAt_hull (memAt_erfPt I.lo) (erf_mono hx.1) (memAt_erfPt I.hi) (erf_mono hx.2)
   rw [W_eq] at h
   exact memAt_roundDown h
+
+/-! ### Soundness of sin, cos and softplus -/
+
+open Complex in
+/-- The degree-7 Taylor sums of sin and cos from `Complex.exp_bound` at iy. -/
+lemma sinCos_taylor {y : ℝ} (hy : |y| ≤ 1) :
+    |Real.sin y - (y - y ^ 3 / 6 + y ^ 5 / 120 - y ^ 7 / 5040)| ≤ |y| ^ 8 * (9 / 322560) ∧
+      |Real.cos y - (1 - y ^ 2 / 2 + y ^ 4 / 24 - y ^ 6 / 720)| ≤ |y| ^ 8 * (9 / 322560) := by
+  have h := Complex.exp_bound (x := (y : ℂ) * I) (by simpa using hy) (n := 8) (by norm_num)
+  have e : Complex.exp ((y : ℂ) * I) - ∑ m ∈ Finset.range 8, ((y : ℂ) * I) ^ m / m.factorial =
+      ((Real.cos y - (1 - y ^ 2 / 2 + y ^ 4 / 24 - y ^ 6 / 720) : ℝ) : ℂ) +
+        ((Real.sin y - (y - y ^ 3 / 6 + y ^ 5 / 120 - y ^ 7 / 5040) : ℝ) : ℂ) * I := by
+    rw [exp_mul_I, ← ofReal_cos, ← ofReal_sin]
+    simp only [Finset.sum_range_succ, Finset.sum_range_zero, Nat.factorial, mul_pow, I_sq]
+    have h5 : I ^ 5 = I := by rw [pow_succ, I_pow_four, one_mul]
+    have h6 : I ^ 6 = -1 := by rw [pow_succ, h5, I_mul_I]
+    have h7 : I ^ 7 = -I := by rw [pow_succ, h6, neg_one_mul]
+    rw [I_pow_three, I_pow_four, h5, h6, h7]
+    push_cast
+    ring
+  rw [e] at h
+  generalize Real.cos y - (1 - y ^ 2 / 2 + y ^ 4 / 24 - y ^ 6 / 720) = u at h ⊢
+  generalize Real.sin y - (y - y ^ 3 / 6 + y ^ 5 / 120 - y ^ 7 / 5040) = v at h ⊢
+  have hn : ‖(y : ℂ) * I‖ = |y| := by simp
+  rw [hn] at h
+  norm_num [Nat.factorial] at h
+  have hu := abs_re_le_norm ((u : ℂ) + v * I)
+  have hv := abs_im_le_norm ((u : ℂ) + v * I)
+  simp only [add_re, ofReal_re, mul_re, I_re, mul_zero, ofReal_im, I_im, mul_one, sub_self, add_zero, add_im,
+    mul_im, zero_add] at hu hv
+  constructor <;> linarith
+
+/-- n/d ± r at precision W holds x within r·2^−W of n/d. -/
+lemma memAt_ratW {n : ℤ} {d r : ℕ} (hd : 0 < d) {x : ℝ} (h : |x - n / d| ≤ r / 2 ^ W) :
+    MemAt W (ratW n d r) x := by
+  have hW := two_pow_pos W
+  have hd' : (0 : ℤ) < d := by exact_mod_cast hd
+  obtain ⟨h1, h2⟩ := abs_le.mp h
+  have e : ((n * pow2 W : ℤ) : ℝ) / ((d : ℤ) : ℝ) / 2 ^ W = n / d := by
+    rw [pow2_eq]
+    push_cast
+    field_simp
+  constructor
+  · have h3 := div_le_div_of_nonneg_right (ediv_le (n * pow2 W) d hd') hW.le
+    rw [e] at h3
+    simp only [ratW, Int.cast_sub, Int.cast_natCast, sub_div]
+    linarith
+  · have h3 := div_le_div_of_nonneg_right (le_cdiv (n * pow2 W) d hd') hW.le
+    rw [e] at h3
+    simp only [ratW, Int.cast_add, Int.cast_natCast, add_div]
+    linarith
+
+lemma memAt_dblIter (q s : ℕ) {S C : Ival} {t : ℝ} (hS : MemAt q S (Real.sin t)) (hC : MemAt q C (Real.cos t)) :
+    MemAt q (dblIter q s S C).1 (Real.sin (2 ^ s * t)) ∧ MemAt q (dblIter q s S C).2 (Real.cos (2 ^ s * t)) := by
+  induction s generalizing S C t with
+  | zero => simpa [dblIter] using ⟨hS, hC⟩
+  | succ s ih =>
+    have h2 : 2 ^ (s + 1) * t = 2 ^ s * (2 * t) := by ring
+    rw [dblIter, h2]
+    refine ih ?_ ?_
+    · rw [Real.sin_two_mul, show 2 * Real.sin t * Real.cos t = Real.sin t * Real.cos t * (2 : ℕ) by push_cast; ring]
+      exact memAt_mulNat (memAt_mulAt hS hC) 2
+    · rw [Real.cos_two_mul, Real.cos_sq',
+        show 2 * (1 - Real.sin t ^ 2) - 1 = ((1 : ℤ) : ℝ) - Real.sin t ^ 2 * (2 : ℕ) by push_cast; ring]
+      exact memAt_sub (memAt_ofIntAt q 1) (memAt_mulNat (memAt_sqAt hS) 2)
+
+/-- **sin and cos at a point**: (sin, cos)(a·2^−p) ∈ `sinCosPt a p` at precision W. -/
+theorem memAt_sinCosPt (a : ℤ) (p : ℕ) :
+    MemAt W (sinCosPt a p).1 (Real.sin (a / 2 ^ p)) ∧ MemAt W (sinCosPt a p).2 (Real.cos (a / 2 ^ p)) := by
+  set m := a.natAbs with hm
+  set s := expShift m p
+  set e := p + s with he
+  have hE : (0 : ℝ) < 2 ^ e := by positivity
+  have hW := two_pow_pos W
+  set y : ℝ := a / 2 ^ e with hy
+  have hay : (a : ℝ) / 2 ^ p = 2 ^ s * y := by
+    rw [hy, he, pow_add]
+    field_simp
+  have hyabs : |y| = m / 2 ^ e := by
+    rw [hy, abs_div, abs_of_pos hE, hm, Nat.cast_natAbs, Int.cast_abs]
+  have hy1 : |y| ≤ 1 := by
+    rw [hyabs, div_le_one hE]
+    exact (expShift_bound m p).trans (div_le_self hE.le (by norm_num))
+  obtain ⟨hs, hc⟩ := sinCos_taylor hy1
+  set r : ℕ := ceDivN (m * m * m * m * m * m * m * m * 9 * Nat.pow 2 W) (322560 * Nat.pow 2 (8 * e))
+  have hR : |y| ^ 8 * (9 / 322560) ≤ r / 2 ^ W := by
+    have h := le_ceDivN (m * m * m * m * m * m * m * m * 9 * Nat.pow 2 W) (322560 * Nat.pow 2 (8 * e))
+      (Nat.mul_pos (by norm_num) (Nat.two_pow_pos _))
+    rw [le_div_iff₀ hW]
+    refine le_trans (le_of_eq ?_) h
+    rw [hyabs]
+    simp only [Nat.pow_eq]
+    push_cast
+    rw [show (2 : ℝ) ^ (8 * e) = (2 ^ e) ^ 8 by rw [← pow_mul, mul_comm]]
+    field_simp
+  have hpe : ∀ k : ℕ, ((pow2 (k * e) : ℤ) : ℝ) = (2 ^ e) ^ k := fun k => by
+    rw [pow2_eq, ← pow_mul, mul_comm]
+    push_cast
+    rfl
+  have hS : MemAt W (ratW (sinPoly a e) (5040 * Nat.pow 2 (7 * e)) r) (Real.sin y) := by
+    refine memAt_ratW (Nat.mul_pos (by norm_num) (Nat.two_pow_pos _)) ?_
+    convert hs.trans hR using 3
+    simp only [sinPoly, Int.cast_sub, Int.cast_add, Int.cast_mul, hpe]
+    push_cast
+    rw [hy, show (2 : ℝ) ^ (7 * e) = (2 ^ e) ^ 7 by rw [← pow_mul, mul_comm]]
+    field_simp
+    ring
+  have hC : MemAt W (ratW (cosPoly a e) (720 * Nat.pow 2 (6 * e)) r) (Real.cos y) := by
+    refine memAt_ratW (Nat.mul_pos (by norm_num) (Nat.two_pow_pos _)) ?_
+    convert hc.trans hR using 3
+    simp only [cosPoly, Int.cast_sub, Int.cast_add, Int.cast_mul, hpe]
+    push_cast
+    rw [hy, show (2 : ℝ) ^ (6 * e) = (2 ^ e) ^ 6 by rw [← pow_mul, mul_comm]]
+    field_simp
+    ring
+  rw [hay]
+  exact memAt_dblIter W s hS hC
+
+/-- f 1-Lipschitz: C ∋ f at I's midpoint (precision W) gives `lipMid I C` ∋ f x for x ∈ I. -/
+lemma mem_lipMid {f : ℝ → ℝ} (hf : ∀ x y, |f x - f y| ≤ |x - y|) {I C : Ival} {x : ℝ} (hx : Mem I x)
+    (hC : MemAt W C (f (((I.lo + I.hi : ℤ) : ℝ) / 2 ^ (P + 1)))) : Mem (lipMid I C) (f x) := by
+  obtain ⟨h1, h2⟩ := hx
+  have hP := two_pow_pos P
+  have hd := abs_le.mp (hf x (((I.lo + I.hi : ℤ) : ℝ) / 2 ^ (P + 1)))
+  have hw : |x - ((I.lo + I.hi : ℤ) : ℝ) / 2 ^ (P + 1)| ≤ ((I.hi - I.lo : ℤ) : ℝ) / 2 ^ (P + 1) := by
+    rw [le_div_iff₀ hP] at h2
+    rw [div_le_iff₀ hP] at h1
+    have key : x - ((I.lo + I.hi : ℤ) : ℝ) / 2 ^ (P + 1) = (x * 2 ^ P - I.lo + (x * 2 ^ P - I.hi)) / 2 ^ (P + 1) := by
+      rw [pow_succ]
+      push_cast
+      field_simp
+      ring
+    rw [key, abs_le, ← neg_div]
+    push_cast
+    exact ⟨div_le_div_of_nonneg_right (by linarith) (by positivity),
+      div_le_div_of_nonneg_right (by linarith) (by positivity)⟩
+  have hr : (((I.hi - I.lo) * pow2 (W - P - 1) : ℤ) : ℝ) / 2 ^ W = ((I.hi - I.lo : ℤ) : ℝ) / 2 ^ (P + 1) := by
+    rw [Int.cast_mul, pow2_eq]
+    norm_num [W, P]
+    ring
+  have h : MemAt (P + (W - P))
+      ⟨C.lo - (I.hi - I.lo) * pow2 (W - P - 1), C.hi + (I.hi - I.lo) * pow2 (W - P - 1)⟩ (f x) := by
+    rw [← W_eq]
+    obtain ⟨c1, c2⟩ := hC
+    obtain ⟨w1, w2⟩ := abs_le.mp hw
+    constructor
+    · show ((C.lo - (I.hi - I.lo) * pow2 (W - P - 1) : ℤ) : ℝ) / 2 ^ W ≤ f x
+      rw [Int.cast_sub, sub_div, hr]
+      linarith [hd.1]
+    · show f x ≤ ((C.hi + (I.hi - I.lo) * pow2 (W - P - 1) : ℤ) : ℝ) / 2 ^ W
+      rw [Int.cast_add, add_div, hr]
+      linarith [hd.2]
+  exact memAt_roundDown h
+
+/-- **sin**. -/
+theorem mem_sin {I : Ival} {x : ℝ} (hx : Mem I x) : Mem (sin I) (Real.sin x) :=
+  mem_lipMid Real.abs_sin_sub_sin_le hx (memAt_sinCosPt _ _).1
+
+/-- **cos**. -/
+theorem mem_cos {I : Ival} {x : ℝ} (hx : Mem I x) : Mem (cos I) (Real.cos x) :=
+  mem_lipMid Real.abs_cos_sub_cos_le hx (memAt_sinCosPt _ _).2
+
+lemma softplusR_eq (x : ℝ) : softplusR x = max x 0 + Real.log (1 + Real.exp (-|x|)) := by
+  unfold softplusR
+  rcases le_total 0 x with h | h
+  · rw [max_eq_left h, abs_of_nonneg h, ← Real.log_exp x, ← Real.log_mul (Real.exp_pos x).ne' (by positivity),
+      Real.log_exp, mul_add, mul_one, ← Real.exp_add, add_neg_cancel, Real.exp_zero, add_comm]
+  · rw [max_eq_right h, abs_of_nonpos h, neg_neg, zero_add]
+
+lemma sigmoidR_eq (t : ℝ) : sigmoidR t = 1 / 2 * (1 + Real.tanh (1 / 2 * t)) := by
+  rw [tanh_eq, show -2 * (1 / 2 * t) = -t by ring, sigmoidR]
+  ring
+
+lemma softplusR_mono : Monotone softplusR := fun x y h =>
+  Real.log_le_log (by positivity) (by linarith [Real.exp_le_exp.mpr h])
+
+/-- 0 ≤ softplus x ≤ |x| + 1, its growth bound. -/
+lemma abs_softplusR_le (x : ℝ) : |softplusR x| ≤ |x| + 1 := by
+  have h0 : 0 < 1 + Real.exp (-|x|) := by positivity
+  rw [abs_of_nonneg (show 0 ≤ softplusR x from Real.log_nonneg (by linarith [Real.exp_pos x])), softplusR_eq]
+  linarith [Real.log_le_sub_one_of_pos h0, Real.exp_le_one_iff.mpr (neg_nonpos.mpr (abs_nonneg x)),
+    max_le (le_abs_self x) (abs_nonneg x)]
+
+/-- **softplus at a point**. -/
+theorem mem_softplusPt (a : ℤ) : Mem (softplusPt a) (softplusR (a / 2 ^ P)) := by
+  have hP := two_pow_pos P
+  have hW := two_pow_pos W
+  set x : ℝ := a / 2 ^ P with hx
+  have hY : MemAt W (add (ofIntAt W 1) (expPt (-(a.natAbs : ℤ)) P)) (1 + Real.exp (-|x|)) := by
+    have := memAt_add (memAt_ofIntAt W 1) (memAt_expPt (-(a.natAbs : ℤ)) P)
+    have e : (((-(a.natAbs : ℤ)) : ℤ) : ℝ) / 2 ^ P = -|x| := by
+      rw [hx, abs_div, abs_of_pos hP]
+      push_cast
+      rw [neg_div]
+    rwa [e, Int.cast_one] at this
+  set Y := add (ofIntAt W 1) (expPt (-(a.natAbs : ℤ)) P)
+  set y := 1 + Real.exp (-|x|)
+  have hy1 : 1 ≤ y := by simp only [y]; linarith [Real.exp_pos (-|x|)]
+  have hy0 : 0 < y := by linarith
+  set l := logNewton Y.lo 7 0
+  have hlo : ((if leB (expPt (l - 2) P).hi Y.lo then l - 2 else 0 : ℤ) : ℝ) / 2 ^ P ≤ Real.log y := by
+    split_ifs with h
+    · rw [leB_iff] at h
+      refine (Real.le_log_iff_exp_le hy0).mpr ((memAt_expPt (l - 2) P).2.trans ?_)
+      exact (div_le_div_of_nonneg_right (by exact_mod_cast h) hW.le).trans hY.1
+    · simpa using Real.log_nonneg hy1
+  have hhi : Real.log y ≤
+      ((if leB Y.hi (expPt (l + 2) P).lo then l + 2 else ce (W - P) Y.hi - pow2 P : ℤ) : ℝ) / 2 ^ P := by
+    split_ifs with h
+    · rw [leB_iff] at h
+      refine (Real.log_le_iff_le_exp hy0).mpr (hY.2.trans ?_)
+      exact (div_le_div_of_nonneg_right (by exact_mod_cast h) hW.le).trans (memAt_expPt (l + 2) P).1
+    · have hc := div_le_div_of_nonneg_right (le_ce Y.hi (W - P)) hP.le
+      rw [div_div, ← pow_add, add_comm, ← W_eq] at hc
+      rw [Int.cast_sub, sub_div, pow2_eq]
+      push_cast
+      rw [div_self hP.ne']
+      linarith [Real.log_le_sub_one_of_pos hy0, hY.2]
+  have hm : ((max a 0 : ℤ) : ℝ) / 2 ^ P = max x 0 := by
+    rw [Int.cast_max, Int.cast_zero, ← max_div_div_right hP.le, zero_div]
+  rw [softplusR_eq]
+  simp only [softplusPt, MemAt, Int.cast_add, add_div, hm]
+  exact ⟨by linarith, by linarith⟩
+
+/-- **softplus**. -/
+theorem mem_softplus {I : Ival} {x : ℝ} (hx : Mem I x) : Mem (softplus I) (softplusR x) :=
+  ⟨(mem_softplusPt I.lo).1.trans (softplusR_mono hx.1), (softplusR_mono hx.2).trans (mem_softplusPt I.hi).2⟩
 
 end Ival
 

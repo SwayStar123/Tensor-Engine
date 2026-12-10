@@ -45,6 +45,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   nonpositive input lies in (0, 1].
 * ``floored``: for an activation Lipschitz and bounded below only on inputs at least a positive m (sqrt), in place of
   ``lipschitz`` / ``magnitude``; the derivation states `assumptions.positive_input_floor` or refuses.
+* ``program``: phi as a `gauss_quad.Program`, for the verified core's certified Gaussian expectations; every
+  activation has one except a floored one, which is NaN on a Gaussian input's negative half (no moments).
 * ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
   only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
   (`primitives.act.capped`).
@@ -236,6 +238,13 @@ def _gelu_program(b, x):
     return b.mul(b.scaled(F(1, 2), x), b.add(b.rat(1), b.erf(b.mul(b.sqrt(b.rat(F(1, 2))), x))))
 
 
+def _bounded_decay_program(b, x):
+    """min(e^(g_min sigmoid x), cap), min(a, c) = (a + c - |a - c|) / 2, cap as `_bounded_decay_numpy` reads it."""
+    decay = b.exp(b.scaled(F(DECAY_LOG_FLOOR), _sigmoid_program(b, x)))
+    cap = b.rat(F(min(np.nextafter(1.0, 0.0), 1.0 - DECAY_FLOAT32_GAP)))
+    return b.scaled(F(1, 2), b.sub(b.add(decay, cap), _abs_program(b, b.sub(decay, cap))))
+
+
 def _leaky_relu_program(b, x, slope):
     return b.scaled(F(1, 2), b.add(b.scaled(1 + slope, x), b.scaled(1 - slope, _abs_program(b, x))))
 
@@ -314,7 +323,7 @@ class Activation:
     nonpositive: tuple[float, float, tuple[str, str, str]] | None = None   # on_range, x <= 0: sup |phi|, |phi'|, claims
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
     reflection: float | None = None          # f(x) + f(-x) for every x, where constant and the function not odd
-    program: Callable | None = None          # (b, x) -> slot: phi in `gauss_quad.Program`, read by the core
+    program: Callable | None = None          # (b, x) -> slot: phi in `gauss_quad.Program` (None: floored)
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
@@ -328,6 +337,8 @@ class Activation:
         if sum(bounds) != 1 or not paired or regimes and self.on_range is None:
             raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
                              "on a range with where it reaches a magnitude, or that it is floored")
+        if (self.program is None) != self.floored:
+            raise ValueError("an activation has a Gaussian-expectation program exactly when it is not floored")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
             raise ValueError("a positive floor makes an activation nonnegative, and a nonnegative one is one-signed")
         contraction = getattr(self.torch, "float32_contraction", None)
@@ -518,14 +529,15 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       reaches=math.log, subgaussian_claims=("ACT_EXP_SUBGAUSSIAN_FORWARD", "ACT_EXP_SUBGAUSSIAN_CHANGE",
                                                             "ACT_EXP_SUBGAUSSIAN_BACKWARD"),
                       nonpositive=(1.0, 1.0, ("ACT_EXP_NONPOSITIVE_FORWARD", "ACT_EXP_NONPOSITIVE_CHANGE",
-                                              "ACT_EXP_NONPOSITIVE_BACKWARD"))),
+                                              "ACT_EXP_NONPOSITIVE_BACKWARD")),
+                      program=lambda b, x: b.exp(x)),
     # |sin z| <= min(|z|, 1), |sin'| <= 1: the bounds the bounded-input rules use for tanh (output ~ input for an O(1)
     # input, 1-Lipschitz, derivative O(1)); for a large input it is not even monotone, hence the O(1)-input requirement.
     # No forward claim (output ~ input); on z ~ N(0, v), E sin(z)^2 = (1 - e^(-2v))/2 is in [v/4, v] for v <= 1
     # (claims.ACT_SIN_LOWER).
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
                       taylor=(F(0), F(1), F(0), F(-1, 6), F(0), F(1, 120), F(0), F(-1, 5040)),
-                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
+                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0), program=lambda b, x: b.sin(x)),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
@@ -533,7 +545,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
-                                magnitude=(1.0, 0.0, 1.0)),
+                                magnitude=(1.0, 0.0, 1.0), program=_bounded_decay_program),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
     # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the
     # O(1)-input requirement. Executed as F.softplus (beta 1; x itself above its threshold 20, jumping by
@@ -544,7 +556,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                            backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
                            gaussian_mean_nonzero=True,
-                           lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
+                           lipschitz=1.0, magnitude=(math.log(2), 1.0, None), program=lambda b, x: b.softplus(x)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True,
                                 strictly_monotone=True, one_signed=True, nonnegative=True,
@@ -552,7 +564,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
                                 positive_floor="bounded_input", gaussian_mean_nonzero=True, lipschitz=0.31909,
-                                magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None)),
+                                magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None),
+                                program=lambda b, x: b.sqrt(b.softplus(x))),
     "leaky_relu": _leaky_relu(0.01),
     # sqrt' = 1 / (2 sqrt x) blows up at 0: Lipschitz (1 / (2 sqrt m)) and bounded below (sqrt m) only on an input
     # floored at a positive constant m (`assumptions.positive_input_floor`, `primitives.base.entry_floor`); refused

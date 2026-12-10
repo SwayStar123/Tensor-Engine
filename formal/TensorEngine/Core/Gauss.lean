@@ -1,8 +1,8 @@
 /- A certified Gaussian expectation: an enclosure of E g(Z), Z ~ N(0, 1), for slot k of a program at var = Z, every
    parameter in a box. The checker multiplies by the density itself; per dyadic cell it takes the midpoint and the
    flat rule (`Core/Cell.lean`), intersected when both apply, and beyond the end points a Chernoff bound from a growth
-   bound |g(z)| ≤ M e^{μ|z|} it computes from the program. Soundness: `Proofs/Core/Gauss.lean` (`expect_sound`). Lean
-   core only. -/
+   bound |g(z)| ≤ M e^{μ|z|} it computes from the program (exp from an affine bound of its argument). Soundness:
+   `Proofs/Core/Gauss.lean` (`expect_sound`). Lean core only. -/
 import TensorEngine.Core.Cell
 
 namespace TensorEngine.Core.Interval
@@ -50,53 +50,68 @@ def cellsInt (G : Nat) (box : List Ival) (p : List Instr) (k : Nat) : Ival → I
       | none => .error s!"no enclosure on the cell [{a}, {b}]·2^-{G}"
     else .error "the points are not strictly increasing"
 
-/-- A growth bound |slot(z)| ≤ M e^{μ|z|} for every z (`bound` = (M, μ), both ·2^−P), and an enclosure valid for
-    every z when the slot does not depend on z. -/
+/-- For every z: a growth bound |slot(z)| ≤ M e^{μ|z|} (`bound` = (M, μ)), an affine bound |slot(z)| ≤ c + r|z|
+    (`aff` = (c, r)), all ·2^−P, and an enclosure when the slot does not depend on z. -/
 structure Grow where
   bound : Option (Nat × Nat)
+  aff : Option (Nat × Nat)
   cst : Option Ival
 
 namespace Grow
 
-/-- A slot enclosed by I for every z. -/
-def ofIval (I : Ival) : Grow := ⟨some (I.mag.toNat, 0), some I⟩
+/-- A growth bound, affine (M, 0) when μ = 0. -/
+def ofBound (b : Option (Nat × Nat)) : Grow := ⟨b, b.bind fun a => bif a.2 == 0 then some (a.1, 0) else none, none⟩
 
-/-- A unary operation: f on enclosures, b on growth bounds. -/
-def lift1 (f : Ival → Ival) (b : Option (Nat × Nat) → Option (Nat × Nat)) (A : Grow) : Grow :=
+/-- A slot enclosed by I for every z. -/
+def ofIval (I : Ival) : Grow := ⟨some (I.mag.toNat, 0), some (I.mag.toNat, 0), some I⟩
+
+/-- A unary operation: f on enclosures, b to a growth bound. -/
+def lift1 (f : Ival → Ival) (b : Grow → Option (Nat × Nat)) (A : Grow) : Grow :=
   match A.cst with
   | some I => ofIval (f I)
-  | none => ⟨b A.bound, none⟩
+  | none => ofBound (b A)
 
-/-- A binary operation: f on enclosures, b on growth bounds. -/
-def lift2 (f : Ival → Ival → Ival) (b : Nat × Nat → Nat × Nat → Nat × Nat) (A B : Grow) : Grow :=
+/-- A binary operation: f on enclosures, b on growth bounds, a on affine bounds. -/
+def lift2 (f : Ival → Ival → Ival) (b : Nat × Nat → Nat × Nat → Nat × Nat)
+    (a : Nat × Nat → Nat × Nat → Option (Nat × Nat)) (A B : Grow) : Grow :=
   match A.cst, B.cst with
   | some I, some J => ofIval (f I J)
-  | _, _ => ⟨A.bound.bind fun u => B.bound.map (b u), none⟩
+  | _, _ => ⟨A.bound.bind fun u => B.bound.map (b u), A.aff.bind fun u => B.aff.bind (a u), none⟩
 
 end Grow
 
 /-- m·n·2^−P rounded up. -/
 def mulUp (m n : Nat) : Nat := Ival.ceShiftN P (m * n)
 
+/-- (c₁ + r₁t)(c₂ + r₂t) when r₁r₂ = 0. -/
+def affMul (u v : Nat × Nat) : Option (Nat × Nat) :=
+  bif u.2 == 0 || v.2 == 0 then some (mulUp u.1 v.1, mulUp u.1 v.2 + mulUp v.1 u.2) else none
+
 /-- Growth bounds of the slots for parameters in `box`, from the bound `v` of |z|. -/
 def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
   rat q := .ofIval (Ival.ofRat q q)
   pi := .ofIval Ival.pi
   param i := .ofIval (nth Ival.zero box i)
-  var := ⟨some v, none⟩
-  add := .lift2 Ival.add fun a b => (a.1 + b.1, max a.2 b.2)
-  sub := .lift2 Ival.sub fun a b => (a.1 + b.1, max a.2 b.2)
-  mul := .lift2 Ival.mul fun a b => (mulUp a.1 b.1, a.2 + b.2)
-  neg := .lift1 Ival.neg id
-  sq := .lift1 Ival.sq (Option.map fun a => (mulUp a.1 a.1, 2 * a.2))
+  var := ⟨some v, some (0, Nat.pow 2 P), none⟩
+  add := .lift2 Ival.add (fun a b => (a.1 + b.1, max a.2 b.2)) fun a b => some (a.1 + b.1, a.2 + b.2)
+  sub := .lift2 Ival.sub (fun a b => (a.1 + b.1, max a.2 b.2)) fun a b => some (a.1 + b.1, a.2 + b.2)
+  mul := .lift2 Ival.mul (fun a b => (mulUp a.1 b.1, a.2 + b.2)) affMul
+  neg A := match A.cst with
+    | some I => .ofIval I.neg
+    | none => A
+  sq := .lift1 Ival.sq fun A => A.bound.map fun a => (mulUp a.1 a.1, 2 * a.2)
   inv A := match A.cst with
     | some I => bif I.invOk then some (.ofIval I.inv) else none
     | none => none
   -- No refusal: this bounds Real.sqrt, which reads a negative argument as 0.
-  sqrt A := some (A.lift1 Ival.sqrt (Option.map fun a => ((Ival.sqrt ⟨a.1, a.1⟩).hi.toNat, (a.2 + 1) / 2)))
-  exp := .lift1 Ival.exp fun b => b.bind fun a => bif a.2 == 0 then some ((Ival.exp ⟨a.1, a.1⟩).hi.toNat, 0) else none
+  sqrt A := some (A.lift1 Ival.sqrt fun B => B.bound.map fun a => ((Ival.sqrt ⟨a.1, a.1⟩).hi.toNat, (a.2 + 1) / 2))
+  -- e^{c + r|z|} = e^c e^{r|z|}
+  exp := .lift1 Ival.exp fun A => A.aff.map fun a => ((Ival.exp ⟨a.1, a.1⟩).hi.toNat, a.2)
   tanh := .lift1 Ival.tanh fun _ => some (Nat.pow 2 P, 0)
   erf := .lift1 Ival.erf fun _ => some (Nat.pow 2 P, 0)
+  sin A := some (A.lift1 Ival.sin fun _ => some (Nat.pow 2 P, 0))
+  -- 0 ≤ softplus a ≤ |a| + 1
+  softplus A := some (A.lift1 Ival.softplus fun B => B.bound.map fun a => (a.1 + Nat.pow 2 P, a.2))
 
 /-- The bound |z| ≤ c e^{|z|/c − 1} at c = n·2^−G > 0: (c/e, 1/c), rounded up. -/
 def varGrow (G n : Nat) : Nat × Nat :=
@@ -119,7 +134,7 @@ def expect (p : List Instr) (k : Nat) (box : List Ival) (G : Nat) (pts : List In
     let z := rest.getLastD b
     if a < 0 ∧ 0 < z then
       match (growOps box (varGrow G (min (-a) z).toNat)).outs p [k] with
-      | some [⟨some (M, mu), _⟩] =>
+      | some [⟨some (M, mu), _, _⟩] =>
         match tailUp G M mu (-a), tailUp G M mu z with
         | some l, some r => (cellsInt G box p k Ival.zero a (b :: rest)).map fun S => ⟨S.lo - (l + r), S.hi + (l + r)⟩
         | _, _ => .error "an end point is inside the growth bound's Chernoff range"
