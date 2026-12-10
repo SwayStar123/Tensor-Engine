@@ -274,10 +274,12 @@ def test_an_input_not_wholly_supplied_does_not_decide_its_assumption(law):
     assert law.statements()[0].rung is Rung.STATED
 
 
-@pytest.mark.parametrize("law", [(), (0.0,), (float("nan"), 1.0), (float("inf"),), (-0.5, 1.5), (0.5, 0.4)],
-                         ids=["empty", "zero", "nan", "inf", "negative", "short of one"])
+@pytest.mark.parametrize("law", [(), (0.0,), (float("nan"), 1.0), (float("inf"),), (-0.5, 1.5), (0.5, 0.4),
+                                 [0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]],
+                         ids=["empty", "zero", "nan", "inf", "negative", "short of one", "list", "int", "bool", "mixed",
+                              "list one"])
 @pytest.mark.parametrize("name", ["tokens", "targets"])
-def test_a_data_law_is_a_probability_vector(law, name):
+def test_a_data_law_is_a_probability_vector_of_floats(law, name):
     with pytest.raises(ValueError, match="probability vector"):
         DataLaw(**{name: law})
 
@@ -335,13 +337,6 @@ def test_an_irreducible_subclass_carrying_the_token_is_refused():
 
     with pytest.raises(ValueError, match="at the use"):
         replace(decided, irreducible=Sub(DataLaw, decided.irreducible.values))
-
-
-@pytest.mark.parametrize("law", [[0.5, 0.5], (1,), (True,), (0.5, 0.5, 0), [1.0]], ids=["list", "int", "bool", "mixed", "list one"])
-@pytest.mark.parametrize("name", ["tokens", "targets"])
-def test_a_data_law_is_a_tuple_of_floats(law, name):
-    with pytest.raises(ValueError, match="probability vector"):
-        DataLaw(**{name: law})
 
 
 def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():

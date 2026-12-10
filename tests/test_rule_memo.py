@@ -10,6 +10,7 @@ import pytest
 
 import tensor_engine
 from tensor_engine import ADAM, DUAL, SGD, Graph, derive_for, provenance, rule_memo, solve
+from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
 from tensor_engine.claims.core import (_USED, Claim, attributing, claim_reads, claims_used, log_claim_reads, read_under,
                                        regimes_read, shifted)
@@ -23,7 +24,8 @@ from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
 from tests.cached import copied
 
 L = Mono.of(depth=1)
-# SGD (linear in the gradient), Adam (scale-invariant) and DUAL (a distinct update law): each reaches its own rule branches
+# One optimizer per distinct set of rule branches on the two graphs below (measured over every exported optimizer: the
+# others repeat one of these; `test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches`)
 OPTIMIZERS = (SGD, ADAM, DUAL)
 
 
@@ -81,6 +83,26 @@ def _tied_depth_stack_evaluations(graph, derived):
         scales[name] = replace(scales[name], sigma=scales[name].sigma + shift)
         return lambda: solve.evaluate(graph, scales, derived.assumptions, derived.factors)
     return [shifted("W_down", L), shifted("embed", ONE), shifted("embed", L * -1)]
+
+
+def branch_sets(optimizer):
+    """The rule branches ``optimizer``'s derivation reaches on each of the two graphs."""
+    sets = []
+    for case in (free_multiplier_case, tied_depth_stack_case):
+        with semantics.record_branches() as branches:
+            derive_for(case()[0], optimizer)
+        sets.append(frozenset(map(repr, branches)))
+    return tuple(sets)
+
+
+def test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches():
+    exported = {name: getattr(tensor_engine, name) for name in tensor_engine.__all__
+                if isinstance(getattr(tensor_engine, name), Optimizer)}
+    reached = {name: branch_sets(optimizer) for name, optimizer in exported.items()}
+    by_optimizer = {id(exported[name]): branches for name, branches in reached.items()}
+    representatives = [by_optimizer[id(optimizer)] for optimizer in OPTIMIZERS]
+    assert len(set(representatives)) == len(OPTIMIZERS)
+    assert [name for name, branches in reached.items() if branches not in representatives] == []
 
 
 def test_a_rule_that_raises_leaves_no_claim_log_set(monkeypatch):

@@ -615,3 +615,27 @@ def test_the_reported_betas_are_the_users_not_a_groups_rendered_ones():
     rendered = {tuple(group["betas"]) for group in param_groups(model, 1.0, 1e-8, optimizer=ADAM, base_betas=betas)}
     assert betas not in rendered
     assert sc.step_constants(model, ADAM, batch=4, betas=betas).betas == betas
+
+
+def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
+    """`muon_rank_cap_range` takes delta, lo, hi and the lower bound's steps from claim `muon_rank_cap`: patched
+    constants give the bracket's closed form with the patched values (a delta between two normalised singular values
+    drops the smaller ones; more steps than executed keep only the upper bound)."""
+    from tensor_engine import MUON
+    from tensor_engine.claims import MUON_RANK_CAP
+    from tensor_engine.model_zoo.models import mlp
+    from tests.step_constants_cases import predict
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    law = next(p.law for p in predict(graph, MUON, base, {"width": 1.0}, 8, 1).params.values() if p.law.matrix)
+    s, frob = sc.gradient_spectrum(law)
+    rank = int(np.sum(s > 1e-12 * s.max()))
+    t = np.sort(s / frob)[::-1][:rank]                      # the nonzero normalised singular values
+    assert rank > 1 and t[-1] >= 1 / 500 and sc.muon_rank_cap_range(law) == pytest.approx(
+        (17 / 25 * math.sqrt(rank), 121 / 100 * math.sqrt(rank)), rel=1e-12)
+    keep = rank // 2
+    delta = Fraction((t[keep - 1] + t[keep]) / 2)
+    patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(MUON_RANK_CAP, delta=delta, lo=Fraction(1, 2),
+                                                                     hi=Fraction(2)))
+    assert sc.muon_rank_cap_range(law) == pytest.approx((math.sqrt(keep) / 2, 2 * math.sqrt(rank)), rel=1e-12)
+    patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(sc.MUON_RANK_CAP, steps=6))
+    assert sc.muon_rank_cap_range(law) == pytest.approx((0.0, 2 * math.sqrt(rank)), rel=1e-12)

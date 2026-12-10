@@ -6,12 +6,20 @@ numerical Monte Carlo of the theorems is not kept here, only what reads the ship
   * `test_tp_limit_with_expansion_matches_finite_width`: the TP calculator on a rectangular (expansion) MLP against
     finite-width training;
   * `test_engine_agrees_with_tp_when_heads_grow_at_fixed_head_dim`: the engine's exponents against the TP limit's orders;
-  * `test_unit_scaling_attention_constant_at_fixed_head_dim`: `mean_sum_p2` against the executed head's softmax energy."""
+  * `test_unit_scaling_attention_constant_at_fixed_head_dim`: `mean_sum_p2` against the executed head's softmax energy;
+  * `test_adjoint_identity_exact`, `test_class_adjoint_identity_exact_general_program`: the rectangular and class-level
+    adjoint identities (`block_zdot_ratio`, `block_class_zdot`) on executed programs, exactly in float64;
+  * `test_backward_program_is_the_gradient`: the instruction structure of `Blocks.backSpec` against torch autograd;
+  * `test_moe_topk_selection_frequency`: top-k routing through the shipped `torch_ops.route`: selection frequency, routed
+    and output energies against the one-group Gaussian expectation;
+  * `test_moe_train_exec_matches_torch`: one torch-autograd SGD step of the top-k MoE layer equals the block-local step
+    maps exactly."""
 from __future__ import annotations
 
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.primitives.softmax import mean_sum_p2
+from tensor_engine.primitives.softmax import causal_softmax, mean_sum_p2
+from tensor_engine.primitives.attend import attend
 
 import math
 from fractions import Fraction
@@ -20,7 +28,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Mono
+from tensor_engine import Mono, torch_ops
 from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
                                   BLOCK_EMBEDDING_EXACT, BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS,
                                   BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_MOMENTS, BLOCK_MQA, BLOCK_RESAMPLE_LAW,
@@ -33,6 +41,8 @@ from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEAD
 from tensor_engine.claims import blocks as blocks_area
 
 from . import bands
+from .slope_null import Mean
+from .gaussian_blocks import randn_blocks
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 D = torch.float64
@@ -214,5 +224,196 @@ def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Round 4: one SGD step of the top-k MoE layer
+# exact identities and executed block programs against torch
 
+
+def _expansion_run(d: int, m: int, g: torch.Generator):
+    u = torch.randn(d * m, m, generator=g, dtype=D)
+    g1 = u @ torch.ones(m, dtype=D) / math.sqrt(m)
+    g2 = u.T @ g1 / math.sqrt(m)
+    return g1, g2
+
+
+@pytest.mark.parametrize("d", [1, 2, 4, 7])
+@pytest.mark.parametrize("m", [3, 16, 100])
+def test_adjoint_identity_exact(d, m):
+    g1, g2 = _expansion_run(d, m, gen(1000 * d + m))
+    assert g2.mean().item() == pytest.approx(d * (g1 ** 2).mean().item(), rel=1e-10)
+
+
+@pytest.mark.parametrize("d_out,d_in", [(3, 2), (2, 5), (4, 4)])
+def test_class_adjoint_identity_exact_general_program(d_out, d_in):
+    m = 7
+    g = gen(31 * d_out + d_in)
+    w = torch.randn(m * d_out, m * d_in, generator=g, dtype=D)
+    k = 1 / math.sqrt(m * d_in)                                  # the fused factor, used in both orientations
+    x_t = torch.tanh(torch.randn(m, d_in, generator=g, dtype=D))  # forward input: a nonlinear function of earlier blocks
+    forward = (k * (w @ x_t.reshape(-1))).reshape(m, d_out)       # x~ at the forward use (output side, dO channels)
+    y_in = torch.sin(torch.randn(m, d_out, generator=g, dtype=D)) # transposed input of the later use
+    backward = (k * (w.T @ y_in.reshape(-1))).reshape(m, d_in)    # y~ at the transposed use (input side, dI channels)
+    left = (backward * x_t).sum().item()
+    right = (y_in * forward).sum().item()
+    assert left == pytest.approx(right, rel=1e-10, abs=1e-12)
+
+
+def _heads_forward(x, wq, wk, wv, wo, g, dh, tau):
+    """Executed forward of the Lean program `headsSpec`: x (S, n), n = m g dh; Q (n x n), K, V (n/g x n), O (n x n),
+    all with the fused factor 1/sqrt(n). Returns y (S, n)."""
+    n = x.shape[1]
+    m = n // (g * dh)
+    S = x.shape[0]
+    q = (x @ wq.T / math.sqrt(n)).reshape(1, S, m * g, dh)
+    k = (x @ wk.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2)
+    v = (x @ wv.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2)
+    p = causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
+    o = attend(p, v)                                             # (1, S, m g, dh)
+    return o.reshape(S, n) @ wo.T / math.sqrt(n), (q, k, v)
+
+
+@pytest.mark.parametrize("g", [1, 2])
+def test_backward_program_is_the_gradient(g):
+    S, dh, m, tau = 3, 3, 4, 1.3
+    n = m * g * dh
+    gg = gen(60 + g)
+    x = torch.randn(S, n, generator=gg, dtype=D, requires_grad=True)
+    wq, wo = (torch.randn(n, n, generator=gg, dtype=D) for _ in range(2))
+    wk, wv = (torch.randn(n // g, n, generator=gg, dtype=D) for _ in range(2))
+    y, _ = _heads_forward(x, wq, wk, wv, wo, g, dh, tau)
+    (0.5 * (y ** 2).sum()).backward()                                      # autograd: the true gradient at the stream
+    # the program: dy = y; do = W_O^T y / sqrt(n) (instructions 5S + p); per-head backward ops (autograd of the head
+    # on its block, the executed ops of Ops/Attention.lean); W_Q^T dQ, W_K^T dK, W_V^T dV (instructions 6S.. 8S)
+    xd = x.detach()
+    qh = (xd @ wq.T / math.sqrt(n)).reshape(1, S, m * g, dh).requires_grad_(True)
+    kh = (xd @ wk.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2).detach().requires_grad_(True)
+    vh = (xd @ wv.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2).detach().requires_grad_(True)
+    o = attend(causal_softmax(torch_ops.contract(qh, kh, 1, factor=tau)), vh)
+    yd = o.reshape(S, n) @ wo.T / math.sqrt(n)
+    do = yd.detach() @ wo / math.sqrt(n)                                   # W_O transposed on its own output
+    dq, dk, dv = torch.autograd.grad(o, (qh, kh, vh), grad_outputs=do.reshape(1, S, m * g, dh))
+    dk = dk.reshape(1, S, m, g, dh).sum(3)                                 # the g heads sharing a key head
+    dv = dv.reshape(1, S, m, g, dh).sum(3)
+    dx = (dq.reshape(S, n) @ wq + dk.reshape(S, n // g) @ wk + dv.reshape(S, n // g) @ wv) / math.sqrt(n)
+    assert torch.allclose(dx, x.grad, rtol=1e-9, atol=1e-10)
+
+
+def _difference_band(a, b, tests):
+    """Half-width of mean(a) - mean(b), a and b independent samples of independent replicates (SE from the draws)."""
+    diff = Mean.of(np.asarray(a)) - Mean.of(np.asarray(b))
+    return bands.t(diff.df, tests) * diff.se
+
+
+def _topk_groups(ds, df, N, k, m, gen_, *, project_down=True):
+    """Executed `Blocks.moeTopSpec` groups: stream x (iid N(0, 1)), router logits r (m, N), hidden u (m, N, df); the gated
+    hidden of the selected experts through the shipped `torch_ops.route` (softmax scores normalised over the selected
+    set = softmax over the selected logits) and, when requested, the output y = W_down ĝ (m, ds)."""
+    n = m * ds
+    x = torch.randn(n, m, generator=gen_, dtype=D).sum(-1) / math.sqrt(m)
+    r = (torch.cat([w @ x for w in randn_blocks(m * N, (n,), 1024, gen_, D)]) / math.sqrt(n)).reshape(m, N)
+    u = (torch.cat([w @ x for w in randn_blocks(m * N * df, (n,), 1024, gen_, D)]) / math.sqrt(n)).reshape(m, N, df)
+    sel = torch.zeros(m, N, dtype=D).scatter(1, r.topk(k, dim=-1).indices, 1.0)
+    gate = sel * torch.softmax(r, -1) / (sel * torch.softmax(r, -1)).sum(-1, keepdim=True)
+    ghat = gate[:, :, None] * torch.tanh(u)
+    routed = torch_ops.route(torch.softmax(r, -1), torch.tanh(u), k)       # sum over the selected experts, (m, df)
+    assert torch.allclose(routed, ghat.sum(1), atol=1e-12)
+    if not project_down:
+        return sel, ghat, None
+    h = ghat.reshape(-1)
+    y = torch.cat([w @ h for w in randn_blocks(n, (m * N * df,), 1024, gen_, D)]) / math.sqrt(m * N * df)
+    y = y.reshape(m, ds)
+    return sel, ghat, y
+
+
+def test_moe_topk_selection_frequency():
+    """`block_moe_topk`, `block_moe_topk_witness`: the executed fraction of groups selecting expert 0 tends to the limit
+    probability (k/N by exchangeability; Lean proves only that it is strictly between 0 and 1), the dense mixture (k = N)
+    gives 1, and per-group statistics of the routed layer (the routed output energy, the output energy y_0²) match the
+    one-group Gaussian expectation with iid N(0, 1) logits and pre-activations (the limit row of `bell_router`)."""
+    ds, df, N, k, m = 2, 2, 4, 2, 3000
+    sel, ghat, _ = _topk_groups(ds, df, N, k, m, gen(201))
+    freq = sel[:, 0].mean().item()
+    assert abs(freq - k / N) < bands.proportion(m, k / N, tests=3)
+    assert 0 < freq < 1
+    sel_dense, _, _ = _topk_groups(ds, df, N, N, 200, gen(202), project_down=False)
+    assert sel_dense[:, 0].mean().item() == 1.0
+    # Gaussian one-group limit
+    z = torch.randn(400000, N, generator=gen(203), dtype=D)
+    w = torch.randn(400000, N, df, generator=gen(204), dtype=D)
+    zsel = torch.zeros_like(z).scatter(1, z.topk(k, dim=-1).indices, 1.0)
+    zgate = zsel * torch.softmax(z, -1) / (zsel * torch.softmax(z, -1)).sum(-1, keepdim=True)
+    lim_routed = ((zgate[:, :, None] * torch.tanh(w)).sum(1)[:, 0] ** 2)
+    stat = ghat.sum(1)[:, 0] ** 2
+    assert abs(stat.mean().item() - lim_routed.mean().item()) < _difference_band(stat, lim_routed, tests=3)
+    # output energy: E y_0^2 -> E[sum_e gate_e^2] E[tanh(u)^2] / N
+    lim_y = (zgate ** 2).sum(-1).mean().item() * (torch.tanh(w) ** 2).mean().item() / N
+    ys = [(_topk_groups(ds, df, N, k, 1500, gen(210 + s))[2][:, 0] ** 2).mean().item() for s in range(10)]
+    # the seeds' spread (the groups of one run share ms of the hidden vector), and the limit's two independent means
+    gate, hidden = (zgate ** 2).sum(-1).numpy(), (torch.tanh(w) ** 2).reshape(-1).numpy()
+    lim_rel = math.hypot(bands.mean_rel(gate, gate.mean(), tests=3), bands.mean_rel(hidden, hidden.mean(), tests=3))
+    assert np.mean(ys) == pytest.approx(lim_y, abs=math.hypot(bands.mean(np.array(ys), tests=3), lim_y * lim_rel))
+
+
+def _topk_gate(r, k):
+    """Softmax over the top-k logits (0 elsewhere), the selection held fixed (torch's autograd through topk)."""
+    sel = torch.zeros_like(r).scatter(-1, r.detach().topk(k, dim=-1).indices, 1.0)
+    w = sel * torch.exp(r - r.detach().max(-1, keepdim=True).values)
+    return w / w.sum(-1, keepdim=True)
+
+
+def _moe_train_run(ds, df, N, k, m, eta, ystar, g):
+    """`Blocks.mtSpec` executed with torch autograd: frozen stream x = W_0 1/sqrt(m), router R, W_up, W_down, readout
+    f = mean(y), loss (f - y*)^2/2, one SGD step with lr eta n on R, W_up, W_down. Returns step-0 and step-1 quantities."""
+    n, nh = m * ds, m * N * df
+    x = torch.randn(n, m, generator=g, dtype=D).sum(-1) / math.sqrt(m)
+    R = torch.randn(m * N, n, generator=g, dtype=D).requires_grad_()
+    U = torch.randn(nh, n, generator=g, dtype=D).requires_grad_()
+    W = torch.randn(n, nh, generator=g, dtype=D).requires_grad_()
+
+    def forward(R, U, W):
+        r = (R @ x / math.sqrt(n)).reshape(m, N)
+        u = (U @ x / math.sqrt(n)).reshape(m, N, df)
+        gate = _topk_gate(r, k)
+        ghat = gate[:, :, None] * torch.tanh(u)
+        y = W @ ghat.reshape(-1) / math.sqrt(nh)
+        return r, u, gate, y.mean()
+
+    r0, u0, g0, f0 = forward(R, U, W)
+    ((f0 - ystar) ** 2 / 2).backward()
+    with torch.no_grad():
+        a0 = (W.sum(0) / math.sqrt(nh)).reshape(m, N, df)
+        R1, U1, W1 = (P - eta * n * P.grad for P in (R, U, W))
+        r1, u1, _, f1 = forward(R1, U1, W1)
+        a1 = (W1.sum(0) / math.sqrt(nh)).reshape(m, N, df)
+    return x.reshape(m, ds), r0.detach(), u0.detach(), g0.detach(), a0, f0.item(), r1, u1, a1, f1.item()
+
+
+def _step_maps(cx, f0, r0, u0, a0, k, ds, df, N, eta, ystar):
+    """The block-local step maps of `MoeTrain.lean`: r1v, u1v, a1v and the block contribution to f1 (f1v)."""
+    g0 = _topk_gate(r0, k)
+    sel = (g0 > 0).to(D)
+    w = (a0 * torch.tanh(u0)).sum(-1)                                          # w_e = sum_c a act(u0)
+    jac = sel[:, :, None] * sel[:, None, :] * g0[:, :, None] * (torch.eye(N, dtype=D) - g0[:, None, :])   # [e', e]
+    dF = eta * (f0 - ystar) * cx
+    r1 = r0 - dF * torch.einsum("jpe,jp->je", jac, w)
+    u1 = u0 - dF * a0 * g0[:, :, None] * (1 - torch.tanh(u0) ** 2)
+    a1 = a0 - eta * (f0 - ystar) * (ds / (N * df)) * g0[:, :, None] * torch.tanh(u0)
+    g1 = _topk_gate(r1, k)
+    f1v = (a1 * g1[:, :, None] * torch.tanh(u1)).sum((1, 2)) / ds
+    return r1, u1, a1, f1v
+
+
+def test_moe_train_exec_matches_torch():
+    """`block_moe_train_exec` (`Blocks.mt_exec_r1`, `mt_exec_u1`, `mt_exec_a1`, `mt_exec_f1`) and `block_moe_train_grad`:
+    one torch-autograd SGD step of the top-k MoE layer (selection held fixed by topk, as `Blocks.mxGrad`) gives step-1
+    logits, pre-activations, readout adjoint and output EQUAL to the block-local maps at (c_x, f0) and the step-0 rows,
+    at every width."""
+    ds, df, N, k, eta, ystar = 2, 3, 4, 2, 0.7, 1.3
+    for m in (1, 5, 40):
+        x, r0, u0, g0, a0, f0, r1, u1, a1, f1 = _moe_train_run(ds, df, N, k, m, eta, ystar, gen(800 + m))
+        cx = (x ** 2).mean().item()
+        assert f0 == pytest.approx(((a0 * g0[:, :, None] * torch.tanh(u0)).sum((1, 2)) / ds).mean().item(), abs=1e-12)
+        r1m, u1m, a1m, f1v = _step_maps(cx, f0, r0, u0, a0, k, ds, df, N, eta, ystar)
+        assert torch.allclose(r1, r1m, atol=1e-10)
+        assert torch.allclose(u1, u1m, atol=1e-10)
+        assert torch.allclose(a1, a1m, atol=1e-10)
+        assert f1 == pytest.approx(f1v.mean().item(), abs=1e-10)
+        assert (r1 - r0).abs().max().item() > 1e-3                           # the router moved

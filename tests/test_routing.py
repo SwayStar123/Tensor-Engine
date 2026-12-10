@@ -72,6 +72,7 @@ from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalanc
 from tensor_engine import nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments import route_flips
+from experiments.release.coord import fit_passes, low_side
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
@@ -80,6 +81,7 @@ from tensor_engine.validate import _unrefused, held_reading
 from tests import bands
 from tests import references as ref
 from tests import slope_null
+from tests.test_conformance import GRANULARITY_LEVEL
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
 
@@ -2737,6 +2739,28 @@ def test_held_selection_replays_a_routes_first_draw(configuration):
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
 INIT = Assumptions(gradient_scale="init")       # a first step measured at init
+
+
+@pytest.mark.parametrize("power, gaps, a", [(2.0, [0.5], 0.4), (-2.0, [-0.5], 0.4), (2.0, [0.5, 1.0], 1.0)],
+                         ids=["lowers", "raises", "joint"])
+def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
+    """Calibrated at the granularity tests' operating point (sizes 1-8, 12 seeds, multiplicative 2% seed noise) on the
+    law RMS^power = a + sum_i n^(-power gaps_i) (lowering, raising with a negative power, and a joint law of two gaps):
+    one without its leading term (a = 0) passes `fit_passes` (the t-test), and one that holds at ``a`` fails it (the
+    lack of fit), each at `GRANULARITY_LEVEL` within the binomial band; at ``a`` the t-test misses at most at it (its
+    power)."""
+    rng = np.random.default_rng(3)
+    ratios, draws = np.array([1.0, 2.0, 4.0, 8.0]), 40000
+    rates = {}
+    for lead in (0.0, a):
+        law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
+        noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
+        fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
+        passed = np.array([fit_passes(fit, GRANULARITY_LEVEL, GRANULARITY_LEVEL) for fit in fits])
+        rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
+    band = bands.proportion(draws, GRANULARITY_LEVEL, tests=2)
+    assert abs(rates[0.0][0] - GRANULARITY_LEVEL) <= band, rates
+    assert abs(1 - rates[a][0] - GRANULARITY_LEVEL) <= band and rates[a][1] <= GRANULARITY_LEVEL, rates
 
 
 def _scores_frozen(graph):

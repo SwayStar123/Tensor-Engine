@@ -1,14 +1,8 @@
-"""mHC depth transfer: the executed Sinkhorn's column sums and consensus form (p21 Lemma 1, 4), the engine's stated
-consensus and leakage, and upper-bound gradients (mHC's mixing-only parameters, a weight behind a zero-init one) with
-the coefficients stated one-sided because they read them."""
+"""The fused mHC module of the depth tests (DeepSeek V4's stream around an MLP body)."""
 from __future__ import annotations
 
-
-import pytest
 import torch
 from torch import nn
-
-from tensor_engine.frontend import trace
 
 from experiments.models.deepseek import STREAMS, Collapse, Sublayer
 
@@ -49,21 +43,3 @@ class _FusedMHC(nn.Module):
         for block in self.blocks:
             X = block(X)
         return self.head(self.norm(self.collapse(X)))
-
-
-@pytest.fixture(scope="module")
-def fused_mhc():
-    torch.manual_seed(0)
-    return trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
-                 axes={"width": (32, 64), "depth": (1, 2)}).graph
-
-
-# per frontier optimizer, the fused mHC projection's one step over its unequal slices (L^-2, L^-1, L^-1): "rule" (each
-# row's own step, no premise), "band" (Muon's polar branch: the rule under `ROW_BLOCK_SATURATION`), or the refusal;
-# V4.1's own optimizer steps the projection by RMS-matched Muon (`UnitRMS`), which declares no share
-@pytest.fixture
-def float64():
-    previous = torch.get_default_dtype()
-    torch.set_default_dtype(torch.float64)
-    yield
-    torch.set_default_dtype(previous)

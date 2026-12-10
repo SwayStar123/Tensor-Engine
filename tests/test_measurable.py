@@ -21,96 +21,23 @@ Exactness: negation and equal-operand arithmetic are bitwise under IEEE rounding
 comparisons are `torch.equal`, except that a structural -inf (a masked score) is a position, not a value, and stays
 -inf when the entries around it are negated.
 """
-from tensor_engine.objectives import CROSS_ENTROPY
 from dataclasses import replace
 
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, measurable, parameterize, roles
-from tensor_engine.calculus import SGD
+from tensor_engine import Graph, Mono, measurable, roles
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import PARAM
 from tensor_engine.provenance import Parity
-from tensor_engine.provenance import local_sources
-from tensor_engine.solve import derive_for
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
-from tensor_engine.validate import at_measurement, draw_inputs
 from tests.derivation_grid import GRAPHS
+from tensor_engine.torch_model import GraphModel
+from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, case_tapes, copies, make_case
 
-# hdit is left out: its encoder norm's offset is a fixed table (a buffer), which GraphModel does not execute
-EXECUTED = ("mlp2_relu", "mlp2_unitbias", "transformer", "transformer_heads_qk_glu", "deep", "deep_modern_tied_pos",
-            "deep_biases_posembed", "attn_plain", "moe", "pretrained_deep", "readout_stack", "hourglass",
-            "readout_stack_final_norm", "deep_normalized_logit")
-BASE = {"heads": 2, "head_dim": 4, "topk": 2, "experts": 4, "ctx": 3}     # d_model = heads * head_dim at the base
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
 NO_INVARIANT_TENSOR = {"pretrained_deep"}
-SIZE, DEPTH, BATCH, SEQ = 8, 2, 2, 3
 SIDES = ("group_dims", "out_dims", "in_dims")      # `Param.shape`'s order
-
-
-def build(graph, base=None, base_depth=None, batch=BATCH, seq=SEQ):
-    """The shipped model at its base shape (float64, seeded) and a batch of its inputs."""
-    base = base or {d.name: d.extent or BASE.get(d.name, SIZE) for d in graph.dims.values()}
-    graph = at_measurement(graph, base, base_depth or {}, batch=batch, seq=seq)
-    d = derive_for(graph, SGD)
-    depth = base_depth or {stream: DEPTH for stream in roles.blocks(d.graph)}
-    torch.manual_seed(0)
-    model = GraphModel(d.graph, d, parameterize(d, SGD), Shape(base, AxisRatios(), depth)).double()
-    return model, draw_inputs(model, batch, seq)
-
-
-def copies(model, name: str) -> list[str]:
-    return [k for k in model.params.keys() if k.rsplit("__", 1)[0] == name]
-
-
-class Experiment:
-    """Runs of one model from its initial parameters, each with some stored parameters edited."""
-    def __init__(self, model, inputs):
-        self.model, self.inputs = model, inputs
-        self.saved = {k: p.detach().clone() for k, p in model.params.items()}
-        self.base = self.run(lambda params: None)
-        self.drawn_by = {}          # stored key -> the op execution draws it at (`GraphModel.initial_params`'s order)
-        for op in model.graph.ops:
-            if op.param is not None:
-                count = model.shape.blocks(model.graph, model.in_block[op]) if op in model.in_block else 1
-                for layer in range(count):
-                    self.drawn_by.setdefault(model._key(op, layer), op)
-        assert set(self.drawn_by) == set(model.params.keys())
-
-    def run(self, edit) -> dict[str, list[torch.Tensor]]:
-        with torch.no_grad():
-            for key, p in self.model.params.items():
-                p.copy_(self.saved[key])
-            edit(self.model.params)
-            torch.manual_seed(1)                        # a dropout mask is the same in every run
-            return self.model(None, record=True, inputs=self.inputs)[1]
-
-    def keys(self, name: str, layer: int | None) -> list[str]:
-        """The stored copies of ``name`` to perturb: its layer's (a local parameter), else every copy (one draw)."""
-        return copies(self.model, name) if layer is None else [GraphModel.key(name, layer)]
-
-    def redraw(self, name: str, layer: int | None):
-        """Each perturbed stored copy drawn afresh by the op execution draws it at (a known copy redraws equal)."""
-        def edit(params):
-            for key in self.keys(name, layer):
-                params[key].copy_(self.model._init(self.drawn_by[key]))
-        return self.run(edit)
-
-    def draw(self, seed: int):
-        """A run from a fresh init draw of every stored parameter (seeded), the data fixed."""
-        def edit(params):
-            torch.manual_seed(seed)
-            for key, op in self.drawn_by.items():
-                params[key].copy_(self.model._init(op))
-        return self.run(edit)
-
-    def negate(self, name: str, layer: int | None, axis: int | None = None, index: int = 0):
-        """Negate the copies of ``name``, or only their slice ``index`` of stored ``axis``."""
-        def edit(params):
-            for key in self.keys(name, layer):
-                (params[key] if axis is None else params[key].select(axis, index)).neg_()
-        return self.run(edit)
 
 
 def negated(a: torch.Tensor, b: torch.Tensor, where: torch.Tensor | None = None) -> bool:
@@ -118,21 +45,6 @@ def negated(a: torch.Tensor, b: torch.Tensor, where: torch.Tensor | None = None)
     where = torch.ones_like(a, dtype=torch.bool) if where is None else where
     fixed = torch.isinf(a) & (a == b)
     return torch.equal(torch.where(where & ~fixed, -a, a), b)
-
-
-@pytest.fixture(scope="module", params=EXECUTED)
-def case(request):
-    return make_case(request.param, GRAPHS[request.param]())
-
-
-def make_case(name, graph):
-    """(graph name, experiment, facts, layers of each tensor's block (None: outside), layers of each local parameter)."""
-    model, inputs = build(graph)
-    graph = model.graph
-    layers = {op.output.name: None if op not in model.in_block else model.shape.blocks(graph, model.in_block[op])
-              for op in graph.ops}
-    local = {p: model.shape.blocks(graph, s) for s, block in model.blocks.items() for p in local_sources(graph, block)}
-    return name, Experiment(model, inputs), measurable.analyse(graph), layers, local
 
 
 def records(layers: dict, perturbed: int | None):
@@ -278,30 +190,6 @@ def test_slices_imply_odd(case):
     claims = [(t, flip) for t, per in facts.sliced.items() for flip in per]
     assert all(facts.parity[t].get(flip) == -1 for t, flip in claims), name
     assert claims, name
-
-
-def fixed_ops_graph():
-    """A graph of the kinds no case or grid graph executes: scale, offset and lerp."""
-    g = Graph()
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W")
-    scaled = g.scale(h, Mono.of(width=-1), name="scaled", base_factor=0.5)
-    shifted = g.offset(g.act(scaled, "tanh", name="a"), "shifted", value=1.0)
-    g.loss(g.linear(g.lerp(h, shifted, "mix", "w_mix"), g.dim("out"), "W_out"))
-    return g
-
-
-def case_tapes():
-    """(label, model, tape) of every conformance case's forward and of every executed grid graph's (which reach the
-    kinds no case has: gain, residual, rope; and a small graph for lerp, offset, scale), each tape entry (op, layer, inputs, output)."""
-    cases = [(f"case {kind}", c.graph, dict(c.kwargs)) for kind, c in sorted(conformance_cases().items())]
-    graphs = [(f"graph {name}", GRAPHS[name], {}) for name in EXECUTED] + [("graph fixed_ops", fixed_ops_graph, {})]
-    for label, graph, kwargs in cases + graphs:
-        model, inputs = build(graph(), kwargs.get("base"), kwargs.get("base_depth"),
-                              kwargs.get("batch", BATCH), kwargs.get("seq", SEQ))
-        model.tape = []
-        with torch.no_grad():
-            model(None, inputs=inputs)
-        yield label, model, model.tape
 
 
 def test_odd_slots_and_flip_sums_hold_numerically():

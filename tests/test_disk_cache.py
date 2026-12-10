@@ -304,11 +304,15 @@ def exact(payloads):
             canonical(payloads)[-1])
 
 
-def test_a_build_in_runs_equals_one_run():
-    graphs = ["frontier_pool", "frontier_keymask"]
-    units = shared._units(graphs, False)
-    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, per_task=10 ** 6))
-    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, False, per_task=2))
+@pytest.mark.parametrize("graphs, builtin", [(["frontier_pool", "frontier_keymask"], False),
+                                             (["frontier_mix", "frontier_delta_rule"], True)])
+def test_a_build_in_runs_equals_one_run(graphs, builtin):
+    """The second case runs the extras: a frontier unit, the frontier variants, the builtin sweeps and helper grid."""
+    units = shared._units(graphs, builtin)
+    assert ({*shared._BUILTIN_SWEEPS, "helper_queries"} <= set(units)) == builtin
+    assert ({"frontier_mix", "frontier_variants"} <= set(units)) == builtin
+    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, per_task=10 ** 6))
+    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, per_task=2))
     assert len(units) > 2 * 2          # several runs
     assert exact(parallel) == exact(serial)
     assert len(exact(serial)[0]) > 1000 and any(taken for _, taken in exact(serial)[2])

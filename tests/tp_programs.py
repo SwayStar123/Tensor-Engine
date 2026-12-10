@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import torch_ops
 
-from .tp_helpers import _chol_rec_c, _cls_g, _moment, _opp_g
+from .tp_helpers import _chol_rec_c, _cls_g, _gam, _moment, _opp_g
 
 D = torch.float64
 
@@ -59,11 +59,8 @@ def _limit_g(samples=1_000_000, seed=0):
             c[k, t] = float(np.mean(xi[t] * xs[k])) - sum(L[k, u] * float(np.mean(xi[t] * dirs[u])) for u in same)
         used_later = any(mat[j] == mat[k] for j in range(k + 1, K))
         lam[k] = 1.0 / L[k, k] if used_later and L[k, k] != 0 else 0.0
-
-        def gam(s):
-            return lam[s] * (L[s, s] * xi[s] + sum(c[s, t] * dirs[t] for t in range(s)
-                                                  if cl[t] == _opp_g(mat, tr, s)))
-        z.append(L[k, k] * xi[k] + sum(L[k, s] * gam(s) for s in same) + sum(c[k, t] * dirs[t] for t in opp))
+        z.append(L[k, k] * xi[k] + sum(L[k, s] * _gam(s, lam, L, xi, c, dirs, cl, mat, tr) for s in same)
+                 + sum(c[k, t] * dirs[t] for t in opp))
         dirs.append(lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same)))
     return c, L, z
 
@@ -225,11 +222,8 @@ def _limit_deg(prog, exact_m=None, samples=1_000_000, seed=0, with_m=False):
             c[k, t] = float(np.mean(xi[t] * xs[k])) - sum(L[k, u] * float(np.mean(xi[t] * dirs[u])) for u in same)
         used_later = any(mat[j] == mat[k] for j in range(k + 1, K))
         lam[k] = 1.0 / L[k, k] if used_later and L[k, k] != 0 else 0.0
-
-        def gam(s):
-            return lam[s] * (L[s, s] * xi[s] + sum(c[s, t] * dirs[t] for t in range(s)
-                                                  if cl[t] == _opp_g(mat, tr, s)))
-        z.append(L[k, k] * xi[k] + sum(L[k, s] * gam(s) for s in same) + sum(c[k, t] * dirs[t] for t in opp))
+        z.append(L[k, k] * xi[k] + sum(L[k, s] * _gam(s, lam, L, xi, c, dirs, cl, mat, tr) for s in same)
+                 + sum(c[k, t] * dirs[t] for t in opp))
         dirs.append(lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same)))
     if with_m:
         m.append(exact_m.get(K, _moment(prog, z, m, K, np)))
