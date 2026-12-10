@@ -1,4 +1,7 @@
 # Done
+- **C2 certificate checker (P450 follow-up 5b, 2026-12-10).** The verified core checks P450's character-support
+  certificate over a program (op `support`, `Core/Support.lean`), proved sound at every size (`check_sound`,
+  `check_average`, `check_expectation`, claim `c2_character_support`). No engine caller yet (task 5a).
 - **Shared-mean soundness, sign-flip certificates (port of #318, #321; 2026-12-07).** Init coherence reads sums over
   dims growing along any axis; a contraction over a fixed dim states `operand coordinates uncorrelated` where an
   operand may share a nonzero mean, unless a sign flip certifies its coordinates (`measurable.uncorrelated_along`:
@@ -2443,7 +2446,34 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
+- **Certificates bind the operands past the inputs (2026-12-09).** Op lines carry `reads=` (`rules.operands`);
+  the checker now matches attend's recipe calls. Plant: attend's scores unbound. What-ifs unchanged: norm's
+  saturate blocks next.
+- **Certificate duals over accepted rows (2026-12-09).** Each step's duals re-solved over the rows the strict check
+  accepts (`certificate._accepted_duals`): 18 strict LPs check (mlp 3, gpt 15), held at 0 by desideratum coverage.
+- **Core fact checker: lookup input (2026-12-09).** Decided in Lean from the bound graph (`Core/Lookup.lean`) with
+  soundness proofs; strict coverage still 0 of 355 (init coherence is read first).
 - **Certificate completeness (2026-12-09).** The verified checker rebuilds the rows the recipe imposes from the bound
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
   by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
+- **Token-id premises (2026-12-10).** `UNIFORM_IDS` replaced by `FIXED_ID_LAW` (one id law at every size; at a fixed
+  vocabulary no exponent reads the law) and `UNIFORM_GROWTH` (a growing one); `ROW_MEMORY` states where a token table's
+  batch and duration factors and statistics hold, `ROW_STEP_HITS` where its per-step gradient does; parameterize,
+  compounding and range now agree on an untied one through them (`sde.entrywise_batch_law`). Checks
+  `validate.fixed_id_law`, `validate.row_memory`, `validate.row_step_hits` replace the collision check `uniform_ids`;
+  `SPREAD_IDS` is stated.
+- **Per-family what-if (2026-12-10).** `cert-whatif <families>`, a `blocker` line per uncertified coefficient,
+  `certificate.redual`, `tools/cert_whatif.py` (blocker stacks, smallest family sets pruned jointly). Counts: >= 1: 6
+  families (9), >= 10: 7 (11), >= 50: 8 (53).
+- **Exact softmax moments (2026-12-10, O17(a)).** One row's moments over Gaussian scores, constant keys and a sink
+  (`softmax_moments`: Gamma identity, trapezoid quadrature with a stated per-entry bound <= 1e-10 relative, KeyPoly
+  expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
+  member moments and `cross_entropy_gradient_ms`; score RMS no longer rounded to 3 decimals. Largest move: E c^4 at
+  8+1 keys, sigma 3, 1.2107e-4 -> 1.5924e-4 (sampling error 24%). Derivation goldens unchanged.
+- **Certified activation moments (2026-12-10, O17(h)).** `Core/Gauss.lean` `expect` encloses E g(Z) for a
+  straight-line program g (midpoint rule with interval jets met with the flat rule per cell, Chernoff tails from a
+  growth bound; `expect_sound`), served as the core's `quad` op; the dyadic / elementary / program machinery moved from
+  Window/Check into `Core/` (single source). `gauss_quad` targets relative 1e-7 for activation moments (1e-6 with a
+  kink) and gives Mehler's series with its Parseval tail; `min_width._moment` reads them in place of its assumed 1e-15
+  error. Activations without a program (sin, bounded_decay, softplus, sqrt, exp) are now Undetermined in min_width.

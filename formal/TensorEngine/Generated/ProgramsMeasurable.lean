@@ -37,6 +37,35 @@ def netsor_measurable_pl_limit_identity : Prop :=
       Programs.Measurable.limLaw mat tr σ φ 1 K
         = (Programs.stdPi K).map (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K))
 
+/-- Zero stability with C independent of f (f needs no measurability or growth bound), at rate n⁻ˢ and eventually a.s. under any coupling. TP3's rank stability is f = y − Σ_j b_j y^j, each vector a function of the G-row; μ_K is the law of TP3's Z (`netsor_measurable_zdot_identification`). Proof (P446 Thm 2.1): on the prefix event, restricted absolute continuity (5.2) keeps every row out of a μ_K-null Borel set containing {f ≠ 0}; first Borel–Cantelli.
+    Used by: No rule reads it: TP3's rank stability (`thm:rankstabilitymain` [PS:129-130]) and zero stability (`lemma:zerofunStability` [P:2395], via `netsor_measurable_master_rate`) for the Borel polynomially bounded φ of `netsor_measurable_master_rate` on NETSOR⊤, beyond the pseudo-Lipschitz φ and continuous y, f_i of `netsor_rank_stability_general`. -/
+def netsor_measurable_rank_stability_identity : Prop :=
+  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+    (∀ k, Measurable (φ k)) → (∀ k, ∃ (A : ℝ) (p : ℕ), ∀ u, |φ k u| ≤ A * (1 + ‖u‖) ^ p) → ∀ K : ℕ,
+    (∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ f : (Fin K → ℝ) → ℝ, f =ᵐ[Programs.Measurable.limLaw mat tr σ φ 1 K] 0 →
+      ∀ n : ℕ, 1 ≤ n →
+        Programs.matsLaw M n {Ws | ∃ i, f (Programs.gvarsT mat tr σ φ n K Ws i) ≠ 0} ≤ C / (n : ENNReal) ^ s) ∧
+    ∀ f : (Fin K → ℝ) → ℝ, f =ᵐ[Programs.Measurable.limLaw mat tr σ φ 1 K] 0 →
+      ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+        (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+        ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, ∀ i : Fin n, f (Programs.gvarsT mat tr σ φ n K (W n ω) i) = 0
+
+/-- K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ, K* = E_μ_K ψψᵀ. Not in Lean: equal kernels give equal ranks and images; TP3's part (2) is `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j (E f² = 0); P446 also covers ψ without growth bound. Proof (P446 Thm 2.1(3)): ker K* ⊆ ker K_n by zero stability of Σ_a (v_aᵀψ)² over a basis v_a of ker K*; ker K_n ⊆ ker K* once K_n is entrywise close to K* (`netsor_measurable_master_rate` on ψ_aψ_b).
+    Used by: No rule reads it: TP3's `lemma:rankStability` (1) [P:2361-2391] (the kernel of the empirical Gram matrix; image and rank follow) for the Borel polynomially bounded φ of `netsor_measurable_master_rate`. -/
+def netsor_measurable_gram_rank_stability_identity : Prop :=
+  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
+    (∀ k, Measurable (φ k)) → (∀ k, ∃ (A : ℝ) (p : ℕ), ∀ u, |φ k u| ≤ A * (1 + ‖u‖) ^ p) → ∀ (K l : ℕ) (ψ : Fin l → (Fin K → ℝ) → ℝ),
+    (∀ a, Measurable (ψ a)) → (∀ a, ∃ (A : ℝ) (p : ℕ), ∀ u, |ψ a u| ≤ A * (1 + ‖u‖) ^ p) →
+    (∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+      Programs.matsLaw M n {Ws | LinearMap.ker (Matrix.toLin' (Matrix.of fun a b : Fin l => (∑ i, ψ a (Programs.gvarsT mat tr σ φ n K Ws i) * ψ b (Programs.gvarsT mat tr σ φ n K Ws i)) / n))
+          ≠ LinearMap.ker (Matrix.toLin' (Matrix.of fun a b : Fin l =>
+            ∫ u, ψ a u * ψ b u ∂(Programs.Measurable.limLaw mat tr σ φ 1 K)))} ≤ C / (n : ENNReal) ^ s) ∧
+    ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, LinearMap.ker (Matrix.toLin' (Matrix.of fun a b : Fin l => (∑ i, ψ a (Programs.gvarsT mat tr σ φ n K (W n ω) i) * ψ b (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n))
+          = LinearMap.ker (Matrix.toLin' (Matrix.of fun a b : Fin l =>
+            ∫ u, ψ a u * ψ b u ∂(Programs.Measurable.limLaw mat tr σ φ 1 K)))
+
 /-- φ_0 = 1, φ_k(u) = 𝟏{u_0 > 0} (k >= 1) and the test ψ(u) = 𝟏{u_1 > 0} are Borel and polynomially bounded (A = 1, p = 0), φ_1 is not pseudo-Lipschitz of any degree and ψ is not continuous; for the program with one matrix used forward then transposed (g⁰ = W1/√n, g¹ = Wᵀ𝟏{g⁰ > 0}/√n) the O(n⁻ˢ) bounds of `netsor_measurable_master_rate` hold for ψ, and the limit mean of g¹ is positive: E_μ₂ g¹ = d_* = E[N𝟏{N > 0}] > 0, the Stein term of the transposed use (the gradient-independence reading gives 0).
     Used by: non-vacuity of `netsor_measurable_master_rate` beyond the pseudo-Lipschitz class. -/
 def netsor_measurable_witness_identity : Prop :=

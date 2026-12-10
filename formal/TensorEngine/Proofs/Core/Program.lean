@@ -1,75 +1,21 @@
 import TensorEngine.Proofs.ElementwiseBasic
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Elementary
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Erf
+import TensorEngine.Proofs.Core.Elementary
+import TensorEngine.Proofs.Core.Erf
+import TensorEngine.Core.Program
 
-/-! Straight-line programs over ℝ with parameters, read at several output slots (shared subterms are computed once
-for all outputs), their real values and first and half-second x-derivatives, and interval and interval-jet
-evaluation sound for every x in the input interval and every parameter in the box. -/
+/-! Real semantics of the programs of `Core/Program.lean` (values and first and half-second x-derivatives), and
+soundness of interval and interval-jet evaluation for every x in the input interval and every parameter in the
+box. -/
 
 open TensorEngine.Ops
 
 noncomputable section
 
-namespace TensorEngine.LearningRateTransfer.Instance.Window.Check
-
-/-- One instruction; its slot arguments are absolute indices of earlier slots (slot k is the k-th instruction). -/
-inductive Instr
-  | rat (q : ℚ)
-  | pi
-  | param (i : ℕ)
-  | var
-  | add (i j : ℕ)
-  | sub (i j : ℕ)
-  | mul (i j : ℕ)
-  | neg (i : ℕ)
-  | sq (i : ℕ)
-  | inv (i : ℕ)
-  | sqrt (i : ℕ)
-  | exp (i : ℕ)
-  | tanh (i : ℕ)
-  | erf (i : ℕ)
-
-/-- An evaluation algebra; `inv` and `sqrt` refuse (`none`) where their enclosure is not proved sound. -/
-structure Ops (α : Type) where
-  rat : ℚ → α
-  pi : α
-  param : ℕ → α
-  var : α
-  add : α → α → α
-  sub : α → α → α
-  mul : α → α → α
-  neg : α → α
-  sq : α → α
-  inv : α → Option α
-  sqrt : α → Option α
-  exp : α → α
-  tanh : α → α
-  erf : α → α
-
-/-- The k-th entry of a list, `d` past its end. -/
-def nth {α : Type} (d : α) : List α → ℕ → α
-  | [], _ => d
-  | a :: _, 0 => a
-  | _ :: l, k + 1 => nth d l k
-
-/-- A complete binary tree of slots, the newest at the root. -/
-inductive SlotTree (α : Type)
-  | leaf (a : α)
-  | node (a : α) (l r : SlotTree α)
-
-/-- The evaluated slots, newest first, as complete trees with their sizes (Okasaki's skew-binary random-access list):
-a push compares two sizes, and the slot d places back is O(log d) steps away, also in kernel reduction. -/
-abbrev Slots (α : Type) := List (ℕ × SlotTree α)
+namespace TensorEngine.Core.Interval
 
 namespace SlotTree
 
 variable {α β : Type}
-
-/-- Entry i (in preorder) of a tree of w slots (comparisons by truncated subtraction, which `dsimp` evaluates). -/
-def get : SlotTree α → ℕ → ℕ → α
-  | leaf a, _, _ => a
-  | node a _ _, _, 0 => a
-  | node _ l r, w, i + 1 => bif w / 2 - i == 0 then r.get (w / 2) (i - w / 2) else l.get (w / 2) i
 
 /-- Same shape, entries related by R. -/
 inductive Rel (R : α → β → Prop) : SlotTree α → SlotTree β → Prop
@@ -92,19 +38,6 @@ end SlotTree
 namespace Slots
 
 variable {α β : Type}
-
-/-- The slot d places back (`w - d = 0`: beyond the first tree), `x` past the oldest. -/
-def get (x : α) : Slots α → ℕ → α
-  | [], _ => x
-  | (w, t) :: ts, d => bif w - d == 0 then get x ts (d - w) else t.get w d
-
-/-- Pushes a new slot. -/
-def push (a : α) : Slots α → Slots α
-  | [] => [(1, .leaf a)]
-  | [p] => [(1, .leaf a), p]
-  | (w₁, t₁) :: (w₂, t₂) :: ts =>
-    bif w₁ == w₂ then (2 * w₁ + 1, .node a t₁ t₂) :: ts
-    else (1, .leaf a) :: (w₁, t₁) :: (w₂, t₂) :: ts
 
 /-- Same sizes and shapes, entries related by R. -/
 abbrev Rel (R : α → β → Prop) : Slots α → Slots β → Prop :=
@@ -134,35 +67,6 @@ end Slots
 namespace Ops
 
 variable {α β : Type}
-
-/-- Slot i of the n slots `st`. -/
-def slot (o : Ops α) (st : Slots α) (n i : ℕ) : α := st.get o.var (n - 1 - i)
-
-/-- The value of one instruction given the n earlier slots `st`. -/
-def step (o : Ops α) (st : Slots α) (n : ℕ) : Instr → Option α
-  | .rat q => some (o.rat q)
-  | .pi => some o.pi
-  | .param i => some (o.param i)
-  | .var => some o.var
-  | .add i j => some (o.add (o.slot st n i) (o.slot st n j))
-  | .sub i j => some (o.sub (o.slot st n i) (o.slot st n j))
-  | .mul i j => some (o.mul (o.slot st n i) (o.slot st n j))
-  | .neg i => some (o.neg (o.slot st n i))
-  | .sq i => some (o.sq (o.slot st n i))
-  | .inv i => o.inv (o.slot st n i)
-  | .sqrt i => o.sqrt (o.slot st n i)
-  | .exp i => some (o.exp (o.slot st n i))
-  | .tanh i => some (o.tanh (o.slot st n i))
-  | .erf i => some (o.erf (o.slot st n i))
-
-/-- Runs a program, pushing each slot. -/
-def run (o : Ops α) : List Instr → Slots α → ℕ → Option (Slots α)
-  | [], st, _ => some st
-  | ins :: p, st, n => (o.step st n ins).bind fun a => o.run p (st.push a) (n + 1)
-
-/-- The slots ks of a finished run of a program. -/
-def outs (o : Ops α) (p : List Instr) (ks : List ℕ) : Option (List α) :=
-  (o.run p [] 0).map fun st => ks.map (o.slot st p.length)
 
 /-- `R` relates the operations of `o` (total on related inputs) to those of `O`. -/
 structure Sound (R : α → β → Prop) (o : Ops α) (O : Ops β) : Prop where
@@ -362,23 +266,6 @@ lemma comp_hasDerivAt {F : ℝ → RJ} {g g1 g2 : ℝ → ℝ} {y : ℝ}
 
 /-! ### Interval evaluation -/
 
-/-- Interval values of the slots for parameters in `box` and x in `X`. -/
-def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
-  rat q := Ival.ofRat q q
-  pi := Ival.pi
-  param i := nth Ival.zero box i
-  var := X
-  add := Ival.add
-  sub := Ival.sub
-  mul := Ival.mul
-  neg := Ival.neg
-  sq := Ival.sq
-  inv A := bif A.invOk then some A.inv else none
-  sqrt A := bif A.pos then some A.sqrt else none
-  exp := Ival.exp
-  tanh := Ival.tanh
-  erf := Ival.erf
-
 /-- Every parameter lies in its interval of the box. -/
 def InBox (box : List Ival) (ρ : ℕ → ℝ) : Prop := ∀ i, (nth Ival.zero box i).Mem (ρ i)
 
@@ -398,7 +285,7 @@ lemma ival_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {x : ℝ} (hρ 
       simp only [ivalOps, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hB
     exact ⟨_, rfl, hB ▸ Ival.mem_inv ha h⟩
   sqrt {a A B} ha hB := by
-    cases h : A.pos <;>
+    cases h : Ival.nonneg A.lo <;>
       simp only [ivalOps, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hB
     exact ⟨_, rfl, hB ▸ Ival.mem_sqrt ha⟩
   exp := Ival.mem_exp
@@ -416,29 +303,10 @@ theorem ival_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr
 
 /-! ### Interval-jet evaluation -/
 
-/-- Intervals for a value, its first derivative and half its second derivative. -/
-structure IJ where
-  v : Ival
-  d1 : Ival
-  d2 : Ival
-
 namespace IJ
 
 /-- Componentwise membership. -/
 def Mem (A : IJ) (a : RJ) : Prop := A.v.Mem a.v ∧ A.d1.Mem a.d1 ∧ A.d2.Mem a.d2
-
-/-- A constant jet. -/
-def const (C : Ival) : IJ := ⟨C, Ival.zero, Ival.zero⟩
-
-/-- Both derivative enclosures are [0, 0] (the slot is constant on the input interval): the jet rules then skip
-    the derivative products. -/
-def isConst (A : IJ) : Bool :=
-  Ival.nonneg A.d1.lo && Ival.nonneg (-A.d1.hi) && Ival.nonneg A.d2.lo && Ival.nonneg (-A.d2.hi)
-
-/-- The jet of g ∘ a from enclosures G, G1, G2 of g, g′, g″/2 at a (G1, G2 are not evaluated for a constant a). -/
-def comp (A : IJ) (G G1 G2 : Ival) : IJ :=
-  bif A.isConst then ⟨G, Ival.zero, Ival.zero⟩
-  else ⟨G, Ival.mul G1 A.d1, Ival.add (Ival.mul G1 A.d2) (Ival.mul G2 (Ival.sq A.d1))⟩
 
 lemma derivs_zero {A : IJ} {a : RJ} (h : A.isConst = true) (hA : A.Mem a) : a.d1 = 0 ∧ a.d2 = 0 := by
   simp only [isConst, Bool.and_eq_true, Ival.nonneg_iff] at h
@@ -453,38 +321,11 @@ lemma derivs_zero {A : IJ} {a : RJ} (h : A.isConst = true) (hA : A.Mem a) : a.d1
   · exact le_antisymm (u1.trans (div_nonpos_of_nonpos_of_nonneg c2 hp.le)) ((div_nonneg c1 hp.le).trans l1)
   · exact le_antisymm (u2.trans (div_nonpos_of_nonpos_of_nonneg c4 hp.le)) ((div_nonneg c3 hp.le).trans l2)
 
-/-- ½. -/
-def half : Ival := Ival.ofRat (1 / 2) (1 / 2)
-
-/-- ⅛. -/
-def eighth : Ival := Ival.ofRat (1 / 8) (1 / 8)
-
 lemma mem_half : half.Mem (1 / 2) := by simpa [half] using Ival.mem_rat (1 / 2)
 
 lemma mem_eighth : eighth.Mem (1 / 8) := by simpa [eighth] using Ival.mem_rat (1 / 8)
 
 end IJ
-
-/-- Interval jets of the slots for parameters in `box` and x in `X`. -/
-def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
-  rat q := IJ.const (Ival.ofRat q q)
-  pi := IJ.const Ival.pi
-  param i := IJ.const (nth Ival.zero box i)
-  var := ⟨X, Ival.one, Ival.zero⟩
-  add A B := ⟨A.v.add B.v, A.d1.add B.d1, A.d2.add B.d2⟩
-  sub A B := ⟨A.v.sub B.v, A.d1.sub B.d1, A.d2.sub B.d2⟩
-  mul A B := bif A.isConst then ⟨A.v.mul B.v, A.v.mul B.d1, A.v.mul B.d2⟩
-    else bif B.isConst then ⟨A.v.mul B.v, A.d1.mul B.v, A.d2.mul B.v⟩
-    else ⟨A.v.mul B.v, (A.v.mul B.d1).add (A.d1.mul B.v), ((A.v.mul B.d2).add (A.d1.mul B.d1)).add (A.d2.mul B.v)⟩
-  neg A := ⟨A.v.neg, A.d1.neg, A.d2.neg⟩
-  sq A := ⟨A.v.sq, (A.v.mul A.d1).mulNat 2, ((A.v.mul A.d2).mulNat 2).add A.d1.sq⟩
-  inv A := bif A.v.invOk then some (A.comp A.v.inv A.v.inv.sq.neg (A.v.inv.mul A.v.inv.sq)) else none
-  sqrt A := bif A.v.pos && A.v.sqrt.invOk then
-      some (A.comp A.v.sqrt (IJ.half.mul A.v.sqrt.inv) (IJ.eighth.mul (A.v.inv.mul A.v.sqrt.inv)).neg)
-    else none
-  exp A := A.comp A.v.exp A.v.exp (A.v.exp.mul IJ.half)
-  tanh A := A.comp A.v.tanh (Ival.one.sub A.v.tanh.sq) (A.v.tanh.mul (Ival.one.sub A.v.tanh.sq)).neg
-  erf A := A.comp A.v.erf (Ival.erfC.mul A.v.sq.neg.exp) (A.v.mul (Ival.erfC.mul A.v.sq.neg.exp)).neg
 
 /-- `A` encloses the jet of the slot function `F` at every x of `X`, which has the stated derivatives there. -/
 def JetRel (X : Ival) (F : ℝ → RJ) (A : IJ) : Prop :=
@@ -611,4 +452,4 @@ theorem jet_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr}
   rw [hv, hd, deriv2, hJ]
   exact ⟨m0, m1, m2, d0, d1⟩
 
-end TensorEngine.LearningRateTransfer.Instance.Window.Check
+end TensorEngine.Core.Interval

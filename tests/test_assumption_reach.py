@@ -525,15 +525,15 @@ def _exp_of_data() -> Graph:
 
 
 def test_undeclared_data_facts_count_unchecked():
-    """Uniform ids and bounded dense entries are facts of data the derivation is not given: the first's check reads
-    no undeclared ids, the second is stated; both unchecked."""
+    """A fixed id law and bounded dense entries are facts of data the derivation is not given: the first's check reads
+    no undeclared sweep laws, the second is stated; both unchecked."""
     _, ids = reach.analyse(MODEL)
     d = derive_for(_exp_of_data(), ADAM)
     dense = _assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
-    for data, name, status in ((ids, "uniform ids", "unmeasured"), (dense, "bounded data entries at x", "stated")):
+    for data, name, status in ((ids, "fixed id law", "unmeasured"), (dense, "bounded data entries at x", "stated")):
         assert data["stated"][name]["status"] == status
         assert reach.unchecked(data) == reach.unchecked(_without(data, name)) + 1
-    assert set(ids["stated"]["uniform ids"]["unmeasured"].values()) == {"ids are not declared data"}
+    assert set(ids["stated"]["fixed id law"]["unmeasured"].values()) == {"the sweep's token laws are not declared"}
 
 
 def test_a_counterfactual_zero_mean_is_never_reported_declared():

@@ -9,6 +9,8 @@ open ProbabilityTheory
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window.Check
 
+open TensorEngine.Core.Interval
+
 /-- tanh(x)² φ(x), the integrand of q. -/
 def qProg : List Instr := [.var, .tanh 0, .sq 1, .rat 2, .pi, .mul 3 4, .sqrt 5, .inv 6, .sq 0, .rat (1 / 2), .mul 8 9,
   .neg 10, .exp 11, .mul 7 12, .mul 2 13]

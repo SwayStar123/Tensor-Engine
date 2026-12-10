@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.chiCh0
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def chiCh : Channel := ⟨[chiCh_0, chiCh_1],
   [⟨4361633462180763618, 4361861441351328830⟩]⟩

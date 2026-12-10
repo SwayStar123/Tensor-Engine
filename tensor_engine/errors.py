@@ -2,6 +2,11 @@
 from typing import NoReturn
 
 
+class CoreUnavailableWarning(UserWarning):
+    """A derivation ran without the verified core: its fallbacks answered, so coefficients can differ from the
+    documented ones."""
+
+
 class DerivationError(RuntimeError):
     """A derivation (or a rule evaluated on its result) that the engine's assumptions cannot carry out."""
 

@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.q2Ch0
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def q2Ch : Channel := ⟨[q2Ch_0, q2Ch_1],
   [⟨7273368188714961024, 7273531246998080286⟩]⟩
