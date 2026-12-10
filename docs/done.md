@@ -1,7 +1,7 @@
 # Done
 - **C2 certificate checker (P450 follow-up 5b, 2026-12-10).** The verified core checks P450's character-support
   certificate over a program (op `support`, `Core/Support.lean`), proved sound at every size (`check_sound`,
-  `check_average`, claim `c2_character_support`). No engine caller yet (task 5a).
+  `check_average`, `check_expectation`, claim `c2_character_support`). No engine caller yet (task 5a).
 - **Shared-mean soundness, sign-flip certificates (port of #318, #321; 2026-12-07).** Init coherence reads sums over
   dims growing along any axis; a contraction over a fixed dim states `operand coordinates uncorrelated` where an
   operand may share a nonzero mean, unless a sign flip certifies its coordinates (`measurable.uncorrelated_along`:

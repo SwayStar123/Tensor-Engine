@@ -6,11 +6,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-10 — C2 certifies a sum flip-odd at every size; the limit step stays P450's
 
 The verified core's C2 checker (`Core/Support.lean`, op `support`) is proved sound in the exact, finite-size sense:
-a certified ⟨a, b⟩ is, at every generator flip, a combination of nontrivial characters only, and its average over the
-flips is zero (`check_sound`, `check_average`; claim `c2_character_support`). That its normalised sum then tends to 0
-(T2 Lemma 3.9 with T1b's joint convergence) is not formalised, so a K_S = ∅ from C2 still rests on P450 there. Constant
-folding is what certifies CX0 (without the - 1 it is refused); the D2 zero at an even phi is certified, the
-x y^2 - x^2 y zero inside one character is not (C2 is incomplete, as P450 says).
+a certified ⟨a, b⟩ is, at every generator flip, a combination of nontrivial characters only, its average over the
+flips is zero, and so is its expectation under any flip-invariant init law (`check_sound`, `check_average`,
+`check_expectation`; claim `c2_character_support`). The limit step (P450 Lemma 3.9; in law T2 Lemma 5.2(i) with
+T1b's joint convergence) is not formalised, so a K_S = ∅ from C2 still rests on P450 there. Constant folding is what
+certifies CX0 (without the - 1 it is refused); the D2 zero at an even phi is certified, the x y^2 - x^2 y zero inside
+one character is not (C2 is incomplete, as P450 says).
 
 ## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
 

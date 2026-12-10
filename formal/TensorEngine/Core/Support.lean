@@ -17,11 +17,10 @@ inductive Instr
   | lin (terms : List (Rat × Nat))    -- Σ q · value
   | mul (i j : Nat)                   -- entrywise product
   | bil (i j : Nat)                   -- any bilinear op
-  | odd (s : Nat) (args : List Nat)   -- an odd map, `s` a flip negating every input
+  | odd (s : Nat) (args : List Nat)   -- odd under negating all args at once; `s` a flip negating every input
   | even (s : Nat) (args : List Nat)  -- an even map, likewise
   | map (args : List Nat)             -- any map
   | wrap (i : Nat)                    -- the value itself, as a new atom (caps the polynomial's size)
-deriving Repr, BEq
 
 /-- A monomial (sorted atom indices) and its coefficient. -/
 abbrev Poly := List (List Nat × Rat)
@@ -47,10 +46,12 @@ def polyMul (p p' : Poly) : Poly :=
 
 def sumset (A B : List Nat) : List Nat := (A.flatMap fun x => B.map (x ^^^ ·)).eraseDups
 
-/-- The characters the products of signs of `U`'s characters carry: their span. -/
+/-- The characters the products of signs of `U`'s characters carry: their span (it stops growing past `cap`). -/
 def span : List Nat → List Nat
   | [] => [0]
-  | u :: us => (span us ++ (span us).map (· ^^^ u)).eraseDups
+  | u :: us =>
+    let s := span us
+    if s.contains u || cap < s.length then s else s ++ s.map (· ^^^ u)
 
 /-- The number of set bits of `n` (all below `log2 n + 1`) is odd. -/
 def par (n : Nat) : Bool := ((List.range (n.log2 + 1)).filter n.testBit).length % 2 == 1
@@ -63,6 +64,10 @@ def supportAt (st : State) (j : Nat) : List Nat := (st.getD j ([], [])).2
 def monoSupport (st : State) (m : List Nat) : List Nat := m.foldr (fun j acc => sumset (supportAt st j) acc) [0]
 
 def polySupport (st : State) (p : Poly) : List Nat := (p.flatMap fun (m, _) => monoSupport st m).eraseDups
+
+/-- A polynomial's size plus the sizes its monomials' supports reach before deduplication. -/
+def polyWork (st : State) (p : Poly) : Nat :=
+  p.length + (p.map fun (m, _) => (m.map fun j => max 1 (supportAt st j).length).prod).sum
 
 def arg (st : State) (i : Nat) : Except String Poly :=
   if h : i < st.length then pure st[i].1 else throw s!"instruction {st.length} reads {i}, not an earlier one"
@@ -89,7 +94,7 @@ def negated (st : State) (s : Nat) (args : List Nat) : Except String (List Nat) 
   | some χ => throw s!"flip {s} keeps input character {χ}"
   | none => inputs st args
 
-def step (st : State) : Instr → Except String State
+def exec (st : State) : Instr → Except String State
   | .gen p => atom st [1 <<< p]
   | .const => atom st [0]
   | .num q => poly st (normalize [([], q)])
@@ -103,11 +108,24 @@ def step (st : State) : Instr → Except String State
   | .map args => do atom st (← inputs st args)
   | .wrap i => do atom st (polySupport st (← arg st i))
 
+/-- A bound on the lists an instruction's `exec` builds (spans stop at `cap` themselves). -/
+def work (st : State) : Instr → Nat
+  | .gen p => p
+  | .const | .num _ => 0
+  | .lin terms => (terms.map fun t => polyWork st (st.getD t.2 ([], [])).1).sum
+  | .mul i j | .bil i j => polyWork st (st.getD i ([], [])).1 * polyWork st (st.getD j ([], [])).1
+  | .odd _ args | .even _ args | .map args => (args.map fun i => polyWork st (st.getD i ([], [])).1).sum
+  | .wrap i => polyWork st (st.getD i ([], [])).1
+
+def step (st : State) (ins : Instr) : Except String State :=
+  if cap < work st ins then throw s!"instruction {st.length} past {cap}: undetermined" else exec st ins
+
 def run (prog : List Instr) : Except String State := prog.foldlM step []
 
 /-- Whether C2 certifies ⟨value a, value b⟩: their supports are disjoint. -/
 def check (prog : List Instr) (a b : Nat) : Except String Bool := do
   let st ← run prog
+  if st.length ≤ max a b then throw s!"the sum reads {max a b}, past the program's {st.length} values"
   let pa ← arg st a
   let pb ← arg st b
   pure (!(polySupport st pa).any (polySupport st pb).contains)

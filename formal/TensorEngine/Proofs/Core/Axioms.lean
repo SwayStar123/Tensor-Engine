@@ -83,5 +83,7 @@ namespace TensorEngine.Core.Support
 #print axioms run_sound
 #print axioms check_sound
 #print axioms check_average
+#print axioms values_flip
+#print axioms check_expectation
 
 end TensorEngine.Core.Support

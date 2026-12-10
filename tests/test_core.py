@@ -201,7 +201,7 @@ def _c2(prog, a, b) -> str:
 
 def _flip_average(prog, a, b, n=5, seed=0):
     """The average over every generator flip of ⟨value a, value b⟩, the program run in ℝ^n (entrywise ring ops, a fixed
-    matmul for `b`, tanh for `o`, cos for `e`), as `Proofs/Core/Support.lean`'s `values` reads it."""
+    matmul for `b`, tanh for `o`, cos for `e`, exp for `f`), as `Proofs/Core/Support.lean`'s `values` reads it."""
     rng = np.random.default_rng(seed)
     gens = {int(p.split()[1]) for p in prog if p.startswith("g ")}
     inits, consts = ([rng.standard_normal(n) for _ in prog] for _ in range(2))
@@ -218,7 +218,8 @@ def _flip_average(prog, a, b, n=5, seed=0):
                      "l": lambda: sum(arg[i] / arg[i + 1] * vs[arg[i + 2]] for i in range(1, len(arg), 3)),
                      "m": lambda: vs[arg[0]] * vs[arg[1]], "b": lambda: mats[k] @ vs[arg[0]] * vs[arg[1]],
                      "o": lambda: np.tanh(sum(vs[i] for i in arg[2:])),
-                     "e": lambda: np.cos(sum(vs[i] for i in arg[2:])), "w": lambda: vs[arg[0]]}[op]()
+                     "e": lambda: np.cos(sum(vs[i] for i in arg[2:])),
+                     "f": lambda: np.exp(sum(vs[i] for i in arg[1:])), "w": lambda: vs[arg[0]]}[op]()
             vs.append(value)
         total += vs[a] @ vs[b]
     return total / 2 ** len(gens)
@@ -236,25 +237,42 @@ SUMSET_FAULT = ["g 0", "g 1", "k", "b 0 1", "m 0 1"]
 INSIDE_ONE_CHARACTER = ["g 0", "g 1", "l 2 1 1 0 1 1 1", "m 0 1", "m 3 1", "m 3 0", "l 2 1 1 4 -1 1 5"]
 
 
-@pytest.mark.parametrize("prog, a, b", [(CX0, 6, 7), (D2_EVEN, 6, 9)], ids=["cx0", "d2_even"])
+# a wrapped bilinear value against a generator, and a map of a generator against it (a span holds 0)
+WRAPPED = ["g 0", "g 1", "b 0 1", "w 2", "k"]
+MAPPED = ["g 0", "f 1 0"]
+
+
+@pytest.mark.parametrize("prog, a, b", [(CX0, 6, 7), (D2_EVEN, 6, 9), (WRAPPED, 3, 0)],
+                         ids=["cx0", "d2_even", "wrapped"])
 def test_c2_certifies_a_flip_odd_sum(prog, a, b):
     """Clean: certified, and the sum's average over the flips is zero when run (`check_average`)."""
     assert _c2(prog, a, b) == "ok true"
     assert _flip_average(prog, a, b) == pytest.approx(0, abs=1e-9)
 
 
-@pytest.mark.parametrize("prog, a, b", [(SUMSET_FAULT, 3, 4), (INSIDE_ONE_CHARACTER, 2, 6)],
-                         ids=["sumset", "inside_one_character"])
+@pytest.mark.parametrize("prog, a, b", [(SUMSET_FAULT, 3, 4), (MAPPED, 0, 1), ([*CX0[:6], "k"], 5, 6)],
+                         ids=["sumset", "mapped", "cx0_without_fold"])
 def test_c2_refuses_a_sum_with_a_flip_invariant_part(prog, a, b):
-    """Planted: a sum whose flip average is not zero (a dropped sumset would certify it), and a zero C2 cannot see."""
+    """Planted: a sum whose flip average is not zero (a dropped sumset, span or fold would certify it)."""
     assert _c2(prog, a, b) == "ok false"
-    if prog is SUMSET_FAULT:
-        assert abs(_flip_average(prog, a, b)) > 1e-3
+    assert abs(_flip_average(prog, a, b)) > 1e-3
 
 
-def test_c2_refuses_a_flip_that_keeps_an_input_and_a_dropped_fold():
-    """An odd map's flip must negate every input; CX0 without its - 1 keeps the trivial character."""
-    assert _c2(["g 0", "g 1", "o 1 1 1"], 2, 1).startswith("error flip 1 keeps input character 2")
-    assert _c2([*CX0[:6], "k"], 5, 6) == "ok false"
-    assert abs(_flip_average([*CX0[:6], "k"], 5, 6)) > 1e-3
-    assert _c2(CX0, 6, 8).startswith("error ")
+def test_c2_refuses_a_zero_inside_one_character():
+    """C2 is incomplete (T2 §4(d)): this sum averages to zero over the flips, yet nothing is certified."""
+    assert _flip_average(INSIDE_ONE_CHARACTER, 2, 6) == pytest.approx(0, abs=1e-9)
+    assert _c2(INSIDE_ONE_CHARACTER, 2, 6) == "ok false"
+
+
+@pytest.mark.parametrize("request_, reply", [
+    ("support 3 g 0 g 1 o 1 1 1 2 1", "error flip 1 keeps input character 2"),
+    ("support 1 q 1 0 0 0", "error a zero denominator"),
+    ("support 1 k 0 0 7", "error trailing input"),
+    ("support 1 x 0 0", "error expected an instruction, got 'x'"),
+    ("support 1 k 0 1", "error the sum reads 1, past the program's 1 values"),
+    ("support 31 " + " ".join(f"g {p}" for p in range(30)) + " f 30 " + " ".join(map(str, range(30))) + " 0 30",
+     "error a span past 4096: undetermined"),
+], ids=["kept_input", "zero_denominator", "trailing", "malformed", "past_the_program", "past_the_cap"])
+def test_c2_refuses_a_request_it_cannot_check(request_, reply):
+    """An odd map's flip must negate every input; malformed requests and supports past the cap are refused."""
+    assert core.request(request_) == reply

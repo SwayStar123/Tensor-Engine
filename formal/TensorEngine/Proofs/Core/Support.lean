@@ -1,17 +1,19 @@
 /- Soundness of the C2 checker (`Core/Support.lean`, P450 T2 §4(d) C2).
 
    The model. A flip is a sign per generator (`Signs`); character `χ` (a bit set of generators) is the product of
-   the signs of its generators (`sgn`). A program's values lie in a commutative ℚ-algebra `R` (any tensors embed in
-   one, entrywise ops as its ring ops); `values` runs the program at a flip: generator `p`'s instruction is `σ p`
-   times its init value, constants are unchanged, a bilinear op, a map are any (`Interp`), an `odd` (`even`) map's
-   interpretation is odd (even) in its argument list (`Interp.Parity`). A function of the flip `Has` support `T` when
-   it is a combination of `T`'s characters, coefficients independent of the flip.
+   the signs of its generators (`sgn`). A program's values lie in a commutative ℚ-algebra `R` (tensors of one shape,
+   entrywise ops as its ring ops; a broadcast or contraction is a `bil`); `values` runs the program at a flip:
+   generator `p`'s instruction is `σ p` times its init value, constants are unchanged, bilinear ops and maps are any
+   (`Interp`), an `odd` (`even`) map's interpretation is odd (even) under negating its whole argument list
+   (`Interp.Parity`). A function of the flip `Has` support `T` when it is a combination of `T`'s characters,
+   coefficients independent of the flip.
 
-   Theorems: `check_sound` (a certified ⟨a, b⟩, under any bilinear pairing, is a combination of nontrivial characters
-   only: P450's isotypic expansion with χ ≠ χ' in every term, exact at every size) and `check_average` (its average
-   over the flips of every generator is zero). Not covered: P450's limit step (each term is odd under a law-preserving
-   flip, so its normalised sum tends to 0: T2 Lemma 3.9 with the joint convergence of T1b), that the emitted program
-   is the engine's unrolled program, and the text protocol. -/
+   Theorems, exact at every size: `check_sound` (a certified ⟨a, b⟩, under any bilinear pairing, is a combination of
+   nontrivial characters only), `check_average` (its average over the flips is zero; this, not `check_sound` alone,
+   carries the content where the pairing's values have 2-torsion), `values_flip` (flipping the init is flipping the
+   signs) and `check_expectation` (so its expectation is zero under any flip-invariant init law). Not covered:
+   P450's limit step (a deterministic limit of a flip-symmetric statistic is 0, P450 Lemma 3.9; in law, T2 Lemma
+   5.2(i) with T1b's joint convergence), that the emitted program is the engine's, and the text protocol. -/
 import Mathlib
 import TensorEngine.Core.Support
 
@@ -190,8 +192,39 @@ lemma has_bil {N P : Type*} [AddCommGroup N] [AddCommGroup P] (B : M →+ N →+
   rw [smul_sum]
   exact sum_congr rfl fun p hp => by rw [(mem_filter.mp hp).2]
 
+lemma span_length_le (u : ℕ) (us : List ℕ) : (span us).length ≤ (span (u :: us)).length := by
+  simp only [span]
+  split_ifs <;> simp
+
+lemma mem_span_cons {u χ : ℕ} {us : List ℕ} (h : χ ∈ span (u :: us)) : χ ∈ span us ∨ ∃ x ∈ span us, χ = x ^^^ u := by
+  simp only [span] at h
+  split_ifs at h
+  · exact Or.inl h
+  · rcases List.mem_append.mp h with h | h
+    · exact Or.inl h
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h
+      exact Or.inr ⟨x, hx, rfl⟩
+
+/-- A span that stopped below `cap` is closed under xor. -/
+lemma span_closed : ∀ {U : List ℕ}, (span U).length ≤ cap → ∀ x ∈ span U, ∀ y ∈ span U, x ^^^ y ∈ span U
+  | [], _, x, hx, y, hy => by simp [span] at hx hy; simp [hx, hy, span]
+  | u :: us, h, x, hx, y, hy => by
+    have ih := span_closed (U := us) ((span_length_le u us).trans h)
+    simp only [span] at h hx hy ⊢
+    split_ifs at h hx hy ⊢ with hc
+    · exact ih x hx y hy
+    · simp only [List.mem_append, List.mem_map] at hx hy ⊢
+      rcases hx with hx | ⟨x, hx, rfl⟩ <;> rcases hy with hy | ⟨y, hy, rfl⟩
+      · exact Or.inl (ih x hx y hy)
+      · exact Or.inr ⟨x ^^^ y, ih x hx y hy, by simp [Nat.xor_assoc]⟩
+      · exact Or.inr ⟨x ^^^ y, ih x hx y hy, by rw [Nat.xor_assoc, Nat.xor_assoc, Nat.xor_comm y u]⟩
+      · refine Or.inl ?_
+        have : x ^^^ u ^^^ (y ^^^ u) = x ^^^ y := by
+          rw [Nat.xor_assoc, Nat.xor_comm y u, ← Nat.xor_assoc u, Nat.xor_self, Nat.zero_xor]
+        rw [this]; exact ih x hx y hy
+
 /-- A function of the signs of `U`'s characters has support in their span. -/
-lemma has_depends [Module ℚ M] (U : List ℕ) :
+lemma has_depends [Module ℚ M] (U : List ℕ) (hU : (span U).length ≤ cap) :
     ∀ h : (ℕ → ℤ) → M, (∀ z z', (∀ u ∈ U, z u = z' u) → h z = h z') →
       Has (span U).toFinset fun σ => h fun u => sgn σ u := by
   induction U with
@@ -200,21 +233,29 @@ lemma has_depends [Module ℚ M] (U : List ℕ) :
     exact (has_const (h fun _ => 0)).congr fun σ _ => hh _ _ (by simp)
   | cons u us ih =>
     intro h hh
+    have hus := (span_length_le u us).trans hU
     have dep : ∀ (v : ℤ) z z', (∀ w ∈ us, z w = z' w) → h (Function.update z u v) = h (Function.update z' u v) :=
       fun v z z' e => hh _ _ fun w hw => by
         by_cases hwu : w = u
         · subst hwu; simp
         · simp [Function.update_of_ne hwu, e w ((List.mem_cons.mp hw).resolve_left hwu)]
-    have Hp := ih (fun z => h (Function.update z u 1)) (dep 1)
-    have Hm := ih (fun z => h (Function.update z u (-1))) (dep (-1))
+    have Hp := ih hus (fun z => h (Function.update z u 1)) (dep 1)
+    have Hm := ih hus (fun z => h (Function.update z u (-1))) (dep (-1))
     have H := ((Hp.add Hm).smul (1 / 2 : ℚ)).add (((Hp.add Hm.neg).shift u).smul (1 / 2 : ℚ))
     refine (H.mono ?_).congr fun σ hσ => ?_
-    · intro χ
-      simp only [span, List.mem_toFinset, List.mem_eraseDups, List.mem_append, List.mem_map, mem_union,
-        mem_image, union_self]
-      rintro (h | ⟨x, hx, rfl⟩)
-      · exact Or.inl h
-      · exact Or.inr ⟨x, hx, rfl⟩
+    · intro χ hχ
+      simp only [mem_union, union_self, mem_image, List.mem_toFinset] at hχ ⊢
+      have hu : u ∈ span us → ∀ x ∈ span us, x ^^^ u ∈ span us := fun hu x hx => span_closed hus x hx u hu
+      simp only [span]
+      split_ifs with hc
+      · rcases hχ with hχ | ⟨x, hx, rfl⟩
+        · exact hχ
+        · rcases Bool.or_eq_true _ _ ▸ hc with hc | hc
+          · exact hu (List.contains_iff_mem.mp hc) x hx
+          · simp at hc; omega
+      · rcases hχ with hχ | ⟨x, hx, rfl⟩
+        · exact List.mem_append_left _ hχ
+        · exact List.mem_append_right _ (List.mem_map.mpr ⟨x, hx, rfl⟩)
     · have hz : (fun w => sgn σ w) = Function.update (fun w => sgn σ w) u (sgn σ u) := by simp
       show _ = h fun w => sgn σ w
       rcases sgn_signs hσ u with e | e <;> (conv_rhs => rw [hz, e]) <;> rw [e] <;> module
@@ -424,6 +465,18 @@ lemma bounded_ok {α : Type} {what : String} {xs ys : List α} (h : bounded what
   · cases h; rfl
 
 omit [CommRing R] [Algebra ℚ R] in
+lemma bounded_len {α : Type} {what : String} {xs ys : List α} (h : bounded what xs = .ok ys) : xs.length ≤ cap := by
+  unfold bounded at h
+  split_ifs at h with hc
+  · exact hc
+
+omit [CommRing R] [Algebra ℚ R] in
+lemma step_ok {st st' : State} {ins : Instr} (h : step st ins = .ok st') : exec st ins = .ok st' := by
+  unfold step at h
+  split_ifs at h
+  exact h
+
+omit [CommRing R] [Algebra ℚ R] in
 lemma arg_ok {st : State} {i : ℕ} {p : Poly} (h : arg st i = .ok p) : i < st.length ∧ p = (st.getD i ([], [])).1 := by
   unfold arg at h
   split_ifs at h with hi
@@ -602,7 +655,8 @@ lemma arg_getD {st : State} {i : ℕ} (hi : i < st.length) : arg st i = .ok (st.
   simp [arg, hi, List.getD_eq_getElem?_getD]; rfl
 omit [CommRing R] [Algebra ℚ R] in
 lemma inputs_ok {st : State} {args U : List ℕ} (h : inputs st args = .ok U) :
-    ∃ polys, args.mapM (arg st) = .ok polys ∧ U = span (polys.flatMap (polySupport st)).eraseDups := by
+    ∃ polys, args.mapM (arg st) = .ok polys ∧ U = span (polys.flatMap (polySupport st)).eraseDups ∧
+      U.length ≤ cap := by
   simp only [inputs, bind, Except.bind] at h
   split at h
   · cases h
@@ -610,12 +664,12 @@ lemma inputs_ok {st : State} {args U : List ℕ} (h : inputs st args = .ok U) :
     split at h
     · cases h
     · rename_i V hV
-      exact ⟨polys, hp, by rw [bounded_ok h, bounded_ok hV]⟩
+      exact ⟨polys, hp, by rw [bounded_ok h, bounded_ok hV], by rw [bounded_ok h]; exact bounded_len h⟩
 
 omit [CommRing R] [Algebra ℚ R] in
 lemma negated_ok {st : State} {s : ℕ} {args U : List ℕ} (h : negated st s args = .ok U) :
     ∃ polys, args.mapM (arg st) = .ok polys ∧ (∀ χ ∈ polys.flatMap (polySupport st), par (χ &&& s) = true) ∧
-      U = span (polys.flatMap (polySupport st)).eraseDups := by
+      U = span (polys.flatMap (polySupport st)).eraseDups ∧ U.length ≤ cap := by
   simp only [negated, bind, Except.bind] at h
   split at h
   · cases h
@@ -623,17 +677,19 @@ lemma negated_ok {st : State} {s : ℕ} {args U : List ℕ} (h : negated st s ar
     split at h
     · cases h
     · rename_i hnone
-      obtain ⟨polys', hp', hU⟩ := inputs_ok h
+      obtain ⟨polys', hp', hU, hlen⟩ := inputs_ok h
       rw [hp] at hp'
       cases hp'
-      exact ⟨polys, hp, fun χ hχ => by simpa using List.find?_eq_none.mp hnone χ hχ, hU⟩
+      exact ⟨polys, hp, fun χ hχ => by simpa using List.find?_eq_none.mp hnone χ hχ, hU, hlen⟩
 
 /-- A map of earlier values has support in the span of their characters. -/
 lemma Inv.has_map {st : State} {vals : (ℕ → ℤ) → List R} (hinv : Inv st vals) {args : List ℕ} {polys : List Poly}
-    (hp : args.mapM (arg st) = .ok polys) (ψ : List R → R) :
+    (hp : args.mapM (arg st) = .ok polys) (hU : (span (polys.flatMap (polySupport st)).eraseDups).length ≤ cap)
+    (ψ : List R → R) :
     Has (span (polys.flatMap (polySupport st)).eraseDups).toFinset
       fun σ => ψ (args.map fun j => (vals σ).getD j 0) := by
   obtain ⟨hargs, rfl⟩ := mapM_arg hp
+  have hU' := hU
   let A := ((args.map fun i => (st.getD i ([], [])).1).flatMap (polySupport st)).toFinset
   have hA : ∀ j ∈ args, ∃ c : ℕ → R, ∀ σ, Signs σ → (vals σ).getD j 0 = ∑ χ ∈ A, sgn σ χ • c χ := by
     intro j hj
@@ -641,7 +697,7 @@ lemma Inv.has_map {st : State} {vals : (ℕ → ℤ) → List R} (hinv : Inv st 
     simp only [A, List.mem_toFinset, List.mem_flatMap, List.mem_map] at hχ ⊢
     exact ⟨_, ⟨j, hj, rfl⟩, hχ⟩
   choose! c hc using hA
-  refine (has_depends _ (fun z => ψ (args.map fun j => ∑ χ ∈ A, z χ • c j χ)) fun z z' e => ?_).congr fun σ hσ => ?_
+  refine (has_depends _ hU' (fun z => ψ (args.map fun j => ∑ χ ∈ A, z χ • c j χ)) fun z z' e => ?_).congr fun σ hσ => ?_
   · congr 1
     exact List.map_congr_left fun j _ => sum_congr rfl fun χ hχ => by
       rw [e χ (by simpa [A] using hχ)]
@@ -685,7 +741,7 @@ lemma Inv.map_negated {st : State} {vals : (ℕ → ℤ) → List R} (hinv : Inv
     List.mem_toFinset.mp hχ⟩))
 
 lemma step_sound (I : Interp R) {st st' : State} {vals : (ℕ → ℤ) → List R} (hinv : Inv st vals) {ins : Instr}
-    (hpar : I.Parity st.length ins) (h : step st ins = .ok st') :
+    (hpar : I.Parity st.length ins) (h : exec st ins = .ok st') :
     Inv st' fun σ => vals σ ++ [value I σ (vals σ) ins] := by
   have len := hinv.length
   cases ins with
@@ -704,7 +760,7 @@ lemma step_sound (I : Interp R) {st st' : State} {vals : (ℕ → ℤ) → List 
     simp only [List.mem_singleton] at ht'
     rw [← e, ht'] at hj; simp at hj
   | lin terms =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i parts hparts
@@ -733,7 +789,7 @@ lemma step_sound (I : Interp R) {st st' : State} {vals : (ℕ → ℤ) → List 
           obtain ⟨hi, rfl⟩ := arg_ok hpi
           simp only [List.map_cons, List.sum_cons, ih, evalPoly_scale, hinv.eval _ hi σ]
   | mul i j =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i pi hpi
@@ -752,7 +808,7 @@ lemma step_sound (I : Interp R) {st st' : State} {vals : (ℕ → ℤ) → List 
           obtain ⟨hj, rfl⟩ := arg_ok hpj
           simp only [value, evalPoly_mul, ← hinv.eval _ hi σ, ← hinv.eval _ hj σ]
   | bil i j =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i pi hpi
@@ -763,25 +819,25 @@ lemma step_sound (I : Interp R) {st st' : State} {vals : (ℕ → ℤ) → List 
         refine hinv.atom _ _ (((has_bil (I.bil st.length) (hinv.has_arg hpi) (hinv.has_arg hpj)).congr
           fun σ _ => by simp [value, len]).mono (by rw [sumset_toFinset]))
   | odd s args =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i U hU
       rw [atom_ok h]
-      obtain ⟨polys, hp, hneg, rfl⟩ := negated_ok hU
-      refine hinv.atom _ _ ((((hinv.has_map hp (I.map st.length)).parity (signs_flipOf s) (Or.inr rfl)
+      obtain ⟨polys, hp, hneg, rfl, hlen⟩ := negated_ok hU
+      refine hinv.atom _ _ ((((hinv.has_map hp hlen (I.map st.length)).parity (signs_flipOf s) (Or.inr rfl)
         fun σ hσ => ?_).congr fun σ _ => by simp [value, len]).mono fun χ hχ => ?_)
       · rw [hinv.map_negated hp hneg σ hσ, hpar]; simp
       · simp only [mem_filter, List.mem_toFinset] at hχ
         simp [hχ.1, (sgn_flipOf s χ).mp hχ.2]
   | even s args =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i U hU
       rw [atom_ok h]
-      obtain ⟨polys, hp, hneg, rfl⟩ := negated_ok hU
-      refine hinv.atom _ _ ((((hinv.has_map hp (I.map st.length)).parity (signs_flipOf s) (Or.inl rfl)
+      obtain ⟨polys, hp, hneg, rfl, hlen⟩ := negated_ok hU
+      refine hinv.atom _ _ ((((hinv.has_map hp hlen (I.map st.length)).parity (signs_flipOf s) (Or.inl rfl)
         fun σ hσ => ?_).congr fun σ _ => by simp [value, len]).mono fun χ hχ => ?_)
       · rw [hinv.map_negated hp hneg σ hσ, hpar]; simp
       · simp only [mem_filter, List.mem_toFinset] at hχ
@@ -791,15 +847,15 @@ lemma step_sound (I : Interp R) {st st' : State} {vals : (ℕ → ℤ) → List 
           · exact h'
         simp [hχ.1, this]
   | map args =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i U hU
       rw [atom_ok h]
-      obtain ⟨polys, hp, rfl⟩ := inputs_ok hU
-      exact hinv.atom _ _ ((hinv.has_map hp (I.map st.length)).congr fun σ _ => by simp [value, len])
+      obtain ⟨polys, hp, rfl, hlen⟩ := inputs_ok hU
+      exact hinv.atom _ _ ((hinv.has_map hp hlen (I.map st.length)).congr fun σ _ => by simp [value, len])
   | wrap i =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i pi hpi
@@ -819,7 +875,7 @@ lemma run_sound (I : Interp R) : ∀ (prog : List Instr) {st st' : State} {vals 
     · rename_i st1 h1
       have h0 := hpar 0 (by simp)
       rw [List.getElem_cons_zero, Nat.add_zero] at h0
-      have hinv1 := step_sound I hinv h0 h1
+      have hinv1 := step_sound I hinv h0 (step_ok h1)
       have hl : st1.length = st.length + 1 := by
         have := hinv1.length fun _ => 1
         have := hinv.length fun _ => 1
@@ -845,11 +901,14 @@ omit [CommRing R] [Algebra ℚ R] in
 lemma below_span {N : ℕ} : ∀ {U : List ℕ}, (∀ χ ∈ U, χ < 2 ^ N) → ∀ χ ∈ span U, χ < 2 ^ N
   | [], _, χ, h => by simp [span] at h; subst h; exact Nat.two_pow_pos N
   | u :: us, hU, χ, h => by
-    simp only [span, List.mem_eraseDups, List.mem_append, List.mem_map] at h
     have ih := below_span (U := us) fun x hx => hU x (by simp [hx])
-    rcases h with h | ⟨x, hx, rfl⟩
+    simp only [span] at h
+    split_ifs at h
     · exact ih χ h
-    · exact Nat.xor_lt_two_pow (ih x hx) (hU u (by simp))
+    · simp only [List.mem_append, List.mem_map] at h
+      rcases h with h | ⟨x, hx, rfl⟩
+      · exact ih χ h
+      · exact Nat.xor_lt_two_pow (ih x hx) (hU u (by simp))
 
 omit [CommRing R] [Algebra ℚ R] in
 lemma below_polySupport {N : ℕ} {st : State} (hst : Below N st) (p : Poly) : ∀ χ ∈ polySupport st p, χ < 2 ^ N := by
@@ -883,7 +942,7 @@ lemma below_inputs {N : ℕ} {st : State} (hst : Below N st) (polys : List Poly)
 
 omit [CommRing R] [Algebra ℚ R] in
 lemma step_below {N : ℕ} {st st' : State} {ins : Instr} (hst : Below N st) (hgen : ∀ p, ins = .gen p → p < N)
-    (h : step st ins = .ok st') : Below N st' := by
+    (h : exec st ins = .ok st') : Below N st' := by
   have poly' : ∀ {p : Poly}, poly st p = .ok st' → Below N st' := fun hp => by
     rw [poly_ok hp]; exact hst.snoc _ (below_polySupport hst _)
   cases ins with
@@ -896,42 +955,42 @@ lemma step_below {N : ℕ} {st st' : State} {ins : Instr} (hst : Below N st) (hg
   | const => rw [atom_ok h]; exact hst.snoc _ fun χ hχ => by simp at hχ; rw [hχ]; exact Nat.two_pow_pos N
   | num q => exact poly' h
   | lin terms =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · exact poly' h
   | mul i j =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · split at h
       · cases h
       · exact poly' h
   | bil i j =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · split at h
       · cases h
       · rw [atom_ok h]; exact hst.snoc _ (below_sumset (below_polySupport hst _) (below_polySupport hst _))
   | odd s args | even s args =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i U hU
       rw [atom_ok h]
-      obtain ⟨polys, _, _, rfl⟩ := negated_ok hU
+      obtain ⟨polys, _, _, rfl, _⟩ := negated_ok hU
       exact hst.snoc _ fun χ hχ => below_inputs hst polys χ (List.mem_filter.mp hχ).1
   | map args =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i U hU
       rw [atom_ok h]
-      obtain ⟨polys, _, rfl⟩ := inputs_ok hU
+      obtain ⟨polys, _, rfl, _⟩ := inputs_ok hU
       exact hst.snoc _ (below_inputs hst polys)
   | wrap i =>
-    simp only [step, bind, Except.bind] at h
+    simp only [exec, bind, Except.bind] at h
     split at h
     · cases h
     · rw [atom_ok h]; exact hst.snoc _ (below_polySupport hst _)
@@ -947,7 +1006,7 @@ lemma run_below {N : ℕ} : ∀ (prog : List Instr) {st st' : State}, Below N st
     split at h
     · cases h
     · rename_i st1 h1
-      exact run_below prog (step_below hst (fun p e => hgen p (by simp [e])) h1)
+      exact run_below prog (step_below hst (fun p e => hgen p (by simp [e])) (step_ok h1))
         (fun p hp => hgen p (List.mem_cons_of_mem _ hp)) h
 
 /-! ### The certificate -/
@@ -960,6 +1019,9 @@ lemma check_expand {prog : List Instr} {a b : ℕ} (h : check prog a b = .ok tru
   split at h
   · cases h
   · rename_i st hst
+    by_cases hc : st.length ≤ max a b
+    · simp [hc] at h
+    simp only [hc, ite_false] at h
     split at h
     · cases h
     · rename_i pa hpa
@@ -1031,6 +1093,78 @@ theorem check_average {prog : List Instr} {a b : ℕ} (h : check prog a b = .ok 
   obtain ⟨x, y, ⟨hx, hy⟩, rfl⟩ := hχ
   exact Nat.xor_lt_two_pow (below_polySupport hbelow pa x hx) (below_polySupport hbelow pb y hy)
 
+/-- `I` with generator instruction `k = .gen p`'s init multiplied by `τ p`: the init moved by a flip. -/
+def Interp.flip (I : Interp R) (prog : List Instr) (τ : ℕ → ℤ) : Interp R :=
+  { I with gen := fun k => match prog[k]? with
+      | some (.gen p) => τ p • I.gen k
+      | _ => I.gen k }
+
+lemma values_length (I : Interp R) (σ : ℕ → ℤ) (prog : List Instr) (vs : List R) :
+    (values I σ prog vs).length = vs.length + prog.length := by
+  induction prog generalizing vs with
+  | nil => simp [values]
+  | cons ins prog ih =>
+    simp only [values, List.foldl_cons] at ih ⊢
+    rw [ih]
+    simp
+    omega
+
+/-- Flipping the init is flipping the signs: the program is equivariant. -/
+lemma values_flip (I : Interp R) (prog : List Instr) (σ τ : ℕ → ℤ) :
+    values (I.flip prog τ) σ prog = values I (fun i => σ i * τ i) prog := by
+  suffices h : ∀ n, values (I.flip prog τ) σ (prog.take n) = values I (fun i => σ i * τ i) (prog.take n) by
+    simpa using h prog.length
+  intro n
+  induction n with
+  | zero => simp [values]
+  | succ n ih =>
+    rw [List.take_add_one]
+    cases hn : prog[n]? with
+    | none => simpa using ih
+    | some ins =>
+      have hlen : n < prog.length := (List.getElem?_eq_some_iff.mp hn).1
+      have hl := values_length I (fun i => σ i * τ i) (prog.take n) []
+      simp only [List.length_nil, List.length_take, zero_add, min_eq_left hlen.le] at hl
+      simp only [values, Option.toList_some, List.foldl_append, List.foldl_cons, List.foldl_nil] at ih hl ⊢
+      rw [ih]
+      generalize List.foldl _ [] (List.take n prog) = vs at hl ⊢
+      congr 2
+      cases ins <;> simp [value, Interp.flip, hl, hn, mul_smul]
+
 end Program
+
+section Expectation
+
+open MeasureTheory
+
+variable {R : Type*} [CommRing R] [Algebra ℚ R] {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+
+/-- A certified sum has expectation zero under any init law the flips of the generators below `N` preserve. -/
+theorem check_expectation {prog : List Instr} {a b : ℕ} (h : check prog a b = .ok true) (pair : R →+ R →+ E)
+    {N : ℕ} (hN : ∀ p, Instr.gen p ∈ prog → p < N) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (I : Ω → Interp R) (hI : ∀ ω k (hk : k < prog.length), (I ω).Parity k prog[k])
+    (φ : Finset ℕ → Ω ≃ᵐ Ω) (hφ : ∀ A, MeasurePreserving (φ A) μ μ)
+    (hflip : ∀ A ⊆ range N, ∀ ω, I (φ A ω) = (I ω).flip prog (flipSet A))
+    (hint : Integrable (fun ω => pair ((values (I ω) 1 prog).getD a 0) ((values (I ω) 1 prog).getD b 0)) μ) :
+    ∫ ω, pair ((values (I ω) 1 prog).getD a 0) ((values (I ω) 1 prog).getD b 0) ∂μ = 0 := by
+  set S : (ℕ → ℤ) → Ω → E := fun σ ω => pair ((values (I ω) σ prog).getD a 0) ((values (I ω) σ prog).getD b 0)
+  have comp : ∀ A ⊆ range N, ∀ ω, S 1 (φ A ω) = S (flipSet A) ω := fun A hA ω => by
+    simp [S, hflip A hA, values_flip]
+  have key : ∀ A ∈ (range N).powerset, ∫ ω, S (flipSet A) ω ∂μ = ∫ ω, S 1 ω ∂μ := fun A hA => by
+    rw [← (hφ A).integral_comp' (S 1)]
+    exact integral_congr_ae (Filter.Eventually.of_forall fun ω => (comp A (mem_powerset.mp hA) ω).symm)
+  have hintA : ∀ A ∈ (range N).powerset, Integrable (S (flipSet A)) μ := fun A hA => by
+    have := ((hφ A).integrable_comp_emb (φ A).measurableEmbedding).mpr hint
+    exact this.congr (Filter.Eventually.of_forall fun ω => comp A (mem_powerset.mp hA) ω)
+  have hsum : ∑ A ∈ (range N).powerset, ∫ ω, S (flipSet A) ω ∂μ = 0 := by
+    rw [← integral_finsetSum _ hintA]
+    have : (fun ω => ∑ A ∈ (range N).powerset, S (flipSet A) ω) = 0 :=
+      funext fun ω => check_average h (I ω) (hI ω) pair hN
+    rw [this]
+    exact integral_zero Ω E
+  rw [sum_congr rfl key, sum_const, card_powerset, card_range, ← Nat.cast_smul_eq_nsmul ℝ] at hsum
+  exact (smul_eq_zero.mp hsum).resolve_left (by positivity)
+
+end Expectation
 
 end TensorEngine.Core.Support

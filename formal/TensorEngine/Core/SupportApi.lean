@@ -21,12 +21,12 @@ def instr : Parser Instr := do
   | "g" => .gen <$> nat
   | "k" => pure .const
   | "q" => .num <$> rat
-  | "l" => .lin <$> repeatP (do let q ← rat; pure (q, ← nat)) (← nat)
-  | "m" => do let i ← nat; .mul i <$> nat
-  | "b" => do let i ← nat; .bil i <$> nat
-  | "o" => do let s ← nat; .odd s <$> repeatP nat (← nat)
-  | "e" => do let s ← nat; .even s <$> repeatP nat (← nat)
-  | "f" => .map <$> repeatP nat (← nat)
+  | "l" => .lin <$> (nat >>= repeatP (Prod.mk <$> rat <*> nat))
+  | "m" => .mul <$> nat <*> nat
+  | "b" => .bil <$> nat <*> nat
+  | "o" => .odd <$> nat <*> (nat >>= repeatP nat)
+  | "e" => .even <$> nat <*> (nat >>= repeatP nat)
+  | "f" => .map <$> (nat >>= repeatP nat)
   | "w" => .wrap <$> nat
   | t => throw s!"expected an instruction, got '{t}'"
 
