@@ -176,8 +176,12 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     core.clear_cache()
     index_maps._ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
-    with pytest.warns(CoreUnavailableWarning, match="eps sizing"), rule_memo.scope(fresh=True):
+    with warnings.catch_warnings(record=True) as caught, rule_memo.scope(fresh=True):
         fallback = derive_for(graph, ADAM)
+        derive_for(graph, ADAM)
+        derive_for(graph, ADAM)
+    assert [type(w.message) for w in caught] == [CoreUnavailableWarning] * 3      # one per call, none from nested ones
+    assert {w.filename for w in caught} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     assert set(verified.stated) <= set(fallback.stated)
     assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}

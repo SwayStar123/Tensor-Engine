@@ -3527,6 +3527,28 @@ def _certify_infeasible(exact_rows: list[Row], n: int, pins: dict[int, Fraction]
 
 
 
+_in_public_derive: ContextVar[bool] = ContextVar("_in_public_derive", default=False)
+
+
+def _warning_without_core(entry):
+    """``entry`` warns `CoreUnavailableWarning` at its caller when the core is not built; nested calls stay silent."""
+    @wraps(entry)
+    def warned(*args, **kwargs):
+        outermost = not _in_public_derive.get()
+        token = _in_public_derive.set(True)
+        try:
+            result = entry(*args, **kwargs)
+        finally:
+            _in_public_derive.reset(token)
+        if outermost and not core_available():
+            warnings.warn("the verified core is not built: orders its fallbacks cannot prove are read conservatively, "
+                          "so the coefficients resting on them (eps sizing on those reads) differ; build it with "
+                          "`python tools/build_core.py`", CoreUnavailableWarning, stacklevel=2)
+        return result
+    return warned
+
+
+@_warning_without_core
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive scales using an optimizer's per-parameter update structure.
@@ -4674,6 +4696,7 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
     return any(optimizer.sized_by_peak(p, geometry[name]) for name, p in graph.params.items() if p.trainable)
 
 
+@_warning_without_core
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
@@ -4767,9 +4790,6 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
                                  for name in unstepped if name in unreached] + pruned
     if not core_available() and UNAVAILABLE not in derivation.stated:   # its fallbacks answered in its place
         derivation.stated += (UNAVAILABLE,)
-        warnings.warn("the verified core is not built: eps sizing is dropped on every read the fallbacks cannot prove, "
-                      "so those coefficients differ from the documented ones (build it with `python "
-                      "tools/build_core.py`, or install a wheel that ships it)", CoreUnavailableWarning, stacklevel=2)
     return derivation
 
 

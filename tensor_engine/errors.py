@@ -1,10 +1,14 @@
 """Errors shared across the engine, in a module of their own so low-level modules can raise them."""
+import warnings
 from typing import NoReturn
 
 
 class CoreUnavailableWarning(UserWarning):
     """A derivation ran without the verified core: its fallbacks answered, so coefficients can differ from the
     documented ones."""
+
+
+warnings.filterwarnings("always", category=CoreUnavailableWarning)     # every call warns, not once per site
 
 
 class DerivationError(RuntimeError):
