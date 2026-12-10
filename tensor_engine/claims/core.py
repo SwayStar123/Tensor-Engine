@@ -352,34 +352,54 @@ class Enclosure:
 
 @dataclass(frozen=True)
 class BetaRange:
-    """The interval of one optimizer beta (``index`` 0: b1, 1: b2) a claim's Lean hypotheses state; a group's betas
-    outside it are outside the claim."""
+    """The interval of one optimizer beta (``index`` 0: b1, 1: b2) a claim's Lean hypotheses state; ``high`` None:
+    unbounded above."""
     index: int
     low: Fraction
     low_open: bool
-    high: Fraction
+    high: Fraction | None
     high_open: bool
 
     @property
     def name(self) -> str:
         return f"b{self.index + 1}"
 
-    def holds(self, beta: float) -> bool:
+    def holds(self, betas: tuple[float, float]) -> bool:
+        beta = betas[self.index]
         return ((self.low < beta if self.low_open else self.low <= beta)
-                and (beta < self.high if self.high_open else beta <= self.high))
+                and (self.high is None or (beta < self.high if self.high_open else beta <= self.high)))
+
+    def parts(self) -> tuple[str, ...]:
+        if self.low == self.high and not (self.low_open or self.high_open):
+            return (f"{self.name} = {self.low}",)
+        low = f"{self.low} {'<' if self.low_open else '≤'} {self.name}"
+        return (low,) if self.high is None else (low, f"{self.name} {'<' if self.high_open else '≤'} {self.high}")
 
     def lean(self) -> str:
         """The Lean hypotheses of this interval, as the claim states them."""
-        return (f"{self.low} {'<' if self.low_open else '≤'} {self.name} → "
-                f"{self.name} {'<' if self.high_open else '≤'} {self.high}")
+        return " → ".join(self.parts())
 
     def __str__(self) -> str:
-        return (f"{self.low} {'<' if self.low_open else '≤'} {self.name} "
-                f"{'<' if self.high_open else '≤'} {self.high}")
+        return " ∧ ".join(self.parts())
 
 
-def beta_hypotheses(ranges: tuple[BetaRange, ...]) -> str:
-    return " → ".join(r.lean() for r in ranges)
+@dataclass(frozen=True)
+class BetaEither:
+    """A hypothesis on both betas holding when any of its ``alternatives`` does (b2 > 0 unless b1 = 0)."""
+    alternatives: tuple[BetaRange, ...]
+
+    def holds(self, betas: tuple[float, float]) -> bool:
+        return any(a.holds(betas) for a in self.alternatives)
+
+    def lean(self) -> str:
+        return "(" + " ∨ ".join(" ∧ ".join(a.parts()) for a in self.alternatives) + ")"
+
+    def __str__(self) -> str:
+        return " ∨ ".join(f"({a})" for a in self.alternatives)
+
+
+def beta_hypotheses(hypotheses: tuple[BetaRange | BetaEither, ...]) -> str:
+    return " → ".join(h.lean() for h in hypotheses)
 
 
 @cached_hash         # its generated hash reads every field
@@ -420,8 +440,8 @@ class Claim:
     read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
-    ``betas``: the intervals of the optimizer betas its Lean hypotheses state (`BetaRange`, the source of that Lean
-    text: `beta_hypotheses`); `calculus.check_betas` refuses a group outside them.
+    ``betas``: the hypotheses on the optimizer betas its Lean statements state (`BetaRange`, `BetaEither`: the source of
+    that Lean text, `beta_hypotheses`); `calculus.check_betas` refuses a group outside them.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
     its `premises`. ``entails``: (parent, child) names of `Stated` assumptions it proves the first implies the second
     (`Stated.entails`).
@@ -454,7 +474,7 @@ class Claim:
     witness: History | None = None
     discharges: tuple[str, ...] = ()
     entails: tuple[tuple[str, str], ...] = ()
-    betas: tuple[BetaRange, ...] = ()
+    betas: tuple[BetaRange | BetaEither, ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}

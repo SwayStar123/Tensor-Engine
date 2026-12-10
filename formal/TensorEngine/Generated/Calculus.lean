@@ -289,7 +289,7 @@ def kronecker_singular_map_scaling : Prop :=
     Used by: calculus.Elementwise.entry (the damped Adam family, any second-moment estimator: entries O(1), exponent 0).
     Read by (generated): calculus.Elementwise.entry. -/
 def adam_step_bound_identity : Prop :=
-  (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε →
+  (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → 0 ≤ ε →
     ∀ (g m v : ℕ → ℝ), m 0 = 0 → v 0 = 0 → (∀ t, m (t + 1) = b1 * m t + (1 - b1) * g t) → (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
       ∀ n : ℕ,
         |m (n + 1) / (1 - b1 ^ (n + 1))| / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)
@@ -310,7 +310,7 @@ def adam_step_bound_identity : Prop :=
 
 /-- Exponent reading of `adam_step_bound_identity` (coefficients generated from the engine). -/
 def adam_step_bound_scaling : Prop :=
-  ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 →
+  ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) →
     ∀ (N γ : ℝ), 0 < N →
       ∀ (g m v m' v' : ℕ → ℝ), m 0 = 0 → v 0 = 0 → (∀ t, m (t + 1) = b1 * m t + (1 - b1) * g t) → (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
         m' 0 = 0 → v' 0 = 0 → (∀ t, m' (t + 1) = b1 * m' t + (1 - b1) * (fun t => N ^ γ * g t) t) → (∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (fun t => N ^ γ * g t) t ^ 2) →
@@ -355,7 +355,7 @@ def sgd_momentum_scaling : Prop :=
     Used by: calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: eps1 added to g^2, twice that).
     Read by (generated): calculus.Elementwise.eps. -/
 def adam_damping_identity : Prop :=
-  (∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
+  (∀ (b2 : ℝ), 0 ≤ b2 → b2 < 1 →
     ∀ (c : ℝ), 0 < c →
       ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
         (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
@@ -389,7 +389,7 @@ def adam_damping_identity : Prop :=
 
 /-- Exponent reading of `adam_damping_identity` (coefficients generated from the engine). -/
 def adam_damping_scaling : Prop :=
-  ∀ (b2 : ℝ), 0 < b2 → b2 < 1 →
+  ∀ (b2 : ℝ), 0 ≤ b2 → b2 < 1 →
     ∀ (N γ : ℝ), 0 < N →
       ∀ (g v v' : ℕ → ℝ), v 0 = 0 → v' 0 = 0 →
         (∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) →
@@ -507,12 +507,12 @@ def rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one : Prop :=
             * Matrix.transpose QR) i j
           = a i / Real.sqrt (dotProduct a a) * (b j / Real.sqrt (dotProduct b b))
 
-/-- SOAP's first step as executed (`Rotated.execute` at t = 1: zero-initialised EMAs, so the bias-corrected first moment is G and the second moment the squared rotated gradient R*R; step QL (R / (sqrt(R^2) + eps)) QR^T entrywise; the eigenbases do not depend on the eps added to L and R before `eigh`) on a rank-one G = a b^T (a, b nonzero), eigenbases whose leading vectors are a/|a| and b/|b| (`rotated_rank_one`), eps > 0. Two-sided: the step is exactly (|a||b| / (|a||b| + eps)) (a/|a|)(b/|b|)^T: eps is compared with the single rotated entry |a||b| = ||G||_F. One-sided (left rotation only, the right side unrotated): the rotated gradient QL^T G has the single nonzero row |a| b, and the step's entry (i, j) is exactly (a_i/|a|) |a| b_j / (|a| |b_j| + eps): eps is compared with |a| |b_j|, the gradient's entry times the rotated side's collected norm (right-only is the transpose). Exponent reading (eps must track the quantity it is added to): |a| = sqrt(m) alpha, |b| = sqrt(n) beta with entry scale g = alpha beta give grad + rotated_out/2 + rotated_in/2, with rotated_out = fan_out (rotated left side) or 0 (unrotated), likewise rotated_in. The rule also passes the rotated fans scaled by (1 - spread) for SOAP with full-rank EMA statistics (`Rotated.spread`): that reduction is an assumption, not covered (the identity is the spread-0, rank-one case). The full-rank two-sided case (eps on the singular values) is not this claim. About the mathematical transform (Mathlib matrices); tests/test_claims_calculus.py compares the two-sided formula with the executed `torch_optim` code (the one-sided variant is not executed anywhere). Blocked SOAP (the rule passes block sizes: rotated_out = the block's fan) is covered by applying the identity per block (each block is its own rank-one problem with its own bases). The claim is about step 1 (zero EMAs, fresh bases); that the same reading holds at every later step (EMA statistics, stale bases) is an assumption. torch's `eigh` orders the eigenvectors differently (ascending eigenvalues) and with arbitrary signs; the step is invariant under reordering and sign flips of the basis vectors, which is checked numerically only (not proved: the executed step matches the formula in test_executed_soap_first_step_damping).
+/-- SOAP's first step as executed (`Rotated.execute` at t = 1: zero-initialised EMAs, so the bias-corrected first moment is G and the second moment the squared rotated gradient R*R; step QL (R / (sqrt(R^2) + eps)) QR^T entrywise; the eigenbases do not depend on the eps added to L and R before `eigh`) on a rank-one G = a b^T (a, b nonzero), eigenbases whose leading vectors are a/|a| and b/|b| (`rotated_rank_one`), eps > 0. Two-sided: the step is exactly (|a||b| / (|a||b| + eps)) (a/|a|)(b/|b|)^T: eps is compared with the single rotated entry |a||b| = ||G||_F. One-sided (left rotation only, the right side unrotated): the rotated gradient QL^T G has the single nonzero row |a| b, and the step's entry (i, j) is exactly (a_i/|a|) |a| b_j / (|a| |b_j| + eps): eps is compared with |a| |b_j|, the gradient's entry times the rotated side's collected norm (right-only is the transpose). Exponent reading (eps must track the quantity it is added to): |a| = sqrt(m) alpha, |b| = sqrt(n) beta with entry scale g = alpha beta give grad + rotated_out/2 + rotated_in/2, with rotated_out = fan_out (rotated left side) or 0 (unrotated), likewise rotated_in. The rule also passes the rotated fans scaled by (1 - spread) for SOAP with full-rank EMA statistics (`Rotated.spread`): that reduction is an assumption, not covered (the identity is the spread-0, rank-one case). The full-rank two-sided case (eps on the singular values) is not this claim. About the mathematical transform (Mathlib matrices); tests/test_claims_calculus.py compares the two-sided formula with the executed `torch_optim` code (the one-sided variant is not executed anywhere). Blocked SOAP (the rule passes block sizes: rotated_out = the block's fan) is covered by applying the identity per block (each block is its own rank-one problem with its own bases). The claim is about step 1 (zero EMAs, fresh bases); that the same reading holds at every later step (EMA statistics, stale bases) is an assumption. torch's `eigh` orders the eigenvectors differently (ascending eigenvalues) and with arbitrary signs; the step is invariant under reordering and sign flips of the basis vectors, which is checked numerically only (not proved: the executed step matches the formula in test_executed_soap_first_step_damping). While the bases are unchanged since the state began (the first `every` steps), the executed step is Adam in the slots of the rotated gradient (m is linear in G, v accumulates the rotated squares): every slot obeys `adam_step_bound`'s bound B (0 <= b1 < 1, 0 <= b2 < 1, b2 > 0 unless b1 = 0) and, the bases orthogonal, ||S||_F^2 <= m n B^2. Outside that domain it is unbounded (at b2 = 0 < b1 a dying row reads a1 g / eps). Across a refresh m and v hold sequences rotated by different bases and the step is not bounded (an older lag is divided by ~eps: `Rotated`), so the bound is not proved there.
     Used by: calculus.Rotated.eps (SOAP, rank one: eps is added to the rotated entry, g + the rotated sides' fans / 2) and calculus.Rotated._rotated (the norm a rotation collects into one coordinate).
     Read by (generated): calculus.Rotated._rotated, calculus.Rotated.eps.
     Mentioned, not read, by (generated): calculus.Rotated.eps_crossovers. -/
 def rotated_damping_identity : Prop :=
-  ∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 → ∀ ε : ℝ, 0 < ε →
+  (∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 → ∀ ε : ℝ, 0 < ε →
     ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ),
       Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
       (∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)) →
@@ -526,7 +526,21 @@ def rotated_damping_identity : Prop :=
         (∀ i j, (QL * Matrix.of (fun k l => (Matrix.transpose QL * G) k l
               / (Real.sqrt ((Matrix.transpose QL * G) k l ^ 2) + ε))) i j
           = a i / Real.sqrt (dotProduct a a)
-            * (Real.sqrt (dotProduct a a) * b j / (Real.sqrt (dotProduct a a) * |b j| + ε)))
+            * (Real.sqrt (dotProduct a a) * b j / (Real.sqrt (dotProduct a a) * |b j| + ε))))
+  ∧ (
+
+  ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → 0 ≤ ε →
+    ∀ (m n : ℕ) (G Mo : ℕ → Matrix (Fin m) (Fin n) ℝ) (V : ℕ → Matrix (Fin m) (Fin n) ℝ), Mo 0 = 0 → V 0 = 0 →
+      ∀ (QL : Matrix (Fin m) (Fin m) ℝ) (QR : Matrix (Fin n) (Fin n) ℝ),
+        Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
+        (∀ t, Mo (t + 1) = b1 • Mo t + (1 - b1) • G t) →
+        (∀ t i j, V (t + 1) i j = b2 * V t i j + (1 - b2) * (Matrix.transpose QL * G t * QR) i j ^ 2) →
+        ∀ k : ℕ,
+          ∑ i, ∑ j, (QL * Matrix.of (fun a c => (Matrix.transpose QL * Mo (k + 1) * QR) a c / (1 - b1 ^ (k + 1))
+              / (Real.sqrt (V (k + 1) a c / (1 - b2 ^ (k + 1))) + ε)) * Matrix.transpose QR) i j ^ 2
+            ≤ m * n * ((1 - b1) / (1 - b1 ^ (k + 1)) * Real.sqrt ((1 - b2 ^ (k + 1)) / (1 - b2))
+                * ∑ l ∈ Finset.range (k + 1), (b1 / Real.sqrt b2) ^ l) ^ 2
+  )
 
 /-- Exponent reading of `rotated_damping_identity` (coefficients generated from the engine). -/
 def rotated_damping_scaling : Prop :=

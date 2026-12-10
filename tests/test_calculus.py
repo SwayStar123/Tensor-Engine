@@ -418,7 +418,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
-    from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
+    from tensor_engine.assumptions import BROAD_PREMISE_EXPORT, DENSE_GRADIENT_SUPPORT
     from tensor_engine.calculus import (EIGENBASIS_DIAGONAL_GRADIENT, FACTORED_SECOND_MOMENT, SPECTRUM_SIZED_EPS,
                                         FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE,
                                         POST_FILTER_NORMALISATION_MEMORY,
@@ -441,7 +441,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         # the primitives' attained rows' readings (`positivity.READINGS`); the init-scale random backward: an eps onset reading's (`solve.eps_readings`), not a transform's
         primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
                      SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
-                     RANDOM_FORWARD_INDEPENDENCE, UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, DENSE_GRADIENT_SUPPORT,
+                     RANDOM_FORWARD_INDEPENDENCE, UNIFORM_IDS, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
+                     DENSE_GRADIENT_SUPPORT,
                      DENSE_GRADIENT_SUPPORT.remainder, *READINGS.values(),
                      declared_positions(Mono())}
         d = derive_for(mlp(), optimizer)
@@ -717,39 +718,33 @@ def test_every_executed_variant_states_its_filter_and_a_grafts_is_its_directions
     assert UnitRMS(Grafted(Elementwise(memory_class="fixed"), Orthogonal()), by="actual").momentum_filter(betas) == muon
 
 
-def _ranges():
-    return [(t, claim, r) for t in executed_transforms() for claim, rs in t.beta_domain().items() for r in rs]
+def _hypotheses():
+    return [(t, claim, h) for t in executed_transforms() for claim, hs in t.beta_domain().items() for h in hs]
 
 
-def test_each_declared_beta_interval_is_a_hypothesis_of_its_claim_s_lean_scaling():
-    assert _ranges()
-    for _, claim, r in _ranges():
-        assert r.lean() in CLAIMS[claim].lean_scaling
+def test_each_declared_beta_hypothesis_is_a_hypothesis_of_its_claim_s_lean_text():
+    assert _hypotheses()
+    for _, claim, h in _hypotheses():
+        assert h.lean() in CLAIMS[claim].lean_identity + CLAIMS[claim].lean_scaling
 
 
-def test_a_group_is_refused_exactly_outside_each_transform_s_derived_domain():
-    for transform, claim, r in _ranges():
-        for beta in (float(r.low) - 0.1, float(r.low), float(r.high), float(r.high) + 0.1):
-            betas = [0.5, 0.5]
-            betas[r.index] = beta
-            if not r.holds(beta):
-                with pytest.raises(ValueError, match="outside claim .* hypothesis"):
-                    check_betas(transform, tuple(betas), "W")
-        betas = [0.5, 0.5]
-        betas[r.index] = float(r.low)
-        if r.low_open:
-            with pytest.raises(ValueError, match=f"claim {claim}'s hypothesis {r}"):
-                check_betas(transform, tuple(betas), "W")
-        else:
-            check_betas(transform, tuple(betas), "W")
+BETAS_IN = [(0.9, 0.99), (0.0, 0.0), (0.0, 0.5), (0.9, 0.5), (0.0, 0.99)]
+BETAS_OUT = [(0.9, 0.0), (1.0, 0.5), (-0.1, 0.5), (0.5, 1.0), (0.5, -0.1)]
 
 
-def test_adam_refuses_zero_second_beta_naming_its_claim_and_lion_takes_it():
-    with pytest.raises(ValueError, match=r"claim adam_step_bound's hypothesis 0 < b2 < 1"):
-        check_betas(Elementwise(), (0.9, 0.0), "W")
+@pytest.mark.parametrize("transform, claim", [(Elementwise(), "adam_step_bound"), (SOAP.transform, "rotated_damping")])
+def test_adam_and_soap_take_b2_zero_only_at_b1_zero_and_name_the_claim(transform, claim):
+    for betas in BETAS_IN:
+        check_betas(transform, betas, "W")
+    for betas in BETAS_OUT:
+        with pytest.raises(ValueError, match=f"claim {claim}'s hypothesis"):
+            check_betas(transform, betas, "W")
+
+
+def test_sign_step_takes_every_beta_pair_in_the_unit_square():
     sign = Elementwise(damped=False)
-    check_betas(sign, (0.9, 0.0), "W")
-    check_betas(sign, (0.0, 0.0), "W")
+    for betas in BETAS_IN + [(0.9, 0.0)]:
+        check_betas(sign, betas, "W")
 
 
 def test_default_betas_pass_every_transform():
@@ -766,5 +761,5 @@ def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():
         return traced.param_groups(BatchNormStack(**scale), rules, scale, 1e-3, 1e-8, reference=scale, optimizer=ADAM,
                                     base_betas=betas)
     build((0.9, 0.99))
-    with pytest.raises(DerivationError, match="claim adam_step_bound's hypothesis 0 < b2 < 1"):
+    with pytest.raises(DerivationError, match="claim adam_step_bound's hypothesis"):
         build((0.9, 0.0))

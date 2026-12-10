@@ -399,7 +399,7 @@ theorem adam_damping_scaling_holds : adam_damping_scaling := by
   rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
 
 theorem adam_step_bound_scaling_holds : adam_step_bound_scaling := by
-  intro b1 b2 ε hb1 hb1' hb2 hb2' N γ hN g m v m' v' hm0 hv0 hm hv hm0' hv0' hm' hv' n
+  intro b1 b2 ε hb1 hb1' hb2 hb2' _hK N γ hN g m v m' v' hm0 hv0 hm hv hm0' hv0' hm' hv' n
   have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
   have e1 : m' (n + 1) = N ^ γ * m (n + 1) :=
     ema_scale b1 (1 - b1) (N ^ γ) g m m' hm0 hm0' hm hm' (n + 1)
@@ -419,7 +419,21 @@ theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
     exact AttnCalc2.adam_constant b1 b2 ε hb1 hb1' hb2 hb2' g m v hm0 hv0 hm hv n
   · intro b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
     exact AttnCalc2.adam_same_sign b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
-  intro b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv n
+  intro b1 b2 ε hb1 hb1' hb2n hb2' hK hε g m v hm0 hv0 hm hv n
+  by_cases hb2 : 0 < b2
+  swap
+  · -- b2 = 0 forces b1 = 0 (sign descent): the step is g / (|g| + ε), at most 1 = the bound
+    have hb2z : b2 = 0 := le_antisymm (not_lt.mp hb2) hb2n
+    have hb1z : b1 = 0 := hK.resolve_left hb2
+    subst hb2z hb1z
+    have h0 : (0 : ℝ) ^ (n + 1) = 0 := zero_pow (Nat.succ_ne_zero n)
+    have hS : ∑ k ∈ Finset.range (n + 1), ((0 : ℝ) / Real.sqrt 0) ^ k = 1 := by
+      simp [Finset.sum_range_succ']
+    have hm1 : m (n + 1) = g n := by rw [hm n]; simp
+    have hv1 : v (n + 1) = g n ^ 2 := by rw [hv n]; simp
+    rw [hm1, hv1, h0, hS]
+    simp only [sub_zero, div_one, Real.sqrt_sq_eq_abs, one_mul, Real.sqrt_one, mul_one]
+    exact div_le_one_of_le₀ (le_add_of_nonneg_right hε) (add_nonneg (abs_nonneg _) hε)
   set t := n + 1 with ht
   have h1b2 : 0 < 1 - b2 := by linarith
   have h1b1 : 0 < 1 - b1 := by linarith
@@ -590,6 +604,34 @@ theorem rotated_damping_scaling_holds : rotated_damping_scaling := by
   congr 1; ring
 
 theorem rotated_damping_identity_holds : rotated_damping_identity := by
+  refine ⟨?_, ?_⟩
+  rotate_left
+  · -- while the bases are fixed: every slot's Adam step obeys `adam_step_bound`; orthogonal bases keep the Frobenius norm
+    intro b1 b2 ε hb1 hb1' hb2 hb2' hK hε m n G Mo V hM0 hV0 QL QR hL hR hMo hV k
+    set M : ℕ → Matrix (Fin m) (Fin n) ℝ := fun t => QLᵀ * Mo t * QR with hMdef
+    have hM0' : M 0 = 0 := by simp [hMdef, hM0]
+    have hM : ∀ t i j, M (t + 1) i j = b1 * M t i j + (1 - b1) * (QLᵀ * G t * QR) i j := by
+      intro t i j
+      have : M (t + 1) = b1 • M t + (1 - b1) • (QLᵀ * G t * QR) := by
+        simp only [hMdef, hMo t, Matrix.mul_add, Matrix.add_mul, Matrix.mul_smul, Matrix.smul_mul]
+      rw [this]
+      simp
+    rw [AttnCalc.frob_rot QL QR _ hL hR]
+    have hB := adam_step_bound_identity_holds.1 b1 b2 ε hb1 hb1' hb2 hb2' hK hε
+    have hcell : ∀ a c, ((M (k + 1) a c / (1 - b1 ^ (k + 1)))
+        / (Real.sqrt (V (k + 1) a c / (1 - b2 ^ (k + 1))) + ε)) ^ 2
+        ≤ ((1 - b1) / (1 - b1 ^ (k + 1)) * Real.sqrt ((1 - b2 ^ (k + 1)) / (1 - b2))
+            * ∑ l ∈ Finset.range (k + 1), (b1 / Real.sqrt b2) ^ l) ^ 2 := by
+      intro a c
+      have h := hB (fun t => (QLᵀ * G t * QR) a c) (fun t => M t a c) (fun t => V t a c) (by simp [hM0'])
+        (by simp [hV0]) (fun t => hM t a c) (fun t => hV t a c) k
+      have hden : 0 ≤ Real.sqrt (V (k + 1) a c / (1 - b2 ^ (k + 1))) + ε :=
+        add_nonneg (Real.sqrt_nonneg _) hε
+      rw [← sq_abs, abs_div, abs_of_nonneg hden]
+      exact pow_le_pow_left₀ (by positivity) h 2
+    refine (Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => hcell i j).trans (le_of_eq ?_)
+    simp [Finset.sum_const]
+    ring
   intro m n a b ha hb ε hε QL QR hQL hQR hL hR G hG
   obtain ⟨part1, -, -⟩ := rotated_rank_one_identity_holds.1 m n a b ha hb QL QR hQL hQR hL hR G hG
   subst hG

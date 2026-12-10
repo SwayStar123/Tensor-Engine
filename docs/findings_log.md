@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — Adam's step is bounded exactly where b2 > 0 unless b1 = 0; SOAP's only between basis refreshes
+
+`adam_step_bound` holds for 0 <= b1 < 1, 0 <= b2 < 1, `0 < b2 ∨ b1 = 0` (P450 T1a (K1)): at b1 = b2 = 0 the step is
+g / (|g| + eps) <= 1; at b2 = 0 < b1 a dying row reads a1 g / eps. SOAP's default (flat) rules read only
+optimizer-free claims, so `rotated_damping` carries the same bound for the steps with unchanged bases (m linear in G,
+v of the rotated squares: ||S||_F^2 <= m n B^2), declared by `Rotated.also_reads`. Across a refresh m and v hold
+differently rotated sequences and nothing bounds the step (an older lag over ~eps): unproved at any betas.
+
 ## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
 
 Since #647 `provenance.grows` reads every scaling axis, so `joint_router`'s logits input is Gaussian at init on the

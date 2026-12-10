@@ -52,7 +52,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .claims.core import BetaRange, claims_used
+from .claims.core import BetaEither, BetaRange, claims_used
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
@@ -596,6 +596,9 @@ class Transform:
     # the quantities its one eps is added to, nodes of its output (`grades`), each with where it and its eps are formed
     # in its execution (`grades.Formed`); None: undamped
     damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
+    # claims its executed step rests on beyond those its entry and eps read (`beta_domain`): SOAP's flat model reads
+    # none of its own, yet its step is Adam in the rotated slots (`rotated_damping`'s bound)
+    also_reads: tuple = ()
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
     # whether its stateless direction map is monotone (`assumptions.Monotonicity`), which a positive semidefinite mean
@@ -694,15 +697,14 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
-    def beta_domain(self) -> dict[str, tuple[BetaRange, ...]]:
-        """The beta intervals (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
-        by claim name. Only what claims state: a transform whose claims state no beta hypothesis (`Rotated`'s, whose
-        executed step is Adam's in the rotated basis) gets none."""
+    def beta_domain(self) -> dict[str, tuple[BetaRange | BetaEither, ...]]:
+        """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
+        and its `also_reads`, by claim name."""
         probe = Mono.of(gradient=1)
         with claims_used() as read:
             self.entry(probe, ONE, ONE)
             self.eps(probe, ONE, ONE)
-        return {claim.name: claim.betas for claim in read if claim.betas}
+        return {claim.name: claim.betas for claim in (*read, *self.also_reads) if claim.betas}
 
     def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
         """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
@@ -929,6 +931,7 @@ class Wrapper(Transform):
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
+    also_reads = _inner("also_reads")
     entrywise = _inner("entrywise")
     bias_corrected = _inner("bias_corrected")
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
@@ -2793,6 +2796,7 @@ class Rotated(Transform):
     collect the rotated side into one coordinate.
     Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
     it was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
+    also_reads = (ROTATED_DAMPING,)
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
@@ -3063,6 +3067,10 @@ class Grafted(Transform):
         return self.norm.weight_relative
 
     @property
+    def also_reads(self):
+        return (*self.norm.also_reads, *self.direction.also_reads)
+
+    @property
     def keeps_second_moment(self):
         return self.norm.keeps_second_moment or self.direction.keeps_second_moment
 
@@ -3252,9 +3260,9 @@ class Grafted(Transform):
 
 def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> None:
     """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis."""
-    for claim, ranges in transform.beta_domain().items():
-        for r in ranges:
-            if not r.holds(betas[r.index]):
+    for claim, hypotheses in transform.beta_domain().items():
+        for r in hypotheses:
+            if not r.holds(betas):
                 raise ValueError(f"param group {name!r}: betas {tuple(betas)} are outside claim {claim}'s hypothesis "
                                  f"{r} (its step reading, which {transform.name} reads, holds only there)")
 
