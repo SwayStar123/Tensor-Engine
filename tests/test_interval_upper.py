@@ -15,15 +15,17 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize, provenance, rule_memo
 from tensor_engine import onset as onset_module
-from tensor_engine.assumptions import NORMALISER_ATTAINED, NORMALISER_INPUT
+from tensor_engine.assumptions import (NORMALISER_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
+                                      SYMMETRIC_ACT_INPUT)
 from tensor_engine.errors import DerivationError
 from tensor_engine.geometry import PRESETS
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.onset import _step_order, normaliser_params, onset, orders, peak_gradients, zero_params
+from tensor_engine.provenance import NONCANCELLING
 from tensor_engine.rules import ParamScales
-from tensor_engine.solve import InvalidState, evaluate
+from tensor_engine.solve import BoxDiverges, InvalidState, evaluate, state
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _mean, _objective, mean_loss
@@ -133,28 +135,109 @@ def test_model_b_the_upper_reading_bounds_the_executed_gradient():
         assert slope.value <= width(run.at("grad", "M", k)) + slope.band, (k, slope, run.at("grad", "M", k))
 
 
-def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient():
+def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient(monkeypatch):
+    """The interval read's peak bounds the measured step-2 slope; the old reading (each input at its upper order alone:
+    no lower bound) does not."""
     e = model_c(gain=True)
     (first, second) = _slopes(_gradients_of_m(e, 2, 0.01, gain_lr=8.0))   # Model C's eta_V n^1/2 at unit eta_V
     assert first.narrow().within(0) and second.value > 0.4             # the truth: n^0, then n^1/2
     assert second.value <= width(peak_gradients(e, SGD)["M"]) + second.band
+    monkeypatch.setattr(onset_module, "init_forward", lambda d: {})
+    assert second.value > width(peak_gradients(model_c(gain=True), SGD)["M"]) + second.band
 
 
-def test_an_interval_read_with_no_finite_state_reads_the_upper_order_and_states_it(monkeypatch):
-    """Where the corners reach no finite state (Kimi K3's depth stack: its keys' norm through each source's init
-    order), the recurrence reads each falling input at its upper order and states `NORMALISER_ATTAINED` (Cor 3b (N3))
-    on the parameters upstream, rather than refusing; planted here by refusing every state read with a lower bound."""
+def test_a_box_a_stream_diverges_through_is_dropped_alone_and_states_why(monkeypatch):
+    """A state whose stream diverges through some boxes (`solve.BoxDiverges`, Kimi K3's depth stack) drops those boxes
+    alone: their inputs are read at their upper order under `NORMALISER_ATTAINED` naming the refusal, every other box
+    kept. Planted on Model C's norm input M."""
+    real, lows = onset_module.state, []
+
+    def diverging(*args, low=None, **kwargs):
+        if low is not None:         # the aligned recurrence's states
+            lows.append(dict(low))
+        if low and "M" in low:
+            raise BoxDiverges("planted: the stream diverges through M's box", frozenset({"M"}))
+        return real(*args, low=low, **kwargs)
+    monkeypatch.setattr(onset_module, "state", diverging)
+    run = orders(model_c(gain=True), SGD)
+    (stated,) = run.normaliser_inputs["M"]
+    assert stated.name == NORMALISER_ATTAINED.name and "planted" in stated.statement
+    assert lows[-1] and "M" not in lows[-1]
+
+
+def test_a_refusal_that_is_no_box_divergence_refuses(monkeypatch):
     real = onset_module.state
 
     def refusing(*args, low=None, **kwargs):
         if low:
-            raise InvalidState("planted: no finite interval state")
+            raise InvalidState("planted: refused")
         return real(*args, low=low, **kwargs)
     monkeypatch.setattr(onset_module, "state", refusing)
+    with pytest.raises(InvalidState, match="planted"):
+        orders(model_c(gain=True), SGD)
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_no_premise_where_no_rule_falls_in_a_changed_input(frozen):
+    """No normaliser (``frozen`` false: u -> M -> readout), or a norm whose input never changes (a frozen W before it):
+    the interval read states nothing."""
+    g = Graph()
+    d, o = g.dim("d", width=1), g.dim("o")
+    x = g.linear(g.input("u", d, "dense"), d, "W")
+    if frozen:
+        x = g.linear(g.norm(x, "norm", gain=False), d, "V")
+        g.freeze("W")
+    g.loss(g.linear(x, o, "R"), CROSS_ENTROPY)
+    d = derive_for(g, SGD)
+    assert not any(orders(d, SGD).normaliser_inputs.values()) and normaliser_params(d, SGD) == {}
+
+
+def test_each_copy_steps_at_the_largest_of_its_own_gradients_so_far(monkeypatch):
+    """`_recurrence` hands `_step_order` each copy's own history: the largest gradient it read at earlier steps."""
+    calls = []
+    real = onset_module._step_order
+
+    def recording(optimizer, param, geometry, mu, g, sized_by, eps_at, history=None):
+        calls.append((param.name, g, history))
+        return real(optimizer, param, geometry, mu, g, sized_by, eps_at, history)
     e = model_c(gain=True)
-    run = orders(e, SGD)
-    assert set(run.normaliser_inputs.values()) == {NORMALISER_ATTAINED}
-    assert NORMALISER_ATTAINED in normaliser_params(e, SGD)["M"]
+    peak = peak_gradients(e, SGD)
+    monkeypatch.setattr(onset_module, "_step_order", recording)
+    with rule_memo.scope(), provenance.scoped(provenance.zero_set(e)):
+        onset_module._recurrence(e, SGD, True, lambda: onset_module._start(e, None), peak, aligned=True)
+    trained = len([p for p, r in e.params.items() if r.mu is not None])
+    steps = [calls[i:i + 2 * trained] for i in range(0, len(calls), 2 * trained)]
+    for copy in (slice(0, trained), slice(trained, 2 * trained)):
+        seen: dict = {}
+        for step in steps:
+            for name, g, history in step[copy]:
+                assert history == seen.get(name)
+                if g is not None:
+                    seen[name] = g if name not in seen else seen[name].max(g)
+    assert any(history is not None for _, _, history in calls)
+
+
+def test_a_norms_step_change_is_read_through_its_inputs_box():
+    """The forward change rules read the box too: Model C's norm, M stepped by n^-5/2, changes by n^-1/2 with x at its
+    upper order n^-1, by n^0 with x's lower bound n^-3 (R5: u_dN <= min(0, u_dx - l_x)); the fall is recorded."""
+    e = model_c(gain=True)
+    scales = {**e.scales, "M": ParamScales(n("-3/2"), n("-5/2"), n("-5/2"))}
+    for low, change, bounded in (({}, n("-1/2"), False), ({"M": n(-3)}, n(0), True)):
+        fell = {}
+        assert state(e, scales, e.assumptions, layers=False, low=low, fell=fell)[0]["norm"] == change
+        assert fell == {"M": {bounded}}
+
+
+def test_a_blocks_own_norm_input_at_its_earliest_layer_is_read_at_its_upper_order_and_states_it():
+    """Model C as a residual stream's branch: the earliest layer re-reads the block's own tensors, which have no lower
+    bound there, so M's read rests on `NORMALISER_ATTAINED` (Cor 3b (N3)) beside the representative's box premise."""
+    g = Graph()
+    d, o = g.dim("d", width=1), g.dim("o")
+    x = g.stream(g.linear(g.input("u", d, "dense"), d, "E"), "stream", depth=Mono.of(depth=1))
+    branch = g.linear(g.norm(g.linear(x, d, "M"), "norm", gain=False, eps=0.0), d, "V")
+    g.loss(g.linear(g.residual(x, branch, "res"), o, "w"), CROSS_ENTROPY)
+    run = orders(derive_for(g, SGD), SGD)
+    assert {NORMALISER_ATTAINED, NORMALISER_NO_CANCELLATION} <= set(run.normaliser_inputs["M"])
 
 
 def _cancelled_norm_input(dead_relu: bool) -> Graph:
@@ -174,11 +257,15 @@ def _cancelled_norm_input(dead_relu: bool) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("dead_relu", [False, True])
-def test_a_change_below_an_unattained_init_order_states_the_premise(dead_relu):
+@pytest.mark.parametrize("dead_relu, row_premise", [(False, NONCANCELLING), (True, SYMMETRIC_ACT_INPUT)])
+def test_a_change_below_an_unattained_init_order_states_the_premise(dead_relu, row_premise):
     """The break-it pass measured Z's gradient n^-1/2 (slopes -0.475 +- 0.035, -0.416 +- 0.095) where it is read n^-1:
-    the read rests on x's init order, attained nowhere here, so `NORMALISER_INPUT` is stated on Z."""
-    assert NORMALISER_INPUT in derive_for(_cancelled_norm_input(dead_relu), SGD).param_stated["Z"]
+    the read rests on x's init order, which the init attainment rows show attained only on a premise this graph
+    breaks (h - h cancels; relu(-relu(h)) has no symmetric input). Cor 3b (N1) is read off those rows, so Z states
+    `NORMALISER_INIT_ROWS` and the derivation the row premise that fails."""
+    d = derive_for(_cancelled_norm_input(dead_relu), SGD)
+    assert NORMALISER_INIT_ROWS in d.param_stated["Z"]
+    assert row_premise.name in {s.name for s in d.stated}         # stated in a variant naming its reads
 
 
 def test_a_momentum_step_reads_the_largest_gradient_so_far():
@@ -227,7 +314,7 @@ def test_model_d_a_critical_lr_cancels_the_norm_input_where_every_reading_is_gen
 
 
 def test_model_d_the_upper_reading_states_the_normaliser_input_premise():
-    assert NORMALISER_INPUT.name in {s.name for s in model_d().param_stated["W"]}
+    assert NORMALISER_NO_CANCELLATION in model_d().param_stated["W"]
 
 
 def test_d1_a_one_source_depth_reads_query_never_moves():

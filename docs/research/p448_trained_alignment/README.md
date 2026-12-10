@@ -1,10 +1,11 @@
 # P448 — Trained-alignment attainment: combined answer
 
-Sources (same folder): `T1a.md` (linear / entrywise / norms / means), `T1b.md` (attention, lookups, top-k, scans, depth
-softmax), `T2.md` (attainment step), `T3.md` (upper bound), `verify.md` (independent re-implementation of every
-counterexample), `referee.md` (independent proof check). This document applies the referee's must-fix corrections; the
-source reports are not revised, so where they differ this document wins. Section numbers like "T2 §3" point to full
-proofs.
+Sources, on branch `claude/bold-mendel-g4kyy0` (commit 52f8d4f, folder `docs/research/p448_trained_alignment/`:
+https://github.com/SwayStar123/Tensor-Engine/tree/52f8d4fd47849dbf4f6b575303dac2f4298a1d28/docs/research/p448_trained_alignment):
+`T1a.md` (linear / entrywise / norms / means), `T1b.md` (attention, lookups, top-k, scans, depth softmax), `T2.md`
+(attainment step), `T3.md` (upper bound), `verify.md` (independent re-implementation of every counterexample),
+`referee.md` (independent proof check). This document applies the referee's must-fix corrections; the source reports
+are not revised, so where they differ this document wins. Section numbers like "T2 §3" point to full proofs.
 
 ## 0. Verdicts
 

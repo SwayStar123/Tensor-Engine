@@ -871,20 +871,33 @@ SGD_PEAK = Stated(
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
     "where the readings rest on a premise (`provenance.gradient_premises`): if it fails, another step may set the peak")
 
-NORMALISER_INPUT = Stated(
-    "normaliser input not cancelled",
-    "the interval recurrence (`onset.Orders.normaliser_inputs`, P448 Theorem 1) reads a backward rule that falls in "
-    "an input (a normaliser dividing by it) at that input's init order too, taking the largest gradient: sound while "
-    "that order is attained at init and training's change does not cancel it, as one at a critical lr can (P448 "
-    "Model D). Stated wherever training has changed the input: a change strictly below the init order (Cor 3b (N1)) "
-    "certifies it only once the init order's attainment is derived")
+NORMALISER_INIT_ATTAINED = Stated(
+    "normaliser input init order attained",
+    "the interval recurrence (`onset.Orders.normaliser_inputs`, P448 Theorem 1) reads a rule that falls in an input (a "
+    "normaliser dividing by it) at the input's init order too, taking the largest result: a lower bound on the input "
+    "only where that order is attained at init. Stated where the init attainment rows (`Derivation.attained_forward`) "
+    "do not show it")
+
+NORMALISER_INIT_ROWS = Stated(
+    "normaliser input init order attained by its rows",
+    "the interval read's lower bound at an input's init order (P448 Cor 3b (N1)): the init attainment rows "
+    "(`Derivation.attained_forward`) show that order attained, and training's change is strictly below it. Rests on "
+    "those rows' own premises (`Derivation.stated`: e.g. that correlated operands do not cancel), which an exactly "
+    "cancelling sum such as h - h breaks")
+
+NORMALISER_NO_CANCELLATION = Stated(
+    "normaliser input not cancelled, generic constants",
+    "where training's change of an input a rule falls in is not strictly below its init order (a tie), the change "
+    "cancels the init part only at isolated constants, as a critical lr multiplier does (P448 Model D): the interval "
+    "read's lower bound holds for generic constants. Below it strictly, with the init order attained, Cor 3b (N1) "
+    "certifies the bound")
 
 NORMALISER_ATTAINED = Stated(
     "normaliser input attained",
-    "a backward rule falls in an input training has changed that nothing bounds below (exactly zero at init, or the "
-    "interval read through its init order reaches no finite state, as through a depth stack's normalised keys): the "
-    "recurrence reads it at its upper order, an upper bound on the gradient only if the change is attained at that "
-    "order (P448 Cor 3b (N3), `onset.Orders.normaliser_inputs`)")
+    "a rule falls in an input training has changed that nothing bounds below (exactly zero at init, a block's own "
+    "tensor at its earliest layer, or a box through which a stream's fixed point diverges): the recurrence reads it at "
+    "its upper order, an upper bound on the result only if the change is attained at that order (P448 Cor 3b (N3), "
+    "`onset.Orders.normaliser_inputs`)")
 
 # decided, never stated (`Derivation.decided`): the steps before a peak-sized step is attained (`solve._peak_onset`)
 PEAK_STEP_ONSET = Stated(

@@ -78,11 +78,11 @@ class _Parametric(Unsolved):
 
 class Diverges(DerivationError):
     """Derived: the system has no finite fixed point on the rays of a cell (``ray`` one of them): no pre-fixed point of
-    a variable's equation there."""
+    a variable's equation there (``variable`` the one)."""
 
-    def __init__(self, why: str, ray: dict[str, Fraction]):
+    def __init__(self, why: str, ray: dict[str, Fraction], variable=None):
         super().__init__(why)
-        self.ray = ray
+        self.ray, self.variable = ray, variable
 
 
 class Jumps(DerivationError):
@@ -342,7 +342,7 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
             sets = (f"the set of its group(s) {', '.join(_min(g) for g in empty)}" if empty else
                     "every group's set (the groups' sets do not meet)")
             raise Diverges(f"{v} = {scale}{after} has no finite least solution: on rays such as "
-                           f"{ray_label(ray)} no value of {v} >= 0 is in {sets}", ray)
+                           f"{ray_label(ray)} no value of {v} >= 0 is in {sets}", ray, v)
     if (jump := cells.jump(values)) is not None:
         cell, face = jump
         rays = cells.ray(cell), cells.ray(face)
