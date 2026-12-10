@@ -146,14 +146,14 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
                   premises=coefficient_premises(d))
     kept = code.load()["QUALIFIED_BY"]
     assert sorted(kept) == sorted(name for name, _ in MLP(1024).named_parameters())
-    assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept: ") and "injected" in premises[0]
+    assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept (at ") and "injected" in premises[0]
                for premises in kept.values())
     assert f"premises qualifying its coefficients above\n# ({MAXIMALITY_UNCHECKED})" in code.source()
     # and what a user calling init_ (or reading Generated.stated) is told the coefficients rest on
     premises = [s for s in traced.init_(MLP(1024), rules, {"width": 1024}) if s.name in QUALIFYING_KINDS]
     assert len(premises) == len(set(premises)) == len(rules)      # one per parameter, each once
     assert set(premises) == {s for r in rules.values() for s in r.qualified_by}
-    assert all("injected" in s.statement for s in premises)
+    assert all("injected" in s.line for s in premises)
     assert [s for s in code.stated if s.name in QUALIFYING_KINDS] == premises
 
 
@@ -742,7 +742,7 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     assert {name: rules[name].status.value for name in rules} == {
         "wte.weight": "stepped", "out.weight": "stepped", "fc.weight": "frozen", "gate.weight": "unstepped"}
     assert set(d.factors) == {"live_marker", "lm_head"} and set(premises) == set(rules) | set(d.factors)
-    injected = {name: [s for s in kept if "injected" in s.statement] for name, kept in premises.items()}
+    injected = {name: [s for s in kept if "injected" in s.line] for name, kept in premises.items()}
     assert {name for name, kept in injected.items() if kept} == set(owners)
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases)))
     loaded = load_rules(data)
@@ -753,18 +753,18 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     for name in premises:           # every owner, those the note qualifies and the others
         noted = name in owners
         stored = data["parameters"][name] if name in rules else data["factors"][name]
-        assert any("injected" in item["statement"] for item in stored["premises"]) == noted, name
+        assert any("injected" in " ".join(item["at"]) for item in stored["premises"]) == noted, name
         assert any("injected" in premise for premise in kept.get(name, ())) == noted, name
         if name in rules:
-            assert any("injected" in s.statement for s in rules[name].qualified_by) == noted, name
+            assert any("injected" in s.line for s in rules[name].qualified_by) == noted, name
             entries = stored["entries"]
             assert (entries["init_std"]["status"] == entries["multiplier"]["status"] == "qualified") == noted
     noted = {injected[owner][0] for owner in owners}
-    assert {s for s in code.stated if "injected" in s.statement} == noted
+    assert {s for s in code.stated if "injected" in s.line} == noted
     assert all(premise in rules[owner].assumes for owner in owners if owner in rules for premise in injected[owner])
     # init_ renders the parameters' coefficients only (a factor is applied by `apply_multipliers`)
     told = traced.init_(_Kinds(64), rules, {"width": 64})
-    assert {s for s in told if "injected" in s.statement} == {injected[owner][0] for owner in owners if owner in rules}
+    assert {s for s in told if "injected" in s.line} == {injected[owner][0] for owner in owners if owner in rules}
     with pytest.raises(ValueError, match=r"have no premises"):
         generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
                  premises={name: kept for name, kept in premises.items() if name not in owners},
@@ -800,7 +800,7 @@ def test_a_pinned_built_share_qualifies_the_rules_upstream_of_its_use(monkeypatc
     owners = {"w_in.weight", "w_h.weight", "main.weight", "mid"}
     assert set(pin.owners) == owners and set(d.factors) == {"mid"}
     rules, premises = parameterize(d, ADAM), coefficient_premises(d)
-    assert {name for name, kept in premises.items() if any(pin.reason in s.statement for s in kept)} == owners
+    assert {name for name, kept in premises.items() if any(pin.reason in s.line for s in kept)} == owners
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases)))
     assert {name: data["parameters"][name]["entries"]["lr"]["status"] for name in rules} == {
         name: "qualified" if name in owners else "exponent" for name in rules}
@@ -808,7 +808,7 @@ def test_a_pinned_built_share_qualifies_the_rules_upstream_of_its_use(monkeypatc
     code = generate(traced, _TwoHeads(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
                     premises=premises, base_betas=(0.9, 0.99), reference=traced.bases)
     assert {name for name, kept in code.load()["QUALIFIED_BY"].items() if any(pin.reason in k for k in kept)} == owners
-    assert any(pin.reason in s.statement for s in code.stated)
+    assert any(pin.reason in s.line for s in code.stated)
 
 
 class _Grams(nn.Module):

@@ -114,7 +114,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     if premises is not None:
         owners = _owners(traced, model, rules, plan, premises)
         plan["qualified_by"] = MappingProxyType({
-            name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
+            name: tuple(item.line for item in premises[owner])
             for name, owner in owners.items() if premises[owner]})
         told += tuple(s for owner in owners.values() for s in premises[owner] if s not in told)
     return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))

@@ -21,7 +21,12 @@ def _at_product(d, *names: str):
 
 
 def _sampled_statements(rule) -> list[str]:
-    return [s.statement for s in rule.assumes if s.name == SAMPLED_COUPLED_RULES.name]
+    """The reasons each sampled-coupled-rules statement of ``rule`` lists, joined."""
+    return ["; ".join(s.at) for s in rule.assumes if s.name == SAMPLED_COUPLED_RULES.name]
+
+
+def _exported(exported, name) -> set[str]:
+    return {"; ".join(item["at"]) for item in exported["parameters"][name]["rests_on"]}
 
 
 def test_a_sampled_coupled_rule_is_stated_on_its_rule():
@@ -31,14 +36,14 @@ def test_a_sampled_coupled_rule_is_stated_on_its_rule():
     d = derive_for(moe_block(fixed_top=True), ADAM)
     marker = "certificate-checked on the samples"
     assert all(marker in d.coupled[k].text() for k in ("mu[embed]", "mu[ln]", "mu[W_down]"))
-    assert any(marker in s.statement for s in d.stated)
+    assert any(marker in site for s in d.stated for site in s.at)
     rules = parameterize(d, ADAM)
     moved = _at_product(d, "W_down")
     exported = export_rules(d, rules, optimizer=ADAM, base_sizes={"experts": 8, "granularity": 2, "width": 64})
     for name in ("embed", "ln", "W_down", "W_up", "W_gate"):
         (own,) = _sampled_statements(rules[name])
         assert own.startswith(f"{name}: ")
-        assert own in {item["statement"] for item in exported["parameters"][name]["rests_on"]}
+        assert own in _exported(exported, name)
     for name in ("W_up", "W_gate"):
         assert moved.params[name].grad != d.params[name].grad
         assert name in d.coupled["mu[W_down]"].owners and "mu[W_down]: composed rule" in _sampled_statements(
@@ -102,7 +107,7 @@ def test_sampled_rules_above_the_probe_cap_rest_every_rule_without_evaluating_pr
     for name, rule in rules.items():
         (own,) = _sampled_statements(rule)
         assert own.count(why) == len(sampled) and all(label in own for label in sampled)
-        assert own in {item["statement"] for item in exported["parameters"][name]["rests_on"]}
+        assert own in _exported(exported, name)
 
 
 def test_an_unsettled_product_point_rests_every_rule_on_the_sampled_rule(monkeypatch):

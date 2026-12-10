@@ -312,7 +312,7 @@ def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):
     d = derive_for(shared_free(None), ADAM, init={"W_s": ONE})
     premises = coefficient_premises(d)
     assert "W_s" in d.factors and "W_s" in d.params
-    assert premises["W_s"] and all("injected" in s.statement for s in premises["W_s"])
+    assert premises["W_s"] and all("injected" in s.line for s in premises["W_s"])
     rules = parameterize(d, ADAM)
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})))
     assert data["factors"]["W_s"]["premises"] == data["parameters"]["W_s"]["premises"]

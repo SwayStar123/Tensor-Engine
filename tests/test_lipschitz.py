@@ -1332,7 +1332,7 @@ def test_growth_carries_the_assumptions_for_dropped_zero_weights():
     for name in d.dropped:
         assert LOSS_INVARIANT_PARAMETER in d.unstepped[name]
         for statement in d.unstepped[name]:
-            assert f"{name}: {statement.name}: {statement.statement}" in assumed
+            assert f"{name}: {statement.line}" in assumed
     with pytest.raises(AssertionError, match="dropped parameters lack unstepped records.*b_k0"):
         G.weight_scales(m.certificate, dataclasses.replace(d, unstepped={}))
     with pytest.raises(AttributeError, match=".*scales"):

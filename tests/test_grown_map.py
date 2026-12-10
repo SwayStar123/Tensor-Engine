@@ -891,13 +891,9 @@ def test_the_findings_keep_the_budgets_sufficient_not_necessary():
 
 
 def test_the_operator_readings_keep_their_quantifiers():
-    """The sign and independent operator results keep their probability event, constants and limit; the grown-map
-    step budgets are sufficient, not necessary."""
+    """The sign and independent operator premises keep the order conditions their results need; the grown-map step
+    budgets are sufficient, not necessary."""
     sign, independent = SIGN_UPDATE_OPERATOR.statement, INDEPENDENT_UPDATE_OPERATOR.statement
-    for part in ("probability >= 1 - 6 exp(-min(m, n) / (128 pi^2))", "F / (64 pi^1.5) <= ||S||_op <= 512 F",
-                 "not the common one over depths"):
-        assert part in sign
-    for part in ("(1 + o_P(1)) as sqrt(m) + sqrt(n) -> infinity", "not a samplewise bound"):
-        assert part in independent
+    assert "n / sqrt(min(P_eff, n))" in sign and "best-direction coherence count or fan-out" in sign
+    assert "fan-in no larger in order than fan-out" in independent and "heavy-tailed" in independent
     assert "sufficient, not necessary" in GROWN_STEP_CERTIFICATE.statement
-    assert "sufficient budgets" in GROWN_MAP_NEAR_IDENTITY.statement

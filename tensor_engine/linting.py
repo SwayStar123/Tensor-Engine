@@ -576,7 +576,7 @@ def _order_choices(derivation) -> list[Finding]:
         for item in items:
             if item.name in kinds:
                 by_statement.setdefault(item, []).append(name)
-    return [Finding(kinds[item.name], tuple(sorted(names)), f"{item.name}: {item.statement}", scaling[item.name],
+    return [Finding(kinds[item.name], tuple(sorted(names)), item.line, scaling[item.name],
                     fix[item.name], (item,)) for item, names in by_statement.items()]
 
 

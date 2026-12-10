@@ -54,7 +54,7 @@ def test_the_engine_flags_the_gradients_a_vanishing_derivative_kills():
     flagged = d.unattained_grads[0]
     assert "W" in flagged and "W_out" not in flagged
     stated = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
-    assert stated and all(f"{name}: " in stated[0].statement for name in ("W",))
+    assert stated and any(at.startswith("W: ") for at in stated[0].at)
     reference = {w: grad_rms(g, d, w, None) for w in WIDTHS}
     killed = {w: grad_rms(g, d, w, SHIFT) for w in WIDTHS}
     for name in ("W",):

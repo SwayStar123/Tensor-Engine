@@ -632,7 +632,7 @@ def test_dividing_by_an_unattained_forward_scale_is_stated(monkeypatch):
     patch_everywhere(monkeypatch, "RMS_NORM_OUTPUT", claims.RMS_NORM_OUTPUT,
                      replace(claims.RMS_NORM_OUTPUT, unattained="an upper bound, for the test"))
     (stated,) = [s for s in derive_for(graph, ADAM).stated if s.name == "attained divisors"]
-    assert "the forward scales of n1," in stated.statement
+    assert "n1" in stated.at
 
 
 def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
@@ -659,7 +659,7 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
     divided = solve.build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
     assert exact_reads and not any(exact_reads) and "n1" in divided
     (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
-    assert "n1" in stated.statement
+    assert "n1" in stated.at
 
 
 def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
@@ -671,7 +671,7 @@ def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
     g.loss(g.norm(h, "read_divisor", gain=False), CROSS_ENTROPY)
 
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
-    assert "res" in stated.statement
+    assert "res" in stated.at
 
     from tensor_engine.claims import positivity
     monkeypatch.setitem(positivity.ATTAINS,
@@ -688,7 +688,7 @@ def test_dividing_by_a_normalized_residual_without_its_side_conditions_is_stated
     h = g.residual(h, branch, "res", normalized="step")
     g.loss(g.norm(h, "read_divisor", gain=False), CROSS_ENTROPY)
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
-    assert "res" in stated.statement
+    assert "res" in stated.at
 
 
 @pytest.mark.parametrize(("transform", "roles"), [
@@ -704,7 +704,7 @@ def test_dividing_by_an_upper_only_passthrough_term_is_stated(monkeypatch, trans
     g.loss(g.norm(transformed, "read_divisor", gain=False), CROSS_ENTROPY)
 
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
-    assert "z" in stated.statement
+    assert "z" in stated.at
 
     from tensor_engine.claims import positivity
     for role in roles:
@@ -809,7 +809,7 @@ def test_dividing_only_by_attained_forward_terms_is_not_stated(monkeypatch):
     monkeypatch.setitem(positivity.ATTAINS,
                         ("norm", "forward", "rms_norm_output", 0, "sigma"), "upper_only: mutation")
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
-    assert "n1" in stated.statement
+    assert "n1" in stated.at
 
 
 @pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])

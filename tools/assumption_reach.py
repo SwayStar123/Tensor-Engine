@@ -70,7 +70,7 @@ def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
 
     def add(item: Stated, param: str | None = None) -> None:
         first = found.setdefault(item.name, (item, set()))[0]
-        if replace(first, statement="") != replace(item, statement=""):  # the text names the parameters it covers
+        if replace(first, statement="", at=()) != replace(item, statement="", at=()):  # its sites differ by use
             raise ValueError(f"two different stated assumptions are named {item.name!r}")
         if param is not None:
             found[item.name][1].add(param)

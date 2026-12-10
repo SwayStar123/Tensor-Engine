@@ -420,6 +420,8 @@ class Derivation(DesiderataReport):
     under_read: dict[str, Verdict] = field(default_factory=dict)
     # use -> the change of its input, for every contraction (`provenance.derive_propagation`)
     built_changes: dict[str, Mono | Envelope | None] = field(default_factory=dict)
+    # the engine's conventions it read (`Stated.convention`), routed here from every assignment to ``stated``
+    conventions: tuple[Stated, ...] = ()
     # Graph.stated plus the primitives' assumptions, each once in graph order, the backward regimes (`derive`) and the
     # exported rule premises (`_export_premises`); `derive_for` appends those of the transforms the trained parameters
     # run (`calculus.Transform.assumes`).
@@ -513,6 +515,12 @@ class Derivation(DesiderataReport):
     # the tensors whose non-lazy rows read their identity stream's start change -> the streams (`Build.carried_reads`)
     carried_reads: dict[str, str] = field(default_factory=dict)
     met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
+
+    def __setattr__(self, name, value):
+        if name == "stated":        # a convention is no premise on the user's model: kept in ``conventions``
+            self.conventions = tuple(dict.fromkeys(self.conventions + tuple(s for s in value if s.convention)))
+            value = tuple(s for s in value if not s.convention)
+        super().__setattr__(name, value)
 
     @property
     def settled(self) -> bool:
@@ -4994,8 +5002,8 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
                 notes[verdict.kind].setdefault(name, []).append(verdict.reason)
     stated, by_param = [], {}
 
-    def reasons(by_name: dict[str, list[str]]) -> str:
-        return "; ".join(f"{name}: {', '.join(dict.fromkeys(why))}" for name, why in sorted(by_name.items()))
+    def reasons(by_name: dict[str, list[str]]) -> tuple[str, ...]:
+        return tuple(f"{name}: {', '.join(dict.fromkeys(why))}" for name, why in sorted(by_name.items()))
 
     def add(listing: Stated, each, names) -> None:
         """``listing`` in the derivation's statements; each parameter's rule rests on ``each(name)``, about itself."""
@@ -5009,7 +5017,7 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
                 lambda name: joint_rule(kind, reasons({name: notes[kind][name]})), notes[kind])
 
     crossed = _crossed_fans(graph)
-    issues = [_crossed_init_held(graph, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why}),
+    issues = [_crossed_init_held(graph, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why})[0],
                                  _entered_violations(graph, d, name))
               for name, why in sorted(notes[Checked.HELD].items()) if name in crossed]
     for name, why in notes[Checked.HELD].items():       # a held init is a per-axis product too
@@ -8777,7 +8785,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     blocks, which lowering one leaves), lowered by the whole gap. A row is reached where a probe moves its slope, which
     the crossover's direction is read from. A raised sweep that does not settle within PROBE_SWEEPS is hopped
     (`_hop_rates`, `crossover.CYCLE_RATE`), else gives the sign of the rows' response only (`crossover.reach`,
-    ``diverging``). The premises are stated (`crossover.CROSSOVER_PROBE`, recorded in ``d.stated``). Where another
+    ``diverging``). Its conventions are recorded (`crossover.CROSSOVER_PROBE`, in ``d.conventions``). Where another
     probe's sweep fails or does not settle, the crossover reaches the rows of its `rests_on` closure, mixed; so do
     all, where the derivation or its unprobed re-run does not settle (`Reach.why` says which). The sweep re-run
     unprobed must give the derivation's rows on the ray."""
@@ -8785,7 +8793,7 @@ def _reach(d: Derivation, axis: str) -> dict:
                                if c.axis == axis and c.holds == "above" and c.claim != crossover.FLOORED_DIVISOR))
     if not found:
         return {}
-    d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
+    d.conventions = tuple(dict.fromkeys(d.conventions + (crossover.CROSSOVER_PROBE,)))
 
     def unprobed(why):
         return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
@@ -8837,7 +8845,7 @@ def _reach(d: Derivation, axis: str) -> dict:
                 reached = crossover.reach(c, slope, lowered[key], raised[key], far[key], diverging)
                 if reached is not None and reached.coefficient is not None and key in grown:
                     reached = replace(reached, cycle=True)
-                    d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_RATE,)))
+                    d.conventions = tuple(dict.fromkeys(d.conventions + (crossover.CYCLE_RATE,)))
             if reached is not None:
                 out.setdefault(key, []).append(reached)
     return {key: tuple(found) for key, found in out.items()}

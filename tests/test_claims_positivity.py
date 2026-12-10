@@ -1478,10 +1478,10 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
     weights leave no per-layer source."""
     def stated(**kw):
         graph = M.deep_transformer(stream="normalized", logit_scale=True, **kw)
-        return {s.name: s.statement for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
+        return {s.name: s.at for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
     derived, tied = stated(), stated(tied_depth=True)
     assert "attained divisors" not in derived and "init stream/branch orthogonality" in derived
-    assert "forward scales of W_down," in tied["attained divisors"]
+    assert "W_down" in tied["attained divisors"]
     assert "init stream/branch orthogonality" not in tied
 
 

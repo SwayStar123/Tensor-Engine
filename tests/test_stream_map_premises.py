@@ -78,7 +78,7 @@ def test_a_maps_own_change_is_non_lazy_within_its_streams_depth():
         for less in (Mono.of(depth=-1), Mono.of(width=-1)):
             assert name in replace(d, own={**d.own, name: d.own[name] + less}).lazy()
     (non_lazy,) = [s for s in d.stated if s.name == "non-lazy tensors"]
-    assert all(name in non_lazy.statement for name in ("W_a1", "ln1", "ln2"))
+    assert {"W_a1", "ln1", "ln2"} <= set(non_lazy.at)
 
 
 def layer(y, g, eps):

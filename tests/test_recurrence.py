@@ -1895,8 +1895,7 @@ def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
     from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
     d = derive_for(_across_graph("mlp"), ADAM)
     assert coherent_average_names(d.assumptions) == ("o",) and d.issues == []
-    assert [s.statement for s in d.stated if s.name == GRAM_ACROSS_POSITIONS.name] == [
-        f"o: {GRAM_ACROSS_POSITIONS.statement}"]
+    assert [s for s in d.stated if s.name == GRAM_ACROSS_POSITIONS.name] == [replace(GRAM_ACROSS_POSITIONS, at=("o",))]
 
 
 def _ids_graph(own_values: bool) -> Graph:

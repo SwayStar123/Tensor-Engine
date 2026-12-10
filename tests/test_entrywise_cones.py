@@ -54,7 +54,7 @@ def test_a_cone_no_rule_expands_keeps_the_max_and_is_stated():
     graph, (found, undetermined) = cones_of(lambda u: torch.relu(u) - u)       # relu states no expansion at 0
     assert found == {} and [t.name for t in undetermined] == ["head.bias"]
     (statement,) = [s for s in derive_for(graph, ADAM).stated if s.name == entrywise_cones.UNCANCELLED_PATHS.name]
-    assert "head.bias" in statement.statement
+    assert statement.at == ("head.bias",)
 
 
 class Scaled(nn.Module):

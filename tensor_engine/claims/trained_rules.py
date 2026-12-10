@@ -127,11 +127,11 @@ TRAINED_GAUSSIAN_EVENT = Claim(
     9 * Real.exp (-8) < 1""",
 )
 
+# the propagation split's two terms then add exactly (claims.TRANSPOSE_REUSE_MIXED); otherwise an upper bound
 CANONICAL_BUILT_PART = Stated(
     "canonical built part",
-    "The part of a change built through W^T is b = k W^T v and the rest is independent of W and mean zero, so the "
-    "propagation split's two terms add exactly (`transpose_reuse_mixed`); for any other built part the split is only an "
-    "upper bound.")
+    "The part of a weight's input change built through the weight's transpose has the form k W^T v, and the rest is "
+    "independent of W with mean zero.")
 
 PROPAGATION_SPLIT = Claim(
     name="propagation_split",

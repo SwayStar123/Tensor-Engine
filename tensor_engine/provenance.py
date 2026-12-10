@@ -927,8 +927,8 @@ UNCORRELATED_COORDINATES = Stated(
 
 def noncancelling(found: list[Correlated]) -> Stated:
     """NONCANCELLING for the ops ``found`` whose exponents it covers."""
-    ops = ", ".join(dict.fromkeys(c.op for c in found if not c.derived or c.growing))
-    return replace(NONCANCELLING, statement=f"{ops}: {NONCANCELLING.statement}")
+    ops = tuple(dict.fromkeys(c.op for c in found if not c.derived or c.growing))
+    return replace(NONCANCELLING, at=ops)
 
 
 @dataclass(frozen=True)
@@ -1167,7 +1167,7 @@ def coherent_reads(graph: Graph) -> tuple[tuple[Tensor, tuple[str, ...]], ...]:
 
 def stated_for(stated: Stated, labels) -> Stated:
     """``stated`` for the ops (and what they read) ``labels`` name, each once."""
-    return replace(stated, statement=f"{', '.join(dict.fromkeys(labels))}: {stated.statement}")
+    return replace(stated, at=tuple(dict.fromkeys(labels)))
 
 
 def coherence_disagreements(graph: Graph, init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = None

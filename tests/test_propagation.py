@@ -353,10 +353,10 @@ def assert_qualifies(d, note: Verdict) -> None:
     assert set(note.owners) < set(rules)
     for name, rule in rules.items():
         owned = name in note.owners
-        carried = [s for s in rule.qualified_by if note.reason in s.statement]
+        carried = [s for s in rule.qualified_by if note.reason in s.line]
         assert bool(carried) == owned and all(s in rule.assumes for s in carried), name
         exported = data["parameters"][name]
-        assert any(note.reason in item["statement"] for item in exported["premises"]) == owned, name
+        assert any(note.reason in " ".join(item["at"]) for item in exported["premises"]) == owned, name
         assert (exported["entries"]["lr"]["status"] == "qualified") >= owned, name
     assert load_rules(data).rules == rules
 
@@ -655,8 +655,8 @@ def assert_nested(d, read_by: str, owners: set[str], given: bool = False) -> Non
     for exactly ``owners``."""
     (stated,) = [s for s in d.stated if s.name == NESTED]
     assert stated == nested_share(read_by.split(", "), given) and provenance.NESTED_SHARE in stated.statement
-    assert ("given (`Assumptions.propagation`" in stated.statement) == given
-    assert f"read by {read_by} are below 1" in stated.statement
+    assert ("as Assumptions.propagation gives them" in stated.statement) == given
+    assert stated.at == tuple(read_by.split(", "))
     assert nested_owners(d) == owners
 
 

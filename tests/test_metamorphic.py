@@ -403,8 +403,8 @@ def test_cancelling_writes_witness_no_non_lazy_read_downstream():
     assert (read_after - read_before).abs().max().item() < 1e-12 * max(moved)     # the writes cancel at the read
     built = d.desiderata_built if d.desiderata_built is not None else d.desiderata_builder()
     assert not [row for row in built if row.family == "non_lazy" and row.why.startswith("read'")]
-    (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
-    assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
+    (open_members,) = [s.at for s in d.stated if s.name == "non-lazy tensors"]
+    assert "read" in d.unattained_non_lazy() and "read" in open_members
 
 
 def _writes(kind: str):
@@ -477,8 +477,8 @@ def test_cancelling_writes_witness_no_non_lazy_read(kind, monkeypatch):
     assert _read_rows(_writes("one"))[1]
     d, rows = _read_rows(_writes(kind))
     assert not rows
-    (open_members,) = [s.statement for s in d.stated if s.name == "non-lazy tensors"]
-    assert "read" in d.unattained_non_lazy() and "read" in open_members.partition(".")[0].split("; ")
+    (open_members,) = [s.at for s in d.stated if s.name == "non-lazy tensors"]
+    assert "read" in d.unattained_non_lazy() and "read" in open_members
     from tensor_engine import solve
     if kind in START:
         assert "read" not in d.carried_reads        # the write copies the start carry's source: withheld
@@ -498,7 +498,7 @@ def test_a_start_carry_reaches_a_read_its_writes_do_not_cancel(kind):
     stated."""
     d = derive_for(_writes(kind), ADAM)
     assert "read" in d.carried_reads and _read_rows(_writes(kind))[1]
-    (uncancelled,) = [s.statement for s in d.stated if s.name == "attained change not cancelled"]
+    (uncancelled,) = [s.at for s in d.stated if s.name == "attained change not cancelled"]
     assert "read (non-lazy, its stream stream's start change)" in uncancelled
 
 

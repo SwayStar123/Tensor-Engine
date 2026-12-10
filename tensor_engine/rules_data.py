@@ -93,7 +93,7 @@ def _stated(item: Stated) -> dict:
                                         "values": {name: value for name, value in item.irreducible.values}}
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
             "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
-            "irreducible": irreducible}
+            "irreducible": irreducible, "at": list(item.at)}
 
 
 def _tuples(value):
@@ -105,12 +105,12 @@ def _load_stated(item, where: str) -> Stated:
     if (not isinstance(item, Mapping)
             or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
-                   for key in ("consequence", "special_cases", "references"))
+                   for key in ("consequence", "special_cases", "references", "at"))
             or "irreducible" not in item):
         raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
-                         "lists consequence, special_cases and references, and irreducible")
+                         "lists consequence, special_cases and references, the list at, and irreducible")
     stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
-                    references=tuple(item["references"]), check=item["check"])
+                    references=tuple(item["references"]), check=item["check"], at=tuple(item["at"]))
     record = item["irreducible"]
     if record is None:
         return stated

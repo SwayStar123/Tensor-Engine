@@ -125,7 +125,7 @@ def test_a_cone_the_sweep_does_not_sum_keeps_exactly_the_stated_path_max():
                                        "BTF", names)
     _, control = engine_and_measured(lambda width: PositionRead(width, lambda u: u + torch.tanh(u)), (8, 5, 16),
                                      "BTF", names)
-    assert any(s.name == "uncancelled entrywise paths" and "head.bias" in s.statement for s in d.stated)
+    assert any(s.name == "uncancelled entrywise paths" and "head.bias" in s.at for s in d.stated)
     for name in names:
         (eps, measured), (control_eps, control_measured) = cancelled[name], control[name]
         assert eps == control_eps and abs(control_measured.mean() - control_eps) <= tolerance(

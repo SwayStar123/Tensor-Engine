@@ -81,7 +81,8 @@ Trace a model at two widths, derive its coefficients and the assumptions they re
 ```python
 import torch
 from torch import nn
-from tensor_engine import ADAM, MSE, EngineOptimizer, derive_for, factor_branches, format_table, parameterize, trace
+from tensor_engine import (ADAM, MSE, EngineOptimizer, derive_for, factor_branches, format_stated, format_table,
+                           parameterize, trace)
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -98,8 +99,7 @@ traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"}, objective=MSE) 
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
-for assumption in derivation.stated:            # what the coefficients rest on
-    print(f"{assumption.name}: {assumption.statement}")
+print(format_stated(derivation.stated))         # what the coefficients rest on, and how to check each
 
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.init_(model, rules, scale)

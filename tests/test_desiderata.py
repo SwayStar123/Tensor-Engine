@@ -106,14 +106,14 @@ UNCANCELLED = "attained change not cancelled"
 
 
 def _listed(d, name: str) -> tuple[set[str], set[str]]:
-    """The members a desideratum's statement names open and failed (`assumptions.desideratum_outcomes`); empty where it
-    is not stated."""
-    statement = next((s.statement for s in d.stated if s.name == name), None)
-    if statement is None:
+    """The members a desideratum's statement is stated at open and failed (`assumptions.desideratum_members`); empty
+    where it is not stated."""
+    stated = next((s for s in d.stated if s.name == name), None)
+    if stated is None:
         return set(), set()
-    found = re.match(r"(?:open: (.*?)\. )?(?:failed: (.*?)\. )?Each ", statement)
-    assert found and any(found.groups()), statement
-    return tuple(set(group.split("; ")) if group else set() for group in found.groups())
+    assert stated.at, stated
+    failed = {member.removesuffix(" (failed)") for member in stated.at if member.endswith(" (failed)")}
+    return {member for member in stated.at if not member.endswith(" (failed)")}, failed
 
 
 # graph -> (non-lazy only through an unattained bound, through an attained part not shown uncancelled, open reads; None:
@@ -142,8 +142,8 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     expected_tensors, expected_uncancelled, expected_reads = LEFT_OPEN[request.node.callspec.id]
     tensors, failed_tensors = _listed(d, "non-lazy tensors")
     reads, failed_reads = _listed(d, "nondegenerate reads")
-    uses = next((s.statement.split(": ")[0] for s in d.stated if s.name == UNCANCELLED), "")
-    uncancelled = {use.split(" (non-lazy")[0] for use in uses.split("; ")
+    uses = next((s.at for s in d.stated if s.name == UNCANCELLED), ())
+    uncancelled = {use.split(" (non-lazy")[0] for use in uses
                    if use.endswith(" (non-lazy)") or " (non-lazy, beside stream " in use}
     covered = {t.name for t in d.graph.tensors.values() if t.producer is not None
                and not solve._in_stream(t.producer) and d.delta[t.name] is not None}
@@ -156,7 +156,7 @@ def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open
     # a member beside a summed stream names it and its writes (`solve._stream_writes`)
     beside = {f" (non-lazy, beside stream {stream}'s writes {', '.join(solve._stream_writes(d.graph, stream))})"
               for stream in solve._summed_streams(d.graph)}
-    besides = {use for use in uses.split("; ") if " (non-lazy, beside stream " in use}
+    besides = {use for use in uses if " (non-lazy, beside stream " in use}
     assert {use for use in besides if any(use.endswith(b) for b in beside)} == besides
     assert {use.split(" (non-lazy")[0] for use in besides} == BESIDE[request.node.callspec.id]
     if expected_reads is None:
@@ -1204,7 +1204,8 @@ def _renamed_graph(graph):
 
 
 def _renamed(value, names):
-    """``value`` (a string, a dataclass of strings, or a list / dict of them) with every old tensor name replaced."""
+    """``value`` (a string, a tuple or dataclass of strings, or a list / dict of them) with every old tensor name
+    replaced."""
     if isinstance(value, str):
         for old in sorted(names, key=len, reverse=True):
             value = re.sub(rf"(?<!\w){re.escape(old)}(?!\w)", names[old], value)
@@ -1214,9 +1215,11 @@ def _renamed(value, names):
         return {rename(k): rename(v) for k, v in value.items()}
     if isinstance(value, list):
         return [rename(v) for v in value]
+    if isinstance(value, tuple) and all(isinstance(v, str) for v in value):
+        return tuple(map(rename, value))
     if dataclasses.is_dataclass(value):
         return dataclasses.replace(value, **{f.name: rename(getattr(value, f.name)) for f in dataclasses.fields(value)
-                                             if isinstance(getattr(value, f.name), str)})
+                                             if isinstance(getattr(value, f.name), (str, tuple))})
     return value
 
 
@@ -1226,11 +1229,11 @@ def _held_renamed(s, params):
     return dataclasses.replace(s, statement=", ".join(sorted(params[n] for n in names.split(", "))) + ": " + rest)
 
 
-def _relisted(statement, names, pattern):
-    """``statement`` with the ``"; "``-separated list ``pattern`` matches renamed and sorted again by name."""
-    return re.sub(pattern, lambda m: "; ".join(sorted((_renamed(item, names) for item in m.group().split("; ")),
-                                                      key=lambda item: item.split(": ", 1)[0])),
-                  statement, count=1)
+def _relisted(s, names, ordered: bool):
+    """``s`` with what it is stated at renamed, sorted again by name unless ``ordered`` (graph order, which renaming
+    keeps)."""
+    at = tuple(_renamed(item, names) for item in s.at)
+    return dataclasses.replace(s, at=at if ordered else tuple(sorted(at, key=lambda item: item.split(": ", 1)[0])))
 
 
 def _rule_renamed(rule, tensors, params):
@@ -1241,18 +1244,13 @@ def _rule_renamed(rule, tensors, params):
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
         else _held_renamed(s, params) if s.name == "inits held on joint rays"
-        else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
-        if s.name == "one-sided gradient coefficients"
-        else dataclasses.replace(s, statement=_relisted(s.statement, tensors, r"^[^:]*"))
-        if s.name == "attained change not cancelled"
-        else dataclasses.replace(s, statement=re.sub(_GRAPH_ORDER_LISTS[s.name], lambda m: _renamed(m[0], tensors),
-                                                     s.statement, count=1))
-        if s.name in _GRAPH_ORDER_LISTS else s for s in rule.assumes))
+        else _relisted(s, params, False) if s.name == "one-sided gradient coefficients"
+        else _relisted(s, tensors, False) if s.name == "attained change not cancelled"
+        else _relisted(s, tensors, True) if s.name in _GRAPH_ORDER_LISTS else s for s in rule.assumes))
 
 
-# the statements listing tensors in graph order (renaming keeps it): the list's pattern
-_GRAPH_ORDER_LISTS = {"consumer-sum noncancellation": r"^[^:]*",
-                      "attained divisors": r"(?<=forward scales of ).*?(?=, which rest on)"}
+# the statements stated at tensors in graph order (renaming keeps it)
+_GRAPH_ORDER_LISTS = ("consumer-sum noncancellation", "attained divisors")
 
 
 _NAME_LIST = re.compile(r"(the exchange of |under the pinned values of )([\w\[\]]+(?:, [\w\[\]]+)*)")

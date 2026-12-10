@@ -541,7 +541,7 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
                 _add_note(r, f"open: rests on '{part.stated}'; the limit {below}")
                 for s in alternative.stated[1:]:        # past `TRANSIENT_PROPAGATION`: what the mean-zero reading adds
                     if s.name != TRAINED_ALIGNMENT.name:
-                        _add_note(r, f"{s.name}: {s.statement}")
+                        _add_note(r, s.line)
                 break
     return rows
 

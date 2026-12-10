@@ -5,6 +5,7 @@ attend's init moment carries through the values' position correlation (`Dependen
 from tensor_engine.objectives import CROSS_ENTROPY
 import math
 from itertools import product
+from dataclasses import replace
 
 import pytest
 import torch
@@ -67,8 +68,8 @@ def test_the_shared_input_meeting_is_detected_and_stated(own_values):
     graph = M.attention_block("norm", unit=True, own_values=own_values)
     found = [c for c in correlated_operands(graph)[0] if c.op == "attn"]
     assert [c.across for c in found] == ([] if own_values else [True])
-    stated = [s.statement for s in derive_for(graph, ADAM).stated if s.name == GRAM_ACROSS_POSITIONS.name]
-    assert stated == ([] if own_values else [f"attn: {GRAM_ACROSS_POSITIONS.statement}"])
+    stated = [s for s in derive_for(graph, ADAM).stated if s.name == GRAM_ACROSS_POSITIONS.name]
+    assert stated == ([] if own_values else [replace(GRAM_ACROSS_POSITIONS, at=("attn",))])
 
 
 def _pool_over_tokens() -> Graph:

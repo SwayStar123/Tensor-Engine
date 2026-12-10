@@ -357,7 +357,7 @@ def test_derivative_reading_needs_every_weight_bounded():
     (exactly: (J v)_1 = p_1 (1 - p_1)) grows, so `SPREAD_ATTENTION_BEYOND_SAMPLE` names the two-sided weight bounds,
     not K_eff."""
     text = " ".join(SPREAD_ATTENTION_BEYOND_SAMPLE.statement.split())
-    assert "supports only the aggregate reading" in text and "every weight in [a/keys, b/keys]" in text
+    assert "Every attention weight stays within [a / keys, b / keys]" in text and "K_eff" not in text
     for keys in (2 ** 8, 2 ** 12, 2 ** 16):
         top = keys ** -0.5
         weights = torch.full((keys,), (1 - top) / (keys - 1), dtype=torch.float64)

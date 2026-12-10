@@ -346,7 +346,7 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
                                           (result.mu if steps else None, step)) if s is not None]
         return mono_max(parts) if parts else None
     assumed = tuple(dict.fromkeys(
-        f"{op.param.name}: {s.name}: {s.statement}"
+        f"{op.param.name}: {s.line}"
         for _, op, _ in certificate.weights.values() if op.param.name in dropped
         for s in derivation.unstepped[op.param.name]))
     return WeightScales({name: scale(op) for name, (_, op, _) in certificate.weights.items()}, assumed)

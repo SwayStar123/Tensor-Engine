@@ -75,7 +75,8 @@ def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_
     assert split.crossover == pytest.approx(50 / 64) and split.constant == 1.0 and split.unit == ("share",)
     assert not split.conservative and split.under == (CANONICAL_BUILT_PART,)
     assert split.stated == (CANONICAL_BUILT_PART, UNIT_CROSSOVER_CONSTANT)
-    assert {CANONICAL_BUILT_PART, UNIT_CROSSOVER_CONSTANT} <= set(d.stated)
+    assert CANONICAL_BUILT_PART in d.stated and UNIT_CROSSOVER_CONSTANT not in d.stated
+    assert UNIT_CROSSOVER_CONSTANT in d.conventions
     assert CANONICAL_BUILT_PART.name in str(split)
     # local slope 1 - w/2, w = 1 / (1 + (n/n*)): within 0.15 once n >= n* (0.5/0.15 - 1)
     assert sign.min_ratio(TOLERANCE) == pytest.approx(sign.crossover * 7 / 3)
@@ -163,7 +164,7 @@ def test_no_base_size_sets_dominance_no_crossover(optimizer, uses):
     """A growing fan-out (both propagation terms grow alike), and SGD's single aligned term or Adam over one position
     (P_eff = 1: no fixed count above 1): no crossover."""
     d = derive_for(head(uses=uses, width_out=True), optimizer)
-    assert d.crossovers == {} and UNIT_CROSSOVER_CONSTANT not in d.stated
+    assert d.crossovers == {} and UNIT_CROSSOVER_CONSTANT not in d.conventions
 
 
 def test_a_copy_deviation_runs_readings_count_as_its_change_rules():
@@ -380,9 +381,9 @@ def test_a_raise_that_does_not_settle_gives_the_sign_only():
 def test_the_reach_states_its_probe():
     """A derivation whose crossovers were probed states the probe's premises (`crossover.CROSSOVER_PROBE`)."""
     d = derive_for(head(), ADAM)
-    assert CROSSOVER_PROBE not in d.stated
+    assert CROSSOVER_PROBE not in d.conventions
     d.crossover_reach("width")
-    assert CROSSOVER_PROBE in d.stated
+    assert CROSSOVER_PROBE in d.conventions and CROSSOVER_PROBE not in d.stated
 
 
 def _stream():
@@ -409,7 +410,7 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
         assert reached[key]
         assert all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
         assert {r.crossover.tensor for r in reached[key]} >= {"W_res", "W_post"}
-    assert CYCLE_RATE in d.stated
+    assert CYCLE_RATE in d.conventions
     c = next(c for c in d.crossovers["delta", "res"]
              if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
     along = provenance.along_ray(d, {"width": 1})
@@ -439,7 +440,7 @@ def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
     assert sign_only
     for r in sign_only:
         assert r.coefficient is None and "do not grow periodically" in r.why
-    assert CYCLE_RATE not in d.stated
+    assert CYCLE_RATE not in d.conventions
 
 
 def _run_copy_deviations(derive, **options):

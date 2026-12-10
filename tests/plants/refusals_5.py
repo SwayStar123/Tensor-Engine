@@ -195,7 +195,7 @@ PROBES = {
 def _item(name="planted", irreducible=None) -> dict:
     """A serialised stated premise (`rules_data._stated`)."""
     return {"name": name, "statement": "s", "check": "", "consequence": [], "special_cases": [], "references": [],
-            "irreducible": irreducible}
+            "at": [], "irreducible": irreducible}
 
 
 def _declared_law(tokens=(0.5, 0.5)):

@@ -44,8 +44,7 @@ def stated(sources: tuple[Tensor, ...]) -> tuple[Stated, ...]:
     """`UNCANCELLED_PATHS` for the cone ``sources`` whose gradient keeps the max."""
     if not sources:
         return ()
-    names = ", ".join(t.name for t in sources)
-    return (replace(UNCANCELLED_PATHS, statement=f"{names}: {UNCANCELLED_PATHS.statement}"),)
+    return (replace(UNCANCELLED_PATHS, at=tuple(t.name for t in sources)),)
 
 
 def _passes(op: Op) -> bool:

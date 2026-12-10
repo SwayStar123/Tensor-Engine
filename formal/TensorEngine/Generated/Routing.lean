@@ -130,7 +130,7 @@ def sparse_aligned_sum_identity : Prop :=
     ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
 
 /-- Exponent reading of `sparse_aligned_sum_identity` (coefficients generated from the engine).
-    Conditional: the row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are aligned (a coherent sum over the active blocks, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs would add incoherently -/
+    Conditional: The row blocks of a weight that receive a gradient (a group's members, a routed output's blocks) act along the shared input's past directions, so their contributions to the input's gradient add coherently. -/
 def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2
@@ -199,7 +199,7 @@ def act_softplus_lipschitz_identity : Prop :=
           Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1)
 
 /-- Exponent reading of `act_softplus_lipschitz_identity` (coefficients generated from the engine).
-    Conditional: the expected fraction of a softplus / sqrt_softplus input's entries whose step crosses torch's threshold 20 (x_i <= 20 < x_i + d_i or the reverse) is O(E ms(d)), so the delta rule's [dx] is claims.ACT_SOFTPLUS_LIPSCHITZ's bound without a floor; a straddling entry moves by up to tau = log(1 + e^-20) ~ 2e-9 whatever d. With an unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with positive probability at every N, adding about tau^2 p_X(20) E|d| ~ N^delta to E ms(Delta) (~2e-105 E|d| for unit variance): the hypothesis fails for delta < 0, where the [dx] exponent drops that floor, an approximation. In float32 log1p(e^20) rounds to 20.0: the jump exists only over R and in float64 -/
+    Conditional: Few softplus inputs step across torch's threshold 20: the expected fraction is of the order of the change's mean square. -/
 def act_softplus_lipschitz_scaling : Prop :=
   ∀ (N δ K : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
     Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ≤ K * Ops.meanSquare n d →
