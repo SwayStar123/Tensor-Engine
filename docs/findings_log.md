@@ -12,6 +12,31 @@ rebuilt sets (statement review). The checker now matches attend's recipe calls; 
 attention_block, transformer and gpt moves to norm's delta rule, whose `saturate` compares an unknown, and on
 deep_transformer to a shared delta call whose parameter `mu` is not its variable. Strict coverage 0 of 355; what-ifs
 mlp 6, lookup_mlp 3, the rest 0.
+## 2026-12-09 — The core decides lookup input; init coherence absent from `ic` is still a decision
+
+The core decides lookup input from the bound graph (`Core/Lookup.lean`); strict coverage stays 0 of 355, as every
+exponent that read it first reads init coherence (lookup_mlp 0/6, all six). An op without an `ic` entry is not the
+recipe's default: after `derive`, `ic` is `provenance.coherent_reads`' verdict, and the absent op's incoherent (CLT)
+reading is the smaller, unsafe one where a correlation was missed (statement review; `feature_reduce`, `mix`,
+`position_reduce` read it under no premise). Init coherence needs a core `coherent_reads`.
+
+## 2026-12-09 — Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355
+
+The emitter now re-solves each step over only the rows the core's strict check accepts, with only earlier steps so
+certified fixed (no pins), and keeps those duals where they attain the optimum (`certificate._accepted_duals`; the
+checker checks whatever duals it gets). Before the recipe rebuild this certified 18 of 355 strictly (mlp 3/9, gpt
+15/57). With it, those 18 LPs still check but strict mode refuses the recipe's `non_lazy` desideratum coverage
+(`solve._decide_desiderata`), so strict stays 0 of 355. First blockers: 213 decided read (157 floor bound, 56 init
+coherence), 62 frozen read, 29 pinned, 18 recipe rows not rebuilt (desideratum coverage), 15 reads a pinned variable,
+9 premise not stated, 1 union piece, 1 attained update, 7 other.
+
+## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
+
+Since #647 `provenance.grows` reads every scaling axis, so `joint_router`'s logits input is Gaussian at init on the
+(width, experts) ray as along the width, and the conditional model (2026-12-01) applies there. 24 seeds, ratios
+(1, 2, 4): Adam model +0.299 (0.004), measured +0.317 ± 0.017; Muon +0.432 (0.006), +0.482 ± 0.030: the 2026-12-01
+historical rows, within band. `test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model` gates
+both axes.
 
 ## 2026-12-09 — The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp
 

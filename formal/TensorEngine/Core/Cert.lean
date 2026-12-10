@@ -23,6 +23,7 @@
    read stays in `Expr.substFrag`, where `Proofs/Core/Replay.lean` proves replay commutes with substitution; the link
    from a checked replay to that lemma is not proved. Lean core only. -/
 import TensorEngine.Core.Linear
+import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
 import TensorEngine.Core.Sha256
 import TensorEngine.Generated.Rests
@@ -44,6 +45,7 @@ inductive Why
 /-- One op of the graph IR. -/
 structure GOp where
   ins : List String                       -- the tensors its rules read: its inputs, then its `reads` (`rules.operands`)
+  encs : List String                      -- each input's declared encoding (`_`: none)
   out : String
   stream : String                         -- the residual stream the op is part of ("": none)
   factor : Option (Option Exp)            -- none: no factor; `some none`: a free one; `some (some e)`: fixed `e`
@@ -162,8 +164,15 @@ def unboundKey (c : Cert) (g : GOp) (fn : String) (f : Protocol.Fields) : Except
       if !(unknowns e).all (isVar c · (fun _ => true) t) then return some s!"the deviation of {t} reads another tensor"
   return Option.none
 
-/-- The call's fields: its op's (the graph's), the certificate's assumptions, its own, its factor (the graph's) and its
-    activation alignment (the op's own entry, else the global setting); and whether the op has an own entry. -/
+/-- The fields of a call of op `g` with factor `factor` and activation alignment `aa`: whether its op selects
+    (`Lookup.selects` on the graph), its op's (the graph's), the certificate's assumptions, its own, its factor and
+    activation alignment. A field is read at its first entry: `selects` is the core's, whatever the rest set. -/
+def callFields (c : Cert) (g : GOp) (call : Call) (factor aa : String) : Protocol.Fields :=
+  ("selects", if Lookup.selects (produced c) g.ins g.encs then "1" else "0") ::
+    g.fields ++ c.assume.filter (·.1 != "aa") ++ call.fields ++ [("factor", factor), ("aa", aa)]
+
+/-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
+    the global setting); and whether the op has an own entry. -/
 def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol.Fields × Bool) := do
   let g ← (c.ops[call.op]?).elim (throw s!"no op {call.op}") pure
   if let some (key, _) := call.fields.find? fun (key, _) => !callKeys.contains key then
@@ -185,7 +194,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol
     | _ => Option.none
   let some global := c.assume.lookup "aa" | throw "the assumptions name no activation alignment (aa)"
   let aa := own.getD global
-  pure (g, g.fields ++ c.assume.filter (·.1 != "aa") ++ call.fields ++ [("factor", factor), ("aa", aa)], own.isSome)
+  pure (g, callFields c g call factor aa, own.isSome)
 
 /-- A replayed call: its op, the channel of its terms (`forward` for a forward call), its terms and effects, and the
     claims its taken branches read; or why it was refused. -/
@@ -660,8 +669,9 @@ def why : List String → Except String Why
   | ["none", n] => do pure (.none (← Protocol.pctDecode n))
   | ts => throw s!"bad justification {ts}"
 
-/-- An `op` line's tokens: `in=a;b reads=c|- out=t stream=s|- factor=_|free|<mono> budget=<mono> unit=0|1
-    mapped=0|1 split=0|1` and its op fields, all free of unknowns. -/
+/-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
+    unit=0|1 mapped=0|1 split=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf`
+    decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
@@ -673,6 +683,7 @@ def gop (tokens : List String) : Except String GOp := do
     | "free" => pure (some Option.none)
     | m => do pure (some (some (← Protocol.parseMono m)))
   pure { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
+         encs := ← names (Protocol.str f "enc" "-"),
          out := ← Protocol.pctDecode (Protocol.str f "out"),
          stream := ← match Protocol.str f "stream" "-" with
            | "-" => pure ""
@@ -680,7 +691,8 @@ def gop (tokens : List String) : Except String GOp := do
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1",
          fields := f.filter fun (k, _) =>
-           !["in", "reads", "out", "stream", "factor", "budget", "unit", "mapped", "split"].contains k }
+           !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped", "split", "selects"].contains
+             k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with

@@ -1,10 +1,10 @@
 """Plants of the derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`):
 the binding on stand-ins for the core's replies, and each hole the Phase 2b reviews found, planted in `mlp`'s
 certificate under Adam and checked by the built core in a what-if (decided reads accepted: the strict check
-certifies none of mlp's exponents as emitted; its clean case: the certificate as emitted, `mu[b_h1]` certified), the
+certifies none of mlp's exponents with the solve's duals; its clean case: that certificate, `mu[b_h1]` certified), the
 decided reads in the strict check against `_strict_clean` (`mu[b_h1]`'s step weighing its change-bound rows, which
-read no decided fact: only the recipe's rows, which do, keep it uncertified). The rule-call serializer the certificate
-writes calls with (`rulecheck_fields`) too."""
+read no decided fact: only the recipe's rows, which do, keep it uncertified), and the core's lookup-input fact checker
+(from the bound encodings). The rule-call serializer the certificate writes calls with (`rulecheck_fields`) too."""
 from __future__ import annotations
 
 import re
@@ -37,7 +37,36 @@ OK = "ok rows 1 1 graph g\nassume -\n0 0 certified 0 fragment - -"
 
 @cache
 def _emitted() -> certificate.Emitted:
-    return certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
+    """mlp's certificate with each step weighing the rows the solve's duals weigh (not `_accepted_duals`'), so that
+    the planted holes sit in rows a step reads."""
+    with mock.patch.object(certificate, "_accepted_duals", lambda cert, rejected: cert.steps):
+        return certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
+
+
+@cache
+def _lookup_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(M.lookup_mlp(), ADAM))[1][0]
+
+
+@cache
+def _lookup_row() -> int:
+    """The first row of lookup_mlp's certificate justified by a call of its lookup op (the op whose input is one-hot)
+    that its what-if accepts."""
+    lines = _lookup_emitted().text.split("\n")
+    op = next(line.split()[1] for line in _of(lines, "op ") if " enc=one_hot " in line)
+    calls = {str(k) for k, line in enumerate(_of(lines, "call ")) if line.split()[1] == op}
+    accepted = _lookup_checked("enc=one_hot").rejected
+    return next(i for i, line in enumerate(_of(lines, "why ")) if line.startswith("why rule ") and i not in accepted
+                and calls & set(line.split()[3].split(",")))
+
+
+def _lookup_checked(enc: str):
+    """lookup_mlp's certificate with its embedding's input declared ``enc``, as the bound lines of a derivation, in a
+    what-if (its decided reads accepted)."""
+    e = _lookup_emitted()
+    lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), what_if=True)
 
 
 def _lines() -> list[str]:
@@ -136,7 +165,7 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
     poly = Polyhedron(kept, n)
     for t in order:
         steps[t] = sc.exact_dual(poly, fixed, {t: Fraction(1)})
-        fixed[t] = sc._dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
+        fixed[t] = sc.dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
     point = sc._complete_point(kept, n, fixed)
     rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
     whys_at = [i for i, line in enumerate(lines) if line.startswith("why ")]
@@ -451,6 +480,11 @@ PLANTS = {
         Plant(lambda: _checked(_lines(), what_if=False), lambda: _assume("ic=-", "ic=_", what_if=False),
               fired=_uncertified("sigma[W_in]", "init coherence"),
               silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
+        # lookup input is the core's, from the bound encodings (`Core/Lookup.lean`): rows built on a lookup do not
+        # replay where the graph declares the input dense
+        Plant(lambda: _lookup_checked("enc=dense"), lambda: _lookup_checked("enc=one_hot"),
+              fired=lambda r: "no replayed term" in r.rejected.get(_lookup_row(), ""),
+              silent=lambda r: _lookup_row() not in r.rejected, core=True),
         Plant(lambda: _checked(_lines(), what_if=False), _clean,
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
