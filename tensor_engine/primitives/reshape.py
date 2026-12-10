@@ -50,16 +50,17 @@ _CHANGED = object()     # an extent `row_major_kept` matches with nothing (a sel
 def row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
     """(input, output) executed axes a row-major regroup of ``before`` into ``after`` keeps: the leading and trailing
     axes of identical extent (the same entry; never "infer", whose extent each side infers), up to the first that
-    differs from either end."""
+    differs from either end; single-entry axes (`_single`) aside, as they move no entry."""
     def same(a, b) -> bool:
         return a is not _CHANGED and a != "infer" and a == b
+    xs, ys = ([k for k, axis in enumerate(layout) if not _single(axis)] for layout in (before, after))
     pairs, left = [], 0
-    while left < min(len(before), len(after)) and same(before[left], after[left]):
-        pairs.append((left, left))
+    while left < min(len(xs), len(ys)) and same(before[xs[left]], after[ys[left]]):
+        pairs.append((xs[left], ys[left]))
         left += 1
     right = 1
-    while right <= min(len(before), len(after)) - left and same(before[-right], after[-right]):
-        pairs.append((len(before) - right, len(after) - right))
+    while right <= min(len(xs), len(ys)) - left and same(before[xs[-right]], after[ys[-right]]):
+        pairs.append((xs[-right], ys[-right]))
         right += 1
     return pairs
 
