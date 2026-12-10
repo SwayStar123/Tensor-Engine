@@ -678,13 +678,13 @@ MISSES += (
          "todo 'TP limit: the mHC head pre-gate's step-1 gradient'"),
     # tests/test_zero_limit_loss.py::test_the_first_update_conforms_or_is_a_listed_miss
     Miss("zero-limit loss factor step 1", "alpha",
-         "first update / lr slope -0.395 ± 0.070 against derived 0 (64 seeds, width 64 .. 8192, eps at its ratio-1 "
-         "gradient; the random-target control -0.127 ± 0.074 conforms)",
+         "first update / lr slope -0.404, se 0.0228, band ±0.070 against derived 0 (64 seeds, width 64 .. 8192, eps at "
+         "the held-out ratio-1 gradient); the random-target control +0.002, band ±0.068, conforms",
          "the engine seeds the loss gradient at Theta(1): a scalar MSE at target 0 behind a readout of init n^-1 has "
          "f_0 = n^-1/2 xi, so alpha's gradient is n^-1 against its sized reading n^-1/2 and `EPS_DAMPED_ONSET` is not "
-         "stated (T5 referee B2, results/audits/P452_referee_T5.md on pro-answers)",
-         "spec v3 task 3b (`EPS_DAMPED_ONSET` as an allowlist) and T5 referee B2, origin/pro-answers",
-         Mean(-0.395, 0.0225, 63)),
+         "stated (a variant of T5 referee B2, results/audits/P452_referee_T5.md on pro-answers)",
+         "docs/findings_log.md 2026-12-10 'A zero-limit loss factor damps a step `EPS_DAMPED_ONSET` says is undamped'",
+         Mean(-0.404, 0.0228, 63)),
     # test_unit_gauge_trains_the_mup_gauge_at_its_own_base_constants: unit scaling's op constants need every init moment
     Miss("unit gauge refusals", "deepseek", "refused: no init moment for the mHC reads (a mix reading the stream's "
          "copies of one embedding as uncorrelated operands)",

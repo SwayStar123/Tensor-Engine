@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — A zero-limit loss factor damps a step `EPS_DAMPED_ONSET` says is undamped
+
+x (dense, width n) -> R (readout, init n^-1) -> scalar gate alpha -> MSE at target 0, Adam, beta1 = 0, 64 seeds, widths
+64 .. 8192, eps(ratio 1) = the held-out median first gradient. The engine seeds the loss gradient at Theta(1), reads
+alpha's gradient at n^-1/2 and sizes eps there; the truth is n^-1 (f_0 = n^-1/2 xi). Master states neither
+`EPS_DAMPED_ONSET` nor `UNIT_LOSS_GRADIENT`. First update / lr: width slope -0.404 (se 0.023, band 0.070) against the
+derived 0; random targets of scale 10 +0.002 (band 0.068). At 3 seeds the band (~2.9) cannot see it. Listed in
+`tests/known_misses.py`; spec v3 task 3b should state it (T5 referee B2).
+
 ## 2026-12-10 — A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2
 
 x <- x + relu(W x), W iid N(0, s^2/n), n = 512, 3 seeds, L in {16..256}. Init s = L^-1/2: stream RMS 2.80, 5.06,
