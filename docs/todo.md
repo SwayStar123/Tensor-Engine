@@ -741,6 +741,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Revive #598's own-row non-laziness.** An exempt op (an unattained delta claim upstream, e.g. relu's) drops its
+  own ΔW·x row too, so no non-lazy row survives in a relu stack; #598 kept the witnessed own SHARED/LOCAL terms.
+  Train v57 dropped it over a DeepSeek issue, not on merit: port it and fix that issue.
+- **A mean carried through a norm.** `roles._op_mean` reads an activation's mean carried by a non-entrywise op
+  (LN(relu(W x))) as unchanged, a stated upper bound (L^-1); layer norm centres it exactly (a CLT sum, L^-1/2). Derive
+  the mean through centring ops.
+- **Opportunity: abc trades in `_order_choices`.** A multiplier against the init / lr of the parameters it scales is
+  an abc trade; the lex order picks raw coordinates, so a marker can change the trained function where the effective
+  face is a segment (x + m·W2 relu(W1 x)). Detect such trades and state or quotient them.
+
 - **Muon: the momentum history's directions beyond one gradient.** Derive in the engine's spectrum theory when they
   fall below the polar edge (O(lr) span move?), replacing `test_tp_grouped._beyond_one_gradient`'s lr-bound assumption.
 - **TP limit: the mHC head pre-gate's step-1 gradient.** Finite width has it (r^-1) in every seed; the limit agrees,
