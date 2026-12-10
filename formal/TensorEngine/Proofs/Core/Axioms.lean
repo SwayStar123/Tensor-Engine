@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Draws
+import TensorEngine.Proofs.Core.Gauss
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
@@ -110,3 +111,9 @@ namespace TensorEngine.Core.Draws
 #print axioms freshSum_sound
 
 end TensorEngine.Core.Draws
+
+namespace TensorEngine.Core.Interval
+
+#print axioms expect_sound
+
+end TensorEngine.Core.Interval

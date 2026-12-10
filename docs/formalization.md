@@ -784,7 +784,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   weight VJP of the mean loss over U uses, row t is k Σ_{uses holding t} g_u / U, so ms(row) ≤ (c_t/U)² k² max ms(g_u);
   counts sum to U, a read row's share is in [1/U, 1], injective ids give ≤ 1/U. `rulelang.vocabulary.read_share` reads it;
   `param_activation_lookup_sound` derives the lookup case of `param_activation_linear_sound`'s `hid` from it, leaving
-  only the id law (UNIFORM_IDS) assumed
+  only the id law assumed (any law at a fixed V, UNIFORM_GROWTH where V grows)
 - [x] Round 5, the TRAINED pre-norm residual stack without GIA, depth growing (`claims/trained_deep.py`; graph
   `Rules/PreNormStack.lean`: dense x → W_e → stream → [RMS norm → W_a → relu → W_b] over L = N^depth blocks, multiplier
   depth^−α → RMS norm → W_out, Adam, α = 1 derived and α = ½ imposed; `prenorm_stack_adam` / `prenorm_stack_half_adam` in the

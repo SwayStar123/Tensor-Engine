@@ -60,14 +60,15 @@ from scipy import stats
 
 from . import finite_width, fork_locks, roles, rule_memo
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
-                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK,
+                          FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FIXED_ID_LAW, FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK,
                           PREMISE_CHECKS, SINKHORN_RANGE_CHECK, SMALL_POLAR_RETRACTION,
-                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
+                          SPREAD_ATTENTION, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
 from .input_set import further_uses
-from .calculus import TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank
+from .calculus import (TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank,
+                       update_descriptor)
 from .checks import Fired, Passed
 from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from .crossover import FLOORED_DIVISOR, Crossover
@@ -80,7 +81,7 @@ from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
                     null_changes, onset, zero_init_params)
-from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, member_share, param_geometry
+from .param_geometry import ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_branches, inherited_premises,
                                parameterize)
 from .index_maps import position_map
@@ -94,7 +95,7 @@ from .primitives.keymask import objective
 from .lineage import WHOLE
 from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
-from .sde import Undetermined
+from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
                     executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
@@ -4748,7 +4749,7 @@ class UserModule:
     device: str = "cpu"
     init_law: InitLaw | str = InitLaw.GAUSSIAN
     inputs_are_data: bool = False
-    data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`)
+    data_law: DataLaw | None = None     # a squared error's targets (`_HeldObjective`), the token law (`_row_hits`)
     scale: Mapping[str, float] | None = None
     inputs_read = "the module's example inputs"
 
@@ -5790,15 +5791,6 @@ NULL_DRAWS = 20000          # fixed-seed draws of a Monte-Carlo null
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 
 
-def _collisions(ids: np.ndarray) -> np.ndarray:
-    """Per row of ``ids``, the pairs of its entries holding one id, sum_i n_i (n_i - 1) / 2."""
-    ids = np.sort(ids, axis=-1)
-    index = np.broadcast_to(np.arange(ids.shape[-1]), ids.shape)
-    starts = np.ones(ids.shape, dtype=bool)
-    starts[..., 1:] = ids[..., 1:] != ids[..., :-1]
-    return (index - np.maximum.accumulate(np.where(starts, index, 0), axis=-1)).sum(-1)
-
-
 def _p_values(observed: float, draw: Callable, units: int, draws: int) -> tuple[float, float]:
     """The upper and lower one-sided p-values of ``observed`` among ``draws`` null statistics, ``draw(rng, n)`` giving
     n of them over ``units`` entries each: fixed-seed Monte Carlo, drawn in chunks."""
@@ -5811,84 +5803,100 @@ def _p_values(observed: float, draw: Callable, units: int, draws: int) -> tuple[
     return (1 + above) / (1 + draws), (1 + below) / (1 + draws)
 
 
-def collision_p_value(ids, size: int, law=None, draws: int = NULL_DRAWS) -> float:
-    """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) under as many ids i.i.d.
-    uniform over ``size`` (or by ``law``, a probability per id) (`_p_values`' upper)."""
-    ids = np.asarray(ids).ravel()
-    return _p_values(_collisions(ids), lambda rng, n: _collisions(rng.choice(size, (n, ids.size), p=law)), ids.size,
-                     draws)[0]
+def fixed_id_law(model: ShippedModel | UserModule, laws: Mapping[str, DataLaw] | None = None) -> CheckReading:
+    """`assumptions.FIXED_ID_LAW` on the token laws the sizes of a sweep declare (``laws``: size label -> its
+    `DataLaw`; None: every site unmeasured, as the generic runner calls it): per lookup op stating it, margin 1 where
+    every size declares one token vector, else 0. Exact equality: laws estimated from separate counts refute. A size
+    declaring none (``tokens`` None, which the first-step constants read as uniform) leaves it unmeasured."""
+    d = model.derivation
+    ops = [op.output.name for op in d.graph.ops if FIXED_ID_LAW in of(op).stated(op, d.assumptions)]
+    if laws is None:
+        return CheckReading({}, dict.fromkeys(ops, "the sweep's token laws are not declared"))
+    if len(laws) < 2:
+        raise ValueError(f"fixed_id_law compares the token laws of at least 2 sizes, not {len(laws)}")
+    undeclared = sorted(label for label, law in laws.items() if law.tokens is None)
+    if undeclared:
+        return CheckReading({}, dict.fromkeys(ops, f"no token law declared at {', '.join(undeclared)}"))
+    (base, law), *rest = laws.items()
+    differs = [label for label, other in rest if other.tokens != law.tokens]
+    if not differs:
+        return CheckReading(dict.fromkeys(ops, (1.0,)), {})
+    return CheckReading(dict.fromkeys(ops, (0.0,)), {},
+                        failures=dict.fromkeys(ops, f"the token law at {', '.join(differs)} differs from {base}'s"))
 
 
-def _lookup_reads(d) -> dict:
-    """Per op stating `UNIFORM_IDS`, the indices of the id inputs it reads under it (`param_geometry.LOOKUP_ENCODINGS`)."""
-    return {op: [i for i, t in enumerate(op.inputs)
-                 if is_lookup_input(t) and UNIFORM_IDS in LOOKUP_ENCODINGS[t.encoding].stated]
-            for op in d.graph.ops if UNIFORM_IDS in of(op).stated(op, d.assumptions)}
+fixed_id_law.checks = CHECKS[fixed_id_law.__name__]
 
 
-def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
-    """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
-    executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
-    pooled over batches and positions, against as many ids i.i.d. by its law (`collision_p_value`: uniform over its
-    rows, or computed ids' map's law, `torch_ops.id_law`); margin p / level, `ERROR_RATE` split over the inputs tested.
-    An id the map never reaches fails outright. Where even one id throughout would not reach p below the level, the
-    sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data.
-    Power grows with the ids pooled: ids uniform over 64 of 4096 (a 64x skew) confirmed 3 of 20 times on 12 ids
-    (batch 1, 4 positions, 3 seeds)."""
-    from .torch_ops import ENCODINGS, id_law
-    if seeds < 1:
-        raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")
-    reads = _lookup_reads(model.derivation)
-    unmeasured = {op.output.name: "it reads no id input" for op, found in reads.items() if not found}
-    if not model.inputs_are_data:
-        unmeasured |= {op.output.name: "ids are not declared data" for op in reads}
-    ops = [op for op in reads if op.output.name not in unmeasured]
-    pooled: dict[str, tuple[int, list]] = {}       # id input -> (its size, its ids at each seed)
-    for seed in range(first_seed, first_seed + seeds) if ops else ():
-        try:
-            executed = model.executions(ops, seed)
-        except UnsupportedMeasurementError as error:
-            executed = {op: str(error) for op in ops}
-        read = set()
-        for op in ops:
-            runs = executed[op]
-            for i in reads[op] if op.output.name not in unmeasured else ():
-                t = op.inputs[i]
-                if isinstance(runs, str) or not runs:
-                    unmeasured[op.output.name] = runs or "not executed"
-                elif t.name not in read:        # once per forward: a graph input
-                    x = runs[0][0][i]
-                    try:
-                        ids = ENCODINGS[t.encoding].ids(x).cpu().numpy()
-                    except UnsupportedMeasurementError as error:
-                        unmeasured[op.output.name] = str(error)
-                        continue
-                    read.add(t.name)
-                    size = math.prod(x.shape[x.dim() - len(t.dims):])      # its dims trail the batch and positions
-                    law = None if t.ids is None else id_law(t, model.dim_size).numpy()
-                    batches = pooled.setdefault(t.name, (size, law, []))[2]
-                    if not _repeats(ids, batches):
-                        batches.append(ids)
-    tested = {op.output.name: {op.inputs[i].name for i in reads[op]} for op in ops if op.output.name not in unmeasured}
-    inputs = set().union(*tested.values())
-    level = ERROR_RATE / max(len(inputs), 1)
-    p, unreachable = {}, {}
-    for t in inputs:
-        (size, law, batches), ids = pooled[t], np.concatenate(pooled[t][2])
-        if law is not None and not law[ids].all():
-            p[t] = 0.0                                  # an id the map never reaches: refuted, whatever the power
+@dataclass(frozen=True)
+class SweepRun:
+    """One run of a sweep as executed, as `_row_hits` reads it: tokens per step (batch x sequence length), the beta of
+    the statistic normalising the step (Adam's beta2, Lion's or Muon's momentum beta) and training tokens."""
+    step_tokens: int
+    beta: float
+    tokens: int
+
+
+def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_step: bool) -> CheckReading:
+    """Per lookup parameter stating the premise (`sde.row_premises`, ``per_step``), one margin per run: the least-read
+    row's expected hits (p the least positive token share of the model's declared law, `ShippedModel.data`,
+    `UserModule.data_law`) per step, step_tokens p (``per_step``), else the fewer of those within the normalising
+    statistic's memory, step_tokens p / (1 - beta) (none for a step linear in the gradient, `step_degree` 1), and
+    within the run, tokens p. Exact expectations of the declared law; it fires below one hit, the regime boundary.
+    Unmeasured without a law or runs (as the generic runner calls it), or on computed ids (whose rows' law is the
+    token law's pushforward)."""
+    d = model.derivation
+    shipped = isinstance(model, ShippedModel)
+    data = model.data if shipped else model.data_law
+    sites = [name for name, r in d.params.items() if r.mu is not None and row_premises(d, name, per_step)]
+    why = ("no token law declared" if data is None or data.tokens is None else "no run declared" if not runs else None)
+    if why:
+        return CheckReading({}, dict.fromkeys(sites, why))
+    p = min(share for share in data.tokens if share > 0)
+    margins, unmeasured, failures = {}, {}, {}
+    for name in sites:
+        r = d.params[name]
+        if any(op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
+               and op.inputs[0].ids is not None for op in d.graph.ops):
+            unmeasured[name] = "it reads computed ids, whose rows' law is the token law's pushforward"
             continue
-        p[t] = collision_p_value(ids, size, law)
-        one = np.full_like(ids, 0 if law is None else int(law.argmax()))
-        if (least := collision_p_value(one, size, law)) >= level:
-            unreachable[t] = (f"the sample cannot reject: {len(ids)} ids all one id would have p {least:.3g}, not "
-                              f"below the level {level:.3g}")
-    unmeasured |= {name: unreachable[t] for name, found in tested.items() for t in sorted(found) if t in unreachable}
-    return CheckReading({name: (min(p[t] for t in found) / level,) for name, found in tested.items()
-                         if name not in unmeasured}, unmeasured)
+        update = None if per_step else (update_descriptor(model.optimizer, r.param, r.geometry) if shipped else
+                                        model.rules[name].update)
+        if not per_step and update is None:
+            unmeasured[name] = "its rule records no update"
+            continue
+        found = []
+        for run in runs:
+            if per_step:
+                hits = {"one step": run.step_tokens * p}
+            else:
+                hits = {"the run": run.tokens * p}
+                if step_degree(*update[:2]) != 1:
+                    hits["the normalising statistic's memory"] = run.step_tokens * p / (1 - run.beta)
+            where, least = min(hits.items(), key=lambda item: item[1])
+            found.append(least)
+            if least < 1 and name not in failures:
+                failures[name] = f"the least-read row (share {p:.3g}) expects {least:.3g} hits within {where} of {run}"
+        margins[name] = tuple(found)
+    return CheckReading(margins, unmeasured, failures=failures)
 
 
-uniform_ids.checks = CHECKS[uniform_ids.__name__]
+def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) -> CheckReading:
+    """`assumptions.ROW_MEMORY` at ``runs`` (the base and every swept batch, `_row_hits`). A step normalised by the
+    whole matrix (a sphere's) reads the memory term too, conservatively: its rare rows' steps are linear in their
+    hits."""
+    return _row_hits(model, runs, per_step=False)
+
+
+row_memory.checks = CHECKS[row_memory.__name__]
+
+
+def row_step_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) -> CheckReading:
+    """`assumptions.ROW_STEP_HITS` at ``runs`` (`_row_hits`)."""
+    return _row_hits(model, runs, per_step=True)
+
+
+row_step_hits.checks = CHECKS[row_step_hits.__name__]
 
 
 def _normaliser(op) -> tuple | None:

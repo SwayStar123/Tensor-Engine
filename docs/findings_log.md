@@ -60,6 +60,64 @@ certified at any dimension (Bakhvalov), and interval evaluation of every op on t
   (the closed-form test's control); the weighted reading holds it.
 - **Sampled:** the integral over the common draws, by RQMC; its error a 95% t-interval over 8 scramblings (refused above
   `HALF_WIDTH` = t_{0.975,7} x 3% = 7.09%, the old 3% standard-error policy as an interval, a policy, not derived).
+## 2026-12-09 — Beyond Tier 1 a non-PL kernel refutes bounded moments; a norm then relu puts sign-type steps in law
+
+P450 round 2 (refereed, `results/pro_answers/P450.md` on `pro-answers`) answers the 2026-10-31 gap. All-PL programs
+need no moment assumption; with a non-PL kernel (relu' anywhere, Lion, sign / Adam at vanishing relative eps) bounded
+moments are refuted beyond Tier 1 (Prop R: a vanishing-support vector read by a non-PL consumer) and the limit holds
+under (RS_lim) on each two-sided hidden matrix. Separately, W -> norm -> relu under a sign-type step at batch 1 moves
+the dead rows by the norm's CLT-scale projection with one global random sign (Example K): step 1 is in law, NA0(ii)
+not automatic. Both are now stated from the graph (`RANK_STABLE_LIMIT`, `KINKED_NORM_STEP`), not checked.
+## 2026-12-10 — F1: at a graph-fixed branch multiplier the depth law's one whole-write ratio misreads the learned change
+
+`depth_factors` read every coefficient through the whole writes' Gram ratio rho_T. With the branch multiplier fixed in
+the graph at L^-1/2 under Adam the ends give the block parameters different step shares (1 at rho = 0, L^-1/2
+coherent), so the init writes carry no depth factor and the learned writes do: rho_T = rho_V beta / (1 + beta) falls
+with beta ~ L^(2 e_s) while rho_V stays Theta(1) (refereed, `results/audits/decay_coherence_referee.md` on
+`pro-answers`). Shipped path (`prenorm_mlp_stack(branch_scale=L^-1/2)`, `GraphModel` + `EngineOptimizer`, frozen
+embedding and readout, batch 1, width 512, L = 4/16/64, 10 seeds, two independent random-sign null samples, Z = 5;
+I_l = block l's write through its own init weights at the trained stream, V_l = U_l - I_l):
+- (i) `depth_factors(.., RunCoherence(rho_0, 1))`: init (0, 0) and hidden lr (0, -1/2) at the (rho = 0, coherent)
+  ends, so the lr ratio tends to a constant: TP VI's unstable (1/2, 0).
+- (ii) aligned coefficients, T = 20: rho_T 0.35 / 0.27 / 0.12 (L = 64 minus L = 4: -0.225 [-0.274, -0.177], z -17.8 vs
+  null; null replicate vs null |z| <= 2.3); rho_V 0.42 / 0.45 / 0.41 (log-log slope -0.003 [-0.049, +0.044]); beta
+  ~ L^-1.15 [-1.20, -1.10]; rho_T = rho_V beta / (1 + beta) to within 10%.
+- (iii) the law's lr at (ii)'s fit (rho_0, g) = (7/20, 19/50): the learned makeup ||sum V|| / ||h_0|| grows, log L = 64
+  minus L = 4 +0.199 [+0.149, +0.250] (aligned: -0.350 [-0.412, -0.288]); paired against aligned at L = 64 +0.550
+  [+0.533, +0.566]. At g = 1: +0.822 [+0.779, +0.865].
+F1 stands. Once a parameter's own change over own init (`decay_reading.step_shares`, uncapped) differs between the ends
+or is underived, `depth_factors` leaves undetermined every coefficient whose ends differ: that parameter's
+(`SPLIT_SHARE`) and, since its writes skew the stream's rho_T, every other one (`SKEWED`); `TRAINED_DEPTH_COHERENCE`
+puts its premise on rho_V, `RUN_DEPTH_COHERENCE` says rho_T follows rho_V along the law, and `DECAY_FIXED_POINT` reads
+"mean-dominated with a size-invariant mean share". No release coefficient moves (the release never calls
+`depth_factors`); with derived multipliers none splits on the tested stacks.
+Open: derive the rho_V split (RESULT P4).
+## 2026-12-10 — A copy sum's dropped Stein terms stay CLT-sized at any count; #641's reader control was slack
+
+PR #656's theory calls held that `UNCORRELATED_COPY_GRADIENTS` under-reads by (G d_out / fan_in)^1/2 along an axis
+growing G at a fixed fan-in. It does not where the fixed loss inputs z are first order in each copy's draw (the members'
+sum read by a linear readout, as here): flipping copy c's draw moves the loss gradient by H z_c, z_c its part of z;
+those parts are then uncorrelated, sum |z_c|^2 <= |z|^2 = O(1), and the coherent Stein sum is at most |z| |H| / |grad L|
+= O(1) times the CLT sum (cross-entropy, MSE). A nonlinear mix of the copies before z can break it. numpy (d = h = K =
+8, tanh members, readout at 1 / (G h)): the mean stays 7% of the fluctuation for G = 4..256. Executed (`test_copy_sum`,
+one run): E's init gradient along heads at fixed d conforms to the CLT reading (-0.45 vs -0.50); a planted mean-zero
+reading of an even map's (abs) sum fires (-0.14). The premise now states the condition.
+#641's zero-init SGD reader control fed mean-zero rows, where W's coherent bound is n^1/2 slack; on rows with a common
+mean it is attained (W's init gradient slope +0.47 vs +0.50) and the control fires again. Regression H (`three` vs
+`three_expand`) was fixed by #676's single-axis skip in `reshape.row_major_kept`, not by `broadcast_result`: re-planting
+only the old result axes leaves it passing (it breaks `modulate`'s `tokens_first_reversed` instead).
+## 2026-12-10 — A skewed token law moves no exponent at a fixed vocabulary; uniform ids were never needed there
+
+Theory audit (`pro-answers:results/audits/embedding_frequency_theory.md`), re-derived. A lookup row's share is
+c_t / U <= 1 for any id law (`LINEAR_LOOKUP_ROWS`), so at a fixed V no width, depth or context exponent reads the
+law; it sets only per-row O(1) constants (eps up to ~10x on text, SGD row steps up to ~V), which transfer while the law
+is fixed. `UNIFORM_IDS` (refuted on any real text by its collision check) is replaced by `FIXED_ID_LAW` (checked on
+the sweep's declared laws) and, where V grows, `UNIFORM_GROWTH`. A row's gradient sums its batch hits, so its first two
+moments follow the minibatch-mean law exactly; Adam's v follows it when the row is hit many times per memory window
+(`ROW_MEMORY`, checked from the declared law). Below that a row's drift is linear in B, not B^1/2. The stored per-step
+gradient needs many hits per step (`ROW_STEP_HITS`): on one hit a read entry falls like B^-1 (executed,
+`test_precision_range`). parameterize, compounding and range now all read an untied token table's batch law under
+these (before, only parameterize did); a tied one stays refused by compounding and range and rendered by parameterize.
 ## 2026-12-10 — A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2
 
 x <- x + relu(W x), W iid N(0, s^2/n), n = 512, 3 seeds, L in {16..256}. Init s = L^-1/2: stream RMS 2.80, 5.06,

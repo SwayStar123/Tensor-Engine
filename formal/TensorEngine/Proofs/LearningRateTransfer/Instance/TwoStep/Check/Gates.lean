@@ -16,6 +16,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check TensorEngine.LearningRateTransfer.Instance.Window
+open TensorEngine.Core.Interval
 
 /-! ### Interval formulas -/
 

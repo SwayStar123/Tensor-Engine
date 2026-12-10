@@ -1053,6 +1053,25 @@ class Primitive:
         Top: not read as a scalar map."""
         return None
 
+    def kinked(self, op: Op) -> bool:
+        """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Default: a
+        scalar function with a nonsmooth point; a hard selection declares its own.
+        Probed for a scalar function: `soundness.check_kinked`."""
+        return bool(self.scalar_function(op))
+
+    def dead_entries(self, op: Op) -> bool:
+        """Whether its derivative is exactly 0 on an open set of input values (relu's off piece), so an entry there
+        passes no gradient (`kernel_regularity`).
+        Probed: `soundness.check_dead_entries`."""
+        return False
+
+    def projects_backward(self, op: Op) -> bool:
+        """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
+        y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
+        (`kernel_regularity`).
+        Probed: `soundness.check_projects_backward`."""
+        return False
+
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
         ``fn``); `nondegeneracy` matches it against `claims.positivity.ATTAINS`."""
