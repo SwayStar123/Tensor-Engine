@@ -2443,7 +2443,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])
                 read = carried.union(*(sources(op, slot) for slot in group))
-                outs = [slot[1] for slot in group if slot[0] == "out"]
+                outs = [slot[1] for slot in group if slot[0] == "out"] or list(of(op).repeats(op, i, k))
                 if not outs and of(op).sums is Sums.NONE:      # regrouped, not summed: kept apart along its output
                     outs = list(range(len(op.output.dims)))
                 todo += [(op.output, m, read, fresh) for m in outs]
