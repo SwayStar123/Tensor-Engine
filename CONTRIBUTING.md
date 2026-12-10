@@ -72,7 +72,8 @@ names, plus pinned ruff); `tests/test_code_check.py` fails on a site beyond `too
 stale entry, and on an entry absent from the merge base's list (needs `origin/master` fetched). The only exemption is a
 `# boundary: float — <reason>` comment on an exact-layer statement or `def` header.
 A tolerance the theory does not derive is a named constant with a `# budget: <what it allows> (findings DATE)`
-comment citing the maintainers' dated finding that names it; the source checker accepts it as stated, not derived.
+comment citing a dated finding that names it, which the maintainer records (a contributor proposes the budget and its
+reason); the source checker accepts it as stated, not derived.
 
 ```bash
 python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
@@ -88,6 +89,7 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
     "Failed: execution.txt dump differs from its golden"
 ```
 
+A train (integration train) is a batch of merged changes the maintainers verify together on one frozen head.
 The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-tier: trains run it, and each train runs
 `python -m experiments.demos.seed_design rekey` once (about 35 min per generation, the generating side cached in
 `results/`). Task PRs never touch `experiments/demos/seed_designs.json`.

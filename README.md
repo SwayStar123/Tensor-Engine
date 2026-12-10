@@ -52,7 +52,7 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 
-What they imply for the `model_zoo` graphs (derived, not looked up):
+What they imply for plain MLPs and transformers (derived, not looked up):
 
 - **Width.** A hidden matrix starts at std n^-½. A readout to a fixed number of outputs starts at n^-1: it is sized
   for the aligned input of rule 3, so its output starts at n^-½ and grows in training. Under Adam, hidden and readout
@@ -69,12 +69,13 @@ What they imply for the `model_zoo` graphs (derived, not looked up):
 
 - **Derivation and setup.** Coefficients, and the assumptions they rest on, for torch modules built from the
   supported primitives (MLPs, transformers, ViTs, ResNets, U-Nets, LoRA, MoE), applied by the library workflow below.
-- **Verification: `stated` at best.** No coefficient is certified end to end yet. On every test graph each
-  coefficient is `stated` or `undetermined`, none `proved` or `derived`, and the strict certificate checker certifies
-  0 of the 355 exponents it was run on (eight test graphs, Adam, width): it does not yet accept the facts the Python
-  derivation decides (read and attainment bounds, frozen and pinned reads). `stated` means the value follows from the
-  derivation under the named assumptions in `Derivation.stated`; whether they hold for your model is yours to check.
-  The Lean proofs (Status) cover claims the rules compute from, not whole coefficients.
+- **Verification: `stated` at best.** No coefficient is certified end to end yet. On every test graph each coefficient
+  is `stated` or `undetermined`, none `proved` or `derived`, and the strict certificate checker certifies 0 of the 355
+  exponents it was run on (eight test graphs, Adam, width): it does not yet accept the facts the Python derivation
+  decides (read and attainment bounds, frozen and pinned reads). From a clone, `python tools/derivation_certificate.py
+  <model>` prints each solve's `certified k/n` (`--help` lists the models). `stated` means the value follows from the
+  derivation under the named assumptions in `Derivation.stated`; whether they hold for your model is yours to check. The
+  Lean proofs (Status) cover claims the rules compute from, not whole coefficients.
 - **Transfer evidence: small and so far negative.** On CPU, at width 512 after 400 steps, the engine with its
   transferred base lr ends 1.3% (Llama) and 5.5% (ViT) above tuned SP's test loss ("Tune small, then transfer").
   The width-transfer demos have no results yet.
@@ -456,7 +457,7 @@ user's code stores weights in. Crossing sizes need base values, which lint does 
   the image tokens (zero gradient on the real model); gauges for the text stream (read through norms only: exact with
   eps-free LayerNorms, else up to their eps), q against k and v against `to_out` across both streams (each exact at
   c = 2 on the real model with the LayerNorms' eps at 0).
-- **At a target** (`hf_llama_target`, `scale={"width": 1024}`; `timm_convnext_target`, a ConvNeXt): every linear
+- **At a target** (HF Llama at `scale={"width": 1024}`; a timm ConvNeXt): every linear
   whose fan-in grows with width is `finite_width`: the base may lie before its sign read's coherence crossover.
 
 ### Geometry
@@ -507,8 +508,8 @@ transformer's constants width-independent where the worst case grows with the he
 
 `min_width.min_widths(model, factor, delta, inputs=None)` (or `min_widths_module(traced, scale, factor, delta, rules)`)
 returns, per parameter and coefficient, the width from which the predicted init RMS of the parameter's op output holds
-within `factor` with probability at least `1 - delta`, or `Undetermined` with the reason. Each primitive's `netsor`
-reads its op as an instruction; the least width over the proved certificates whose hypotheses the program meets is
+within `factor` with probability at least `1 - delta`, or `Undetermined` with the reason. Each primitive reads its op as a
+Tensor Programs instruction; the least width over the proved certificates whose hypotheses the program meets is
 reported (`MinWidth.claim`): a plain chain by `mlp_init_rate` (any Lipschitz nonlinearity), `mlp_init_rate_homogeneous`
 (relu: linear, not geometric, growth in depth) and `first_layer_rate` (first layer, any activation); the residual MLP by
 `residual_init_window` (the executed embedding and the window included). Any other shape, a tied matrix, and every
@@ -526,7 +527,7 @@ numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
 
 A sign or first-step Adam step's action has two terms whose energies are equal at the fan-in h (πP_eff/2 − 1 in the sign
 limit, where the action's slope is 3/4), P_eff the effective position count it reads (token collisions, a declared
-value, init kernels, a Gaussian law; for a lookup read at init, `ceiling`'s cotangent-free bracket [1/T, E c_max / T]).
+value, init kernels, a Gaussian law; for a lookup read at init, a cotangent-free bracket [1/T, E c_max / T]).
 Step one's action follows the derived lr exponent within a tolerance from that tolerance's onset
 (`finite_width.SignAction.onsets`). P_eff and h do not determine the width drift of the loss-optimal lr (a referee's
 two-group toy on its plateau has a drifting optimum). Predictions cover lookup reads (the collision count, only where
@@ -541,7 +542,7 @@ optimum.
 
 ### Quickstart: a decoder language model
 
-A Llama-style decoder (token ids, pre-norm blocks of QK-normed attention and an MLP) traced along width and depth,
+A small pre-norm decoder (token ids, blocks of QK-normed attention and an MLP) traced along width and depth,
 derived under a cross-entropy objective and set up at a wider, deeper target. This block is standalone:
 
 ```python
@@ -587,9 +588,11 @@ traced = trace(Decoder, example, None, {"ids": "BT"}, axes={"width": (16, 32), "
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 
-def held(at):    # the sites whose premises hold at init on the build at `at`, read on the training batch
-    module = validate.UserModule(Decoder, example, traced, derivation, rules, scale=at, inputs_are_data=True)
-    return frozenset().union(*(reading.held for reading in validate.build_readings(module).values()))
+def read(at):    # the model at build `at` (None: the trace's base build), read on the training batch
+    return validate.UserModule(Decoder, example, traced, derivation, rules, scale=at, inputs_are_data=True)
+
+def held(at):    # the premised sites read as holding at init on the build at `at` (and at the base build)
+    return frozenset().union(*(reading.held for reading in validate.premise_readings(read(at), read(None)).values()))
 
 scale, reference = {"width": 64, "depth": 4}, {"width": 32, "depth": 2}
 confirmed = held(scale)
@@ -607,9 +610,10 @@ optimizer.step()
 
 Some coefficients hold only on one side of a norm's eps crossover, and where that crossover lies can rest on a
 premise about the model's activations. Here the QK-norms' crossover rests on the pre-norm's rows staying above its
-eps (`validate.premised_locations(derivation)` lists such sites). Setup refuses those coefficients until the premise
-is read on the build they are applied at: `confirmed=` for the target, `reference_confirmed=` for the build the base
-constants were tuned at, each from `held` above. `inputs_are_data=True` declares the example (here the training batch
+eps (`validate.premised_locations(derivation)` lists such sites). Setup refuses those coefficients until
+`confirmed=` (the target) and `reference_confirmed=` (the build the base constants were tuned at) name their sites.
+Naming a site there is your claim that you read its premise on that build; `held` above reads it there and, for a
+premise placed by a base value, also at the base build (`validate.premise_readings`). `inputs_are_data=True` declares the example (here the training batch
 itself) your data; without it only data-independent readings count. Rules that read the run length (a `training=`
 schedule) also need the reference run's steps, `base_steps=`.
 

@@ -105,7 +105,7 @@ The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, 
 - If Engine fails a W gate and μP also has range > 0.75 or |slope| > 0.25, the failure is read as finite-size
   first; if μP passes and Engine fails, it is an engine finding.
 - A failing gate is an engine finding to diagnose (coordinate check at the failing condition,
-  `validate.module_conformance`), recorded in `docs/findings_log.md`; nothing is re-tuned to pass.
+  `validate.module_conformance`), recorded as a finding; nothing is re-tuned to pass.
 
 ## Known limits, stated now
 
@@ -170,7 +170,7 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
   (4668d1d, 834fecb). Afterwards, 1055bfa changed reporting only (no gate for two-condition sweeps; tuned rows carry
   the fit's reason); no record or verdict changes.
 - Diagnostic: run 2026-10-31 at commit 129bb81 (clean; it differs from the code commit 21e5c4b only in
-  `docs/findings_log.md`), recorded in each run's `code` field.
+  the findings log), recorded in each run's `code` field.
 - 2026-11-06 (task 84): the range rules (gate range ≤ 0.75 and |slope| ≤ 0.25 with the noise-limited rule; "matches"
   within the larger 3-seed range) are replaced by `experiments/verdicts.py`'s calibrated tests, shared with HDiT. Gate:
   optimum determined and `drift_fixed` within τ = h/(2D) (D = 2 for both sweeps: τ = 0.125 octave per doubling); SP's
