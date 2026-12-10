@@ -30,8 +30,8 @@ pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]:
 
 The verified core (a library compiled from `formal/TensorEngine/Core`, loaded by `tensor_engine/core.py`) proves the
 scale orders the derivation relies on. `python tools/build_core.py` builds it in a clone (elan with the toolchain in
-`formal/lean-toolchain`, cmake, a C++ compiler, gmp and libuv headers); `pip install` from a clone builds it too when
-elan's `lake` is on PATH, and then fails if the other prerequisites are missing. Without it each derivation warns
+`formal/lean-toolchain`; on Linux and macOS also cmake, a C++ compiler, gmp and libuv headers); `pip install` from a
+clone builds it too when elan's `lake` is on PATH, and then fails if the other prerequisites are missing. Without it each derivation warns
 (`CoreUnavailableWarning`) and states `verified core unavailable`: coefficients resting on orders its fallbacks cannot
 prove may differ from the ones documented here (eps sizing on unproven reads, for one).
 

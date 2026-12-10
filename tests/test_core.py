@@ -184,7 +184,7 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     with warnings.catch_warnings(record=True) as linted, rule_memo.scope(fresh=True):
         lint(graph, ADAM)       # a public function deriving inside the engine warns at its own caller
     linted = [w for w in linted if w.category is CoreUnavailableWarning]
-    assert linted and {w.filename for w in caught + linted} == {__file__}
+    assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     assert set(verified.stated) <= set(fallback.stated)
     assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}

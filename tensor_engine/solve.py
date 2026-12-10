@@ -3533,12 +3533,12 @@ _in_public_derive: ContextVar[bool] = ContextVar("_in_public_derive", default=Fa
 
 def _warning_without_core(entry):
     """``entry`` warns `CoreUnavailableWarning` before it derives without the core, once per outermost derivation, at
-    the first frame outside the package (a public function that derives warns at its own caller)."""
+    the first frame outside the package."""
     @wraps(entry)
     def warned(*args, **kwargs):
         if not _in_public_derive.get() and not core_available():
             caller = sys._getframe(1)
-            while caller.f_back is not None and caller.f_globals.get("__name__", "").startswith(__package__):
+            while caller.f_back is not None and caller.f_globals.get("__name__", "").split(".")[0] == __package__:
                 caller = caller.f_back
             warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
                 "the verified core is not built: coefficients resting on orders its fallbacks cannot prove may differ "
