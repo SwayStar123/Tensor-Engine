@@ -621,6 +621,7 @@ formal/TensorEngine/Ops/HyperResidual.lean
 formal/TensorEngine/Ops/Norm.lean
 formal/TensorEngine/Ops/NormResidual.lean
 formal/TensorEngine/Ops/Recurrence.lean
+formal/TensorEngine/Ops/Rope.lean
 formal/TensorEngine/Ops/Route.lean
 formal/TensorEngine/Ops/ShortConv.lean
 formal/TensorEngine/Ops/Sinkhorn.lean
@@ -636,6 +637,7 @@ formal/TensorEngine/OpsReal/GeluTanh.lean
 formal/TensorEngine/OpsReal/HyperResidual.lean
 formal/TensorEngine/OpsReal/Norm.lean
 formal/TensorEngine/OpsReal/Recurrence.lean
+formal/TensorEngine/OpsReal/Rope.lean
 formal/TensorEngine/OpsReal/Route.lean
 formal/TensorEngine/OpsReal/ShortConv.lean
 formal/TensorEngine/OpsReal/Sinkhorn.lean
@@ -644,6 +646,7 @@ formal/TensorEngine/OpsReal/Updates.lean
 formal/TensorEngine/Proofs/AbsInt.lean
 formal/TensorEngine/Proofs/ActLower.lean
 formal/TensorEngine/Proofs/ActLower/AbsMean.lean
+formal/TensorEngine/Proofs/ActLower/Backward.lean
 formal/TensorEngine/Proofs/ActLower/BoundedDecay.lean
 formal/TensorEngine/Proofs/ActLower/Brackets.lean
 formal/TensorEngine/Proofs/ActLower/CdfCheck.lean
@@ -3228,7 +3231,9 @@ formal/TensorEngine/Rules/Claims/ActExpSubgaussianForward.lean
 formal/TensorEngine/Rules/Claims/ActHardsigmoidForward.lean
 formal/TensorEngine/Rules/Claims/ActLeakyReluForward.lean
 formal/TensorEngine/Rules/Claims/ActLipschitz.lean
+formal/TensorEngine/Rules/Claims/ActReluChange.lean
 formal/TensorEngine/Rules/Claims/ActReluForward.lean
+formal/TensorEngine/Rules/Claims/ActSaturatingChange.lean
 formal/TensorEngine/Rules/Claims/ActSigmoidForward.lean
 formal/TensorEngine/Rules/Claims/ActSoftplusBackward.lean
 formal/TensorEngine/Rules/Claims/ActSoftplusForward.lean
@@ -3318,6 +3323,8 @@ formal/TensorEngine/Rules/Claims/RouteNormalizer.lean
 formal/TensorEngine/Rules/Claims/RouteWeightChange.lean
 formal/TensorEngine/Rules/Claims/RouteWeightsSplit.lean
 formal/TensorEngine/Rules/Claims/RoutedEffectivePositions.lean
+formal/TensorEngine/Rules/Claims/SelectBackwardScatter.lean
+formal/TensorEngine/Rules/Claims/SelectForward.lean
 formal/TensorEngine/Rules/Claims/SelectedRms.lean
 formal/TensorEngine/Rules/Claims/ShortconvWindow.lean
 formal/TensorEngine/Rules/Claims/SignUpdateCoherence.lean
