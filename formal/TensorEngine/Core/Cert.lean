@@ -72,16 +72,20 @@ structure Cert where
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
   stated : List String
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
-  whatIf : List String := []             -- the blocker families a what-if accepts (`familyOf`; `all`: see `accepts`)
+  whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
 
-/-- Families no what-if accepts: a row the checked rows refute, or a refusal of no named family. -/
-def verdictFamilies : List String := ["recipe row", "infeasible", "LP", "other"]
+/-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, a pin (no chained certificate),
+    or an unclassified refusal. -/
+def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
 
-/-- Whether a what-if (`cert-whatif`) accepts blocker `family`; none does in the strict check, `all` every family but
-    the verdict families and an unstated premise (a what-if states premises in its text). -/
-def Cert.accepts (c : Cert) (family : String) : Bool :=
-  !verdictFamilies.contains family &&
-    (c.whatIf.contains family || (c.whatIf.contains "all" && family != "unstated premise"))
+/-- Whether a what-if (`cert-whatif`) names blocker `family` (`familyOf`); none does in the strict check. A refusal
+    family accepts the rows it refuses unchecked (a row no rule justifies: `frozen`, `unemitted`, `union piece`,
+    `relaxed desideratum`; a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
+def Cert.accepts (c : Cert) (family : String) : Bool := !refusedFamilies.contains family && c.whatIf.contains family
+
+/-- `accepts`, or a what-if naming `decided`: every decision of the engine's Python (decided reads and call fields,
+    attained updates, desideratum coverage, copy deviations). -/
+def Cert.acceptsDecided (c : Cert) (family : String) : Bool := c.accepts family || c.whatIf.contains "decided"
 
 /-- Whether `s` contains `part`. -/
 def has (s part : String) : Bool := (s.splitOn part).length > 1
@@ -100,8 +104,9 @@ def familyOf (why : String) : String :=
     ("desideratum relaxed", "relaxed desideratum"), ("pinned", "pinned"), ("compares an unknown", "symbolic branch"),
     ("update as attained", "update attained"), ("covers (learning", "desideratum coverage"),
     ("desideratum covers", "desideratum coverage"), ("copy deviations are decided", "copy deviations"),
-    ("exactly unit", "unit tensor"), ("forward reads are split", "split reads"), ("negatively (the engine", "negative read"),
-    ("noise channel", "noise channel"), ("not stated", "unstated premise"), ("decided by the engine (", "decided premise"),
+    ("exactly unit", "unit tensor"), ("forward reads are split", "split reads"),
+    ("negatively (the engine", "negative read"), ("noise channel", "noise channel"), ("not stated", "unstated premise"),
+    ("decided by the engine (", "decided premise"),
     ("a row the recipe imposes", "recipe row"), ("x* violates", "infeasible"), ("LP certificate", "LP")]
   if has why "decided by the engine: no core fact checker" then
     ((between why " reads " " (").orElse fun _ => between why " sets " " (").getD "decided"
@@ -237,7 +242,8 @@ abbrev Replay := Except String (Nat × String × List Exp × Effects × List Str
 def replay (c : Cert) (k : Nat) (call : Call) : Replay := do
   let (g, f, aaEntry) ← fieldsOf c k call
   if let some why ← unboundKey c g call.fn f then throw why
-  if let some (key, how) := decidedFields.find? fun (key, _) => !c.accepts key && (call.fields.lookup key).any (· != "-")
+  if let some (key, how) := decidedFields.find? fun (key, _) =>
+      !c.acceptsDecided key && (call.fields.lookup key).any (· != "-")
   then throw s!"call {k} sets {key} ({how}), decided by the engine: no core fact checker"
   let op ← Protocol.opInfo f
   let ctx ← Protocol.context f
@@ -262,7 +268,7 @@ def replay (c : Cert) (k : Nat) (call : Call) : Replay := do
   let (taken, chosen, condClaims) ← ((runs.mapM fun (r : Env × Expr) => r.2.specialize r.1 aaEntry []).run ([], [])).run' {}
   if !taken.all (·.linear []) then throw s!"the {call.fn} rule of {op.kind} compares an unknown (a symbolic branch)"
   let reads := chosen ++ (runs.zip taken).flatMap fun ((env, _), e) => e.decided env aaEntry
-  if let some item := reads.find? fun item => !c.accepts (label item) then
+  if let some item := reads.find? fun item => !c.acceptsDecided (label item) then
     throw s!"the {call.fn} rule of {op.kind} reads {item}, decided by the engine: no core fact checker"
   match run.run {} with
   | .ok (ts, eff) =>
@@ -402,7 +408,7 @@ def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except Strin
     if attained.isEmpty then
       let unread := "none of its calls reads its inputs at their attained parts (solve._attained_change)"
       return ← (matching calls (fun _ => Option.none) terms).bind fun _ => .error unread
-    matching attained (fun k => if !c.accepts "update attained" && liveUpdate c k then some attainedUpdate
+    matching attained (fun k => if !c.acceptsDecided "update attained" && liveUpdate c k then some attainedUpdate
       else Option.none) terms
   | .require calls => matching calls (incomplete c) fun (_, _, _, eff, _) =>
     eff.requires.map fun (e, b) => termRow c.axis (e.sub b) []
@@ -415,7 +421,7 @@ def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except Strin
       throw s!"a {family} desideratum the derivation does not enable (assume ds)"
     if family != "non_lazy" then throw s!"a {family} desideratum: not rebuilt by the checker"
     if !c.stated.contains nonLazyPremise then throw s!"the desideratum rests on {nonLazyPremise}, not stated"
-    if !c.accepts "desideratum coverage" then
+    if !c.acceptsDecided "desideratum coverage" then
       throw s!"which tensors it covers (learning, not exempt, attained) {coverage}"
     -- `1 + f - budget - o ≤ 0` for a forward term `f` of an op whose own change has one term `o`: the shared and local
     -- terms of its complete calls (`complete`), in each channel it changes in
@@ -524,7 +530,8 @@ abbrev Entry := Except String (String × Row)
     and its requires; refused where one reads a forward scale negatively; a refusal of a family the what-if accepts
     dropped. -/
 def callRows (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : List Entry :=
-  let all : List Entry := if kind.startsWith "A" && liveUpdate c k then [.error s!"call {k} {attainedUpdate}"]
+  let all : List Entry := if kind.startsWith "A" && !c.acceptsDecided "update attained" && liveUpdate c k then
+      [.error s!"call {k} {attainedUpdate}"]
     else match rs.getD k (.error s!"no call {k}") with
       | .error e => [.error s!"call {k}: {e}"]
       | .ok (_, own, ts, eff, _, _) =>
@@ -567,13 +574,13 @@ def refusedOp (c : Cert) (g : GOp) : Option String :=
     some s!"{g.out} is exactly unit at init: its rows read its exact scale, not rebuilt by the checker"
   else if g.split && !c.accepts "split reads" then
     some s!"{g.out}'s forward reads are split (own rows, write means): not rebuilt by the checker"
-  else if !c.accepts "copy deviations" && Protocol.str g.fields "copy_axis" "-" != "-" then
+  else if !c.acceptsDecided "copy deviations" && Protocol.str g.fields "copy_axis" "-" != "-" then
     some s!"{g.out}'s copy deviations are decided by the engine (solve's flows): no core fact checker"
   else Option.none
 
 /-- The rows the recipe imposes on the bound graph, and a refusal for each family it does not rebuild. -/
 def entries (c : Cert) (rs : List Replay) : List Entry :=
-  let decided := if c.accepts "desideratum coverage" then [] else
+  let decided := if c.acceptsDecided "desideratum coverage" then [] else
     ((Protocol.str c.assume "ds" "-").splitOn "|").filterMap fun family =>
     if family == "-" then Option.none else some (.error s!"which tensors the {family} desideratum covers {coverage}")
   let refused := c.ops.filterMap fun g => (refusedOp c g).map .error
@@ -664,10 +671,14 @@ def readsOf (c : Cert) (rs : List Replay) (k : Nat) : List String × List String
 def encode (names : List String) : String :=
   if names.isEmpty then "-" else ",".intercalate (names.map Protocol.pctEncode)
 
+/-- A blocker line: the family, and whether a what-if may accept it (`refusedFamilies`). -/
+def blocker (target : Nat) (family : String) : String :=
+  s!"blocker {target} {Protocol.pctEncode family} {if refusedFamilies.contains family then "refused" else "open"}"
+
 /-- `rows <justified> <total> graph <sha256 of the bound lines>` (after `what-if (accepted <families>) ` in a what-if),
     the assumptions, the stated premises, a line per rejected row: `rejected <row> <why>`, a line per step: `<step>
     <target> certified <x*> fragment|syntactic <claims> <premises>` or `uncertified: <verdict>`, and one per pin: `pin
-    <target> uncertified: ...`; each uncertified one followed by `blocker <target> <family>` (`familyOf`). -/
+    <target> uncertified: ...`; each uncertified one followed by its `blocker` line. -/
 def report (c : Cert) : List String :=
   let rs := replays c
   let errs := errors c
@@ -684,9 +695,9 @@ def report (c : Cert) : List String :=
     | Option.none => let (claims, premises, frag) := readsOf c rs k
       let fragment := if frag then "fragment" else "syntactic"
       [s!"{k} {target} certified {c.lp.point.getD target 0} {fragment} {encode claims} {encode premises}"]
-    | some why => [s!"{k} {target} uncertified: {why}", s!"blocker {target} {Protocol.pctEncode (familyOf why)}"]) ++
+    | some why => [s!"{k} {target} uncertified: {why}", blocker target (familyOf why)]) ++
     c.lp.pins.flatMap fun t => [s!"pin {t} uncertified: pinned to a previous solve's value (no chained certificate)",
-      s!"blocker {t} pinned"]
+      blocker t "pinned"]
 
 /-! ### Parsing (`tensor_engine/certificate.py` writes it) -/
 
@@ -778,6 +789,8 @@ def parse (text : String) : Except String Cert := do
 
 /-- The reply to a `cert` request (`whatIf`: the families a `cert-whatif` one accepts): its `report`'s lines. -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
+  if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
+    throw s!"cert-whatif: no what-if accepts family '{f}'"
   return "\n".intercalate (report { ← parse text with whatIf })
 
 end TensorEngine.Core.Cert

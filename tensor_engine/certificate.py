@@ -134,11 +134,12 @@ class Emitted:
 
 @dataclass(frozen=True)
 class Report:
-    """The core's report of one certificate: the blocker families a what-if accepted (empty: the strict check; else not
-    a verdict), rows justified of all, the assumptions and premises it echoes, why each rejected row is (by index), each
-    solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the family of that
-    rejection (`Cert.familyOf`) and, for a certified one, the claims its rows read, the premises they rest on and
-    whether every replay it read stays in the proved fragment (`Expr.substFrag`)."""
+    """The core's report of one certificate: the blocker families a what-if accepted (empty: the strict check; else
+    not a verdict), rows justified of all, the assumptions and premises it echoes, why each rejected row is (by
+    index), each solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the
+    family of that rejection (`Cert.familyOf`) with whether a what-if may accept it and, for a certified one, the
+    claims its rows read, the premises they rest on and whether every replay it read stays in the proved fragment
+    (`Expr.substFrag`)."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -261,7 +262,7 @@ def _names(text: str) -> tuple[str, ...]:
     return () if text == "-" else tuple(unquote(n) for n in text.split(","))
 
 
-ALL = frozenset({"all"})
+DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
 
 
 def what_if_head(accept: frozenset) -> str:
@@ -271,8 +272,9 @@ def what_if_head(accept: frozenset) -> str:
 
 def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
     """The core's report of ``emitted`` (every exponent `UNAVAILABLE` without the core); ``accept``: the blocker families
-    a what-if accepts (`cert-whatif`, not a verdict; `ALL` every one). Raises unless the report is of the bound lines, in
-    the mode asked, with one verdict per exponent the solve solved or pinned and every certified value the engine's."""
+    a what-if accepts (`cert-whatif`, not a verdict; `DECIDED`: the engine's decisions). Raises unless the report is of
+    the bound lines, in the mode asked, with one verdict per exponent the solve solved or pinned, every certified value
+    the engine's and one blocker per uncertified exponent."""
     if not core.available():
         return Report(accept, None, "", (), {v: UNAVAILABLE for i, v in enumerate(emitted.variables)
                                              if i in emitted.solution})
@@ -289,8 +291,9 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
     rejected = {int(i): why for i, why in (line.split(" ", 2)[1:] for line in lines if line.startswith("rejected "))}
-    blockers = {emitted.variables[int(t)]: unquote(f) for t, f in (line.split()[1:] for line in lines
-                                                                    if line.startswith("blocker "))}
+    blocked = [(emitted.variables[int(t)], (unquote(f), state == "open"))
+               for t, f, state in (line.split()[1:] for line in lines if line.startswith("blocker "))]
+    blockers = dict(blocked)
     verdicts, reads, fragment = {}, {}, {}
     for line in lines:
         if line.startswith(("stated ", "rejected ", "blocker ")):
@@ -311,5 +314,8 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
     if set(verdicts) != solved:
         raise core.CoreError(f"cert: verdicts of {sorted(map(str, set(verdicts) ^ solved))}, not of exactly the "
                              f"exponents the solve solved or pinned")
+    uncertified = {v for v, verdict in verdicts.items() if verdict != "certified"}
+    if len(blocked) != len(blockers) or blockers.keys() != uncertified:
+        raise core.CoreError("cert: blocker lines not one per uncertified exponent")
     return Report(accept, (int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, rejected,
                   reads, fragment, blockers)

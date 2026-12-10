@@ -1,6 +1,6 @@
 """Certify a model's derivation under Adam (`tensor_engine.certificate`) and report: rows justified, the solved
 exponents certified, the first blockers by class, and a what-if (never a verdict): the coverage with blocker families
-accepted (the core's `cert-whatif`; `all`: every family, `tools/cert_whatif.py` searches them).
+accepted (the core's `cert-whatif`; `decided`: the engine's decisions; `tools/cert_whatif.py` searches them).
 
     python tools/derivation_certificate.py <model> [--save <dir>] [--accept <family>|...]
 
@@ -63,7 +63,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("model", choices=("llama-dense", *ZOO))
     parser.add_argument("--save", type=Path, help="write each certificate's text there")
-    parser.add_argument("--accept", default="all", help="the families the what-if accepts, |-separated")
+    parser.add_argument("--accept", default="decided", help="the families the what-if accepts, |-separated")
     args = parser.parse_args()
     start = time.perf_counter()
     base = plain(args.model)

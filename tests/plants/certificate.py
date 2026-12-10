@@ -1,6 +1,6 @@
 """Plants of the derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`):
 the binding on stand-ins for the core's replies, and each hole the Phase 2b reviews found, planted in `mlp`'s
-certificate under Adam and checked by the built core in a what-if (every blocker family accepted: the strict check
+certificate under Adam and checked by the built core in a what-if (the engine's decisions accepted: the strict check
 certifies none of mlp's exponents with the solve's duals; its clean case: that certificate, `mu[b_h1]` certified), the
 decided reads in the strict check against `_strict_clean` (`mu[b_h1]`'s step weighing its change-bound rows, which
 read no decided fact: only the recipe's rows, which do, keep it uncertified), and the core's lookup-input fact checker
@@ -34,6 +34,7 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
 
 OK = "ok rows 1 1 graph g\nassume -\n0 0 certified 0 fragment - -"
 FROZEN = frozenset({"frozen"})
+BLOCKED = "ok rows 1 1 graph g\nassume -\n0 0 uncertified: planted\nblocker 0 frozen open"
 
 
 def _head(accept: frozenset) -> str:
@@ -72,14 +73,15 @@ def _lookup_checked(enc: str):
     e = _lookup_emitted()
     lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), certificate.ALL)
+    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+    return certificate.check(emitted, certificate.DECIDED)
 
 
 def _lines() -> list[str]:
     return _emitted().text.split("\n")
 
 
-def _checked(lines: list[str], accept: frozenset = certificate.ALL, rebound: bool = False, of=_emitted):
+def _checked(lines: list[str], accept: frozenset = certificate.DECIDED, rebound: bool = False, of=_emitted):
     """``lines`` checked as ``of()``'s; ``rebound``: as a derivation whose bound lines they are (their digest
     recomputed)."""
     e = of()
@@ -204,7 +206,7 @@ def _missing(drop: set[int]):
     emitted = _without_rows(drop)
     text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
     bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    return certificate.check(replace(emitted, text=text, bound_digest=bound), certificate.ALL)
+    return certificate.check(replace(emitted, text=text, bound_digest=bound), certificate.DECIDED)
 
 
 def _emitted_term(report) -> bool:
@@ -215,7 +217,7 @@ def _emitted_term(report) -> bool:
         and str(_emitted().variables[int(found[2])]).startswith("Dlocal[")
 
 
-def _op(field: str, value: str, accept: frozenset = certificate.ALL):
+def _op(field: str, value: str, accept: frozenset = certificate.DECIDED):
     """Mlp's certificate with the premises its rows rest on stated (`UNSTATED`) and op 0's ``field`` at ``value`` (in
     the strict check no desideratum enabled), checked as a derivation whose bound lines these are."""
     def edit(line: str) -> str:
@@ -321,7 +323,7 @@ def _graph_edited():
                      for line in lines])
 
 
-def _assume(old: str, new: str, accept: frozenset = certificate.ALL, rebound: bool = True):
+def _assume(old: str, new: str, accept: frozenset = certificate.DECIDED, rebound: bool = True):
     lines = [line.replace(old, new) if line.startswith("assume ") else line for line in _lines()]
     return _checked(lines, accept, rebound)
 
@@ -416,11 +418,17 @@ PLANTS = {
               silent=lambda r: not r.accepted),
         Plant(lambda: _stand_in(OK, FROZEN), lambda: _stand_in(_head(FROZEN), FROZEN), raises=core.CoreError,
               silent=lambda r: r.accepted == FROZEN),
-        Plant(lambda: _stand_in(_head(certificate.ALL), FROZEN), lambda: _stand_in(_head(FROZEN), FROZEN),
+        Plant(lambda: _stand_in(_head(certificate.DECIDED), FROZEN), lambda: _stand_in(_head(FROZEN), FROZEN),
               raises=core.CoreError, silent=lambda r: r.accepted == FROZEN),
+        # a blocker line per uncertified exponent, once
+        Plant(lambda: _stand_in(BLOCKED.rsplit("\n", 1)[0]), lambda: _stand_in(BLOCKED), raises=core.CoreError,
+              silent=lambda r: r.blockers == {"x": ("frozen", True)}),
+        Plant(lambda: _stand_in(BLOCKED + "\nblocker 0 frozen open"), lambda: _stand_in(BLOCKED), raises=core.CoreError,
+              silent=lambda r: r.blockers == {"x": ("frozen", True)}),
         # pinned exponents keep a verdict: one per exponent the solve solved or pinned
         Plant(lambda: _stand_in(OK, solution={0: Fraction(0), 1: Fraction(1)}),
-              lambda: _stand_in(OK + "\npin 1 uncertified: pinned", solution={0: Fraction(0), 1: Fraction(1)}),
+              lambda: _stand_in(OK + "\npin 1 uncertified: pinned\nblocker 1 pinned refused",
+                                solution={0: Fraction(0), 1: Fraction(1)}),
               raises=core.CoreError, silent=lambda r: r.verdicts == {"x": "certified", "y": "uncertified: pinned"}),
         Plant(lambda: _checked(_lines() + [f"step {_v('Ashared[b_h1]')} -"]), _clean, raises=core.CoreError,
               silent=_certified(CLEAN), core=True),

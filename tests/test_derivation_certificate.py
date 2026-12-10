@@ -1,10 +1,10 @@
 """Derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`): a clean
-certificate's what-if (every blocker family accepted: the strict check certifies none of mlp's exponents, each first
-rejection a decided read) certifies exponents equal to the derivation's, accepting a blocker's family moves it on, its report echoes the premises and names what each
-certified exponent read, emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step
-reading no decided fact is held back only by the recipe's rows; a certificate leaving rows out is not certified (the
-core rebuilds the recipe's rows); every premise's claims are in the core's table. The planted holes are in
-`tests/plants/certificate.py`."""
+certificate's what-if (the engine's decisions accepted: the strict check certifies none of mlp's exponents, each
+first rejection a decided read) certifies exponents equal to the derivation's, accepting a blocker's family moves it
+on, no what-if accepts a refutation, its report echoes the premises and names what each certified exponent read,
+emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step reading no decided fact is
+held back only by the recipe's rows; a certificate leaving rows out is not certified (the core rebuilds the recipe's
+rows); every premise's claims are in the core's table. The planted holes are in `tests/plants/certificate.py`."""
 from __future__ import annotations
 
 import re
@@ -37,7 +37,7 @@ def _emitted():
 @needs_core
 def test_clean_certifies_the_derivations_exponents():
     derivation, emitted = _emitted()
-    report = certificate.check(emitted, accept=certificate.ALL)
+    report = certificate.check(emitted, accept=certificate.DECIDED)
     certified = [v for v, verdict in report.verdicts.items() if verdict == "certified"]
     assert certified, report.verdicts
     point = [line for line in emitted.text.split("\n") if line.startswith("point ")][0].split()[1:]
@@ -50,11 +50,11 @@ def test_clean_certifies_the_derivations_exponents():
 @needs_core
 def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
     derivation, emitted = _emitted()
-    report = certificate.check(emitted, accept=certificate.ALL)
+    report = certificate.check(emitted, accept=certificate.DECIDED)
     stated = {s.name for s in derivation.stated} | {s.name for ss in derivation.param_stated.values() for s in ss}
     assert set(report.stated) == stated
     assert report.assume.startswith("ua=") and " aas=" in report.assume
-    assert report.accepted == certificate.ALL
+    assert report.accepted == certificate.DECIDED
     assert report.reads.keys() == report.fragment.keys() == {v for v, verdict in report.verdicts.items()
                                                               if verdict == "certified"}
     for claims, premises in report.reads.values():
@@ -62,19 +62,18 @@ def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
 
 
 @needs_core
-def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_verdict_family():
+def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refutation():
     """`cert-whatif`: accepting the family (`Cert.familyOf`) of an exponent's strict blocker gives it another blocker or
-    certifies it; naming only the verdict families (`Cert.verdictFamilies`) leaves the strict report."""
+    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`)."""
     _, emitted = _emitted()
     strict = certificate.check(emitted)
-    verdict_families = frozenset({"recipe row", "infeasible", "LP", "other"})
-    assert strict.blockers.keys() == {v for v, verdict in strict.verdicts.items() if verdict != "certified"}
-    for v, family in strict.blockers.items():
-        if family not in verdict_families:
+    assert strict.blockers
+    for v, (family, open_) in strict.blockers.items():
+        if open_:
             moved = certificate.check(emitted, frozenset({family}))
-            assert moved.verdicts[v] == "certified" or moved.blockers[v] != family, (v, family)
-    named = certificate.check(emitted, verdict_families)
-    assert (named.rows, named.verdicts, named.rejected) == (strict.rows, strict.verdicts, strict.rejected)
+            assert moved.verdicts[v] == "certified" or moved.blockers[v][0] != family, (v, family)
+    with pytest.raises(core.CoreError, match="no what-if accepts family 'recipe row'"):
+        certificate.check(emitted, frozenset({"recipe row"}))
 
 
 @needs_core
@@ -172,8 +171,8 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
              for line in e.text.split("\n")]
     assert lines != e.text.split("\n")
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    flipped = certificate.check(replace(e, text="\n".join(lines), bound_digest=bound), accept=certificate.ALL)
-    report = certificate.check(e, accept=certificate.ALL)
+    flipped = certificate.check(replace(e, text="\n".join(lines), bound_digest=bound), accept=certificate.DECIDED)
+    report = certificate.check(e, accept=certificate.DECIDED)
     assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
     assert any(verdict == "certified" for verdict in report.verdicts.values())
 
