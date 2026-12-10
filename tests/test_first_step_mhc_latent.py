@@ -2,7 +2,7 @@
 import dataclasses
 import importlib
 import math
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -15,7 +15,7 @@ from tensor_engine import latent as latent_module
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
-from tensor_engine.latent import (GROUP, HALF_WIDTH, LATENT_QUADRATURE, LATENT_ROUNDING, PREDICTED_ZERO, Latent,
+from tensor_engine.latent import (GROUP, LATENT_QUADRATURE, LATENT_ROUNDING, PREDICTED_ZERO, Latent,
                                   conditional, mixed_law)
 from tensor_engine.lost import Lost
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -59,7 +59,6 @@ def test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent(case
     use, read conditioned on the gates' latent, every gain within budget of the executed step."""
     predicted = _predict(case, name)
     assert LATENT_QUADRATURE in predicted.stated
-    assert all(0 <= step.quadrature_error <= HALF_WIDTH for step in predicted.params.values())
     assert _misses(case, name, predicted) == []
 
 
@@ -158,16 +157,16 @@ def test_conditional_weights_are_the_balance_heuristic_of_the_sources_densities(
 def test_a_source_read_at_two_call_sites_records_a_varying_shared_part(monkeypatch):
     """`Latent.condition` keeps a source's shared part while every call site reads the same to within `ROUNDING`
     (0.3, then 0.3 + ROUNDING / 2) and records None once one differs (0.5). Control: a mutant comparing exactly records
-    None for the first."""
+    None for the first. A draw (``scales`` set) reads the probe's record and writes none."""
     class Dim:
         def __init__(self, growing):
             self.size = SimpleNamespace(powers=growing)
     op = SimpleNamespace(kind="linear", inputs=[SimpleNamespace(dims=(Dim(True),))],
                          output=SimpleNamespace(dims=(Dim(False),)))
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 1))
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 1), state=lambda assumption: None)
 
     def recorded(*rhos):
-        latent = Latent({0: 0}, 1, {}, np.zeros(1), np.zeros(1))
+        latent = Latent({0: 0}, 1, None, np.zeros(1), np.zeros(1))
         for rho in rhos:
             latent.condition(0, op, [Stat(1.0, rho=rho, rho_across=rho)],
                              Stat(1.0, along=Along(0.0), row=GAUSSIAN_ROWS), sc, None)
@@ -177,6 +176,10 @@ def test_a_source_read_at_two_call_sites_records_a_varying_shared_part(monkeypat
     assert recorded(0.3, 0.5) == {0: None}
     monkeypatch.setattr(latent_module, "ROUNDING", 0.0)
     assert recorded(*close) == {0: None}
+    drawn = Latent({0: 0}, 1, {}, np.zeros(1), np.zeros(1), shared=MappingProxyType({0: 0.3}))  # a draw: probe's record
+    drawn.condition(0, op, [Stat(1.0, rho=0.5, rho_across=0.5)], Stat(1.0, along=Along(0.0), row=GAUSSIAN_ROWS), sc,
+                    None)
+    assert drawn.shared == {0: 0.3}
 
 
 def test_a_source_whose_shared_part_varies_reads_each_group_s_own():

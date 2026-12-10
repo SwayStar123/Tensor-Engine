@@ -18,6 +18,8 @@ from .checks import Passed
 from .claims.credit import BRIDGES
 
 CREDITED = ("rule", "executor")
+# the five-channel sweep `solve` runs has no evaluate_sound (`Rules/Sweep.lean`): uncredited where it carries a change
+INIT_DIRECTION_SWEEP = "init_direction channel (sweepWithForwardDirection, no evaluate_sound)"
 
 
 class Level(Enum):
@@ -70,7 +72,8 @@ def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verificati
     graph = d.source if d.source is not None else d.graph
     claims = d.claims_read | set(rendered)
     uncredited = (*sorted(c for c in claims if not credited(c)),
-                  *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
+                  *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}),
+                  *((INIT_DIRECTION_SWEEP,) if d.directional_changes else ()))
     stated = tuple(dict.fromkeys(s.name for s in (*d.stated, *assumes)))
     issues = tuple(str(issue) for issue in d.unresolved)
     level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED

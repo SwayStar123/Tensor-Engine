@@ -232,9 +232,16 @@ def ratios_of_gain(sc, ms):
 PIN = 1e-3      # the pins' recorded precision: the hashed seeds make a measurement move only with the code
 
 
+def quadrature_margin(step, ratio: float) -> float:
+    """A latent-read gain's certified quadrature half-width (`ParamStep.quadrature_error`, relative to the prediction)
+    in units of ``ratio`` = predicted / measured: a deterministic bias bound, added linearly to the statistical band."""
+    return (step.quadrature_error or 0.0) * abs(ratio)
+
+
 def assert_gains_within(sc, ms, keep, tol, gaps=(), refused=(), pins=None):
     """Every kept measured parameter's predicted / measured gain within ``tol(key)`` plus the sampling margin
-    (`sampling_sds`, the kept parameters the comparisons), which ``tol`` must exceed (else the seeds are too few to
+    (`sampling_sds`, the kept parameters the comparisons) and its `quadrature_margin`; the sampling margin must stay
+    below ``tol`` (else the seeds are too few to
     resolve it). A parameter in ``gaps`` (a mutant control) or ``pins`` (a listed miss, `tests/known_misses.py`, mapped to
     its pinned ratio) must instead lie beyond it: it fails when the gap closes, and a pinned one when it moves off its
     pin by more than `PIN`. A kept parameter the prediction refuses (`StepConstants.refused`) fails unless its name is in
@@ -254,7 +261,7 @@ def assert_gains_within(sc, ms, keep, tol, gaps=(), refused=(), pins=None):
     k = sampling_sds(len(ms), len(gains)) if gains else 0.0
     for key, (ratio, se) in gains.items():
         allowance = tol(key)
-        beyond = abs(ratio - 1) > allowance + k * se
+        beyond = abs(ratio - 1) > allowance + k * se + quadrature_margin(sc.params[key], ratio)
         if k * se > allowance:
             failures.append((key, "underpowered: raise the seeds", k * se, allowance))
         elif beyond != (key in gaps):
@@ -270,9 +277,10 @@ def check(sc, ms, names, tol, gaps=(), refused=(), pins=None):
 
 
 def test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one():
-    def gains(predicted, spread, runs):
+    def gains(predicted, spread, runs, quadrature_error=None):
         values = 1 + spread * np.random.default_rng(0).standard_normal(runs)
-        return (SimpleNamespace(params={"W": SimpleNamespace(gain=predicted)}, refused={}, zero=frozenset()),
+        step = SimpleNamespace(gain=predicted, quadrature_error=quadrature_error)
+        return (SimpleNamespace(params={"W": step}, refused={}, zero=frozenset()),
                 [SimpleNamespace(gain={"W": v}) for v in values])
 
     tol = lambda key: 0.1  # noqa: E731
@@ -294,6 +302,7 @@ def test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one():
         with pytest.raises(AssertionError, match="'W', 'off'"):
             assert_gains_within(*gains(predicted, 0.05, 40), lambda key: True, tol)
     assert_gains_within(*gains(1.3, 0.05, 40), lambda key: True, tol, gaps={"W"})
+    assert_gains_within(*gains(1.3, 0.05, 40, quadrature_error=0.2), lambda key: True, tol)    # bias bound added
     with pytest.raises(AssertionError, match="gap closed"):
         assert_gains_within(*gains(1.0, 0.05, 40), lambda key: True, tol, gaps={"W"})
     with pytest.raises(AssertionError, match="underpowered"):

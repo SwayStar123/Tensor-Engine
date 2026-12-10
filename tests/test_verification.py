@@ -32,6 +32,21 @@ def test_every_coefficient_carries_every_claim_and_assumption_of_its_derivation(
             assert uncredited <= set(v.uncredited) and set(v.stated) == stated and v.level is Level.STATED
 
 
+def test_a_coefficient_resting_on_an_init_direction_change_is_uncredited(mlp):
+    """nGPT's logit scale changes in the init_direction channel (its five-channel sweep has no evaluate_sound): every
+    coefficient carries `INIT_DIRECTION_SWEEP` uncredited, never `PROVED`; the mlp's (no such change) none."""
+    from tensor_engine.geometry import PRESETS
+    geometry = PRESETS["ngpt"]
+    d = derive_for(M.deep_transformer(stream=geometry.stream, logit_scale=True), geometry.optimizer,
+                   init_independent_of=("depth",))
+    assert d.directional_changes
+    for rule in parameterize(d, geometry.optimizer, geometry.gauge).values():
+        assert all(verification.INIT_DIRECTION_SWEEP in v.uncredited and v.level is not Level.PROVED
+                   for v in rule.verification.values())
+    assert not any(verification.INIT_DIRECTION_SWEEP in v.uncredited for rule in mlp[1].values()
+                   for v in rule.verification.values())
+
+
 def test_claims_read_while_rendering_are_charged(monkeypatch):
     """`parameterize`'s own reads (the optimizer calculus, eps sizing) reach every coefficient."""
     from tensor_engine import parameterization
@@ -72,7 +87,7 @@ def test_a_claim_without_a_credit_record_is_uncredited(mlp, monkeypatch):
 
 def _bare(graph, claims, stated=(), issues=()):
     return SimpleNamespace(source=graph, graph=graph, claims_read=frozenset(claims), stated=tuple(stated),
-                           unresolved=list(issues))
+                           unresolved=list(issues), directional_changes={})
 
 
 def test_proved_needs_every_link_credited_and_nothing_stated_or_unresolved(mlp, monkeypatch):

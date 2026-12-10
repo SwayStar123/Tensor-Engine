@@ -17,9 +17,10 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, certificate, core, derive_for, param_geometry, rules
+from tensor_engine import ADAM, certificate, core, derive_for, param_geometry, rules, verification
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.claims import rests
+from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
@@ -45,6 +46,21 @@ def test_clean_certifies_the_derivations_exponents():
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict = certificate.check(emitted)
     assert all("decided by the engine" in strict.verdicts[v] for v in certified), strict.verdicts
+
+
+@needs_core
+def test_a_solve_with_an_init_direction_change_certifies_no_exponent_through_its_rows():
+    """nGPT's logit scale changes in the init_direction channel, whose five-channel sweep has no evaluate_sound: every
+    rule row of its solves is written unjustified with that reason, so no exponent is certified; the mlp's (no such
+    change) certifies some (`test_clean_certifies_the_derivations_exponents`)."""
+    geometry = PRESETS["ngpt"]
+    graph = M.deep_transformer(stream=geometry.stream, logit_scale=True)
+    derivation, emitted = certificate.emit(lambda: derive_for(graph, geometry.optimizer, init_independent_of=("depth",)))
+    assert derivation.directional_changes
+    for e in emitted:
+        verdicts = certificate.check(e, accept=certificate.DECIDED).verdicts.values()
+        assert "certified" not in verdicts
+        assert any(verification.INIT_DIRECTION_SWEEP in v for v in verdicts)
 
 
 @needs_core

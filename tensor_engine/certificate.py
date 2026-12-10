@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from urllib.parse import quote, unquote
 
-from . import core, rules, solve
+from . import core, rules, solve, verification
 from .assumptions import Assumptions, Decision
 from .claims import solver_certificates as sc
 from .graph import Op
@@ -158,10 +158,14 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     for (op_id, _), made in records.items():
         by_op.setdefault(op_id, []).extend(calls[c] for c in made)
     index = {v: i for i, v in enumerate(lex.variables)}
+    # a solve with an init-direction change rests on the five-channel sweep, which has no evaluate_sound
+    unswept = any(v.kind.endswith(rules.Channel.INIT_DIRECTION) for v in lex.variables)
     whys = []
     for (_, reason), (op, _, source) in zip(rows, sources):
         candidates = ",".join(map(str, sorted(set(by_op.get(id(op), ()))))) or "-"
-        if isinstance(reason, solve.Frozen):
+        if unswept and (source is None or source.kind != "bound") and op is not None:
+            whys.append("none " + _token(f"{verification.INIT_DIRECTION_SWEEP}: the solve's rows rest on it"))
+        elif isinstance(reason, solve.Frozen):
             whys.append("none " + _token("reads the previous solve's exact scale (frozen_reads), not replayed"))
         elif source is not None and source.kind == "bound":
             whys.append(f"bound {index[source.var]}")

@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, fields, replace
-from typing import Callable, Sequence
+from types import MappingProxyType
+from typing import AbstractSet, Callable, Mapping, Sequence
 
 import numpy as np
 from scipy.special import gammaincinv, ndtr, stdtrit
@@ -40,20 +41,29 @@ LATENT_QUADRATURE = Stated(
     "per-use factors are read conditioned on their Gaussian sources (`latent`) by randomized QMC over groups of "
     "per-use draws sharing a common draw; the composition at a draw has no derived regularity bound, so no quadrature "
     "of it is certified. Its error is a 95% t-interval (t_7) over 8 independent scramblings fresh after a pilot set "
-    "the points (refused above `HALF_WIDTH`: a 3% relative standard error, a policy), valid as the scramblings' "
-    "gains are near normal (not checked), and spans the replicas' own readings, centred on their mean, not on the "
-    "pooled reading returned (whose nonlinear bias is the smaller). A conditional reading is a weighted mean of draws, its variance q sigma^2 "
-    "(q = sum w^2) exact for i.i.d. draws and approximate for balance-pooled draws of other groups; the root, "
-    "nonlinear in the means (`CONDITIONAL_ENERGY`, clipped branches), has its O(1 / n) bias removed by a weighted "
-    "jackknife and its rest, like the other readings' ratio bias, outside the interval (n = 1 / q: findings "
-    "2026-12-08). Factors whose entries are one-signed and nonvanishing with at most exponential decay toward 0 (`Primitive.noncancelling`) "
-    "keep the conditioned statistic's inverse moments finite (not proved); a source's shared part is its input's "
-    "across-sequence use correlation, the within-sequence excess read as per-use (unbounded approximation); a value's "
-    "use correlation is m^2 + (1 - m^2) u for its entries' mean ratio m and fluctuation correlation u, exact for "
-    "exchangeable entries, not bounded otherwise; one-hot columns are read at the draws' mean and the function-space "
-    "factors of the uses' coherence are averaged over the draws "
-    "weighted by their gradient energy at the mixed step (`ParamStep.drawn`: their covariance with the energies' "
-    "mixing not carried), none of these errors bounded")
+    "the points (refused above `HALF_WIDTH`, a policy), valid as the scramblings' gains are near normal (not "
+    "checked), centred on the replicas' mean, not on the pooled reading returned")
+LATENT_JACKKNIFE = Stated(
+    "latent conditional root",
+    "a conditional reading is a weighted mean of draws, its variance q sigma^2 (q = sum w^2) exact for i.i.d. draws, "
+    "approximate for balance-pooled ones; the root, nonlinear in the means, has its O(1 / n) bias removed by a "
+    "weighted jackknife (n = 1 / q), its rest outside the interval (findings 2026-12-08)")
+LATENT_NONCANCELLING = Stated(
+    "latent noncancelling factors",
+    "per-use factors one-signed and nonvanishing with at most exponential decay toward 0 (`Primitive.noncancelling`) "
+    "keep the conditioned statistic's inverse moments finite (not proved)")
+LATENT_SHARED_PART = Stated(
+    "latent shared part",
+    "a source's part shared by every use is its input's across-sequence use correlation; the within-sequence excess "
+    "is read as per-use (not bounded)")
+LATENT_EXCHANGEABLE = Stated(
+    "latent value use correlation",
+    "a value's use correlation is m^2 + (1 - m^2) u for its entries' mean ratio m and fluctuation correlation u: exact "
+    "for exchangeable entries, not bounded otherwise")
+LATENT_DRAWN_MEANS = Stated(
+    "latent draw-averaged columns",
+    "one-hot columns are read at the draws' mean and the uses' coherence factors averaged over the draws weighted by "
+    "their gradient energy (`ParamStep.drawn`), their covariance with the energies' mixing not carried (not bounded)")
 BROADCAST_COHERENCE = Stated(
     "latent broadcast coherence",
     "broadcast parameter gradients contract the feature covariance within a use and keep the primitive's across-use "
@@ -89,15 +99,15 @@ RESOLVED = 1e-3             # the largest rounding of a fluctuation's use correl
 class Latent:
     """One draw of the latent: each source instance's offset into ``normals`` (its per-use part) and ``common`` (its
     part every use shares), and each input row's offset of its chi^2 scale in ``normals`` (``scales``; None: a probe
-    recording which rows need one in ``wanted``); each source's shared fraction as the draw reads it (``shared``;
-    None: it varies within the draw)."""
+    recording which rows need one in ``wanted`` and each source's shared fraction in ``shared``, None where it varies
+    within the draw); the draws carry the probe's records frozen."""
     sources: dict[int, int]
     size: int
     scales: dict | None
     normals: np.ndarray
     common: np.ndarray
-    wanted: set = field(default_factory=set, compare=False)
-    shared: dict = field(default_factory=dict, compare=False)
+    wanted: AbstractSet = field(default_factory=set, compare=False)
+    shared: Mapping = field(default_factory=dict, compare=False)
 
     @staticmethod
     def executes(op, xs: Sequence[Stat]) -> bool:
@@ -106,18 +116,20 @@ class Latent:
             d.size.powers for t in (*op.inputs, op.output) for d in t.dims)
 
     @staticmethod
-    def admit(op, xs: Sequence[Stat]) -> None:
+    def admit(op, xs: Sequence[Stat], sc: StepContext) -> None:
         """Refuse a value read by an op the rules compose (a per-use factor) unless its op's entries cannot cancel
         (`Primitive.noncancelling`): a factor that can vanish or change sign lets a normalisation's conditioned
         statistic reach 0, where its inverse moments may diverge (a read of copies by gates summing to 0)."""
         from .primitives import of
         from .primitives.base import UnsupportedFirstStepError
         for t, x in zip(op.inputs, xs):
-            if (x.value is not None and not any(d.size.powers for d in t.dims)
-                    and t.producer is not None and not of(t.producer).noncancelling(t.producer)):
+            if x.value is None or any(d.size.powers for d in t.dims) or t.producer is None:
+                continue
+            if not of(t.producer).noncancelling(t.producer):
                 raise UnsupportedFirstStepError(op.kind, op, f"{t.name}: a per-use factor not shown to stay away from "
                                                 "0 (`Primitive.noncancelling`): a normalisation's statistic "
                                                 "conditioned on it may reach 0")
+            sc.state(LATENT_NONCANCELLING)
 
     def condition(self, iid: int, op, xs: Sequence[Stat], stat: Stat, sc: StepContext, origin) -> Stat:
         """The source's statistics ``stat`` set to this draw: mean plus a root of its covariance times the shared and
@@ -140,9 +152,11 @@ class Latent:
             raise UnsupportedFirstStepError(op.kind, op, f"a source whose input's use correlation {shared:.3g} across "
                                             "sequences is no shared part (negative or above 1)")
         shared = min(max(shared, 0.0), 1.0)
-        recorded = self.shared.setdefault(iid, shared)
-        if recorded is not None and abs(recorded - shared) > ROUNDING:
-            self.shared[iid] = None     # varies with its call site: no density given a common draw
+        sc.state(LATENT_SHARED_PART)
+        if self.scales is None:         # the probe records it; varying with its call site: no density given c
+            recorded = self.shared.setdefault(iid, shared)
+            if recorded is not None and abs(recorded - shared) > ROUNDING:
+                self.shared[iid] = None
         size = sc.ctx.numel(op.output.dims)
         offset = self.sources[iid]
         normals = (math.sqrt(shared) * self.common[offset:offset + size]
@@ -384,7 +398,8 @@ def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, covariance: n
 def valued(value: np.ndarray, like: Stat, sc: StepContext, dims) -> Stat:
     """The statistics of a value (`Stat.value`): its entries' moments; across uses its fluctuation about their mean
     correlated as ``like``'s use correlation (two uses hold draws of the latent correlated by its shared part), so its
-    raw correlation is m^2 + (1 - m^2) rho for its mean ratio m (exchangeable entries: `LATENT_QUADRATURE`)."""
+    raw correlation is m^2 + (1 - m^2) rho for its mean ratio m (`LATENT_EXCHANGEABLE`)."""
+    sc.state(LATENT_EXCHANGEABLE)
     value = np.asarray(value, dtype=float).reshape(-1)
     ms = float(np.mean(value ** 2))
     _, along = of_second(np.outer(value, value), float(value.mean()))
@@ -484,7 +499,7 @@ def conditional(latents: Sequence[Latent]) -> np.ndarray:
     kappa = np.zeros(first.size)
     starts = list(first.sources.values())
     for iid, start, end in zip(first.sources, starts, starts[1:] + [first.size]):
-        rho = first.shared[iid]     # one record for every draw of a latent (`_drawn`)
+        rho = first.shared.get(iid)     # the probe's record; none: read each group's own
         kappa[start:end] = math.inf if rho is None or rho == 1 else math.sqrt(rho / (1.0 - rho))
     groups = len(latents) // GROUP
     common = np.array([latents[i * GROUP].common for i in range(groups)])
@@ -519,7 +534,8 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
                                        "law mixed over the latent's draws (its covariance along fixed axes not "
                                        "carried)")
         latent = replace(probe, scales={origin: probe.size + k
-                                        for k, origin in enumerate(sorted(probe.wanted, key=str))})
+                                        for k, origin in enumerate(sorted(probe.wanted, key=str))},
+                         wanted=frozenset(probe.wanted), shared=MappingProxyType(dict(probe.shared)))
         replicas, extend = _drawn(latent, range(REPLICAS), compose)
         points = POINTS
         while True:
@@ -544,6 +560,7 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
         for reason, sites in c.sc.lost_drops.items():
             first.sc.lost_drops.setdefault(reason, set()).update(sites)
     first.sc.state(LATENT_QUADRATURE)
+    first.sc.state(LATENT_DRAWN_MEANS)
 
     def mean(f) -> float:
         return float(np.mean([f(c) for c in draws]))
@@ -703,6 +720,7 @@ def mixed_law(laws: Sequence[GradientLaw], weights: np.ndarray, *, sc: StepConte
         if e1:          # in units of the mean energy (a vanishing one would underflow its square)
             if sc is not None:
                 sc.state(CONDITIONAL_ENERGY)
+                sc.state(LATENT_JACKKNIFE)
             energy, fourth = energy / e1, fourth / e1 / e1
             root = _root(weights, energy, fourth, uses - k, k)
             m = weights @ energy

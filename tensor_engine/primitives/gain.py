@@ -5,7 +5,6 @@ from dataclasses import replace
 
 from .. import rulelang
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
-from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
@@ -71,7 +70,7 @@ class Gain(BaseValue, Primitive):
         are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
-                         uses=graph._parameter_uses(x, dims, name=name), fixed_coefficients=p.fan_out == ONE)
+                         uses=graph._parameter_uses(x, dims, name=name))
 
     def forward_sums(self, op):
         return ()                           # its parameter's gradient sums; the forward multiplies
@@ -114,10 +113,7 @@ class Gain(BaseValue, Primitive):
         drawn = unknown_value(op) is not None
         return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
     def updates_forward_direction(self, op):
-        if "fixed_coefficients" not in op.attrs:     # set by `gain` from the gain's fan-out
-            raise DerivationError(f"{op.output.name}: a gain op without `fixed_coefficients`, so whether its step only "
-                                  "rescales fixed init vectors is unknown")
-        return op.attrs["fixed_coefficients"]
+        return op.param.fan_out == ONE      # a fan-out-1 gain's step only rescales its fixed init vectors
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -140,7 +136,7 @@ class Gain(BaseValue, Primitive):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
 
     def gradient_support(self, op):
-        return per_entry_support(op, frozenset({"fixed_coefficients"}))
+        return per_entry_support(op)
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == ZERO else None     # 0 g = 0 for a finite gain; -inf g has g's (either) sign

@@ -1796,7 +1796,7 @@ class ParamStep:
 
     def paired(self, other: "ParamStep", f: Callable[["ParamStep", "ParamStep"], float]) -> float:
         """``f`` of two steps, averaged over their latent's common draws weighted by sqrt(w w') (a pairing weight not
-        derived: the energies' covariance with the coherence is open, `LATENT_QUADRATURE`)."""
+        derived: the energies' covariance with the coherence is open, `LATENT_DRAWN_MEANS`)."""
         if bool(self.drawn) != bool(other.drawn) or len(self.drawn) != len(other.drawn):
             raise FirstStepRefused(f"{self.name} and {other.name}: steps over different latent draws")
         if not self.drawn:
@@ -2281,7 +2281,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
             rule, stat = latent.executed(op, xs, factor, sc)
         else:
             if latent is not None:
-                latent.admit(op, xs)
+                latent.admit(op, xs, sc)
             ruled = _attempt(sc, _rule, op, xs, factor, sc, ctx1, probe, layer)
             if isinstance(ruled, Refusal):
                 stats.append(ruled)

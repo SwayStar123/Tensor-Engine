@@ -10,7 +10,7 @@ from scipy import integrate
 
 from tensor_engine import ADAM, Graph, derive_for, latent, parameterize
 from tensor_engine.along import Along, nonnegative
-from tensor_engine.errors import DerivationError, FirstStepRefused
+from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE as ONE_MONO
 from tensor_engine.lost import MAX_KEYS, Lost, Projection, _check_keys, merged
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -125,14 +125,6 @@ def _gain_op():
     return graph.gain(graph.input("x", d, encoding="dense"), "alpha", dims=()).producer
 
 
-def _forward_direction(dropped):
-    """Whether a gain's step only rescales fixed init vectors, its `fixed_coefficients` attribute ``dropped``."""
-    op = _gain_op()
-    if dropped:
-        op = dataclasses.replace(op, attrs={k: v for k, v in op.attrs.items() if k != "fixed_coefficients"})
-    return PRIMITIVES["gain"].updates_forward_direction(op)
-
-
 def _constant_lerp(law):
     graph = Graph()
     d = graph.dim("d", width=1)
@@ -236,8 +228,6 @@ PLANTS = {
     "tensor_engine.latent:_broadcast_gradient.<locals>.law": guards(_broadcast_law, (1.0,), [(0.0,)],
                                                                     raises=UnsupportedFirstStepError),
     "tensor_engine.latent:fixed_lost": guards(_fixed_lost, (False,), [(True,)], raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.gain:Gain.updates_forward_direction": guards(_forward_direction, (False,), [(True,)],
-                                                                          raises=DerivationError),
     "tensor_engine.primitives.base:random_weight_std": guards(_constant_lerp, ("normal",), [("const",)],
                                                                raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.act:Act.first_step.<locals>.backward": guards(_act, (False, NORMAL), [(True, OWN_ONLY)],
