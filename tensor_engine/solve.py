@@ -100,7 +100,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
-from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
+from .errors import (CoherentCopySum, EngineBug, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
@@ -821,7 +821,7 @@ class _LPContext(_Channels):
             self.reads.append((self.parameter, what, saturates, gain))
             return
         if not 0 <= input_index < len(self.operands):
-            raise DerivationError(
+            raise EngineBug(
                 f"a rule reads its {what} from input {input_index}, but the op has {len(self.operands)} inputs")
         self.reads.append((self.operands[input_index], what, saturates, gain))
 
@@ -1014,7 +1014,7 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
           for kind in ("sigma", "mu", "grown")))
     terms = _forward(op, [Affine.var(Var("F", t.name)) for t in rules.operands(op)], param, ctx, own, means)
     if len(terms) != count:
-        raise DerivationError(f"{op.output.name}: symbolic forward alternatives do not match the scale rule")
+        raise EngineBug(f"{op.output.name}: symbolic forward alternatives do not match the scale rule")
     return [term if isinstance(term, Affine) else Affine(term) for term in terms]
 
 
@@ -1053,7 +1053,7 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
                 attained_terms.append(substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
         full = mono_max(all_terms)
         if full != d.forward[op.output.name]:
-            raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
+            raise EngineBug(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
         if attained_terms:
             attained[op.output.name] = mono_max(attained_terms)
     d.attained_forward = attained
@@ -6028,13 +6028,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         before = {v: dict(values[v]) for v in order}
         derivation = resolved(choices.exchanges, f"fixing the exchanges at their midpoint ({choices.moved})")
         if not _is_exchange(graph, {v: values[v] for v in before}, before):
-            raise DerivationError(f"the exchanges' midpoint {choices.moved} is no exact rescaling of the order's point")
+            raise EngineBug(f"the exchanges' midpoint {choices.moved} is no exact rescaling of the order's point")
         moved = {v.owner: Mono.from_dict({axis: m.get(axis) - before[v][axis] for axis in axes})
                  for v, m in choices.moved.items()}
         if rescalings(graph).moves_stream(moved):
             # unreachable: a stream's block parameters have absolute targets, so two orders' maxima differ by no stream
             # factor; the stream order and grown starts were decided at the order's point
-            raise DerivationError(f"the exchanges' midpoint {choices.moved} rescales a residual stream")
+            raise EngineBug(f"the exchanges' midpoint {choices.moved} rescales a residual stream")
     if choices.symmetric and choices.exchanges:     # the groups' ranges over the orders, at the exchanges' point
         fresh = _order_choices(graph, segments, order, axes, values, probe, respects, levels)
         choices.symmetric, choices.symmetric_groups = fresh.symmetric, fresh.symmetric_groups

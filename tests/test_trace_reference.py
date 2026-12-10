@@ -16,6 +16,7 @@ from tensor_engine.exponents import ONE, Envelope, mono_max, mono_min, moved
 from tensor_engine import frontend
 from tensor_engine.frontend import multiplier
 from tensor_engine.parameterization import UnitInit, factor_branches
+from tensor_engine.setup_runtime import APPLIED, Applied
 
 # (outer, inner) = merge's (fan-in, fan-out): A a first trace, B the tuning proxy, C the target
 A, B, C = {"outer": 16, "inner": 16}, {"outer": 16, "inner": 256}, {"outer": 256, "inner": 256}
@@ -54,9 +55,16 @@ def _traced(outer: int, inner: int, frozen: tuple[str, ...] = ()):
     return traced, derive_for(traced.graph, ADAM)
 
 
-def _groups(traced, rules, scale, reference, model=None, **kwargs) -> dict[str, dict]:
-    groups = traced.param_groups(model or Hourglass(**scale), rules, scale, 1.0, 1.0, reference=reference,
-                                 base_betas=BETAS, stock=True, **kwargs)
+def _applied(traced, d, rules, scale, model=None) -> nn.Module:
+    """``model`` (default: the module at ``scale``) with the rules' multipliers applied, which groups and init need."""
+    model = model or Hourglass(**scale)
+    traced.apply_multipliers(model, rules, scale, factors=d.factors, branches=factor_branches(d))
+    return model
+
+
+def _groups(traced, d, rules, scale, reference, model=None, **kwargs) -> dict[str, dict]:
+    groups = traced.param_groups(_applied(traced, d, rules, scale, model), rules, scale, 1.0, 1.0,
+                                 reference=reference, base_betas=BETAS, stock=True, **kwargs)
     return {group["name"]: group for group in groups}
 
 
@@ -67,15 +75,17 @@ def _init(traced, rules, scale) -> dict[str, float]:
 def test_optimizer_values_are_the_base_constants_at_the_reference():
     """lr ∝ width^-1, traced at 16, tuned at 32: the base lr at 32, base / 2 at 64 (not base / 4)."""
     traced = trace(lambda width: Hourglass(width, width), lambda model: (torch.randn(8, 4),), (16, 32), {"x": "BF"})
-    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
     assert rules["W_a.weight"].lr == Mono.of(width=-1)
     for width, lr in ((32, 3e-3), (64, 1.5e-3)):
-        groups = traced.param_groups(Hourglass(width, width), rules, {"width": width}, 3e-3, 1e-8,
-                                     reference={"width": 32}, base_betas=BETAS, stock=True)
+        groups = traced.param_groups(_applied(traced, d, rules, {"width": width}, Hourglass(width, width)), rules,
+                                     {"width": width}, 3e-3, 1e-8, reference={"width": 32}, base_betas=BETAS,
+                                     stock=True)
         assert next(g for g in groups if g["name"] == "W_a.weight")["lr"] == pytest.approx(lr, rel=1e-12)
     with pytest.raises(ValueError, match="missing scaling axis 'width'"):
-        traced.param_groups(Hourglass(64, 64), rules, {"width": 64}, 3e-3, 1e-8, reference={}, base_betas=BETAS,
-                            stock=True)
+        traced.param_groups(_applied(traced, d, rules, {"width": 64}, Hourglass(64, 64)), rules, {"width": 64}, 3e-3,
+                            1e-8, reference={}, base_betas=BETAS, stock=True)
 
 
 def test_an_envelope_eps_moves_from_the_reference_where_every_branch_moves_alike():
@@ -84,9 +94,9 @@ def test_an_envelope_eps_moves_from_the_reference_where_every_branch_moves_alike
     traced, d = _traced(**A)
     rules = parameterize(d, ADAM)
     assert rules["merge.weight"].eps == mono_min([Mono.of(inner=-1), Mono.of(inner="-1/2", outer="-1/2")])
-    assert _groups(traced, rules, C, A)["merge.weight"]["eps"] == pytest.approx(1 / 16, rel=1e-12)
+    assert _groups(traced, d, rules, C, A)["merge.weight"]["eps"] == pytest.approx(1 / 16, rel=1e-12)
     with pytest.raises(OpenBranchConstants, match=r"merge\.weight\.eps = .*\(0\.25 to 1\)"):
-        _groups(traced, rules, C, B)
+        _groups(traced, d, rules, C, B)
 
 
 def test_hourglass_init_moves_from_the_traced_build_only_where_its_branches_agree():
@@ -110,13 +120,15 @@ def test_param_groups_check_only_the_coefficients_they_read():
     for decay, refusal in ((mono_min([Mono.of(inner=1), Mono.of(outer=2)]), OpenBranchConstants),
                            (Mono.of(batch=1), ValueError)):
         read = {**rules, "W_a.weight": replace(rules["W_a.weight"], weight_decay=decay)}
-        assert _groups(traced, read, C, A)["W_a.weight"]["weight_decay"] == 0.0
+        assert _groups(traced, d, read, C, A)["W_a.weight"]["weight_decay"] == 0.0
         with pytest.raises(refusal, match=r"W_a\.weight\.weight_decay"):
-            _groups(traced, read, C, A, base_weight_decay=0.1)
+            _groups(traced, d, read, C, A, base_weight_decay=0.1)
     frozen, frozen_d = _traced(**A, frozen=("merge", "W_b", "split"))     # the target's trainability is the trace's
     model = _hourglass(**C, frozen=("merge", "W_b", "split"))
     unread = {**parameterize(frozen_d, ADAM), "W_b.weight": replace(rules["W_b.weight"], eps=Mono.of(batch=1))}
-    assert _groups(frozen, unread, C, B, model).keys() == {"W_in.weight", "W_a.weight", "W_out.weight"}
+    setattr(model, APPLIED, Applied())      # merge's refused rule blocks `apply_multipliers`; groups never read it
+    groups = frozen.param_groups(model, unread, C, 1.0, 1.0, reference=B, base_betas=BETAS, stock=True)
+    assert {group["name"] for group in groups} == {"W_in.weight", "W_a.weight", "W_out.weight"}
 
 
 def test_gauge_multipliers_move_from_the_traced_build():

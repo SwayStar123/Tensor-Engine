@@ -232,6 +232,18 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
             for name in d.factors}
 
 
+def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], reference: bool) -> str:
+    """The remedy for locations of ``off`` that confirming their premises would place (empty where none would): the
+    ops to pass as ``confirmed`` (``reference``: also as ``reference_confirmed``), read by `validate.premise_readings`
+    (`validate.premised_locations` lists the premised divisors with the ops their premises are about)."""
+    ops = sorted({op for p in off if p.tail is None and not set(p.premise) <= confirmed for op in p.premise})
+    if not ops:
+        return ""
+    both = "`confirmed=` (and `reference_confirmed=` for the reference build)" if reference else "`confirmed=`"
+    return (f"; to place them pass {both} the ops {', '.join(ops)}, once their premises are shown met "
+            "(`validate.premise_readings`)")
+
+
 def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],
                           confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse applying derived factors ``names`` at ``ratios`` where a build there may lie off the branch of a floored
@@ -239,9 +251,11 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
     `require_branch`)."""
     if unknown := [name for name in names if name not in branches]:
         raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
-    off = [f"{name}: {p}" for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
-    if off:
-        raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
+    found = [(name, p) for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
+    if found:
+        off = "; ".join(f"{name}: {p}" for name, p in found)
+        remedy = premise_remedy([p for _, p in found], confirmed, False)
+        raise DerivationError(f"derived factors at ratios {dict(ratios)}: {off}{remedy}")
 
 
 def at_build(name: str, ratios: Mapping[str, float]) -> str:
@@ -261,11 +275,13 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`)."""
-    off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
-           for p in rule.past_crossover
-           if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
-    if off:
-        raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
+    found = [p for p in rule.past_crossover
+             if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
+    if found:
+        off = "; ".join(str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
+                        for p in found)
+        remedy = premise_remedy(found, confirmed, True)
+        raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {off}{remedy}")
 
 
 class Status(Enum):

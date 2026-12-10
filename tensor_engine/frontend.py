@@ -1107,7 +1107,7 @@ class Traced:
         base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
-        `parameterization.require_branch`)."""
+        `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving))
@@ -1189,7 +1189,8 @@ class Traced:
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
         unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised. ``confirmed``: as
-        `torch_bridge.param_groups` takes it.
+        `torch_bridge.param_groups` takes it. Refused on a model whose plan has multipliers, factors or numeric
+        writes that `apply_multipliers` has not set: call it first.
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True)
         setup_runtime.init_(model, plan.init)
@@ -1347,7 +1348,8 @@ class Traced:
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
-        It may be called before or after :meth:`init_` and :meth:`param_groups`, but only once. Parametrization
+        Call it before :meth:`init_` and :meth:`param_groups` (they refuse a model without it where the plan has
+        multipliers, factors or numeric writes), and only once. Parametrization
         changes state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``; save and load
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
         module factors (parameterizations live with ``model``). ``confirmed``: as `torch_bridge.param_groups`.

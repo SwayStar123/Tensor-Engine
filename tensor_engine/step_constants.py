@@ -1570,7 +1570,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
 
     graph = model.graph
     if graph.depth_tied:
-        raise FirstStepRefused("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
+        raise FirstStepRefused("first-step constants for depth-tied parameters require aggregation of shared-use "
+                               "gradient laws (not composed: skip the first-step coefficients for a depth-tied graph)")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
@@ -1590,7 +1591,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     if unknown:
         raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
     if len(graph.loss_inputs) != 1:
-        raise FirstStepRefused("first-step coefficients of a graph with several loss inputs")
+        raise FirstStepRefused("first-step coefficients of a graph with several loss inputs (only one is composed: "
+                               "skip the first-step coefficients)")
     (t,) = graph.loss_inputs
     law = objective_law(graph, t)
     if law not in ("cross_entropy", "mse"):
@@ -1816,7 +1818,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     if factor != 1.0:
         if op.output in ctx.notes:
             raise FirstStepRefused(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "
-                                      "prediction metadata; its consumers reconstruct unscaled moments")
+                                   "prediction metadata; its consumers reconstruct unscaled moments (use output "
+                                   "scale 1 here, or skip the first-step coefficients)")
         original = rule
         rule = replace(rule,
                        backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),

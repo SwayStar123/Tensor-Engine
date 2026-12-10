@@ -102,9 +102,9 @@ for assumption in derivation.stated:            # what the coefficients rest on
     print(f"{assumption.name}: {assumption.statement}")
 
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
-traced.init_(model, rules, scale)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
                          branches=factor_branches(derivation))
+traced.init_(model, rules, scale)
 optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
                                                 base_betas=(0.9, 0.99), optimizer=ADAM, reference={"width": 8}))
 x, y = torch.randn(32, 8), torch.randn(32, 2)
@@ -218,11 +218,11 @@ from tensor_engine.verification import summary
 
 model = MLP(16)
 scale = {"width": 16}
+traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
+                         branches=factor_branches(derivation))
 traced.init_(model, rules, scale)
 groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
                              base_weight_decay=0.01, reference={"width": 8}, stock=True)
-traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
-                         branches=factor_branches(derivation))
 optimizer = torch.optim.AdamW(groups)
 verified = validate.verify(MLP, example, {"x": "BF"}, ADAM, {"width": (8, 16)})
 print(summary(verified.rules))     # every coefficient not passed on this model, with what was measured and why
@@ -276,11 +276,11 @@ copy of the descriptor taken when it is built. A stock `torch.optim` class runs 
 optimizer they were derived for (Adam groups with `AdamW`); for any other descriptor use `EngineOptimizer`, which
 refuses groups derived for different optimizers.
 
-`init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
-once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
-`fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained
-checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
-fail explicitly with the operation or parameter name; there are no silent skips.
+`apply_multipliers` comes first, and only once: `init_` and `param_groups` refuse a model without it where the plan
+has multipliers, factors or numeric writes. PyTorch parametrization changes state-dict keys (for example,
+`fc.weight` becomes `fc.parametrizations.weight.original`), so save and load checkpoints in the same
+parametrization state. A pretrained checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported
+operations and parameter applications fail explicitly with the operation or parameter name; there are no silent skips.
 
 `param_groups` renders for the target named: `optimizer=` (an engine descriptor) gives `EngineOptimizer`'s groups;
 `stock=True` gives the groups of the `torch.optim` class that executes the update exactly (`group["stock"]`,
@@ -326,12 +326,12 @@ proxy = {"width": 8}
 def fit(width, base_lr):
     torch.manual_seed(0)  # every candidate starts from the same initialization
     candidate = MLP(width)
+    traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors,
+                             branches=factor_branches(derivation))
     traced.init_(candidate, rules, {"width": width})
     groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
                                  base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay, reference=proxy,
                                  stock=True)
-    traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors,
-                             branches=factor_branches(derivation))
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
         candidate_optimizer.zero_grad()

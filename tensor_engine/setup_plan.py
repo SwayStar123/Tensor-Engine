@@ -15,10 +15,11 @@ from .calculus import Optimizer
 from .errors import FrontendError
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, unit_stated, unreached_stated
+from .parameterization import (Rule, qualified_stated, require_factor_branch, rule_for, unit_rules, unit_stated,
+                               unreached_stated)
 from .primitives import of
 from .primitives.route import Run
-from .setup_runtime import parameters
+from .setup_runtime import is_applied, parameters
 from .solve import Derivation
 
 
@@ -101,6 +102,10 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             written[(op.output.name, attribute)] = constants[key]["value"]
     plan = {"numeric_constants": MappingProxyType(constants),
             "writes": traced.numeric_writes(model, written) if written else ()}
+    if multipliers is None and (init or groups is not None) and not is_applied(model):
+        if pending := _unapplied(traced, model, rules, ratios, plan["writes"], init_law, confirmed):
+            raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` sets and this model has none "
+                             "applied: call apply_multipliers first, then init_ and param_groups")
     told = ()
     if init:
         plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
@@ -118,6 +123,23 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             for name, owner in owners.items() if premises[owner]})
         told += tuple(s for owner in owners.values() for s in premises[owner] if s not in told)
     return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))
+
+
+def _unapplied(traced, model, rules, ratios, writes, init_law, confirmed) -> list[str]:
+    """What `apply_multipliers` would set that a model without it lacks: numeric constants, factors of reached markers
+    or free modules (their values are the derivation's: not read here), and each parameter's non-unit multiplier (a
+    unit gauge's always carry its base gain)."""
+    reached = traced.reached.tensors
+    found = []
+    if writes:
+        found.append(f"numeric constants {sorted(path for path, *_ in writes)}")
+    if factored := [name for name in (*traced.multiplier_names, *traced.free_modules) if name in reached]:
+        found.append(f"factors {factored}")
+    if unit_rules(rules):
+        found.append("unit-gauge multipliers")
+    elif multiplied := traced.parameter_multipliers(model, rules, ratios, None, None, init_law, confirmed):
+        found.append(f"multipliers {sorted(multiplied)}")
+    return found
 
 
 def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> dict:

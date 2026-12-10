@@ -16,7 +16,7 @@ import torch
 
 from tensor_engine import Mono
 from tensor_engine.exponents import mono_min
-from tensor_engine.calculus import Orthogonal
+from tensor_engine.calculus import Orthogonal, Transform
 from tensor_engine.claims import update_norms as area
 from tensor_engine.claims.core import claims_computed
 from tensor_engine.claims.update_norms import (BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, ORTHOGONAL_FULL_RANK_RMS,
@@ -95,6 +95,13 @@ def test_refused_unit_rms_vector_first_step_skips_full_rank_rms():
         with pytest.raises(FirstStepRefused, match="on a vector"):
             transform.first_step(law, (0.9, 0.95))
     assert computed == set()
+
+
+def test_a_transform_without_a_first_step_rule_says_why_and_what_to_do():
+    law = GradientLaw(4, (Column(8, 1.0, 1.0),), 1.0, Stat(rms=1.0), 1.0)
+    with pytest.raises(FirstStepRefused, match="defines no first-step rule.*skip the first-step coefficients"):
+        Transform().first_step(law, (0.9, 0.95))
+    assert Orthogonal().first_step(law, (0.9, 0.95)).gain > 0
 
 
 def test_balanced_entry_reads_its_claim(monkeypatch):

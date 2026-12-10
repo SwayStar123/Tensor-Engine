@@ -59,6 +59,8 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]
     generated = code.load()
+    traced.apply_multipliers(model, rules, {"width": width, **depths}, factors,
+                             branches=derivation and factor_branches(derivation), derivation=derivation)
 
     # init: the same tensors, bit for bit (same RNG calls in the same order)
     told = []
@@ -225,14 +227,14 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     eager = build(**target)
     generated = build(**target)
     torch.manual_seed(123)
+    traced.apply_multipliers(eager, rules, target)
     traced.init_(eager, rules, target)
     torch.manual_seed(123)
     runtime = generate(traced, generated, rules, target, 1e-3, 1e-8,
                        premises=coefficient_premises(d), base_betas=(0.9, 0.99),
                        reference=traced.bases).load()
-    runtime["init_"](generated)
-    traced.apply_multipliers(eager, rules, target)
     runtime["apply_multipliers"](generated)
+    runtime["init_"](generated)
 
     eager_inputs = tuple(value.requires_grad_() for value in example(16, 24, 32))
     generated_inputs = tuple(value.detach().clone().requires_grad_() for value in eager_inputs)
@@ -278,14 +280,14 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
             runtime = generate(traced, model, rules, {"width": width}, 2e-3, 1e-8,
                                premises=coefficient_premises(derivation), base_betas=(0.9, 0.99), **unit,
                                reference=traced.bases).load()
+            runtime["apply_multipliers"](model)
             runtime["init_"](model)
             groups = runtime["param_groups"](model)
-            runtime["apply_multipliers"](model)
         else:
+            traced.apply_multipliers(model, rules, {"width": width}, **unit)
             traced.init_(model, rules, {"width": width})
             groups = traced.param_groups(model, rules, {"width": width}, 2e-3, 1e-8, base_betas=(0.9, 0.99),
                                          reference=traced.bases, stock=True)
-            traced.apply_multipliers(model, rules, {"width": width}, **unit)
         return model, torch.optim.Adam(groups)
 
     models = [prepared(False), prepared(True)]
@@ -398,6 +400,10 @@ def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
                                                              stock=True),
                        "apply": lambda: traced.apply_multipliers(model, rules, {"width": 128}, derivation=d,
                                                                  seq_len=1)})
+        if not generated and order[0] != "apply":       # Traced refuses a model whose multipliers are not applied
+            with pytest.raises(ValueError, match="call apply_multipliers first"):
+                operations[order[0]]()
+            continue
         for operation in order:
             operations[operation]()
         with pytest.raises(ValueError, match="apply multipliers only once"):
@@ -763,7 +769,9 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     assert {s for s in code.stated if "injected" in s.statement} == noted
     assert all(premise in rules[owner].assumes for owner in owners if owner in rules for premise in injected[owner])
     # init_ renders the parameters' coefficients only (a factor is applied by `apply_multipliers`)
-    told = traced.init_(_Kinds(64), rules, {"width": 64})
+    model = _Kinds(64)
+    traced.apply_multipliers(model, rules, {"width": 64}, d.factors, branches=factor_branches(d))
+    told = traced.init_(model, rules, {"width": 64})
     assert {s for s in told if "injected" in s.statement} == {injected[owner][0] for owner in owners if owner in rules}
     with pytest.raises(ValueError, match=r"have no premises"):
         generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,

@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine import ADAM, MSE, Mono, derive_for, parameterize
 from tensor_engine import calculus, finite_width, validate
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import SOAP
@@ -579,6 +579,19 @@ def test_verify_records_a_step_that_moves_nothing_as_failed_cells(monkeypatch):
     assert "delta" in {q for q, _ in zeros}
     cell = verified.cells["fc2.weight"]["lr"]["width"]
     assert cell.status is Outcome.FAILED and "exactly zero" in cell.reason, cell
+
+
+@pytest.mark.parametrize("objective", [None, MSE], ids=["undeclared", "declared"])
+def test_verify_traces_under_the_objective_it_is_given(monkeypatch, objective):
+    seen, real = [], validate.trace
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("objective"))
+        return real(*args, **kwargs)
+    monkeypatch.setattr(validate, "trace", spy)
+    monkeypatch.setattr(validate, "verify_traced", lambda traced, *args, **kwargs: traced)
+    validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, objective=objective)
+    assert seen == [objective]
 
 
 @pytest.mark.parametrize("pilot, cap", [(1, 12), (13, 12)])

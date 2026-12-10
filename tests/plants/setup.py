@@ -68,10 +68,14 @@ def _applied(case: str):
                              [("", "eps", 2.0 if case == "stale" else 1.0, 0.5)])
 
 
-def _numeric(name: str):
-    """Traced setup of an mHC case at depth 3, where the derivation moves its Sinkhorn eps (`setup_cases`)."""
+def _numeric(name: str = "held", applied: bool = True):
+    """Traced setup of an mHC case at depth 3, where the derivation moves its Sinkhorn eps (`setup_cases`); ``applied``:
+    its numeric writes applied before the init."""
     scale = {"width": 32, "depth": 3}
-    return traced_case(name).init_(CASES[name][0](scale), rules_case(name), scale)
+    traced, model, rules = traced_case(name), CASES[name][0](scale), rules_case(name)
+    if applied:
+        traced.apply_multipliers(model, rules, scale)
+    return traced.init_(model, rules, scale)
 
 
 class _RuntimeEps(HeldBlock):
@@ -231,8 +235,9 @@ PLANTS = {
         Plant(lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
               _generated, raises=ValueError),
         Plant(lambda: _alias_generated((DECAY_EQUILIBRIUM,)), _alias_generated, raises=ValueError)),
-    "tensor_engine.setup_plan:setup_plan": guards(_law, ("derived",), [("squared",), ("widthwise", 1),
-                                                                       ("derived", 3, True)], raises=FrontendError),
+    "tensor_engine.setup_plan:setup_plan": (
+        *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
+        Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError)),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
     + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching), (None, _Normed), (None, _Shifted)],
              raises=FrontendError),

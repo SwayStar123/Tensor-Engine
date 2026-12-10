@@ -15,7 +15,8 @@ from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize,
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.parameterization import PastCrossover, UnitInit, coefficient_premises, factor_branches
+from tensor_engine.parameterization import (MultiplierFree, PastCrossover, UnitInit, coefficient_premises,
+                                            factor_branches)
 from tests.setup_cases import CASES, rules_case, derived_case, traced_case
 
 BETAS = (0.9, 0.99)
@@ -88,7 +89,7 @@ def test_a_second_apply_multipliers_is_refused_without_parameter_multipliers(gen
 def test_a_parent_weight_tied_to_a_child_keeps_its_name_and_init_draws_in_every_order():
     """Bug 3: after `apply_multipliers` parametrized the parent's ``weight``, `named_parameters` yielded the child's
     ``b.weight`` and dropped ``weight``: the generated init_ and param_groups raised KeyError, Traced named the group
-    and drew the init in another order."""
+    and drew the init in another order. Traced runs only the orders applying first (it refuses the rest)."""
     name, scale = "tied", CASES["tied"][3]
     d = derived_case(name)
     rules = parameterize(d, ADAM, gauge=UnitInit())
@@ -96,18 +97,58 @@ def test_a_parent_weight_tied_to_a_child_keeps_its_name_and_init_draws_in_every_
     runtime = _generated(name, rules, d, scale).load()
     outcomes = []
     for order in itertools.permutations(("init", "apply", "groups")):
-        for steps in ({"init": lambda m: traced.init_(m, rules, scale),
-                       "apply": lambda m: traced.apply_multipliers(m, rules, scale, derivation=d, seq_len=1),
-                       "groups": lambda m: traced.param_groups(m, rules, scale, 1e-3, 1e-8, base_betas=BETAS,
-                                                               reference=traced.bases, stock=True)},
-                      {"init": runtime["init_"], "apply": runtime["apply_multipliers"],
-                       "groups": runtime["param_groups"]}):
+        engine = {"init": lambda m: traced.init_(m, rules, scale),
+                  "apply": lambda m: traced.apply_multipliers(m, rules, scale, derivation=d, seq_len=1),
+                  "groups": lambda m: traced.param_groups(m, rules, scale, 1e-3, 1e-8, base_betas=BETAS,
+                                                          reference=traced.bases, stock=True)}
+        generated = {"init": runtime["init_"], "apply": runtime["apply_multipliers"],
+                     "groups": runtime["param_groups"]}
+        for steps in ((engine, generated) if order[0] == "apply" else (generated,)):
             model = build(scale)
             torch.manual_seed(0)
             groups = [steps[step](model) for step in order][order.index("groups")]
             outcomes.append(([g["name"] for g in groups], [p.detach().clone() for p in model.parameters()]))
     assert all(names == ["weight"] for names, _ in outcomes)
     assert all(torch.equal(a, b) for _, values in outcomes for a, b in zip(values, outcomes[0][1]))
+
+
+def _setup_steps(name, rules, d, model, scale, traced):
+    return {"init_": lambda: traced.init_(model, rules, scale),
+            "param_groups": lambda: traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=BETAS,
+                                                        reference=traced.bases, stock=True),
+            "apply": lambda: traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d),
+                                                      derivation=d, seq_len=1)}
+
+
+@pytest.mark.parametrize("name, gauge", [("mlp", UnitInit()), ("free", MultiplierFree()), ("held", MultiplierFree())],
+                         ids=["multipliers", "factors", "writes"])
+def test_init_and_param_groups_refuse_a_model_whose_multipliers_were_not_applied(name, gauge):
+    """Without `apply_multipliers` the derived multipliers, free factors and numeric writes were silently dropped: both
+    refuse, leaving the model as it was, and run on it once applied (init_ names a parametrized model's tensors by
+    their original names)."""
+    scale = {"width": 32, "depth": 3} if name == "held" else CASES[name][3]
+    d = derived_case(name)
+    rules, traced = parameterize(d, ADAM, gauge=gauge), traced_case(name)
+    model = CASES[name][0](scale)
+    steps = _setup_steps(name, rules, d, model, scale, traced)
+    before = {key: value.clone() for key, value in model.state_dict().items()}
+    for step in ("init_", "param_groups"):
+        with pytest.raises(ValueError, match="call apply_multipliers first"):
+            steps[step]()
+    assert all(torch.equal(model.state_dict()[key], value) for key, value in before.items())
+    steps["apply"]()
+    steps["init_"]()
+    assert steps["param_groups"]()
+
+
+def test_init_and_param_groups_need_no_apply_where_the_plan_has_nothing_to_apply():
+    """Under MultiplierFree an MLP has no multiplier, factor or numeric write: nothing is dropped."""
+    name, scale = "mlp", CASES["mlp"][3]
+    d = derived_case(name)
+    model = CASES[name][0](scale)
+    steps = _setup_steps(name, parameterize(d, ADAM), d, model, scale, traced_case(name))
+    steps["init_"]()
+    assert steps["param_groups"]()
 
 
 def _two_steps(model, optimizer, x):
@@ -159,8 +200,8 @@ def test_a_moved_numeric_constant_held_in_a_block_setting_is_written_into_every_
     deep = {"width": 32, "depth": 3}
     rules, d, traced = rules_case("held"), derived_case("held"), traced_case("held")
     model = CASES["held"][0](deep)
-    traced.init_(model, rules, deep)
     traced.apply_multipliers(model, rules, deep, d.factors, branches=factor_branches(d))
+    traced.init_(model, rules, deep)
     traced.param_groups(model, rules, deep, 1e-3, 1e-8, base_betas=BETAS, reference=traced.bases, stock=True)
     assert [block.eps for block in model.blocks] == [pytest.approx(1e-6 / 3, rel=1e-12)] * 3
     rules, d, traced = rules_case("numeric"), derived_case("numeric"), traced_case("numeric")
@@ -174,16 +215,16 @@ def test_a_moved_numeric_constant_held_in_a_block_setting_is_written_into_every_
 
 
 def test_setup_steps_keep_the_forward_state_and_reuse_the_check(monkeypatch):
-    """`_forward_state` is invariant across init_ and apply_multipliers, so the standard path checks the forward once
+    """`_forward_state` is invariant across apply_multipliers and init_, so the standard path checks the forward once
     (it encoded setup's own parametrizations, a guaranteed miss)."""
     name, scale = "mlp", CASES["mlp"][3]
     d = derived_case(name)
     rules = parameterize(d, ADAM, gauge=UnitInit())      # parameter multipliers: parametrizations registered
     traced, model = traced_case(name), CASES[name][0](scale)
-    traced.init_(model, rules, scale)
+    traced.apply_multipliers(model, rules, scale, derivation=d, seq_len=1)
     checks = []
     monkeypatch.setattr(type(traced), "_check_folds", lambda self, *args: checks.append(args))
-    traced.apply_multipliers(model, rules, scale, derivation=d, seq_len=1)
+    traced.init_(model, rules, scale)
     assert any(hasattr(module, "parametrizations") for module in model.modules())
     traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=BETAS, reference=traced.bases, stock=True)
     assert checks == []

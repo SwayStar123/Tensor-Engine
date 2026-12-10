@@ -1637,6 +1637,29 @@ def test_a_rule_is_refused_at_a_target_outside_its_established_branch():
         require_branch(unknown["W_out"], {"width": 4096}, STEP_FIELDS)
 
 
+def test_a_refusal_names_the_confirmation_that_would_place_its_location_only_where_one_would():
+    """A location resting on a premise no one confirmed is refused naming `confirmed=` (the reference's too, for a
+    rule); once confirmed, or where the end rests on none, the refusal past it names no remedy."""
+    from dataclasses import replace
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, require_branch, require_factor_branch
+    rule = parameterize(derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM)["W_out"]
+    (end,) = rule.past_crossover
+    premised = replace(end, premise=("h",))
+    edited = replace(rule, past_crossover=(premised,))
+    with pytest.raises(DerivationError, match=r"pass `confirmed=` \(and `reference_confirmed=` for the reference "
+                                              r"build\) the ops h,"):
+        require_branch(edited, {"width": 128}, STEP_FIELDS)
+    with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h,") as error:
+        require_factor_branch({"free": (premised,)}, ("free",), {"width": 128})
+    assert "reference_confirmed" not in str(error.value)
+    for refused in (lambda: require_branch(edited, {"width": 128}, STEP_FIELDS, frozenset({"h"})),
+                    lambda: require_branch(rule, {"width": 128}, STEP_FIELDS)):
+        with pytest.raises(DerivationError, match="W_out at ratios") as error:
+            refused()
+        assert "confirmed=" not in str(error.value)
+
+
 @pytest.mark.parametrize("at, refused", [(4.0, False), (1.5, True)], ids=["inside", "past"])
 def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monkeypatch, at, refused):
     """The release arm's init, multipliers and groups at width 64 (2x the traced base) with one rule's fields resting

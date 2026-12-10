@@ -51,7 +51,7 @@ VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConforman
 # builtins a raise of which signals a programming error, not a refusal; every other raised value refuses
 NOT_REFUSALS = frozenset({"NotImplementedError", "TypeError", "KeyError", "AttributeError", "IndexError",
                           "StopIteration", "AssertionError", "NameError", "ImportError", "ModuleNotFoundError",
-                          "OSError", "FileNotFoundError", "RecursionError", "LookupError"})
+                          "OSError", "FileNotFoundError", "RecursionError", "LookupError", "EngineBug"})
 NAMED = re.compile(r"(^|_)(checks?|checked|verify\w*)(_|$)")
 GUARDS = (ast.Raise, ast.Assert)
 

@@ -13,8 +13,8 @@ import:
 
     # in the training script
     import mup_rules
-    mup_rules.init_(model)                      # = traced.init_(model, rules, {"width": 1024})
     mup_rules.apply_multipliers(model)          # gauge multipliers and free-module factors
+    mup_rules.init_(model)                      # = traced.init_(model, rules, {"width": 1024})
     opt = mup_rules.optimizer(model)            # the torch.optim class that executes the update, on its groups
 
 Only updates a `torch.optim` class executes exactly are emitted (`Rule.stock`: SGD's heavy ball without decoupled decay,

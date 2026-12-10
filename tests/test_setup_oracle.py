@@ -63,7 +63,7 @@ def _run(named, optimizer, forward):
     return outputs, grads, {k: p.detach().clone() for k, p in named().items()}
 
 
-def _traced_leg(name, optimizer, gauge, decay, stock, order=("init", "apply", "groups"), stock_class=None, edit=None,
+def _traced_leg(name, optimizer, gauge, decay, stock, order=("apply", "init", "groups"), stock_class=None, edit=None,
                 base_steps=None, descriptor=True):
     """``stock_class``: a torch.optim class run in place of the groups' (a planted update); ``edit``: `_setup`'s;
     ``base_steps``: the groups'; ``descriptor``: False builds stock groups given no descriptor (the rules' contract
@@ -87,7 +87,7 @@ def _traced_leg(name, optimizer, gauge, decay, stock, order=("init", "apply", "g
     return model, inputs, _run(lambda: unique(parameters(model)), run, lambda: model(*inputs)), groups
 
 
-def _generated_leg(name, optimizer, gauge, decay, order=("init", "apply", "groups"), plant=lambda runtime: None,
+def _generated_leg(name, optimizer, gauge, decay, order=("apply", "init", "groups"), plant=lambda runtime: None,
                    edit=None, base_steps=None, descriptor=True):
     """``plant``: a change made to the generated module before it runs (a planted coefficient); ``edit``,
     ``base_steps``, ``descriptor``: as `_traced_leg`'s. Returns its two steps and its source."""
@@ -190,8 +190,8 @@ def _initialised(name, optimizer, gauge):
     scale = CASES[name][3]
     model, inputs = _model(name)
     torch.manual_seed(0)
-    traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), **unit)
+    traced.init_(model, rules, scale)
     return model, inputs
 
 
@@ -205,6 +205,7 @@ def test_the_rendered_coefficients_are_the_rules_exponents_at_the_target(name, o
     ratios = {axis: scale[axis] / traced.bases[axis] for axis in scale}
     model = CASES[name][0](scale)
     decay = 0.1 if optimizer is ADAM else None      # SGD's decoupled decay has no torch class
+    traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d))
     groups = traced.param_groups(model, rules, scale, LR, EPS, optimizer, decay, base_betas=BETAS,
                                  reference=traced.bases, stock=True)
     assert groups
@@ -294,8 +295,8 @@ def test_a_moved_numeric_constant_is_its_exact_value_rounded_once_by_every_consu
     assert {block.eps for block in model.blocks} == {1e-6 / 9}
     traced, rules = _forward_law("rounded")
     model = MHC(32, 9, block=HeldBlock, eps=LAWS["rounded"])
-    traced.init_(model, rules, deep)
     traced.apply_multipliers(model, rules, deep)
+    traced.init_(model, rules, deep)
     assert [block.eps for block in model.blocks] == [1e-6 * (1 / 9)] * 9
 
 
@@ -306,7 +307,8 @@ def test_every_order_of_the_setup_steps_gives_the_same_outputs_gradients_and_wei
         _refused_alike(name, ADAM, gauge, 0.1)
         return
     orders = list(itertools.permutations(("init", "apply", "groups")))
-    traced_runs = [_traced_leg(name, ADAM, gauge, 0.1, stock=True, order=order)[2] for order in orders]
+    traced_runs = [_traced_leg(name, ADAM, gauge, 0.1, stock=True, order=order)[2]
+                   for order in orders if order[0] == "apply"]     # Traced refuses the others (`test_setup_path`)
     generated_runs = [_generated_leg(name, ADAM, gauge, 0.1, order=order)[0] for order in orders]
     for run in traced_runs[1:] + generated_runs:
         _same(run, traced_runs[0], exact=True)
