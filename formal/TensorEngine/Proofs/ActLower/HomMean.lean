@@ -1,6 +1,6 @@
-/- Mean of the homogeneous activations under a centred Gaussian: E relu(z) = sqrt(v / (2 pi)), leaky ReLU and |z| as
-   linear combinations of relu and z, and the Jensen lower bound (sum_m c_m)^2 <= E ms(sum_m y_m) for writes whose
-   coordinate means are at least c_m >= 0. -/
+/- Mean identities of the homogeneous activations under any centred law (relu = (|z| + z)/2), the moment inequality
+   (E z^2)^3 <= (E|z|)^2 E z^4, E|z| under a centred Gaussian, and the Jensen lower bound
+   (sum_m c_m)^2 <= E ms(sum_m y_m) for writes whose coordinate means are at least c_m >= 0. -/
 import TensorEngine.OpsReal
 import TensorEngine.OpsReal.ElementwiseVjp
 import TensorEngine.Proofs.ActLower.AbsMean
@@ -12,16 +12,80 @@ namespace TensorEngine.ActLower
 
 open Ops
 
-lemma measurable_relu : Measurable (Ops.relu : ℝ → ℝ) := by
-  have : (Ops.relu : ℝ → ℝ) = fun z => max z 0 := funext relu_real
-  rw [this]
-  fun_prop
-
-lemma abs_relu_le (z : ℝ) : |Ops.relu z| ≤ |z| := by
-  simp only [relu_real]
+lemma relu_eq (z : ℝ) : Ops.relu z = (|z| + z) / 2 := by
+  rw [relu_real]
   rcases le_total z 0 with h | h
-  · simp [max_eq_right h]
-  · simp [max_eq_left h, abs_of_nonneg h]
+  · rw [max_eq_right h, abs_of_nonpos h]; ring
+  · rw [max_eq_left h, abs_of_nonneg h]; ring
+
+/-- relu, leaky ReLU and |z| means under a centred probability law, from linearity. -/
+lemma centred_means (μ : Measure ℝ) [IsProbabilityMeasure μ] (hi : Integrable (fun z : ℝ => z) μ)
+    (h0 : ∫ z, z ∂μ = 0) :
+    ∫ z, Ops.relu z ∂μ = (∫ z, |z| ∂μ) / 2 ∧
+    (∀ s : ℝ, ∫ z, Ops.leakyRelu s z ∂μ = (1 - s) * (∫ z, |z| ∂μ) / 2) ∧
+    ∫ z, Ops.absAct z ∂μ = ∫ z, |z| ∂μ := by
+  have hR : ∫ z, Ops.relu z ∂μ = (∫ z, |z| ∂μ) / 2 := by
+    simp_rw [relu_eq]
+    rw [integral_div, integral_add hi.abs hi, h0, add_zero]
+  have hRi : Integrable (fun z : ℝ => Ops.relu z) μ := by
+    simp_rw [relu_eq]
+    exact (hi.abs.add hi).div_const 2
+  refine ⟨hR, fun s => ?_, by simp_rw [absAct_real]⟩
+  have hfun : (fun z : ℝ => Ops.leakyRelu s z) = fun z => (1 - s) * Ops.relu z + s * z := by
+    ext z
+    simp only [leakyRelu_real, relu_real]
+    split_ifs with h
+    · simp [max_eq_left h.le]; ring
+    · simp [max_eq_right (not_lt.mp h)]; ring
+  rw [hfun, integral_add (hRi.const_mul _) (hi.const_mul _), integral_const_mul, integral_const_mul, hR, h0]
+  ring
+
+lemma e4 (x : ℝ) : |x| ^ 4 = x ^ 4 := (by decide : Even 4).pow_abs x
+
+lemma poly_le {x α : ℝ} (hx : 0 ≤ x) (hα : 0 < α) : 27 * α ^ 2 * x ^ 2 ≤ 27 * α ^ 3 * x + 4 * x ^ 4 := by
+  nlinarith [mul_nonneg (mul_nonneg hx (sq_nonneg (2 * x - 3 * α))) (by linarith : 0 ≤ x + 3 * α)]
+
+/-- (E z^2)^3 <= (E|z|)^2 E z^4, from z^2 <= a|z| + (4/(27 a^2)) z^4 at a = 2 E z^2 / (3 E|z|). -/
+lemma moment_holder (μ : Measure ℝ) [IsProbabilityMeasure μ] (hf : MemLp (fun z : ℝ => z) 4 μ) :
+    (∫ z, z ^ 2 ∂μ) ^ 3 ≤ (∫ z, |z| ∂μ) ^ 2 * ∫ z, z ^ 4 ∂μ := by
+  have h2 : MemLp (fun z : ℝ => z) 2 μ := hf.mono_exponent (by norm_num)
+  have hI2 : Integrable (fun z : ℝ => z ^ 2) μ := h2.integrable_sq
+  have hI1 : Integrable (fun z : ℝ => |z|) μ := (h2.integrable one_le_two).abs
+  have hI4 : Integrable (fun z : ℝ => z ^ 4) μ := by
+    have := MemLp.integrable_norm_pow (p := 4) (by simpa using hf) (by norm_num)
+    simpa [Real.norm_eq_abs, e4] using this
+  set S := ∫ z, z ^ 2 ∂μ
+  set A := ∫ z, |z| ∂μ
+  set B := ∫ z, z ^ 4 ∂μ
+  have hS : 0 ≤ S := integral_nonneg fun z => sq_nonneg z
+  have hA : 0 ≤ A := integral_nonneg fun z => abs_nonneg z
+  have hB : 0 ≤ B := integral_nonneg fun z => by positivity
+  rcases hS.eq_or_lt with h0 | hSp
+  · rw [← h0]; simpa using mul_nonneg (sq_nonneg A) hB
+  have hAp : 0 < A := by
+    refine hA.lt_of_ne fun h0 => hSp.ne' ?_
+    have hz : (fun z : ℝ => |z|) =ᵐ[μ] 0 := (integral_eq_zero_iff_of_nonneg (fun z => abs_nonneg z) hI1).mp h0.symm
+    exact integral_eq_zero_of_ae (hz.mono fun z hz => by simpa using hz)
+  set α := 2 * S / (3 * A) with hα
+  have hαp : 0 < α := by positivity
+  have key : 27 * α ^ 2 * S ≤ 27 * α ^ 3 * A + 4 * B := by
+    have := integral_mono (hI2.const_mul (27 * α ^ 2))
+      (g := fun z => 27 * α ^ 3 * |z| + 4 * z ^ 4) ((hI1.const_mul (27 * α ^ 3)).add (hI4.const_mul 4))
+      (fun z => by
+        have h := poly_le (abs_nonneg z) hαp
+        rwa [sq_abs, e4] at h)
+    rwa [integral_const_mul, integral_add (hI1.const_mul _) (hI4.const_mul _), integral_const_mul,
+      integral_const_mul] at this
+  have hαA : α * A = 2 * S / 3 := by rw [hα]; field_simp
+  have : 27 * α ^ 2 * S ≤ 27 * α ^ 2 * (2 * S / 3) + 4 * B := by
+    calc _ ≤ _ := key
+      _ = _ := by rw [← hαA]; ring
+  have h3 : 27 * α ^ 2 * (S / 3) ≤ 4 * B := by linarith
+  have hα2 : α ^ 2 * A ^ 2 = 4 * S ^ 2 / 9 := by rw [← mul_pow, hαA]; ring
+  have : S ^ 3 * 4 ≤ 4 * A ^ 2 * B := by
+    have h4 : 0 < α ^ 2 := by positivity
+    nlinarith [mul_le_mul_of_nonneg_left h3 (sq_nonneg A), hα2]
+  nlinarith
 
 /-- E|z| = 2 sqrt(v / (2 pi)) for z ~ N(0, v), every v >= 0. -/
 lemma integral_abs_gauss (v : NNReal) :
@@ -38,42 +102,6 @@ lemma integral_abs_gauss (v : NNReal) :
     congr 1
     field_simp
     ring
-
-lemma integral_relu_gauss (v : NNReal) :
-    ∫ z, Ops.relu z ∂(gaussianReal 0 v) = Real.sqrt (v / (2 * Real.pi)) := by
-  have h := integral_eq_half_abs v Ops.relu measurable_relu abs_relu_le
-    (fun z => by
-      simp only [relu_real]
-      rcases le_total z 0 with h | h
-      · simp [max_eq_right h, max_eq_left (neg_nonneg.mpr h), abs_of_nonpos h]
-      · simp [max_eq_left h, max_eq_right (neg_nonpos.mpr h), abs_of_nonneg h])
-  rw [h, integral_abs_gauss]
-  ring
-
-lemma integral_id_gauss (v : NNReal) : ∫ z, z ∂(gaussianReal 0 v) = 0 := by
-  simp
-
-lemma integral_leakyRelu_gauss (v : NNReal) (s : ℝ) :
-    ∫ z, Ops.leakyRelu s z ∂(gaussianReal 0 v) = (1 - s) * Real.sqrt (v / (2 * Real.pi)) := by
-  have hI : Integrable (fun z : ℝ => z) (gaussianReal 0 v) :=
-    (memLp_id_gaussianReal' (μ := 0) (v := v) 1 (by simp)).integrable le_rfl
-  have hR : Integrable (fun z : ℝ => Ops.relu z) (gaussianReal 0 v) :=
-    (integrable_abs_gauss v).mono' measurable_relu.aestronglyMeasurable
-      (Filter.Eventually.of_forall fun z => by rw [Real.norm_eq_abs]; exact abs_relu_le z)
-  have hfun : (fun z : ℝ => Ops.leakyRelu s z) = fun z => (1 - s) * Ops.relu z + s * z := by
-    ext z
-    simp only [leakyRelu_real, relu_real]
-    split_ifs with h
-    · simp [max_eq_left h.le]; ring
-    · simp [max_eq_right (not_lt.mp h)]; ring
-  rw [hfun, integral_add (hR.const_mul _) (hI.const_mul _), integral_const_mul, integral_const_mul,
-    integral_relu_gauss, integral_id_gauss]
-  ring
-
-lemma integral_absAct_gauss (v : NNReal) :
-    ∫ z, Ops.absAct z ∂(gaussianReal 0 v) = 2 * Real.sqrt (v / (2 * Real.pi)) := by
-  simp_rw [absAct_real]
-  exact integral_abs_gauss v
 
 /-- Jensen on a probability space: (E f)^2 <= E f^2 for f in L2. -/
 lemma sq_integral_le {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]

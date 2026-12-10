@@ -221,9 +221,9 @@ theorem act_abs_mean_identity_holds : act_abs_mean_identity := fun v =>
 
 /-! ### act_homogeneous_mean -/
 
-theorem act_homogeneous_mean_identity_holds : act_homogeneous_mean_identity := fun v =>
-  ⟨ActLower.integral_relu_gauss v, ActLower.integral_leakyRelu_gauss v, ActLower.integral_absAct_gauss v,
-    fun n M y c hn hy hc hm => ActLower.sum_sq_le_integral_meanSquare n M y c hn hy hc hm⟩
+theorem act_homogeneous_mean_identity_holds : act_homogeneous_mean_identity :=
+  ⟨fun μ _ hi h0 => ActLower.centred_means μ hi h0, fun μ _ hf => ActLower.moment_holder μ hf,
+    ActLower.integral_abs_gauss, fun n M y c hn hy hc hm => ActLower.sum_sq_le_integral_meanSquare n M y c hn hy hc hm⟩
 
 /-! ### act_gaussian_brackets -/
 
