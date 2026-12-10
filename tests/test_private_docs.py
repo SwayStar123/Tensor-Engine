@@ -54,7 +54,9 @@ def test_every_budget_names_itself_in_its_cited_finding():
     tracked = subprocess.run(["git", "ls-files", "*.py"], cwd=ROOT, capture_output=True, text=True,
                              check=True).stdout.split()
     sources = {path: (ROOT / path).read_text(encoding="utf-8") for path in tracked}
+    assert uncited_budgets(sources, {}), "no budget found: the scan reads nothing"
     assert not uncited_budgets(sources, findings_by_date())
+
 
 def test_the_formalization_checklist_states_the_single_source_count():
     checklist = ROOT / "docs" / "formalization.md"
@@ -137,3 +139,13 @@ def test_attention_prose_keeps_the_gaussian_head_bound_and_collision_and_calibra
     claim = ATTENTION_SCORE_SCALE_MOMENT.statement
     assert "exactly E[o_j^2] = sigma_v^2 (m + lambda A)" in claim
     assert "not m + lambda P" in claim and "for every draw" in claim
+
+
+def test_the_findings_keep_the_budgets_sufficient_not_necessary():
+    """The findings record claims.GROWN_STEP_CERTIFICATE's budgets as sufficient, not necessary."""
+    summary = next(part for part in (ROOT / "docs" / "findings.md").read_text(encoding="utf-8").split("\n\n")
+                   if "grown map near identity" in part)
+    log = (ROOT / "docs" / "findings_log.md").read_text(encoding="utf-8")
+    entry = log.split("The grown-map near-identity is not given by tested update gains")[1].split("\n## ")[0]
+    assert "1/(L√h) is sufficient, not necessary" in summary
+    assert "Not necessary" in entry and "sufficient certificates" in entry

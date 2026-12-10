@@ -7,7 +7,6 @@ import math
 import sys
 from dataclasses import replace
 from fractions import Fraction
-from pathlib import Path
 
 import pytest
 import torch
@@ -877,17 +876,6 @@ def test_a_tangent_step_is_not_its_transforms_and_states_its_retraction():
     delta = r.grad.value(at) * torch.randn(1, n, generator=gen, **DOUBLE)
     step = _executed_step(optimizer, d, "W_a", w, x, delta, rule.lr.value(at))
     assert _rms_below(step, torch.linalg.svd(step)[2][0]) >= 2 * r.mu.value(at) * _tested_gain(d, "W_a", n)
-
-
-def test_the_findings_keep_the_budgets_sufficient_not_necessary():
-    """The findings record claims.GROWN_STEP_CERTIFICATE's budgets as sufficient, not necessary."""
-    docs = Path(__file__).resolve().parents[1] / "docs"
-    summary = next(part for part in (docs / "findings.md").read_text(encoding="utf-8").split("\n\n")
-                   if "grown map near identity" in part)
-    log = (docs / "findings_log.md").read_text(encoding="utf-8")
-    entry = log.split("The grown-map near-identity is not given by tested update gains")[1].split("\n## ")[0]
-    assert "1/(L√h) is sufficient, not necessary" in summary
-    assert "Not necessary" in entry and "sufficient certificates" in entry
 
 
 def test_the_operator_readings_keep_their_quantifiers():

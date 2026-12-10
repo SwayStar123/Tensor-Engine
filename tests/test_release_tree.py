@@ -45,16 +45,32 @@ def test_every_file_of_head_is_listed_or_excluded(head, export):
     assert not set(ignored) & set(export), "a tracked file the .gitignore ignores is exported"
 
 
+def _literal_join(node) -> tuple[list[str], ast.AST]:
+    """The trailing string literals of a `/`-join (`ROOT / "docs" / "a.md"` -> ["docs", "a.md"]) and what they join."""
+    parts = []
+    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and isinstance(node.right, ast.Constant):
+        parts.insert(0, str(node.right.value))
+        node = node.left
+    return parts, node
+
+
 def _repository_paths(source: str) -> set[str]:
-    """Each string literal of ``source``, and each `/`-join of literals (`ROOT / "docs" / "a.md"`)."""
+    """Each string literal of ``source``, and each `/`-join of literals (`ROOT / "docs" / "a.md"`), a join onto a name
+    bound to such a join included (`docs = ROOT / "docs"`, then `docs / "a.md"`)."""
+    tree = ast.parse(source)
+    bound = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            parts, _ = _literal_join(node.value)
+            if parts:
+                bound[node.targets[0].id] = "/".join(parts)
     found = set()
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             found.add(node.value)
-        parts, join = [], node
-        while isinstance(join, ast.BinOp) and isinstance(join.op, ast.Div) and isinstance(join.right, ast.Constant):
-            parts.insert(0, str(join.right.value))
-            join = join.left
+        parts, base = _literal_join(node)
+        if parts and isinstance(base, ast.Name) and base.id in bound:
+            parts.insert(0, bound[base.id])
         found.add("/".join(parts))
     return found
 
@@ -63,6 +79,13 @@ def test_repository_paths_reads_literals_and_joins():
     source = 'A = ROOT / "notes" / "plan.md"\nB = Path("notes/a/b.md").read_text()\nC = tmp / name / "x"\n'
     assert {"notes/plan.md", "notes/a/b.md"} <= _repository_paths(source)
     assert "name/x" not in _repository_paths(source)
+
+
+def test_repository_paths_follow_a_name_bound_to_a_join():
+    planted = 'docs = Path(__file__).parents[1] / "docs"\ntext = (docs / "findings.md").read_text()\n'
+    clean = 'docs = tmp_path\ntext = (docs / "findings.md").read_text()\n'
+    assert "docs/findings.md" in _repository_paths(planted)
+    assert "docs/findings.md" not in _repository_paths(clean)
 
 
 def _dirs(paths) -> set[str]:
