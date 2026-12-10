@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.hi_col10
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def hi_col1 : Channel := ⟨[hi_col1_0, hi_col1_1, hi_col1_2, hi_col1_3, hi_col1_4],
   [⟨6374296738466876818, 6377716812045805322⟩, ⟨7894700489322686206, 7897488663906338476⟩,

@@ -55,50 +55,6 @@ theorem sharedHistory_law (hf : S.Forward T) {n : C → ℕ} (hX : GenX.Meas (pa
     Measure.map_map (measurable_cropped_resampled S hX _) (restrictSeeds_measurePreserving n).measurable]
   rfl
 
-omit [Nonempty C] in
-/-- On all profiles at once, every zero limit pivot is an exact zero empirical pivot, a.s. -/
-theorem ae_shared_zero_pivot (P : PLProgram S T L p) (hf : S.Forward T) :
-    ∀ᵐ E ∂sharedLaw T, ∀ n : C → ℕ, (∀ c, 0 < n c) → ∀ k ≤ T, ∀ u < k,
-      cholRec S.mat (refGram S T k) u u = 0 → cholRec S.mat (sampleGram S n T k (restrictSeeds n E)) u u = 0 := by
-  refine ae_all_iff.2 fun n => ?_
-  by_cases hn : ∀ c, 0 < n c
-  · have h (k u : ℕ) : ∀ᵐ E ∂sharedLaw T, k ≤ T → u < k → cholRec S.mat (refGram S T k) u u = 0 →
-        cholRec S.mat (sampleGram S n T k (restrictSeeds n E)) u u = 0 := by
-      by_cases hk : k ≤ T
-      · by_cases hu : u < k
-        · by_cases hz : cholRec S.mat (refGram S T k) u u = 0
-          · filter_upwards [(restrictSeeds_measurePreserving n).quasiMeasurePreserving.ae
-              (ae_sample_zero_pivot S P hf hu hk hz n hn)] with E hE
-            exact fun _ _ _ => hE
-          · exact ae_of_all _ fun E _ _ h => absurd h hz
-        · exact ae_of_all _ fun E _ h => absurd h hu
-      · exact ae_of_all _ fun E h => absurd h hk
-    filter_upwards [ae_all_iff.2 fun k => ae_all_iff.2 (h k)] with E hE _ k hk u hu
-    exact hE k u hk hu
-  · exact ae_of_all _ fun E h => absurd h hn
-
-section Generic
-
-variable {ι : Type*} {l : Filter ι} (n : ι → C → ℕ) (E : (z : ι) → Seeds (n z) T)
-
-/-- Class averages of the resampled history along any filter with fixed PL averages, eventual positivity
-and exact zero pivots. -/
-theorem empiricalAverage_tendsto_of (P : PLProgram S T L p) (hf : S.Forward T)
-    (hfix : ∀ k ≤ T, ∀ (c : C) (g : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz g L p →
-      Tendsto (fun z => rowAverage (n z) c g (E z)) l (𝓝 (∫ ξ, g ξ ∂stdPi k)))
-    (hpos : ∀ᶠ z in l, ∀ c, 0 < n z c)
-    (hzero : ∀ k ≤ T, ∀ u < k, cholRec S.mat (refGram S T k) u u = 0 →
-      ∀ᶠ z in l, cholRec S.mat (sampleGram S (n z) T k (E z)) u u = 0)
-    (c : C) {ψ : (Fin T → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
-    Tendsto (fun z => empiricalAverage S (n z) (cropHistory S (n z) (resampled S (fun _ => false) (n z) T T (E z))) c ψ) l
-      (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
-  rw [forward_realLimit_eq S P hf c ψ hψ (fun _ => 1) (fun _ => one_pos)]
-  simp only [empiricalAverage_crop_resampled S _ le_rfl]
-  exact linearAverage_tendsto_of n E hfix le_rfl c (classTest_pl S c ψ hψ)
-    (sampleFactor_tendsto_of S n E P hf hfix hpos hzero T le_rfl)
-
-end Generic
-
 section Engine
 
 variable (P : MeasProgram S T) (hφ : ∀ k < T, Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
@@ -176,11 +132,14 @@ theorem sampleFactor_gram_sum (n : C → ℕ) {k : ℕ} (E : Seeds n T) (a b : F
     a.isLt b.isLt
 
 include P hφ hφc in
-/-- On a typical innovation sequence, ΛΛᵀ of every stage's sample factor tends to the reference along the whole
-profile lattice, with no pivot condition (the rank-free stage induction). -/
-theorem sampleFactor_mul_tendsto (hf : S.Forward T) {E : ℕ → Fin T → ℝ} (hE : ∀ k ≤ T, Typical k E) :
-    ∀ k ≤ T, ∀ a b : Fin k, Tendsto (fun n => ∑ t, sampleFactor S n T k (restrictSeeds n E) a t *
-      sampleFactor S n T k (restrictSeeds n E) b t) (profileAtTop C)
+/-- Along any filter on which the innovation prefixes read by every class are typical and every class width is
+eventually positive, ΛΛᵀ of every stage's sample factor tends to the reference, with no pivot condition (the
+rank-free stage induction). -/
+theorem sampleFactor_mul_tendsto (hf : S.Forward T) {ι : Type*} {l : Filter ι} (n : ι → C → ℕ)
+    (E : ι → ℕ → Fin T → ℝ) (hE : ∀ k ≤ T, ∀ b, TypicalAlong k l E fun z => n z b)
+    (hpos : ∀ᶠ z in l, ∀ b, 0 < n z b) :
+    ∀ k ≤ T, ∀ a b : Fin k, Tendsto (fun z => ∑ t, sampleFactor S (n z) T k (restrictSeeds (n z) (E z)) a t *
+      sampleFactor S (n z) T k (restrictSeeds (n z) (E z)) b t) l
         (𝓝 (∑ t, refFactor S T k a t * refFactor S T k b t)) := by
   intro k
   induction k with
@@ -199,11 +158,11 @@ theorem sampleFactor_mul_tendsto (hf : S.Forward T) {E : ℕ → Fin T → ℝ} 
       rw [show refGram S T (k + 1) a b = refGram S T k a b from hΓ]
       have hc := (ae_continuousAt_inp S hφc (ha.trans_lt hkT) k ha).and
         (ae_continuousAt_inp S hφc (hb.trans_lt hkT) k hb)
-      refine ((hE k hkT.le).tendsto_mv_fixed (tendsto_apply_profileAtTop (S.inputClass a)) (ih hkT.le)
+      refine ((hE k hkT.le (S.inputClass a)).tendsto_mv_fixed (ih hkT.le)
         (f := gramTest S T k a b) ((measurable_inp hgm k a).mul (measurable_inp hgm k b))
         ((controlled_inp S hφ k a).mul (controlled_inp S hφ k b)) (hc.mono fun ξ h => h.1.mul h.2)).congr' ?_
-      filter_upwards [eventually_pos_profileAtTop] with n hn
-      rw [sampleGram_succ S n _ ha hb, sampleGram_eq_linearAverage S hf hkT ha hb hm n hn,
+      filter_upwards [hpos] with z hz
+      rw [sampleGram_succ S (n z) _ ha hb, sampleGram_eq_linearAverage S hf hkT ha hb hm (n z) hz,
         gramTest_freeze S P.momentFree]
       rfl
     · exact tendsto_const_nhds (x := (0 : ℝ))
@@ -222,6 +181,27 @@ theorem Forward.continuousAt_classTest {k : ℕ} (c : C) {ψ : (Fin k → ℝ) �
   ContinuousAt.comp (f := fun u : Fin k → ℝ => fun t : Fin k => if S.outputClass t = c then u t else 0) hψ
     (continuous_pi fun t => continuous_if_const _ (fun _ => continuous_apply t) fun _ => continuous_const).continuousAt
 
+/-- Class averages of the coupled history along any filter on which the innovation prefixes read by every class are
+typical and every class width is eventually positive: every Borel controlled test continuous at almost every point of
+the class limit row reaches its limit. -/
+theorem Forward.empiricalAverage_tendsto_typical (P : Forward.MeasProgram S T) (hf : S.Forward T)
+    (hφ : ∀ k < T, Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+    (hφc : ∀ k < T, ∀ᵐ ξ ∂stdPi k, ContinuousAt (fun u => S.rowInput u k) (mv (Forward.refFactor S T k) ξ))
+    {ι : Type*} {l : Filter ι} (n : ι → C → ℕ) (E : ι → ℕ → Fin T → ℝ)
+    (hE : ∀ k ≤ T, ∀ b, Forward.TypicalAlong k l E fun z => n z b) (hpos : ∀ᶠ z in l, ∀ b, 0 < n z b) (c : C)
+    {ψ : (Fin T → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : Controlled ψ)
+    (hψc : ∀ᵐ ξ ∂stdPi T, ContinuousAt ψ fun t : Fin T =>
+      if S.outputClass t = c then mv (Forward.refFactor S T T) ξ t else 0) :
+    Tendsto (fun z => empiricalAverage S (n z) (Forward.sharedHistory S (n z) (E z)) c ψ) l
+      (𝓝 (S.realLimit (fun _ => 1) c ψ)) := by
+  rw [Forward.realLimit_eq_referenceMean S P (ctrlClass (fun _ _ _ => rfl)
+    (Forward.measurable_rowGate S P) (Forward.controlled_rowGate S hφ)) hf c hψm]
+  simp only [Forward.sharedHistory, Forward.empiricalAverage_crop_resampled S _ le_rfl]
+  -- The class average is a typical average along a factor with converging ΛΛᵀ.
+  exact (hE T le_rfl c).tendsto_mv_fixed (Forward.sampleFactor_mul_tendsto S P hφ hφc hf n E hE hpos T le_rfl)
+    (Forward.measurable_classTest S c hψm) (hψ.comp _ (Forward.norm_classTest_arg_le S c))
+    (hψc.mono fun ξ h => Forward.continuousAt_classTest S c h)
+
 /-- TP1 [L:3771] on the whole profile lattice under P72's shared-innovation coupling (Prop 20): forward
 moment-free programs with Borel controlled gates, each continuous at almost every point of the limit law of the rows
 it reads; on one event, every Borel controlled test continuous at almost every point of the class limit row. -/
@@ -236,13 +216,10 @@ theorem vardim_shared_innovations_as (P : Forward.MeasProgram S T) (hf : S.Forwa
         |empiricalAverage S n (Forward.sharedHistory S n E) c ψ - S.realLimit (fun _ => 1) c ψ| < ε := by
   refine ⟨fun n => Forward.sharedHistory_law S hf (P.measurable_paddedInput n), ?_⟩
   filter_upwards [Forward.ae_typical (T := T)] with E hE c ψ hψm hψ hψc
-  rw [← tendsto_profileAtTop_iff, Forward.realLimit_eq_referenceMean S P (ctrlClass (fun _ _ _ => rfl)
-    (Forward.measurable_rowGate S P) (Forward.controlled_rowGate S hφ)) hf c hψm]
-  simp only [Forward.sharedHistory, Forward.empiricalAverage_crop_resampled S _ le_rfl]
-  -- On this one test-free event the class average is a typical average along a factor with converging ΛΛᵀ.
-  exact (hE T le_rfl).tendsto_mv_fixed (tendsto_apply_profileAtTop c)
-    (Forward.sampleFactor_mul_tendsto S P hφ hφc hf hE T le_rfl) (Forward.measurable_classTest S c hψm)
-    (hψ.comp _ (Forward.norm_classTest_arg_le S c)) (hψc.mono fun ξ h => Forward.continuousAt_classTest S c h)
+  rw [← tendsto_profileAtTop_iff]
+  -- On this one test-free event every class's prefixes are typical along the profile lattice.
+  exact Forward.empiricalAverage_tendsto_typical S P hf hφ hφc (fun n => n) (fun _ => E)
+    (fun k hk b => (hE k hk).along (tendsto_apply_profileAtTop b)) eventually_pos_profileAtTop c hψm hψ hψc
 
 namespace GaussianInputs
 

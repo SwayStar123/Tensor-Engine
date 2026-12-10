@@ -24,7 +24,7 @@ from ..exponents import ONE, Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
-from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
+from ..sde import B, D, TrainingScale, Undetermined, entrywise_batch_law, parameter_schedules, row_premises
 from ..onset import Orders, gradient_rests, orders
 from ..solve import Derivation
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
@@ -224,20 +224,21 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name))
         if r.mu is None:         # frozen or untrained: no step
             continue
-        batch, step, axes, moments, schedule = Mono(), Mono(), (), (), ()
+        batch, step, axes, moments, schedule, rows = Mono(), Mono(), (), (), (), ()
         if name in schedules:
             s = schedules[name]
             group = training[name] if isinstance(training, Mapping) else training
             _, b, dominance, error = group.moments(batch=B + s.exposure.scale, tokens=D + s.exposure.scale,
                                                    require_first=False)
-            batch = Undetermined(error) if error else sparse_batch_law(name, r.geometry) or b
+            batch, rows = entrywise_batch_law(d, name, b, error)
             step, axes = s.update, s.axes
             moments, schedule = (*loss, dominance), s.assumes
-            stated += [dominance, *s.assumes]
-        dense = support_premises(r.geometry)       # what the rows reading full support rest on
+            stated += [dominance, *rows, *s.assumes]
+        memory = row_premises(d, name) if rows else ()      # statistics: admitted with the gradient, on memory
+        dense = support_premises(r.geometry)       # what the rows reading full or column support rest on
         premises = d.param_stated.get(name, ())
         moments = (*moments, *dense, *premises)
-        schedule = (*schedule, *premises)
+        schedule = (*schedule, *rows, *premises)     # a step reads the per-step gradient (`SDE_STEP_RMS`)
         stated += [*dense, *premises]
         grads = {Regime.TRAINED: (r.grad, (rests.stated,) if name in rests.params else ())}
         grads |= {regime: (g, () if isinstance(run, Undetermined) or regime is Regime.INIT else run.stated)
@@ -250,7 +251,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             eps = _times(eps, schedules[name].eps) if name in schedules else eps
         for regime, (grad, extra) in grads.items():
             stored_grad = _times(grad, alpha)
-            assumes = (*moments, *extra)
+            assumes, averaged = (*moments, *rows, *extra), (*moments, *memory, *extra)
             # A constant support exponent does not establish dense support either (e.g. a fixed vocabulary).
             input_law = (_support_law(name) if r.geometry.lookup_only else
                          None if r.geometry.gradient_support == "full" else
@@ -262,12 +263,12 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
                                support=support, law=input_law))
             if isinstance(statistics, str):
                 v = Undetermined(f"{name}: {statistics}; its scale and entry law are not derived")
-                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, assumes, power=2,
+                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, averaged, power=2,
                                    support=v, law=v))
                 continue
             for s in statistics:
                 label = s.label if len(statistics) > 1 else None
-                out.append(_moment(name, regime, s, stored_grad, batch, eps, axes, assumes, label, input_law))
+                out.append(_moment(name, regime, s, stored_grad, batch, eps, axes, averaged, label, input_law))
         if statistics and not isinstance(statistics, str):
             stated.append(INSTANTANEOUS_SQUARE)
         out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes, schedule))

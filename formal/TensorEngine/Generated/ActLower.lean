@@ -227,6 +227,20 @@ def act_abs_mean_identity : Prop :=
     ∫ z, |Ops.silu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2 ∧
       ∫ z, |Ops.gelu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2
 
+/-- (1) For every integrable law of z with mean zero, the executed homogeneous activations have E relu(z) = E|z| / 2, E leaky_relu_s(z) = (1 - s) E|z| / 2 (every real s), E |z| = E|z|: each is (phi(1) + phi(-1)) E|z| / 2, since phi(z) = ((phi(1) + phi(-1)) |z| + (phi(1) - phi(-1)) z) / 2. (2) The mean's share: (E z^2)^3 <= (E|z|)^2 E z^4 (Hoelder), so with kurtosis at most k, (E|z|)^2 >= E z^2 / k: on a Gaussian (k = 3; E|z| = 2 sqrt(v / (2 pi)), so E relu(z) = sqrt(v / (2 pi))) the mean is a fixed share of the output's scale, E phi^2 being (phi(1)^2 + phi(-1)^2) E z^2 / 2 (act_relu_forward, act_leaky_relu_forward). (3) Writes y_m whose every coordinate has mean at least c_m >= 0 sum to E ms(sum_m y_m) >= (sum_m c_m)^2 (Jensen). The depth reading is the engine's: (1)-(3) give the L writes' sum at least (L c)^2 at mean c, coherent; with z Gaussian given the past at a random variance, c is read at the variance's typical value (it concentrates at large width). No exponent reading.
+    Used by: `Act.centred_mean` (a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2), read by `roles._op_mean` (at init such a write of inputs mean zero given the earlier blocks adds a mean of a Theta(1) share, read coherently over depth at its output's scale) and `Act.capture_law` (Law.MEAN). -/
+def act_homogeneous_mean_identity : Prop :=
+  (∀ (μ : Measure ℝ) [IsProbabilityMeasure μ], Integrable (fun z => z) μ → ∫ z, z ∂μ = 0 →
+    ∫ z, Ops.relu z ∂μ = (∫ z, |z| ∂μ) / 2 ∧
+    (∀ s : ℝ, ∫ z, Ops.leakyRelu s z ∂μ = (1 - s) * (∫ z, |z| ∂μ) / 2) ∧
+    ∫ z, Ops.absAct z ∂μ = ∫ z, |z| ∂μ) ∧
+  (∀ (μ : Measure ℝ) [IsProbabilityMeasure μ], MemLp (fun z => z) 4 μ →
+    (∫ z, z ^ 2 ∂μ) ^ 3 ≤ (∫ z, |z| ∂μ) ^ 2 * ∫ z, z ^ 4 ∂μ) ∧
+  (∀ v : NNReal, ∫ z, |z| ∂(gaussianReal 0 v) = 2 * Real.sqrt (v / (2 * Real.pi))) ∧
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ) (c : Fin M → ℝ), 0 < n →
+    (∀ m i, MemLp (y m i) 2) → (∀ m, 0 ≤ c m) → (∀ m i, c m ≤ ∫ ω, y m i ω) →
+    (∑ m, c m) ^ 2 ≤ ∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω))
+
 /-- Two-sided rational brackets for the Gaussian moments of the executed activations, valid over a box of variances: if the rational test `ActLower.bracketOk k a b lo hi` passes (Proofs/ActLower/Check.lean, exact Rat arithmetic, no irrational number computed) then lo <= m_k(v) <= hi for EVERY real v in [a, b], where m_k(v) is E[phi(z)^2] (tanhSq, siluSq, sigmoidSq, geluSq) or E[phi'(z)^2] (reluD, tanhD, sigmoidD, siluD, geluD) for z ~ N(0, v), gelu the exact GELU x Phi(x). The closed-form bounds behind the tests (each monotone in v, checked at the weaker box end; square roots checked by squaring): tanh^2 in [v/(1+3v), 1 - 1/sqrt(1+2v)]; silu^2 in [v/4, v/2]; sigmoid^2 in [1/4 + v/(4(4+3v)), 1/2 - 1/(4 sqrt(1+v/2))]; relu'^2 = 1/2 (v > 0); tanh'^2 in [1/sqrt(1+4v), (1+2v)/(1+3v)]; sigmoid'^2 in [1/(16 sqrt(1+v)), (2+v)/(8(4+3v))]; silu'^2 in [1/8, 9/4]; gelu^2 in [v/4, v/2]; gelu'^2 in [1/4, 13/16]. At v = 1 (quadrature in brackets): tanh^2 0.394 in [0.25, 0.423]; silu^2 0.356 in [0.25, 0.5]; sigmoid^2 0.293 in [0.286, 0.296]; tanh'^2 0.464 in [0.447, 0.75]; sigmoid'^2 0.0448 in [0.0442, 0.0536]; silu'^2 0.380 in [0.125, 2.25]; gelu^2 0.425 in [0.25, 0.5]; gelu'^2 0.456 in [0.25, 0.8125]. The brackets are crude where the theory is (silu', the tanh lower bound: only the second and fourth moments enter), never fitted. No exponent reading.
     Used by: coefficient certificates (atoms for E phi(sqrt(q) Z)^2 and E phi'(sqrt(q) Z)^2 over a box of q: `act_lower.gaussian_bracket` computes the enclosure, `ActLower.bracketOk` checks it); tests/test_claims_act_lower.py (the quadrature constants of constants.py lie inside). -/
 def act_gaussian_brackets_identity : Prop :=

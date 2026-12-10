@@ -56,7 +56,7 @@ def test_every_claim_of_the_area_is_covered_here():
     names = {c.name for c in CALCULUS.CLAIMS}
     assert names == {"entry_frobenius", "spectral_entry_scale", "dual_step", "max_norm_step", "tangent_duality",
                      "flat_singular_value", "gram_eigenvalue",
-                     "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
+                     "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "shampoo_step_bound", "sign_step", "sgd_momentum",
                      "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one",
                      "rotated_damping"}
 
@@ -570,6 +570,142 @@ def test_executed_soap_first_step_damping():
         c = 37.0
         uc = transform_named("soap").execute(c * G, {}, 1, (0.9, 0.99), c * eps)
         assert torch.allclose(uc, u, rtol=1e-9, atol=1e-12), eps
+
+
+def _adam_bound(b1, b2, t):
+    return ((1 - b1) / (1 - b1 ** t) * math.sqrt((1 - b2 ** t) / (1 - b2))
+            * sum((b1 / math.sqrt(b2)) ** k if b2 else float(k == 0) for k in range(t)))
+
+
+@pytest.mark.parametrize("b1, b2", [(0.9, 0.99), (0.0, 0.5), (0.5, 0.1), (0.0, 0.0)])
+def test_executed_soap_before_its_first_refresh_is_adam_in_the_fixed_rotated_slots(b1, b2):
+    """`rotated_damping`'s fixed-basis conjunct: over the steps before the first refresh the executed `Rotated` step is
+    QL (m_hat_rot / (sqrt(v_hat) + eps)) QR^T with m the EMA of G in the original coordinates, v the EMA of the
+    squared rotated gradients and fixed bases, and ||S||_F^2 <= m n B^2."""
+    gen = torch.Generator().manual_seed(21)
+    rows, cols, every, eps = 5, 3, 6, 0.3
+    soap, state = dataclasses.replace(calculus.SOAP.transform, every=every), {}
+    mom, second = torch.zeros(rows, cols, dtype=torch.float64), torch.zeros(rows, cols, dtype=torch.float64)
+    for t in range(1, every + 1):
+        g = torch.randn(rows, cols, generator=gen, dtype=torch.float64)
+        step = soap.execute(g, state, t, (b1, b2), eps)
+        ql, qr = state["QL"], state["QR"]
+        mom = b1 * mom + (1 - b1) * g
+        second = b2 * second + (1 - b2) * (ql.T @ g @ qr) ** 2
+        slots = (ql.T @ mom @ qr) / (1 - b1 ** t) / ((second / (1 - b2 ** t)).sqrt() + eps)
+        assert torch.allclose(step, ql @ slots @ qr.T, rtol=1e-9, atol=1e-12), t
+        assert step.square().sum() <= rows * cols * _adam_bound(b1, b2, t) ** 2 * (1 + 1e-9), t
+
+
+@pytest.mark.parametrize("b2", [0.9, 0.0])
+def test_executed_soap_without_momentum_across_refreshes_is_the_conjuncts_model_and_bounded(b2):
+    """`rotated_damping`'s b1 = 0 conjunct: each step is QL_t (R_t / (sqrt(v_hat) + eps)) QR_t^T with R_t the gradient in
+    that step's own bases and v the EMA of those squares, so ||S||_F^2 <= m n (1 - b2^t) / (1 - b2); a gradient that
+    follows a long silence nearly attains it."""
+    gen = torch.Generator().manual_seed(22)
+    rows, cols, eps = 5, 3, 1e-6
+    soap, state = dataclasses.replace(calculus.SOAP.transform, every=3), {}
+    second = torch.zeros(rows, cols, dtype=torch.float64)
+    worst = 0.0
+    for t in range(1, 25):
+        g = torch.randn(rows, cols, generator=gen, dtype=torch.float64) * (0.0 if t % 7 else 1e3)
+        step = soap.execute(g, state, t, (0.0, b2), eps)
+        ql, qr = state["QL"], state["QR"]
+        rotated = ql.T @ g @ qr
+        second = b2 * second + (1 - b2) * rotated ** 2
+        slots = rotated / ((second / (1 - b2 ** t)).sqrt() + eps)
+        assert torch.allclose(step, ql @ slots @ qr.T, rtol=1e-8, atol=1e-10), t
+        bound = rows * cols * (1 - b2 ** t) / (1 - b2)
+        assert step.square().sum() <= bound * (1 + 1e-9), t
+        worst = max(worst, float(step.square().sum()) / bound)
+    assert worst > 0.5
+
+
+def test_executed_soap_with_momentum_is_unbounded_past_a_refresh_that_crosses_eigenvalues():
+    """`STABLE_EIGENBASES`' witness: a spike in one direction, then another after a refresh swaps the slots, leaves an
+    older lag over a second moment of ~eps (b1 > 0); the bound B of the unrefreshed steps is far exceeded."""
+    gradients = [torch.diag(torch.tensor(d, dtype=torch.float64)) for d in ([1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [0.0, 0.0])]
+    soap, state = dataclasses.replace(calculus.SOAP.transform, every=2), {}
+    b1, b2 = 0.9, 0.99
+    norms = [soap.execute(g, state, t, (b1, b2), 1e-3).square().sum().item() for t, g in enumerate(gradients, 1)]
+    within = [n <= 4 * _adam_bound(b1, b2, t) ** 2 for t, n in enumerate(norms[:2], 1)]
+    assert all(within) and norms[2] > 1e3 * 4 * _adam_bound(b1, b2, 3) ** 2
+
+
+def _shampoo(every):
+    return dataclasses.replace(calculus.SHAMPOO.transform, every=every)
+
+
+def _diagonal_pair():
+    return [torch.diag(torch.tensor(d, dtype=torch.float64)) for d in ([1.0, 0.0], [0.0, 1.0], [0.0, 0.0])]
+
+
+def test_executed_shampoo_without_second_moment_memory_is_unbounded_with_momentum():
+    """`shampoo_step_bound`'s refusal side: at b2 = 0 < b1 the statistics hold only the current gradient while the
+    momentum holds the previous direction, which meets eps^-(e_left + e_right) (~4e3 at eps = 1e-8); b2 > 0 or b1 = 0
+    keeps it within the bound."""
+    peaks = {}
+    for betas in ((0.9, 0.0), (0.9, 0.99), (0.0, 0.0)):
+        state, peak = {}, 0.0
+        for t, g in enumerate(_diagonal_pair(), 1):
+            peak = max(peak, _shampoo(1).execute(g, state, t, betas, 1e-8).abs().max().item())
+        peaks[betas] = peak
+    assert peaks[(0.9, 0.0)] > 1e3 and peaks[(0.9, 0.99)] < 1 and peaks[(0.0, 0.0)] <= 1 + 1e-9
+    with pytest.raises(ValueError, match="shampoo_step_bound"):
+        calculus.check_betas(calculus.SHAMPOO.transform, (0.9, 0.0), "W")
+
+
+@pytest.mark.parametrize("b1, b2", [(0.9, 0.99), (0.9, 0.5), (0.0, 0.5), (0.5, 0.1), (0.0, 0.0)])
+def test_executed_shampoo_with_fresh_roots_is_within_adams_constant(b1, b2):
+    """`shampoo_step_bound` on general (non-commuting) gradients: the step's operator norm is at most B."""
+    gen = torch.Generator().manual_seed(31)
+    rows, cols, worst = 4, 3, 0.0
+    for trial in range(10):
+        state = {}
+        for t in range(1, 9):
+            g = torch.randn(rows, cols, generator=gen, dtype=torch.float64) * 10.0 ** torch.randint(-4, 3, (rows, cols), generator=gen)
+            g = g * (0.0 if trial % 3 == 0 and t % 2 == 0 else 1.0)
+            step = _shampoo(1).execute(g, state, t, (b1, b2), 1e-6)
+            worst = max(worst, torch.linalg.matrix_norm(step, 2).item() / _adam_bound(b1, b2, t))
+    assert 0.9 < worst <= 1 + 1e-6
+
+
+@pytest.mark.parametrize("rows, cols, b1, b2", [(3, 3, 0.9, 0.99), (5, 3, 0.9, 0.99), (2, 4, 0.9, 0.99), (4, 4, 0.0, 0.0),
+                                                 (3, 5, 0.5, 0.1)])
+def test_executed_shampoo_on_commuting_gradients_is_adam_with_eps_inside_the_root(rows, cols, b1, b2):
+    """`shampoo_step_bound`'s Lean model: gradients U diag(d_t) V^T in a common basis give the step
+    U diag(m^ / sqrt(v^ + eps)) V^T (the bias corrections and eps inside the root as in the claim)."""
+    gen = torch.Generator().manual_seed(41)
+    rank, eps = min(rows, cols), 1e-3
+    u = torch.linalg.qr(torch.randn(rows, rows, generator=gen, dtype=torch.float64))[0][:, :rank]
+    v = torch.linalg.qr(torch.randn(cols, cols, generator=gen, dtype=torch.float64))[0][:, :rank]
+    mom = second = torch.zeros(rank, dtype=torch.float64)
+    state = {}
+    for t in range(1, 8):
+        d = torch.randn(rank, generator=gen, dtype=torch.float64)
+        step = _shampoo(1).execute(u @ torch.diag(d) @ v.T, state, t, (b1, b2), eps)
+        mom, second = b1 * mom + (1 - b1) * d, b2 * second + (1 - b2) * d ** 2
+        slots = (mom / (1 - b1 ** t)) / (second / (1 - b2 ** t) + eps).sqrt()
+        assert torch.allclose(step, u @ torch.diag(slots) @ v.T, rtol=1e-8, atol=1e-10), t
+
+
+def test_executed_shampoo_with_a_stale_in_span_root_is_unbounded_too():
+    """The stale root's eigenvalues, not only its span: every gradient diagonal in one basis, the second direction inside
+    the span (eigenvalue 1e-6 >> eps), yet the cached root over-weights it by 1e6."""
+    state, peak = {}, 0.0
+    for t, d in enumerate(([1.0, 1e-3],) + ([0.0, 1.0],) * 5, 1):
+        g = torch.diag(torch.tensor(d, dtype=torch.float64))
+        peak = max(peak, _shampoo(10).execute(g, state, t, (0.9, 0.99), 1e-8).abs().max().item())
+    assert peak > 1e2
+
+
+def test_executed_shampoo_with_a_stale_root_is_unbounded_at_default_betas():
+    """`EIGENBASIS_DIAGONAL_GRADIENT`'s stale-root clause: a root computed before the gradient it multiplies (`every` > 1)
+    leaves the step unbounded at the default betas."""
+    state, peak = {}, 0.0
+    for t, g in enumerate(_diagonal_pair() + _diagonal_pair(), 1):
+        peak = max(peak, _shampoo(10).execute(g, state, t, (0.9, 0.99), 1e-8).abs().max().item())
+    assert peak > 1e3
 
 
 def test_one_sided_soap_damping_formula():

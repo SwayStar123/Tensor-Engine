@@ -3,26 +3,28 @@
 Python emits one certificate per final LP solve (`tensor_engine/certificate.py`); the verified core checks it
 (`Core/Cert.lean`, `cert` request) and reports each solved exponent `certified <x*> fragment|syntactic <claims>
 <premises>` or `uncertified: <first rejected row and reason>`, each pinned one uncertified, and each rejected row's
-reason. Without the core every exponent is `uncertified (core unavailable)`. `check(..., what_if=True)`
-(`cert-whatif`) accepts the reads the engine decided: a what-if, never a verdict; its report is marked
-(`Report.what_if`) and `check` refuses a report of the other mode. Report and coverage:
-`tools/derivation_certificate.py`.
+reason, and each uncertified one's blocker family (`familyOf`). Without the core every exponent is `uncertified (core
+unavailable)`. `check(..., accept=families)` (`cert-whatif`) accepts those blocker families (`all`: every one but the
+verdict families and unstated premises): a what-if, never a verdict; its report names them (`Report.accepted`) and
+`check` refuses a report of another mode. Report and coverage: `tools/derivation_certificate.py`; each coefficient's
+blocker stack and the smallest family sets that certify given counts: `tools/cert_whatif.py`.
 
 ## Trusted boundary
 
 Trusted: the bound lines, the generated rule sets (`Rules/Gen.lean`) and the claim → premise table
-(`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`/`var`: each op's inputs, output,
-stream, factor, own-change budget and fields, each variable's kind and owner), which `frontend.trace` builds and checks
-equal to the module in Python (differential tests, not Lean), and the derivation's axis, assumptions (enabled
-desiderata included), lex order, pins, stated premises and decided list. Their SHA-256 (computed in Lean) is echoed;
-`check` refuses any other, a verdict set other than the solve's solved and pinned exponents, and a certified value
-other than the engine's.
+(`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`/`var`: each op's inputs, their
+declared encodings, output, stream, factor, own-change budget and fields, each variable's kind and owner), which
+`frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
+axis, assumptions (enabled desiderata included), lex order, pins, stated premises and decided list. Their SHA-256
+(computed in Lean) is echoed; `check` refuses any other, a verdict set other than the solve's solved and pinned
+exponents, and a certified value other than the engine's.
 
 Checked: each row is rebuilt from the graph and a replay of the Lean rule model (`Rules/Model.lean`) or rejected; call
-fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and
-channel, and a rule or require call leaves out no input change its channel has; what the engine decides (an exact
-point, a copy axis or deviations, an attained update, a desideratum's coverage, `Linear.decided` reads) is rejected in
-the strict check, naming the decider; pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
+fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and channel,
+and a rule or require call leaves out no input change its channel has; what the engine decides (an exact point, a copy
+axis or deviations, an attained update, a desideratum's coverage, `Linear.decided` reads) is rejected in the strict
+check, naming the decider; facts the core decides itself are not: lookup input from the bound graph (`Core/Lookup.lean`,
+the op line's `selects` ignored); pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
 follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
@@ -31,7 +33,8 @@ are built from; each mapped parameter's step bound. Every coefficient is uncerti
 replay error, a rebuilt row reading a forward scale negatively, a unit tensor, split forward reads, a variable kind
 outside the recipe, and in the strict check a copy axis or a decided coverage; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
-engine's LP; the op lines' `budget`, `unit`, `mapped` and `split` are Python analyses.
+engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped` and
+`split` are Python analyses.
 
 ## Rows
 
@@ -56,8 +59,15 @@ of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`:
 of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to it is not proved, and the report says per
 coefficient whether its rows' replays stay in the fragment.
 
-Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`,
-`propagationGain` and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. Python
-decided facts have no core checker yet; `parameterize` is not certified; credit does not follow certification yet.
+Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`, `propagationGain`
+and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. `Proofs/Core/Lookup.lean`:
+every replayed call reads `selects` as `Lookup.selects` decides it (`fieldsOf_selects`), which holds exactly for a graph
+input of a lookup encoding (`selects_iff`); the declared encoding is trusted. Other decided facts have no core checker
+yet (init coherence, floor bound, update structure, update attained, `measurable.independent_where_read`);
+`parameterize` is not certified; credit does not follow certification yet.
 
-Coverage: findings 2026-12-09 "Strict derivation certificates certify 0 of 355 coefficients"; plan: todo R0.
+Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed
+(`certificate._accepted_duals`), where they attain its optimum; untrusted, checked like any.
+
+Coverage: findings 2026-12-09 "Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0
+of 355"; plan: todo R0.

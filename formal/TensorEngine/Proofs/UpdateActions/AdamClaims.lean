@@ -29,7 +29,7 @@ theorem abs_adamDir_le {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2
   cases t with
   | zero => simp [adamDir, mom1, adamBound_nonneg hb1 hb hb2]
   | succ n =>
-    have hs := h1 b1 b2 ε hb1 hb1l hb2p hb2 hε g (mom1 b1 g) (mom2 b2 g) rfl rfl (fun t => rfl) (fun t => rfl) n
+    have hs := h1 b1 b2 ε hb1 hb1l hb2p.le hb2 (Or.inl hb2p) hε g (mom1 b1 g) (mom2 b2 g) rfl rfl (fun t => rfl) (fun t => rfl) n
     have hden : 0 ≤ Real.sqrt (mom2 b2 g (n + 1) / (1 - b2 ^ (n + 1))) + ε := add_nonneg (Real.sqrt_nonneg _) hε
     have he : |adamDir b1 b2 ε g (n + 1)|
         = |mom1 b1 g (n + 1) / (1 - b1 ^ (n + 1))| / (Real.sqrt (mom2 b2 g (n + 1) / (1 - b2 ^ (n + 1))) + ε) := by
