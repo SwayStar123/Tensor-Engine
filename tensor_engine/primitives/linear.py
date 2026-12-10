@@ -599,8 +599,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
         common = total_size(tuple(d for d in coherent if d.size.powers))
         positions, attrs = op.attrs["positions"] - common, {"common_part": True} if common != ONE else {}
         rank = span_rank(op, *use_axes(op))
-        # a nonzero matrix's rank is at least one: a P_eff at most one is never capped
-        if rank is not None and not positions.le(mono_max([rank, ONE])):
+        if rank is not None:        # a count of entries, so at least one: a P_eff at most one is never capped
+            rank = mono_max([rank, ONE])
+        if rank is not None and not positions.le(rank):
             if rank.le(positions):
                 positions, attrs["span_rank"] = rank, True
             else:

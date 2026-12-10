@@ -7942,8 +7942,8 @@ class _Builder:
         (longer, i), (shorter, j) = sorted(((a, 0), (b, 1)), key=lambda vi: -len(vi[0].axes))
         axes, out = list(longer.axes), self.shapes(n)
         shapes = [self.shapes(n.args[k]) for k in (i, j)]
-        if any(len(s) != len(x.axes) for x, records in zip((longer, shorter), shapes) for s in records):
-            return axes
+        if not out or any(len(s) != len(x.axes) for x, records in zip((longer, shorter), shapes) for s in records):
+            return axes             # no records (or metadata-only axes): which operand broadcasts is unknown
         for k in range(1, len(shorter.axes) + 1):
             if all(s[-k] == 1 != o[-k] for s, o in zip(shapes[0], out)) and all(
                     s[-k] == o[-k] for s, o in zip(shapes[1], out)):
