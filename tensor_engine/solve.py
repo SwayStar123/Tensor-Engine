@@ -62,6 +62,7 @@ import copy
 import itertools
 import math
 import re
+import warnings
 from functools import cache, cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
@@ -100,8 +101,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
-from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
-                     ScaleTooComplex)
+from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
+                     DerivationError, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
@@ -4766,6 +4767,9 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
                                  for name in unstepped if name in unreached] + pruned
     if not core_available() and UNAVAILABLE not in derivation.stated:   # its fallbacks answered in its place
         derivation.stated += (UNAVAILABLE,)
+        warnings.warn("the verified core is not built: eps sizing is dropped on every read the fallbacks cannot prove, "
+                      "so those coefficients differ from the documented ones (build it with `python "
+                      "tools/build_core.py`, or install a wheel that ships it)", CoreUnavailableWarning, stacklevel=2)
     return derivation
 
 

@@ -1,5 +1,7 @@
 """Builds the verified core's library into the package where a Lean toolchain is present (`tools/build_core.py`); the
-wheel is then platform-tagged and Python-independent (`py3-none`, the core is called through ctypes)."""
+wheel is then platform-tagged and Python-independent (`py3-none`, the core is called through ctypes). The wheel's platform tag is `linux_x86_64`, which PyPI rejects:
+release it by building in a manylinux image (its glibc is the floor, `auditwheel show` names the tag the library
+needs) and running `auditwheel repair <wheel>`, which retags it `manylinux_2_N_x86_64`."""
 import importlib.util
 import shutil
 from pathlib import Path

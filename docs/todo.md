@@ -63,7 +63,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   code and logs, `references/` paths, the release model's known misses; bare pro-answer ids (`p8`) are not scanned;
   generated code for SGD with momentum has no stock class until codegen emits `momentum` (setup-boundary lead);
   `solve.evaluate` takes no optimizer contract; a layout-viewed weight states no dense gradient support (findings
-  2026-11-28); demo results and the Lean status (task 136). Owner actions: licence (Apache-2.0 placeholder),
+  2026-11-28); macOS and Windows core wheels; demo results and the Lean status (task 136). Owner actions: licence (Apache-2.0 placeholder),
   borderline paper rows, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.

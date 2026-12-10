@@ -3,12 +3,13 @@ against `exponents` on scales of every form, and the call log's replay."""
 from __future__ import annotations
 
 import re
+import warnings
 from fractions import Fraction
 from itertools import product
 
 import pytest
 
-from tensor_engine import ADAM, core, derive_for, index_maps, rule_memo, solve
+from tensor_engine import ADAM, CoreUnavailableWarning, core, derive_for, index_maps, rule_memo, solve
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -169,12 +170,13 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
     graph = GRAPHS["mlp2_relu"]()
-    with rule_memo.scope(fresh=True):
+    with warnings.catch_warnings(), rule_memo.scope(fresh=True):
+        warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
         verified = derive_for(graph, ADAM)
     core.clear_cache()
     index_maps._ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
-    with rule_memo.scope(fresh=True):
+    with pytest.warns(CoreUnavailableWarning, match="eps sizing"), rule_memo.scope(fresh=True):
         fallback = derive_for(graph, ADAM)
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     assert set(verified.stated) <= set(fallback.stated)

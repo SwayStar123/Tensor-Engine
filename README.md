@@ -28,6 +28,12 @@ open, such as the O(1) base lr, is reported as undetermined. Experiments only va
 pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]: the IR, the solver, the rules
 ```
 
+The verified core (`tensor_engine/core.py`, a ctypes library compiled from `formal/TensorEngine/Core`) proves the scale
+orders the derivation relies on. Linux x86_64 wheels ship it. From a clone, `python tools/build_core.py` builds it
+(elan with the toolchain in `formal/lean-toolchain`, cmake, a C++ compiler, gmp and libuv headers). Without it every
+derivation warns (`CoreUnavailableWarning`) and states `verified core unavailable`: eps sizing is dropped on the reads
+the fallbacks cannot prove, so those coefficients differ from the ones documented here.
+
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
 
 ## Scaling rules in plain language
