@@ -178,8 +178,8 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     with warnings.catch_warnings(record=True) as caught, rule_memo.scope(fresh=True):
         fallback = derive_for(graph, ADAM)
-        derive_for(graph, ADAM)
-        derive_for(graph, ADAM)
+        for _ in range(2):      # a repeated call site warns again
+            derive_for(graph, ADAM)
     assert [type(w.message) for w in caught] == [CoreUnavailableWarning] * 3      # one per call, none from nested ones
     assert {w.filename for w in caught} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1

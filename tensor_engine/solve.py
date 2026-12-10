@@ -62,6 +62,7 @@ import copy
 import itertools
 import math
 import re
+import sys
 import warnings
 from functools import cache, cached_property, reduce, wraps
 from math import gcd
@@ -3541,9 +3542,11 @@ def _warning_without_core(entry):
         finally:
             _in_public_derive.reset(token)
         if outermost and not core_available():
-            warnings.warn("the verified core is not built: orders its fallbacks cannot prove are read conservatively, "
-                          "so the coefficients resting on them (eps sizing on those reads) differ; build it with "
-                          "`python tools/build_core.py`", CoreUnavailableWarning, stacklevel=2)
+            caller = sys._getframe(1)       # no registry: every call warns, not once per call site
+            warnings.warn_explicit("the verified core is not built: orders its fallbacks cannot prove are read "
+                                   "conservatively, so the coefficients resting on them (eps sizing on those reads) "
+                                   "differ; build it with `python tools/build_core.py`", CoreUnavailableWarning,
+                                   caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
         return result
     return warned
 
