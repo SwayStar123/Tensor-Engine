@@ -92,9 +92,9 @@ The seed-design freshness test (`test_seed_designs_block_is_current`) is slow-ti
 
 An integration train runs the full suite once, on its frozen merged head, as K cloud machines (`tools/shard_run.py`).
 A full-tier `collect --write-times` records that run (sha, invocation, each failure's class from `--base`, which
-`rerun` upgrades to `passed on rerun` and `rerun --at` to its base class) in `tests/full_tier.json` (the train commits
+`rerun` upgrades to `passed on rerun` and `rerun --at` to its base class) in the full-tier record (the train commits
 it). The record passes when every failure meets bar (a): same on base or passed on rerun. A train runs the full tier
-at least every `FULL_EVERY` (30) first-parent commits: on a `cl-train-*` ref a fast-tier `prompts` is refused and
+at least every `FULL_EVERY` (30) first-parent commits: on a train ref a fast-tier `prompts` is refused and
 `collect` fails unless the record passed and is that recent, and any fast-tier `--write-times` is refused; on other
 refs (a task PR's fast tier) both only print the note:
 
