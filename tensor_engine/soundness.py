@@ -129,13 +129,17 @@ def positions(t, x) -> int | None:
 
 
 def position_axis(t, x) -> int | None:
-    """The executed axis holding ``t``'s positions (0: none past the batch): 1 after the batch, else a channels-first
-    layout's recorded entry (`index_maps.recorded_index`); None: neither."""
+    """The executed axis `check_extents` compares with ``t``'s extent (0: none past the batch): 1 after the batch, else
+    a channels-first layout's recorded entry (`index_maps.recorded_index`, its layout one axis per executed one); None:
+    neither."""
     from .index_maps import recorded_index
-    if t.physical_layout is not None and t.physical_layout[0] != "batch":
+    layout = t.physical_layout
+    if layout is not None and layout[0] != "batch":
         return None
     count = positions(t, x)
-    return recorded_index(t) if count is None else 1 if count >= 2 else 0
+    if count is not None:
+        return 1 if count >= 2 else 0
+    return recorded_index(t) if layout is not None and len(layout) == x.dim() else None
 
 
 def prefix(site: Site, out) -> int | None:

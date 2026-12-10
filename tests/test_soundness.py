@@ -286,14 +286,17 @@ def test_a_channels_first_extent_is_compared_at_its_recorded_axis(monkeypatch):
     """`check_extents` reads a split-taps unfold's (batch, width, taps, conv grid) output at its grid axis: a recorded
     grid that drops a spatial axis (3 positions, 9 executed) is refuted; the derived one passes."""
     from tensor_engine.primitives.unfold import Unfold, conformance_graph
-    base = dict(conformance_cases()["unfold"].kwargs)["base"]
+    case = dict(conformance_cases()["unfold"].kwargs)
     own = Unfold.output_layout
 
     def unfolds():
-        return [soundness.check_extents(s) for s in _executed(conformance_graph, base, {}, 16) if s.op.kind == "unfold"]
-    assert unfolds() == [[]]
+        return [s for s in _executed(conformance_graph, case["base"], {}, case["seq"]) if s.op.kind == "unfold"]
+    [clean] = unfolds()
+    assert soundness.unchecked_extent(clean, clean.op.output, clean.run()) is None
+    assert soundness.check_extents(clean) == []
     monkeypatch.setattr(Unfold, "output_layout", lambda self, op: (*own(self, op)[:-1], own(self, op)[-1][1]))
-    [found] = unfolds()
+    [planted] = unfolds()
+    found = soundness.check_extents(planted)
     assert found and "position axis is 9, derived" in found[0], found
 
 
