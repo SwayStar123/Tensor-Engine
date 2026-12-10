@@ -2062,7 +2062,7 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
     g, factor, impl = Mono.of(batch=Fraction(-1, 7)), Mono.of(depth=Fraction(-1, 11)), {fn: getattr(rules, fn)}
     try:
         calls = [_call(impl, fn, op, xs, dxs, g, p, factor, None, a, channel, deviation_axis, deviations)]
-    except _Piecewise:      # compared along rays (module doc), as `_record` does
+    except rf.Piecewise:      # compared along rays (module doc), as `_record` does
         calls = []
         for rates in _rays(_axes(op, *xs, *(dxs or ()), g, factor, *((p.sigma, p.mu, p.grown) if p else ()),
                                  *(t for d in deviations or () for t in d or ()))):
