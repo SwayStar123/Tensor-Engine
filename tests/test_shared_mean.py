@@ -6,14 +6,18 @@ ops (`GraphModel`, float64) against the engine's derivation.
   weight's flip) is the control: there the CLT exponent is the executed one, so the check can fire both ways.
 * Over a fixed dim (`Dependence.uncorrelated`): the exponent is unaffected, but its terms' cross moment is executed
   nonzero, so `UNCORRELATED_COORDINATES` is stated; the zero-mean control executes a null cross moment and states
-  nothing."""
+  nothing.
+* A matrix after its own transpose (W^T W h): its input carries the weight's rows, so the sum has the mean f s^2 h
+  beside its CLT part; with f growing faster than d the mean leads (the Z-dot term). An untied U is the control."""
 import math
+from fractions import Fraction
 
 import pytest
 import torch
 from scipy.stats import t as student_t
 
 from tensor_engine import ADAM, Graph, parameterize
+from tensor_engine.graph import total_size
 from tensor_engine import provenance
 from tensor_engine.provenance import UNCORRELATED_COORDINATES, dilution_extent
 from tensor_engine.solve import derive_for
@@ -136,3 +140,37 @@ def test_a_reread_through_a_sum_over_a_dim_growing_along_another_axis_is_not_dil
         return [dim.name for dim in verdict.diluted], "d" in {dim.name for dim in verdict.coherent}
     assert read({"width": 1}) == (["d"], False)
     assert read({"width": 1, "fx": 1}) == ([], True)
+
+
+def _transposed(tied: bool) -> Graph:
+    """sum = W^T (W h), or U (W h) with a fresh U: W maps d ~ fx^1/2 to f ~ fx."""
+    g = Graph()
+    vocab, d, f = g.dim("vocab"), g.dim("d", fx=Fraction(1, 2)), g.dim("f", fx=1)
+    y = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln"), f, "W")
+    out = g.linear(y, d, "sum", shared="W", parameter_transpose=True) if tied else g.linear(y, d, "sum")
+    g.loss(g.linear(out, vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("tied", (True, False), ids=("tied", "untied"))
+def test_a_matrix_after_its_transpose_reads_its_mean_where_the_summed_side_outgrows_the_other(tied):
+    """The executed slope along fx is the derived one, resolved against the readings half the fan ratio's exponent off
+    either way (below: the tied sum's CLT reading; the untied control must take neither). Finite size: ms = s^4 f (f + d + 1) puts the tied
+    slope ~0.07 below its exponent at these sizes, under the half gap."""
+    g = _transposed(tied)
+    d = derive_for(g, ADAM)
+    derived = float(d.forward["sum"].get(AXIS))
+    gap = float((total_size((g.dims["f"],)) - total_size((g.dims["d"],))).get(AXIS)) / 2
+    sizes = {"vocab": 8, "d": 32, "f": 32}
+    rules = parameterize(d, ADAM)
+
+    def slope(seed):
+        rms = []
+        for ratio in RATIOS:
+            torch.manual_seed(seed)
+            model = GraphModel(g, d, rules, Shape(sizes, AxisRatios({AXIS: ratio}), {})).double()
+            torch.manual_seed(100 + seed)
+            rms.append(model(None, record=True, inputs=draw_inputs(model, 4, 3))[1]["sum"][0].pow(2).mean().sqrt())
+        return math.log(rms[1] / rms[0]) / math.log(RATIOS[1] / RATIOS[0])
+    executed = Mean.of([slope(seed) for seed in range(SEEDS)])
+    assert all(executed.resolves(derived, derived + s * gap) for s in (-1, 1)), (derived, executed)

@@ -351,18 +351,13 @@ class MatrixUse(Primitive):
         # other orientation it also reads, coordinate by coordinate, the vectors fed to that (W W^T y carries y: the
         # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side). An output
         # axis that is its input's and not the weight's (`axis_links`) reads the same weight entries at every index:
-        # sum_h W x_h = W sum_h x_h, so they are copies along it where the input's entries along it correlate
-        # (`provenance.correlated`) and read as distinct ones (uncorrelated, though dependent) where they do not
+        # copies along it, even where the input's entries along it are uncorrelated (a product of two reads of x_c is
+        # correlated across c: E[(w.x_c)(u.x_c)(w.x_c')(u.x_c')] = s^4 E[(x_c.x_c')^2] > 0)
         p, other, t = op.param, (op.param.name, not op.attrs.get("transpose")), op.inputs[0]
         links = [{end[0]: end[-1] for end in link} for link in self.axis_links(op)]
         carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
         x = provenance.without_sources(sweep.out.parity[t.name], sweep.out.pretrained)
-        summed = provenance.summed_parity(x, sweep.out)
-
-        def correlated(axis):
-            (shared,) = provenance.repeated_axes(sweep.out.lineage[t.name], t, (axis,))
-            return provenance.correlated(t, summed, shared, sweep.out)
-        along = tuple(k for k in range(len(op.output.dims)) if k not in carried or not correlated(carried[k]))
+        along = tuple(k for k in range(len(op.output.dims)) if k not in carried)
         grows = provenance.grows(summed_side(op))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]
@@ -428,15 +423,12 @@ class MatrixUse(Primitive):
                              (sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
                 leaf = provenance.par_mul(provenance.without_own(fed), src)
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
+                # its mean (W^T W h ∋ f s^2 h) is a coherent sum over the summed side, beside the CLT rest: it leads
+                # where the summed side outgrows the other (fan ratios growing along different axes)
+                self._contraction(op, src, x, sweep)
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            # its weight's entries are independent: terms correlate only through a shared mean, along every summed dim
-            grown = tuple(d for d in summed_side(op) if provenance.grows((d,)))
-            shares = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
-            reason = f"input shares source {p.name}" if shares else f"input independent of {p.name}"
-            coherent = grown if shares else ()
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                                 reason))
+            self._contraction(op, src, x, sweep)
             return {}                                          # an LLN limit is deterministic
         y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
         if not after:
@@ -444,6 +436,17 @@ class MatrixUse(Primitive):
         # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
         # through a fixed-size sum whose sign the parities do not follow: mixed
         return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
+
+    def _contraction(self, op, src, x, sweep):
+        """Records the sum over the growing summed side, coherent along every summed dim where the input is not odd in
+        the weight's own keys: a mean conditional on the other sources is shared by the terms (x = W h is odd in h's
+        sources, yet W^T x has the mean f s^2 h)."""
+        grown = tuple(d for d in summed_side(op) if provenance.grows((d,)))
+        shares = not provenance.odd_product(src, {k: v for k, v in x.items() if k in src})
+        reason = f"input shares source {op.param.name}" if shares else f"input independent of {op.param.name}"
+        coherent = grown if shares else ()
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
+                                                             reason))
 
     def change_coherence(self, op, trained, assumptions, zero):
         if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
