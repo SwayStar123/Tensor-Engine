@@ -104,10 +104,10 @@ class Reading:
 def step_shares(d, capped: bool = True) -> dict:
     """By stepped parameter, one copy's step relative to what it stores, read where the decay recurrence acts: its own
     change at a use's output over its own init's contribution there (``capped``: over the larger of it and the change,
-    the stored weight including its steps); ONE for a zero init, whose stored weight is its steps. The own init contribution is
-    `own_init`'s, also where another operand leads the output (a nonzero bias added to a larger input). `Undetermined`
-    where a use's forward carries no own init term or merges it with others, where no use carries its change, or where
-    its uses' shares differ (one decay coefficient, unequal shares)."""
+    the stored weight including its steps); ONE for a zero init, whose stored weight is its steps. The own init
+    contribution is `own_init`'s, also where another operand leads the output (a nonzero bias added to a larger input).
+    `Undetermined` where a use's forward carries no own init term or merges it with others, where no use carries its
+    change, or where its uses' shares differ (one decay coefficient, unequal shares)."""
     from .sde import Undetermined
     from .solve import _EvalContext      # solve imports parameterization, which imports this module
     ctx = _EvalContext(d.graph, d.assumptions, d.evaluated_factors)

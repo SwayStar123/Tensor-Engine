@@ -16,9 +16,9 @@ A depth stack's zero-query read is its state over n: zero-query Block AttnRes an
 factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
 asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
 drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2) for ρ_0 > 0, g ≥ 0, ½ at ρ_0 = 0; g < 0 while ρ_T ≤ 1), each unit's write norm over the trained embedding
-norm depth-free. A parameter whose
-own change over own init differs between the ends (a graph-fixed branch multiplier) has its ρ-dependent
-factors undetermined: there ρ_T falls with depth while the learned writes' ρ_V stays Θ(1)
+norm depth-free. Once a parameter's own change over own init differs
+between the law's two ends (a graph-fixed branch multiplier), every ρ-dependent factor is undetermined: there ρ_T falls with depth
+while the learned writes' ρ_V stays Θ(1)
 ([log](findings_log.md#2026-12-10--f1-at-a-graph-fixed-branch-multiplier-the-depth-laws-one-whole-write-ratio-misreads-the-learned-change)).
 It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
 (solvable models, pre-norm stacks under Adam included); without

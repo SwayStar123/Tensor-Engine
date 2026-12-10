@@ -11,8 +11,8 @@ affine in the sum's exponent (checked at the betas `INTERIOR`), so its factor at
 L^e_ind (Q(L) / L)^(e_coh - e_ind) = L^e_ind (1 + (L - 1) rho)^(e_coh - e_ind): the split between multiplier, init,
 lr, eps and decay is the derivation's. The ratio replaces the depth part L^e of a coefficient's transfer, never
 multiplies it. Where the ends give a parameter different own-change-over-own-init ratios (a graph-fixed branch
-multiplier), its learned change and its init write scale apart, so rho_T does not govern its learned change: its rho-dependent factors are
-undetermined.
+multiplier), its learned change and its init write scale apart, so rho_T does not govern its learned change: every
+rho-dependent factor is then undetermined.
 """
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ from .sde import Undetermined
 
 SPLIT_SHARE = ("the ends scale this group's learned change and its init write differently, so one whole-write ratio "
                "rho_T does not govern its learned change (the learned writes' ratio rho_V does)")
+SKEWED = "a writer with a split share skews the stream's rho_T, so its reading here is not derived"
 END_UNDETERMINED = "an end of the blocks' change sum leaves it undetermined"
 OP_FACTOR = "op multiplier"             # the field of a derived op multiplier (`Derivation.factors`), keyed by its op
 INTERIOR = (Beta("1/4"), Beta("1/2"), Beta("3/4"))      # the betas the affinity is checked at
@@ -124,7 +125,7 @@ class DepthFactor:
 class DepthLaw:
     """Per (parameter, coefficient) and per (op, `OP_FACTOR`) of a derived multiplier, the depth factor; the
     undetermined coefficients with their reasons: those some end leaves undetermined (a refused rule's, `Rule.refused`,
-    among them) and a split-share parameter's rho-dependent ones (`SPLIT_SHARE`); what the law
+    among them) and, once a parameter's share splits, every rho-dependent one (`SPLIT_SHARE`, `SKEWED`); what the law
     rests on: `DEPTH_FREE_MAKEUP` (without it every factor, bounds included, is undetermined), the run premise (when
     rho is asserted) and the premises the re-derived ends state beyond the user's derivation; and the derivation's
     refusals (`NotDerived`) and the ends' issues beyond its own, each labelled by its end. The user's
@@ -214,10 +215,12 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     undetermined = {k: END_UNDETERMINED for k in sorted(keys) if any(found[k] is None for found in exponents.values())}
     coherent, independent = exponents[Coherence.ALIGNED], exponents[Coherence.INDEPENDENT]
     shares = [step_shares(ends[how][0], capped=False) for how in (Coherence.ALIGNED, Coherence.INDEPENDENT)]
-    for key in sorted(keys - undetermined.keys()):        # an underived share is not shown equal at the ends
-        a, b = (s.get(key[0]) for s in shares)
-        if key[1] != OP_FACTOR and independent[key] != coherent[key] and (a != b or isinstance(a, Undetermined)):
-            undetermined[key] = f"{SPLIT_SHARE} (own change over own init {a} coherent, {b} independent)"
+    split = {name: f"{SPLIT_SHARE} (own change over own init {a} coherent, {shares[1].get(name)} independent)"
+             for name, a in shares[0].items()       # an underived share is not shown equal at the ends
+             if a != shares[1].get(name) or isinstance(a, Undetermined)}
+    if split:
+        undetermined |= {key: split.get(key[0], SKEWED) for key in sorted(keys - undetermined.keys())
+                         if independent[key] != coherent[key]}
 
     def affine(key, beta: Beta) -> bool:        # beta's exponent: the ends mixed with weight beta on the independent
         return exponents[beta][key] == (1 - beta.fraction) * coherent[key] + beta.fraction * independent[key]
