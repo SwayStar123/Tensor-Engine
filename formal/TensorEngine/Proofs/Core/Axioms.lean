@@ -39,6 +39,7 @@ namespace TensorEngine.Core.Cert
 #print axioms feasible_masked
 #print axioms violated_none
 #print axioms certified
+#print axioms accepts_strict
 #print axioms callFields_selects
 #print axioms fieldsOf_selects
 

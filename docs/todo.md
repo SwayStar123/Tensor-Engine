@@ -34,18 +34,21 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
-  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation
-  certificate checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker
-  (findings 2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond
-  mlp and lookup_mlp). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads unknowns,
-  deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked against the
-  rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads, `M`/`T`
-  variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads (init
-  coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
-  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained
-  certificates for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following
-  certification; then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row
-  replayed from its call). → `research/derivation_certificates.md`
+  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
+  checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
+  2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond mlp and
+  lookup_mlp). Checker order from the per-family what-if (findings 2026-12-10, `tools/cert_whatif.py`): init coherence,
+  desideratum coverage, update attained / rank / structure and propagation share together (9), then floor bound and
+  norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
+  each a structured family). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads
+  unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
+  against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
+  `M`/`T` variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads
+  (init coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
+  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained certificates
+  for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
+  then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
+  call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
@@ -65,8 +68,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   code and logs, `references/` paths, the release model's known misses; bare pro-answer ids (`p8`) are not scanned;
   generated code for SGD with momentum has no stock class until codegen emits `momentum` (setup-boundary lead);
   `solve.evaluate` takes no optimizer contract; a layout-viewed weight states no dense gradient support (findings
-  2026-11-28); demo results and the Lean status (task 136). Owner actions: licence (Apache-2.0 placeholder),
-  borderline paper rows, PyPI, the public push. → `cloud_leads/135.md`
+  2026-11-28); macOS and Windows core wheels, manylinux wheel repair (`setup.py`); demo results and the Lean status
+  (task 136). Owner actions: licence (Apache-2.0 placeholder), borderline paper rows, PyPI, the public push.
+  → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
@@ -738,6 +742,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   bound is refused (relu lowerings shift values by rounding, lose a vanishing input's scale, round the bound in fp16).
 
 ## Next: engine theory and correctness
+
+- **Revive #598's own-row non-laziness.** An exempt op (an unattained delta claim upstream, e.g. relu's) drops its
+  own ΔW·x row too, so no non-lazy row survives in a relu stack; #598 kept the witnessed own SHARED/LOCAL terms.
+  Train v57 dropped it over a DeepSeek issue, not on merit: port it and fix that issue.
+- **A mean carried through a norm.** `roles._op_mean` reads an activation's mean carried by a non-entrywise op
+  (LN(relu(W x))) as unchanged, a stated upper bound (L^-1); layer norm centres it exactly (a CLT sum, L^-1/2). Derive
+  the mean through centring ops.
+- **Opportunity: abc trades in `_order_choices`.** A multiplier against the init / lr of the parameters it scales is
+  an abc trade; the lex order picks raw coordinates, so a marker can change the trained function where the effective
+  face is a segment (x + m·W2 relu(W1 x)). Detect such trades and state or quotient them.
 
 - **Muon: the momentum history's directions beyond one gradient.** Derive in the engine's spectrum theory when they
   fall below the polar edge (O(lr) span move?), replacing `test_tp_grouped._beyond_one_gradient`'s lr-bound assumption.
