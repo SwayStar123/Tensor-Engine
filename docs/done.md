@@ -2471,3 +2471,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   update is read in its own deviation run under `COPY_TIE_PAIRING` (undetermined) instead of
   `UPDATE_INPUT_ALIGNMENT`; its operands' deviations as for a shared parameter. No grid or zoo graph has a tie:
   goldens unchanged.
+- **Copy ties, review fixes (2026-12-10).** The tie is a call field (`Context.tied`, `tie=1`, rule memo keys; the
+  checker refuses it, `Cert.lean` `decidedFields`) and decided BOUNDED per tied parameter; only the aligned pairing is
+  replaced. `tied_trajectory` proves end to end from the decider's input condition (written-before-read ops, tied
+  init, equivariant optimizer step with state); `gain_witness` is nondegenerate. Scale / Offset with a table of
+  several values are not equivariant (`fixed_alike`; plant `tie_refuted`). `pairing_zero` is now
+  `no_copy_difference_component`. Goldens unchanged.

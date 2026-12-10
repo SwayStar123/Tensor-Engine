@@ -422,6 +422,7 @@ class _DepthReading:
     def __init__(self, op, derivation):
         from ..rules import Channel
         self.assumptions, self.channel, self.deviation_axis = derivation.assumptions, Channel.SHARED, None
+        self.tied = False
         self.fixed = None if not op.has_factor else (
             op.factor if op.factor is not None else derivation.factors[op.output.name])
         self.required: list = []
@@ -1178,8 +1179,10 @@ class Primitive:
         return None
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
-    # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
-    # that are identical stay identical: `copy_flow`'s default
+    # whether the op commutes with any permutation of the slices of each axis it does not mix (no axis is rolled,
+    # shifted or split, no fixed table differs between slices), jointly with its parameter's slices along that axis:
+    # identical slices stay identical (`copy_flow`'s default), and `copies.ties` trusts it as `Core/Ties.lean`'s
+    # `equivariant` hypothesis
     equivariant: bool = False       # Top: `copy_flow` keeps no copies; no invariance is read off them
     # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
     # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
@@ -2369,6 +2372,18 @@ def weight_std(op: Op, ctx) -> float:
 def every_entry(table, test) -> bool:
     """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
+
+
+def fixed_alike(op: Op) -> bool:
+    """Whether ``op``'s fixed constants are one value at every entry: no named or loaded table, and a recorded table
+    (selected at runtime or not) of a single value. A table of several values may differ between slices."""
+    if {"table", "buffer"} & set(op.attrs):
+        return False
+    table = op.attrs.get("table_value", 0.0)
+    first = table
+    while isinstance(first, list) and first:
+        first = first[0]
+    return every_entry(table, lambda c: c == first)
 
 
 def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:

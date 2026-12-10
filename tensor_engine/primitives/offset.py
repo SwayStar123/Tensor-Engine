@@ -14,8 +14,8 @@ from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, loaded_table_stated, loaded_table_tail, own_first, passes,
-                   same_axes, NONPOSITIVE)
+                   Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
+                   own_first, passes, same_axes, NONPOSITIVE)
 
 
 class Offset(ConditionalMean, Primitive):
@@ -90,7 +90,7 @@ class Offset(ConditionalMean, Primitive):
         return NONPOSITIVE if nonpositive and ceilings[0] is not None else None
 
     def equivariant_at(self, op):
-        return "table" not in op.attrs      # a table may differ between slices
+        return fixed_alike(op)
 
     def keeps_entries(self, op):
         return True

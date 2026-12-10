@@ -1494,9 +1494,13 @@ UPDATE_INPUT_ALIGNMENT = Stated(
 COPY_TIE_PAIRING = Stated(
     "tied update pairing undetermined",
     "The update of a parameter whose copies are an exact tie (`copies.ties`, decided in the verified core, "
-    "`Core/Ties.lean`) is identical across copies in exact arithmetic (rounding seeds a difference, `EXACT_COPIES`): "
-    "its population pairing with the tested copy deviation is structurally zero, so its reading here (the whole "
-    "update, an upper bound) is undetermined along batch growth, never aligned.",
+    "`Core/Ties.lean`'s `tied_trajectory`) is identical across copies in exact arithmetic, trusting: the init law "
+    "is permutation-fixed where `differs_at_init` is false; each optimizer step with its state (Adam moments, Muon, a "
+    "sphere retraction, decay) is permutation-equivariant; the traced graph is the executed one, with one "
+    "permutation per dim name (dims sharing a name are permuted together); each primitive's `equivariant_at`; and "
+    "rounding (`EXACT_COPIES`), which seeds a difference. Its pairing with a tested activation's copy deviation is "
+    "then zero but not formalised: it is read at the whole update (an upper bound, decided BOUNDED), undetermined "
+    "along batch growth, never aligned.",
 )
 
 TESTED_USE_NONCANCELLATION = Stated(

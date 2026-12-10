@@ -14,6 +14,7 @@ from tensor_engine.primitives.hyper_residual import DEVIATION_DELTA, conformance
 from tensor_engine.rulelang import (NOTHING, Absent, And, Cat, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf,
                                     Not, Or, Ref, Var)
 from tensor_engine.primitives.base import PARAM
+from tensor_engine.primitives.scale import Scale
 from tests import copy_deviation_audit as audit
 from tests.plants import Plant
 
@@ -116,16 +117,24 @@ _MHC = conformance_graph(eps=0.0)
 _SINKHORN = audit.Case(audit.fixed_sum_mix, "mixed", audit.INIT)
 _ZERO_MAP = audit.Case(audit.zero_init_map, "W_zero", audit.INIT)
 
+def _alike(self, op) -> bool:
+    """`Primitive.equivariant_at` blind to fixed tables."""
+    return True
+
+
 def _undrawn(op) -> bool:
     """`differs_at_init` with no per-copy draw: the tie decider's ``drawn`` flag dropped."""
     return False
 
 
 PLANTS = {
-    # a per-copy random readout read as undrawn: the decider claims a tie that one executed step refutes
-    "tests.copy_deviation_audit:tie_refuted": Plant(
-        lambda: _without(copies, "differs_at_init", _undrawn, audit.tie_refuted, audit.tied_copies("drawn")),
-        lambda: audit.tie_refuted(audit.tied_copies("drawn")), core=True),
+    "tests.copy_deviation_audit:tie_refuted": (
+        # a per-copy random readout read as undrawn: the decider claims a tie that one executed step refutes
+        Plant(lambda: _without(copies, "differs_at_init", _undrawn, audit.tie_refuted, audit.tied_copies("drawn")),
+              lambda: audit.tie_refuted(audit.tied_copies()), core=True),
+        # a per-copy table read as treating the copies alike
+        Plant(lambda: _without(Scale, "equivariant_at", _alike, audit.tie_refuted, audit.tied_copies("table")),
+              lambda: audit.tie_refuted(audit.tied_copies("table")), core=True)),
     "tests.copy_deviation_audit:deviation_misses": (
         # per-copy draws met by a coherent change, read at the init reading (CLT)
         _executed(audit.FrozenReadouts, "w", "draws_meet_changes"),

@@ -104,7 +104,10 @@ namespace TensorEngine.Core.Ties
 #print axioms eval_equivariant
 #print axioms tie_invariant
 #print axioms fixed_gradient
-#print axioms pairing_zero
+#print axioms no_copy_difference_component
+#print axioms trajectory_fixed
+#print axioms tied_trajectory
+#print axioms gain_witness
 #print axioms swap_witness
 
 end TensorEngine.Core.Ties

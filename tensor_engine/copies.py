@@ -122,8 +122,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
 
 
 def _no_tie(graph: Graph, axis: str) -> bool:
-    """Without the core: no tie, the conservative side (a tied update keeps today's reading, whose stated premise says
-    a zero pairing leaves the coefficient undetermined)."""
+    """Without the core: no tie, the conservative side (a tied update read as an untied one's)."""
     return False
 
 
@@ -132,8 +131,8 @@ def ties(graph: Graph, axis: str) -> bool:
     """Whether copy axis ``axis`` (every dim of that name, as `flows`) is an exact tie (`Core/Ties.lean`,
     `tie_invariant`): every op touching it treats its slices alike (`Primitive.equivariant_at`) with no parameter drawn
     per copy (`differs_at_init`), and no graph input or loss boundary carries it. Then the loss is invariant under
-    permuting the copies, so at the tied point every gradient, and an update built from them, is identical across
-    copies (`fixed_gradient`)."""
+    permuting the copies, so from a tied init every step's gradient and update is identical across copies
+    (`tied_trajectory`, its trusted hypotheses `COPY_TIE_PAIRING`'s)."""
     ids = {name: k for k, name in enumerate(graph.tensors)}
     on = [ids[name] for name, t in graph.tensors.items() if any(d.name == axis for d in t.dims)]
     inputs = [ids[name] for name, t in graph.tensors.items() if t.producer is None]
@@ -214,12 +213,14 @@ def deviation_dependencies(graph: Graph, flow: Flow, name: str,
     return frozenset(values), frozenset(params)
 
 
-def _rule_run(op: Op, xs: list, ins: list, q: ParamScales | None, ctx, flow: Flow, base, noise=None) -> list:
+def _rule_run(op: Op, xs: list, ins: list, q: ParamScales | None, ctx, flow: Flow, base, noise=None,
+              tied: bool = False) -> list:
     """op's change rule run on the deviations ``ins`` (and q's ``mu``: a parameter deviation) along the flow's axis,
-    under the assumptions ``base`` or a noise channel's (`rules.noise_assumptions`)."""
+    under the assumptions ``base`` or a noise channel's (`rules.noise_assumptions`); ``tied``: q's ``mu`` is a tied
+    parameter's update (`Context.tied`)."""
     from .solve import rule_delta     # cycle: solve imports this module
     ctx.assumptions = base if noise is None else rules.noise_assumptions(base, noise)
-    ctx.channel, ctx.deviation_axis = Channel.DEVIATION, flow.axis
+    ctx.channel, ctx.deviation_axis, ctx.tied = Channel.DEVIATION, flow.axis, tied
     ctx.emitted = {c: [] for c in Channel}
     return rule_delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
 
@@ -228,12 +229,12 @@ def _rule_run(op: Op, xs: list, ins: list, q: ParamScales | None, ctx, flow: Flo
 def _deviation_rule(op: Op, ctx, flow: Flow):
     """The deviation rules run: their claim readings kept apart and counted as op's change rule's
     (`solve._crossovers`), ``ctx``'s channel state restored after. Yields ``ctx``'s assumptions."""
-    saved = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted, ctx.checking)
+    saved = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.tied, ctx.emitted, ctx.checking)
     try:
         with ctx.rule(op, "delta", kept_as=deviation_row(flow.axis)):
             yield saved[0]
     finally:
-        ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted, ctx.checking = saved
+        ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.tied, ctx.emitted, ctx.checking = saved
 
 
 def deviation_rule(op: Op, axis: str) -> bool:
@@ -398,7 +399,7 @@ def init_terms(op: Op, xs: list, inits: list, p: ParamScales | None, ctx, flow: 
         curved = [None if i in linear else d for i, d in enumerate(inits)]
         if any(d is not None for d in curved):
             terms += _rule_run(op, xs, curved, frozen, ctx, flow, base)
-        ctx.assumptions, ctx.channel, ctx.deviation_axis = base, Channel.DEVIATION, flow.axis
+        ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.tied = base, Channel.DEVIATION, flow.axis, False
         ctx.checking = False        # op's forward requirements are its own forward's, at the whole operands
         # (a zero-init parameter carries nothing at init: its grown part meets the init part in `trained_terms`)
         for i, d in enumerate(inits):
@@ -413,23 +414,25 @@ def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p:
     """Terms of the trained part of op's output deviation, every read of a change by op's change rule (its coherence
     tracked as outside copies): the operands' trained parts ``trains`` and a per-copy parameter's ``update``, then
     `draws_meet_changes` and `init_meets_changes` (``changes``: the operands' changes by channel). A tied parameter's
-    update (on a `Flow.tie` axis) is its own run, read under `COPY_TIE_PAIRING` (`rules.tied_update`), the operands'
-    trained parts as for a shared parameter. A run on centered changes (the trained parts) reads every part of them as
-    built through each weight's transpose (`CENTERED_BUILT`): the share `Assumptions.propagation` tracks is the whole
-    change's."""
+    update (on a `Flow.tie` axis) is its own run (`Context.tied`: its pairing `COPY_TIE_PAIRING`, an upper bound), the
+    operands' trained parts as for a shared parameter. A run on centered changes (the trained parts) reads every part
+    of them as built through each weight's transpose (`CENTERED_BUILT`): the share `Assumptions.propagation` tracks is
+    the whole change's."""
     per_copy = op.param is not None and op.param.name in flow.per_copy
-    tied = per_copy and flow.tie and not flow.per_copy[op.param.name]
+    tied = per_copy and flow.tie
     own = update if per_copy and not tied else None
     with _deviation_rule(op, ctx, flow) as base:
         outer = ctx.checking, ctx.requirements_only
         built = replace(base, propagation=Propagation())
 
-        def run(at: list, ins: list, q: ParamScales | None, discard: bool = False, centered: bool = False) -> list:
+        def run(at: list, ins: list, q: ParamScales | None, discard: bool = False, centered: bool = False,
+                tied: bool = False) -> list:
             """The rule run; ``discard``: its terms only compared (no requirement, row or claim reading kept; an exact
-            minimum it reads still adds its true rows); ``centered``: on centered changes."""
+            minimum it reads still adds its true rows); ``centered``: on centered changes; ``tied``: q's update a tied
+            parameter's."""
             assumptions = built if centered else base
             if not discard:
-                return _rule_run(op, at, ins, q, ctx, flow, assumptions)
+                return _rule_run(op, at, ins, q, ctx, flow, assumptions, tied=tied)
             ctx.checking, ctx.requirements_only = False, True
             try:
                 with claim_reads():
@@ -439,9 +442,10 @@ def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p:
         terms = []
         if any(d is not None for d in trains) or own is not None:
             terms += run(xs, trains, None if p is None else ParamScales(p.sigma, own, p.grown), centered=True)
+        # a tie's update is alike in every copy: its product with the operands' trained parts is a shared parameter's,
+        # read through its grown part above; alone it is read whole (an upper bound on an exact zero)
         if tied and update is not None and p is not None:
-            with rules.tied_update():
-                terms += run(xs, [None] * len(xs), ParamScales(p.sigma, update, p.grown), centered=True)
+            terms += run(xs, [None] * len(xs), ParamScales(p.sigma, update, p.grown), centered=True, tied=True)
         terms += draws_meet_changes(op, xs, changes, p, flow, run)
         terms += init_meets_changes(op, xs, inits, trains, changes, p, flow, run)
     return terms

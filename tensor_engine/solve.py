@@ -680,6 +680,7 @@ class _Channels:
     their copies' symmetric point (`copies`)."""
     channel = Channel.SHARED
     deviation_axis = None          # the copy axis a `Channel.DEVIATION` call propagates along
+    tied = False                   # a tied parameter's update read as its own copy deviation (`copies.trained_terms`)
     requirements_only = False      # a rule call whose terms are discarded (`_forward_with_trained_stream`)
     checking = True                # whether rules' requirements are imposed (`_forward_with_trained_stream`)
     emitted: dict[str, list]
@@ -2711,8 +2712,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
     charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
-    `BROAD_PREMISE_EXPORT`), and `COPY_TIE_PAIRING` on the rows that log it. `upstream_stated` premises are a separate
-    channel (`_state_upstream_premises`)."""
+    `BROAD_PREMISE_EXPORT`). `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
     facts, own = measurable.analyse(d.graph), {}
     trained = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     logging = _op_rows_logging(d, trained)
@@ -2729,9 +2729,6 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
             read = [row for row in rows if _matches(premise, logging.get((id(op), row), set()))]
             for row in read or rows:
                 own[row] = _union(own.get(row, ()), (premise,) if read else (premise, BROAD_PREMISE_EXPORT))
-        for row in rows:        # a tied update's own reading (`copies.trained_terms`): on the rows that log it
-            if _matches(COPY_TIE_PAIRING, logging.get((id(op), row), set())):
-                own[row] = _union(own.get(row, ()), (COPY_TIE_PAIRING,))
     closure = rests_on(d.graph, own, trained, gradient_sized)
     found = {}
     for name, p in d.graph.params.items():
@@ -4239,6 +4236,19 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
             d.stated += (AUXILIARY_SELECTOR_OBJECTIVE,)
 
 
+def _tied_updates(d: Derivation) -> None:
+    """Each trained parameter tied along an exact-tie copy axis (`copies.ties`): the copy pass reads its copies' update
+    difference, an exact zero, at its whole update (`copies.trained_terms`), a sound bound, not a derived reading."""
+    if any(o.name == COPY_TIE_PAIRING.name for o in d.decided):     # decided where `derive` evaluates
+        return
+    for flow in copies.flows(d.graph):
+        for name in flow.per_copy if flow.tie else ():
+            if d.graph.params[name].trainable and d.scales[name].mu is not None:
+                decide(d, COPY_TIE_PAIRING, Decision.BOUNDED,
+                       f"{name}: its copies' update difference along {flow.axis} read at its whole update "
+                       "(`copies.trained_terms`)")
+
+
 def _post_solve_premises(d: Derivation) -> None:
     readers = defaultdict(list)
     for op in d.graph.ops:
@@ -4766,6 +4776,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
         _post_solve_premises(derivation)
+        _tied_updates(derivation)
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -6951,6 +6962,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     _post_solve_premises(derivation)        # what its rows rest on at these scales, as a derivation's
+    _tied_updates(derivation)
     return derivation
 
 

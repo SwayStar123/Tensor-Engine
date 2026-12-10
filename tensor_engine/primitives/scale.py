@@ -13,9 +13,8 @@ from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from ..index_maps import position_map, position_wise
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NONNEGATIVE, POSITION, BaseValue, Dependence, InitRows,
-                   OwnGains, Primitive, RowMultiple, Sums, every_entry, loaded_table_stated, loaded_table_tail,
-                   multiplied_ceiling, passes, rescaled,
-                   same_axes)
+                   OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike, loaded_table_stated,
+                   loaded_table_tail, multiplied_ceiling, passes, rescaled, same_axes)
 from .offset import _constant, table_rows
 
 
@@ -72,6 +71,9 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def index_map(self, op):
         return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
+
+    def equivariant_at(self, op):
+        return fixed_alike(op)
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,

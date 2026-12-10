@@ -27,8 +27,6 @@ no edit here).
 from __future__ import annotations
 
 import functools
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
@@ -101,6 +99,7 @@ class Context(Protocol):
     assumptions: Assumptions
     channel: Channel   # see `delta`
     deviation_axis: str | None    # in `Channel.DEVIATION`: the copy axis the deviation is along (`copies`)
+    tied: bool                    # a tied parameter's update read as its own copy deviation (`copies.trained_terms`)
 
     def emit(self, channel: Channel, term: Any) -> None: ...
 
@@ -393,34 +392,18 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
 
 
-_TIED: ContextVar[bool] = ContextVar("tied update", default=False)
-
-
-@contextmanager
-def tied_update():
-    """The rule runs meanwhile read a tied parameter's update as its own copy deviation (`copies.trained_terms`)."""
-    token = _TIED.set(True)
-    try:
-        yield
-    finally:
-        _TIED.reset(token)
-
-
-def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False) -> tuple[Stated, ...]:
+def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False,
+                      tied: bool = False) -> tuple[Stated, ...]:
     """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
     on: an aligned update's coherence with that input; a sign-like update's non-cancellation and its declared P_eff,
     and its coherence over a routed member's M (``routed``) where M grows. All are statements about its sum over
     ``fan_in`` (`claims.core.growing`), forward and backward alike. The declared P_eff is a declaration, stated even
-    at P_eff = 1. Within `tied_update`, wherever these state something, `COPY_TIE_PAIRING` instead."""
-    found = _tested_use(how, positions, fan_in, routed)
-    return (COPY_TIE_PAIRING,) if found and _TIED.get() else found
-
-
-def _tested_use(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool) -> tuple[Stated, ...]:
+    at P_eff = 1. ``tied``: the update is a tied parameter's, read as its own copy deviation (`copies.trained_terms`),
+    whose aligned pairing is `COPY_TIE_PAIRING` instead."""
     if not claims.core.growing(fan_in):
         return ()
     if how == Structure.ALIGNED:
-        return (UPDATE_INPUT_ALIGNMENT,)
+        return (COPY_TIE_PAIRING if tied else UPDATE_INPUT_ALIGNMENT,)
     if how != Structure.SIGN:
         return ()
     coherent = routed and claims.core.growing(positions)

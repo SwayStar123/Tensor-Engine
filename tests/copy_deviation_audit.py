@@ -406,14 +406,14 @@ def centered_readout_understated() -> Fired:
 
 
 TIE_BASE = {"vocab": 16, "d": 32, "classes": 5, "n": COPIES}
-TIE_BREAKS = ("drawn", "input", "loss", "rope")     # `tied_copies` variants each breaking the tie one way
+TIE_BREAKS = ("drawn", "input", "loss", "rope", "table")     # `tied_copies` variants each breaking the tie one way
 
 
 def tied_copies(breaks: str | None = None) -> Graph:
     """Exact copies through a zero-init copy-indexed (grouped) map of growing fan-in, added back, then their mean read
     out by a shared random readout: an exact tie along n. ``breaks`` (`TIE_BREAKS`) breaks it: a per-copy random
-    readout of the copies, a graph input on n added to them, a loss boundary on n (read out per copy) or a rotation
-    the primitives do not read as treating the copies alike."""
+    readout of the copies, a graph input on n added to them, a loss boundary on n (read out per copy), a rotation the
+    primitives do not read as treating the copies alike or a fixed table scaling each copy by its own entry."""
     g = Graph()
     vocab, d, n, classes = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=COPIES), g.dim("classes")
     x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
@@ -421,6 +421,9 @@ def tied_copies(breaks: str | None = None) -> Graph:
         x = g.add(x, g.input("z", (n, d), encoding="dense"), "fed")
     if breaks == "rope":
         x = g.rope(x, "rotated", over=d)
+    if breaks == "table":
+        x = g.scale(x, ONE, "tabled")
+        g.ops[-1].attrs["table_value"] = [[1.0 + k] for k in range(TIE_BASE["n"])]
     mixed = g.add(x, g.grouped(x, n, d, "W_tied", zero_init=True), "sum")
     if breaks == "drawn":
         g.loss(g.linear(mixed, classes, "W_out"), CROSS_ENTROPY)

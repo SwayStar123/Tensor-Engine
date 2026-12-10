@@ -290,10 +290,14 @@ TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
     (TIE.replace("2 1 1 1 1 0", "2 1 1 0 1 0"), "ok false"),           # the map not equivariant
     (TIE.replace("1 0 1 3 3", "1 1 1 3 3"), "ok false"),               # a graph input on the axis
     (TIE.replace("1 0 1 3 3", "1 0 1 2 3"), "ok false"),               # a loss boundary on the axis
+    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 0 0 0", "ok true"),       # a non-equivariant op off the axis
+    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 0 1 0", "ok false"),      # ... touching it only through its parameter
+    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 1 1 0", "ok true"),       # ... equivariant, its parameter undrawn
     ("ties 0 0 0 1 0 0 2 0 0", "error expected a flag 0 or 1, got '2'"),
     ("ties 0 0 0 0 7", "error trailing input"),
     ("ties 1 1 1", "error unexpected end of input"),
-], ids=["tie", "drawn", "not_equivariant", "input", "loss", "bad_flag", "trailing", "truncated"])
+], ids=["tie", "drawn", "not_equivariant", "input", "loss", "off_axis", "param_only", "param_equivariant", "bad_flag",
+        "trailing", "truncated"])
 def test_ties_protocol(request_, reply):
     """`Core/Ties.lean`'s `tie` over the protocol: each condition it reads flips it; malformed requests are refused."""
     assert core.request(request_) == reply
