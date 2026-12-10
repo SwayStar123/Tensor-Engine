@@ -22,8 +22,9 @@ from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do,
-                        Else, Emit, Expr, Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str,
-                        StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
+                        Else, Emit, Expr, Flag, If, Le, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale,
+                        Str, StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_,
+                        str_eq)
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
@@ -100,10 +101,11 @@ FORWARD = If(Absent(SIGMA),
              # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
              claim("LINEAR_ZERO_INIT_GROWN", grown=GROWN, gain=GAINS, x=X, factor=K),
              # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT) over
-             # the dims it is coherent along, a CLT sum over the rest
+             # the dims it is coherent along, a CLT sum over the rest where the rest grows
              If(Flag("init_coherent"),
-                Sum(claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=COHERENT_SIZE, x=X, factor=K),
-                    SumGains(Sub(FAN_IN, COHERENT_SIZE), "independent")),
+                If(Le(FAN_IN, COHERENT_SIZE), claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
+                   Sum(claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=COHERENT_SIZE, x=X, factor=K),
+                       SumGains(Sub(FAN_IN, COHERENT_SIZE), "independent"))),
                 claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K)))
 
 SHARE = Var("share")

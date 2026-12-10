@@ -1085,9 +1085,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'forward', 'independent_update_action', 0, 'factor+gain+grown+x0'):
         'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
-    # coherent over some summed dims, CLT over the rest: the per-slice means it sums can cancel
+    # coherent over some summed dims, CLT over the growing rest
     **{('linear', 'forward', source, index, 'factor+gain+sigma+x0'):
-       'upper_only: the coherent slice means it sums over the CLT dims can cancel unless their common part is nonzero'
+       'upper_only: the coherent slice means it sums over the CLT dims are not shown pairwise non-negatively correlated'
        for source, index in (('linear_init_coherent', 0), ('equicorrelated_sum', 0), ('equicorrelated_sum', 1))},
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
     # a lookup's fan-in of one (linear_lookup: a one-hot x = e_J through W, W + dW and a rank-one dW, exactly); a

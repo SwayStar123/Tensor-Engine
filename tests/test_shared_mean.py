@@ -187,11 +187,17 @@ def test_a_matrix_after_its_transpose_reads_its_mean_where_the_summed_side_outgr
 
 
 @pytest.mark.parametrize("d_size", ({"fx": Fraction(1, 2)}, {}), ids=("both_sides_grow", "fixed_side"))
-def test_a_sum_coherent_along_part_of_its_summed_side_derives_through_a_norm(d_size):
-    """Copied along a growing k, the sum is coherent along k and CLT along f; a norm reading it neither refuses the
-    partial reading (its positivity is classified) nor changes the sum's derived scale."""
-    graphs = [_transposed("copied", d_size, {"fx": 1}, normed) for normed in (False, True)]
+@pytest.mark.parametrize("kind, k_size, partial", (("copied", {"fx": 1}, True), ("tied", None, False)))
+def test_a_sum_read_through_a_norm_is_attained_only_where_coherent_along_its_whole_summed_side(kind, k_size, partial,
+                                                                                                d_size):
+    """Copied along a growing k, the sum is coherent along k and CLT along f, so its slice means' sum is not shown
+    attained; the tied sum is coherent along all of f and its coherent claim is a lower bound. A norm reading either
+    classifies it (no refusal) and leaves its derived scale unchanged."""
+    graphs = [_transposed(kind, d_size, k_size, normed) for normed in (False, True)]
     dims = graphs[1].dims
     (verdict,) = [c for c in provenance.init_coherence(graphs[1]) if c.op == "sum"]
-    assert verdict.coherent == (dims["k"],) and set(verdict.over) == {dims["k"], dims["f"]}
-    assert len({derive_for(g, ADAM).forward["sum"] for g in graphs}) == 1
+    assert set(verdict.over) - set(verdict.coherent) == ({dims["f"]} if partial else set())
+    derived = [derive_for(g, ADAM) for g in graphs]
+    assert derived[0].forward["sum"] == derived[1].forward["sum"]
+    divisors = [s.statement for s in derived[1].stated if s.name == "attained divisors"]
+    assert any("scales of sum," in s for s in divisors) == partial, divisors
