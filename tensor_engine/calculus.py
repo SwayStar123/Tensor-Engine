@@ -2595,7 +2595,8 @@ class Kronecker(Transform):
 
     @property
     def also_reads(self):
-        # its moments are Adam's: past an eps-sized statistics the momentum holds directions the roots lack
+        # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
+        # the roots lack
         return (SHAMPOO_STEP_BOUND,) if self.e_left + self.e_right > 0 else ()
 
     def second_moment_statistics(self, geometry):
@@ -2786,9 +2787,9 @@ EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
     "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
     "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
-    "noisy regime is not derived (tests/test_soap_premises.py). A root older than the gradients it multiplies "
-    "(`every` > 1, or a gradient leaving the root's span) leaves the step unbounded, ~eps^-(e_left + e_right) "
-    "(`shampoo_step_bound`).", gradient_rank=True)
+    "noisy regime is not derived (tests/test_soap_premises.py). Shampoo's bound (`shampoo_step_bound`, fresh roots) "
+    "also needs no gradient direction outside the span (eigenvalue > eps) of the root in use within a refresh "
+    "window; the default `every` = 10 rests on it, else the step is ~eps^-(e_left + e_right).", gradient_rank=True)
 
 
 @dataclass(frozen=True)

@@ -658,7 +658,7 @@ def test_executed_shampoo_without_second_moment_memory_is_unbounded_with_momentu
 
 @pytest.mark.parametrize("b1, b2", [(0.9, 0.99), (0.9, 0.5), (0.0, 0.5), (0.5, 0.1), (0.0, 0.0)])
 def test_executed_shampoo_with_fresh_roots_is_within_adams_constant(b1, b2):
-    """`shampoo_step_bound` on general (non-commuting) gradients: ||step||_F <= sqrt(min(m, n)) B (B = 1 at b2 = 0)."""
+    """`shampoo_step_bound` on general (non-commuting) gradients: the step's operator norm is at most B."""
     gen = torch.Generator().manual_seed(31)
     rows, cols, worst = 4, 3, 0.0
     for trial in range(10):
@@ -667,9 +667,26 @@ def test_executed_shampoo_with_fresh_roots_is_within_adams_constant(b1, b2):
             g = torch.randn(rows, cols, generator=gen, dtype=torch.float64) * 10.0 ** torch.randint(-4, 3, (rows, cols), generator=gen)
             g = g * (0.0 if trial % 3 == 0 and t % 2 == 0 else 1.0)
             step = _shampoo(1).execute(g, state, t, (b1, b2), 1e-12)
-            bound = math.sqrt(min(rows, cols)) * (_adam_bound(b1, b2, t) if b2 else 1.0)
-            worst = max(worst, step.norm().item() / bound)
+            worst = max(worst, torch.linalg.matrix_norm(step, 2).item() / _adam_bound(b1, b2, t))
     assert 0.9 < worst <= 1 + 1e-6
+
+
+@pytest.mark.parametrize("rows, cols", [(3, 3), (5, 3), (2, 4)])
+def test_executed_shampoo_on_commuting_gradients_is_adam_with_eps_inside_the_root(rows, cols):
+    """`shampoo_step_bound`'s Lean model: gradients U diag(d_t) V^T in a common basis give the step
+    U diag(m^ / sqrt(v^ + eps)) V^T (the bias corrections and eps inside the root as in the claim)."""
+    gen = torch.Generator().manual_seed(41)
+    rank, b1, b2, eps = min(rows, cols), 0.9, 0.99, 1e-3
+    u = torch.linalg.qr(torch.randn(rows, rows, generator=gen, dtype=torch.float64))[0][:, :rank]
+    v = torch.linalg.qr(torch.randn(cols, cols, generator=gen, dtype=torch.float64))[0][:, :rank]
+    mom = second = torch.zeros(rank, dtype=torch.float64)
+    state = {}
+    for t in range(1, 8):
+        d = torch.randn(rank, generator=gen, dtype=torch.float64)
+        step = _shampoo(1).execute(u @ torch.diag(d) @ v.T, state, t, (b1, b2), eps)
+        mom, second = b1 * mom + (1 - b1) * d, b2 * second + (1 - b2) * d ** 2
+        slots = (mom / (1 - b1 ** t)) / (second / (1 - b2 ** t) + eps).sqrt()
+        assert torch.allclose(step, u @ torch.diag(slots) @ v.T, rtol=1e-8, atol=1e-10), t
 
 
 def test_executed_shampoo_with_a_stale_root_is_unbounded_at_default_betas():

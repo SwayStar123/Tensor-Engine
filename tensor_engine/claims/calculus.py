@@ -587,19 +587,21 @@ ADAM_STEP_BOUND = Claim(
 
 SHAMPOO_STEP_BOUND = Claim(
     name="shampoo_step_bound",
-    bounds=Bounds.EXACT,
-    conditional_on=("gradients not diagonal in a common basis (proved only for the diagonal slice; the general matrix "
-                    "bound is checked on the executed step, tests/test_claims_calculus.py)",),
+    bounds=Bounds.UPPER,
+    conditional_on=("gradients diagonal in a common basis (the only slice proved; the general-matrix bound is checked "
+                    "on the executed step, tests/test_claims_calculus.py, and open in Lean: docs/todo.md)",),
     used_by="calculus.Kronecker.also_reads (Shampoo's beta domain: the step's moments are Adam's)",
     statement=("The executed Shampoo step with fresh roots (`Kronecker.execute`, `every` = 1) is "
                "(L^ + eps I)^-e_left M^ (R^ + eps I)^-e_right with L^, R^ the bias-corrected EMAs (beta2) of G G^T and "
                "G^T G and M^ the bias-corrected momentum (beta1). For gradients diagonal in a common basis and "
                "e_left + e_right = 1/2 each entry is m^ / sqrt(v^ + eps): Adam with eps inside the root, so "
                "|step| <= B, `adam_step_bound`'s constant (0 <= b1 < 1, 0 <= b2 < 1, 0 < b2 or b1 = 0, eps >= 0). For "
-               "general matrices the same constant bounds ||step||_F / sqrt(min(m, n)) on every executed sequence "
-               "tried (tight at step 1), not proved. Outside the domain the step is unbounded: at b2 = 0 < b1, "
+               "general matrices the operator norm of the step is at most B on every executed sequence tried (eps above "
+               "the statistics' roundoff, `DAMPING_ABOVE_ROUNDOFF`; tight at step 1), not proved. Other exponents: "
+               "the domain is necessary (the unbounded witness below holds for any e_left + e_right > 0), its bound "
+               "is not proved, and above 1/2 its constant grows with t. Outside the domain the step is unbounded: at b2 = 0 < b1, "
                "L^ holds only the current gradient while M^ holds older directions, which meet eps^-(e_left + "
-               "e_right) (gradients diag(1, 0) then diag(0, 1) at eps 1e-8 give a step of ~4e3). A root older than "
+               "e_right) (gradients diag(1, 0) then diag(0, 1) at eps 1e-8 give a step of ~5e3). A root older than "
                "the gradients it multiplies (`every` > 1, a gradient outside its span) is unbounded at every beta "
                "(`EIGENBASIS_DIAGONAL_GRADIENT`). Lean reads x / 0 as 0 (torch: nan at eps = 0)."),
     terms=(),
