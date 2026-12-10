@@ -10,7 +10,9 @@ L* = (1 - rho) / rho. The exponent solution has the two ends: the blocks' change
 affine in the sum's exponent (checked at the betas `INTERIOR`), so its factor at depth L is
 L^e_ind (Q(L) / L)^(e_coh - e_ind) = L^e_ind (1 + (L - 1) rho)^(e_coh - e_ind): the split between multiplier, init,
 lr, eps and decay is the derivation's. The ratio replaces the depth part L^e of a coefficient's transfer, never
-multiplies it.
+multiplies it. Where the ends give a parameter different step shares (a graph-fixed branch multiplier), its learned
+change and its init write scale apart, so rho_T does not govern its learned change: its rho-dependent factors are
+undetermined.
 """
 from __future__ import annotations
 
@@ -21,10 +23,15 @@ from fractions import Fraction
 
 from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, NotDerived, Stated
 from .certified import Arithmetic, Interval, exact_power, product, product_is_one, rounded, sign_of_log
+from .decay_reading import step_shares
 from .errors import DerivationError
 from .exponents import Envelope, Mono
 from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, parameterize
+from .sde import Undetermined
 
+SPLIT_SHARE = ("the ends scale this group's learned change and its init write differently, so one whole-write ratio "
+               "rho_T does not govern its learned change (the learned writes' ratio rho_V does)")
+END_UNDETERMINED = "an end of the blocks' change sum leaves it undetermined"
 OP_FACTOR = "op multiplier"             # the field of a derived op multiplier (`Derivation.factors`), keyed by its op
 INTERIOR = (Beta("1/4"), Beta("1/2"), Beta("3/4"))      # the betas the affinity is checked at
 
@@ -40,7 +47,9 @@ RUN_DEPTH_COHERENCE = Stated(
     "asymptotic exponent is max(1/2, 1 - g/2) (1/2 at rho_0 = 0), and a g < 0 (rho rising with depth) holds only "
     "while rho_T <= 1. It replaces "
     "`trained depth coherence` (the L >> L* limit) in the law's report. A property of the run and of the base "
-    "constants (retuning them re-asserts rho_0), not of the graph: supplied, never derived.")
+    "constants (retuning them re-asserts rho_0), not of the graph: supplied, never derived. Along the law each "
+    "block's init and learned writes carry one depth factor, so rho_T has the depth shape of the learned writes' Gram "
+    "ratio rho_V; rho_0 = 0 or a drift g > 0 asserts that the learned writes decorrelate over depth.")
 
 DEPTH_FREE_MAKEUP = Stated(
     "depth-free stream makeup",
@@ -114,14 +123,15 @@ class DepthFactor:
 @dataclass(frozen=True)
 class DepthLaw:
     """Per (parameter, coefficient) and per (op, `OP_FACTOR`) of a derived multiplier, the depth factor; the
-    coefficients some end leaves undetermined (no law), a refused rule's (`Rule.refused`) among them; what the law
+    undetermined coefficients with their reasons: those some end leaves undetermined (a refused rule's, `Rule.refused`,
+    among them) and a split-share parameter's rho-dependent ones (`SPLIT_SHARE`); what the law
     rests on: `DEPTH_FREE_MAKEUP` (without it every factor, bounds included, is undetermined), the run premise (when
     rho is asserted) and the premises the re-derived ends state beyond the user's derivation; and the derivation's
     refusals (`NotDerived`) and the ends' issues beyond its own, each labelled by its end. The user's
     `TRAINED_DEPTH_COHERENCE` is replaced (it is the L >> L* limit) and the ends' `ASSERTED_DEPTH_COHERENCE` left out
     (the law, not the user, sets their coherence)."""
     factors: dict[tuple[str, str], DepthFactor]
-    undetermined: tuple[tuple[str, str], ...]
+    undetermined: dict[tuple[str, str], str]
     rests_on: tuple[Stated, ...]
     issues: tuple[str, ...]
 
@@ -201,7 +211,7 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     keys = set().union(*exponents.values())
     if partial := sorted(k for k in keys if any(k not in found for found in exponents.values())):
         raise DerivationError(f"coefficients present at some ends of the blocks' change sum only: {partial}")
-    undetermined = tuple(sorted(k for k in keys if any(found[k] is None for found in exponents.values())))
+    undetermined = {k: END_UNDETERMINED for k in sorted(keys) if any(found[k] is None for found in exponents.values())}
     coherent, independent = exponents[Coherence.ALIGNED], exponents[Coherence.INDEPENDENT]
 
     def affine(key, beta: Beta) -> bool:        # beta's exponent: the ends mixed with weight beta on the independent
@@ -209,6 +219,11 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     if not_affine := sorted(k for k in keys if k not in undetermined and not all(affine(k, b) for b in INTERIOR)):
         raise DerivationError(f"depth exponents not affine in the blocks' change sum, so no finite-depth law: "
                               f"{not_affine}")
+    shares = [step_shares(ends[how][0]) for how in (Coherence.ALIGNED, Coherence.INDEPENDENT)]
+    split = {name for name in shares[0].keys() | shares[1].keys()       # an underived share: not shown equal
+             if shares[0].get(name) != shares[1].get(name) or isinstance(shares[0].get(name), Undetermined)}
+    undetermined |= {k: SPLIT_SHARE for k in sorted(keys - set(undetermined))
+                     if k[0] in split and k[1] != OP_FACTOR and independent[k] != coherent[k]}
     @functools.cache
     def bound(e: Fraction) -> float:
         return product([(ratio, e)])

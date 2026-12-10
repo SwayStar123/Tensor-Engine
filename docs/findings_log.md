@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — F1: at a graph-fixed branch multiplier the depth law's one whole-write ratio misreads the learned change
+
+`depth_factors` read every coefficient through the whole writes' Gram ratio rho_T. With the branch multiplier fixed in
+the graph at L^-1/2 under Adam the ends give the block parameters different step shares (1 at rho = 0, L^-1/2
+coherent), so the init writes carry no depth factor and the learned writes do: rho_T = rho_V beta / (1 + beta) falls
+with beta ~ L^(2 e_s) while rho_V stays Theta(1) (refereed, `results/audits/decay_coherence_referee.md` on
+`pro-answers`). Shipped path (`prenorm_mlp_stack(branch_scale=L^-1/2)`, `GraphModel` + `EngineOptimizer`, frozen
+embedding and readout, batch 1, width 512, L = 4/16/64, 10 seeds, two independent random-sign null samples, Z = 5;
+I_l = block l's write through its own init weights at the trained stream, V_l = U_l - I_l):
+- (i) `depth_factors(.., RunCoherence(rho_0, 1))`: init (0, 0) and hidden lr (0, -1/2) at the (rho = 0, coherent)
+  ends, so the lr ratio tends to a constant: TP VI's unstable (1/2, 0).
+- (ii) aligned coefficients, T = 20: rho_T 0.35 / 0.27 / 0.12 (L = 64 minus L = 4: -0.225 [-0.274, -0.177], z -17.8 vs
+  null; null replicate vs null |z| <= 2.3); rho_V 0.42 / 0.45 / 0.41 (log-log slope -0.003 [-0.049, +0.044]); beta
+  ~ L^-1.15 [-1.20, -1.10]; rho_T = rho_V beta / (1 + beta) to within 10%.
+- (iii) the law's lr at (ii)'s fit (rho_0, g) = (7/20, 19/50): the learned makeup ||sum V|| / ||h_0|| grows, log L = 64
+  minus L = 4 +0.199 [+0.149, +0.250] (aligned: -0.350 [-0.412, -0.288]); paired against aligned at L = 64 +0.550
+  [+0.533, +0.566]. At g = 1: +0.822 [+0.779, +0.865].
+F1 stands. `depth_factors` now leaves undetermined (`SPLIT_SHARE`) every coefficient whose ends differ of a parameter
+whose step share (`decay_reading.step_shares`) differs between the ends; `TRAINED_DEPTH_COHERENCE` puts its premise on
+rho_V, `RUN_DEPTH_COHERENCE` says rho_T follows rho_V along the law, and `DECAY_FIXED_POINT` reads "mean-dominated with
+a size-invariant mean share". No release coefficient moves (the release never calls `depth_factors`); with derived
+multipliers no share splits. Open: derive the rho_V split (RESULT P4).
+
 ## 2026-12-10 — Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes
 
 `adam_step_bound` is proved for 0 <= b1 < 1, 0 <= b2 < 1, `0 < b2 ∨ b1 = 0` (P450 T1a (K1)): at b1 = b2 = 0 the step is

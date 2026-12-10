@@ -40,7 +40,9 @@ DECAY_HORIZON = Stated(
 DECAY_FIXED_POINT = Stated(
     "decay fixed point",
     "The fixed-point reading (lr wd ~ step share) holds the box lr U / (lr wd) at every size because the learned part "
-    "is a coherent mean step of size U over the decay's memory 1 / (lr wd): the user's assertion "
+    "is mean-dominated at every transferred size (Rr = |E L|^2 / E|L - E L|^2 >> 1 for the learned part "
+    "L = W_T - a^T W_0), with the mean step's share s = |E u|^2 / E|u|^2 the same at every size; it then holds "
+    "lr |E u| / (lr wd) = s^1/2 times the box, within a factor (1 + 1 / Rr)^-1/2: the user's assertion "
     "(`DecayRun.coherent`), which must hold for every affected group at every transferred size; the engine neither "
     "derives nor checks it. A constant step has K_a = (1 + a) / (1 - a), so this reading replaces `decay equilibrium` "
     "(K_a = Theta(1)) for its groups. An incoherent learned part's level lr U / sqrt(lr wd) falls as "

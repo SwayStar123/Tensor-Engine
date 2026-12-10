@@ -13,7 +13,8 @@ from tensor_engine.assumptions import Beta
 from tensor_engine.depth_law import RunCoherence
 from tensor_engine import depth_law
 from tensor_engine.assumptions import ASSERTED_DEPTH_COHERENCE
-from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, OP_FACTOR, RUN_DEPTH_COHERENCE, _solution
+from tensor_engine.decay_reading import step_shares
+from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, OP_FACTOR, RUN_DEPTH_COHERENCE, SPLIT_SHARE, _solution
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer
@@ -97,6 +98,22 @@ def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(case
     for key, factor in law.factors.items():
         ends = sorted((L / L0) ** float(solved[how][key]) for how in (Coherence.INDEPENDENT, Coherence.ALIGNED))
         assert factor.ratio is None and factor.bounds == pytest.approx(tuple(ends), rel=1e-12), key
+
+
+def test_a_graph_fixed_branch_leaves_the_split_share_coefficients_undetermined():
+    """A branch multiplier fixed at L^-1/2: the ends give the block parameters different step shares, so their
+    coefficients whose ends differ (the hidden lr among them) are undetermined (`SPLIT_SHARE`); their init and
+    multiplier, and every other coefficient, keep the law's factor (the derived-multiplier cases split none)."""
+    derivation = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM)
+    (coherent, aligned), (independent, ind) = (_solution(derivation, ADAM, MultiplierFree(), how)
+                                               for how in (Coherence.ALIGNED, Coherence.INDEPENDENT))
+    shares = step_shares(coherent), step_shares(independent)
+    split = {name for name in shares[0] if shares[0][name] != shares[1][name]}
+    law = depth_factors(derivation, ADAM, L0, L, RunCoherence(Fraction(1, 4), Fraction(1)))
+    assert {key for key, why in law.undetermined.items() if why == SPLIT_SHARE} == {
+        key for key in aligned if key[0] in split and key[1] != OP_FACTOR and aligned[key] != ind[key]}
+    assert ("W_up", "lr") in law.undetermined and law.factors.keys() | law.undetermined.keys() == aligned.keys()
+    assert all((name, f) in law.factors for name in split for f in ("init_std", "multiplier"))
 
 
 @pytest.mark.parametrize("rho", (None, Fraction(0), Fraction(1, 7), Fraction(1)))

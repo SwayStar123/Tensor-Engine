@@ -596,6 +596,15 @@ def _depth_factors(*depths: int, coherence: Coherence = Coherence.ALIGNED, solut
         return depth_law.depth_factors(_stack_derived(coherence), ADAM, *(depths or (4, 32)))
 
 
+def _split_law(branch_scale=None):
+    """`depth_factors` of the pre-norm stack (4 to 32) with branch multiplier ``branch_scale`` (None: derived)."""
+    return depth_law.depth_factors(derive_for(prenorm_mlp_stack(branch_scale), ADAM), ADAM, 4, 32)
+
+
+def _split(law) -> bool:
+    return depth_law.SPLIT_SHARE in law.undetermined.values()
+
+
 def _dropped(how, exponents):
     """The independent end without its first coefficient: present at some ends only."""
     return {k: e for k, e in exponents.items() if how != Coherence.INDEPENDENT or k != min(exponents)}
@@ -622,7 +631,9 @@ DEPTH_LAW = {
     "tensor_engine.depth_law:depth_factors": _against(
         _depth_factors, (lambda: _depth_factors(coherence=Coherence.INDEPENDENT), ValueError),
         (lambda: _depth_factors(0, 32), ValueError), (lambda: _depth_factors(solution=_dropped), DerivationError),
-        (lambda: _depth_factors(solution=_kinked), DerivationError)),
+        (lambda: _depth_factors(solution=_kinked), DerivationError)) + (
+        Plant(lambda: _split_law(Mono.of(depth="-1/2")), _split_law, fired=_split,
+              silent=lambda law: not _split(law)),),
     "tensor_engine.model_zoo.models:prenorm_mlp_stack": guards(prenorm_mlp_stack, (), [
         (None, False, False, "postnorm"), (None, True, False, "normalized")]),
 }
