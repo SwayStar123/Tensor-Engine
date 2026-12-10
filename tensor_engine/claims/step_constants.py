@@ -47,8 +47,6 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Callable
 
-import numpy as np
-
 from .._scalar import exact_ratio, finite_real, integer_count
 from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
 
