@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Support
+import TensorEngine.Proofs.Core.Ties
 
 namespace TensorEngine.Core.Scale
 
@@ -97,3 +98,13 @@ namespace TensorEngine.Core.Support
 #print axioms check_expectation
 
 end TensorEngine.Core.Support
+
+namespace TensorEngine.Core.Ties
+
+#print axioms eval_equivariant
+#print axioms tie_invariant
+#print axioms fixed_gradient
+#print axioms pairing_zero
+#print axioms swap_witness
+
+end TensorEngine.Core.Ties

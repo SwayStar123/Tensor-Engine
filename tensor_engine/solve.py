@@ -87,9 +87,10 @@ from .claims.core import (captured_regimes, claim_reads, claims_computed, claims
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT,
-                          BUILT_READ_COHERENCE, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
-                          EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
-                          GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
+                          BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
+                          DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET,
+                          EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
@@ -2710,7 +2711,8 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
     charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
-    `BROAD_PREMISE_EXPORT`). `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
+    `BROAD_PREMISE_EXPORT`), and `COPY_TIE_PAIRING` on the rows that log it. `upstream_stated` premises are a separate
+    channel (`_state_upstream_premises`)."""
     facts, own = measurable.analyse(d.graph), {}
     trained = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     logging = _op_rows_logging(d, trained)
@@ -2727,6 +2729,9 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
             read = [row for row in rows if _matches(premise, logging.get((id(op), row), set()))]
             for row in read or rows:
                 own[row] = _union(own.get(row, ()), (premise,) if read else (premise, BROAD_PREMISE_EXPORT))
+        for row in rows:        # a tied update's own reading (`copies.trained_terms`): on the rows that log it
+            if _matches(COPY_TIE_PAIRING, logging.get((id(op), row), set())):
+                own[row] = _union(own.get(row, ()), (COPY_TIE_PAIRING,))
     closure = rests_on(d.graph, own, trained, gradient_sized)
     found = {}
     for name, p in d.graph.params.items():

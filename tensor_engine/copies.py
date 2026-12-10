@@ -1,11 +1,12 @@
 """Propagate deviations from copy symmetry and their centered gradients."""
 from __future__ import annotations
 
+import functools
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
-from . import provenance, rules
+from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
 from .exponents import Mono, message, mono_max
 from .errors import DerivationError
@@ -47,6 +48,7 @@ class Flow:
     exact: frozenset[str]
     per_copy: dict[str, bool]
     streams: frozenset[str]     # the streams (by start) a deviation reaches (`deviating_streams`)
+    tie: bool                   # the axis is an exact tie (`ties`): its tied parameters' updates are copies
 
 
 def shared(op: Op, zero: bool = False) -> bool:
@@ -115,8 +117,43 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
             exact -= broken
         if tensors - exact or any(graph.params[name].trainable for name in per_copy):
             out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy,
-                            deviating_streams(graph, tensors, exact, per_copy)))
+                            deviating_streams(graph, tensors, exact, per_copy), ties(graph, axis)))
     return tuple(out)
+
+
+def _no_tie(graph: Graph, axis: str) -> bool:
+    """Without the core: no tie, the conservative side (a tied update keeps today's reading, whose stated premise says
+    a zero pairing leaves the coefficient undetermined)."""
+    return False
+
+
+@core.verified(_no_tie)
+def ties(graph: Graph, axis: str) -> bool:
+    """Whether copy axis ``axis`` (every dim of that name, as `flows`) is an exact tie (`Core/Ties.lean`,
+    `tie_invariant`): every op touching it treats its slices alike (`Primitive.equivariant_at`) with no parameter drawn
+    per copy (`differs_at_init`), and no graph input or loss boundary carries it. Then the loss is invariant under
+    permuting the copies, so at the tied point every gradient, and an update built from them, is identical across
+    copies (`fixed_gradient`)."""
+    ids = {name: k for k, name in enumerate(graph.tensors)}
+    on = [ids[name] for name, t in graph.tensors.items() if any(d.name == axis for d in t.dims)]
+    inputs = [ids[name] for name, t in graph.tensors.items() if t.producer is None]
+    losses = [ids[t.name] for t in graph.loss_inputs]
+    ops = []
+    for op in graph.ops:
+        indexed = op.param is not None and any(d.name == axis for d in op.param.shape)
+        flags = (of(op).equivariant_at(op), indexed, indexed and differs_at_init(op))
+        ops.append([ids[op.output.name], len(op.inputs), *(ids[t.name] for t in op.inputs), *map(int, flags)])
+    fields = [len(on), *on, len(inputs), *inputs, len(losses), *losses, len(ops), *(k for o in ops for k in o)]
+    return _decided(" ".join(["ties", *map(str, fields)]))
+
+
+@functools.lru_cache(maxsize=1 << 10)
+def _decided(text: str) -> bool:
+    """The core's verdict on a `ties` request; a refusal raises and is not cached."""
+    status, _, answer = core.request(text).partition(" ")
+    if status != "ok":
+        raise core.CoreError(f"ties: {answer}")
+    return core._truth(answer)
 
 
 def deviating_streams(graph: Graph, tensors, exact, per_copy: dict) -> frozenset[str]:
@@ -375,10 +412,14 @@ def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p:
                   flow: Flow) -> list:
     """Terms of the trained part of op's output deviation, every read of a change by op's change rule (its coherence
     tracked as outside copies): the operands' trained parts ``trains`` and a per-copy parameter's ``update``, then
-    `draws_meet_changes` and `init_meets_changes` (``changes``: the operands' changes by channel). A run on centered
-    changes (the trained parts) reads every part of them as built through each weight's transpose (`CENTERED_BUILT`):
-    the share `Assumptions.propagation` tracks is the whole change's."""
+    `draws_meet_changes` and `init_meets_changes` (``changes``: the operands' changes by channel). A tied parameter's
+    update (on a `Flow.tie` axis) is its own run, read under `COPY_TIE_PAIRING` (`rules.tied_update`), the operands'
+    trained parts as for a shared parameter. A run on centered changes (the trained parts) reads every part of them as
+    built through each weight's transpose (`CENTERED_BUILT`): the share `Assumptions.propagation` tracks is the whole
+    change's."""
     per_copy = op.param is not None and op.param.name in flow.per_copy
+    tied = per_copy and flow.tie and not flow.per_copy[op.param.name]
+    own = update if per_copy and not tied else None
     with _deviation_rule(op, ctx, flow) as base:
         outer = ctx.checking, ctx.requirements_only
         built = replace(base, propagation=Propagation())
@@ -396,9 +437,11 @@ def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p:
             finally:
                 ctx.checking, ctx.requirements_only = outer
         terms = []
-        if any(d is not None for d in trains) or (update is not None and per_copy):
-            terms += run(xs, trains, None if p is None else ParamScales(p.sigma, update if per_copy else None, p.grown),
-                         centered=True)
+        if any(d is not None for d in trains) or own is not None:
+            terms += run(xs, trains, None if p is None else ParamScales(p.sigma, own, p.grown), centered=True)
+        if tied and update is not None and p is not None:
+            with rules.tied_update():
+                terms += run(xs, [None] * len(xs), ParamScales(p.sigma, update, p.grown), centered=True)
         terms += draws_meet_changes(op, xs, changes, p, flow, run)
         terms += init_meets_changes(op, xs, inits, trains, changes, p, flow, run)
     return terms

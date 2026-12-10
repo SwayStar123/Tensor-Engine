@@ -2465,3 +2465,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
   member moments and `cross_entropy_gradient_ms`; score RMS no longer rounded to 3 decimals. Largest move: E c^4 at
   8+1 keys, sigma 3, 1.2107e-4 -> 1.5924e-4 (sampling error 24%). Derivation goldens unchanged.
+- **Exact copy ties (2026-12-10, many_tokens_limit change 4).** The verified core decides when a copy axis is an exact
+  tie (`Core/Ties.lean`: every op touching it equivariant with no per-copy draw, no input or loss on it; soundness
+  `Proofs/Core/Ties.lean`: `tie_invariant`, `fixed_gradient`, `pairing_zero`, `swap_witness`). A tied parameter's
+  update is read in its own deviation run under `COPY_TIE_PAIRING` (undetermined) instead of
+  `UPDATE_INPUT_ALIGNMENT`; its operands' deviations as for a shared parameter. No grid or zoo graph has a tie:
+  goldens unchanged.

@@ -1491,6 +1491,14 @@ UPDATE_INPUT_ALIGNMENT = Stated(
     consequence=("aligned_update_action", "aligned_readout_exponent"),
 )
 
+COPY_TIE_PAIRING = Stated(
+    "tied update pairing undetermined",
+    "The update of a parameter whose copies are an exact tie (`copies.ties`, decided in the verified core, "
+    "`Core/Ties.lean`) is identical across copies in exact arithmetic (rounding seeds a difference, `EXACT_COPIES`): "
+    "its population pairing with the tested copy deviation is structurally zero, so its reading here (the whole "
+    "update, an upper bound) is undetermined along batch growth, never aligned.",
+)
+
 TESTED_USE_NONCANCELLATION = Stated(
     "tested-use noncancellation",
     "Assume a common mean mu = E Z_j across the n terms Z_j = x_j sign G_j. "
