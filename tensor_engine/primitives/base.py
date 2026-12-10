@@ -1307,6 +1307,13 @@ class Primitive:
             return grads, [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
         return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
 
+    def centred_mean(self, op: Op) -> str | None:
+        """The claim by which, at init, the output of inputs mean zero given the earlier blocks has a mean that is a
+        Theta(1) share of its energy at every input scale, the same in every coordinate (`roles._op_mean`, read
+        coherently over depth); None: not derived.
+        Top: None claims no mean, so the write stays unproved and stated."""
+        return None
+
     def capture_law(self, op: Op, laws: list, scales: dict) -> Law:
         """The output's population `capture.Law` from the inputs' (``scales``: trained scales by tensor name), for the
         input capture of the updates that read it (`capture.input_laws`). Default: not determined."""

@@ -726,6 +726,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2](findings_log.md#2026-12-10--a-bare-relu-write-into-the-stream-needs-l-1-its-mean-compounds-as-coshsqrtl2pi-at-l-12)
 - [Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53](findings_log.md#2026-12-10--per-family-what-if-coherence-desideratum-coverage-and-four-updatepropagation-reads-gate-every-coefficient-8-families-reach-53)
 - [Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes](findings_log.md#2026-12-10--adams-step-bound-holds-for-b2--0-unless-b1--0-soaps-holds-before-its-first-basis-refresh-and-at-b1--0-across-refreshes)
 - [C2 certifies a sum flip-odd at every size; the limit step stays P450's](findings_log.md#2026-12-10--c2-certifies-a-sum-flip-odd-at-every-size-the-limit-step-stays-p450s)

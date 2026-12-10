@@ -18,7 +18,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine.errors import DerivationError
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, roles, rules
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Decision, GradientScale, NotMaximal
 from tensor_engine.solve import evaluate
@@ -1230,3 +1230,72 @@ def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, fro
         assert last.rejects(other, at=derived) and last.resolves(derived, other), (scale, last, derived, other)
         assert gate([Check(slope_null.SLOPE, "gain", derived, last.value, last.se, round(last.df) + 1)],
                     SMALL_SIZES) == ([], []), (scale, last, derived)
+
+
+def _act_write(fn: str, projected: bool, **params) -> Graph:
+    """x + act(W x) written into the stream at a unit multiplier, or x + V act(W x) (``projected``)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    w = g.act(g.linear(h, d, "W"), fn, name="act", **params)
+    h = g.residual(h, g.linear(w, d, "V") if projected else w, "res", scale=Mono())
+    g.loss(g.linear(h, g.dim("out"), "head"))
+    return g
+
+
+def _refuted_writes(g: Graph) -> list[str]:
+    """The stream updates read as possibly mean zero over depth (`roles.unproved_writes`) for a summed write whose
+    producer has a derived mean on its centred inputs (`Primitive.centred_mean`): a premise the engine refutes."""
+    out = []
+    for name, why in roles.unproved_writes(g).items():
+        op = g.tensors[name].producer
+        means = roles.write_means(g, op)
+        for i in roles.summed_writes(op):
+            p = op.inputs[i].producer
+            if (p is not None and of(p).centred_mean(p) is not None and p.output.name in why
+                    and all(means.get(id(t)) == roles.ZERO_MEAN for t in p.inputs)):
+                out.append(name)
+    return out
+
+
+@pytest.mark.parametrize("fn, params", [("relu", {}), ("abs", {}), ("leaky_relu", {"negative_slope": 0.1})])
+@pytest.mark.parametrize("desiderata", [("non_lazy", "nondegenerate"), ("nondegenerate",)])
+def test_a_bare_homogeneous_write_adds_its_mean_coherently(fn, params, desiderata):
+    """relu(W x) written straight into the stream at a unit multiplier has a positive mean in every block
+    (claims.ACT_HOMOGENEOUS_MEAN: (phi(1) + phi(-1)) sqrt(v / 2 pi)), so its L writes add coherently and W's init is
+    L^-1 (was L^-1/2, under which the stream grows like cosh(sqrt(L / 2 pi))), with or without the non-laziness
+    desideratum; nothing about its mean is stated. A V after it is odd in V: still a CLT sum. (The executed counterpart:
+    test_module_conformance's ReluStack depth sweep.)"""
+    for projected in (False, True):
+        g = _act_write(fn, projected, **params)
+        d = derive_for(g, ADAM, Assumptions(desiderata=desiderata))
+        assert roles.unproved_writes(g) == {} and _refuted_writes(g) == []
+        assert (roles.mean_zero_writes(g) == ["res"]) == projected
+        assert "writes mean zero over depth" not in [s.name for s in d.stated]
+    init = parameterize(derive_for(_act_write(fn, False, **params), ADAM, Assumptions(desiderata=desiderata)),
+                        ADAM)["W"].init_std
+    assert init.get("depth") == -1, init
+
+
+def test_the_engine_never_states_a_mean_it_refutes():
+    """A bare relu or abs write is read by its mean, not stated mean zero; gelu's mean is derived only at a Theta(1)
+    input, so its write stays stated. A layer norm after the relu, directly or past an entrywise op, may centre the
+    mean, and two means meeting may cancel (relu(z) - abs(z) / 2 = z / 2): read coherently, an upper bound, and
+    stated as one."""
+    graphs = [_act_write(fn, False) for fn in ("relu", "abs", "gelu")]
+    assert [_refuted_writes(g) for g in graphs] == [[]] * len(graphs)
+    assert list(roles.unproved_writes(graphs[2])) == ["res"]
+    for between in ("", "scale", "cancel"):
+        g = Graph()
+        d = g.dim("d", width=1)
+        h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream",
+                     depth=Mono.of(depth=1))
+        w = g.act(g.linear(h, d, "W"), "relu", name="act")
+        if between == "scale":
+            w = g.scale(w, Mono(), "half")
+        elif between == "cancel":       # relu(z) - abs(z) / 2 = z / 2: mean zero
+            w = g.add(w, g.scale(g.act(w.producer.inputs[0], "abs", name="abs"), Mono(), "half", base_factor=-0.5), "w")
+        h = g.residual(h, w if between == "cancel" else g.norm(w, "ln", kind="layer"), "res", scale=Mono())
+        g.loss(g.linear(h, g.dim("out"), "head"))
+        assert "carries act's mean as unchanged, an upper bound" in roles.unproved_writes(g)["res"], between
+        assert "writes mean zero over depth" in [s.name for s in derive_for(g, ADAM).stated]
