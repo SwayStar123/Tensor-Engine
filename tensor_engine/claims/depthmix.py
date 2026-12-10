@@ -13,7 +13,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/DepthMix.lean`, p
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, claim_exports
-from .positivity import ATTAINS, Typed
+from .positivity import ATTAINS, GROWN_STEPS, LINEAR_GROWN, OWN_STEP, Typed
 
 AREA = "DepthMix"
 
@@ -75,11 +75,12 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real",)
 # The attainment bookkeeping of the depth-mixing primitives' terms (`positivity.ATTAINS`, merged by the registry).
 _QUERY = ("the pseudo-query's update moves the weights coherently with the sources (its action on the unit keys as a "
           "readout's, the weights' change re-weighting the stack's state at its trained scale; "
-          "depth_read.QUERY_UPDATE): an assumption, and a training statement (one step's update)")
+          "depth_read.QUERY_UPDATE): an assumption")
 _RANDOM_QUERY = ("upper_only: a random query on a changed key, the key's change read at its unit bound; exact only when "
-                 "the change is independent of the query; " + _QUERY)
+                 "the change is independent of the query; " + _QUERY + ", and a training statement (one step's update)")
 _UPDATE_CLAIMS = ("aligned_update_action", "sign_update_coherence", "equicorrelated_sum", "flat_update_action",
                   "independent_update_action")
+
 
 def _logit_roles(part: str, emitted: str) -> tuple[str, ...]:
     """The roles of a logit change from the query's ``part`` re-weighting the state's init (x0) and change (dx0) and
@@ -94,13 +95,17 @@ _QUERY_ROLES = _logit_roles("mu", "prop_grown")[:4] + _logit_roles("grown", "pro
 def _query_row(claim: str, role: str) -> str:
     """A query update role's row, read as its linear analogue's (`positivity.ATTAINS`): one step on the state as the
     own update, the grown query on the state as the grown part, either on a change (dx0, dx1) as the grown part on
-    the input's change. Its status and premise, or its clause, are the analogue's."""
-    key = (("delta", "dx0+factor+gain+grown") if "dx" in role else ("delta", "factor+gain+mu+x0") if "mu" in role
-           else ("forward", "factor+gain+grown+x0"))
-    row = ATTAINS[("linear", key[0], claim, 0, key[1])]
+    the input's change. Its status and premise, or its clause, are the analogue's; its training statement the role's."""
+    direction, analogue = (("delta", "dx0+factor+gain+grown") if "dx" in role
+                           else ("delta", "factor+gain+mu+x0") if "mu" in role
+                           else ("forward", "factor+gain+grown+x0"))
+    row = ATTAINS[("linear", direction, claim, 0, analogue)]
+    training = OWN_STEP if "mu" in role else GROWN_STEPS
     if isinstance(row, Typed):
-        return Typed(row.premise, _QUERY)
-    return f"upper_only: {_QUERY}; as its linear analogue: {row.removeprefix('upper_only: ')}"
+        return Typed(row.premise, f"{_QUERY}; {training}")
+    body = row.removeprefix("upper_only: ").removesuffix(OWN_STEP).removesuffix(GROWN_STEPS).removesuffix("; ")
+    clause = body.removeprefix(LINEAR_GROWN).rpartition(": ")[2]
+    return f"upper_only: {_QUERY}; {clause}; {training}"
 
 
 _SIGMA_ROLES = _logit_roles("sigma", "prop")
