@@ -722,7 +722,6 @@ def _ranges():
 
 
 def test_each_declared_beta_interval_is_a_hypothesis_of_its_claim_s_lean_scaling():
-    claims = CLAIMS
     assert _ranges()
     for _, claim, r in _ranges():
         assert r.lean() in CLAIMS[claim].lean_scaling
