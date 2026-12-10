@@ -816,8 +816,11 @@ def test_widths_beyond_float_range_are_exact_integers():
     w = (limit_high - limit_low) / limit_high
     assert not reachable(bound, points[-1], cert.width - int(cert.width * 3 * w), 2.0, 0.25)
     assert bound(1) > 10 ** 30
-    wide = model_of(mlp(depth=depth, act="tanh"), base_std={f"W_h{i}": 1e4 for i in range(1, depth)})
-    assert "enclosure of the limit q_l" in min_width.min_widths(wide, 2.0, 0.25)["W_h3"]["init"].reason
+    certified = min_width.act_moment_bound
+    with pytest.MonkeyPatch.context() as patch:   # moments 1% wide: the Lipschitz radius outgrows the limit by layer 3
+        patch.setattr(min_width, "act_moment_bound", lambda fn, p, r: (lambda lo, hi: (lo * Fraction(99, 100), hi))(
+            *certified(fn, p, r)))
+        assert "enclosure of the limit q_l" in min_width.min_widths(model, 2.0, 0.25)["W_h3"]["init"].reason
 
     assert min_width._least(lambda n: n >= 3 ** 500) == 3 ** 500
     assert min_width._least(lambda n: n >= 3 ** 700) is None
