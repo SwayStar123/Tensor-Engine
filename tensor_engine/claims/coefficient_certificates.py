@@ -38,8 +38,10 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   `value_independence`: values at different keys uncorrelated at init);
 * loss gradient p - onehot over V classes: at vanishing logits (logit scale -> 0, assumption `vanishing_logits`: p ->
   uniform) ms = (V - 1) / V^2, E|.| = 2 (V - 1) / V^2 (`cross_entropy_uniform_gradient`); at Theta(1) logits
-  (assumption `exchangeable_logits`) the same E|.| and ms in [(V - 1) / V^2, 2 (V - 1) / V^2]
+  (assumption `exchangeable_logits`) the same E|.| and ms in [(V - 1) / V^2, 2 (V - 1) / V^2], averaged over the
+  classes, with E|delta|_2 >= sqrt((V - 1) / V) for the Gaussian mixture W^T delta
   (`cross_entropy_exchangeable_gradient`);
+  the Adam pairing then averages its per-sample bound over delta (jointly convex in E|.| and ms: Jensen);
 * linear backward W^T delta: Gaussian, ms = s^2 N^(2 sigma) fan_out ms(delta) (`linear_backward_random`, assumption
   `gradient_independence`), and records the fresh weight which conditionally centres it. This provenance is preserved
   by backward maps linear in the gradient (activation/norm/reshape/residual); a sum is conditionally centred relative
@@ -1184,9 +1186,27 @@ def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str
 
 # ----- backward (init) ----------------------------------------------------------------------------------------
 
-def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono):
-    """The cross-entropy gradient's per-entry reading, times its objective's seed (`objectives.seed`, one at the
-    base); another law has none. Vanishing logits: exact; otherwise mean square within a factor 2, E|.| exact."""
+def _exchangeable_producer(t, cfg: Config) -> str | None:
+    """Why the logits' law may not be exchangeable over the classes given the label (None: it is): the logits must be
+    an untied, untransposed random linear map, followed only by unshared biases."""
+    op = t.producer
+    while op is not None and op.kind == "bias":
+        if sum(other.param is op.param for other in cfg.graph.ops) != 1:
+            return f"shared class bias {op.param.name}"
+        op = op.inputs[0].producer
+    if op is None or op.kind != "linear":
+        return f"the logits are not produced by a linear map ({'an input' if op is None else op.kind})"
+    p = op.param.name
+    if (op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None
+            or sum(other.param is op.param for other in cfg.graph.ops) != 1):
+        return f"readout weight {p} is shared, transposed or zero-init"
+    return None
+
+
+def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono, occurrences=()):
+    """The cross-entropy gradient's reading, averaged over the classes, times its objective's seed
+    (`objectives.seed`, one at the base); another law has none. Vanishing logits: exact; Theta(1) logits: mean square
+    within a factor 2, E|.| exact, and the gradient depends on every forward weight (``occurrences``)."""
     if law != "cross_entropy":
         return Unavailable(f"loss gradient: law {law!r} has no reading")
     logits = fwd[t.name]
@@ -1196,11 +1216,20 @@ def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono):
     one_minus = Q(sub(ONE_E, vi.e))
     reduced = Q(ONE_E, seed)
     ms, abs_ = vi * one_minus * reduced * reduced, vi * one_minus * C(2) * reduced
-    if _dominated(logits.ms.x, Mono()):
+    if logits.ms_hi is not None and _dominated(logits.ms_hi.x, Mono()):
         return _reading(ms, None, "deterministic", ("cross_entropy_uniform_gradient",), ("vanishing_logits",),
                         abs_=abs_, exact=True)
-    return _reading(ms, C(2) * ms, "other", ("cross_entropy_exchangeable_gradient",), ("exchangeable_logits",),
-                    abs_=abs_)
+    if logits.ms.x != Mono() or logits.ms_hi is None or logits.ms_hi.x != Mono():
+        upper = None if logits.ms_hi is None else logits.ms_hi.x
+        return Unavailable(f"loss gradient: logits neither vanishing nor Theta(1) (scale {logits.ms.x} to {upper}): "
+                           "the backward's Z-dot term is not read")
+    reason = _exchangeable_producer(t, cfg)
+    if reason is not None:
+        return Unavailable(f"loss gradient at Theta(1) logits: {reason}")
+    result = _reading(ms, C(2) * ms, "other", ("cross_entropy_exchangeable_gradient",), ("exchangeable_logits",),
+                      abs_=abs_)
+    result.occurrences = tuple(occurrences)
+    return result
 
 
 def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=None):
@@ -1426,9 +1455,10 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
         if op.param is not None:
             occurrences += (op.param.name,)
         forward_occurrences[op.output.name] = occurrences
-    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg, objective_law(graph, t),
-                                                                    objective_seed(graph, t))
-                                               for t in graph.loss_inputs}
+    out: dict[str, Reading | Unavailable] = {
+        t.name: _loss_gradient(t, fwd, cfg, objective_law(graph, t), objective_seed(graph, t),
+                               forward_occurrences[t.name])
+        for t in graph.loss_inputs}
     parts: dict[str, list] = {}
     for op in reversed(graph.ops):
         if op.output.name not in out:
@@ -1576,6 +1606,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             coef = coef * (fan_in * x.ms).sq()
         exact = all(r.exact for r in readings)
         cites += ("first_step_descent", "sgd_pairing")
+    elif kind == "sgd" and op.kind == "norm" and "exchangeable_logits" in delta.assumptions:
+        t.reason = (f"{p}: gain_sgd_step needs ms(delta) to bound every coordinate; at Theta(1) logits it bounds only "
+                    "their average over the classes")
+        return
     elif kind == "sgd" and op.kind == "norm":
         coef = eta.sq() * k.sq().sq() * delta.ms * x.ms.sq()
         exact = False
@@ -1718,9 +1752,10 @@ ASSUMPTION_TEXT = {
                               "through the later layers), and ms(delta), ms(x_hat) lower-bound every coordinate's "
                               "second moment (exchangeable coordinates): the hypotheses of `gain_sgd_step`",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
-    "exchangeable_logits": "permuting the classes of the logits leaves the joint law of (logits, label) unchanged (iid "
-                           "readout rows independent of the data at init), the hypothesis of "
-                           "`cross_entropy_exchangeable_gradient`",
+    "exchangeable_logits": "permuting the classes of the logits leaves the joint law of (logits, label) unchanged, the "
+                           "hypothesis of `cross_entropy_exchangeable_gradient`: at init the readout weight is untied, "
+                           "untransposed, with iid rows independent of its input and the data, and its class biases "
+                           "unshared (checked on the graph); the readings are averages over the classes",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",
     "attended_input_correlation": "a value projection's inputs at different visible keys have normalised inner "
@@ -1795,9 +1830,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     if u.law != "gaussian" or u.ms_hi is None or u.abs is None:
         t.reason = f"gradient of {op.inputs[0].name}: needs a centred Gaussian with E|u| and an upper bound on E u^2"
         return
-    if delta.law != "deterministic":
-        t.reason = (f"loss gradient of a {delta.law} law: the readout's regression coefficient delta_i / |delta|^2 needs "
-                    "a deterministic |delta| (vanishing logits)")
+    if delta.law not in ("deterministic", "gaussian"):
+        t.reason = (f"gradient of {op.output.name} ({delta.law} law): the readout's regression coefficient "
+                    "delta_i / |delta|^2 needs a concentrated |delta|")
         return
     pre = fwd[src.output.name]
     x = None if src.kind == "bias" else _norm_input_reading(fwd[src.inputs[0].name])

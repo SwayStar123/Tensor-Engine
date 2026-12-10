@@ -128,11 +128,14 @@ CROSS_ENTROPY_EXCHANGEABLE_GRADIENT = Claim(
     used_by=(f"{_USED_BY}: the loss gradient's reading at Theta(1) logits (coefficient_certificates: _loss_gradient)"),
     statement=("The cross-entropy gradient p - onehot(y), p the executed row softmax (`Ops.softmaxRow`) of logits s over "
                "V classes, at any logit scale. If permuting the classes of the logits leaves the joint law of (s, y) "
-               "unchanged (assumption `exchangeable_logits`; at init the readout rows are iid and independent of the "
-               "data), then E p_y = 1/V; pointwise its l1 norm is 2 (1 - p_y) and its squared norm sum p^2 + 1 - 2 p_y "
-               "with sum p^2 in [1/V, 1]. So E l1 = 2 (V - 1)/V exactly and E sum (p - onehot)^2 lies in "
-               "[(V - 1)/V, 2 (V - 1)/V]: per class, mean absolute value 2 (V - 1)/V^2, mean square in "
-               "[(V - 1)/V^2, 2 (V - 1)/V^2]. Not vacuous: constant logits satisfy the hypothesis."),
+               "unchanged (assumption `exchangeable_logits`), then E p_y = 1/V; pointwise its l1 norm is 2 (1 - p_y), "
+               "its squared norm sum p^2 + 1 - 2 p_y with sum p^2 in [1/V, 1], and (Cauchy-Schwarz off the label) its "
+               "squared norm is at least (1 - p_y)^2 V / (V - 1). So E l1 = 2 (V - 1)/V exactly, E l2^2 lies in "
+               "[(V - 1)/V, 2 (V - 1)/V] and E l2 >= sqrt((V - 1)/V): averaged over the V classes (not per class: "
+               "the label's marginal weights them), mean absolute value 2 (V - 1)/V^2 and mean square in "
+               "[(V - 1)/V^2, 2 (V - 1)/V^2]; the l2 bound keeps E|W^T (p - onehot)| >= sqrt(2 ms / pi) for the "
+               "Gaussian mixture behind it. Not vacuous: iid logits independent of the label satisfy the hypothesis "
+               "with sum p^2 strictly inside its range (numerically: tests/test_claims_coefficients.py)."),
     terms=(),
     lean_identity="""
 ∀ (V : ℕ) (Ω : Type) [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (s : Ω → Fin V → ℝ)
@@ -140,7 +143,8 @@ CROSS_ENTROPY_EXCHANGEABLE_GRADIENT = Claim(
   (∀ σ : Equiv.Perm (Fin V), μ.map (fun ω => (s ω ∘ σ, y ω)) = μ.map (fun ω => (s ω, y ω))) →
   ∫ ω, ∑ i, |Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0| ∂μ = 2 * ((V : ℝ) - 1) / V ∧
     ((V : ℝ) - 1) / V ≤ ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ∧
-    ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ≤ 2 * ((V : ℝ) - 1) / V
+    ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ≤ 2 * ((V : ℝ) - 1) / V ∧
+    Real.sqrt (((V : ℝ) - 1) / V) ≤ ∫ ω, Real.sqrt (∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2) ∂μ
 """,
 )
 

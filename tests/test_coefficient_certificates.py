@@ -72,7 +72,7 @@ def test_theta_one_logits_read_the_exchangeable_gradient_claim(shipped):
     init = {"W_h1": Mono.of(width=Q(-1, 2)), "W_out": Mono.of(width=Q(-1, 2))}
     spec = CertificateDerivation("Sp", "Theta(1) logits", lambda: derive_for(mlp(act="gelu"), opt, init=init), opt,
                                  MultiplierFree())
-    _, _, targets, certificate = certify(spec)
+    _, d, targets, certificate = certify(spec)
     readout = [t for t in targets if t.target in ("mu[W_out]", "mu[b_out]")]
     assert len(readout) == 2
     for t in readout:
@@ -80,6 +80,26 @@ def test_theta_one_logits_read_the_exchangeable_gradient_claim(shipped):
         assert "cross_entropy_exchangeable_gradient" in t.cites and "cross_entropy_uniform_gradient" not in t.cites
         assert "exchangeable_logits" in t.assumptions and "vanishing_logits" not in t.assumptions
     assert cc.verify(certificate) == []
+    # the gradient depends on every forward weight: W_out^T delta is not conditionally centred by W_out
+    cfg = cc.Config(d.graph, d, parameterize(d, opt, MultiplierFree()))
+    bwd = cc.backward_readings(cfg, cc.forward_readings(cfg))
+    w_out = cc._op_of(d.graph, "W_out")
+    assert {"W_in", "W_h1", "W_out"} <= set(bwd[w_out.output.name].occurrences)
+    assert "W_out" not in bwd[w_out.inputs[0].name].centred_in
+
+
+def test_exchangeable_logits_need_an_untied_readout():
+    """A tied unembedding (the input's embedding rows) breaks the exchangeability of (logits, label); an untied readout
+    keeps it."""
+    from tensor_engine import MultiplierFree, SGD, derive_for
+    from tensor_engine.model_zoo.models import deep_transformer, mlp
+
+    for graph, expected in ((deep_transformer(tied=True), "readout weight embed is shared"), (mlp(), None)):
+        d = derive_for(graph, SGD)
+        cfg = cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
+        (t,) = d.graph.loss_inputs
+        reason = cc._exchangeable_producer(t, cfg)
+        assert reason is None if expected is None else expected in reason
 
 
 def test_unsupported_transform_marks_only_affected_targets_undetermined():

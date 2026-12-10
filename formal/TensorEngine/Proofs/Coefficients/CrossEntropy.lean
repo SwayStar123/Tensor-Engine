@@ -28,6 +28,19 @@ lemma gradient_entry {p : ℝ} (h0 : 0 ≤ p) (h1 : p ≤ 1) (b : Prop) [Decidab
   · exact ⟨by rw [abs_of_nonpos (by linarith)]; ring, by ring⟩
   · simp [abs_of_nonneg h0]
 
+/-- Cauchy-Schwarz over the classes other than the label: `V (1 - p_y)^2 ≤ (V - 1) |p - onehot(y)|^2`. -/
+lemma gradient_sq_lower {p : Fin V → ℝ} (h1 : ∑ i, p i = 1) (y : Fin V) :
+    (V : ℝ) * (1 - p y) ^ 2 ≤ ((V : ℝ) - 1) * ∑ i, (p i - if i = y then 1 else 0) ^ 2 := by
+  rw [← Finset.add_sum_erase _ _ (Finset.mem_univ y)] at h1 ⊢
+  have he : ∀ i ∈ Finset.univ.erase y, (p i - if i = y then 1 else 0) ^ 2 = p i ^ 2 := fun i hi => by
+    simp [Finset.ne_of_mem_erase hi]
+  rw [Finset.sum_congr rfl he, ite_eq_left_iff.mpr fun h => absurd rfl h]
+  have hcs := sq_sum_le_card_mul_sum_sq (s := Finset.univ.erase y) (f := p)
+  rw [Finset.card_erase_of_mem (Finset.mem_univ y), Finset.card_univ, Fintype.card_fin,
+    show ∑ i ∈ Finset.univ.erase y, p i = 1 - p y by linarith] at hcs
+  push_cast [Nat.cast_sub (Nat.one_le_iff_ne_zero.mpr (Fin.pos y).ne')] at hcs
+  nlinarith [hcs]
+
 variable {s : Ω → Fin V → ℝ} {y : Ω → Fin V}
 
 /-- Bounded measurable functions of (logits, label) are integrable. -/
@@ -97,12 +110,15 @@ theorem softmax_label_mean (hV : 0 < V) (hs : Measurable s) (hy : Measurable y)
   field_simp
 
 /-- The cross-entropy gradient `p - onehot(y)` under exchangeable logits given the label: its l1 norm has mean
-    `2 (V - 1) / V`, its squared norm a mean in `[(V - 1) / V, 2 (V - 1) / V]`. -/
+    `2 (V - 1) / V`, its squared norm a mean in `[(V - 1) / V, 2 (V - 1) / V]`, its l2 norm a mean at least
+    `sqrt ((V - 1) / V)`. -/
 theorem cross_entropy_exchangeable (hV : 0 < V) (hs : Measurable s) (hy : Measurable y)
     (hσ : ∀ σ : Equiv.Perm (Fin V), μ.map (fun ω => (s ω ∘ σ, y ω)) = μ.map (fun ω => (s ω, y ω))) :
     ∫ ω, ∑ i, |Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0| ∂μ = 2 * ((V : ℝ) - 1) / V ∧
       ((V : ℝ) - 1) / V ≤ ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ∧
-      ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ≤ 2 * ((V : ℝ) - 1) / V := by
+      ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ≤ 2 * ((V : ℝ) - 1) / V ∧
+      Real.sqrt (((V : ℝ) - 1) / V) ≤
+        ∫ ω, Real.sqrt (∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2) ∂μ := by
   have hp := Ops.softmaxRow_prob hV
   have hle : ∀ (x : Fin V → ℝ) i, Ops.softmaxRow x i ≤ 1 := fun x i =>
     (Finset.single_le_sum (fun j _ => (hp x).1 j) (Finset.mem_univ i)).trans (hp x).2.le
@@ -146,7 +162,7 @@ theorem cross_entropy_exchangeable (hV : 0 < V) (hs : Measurable s) (hy : Measur
     have hr : Integrable (fun ω => 1 - 2 * Ops.softmaxRow (s ω) (y ω)) μ :=
       (integrable_const 1).sub (hiy.const_mul 2)
     rw [integral_add hiq hr, hrest]
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · rw [integral_congr_ae (ae_of_all _ habs), hrest]
     field_simp
   · rw [integral_congr_ae (ae_of_all _ hsq'), hint]
@@ -161,3 +177,44 @@ theorem cross_entropy_exchangeable (hV : 0 < V) (hs : Measurable s) (hy : Measur
     simp only [probReal_univ, smul_eq_mul, one_mul] at this
     have h1 : 2 * ((V : ℝ) - 1) / V = 1 + (1 - 2 / V) := by field_simp; ring
     linarith
+  · -- sqrt |g|^2 ≥ c V / (V - 1) (1 - p_y), c = sqrt ((V - 1) / V), whose mean is c
+    rcases Nat.lt_or_ge V 2 with h2 | h2
+    · have hV1 : (V : ℝ) = 1 := by exact_mod_cast (by omega : V = 1)
+      rw [hV1, sub_self, zero_div, Real.sqrt_zero]
+      exact integral_nonneg fun ω => Real.sqrt_nonneg _
+    have hV2 : (2 : ℝ) ≤ V := by exact_mod_cast h2
+    set c := Real.sqrt (((V : ℝ) - 1) / V)
+    have hc : c ^ 2 = ((V : ℝ) - 1) / V := Real.sq_sqrt (div_nonneg (by linarith) hV'.le)
+    have hc0 : 0 ≤ c := Real.sqrt_nonneg _
+    have hg : Measurable fun z : (Fin V → ℝ) × Fin V =>
+        Real.sqrt (∑ i, (Ops.softmaxRow z.1 i - if i = z.2 then 1 else 0) ^ 2) :=
+      (Finset.measurable_sum _ fun i _ => measurable_from_prod_countable_left fun k => by
+        simpa using ((Ops.measurable_softmaxRow measurable_id i).sub
+          (measurable_const (a := if i = k then (1 : ℝ) else 0))).pow_const 2).sqrt
+    have hig : Integrable (fun ω => Real.sqrt
+        (∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2)) μ :=
+      integrable_bounded (f := fun z => Real.sqrt (∑ i, (Ops.softmaxRow z.1 i - if i = z.2 then 1 else 0) ^ 2))
+        hg hs hy (C := 2) fun z => by
+          rw [abs_of_nonneg (Real.sqrt_nonneg _), Real.sqrt_le_left (by norm_num)]
+          have hq : ∑ i, Ops.softmaxRow z.1 i ^ 2 ≤ 1 :=
+            (Finset.sum_le_sum fun i _ => by nlinarith [(hp z.1).1 i, hle z.1 i]).trans (hp z.1).2.le
+          simp only [fun i => (gradient_entry ((hp z.1).1 i) (hle z.1 i) (i = z.2)).2, Finset.sum_add_distrib,
+            Finset.sum_ite_eq', Finset.mem_univ, ite_true]
+          linarith [(hp z.1).1 z.2]
+    have hk : ((V : ℝ) - 1) ≠ 0 := by linarith
+    have hpt : ∀ ω, c * (V / (V - 1)) * (1 - Ops.softmaxRow (s ω) (y ω)) ≤
+        Real.sqrt (∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2) := fun ω => by
+      have hq := gradient_sq_lower (hp (s ω)).2 (y ω)
+      have h0 : 0 ≤ 1 - Ops.softmaxRow (s ω) (y ω) := by linarith [hle (s ω) (y ω)]
+      apply Real.le_sqrt_of_sq_le
+      rw [mul_pow, mul_pow, hc, div_pow]
+      rw [div_mul_div_comm, div_mul_eq_mul_div, div_le_iff₀ (by positivity)]
+      nlinarith [hq, sq_nonneg (1 - Ops.softmaxRow (s ω) (y ω))]
+    have hl : Integrable (fun ω => c * (V / (V - 1)) * (1 - Ops.softmaxRow (s ω) (y ω))) μ :=
+      ((integrable_const 1).sub hiy).const_mul _
+    have hlint : ∫ ω, c * (V / (V - 1)) * (1 - Ops.softmaxRow (s ω) (y ω)) ∂μ = c := by
+      rw [integral_const_mul, integral_sub (integrable_const 1) hiy, integral_const, hmean]
+      simp only [probReal_univ, smul_eq_mul, one_mul]
+      field_simp
+    exact hlint ▸ integral_mono hl hig hpt
+
