@@ -1190,6 +1190,31 @@ def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, p
     assert EPS_DAMPED_ONSET not in d.param_stated.get("W_ab", ())
 
 
+def _normed_half(entries: int) -> Graph:
+    """A fused [W_a; W_b] whose a rows reach the loss only through a LayerNorm over ``entries`` (two: no tangent, so
+    a's gradient is an upper bound by structure) then a growing layer, below b's order; b's read out directly."""
+    g = Graph()
+    d, half, classes = g.dim("d", width=1), g.dim("half", base_size=entries), g.dim("classes", base_size=2)
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "W_in")
+    fused = g.linear(h, g.dim("rows", base_size=2 * entries), "W_ab")
+    a = g.slice(fused, (half,), "a", select={0: (Fraction(0), Fraction(1, 2))})
+    b = g.slice(fused, (half,), "b", select={0: (Fraction(1, 2), Fraction(1))})
+    up = g.linear(g.norm(a, "ln_a", kind="layer"), d, "F_up")
+    g.loss(g.linear(g.norm(up, "ln_up"), classes, "R_a"), CROSS_ENTROPY)
+    g.loss(g.linear(b, classes, "R_b"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("entries", [2, 3])
+def test_a_slice_read_only_as_an_upper_bound_states_its_damped_onset(entries):
+    """The whole W_ab is attained through b; a per-entry eps also reads a's slice, an upper bound where its LayerNorm
+    has two entries (`parts.slice_gradients`), so no exact order is certified there and `EPS_DAMPED_ONSET` is stated."""
+    d = derive_for(_normed_half(entries), ADAM)
+    assert "W_ab" not in solve.unattained_readings(d, solve._at_other_scale(d))
+    assert (parts.slice_gradients(d)[2] == {"a"}) is (entries == 2)
+    assert (EPS_DAMPED_ONSET in d.param_stated.get("W_ab", ())) is (entries == 2)
+
+
 def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
     """The whole parameter's recurrence reads the max over its slices: a per-entry eps also reads each slice's
     gradient at every step of the split graph's recurrence (`parts.slice_steps`). It sits at or below each, and a slice

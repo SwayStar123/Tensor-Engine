@@ -1,6 +1,6 @@
 """A zero-limit loss factor behind Adam (P452 T5 referee B2, Ex Z): a regression's seed vanishes at a target equal to
 the init output's limit, so the gradient readings eps is sized at over-read it and the first step is damped. The
-engine certifies no exact order there (`solve.eps_exact`) and states `EPS_DAMPED_ONSET` and `UNIT_LOSS_GRADIENT`.
+engine certifies no exact order there (`solve.EpsReading.upper`) and states `EPS_DAMPED_ONSET` and `UNIT_LOSS_GRADIENT`.
 
 The graph: x (dense, width n) -> R (trained readout, init n^-1: f_R = n^-1/2 xi) -> a scalar gate alpha -> MSE. At
 target 0 alpha's gradient is mean f^2 = n^-1 against its reading n^-1/2. Executed (the shipped path, beta1 = 0):

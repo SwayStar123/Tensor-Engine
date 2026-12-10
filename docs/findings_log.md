@@ -12,11 +12,10 @@ seed f_0 = n^-1/2 xi makes alpha's gradient n^-1 against its reading n^-1/2, whe
 stated neither `UNIT_LOSS_GRADIENT` nor `EPS_DAMPED_ONSET`; #670's B2 states the first, which is the cause (the
 readings are exact given it), but "damps no step" stood. Following the transient referee
 (`pro-answers:results/audits/transient_irrelevance_referee.md` §1.2, H6), `EPS_DAMPED_ONSET` is now stated wherever
-a reading is not certified attained (`solve.eps_exact`: an attained path at init, none below an unattained path's
-order at either scale, the seed attained by its law, more than one class under cross-entropy), the Ex Z gate and a
-two-entry LayerNorm its planted faults. Attainment there rests on the premises the derivation states; the T5 §3
-cases they do not name (second-generation sources, Prop 3's R₀ row cells, isolated χ̄_k(t) = 0, data zeros) and H7
-(mixed coherence states between the brackets) are open.
+a reading is not certified attained (`solve.EpsReading.upper`, per reading: the parameter's or slice's gradient
+attained at both scales, the seed by its law, over more than one class or visible key), the Ex Z gate, a two-entry
+LayerNorm and an order-refined qk-norm gain its planted faults. Attainment rests on the premises the derivation
+states; the cases they do not name are open (`docs/todo.md`, attainment step).
 
 ## 2026-12-10 — The interval read's premise splits; corners reach forward changes and earliest layers
 

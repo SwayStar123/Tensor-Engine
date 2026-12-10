@@ -617,8 +617,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   indep), `readout_into_stack(final_norm=True)` exact only on the axes. Exchange: no Lean certificate.
 - **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement. (i) Done: the interval
   recurrence (P448 Thm 1) with its premises, dropped boxes, history-max steps and falling-step caps as upper readings,
-  `EPS_DAMPED_ONSET` as an allowlist (`solve.eps_exact`). Open: the T5 §3 cases its attainment premises do not name
-  (second-generation sources, R₀ row cells, isolated χ̄_k(t) = 0, data zeros), the transient referee's H7 (mixed
+  `EPS_DAMPED_ONSET` as an allowlist (`solve.EpsReading.upper`). Open: the T5 §3 cases its attainment premises do not
+  name (second-generation sources, R₀ row cells, isolated χ̄_k(t) = 0, data zeros), the transient referee's H7 (mixed
   coherence states between the brackets: box the coherence coordinates or state it), ε_norm at width-small staircase
   inputs (`NORM_EPS_NEGLIGIBLE`'s scope), ε-dominated inputs as N2, init-order attainment past the rows, forward rules'
   boxes, a box in another stream feeding a divergence, non-default `orders` readings' premises, fuzz 34's first-block

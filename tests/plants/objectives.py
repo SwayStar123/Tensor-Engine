@@ -9,7 +9,8 @@ from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, at_shape, batch_scale, law
 from tensor_engine.sde import _objective_batch
-from tensor_engine.solve import eps_exact, unattained_readings
+from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.solve import _at_other_scale, unattained_readings
 from tests.plants import Plant, guards
 
 
@@ -43,8 +44,9 @@ def _normed(entries: int):
     return derive_for(g, ADAM)
 
 
-def _exact(d, name):
-    return eps_exact(name, unattained_readings(d, None))
+def _attained(d, name):
+    """Whether ``name``'s readings are certified attained at both evaluated scales (`unattained_readings`)."""
+    return name not in unattained_readings(d, _at_other_scale(d))
 
 
 def _read(reader, objective: Objective, *args):
@@ -69,9 +71,12 @@ UNDECLARED = Objective()
 WIDE = Mono.of(width=1)
 
 PLANTS = {
-    "tensor_engine.solve:eps_exact": (
-        Plant(lambda: _exact(_gated(MSE), "alpha"), lambda: _exact(_gated(CROSS_ENTROPY), "alpha")),
-        Plant(lambda: _exact(_normed(2), "embed"), lambda: _exact(_normed(3), "embed"))),
+    "tensor_engine.solve:unattained_readings": (
+        Plant(lambda: _attained(_gated(MSE), "alpha"), lambda: _attained(_gated(CROSS_ENTROPY), "alpha")),
+        Plant(lambda: _attained(_normed(2), "embed"), lambda: _attained(_normed(3), "embed")),
+        # by order alone: the qk-norm gains' attained path is below an unattained one's order, the stream's is not
+        Plant(lambda: _attained(derive_for(deep_transformer(), ADAM), "q_norm"),
+              lambda: _attained(derive_for(deep_transformer(), ADAM), "ln_attn"))),
     "tensor_engine.objectives:Objective.__post_init__": guards(
         Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
     "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),

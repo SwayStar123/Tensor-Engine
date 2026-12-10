@@ -3739,7 +3739,9 @@ class EpsReading(NamedTuple):
     whole parameter (``slice`` None) or of its row slice ``slice``; ``earliest``: a block parameter's at its stream
     block's earliest layer (`earliest_layer`); ``open_mean``: the shrinking count of
     positions its init gradient's mean is not derived over, along whose axes no step reading is the executed step's;
-    ``upper``: an upper reading only (`onset.Orders.upper`)."""
+    ``upper``: not certified attained, so its true gradient may sit below it: an upper reading (`onset.Orders.upper`),
+    a parameter or slice gradient only an upper bound (`unattained_readings`, `parts.slice_gradients`), or a reading
+    attainment is not refined for (an earliest layer's, a placed reads' lower bound)."""
     gradient: Mono | Envelope | None
     scale: str | None = None
     step: int | None = None
@@ -3761,7 +3763,8 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         return None
     from .onset import orders     # cycle: onset imports solve
     try:        # a refused reading is stated; any other error is a bug and raises
-        sliced, sliced_regimes = zip(*(parts.slice_gradients(d, s) for s in (d.assumptions.gradient_scale, scale)))
+        sliced, sliced_regimes, sliced_weak = zip(*(parts.slice_gradients(d, s)
+                                                    for s in (d.assumptions.gradient_scale, scale)))
         stepped = parts.slice_steps(d, optimizer)
         run = orders(d, optimizer, damping=False)
     except DerivationError:
@@ -3770,6 +3773,7 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         return None
     slices = parts.slices_of(d.graph)
     merged = merged_counts(d.graph)
+    unattained = unattained_readings(d, other)
     found, by_slice, per_entry_names = {}, [], set()
     scales = (d.assumptions.gradient_scale.value, scale.value)
     for name in names:
@@ -3778,11 +3782,11 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         readings = [EpsReading(r.grad, scales[0]),
                     EpsReading(other.params[name].grad if name in other.params else None, scales[1])]
         # a block parameter's layers' readings, the earliest one's too (`earliest_layer`)
-        readings += [EpsReading(g, at_scale, earliest=k > 0) for at, at_scale in zip((d, other), scales)
+        readings += [EpsReading(g, at_scale, earliest=k > 0, upper=k > 0) for at, at_scale in zip((d, other), scales)
                      if name in at.params for k, g in enumerate(at.params[name].layer_grads)]
         # a gradient an unplaced read may not send: its placed reads' alone, a lower bound (None: no size derived)
-        readings += [EpsReading(at.params[name].proven_grad, at_scale) for at, at_scale in zip((d, other), scales)
-                     if name in at.params and at.params[name].unproven]
+        readings += [EpsReading(at.params[name].proven_grad, at_scale, upper=True)
+                     for at, at_scale in zip((d, other), scales) if name in at.params and at.params[name].unproven]
         per_entry = (optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS if rows is None
                      else name in rows)
         if per_entry:
@@ -3793,14 +3797,16 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
             by_slice.append(name)
             readers = [part.reader for part in slices.parts.values() if part.param == name]
             # each slice's layers' readings (`parts.slice_gradients`)
-            readings += [EpsReading(g, at_scale, slice=reader, earliest=k > 0) for at, at_scale in zip(sliced, scales)
+            readings += [EpsReading(g, at_scale, slice=reader, earliest=k > 0, upper=k > 0 or reader in weak)
+                         for at, weak, at_scale in zip(sliced, sliced_weak, scales)
                          for reader, found in zip(readers, at[name]) for k, g in enumerate(found)]
             readings += stepped.get(name, [])
         readings += [EpsReading(step[name], step=k, bracket=bracket, upper=name in at.upper[k - 1]["grad"])
                      for bracket, at in (("aligned", run), ("lower", run.lower))
                      for k, step in enumerate(at.grad, 1) if step[name] is not None]
         # each step's layers' readings (`onset.Orders.layer_grad`)
-        readings += [EpsReading(g, step=k, bracket=bracket, earliest=j > 0, upper=name in at.upper[k - 1]["grad"])
+        readings += [EpsReading(g, step=k, bracket=bracket, earliest=j > 0,
+                                upper=j > 0 or name in at.upper[k - 1]["grad"])
                      for bracket, at in (("aligned", run), ("lower", run.lower))
                      for k, step in enumerate(at.layer_grad, 1) for j, g in enumerate(step.get(name, ()))]
         # what the step executes: one use's reading s is the mean's coherent part (`rules.param_activation`); the mean of
@@ -3809,11 +3815,14 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         # step's (`EpsReading.open_mean`): the fewest groups its terms are merged into (`merged_counts`)
         shrinking = [scale for scale in merged.get(name, ()) if not ONE.le(scale)]
         open_mean = next((s for s in shrinking if all(s.le(t) for t in shrinking)), shrinking[0]) if shrinking else None
-        found[name] = [reading._replace(open_mean=open_mean) for reading in readings]
+        found[name] = [reading._replace(open_mean=open_mean, upper=reading.upper or name in unattained)
+                       for reading in readings]
     return found, by_slice, per_entry_names, sliced_regimes
 
 
-UNSIZED_FALLING_EPS = "its falling step's eps has no training-scale gradient to be sized at"
+def _unsized_falling(name: str) -> str:
+    """Why ``name``'s eps is unsettled: a falling step's eps with no training-scale gradient (`size_eps`)."""
+    return f"{name}: its falling step's eps has no training-scale gradient to be sized at"
 
 
 def training_gradient(d: Derivation, other: Derivation | DerivationError, name: str) -> Scale | None:
@@ -3844,7 +3853,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
         if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
             sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
         elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
-            sizes[name] = r.eps_gradient or training_gradient(d, other, name)   # unsized: `executed_eps_readings`
+            sizes[name] = r.eps_gradient or training_gradient(d, other, name)   # None: neither derived
         else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
             sizes[name] = mono_min(readings)
     regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names).merged({})
@@ -3873,15 +3882,15 @@ def _other_scale(d: Derivation) -> GradientScale:
 def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError | None) -> list[str]:
     """Sizes each of ``names``' eps (`ParamResult.eps_gradient`) at `eps_readings`', for ``optimizer``
     (`Derivation.eps_sized`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
-    damped recurrence those change, or with a reading below its size (a falling step's) or one that is an upper bound
-    only (`EpsReading.upper`: its true gradient may sit below the size)."""
+    damped recurrence those change, or with a reading below its size (a falling step's) or one not certified attained
+    (`EpsReading.upper`: its true gradient may sit below the size), so the allowlist states the rest exactly."""
     d.eps_sized = optimizer
     for name in names:      # a falling step's size needs no reading: the recurrence and execution read it (`_eps_at`)
         r = d.params[name]
         if optimizer.noise_powers(r.param, r.geometry)[0] < 0 and r.eps_gradient is None:
             r.eps_gradient = training_gradient(d, other, name)
             if r.eps_gradient is None:
-                why = f"{name}: {UNSIZED_FALLING_EPS}"
+                why = _unsized_falling(name)
                 d.unsettled += (why,)
                 d.issues = [*d.issues, why]     # a copy's own (`eps_sized_for`)
     read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
@@ -3945,19 +3954,10 @@ def unattained_readings(d: Derivation, other: Derivation | DerivationError | Non
     return found | seed_read_params(d.graph)
 
 
-def eps_exact(name: str, unattained: set[str]) -> Passed:
-    """Whether ``name``'s gradient readings are attained (not in ``unattained``, `unattained_readings`), so an eps sized
-    at their smallest damps no step under the attainment premises the derivation states (they are lower bounds too:
-    P452 T5 Thm 1, the transient referee's H6)."""
-    return name not in unattained
-
-
-def _state_eps_damped(d: Derivation, damped: list[str], sized: list[str],
-                      other: Derivation | DerivationError | None) -> None:
-    """States `EPS_DAMPED_ONSET` wherever no exact order is certified: ``damped`` (`size_eps`), and those of ``sized``
-    whose readings are not all attained (`eps_exact`), which the exact scale damping is decided by may undercut."""
-    unattained = unattained_readings(d, other)
-    for name in dict.fromkeys([*damped, *(n for n in sized if not eps_exact(n, unattained))]):
+def _state_eps_damped(d: Derivation, damped: list[str]) -> None:
+    """States `EPS_DAMPED_ONSET` on ``damped`` (`size_eps`): wherever no exact order is certified, every reading
+    attained (not `EpsReading.upper`: P452 T5 Thm 1, the transient referee's H6) and none below the size."""
+    for name in damped:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
 
 
@@ -3966,21 +3966,25 @@ def _size_all_eps(d: Derivation, optimizer) -> None:
     names = eps_params(d, optimizer)
     with scoped(zero_set(d)):       # its own zero set, not an enclosing scope's (`parameterize` inside another)
         other = _at_other_scale(d) if names else None
-        _state_eps_damped(d, size_eps(d, optimizer, names, other), names, other)
+        _state_eps_damped(d, size_eps(d, optimizer, names, other))
 
 
 def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     """``d`` with its eps sized for ``optimizer`` (`size_eps`): ``d`` where they are, else a copy sized from its
-    gradients (no size or damped onset of another optimizer kept)."""
+    gradients, with no size, damped onset or unsized falling eps of another optimizer kept, and its steps checked in
+    ``optimizer``'s damped recurrence where it is settled (`_steps_hold`)."""
     if d.eps_sized == optimizer:
         return d
     out = copy.copy(d)
     out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
     out.param_stated = {name: tuple(s for s in items if s is not EPS_DAMPED_ONSET)
                         for name, items in d.param_stated.items()}
-    out.unsettled = tuple(u for u in d.unsettled if UNSIZED_FALLING_EPS not in u)
-    out.issues = [i for i in d.issues if not (isinstance(i, str) and UNSIZED_FALLING_EPS in i)]
+    unsized = {_unsized_falling(name) for name in d.params}
+    out.unsettled = tuple(u for u in d.unsettled if u not in unsized)
+    out.issues = [i for i in d.issues if not (isinstance(i, str) and i in unsized)]
     _size_all_eps(out, optimizer)
+    if not out.unsettled:
+        _steps_hold(out, optimizer)
     return out
 
 
@@ -4169,7 +4173,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
-    _state_eps_damped(d, size_eps(d, optimizer, damped, other), damped, other)
+    _state_eps_damped(d, size_eps(d, optimizer, damped, other))
     if not d.unsettled:
         _steps_hold(d, optimizer)
     from .onset import alignment_params, gradient_rests, interval_params, onset

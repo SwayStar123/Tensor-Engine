@@ -24,7 +24,7 @@ from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_K
                                       SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
 from tensor_engine.calculus import Kronecker, check_betas
 from tensor_engine.geometry import PRESETS
-from tensor_engine.model_zoo.models import transformer
+from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.onset import _step_order, interval_params, onset, orders, peak_gradients, zero_params
 from tensor_engine.provenance import NONCANCELLING
@@ -428,7 +428,7 @@ def test_the_init_scale_falling_step_reads_one_eps_for_its_memo_and_its_size():
 def test_a_falling_steps_eps_is_its_training_gradient_without_readings(monkeypatch, training):
     """A falling step's eps needs no reading: refused readings leave it at its training-scale gradient, executed and
     read by the recurrence alike; with no training-scale gradient either it is unsettled, not executed at its init
-    gradient (onset referee B's W_q, init gradient n^-3/2, training n^-1)."""
+    gradient (onset referee B's W_q, init gradient n^-3/2, training n^-1); another optimizer's copy is not."""
     monkeypatch.setattr(solve_module, "labelled_eps_readings", lambda *_, **__: None)
     if not training:
         monkeypatch.setattr(solve_module, "training_gradient", lambda *_: None)
@@ -441,6 +441,11 @@ def test_a_falling_steps_eps_is_its_training_gradient_without_readings(monkeypat
         assert SHAMPOO2_EVERY_STEP.eps(r, r.mu - r.mu) == SHAMPOO2_EVERY_STEP.eps(at_training, r.mu - r.mu)
     else:
         assert r.eps_gradient is None and any("W_q: its falling step's eps" in u for u in d.unsettled)
+        # another optimizer's copy drops that reason and, settled, has its steps checked in its own damped recurrence
+        held = []
+        monkeypatch.setattr(solve_module, "_steps_hold", lambda at, optimizer: held.append((at, optimizer)))
+        copy = solve_module.eps_sized_for(d, ADAM)
+        assert not copy.unsettled and held == [(copy, ADAM)]
 
 
 @pytest.mark.parametrize("objective, classes, seeded", [(MSE, 2, True), (CROSS_ENTROPY, 2, False),
@@ -464,6 +469,14 @@ def test_eps_states_its_onset_where_the_init_gradient_is_only_an_upper_bound(ent
     referee, B2): `EPS_DAMPED_ONSET` is stated there, not at three entries."""
     d = derive_for(fixed_norm_graph("layer", entries, 1, False, objective=CROSS_ENTROPY), ADAM)
     assert (EPS_DAMPED_ONSET in d.param_stated["embed.weight"]) is weak
+
+
+def test_eps_states_its_onset_where_the_gradient_is_an_upper_bound_by_order_alone():
+    """The qk-norm gains' attained path is below an unattained one's order (`solve._attained_by_order`), in neither the
+    structural nor the seed set: `EPS_DAMPED_ONSET` is stated on them, not on the stream's norm gain."""
+    d = derive_for(deep_transformer(), ADAM)
+    assert {"q_norm", "k_norm"} <= d.unattained_grads[0] and "ln_attn" not in d.unattained_grads[0]
+    assert EPS_DAMPED_ONSET in d.param_stated["q_norm"] and EPS_DAMPED_ONSET not in d.param_stated.get("ln_attn", ())
 
 
 @pytest.mark.parametrize("product", [True, False])
