@@ -7,33 +7,34 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Reviews of #670. Change rules (forward changes included) and a block's own reads at its earliest layer now take the
 corner read (`solve._box` is now `_corners`); a block's own norm input there is read at its upper order under
-`NORMALISER_ATTAINED` (stream Model C). Only the inputs a rule falls in are boxed (`_falling`); forward rules read no
-box. The global fallback is gone: a state is refused through boxes only where every issue rests on them (a stream solve
-with no finite state through them, the stream's own else those off every stream; a requirement failing at another
-corner; the centre probe, which is a probe, not a proof of max-plus form), and those boxes alone are dropped, naming
-the refusal; any other refusal refuses. `NORMALISER_INPUT` splits into init-order attainment
+`NORMALISER_ATTAINED` (stream Model C). Only the inputs a rule falls in are boxed (`_falling`); forward rules read
+no box. The global fallback is gone: a state is refused through boxes only where every issue rests on them (a stream
+solve with no finite state through them, the stream's own else those off every stream; a requirement failing at
+another corner; the centre probe, which is a probe, not a proof of max-plus form), and those boxes alone are
+dropped, naming the refusal; any other refusal refuses. `NORMALISER_INPUT` splits into init-order attainment
 (`NORMALISER_INIT_ATTAINED`; certified as Cor 3b N1 from the init-attainment rows when the change is strictly below,
-`NORMALISER_INIT_ROWS` with the rows' premises, which the h − h / relu(−relu) break-its falsify; N2 for a renormalised
-producer's output) and no cancellation at ties (`NORMALISER_NO_CANCELLATION`, generic constants; Model D). Premises
-attach by dependence in the unrolled steps, so downstream parameters carry them too. Both recurrences read the
-history-max. Release models (falling inputs; box kept, of which also read at the upper order alone at some read: zero
-at init or a block's own at its earliest layer; dropped): dense Llama 17; 17, 0; 0. V4.1 44 (2 of them kinks
-only); 42, 32; 4 (`pool`, `wkv_global`, both `wkv`). K3 (Adam and Muon) 14; 14, 10; 3 (`route`, `route_1`,
-`wkv_a`). Every parameter of each carries the premises it reads; no coefficient changed. A one-source depth read's
-zero-init query is held at init (`solve._forward_free`). The P452 T5 referee (`pro-answers:results/audits/P452_referee_T5.md`): a falling step reads
-at its cap (an upper gradient reading bounds it from below); a regression's or supplied law's seed states
-`UNIT_LOSS_GRADIENT` (Ex Z: it vanishes at a target equal to the init limit); `EPS_DAMPED_ONSET` is stated where the
-init gradient is unattained by structure (the exact scale decides damping, Thm 1); a kink off one Gaussian's affine
-map states `INIT_KINK_DENSITY` (Prop 5; a sum of Gaussians is flagged too). A box read states `BOX_CORNER_PEAK`:
-Lemma 0 needs max-plus form, which a min envelope or damping min breaks, and the centre probe checks one point.
-Falling steps (onset referee B, `pro-answers:results/audits/onset_referee_B.md`, Thm O10.1): the cap holds only under
-matched memory (`Transform.matched_memory`: Kronecker refreshed every step, β₁ = 0 or β₂ > 0). Shampoo2's default
-(`every` = 10) reads Thm O10.1 (i), the cap times its window's largest gradient over eps's size; β₂ = 0 < β₁ is refused
-at execution where the cap was read. A cap read off eps's size is an upper reading (`Orders.upper`): what it moves is
-read as upper bounds, attained at no step, and its eps states `EPS_DAMPED_ONSET`; hybrid memory states the H^½ factor.
-Open: ε-dominated inputs (N2), forward rules' boxes, fuzz 34's per-block zero, deriving max-plus form, ε damping
-where a reading over-reads without a structural cause (Prop 3's R₀ row cells, second-generation sources, an isolated
-t with χ̄_k(t) = 0) and the regime (a) / (b) label (referee §3.3).
+`NORMALISER_INIT_ROWS` with the rows' premises, which the h − h / relu(−relu) break-its falsify; N2 for a
+renormalised producer's output) and no cancellation at ties (`NORMALISER_NO_CANCELLATION`, generic constants; Model
+D). Premises attach by dependence in the unrolled steps, so downstream parameters carry them too. Both recurrences
+read the history-max. Release models (falling inputs; box kept, of which also read at the upper order alone at some
+read: zero at init or a block's own at its earliest layer; dropped): dense Llama 17; 17, 0; 0. V4.1 28 (2 of them
+kinks only; the fall probe reads the copy backward the box does); 26, 18; 4 (`pool`, `wkv_global`, both `wkv`). K3
+(Adam and Muon) 14; 14, 10; 3 (`route`, `route_1`, `wkv_a`). Every parameter of each carries the premises it reads;
+no coefficient changed. A one-source depth read's zero-init query is held at init (`solve._forward_free`). The P452
+T5 referee (`pro-answers:results/audits/P452_referee_T5.md`): a falling step reads at its cap (an upper gradient
+reading bounds it from below); a regression's or supplied law's seed states `UNIT_LOSS_GRADIENT` (Ex Z: it vanishes
+at a target equal to the init limit); `EPS_DAMPED_ONSET` is stated where the init gradient is unattained by
+structure (the exact scale decides damping, Thm 1); a kink off one Gaussian's affine map states `INIT_KINK_DENSITY`
+(Prop 5; a sum of Gaussians is flagged too). A box read states `BOX_CORNER_PEAK`: Lemma 0 needs max-plus form, which
+a min envelope or damping min breaks, and the centre probe checks one point. Falling steps (onset referee B,
+`pro-answers:results/audits/onset_referee_B.md`, Thm O10.1): the cap holds only under matched memory
+(`Transform.matched_memory`: Kronecker refreshed every step, β₁ = 0 or β₂ > 0). Shampoo2's default (`every` = 10)
+reads Thm O10.1 (i), the cap times its window's largest gradient over eps's size; β₂ = 0 < β₁ is refused at
+execution where the cap was read. A cap read off eps's size is an upper reading (`Orders.upper`): what it moves is
+read as upper bounds, attained at no step, and its eps states `EPS_DAMPED_ONSET`; hybrid memory states the H^½
+factor. Open: ε-dominated inputs (N2), forward rules' boxes, fuzz 34's per-block zero, deriving max-plus form, ε
+damping where a reading over-reads without a structural cause (Prop 3's R₀ row cells, second-generation sources, an
+isolated t with χ̄_k(t) = 0) and the regime (a) / (b) label (referee §3.3).
 
 ## 2026-12-09 — P450 refines P448 §8: K_S is a set, k_S = ∞ needs a certificate
 
