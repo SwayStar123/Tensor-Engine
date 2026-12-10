@@ -548,7 +548,7 @@ ASSUMPTION_DISPOSITIONS = {
         "certificates only, not on the whole cone"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices; its width crossover is reported undetermined",
     "eigenbasis_diagonal_gradient": "conditional modelling assumption — whether gradient noise exceeds eps in the statistics' eigenbases depends on data and batch; the stale-basis step-two algebra is exact (tested)",
-    "stable_eigenbases": "conditional modelling assumption with a known counterexample — `claims.ROTATED_DAMPING` bounds SOAP's step before its first refresh and, at beta1 = 0, across refreshes (proved); past a refresh with beta1 > 0 an eigenvalue crossing pairs the first moment's lag with another slot's second moment and the step is unbounded (executed 2 x 2 witness, tests/test_claims_calculus.py)",
+    "stable_eigenbases": "conditional modelling assumption with a known counterexample — `claims.ROTATED_DAMPING` bounds SOAP's step before its first refresh and, at beta1 = 0, across refreshes (proved); with beta1 > 0 an eigenvalue crossing at a refresh leaves it unbounded (executed witness)",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound (HDEPTH) is proved "
                                "for any Adam history only for the gain-free pre-norm ReLU MLP at alpha = 1/2 with "
                                "jointly iid Gaussian init independent of the input, HORTH derived too "
