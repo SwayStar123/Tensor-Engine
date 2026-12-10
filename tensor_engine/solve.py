@@ -356,7 +356,8 @@ class RayBinding(NamedTuple):
 
 
 class IdMemo(dict):
-    """A memo keyed on object ids: a copy or a pickle starts empty, since its keys name this process's objects."""
+    """A memo keyed on object ids: a pickle or a copy of the memo starts empty, since its keys name this process's
+    objects (a shallow copy of its owner shares it)."""
 
     def __reduce__(self):
         return IdMemo, ()
@@ -521,7 +522,7 @@ class Derivation(DesiderataReport):
 
     @cached_property
     def row_floors(self):
-        """`measurable.Rows` of this derivation, built once (a copy builds its own)."""
+        """`measurable.Rows` of this derivation, built once (a shallow copy or a pickle carries the built one)."""
         from .measurable import Rows    # cycle: measurable imports provenance, which imports this module
         return Rows(self)
 
@@ -5865,7 +5866,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     # order's, unchanged, and where nothing better is found the order's solution stays and `Derivation.unmet` says
     # which desideratum it violates.
     mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
-    final: list[Build] = []      # the desiderata build, made on first use
+    final: list[Build] = []      # the desiderata build: made by the first desiderata solve, else for the report
 
     def mandatory(axis) -> tuple[Desideratum, ...]:
         along = {axis} if isinstance(axis, str) else set(axis)
@@ -6079,9 +6080,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                                      for axis, found in probe_bound.items()})
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
-    derivation.desiderata_built = desiderata_build().desiderata
-    derivation.pruning = desiderata_build().pruning
-    derivation.carried_reads, derivation.met = desiderata_build().carried_reads, desiderata_build().met
+    build = desiderata_build()
+    derivation.desiderata_built, derivation.pruning = build.desiderata, build.pruning
+    derivation.carried_reads, derivation.met = build.carried_reads, build.met
     if not couplings:
         return derivation
     _drop_superseded(since, variables, values)

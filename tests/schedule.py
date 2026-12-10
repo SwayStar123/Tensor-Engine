@@ -26,7 +26,7 @@ FILE_MEMORY = Path(__file__).with_name("file_memory.json")
 START_RSS = "unit_start_rss_gb"     # user properties: a unit's RSS on its first report, its end and peak on its last
 END_RSS = "unit_end_rss_gb"
 PEAK_RSS = "unit_peak_rss_gb"
-UNPEAKED = pytest.StashKey[int]()   # collected units without a memory row (`Budgeted` counts the medians)
+UNPEAKED = pytest.StashKey[int]()   # collected units without a memory row (`Budgeted` counts the largest rows)
 WORKERS = 14                # the suite command's `-n` on its reference box, an xlarge (16 vCPU, 32 GB)
 REFERENCE_GIB = 32e9 / 2**30
 MARGIN_GIB = 1.5            # `--memory-budget`'s Linux default: MemTotal less this
@@ -86,9 +86,10 @@ def weights(times, units):
 
 
 def rows(memory):
-    """A unit's ``(increase, retained)``; a unit without a row gets the median of each."""
+    """A unit's ``(increase, retained)``; a unit without a row gets the largest of each (the full run fails on it:
+    `test_every_collected_unit_has_a_time_and_a_memory_row`)."""
     units = memory["units"]
-    default = tuple(statistics.median(column) for column in zip(*units.values())) if units else (0.0, 0.0)
+    default = tuple(max(column) for column in zip(*units.values())) if units else (0.0, 0.0)
     return lambda unit: tuple(units.get(unit, default))
 
 
@@ -106,7 +107,7 @@ class Budgeted(LoadFileScheduling):
     """Hand out the units longest first, each when its worker's last item is pending and only while every worker's
     projected peak fits ``budget`` (`held` from its live RSS: its latest unit start or end report; a unit beside no
     other worker always fits). A refused worker waits on its last item (xdist runs an item once the next one or a
-    shutdown arrives); when every worker waits, the one holding the most is shut down."""
+    shutdown arrives); when every worker waits and none is shutting down, the one holding the most is shut down."""
 
     def __init__(self, config, log=None, *, budget, times, memory):
         super().__init__(config, log)
@@ -154,7 +155,7 @@ class Budgeted(LoadFileScheduling):
         if scope is None:
             self.refused.add(node)
             waiting = [other for other in self.assigned_work if not other.shutting_down]
-            draining = any(other.shutting_down and self._pending_of(work) for other, work in self.assigned_work.items())
+            draining = any(other.shutting_down for other in self.assigned_work)    # its removal re-offers the rest
             if not draining and self.refused.issuperset(waiting):
                 max(waiting, key=lambda other: self.live.get(other, self.memory["fresh"])).shutdown()
             return False

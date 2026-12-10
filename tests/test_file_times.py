@@ -82,6 +82,37 @@ def test_every_collected_unit_has_a_time_and_a_memory_row(request):
     assert not {unit: (unit in times, unit in memory) for unit in units if unit not in times or unit not in memory}
 
 
+SHORT_LIVED = """
+import subprocess
+import sys
+
+import psutil
+
+from tests.conftest import TreePeak
+
+TreePeak.INTERVAL = 3600     # no sample falls in the child's life
+peak = TreePeak()
+subprocess.run([sys.executable, "-c", "held = b'x' * 2**30"], check=True)
+print(peak.stop() - psutil.Process().memory_info().rss / 2**30)
+"""
+
+
+def test_a_units_peak_counts_a_child_that_lived_between_two_samples():
+    run = subprocess.run([sys.executable, "-c", SHORT_LIVED], cwd=ROOT, capture_output=True, text=True, check=True)
+    assert float(run.stdout) >= 1.0
+
+
+def test_a_worker_refused_beside_a_drained_one_waits_for_its_removal():
+    """test_a.py's worker, drained and shut down but not yet removed, still counts against the budget: the other worker,
+    refused beside it, waits for the removal instead of being shut down with units queued."""
+    units = {"test_a.py": (4.0, 0.0, 4.0), "test_c.py": (3.0, 0.0, 1.0), "test_d.py": (3.0, 0.0, 1.0),
+             "test_e.py": (3.0, 2.0, 0.0), "test_f.py": (6.0, 0.0, 2.0)}
+    times = {"calibration": {}, "factor": 1.0, "seconds": {unit: [seconds, 1] for unit, (seconds, _, _) in units.items()}}
+    memory = {"fresh": 1.0, "units": {unit: [increase, held] for unit, (_, increase, held) in units.items()}}
+    _, decisions = projected_run(times, memory, 2, 10.0)
+    assert {unit for _, _, unit in decisions} - {None} == units.keys()
+
+
 def by_worker(decisions):
     sequences = {}
     for _, worker, unit in decisions:

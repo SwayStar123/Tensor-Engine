@@ -165,12 +165,13 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 
 ## Tests and experiment protocol
 
-- One suite, one command, no tiers: the full suite fits 1 h on one xlarge box at `-n 14`; `tests/test_file_times.py`
+- One suite, one command, no tiers, projected to fit 1 h on one xlarge box at `-n 14` (`tests/schedule.py`; replayed
+  against a measured `-n 4` run it came in 16% short) until a run on that box measures it; `tests/test_file_times.py`
   fails a scheduling unit above 1,200 s and a projected `-n 14` run above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API,
   generated Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests
-  of the test harness, audits of `experiments/` code, Monte Carlo of a Lean-proved claim no engine rule reads, one
+  of test-only code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code, Monte Carlo of a Lean-proved claim no engine rule reads, one
   rule repeated over sizes, seeds or optimizers it does not read.
 - Experiments that validated a finding are not kept as tests; the finding stays in `docs/findings*`. The release
   replicas' rules are frozen by the derivation golden (`tests/golden/`); their width gate is an experiment

@@ -14,7 +14,7 @@ Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the te
 `BY_FIRST_PARAMETER` file) go out longest first (`tests/schedule.py`: `file_times.json`), each only while every worker's
 live RSS (its process tree's) plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux
 default: MemTotal, or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere).
-`--record-times LOG` appends each report's unit, seconds and RSS readings to LOG as the run goes, so a killed run keeps
+`--record-times LOG` appends each report's unit, seconds and RSS readings (the peak on Linux only) to LOG as the run goes, so a killed run keeps
 them; at the end of a run of whole files it rewrites the rows of each unit that ran without a failure (`--record-only`
 limits that to one table).
 """
@@ -79,7 +79,7 @@ def primcheck_replays():
 
 def pytest_addoption(parser):
     parser.addoption("--record-times", metavar="LOG",
-                     help="append each report's seconds (and Linux RSS readings) to LOG as the run goes; at its end, "
+                     help="append each report's seconds and RSS readings to LOG as the run goes; at its end, "
                           "rewrite the file_times.json and file_memory.json rows of the units it ran without a failure")
     parser.addoption("--record-only", choices=("times", "memory"),
                      help="with --record-times, rewrite only this table")
@@ -114,18 +114,18 @@ def pytest_configure(config):
         if config.getoption("record_times"):     # under xdist only the controller sees every report
             recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
             config.pluginmanager.register(recorder, "record times")
-    derive_cache.install()
+    derive_cache.install(config.stash[disk_cache.RUN_NONCE])
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
-    """On Linux a unit's first item reports its worker's process tree's RSS (`schedule.START_RSS`, the live memory
-    `Budgeted` gates on); under `--record-times` it also starts watching the tree's peak (`TreePeak`)."""
+    """A unit's first item reports its worker's process tree's RSS (`schedule.START_RSS`, the live memory `Budgeted`
+    gates on); under `--record-times` on Linux it also starts watching the tree's peak (`TreePeak`)."""
     config = item.config
     unit = unit_of(item.nodeid)
-    if sys.platform == "linux" and config.stash.get(UNIT, None) != unit:
+    if config.stash.get(UNIT, None) != unit:
         config.stash[UNIT] = unit
-        if config.getoption("record_times"):
+        if config.getoption("record_times") and sys.platform == "linux":
             config.stash[PEAK] = TreePeak()
         item.user_properties.append((schedule.START_RSS, tree_gib()))
     return (yield)
@@ -141,7 +141,7 @@ def pytest_runtest_teardown(item, nextitem):
     finally:
         if nextitem is None or nextitem.module is not item.module:
             module_boundary(item.config)
-        if sys.platform == "linux" and (nextitem is None or unit_of(nextitem.nodeid) != unit_of(item.nodeid)):
+        if nextitem is None or unit_of(nextitem.nodeid) != unit_of(item.nodeid):
             item.user_properties.append((schedule.END_RSS, tree_gib()))
             if PEAK in item.config.stash:
                 item.user_properties.append((schedule.PEAK_RSS, item.config.stash[PEAK].stop()))
@@ -161,9 +161,11 @@ def tree_gib() -> float:
 
 
 class TreePeak:
-    """The peak RSS of this process's tree over a unit: this process's own (VmHWM, reset at the start) plus the most
-    its descendants held at once (sampled every `INTERVAL` s; one that ended between samples by its own peak when it set
-    a new `RUSAGE_CHILDREN` maximum). The sum of the two peaks bounds the tree's. None when VmHWM did not reset."""
+    """An estimate of the peak RSS of this process's tree over a unit (Linux): this process's own peak (VmHWM, reset at
+    the start), plus the largest sum of its live descendants' peaks (VmHWM, sampled every `INTERVAL` s), plus the peak of
+    the largest reaped descendant when it set a new `RUSAGE_CHILDREN` maximum. It over-counts peaks that did not
+    coincide, and under-counts descendants that lived between two samples beyond the largest reaped one (several at
+    once, or one not reaped by its parent). None when VmHWM did not reset."""
     INTERVAL = 0.05
 
     def __init__(self):
@@ -178,14 +180,25 @@ class TreePeak:
 
     def _watch(self):
         while not self.done.wait(self.INTERVAL):
-            self.held = max(self.held, tree_gib() - psutil.Process().memory_info().rss / 2**30)
+            self.held = max(self.held, descendants_peak_gib())
 
     def stop(self) -> float | None:
         self.done.set()
         self.thread.join()
         ended = self.resource.getrusage(self.resource.RUSAGE_CHILDREN).ru_maxrss
-        children = max(self.held, ended / 2**20 if ended > self.ended else 0.0)     # ru_maxrss is in KiB
-        return proc_gib("/proc/self/status", "VmHWM:") + children if self.reset else None
+        reaped = ended / 2**20 if ended > self.ended else 0.0     # ru_maxrss is in KiB
+        return proc_gib("/proc/self/status", "VmHWM:") + self.held + reaped if self.reset else None
+
+
+def descendants_peak_gib() -> float:
+    """The sum of this process's live descendants' peak RSS (VmHWM)."""
+    total = 0.0
+    for child in psutil.Process().children(recursive=True):
+        try:
+            total += proc_gib(f"/proc/{child.pid}/status", "VmHWM:")
+        except (OSError, StopIteration):     # it ended since the listing (a zombie has no VmHWM)
+            continue
+    return total
 
 
 def reset_peak():
@@ -297,7 +310,7 @@ def pytest_terminal_summary(terminalreporter):
     unpeaked = terminalreporter.config.stash.get(schedule.UNPEAKED, None)
     if unpeaked is not None:
         terminalreporter.write_line(f"--memory-budget: collected units without a memory row (counted at the "
-                                    f"medians) = {unpeaked}")
+                                    f"largest rows) = {unpeaked}")
 
 
 @contextmanager

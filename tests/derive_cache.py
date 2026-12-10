@@ -1,6 +1,7 @@
 """One derivation per run: a `BOUNDARIES` call outside another, made while the engine is as imported (`Pristine`),
 runs in the first process of the run to ask; the others read its outcome from an entry under `tests.disk_cache.ROOT`
-keyed on the engine's sources (`disk_cache.source_key`) and the call's pickled arguments, filled memos aside (`memos`).
+in the run's own folder (the tests are not keyed, so no entry outlives its run), keyed on the engine's sources
+(`disk_cache.source_key`) and the call's pickled arguments, filled memos aside (`memos`).
 
 An entry is written only when the call left its arguments as it found them (their key's pickle unchanged), warned of
 nothing, and its outcome (the result, or an exception without a cause or context) pickles and unpickles with every
@@ -38,6 +39,7 @@ MIN_SECONDS = 0.2
 METERS = {("tensor_engine.exponents", "_STEPS")}
 ATOMS = (int, float, complex, str, bytes, bool, type(None), Fraction)
 depth = [0]
+run = [""]  # the run's nonce (`install`)
 
 
 @functools.cache
@@ -108,7 +110,8 @@ class Pristine:
     added), every engine `ContextVar` at its import-time value (no log, memo or probe of a caller's open) and no
     search budget or branch recording open, no profile, trace or `sys.monitoring` tool watching, the suite's steering
     variables (`variables`) and torch's default dtype: a call made otherwise is not a function of its input alone, or
-    is observed."""
+    is observed. Not watched: patches inside torch, numpy or the tests' own helpers (an engine binding to such a
+    module is compared, the module's contents are not)."""
 
     def __init__(self):
         self.seen: dict[str, dict] = {}
@@ -339,7 +342,7 @@ def wrap(original):
         blob = encode_plain((module, name, args, kwargs))
         if blob is None or not pristine.intact():
             return original(*args, **kwargs)
-        folder = root / "derive_cache"
+        folder = root / "derive_cache" / run[0]
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         key = hashlib.sha256(disk_cache.source_key().encode() + blob).hexdigest()
         path = folder / f"{key}.pkl"
@@ -385,8 +388,10 @@ def noting(original):
     return imported
 
 
-def install() -> None:
-    """Route this process's boundary calls through the cache, and snapshot engine modules as they are imported."""
+def install(nonce: str) -> None:
+    """Route this process's boundary calls through the cache of run ``nonce``, and snapshot engine modules as they are
+    imported."""
+    run[0] = nonce
     bootstrap = sys.modules["importlib._bootstrap"]
     pristine.watch()
     builtins.__import__ = noting(builtins.__import__)
