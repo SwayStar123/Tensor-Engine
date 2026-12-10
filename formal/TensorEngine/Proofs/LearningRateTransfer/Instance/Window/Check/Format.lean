@@ -6,6 +6,8 @@ with their soundness `node_bounds_of`. -/
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window.Check
 
+open TensorEngine.Core.Interval
+
 /-! ### The certificate format -/
 
 /-- The parameter box (β, s) at one step s. -/

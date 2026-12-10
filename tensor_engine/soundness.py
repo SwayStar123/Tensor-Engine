@@ -15,6 +15,7 @@ from typing import NamedTuple
 import numpy as np
 import torch
 
+from . import kinks
 from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
@@ -637,6 +638,89 @@ def check_scalar_function(site: Site):
         refute(site, "scalar_function", "the output is not one map of the entries at each place")]
 
 
+def _input_grads(site: Site, xs, cotangent):
+    """The executed gradients (autograd of `run`) of the free inputs at ``xs`` for ``cotangent`` (None: none reached)."""
+    with torch.enable_grad():
+        xs = tuple(x.clone().requires_grad_(x.is_floating_point()) for x in xs)
+        out = site.run(xs)
+        if not out.requires_grad:
+            return None
+        return torch.autograd.grad(out, [xs[i] for i in site.free], cotangent.masked_fill(~torch.isfinite(out), 0),
+                                   allow_unused=True)
+
+
+def check_dead_entries(site: Site):
+    """`Primitive.dead_entries` (default: none): at one random output gradient no nonzero input entry's executed
+    gradient is exactly 0 at the recorded inputs and nonzero once that input alone moves, or the reverse."""
+    if of(site.op).dead_entries(site.op):
+        return None
+    g = torch.Generator().manual_seed(19)
+    cotangent = noise_like(site.run(), g)
+    before = _input_grads(site, site.xs, cotangent)
+    if before is None:
+        return None
+    for k, i in enumerate(site.free):
+        x0, x1 = site.xs[i], site.xs[i] + noise_like(site.xs[i], g)
+        after = _input_grads(site, site.with_slot(i, x1)[0], cotangent)
+        g0, g1 = before[k], None if after is None else after[k]
+        if g0 is None or g1 is None:
+            continue
+        live = torch.isfinite(g0) & torch.isfinite(g1) & (x0 != 0) & (x1 != 0)
+        if ((g0 == 0) != (g1 == 0))[live].any():
+            return [refute(site, "dead_entries", f"input {i}'s gradient is exactly 0 on a set its values leave")]
+    return []
+
+
+def check_kinked(site: Site):
+    """`Primitive.kinked` of a scalar function: moving each free input at one place (the others held at their recorded
+    values there), phi and phi' jump only at the declared values, and at each of them (`kinks.check_kinks`)."""
+    declared = of(site.op).scalar_function(site.op)
+    if declared is None:
+        return None
+    if len(site.free) < len(site.xs):
+        return Skipped("an id input has no place to hold")
+    out = site.run()
+    try:
+        place = [x.expand(out.shape).reshape(-1)[:1] for x in site.xs]
+    except RuntimeError:
+        return Skipped("an input does not broadcast to the output (`check_scalar_function` refutes it)")
+    found = []
+    for i in site.free:
+        def moved(t, i=i):
+            return site.run(tuple(t if j == i else x.expand(t.shape) for j, x in enumerate(place)))
+        found += [refute(site, "kinked", f"input {i}: {fault}") for fault in kinks.check_kinks(moved, declared)]
+    return found
+
+
+def check_projects_backward(site: Site):
+    """`Primitive.projects_backward` (default: none): along each axis of at least 8, the output gradient on one index
+    (every other index 0) reaches, through the executed backward, at most half that axis of each carried input of the
+    output's shape."""
+    if of(site.op).projects_backward(site.op):
+        return None
+    out = site.run()
+    kept = of(site.op).carried(site.op)
+    carried = [i for i in site.free if site.op.inputs[i] in kept and site.xs[i].shape == out.shape]
+    axes = [a for a in range(out.dim()) if out.shape[a] >= 8]
+    if not carried or not axes:
+        return None
+    for axis in axes:
+        cotangent = torch.zeros_like(out)
+        line = cotangent.select(axis, 0)
+        line.copy_(noise_like(line, torch.Generator().manual_seed(20)))
+        grads = _input_grads(site, site.xs, cotangent)
+        if grads is None:
+            return None
+        for k, i in enumerate(site.free):
+            if i in carried and grads[k] is not None:
+                hit = (grads[k].nan_to_num() != 0).movedim(axis, 0)
+                reached = hit.reshape(hit.shape[0], -1).any(1).sum().item()
+                if reached > out.shape[axis] // 2:
+                    return [refute(site, "projects_backward", f"one index's gradient reaches {reached} of input "
+                                                              f"{i}'s axis {axis} ({out.shape[axis]})")]
+    return []
+
+
 # ----- products: gates --------------------------------------------------------------------------------------------
 def _part(site: Site, v: int, xs=None, w=...):
     """The output's part through input ``v``: the output less its value at ``v`` = 0."""
@@ -1099,7 +1183,8 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_entry_ceiling,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
-    check_noise_channel, check_constant_param, check_eps_moment, check_added_table)}
+    check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_dead_entries,
+    check_projects_backward, check_kinked)}
 
 
 def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:

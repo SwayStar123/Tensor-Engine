@@ -1,13 +1,14 @@
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OrderOne
 import TensorEngine.OpsReal.Gelu
+import TensorEngine.Proofs.Core.Midpoint
 
 /-! Interface of the order-one window certificate at target 1 on [1/4, 5] (p4b §2–§4).
 
 The window `OrderOneWindow (1/4) 3 5 (1/20) (1/1024)` rests on two packages that meet only through the propositions
 below:
 * analysis (`Window/Kernel`, `Criterion`, `Mixture`, `Ledger`, `Quadrature`): the monotonicity criterion, the
-  erf-mixture approximation and convolution identities, the replacement-error ledger, the midpoint rule and the
-  Gaussian tail;
+  erf-mixture approximation and convolution identities, the replacement-error ledger and the Gaussian tail
+  (the midpoint rule is `Core.Interval.midpoint_rule`);
 * the checker (`Window/Check/…`): exact dyadic interval and jet evaluation of the one-dimensional integrands defined
   here, giving `NodeBounds` and, from the analytic inputs, `WindowGates`. -/
 
@@ -199,13 +200,6 @@ def OuterBoundAt (δ₀ δ₁ : ℝ) : Prop :=
 def OuterBound : Prop :=
   ∀ s : ℝ, |F s - Fout s q (C s) (D s) (sigmaSq s)| ≤ tol * (|J s| + |s| * Real.sqrt q)
 
-/-- The midpoint rule (23) with a second-derivative bound. -/
-def MidpointRule : Prop :=
-  ∀ (f f₁ f₂ : ℝ → ℝ) (l r M : ℝ), l ≤ r →
-    (∀ x ∈ Icc l r, HasDerivAt f (f₁ x) x) → (∀ x ∈ Icc l r, HasDerivAt f₁ (f₂ x) x) →
-    (∀ x ∈ Icc l r, |f₂ x| ≤ M) →
-    |(∫ x in l..r, f x) - (r - l) * f ((l + r) / 2)| ≤ M * (r - l) ^ 3 / 24
-
 /-- The Gaussian tail (§4.3): an even continuous integrand bounded by 32 loses at most 2^−40 outside [−8, 8]. -/
 def GaussianTail : Prop :=
   ∀ g : ℝ → ℝ, Continuous g → (∀ x, g (-x) = g x) → (∀ x, |g x| ≤ 32) →
@@ -226,7 +220,7 @@ def IntegrandRegular : Prop :=
 
 /-- Everything the checker's soundness consumes from the analysis. -/
 def AnalyticInputs : Prop :=
-  MidpointRule ∧ GaussianTail ∧ IntegrandRegular ∧ LedgerValue ∧ LedgerDeriv ∧ OuterBound
+  Core.Interval.MidpointRule ∧ GaussianTail ∧ IntegrandRegular ∧ LedgerValue ∧ LedgerDeriv ∧ OuterBound
 
 /-! ### What the certificate establishes (p4b (9), (21), (22), extended to [1/4, 3]) -/
 
