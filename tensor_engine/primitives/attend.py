@@ -453,7 +453,7 @@ def attend_overlap(law: RowLaw) -> float:
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
     # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
     # its row mass (below 1 with a sink)
-    energy, overlap, mass = attend_moments(queries, keys, round(score_rms, 3), mask)
+    energy, overlap, mass = attend_moments(queries, keys, score_rms, mask)
     power = (1 - value_rho) * energy + value_rho * np.diag(mass)
     return value_rms * math.sqrt(float(power.mean())), mean_cosine((1 - value_rho) * overlap + value_rho * mass,
                                                                      power, 1.0)

@@ -34,6 +34,7 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+from ..softmax_moments import KEY, expect
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
 
 OVER = Var("over_size")
@@ -150,7 +151,7 @@ class FeatureSoftmax(Primitive):
         return ()                           # weights over the entries, not the logits' coordinates
 
     def dependence(self, op):
-        # `predict`'s quadrature draws the N logits along ``over`` i.i.d. (`mean_sum_p2`, `member_overlap`)
+        # `predict` reads the N logits along ``over`` as i.i.d. (`mean_sum_p2`, `correlation_map`)
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
@@ -221,8 +222,7 @@ class FeatureSoftmax(Primitive):
             raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
                                    "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        same = mean_sum_p2(n, round(x, 3))
-        return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same
+        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, round(x, 3))(rho))
 
     limit_masked = True
 
@@ -402,7 +402,8 @@ LOGIT_LAW = Stated(
     "first-step feature softmax: each position's N logits i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits "
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
-    "Moments by fixed-seed quadrature over that law (`member_moments`, `pair_moments`)")
+    "Moments of one row exact over that law (`member_moments`); E Sum sqrt(w) and two rows' (`pair_moments`) by "
+    "fixed-seed quadrature")
 
 
 @dataclass(frozen=True)
@@ -418,15 +419,19 @@ class MemberMoments:
 
 
 @lru_cache(maxsize=None)
-def member_moments(n: int, logit_rms: float, samples: int = SAMPLES) -> MemberMoments:
-    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits (fixed-seed quadrature on `softmax.softmax_draws`)."""
+def member_moments(n: int, logit_rms: float) -> MemberMoments:
+    """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits: exact (`softmax_moments.expect`) but E Sum sqrt(w), a
+    fixed-seed quadrature on `softmax.softmax_draws`."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from ..claims.step_constants import softmax_backward_energies
-    p = softmax_draws(n, logit_rms, samples=samples)
+
+    def exact(poly):
+        return expect(poly, n, 0, logit_rms)[0]
+    p = KEY
     w = softmax_backward_energies(p)
-    return MemberMoments(float((p ** 2).sum(1).mean()), float((p ** 4).sum(1).mean()),
-                         float(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p).mean()), float(np.sqrt(w).sum(1).mean()),
-                         float((w ** 2).sum(1).mean()))
+    root = float(np.sqrt(softmax_backward_energies(softmax_draws(n, logit_rms))).sum(1).mean())
+    return MemberMoments(exact((p ** 2).sum()), exact((p ** 4).sum()), exact(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)),
+                         root, exact((w ** 2).sum()))
 
 
 SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
@@ -480,11 +485,6 @@ def pair_moments(n: int, logit_rms: float, rho: float, samples: int = SAMPLES) -
     overlap = p * q
     cross = overlap * (1.0 - p - q + overlap.sum(axis=1, keepdims=True))
     return float(overlap.sum(axis=1).mean()), float(cross.sum(axis=1).mean())
-
-
-def member_overlap(n: int, logit_rms: float, rho: float) -> float:
-    """E sum_e p_e p'_e for two rows correlated ``rho`` (`pair_moments`)."""
-    return pair_moments(n, logit_rms, rho)[0]
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):

@@ -333,27 +333,6 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
                                    feature=1.0 / r, breaks=breaks))
 
 
-# A draw above this is not kept (a large vocabulary's would hold gigabytes): above ~400 classes at the default samples.
-NORMALS_CACHE_BYTES = 64 << 20
-
-
-def _draw(classes: int, samples: int) -> np.ndarray:
-    return np.random.default_rng(0).standard_normal((samples, classes))
-
-
-@functools.lru_cache(maxsize=2)
-def _kept(classes: int, samples: int) -> np.ndarray:
-    z = _draw(classes, samples)
-    z.flags.writeable = False
-    return z
-
-
-def _normals(classes: int, samples: int) -> np.ndarray:
-    """The fixed-seed standard normals `cross_entropy_gradient_ms` scales: read-only and shared across logit_rms up to
-    ``NORMALS_CACHE_BYTES``, else drawn afresh."""
-    return (_kept if 8 * samples * classes <= NORMALS_CACHE_BYTES else _draw)(classes, samples)
-
-
 @functools.lru_cache(maxsize=64)
 def act_adjoint_row(fn: str, r: float) -> tuple[float, float]:
     """Gaussian own-row overlap E[z f'(rz) f(rz)] / rms and base variance E[z^2 f'(rz)^2] per unit isotropic variance.
@@ -367,19 +346,18 @@ def act_adjoint_row(fn: str, r: float) -> tuple[float, float]:
 
 
 @functools.lru_cache(maxsize=64)
-def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int = 20000) -> float:
+def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0) -> float:
     """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
-    target independent of them: (E |p|^2 - 2 / V + 1) / V. At vanishing logits (a muP readout at init: the logit scale tends
-    to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise E |p|^2 by a
-    fixed-seed Monte Carlo."""
+    target independent of them: (E |p|^2 - 2 / V + 1) / V. At zero logits (a muP readout at init: the logit scale tends
+    to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise E |p|^2 exactly
+    (`softmax_moments.row_moments`, within its `TOLERANCE`)."""
+    from .softmax_moments import row_moments
     if classes == 1:
         return 0.0
-    if logit_rms < 1e-6:
+    if logit_rms == 0:
         return (classes - 1) / classes ** 2
-    s = _normals(classes, samples) * logit_rms
-    p = np.exp(s - s.max(axis=1, keepdims=True))
-    p /= p.sum(axis=1, keepdims=True)
-    return (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
+    sum_p2 = classes * row_moments(classes, 0, logit_rms, 2).table[(2,), 0]
+    return (sum_p2 - 2.0 / classes + 1.0) / classes
 
 
 def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:

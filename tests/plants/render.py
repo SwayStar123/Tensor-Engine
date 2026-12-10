@@ -46,10 +46,10 @@ def _undetermined():
     return parameterize(derive_for(mlp(biases=False), FIXED_MEMORY), FIXED_MEMORY, training=SKEWED)
 
 
-def _groups(rules, optimizer=None, stock=None):
+def _groups(rules, optimizer=None, stock=None, betas=(0.9, 0.99)):
     """W_h1's groups: a torch.optim class's (default), or `EngineOptimizer`'s under ``optimizer``."""
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules, {"width": 1, "batch": 1, "tokens": 1},
-                        1.0, 1e-8, base_betas=(0.9, 0.99), optimizer=optimizer,
+                        1.0, 1e-8, base_betas=betas, optimizer=optimizer,
                         graph=None if optimizer is None else mlp(biases=False),
                         stock=optimizer is None if stock is None else stock)
 
@@ -248,7 +248,9 @@ PLANTS = {
           for rule, call, error in GROUP_FAULTS.values()),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
-        Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError)),
+        Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),
+        Plant(fault=lambda: _groups(_adam()[1], ADAM, betas=(0.9, 0.0)), clean=lambda: _groups(_adam()[1], ADAM),
+              raises=DerivationError)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (

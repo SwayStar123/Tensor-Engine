@@ -7,7 +7,6 @@ map's gradient energy carries the derived factor F (`pool._shared_input`).
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import functools
-import math
 
 import numpy as np
 import pytest
@@ -19,9 +18,10 @@ from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import softmax
-from tensor_engine.errors import FirstStepRefused
+from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
+from tensor_engine.softmax_moments import KEY, expect
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -289,25 +289,21 @@ def test_conditional_gram_evaluator_matches_the_uniform_closed_form(overlap):
     widths = (BASE["feats"], BASE["d"])
     r, rows = BASE["block"], SEQ // BASE["block"]
     layouts = (((r,), 1), ((r, r), rows - 1)) if overlap else (((r,), rows),)
-    compositions = tuple(((sum(layout), 0, 0.0), count) for layout, count in layouts)
-    baseline = sum(count * (m - 1) / m ** 2 for (m, _, _), count in compositions) / rows
-    shared, relative_se, baseline_se = pool_module._shared_gram_energy(layouts, widths, 0.0, compositions)
+    baseline = sum(count * (sum(layout) - 1) / sum(layout) ** 2 for layout, count in layouts) / rows
+    shared, relative_se = pool_module._shared_gram_energy(layouts, widths, 0.0)
     sampled = shared / baseline
     closed = coupling(pool_graph(overlap=overlap, zero_logits=True, shared=True), BASE).energy
-    assert baseline_se == 0.0
     assert abs(sampled - closed) <= sampling_sds(pool_module.GRAM_SAMPLES, 2) * sampled * relative_se
 
 
-def test_random_pool_factor_multiplies_the_rounded_score_row_baseline():
+def test_random_pool_factor_multiplies_the_exact_score_row_baseline():
     d, r = BASE["d"], BASE["block"]
     graph = chain_graph((d,), overlap=True, logit_scale=1.23449)
     result = predict(graph, SGD, dict(BASE, h0=d), {}, BATCH, SEQ)
     score_rms = result.forward["W_z"][-1].rms
-    rounded = round(score_rms, 3)
-    assert score_rms != rounded
     layouts = (((r,), 1), ((r, r), SEQ // r - 1))
-    baseline = sum(count * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(
-        softmax.softmax_draws(sum(layout), rounded)).mean() for layout, count in layouts)
+    baseline = sum(count * expect(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(KEY), sum(layout), 0, score_rms)[0]
+                   for layout, count in layouts)
     widths = BASE["feats"], d
     shared = sum(count * np.concatenate(list(pool_module._gram_energy_draws(layout, widths, score_rms))).mean()
                  for layout, count in layouts)
@@ -394,12 +390,12 @@ def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
     """`pool._slot_kurtoses` against explicit coefficient matrices per weight draw (output c = p sigma; logit factor of
     slot s c_k = p_s (delta_sk - p_k) sigma_k), read by claims.WEIGHTED_SUM_FOURTH_MOMENT at kurtosis 9, value
     variances (1, 4, 1/4, 1) assigned to the slots unsorted (the rule sorts them: the draws are exchangeable) and a fifth
-    key no row reads (its gradients exactly zero). The reference takes 380000 independent draws; the allowance is the
-    rule's 20000-draw tables' error (`softmax.RowLaw`), read from the spread of the reference's 20000-draw blocks."""
+    key no row reads (its gradients exactly zero). The reference takes 400000 independent draws; the allowance is its
+    error, read from the spread of its 20000-draw blocks (the rule is exact, `softmax_moments`)."""
     from tensor_engine.claims import WEIGHTED_SUM_FOURTH_MOMENT
     kappa, variances = 9.0, np.array([1.0, 4.0, 0.25, 1.0, 1.0])
     predicted_kurt = pool_module._slot_kurtoses(softmax.row_law([[True] * 4 + [False]], 1.0, 2), variances, kappa)
-    p = softmax.softmax_draws(4, 1.0, samples=400_000)[20_000:]
+    p = softmax.softmax_draws(4, 1.0, samples=400_000)
     sigma = np.sqrt(variances[:4])
 
     def moments(c):                                 # E x^2, E x^4 per draw of x = sum_k c_k v_k
@@ -412,10 +408,9 @@ def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():
         return np.array([out4.mean() / out2.mean() ** 2,
                          keys * (draws ** 4).sum(-1).mean() / (draws ** 2).sum(-1).mean() ** 2,
                          keys * logit4.sum(-1).mean() / logit2.sum(-1).mean() ** 2])
-    blocks = np.split(p, len(p) // softmax.SAMPLES)     # the rule's table is the stream's first block of the same size
-    spread = np.array([kurtoses(block) for block in blocks])
+    spread = np.array([kurtoses(block) for block in np.split(p, 20)])
     for predicted, expected, draws in zip(predicted_kurt, kurtoses(p), spread.T):
-        assert abs(predicted - expected) <= bands.mean(draws, tests=3) * math.sqrt(len(blocks) + 1)
+        assert abs(predicted - expected) <= bands.mean(draws, tests=3)
     with pytest.raises(ValueError, match="constant keys"):
         pool_module._slot_kurtoses(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), kappa)
 
@@ -490,10 +485,10 @@ def test_shared_pool_refuses_overridden_gaussian_input_moments(rho, reason):
                        input_stats={"x": Stat(1.0, rho=rho, row=GAUSSIAN_ROWS)})
 
 
-def test_shared_pool_refuses_an_unresolved_iid_baseline():
+def test_shared_pool_refuses_scores_beyond_the_exact_row_law():
     graph = chain_graph((BASE["d"],), overlap=False, logit_scale=1e12)
     base = dict(BASE, h0=BASE["d"])
-    with pytest.raises(UnsupportedFirstStepError, match="i.i.d. score-row baseline energy is unresolved"):
+    with pytest.raises(DerivationError, match="beyond the exact quadrature"):
         predict(graph, SGD, base, {}, BATCH, SEQ)
 
 
@@ -506,21 +501,6 @@ def test_shared_pool_refuses_positive_energy_with_large_sampling_error(monkeypat
     monkeypatch.setattr(pool_module, "_gram_energy_draws", rare_draws)
     monkeypatch.setattr(pool_module, "_shared_gram_energy", pool_module._shared_gram_energy.__wrapped__)
     with pytest.raises(UnsupportedFirstStepError, match="logit-map energy factor is unresolved .*relative SE"):
-        predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
-
-
-def test_shared_pool_refuses_positive_baseline_with_large_sampling_error(monkeypatch):
-    def rare_weights(gaussian, *args, **kwargs):
-        weights = np.zeros((softmax.SAMPLES, gaussian))
-        weights[:, 0] = 1.0
-        weights[0] = 1.0 / gaussian
-        return weights
-
-    monkeypatch.setattr(softmax, "softmax_draws", rare_weights)
-    for name in ("row_moments", "_mean_row_energy"):
-        monkeypatch.setattr(softmax, name, getattr(softmax, name).__wrapped__)
-    monkeypatch.setattr(pool_module, "_shared_gram_energy", pool_module._shared_gram_energy.__wrapped__)
-    with pytest.raises(UnsupportedFirstStepError, match=r"i\.i\.d\. score-row baseline energy is unresolved \(relative SE"):
         predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
 
 
