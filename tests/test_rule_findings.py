@@ -40,6 +40,7 @@ from tests import bands
 from tests import references as ref
 from tests.cached import copied
 from tests.known_misses import listed
+from tests.plants.engine import read_mean_zero
 from tests.slope_null import LEVEL, SETS, Mean, alone, fresh, log_slope, misses, predicted
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -1426,9 +1427,16 @@ def test_a_shared_input_proportional_consumer_keeps_the_statement():
         assert (INPUT_PROPORTIONAL_UPDATE in derive_for(g, optimizer).stated) == (optimizer is SGD)
 
 
-def _step_change_energy(graph, optimizer, d, names: tuple[str, ...], seed: int, steps: int = 4) -> np.ndarray:
-    """Mean square change of each tensor in ``names`` over the last of ``steps`` engine steps on one batch, by
-    `CONCAT_RATIOS` then name, at one seed."""
+def _concat_inputs(graph, shape, shifted: tuple[str, ...]) -> dict:
+    """`validate._inputs` (batch 4, 8 positions), the inputs ``shifted`` given a common mean 1."""
+    inputs = validate._inputs(graph, shape, 4, 8)
+    return {name: x + 1 if name in shifted else x for name, x in inputs.items()}
+
+
+def _step_change_energy(graph, optimizer, d, names: tuple[str, ...], seed: int, steps: int = 4,
+                        shifted: tuple[str, ...] = ()) -> np.ndarray:
+    """Mean square change of each tensor in ``names`` over the last of ``steps`` engine steps on one batch (the inputs
+    ``shifted`` at mean 1), by `CONCAT_RATIOS` then name, at one seed."""
     energy = np.zeros((len(CONCAT_RATIOS), len(names)))
     for row, ratio in enumerate(CONCAT_RATIOS):
         shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
@@ -1436,7 +1444,7 @@ def _step_change_energy(graph, optimizer, d, names: tuple[str, ...], seed: int, 
         model = GraphModel(graph, d, parameterize(d, optimizer), shape)
         opt = EngineOptimizer(param_groups(model, 1e-2, validate.BASE_EPS / 8, optimizer=optimizer,
                                            base_betas=(0.9, 0.99)))
-        inputs = validate._inputs(graph, shape, 4, 8)
+        inputs = _concat_inputs(graph, shape, shifted)
         targets = torch.randint(0, shape.size(graph, "out"), (4, 8))
         seen = []
         for _ in range(steps):
@@ -1449,10 +1457,11 @@ def _step_change_energy(graph, optimizer, d, names: tuple[str, ...], seed: int, 
     return energy
 
 
-def _step_change_slopes(graph, optimizer, d, names: tuple[str, ...], steps: int = 4) -> list[float]:
-    """Width slopes of the rms change of each tensor in ``names`` over the last of ``steps`` engine steps on one batch,
-    pooled over 3 seeds, at each of `CONCAT_RATIOS`."""
-    energy = sum(_step_change_energy(graph, optimizer, d, names, seed, steps) for seed in range(3))
+def _step_change_slopes(graph, optimizer, d, names: tuple[str, ...], steps: int = 4,
+                        shifted: tuple[str, ...] = ()) -> list[float]:
+    """Width slopes of the rms change of each tensor in ``names`` over the last of ``steps`` engine steps on one batch
+    (the inputs ``shifted`` at mean 1), pooled over 3 seeds, at each of `CONCAT_RATIOS`."""
+    energy = sum(_step_change_energy(graph, optimizer, d, names, seed, steps, shifted) for seed in range(3))
     return [log_slope(CONCAT_RATIOS, np.sqrt(energy[:, col])) for col in range(len(names))]
 
 
@@ -1560,18 +1569,52 @@ def _row_weighted_reader() -> Graph:
 ADAM_W = calculus.Assignment([(lambda p, _: p.name == "W", ADAM, None), (lambda p, _: True, SGD, None)], "Adam W")
 
 
-@pytest.mark.parametrize("optimizer,init", [(SGD, None), (ADAM_W, None), (SGD, {"W": "zero"})],
+# W's gradient sums the joined rows, apart by data only: read coherent, a bound (`provenance.copy_sums`), attained where
+# the rows' data u and x share a mean, n^1/2 slack where they are mean zero
+ROW_MEANS = ("u", "x")
+
+
+@pytest.mark.parametrize("optimizer,init,shifted", [(SGD, None, ()), (ADAM_W, None, ()), (SGD, {"W": "zero"}, ROW_MEANS)],
                          ids=["sgd", "adam-reader", "zero-sgd-reader"])
-def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer, init):
+def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer, init, shifted):
     """W reads y over out, not over the joined rows, so neither its init part nor its grown one is alike over the
-    parts: the rows' downstream weights put c's slice n^1/2 above the reading. Nothing is stated, and it really fails:
-    measured, W_c's change per step grows with width above the engine's delta (its SGD lr sized by the under-read
-    gradient)."""
+    parts: the rows' downstream weights put c's slice n^1/2 above the reading. The reading stays stated, and it really
+    fails: measured, W_c's change per step grows with width above the engine's delta (its SGD lr sized by the under-read
+    gradient). A zero-init SGD W is measured where its own bounded gradient is attained (``shifted``, `ROW_MEANS`): on
+    mean-zero rows its lr is n^1/2 low, which hides the under-read."""
     graph = _row_weighted_reader()
     d = derive_for(graph, optimizer, init_independent_of=("depth",), init=init)
-    (measured,) = _step_change_slopes(graph, optimizer, d, ("W_c",))
+    (measured,) = _step_change_slopes(graph, optimizer, d, ("W_c",), shifted=shifted)
     assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
     assert INPUT_PROPORTIONAL_UPDATE in d.stated
+
+
+def _init_grad_slopes(graph, d, name: str, shifted: tuple[str, ...]) -> list[float]:
+    """The width slope of parameter ``name``'s init gradient rms (one backward, the inputs ``shifted`` at mean 1), one
+    per seed set."""
+    def rms(ratio: float, seed: int) -> float:
+        shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, parameterize(d, SGD), shape)
+        logits, _ = model(None, inputs=_concat_inputs(graph, shape, shifted))
+        validate.mean_loss(graph, logits, torch.randint(0, shape.size(graph, "out"), (4, 8)), 4).backward()
+        return model.params[f"{name}__0"].grad.pow(2).mean().sqrt().item()
+    return [log_slope(CONCAT_RATIOS, [rms(ratio, seed) for ratio in CONCAT_RATIOS]) for seed in range(SETS)]
+
+
+@pytest.mark.parametrize("planted", [False, True], ids=["bound", "planted-mean-zero"])
+def test_a_reader_over_rows_apart_by_data_attains_its_bounded_gradient(planted, monkeypatch):
+    """W's init gradient sums the joined rows, apart by data only: the engine reads it coherent, n^1/2 (a bound), and
+    on rows with a common mean (`ROW_MEANS`) it is attained: measured, W's init gradient slope is the engine's. Planted:
+    the sum read mean zero (`read_mean_zero`), the engine reads 1 and the measured slope sits n^1/2 above it."""
+    graph = _row_weighted_reader()
+    if planted:
+        read_mean_zero(monkeypatch, lambda graph, c: graph.tensors[c.site].producer.param is graph.params["W"])
+    d = derive_for(graph, SGD, Assumptions(gradient_scale="init"), init_independent_of=("depth",), init={"W": "zero"})
+    engine = float(d.params["W"].grad.get("width"))
+    assert engine == (0 if planted else 0.5)
+    slopes = _init_grad_slopes(graph, d, "W", ROW_MEANS)
+    assert bool(abs(np.mean(slopes) - engine) > bands.mean(slopes)) is planted, (np.mean(slopes), engine)
 
 
 @pytest.mark.parametrize("scale", [GradientScale.INIT, GradientScale.TRAINING], ids=lambda s: s.value)

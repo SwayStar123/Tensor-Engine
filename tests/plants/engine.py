@@ -174,6 +174,18 @@ def routed_group() -> tuple:
     return g, y.producer
 
 
+def read_mean_zero(monkeypatch, chosen) -> None:
+    """Plants an under-read: each sum over copies ``chosen(graph, c)`` picks read mean zero (`provenance.copy_sums`'
+    verdict, its ``bound`` dropped)."""
+    from tensor_engine import provenance
+    memo = provenance.cached
+
+    def cached(kind, graph, compute):
+        out = memo(kind, graph, compute)
+        return [replace(c, bound=None) if chosen(graph, c) else c for c in out] if kind == ("copy sums",) else out
+    monkeypatch.setattr(provenance, "cached", cached)
+
+
 def _unrouted_group():
     """A broadcast group of G members every gradient reaches: its grouped use."""
     g = Graph()

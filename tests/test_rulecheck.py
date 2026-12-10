@@ -51,15 +51,6 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero",
                   "score_bias", "feature_softmax", "scan", "stream_map"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS"}
-# Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
-NOT_EXPONENT_READS = {
-    "CENTRED_MEAN_SQUARE": "LayerNorm's first-step prediction (`Norm.predict` / `first_step`)",
-    "KEY_POSITION_NULL": "the softmax / contraction invariances (`Primitive.invariance`)",
-    "NORM_SIGN_EQUIVARIANT": "the sign-flip certificates (`Norm.sign_equivariant`, `measurable`)",
-    "ATTENTION_VALUE_WEIGHT_GRADIENT": "coefficient certificates, `Primitive.averaging`",
-    "ATTENTION_AVERAGE_ENERGY": "coefficient certificates, `Primitive.averaging`",
-    "SINKHORN_COLUMN_SENSITIVITY": "the sinkhorn copy rule's stated assumptions (`sinkhorn._copy_defect`)",
-}
 # The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md P0.8.1),
 # not a silent one; a new primitive must be added to the model, a new activation to the model or this list
 # (test_every_kind_is_modelled).
@@ -74,15 +65,6 @@ CHECKED_CALCULUS_TRANSFORMS = {"UnitRMS", "Balanced"}
 NOT_MODELLED_CALCULUS_TRANSFORMS = {
     "ScoreClip": "post-step coefficient rescaling has no exponent rule for the rule model to evaluate",
 }
-
-
-@pytest.mark.parametrize("name", sorted(NOT_EXPONENT_READS))
-def test_a_claim_outside_the_exponent_reads_has_no_exponent_terms(name):
-    """An exponent rule reads a claim only through its terms, so a claim with none cannot change any exponent; this
-    fails the moment an exempted claim gains terms (checked on the claim, not by re-running the corpus)."""
-    from tensor_engine import claims
-    assert getattr(claims, name).terms == ()
-    assert NOT_EXPONENT_READS[name]
 
 
 def test_every_kind_is_modelled():
@@ -174,7 +156,7 @@ def test_unitrms_transform_gate_rejects_zero_symbolic_entries(monkeypatch):
 
 def _modelled_claims() -> set[str]:
     """The claims the modelled kinds' rules and the shared helpers read."""
-    from tensor_engine import activations, primitives, rules
+    from tensor_engine import activations, claims, primitives, rules
     used = set(rules.HELPER_CLAIMS)
     for kind in MODELLED_KINDS:
         used |= set(primitives.PRIMITIVES[kind].claims)
@@ -186,7 +168,10 @@ def _modelled_claims() -> set[str]:
                 if c}
     old = set().union(*(claims_of(a) for name, a in activations.ACTIVATIONS.items() if name not in new_activations))
     new = set().union(*(claims_of(a) for name, a in activations.ACTIVATIONS.items() if name in new_activations))
-    return (used & primitives.CLAIMS_USED) - NOT_MODELLED_BRANCHES - set(NOT_EXPONENT_READS) - (new - old)
+    used &= primitives.CLAIMS_USED
+    # a claim with neither terms nor constants changes no exponent: the kinds read it outside their exponent rules
+    exponentless = {name for name in used if not getattr(claims, name).terms and not getattr(claims, name).constants}
+    return used - NOT_MODELLED_BRANCHES - exponentless - (new - old)
 
 
 def test_model_reads_the_claims_rules_py_reads():

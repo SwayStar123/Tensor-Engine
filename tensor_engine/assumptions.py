@@ -801,9 +801,12 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
     "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2: each is odd in its own draw "
-    "only up to the r^-1/2 Stein term of the readout it moves, which is dropped. Identical copies are derived "
-    "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no readout reads "
-    "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
+    "only up to the r^-1/2 Stein term of the readout it moves, which is dropped. Those terms are coherent over the "
+    "copies, but at any count K they sum to at most the CLT size while the fixed loss inputs z they reach are O(1) at "
+    "init and |H| |z| <= |grad L| (cross-entropy, MSE): copy c's term is its gradient's response to H z_c, z_c its "
+    "own odd part of z, and these parts, uncorrelated over copies, have total variance at most z's. Identical copies "
+    "are derived coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no "
+    "readout reads are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise",
                  "grouped_member_sum"),
 )
