@@ -922,6 +922,22 @@ EPS_BELOW_TRAINED_GRADIENT = Stated(
     "against the gradient (above the arithmetic's roundoff, below a cancellation residue) holds only up to a width "
     "ratio, which is not derived")
 
+RANK_STABLE_LIMIT = Stated(
+    "rank-stable limit",
+    "the program reads a kernel that is not pseudo-Lipschitz (a kink's derivative below a trained parameter, or a "
+    "sign-type step; `kernel_regularity`), where the Master Theorem's moment bound is not implied beyond Tier 1 "
+    "(linear-growth kernels, degree-2 moments; P450 Prop R). Readings beyond Tier 1 rest on (RS_lim) at this two-sided "
+    "hidden matrix: the limit Grams of the Gram-Schmidt residuals of its forward and backward query families are "
+    "nonsingular after structural zeros. Not checked")
+
+KINKED_NORM_STEP = Stated(
+    "sign-type step through a norm and a kink",
+    "this parameter feeds a normalisation, then a kink with dead entries, under a sign-type step (`kernel_regularity`; "
+    "eps compared with the live gradient, not the dead entries' smaller one): a dead entry gets only the norm's "
+    "CLT-scale projection y_i <y, dy> / n, which the step moves a full entry with one global sign. Its step-1 update "
+    "and the readings through it are in law (P450 Example K at batch 1; larger batches not analysed), not the "
+    "deterministic values the first-step rules read")
+
 ONSET_EPS_SCHEDULE = Stated(
     "onset eps under the batch law",
     "an eps sized at an onset reading below the trained gradient takes the training noise's batch / duration factor "
@@ -981,13 +997,15 @@ DEPTH_COHERENCE = Stated(
 
 TRAINED_DEPTH_COHERENCE = Stated(
     "trained depth coherence",
-    "For each residual stream, at the tuning horizon T, the blocks' accumulated writes U_l (each depth unit's whole "
-    "write, init writes included, in the stream metric before the final norm) have a Gram ratio rho_T (Q_T = "
-    "sum_l ||U_l||^2 (1 + (L - 1) rho_T)) bounded below uniformly in L. Then L of them add as L and alpha + gamma = 1 "
-    "(alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the coherent sum is also a "
-    "proven upper bound whatever rho_T (claims.RESIDUAL_DEPTH_SUMS (2)). This is the L >> L* asymptote, "
-    "L* = (1 - rho_T) / rho_T, which init, graph and optimizer do not determine; at a run-asserted rho_T the "
-    "finite-depth factor is `depth_law`'s. A per-step coherence of the updates is a different quantity.")
+    "For each residual stream, at the tuning horizon T, the changes the blocks' own updates build (each depth unit's "
+    "write minus its init write, V_l, in the stream metric before the final norm) have a Gram ratio rho_V "
+    "(sum_{l != l'} <V_l, V_l'> = (L - 1) rho_V sum_l ||V_l||^2) bounded below uniformly in L. Then L of them add as L "
+    "and alpha + gamma = 1 (alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the "
+    "coherent sum is also a proven upper bound whatever rho_V (claims.RESIDUAL_DEPTH_SUMS (2)). The whole writes' "
+    "ratio rho_T is smaller by the learned share e_V / (e_I + e_V) (e_I, e_V the init and learned writes' energies; "
+    "init writes uncorrelated across blocks and with the learned ones) and tends to 0 at alpha < 1; `depth_law`'s "
+    "finite-depth factor reads rho_T only where every write carries the depth factor. A per-step coherence of the "
+    "updates is a different quantity.")
 
 ASSERTED_DEPTH_COHERENCE = Stated(
     "asserted depth coherence",
