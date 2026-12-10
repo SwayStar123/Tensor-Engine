@@ -11,6 +11,14 @@ moments are refuted beyond Tier 1 (Prop R: a vanishing-support vector read by a 
 under (RS_lim) on each two-sided hidden matrix. Separately, W -> norm -> relu under a sign-type step at batch 1 moves
 the dead rows by the norm's CLT-scale projection with one global random sign (Example K): step 1 is in law, NA0(ii)
 not automatic. Both are now stated from the graph (`RANK_STABLE_LIMIT`, `KINKED_NORM_STEP`), not checked.
+## 2026-12-09 — The core decides lookup input; init coherence absent from `ic` is still a decision
+
+The core decides lookup input from the bound graph (`Core/Lookup.lean`); strict coverage stays 0 of 355, as every
+exponent that read it first reads init coherence (lookup_mlp 0/6, all six). An op without an `ic` entry is not the
+recipe's default: after `derive`, `ic` is `provenance.coherent_reads`' verdict, and the absent op's incoherent (CLT)
+reading is the smaller, unsafe one where a correlation was missed (statement review; `feature_reduce`, `mix`,
+`position_reduce` read it under no premise). Init coherence needs a core `coherent_reads`.
+
 ## 2026-12-09 — Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355
 
 The emitter now re-solves each step over only the rows the core's strict check accepts, with only earlier steps so

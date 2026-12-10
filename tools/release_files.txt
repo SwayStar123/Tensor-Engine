@@ -482,6 +482,7 @@ formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/Linear.lean
+formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Reads.lean
@@ -1208,6 +1209,7 @@ formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
+formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
@@ -1838,6 +1840,7 @@ formal/TensorEngine/Proofs/Programs/Measurable/FlowSign.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GSRegress.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GaussShift.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GaussStein.lean
+formal/TensorEngine/Proofs/Programs/Measurable/GramStability.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Heat.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Identify.lean
 formal/TensorEngine/Proofs/Programs/Measurable/IdentifyAdjoint.lean
@@ -1857,6 +1860,7 @@ formal/TensorEngine/Proofs/Programs/Measurable/PolyClass.lean
 formal/TensorEngine/Proofs/Programs/Measurable/PopGS.lean
 formal/TensorEngine/Proofs/Programs/Measurable/ProductIneq.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Projected.lean
+formal/TensorEngine/Proofs/Programs/Measurable/RankStability.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RateSucc.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RegressionForm.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RestrictedStep.lean
