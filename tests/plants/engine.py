@@ -503,7 +503,8 @@ def _hidden(optimizer):
 
 CALCULUS = {
     "tensor_engine.calculus:check_betas": guards(
-        check_betas, (Elementwise(), (0.9, 0.99), "W"), [(Elementwise(), (0.9, 0.0), "W")]),
+        check_betas, (Elementwise(), (0.9, 0.99), "W"),
+        [(Elementwise(), (0.9, 0.0), "W"), (SOAP.transform, (0.9, 0.0), "W")]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),

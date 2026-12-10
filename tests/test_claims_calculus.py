@@ -573,6 +573,65 @@ def test_executed_soap_first_step_damping():
         assert torch.allclose(uc, u, rtol=1e-9, atol=1e-12), eps
 
 
+def _adam_bound(b1, b2, t):
+    return ((1 - b1) / (1 - b1 ** t) * math.sqrt((1 - b2 ** t) / (1 - b2))
+            * sum((b1 / math.sqrt(b2)) ** k if b2 else float(k == 0) for k in range(t)))
+
+
+@pytest.mark.parametrize("b1, b2", [(0.9, 0.99), (0.0, 0.5), (0.5, 0.1), (0.0, 0.0)])
+def test_executed_soap_before_its_first_refresh_is_adam_in_the_fixed_rotated_slots(b1, b2):
+    """`rotated_damping`'s fixed-basis conjunct: over the steps before the first refresh the executed `Rotated` step is
+    QL (m_hat_rot / (sqrt(v_hat) + eps)) QR^T with m the EMA of G in the original coordinates, v the EMA of the
+    squared rotated gradients and fixed bases, and ||S||_F^2 <= m n B^2."""
+    gen = torch.Generator().manual_seed(21)
+    rows, cols, every, eps = 5, 3, 6, 0.3
+    soap, state = dataclasses.replace(calculus.SOAP.transform, every=every), {}
+    mom, second = torch.zeros(rows, cols, dtype=torch.float64), torch.zeros(rows, cols, dtype=torch.float64)
+    for t in range(1, every + 1):
+        g = torch.randn(rows, cols, generator=gen, dtype=torch.float64)
+        step = soap.execute(g, state, t, (b1, b2), eps)
+        ql, qr = state["QL"], state["QR"]
+        mom = b1 * mom + (1 - b1) * g
+        second = b2 * second + (1 - b2) * (ql.T @ g @ qr) ** 2
+        slots = (ql.T @ mom @ qr) / (1 - b1 ** t) / ((second / (1 - b2 ** t)).sqrt() + eps)
+        assert torch.allclose(step, ql @ slots @ qr.T, rtol=1e-9, atol=1e-12), t
+        assert step.square().sum() <= rows * cols * _adam_bound(b1, b2, t) ** 2 * (1 + 1e-9), t
+
+
+@pytest.mark.parametrize("b2", [0.9, 0.0])
+def test_executed_soap_without_momentum_across_refreshes_is_the_conjuncts_model_and_bounded(b2):
+    """`rotated_damping`'s b1 = 0 conjunct: each step is QL_t (R_t / (sqrt(v_hat) + eps)) QR_t^T with R_t the gradient in
+    that step's own bases and v the EMA of those squares, so ||S||_F^2 <= m n (1 - b2^t) / (1 - b2); a gradient that
+    follows a long silence nearly attains it."""
+    gen = torch.Generator().manual_seed(22)
+    rows, cols, eps = 5, 3, 1e-6
+    soap, state = dataclasses.replace(calculus.SOAP.transform, every=3), {}
+    second = torch.zeros(rows, cols, dtype=torch.float64)
+    worst = 0.0
+    for t in range(1, 25):
+        g = torch.randn(rows, cols, generator=gen, dtype=torch.float64) * (0.0 if t % 7 else 1e3)
+        step = soap.execute(g, state, t, (0.0, b2), eps)
+        ql, qr = state["QL"], state["QR"]
+        rotated = ql.T @ g @ qr
+        second = b2 * second + (1 - b2) * rotated ** 2
+        slots = rotated / ((second / (1 - b2 ** t)).sqrt() + eps)
+        assert torch.allclose(step, ql @ slots @ qr.T, rtol=1e-8, atol=1e-10), t
+        bound = rows * cols * (1 - b2 ** t) / (1 - b2)
+        assert step.square().sum() <= bound * (1 + 1e-9), t
+        worst = max(worst, float(step.square().sum()) / bound)
+    assert worst > 0.01
+
+
+def test_executed_soap_with_momentum_is_unbounded_past_a_refresh_that_crosses_eigenvalues():
+    """`STABLE_EIGENBASES`' witness: a spike in one direction, then another after a refresh swaps the slots, leaves an
+    older lag over a second moment of ~eps (b1 > 0); the bound B of the unrefreshed steps is far exceeded."""
+    gradients = [torch.diag(torch.tensor(d, dtype=torch.float64)) for d in ([1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [0.0, 0.0])]
+    soap, state = dataclasses.replace(calculus.SOAP.transform, every=2), {}
+    b1, b2 = 0.9, 0.99
+    norms = [soap.execute(g, state, t, (b1, b2), 1e-3).square().sum().item() for t, g in enumerate(gradients, 1)]
+    assert max(norms[:2]) <= 4 * _adam_bound(b1, b2, 2) ** 2 and norms[2] > 1e3 * 4 * _adam_bound(b1, b2, 3) ** 2
+
+
 def test_one_sided_soap_damping_formula():
     """`rotated_damping`, one-sided (left only; not executed anywhere, so a check of the stated formula): the
     rotated gradient QL^T G is the single row |a| b and the step's entry is (a_i/|a|) |a| b_j / (|a||b_j| + eps)."""
