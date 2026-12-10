@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.lo_col10
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def lo_col1 : Channel := ⟨[lo_col1_0, lo_col1_1, lo_col1_2, lo_col1_3, lo_col1_4],
   [⟨6600497377115707758, 6603401127045790604⟩, ⟨8554821133513365614, 8558544028266869342⟩,

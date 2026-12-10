@@ -2,7 +2,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Quadrature
 
 /-! Quadrature inputs of the two-step certificate: two-point Gauss–Legendre with a fourth-derivative bound
 (`gauss_legendre_rule`), the tensor product of any such rule on a rectangle (`Rule4.tensor`, for Gauss–Legendre
-`gauss_legendre_rule₂`), the flat rule on a rectangle (`flat_rule₂`; on an interval it is `Window.Check.flatOf_mem`),
+`gauss_legendre_rule₂`), the flat rule on a rectangle (`flat_rule₂`; on an interval it is `Core.Interval.flatOf_mem`),
 and Gaussian tails of integrands with quadratic envelopes in one and two dimensions (`gaussian_tail_poly`,
 `gaussian_tail_poly₂`) with their constants at radius 8 and envelope 32 (`tail_poly_eight_le`,
 `tail_poly₂_eight_le`). -/

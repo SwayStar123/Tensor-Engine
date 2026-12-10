@@ -5,6 +5,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Cert.J_col10
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def J_col1 : Channel := ⟨[J_col1_0, J_col1_1, J_col1_2, J_col1_3, J_col1_4],
   [⟨6679195961698976562, 6685633304197407054⟩, ⟨8806758573670905722, 8816035469819729314⟩,

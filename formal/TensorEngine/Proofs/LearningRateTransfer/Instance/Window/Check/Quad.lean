@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Program
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Spec
+import TensorEngine.Proofs.Core.Cell
+import TensorEngine.Proofs.Core.Program
 
 /-! Enclosures of Gaussian expectations (p4b §4.2–§4.3) for all output slots of a program at once: per dyadic cell of
 [0, 8] the midpoint rule (the value at the midpoint, the error from the jet over the cell) or the flat rule (the
@@ -9,6 +9,8 @@ composing chunks over [0, 8] with the Gaussian tail. -/
 open MeasureTheory ProbabilityTheory Set
 
 namespace TensorEngine.LearningRateTransfer.Instance.Window.Check
+
+open TensorEngine.Core.Interval
 
 /-- Grid exponent: cell endpoints are n·2^−G. -/
 def G : ℕ := 20
@@ -22,20 +24,12 @@ def boxSub : List Ival → List Ival → Bool
   | I :: is, J :: js => I.subset J && boxSub is js
   | _, _ => false
 
-/-- The midpoint rule on a cell of width w·2^−G: h·V ± (h³/24)·2·sup|J2|, V ∋ f(m), A the jet over the cell. -/
-def midOf (w : ℤ) (V : Ival) (A : IJ) : Ival :=
-  let e := Ival.cdiv (A.d2.mag * (w * w * w)) (12 * Ival.pow2 (3 * G))
-  ⟨(V.lo * w) >>> G - e, Ival.ce G (V.hi * w) + e⟩
-
-/-- The flat rule on a cell of width w·2^−G: h·I, I ∋ f over the cell. -/
-def flatOf (w : ℤ) (I : Ival) : Ival := ⟨(I.lo * w) >>> G, Ival.ce G (I.hi * w)⟩
-
 /-- Enclosures of the integrals of the output slots ks over the cell [a, b]·2^−G by the flat or the midpoint rule. -/
 def cellBound (box : List Ival) (p : List Instr) (ks : List ℕ) (flat : Bool) (a b : ℕ) : Option (List Ival) :=
   if a < b then
-    bif flat then ((ivalOps box ⟨gridPt a, gridPt b⟩).outs p ks).map (List.map (flatOf ((b : ℤ) - a)))
+    bif flat then ((ivalOps box ⟨gridPt a, gridPt b⟩).outs p ks).map (List.map (flatOf G ((b : ℤ) - a)))
     else ((ivalOps box ⟨((a + b : ℕ) : ℤ) * Ival.pow2 (P - G - 1), ((a + b : ℕ) : ℤ) * Ival.pow2 (P - G - 1)⟩).outs
-      p ks).bind fun Vs => ((jetIOps box ⟨gridPt a, gridPt b⟩).outs p ks).map (List.zipWith (midOf ((b : ℤ) - a)) Vs)
+      p ks).bind fun Vs => ((jetIOps box ⟨gridPt a, gridPt b⟩).outs p ks).map (List.zipWith (midOf G ((b : ℤ) - a)) Vs)
   else none
 
 /-- The sums of the cell enclosures over the consecutive grid points a, pts. -/
@@ -157,10 +151,6 @@ lemma mid_div (a b : ℕ) :
   push_cast
   ring
 
-lemma width_div (a b : ℕ) : (b : ℝ) / 2 ^ G - a / 2 ^ G = ((((b : ℤ) - a : ℤ)) : ℝ) / 2 ^ G := by
-  push_cast
-  ring
-
 /-- Points of the cell [a, b]·2^−G lie in its grid interval. -/
 lemma mem_cell {a b : ℕ} {x : ℝ} (hx : x ∈ Icc ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G)) :
     Ival.Mem ⟨gridPt a, gridPt b⟩ x := by
@@ -169,71 +159,6 @@ lemma mem_cell {a b : ℕ} {x : ℝ} (hx : x ∈ Icc ((a : ℝ) / 2 ^ G) ((b : �
     exact hx.1
   · rw [grid_div]
     exact hx.2
-
-/-- The rounded multiple of an interval by w·2^−G = h contains what lies between the h-multiples of its ends. -/
-lemma scale_mem {I : Ival} {w : ℤ} {h y : ℝ} (hh : h = (w : ℝ) / 2 ^ G)
-    (hlo : (I.lo : ℝ) / 2 ^ P * h ≤ y) (hhi : y ≤ (I.hi : ℝ) / 2 ^ P * h) :
-    (((I.lo * w) >>> G : ℤ) : ℝ) / 2 ^ P ≤ y ∧ y ≤ (Ival.ce G (I.hi * w) : ℝ) / 2 ^ P := by
-  have hp : (0 : ℝ) < 2 ^ P := Ival.two_pow_pos P
-  constructor
-  · calc _ ≤ ((I.lo * w : ℤ) : ℝ) / 2 ^ G / 2 ^ P := div_le_div_of_nonneg_right (Ival.shiftRight_le _ _) hp.le
-      _ = (I.lo : ℝ) / 2 ^ P * h := by
-          rw [hh, Int.cast_mul]
-          ring
-      _ ≤ y := hlo
-  · calc y ≤ (I.hi : ℝ) / 2 ^ P * h := hhi
-      _ = ((I.hi * w : ℤ) : ℝ) / 2 ^ G / 2 ^ P := by
-          rw [hh, Int.cast_mul]
-          ring
-      _ ≤ _ := div_le_div_of_nonneg_right (Ival.le_ce _ _) hp.le
-
-/-- The flat rule: h times an enclosure over the cell encloses the integral of a continuous function. -/
-theorem flatOf_mem {f : ℝ → ℝ} (hf : Continuous f) {a b : ℕ} (hab : a < b) {I : Ival}
-    (hI : ∀ x ∈ Icc ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G), I.Mem (f x)) :
-    (flatOf ((b : ℤ) - a) I).Mem (∫ x in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, f x) := by
-  set l : ℝ := (a : ℝ) / 2 ^ G
-  set r : ℝ := (b : ℝ) / 2 ^ G
-  have hlr : l ≤ r := div_le_div_of_nonneg_right (by exact_mod_cast hab.le) (Ival.two_pow_pos G).le
-  have hi := hf.intervalIntegrable (μ := volume) l r
-  have h1 := intervalIntegral.integral_mono_on hlr intervalIntegrable_const hi fun x hx => (hI x hx).1
-  have h2 := intervalIntegral.integral_mono_on hlr hi intervalIntegrable_const fun x hx => (hI x hx).2
-  rw [intervalIntegral.integral_const, smul_eq_mul] at h1 h2
-  exact scale_mem (h := r - l) (width_div a b) (by linarith) (by linarith)
-
-/-- The midpoint rule: a cell enclosure contains the integral over the cell. -/
-theorem midOf_mem (hM : MidpointRule) {p : List Instr} {ρ : ℕ → ℝ} {k a b : ℕ} (hab : a < b) {V : Ival} {A : IJ}
-    (hV : V.Mem (denote p k ρ (((a : ℝ) / 2 ^ G + b / 2 ^ G) / 2)))
-    (hA : JetMem p ρ ⟨gridPt a, gridPt b⟩ k A) :
-    (midOf ((b : ℤ) - a) V A).Mem (∫ x in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, denote p k ρ x) := by
-  set l : ℝ := (a : ℝ) / 2 ^ G
-  set r : ℝ := (b : ℝ) / 2 ^ G
-  have hp : (0 : ℝ) < 2 ^ P := Ival.two_pow_pos P
-  have hlr : l < r := div_lt_div_of_pos_right (by exact_mod_cast hab) (Ival.two_pow_pos G)
-  have hjet := fun x hx => hA x (mem_cell hx)
-  have hmid := hM (denote p k ρ) (deriv1 p k ρ) (fun x => 2 * deriv2 p k ρ x) l r (2 * (A.d2.mag / 2 ^ P)) hlr.le
-    (fun x hx => (hjet x hx).2.2.2.1) (fun x hx => (hjet x hx).2.2.2.2) (fun x hx => by
-      rw [abs_mul, abs_two]
-      exact mul_le_mul_of_nonneg_left (Ival.abs_le_mag (hjet x hx).2.2.1) (by norm_num))
-  set e := Ival.cdiv (A.d2.mag * (((b : ℤ) - a) * ((b : ℤ) - a) * ((b : ℤ) - a))) (12 * Ival.pow2 (3 * G))
-  have hrl : r - l = ((((b : ℤ) - a : ℤ)) : ℝ) / 2 ^ G := width_div a b
-  have he : 2 * ((A.d2.mag : ℝ) / 2 ^ P) * (r - l) ^ 3 / 24 ≤ (e : ℝ) / 2 ^ P := by
-    have hd : (0 : ℤ) < 12 * Ival.pow2 (3 * G) := by
-      rw [Ival.pow2_eq]
-      positivity
-    refine le_trans (le_of_eq ?_) (div_le_div_of_nonneg_right (Ival.le_cdiv _ _ hd) hp.le)
-    rw [hrl, Ival.pow2_eq]
-    push_cast
-    norm_num [G, P]
-    ring
-  obtain ⟨hlo, hhi⟩ := scale_mem hrl (y := (r - l) * denote p k ρ ((l + r) / 2))
-    ((mul_le_mul_of_nonneg_right hV.1 (sub_nonneg.mpr hlr.le)).trans_eq (mul_comm _ _))
-    ((mul_comm _ _).trans_le (mul_le_mul_of_nonneg_right hV.2 (sub_nonneg.mpr hlr.le)))
-  rw [abs_le] at hmid
-  constructor
-  · simp only [midOf, Int.cast_sub, sub_div]
-    linarith [hmid.1]
-  · simp only [midOf, Int.cast_add, add_div]
-    linarith [hmid.2]
 
 /-- The cell enclosures of the output slots contain their integrals over the cell. -/
 theorem cellBound_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ}
@@ -248,14 +173,21 @@ theorem cellBound_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {
   | true =>
     obtain ⟨Js, hJs, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨F, rfl, hF⟩ := ival_mem hρ hJs
-    exact ⟨_, List.map_map, fun k hk => flatOf_mem (hc k hk) hab fun x hx => hF k hk x (mem_cell hx)⟩
+    refine ⟨fun k => flatOf G ((b : ℤ) - a) (F k), List.map_map, fun k hk => ?_⟩
+    simpa only [Int.cast_natCast] using flatOf_mem (g := G) (Int.ofNat_le.mpr hab.le)
+      ((hc k hk).intervalIntegrable _ _) fun x hx => hF k hk x (mem_cell (by simpa only [Int.cast_natCast] using hx))
   | false =>
     obtain ⟨Vs, hVs, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨As, hAs, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨F, rfl, hF⟩ := ival_mem hρ hVs
     obtain ⟨H, rfl, hH⟩ := jet_mem hρ hAs
-    refine ⟨fun k => midOf ((b : ℤ) - a) (F k) (H k), by rw [List.zipWith_map, List.zipWith_self], fun k hk => ?_⟩
-    exact midOf_mem hM hab (hF k hk _ ⟨by rw [mid_div], by rw [mid_div]⟩) (hH k hk)
+    refine ⟨fun k => midOf G ((b : ℤ) - a) (F k) (H k), by rw [List.zipWith_map, List.zipWith_self],
+      fun k hk => ?_⟩
+    have hmid := hF k hk _ ⟨by rw [mid_div], by rw [mid_div]⟩
+    simpa only [Int.cast_natCast] using midOf_mem hM (g := G) (Int.ofNat_le.mpr hab.le)
+      (by simpa only [Int.cast_natCast] using hmid) fun x hx => by
+        obtain ⟨h0, h1, h2, h3, h4⟩ := hH k hk x (mem_cell (by simpa only [Int.cast_natCast] using hx))
+        exact ⟨h2, h3, h4⟩
 
 /-- A chunk sum contains the integrals over the chunk. -/
 theorem chunkSum_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ}

@@ -6,7 +6,7 @@ open TensorEngine.Ops
 
 noncomputable section
 
-namespace TensorEngine.LearningRateTransfer.Instance.Window.Check
+namespace TensorEngine.Core.Interval
 
 /-- erf′ = (2/√π) e^{−t²}. -/
 def RJ.erf1 (t : ℝ) : ℝ := 2 / Real.sqrt Real.pi * Real.exp (-t ^ 2)
@@ -31,4 +31,4 @@ lemma hasDerivAt_erf1 (t : ℝ) : HasDerivAt RJ.erf1 (2 * -(t * RJ.erf1 t)) t :=
   simp only [RJ.erf1, Pi.neg_apply, Pi.pow_apply, id]
   ring
 
-end TensorEngine.LearningRateTransfer.Instance.Window.Check
+end TensorEngine.Core.Interval

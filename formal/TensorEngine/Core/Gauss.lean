@@ -1,0 +1,130 @@
+/- A certified Gaussian expectation: an enclosure of E g(Z), Z ~ N(0, 1), for slot k of a program at var = Z, every
+   parameter in a box. The checker multiplies by the density itself; per dyadic cell it takes the midpoint and the
+   flat rule (`Core/Cell.lean`), intersected when both apply, and beyond the end points a Chernoff bound from a growth
+   bound |g(z)| ≤ M e^{μ|z|} it computes from the program. Soundness: `Proofs/Core/Gauss.lean` (`expect_sound`). Lean
+   core only. -/
+import TensorEngine.Core.Cell
+
+namespace TensorEngine.Core.Interval
+
+/-- An enclosure of 1/√(2π). -/
+def pdfC : Ival := Ival.inv (Ival.sqrt (Ival.mul (Ival.ofInt 2) Ival.pi))
+
+/-- The standard normal density e^{−z²/2}·c, slot 6, with c = 1/√(2π) its parameter (enclosed by `pdfC`). -/
+def pdf : List Instr := [.var, .sq 0, .rat (-1 / 2), .mul 1 2, .exp 3, .param 0, .mul 4 5]
+
+/-- The common part of two enclosures of one number. -/
+def Ival.meet (I J : Ival) : Ival := ⟨max I.lo J.lo, min I.hi J.hi⟩
+
+/-- Slot k times the density, over X. -/
+def densAt (box : List Ival) (p : List Instr) (k : Nat) (X : Ival) : Option Ival :=
+  match (ivalOps box X).outs p [k], (ivalOps [pdfC] X).outs pdf [6] with
+  | some [A], some [B] => some (A.mul B)
+  | _, _ => none
+
+/-- The jet of slot k times the density, over X. -/
+def densJet (box : List Ival) (p : List Instr) (k : Nat) (X : Ival) : Option IJ :=
+  match (jetIOps box X).outs p [k], (jetIOps [pdfC] X).outs pdf [6] with
+  | some [A], some [B] => some ((jetIOps box X).mul A B)
+  | _, _ => none
+
+/-- An enclosure of ∫ g φ over [a, b]·2^−G: the flat rule (from the jet's value enclosure when there is one) and
+    the midpoint rule, intersected when both apply. -/
+def cellInt (G : Nat) (box : List Ival) (p : List Instr) (k : Nat) (a b : Int) : Option Ival :=
+  let X : Ival := ⟨a * Ival.pow2 (P - G), b * Ival.pow2 (P - G)⟩
+  let m := (a + b) * Ival.pow2 (P - G - 1)
+  match densJet box p k X with
+  | some C =>
+    match densAt box p k ⟨m, m⟩ with
+    | some V => some ((flatOf G (b - a) C.v).meet (midOf G (b - a) V C))
+    | none => some (flatOf G (b - a) C.v)
+  | none => (densAt box p k X).map (flatOf G (b - a))
+
+/-- `acc` plus the cell enclosures over the consecutive points a, pts. -/
+def cellsInt (G : Nat) (box : List Ival) (p : List Instr) (k : Nat) : Ival → Int → List Int → Except String Ival
+  | acc, _, [] => .ok acc
+  | acc, a, b :: pts =>
+    if a < b then
+      match cellInt G box p k a b with
+      | some I => cellsInt G box p k (acc.add I) b pts
+      | none => .error s!"no enclosure on the cell [{a}, {b}]·2^-{G}"
+    else .error "the points are not strictly increasing"
+
+/-- A growth bound |slot(z)| ≤ M e^{μ|z|} for every z (`bound` = (M, μ), both ·2^−P), and an enclosure valid for
+    every z when the slot does not depend on z. -/
+structure Grow where
+  bound : Option (Nat × Nat)
+  cst : Option Ival
+
+namespace Grow
+
+/-- A slot enclosed by I for every z. -/
+def ofIval (I : Ival) : Grow := ⟨some (I.mag.toNat, 0), some I⟩
+
+/-- A unary operation: f on enclosures, b on growth bounds. -/
+def lift1 (f : Ival → Ival) (b : Option (Nat × Nat) → Option (Nat × Nat)) (A : Grow) : Grow :=
+  match A.cst with
+  | some I => ofIval (f I)
+  | none => ⟨b A.bound, none⟩
+
+/-- A binary operation: f on enclosures, b on growth bounds. -/
+def lift2 (f : Ival → Ival → Ival) (b : Nat × Nat → Nat × Nat → Nat × Nat) (A B : Grow) : Grow :=
+  match A.cst, B.cst with
+  | some I, some J => ofIval (f I J)
+  | _, _ => ⟨A.bound.bind fun u => B.bound.map (b u), none⟩
+
+end Grow
+
+/-- m·n·2^−P rounded up. -/
+def mulUp (m n : Nat) : Nat := Ival.ceShiftN P (m * n)
+
+/-- Growth bounds of the slots for parameters in `box`, from the bound `v` of |z|. -/
+def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
+  rat q := .ofIval (Ival.ofRat q q)
+  pi := .ofIval Ival.pi
+  param i := .ofIval (nth Ival.zero box i)
+  var := ⟨some v, none⟩
+  add := .lift2 Ival.add fun a b => (a.1 + b.1, max a.2 b.2)
+  sub := .lift2 Ival.sub fun a b => (a.1 + b.1, max a.2 b.2)
+  mul := .lift2 Ival.mul fun a b => (mulUp a.1 b.1, a.2 + b.2)
+  neg := .lift1 Ival.neg id
+  sq := .lift1 Ival.sq (Option.map fun a => (mulUp a.1 a.1, 2 * a.2))
+  inv A := match A.cst with
+    | some I => bif I.invOk then some (.ofIval I.inv) else none
+    | none => none
+  -- No refusal: this bounds Real.sqrt, which reads a negative argument as 0.
+  sqrt A := some (A.lift1 Ival.sqrt (Option.map fun a => ((Ival.sqrt ⟨a.1, a.1⟩).hi.toNat, (a.2 + 1) / 2)))
+  exp := .lift1 Ival.exp fun b => b.bind fun a => bif a.2 == 0 then some ((Ival.exp ⟨a.1, a.1⟩).hi.toNat, 0) else none
+  tanh := .lift1 Ival.tanh fun _ => some (Nat.pow 2 P, 0)
+  erf := .lift1 Ival.erf fun _ => some (Nat.pow 2 P, 0)
+
+/-- The bound |z| ≤ c e^{|z|/c − 1} at c = n·2^−G > 0: (c/e, 1/c), rounded up. -/
+def varGrow (G n : Nat) : Nat × Nat :=
+  ((Ival.mul ⟨n * Ival.pow2 (P - G), n * Ival.pow2 (P - G)⟩ (Ival.exp (Ival.ofInt (-1)))).hi.toNat,
+    (Ival.cdiv (Ival.pow2 (P + G)) n).toNat)
+
+/-- A bound of ∫_b^∞ M e^{μz} φ(z) dz at b = n·2^−G: M e^{μb − b²/2} when μ ≤ b (Chernoff). -/
+def tailUp (G M mu : Nat) (n : Int) : Option Nat :=
+  if (mu : Int) * Ival.pow2 G ≤ n * Ival.pow2 P then
+    let B : Ival := ⟨n * Ival.pow2 (P - G), n * Ival.pow2 (P - G)⟩
+    some (mulUp M (Ival.exp (Ival.sub (Ival.mul ⟨mu, mu⟩ B) (Ival.mul IJ.half (Ival.sq B)))).hi.toNat)
+  else none
+
+/-- An enclosure of E g(Z), g = slot k of p, over the cells [n_i, n_(i+1)]·2^−G of `pts` (straddling 0) and the
+    two tails beyond them, the growth bound's scale c the nearer end. -/
+def expect (p : List Instr) (k : Nat) (box : List Ival) (G : Nat) (pts : List Int) : Except String Ival :=
+  if P ≤ G then .error "the grid exponent must be below 64" else
+  match pts with
+  | a :: b :: rest =>
+    let z := rest.getLastD b
+    if a < 0 ∧ 0 < z then
+      match (growOps box (varGrow G (min (-a) z).toNat)).outs p [k] with
+      | some [⟨some (M, mu), _⟩] =>
+        match tailUp G M mu (-a), tailUp G M mu z with
+        | some l, some r => (cellsInt G box p k Ival.zero a (b :: rest)).map fun S => ⟨S.lo - (l + r), S.hi + (l + r)⟩
+        | _, _ => .error "an end point is inside the growth bound's Chernoff range"
+      | _ => .error "no growth bound for the integrand"
+    else .error "the points must straddle 0"
+  | _ => .error "at least two points"
+
+end TensorEngine.Core.Interval
