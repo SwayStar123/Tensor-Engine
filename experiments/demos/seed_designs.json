@@ -536,7 +536,7 @@
   "tensor_engine/primitives/act.py": "e098062453525c8e0354987395b8ac5a620c89645b438ef7ae847eeeb3244000",
   "tensor_engine/primitives/add.py": "e784ceb672a66693b5f210a4f58946c3cf7afaffdfa8566c6fb4771eb4be5754",
   "tensor_engine/primitives/attend.py": "2df8e4454b4fa1fc4f877706a90ade49d02d6d2ac8a71f868d72dc009e74dd1c",
-  "tensor_engine/primitives/base.py": "24a0157b73b865e5d89a3e45c4de4135e565bb9f96fcdd9892d5098bdee68379",
+  "tensor_engine/primitives/base.py": "0a3a44e9fb519a0248789ee839722455d3945bd3bf92d367a86dd3857a600b39",
   "tensor_engine/primitives/bias.py": "49322a1907916faefa419420c41ce338baab0f8c3165bb162e4ef949e919213f",
   "tensor_engine/primitives/concat.py": "3f1ea55ada506ad2dc83d480985b61ed95d1be38bf7e18b8c7fc09b960f89180",
   "tensor_engine/primitives/contract.py": "b855d029ca594650efd47268ca1937b1235238c104aee5134b25686d9217040b",
