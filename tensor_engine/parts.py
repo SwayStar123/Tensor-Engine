@@ -253,8 +253,7 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slic
     """Each sliced parameter's slices' gradient readings on the split graph (at ``gradient_scale`` if given): each
     slice's representative layer's then each differing earliest one's (`solve.ParamResult.layer_grads`), none where no
     gradient reaches it; ``regimes(params)``: the backward regimes the slices of ``params`` rest on
-    (`_split_regimes`); and the readers of the slices whose gradient is only an upper bound
-    (`solve.Derivation.unattained_grads`)."""
+    (`_split_regimes`); and the slices whose gradient is only an upper bound (`solve.Derivation.unattained_grads`)."""
     slices = slices or slices_of(d.graph)
     if slices.graph is None:
         return {}, None, set()
@@ -265,7 +264,7 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slic
             r = evaluated.params.get(name)
             layers = () if r is None or r.grad is None else r.layer_grads or (r.grad,)
             found.setdefault(part.param, []).append(layers)
-    weak = {part.reader for name, part in slices.parts.items() if name in evaluated.unattained_grads[0]}
+    weak = {name for name in slices.parts if name in evaluated.unattained_grads[0]}
     return found, partial(_split_regimes, slices, evaluated), weak
 
 

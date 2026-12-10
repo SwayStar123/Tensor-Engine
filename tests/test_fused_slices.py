@@ -1207,12 +1207,19 @@ def _normed_half(entries: int) -> Graph:
 
 @pytest.mark.parametrize("entries", [2, 3])
 def test_a_slice_read_only_as_an_upper_bound_states_its_damped_onset(entries):
-    """The whole W_ab is attained through b; a per-entry eps also reads a's slice, an upper bound where its LayerNorm
-    has two entries (`parts.slice_gradients`), so no exact order is certified there and `EPS_DAMPED_ONSET` is stated."""
-    d = derive_for(_normed_half(entries), ADAM)
-    assert "W_ab" not in solve.unattained_readings(d, solve._at_other_scale(d))
-    assert (parts.slice_gradients(d)[2] == {"a"}) is (entries == 2)
-    assert (EPS_DAMPED_ONSET in d.param_stated.get("W_ab", ())) is (entries == 2)
+    """The whole W_ab is attained through b; a per-entry eps also reads a's slice, at both scales and each step, an
+    upper bound where its LayerNorm has two entries (`parts.slice_gradients`, `parts.slice_steps`), so no exact order
+    is certified there and `EPS_DAMPED_ONSET` is stated; b's slice is certified."""
+    d, weak = derive_for(_normed_half(entries), ADAM), entries == 2
+    other = solve._at_other_scale(d)
+    assert "W_ab" not in solve.unattained_readings(d, other)
+    assert (parts.slice_gradients(d)[2] == {"W_ab@a"}) is weak
+    found = solve.labelled_eps_readings(d, ADAM, ["W_ab"], other, solve._other_scale(d))[0]["W_ab"]
+    states = [x.upper for x in found if x.slice == "a" and x.step is None]
+    steps = [x.upper for x in parts.slice_steps(d, ADAM)["W_ab"] if x.slice == "a"]
+    assert states and steps and all(states) is weak and all(steps) is weak     # each path certifies on its own
+    assert not any(x.upper for x in found if x.slice == "b")
+    assert (EPS_DAMPED_ONSET in d.param_stated.get("W_ab", ())) is weak
 
 
 def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):

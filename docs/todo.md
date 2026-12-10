@@ -617,13 +617,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   indep), `readout_into_stack(final_norm=True)` exact only on the axes. Exchange: no Lean certificate.
 - **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement. (i) Done: the interval
   recurrence (P448 Thm 1) with its premises, dropped boxes, history-max steps and falling-step caps as upper readings,
-  `EPS_DAMPED_ONSET` as an allowlist (`solve.EpsReading.upper`). Open: the T5 §3 cases its attainment premises do not
-  name (second-generation sources, R₀ row cells, isolated χ̄_k(t) = 0, data zeros), the transient referee's H7 (mixed
-  coherence states between the brackets: box the coherence coordinates or state it), ε_norm at width-small staircase
-  inputs (`NORM_EPS_NEGLIGIBLE`'s scope), ε-dominated inputs as N2, init-order attainment past the rows, forward rules'
-  boxes, a box in another stream feeding a divergence, non-default `orders` readings' premises, fuzz 34's first-block
-  zero, the Lean corner read, deriving max-plus form, `INIT_KINK_DENSITY` narrowed to singular laws, the regime (a) /
-  (b) label, `FALLING_STEP`'s C_m per filter pair, sticky upper marks. Next (P450
+  `EPS_DAMPED_ONSET` as an allowlist (`solve.EpsReading.upper`). Open:
+  - Allowlist: the T5 §3 cases its premises do not name (second-generation sources, R₀ row cells, isolated
+    χ̄_k(t) = 0, data zeros); earliest-layer and placed-read readings stated without refining their attainment.
+  - The transient referee's H7: mixed coherence states between the brackets (box them or state it).
+  - Inputs: ε_norm at width-small staircase inputs (`NORM_EPS_NEGLIGIBLE`'s scope), ε-dominated ones as N2.
+  - Boxes: forward rules', one in another stream feeding a divergence; init-order attainment past the rows.
+  - Readings: non-default `orders` readings' premises, sticky upper marks, the Lean corner read, max-plus form.
+  - Labels: `INIT_KINK_DENSITY` narrowed to singular laws, regime (a) / (b), `FALLING_STEP`'s C_m per filter pair;
+    fuzz 34's first-block zero.
+  Next (P450
   §2, §5, refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
   scalar gates and logits: at the engine's ε ≍ σ (P452 regime (b)) sign and Adam have no atom at k = 2, 3 (Thm 4,

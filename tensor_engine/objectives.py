@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .checks import Passed
 from .exponents import ONE, Mono
 
 LAWS = ("cross_entropy", "mse", "value")
@@ -45,7 +46,7 @@ def law(graph, t) -> str | Callable:
     return found
 
 
-def seed_attained(graph, t) -> bool:
+def seed_attained(graph, t) -> Passed:
     """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: a traced value's one, and
     cross-entropy's p - onehot over more than one class, its keys where it reads keys (`loss_key_count`: a count not
     capped at one that does not grow, as `solve._auxiliary_loss_premises` reads it), else its dims; mse's vanishes as

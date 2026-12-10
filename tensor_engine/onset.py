@@ -1338,7 +1338,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                 found = state(derivation, *args, low=low, fell=fell, **kwargs)
                 break
             except BoxDiverges as error:
-                if not error.tensors & low.keys():
+                if low is None or not error.tensors & low.keys():      # not a kept box's divergence
                     raise
                 for t in error.tensors:
                     low.pop(t, None)

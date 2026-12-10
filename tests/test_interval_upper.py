@@ -9,6 +9,7 @@ brackets. Model D: a fixed input, a norm and a penalty on x whose step cancels x
 there the norm's gradient is n^1/2 above every reading. D1: a depth read of a stack holding one source: its query's
 gradient is exactly zero at every step.
 """
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -469,6 +470,22 @@ def test_eps_states_its_onset_where_the_init_gradient_is_only_an_upper_bound(ent
     referee, B2): `EPS_DAMPED_ONSET` is stated there, not at three entries."""
     d = derive_for(fixed_norm_graph("layer", entries, 1, False, objective=CROSS_ENTROPY), ADAM)
     assert (EPS_DAMPED_ONSET in d.param_stated["embed.weight"]) is weak
+
+
+def test_eps_readings_not_refined_for_attainment_are_not_certified():
+    """An earliest layer's reading and a placed reads' lower bound are not refined for attainment: on an attained
+    parameter they alone are read as not certified (`solve.EpsReading.upper`)."""
+    g = Graph()
+    g.loss(g.linear(g.input("u", g.dim("d", width=1), "dense"), g.dim("o", base_size=2), "W"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    r = d.params["W"]
+    d.params["W"] = replace(r, layer_grads=(r.grad, r.grad), unproven=True, proven_grad=r.grad)
+    other = solve_module._at_other_scale(d)
+    found = solve_module.labelled_eps_readings(d, ADAM, ["W"], other, solve_module._other_scale(d))[0]["W"]
+    earliest = [x for x in found if x.earliest]
+    assert earliest and all(x.upper for x in earliest)
+    (placed,) = [x for x in found if x.upper and not x.earliest]
+    assert placed.scale == d.assumptions.gradient_scale.value and placed.step is None
 
 
 def test_eps_states_its_onset_where_the_gradient_is_an_upper_bound_by_order_alone():
