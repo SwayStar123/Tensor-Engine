@@ -1079,9 +1079,12 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             gram.append(op.output.name)
         means = tuple(op.inputs[i] for i in dependence.means)
         read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
-        if growing and means and not read_coherent and (mean := position_mean(means, prov))[0] == SHARED:
+        if growing and means and not read_coherent and (mean := position_mean(means, prov))[0] != ZERO:
+            shares = (f"they share a mean or mix of the sign-symmetric data {_names(mean[1])}" if mean[0] == SHARED
+                      else "no flip of declared sign-symmetric data makes them odd across positions"
+                           + f" ({_names(mean[1])})" * bool(mean[1]) + ": they may share a mean")
             record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
-                   f"init, but they share a mean or mix of the sign-symmetric data {_names(mean[1])}", mean[1])
+                   f"init, but {shares}", mean[1])
         for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             t = op.inputs[i]
             dim = t.dims[axis]

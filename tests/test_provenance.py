@@ -2234,3 +2234,49 @@ def test_a_broadcast_mean_is_an_exact_zero_only_where_a_normaliser_its_eps_sets_
     graph.loss(graph.linear(z, (k,), "W_out", over=(d, f)), CROSS_ENTROPY)
     mean = dict(broadcast_parameter_means(graph))["g"]
     assert (mean.exponent is None) == ("g" in gradient_free(graph)) == (not zero)
+
+
+def _sums_of_one_product():
+    """Sums over a growing dim d of terms odd under W_a and W_b (each a CLT sum): a contraction, a fixed-side linear
+    (W_a's columns times h), a delta rule's scores, and a feature sum of the same contraction's terms; ``same`` is the
+    contraction times that feature sum (one CLT sum squared), ``apart`` the contraction times an independent one."""
+    g = Graph()
+    d, out = g.dim("d", width=1), g.dim("out", base_size=4)
+    x = g.input("x", g.dim("in", base_size=16), encoding="dense")
+    a, b, c = (g.linear(x, d, f"W_{n}") for n in "abc")
+    summed = g.contract(a, b, over=d, name="summed")
+    terms = g.feature_reduce(g.mul(a, b, "ab"), over=d, out=(), name="terms", operation="sum", axes=(-1,),
+                             keepdim=False)
+    g.mul(summed, terms, "same")
+    g.mul(summed, g.feature_reduce(g.mul(a, c, "ac"), over=d, out=(), name="other", operation="sum", axes=(-1,),
+                                   keepdim=False), "apart")
+    g.linear(b, out, "W_out")
+    g.delta_rule(a, b, g.linear(x, d, "W_v"), None, None, "scan")
+    return g
+
+
+@pytest.mark.parametrize("name, sources", [("summed", ("W_a", "W_b")), ("W_out", ("W_b", "W_out")),
+                                           ("scan", ("W_a", "W_b", "W_v"))])
+def test_a_sum_read_clt_keeps_its_terms_parity(name, sources):
+    """A source's sign flip maps each sum to plus or minus itself exactly, at any size: a sum over a growing dim, CLT
+    or coherent, is odd where its terms are (the CLT limit is a Gaussian fluctuation of that parity, not a constant)."""
+    g = _sums_of_one_product()
+    out = init_provenance(g)
+    producer = g.tensors[name].producer
+    assert any(c.op == producer.output.name and c.clt for c in out.contractions)
+    assert sorted(out.parity[producer.output.name].odd_keys()) == sorted(
+        k for s in sources for k in (s, s + OWN))
+
+
+def test_a_clt_sum_times_a_sum_of_its_own_terms_is_not_read_zero_mean():
+    """The contraction times a feature sum of its own terms has mean E[(a . b)^2] > 0 (an even product); times a sum of
+    terms odd under W_c it is zero mean. Read even, the CLT sum made the first odd under W_a and W_b: a false zero."""
+    out = init_provenance(_sums_of_one_product())
+    assert not provenance.zero_mean("same", out)
+    assert provenance.zero_mean("apart", out)
+    torch.manual_seed(0)
+    a, b, c = torch.randn(3, 4096, 256)
+    summed, other = (a * b).sum(-1), (a * c).sum(-1)
+    same, apart = summed * summed, summed * other
+    error = apart.std() / len(apart) ** 0.5                     # each mean's standard error, ~256 / 64
+    assert same.mean() > 50 * error and apart.mean().abs() < 5 * error
