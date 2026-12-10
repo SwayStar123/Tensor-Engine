@@ -3,12 +3,15 @@ merge base, and every rule on planted sources: a violation it must flag and a ne
 
 from __future__ import annotations
 import re
+import subprocess
 import textwrap
+from collections import Counter
+
 import pytest
 from tools import code_check
 from tools.code_check_allow import BENIGN, DEFECTS
 
-
+ALLOWLIST = "tools/code_check_allow.py"
 BASE = "tensor_engine/primitives/base.py"
 PRIMITIVE = """
 from functools import cached_property as cached_alias
@@ -659,6 +662,29 @@ def test_rule_flags_its_planted_violation_and_not_its_near_miss(rule, path, plan
     assert not flagged(path, near, rule), f"{rule} flagged its near miss"
 
 
+@pytest.mark.xfail(strict=True, reason="known limit: super() takes the first base defining the name, not the C3 MRO")
+def test_super_in_a_diamond_follows_the_mro():
+    planted = SLOPE + "class Base(Primitive):\n    def work(self, xs):\n        return xs\n" \
+        "class Left(Base):\n    pass\n" \
+        "class Right(Base):\n    def work(self, xs):\n        return inner(xs)\nclass Act(Left, Right):\n" \
+        "    def forward(self, op, xs):\n        return super().work(xs)\n"
+    assert flagged("tensor_engine/primitives/act.py", planted, "numeric-in-derivation")
+
+
+@pytest.mark.xfail(strict=True, reason="known limit: a nested class body's guard resolves through the enclosing class")
+def test_a_nested_class_body_reads_the_module_type_checking():
+    planted = "TYPE_CHECKING = True\nclass Outer:\n    from typing import TYPE_CHECKING\n    class Inner:\n" \
+        "        if TYPE_CHECKING:\n            import torch\n"
+    assert flagged("tensor_engine/exponents.py", planted, "derivation-imports-execution")
+
+
+def test_numeric_in_derivation_names_the_path_from_the_rule_method():
+    planted = SLOPE + "class Act(Primitive):\n    def forward(self, op, xs):\n        return middle(xs)\n"
+    found = flagged("tensor_engine/primitives/act.py", planted, "numeric-in-derivation")
+    assert [v.message for v in found] == [
+        "torch.func.grad reached by primitives.act.Act.forward -> primitives.act.middle -> primitives.act.inner"]
+
+
 def test_constant_hooks_are_public_op_methods_of_primitive_with_a_constant_body():
     sources = {p: code_check.Source(p, textwrap.dedent(t)) for p, t in SUPPORT.items()}
     hooks = [(v.scope, v.anchor) for v in code_check.check(sources) if v.rule == "constant-hook"]
@@ -946,6 +972,10 @@ def test_every_rule_has_a_rationale_and_a_planted_case():
     assert set(code_check.RULES) - {r for r in code_check.RULES if r.startswith("ruff-")} == planted
 
 
+def counts(sites) -> Counter:
+    return Counter({s.key: s.count for s in sites})
+
+
 def test_allowlist_sites_name_rules_carry_reasons_and_sit_in_one_tuple():
     sites = [*BENIGN, *DEFECTS]
     assert all(s.rule in code_check.RULES and s.reason.strip() and s.count > 0 for s in sites)
@@ -953,3 +983,45 @@ def test_allowlist_sites_name_rules_carry_reasons_and_sit_in_one_tuple():
     assert len(keys) == len(set(keys)), "a site is listed twice (or in both BENIGN and DEFECTS)"
     unowned = sorted({s.reason for s in DEFECTS if not re.match(r"(#\d+|todo):", s.reason)})
     assert not unowned, "DEFECTS reasons must start with their owner (`#<PR>:` or `todo:`):\n" + "\n".join(unowned)
+
+
+def test_repository_has_no_violation_beyond_the_allowlist_and_no_stale_entry():
+    found = Counter(v.key for v in code_check.repo_violations())
+    allowed = counts([*BENIGN, *DEFECTS])
+    new = sorted(f"{k} x{n - allowed[k]}" for k, n in found.items() if n > allowed[k])
+    stale = sorted(f"{k}: allowed {n}, found {found[k]}" for k, n in allowed.items() if found[k] < n)
+    assert not new, "new violations (fix them; `python -m tools.code_check --list`):\n" + "\n".join(new)
+    assert not stale, "stale allowlist entries (lower or remove them):\n" + "\n".join(stale)
+
+
+def git(*args) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=code_check.ROOT, capture_output=True, text=True)
+
+
+def test_allowlist_only_shrinks_against_the_merge_base():
+    merge = git("merge-base", "HEAD", "origin/master")
+    assert merge.returncode == 0, f"no merge base with origin/master: run `git fetch origin master` ({merge.stderr})"
+    base = merge.stdout.strip()
+    listed = git("ls-tree", "--name-only", base, "--", ALLOWLIST)
+    assert listed.returncode == 0, f"cannot read the merge base {base}: fetch it ({listed.stderr})"
+    if not listed.stdout.strip():
+        return                  # the change introducing the allowlist: nothing to shrink against
+    shown = git("show", f"{base}:{ALLOWLIST}")
+    assert shown.returncode == 0, f"cannot read {ALLOWLIST} at {base}: {shown.stderr}"
+    namespace: dict = {}
+    exec(compile(shown.stdout, f"{base}:{ALLOWLIST}", "exec"), namespace)
+    grown = sorted(f"{title} {k}: {n} here, {before[k]} at the base"
+                   for title, sites in (("BENIGN", BENIGN), ("DEFECTS", DEFECTS))
+                   for before in [counts(namespace[title])] for k, n in counts(sites).items() if n > before[k])
+    assert not grown, "allowlist entries absent from (or above) the merge base's tuple; fix the code instead:\n" + \
+        "\n".join(grown)
+
+
+def test_read_log_exceptions_match_builder_code_once_the_read_log_exists():
+    """Each agreed exception names a reach-around the builder makes; vacuous until #443 adds the read log."""
+    if not (code_check.ROOT / code_check.ACCESSOR).exists():
+        return
+    project = code_check.Project(code_check.load(code_check.ROOT))
+    src = project.sources["tensor_engine/frontend.py"]
+    found = {(v.path, ".".join(v.scope.split(".")[:2]), form) for v, form in code_check.read_log_reaches(project, src)}
+    assert set(code_check.READ_LOG_EXCEPTIONS) <= found, "stale read-log exceptions"

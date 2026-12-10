@@ -7,11 +7,13 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from experiments.release.coord import SLOPE_TOLERANCE
 from tensor_engine import ADAM, derive_for, parameterize, trace
 from tensor_engine.primitives.delta_rule import POOLED_GATE_ENERGY
 from tensor_engine.activations import bounded_decay
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.torch_ops import delta_rule
+from tensor_engine.validate import fired, module_conformance
 from tests.delta_mixer_helpers import coefficients
 
 KERNEL = 4
@@ -137,3 +139,29 @@ def test_kda_decay_bottleneck_takes_the_rules_of_the_readout_and_the_input_embed
     for name in ("block.mixer.f_down.weight", "block.mixer.f_up.weight"):
         r = derivation.params[name]
         assert rules[name].eps == rules[name].multiplier + r.eps_gradient and r.eps_gradient.strictly_below(r.grad)
+
+
+# Seeds powering every check at the release level (`gate` lists none underpowered); widths 16, 32, 64.
+SEEDS = 192
+F_DOWN = "block.mixer.f_down.weight"
+
+
+def conformance(case_, rules=None, seeds=SEEDS):
+    build, traced, derivation, derived_rules = case_
+    return module_conformance(build, example, traced, derivation, rules or derived_rules, ADAM, seeds=seeds)["width"]
+
+
+@pytest.fixture(scope="module")
+def kda_checks(kda):
+    return conformance(kda)
+
+
+def test_forward_detector_fires_on_a_hidden_class_init_of_the_kda_decay_bottleneck(kda, kda_checks):
+    """Only that the forward check of f_down (KDA's fixed-rank decay bottleneck) is silent on the derived init and
+    fires on the hidden-class one (a mutant); it does not show the derived rule is right."""
+    rules = kda[3]
+    hidden = {**rules, F_DOWN: replace(rules[F_DOWN], init_std=rules["block.mixer.wq.weight"].init_std)}
+    assert rules[F_DOWN].init_std != hidden[F_DOWN].init_std
+    forward = lambda checks: [c for c in checks if (c.quantity, c.name) == ("forward", F_DOWN)]  # noqa: E731
+    assert fired(forward(kda_checks), SLOPE_TOLERANCE) == []
+    assert fired(forward(conformance(kda, hidden, seeds=16)), SLOPE_TOLERANCE) != []

@@ -10,6 +10,8 @@ from fractions import Fraction
 import mpmath
 import numpy as np
 import pytest
+import torch
+from scipy import stats
 
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -18,7 +20,7 @@ from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_LIPSCHITZ
 from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
-                                        RESIDUAL_INIT_WINDOW)
+                                        RESIDUAL_INIT_WINDOW, FirstLayerConstants)
 from tensor_engine.claims.rates_pair import MLP_TRAINING_STEP_RATE
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.parameterization import COEFFICIENTS
@@ -29,7 +31,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import cache
 
-from .min_width_checks import residual_mlp, residual_model
+from .min_width_checks import ALPHA, TOKENS, not_rejected, residual_mlp, residual_model
 from .patching import patch_claim
 from .quadrature import gauss_avg
 
@@ -899,3 +901,65 @@ def test_arguments_are_checked():
     with pytest.raises(ValueError, match="only a dense input"):
         model_of(mlp(depth=1)).predicted_rms(1, inputs={"x": 1.0})
 
+
+# ----- executed networks: the shipped GraphModel with the engine's init, float64 ---------------------------------
+
+
+@cache
+def zoo(depth, act):
+    graph = mlp(depth=depth, act=act)
+    d = derive_for(graph, SGD)
+    return graph, d, parameterize(d, SGD)
+
+
+@torch.no_grad()
+def executed_mean_squares(depth, act, width, seed, positions, names):
+    """The named outputs' mean squares on one seeded forward of the zoo MLP."""
+    graph, d, rules = zoo(depth, act)
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, rules, Shape({"in": 8, "hidden": width, "out": 4}, {"width": 1.0}, {})).double()
+    _, recorded = model(TOKENS[positions], record=True)
+    return [float(recorded[name][0].pow(2).mean()) for name in names]
+
+
+def mean_squares(name, act, width, seeds, depth=2, positions=1):
+    """Over seeds, the mean square over positions and width of the output of parameter `name`."""
+    return np.array([executed_mean_squares(depth, act, width, seed, positions, (name,))[0]
+                     for seed in range(seeds)])
+
+
+def outside(x, scale, factor):
+    return int(np.sum(~((scale / factor) ** 2 <= x) | ~(x <= (scale * factor) ** 2)))
+
+
+def certificate(name, act, factor, delta):
+    return min_width.min_widths(model_of(mlp(depth=2, act=act), width=16), factor, delta)[name]["init"]
+
+
+def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
+    """Depth 0: X / q ~ chi2_n / n exactly (one position), so the measured failure rate must match the exact chi2
+    probability (two-sided binomial, n = 4 and 16), the detector of the test above must reject a width whose exact
+    failure probability exceeds delta, and a certificate from a constant shrunk 32x must be rejected. The detector
+    cannot reject a width that is too large: the bound's slack is only visible in the first two checks."""
+    factor, delta, seeds = 1.5, 0.1, 400
+
+    def exact(n):
+        return stats.chi2.cdf(n / factor ** 2, n) + stats.chi2.sf(n * factor ** 2, n)
+
+    cert = certificate("W_in", "tanh", factor, delta)
+    assert cert.scale == 1.0 and exact(cert.width) < delta
+    fails = {n: outside(mean_squares("W_in", "tanh", n, seeds), cert.scale, factor) for n in (4, 16)}
+    for n, count in fails.items():
+        assert stats.binomtest(count, seeds, exact(n)).pvalue >= ALPHA, (n, count / seeds, exact(n))
+    assert exact(4) > delta and not not_rejected(fails[4], seeds, delta)
+
+    shrunk = Fraction(1, 32)
+
+    def scaled(constants, **inputs):
+        base = rates._first_layer_constants(constants, **inputs)
+        return FirstLayerConstants([(shrunk * lo, shrunk * hi) for lo, hi in base.ms])
+    patch_claim(monkeypatch, rates, "FIRST_LAYER_RATE", dataclasses.replace(FIRST_LAYER_RATE, evaluator=scaled))
+    small = certificate("W_in", "tanh", factor, delta)
+    assert small.width < cert.width and exact(small.width) > delta
+    assert not not_rejected(outside(mean_squares("W_in", "tanh", small.width, seeds), small.scale, factor), seeds,
+                            delta)

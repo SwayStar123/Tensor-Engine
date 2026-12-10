@@ -1,10 +1,22 @@
-"""Helpers of the minimum-width tests: the residual MLP and its model."""
+"""Helpers of the minimum-width tests: the residual MLP and its model, the tokens and the binomial detector."""
 from fractions import Fraction
+
+import torch
+from scipy import stats
 
 from tensor_engine import SGD, derive_for, parameterize
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.torch_model import GraphModel, Shape
+
+ALPHA = 1e-3                                                  # level of every binomial test below
+TOKENS = {1: torch.tensor([[3]]), 3: torch.tensor([[1, 4, 6]])}
+
+
+def not_rejected(fails, seeds, delta):
+    """One-sided binomial test of H0: failure probability <= delta, not rejected at ALPHA (the detector the tests
+    use)."""
+    return stats.binomtest(fails, seeds, delta, alternative="greater").pvalue >= ALPHA
 
 
 def residual_mlp(depth, act, alpha=Fraction(1, 2), dense=False, biases=False):

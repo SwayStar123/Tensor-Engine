@@ -2,6 +2,7 @@ from fractions import Fraction
 from dataclasses import replace
 
 import pytest
+import torch
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -427,6 +428,81 @@ def test_solver_keeps_init_and_grown_stream_recurrences_separate():
         assert "Sprop" not in coefficients
     assert any(variable.kind == "Dprop" for row in init_rows for variable, _ in row.coeffs)
     assert any(variable.kind == "Dprop_grown" for row in grown_rows for variable, _ in row.coeffs)
+
+
+def _propagation_coherence(depth, seed, zero_init):
+
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+
+    torch.manual_seed(seed)
+    graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
+    init = {"W_b": "zero"} if zero_init else None
+    derivation = derive_for(graph, SGD, init_independent_of=("depth",), init=init)
+    shape = Shape(
+        {"in": 64, "d_model": 64, "d_ff": 64, "out": 1},
+        {"width": 1.0, "depth": float(depth)},
+        {"stream": 1},
+    )
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    initial_weights = [model.params[f"W_b__{layer}"].detach().clone() for layer in range(depth)]
+    groups = param_groups(model, 1.0, optimizer=SGD, base_betas=(0.9, 0.99))
+    optimizer = torch.optim.SGD(
+        [{"params": group["params"], "lr": group["lr"]} for group in groups]
+    )
+    x = torch.randn(1, 1, 64, dtype=torch.float64)
+    (logits,), before = model(None, inputs={"x": x}, record=True)
+    optimizer.zero_grad()
+    ((logits - 1).square().mean() / 2).backward()
+    optimizer.step()
+
+    with torch.no_grad():
+        _, after = model(None, inputs={"x": x}, record=True)
+        factor = next(op for op in graph.ops if op.output.name == "res")
+        weights = [model.params[f"W_b__{layer}"] for layer in range(depth)] if zero_init else initial_weights
+        terms = torch.stack([
+            model.ctx.factor(factor) * ((new if zero_init else new - old) @ weight.T)
+            for old, new, weight in zip(before["act"], after["act"], weights, strict=True)
+        ])
+        coherence = terms.sum(dim=0).square().sum() / (depth * terms.square().sum())
+        if not zero_init:
+            return coherence.item(), None
+
+        direction = (after["res"][-1] - after["W_e"][0]).flatten()
+        coefficients = terms.flatten(1) @ direction / direction.square().sum()
+        projection = coefficients[:, None] * direction
+        relative = (terms.flatten(1) - projection).norm() / terms.norm()
+        ratio_bound = (coefficients.abs().min() / coefficients.abs().max()).square()
+        return coherence.item(), (coefficients, relative.item(), ratio_bound.item())
+
+
+def test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not():
+    import math
+
+    def slope(values):
+        xs = [math.log(depth) for depth in depths]
+        ys = [math.log(depth * values[depth]) for depth in depths]
+        x_mean, y_mean = sum(xs) / len(xs), sum(ys) / len(ys)
+        return sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys, strict=True)) / sum(
+            (x - x_mean) ** 2 for x in xs
+        )
+
+    depths = (8, 16, 32, 64)
+    zero, random = {}, {}
+    for seed in (11, 29, 47):
+        for depth in depths:
+            coherence, evidence = _propagation_coherence(depth, seed, True)
+            coefficients, relative, ratio_bound = evidence
+            assert relative < 1e-10
+            assert bool((coefficients > 0).all()) or bool((coefficients < 0).all())
+            scalar_identity = coefficients.mean().square() / coefficients.square().mean()
+            assert abs(coherence - scalar_identity.item()) < 1e-12
+            assert coherence + 1e-12 >= ratio_bound
+            zero[seed, depth] = coherence
+            random[seed, depth], _ = _propagation_coherence(depth, seed, False)
+
+    for seed in (11, 29, 47):
+        assert 0.9 <= slope({depth: zero[seed, depth] for depth in depths}) <= 1.1
+        assert slope({depth: random[seed, depth] for depth in depths}) < 0.5
 
 
 @pytest.mark.parametrize("dx", [Mono(), Mono.of(width="1/2"), Mono.of(width="-1/2")])
