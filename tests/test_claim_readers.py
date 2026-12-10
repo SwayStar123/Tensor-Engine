@@ -465,8 +465,8 @@ def test_field_reads_across_modules_spreads_and_lost_stores(reader, function, fo
 
 
 def test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field():
-    """`claimed_second_moment` reads relu's claim ACT_RELU_FORWARD through `Activation.second_moment_claim`, and `act_abs`
-    silu's ACT_ABS_MEAN through `Activation.abs_mean_claim`, never by name."""
+    """`claimed_second_moment` reads relu's claim ACT_RELU_FORWARD through `Activation.second_moment_claim`, and
+    `act_abs` silu's ACT_ABS_MEAN through `Activation.abs_mean_claim`, never by name."""
     fields = claim_fields([ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()])
     assert fields["second_moment_claim"] == {"ACT_RELU_FORWARD", "ACT_ABS_FORWARD", "ACT_LEAKY_RELU_FORWARD"}
     assert fields["abs_mean_claim"] == {"ACT_ABS_MEAN"}

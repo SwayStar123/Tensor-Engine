@@ -2452,6 +2452,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   hardsigmoid, hardswish: truncated moments, Owen's T), exp, sin and erf-GELU; analytic derivatives replace central
   differences; `act_abs` and leaky's second moment compute from their claims; the remaining 2-D quadrature aligns its
   panels with the kink line. Largest error removed: exp's kurtosis at r = 2.5 was half its value (truncation).
-  `cross_entropy_exchangeable_gradient` (Lean): under exchangeable logits E|p - onehot| per class is 2 (V - 1)/V^2 and
-  its mean square lies in [(V - 1)/V^2, 2 (V - 1)/V^2] at any logit scale; Theta(1) logits now certify the readout's
-  own targets (+6 on standard-parameterisation MLPs, shipped certificates unchanged).
+  `cross_entropy_exchangeable_gradient` (Lean): under exchangeable logits, averaged over the classes, E|p - onehot| is
+  2 (V - 1)/V^2 and its mean square lies in [(V - 1)/V^2, 2 (V - 1)/V^2] at any logit scale; Theta(1) logits now
+  certify the readout's own targets (+5 on standard-parameterisation gelu MLPs; shipped certificates
+  unchanged).

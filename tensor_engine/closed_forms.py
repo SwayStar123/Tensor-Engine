@@ -16,12 +16,13 @@ import numpy as np
 from numpy.polynomial import Polynomial as P
 from scipy.special import ndtr, owens_t
 
-_INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
+INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
+NEAR_ONE = 1e-9
 _X = P([0.0, 1.0])
 
 
 def _pdf(x: float) -> float:
-    return _INV_SQRT_2PI * math.exp(-0.5 * x * x) if math.isfinite(x) else 0.0
+    return INV_SQRT_2PI * math.exp(-0.5 * x * x) if math.isfinite(x) else 0.0
 
 
 def _cdf(x: float) -> float:
@@ -157,8 +158,20 @@ class Piecewise:
                 total += math.copysign(1.0, float(poly(inside))) * _poly_mean(poly, a, b)
         return total
 
+    @property
+    def continuous(self) -> bool:
+        ends = {e for lo, hi, _ in self.pieces for e in (lo, hi) if math.isfinite(e)}
+        left = {e: sum(float(P(c)(e)) for lo, hi, c in self.pieces if lo < e <= hi) for e in ends}
+        right = {e: sum(float(P(c)(e)) for lo, hi, c in self.pieces if lo <= e < hi) for e in ends}
+        return all(math.isclose(left[e], right[e], abs_tol=1e-15) for e in ends)
+
     def kernel(self, v: float, rho: float) -> float:
-        """E[phi(x) phi(y)] for x, y ~ N(0, v) of correlation rho."""
+        """E[phi(x) phi(y)] for x, y ~ N(0, v) of correlation rho. Within NEAR_ONE of |rho| = 1 the Owen-T differences
+        cancel (error ~1e-16 / sqrt(1 - |rho|)); a continuous phi takes Price's first order there, dK/drho =
+        v E[phi'(x) phi'(y)], off by O((1 - |rho|)^(3/2))."""
+        side = math.copysign(1.0, rho)
+        if 0 < 1 - abs(rho) < NEAR_ONE and self.continuous:
+            return self.kernel(v, side) + (rho - side) * v * self.derivative().kernel(v, side)
         pieces = self._scaled(math.sqrt(v))
         if rho == 1:
             return self.moment(2, v)
@@ -189,8 +202,8 @@ class Exp:
 
 
 class Sin:
-    """sin of N(0, v), from E cos(k x) = e^(-k^2 v / 2): E sin x sin y = e^(-v) sinh(rho v), E sin^2 = (1 - e^(-2v)) / 2,
-    E sin^4 = (3 - 4 e^(-2v) + e^(-8v)) / 8; E|sin| has no closed form."""
+    """sin of N(0, v), from E cos(k x) = e^(-k^2 v / 2): E sin x sin y = e^(-v) sinh(rho v),
+    E sin^2 = (1 - e^(-2v)) / 2, E sin^4 = (3 - 4 e^(-2v) + e^(-8v)) / 8; E|sin| has no closed form."""
 
     @staticmethod
     def derivative() -> type:
@@ -246,7 +259,7 @@ class Gelu:
     @staticmethod
     def moment(p: int, v: float) -> float | None:
         if p == 1:
-            return v * _INV_SQRT_2PI / math.sqrt(1 + v)
+            return v * INV_SQRT_2PI / math.sqrt(1 + v)
         return Gelu.kernel(v, 1.0) if p == 2 else None
 
     @staticmethod

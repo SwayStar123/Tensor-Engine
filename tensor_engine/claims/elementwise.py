@@ -619,8 +619,9 @@ ACT_GAUSSIAN_MOMENTS = Claim(
                "law), which lies in [1/4, 1]. These are brackets, not the constants: tanh and silu have no "
                "closed-form E[act^2] (constants.py evaluates it by quadrature; erf-gelu's is closed form, "
                "closed_forms.Gelu); the brackets make those constants checkable (tests/test_claims_elementwise.py). "
-               "Of these claims only relu's constant is exact: `act_relu_forward` (two-sided Gaussian brackets for silu and gelu: "
-               "`act_silu_lower`, `act_gelu_lower`). No exponent reading."),
+               "Exact constants are other claims': `act_relu_forward`, `act_leaky_relu_forward`, `act_abs_mean` "
+               "(two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent "
+               "reading."),
     terms=(),
     lean_identity="""
 ∀ (v : NNReal),

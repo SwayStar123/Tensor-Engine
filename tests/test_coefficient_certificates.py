@@ -63,7 +63,8 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
 @pytest.mark.parametrize("shipped", ["MlpAdam", "MlpSgd", "MlpMuon"])
 def test_theta_one_logits_read_the_exchangeable_gradient_claim(shipped):
     """Standard-parameterisation inits (Theta(1) logits): the readout's own targets certify from
-    `cross_entropy_exchangeable_gradient` (a lower bound) under `exchangeable_logits`, not `vanishing_logits`."""
+    `cross_entropy_exchangeable_gradient` (a lower bound) under `exchangeable_logits`, not `vanishing_logits`; Muon's
+    band, a per-sample hypothesis on the random ||G||_F, is refused."""
     from tensor_engine import MultiplierFree, derive_for
     from tensor_engine.exponents import Mono
     from tensor_engine.model_zoo.models import mlp
@@ -75,6 +76,10 @@ def test_theta_one_logits_read_the_exchangeable_gradient_claim(shipped):
     _, d, targets, certificate = certify(spec)
     readout = [t for t in targets if t.target in ("mu[W_out]", "mu[b_out]")]
     assert len(readout) == 2
+    if shipped == "MlpMuon":
+        (band,) = [t for t in readout if t.target == "mu[W_out]"]
+        assert not band.certified and "band hypothesis holds on average only" in band.reason
+        readout.remove(band)
     for t in readout:
         assert t.certified and not t.exact, t.target
         assert "cross_entropy_exchangeable_gradient" in t.cites and "cross_entropy_uniform_gradient" not in t.cites

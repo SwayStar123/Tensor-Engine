@@ -14,6 +14,7 @@ from scipy.integrate import quad
 from . import claims
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
+from .closed_forms import INV_SQRT_2PI
 from .errors import DerivationError
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
@@ -23,7 +24,6 @@ GL_ORDER = 24
 PANEL = 1.0
 TAIL = 10.0
 _GL_NODES, _GL_WEIGHTS = np.polynomial.legendre.leggauss(GL_ORDER)
-_INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 
 
 ACTIVATIONS = numpy_functions()      # name -> numpy function (`activations.ACTIVATIONS`)
@@ -61,7 +61,7 @@ def _panel_mean(f, edges: np.ndarray, chunk: int = 4096) -> float:
         stop = min(start + chunk, panels)
         a, b = edges[start:stop, None], edges[start + 1:stop + 1, None]
         z = 0.5 * (b - a) * _GL_NODES[None, :] + 0.5 * (a + b)
-        w = 0.5 * (b - a) * _GL_WEIGHTS[None, :] * np.exp(-0.5 * z * z) * _INV_SQRT_2PI
+        w = 0.5 * (b - a) * _GL_WEIGHTS[None, :] * np.exp(-0.5 * z * z) * INV_SQRT_2PI
         with np.errstate(over="ignore", invalid="ignore"):
             values = np.asarray(f(z), dtype=float)
         total += float(np.sum(w * values))
@@ -71,7 +71,7 @@ def _panel_mean(f, edges: np.ndarray, chunk: int = 4096) -> float:
 def _panel_nodes(edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     a, b = edges[:-1, None], edges[1:, None]
     z = 0.5 * (b - a) * _GL_NODES + 0.5 * (a + b)
-    w = 0.5 * (b - a) * _GL_WEIGHTS * np.exp(-0.5 * z * z) * _INV_SQRT_2PI
+    w = 0.5 * (b - a) * _GL_WEIGHTS * np.exp(-0.5 * z * z) * INV_SQRT_2PI
     return z.reshape(-1), w.reshape(-1)
 
 
@@ -167,7 +167,8 @@ def _quadrature(g, r: float, points: tuple[float, ...], absolute: bool = False) 
 def closed_moment(fn: str, p: int) -> bool:
     """Whether `act_moment` reads E[fn(x)^p] from a claim or a closed form rather than quadrature."""
     forms = _forms(fn)
-    return p == 2 and _gaussian(fn).second_moment_claim is not None or forms is not None and forms.moment(p, 1.0) is not None
+    claimed = p == 2 and _gaussian(fn).second_moment_claim is not None
+    return claimed or forms is not None and forms.moment(p, 1.0) is not None
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
@@ -224,7 +225,7 @@ def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):
     kept = (_numpy(fn), _gaussian(fn).derivative, _GL_NODES, _GL_WEIGHTS, quad)
     declared = _gaussian(fn)
     key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
-           _INV_SQRT_2PI, *map(id, kept))
+           INV_SQRT_2PI, *map(id, kept))
     if key not in _CORRELATIONS:
         _CORRELATIONS[key] = compute(), kept
     return _CORRELATIONS[key][0]
@@ -252,8 +253,8 @@ def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[fl
 def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ...], norm: float,
                     operation: str = "act_corr") -> float:
     """Correlation of ``g(r Z)`` with ``g(r Z')``, Z' = rho Z + c W: for each outer node z the inner integral over
-    w' = rho z + c W runs on panels around rho z of width min(c, 1 / r) split at g's kinks ``points`` (in g's input),
-    so no panel straddles the kink line of the second factor; the outer panels resolve where that line crosses a kink."""
+    w' = rho z + c W runs on panels around rho z of width min(c, 1 / r) split at g's kinks ``points`` (in g's
+    input), so no panel straddles the kink line of the second factor; the outer panels resolve where it crosses one."""
     breaks = tuple(x / r for x in points)
     mean = gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=breaks)
     if rho == 0:
@@ -265,7 +266,8 @@ def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ..
         return cross / norm
 
     conditional = math.sqrt(1.0 - rho * rho)
-    # the inner integral moves across a kink b of the second factor within c / |rho| of z = b / rho
+    # the inner integral moves across a kink b of the second factor within c / |rho| of z = b / rho: geometric edges
+    # there resolve the crossing whatever c is
     edges = _panel_edges(1.0 / r, breaks + tuple(b / rho + m * conditional / abs(rho) for b in breaks
                                                  for m in (-8.0, -4.0, -2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 4.0, 8.0)))
     width = PANEL * min(conditional, 1.0 / r)
@@ -276,17 +278,18 @@ def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ..
     nodes, weights = _panel_nodes(edges)
     offsets = conditional * np.linspace(-TAIL, TAIL, 2 * half + 1)
     cross = 0.0
-    for first in range(0, len(nodes), 256):
-        z = nodes[first:first + 256, None]
+    chunk = max(1, 2 ** 20 // ((2 * half + 1 + len(breaks)) * GL_ORDER))    # ~8 MB per array
+    for first in range(0, len(nodes), chunk):
+        z = nodes[first:first + chunk, None]
         centre = rho * z
         kinks = np.clip(np.array(breaks, dtype=float)[None, :], centre + offsets[0], centre + offsets[-1])
         inner = np.sort(np.concatenate([centre + offsets[None, :], kinks], axis=1), axis=1)
         a, b = inner[:, :-1, None], inner[:, 1:, None]
         w = 0.5 * (b - a) * _GL_NODES + 0.5 * (a + b)                       # (outer, panel, node)
         mass = 0.5 * (b - a) * _GL_WEIGHTS * np.exp(-0.5 * ((w - centre[:, :, None]) / conditional) ** 2) \
-            * _INV_SQRT_2PI / conditional
+            * INV_SQRT_2PI / conditional
         values = (mass * g(r * w)).sum(axis=(1, 2))
-        cross += float(np.sum(weights[first:first + 256] * g(r * z[:, 0]) * values))
+        cross += float(np.sum(weights[first:first + chunk] * g(r * z[:, 0]) * values))
     return cross / norm
 
 

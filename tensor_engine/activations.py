@@ -236,6 +236,11 @@ def _sigmoid(x):
     return 1.0 / (1.0 + np.exp(-x))
 
 
+def _softplus_derivative(x):
+    """torch's softplus backward: sigmoid, exactly 1 above its threshold 20."""
+    return np.where(x > 20.0, 1.0, _sigmoid(x))
+
+
 def _tanh_derivative(x):
     return 1.0 - np.tanh(x) ** 2
 
@@ -269,7 +274,8 @@ def _bounded_decay_derivative(x):
 
 
 def _sqrt_softplus_derivative(x):
-    return _sigmoid(x) / (2.0 * np.sqrt(_softplus(x)))
+    """Through torch's softplus, which is x itself above its threshold 20."""
+    return _softplus_derivative(x) / (2.0 * np.sqrt(np.where(x > 20.0, x, _softplus(x))))
 
 
 def _with_option(ref: str, option: str, value: float) -> Callable:
@@ -407,11 +413,12 @@ def _leaky_relu(slope: float) -> Activation:
     1-Lipschitz, |phi| <= |x|, E phi(Z)^2 = (1 + s^2) v / 2 (claims.ACT_LEAKY_RELU_FORWARD, every s in [0, 1]); torch's
     phi'(0) = s. No ``homogeneity_claim``: the Lean rule model's `Rules.actOp` has one function per name, not a
     family."""
+    pieces = _leaky_pieces(slope)
     return Activation("homogeneous", _with_option("torch.nn.functional.leaky_relu", "negative_slope", slope),
                       lambda x: _leaky_relu_numpy(x, slope), modules=("torch.nn.LeakyReLU",),
                       functions=("torch.nn.functional.leaky_relu",), monotone=True, strictly_monotone=True,
                       forward_claim="ACT_LEAKY_RELU_FORWARD", second_moment_claim="ACT_LEAKY_RELU_FORWARD",
-                      derivative=_leaky_pieces(slope).derivative(), gaussian=_leaky_pieces(slope), value=slope,
+                      derivative=pieces.derivative(), gaussian=pieces, value=slope,
                       derivative_at_zero=slope, breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
                       magnitude=(0.0, 1.0, None),
                       parameter=Parameter("negative_slope", 0.01, 0.0, 1.0, "s", ((0.0, "relu"), (1.0, "identity")),
@@ -516,7 +523,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "gelu_tanh": Activation("bounded_input", gelu_tanh, _gelu_tanh_numpy,
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
                             options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
-                            derivative_at_zero=0.5, derivative=_gelu_tanh_derivative, gaussian_mean_nonzero=True, lipschitz=1.12900,
+                            derivative_at_zero=0.5, derivative=_gelu_tanh_derivative, gaussian_mean_nonzero=True,
+                            lipschitz=1.12900,
                             magnitude=(0.0, 1.0, None)),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
@@ -581,7 +589,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), monotone=True, strictly_monotone=True,
                            one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
-                           zero_at_zero=False, derivative_at_zero=0.5, derivative=_sigmoid,
+                           zero_at_zero=False, derivative_at_zero=0.5, derivative=_softplus_derivative,
                            lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                            backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
                            gaussian_mean_nonzero=True,

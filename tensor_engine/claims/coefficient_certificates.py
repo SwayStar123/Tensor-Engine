@@ -1203,7 +1203,13 @@ def _exchangeable_producer(t, cfg: Config) -> str | None:
     return None
 
 
-def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono, occurrences=()):
+def _mixture(r: Reading) -> bool:
+    """A scale mixture: the loss gradient's norm stays random (Theta(1) logits), so does every gradient built from it;
+    bounds linear in ms hold in expectation, per-sample hypotheses do not."""
+    return "exchangeable_logits" in r.assumptions
+
+
+def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono, occurrences):
     """The cross-entropy gradient's reading, averaged over the classes, times its objective's seed
     (`objectives.seed`, one at the base); another law has none. Vanishing logits: exact; Theta(1) logits: mean square
     within a factor 2, E|.| exact, and the gradient depends on every forward weight (``occurrences``)."""
@@ -1606,10 +1612,6 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             coef = coef * (fan_in * x.ms).sq()
         exact = all(r.exact for r in readings)
         cites += ("first_step_descent", "sgd_pairing")
-    elif kind == "sgd" and op.kind == "norm" and "exchangeable_logits" in delta.assumptions:
-        t.reason = (f"{p}: gain_sgd_step needs ms(delta) to bound every coordinate; at Theta(1) logits it bounds only "
-                    "their average over the classes")
-        return
     elif kind == "sgd" and op.kind == "norm":
         coef = eta.sq() * k.sq().sq() * delta.ms * x.ms.sq()
         exact = False
@@ -1639,6 +1641,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         coef = k.sq() * eta.sq() * s.sq() * fan_in * x.ms * fan_out.inv()
         norm_g = (k.sq() * fan_out * delta.ms * fan_in * x.ms).sqrt()
         if eps is not None:
+            if norm_g.x == eps.x and _mixture(delta):
+                t.reason = (f"{p}: Muon's eps is the size of ||G||_F, a random scale at Theta(1) logits: the band "
+                            "hypothesis holds on average only")
+                return
             if norm_g.x == eps.x:
                 side.append(Entry(f"{t.target} side: (1 - {NS_DELTA}) ||G||_F - {NS_DELTA} eps > 0 "
                                   "(Newton-Schulz band hypothesis)",
@@ -1754,8 +1760,12 @@ ASSUMPTION_TEXT = {
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "exchangeable_logits": "permuting the classes of the logits leaves the joint law of (logits, label) unchanged, the "
                            "hypothesis of `cross_entropy_exchangeable_gradient`: at init the readout weight is untied, "
-                           "untransposed, with iid rows independent of its input and the data, and its class biases "
-                           "unshared (checked on the graph); the readings are averages over the classes",
+                           "untransposed, with iid rows independent of its input and the data (checked on the graph), "
+                           "its class biases unshared and zero or iid. The readings are averages over the classes, "
+                           "and every gradient built from the loss gradient is a scale mixture: E|.| >= "
+                           "sqrt(2 ms / pi) by the claim's l2 bound; Adam's pairing bound, jointly convex in E|delta| "
+                           "and ms(delta), holds in expectation by Jensen; per-sample hypotheses (Muon's band, the "
+                           "readout's regression) are refused",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",
     "attended_input_correlation": "a value projection's inputs at different visible keys have normalised inner "
@@ -1830,9 +1840,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     if u.law != "gaussian" or u.ms_hi is None or u.abs is None:
         t.reason = f"gradient of {op.inputs[0].name}: needs a centred Gaussian with E|u| and an upper bound on E u^2"
         return
-    if delta.law not in ("deterministic", "gaussian"):
-        t.reason = (f"gradient of {op.output.name} ({delta.law} law): the readout's regression coefficient "
-                    "delta_i / |delta|^2 needs a concentrated |delta|")
+    if delta.law not in ("deterministic", "gaussian") or _mixture(delta):
+        t.reason = (f"gradient of {op.output.name}: the readout's regression coefficient delta_i / |delta|^2 needs a "
+                    "concentrated |delta| (a scale mixture at Theta(1) logits)")
         return
     pre = fwd[src.output.name]
     x = None if src.kind == "bias" else _norm_input_reading(fwd[src.inputs[0].name])

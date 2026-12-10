@@ -1,9 +1,10 @@
 """Closed-form Gaussian constants (`tensor_engine.closed_forms`) against the executed ops and independent quadrature.
 
 Bands: the closed forms are float64 arithmetic of O(10) operations on Phi, phi, Owen's T and arcsin (each correctly
-rounded to a few ulps), so they sit within ~1e-14 of the truth wherever the result is O(1); the bands below are the
-references' own accuracy (mpmath at 30 digits: 1e-13 relative; nested QUADPACK: its requested 1e-12 absolute),
-never wider."""
+rounded to a few ulps), so they sit within ~1e-14 of the truth wherever the result is O(1) and |rho| is not within
+~1e-6 of 1 (there the Owen-T differences cancel, ~1e-16 / sqrt(1 - |rho|), until `closed_forms.NEAR_ONE`); the bands
+below are the references' own accuracy (mpmath at 30 digits: 1e-13 relative; nested QUADPACK at 1e-12 requested, 1e-11
+attained on the kinked pieces)."""
 import math
 
 import mpmath as mp
@@ -31,7 +32,7 @@ _MP_DERIVATIVE = {"exp": mp.exp, "sin": mp.cos, "gelu": lambda x: mp.ncdf(x) + x
 
 
 def _grid(fn):
-    x = np.linspace(-9.0, 9.0, 3601) + 1e-3
+    x = np.concatenate([np.linspace(-9.0, 9.0, 3601) + 1e-3, [-30.0, -21.0, 21.0, 30.0]])  # past softplus's threshold
     return np.abs(x) + 0.1 if ACTIVATIONS[fn].floored else x
 
 
@@ -45,8 +46,8 @@ def test_pieces_are_the_executed_function(fn):
 
 @pytest.mark.parametrize("fn", DERIVED)
 def test_derivative_is_the_executed_autograd(fn):
-    """`Activation.derivative` equals torch autograd of the executed function (float64) off the breakpoints: the analytic
-    derivative that replaced central differences (truncation error ~1e-10 there)."""
+    """`Activation.derivative` equals torch autograd of the executed function (float64) off the breakpoints: the
+    analytic derivative that replaced central differences (truncation error ~1e-10 there)."""
     x = torch.tensor(_grid(fn), dtype=torch.float64, requires_grad=True)
     (expected,) = torch.autograd.grad(resolve(ACTIVATIONS[fn].torch)(x).sum(), x)
     # ATen's hardsigmoid backward multiplies by 1/6 rounded to float32, 1/6 (1 + 2.98e-8), whatever the dtype; atol:
@@ -142,9 +143,27 @@ def test_kink_aligned_quadrature_matches_closed_kernels(fn, r):
                 exact, abs=2e-13), (derivative, rho)
 
 
+@pytest.mark.parametrize("fn", [fn for fn in PIECEWISE if ACTIVATIONS[fn].gaussian.continuous])
+def test_continuous_kernels_near_one_follow_prices_first_order(fn):
+    """Near |rho| = 1: the closed kernel at 1 - |rho| = 1e-7 agrees with Price's first order K(s) + (rho - s) v K'(s)
+    up to its remainder, at most 2 v (1 - |rho|)^(3/2) (K'' = v^2 E phi'' phi'' has the 1 / sqrt(1 - rho^2) of each
+    kink: sum of jump(phi')^2 v / (2 pi), at most 4 v / (2 pi) here), and the switch to that first order at
+    `closed_forms.NEAR_ONE` is continuous (slope v K'(s) across it, to 1e-13)."""
+    pieces, v = ACTIVATIONS[fn].gaussian, 1.69
+    for side in (1.0, -1.0):
+        slope = v * pieces.derivative().kernel(v, side)
+        rho = side * (1 - 1e-7)
+        assert pieces.kernel(v, rho) == pytest.approx(pieces.kernel(v, side) + (rho - side) * slope,
+                                                      abs=2 * v * 1e-7 ** 1.5)
+        inside, outside = (side * (1 - closed_forms.NEAR_ONE * f) for f in (0.999, 1.001))
+        assert pieces.kernel(v, inside) - pieces.kernel(v, outside) == pytest.approx(
+            (inside - outside) * slope, abs=1e-13)
+
+
 @pytest.mark.parametrize("rho", [-0.99, -0.5, 0.0, 0.3, 0.99])
 def test_relu_and_abs_derivative_kernels_are_the_arcsine_laws(rho):
-    """relu' and abs' = sign: E 1[x>0] 1[y>0] / E 1[x>0] = 1/2 + arcsin(rho) / pi, E sgn x sgn y = (2 / pi) arcsin rho."""
+    """relu' and abs' = sign: E 1[x>0] 1[y>0] / E 1[x>0] = 1/2 + arcsin(rho) / pi,
+    E sgn x sgn y = (2 / pi) arcsin rho."""
     assert constants.act_corr_map("relu", 1.7, True)(rho) == pytest.approx(0.5 + math.asin(rho) / math.pi, abs=1e-15)
     assert constants.act_corr_map("abs", 1.7, True)(rho) == pytest.approx(2 * math.asin(rho) / math.pi, abs=1e-15)
 

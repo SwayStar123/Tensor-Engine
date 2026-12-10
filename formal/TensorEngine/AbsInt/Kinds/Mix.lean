@@ -6,11 +6,12 @@
    dominates every loaded input's. -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Data.List.GetD
-import TensorEngine.AbsInt.Kinds.Softmax
 import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Mix
 import TensorEngine.AbsInt.Terms
 import TensorEngine.OpsReal.ConvexRead
+import TensorEngine.Proofs.SoftmaxMeasurable
 
 namespace TensorEngine.AbsInt
 
