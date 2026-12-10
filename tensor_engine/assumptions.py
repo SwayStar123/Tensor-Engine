@@ -172,7 +172,8 @@ class Rung(Choice):
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
-          "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
+          "bounded_radial_share": ("bounded radial share",), "fixed_id_law": ("fixed id law",),
+          "row_memory": ("row memory",), "row_step_hits": ("row step hits",),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
           "sinkhorn_logit_range": ("sinkhorn logits within the retention bound",),
@@ -2277,14 +2278,34 @@ TRAINED_GAIN_READING = Stated(
     "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) "
     "is early there")
 
-UNIFORM_IDS = Stated(
-    "uniform ids",
-    "a lookup's ids follow the one-hot encoding's law (`param_geometry.LOOKUP_ENCODINGS`: uniform, two uses share an "
-    "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
-    "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
-    "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
-    "bounds the safe size from above only for a K that is attained",
-    check="uniform_ids")
+FIXED_ID_LAW = Stated(
+    "fixed id law",
+    "Every size in the sweep trains on the same tokenizer and data mix, so each lookup row's token frequency is the "
+    "same at every size. Check: declare each size's token frequencies and confirm they are one law.",
+    check="fixed_id_law")
+
+ROW_MEMORY = Stated(
+    "row memory",
+    "Every lookup row the data reads is hit many times within the memory of the statistic normalising its step "
+    "and within the run: batch x sequence length x p / (1 - beta) >> 1 (beta: Adam's beta2, Lion's or Muon's "
+    "momentum; plain SGD has no such term) and training tokens x p >> 1, p the least-read row's frequency, at every "
+    "swept batch. Check: compute both from the declared token frequencies; below one hit a row's drift grows "
+    "linearly with the batch.",
+    check="row_memory")
+
+ROW_STEP_HITS = Stated(
+    "row step hits",
+    "Every lookup row the data reads is hit many times in each step: batch x sequence length x p >> 1, p the "
+    "least-read row's frequency, at every swept batch, so a read row's stored gradient is a mean over its hits. Check: "
+    "compute it from the declared token frequencies; below one hit a read entry falls like 1 / batch, not "
+    "1 / sqrt(batch).",
+    check="row_step_hits")
+
+UNIFORM_GROWTH = Stated(
+    "uniform id growth",
+    "Where the vocabulary grows along the sweep, token ids stay uniform over it, so a row's share of them falls as "
+    "1 / vocabulary (Zipf ids with s >= 1 keep the top row's share fixed).")
+
 
 WINDOW_IDS = Stated(
     "window ids",
@@ -2297,8 +2318,7 @@ SPREAD_IDS = Stated(
     "spread ids",
     "computed ids not enumerated (several positions, e.g. an n-gram hash; a map reading other values; tokens no table "
     "reads) spread over Theta(table) rows; refused where a map of the tokens alone reaches rows growing slower than "
-    "its table",
-    check="uniform_ids")
+    "its table")
 
 
 INDEPENDENT_TOKENS = Stated(

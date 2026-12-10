@@ -23,8 +23,9 @@ Built in `tensor_engine/precision/`, see `docs/done.md`. Open:
   mix, route, sink_softmax, depth_read); the residual depth gain reaches slope ~0.65, not its declared 1, in short
   training; the depth read's mixture grows with slope 0.42 at K = 16-256 (bound-only, its sources not
   exchangeable); delta_rule and the fixed-K sums have hand-derived declarations only; the normalised residual with
-  a branch above unit scale is untested (no derivable graph); cross-attention query count. A one-hot row's count
-  follows the encoding's uniform-id law (`UNIFORM_IDS`): a Zipf vocabulary gives the top id more. LayerNorm's
+  a branch above unit scale is untested (no derivable graph); cross-attention query count. A one-hot row's count is
+  read at the encoding's share, the exponent of any fixed law; its constant is the caller's K0, which must be the
+  most-read row's (B U p_1 under a declared law; B U / V under-counts it by V p_1). LayerNorm's
   feature mean is read at the uncorrelated gain sqrt(K) (`LAYER_NORM_UNCORRELATED`: latest swamping onset), sums stating
   `TRAINED_GAIN_READING` / `SHARED_BATCH_MEAN` at the aligned gain (earliest): decide one reading or report both.
 - AdEMAMix's `bias_corrected` is its inner Adam's: the slow EMA added to the numerator is uncorrected, its

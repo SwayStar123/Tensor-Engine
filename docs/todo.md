@@ -68,8 +68,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   code and logs, `references/` paths, the release model's known misses; bare pro-answer ids (`p8`) are not scanned;
   generated code for SGD with momentum has no stock class until codegen emits `momentum` (setup-boundary lead);
   `solve.evaluate` takes no optimizer contract; a layout-viewed weight states no dense gradient support (findings
-  2026-11-28); demo results and the Lean status (task 136). Owner actions: licence (Apache-2.0 placeholder),
-  borderline paper rows, PyPI, the public push. → `cloud_leads/135.md`
+  2026-11-28); macOS and Windows core wheels, manylinux wheel repair (`setup.py`); demo results and the Lean status
+  (task 136). Owner actions: licence (Apache-2.0 placeholder), borderline paper rows, PyPI, the public push.
+  → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 (final merge),
   #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
 - **R6 Finite-width sign crossover (P300), open after the engine side.** Declared P_eff, `finite_width.declare` /
@@ -190,8 +191,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during
     derivation) is not the way; derive gradient support per slice (O13 phase 3: the query and value slices are
     dense); proofs of cancellations no declared invariance covers (a normalised row's mean: zero at every seed,
-    partial). Data-gated checks (uniform ids,
-    spread attention, use-sum noncancellation) stay unmeasured until the user declares data (`inputs_are_data`).
+    partial). Data-gated checks (spread attention, use-sum noncancellation) stay unmeasured until the user declares
+    data (`inputs_are_data`).
   - **O12 Pool waste.** Push after every commit; ccpool: resume a stalled task from its branch (28 % of tasks stalled
     or stopped). The repository part is done (the map is train-only, the derivation golden per model).
   - **O13 Derive primitive facts from executable definitions.** `primitives/base.py` grew 51 → 137 hooks in a month;
@@ -628,8 +629,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (`second_moment_statistics`: post-moment Q(G)^2, Shampoo / SOAP Grams), now undetermined in range and compounding;
   a rank-one lift across a damping-regime change (`bounds._damping_change`) is refused, not derived.
   Refused (r5): a nonzero rank-one lift where a parameter's executed uses (depth-tied layers included) are unrecorded;
-  range event rates of block statistics and eps-floored v (`Stored.law`); a lookup's gradient and v along batch
-  (`sde.sparse_batch_law`; position tables included, whose support is full).
+  range event rates of block statistics and eps-floored v (`Stored.law`); a tied table's gradient and v along batch
+  (lookup plus dense readout, no declared support, `sde.entrywise_batch_law`), which parameterize still renders: derive
+  its support or refuse it in `parameter_schedules` too.
   Refused (r6): a first-step rank-one lift on an undeclared constraint, or on a tangent step whose rules do not read
   its LMO (`Transform.rules_read_lmo`); all running second-moment event rates until their temporal law and clock are
   derived (scale exponents remain stated).
