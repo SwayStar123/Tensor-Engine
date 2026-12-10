@@ -1687,11 +1687,10 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
         assert seen == {(rule, fn, value) for rule in rules_ for fn in fns for value in (False, True)}, (flag, seen)
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
-    module = importlib.import_module(__name__)
     real = rf.op_fields
     for flag in ("subgaussian_input", "nonpositive_input"):
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(module, "rf.op_fields", lambda op, a: {**real(op, a), flag: "0"})
+            patch.setattr(rf, "op_fields", lambda op, a: {**real(op, a), flag: "0"})
             assert _flag_mismatches(_flag_queries(("act_ranges",))), flag
 
 
@@ -1705,10 +1704,9 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
     assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
-    module = importlib.import_module(__name__)
     real = rf.op_fields
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "rf.op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
+        patch.setattr(rf, "op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
         assert _flag_mismatches(_flag_queries(graphs))
 
 
@@ -3321,7 +3319,7 @@ def test_slots_attribute_witness_encoding(monkeypatch):
         fields["slots"] = "q|k|v|beta|decay"
         return fields
 
-    monkeypatch.setattr(module, "rf.op_fields", discard)
+    monkeypatch.setattr(rf, "op_fields", discard)
     with pytest.raises(AssertionError, match="slots"):
         _assert_attribute_encoding({key: witness})
 
@@ -3725,13 +3723,12 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     witnesses = _attribute_encoding_witnesses()
     _assert_attribute_encoding(witnesses)
     real = rf.op_fields
-    module = importlib.import_module(__name__)
     # Emptying rf.op_fields for every op suppresses every witness field, so one key detects it.
     key = next(iter(witnesses))
-    monkeypatch.setattr(module, "rf.op_fields", lambda op, a: {})
+    monkeypatch.setattr(rf, "op_fields", lambda op, a: {})
     with pytest.raises((AssertionError, KeyError)):
         _assert_attribute_encoding({key: witnesses[key]})
-    monkeypatch.setattr(module, "rf.op_fields", real)
+    monkeypatch.setattr(rf, "op_fields", real)
     for key, witness in witnesses.items():
         *_, field, _ = witness
         def discard(op, a):
@@ -3740,10 +3737,10 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
                 result.pop(field, None)
             return result
 
-        monkeypatch.setattr(module, "rf.op_fields", discard)
+        monkeypatch.setattr(rf, "op_fields", discard)
         with pytest.raises((AssertionError, KeyError)):
             _assert_attribute_encoding({key: witness})
-        monkeypatch.setattr(module, "rf.op_fields", real)
+        monkeypatch.setattr(rf, "op_fields", real)
 
 
 @pytest.mark.parametrize(("field", "encoded", "discarded"), [
@@ -3778,7 +3775,7 @@ def test_rule_attribute_values_cannot_be_discarded(monkeypatch, field, encoded, 
         fields[field] = discarded.split("=", 1)[1]
         return fields
 
-    monkeypatch.setattr(__import__(__name__, fromlist=["rf.op_fields"]), "rf.op_fields", discard)
+    monkeypatch.setattr(rf, "op_fields", discard)
     with pytest.raises(AssertionError):
         serialize()
 
