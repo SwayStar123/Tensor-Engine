@@ -1215,6 +1215,7 @@ RESEARCH_AREA_REASONS = {
               "general; no rule computes from them"),
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "VardimZdot": "TP3's ZVarDim identification for local feedback and initial vectors (G3), not a shipped rule",
+    "VardimStretched": "Sharp stretched-exponential VarDim concentration and the exact a.s. schedule condition (G9), not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",

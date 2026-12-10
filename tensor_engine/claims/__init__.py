@@ -120,6 +120,7 @@ from . import tp4b_mu
 from . import tp_cor
 from . import tp4b_dich
 from . import vardim_zdot
+from . import vardim_stretched
 from . import char_support
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
@@ -241,6 +242,12 @@ from .tp_cor import *  # noqa: F401,F403
 from .tp4b_dich import *  # noqa: F401,F403
 from .vardim_zdot import (CLASS_ZDOT_IDENTIFICATION as CLASS_ZDOT_IDENTIFICATION,
                           LOCAL_FEEDBACK_ZDOT_IDENTIFICATION as LOCAL_FEEDBACK_ZDOT_IDENTIFICATION)
+from .vardim_stretched import (
+    GAUSSIAN_LIPSCHITZ_CONCENTRATION as GAUSSIAN_LIPSCHITZ_CONCENTRATION,
+    VARDIM_FORWARD_STRETCHED_IFF as VARDIM_FORWARD_STRETCHED_IFF,
+    VARDIM_FORWARD_STRETCHED_RATE as VARDIM_FORWARD_STRETCHED_RATE,
+    VARDIM_LIPSCHITZ_BALANCED_RATE as VARDIM_LIPSCHITZ_BALANCED_RATE,
+    VARDIM_LIPSCHITZ_STRETCHED_IFF as VARDIM_LIPSCHITZ_STRETCHED_IFF)
 from .char_support import C2_CHARACTER_SUPPORT as C2_CHARACTER_SUPPORT
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
@@ -263,7 +270,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
                              tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
-                             char_support)}
+                             vardim_stretched, char_support)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
