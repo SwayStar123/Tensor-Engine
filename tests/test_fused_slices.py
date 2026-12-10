@@ -29,6 +29,7 @@ from tensor_engine.exponents import ONE, Mono, mono_max, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
 from tensor_engine.graph import Graph
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.newton_schulz import Orthogonaliser, ROW_BLOCK_SATURATION
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.parameterization import COEFFICIENTS
@@ -414,9 +415,9 @@ def _halved(other: str) -> Graph:
     if other.startswith("bias") or other == "tied bias":
         projections = [g.bias(full, f"b{k}", param_name="b") for k, full in enumerate(projections)]
     if other == "bias elsewhere":
-        g.loss(g.linear(g.bias(g.linear(x, rows, "Z"), "b1", param_name="b"), out, "R_b"))
+        g.loss(g.linear(g.bias(g.linear(x, rows, "Z"), "b1", param_name="b"), out, "R_b"), CROSS_ENTROPY)
     elif other == "whole":
-        g.loss(g.linear(g.linear(g.norm(x, "h"), rows, "W1", shared="W0"), out, "R_w"))
+        g.loss(g.linear(g.linear(g.norm(x, "h"), rows, "W1", shared="W0"), out, "R_w"), CROSS_ENTROPY)
     elif other == "unread":
         g.linear(g.norm(x, "h"), rows, "W1", shared="W0")
     elif other == "transposed":
@@ -425,7 +426,7 @@ def _halved(other: str) -> Graph:
     for k, full in enumerate(projections):
         for i in range(2):
             cut = g.slice(full, (half,), f"s{k}{i}", select={0: (Fraction(i, 2), Fraction(i, 2) + span)})
-            g.loss(g.linear(cut, out, f"R{k}{i}"))
+            g.loss(g.linear(cut, out, f"R{k}{i}"), CROSS_ENTROPY)
     return g
 
 
@@ -470,7 +471,7 @@ def test_several_uses_are_split_only_where_their_slices_rows_are_disjoint(parts_
             at = i + (use * 2 if parts_per_use == 4 else 0)
             cut = g.slice(full, (piece,), f"s{use}{i}", select={0: (Fraction(at, parts_per_use),
                                                                      Fraction(at + 1, parts_per_use))})
-            g.loss(g.linear(cut, out, f"R{use}{i}"))
+            g.loss(g.linear(cut, out, f"R{use}{i}"), CROSS_ENTROPY)
     (s,) = sliced(g)
     assert (s.param, s.reason) == ("W0", reason)
 
@@ -1164,8 +1165,8 @@ def bottlenecked_halves():
     fused = g.linear(g.linear(h, rank, "f_down"), g.dim("rows"), "W_ab")
     a = g.slice(fused, (half,), "a", select={0: (Fraction(0), Fraction(1, 2))})
     b = g.slice(fused, (half,), "b", select={0: (Fraction(1, 2), Fraction(1))})
-    g.loss(g.linear(g.norm(a, "ln_a"), out, "R_a"))
-    g.loss(g.linear(g.norm(g.linear(b, d, "F_up"), "ln_b"), out, "R_b"))
+    g.loss(g.linear(g.norm(a, "ln_a"), out, "R_a"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(g.linear(b, d, "F_up"), "ln_b"), out, "R_b"), CROSS_ENTROPY)
     return g
 
 

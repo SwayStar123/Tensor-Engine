@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — `EPS_DAMPED_ONSET` is an allowlist: a regression's vanishing seed damps an eps sized at its reading
+
+x (dense, width n) -> R (readout, init n^-1) -> scalar gate alpha -> MSE at target 0, Adam, beta1 = 0, 64 seeds, widths
+64 .. 8192, eps(ratio 1) the held-out median first gradient (`tests/test_zero_limit_loss.py`): alpha's first update /
+lr has width slope -0.404 (band 0.070) against the derived 0; random targets of scale 10: +0.002 (band 0.068). The
+seed f_0 = n^-1/2 xi makes alpha's gradient n^-1 against its reading n^-1/2, where eps is sized (P452 T5 Ex Z). Master
+stated neither `UNIT_LOSS_GRADIENT` nor `EPS_DAMPED_ONSET`; #670's B2 states the first, which is the cause (the
+readings are exact given it), but "damps no step" stood. Following the transient referee
+(`pro-answers:results/audits/transient_irrelevance_referee.md` §1.2, H6), `EPS_DAMPED_ONSET` is now stated wherever
+no exact order is certified (`solve.eps_exact`: init gradient attained by structure, seed by its law), the Ex Z gate
+its planted fault. Its H7 (mixed coherence states between the brackets) is not covered: open.
+
 ## 2026-12-10 — The interval read's premise splits; corners reach forward changes and earliest layers
 
 Reviews of #670 and referees. Change rules and a block's own earliest-layer reads take the corner read; only the

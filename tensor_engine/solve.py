@@ -3920,14 +3920,28 @@ def _at_other_scale(d: Derivation) -> Derivation | DerivationError:
         return error
 
 
+def seed_read_params(graph: Graph) -> set[str]:
+    """The parameters whose backward reads a seed (`_backward_sweep`: Theta(1) per entry before the declared reduction)
+    as a reading, not attained by its law (`UNIT_LOSS_GRADIENT`): the loss's input scales, or its law's derivative may
+    vanish at init (`objectives.seed_attained`)."""
+    return upstream_params([t for t in graph.loss_inputs
+                            if any(dim.size.powers for dim in t.dims) or not seed_attained(graph, t)])
+
+
+def eps_exact(d: Derivation, name: str, weak: set[str]) -> Passed:
+    """Whether ``name``'s gradient readings are certified exact orders, so an eps sized at their smallest damps no step
+    (the readings are lower bounds too: P452 T5 Thm 1, the transient referee's H6): its init gradient attained by
+    structure (not in ``weak``, `unattained_gradients`) and its seed by its law (not in `seed_read_params`)."""
+    return name not in weak and name not in seed_read_params(d.graph)
+
+
 def _state_eps_damped(d: Derivation, damped: list[str], sized: list[str]) -> None:
-    """States `EPS_DAMPED_ONSET` where a step may stay damped: ``damped`` (`size_eps`), and those of ``sized`` whose
-    init gradient is only an upper bound by structure (`unattained_gradients`), which the exact scale damping is
-    decided by may undercut (P452 T5 Thm 1)."""
+    """States `EPS_DAMPED_ONSET` wherever no exact order is certified: ``damped`` (`size_eps`), and those of ``sized``
+    whose readings are not certified exact (`eps_exact`), which the exact scale damping is decided by may undercut."""
     from .provenance import zero_params, zero_set     # cycle: provenance imports solve
     init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
     weak = unattained_gradients(d.graph, init, set(zero_params(d.graph, zero_set(d))))[0]
-    for name in dict.fromkeys([*damped, *(n for n in sized if n in weak)]):
+    for name in dict.fromkeys([*damped, *(n for n in sized if not eps_exact(d, n, weak))]):
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
 
 
@@ -4156,10 +4170,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
-    # the backward's seed (`_backward_sweep`): Theta(1) per entry before the declared reduction, a reading where the
-    # loss's input scales or its law's derivative may vanish at init (`objectives.seed_attained`)
-    seeded = [t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims) or not seed_attained(graph, t)]
-    for name in upstream_params(seeded):
+    for name in seed_read_params(graph):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),

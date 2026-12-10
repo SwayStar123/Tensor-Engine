@@ -728,6 +728,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [`EPS_DAMPED_ONSET` is an allowlist: a regression's vanishing seed damps an eps sized at its reading](findings_log.md#2026-12-10--eps_damped_onset-is-an-allowlist-a-regressions-vanishing-seed-damps-an-eps-sized-at-its-reading)
 - [The interval read's premise splits; corners reach forward changes and earliest layers](findings_log.md#2026-12-10--the-interval-reads-premise-splits-corners-reach-forward-changes-and-earliest-layers)
 - [A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2](findings_log.md#2026-12-10--a-bare-relu-write-into-the-stream-needs-l-1-its-mean-compounds-as-coshsqrtl2pi-at-l-12)
 - [Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53](findings_log.md#2026-12-10--per-family-what-if-coherence-desideratum-coverage-and-four-updatepropagation-reads-gate-every-coefficient-8-families-reach-53)

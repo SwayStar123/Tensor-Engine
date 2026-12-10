@@ -7,8 +7,9 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
-from tensor_engine.objectives import CROSS_ENTROPY, Objective, _count, at_shape, batch_scale, law
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, at_shape, batch_scale, law
 from tensor_engine.sde import _objective_batch
+from tensor_engine.solve import eps_exact
 from tests.plants import Plant, guards
 
 
@@ -21,6 +22,15 @@ def _head(objective: Objective, second: Objective | None = None) -> Graph:
     if second is not None:
         g.loss(g.linear(h, classes, "W_aux"), second)
     return g
+
+
+def _gated(objective: Objective):
+    """x -> readout R -> a gate alpha over fixed outputs, the loss under ``objective``: under a regression at target 0
+    the seed vanishes with the init output (P452 T5 Ex Z), under cross-entropy it is attained."""
+    g = Graph()
+    d, out = g.dim("d", width=1), g.dim("out")
+    g.loss(g.gain(g.linear(g.input("x", d, "dense"), out, "R"), "alpha", (out,)), objective)
+    return derive_for(g, ADAM)
 
 
 def _read(reader, objective: Objective, *args):
@@ -45,6 +55,8 @@ UNDECLARED = Objective()
 WIDE = Mono.of(width=1)
 
 PLANTS = {
+    "tensor_engine.solve:eps_exact": Plant(lambda: eps_exact(_gated(MSE), "alpha", set()),
+                                           lambda: eps_exact(_gated(CROSS_ENTROPY), "alpha", set())),
     "tensor_engine.objectives:Objective.__post_init__": guards(
         Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
     "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),

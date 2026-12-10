@@ -945,13 +945,13 @@ EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
     "a step's eps is sized at the smallest gradient of its run (both gradient scales; where eps is per entry its row "
     "slices', also at each step of the split graph; each step of the onset recurrence: `solve.size_eps`), so it damps "
-    "no step where those readings are the exact scales (P452 T5 Thm 1: the exact scale decides); stated where it may "
-    "still damp one: its init gradient is only an upper bound by structure (`solve.unattained_gradients`), a reading "
-    "is refused, not settled or exactly zero, a falling step "
-    "keeps eps at its sizing gradient (`calculus.FALLING_STEP`), a concat's column blocks it reads are not read, or a "
-    "step still damped lowers another's gradient below its eps. There the derived update is reached only once the "
-    "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
-    "Tensor Programs limit)")
+    "no step where those readings are the exact scales (P452 T5 Thm 1: the exact scale decides); stated wherever that "
+    "is not certified (`solve.eps_exact`: init gradient attained by structure, seed by its law; a regression's seed "
+    "vanishes at a target meeting the init output's limit, Ex Z), and where a reading is refused, not settled, "
+    "exactly zero or an upper bound, a falling step's below its size (`calculus.FALLING_STEP`), a concat's column "
+    "blocks it reads are not read, or a step still damped lowers another's gradient below its eps. There the derived "
+    "update is reached only once the gradient grows back, which is not derived (a closed loop of damped steps stays "
+    "damped at every fixed step in the Tensor Programs limit)")
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
