@@ -5,7 +5,7 @@ from unittest import mock
 
 from tensor_engine import gauss_quad
 from tensor_engine.errors import DerivationError
-from tensor_engine.gauss_quad import Program, act_corr_bound, expectation
+from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound, expectation
 from tests.plants import Plant
 
 
@@ -37,6 +37,9 @@ PLANTS = {
               raises=DerivationError, core=True),
         Plant(lambda: expectation(_tanh_program(), 1, 2.0 ** 13), lambda: expectation(_tanh_program(), 1, 2.0 ** 12),
               raises=DerivationError, core=True)),
+    "tensor_engine.gauss_quad:act_moment_bound": Plant(lambda: act_moment_bound("tanh", 2, 2.0 ** -40),
+                                                       lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
+                                                       raises=DerivationError, core=True),
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("softplus", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),

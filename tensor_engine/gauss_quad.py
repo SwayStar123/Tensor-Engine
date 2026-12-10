@@ -15,6 +15,7 @@ GRID = 11               # finest cells 2^-GRID wide (in z) at unit scale
 REFINEMENTS = 2         # each halves the cells and widens the range
 MAX_SHIFT = 12          # features at most 2^-MAX_SHIFT wide (the core's exact exp grows with its argument)
 TOLERANCE = 1e-7        # relative width an expectation is refined to reach (past it the wider enclosure stands)
+MIN_RMS = Fraction(1, 2 ** 32)  # below it the core's 2^-64 absolute precision leaves the moments no relative accuracy
 
 
 class Program:
@@ -152,6 +153,9 @@ def act_moment_bound(fn: str, p: int, input_rms) -> tuple[Fraction, Fraction]:
     if p == 2 and claim is not None:
         second = r * r * Fraction(getattr(claims, claim).value("second_moment"))
         return second, second
+    if 0 < r < MIN_RMS:
+        raise DerivationError(f"{fn}: no certified moment at input RMS {float(r):g} < 2^-32: the core's precision is "
+                              "absolute (2^-64)")
     unit = r if 0 < r < 1 else Fraction(1)
     b = Program()
     out = b.power(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var()))), p)
