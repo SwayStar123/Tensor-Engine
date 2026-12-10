@@ -13,7 +13,7 @@ namespace TensorEngine
 universe u
 
 /-- p7c Theorem 9.1-9.2 on the shipped evaluator: for a moment-free engine program (VardimReal.execute) whose nonlinearities are pseudo-Lipschitz, |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such as SiLU(a) b and GELU(a) b allowed, arbitrary matrix reuse and transposes), and a test psi pseudo-Lipschitz of any degree pPsi (the energy x^2, cross moments x_j x_l, polynomials), every width sequence with n_c(m)/m -> rho_c > 0 has its class-c average of psi converge in probability and in every L^r (r >= 1 natural; the r-th absolute deviation is eventually integrable) to E psi(Z_rho) (VardimReal.Spec.realLimit, the real-ratio Z_VarDim recursion of cdc_master_real_ratios), and rho -> E psi(Z_rho) is continuous at rho. Proof: clip every argument at K (the clipped program is l1-Lipschitz, the clipped test degree-1 pseudo-Lipschitz, so cdc_master_real_ratios applies), the clipping error is O(1/K) in L1 uniformly over balanced widths (truncation_l1, from uniform_moments_pl), the clipped limits converge (vardim_pl_law_stability), epsilon/3 split; L^r from eventually bounded 2r-th moments of the class average (uniform_moments_pl at balanced widths). NOT covered: scalar instructions or moment feedback into nonlinearities (so no RMSNorm / LayerNorm; their uniform moments are uniform_moments_feedback), initial arrays (the first input is a constant).
-    Used by: the TP calculator's VarDim limit for SwiGLU/GELU at non-commensurate shapes: tp/program.py LimitModel from base sizes rho = (sqrt 2, 1) on SwiGLU/GEGLU-type graphs with W^T reuse, checked against this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it.. -/
+    Used by: the TP calculator's VarDim limit for SwiGLU/GELU at non-commensurate shapes: tp/program.py LimitModel from base sizes rho = (sqrt 2, 1) on SwiGLU/GEGLU-type graphs with W^T reuse, checked against this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it. -/
 def netsor_master_vardim_real_pl_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ},
     VardimReal.PLProgram S T L p → ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Limits.PseudoLipschitz ψ Lψ pψ →
@@ -28,7 +28,7 @@ def netsor_master_vardim_real_pl_identity : Prop :=
             S.realLimit ρ c ψ| ^ r ∂VardimReal.law S (n m)) atTop (𝓝 0)
 
 /-- p7 Theorem vardim_pl_law_stability: along ratios rho_j -> rho (all positive), nonlinearities phi_j -> phi pointwise (sigma_k phi_j,k(0, u) -> sigma_k phi_k(0, u)) with common pseudo-Lipschitz constants (L, p) and tests psi_j -> psi pointwise with common constants (L_psi, p_psi), the real-ratio limits converge: E psi_j(Z_(rho_j) of S with phi_j) -> E psi(Z_rho of S). Through the Gaussian covariance square roots, the coefficient normal equations and dominated convergence on the recursion's stages. Moment-free programs only.
-    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it.. -/
+    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it. -/
 def vardim_pl_law_stability_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
     (φs : ℕ → (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), VardimReal.PLProgram S T L p →
@@ -41,7 +41,7 @@ def vardim_pl_law_stability_identity : Prop :=
         (𝓝 (S.realLimit ρ c ψ))
 
 /-- p7c Lemma 7.3 / p7 execution_clip_l1 on the shipped evaluator: for a pseudo-Lipschitz moment-free program and pseudo-Lipschitz test psi, there is Ctr such that at every width profile with class sizes in [nu, R nu] and every K >= 1 the class average of psi on the execution and the class average of psi o clip_K on the K-clipped execution (same seed) differ by an integrable quantity with L1 norm <= Ctr / K, Ctr independent of the widths and K. uniform_moments_pl bounds the test tail and `Programs.ClipMom.FeedbackCase.mean_gap` bounds the change in the execution after dropping the unread moments.
-    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it.. -/
+    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it. -/
 def truncation_l1_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L Lψ R : ℝ} {p pψ : ℕ},
     VardimReal.PLProgram S T L p → ∀ {ψ : (Fin T → ℝ) → ℝ}, Limits.PseudoLipschitz ψ Lψ pψ →
@@ -105,7 +105,7 @@ def feedback_witness_moments_identity : Prop :=
         ∫ W, |VardimReal.outMoment VardimReal.rmsSpec N W b| ^ q ∂VardimReal.law VardimReal.rmsSpec N ≤ M b q
 
 /-- p7c Theorem 1 on the shipped evaluator, for vector-only, moment-free programs with no initial arrays (the first input is the constant f0 1); empirical class-averaged moments, natural q: if the nonlinearities satisfy p7c (1.1), |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such as SiLU(a) b allowed), with arbitrary matrix reuse and transposes, there are constants M k q such that at every width profile with class sizes in [nu, R nu] (nu >= 1, R >= 1) every instruction's empirical moment (1/n) sum_i |h_i^k|^q is integrable with mean <= M k q, for every order q. M does not depend on the widths. Proof: uniform_moments_feedback for the normalised program (psi = 0, phi = sigma phi(0, .)), which executes alike. Per-coordinate bounds E|h_i^k|^q (p7c 1.5), real q and moment feedback are uniform_moments_feedback's. NOT covered: initial arrays.
-    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it.. -/
+    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it. -/
 def uniform_moments_pl_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L R : ℝ} {p : ℕ},
     VardimReal.PLProgram S T L p →
@@ -132,7 +132,7 @@ def pl_witness_moments_identity : Prop :=
         ∫ W, VardimReal.empMoment VardimReal.reluGramSpec N W k q ∂VardimReal.law VardimReal.reluGramSpec N ≤ M k q)
 
 /-- p7c (3.4)-(3.5) on the shipped evaluator with moment feedback: for a program whose inputs are l1-Lipschitz with constant L in the history row and Lm in the moments, and whose moment maps are jointly l1-Lipschitz with constant Lm, biases |f(0, 0)| <= B, at class sizes in [nu, R nu] and J >= max(1, #matrices), every coordinate satisfies ||h_i^k||_(L^2a) <= lipMoment(R, J, B, a, k) (1 + max(L, sqrt R Lm))^k, the constant free of the widths and polynomial in (L, Lm) of degree k (the clipping induction needs that fixed degree). The sqrt R multiplies only the moment part: Lm = 0 (a moment-free program without its moment maps, S.dropMoments, which executes alike) gives the moment-free (1 + L)^k, and L = Lm gives (1 + sqrt R L)^k. Sum of the operator-event mean, the Poincare fluctuation on the event (W-Lipschitz constant lipD at max(L, sqrt R Lm)) and the complement tail.
-    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it.. -/
+    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it. -/
 def lipschitz_program_moments_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L Lm B R ν J : ℝ},
     VardimReal.FeedbackLipProgram S T L Lm → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) →
@@ -156,7 +156,7 @@ def clipping_defect_from_predecessor_moments_identity : Prop :=
         ENNReal.ofReal (VardimReal.clipErr R J L p Mo Ms k β * K ^ (2 * ((k + 1) * p)) / K ^ (2 * β))
 
 /-- p7c (5.13)-(5.17), abstract: if for every K >= 1 approximants z_K of a random vector y have E avg |z_K|^(4q) <= C1 K^(4qP) and E avg (y - z_K)^2 <= C2 / K^(2a(q+1)) with P <= a, then E avg |y|^q <= 1 + 2^(4q) C1 + (4q/3) C2 (K = t^(1/2a), Markov, layer cake). The clipped moments may grow polynomially in K as long as the root-moment exponent P does not grow with q.
-    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it.. -/
+    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it. -/
 def adaptive_clipping_closes_moments_identity : Prop :=
   ∀ {Ω ι : Type} [MeasurableSpace Ω] {μ : Measure Ω} [Fintype ι] [Nonempty ι] [IsProbabilityMeasure μ]
     {q a P : ℕ}, 1 ≤ q → 1 ≤ a → P ≤ a → ∀ {C₁ C₂ : ℝ}, 0 ≤ C₁ → 0 ≤ C₂ → ∀ {y : ι → Ω → ℝ}
@@ -169,7 +169,7 @@ def adaptive_clipping_closes_moments_identity : Prop :=
       ENNReal.ofReal (1 + 2 ^ (4 * q) * C₁ + 4 * q / 3 * C₂)
 
 /-- p7c (2.10)/(3.15) on the seed law: a statistic f that is D-Lipschitz in the raw Gaussian entries on the shipped operator event S at K_* (J >= max(1, #matrices), class sizes in [nu, R nu]) satisfies ||1_S (f - E[f | S])||_(L^2r) <= (r + sqrt 2) D. Via Mathlib's map_pi_eq_stdGaussian, the restricted-event Poincare moment bound and P(S) >= 1/2; f need not be measurable or Lipschitz off S.
-    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it.. -/
+    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it. -/
 def event_poincare_moments_identity : Prop :=
   ∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {R ν J D : ℝ}, VardimReal.Balanced N R ν →
     (S.M : ℝ) ≤ J → 1 ≤ J → ∀ {f : (VardimReal.WIdx S N → ℝ) → ℝ}, 0 ≤ D →
@@ -181,7 +181,7 @@ def event_poincare_moments_identity : Prop :=
       ENNReal.ofReal ((r + Real.sqrt 2) * D)
 
 /-- p7c (3.8) and (3.17) for the shipped evaluator with moment feedback (P71 Lemma 6), discharging #96's deterministic hypotheses: for a program whose inputs are l1-Lipschitz with constant L in the history row and Lm in the moments, and whose moment maps are jointly l1-Lipschitz with constant Lm, biases <= B, at class sizes in [nu, R nu], on the operator event at K >= 0 the k-th vector is lipD(R, B, max(L, sqrt R Lm), K, k)-Lipschitz in the raw entries (Euclidean norms): a moment averages, so its sensitivity carries 1/sqrt(nu), which cancels its broadcast's sqrt(nu). At every seed ||h^k||_2 <= sqrt(R nu) B (1 + max(L, sqrt R Lm))^k (1 + opNormMax)^(k+1). Arbitrary reuse and transposes. The sqrt R multiplies only the moment part: Lm = 0 (a moment-free program without its moment maps, S.dropMoments) gives the moment-free lipD at L and (1 + L)^k, and L = Lm gives sqrt R L.
-    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it.. -/
+    Used by: Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and tests; no engine rule consumes it. -/
 def lipschitz_program_estimates_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L Lm B R ν K : ℝ},
     VardimReal.FeedbackLipProgram S T L Lm → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B ∧ |S.ψ k 0 0| ≤ B) →
@@ -194,7 +194,7 @@ def lipschitz_program_estimates_identity : Prop :=
         Real.sqrt (R * ν) * (B * (1 + max L (Real.sqrt R * Lm)) ^ k) * (1 + VardimReal.opNormMax S N W) ^ (k + 1)
 
 /-- P71 Proposition 12 on the shipped evaluator: for a program whose inputs and moment maps are jointly pseudo-Lipschitz of any degree in (moments, history row) (VardimReal.FeedbackPLProgram) and widths n_c(m)/m -> rho_c > 0, the executed program and the program frozen at the limit scalars alpha (VardimReal.Spec.freeze, Spec.alpha), run on the same weights, agree asymptotically: for every instruction k and natural q >= 1 the empirical gap moment (1/n) sum_i |h_i^k - hbar_i^k|^q (VardimReal.gapMoment) tends to zero, and every scalar mu_b tends to alpha_b, in probability. No rank hypothesis. Proof, in instruction order: P71 Lemma 11 (VardimReal.rowGap_sq_le, Cauchy-Schwarz in place of Hoelder) bounds a jointly pseudo-Lipschitz map's squared empirical gap by the growth budgets of both executions (bounded in probability by uniform_moments_feedback; the frozen program is again a feedback program, FeedbackPLProgram.freeze) times the scalar and vector gaps it reads; a matrix moves the L^2 gap by its operator norm (operator event); higher orders by Cauchy-Schwarz against tight moments; a scalar's gap is a Lemma 11 gap plus the frozen fluctuation, which vanishes by netsor_master_vardim_real_pl.
-    Used by: Ingredient of cdc_plus_master_real_ratios (P71 Theorem 1 with moment feedback at real ratios); no engine rule consumes it.. -/
+    Used by: Ingredient of cdc_plus_master_real_ratios (P71 Theorem 1 with moment feedback at real ratios); no engine rule consumes it. -/
 def executed_frozen_gap_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
     VardimReal.FeedbackPLProgram S T L p → ∀ (ρ : C → ℝ), (∀ c, 0 < ρ c) → ∀ n : ℕ → C → ℕ,

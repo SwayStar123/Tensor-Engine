@@ -3196,6 +3196,7 @@ formal/TensorEngine/Proofs/VardimRate/StretchedWitness.lean
 formal/TensorEngine/Proofs/VardimRate/SubWeibull.lean
 formal/TensorEngine/Proofs/VardimRate/Summability.lean
 formal/TensorEngine/Proofs/VardimRate/Support.lean
+formal/TensorEngine/Proofs/VardimRate/TransposeExponent.lean
 formal/TensorEngine/Proofs/VardimRate/Unbalanced.lean
 formal/TensorEngine/Proofs/VardimRate/Witnesses.lean
 formal/TensorEngine/Proofs/VardimReal/Bridge.lean
