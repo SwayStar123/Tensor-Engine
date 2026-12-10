@@ -128,7 +128,8 @@ covers A1's random limits.
   arguments use U; accumulation uses NC.
 - **Thm 2 (no window ⇒ exact, PROVED).** Assume k_S ≤ max(2, j₀(S)) for every S, exact rules, and history-max readings.
   Then the true orders equal the aligned recurrence at every fixed k, and k* ≤ ℓ+2. No monotonicity is needed: exactness
-  supplies T3's (M). It is not the operative case, because windows are generic (k_S = 3 above).
+  supplies T3's (M). It is not the operative case, because windows are generic (k_S = 3 above, for type T with a
+  training-scale unaligned competitor).
 - **Lemma 3 (catch-up, PROVED, pure order theory).** On a join-semilattice, take Φ monotone, Ψ_k ≤ Φ pointwise with
   Ψ_k = Φ for k ≥ K, and U_{k+1} = U_k ⊔ Φ(U_k), L_{k+1} = L_k ⊔ Ψ_k(L_k), L_0 = U_0. If U stabilises at U_m and L at L_j
   with j ≥ K, then L_j = U_m.
@@ -308,7 +309,7 @@ random limit. j₀ = first live step of the path's backward.
 | Position / batch mean, fixed P | (g) | (g) OPEN | (g) |
 | Position / batch mean, P = n^c | OPEN | OPEN | OPEN |
 | Attention dP, dS | zero limit at j₀ (H_sym); aligned j₀+1 (g), O(η) coefficient (P1); **never** under mean-blindness (CE1) | the gradient is optimizer-independent at step 1 | as SGD |
-| Attention score change | **k_S = 3** (window at step 2; L2 + P1); never under CE1 | **2 in law** (A1, layer 0; deeper layers / β1 > 0 OPEN) | 2 in law (NS quintic positive) |
+| Attention score change | **k_S = 3** for type T with a training-scale unaligned competitor (window at step 2; L2 + P1); type F: K_S ∩ [2, K] = ∅; never under CE1 | **2 in law** (A1, layer 0; deeper layers / β1 > 0 OPEN) | 2 in law (NS quintic positive) |
 | Attention value sum, fixed T | Θ(1) whenever V is | same | same |
 | Attention value sum, T = n^c | OPEN | OPEN | OPEN |
 | Depth softmax | **exact 0 at every step** under D1 (i)–(iii); else as attention, k_S = 3 | logit change 2 in law | 2 in law |

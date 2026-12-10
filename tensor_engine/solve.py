@@ -3784,7 +3784,7 @@ def training_gradient(d: Derivation, other: Derivation | DerivationError, name: 
     ``d``'s, or ``other``'s where ``d`` reads the init scale (None where that evaluation was refused)."""
     if d.assumptions.gradient_scale is GradientScale.TRAINING:
         return d.params[name].grad
-    return None if isinstance(other, DerivationError) else other.params[name].grad
+    return None if isinstance(other, DerivationError) or name not in other.params else other.params[name].grad
 
 
 def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
@@ -3839,6 +3839,14 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     damped recurrence those change, or with a reading below its size (a falling step's) or one that is an upper bound
     only (`EpsReading.upper`: its true gradient may sit below the size)."""
     d.eps_sized = optimizer
+    for name in names:      # a falling step's size needs no reading: the recurrence and execution read it (`_eps_at`)
+        r = d.params[name]
+        if optimizer.noise_powers(r.param, r.geometry)[0] < 0 and r.eps_gradient is None:
+            r.eps_gradient = training_gradient(d, other, name)
+            if r.eps_gradient is None:
+                why = f"{name}: its falling step's eps has no training-scale gradient to be sized at"
+                d.unsettled += (why,)
+                d.issues = [*d.issues, why]     # a copy's own (`eps_sized_for`)
     read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
     if read is None:
         return names

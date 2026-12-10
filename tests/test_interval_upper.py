@@ -18,6 +18,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, parameterize, provenance, rule_memo
 from tensor_engine import onset as onset_module
+from tensor_engine import solve as solve_module
 from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY,
                                       NORMALISER_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
                                       SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
@@ -145,7 +146,7 @@ def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient(monkeypatch)
     no lower bound) does not."""
     e = model_c(gain=True)
     (first, second) = _slopes(_gradients_of_m(e, 2, 0.01, gain_lr=8.0))   # Model C's eta_V n^1/2 at unit eta_V
-    assert first.narrow().within(0) and second.value > 0.4             # the truth: n^0, then n^1/2
+    assert first.narrow().within(0) and second.narrow().within(Fraction(1, 2))     # the truth: n^0, then n^1/2
     assert second.value <= width(peak_gradients(e, SGD)["M"]) + second.band
     monkeypatch.setattr(onset_module, "init_forward", lambda d: {})
     assert second.value > width(peak_gradients(model_c(gain=True), SGD)["M"]) + second.band
@@ -415,6 +416,25 @@ def test_the_init_scale_falling_step_reads_one_eps_for_its_memo_and_its_size():
                 assert orders(d, optimizer, damping).update == memoised
         assert sized[GradientScale.INIT][0] != sized[GradientScale.TRAINING][0]
         assert sized[GradientScale.INIT][1] == sized[GradientScale.TRAINING][1]
+
+
+@pytest.mark.parametrize("training", [True, False])
+def test_a_falling_steps_eps_is_its_training_gradient_without_readings(monkeypatch, training):
+    """A falling step's eps needs no reading: refused readings leave it at its training-scale gradient, executed and
+    read by the recurrence alike; with no training-scale gradient either it is unsettled, not executed at its init
+    gradient (onset referee B's W_q, init gradient n^-3/2, training n^-1)."""
+    monkeypatch.setattr(solve_module, "labelled_eps_readings", lambda *_, **__: None)
+    if not training:
+        monkeypatch.setattr(solve_module, "training_gradient", lambda *_: None)
+    d, steady = (derive_for(attention_graph(scale_heads=False), SHAMPOO2_EVERY_STEP, Assumptions(gradient_scale=scale))
+                 for scale in (GradientScale.INIT, GradientScale.TRAINING))
+    r, at_training = d.params["W_q"], steady.params["W_q"]
+    if training:
+        assert r.eps_gradient == n(-1) == at_training.grad != r.grad
+        assert r.eps_gradient == onset_module._eps_at(d, SHAMPOO2_EVERY_STEP, "W_q", r.geometry, r.grad, False)
+        assert SHAMPOO2_EVERY_STEP.eps(r, r.mu - r.mu) == SHAMPOO2_EVERY_STEP.eps(at_training, r.mu - r.mu)
+    else:
+        assert r.eps_gradient is None and any("W_q: its falling step's eps" in u for u in d.unsettled)
 
 
 @pytest.mark.parametrize("objective, seeded", [(MSE, True), (CROSS_ENTROPY, False)])

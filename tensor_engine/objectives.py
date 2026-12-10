@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from .exponents import ONE, Mono
 
 LAWS = ("cross_entropy", "mse", "value")
+ATTAINED_SEED_LAWS = ("cross_entropy", "value")      # derivative Theta(1) per entry at init (`seed_attained`)
 REDUCTIONS = ("sum", "mean")
 
 
@@ -48,7 +49,7 @@ def seed_attained(graph, t) -> bool:
     """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: cross-entropy's p - onehot and a
     traced value's one; mse's vanishes as the output nears its target (P452 Ex Z), an undeclared or supplied law's
     is not known."""
-    return graph.objectives[t].law in ("cross_entropy", "value")
+    return graph.objectives[t].law in ATTAINED_SEED_LAWS
 
 
 def seed(graph, t) -> Mono:
