@@ -1227,6 +1227,7 @@ formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
 formal/TensorEngine/Proofs/Core/Support.lean
+formal/TensorEngine/Proofs/CrossEntropyGradient.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
 formal/TensorEngine/Proofs/DepthMix.lean
@@ -3587,6 +3588,7 @@ tensor_engine/claims/vardim_recursion.py
 tensor_engine/claims/vardim_stretched.py
 tensor_engine/claims/vardim_uniform.py
 tensor_engine/claims/vardim_zdot.py
+tensor_engine/closed_forms.py
 tensor_engine/codegen.py
 tensor_engine/compounding.py
 tensor_engine/constants.py
@@ -4063,6 +4065,7 @@ tests/test_claims_updates.py
 tests/test_claims_vardim.py
 tests/test_claims_vardim_pl.py
 tests/test_claims_vardim_real.py
+tests/test_closed_forms.py
 tests/test_code_check.py
 tests/test_codegen.py
 tests/test_coefficient_certificates.py
