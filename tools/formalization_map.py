@@ -922,10 +922,12 @@ ASSUMPTION_DISPOSITIONS = {
     "attained score scale": ("conditional modelling assumption — attention's overlap read (attend_mean_plus_noise, "
                              "attention_score_scale_moment) attains its upper bound: the softmax remainder stays "
                              "below a fixed fraction of the linearised output's proved lower bound"),
-    "attained memory sum": ("conditional modelling assumption — the delta rule's readout and state bounds "
-                            "(delta_rule_readout_moment, delta_rule_state_bound) are attained up to a constant"),
+    "attained memory sum": ("conditional modelling assumption — the delta rule's readout and state bounds and its "
+                            "query and value gradients (delta_rule_readout_moment, delta_rule_state_bound, "
+                            "delta_rule_backward_query, delta_rule_backward_value) are attained up to a constant"),
     "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
-                               "(delta_rule_backward_*) are attained up to a constant"),
+                               "(delta_rule_backward_*) and its write path's equicorrelated sum are attained up to a "
+                               "constant"),
     "attained step action": ("conditional modelling assumption — one step's update acts on its layer's input at its "
                              "structure's reading, uniformly in N and at every step read; the Pairing area proves "
                              "only the first step's pairing"),

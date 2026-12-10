@@ -2173,11 +2173,11 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "the terms a sum's or a product's change rule adds (an input's change beside another's, a factor's change on the "
     "other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it",
-    consequence=("equicorrelated_sum", "noncancel_sum", "route_weights_split"))
+    consequence=("noncancel_sum",))
 
 # the typed upper_only rows of non-UPPER claims (`claims.positivity.type_upper_only`): what each attainment rests on;
 # ``consequence``: the claims the rows make conditional (literal for `tools/formalization_map.py`'s scan; a test
-# derives it)
+# checks it)
 ATTAINED_STEP_ACTION = Stated(
     "attained step action",
     "one step's update of a linear use (or of a depth read's pseudo-query, read as a readout's by `query update as a "
@@ -2185,7 +2185,7 @@ ATTAINED_STEP_ACTION = Stated(
     "The Pairing area proves only that the first step pairs with its gradient (nonzero whenever G != 0): no constant "
     "uniform in N (that needs the step-k coefficient certificates), no pairing at t >= 2 with momentum "
     "(`momentum_late_step_no_pairing`)",
-    consequence=("aligned_update_action", "equicorrelated_sum", "independent_update_action", "sign_update_coherence"))
+    consequence=("equicorrelated_sum", "independent_update_action", "sign_update_coherence"))
 
 ATTAINED_ACCUMULATED_UPDATE = Stated(
     "attained accumulated update",
@@ -2194,8 +2194,8 @@ ATTAINED_ACCUMULATED_UPDATE = Stated(
     "a constant uniform in N: the steps do not cancel one another. `linear_zero_init_grown` proves only W x = sum_s "
     "dW_s x and the aligned case of past inputs proportional to the current one; a later step need not pair with its "
     "gradient (`momentum_late_step_no_pairing`)",
-    consequence=("add_forward", "aligned_update_action", "equicorrelated_sum", "independent_update_action",
-                 "linear_zero_init_grown", "sign_update_coherence"))
+    consequence=("add_forward", "equicorrelated_sum", "independent_update_action", "linear_zero_init_grown",
+                 "sign_update_coherence"))
 
 ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR = Stated(
     "attained grown action on a new vector",
@@ -2203,7 +2203,7 @@ ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR = Stated(
     "built from (the input's change, the gradient) reaches its structure's reading up to a constant uniform in N: that "
     "vector keeps a constant share in the grown part's row (column) space. The update claims read an update acting on "
     "the input it was built from; no Lean statement bounds that share below",
-    consequence=("aligned_update_action", "equicorrelated_sum", "independent_update_action", "sign_update_coherence"))
+    consequence=("equicorrelated_sum", "independent_update_action", "sign_update_coherence"))
 
 ATTAINED_ALIGNMENT = Stated(
     "attained alignment",
@@ -2221,10 +2221,12 @@ ATTAINED_TRAINING_GRADIENT_SUM = Stated(
 ATTAINED_MEMORY_SUM = Stated(
     "attained memory sum",
     "a delta rule's sums over its memory's positions reach their read scale up to a constant, uniformly along the "
-    "ray: the read sum_s a_s v_s (and the value gradient's) its Cauchy-Schwarz bound where read aligned and its CLT "
-    "second moment where read uncorrelated (claims.delta_rule_readout_moment), and the state ||S_t|| its bound b "
-    "min(t, 1 / (1 - a)) (claims.delta_rule_state_bound): the writes over the effective memory do not cancel below "
-    "the reading. Exact in mean square under readout_moment (2)'s hypothesis; assumed elsewhere",
+    "ray: the read sum_s a_s v_s (and the query and value gradients' sums) its Cauchy-Schwarz bound where read "
+    "aligned and its CLT second moment where read uncorrelated (claims.delta_rule_readout_moment), and the state "
+    "||S_t|| its bound b min(t, 1 / (1 - a)) (claims.delta_rule_state_bound): the writes over the effective memory do "
+    "not cancel below the reading, and Phi(t, s) carries each k_s at its own norm up to a constant (no contraction "
+    "below delta_rule_contraction's bound). Exact in mean square under readout_moment (2)'s hypothesis; assumed "
+    "elsewhere",
     consequence=("delta_rule_backward_query", "delta_rule_backward_value", "delta_rule_readout_moment",
                  "delta_rule_state_bound"))
 

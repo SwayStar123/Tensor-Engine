@@ -43,7 +43,6 @@ class AccumulationError:
     why: str | None = None              # round to nearest: why the gain is no power of K
 
 
-
 def accumulation_errors(d, fmt: Format, rounding: Rounding | str,
                         base_lengths: Mapping[tuple[str, str], int] | None = None) -> tuple[AccumulationError, ...]:
     """Every sum of the derivation ``d``'s graph with an ``fmt`` accumulator; ``base_lengths``: (op output, sum's

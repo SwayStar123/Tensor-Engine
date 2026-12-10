@@ -760,6 +760,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - #330: a keymask hiding a self-contraction's diagonal.
   - #319: Muon capture entails attained step magnitude.
   - #328: base betas and eps on the optimizer.
+  - #326 rest: its sde premise (its rounding and lerp premises and part of its row typing landed: O6 audit).
   - #314: Lean forward split.
   - #315: routed first step.
   - #320: clamped L2 first step, per-use refusals.
@@ -813,19 +814,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Passthrough rows.** Terms built from the inputs alone (source `passthrough`: residual / depth_push ties,
     unfold, scan `prod`, spatial_transform, lerp backward, zero, hyper_residual forward) are untyped: `typed_run` tags
     claim readings only. A stream's accumulation is typed (`solve._accumulation_checked`); the rest is open (#507).
-  - **Type the upper_only rows of non-UPPER claims (O6 audit, partly done).** `positivity.Typed` types 168 of the 391 at
+  - **Type the upper_only rows of non-UPPER claims (O6 audit, partly done).** `positivity.Typed` types 116 of the 383 at
     their definition as `conditional: <claim> given <Stated>` (step action, accumulated update, grown action on a new
-    vector, alignment, training-scale gradient sum, ties, scan gradient, memory sum; each links its rows' claims); 223
+    vector, alignment, training-scale gradient sum, ties, scan gradient, memory sum; each links its rows' claims); 267
     stay upper_only, still read witnessed, so `Unattained.upper` keeps its UPPER filter and
     `test_no_upper_only_term_is_read_witnessed` its xfail (108 term kinds exposed before this pass). Remaining classes,
     each a premise to name and test (never a blanket Stated): routed (36: `routed sign coherence` is stated by
     `rules.update_gains`, not by the primitive, so the well-formedness test refuses it; route / sparse_rms rows' |v_e -
-    u| lower bound), rows with a further clause (38, and the 21 flat-rank or stream-bounded hyper tie rows explicit
-    typing left upper_only: fractional coherence, flat rank(G), P_eff, a != 0 coefficient), depth (29: coherent depth
-    sum / orthogonal block changes at later steps; `trained depth coherence` is stated only under its policy), other
-    (42), norm output (16: floor, saturated, tangential change), `linear_init_forward` (14), lookup (13), delta rule
-    (13: two-premise rows). Then drop the bounds filter in `Unattained.upper` (the 12 fast-tier tests and DeepSeek's 300
-    s above are its cost) and the EXPOSED set.
+    u| lower bound), rows with a further clause (fractional coherence, flat rank(G), P_eff, a != 0 coefficient, a stream
+    bound beside a tie; on every channel and a depth read's query rows alike), depth (29: coherent depth sum /
+    orthogonal block changes at later steps; `trained depth coherence` is stated only under its policy), other (42),
+    norm output (16: floor, saturated, tangential change), `linear_init_forward` (14), lookup (13), delta rule (13:
+    two-premise rows). Then drop the bounds filter in `Unattained.upper` (the 12 fast-tier tests and DeepSeek's 300 s
+    above are its cost) and the EXPOSED set.
   - Activation changes (`act_lipschitz`) have a lower theorem for leaky_relu, relu (`act_relu_change`), tanh and sigmoid
     (`act_saturating_change`; bounded_decay's is stated: `attained gate change`); silu / gelu need a change-law
     statement. Split `act_backward_lower` per

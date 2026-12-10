@@ -2,8 +2,7 @@
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from ..assumptions import ATTAINED_ALIGNMENT
-from .positivity import COMMON_PART, TIES_CONDITIONAL, Typed
+from .positivity import ALIGNED_ROW, COMMON_PART, TIES_CONDITIONAL
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -445,7 +444,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
          "dominant term is attained by noncancel_strict_dominance")
-_ALIGNED = Typed(ATTAINED_ALIGNMENT, "assumed alignment (activation_alignment aligned)")
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
@@ -483,7 +481,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for term in (0, 1)},
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x_values+x_weights"): "exact",
-    **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED
+    **{("mix", "delta", "equicorrelated_sum", 0, role): ALIGNED_ROW
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
                     "dx_values+factor+gain+x_weights")},
     **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
@@ -500,7 +498,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("mix", "backward", "coefficient_gradient", 1, "in_weights: factor+g+x_values"): "exact",
     # the values' gradient s sum_k w_ik g_k: exact per target, summed over the targets (one term without targets)
     ("mix", "backward", "weighted_sum_vjp", 0, "in_values: factor+g+gain+x_weights"): "exact",
-    ("mix", "backward", "equicorrelated_sum", 0, "in_values: factor+g+gain+x_weights"): _ALIGNED,
+    ("mix", "backward", "equicorrelated_sum", 0, "in_values: factor+g+gain+x_weights"): ALIGNED_ROW,
     ("mix", "backward", "equicorrelated_sum", 1, "in_values: factor+g+gain+x_weights"): "exact",
     # ----- sinkhorn -----
     # entries Theta(1/n): the claim's own lower half (bounded logits)
@@ -541,7 +539,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: " + _HYPER_DEVIATION["dx1+gain+x0"] + _TIES,
     **{("hyper_residual", "delta", "equicorrelated_sum", term, prefix + "dev0+dx1+gain+gain"):
        _DEPTH_COHERENT if term == 0 else _DEPTH_CLT for term in (0, 1) for prefix in ("", "emit prop_grown: ")},
-    **{("hyper_residual", "delta", "equicorrelated_sum", term, role): _ALIGNED if term == 0 else _STREAMS_CLT
+    **{("hyper_residual", "delta", "equicorrelated_sum", term, role): ALIGNED_ROW if term == 0 else _STREAMS_CLT
        for term in (0, 1) for role in ("dx0+dx1+gain", "dx1+gain+x0")},
     ("hyper_residual", "backward", "column_substochastic_transport", 0, "in0: g"):
         "upper_only: the transport does not expand the gradient (sum over streams); no lower order is proved",

@@ -79,9 +79,11 @@ _QUERY = ("the pseudo-query's update moves the weights coherently with the sourc
           "depth_read.QUERY_UPDATE): an assumption, and a training statement (one step's update)")
 _RANDOM_QUERY = ("upper_only: a random query on a changed key, the key's change read at its unit bound; exact only when "
                  "the change is independent of the query; " + _QUERY)
-# a flat update's further clause, which no premise covers (as the linear use's flat rows)
-_FLAT_RANK = "; a flat (Muon) update also needs rank(G) = Theta(min fan) (R1)"
-_UPDATE_CLAIMS = ("aligned_update_action", "sign_update_coherence", "flat_update_action", "independent_update_action")
+# the further clause no premise covers, per update claim whose linear use's term 0 keeps it (upper_only there too)
+_CLAUSES = {"aligned_update_action": "a sum of squares a|x|^2, attained iff a != 0",
+            "sign_update_coherence": "its coherent part rests on the P_eff assumption",
+            "equicorrelated_sum": "assumed coherence of a fractional update structure",
+            "flat_update_action": "a flat (Muon) update also needs rank(G) = Theta(min fan) (R1)"}
 
 
 def _logit_roles(part: str, emitted: str) -> tuple[str, ...]:
@@ -100,6 +102,8 @@ def _query_premise(role: str):
     if "dx" in role:
         return ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR
     return ATTAINED_STEP_ACTION if "mu" in role else ATTAINED_ACCUMULATED_UPDATE
+
+
 _SIGMA_ROLES = _logit_roles("sigma", "prop")
 _KEYED = 'gain-gain+gain+x0'      # the entries' sum over the sources' CLT gain times the keys' and the features' gains
 ATTAINS_ENTRIES = {
@@ -123,10 +127,10 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'forward', 'depthmix_uniform_weights', 0, 'x0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
-    **{('depth_read', 'delta', claim, 0, role): Typed(_query_premise(role), _QUERY)
-       for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",) if claim != "flat_update_action" for role in _QUERY_ROLES},
-    **{('depth_read', 'delta', 'flat_update_action', 0, role): "upper_only: " + _QUERY + _FLAT_RANK
+    **{('depth_read', 'delta', 'independent_update_action', 0, role): Typed(_query_premise(role), _QUERY)
        for role in _QUERY_ROLES},
+    **{('depth_read', 'delta', claim, 0, role): f"upper_only: {_QUERY}; {clause}"
+       for claim, clause in _CLAUSES.items() for role in _QUERY_ROLES},
     **{('depth_read', 'delta', claim, 0, role): _RANDOM_QUERY
        for claim in ('linear_init_forward', 'propagation_split') for role in _SIGMA_ROLES},
     # the weights' change, a factor of the query's update terms: read at its bound

@@ -61,6 +61,7 @@ from typing import NamedTuple
 import copy
 import itertools
 import math
+import re
 from functools import cache, cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
@@ -84,7 +85,7 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
                           shifted, unlogged)
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
-                                operand_names, role_terms, sym)
+                                operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT,
                           BUILT_READ_COHERENCE, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
@@ -2666,8 +2667,12 @@ def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
     Empty for an entry naming an absent optional slot (`attainment.input_names`): it is not a term of op's rules. Any
     other name op lacks raises; a slot name op lacks reads as absent (no kind declares its slots)."""
     direction, out, names = key[1], op.output.name, operand_names(op)
-    head, tokens, read = role_terms(key, op)
-    absent = read - set(names)
+    role = key[4].removeprefix(role_prefix(op))
+    head, named, terms = role.partition(": ")
+    tokens = [token.rpartition("*")[2] for token in re.split("[+-]", terms if named else role)]
+    absent = {token[token.startswith("dx") + 1:] for token in tokens if token.startswith(("x", "dx"))} - set(names)
+    if named and direction == "backward":
+        absent |= {head.removeprefix("in") if head.startswith("in") else head} - set(names)
     if absent:
         if "slots" in op.attrs and all(name.startswith("_") for name in absent):
             return []
@@ -2677,7 +2682,7 @@ def _entry_rows(d: Derivation, key, op: Op) -> list[tuple[str, str]]:
     if direction == "param_activation":
         return [] if op.param is None else [("param", op.param.name)]
     if direction == "backward":
-        return [("grad", t.name) for i, t in enumerate(op.inputs) if not head or f"in{names[i]}" == head]
+        return [("grad", t.name) for i, t in enumerate(op.inputs) if not named or f"in{names[i]}" == head]
     if direction != "delta":
         raise ValueError(f"entry {key}: no direction {direction!r}")
     return [("delta", out)] if all(_change_live(d, op, names, token) for token in tokens) else []

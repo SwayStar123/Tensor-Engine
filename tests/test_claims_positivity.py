@@ -884,7 +884,9 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     kind, direction, source, term, role = key
     assert direction in DIRECTIONS and role
     if key in STREAMMIX_ATTAINS:     # merged into the registry, a `positivity.Typed` row resolved there
-        assert ATTAINS[key].partition(":")[0] in ATTAIN_KINDS
+        value = STREAMMIX_ATTAINS[key]
+        typed = isinstance(value, positivity.Typed)
+        assert ATTAINS[key] == (f"conditional: {source} given {value.premise.name}" if typed else value)
     if source == "passthrough":
         assert term == 0
     else:
@@ -1060,11 +1062,10 @@ TYPED_ROWS = {      # an upper_only row of an EXACT or LOWER claim: the premise 
     ("attend", "delta", "equicorrelated_sum", 0, "dx0+dx1+gain"): "attained alignment",
     ("bias", "param_activation", "broadcast_backward_sum", 0, "1"): "attained training-scale gradient sum",
     # a depth read's query roles as their linear analogues: the step on the state, the grown query, either on a change
-    ("depth_read", "delta", "aligned_update_action", 0, "gain+mu+x0"): "attained step action",
-    ("depth_read", "delta", "aligned_update_action", 0, "gain+grown+x0"): "attained accumulated update",
-    ("depth_read", "delta", "aligned_update_action", 0, "dx0+gain+mu"): "attained grown action on a new vector",
+    ("depth_read", "delta", "independent_update_action", 0, "gain+mu+x0"): "attained step action",
+    ("depth_read", "delta", "independent_update_action", 0, "gain+grown+x0"): "attained accumulated update",
+    ("depth_read", "delta", "independent_update_action", 0, "dx0+gain+mu"): "attained grown action on a new vector",
     ("delta_rule", "backward", "delta_rule_backward_query", 0, "in_q: g+gain+x_beta+x_k+x_v"): "attained memory sum",
-    ("route", "delta", "route_weights_split", 1, "dx0+factor-x0+x1"): "change terms not anticorrelated",
 }
 
 
@@ -1076,7 +1077,6 @@ def test_an_exact_claims_upper_only_row_is_conditional_on_its_premise(key):
     assert how == "conditional" and detail == f"{key[2]} given {TYPED_ROWS[key]}"
     assert {reading.name for reading in positivity.READINGS[key]} == {TYPED_ROWS[key]}
     assert positivity.TYPED[key][0].name == TYPED_ROWS[key]
-    assert CLAIMS[key[2]].bounds is not Bounds.UPPER
 
 
 # rows whose reason adds a clause no premise covers: a flat update's rank (linear's, a depth read query's), a hyper
@@ -1095,6 +1095,16 @@ def test_a_row_with_a_further_clause_stays_upper_only(key):
     how, detail = attains(*key)
     assert how == "upper_only" and FURTHER_CLAUSE[key] in detail, detail
     assert key not in positivity.TYPED and key not in positivity.READINGS
+
+
+def test_a_term_has_one_status_on_every_channel():
+    """A term routed to another change channel (``emit <channel>: <role>``) is the term of ``<role>``: its rows
+    share one status (and one premise), so a channel's row carries the clauses its base row's reason states."""
+    status: dict[tuple, set] = {}
+    for key, value in ATTAINS.items():
+        base = (*key[:4], key[4].split(": ", 1)[1] if key[4].startswith("emit ") else key[4])
+        status.setdefault(base, set()).add(value.partition(":")[0] + str(positivity.READINGS.get(key, ())))
+    assert not {base: found for base, found in status.items() if len(found) > 1}
 
 
 def _given(premise) -> set:

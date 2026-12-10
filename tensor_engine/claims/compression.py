@@ -26,9 +26,8 @@ functions of their primitive modules), except the hidden diagonal's, which are a
 `Ops.linear`."""
 from __future__ import annotations
 
-from ..assumptions import SPREAD_POOLING_DERIVATIVE
+from ..assumptions import ATTAINED_ALIGNMENT, SPREAD_POOLING_DERIVATIVE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from ..assumptions import ATTAINED_ALIGNMENT
 from .positivity import COMMON_PART, VALUE_CHANGE_READING, Typed, several
 
 AREA = "Compression"

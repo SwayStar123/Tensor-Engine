@@ -17,9 +17,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."""
 from __future__ import annotations
 
-from ..assumptions import ALIGNED_MEMBERS, NONCANCELLING_CHANGE_TERMS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
+from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import TIES_CONDITIONAL, Typed
+from .positivity import TIES_CONDITIONAL
 
 AREA = "Routing"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
@@ -432,7 +432,7 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
-_TIES = Typed(NONCANCELLING_CHANGE_TERMS, "product terms of a change can cancel (ties)")
+_TIES = TIES_CONDITIONAL
 _POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
               "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
 _OWN = "exact: given uncorrelated members' own changes"
