@@ -117,10 +117,7 @@ def _request(instructions: tuple[str, ...], slots: tuple[int, ...], level: int, 
     points = _points(width, level, shift)
     text = " ".join(["quad", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots),
                      str(level + shift), str(len(points)), *map(str, points)])
-    status, _, answer = core.request(text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"quad: {answer}")
-    numbers = answer.split()
+    numbers = core.ask(text).split()
     if len(numbers) != 4 * len(slots):
         raise core.CoreError(f"quad: {len(numbers)} numbers for {len(slots)} slots")
     ends = [Fraction(int(num), int(den)) for num, den in zip(*[iter(numbers)] * 2)]
@@ -135,9 +132,7 @@ ODD, EVEN, UNKNOWN = "odd", "even", "unknown"
 def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str, ...]:
     """Each slot's certified parity in var (`Core/Parity.lean`): `ODD`, `EVEN` or `UNKNOWN`."""
     text = " ".join(["parity", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots)])
-    status, _, answer = core.request(text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"parity: {answer}")
+    answer = core.ask(text)
     verdicts = tuple(answer.split())
     if len(verdicts) != len(slots) or not set(verdicts) <= {ODD, EVEN, UNKNOWN}:
         raise core.CoreError(f"parity: {answer!r} for {len(slots)} slots")
