@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Pairing
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Mesh
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PathRegularity
 
 open MeasureTheory Filter Set
 open scoped ENNReal RealInnerProductSpace
@@ -23,7 +23,7 @@ def transcriptVelocity (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ
 lemma path_regular (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded K) (c : Fin d → ℝ)
     (E : EntryLaws M) (n : ℕ) (τ : ℝ) :
     MeshRegular (mixLaw E V n) (transcriptPath P K c) (transcriptVelocity P K c) τ := by
-  sorry
+  exact stoppedProgramPath_regular P hs c E n τ
 
 /-- Centre only the terms of order zero and one in H, with the e-th mean removed from both terms. -/
 lemma truncated_pairing (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded K) (c : Fin d → ℝ)
