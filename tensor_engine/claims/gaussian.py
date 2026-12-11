@@ -27,7 +27,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.FiniteMeasurePi"
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _FIXED_QUERY_USED_BY = ("stage 1 of the Tensor Programs master theorem (resampling a weight matrix given the products "
-            "already computed with it); no engine rule computes from it")
+                        "already computed with it); no engine rule computes from it")
 
 GAUSSIAN_CONDITIONING_ONE_SIDED = Claim(
     name="gaussian_conditioning_one_sided",
@@ -145,10 +145,10 @@ GAUSSIAN_CONDITIONING_RANK_ONE = Claim(
 """,
 )
 
-_USED_BY = "G10 transcript chain, VarDim beta-star conditioning, and Borel-feedback induction"
+_USED_BY = ("G10 transcript chain, VarDim beta-star conditioning, and Borel-feedback induction; "
+            "no engine rule computes from it")
 
-AXIOM_IMPORTS = ("TensorEngine.Proofs.Gaussian.AdaptiveQueries.Marked",
-                 "TensorEngine.Proofs.Gaussian.AdaptiveQueries.Witness")
+AXIOM_IMPORTS = ("TensorEngine.Proofs.Gaussian.AdaptiveQueries.Witness",)
 
 ADAPTIVE_GAUSSIAN = Claim(
     name="adaptive_gaussian",
@@ -181,17 +181,18 @@ ADAPTIVE_MATRIX_GAUSSIAN = Claim(
     name="adaptive_matrix_gaussian",
     used_by=_USED_BY,
     statement=("Observe interleaved products W u and Wᵀ v, with orientation and input measurable in the mark "
-               "and earlier products. At a fixed mark the posterior of the standard Gaussian matrix W, "
-               "transcript-almost everywhere, is the reconstructed part plus fresh Gaussian noise "
-               "projected on both sides onto the complements of the realised input spans."),
+               "and earlier products. At a fixed mark the posterior of the affine Gaussian matrix W "
+               "with entry means m and scale b > 0 is, transcript-almost everywhere, the reconstructed "
+               "part plus fresh Gaussian noise of scale b projected on both sides."),
     terms=(),
     lean_identity="""
 open Gaussian.AdaptiveQueries in
-open scoped Gaussian.AdaptiveQueries in
 ∀ {M N X : Type} [Fintype M] [Fintype N] [DecidableEq M] [DecidableEq N] [MeasurableSpace X]
-    (q : MatrixQueries M N X) (x : X) (k : ℕ),
-  Measurable (q.knownPart x (k := k)) ∧ Measurable (q.inputProjection x (k := k)) ∧
-  Measurable (q.outputProjection x (k := k)) ∧
+    (q : MatrixQueries M N X) (x : X) (m : Matrix M N ℝ) (b : ℝ), 0 < b → ∀ k : ℕ,
+  let μ := matrixEntryLaw m (Real.toNNReal (b ^ 2))
+  Measurable (fun z : X × (Fin (k * matrixWidth M N) → ℝ) => q.affineKnownPart z.1 m b z.2) ∧
+  Measurable (fun z : X × (Fin (k * matrixWidth M N) → ℝ) => q.inputProjection z.1 z.2) ∧
+  Measurable (fun z : X × (Fin (k * matrixWidth M N) → ℝ) => q.outputProjection z.1 z.2) ∧
   (∀ h : Fin (k * matrixWidth M N) → ℝ,
     ProjectsOnto (q.inputProjection x h) (fun i : Fin k => q.u i (x, MatrixQueries.past h i)) ∧
     ProjectsOnto (q.outputProjection x h) (fun i : Fin k => q.v i (x, MatrixQueries.past h i))) ∧
@@ -202,11 +203,12 @@ open scoped Gaussian.AdaptiveQueries in
       Sum.elim (W.mulVec (q.u i p)) (W.transpose.mulVec (q.v i p)) j) ∧
   (∀ W : Matrix M N ℝ,
     let s := q.transcript x k W
-    q.knownPart x s + (1 - q.outputProjection x s) * W * (1 - q.inputProjection x s) = W) ∧
-  (∀ᵐ h ∂(matrixLaw M N).map (q.transcript x k),
-    condDistrib id (q.transcript x k) (matrixLaw M N) h =
-      (matrixLaw M N).map fun Z => q.knownPart x h +
-        (1 - q.outputProjection x h) * Z * (1 - q.inputProjection x h))
+    q.affineKnownPart x m b s +
+      (1 - q.outputProjection x s) * (W - m) * (1 - q.inputProjection x s) = W) ∧
+  (∀ᵐ h ∂μ.map (q.transcript x k),
+    condDistrib id (q.transcript x k) μ h =
+      (matrixLaw M N).map fun Z => q.affineKnownPart x m b h +
+        b • ((1 - q.outputProjection x h) * Z * (1 - q.inputProjection x h)))
 """,
 )
 
@@ -218,14 +220,14 @@ CLAIMS: tuple[Claim, ...] = (GAUSSIAN_CONDITIONING_ONE_SIDED, GAUSSIAN_CONDITION
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_marked",
     "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_indep",
-    "Gaussian.AdaptiveQueries.adaptive_affine_matrix_gaussian",
+    "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_matrix_marked",
+    "Gaussian.AdaptiveQueries.markedMatrixPosteriorKernel_apply",
     "Gaussian.AdaptiveQueries.map_affine_ofFlat", "Gaussian.AdaptiveQueries.matrixLaw_fin",
     "Gaussian.AdaptiveQueries.matsLaw_map_matrix",
     "Gaussian.AdaptiveQueries.MatrixQueries.transcript_apply_ops",
     "Gaussian.AdaptiveQueries.Witness.interleaved_posterior",
     "Gaussian.AdaptiveQueries.gaussian_orthogonal_split", "Gaussian.AdaptiveQueries.affine_gaussian_step",
-    "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive", "Gaussian.AdaptiveQueries.MatrixQueries.transcript_apply",
-    "Gaussian.AdaptiveQueries.MatrixQueries.knownPart_add_residual",
+    "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive",
     "GaussianCond.isGaussian_pi", "GaussianCond.covariance_entry", "GaussianCond.covariance_form",
     "GaussianCond.indepFun_forms", "GaussianCond.indepFun_sandwich_pair", "GaussianCond.indepFun_sandwich",
     "GaussianCond.map_eq_of_indepFun", "GaussianCond.transpose_mul_perp", "GaussianCond.perp_mul",
