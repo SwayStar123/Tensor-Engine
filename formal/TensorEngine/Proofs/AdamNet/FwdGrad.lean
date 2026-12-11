@@ -627,4 +627,247 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
 
 end FNet
 
+/-! ### Pushing cotangents commutes with renaming tags -/
+
+namespace FE
+
+variable {H : Type} [DecidableEq Tag] [DecidableEq Vec] {f : Tag → G}
+
+lemma toRE_map (g : G → H) : ∀ e : FE Tag Vec, (e.toRE f).map g = e.toRE (g ∘ f)
+  | row _ => rfl
+  | vpar _ => rfl
+  | cst _ => rfl
+  | sum es => by
+      simp only [toRE, RE.map]
+      congr 1
+      funext i
+      exact toRE_map g (es i)
+  | scl σ _ ms e => by
+      simp only [toRE, RE.map, toRE_map g e]
+      rfl
+  | lip _ _ e => by simp only [toRE, RE.map, toRE_map g e]
+  | vmul _ e => by simp only [toRE, RE.map, toRE_map g e]
+
+lemma vjpMom_map (g : G → H) : ∀ (e : FE Tag Vec) (ē : RE G Vec),
+    e.vjpMom (g ∘ f) (ē.map g) = (e.vjpMom f ē).map (MomTerm.map g)
+  | row _, _ => rfl
+  | vpar _, _ => rfl
+  | cst _, _ => rfl
+  | sum es, ē => by
+      simp only [vjpMom, List.map_flatten, List.map_ofFn]
+      congr 2
+      funext i
+      exact vjpMom_map g (es i) ē
+  | scl σ dσ ms e, ē => by
+      have ih := vjpMom_map g e (.scl σ (f ∘ ms) ē)
+      simp only [vjpMom, List.map_append, List.map_ofFn]
+      congr 1
+      congr 1
+      funext j
+      simp only [Function.comp_apply, MomTerm.map, toRE_map]
+  | lip _ g' e, ē => by
+      have ih := vjpMom_map g e (.bmul g' (e.toRE f) ē)
+      simp only [RE.map, toRE_map] at ih
+      exact ih
+  | vmul v e, ē => vjpMom_map g e (.vmul v ē)
+
+end FE
+
+namespace FNet
+
+variable [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] [Fintype Vec] [Fintype Mat]
+  (F : FNet Tag Mat Vec) {n : ℕ} (L : Line Mat Vec n)
+
+/-! ### The backward quantities at the point 0 -/
+
+/-- ∂L/∂m_b at the point s: the loss partial plus the coefficient-weighted pair moments of the terms of b. -/
+def adMomV (b : Tag) (s : ℝ) : ℝ :=
+  (∑ q, if F.loss q = b then F.dℓ q (fun r => F.mval L (F.fw (F.loss r)) s) else 0) +
+    ∑ c, ∑ j : Fin (F.nmt c), if (F.term c j).b = b then
+      (F.term c j).c (fun r => F.mval L (F.fw ((F.term c j).ms r)) s) * F.mval L (.inr ⟨c, j⟩) s else 0
+
+/-- Coordinate i of the adjoint row of c at 0. -/
+def adV (c : Tag) (i : Fin n) : ℝ := F.val L (.row (.inl (.ad c))) i 0
+
+/-- The adjoint moment of c at 0. -/
+def yV (c : Tag) : ℝ := F.mval L (.inl (.ad c)) 0
+
+/-- The tangent of the forward expression e at coordinate i. -/
+def eT (e : FE Tag Vec) (i : Fin n) : ℝ := deriv (F.val L (e.toRE F.fw) i) 0
+
+variable {F L}
+
+section Adjoint
+
+variable (hwf : F.WF) {c : Tag}
+include hwf
+
+lemma val_ad_row {e : FE Tag Vec} (h : F.ins c = .row e) (i : Fin n) (s : ℝ) :
+    F.val L (.row (.inl (.ad c))) i s = F.val L (F.adRow c) i s :=
+  Net.reW_row_row _ _ (net_wf hwf) (ins_ad_row h) i
+
+lemma val_ad_fwd {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) (i : Fin n) (s : ℝ) :
+    F.val L (.row (.inl (.ad c))) i s = F.val L (F.adRow c) i s :=
+  Net.reW_row_row _ _ (net_wf hwf) (ins_ad_fwd h) i
+
+lemma val_ad_mom {e e' : FE Tag Vec} (h : F.ins c = .mom e e') (i : Fin n) (s : ℝ) :
+    F.val L (.row (.inl (.ad c))) i s = 0 :=
+  Net.rowVal_of_mom (net := F.net) (ins_ad_mom h) _ _ _
+
+lemma mval_ad_row {e : FE Tag Vec} (h : F.ins c = .row e) (s : ℝ) : F.mval L (.inl (.ad c)) s = 0 := by
+  show (F.net.pass _ _ (.inl (.ad c))).2 = 0
+  rw [Net.pass_row _ _ (ins_ad_row h)]
+
+lemma mval_ad_fwd {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) (s : ℝ) :
+    F.mval L (.inl (.ad c)) s = 0 := by
+  show (F.net.pass _ _ (.inl (.ad c))).2 = 0
+  rw [Net.pass_row _ _ (ins_ad_fwd h)]
+
+lemma mval_ad_mom {e e' : FE Tag Vec} (h : F.ins c = .mom e e') (s : ℝ) :
+    F.mval L (.inl (.ad c)) s = (∑ i, F.val L (F.adMom c) i s) / n := by
+  rw [mval, Net.momW_mom _ _ (net_wf hwf) (ins_ad_mom h)]
+  simp [val, Net.reW_cst]
+
+lemma val_tu {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) (i : Fin n) (s : ℝ) :
+    F.val L (.row (.inl (.tu c))) i s =
+      (∑ j, F.val L (.row (.inl (.ad c))) j s * (L.W k j i + s * L.dW k j i)) * (1 / Real.sqrt n) := by
+  show F.net.reW _ _ (.row (.inl (.tu c))) i = _
+  rw [Net.reW_row_bwd _ _ (net_wf hwf) (ins_tu_fwd h)]
+  simp [Ops.linearT_apply, val]
+
+lemma mval_pm (c : Tag) (j : Fin (F.nmt c)) (s : ℝ) :
+    F.mval L (.inr ⟨c, j⟩) s = (∑ i, F.val L (F.term c j).l i s * F.val L (F.term c j).r i s) / n :=
+  Net.momW_mom _ _ (net_wf hwf) (rfl : F.net.ins (.inr ⟨c, j⟩) = .mom (F.term c j).l (F.term c j).r)
+
+end Adjoint
+
+lemma val_adMom (b : Tag) (i : Fin n) (s : ℝ) : F.val L (F.adMom b) i s = F.adMomV L b s := by
+  unfold val adMom adMomV
+  rw [Net.reW_sum2]
+  congr 1
+  · rw [Net.reW_scl, Net.reW_cst, mul_one]
+    rfl
+  · rw [Net.reW_sum]
+    refine Eq.trans ?_ ((Fintype.equivFin Tag).symm.sum_comp (fun c => ∑ j : Fin (F.nmt c),
+      if (F.term c j).b = b then (F.term c j).c (fun r => F.mval L (F.fw ((F.term c j).ms r)) s) *
+        F.mval L (.inr ⟨c, j⟩) s else 0))
+    refine Finset.sum_congr rfl fun c _ => ?_
+    rw [Net.reW_sum]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    dsimp only
+    split_ifs with ht
+    · simp [Net.reW_scl, Net.reW_cst, Fin.snoc_castSucc, Fin.snoc_last, mval]
+    · rfl
+
+lemma yV_mom (hwf : F.WF) (hn : 0 < n) {c : Tag} {e e' : FE Tag Vec} (h : F.ins c = .mom e e') :
+    yV F L c = F.adMomV L c 0 := by
+  rw [yV, mval_ad_mom hwf h]
+  simp only [val_adMom, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+  have : (n : ℝ) ≠ 0 := by positivity
+  field_simp
+
+
+lemma diffAt_all (hT : F.Diffble L) (i : Fin n) (e : FE Tag Vec) (hd : e.Diff) :
+    DifferentiableAt ℝ (F.val L (e.toRE F.fw) i) 0 :=
+  diffAt (fun a _ => hT.1 a) (fun a _ => hT.2 a) i e hd (FE.reads_all (fun _ => trivial) e)
+
+/-! ### The identity of one instruction -/
+
+variable (F L)
+
+/-- The pairing Σ_i ∂e_i ē_i of one push. -/
+def pair (p : FE Tag Vec × RE (BTag Tag) Vec) : ℝ := ∑ i, F.eT L p.1 i * F.val L (p.2.map Sum.inl) i 0
+
+/-- The pairing of all pushes of c. -/
+def S (c : Tag) : ℝ := ((F.cots c).map (F.pair L)).sum
+
+/-- The matrix part of c: √n times the gradient pairing of a forward use. -/
+def gV (c : Tag) : ℝ :=
+  match F.ins c with
+  | .fwd k e => (∑ i, ∑ j, F.adV L c i * F.val L (e.toRE F.fw) j 0 * L.dW k i j) / Real.sqrt n
+  | _ => 0
+
+variable {F L}
+
+lemma gV_fwd {c : Tag} {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) :
+    F.gV L c = (∑ i, ∑ j, F.adV L c i * F.val L (e.toRE F.fw) j 0 * L.dW k i j) / Real.sqrt n := by
+  simp only [gV, h]
+
+lemma gV_row {c : Tag} {e : FE Tag Vec} (h : F.ins c = .row e) : F.gV L c = 0 := by
+  simp only [gV, h]
+
+lemma gV_mom {c : Tag} {e e' : FE Tag Vec} (h : F.ins c = .mom e e') : F.gV L c = 0 := by
+  simp only [gV, h]
+
+lemma fwd_alg (a x e : Fin n → ℝ) (W dW : Fin n → Fin n → ℝ) (c0 : ℝ) :
+    ∑ i, a i * ((∑ j, (dW i j * x j + W i j * e j)) * c0) =
+      c0 * ∑ i, ∑ j, a i * x j * dW i j + ∑ i, e i * ((∑ j, a j * W j i) * c0) := by
+  have h1 : ∑ i, e i * ((∑ j, a j * W j i) * c0) = c0 * ∑ i, ∑ j, a i * W i j * e j := by
+    simp only [Finset.sum_mul, Finset.mul_sum]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+  have h0 : ∀ i, a i * ((∑ j, (dW i j * x j + W i j * e j)) * c0) =
+      c0 * (∑ j, a i * x j * dW i j + ∑ j, a i * W i j * e j) := fun i => by
+    simp only [← Finset.sum_add_distrib, Finset.sum_mul, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  rw [Finset.sum_congr rfl fun i _ => h0 i, ← Finset.mul_sum, Finset.sum_add_distrib]
+  rw [h1]
+  ring
+
+lemma val_cot_scl (c : Tag) (e' : FE Tag Vec) (i : Fin n) :
+    F.val L ((RE.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => BTag.ad c) (e'.toRE BTag.fw)).map Sum.inl) i 0 =
+      F.yV L c * F.val L (e'.toRE F.fw) i 0 := by
+  rw [RE.map, val_scl, FE.toRE_map]
+  rfl
+
+/-- One instruction: ⟨ad_c, u̇_c⟩ + n ȳ_c ṁ_c is its matrix part plus the pairing of its pushes. -/
+lemma id1 (hwf : F.WF) (hd : F.Diff) (hn : 0 < n) (c : Tag) :
+    (∑ i, F.adV L c i * F.rowT L c i) + n * (F.yV L c * F.momT L c) = F.gV L c + F.S L c := by
+  have hT := diffble (L := L) hwf hd
+  have hw := hwf c
+  have hdc := hd.1 c
+  rcases h : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [h] at hw hdc
+  · have hx := fun j => diffAt_all hT j e hdc
+    have hy : F.yV L c = 0 := mval_ad_fwd hwf h 0
+    have hm : F.momT L c = 0 := by
+      simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_fwd hwf h)]
+    have hrow : ∀ i, F.rowT L c i = (∑ j, (L.dW k i j * F.val L (e.toRE F.fw) j 0 +
+        L.W k i j * F.eT L e j)) * (1 / Real.sqrt n) := fun i => (hasDerivAt_row_fwd hwf h hx i).deriv
+    simp only [S, pair, cots_fwd h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, RE.map, val_tu hwf h,
+      hy, hm, gV_fwd h, hrow, mul_zero, add_zero, zero_mul]
+    have key := fwd_alg (fun i => F.adV L c i) (fun j => F.val L (e.toRE F.fw) j 0) (fun j => F.eT L e j)
+      (L.W k) (L.dW k) (1 / Real.sqrt n)
+    simp only [adV] at key ⊢
+    rw [key]
+    ring
+  · have hy : F.yV L c = 0 := mval_ad_row hwf h 0
+    have hm : F.momT L c = 0 := by
+      simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_row hwf h)]
+    have hrow : ∀ i, F.rowT L c i = F.eT L e i := fun i => by
+      unfold rowT eT
+      rw [show F.val L (.row (F.fw c)) i = F.val L (e.toRE F.fw) i from funext (val_row_row hwf h i)]
+    simp only [S, pair, cots_row h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, RE.map, hy, hm,
+      gV_row h, hrow, mul_zero, add_zero, zero_mul, zero_add, adV]
+    exact Finset.sum_congr rfl fun i _ => mul_comm _ _
+  · have hx := fun j => diffAt_all hT j e hdc.1
+    have hx' := fun j => diffAt_all hT j e' hdc.2
+    have hrow : ∀ i, F.rowT L c i = 0 := fun i => by
+      unfold rowT
+      rw [show F.val L (.row (F.fw c)) i = fun _ => 0 from funext (val_row_mom hwf h i)]
+      simp
+    have hm : F.momT L c = (∑ i, (F.eT L e i * F.val L (e'.toRE F.fw) i 0 +
+        F.val L (e.toRE F.fw) i 0 * F.eT L e' i)) / n := (hasDerivAt_mom hwf h hx hx').deriv
+    have hn' : (n : ℝ) ≠ 0 := by positivity
+    have hsum : F.yV L c * ∑ i, (F.eT L e i * F.val L (e'.toRE F.fw) i 0 +
+        F.val L (e.toRE F.fw) i 0 * F.eT L e' i) = ∑ i, F.eT L e i * (F.yV L c * F.val L (e'.toRE F.fw) i 0) +
+        ∑ i, F.eT L e' i * (F.yV L c * F.val L (e.toRE F.fw) i 0) := by
+      rw [Finset.mul_sum, ← Finset.sum_add_distrib]
+      exact Finset.sum_congr rfl fun i _ => by ring
+    simp only [S, pair, cots_mom h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, val_cot_scl, hm,
+      gV_mom h, hrow, mul_zero, Finset.sum_const_zero, zero_add, add_zero]
+    rw [← hsum]
+    field_simp
+
+end FNet
+
 end TensorEngine.Programs.AdamNet
