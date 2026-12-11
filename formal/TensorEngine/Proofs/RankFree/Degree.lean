@@ -13,11 +13,30 @@ variable {M K L : ℕ} (P : Program M K L)
 
 lemma low_degree_admissible {k l q : ℕ} {f : Kernel k l} {ν : Measure (Row k)} {θ : Row l}
     (hq : q = 1 ∨ q = 2) (h : HCont (2 / q) f ν θ) : Admissible ∅ q f ν θ := by
-  sorry
+  rcases h with ⟨hm, ⟨ρ, hρ, A, hA, hg⟩, hosc⟩
+  refine ⟨hm, ⟨ρ, hρ, A, hA, 0, 0, 0, le_rfl, ?_, ?_⟩, 2 / q, hosc⟩
+  · rcases hq with rfl | rfl <;> norm_num
+  · intro u a ha
+    refine (hg u a ha).trans (mul_le_mul_of_nonneg_left ?_ hA)
+    have hu : mask (∅ᶜ : Set ℕ) u = u := by
+      funext j
+      simp [mask]
+    rw [hu]
+    rcases hq with rfl | rfl
+    · norm_num [Real.rpow_two] <;> linarith
+    · norm_num [Real.rpow_one] <;> linarith
 
 lemma all_degree_admissible {k l p q : ℕ} {f : Kernel k l} {ν : Measure (Row k)} {θ : Row l}
     (hq : 0 < q) (h : HCont p f ν θ) : Admissible Set.univ q f ν θ := by
-  sorry
+  rcases h with ⟨hm, ⟨ρ, hρ, A, hA, hg⟩, hosc⟩
+  refine ⟨hm, ⟨ρ, hρ, A, hA, p, 0, 0, le_rfl, by positivity, ?_⟩, p, hosc⟩
+  intro u a ha
+  refine (hg u a ha).trans (mul_le_mul_of_nonneg_left ?_ hA)
+  have hu : mask Set.univ u = u := by
+    funext j
+    simp [mask]
+  rw [hu]
+  exact (le_add_of_nonneg_right (by positivity)).trans (le_add_of_nonneg_right (by positivity))
 
 lemma degree_program_mixed (hφ : P.gateCont (fun _ => 1)) (hψ : P.scalarCont (fun _ => 2)) :
     P.Mixed ∅ := by
