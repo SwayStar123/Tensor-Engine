@@ -1,5 +1,5 @@
 /- The scale ops' protocol (`Core/Api.lean` dispatches `le`, `witness`, `max` and `add` here; `Core/Scale.lean`
-   decides). A scale is `<groups>`, then per group `<monomials>`, then per monomial `<axes>`, then per axis
+   decides and computes). A scale is `<groups>`, then per group `<monomials>`, then per monomial `<axes>`, then per axis
    `<name> <num> <den>`; a name is UTF-8 with `%`, whitespace and control bytes written `%XX`. `le f g` answers
    `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
    scale. -/
