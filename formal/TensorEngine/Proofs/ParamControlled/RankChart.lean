@@ -1,6 +1,7 @@
 -- owner: S-G5b
-import TensorEngine.Proofs.ParamControlled.RankRelations
+import TensorEngine.Proofs.ParamControlled.Defs
 import TensorEngine.Proofs.Programs.NonSmooth.ExactPW
+import TensorEngine.Proofs.Programs.NonSmooth.Master
 
 open MeasureTheory
 open scoped ENNReal
@@ -71,21 +72,23 @@ lemma chartRow_exact (β : ℕ → ℕ → ℝ) {u : ℕ} (hu : u ≤ p.K)
     let x := chartCoordinate p i k (initCol E) y c
     have hcol : colRow (chartCoordinate p i) (k+1) E = Fin.snoc y x := rfl
     have hy := ih (Nat.le_of_succ_le hu) (initCol E) hprev
-    rw [hcol, row_snoc, hy, resGen_snoc p.σ hu E i]
+    have hres := resGen_snoc (mat := p.mat) (tr := p.tr) (K := p.K)
+      (φ := p.φ) (ψ := p.ψ) p.σ hu E i
+    rw [hcol, row_snoc, hy, hres]
     congr 1
     by_cases h0 : p.pivotStar k = 0
     · have hleft := not_not.mp (not_and.1 hL h0)
       rw [hcol, row_snoc, hy, relAt_snoc] at hleft
       have hright := not_not.mp (not_and.1 hR h0)
-      rw [resGen_snoc p.σ hu E i, relAt_snoc] at hright
+      rw [hres, relAt_snoc] at hright
       exact hleft.trans hright.symm
     · dsimp [x]
-      simp only [chartCoordinate, h0, if_neg]
-      field_simp <;> ring
+      simp only [chartCoordinate, ite_eq_right h0]
+      field_simp [h0] <;> ring
 
 private lemma chart_newCoord_measurable (hA : p.Global) (k : ℕ) (i : Fin n) :
     Measurable fun x : (Fin n → Fin k → ℝ) × (Fin n → ℝ) =>
-      newCoord p.mat p.tr p.σ p.φ p.ψ k i x.1 x.2 :=
+      NonSmooth.newCoord p.mat p.tr p.σ p.φ p.ψ k i x.1 x.2 :=
   (measurable_pi_apply _).comp ((measurable_pi_apply i).comp
     ((measurable_resGen p.mat p.tr _ (meas_xM_A p.σ hA.1 hA.2.1) (k+1)).comp (measurable_snocCol n k)))
 
@@ -105,20 +108,32 @@ lemma chartCoordinate_measurable (hA : p.Global) (i : Fin n) (k : ℕ) :
       (measurable_fst.prodMk (measurable_snd.comp measurable_snd))).sub
       (hb.comp (measurable_fst.comp measurable_snd))).div_const _
 
+set_option maxHeartbeats 1500000 in
 lemma chartGood_measurable (hA : p.Global) (i : Fin n) (k : ℕ) :
     MeasurableSet (chartGood p i k) := by
-  let d (E : Fin n → Fin k → ℝ) :=
-    newCoord p.mat p.tr p.σ p.φ p.ψ k i E (Function.update 0 i 1) -
-      newCoord p.mat p.tr p.σ p.φ p.ψ k i E (Function.update 0 i 0)
-  have hm : Measurable d :=
-    ((chart_newCoord_measurable p hA k i).comp (measurable_id.prodMk measurable_const)).sub
-      ((chart_newCoord_measurable p hA k i).comp (measurable_id.prodMk measurable_const))
-  have heq : chartGood p i k = {_ | k < p.K} ∩ ({_ | ¬ p.pivotStar k ≠ 0} ∪ d ⁻¹' {0}ᶜ) := by
-    ext E
-    simp only [chartGood, Set.mem_inter_iff, Set.mem_union, Set.mem_ofPred_eq,
-      Set.mem_preimage, Set.mem_compl_iff, Set.mem_singleton_iff, imp_iff_not_or, d, sub_ne_zero]
-  rw [heq]
-  exact (MeasurableSet.const _).inter ((MeasurableSet.const _).union ((measurableSet_singleton 0).compl.preimage hm))
+  let F (c : Fin n → ℝ) (E : Fin n → Fin k → ℝ) :=
+    NonSmooth.newCoord p.mat p.tr p.σ p.φ p.ψ k i E c
+  have hF (c : Fin n → ℝ) : Measurable (F c) := by
+    have hpair : Measurable fun E : Fin n → Fin k → ℝ => (E, c) :=
+      measurable_id.prodMk measurable_const
+    change Measurable ((fun x : (Fin n → Fin k → ℝ) × (Fin n → ℝ) =>
+      NonSmooth.newCoord p.mat p.tr p.σ p.φ p.ψ k i x.1 x.2) ∘
+      (fun E : Fin n → Fin k → ℝ => (E, c)))
+    exact (chart_newCoord_measurable p hA k i).comp hpair
+  by_cases hk : k < p.K
+  · by_cases h0 : p.pivotStar k = 0
+    · rw [show chartGood p i k = Set.univ from Set.eq_univ_of_forall fun _ =>
+        ⟨hk, fun h => (h h0).elim⟩]
+      exact MeasurableSet.univ
+    · let A : Set (Fin n → Fin k → ℝ) :=
+        {E | F (Function.update 0 i 1) E ≠ F (Function.update 0 i 0) E}
+      have heq : chartGood p i k = A := by
+        ext E
+        exact ⟨fun h => h.2 h0, fun h => ⟨hk, fun _ => h⟩⟩
+      rw [heq]
+      exact (measurableSet_eq_fun (hF _) (hF _)).compl
+  · rw [show chartGood p i k = ∅ from Set.eq_empty_of_forall_notMem fun _ h => hk h.1]
+    exact MeasurableSet.empty
 
 /-- The good-column predicate guarantees a nonzero affine slope on a fresh entry. -/
 lemma chartCoordinate_affine (i : Fin n) (k : ℕ) (E : Fin n → Fin k → ℝ)
@@ -135,11 +150,11 @@ lemma chartCoordinate_affine (i : Fin n) (k : ℕ) (E : Fin n → Fin k → ℝ)
     have ha : a ≠ 0 := by
       have hn := hs h0
       rw [hu 0 1] at hn
-      change newCoord p.mat p.tr p.σ p.φ p.ψ k i E (Function.update 0 i 0) +
-        a * 1 ≠ newCoord p.mat p.tr p.σ p.φ p.ψ k i E (Function.update 0 i 0) at hn
+      change NonSmooth.newCoord p.mat p.tr p.σ p.φ p.ψ k i E (Function.update 0 i 0) +
+        a * 1 ≠ NonSmooth.newCoord p.mat p.tr p.σ p.φ p.ψ k i E (Function.update 0 i 0) at hn
       intro hz
       exact hn (by simp only [hz, zero_mul, add_zero])
-    refine ⟨a / p.pivotStar k, (newCoord p.mat p.tr p.σ p.φ p.ψ k i E (Function.update c i 0) -
+    refine ⟨a / p.pivotStar k, (NonSmooth.newCoord p.mat p.tr p.σ p.φ p.ψ k i E (Function.update c i 0) -
       p.row (k+1) (Fin.snoc y 0) (Fin.last k)) / p.pivotStar k, div_ne_zero ha h0, fun x => ?_⟩
     simp only [if_neg h0, hu c x, a]
     ring
