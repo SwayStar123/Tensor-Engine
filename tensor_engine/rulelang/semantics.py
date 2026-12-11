@@ -609,10 +609,19 @@ def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
     return evaluate(rs.delta, env)
 
 
-def backward_input_reads(rs: RuleSet, op) -> tuple[tuple[frozenset[int], ...], frozenset[int]]:
-    """Each VJP's and the parameter activation's input-scale reads, over all arms of the rule."""
-    def inputs(expr, item=None):
+@dataclass(frozen=True)
+class BackwardReads:
+    """Value scales and coefficients read by one backward result."""
+    inputs: frozenset[int] = frozenset()
+    factor: bool = False
+    parameter: bool = False
+
+
+def backward_reads(rs: RuleSet, op) -> tuple[tuple[BackwardReads, ...], BackwardReads]:
+    """Each VJP's and the parameter activation's reads, over all arms of the rule."""
+    def reads(expr, item=None):
         found = set()
+        factor = parameter = False
         # A nested Each binds its own implicit item; consider every input for those reads.
         nodes = tuple(walk(expr))
         if any(isinstance(n, Each) for n in nodes):
@@ -628,15 +637,23 @@ def backward_input_reads(rs: RuleSet, op) -> tuple[tuple[frozenset[int], ...], f
                     found.update(range(len(op.inputs)))
                 else:
                     found.add(item)
-            elif isinstance(node, Regime) and (index := _regime_input(node, op)) is not None:
-                found.add(index)
+            elif isinstance(node, Var):
+                factor |= node.name == "factor"
+                parameter |= node.name in ("sigma", "mu", "grown")
+            elif isinstance(node, Flag):
+                factor |= node.name == "factor_unknown"
+            elif isinstance(node, Regime):
+                if node.input_index is None:
+                    parameter = True
+                elif (index := _regime_input(node, op)) is not None:
+                    found.add(index)
         # A non-selected arm may name an optional input this variant does not have.
         arity = len(op.inputs)
-        return frozenset(i for i in found if -arity <= i < arity)
+        return BackwardReads(frozenset(i for i in found if -arity <= i < arity), factor, parameter)
 
-    backward = (tuple(inputs(rs.backward.body, i) for i in range(len(op.inputs))) if isinstance(rs.backward, Each)
-                else tuple(inputs(expr) for expr in rs.backward))
-    return backward, frozenset() if rs.param_activation is None else inputs(rs.param_activation)
+    backward = (tuple(reads(rs.backward.body, i) for i in range(len(op.inputs))) if isinstance(rs.backward, Each)
+                else tuple(reads(expr) for expr in rs.backward))
+    return backward, BackwardReads() if rs.param_activation is None else reads(rs.param_activation)
 
 
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:

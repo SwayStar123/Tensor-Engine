@@ -5924,22 +5924,7 @@ def _row_domains(graph: Graph, assumptions: Assumptions, gradient_sized=()) -> d
     for limit in limits:
         key = ("forward", limit.output)
         own[key] = (*own.get(key, ()), limit)
-    closure = rests_on(graph, own, assumptions, gradient_sized, domain=True)
-    # A rule also reads the change targets its update must reach, not only its own use and the weight gradient.
-    uses = {}
-    factors = {op.output.name for op in graph.free_scales}
-    for op in graph.ops:
-        if op.param is not None:
-            uses.setdefault(op.param.name, []).append(op.output)
-        if op.output.name in factors:
-            uses.setdefault(op.output.name, []).append(op.output)
-    for name, outputs in uses.items():
-        targets = downstream(graph, outputs)
-        read = _union(closure.get(("param", name), ()),
-                      *(closure.get(("delta", t.name), ()) for t in sorted(targets, key=lambda t: t.name)))
-        if read:
-            closure["rule", name] = read
-    return closure
+    return rests_on(graph, own, assumptions, gradient_sized, domain=True)
 
 
 def _admit_violations(d: Derivation, domains) -> None:
@@ -9393,7 +9378,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     ``gradient_sized`` (its step reads its gradient's scale) that parameter's row. `evaluate_lax_sound_upto`
     (Violated.lean) proves only the input and stream closure for changes; the other reads are read off the code, not
     proved. For the rule domain, backward sources are the structural VJPs' rule-language reads and the loss's seed;
-    a primitive's own exclusions still apply to its backward, even if it reads no input scale."""
+    a primitive's own exclusions still apply to its backward, even if it reads no input scale. Domains of coefficients
+    read in those rules feed back from the change targets that size them, in the same fixed point."""
     if not own:
         return {}
     items = list(dict.fromkeys(item for found in own.values() for item in found))
@@ -9402,27 +9388,34 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if _in_stream(op)]
     trained = assumptions.gradient_scale == GradientScale.TRAINING
     reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops]
+    from .rulelang.semantics import BackwardReads, backward_reads
+    rule_targets, backward = {}, []
     if domain:
         from .onset import structural_backward_edges
-        from .rulelang.semantics import backward_input_reads
+        uses = {}
+        for op in graph.ops:
+            if op.param is not None:
+                uses.setdefault(op.param.name, []).append(op.output)
+            if op.is_free_scale:
+                uses.setdefault(op.output.name, []).append(op.output)
+        rule_targets = {name: tuple(t.name for t in downstream(graph, outputs)) for name, outputs in uses.items()}
         edges = structural_backward_edges(graph)
-        backward = []
         for op, (cut, param_cut) in edges.items():
             primitive = primitives.of(op)
-            # Opaque rules may read any of their inputs; declared rules name the reads of each result.
-            all_inputs = frozenset(range(len(op.inputs)))
+            # Opaque rules may read all inputs and coefficients.
+            opaque = BackwardReads(frozenset(range(len(op.inputs))), factor=True, parameter=True)
             rs = primitive.rule_set
-            vjps, activation = backward_input_reads(rs, op) if rs is not None else (
-                (all_inputs,) * len(op.inputs), all_inputs)
+            vjps, activation = backward_reads(rs, op) if rs is not None else ((opaque,) * len(op.inputs), opaque)
             backward.append((op, cut, param_cut, vjps, activation))
     else:
-        backward = [(op, (False,) * len(op.inputs), False, (range(len(op.inputs)),) * len(op.inputs),
-                     range(len(op.inputs))) for op in graph.ops]
-    fwd, change, grad, param = {}, {}, {}, {}
+        for op in graph.ops:
+            all_inputs = BackwardReads(frozenset(range(len(op.inputs))))
+            backward.append((op, (False,) * len(op.inputs), False, (all_inputs,) * len(op.inputs), all_inputs))
+    fwd, change, grad, param, coefficients = {}, {}, {}, {}, {}
     if domain:
         grad = {name: bits for (q, name), bits in mask.items() if q == "grad"}
     while True:
-        before = tuple(dict(rests) for rests in (fwd, change, grad, param))
+        before = tuple(dict(rests) for rests in (fwd, change, grad, param, coefficients))
         for op, scaled in reads:
             out = op.output.name
             fwd[out] = fwd.get(out, 0) | mask.get(("forward", out), 0)
@@ -9444,9 +9437,12 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             out = op.output.name
             ins = [activation_read(t.name) for t in op.inputs]
 
-            def read(indices):
-                bits = 0
-                for index in indices:
+            factor_bits = coefficients.get(out, 0) if op.is_free_scale else 0
+            parameter_bits = coefficients.get(op.param.name, 0) if op.param is not None else 0
+
+            def read(dependencies):
+                bits = (factor_bits if dependencies.factor else 0) | (parameter_bits if dependencies.parameter else 0)
+                for index in dependencies.inputs:
                     bits |= ins[index]
                 return bits
 
@@ -9464,10 +9460,16 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             for out, stream in members:
                 streams[stream] = streams.get(stream, 0) | rests.get(out, 0)
             rests.update({out: streams[stream] for out, stream in members})
-        if (fwd, change, grad, param) == before:
+        for name, targets in rule_targets.items():
+            bits = param.get(name, 0) | mask.get(("rule", name), 0)
+            for target in targets:
+                bits |= change.get(target, 0)
+            coefficients[name] = bits
+        if (fwd, change, grad, param, coefficients) == before:
             break
     return {(quantity, name): tuple(item for i, item in enumerate(items) if bits >> i & 1)
-            for quantity, by in (("forward", fwd), ("delta", change), ("grad", grad), ("param", param))
+            for quantity, by in (("forward", fwd), ("delta", change), ("grad", grad), ("param", param),
+                                 ("rule", coefficients))
             for name, bits in by.items() if bits}
 
 

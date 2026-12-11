@@ -45,6 +45,7 @@ from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_
                                transform_rule_data)
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
+from tests.softmax_change_audit import EMPIRICAL_RAY, coefficient_router
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
@@ -395,6 +396,11 @@ def _domain_certificate(rate):
     return solve._certificate_applies(d, "mu[weight]", {"width": Fraction(1), "experts": rate})
 
 
+def _coefficient_certificate(free: bool):
+    d = derive_for(coefficient_router(projected=False, free=free), ADAM)
+    return solve._certificate_applies(d, "grad[W]", EMPIRICAL_RAY)
+
+
 def _reach(build, name: str):
     """What the read of the conditioning vector by ``name`` reaches in HDiT's skeleton (`tests.test_eps_gated`)."""
     graph = build()
@@ -435,8 +441,9 @@ SOLVE = {
               lambda: solve._accumulation_checked(_writes(False), "stream")),
         Plant(lambda: solve._accumulation_checked(_writes(False, start_trains=True), "stream"),     # a moving start
               lambda: solve._accumulation_checked(_writes(False), "stream"))),
-    "tensor_engine.solve:_certificate_applies": Plant(
-        lambda: _domain_certificate(Fraction(1)), lambda: _domain_certificate(Fraction(0))),
+    "tensor_engine.solve:_certificate_applies": (
+        Plant(lambda: _domain_certificate(Fraction(1)), lambda: _domain_certificate(Fraction(0))),
+        Plant(lambda: _coefficient_certificate(True), lambda: _coefficient_certificate(False))),
     "tensor_engine.solve:_verify_sampled_rules": (
         Plant(lambda: _sampled_check(solve._verify_sampled_rules, coupled="other"),
               lambda: _sampled_check(solve._verify_sampled_rules), raises=CertificateValidationError),

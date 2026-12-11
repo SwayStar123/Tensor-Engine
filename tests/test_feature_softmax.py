@@ -23,13 +23,13 @@ from tensor_engine.primitives.delta_rule import _rounds_to_unit
 from tensor_engine.primitives.feature_softmax import (WEIGHTS_CHANGE, FeatureSoftmax, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, seed as objective_seed
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
-from tensor_engine.solve import ExcludedDemand, _certificate_applies, _growth_limits, check_ray_domain
+from tensor_engine.solve import ExcludedDemand, _certificate_applies, _growth_limits, _row_domains, check_ray_domain
 from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, Executed, _checks, _eps_checks, compare, conformance, expect, fired, gate, measure, off,
                                     seed_mean)
-from tensor_engine.assumptions import GradientScale
+from tensor_engine.assumptions import Assumptions, GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests import softmax_change_audit as audit
@@ -762,6 +762,34 @@ def test_constant_vjp_carries_only_the_objectives_reads(law):
     else:
         assert isinstance(d.exponent_at("grad", w.name, ray), Undetermined)
         assert not _certificate_applies(d, "grad[W]", ray)
+
+
+@pytest.mark.parametrize("projected", [False, True])
+@pytest.mark.parametrize("free", [False, True], ids=["fixed", "free"])
+def test_backward_domain_includes_a_free_coefficient_it_reads(projected, free):
+    d = derive_for(audit.coefficient_router(projected, free), ADAM)
+    ray = {"t": F(1)} if projected else audit.EMPIRICAL_RAY
+    assert isinstance(d.exponent_at("forward", "mixed", ray), Undetermined)
+    if free:
+        assert ("rule", "free") in d.ray_refusals(ray)
+        if projected:
+            assert isinstance(factor_branches(d)["free"], Undetermined)
+        assert isinstance(d.exponent_at("grad", "W", ray), Undetermined)
+        assert not _certificate_applies(d, "grad[W]", ray)
+    else:
+        expected = objective_seed(d.graph, d.graph.tensors["free"]) + d.graph.tensors["small"].producer.factor
+        assert d.exponent_at("grad", "W", ray) == expected.at(ray)
+        assert _certificate_applies(d, "grad[W]", ray)
+
+
+@pytest.mark.parametrize("free", [False, True], ids=["fixed", "free"])
+def test_parameter_activation_reads_its_own_free_coefficient(free):
+    graph = audit.coefficient_router(projected=False, free=free, on_weight=True)
+    domains = _row_domains(graph, Assumptions())
+    ray = audit.EMPIRICAL_RAY
+    # The addition's VJP is admitted, but W's parameter activation multiplies it by the coefficient.
+    assert not check_ray_domain(domains.get(("grad", "W"), ()), ray)
+    assert bool(check_ray_domain(domains.get(("param", "W"), ()), ray)) is free
 
 
 JOINT_RAY_SEEDS = 24

@@ -23,6 +23,7 @@ from tensor_engine import ADAM, CROSS_ENTROPY, DerivationError, EngineOptimizer,
 from tensor_engine.checks import Fired
 from tensor_engine.effective_positions import _lookup
 from tensor_engine.exponents import Mono, is_envelope, is_mono
+from tensor_engine.objectives import Objective
 from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.primitives import of
 from tensor_engine.provenance import init_provenance, zero_params
@@ -52,6 +53,22 @@ def joint_router(fan_experts: int = 0, free: bool = False) -> Graph:
     p = g.feature_softmax(g.linear(x, members, "W_logits"), members, "p")
     g.loss(g.linear(g.scale(p, name="free") if free else p, vocab, "unembed"), CROSS_ENTROPY)
     return g
+
+
+def coefficient_router(projected: bool, free: bool, *, on_weight: bool = False) -> Graph:
+    """A count-only loss with a constant addition VJP but a multiplier in its gradient path."""
+    graph = Graph()
+    fan, members = graph.dim("fan", width=1), graph.dim("members", experts=1)
+    logits = graph.linear(graph.input("in", fan, encoding="dense"), members, "logits")
+    weights = graph.feature_softmax(logits, members, "p")
+    coefficient = None if free else Mono()
+    clean = graph.linear(graph.input("other", graph.dim("h"), encoding="dense"), members, "W",
+                         scale=coefficient if on_weight else Mono())
+    small = graph.scale(clean, Mono.of(width=-3, experts=-3), "small")
+    mixed = graph.add(weights, small, "mixed")
+    loss = mixed if on_weight else graph.scale(mixed, coefficient, "free")
+    graph.loss(loss, Objective("value", "mean", "mean", "mean"))
+    return graph.along(EMPIRICAL_RAY) if projected else graph
 
 
 def with_independent_linear(graph: Graph, fan, out, *, name: str = "unrelated", loss=CROSS_ENTROPY) -> Graph:
