@@ -154,7 +154,8 @@ def _recorded_join_axes(t: Tensor):
         return None
     positions = [i for i, a in enumerate(layout)
                  if a != "batch" and not all(isinstance(d, Dim) for d in factors(a))]
-    return tuple(JoinAxis("batch" if a == "batch" else ("position" if len(positions) == 1 else "unknown")
+    position_role = "position" if t.producer is None and len(positions) == 1 else "unknown"
+    return tuple(JoinAxis("batch" if a == "batch" else position_role
                           if i in positions else "feature",
                           a if isinstance(a, (int, Dim, tuple)) else ("input", t.name, i))
                  for i, a in enumerate(layout))
