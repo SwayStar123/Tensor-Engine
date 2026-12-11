@@ -62,7 +62,8 @@ theorem forward_linear_init_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk :
 /-- `forward` of an init-coherent linear op, from claims.LINEAR_INIT_COHERENT itself: the input is x_j = c W_ij + z_j
     (the row's own component plus a remainder independent of the row), with the claim's hypotheses at every N; the
     fourth moment is bounded by M sd⁴ (`hm4`, e.g. M = 3 for Gaussian weights), and the input's scale bounds both its
-    own component (c sd)² and the remainder's mean square (`hxs`, on their sum). -/
+    own component (c sd)² and the remainder's mean square (`hxs`, on their sum). Whole coherence or a lookup only
+    (`hwhole`, as `forward_linear_coherent_sound`). -/
 theorem forward_linear_coherent_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = true) (hwhole : (op.selects = true ∨

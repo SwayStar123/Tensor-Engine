@@ -174,6 +174,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - A linear sum coherent along every growing summed dim reads `linear_init_coherent` as a lower bound, but a
       fixed summed dim its slices vary along (the slices' coefficients c_r) is outside the claim's single c: the
       slice means' sum is not shown non-cancelling.
+    - The rule model's forward soundness has no per-op theorem for a partially coherent linear use (the claim at
+      the coherent size plus a CLT gain over the growing rest).
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.

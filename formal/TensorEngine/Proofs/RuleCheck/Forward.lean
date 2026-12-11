@@ -53,8 +53,8 @@ theorem forward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
 /-- `forward` of a linear op whose input carries the weight's own row (init-coherent under weight reuse):
     claims.LINEAR_INIT_COHERENT, E[y_i] = k c n s² and E[y_i²] = k² (c² (n m4 + n (n-1) s⁴) + s² Σ_j E[z_j²]); with
     m4 ≤ M s⁴, c² s² ≤ qx and Σ_j E[z_j²] ≤ n qx this is ≤ K kk s2 n² qx (`hid`): a coherent (LLN) sum, fan_in
-    instead of fan_in/2. Coherent along its whole used fan-in, or a lookup (`hwhole`); a partial coherence reads the
-    claim at the coherent size beside a CLT gain over the rest. -/
+    instead of fan_in/2. Coherent along its whole used fan-in, or a lookup (`hwhole`); the partial branch is not
+    covered here. -/
 theorem forward_linear_coherent_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = true)
