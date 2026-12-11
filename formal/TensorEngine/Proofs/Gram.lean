@@ -1,7 +1,6 @@
-/- Gram calculus: ONE expansion theorem for second moments of linear forms in L² variables, plus a small
-   vocabulary of entry rules (orthogonal, centred-independent, factorised, row-independent, Boolean mask) that turns
-   the Gram matrix into diagonal normal form. Distribution-free: only integrability and the stated pair moments are
-   used. Every claim of the family is this theorem, one entry rule per matrix entry, and `ring`. -/
+/- Gram calculus: the second moment of a linear form in L² variables expands into pair moments (`expand`);
+   entry rules (orthogonal, centred-independent, factorised, row-independent) reduce the Gram matrix to its
+   diagonal normal form. Distribution-free: only integrability and the stated pair moments are used. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Basic
@@ -186,32 +185,6 @@ theorem mean_noise_moment (g μ : ι → ℝ) (ξ : ι → Ω → ℝ) (s : ℝ)
   rw [expand_mean_noise g μ ξ hξ hO h0]
   simp only [hvar]
   rw [← Finset.sum_mul]
-
-/-- Boolean masks (m² = m): the centred mask m/q − 1 is in L² with mean 0 and second moment (1 − q)/q. -/
-theorem mask_moments {m : Ω → ℝ} {q : ℝ} (hq : 0 < q) (hm : Measurable m) (hb : ∀ ω, m ω = 0 ∨ m ω = 1)
-    (hmean : ∫ ω, m ω = q) :
-    MemLp (fun ω => m ω / q - 1) 2 ∧ ∫ ω, (m ω / q - 1) = 0 ∧ ∫ ω, (m ω / q - 1) ^ 2 = (1 - q) / q := by
-  have hmL : MemLp m 2 := MemLp.of_bound hm.aestronglyMeasurable 1
-    (Filter.Eventually.of_forall fun ω => by rcases hb ω with h | h <;> simp [h])
-  have hmI : Integrable m := hmL.integrable one_le_two
-  have hinv : 0 ≤ 1 / q := by positivity
-  refine ⟨?_, ?_, ?_⟩
-  · refine MemLp.of_bound ((hm.div_const q).sub_const 1).aestronglyMeasurable (1 / q + 1)
-      (Filter.Eventually.of_forall fun ω => ?_)
-    rcases hb ω with h | h
-    · rw [h, zero_div, zero_sub, norm_neg, norm_one]; linarith
-    · rw [h, Real.norm_eq_abs, abs_le]; constructor <;> linarith
-  · rw [integral_sub (hmI.div_const q) (integrable_const 1), integral_div, hmean]
-    simp [hq.ne']
-  · have e : ∀ ω, (m ω / q - 1) ^ 2 = (1 / q ^ 2 - 2 / q) * m ω + 1 := fun ω => by
-      have h2 : m ω ^ 2 = m ω := by rcases hb ω with h | h <;> simp [h]
-      rw [show (m ω / q - 1) ^ 2 = m ω ^ 2 / q ^ 2 - 2 * m ω / q + 1 by ring, h2]
-      ring
-    simp_rw [e]
-    rw [integral_add (hmI.const_mul _) (integrable_const 1), integral_const_mul, hmean]
-    simp
-    field_simp
-    ring
 
 end Constant
 

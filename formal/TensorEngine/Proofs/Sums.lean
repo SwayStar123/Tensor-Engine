@@ -3,16 +3,8 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Sums.lean` checks they use no
    `sorry`.
 
-   Also here: the general second-moment lemmas for sums of PAIRWISE UNCORRELATED terms (only
-   E[ξ_i ξ_j] = 0 for i ≠ j, means and second moments are used, never independence), which the Linear and
-   Attention proofs import:
-   * `integral_sq_sum`: E[(Σ Y_j)²] = Σ_ij E[Y_i Y_j];
-   * `second_moment_random_weights`: E[(Σ W_j x_j)²] = s² Σ E[x_j²] for W_j orthogonal in L² and each
-     product W_i W_j independent of x_i x_j (x random, e.g. independent of W);
-   * `second_moment_weighted_uncorr`: the same for fixed x;
-   * `weighted_mean_plus_noise_uncorr`: E[(Σ w_j (μ_j + ξ_j))²] = (Σ w μ)² + (Σ w²) s²;
-   * `uncorrelated_of_iIndepFun`: independent, mean-zero terms are pairwise uncorrelated (so the
-     round-1 independent statements are corollaries). -/
+   Also here: `second_moment_weighted_uncorr` and `uncorrelated_of_iIndepFun`, the pairwise-uncorrelated second
+   moment (via `Gram.expand_orth`) and its independent-term corollary, which the Linear and Attention proofs import. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic

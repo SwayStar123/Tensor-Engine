@@ -305,7 +305,7 @@ theorem grouped_member_sum_scaling_holds : grouped_member_sum_scaling := by
   simp only [← Real.rpow_add hN, rpow_sq_eq hN]
   congr 2 <;> ring
 
-/-- The members' terms `μ + ξ_c` (ξ_c = t_c - μ) summed with unit weights: `Elementwise.mean_plus_noise_weighted_orth`. -/
+/-- The members' terms `μ + ξ_c` (ξ_c = t_c - μ) summed with unit weights (`Gram.expand_mean_noise`). -/
 theorem grouped_member_sum_identity_holds : grouped_member_sum_identity := by
   intro Ω _ _ G m n k μ W g j hL2 horth hmean
   let Y : Fin G → Ω → ℝ := fun c ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ

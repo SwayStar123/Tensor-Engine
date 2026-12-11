@@ -81,10 +81,10 @@ theorem dropout_noise_scaling_holds : dropout_noise_scaling := by
 
 theorem dropout_noise_sum_identity_holds : dropout_noise_sum_identity := by
   intro Ω _ _ n q m w x hq hq1 hmm hwm hxm hL2 hbool hmean hpair hind
-  have hM := fun i => Gram.mask_moments hq (hmm i) (hbool i) (hmean i)
-  have hνL : ∀ i, MemLp (fun ω => m i ω / q - 1) 2 := fun i => (hM i).1
-  have hν0 : ∀ i, ∫ ω, (m i ω / q - 1) = 0 := fun i => (hM i).2.1
-  have hν2 : ∀ i, ∫ ω, (m i ω / q - 1) ^ 2 = (1 - q) / q := fun i => (hM i).2.2
+  have hνL : ∀ i, MemLp (fun ω => m i ω / q - 1) 2 := fun i => DropoutProofs.centred_memLp hq (hmm i) (hbool i)
+  have hν0 : ∀ i, ∫ ω, (m i ω / q - 1) = 0 := fun i => DropoutProofs.centred_integral hq (hmm i) (hbool i) (hmean i)
+  have hν2 : ∀ i, ∫ ω, (m i ω / q - 1) ^ 2 = (1 - q) / q :=
+    fun i => DropoutProofs.centred_sq_integral hq (hmm i) (hbool i) (hmean i)
   have hνind : IndepFun (fun ω i => m i ω / q - 1) (fun ω i => w i ω * x i ω) :=
     hind.comp (φ := fun v : Fin n → ℝ => fun i => v i / q - 1)
       (ψ := fun p : Fin n → ℝ × ℝ => fun i => (p i).1 * (p i).2)

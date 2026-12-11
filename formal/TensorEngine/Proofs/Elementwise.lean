@@ -1218,12 +1218,6 @@ theorem broadcast_backward_adjoint_identity_holds : broadcast_backward_adjoint_i
     refine h.congr_deriv ?_
     simp only [expandVjp_eq, Finset.sum_mul]
 
-/-! #### Second moments of sums of pairwise-uncorrelated terms (only second moments enter)
-
-Local versions of `second_moment_weighted` / `mean_plus_noise_weighted` (Proofs/Common.lean) whose
-hypothesis is pairwise orthogonality `E[W_i W_j] = 0` (i ≠ j) instead of `iIndepFun`; with mean zero this is
-pairwise uncorrelatedness. `Elementwise.orth_of_iIndepFun` recovers the independent case. -/
-
 theorem broadcast_backward_sum_scaling_holds : broadcast_backward_sum_scaling := by
   intro N k μ σ hN
   simp only [← Real.rpow_add hN, rpow_sq_eq hN]
