@@ -1,0 +1,10 @@
+LearningRateTransfer 36531
+Solver 33682
+Blocks 32049
+RuleCheck 21412
+TrainedRules 5694
+RuleBundles 3622
+Coefficients 2831
+Composition3 2753
+StepConstants 1542
+Composition 1039
