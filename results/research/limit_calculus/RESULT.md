@@ -1,378 +1,405 @@
 # A limit calculus for the per-(architecture × optimizer × limit) proofs (2026-12-11, research)
 
 **Inputs** (this directory):
-- Census: `census_{programs,general,arch,optim,rules,rates}.md` (6 slices, Sonnet). `measure_dup.md` (textual
-  duplication, Sonnet).
-- Designs: `design_A.md` (bottom-up from the TP machinery) and `design_B.md` (top-down from the repeated proof
-  templates). They were written independently (Sonnet).
-- Adversaries: `adversary_A.md`, `adversary_B.md` (Sonnet; each saw only its own design).
-- Prototypes: `proto_adambatch.md` and `proto_adammlp.md`. The Lean files are `formal/TensorEngine/Proofs/Proto/*.lean`.
-- `referee.md` is the cold referee (Sonnet). It saw this file and the code, but neither the designs nor the adversaries.
-- The lead (Opus) adjudicated. Master is c2b094b.
+- Census: `census_{programs,general,arch,optim,rules,rates}.md` (six slices). `measure_dup.md` measures textual
+  duplication.
+- Two independent designs: `design_A.md` (bottom-up from the TP machinery) and `design_B.md` (top-down from the
+  repeated templates).
+- `adversary_A.md` and `adversary_B.md`, each seeing only its own design.
+- Prototypes: `proto_adambatch.md` (with a finisher pass) and `proto_adammlp.md`. The Lean files are
+  `formal/TensorEngine/Proofs/Proto/*.lean`.
+- `referee.md` is a cold referee that saw this file and the code, not the designs or adversaries. Its MUST-FIX items
+  are applied here (§8).
 
-**Scope.** The per-case limit proofs, finite-width rates included. Several areas are out of scope, owned by sibling
-efforts: the moment-claims layer (deliverable 4, dropped), time (steps, batch, β, ε, onset), assumptions, and axes
-(shapes, roles).
+All subagents ran on Sonnet; the lead (Opus) adjudicated. Master is c2b094b.
+
+**Scope.** This covers the per-case limit proofs, finite-width rates included. Out of scope (sibling efforts):
+- deliverable 4, the moment-claims layer (dropped);
+- time (steps, batch schedules, β, ε, onset);
+- assumptions;
+- axes.
 
 **Labels.**
-- **QUOTED** (path:line) is read in the code.
-- **PROVED** means Lean-checked here, or an argument the lead checked.
+- **QUOTED** (path:line) means read in the code.
+- **MEASURED** means counted with `wc -l` or an import-closure script.
+- **PROVED** means checked in Lean here (`lake env lean`, `#print axioms`).
 - **CONJECTURE** covers every estimate not measured.
-- **Line counts** are `wc -l` (comments included).
-- **Class splits** are per file, from headers and headline statements. The census agents did not read every proof:
-  ±10–15%.
+
+Class splits are per file, from headers and headline statements: ±10–15%. Counts exclude the 874 prototype lines in
+`Proofs/Proto/`.
 
 ## 0. Verdict
 
-1. **Worth building, as a consolidation, not as new mathematics.** The calculus largely exists already, in pieces. The
-   per-case directories simply do not route through it. Proved-once theorems already in the tree (QUOTED):
-   - `AdamNet.Net.mom_limit`/`avg_limit` (`Proofs/AdamNet/Limit.lean:64,89`): Adam on *every* network of an IR.
+1. **Build a narrow calculus, not a broad one.** It is worth building as the required path for *new* limit theorems.
+   It is not worth building as a campaign to shrink the existing 588k lines.
+   - **Measured cut.** The two adversaries and the referee recount the removable lines at about 22–33k, against about
+     17–27k new. The net is therefore roughly +5k to −16k (CONJECTURE), not the designers' −73k.
+     - Most per-case files have importers outside their family (MEASURED by `adversary_A.md` over `import` lines: of
+       the 98k lines design A called deletable, 76k are reachable from kept files).
+     - Several per-case files sit inside the general theorems' own closures. AdamNet's import closure contains 1,659
+       lines of `Programs/Adam` and 1,172 of `AttentionAdam` (MEASURED, `referee.md`).
+   - **Real gain: per-case cost.** It is CONJECTURE until a second instance is built through the generated bridges. A
+     new architecture × Adam costs 4.9–7.5k lines today (NormAdam 5.45k, AttentionAdam 4.9k, AdamBatch 7.5k).
+     - Through today's IR it still costs about 2–4k: Transformer, the one existing AdamNet instance, is 4.2k, of which
+       about 2.3k is executed-run plumbing (MEASURED, `census_arch.md`).
+     - With two generic bridges, G1 (transport) and G3 (an executed run generated from the IR), it would cost about
+       0.1–0.2k: the prototype's encoding plus discharge is 117 lines (MEASURED).
+2. **Most of the calculus is already in the tree. The per-case directories do not route through it.** Proved-once
+   theorems that exist (QUOTED):
+   - `AdamNet.Net.mom_limit`/`avg_limit`: Adam on every network of an IR (`Proofs/AdamNet/Limit.lean:64,89`).
    - `netsorGenM_master_frozen` (`Programs/Degenerate/Frozen.lean:214`).
    - `linprog_limit` (`AttentionLimit/LinProg.lean:234`).
+   - The shared closeness induction `rows_close` (`Programs/Degenerate/FrozenClose.lean:316`).
    - `Outer.master_xO`, the NE⊗OR⊤ master with no rank, moment or orientation hypothesis (`Programs/Outer/MomBdd.lean:198`).
    - The `Mu` training functor (`TP4bLimits/Mu/Limit.lean:357`).
-   - `block_master_*` (`Blocks/Block.lean:89`).
+   - `block_master` (`Blocks/Block.lean:78`).
    - `used_once_init_rate` (`Rates/UsedOnceRate.lean:305`).
-   - `NetsorCLT`.
 
-   Only a few cases are instances of them:
-   - Transformer of AdamNet.
-   - The SGD residual, prenorm, norm and attention families, and MuonBatch, of the frozen master.
-   - Blocks of the block master.
-
-   AdamBatch, Programs/Adam, NormAdam and AttentionAdam re-prove the same Adam closeness induction (4 copies, about
-   2–3.9k lines each, QUOTED headers "batch copy of Programs/Adam/Exist.lean" `AdamBatch/Exist.lean:1`).
-2. **The prototype shows the instance route works.**
-   - **What was proved (PROVED, Lean-checked, axioms only `propext`, `Classical.choice`, `Quot.sound`).** The AdamBatch
-     output limit for the Lipschitz-act' headline, `Reg.adam_out_limit` (`AdamBatch/Limit.lean:191`), for the *same
-     executed sequence* and the same sample space, now follows from `AdamNet.Net.mom_limit` in a 520-line instance file.
-   - **Lines replaced.** About 3.2k AdamBatch-directory lines sit on the bespoke import closure.
-   - **Gaps.** Two remain, both stated in §3:
-     - The limit *constant* is written as the IR's `momR (mStar (Ostar))`, not as the bespoke `∫ v* act(h2*)`.
+   The four Adam copies (Programs/Adam, AdamBatch, NormAdam, AttentionAdam; 23.9k lines, MEASURED) all call
+   `rows_close` (e.g. `AdamBatch/CloseInd.lean:265`). They then each repeat its discharge: `Congr`, `CloseBase`,
+   `CloseInd`, `Consistent`, `Exist`, `IdealPL/PW`, `RowPW`, `LimOut`, about 2.9–3.7k per copy (MEASURED). None of the
+   four uses AdamNet.
+3. **The prototype shows the instance route for one headline of one copy.** This is PROVED in Lean; axioms are only
+   `propext`, `Classical.choice`, `Quot.sound`.
+   - `AdamBatch`'s Lipschitz-act' output limit (`Reg.adam_out_limit`, `AdamBatch/Limit.lean:191`) follows from
+     `AdamNet.Net.mom_limit`. It holds for the same executed sequence and the same sample space, in a 520-line file.
+   - Two gaps remain (§3):
+     - The limit *constant* is the IR's moment, not the bespoke `∫ v* act(h2*)`.
      - There is one extra hypothesis, `0 ≤ β₁ < 1`.
-3. **What it buys: mostly a stop to growth, modestly a cut.**
-   - Today a new architecture × Adam costs 5–7k lines (NormAdam 5.4k, AttentionAdam 4.9k, AdamBatch 7.5k).
-   - Through the IR it costs about 0.1–0.3k once the generic bridges of §4 exist, and 0.5k today (the prototype).
-   - Both adversaries recount the *deletions* at about 22–33k lines removable, against about 17–27k new, so the net
-     shrink is about −5k to −30k (CONJECTURE). That is far from the designers' −73k. Most per-case files have
-     importers outside their family (`adversary_A.md` break 4: 76k of the 98k "deletable" lines are reachable from kept
-     files).
-4. **It buys almost nothing for the shipped engine directly.** None of the architecture × optimizer × limit directories
-   is read by the engine. Every one has 0 claims read and a "research" or "extra" bridge (QUOTED: census tables, from
-   `docs/formalization_map.md`; e.g. `formalization_map.md:93` `Programs | 73603 | 0% … | research | 0 / 37 claims read`).
-   The engine reads:
-   - the primitive closed forms (class d);
-   - `Core/`;
-   - `Calculus`;
-   - the rule model (`RuleCheck`);
-   - solver certificates;
-   - the `mlp_init_rate` chain (`min_width`);
-   - `Fixpoint`, `Recurrence`, `DepthMix` and `SinkhornSensitivity`.
-
-   Under "Formal work verifies the engine", the only engine-facing payoff is stage 1 of §5. That stage ties the
-   rule-model *bound* families (TrainedAttention, Stack, Deep, Rules) to `RuleCheck`, which is engine-read through its
-   differential test. Everything else serves TP research.
-5. **The cross product is genuine in five places** (§6). In each, the cases need different mathematics:
-   - non-smooth kernels (relu', sign, ε = 0);
-   - non-entrywise optimizers (Muon's core, clipping);
-   - nondegeneracy (pivots and no-atom, about 23k lines, the (U) part);
+   - Nothing is deletable yet. AdamBatch's own `Reg.adam_out_limit` is derived from its piecewise (relu) theorem
+     (`adam_pw_out_limit`, `Limit.lean:119`), which the IR does not cover. The prototype still imports 1.3k lines of
+     AdamBatch's run definitions (MEASURED, `referee.md`).
+4. **It buys nothing for the shipped engine.** No architecture × optimizer × limit directory has a claim read by the
+   engine (QUOTED, `docs/formalization_map.md`, per-area table, e.g. `:93` `Programs | 73603 | 0% … | research | 0 / 37`).
+   The rule-model *bound* families are already stated about the rule model (11/12, 6/13, 10/26 claim theorems,
+   `formalization_map.md:279-281`). They count as "one-sided" or "cited", not engine-verifying, and a calculus does not
+   change why. The map's headline is that 1% of declaration lines are single-source and credited, and 6% are about the
+   rule model (QUOTED, generated block).
+   - Under CLAUDE.md "Formal work verifies the engine", the owner's first decision is not the calculus but whether the
+     0%-credit TP-research families keep growing.
+   - If they do, every new one goes through the IR (narrow build, §5 stage A).
+   - If they do not, freeze them. Leave the existing directories alone rather than spending 17–27k lines to save 5–16k.
+5. **The cross product is genuine in six places** (§6), where cases need different mathematics:
+   - non-smooth kernels: relu' needs a piecewise copy of the master chain; sign and ε = 0 limits are only a.s. or in law;
+   - non-entrywise optimizers (Muon's core, global clipping, spectral methods);
+   - nondegeneracy (pivots, no-atom), the (U) part computation cannot decide;
    - depth and time uniformity (second-stage statements about the limit recursion);
-   - rates with explicit constants.
-
-   A calculus parametrises these; it does not remove them.
+   - rates (different concentration tools, explicit constants);
+   - bound-type statements (a second functor).
 
 ## 1. Census
 
-### 1.1 Totals (`Proofs/`, 587,724 lines, 2,595 files; the six slices sum exactly)
+### 1.1 Totals (`Proofs/`: 587,724 lines, 2,595 files; the six slices sum exactly, MEASURED and re-checked by the referee)
 
 | class | lines | share | largest contributors |
 |---|---:|---:|---|
-| (a) general theory proved once | 148.6k | 25% | Programs 69.8k (master theorem family), general 25.7k (TP4bLimits/Mu, ProgramsAS/Modes, CLT, NetsorCLT), rates 25.1k (VardimReal/PL/Rate over `Spec`, RatesGeneral), rules 17.7k (RuleCheck LangSound, Blocks master), optim 7.2k (AdamNet, NetLaw) |
-| (b) instance of an existing general theorem | 79.4k | 14% | arch 26.6k (Residual/PreNorm/Norm/AttentionLimit/Heads/Transformer), rules 17.7k (Blocks instances), Programs 13.1k (Muon, SGD MlpT), rates 8.7k, optim 8.5k (BatchLimit, MuonBatch, NetLaw adapters) |
-| (c) per-case, no general theorem behind it | 148.7k | 25% | general 60.7k (TP4bLimits NT/Clip/Dichotomy 25k and TP4Class/Analytic 19.8k: MLP only), arch 33.7k (Trained* 23k, BlockDepthTwo 9.2k, Adam copies), rates 19.5k (DepthRay 13.1k, Rates/RatesPair), optim 15.9k (AdamBatch 6.6k, relu no-atom), rules 11.0k (LRT) |
-| (d) moment identities / claims the engine reads | 54.9k | 9% | optim 24.1k, arch 14.5k, rates 8.3k (Sinkhorn, Recurrence), rules 4.3k |
-| (e) solver, rule-check, certificate machinery | 89.1k | 15% | rules 77.5k (48.7k generated: Solver 31k, LRT certificates 16.5k), general 10.4k |
-| (f) other (library, witnesses, glue) | 67.1k | 11% | spread evenly |
+| (a) general theory proved once | 148.6k | 25% | Programs 69.8k (master-theorem family), general 25.7k (Mu, ProgramsAS/Modes, CLT, NetsorCLT), rates 25.1k (VardimReal/PL/Rate over `Spec`, RatesGeneral), rules 17.7k (RuleCheck LangSound, Blocks master), optim 7.2k (AdamNet, NetLaw) |
+| (b) instance of an existing general theorem | 79.4k | 14% | arch 26.6k, rules 17.7k (Blocks instances), Programs 13.1k (Muon, SGD MlpT), rates 8.7k, optim 8.5k (BatchLimit, MuonBatch, NetLaw adapters) |
+| (c) per-case, no general theorem behind it | 148.7k | 25% | general 60.7k (TP4bLimits NT/Clip/Dichotomy 25k, TP4Class/Analytic 19.8k: MLP only), arch 33.7k (Trained* 23k, BlockDepthTwo 9.2k, Adam copies), rates 19.5k (DepthRay 13.1k, Rates/RatesPair), optim 15.9k (AdamBatch 6.6k, relu no-atom), rules 11.0k (LRT) |
+| (d) moment identities / claims | 54.9k | 9% | optim 24.1k, arch 14.5k, rates 8.3k, rules 4.3k |
+| (e) solver, rule-check, certificates | 89.1k | 15% | rules 77.5k (48.7k generated: Solver 31k, LRT certificates 16.5k), general 10.4k |
+| (f) other (library, witnesses, glue) | 67.1k | 11% | spread |
 
-(a) is inflated by duplication. The master theorem is re-proved about 10 times, once per axis, each time as a new
-top-level proof rather than a parameter. The axes are:
+**(a) counts the master theorem many times.** It is re-proved as a new top-level proof once per axis, about 10 times:
 - nonlinearity class: `General`, `NonSmooth`, `Measurable`, `Univ`;
 - rank: `NoRank`;
 - convergence mode: `ProgramsAS`, `Rate`, `OuterRate`;
 - entry law: `OuterNG`;
 - syntax: `Transpose`, `Outer`, `BPLikePlus`.
 
-About 6.2k lines of (a) are earlier stages that later files subsume (`census_programs.md` T3).
+6,226 lines are earlier stages that later files subsume (MEASURED, `census_programs.md` T3).
 
-Support directories (72k): `Generated` 25.1k and `Axioms` 5.0k, both generated from claims. `AbsInt` 18.1k (no rule
-computes from it). `Soundness` 13.3k (one MLP, one step: per case). `Rules` 4.8k and `Ops`/`OpsReal` 1.7k
-(differential-tested). `Core` 4.2k (compiled into the engine).
+**Outside `Proofs/`** (72k lines in other `formal/TensorEngine/` directories):
+- generated: `Generated` 25.1k and `Axioms` 5.0k;
+- `AbsInt` 18.1k (no rule computes from it);
+- `Soundness` 13.3k (one MLP, one step);
+- differential-tested: `Rules` 4.8k and `Ops`/`OpsReal` 1.7k;
+- `Core` 4.2k (compiled into the engine).
 
 ### 1.2 (b) versus (c), checked against statements
 
-Each row was checked against the statements, not the file names. QUOTED application sites are in the census files.
+The referee re-opened the cited lines. All hold except the noted corrections.
 
-| family (lines) | class | why |
+| family (lines) | class | evidence |
 |---|---|---|
-| ResidualLimit 3.0k, PreNormLimit 5.2k, NormLimit 3.0k | b | `netsorGenM_master_frozen` applied at `ResidualLimit/Limit.lean:44`, `PreNormLimit/Limit.lean:51`, `NormLimit/Limit.lean:38`; 2–3k lines of encoding plumbing per copy |
+| ResidualLimit 3.0k, PreNormLimit 5.2k, NormLimit 3.0k | b | `netsorGenM_master_frozen` at `ResidualLimit/Limit.lean:44`, `PreNormLimit/Limit.lean:51`, `NormLimit/Limit.lean:38`; each copy discharges `MsStab`/`AvgStab` side premises (2–3k plumbing) |
 | AttentionLimit 5.9k, AttentionHeads 5.0k | b | `linprog_limit` at `AttentionLimit/Limit.lean:45`, `AttentionHeads/Limit.lean:49` |
 | Transformer 4.2k | b | `AdamNet.Net.mom_limit/avg_limit/own_limit` at `Transformer/Limit.lean:77,122,223-236` |
-| BatchLimit 6.3k, MuonBatch 4.9k, Programs/Muon 3.7k | b (+c) | `netsorGenM_master_frozen` at `BatchLimit/Limit.lean:42`, `MuonBatch/FrozenLimit.lean:87`, `Muon/Limit.lean:195`; c-part: relu no-atom (BatchLimit 3.6k), τ*>0 and clip (Muon 1.7k) |
-| Blocks instances 12.6k | b | `block_master_free/stat/pw`, e.g. `Blocks/Train.lean:239`, `MoeTrain.lean:507` |
-| **AdamBatch 7.5k, Programs/Adam 6.1k, NormAdam 5.5k, AttentionAdam 4.9k** | **c** | executed-vs-frozen-ideal closeness induction redone (`AdamBatch/Limit.lean:19-29` proof sketch); none imports AdamNet, `Outer.master_xO` or `Mu` although AdamNet's statement covers their smooth case (proved here, §3) |
-| TrainedAttention 8.1k, TrainedStack 6.0k, TrainedDeep 9.2k, TrainedRules 5.7k | c | rule-model *upper bounds* on an operator-norm event along a width × depth ray (Gronwall); no TP theorem; `TrainedStack/CoreC.lean:1-5` re-proves TrainedDeep's core |
-| BlockDepthTwo 9.7k | c | explicit two-step Gaussian moments; `GenXBridge.lean:1` "does not invoke a training-program limit theorem" |
-| TP4bLimits NT/Clip/Dichotomy 25k, TP4Class/Analytic 19.8k | c | general in optimizer `Q` / parameterisation, fixed to the H-layer MLP; do not apply `Mu.architecture_mu_limit`; abc (SGD) and abcd (any Q) classifications of the same MLP prove the same questions twice (≈36k) |
-| DepthRay 13.9k | c | per regime (α = 1, ½, nGPT, Adam); Gronwall / martingale / Euler→ODE redone per regime |
-| Rates/RatesPair/VardimRate | c | five parallel rate frameworks (`census_rates.md`); `used_once_init_rate` instantiated once (`Rates/ResidualRate.lean:77`) |
+| Programs/Muon 3.7k, MuonBatch 4.9k, BatchLimit 6.3k | b (+c) | `netsorGenM_master` with a nondegeneracy hypothesis at `Programs/Muon/Limit.lean:195`; frozen variants at `Programs/Muon/FrozenLimit.lean:94`, `MuonBatch/FrozenLimit.lean:87` (`_frozen_lt`), `BatchLimit/Limit.lean:42`; c-part: relu no-atom (BatchLimit 3.6k), τ* > 0 and clip (Muon 1.7k) |
+| Blocks instances 12.6k | b | `block_master_free` `Block.lean:152`, `_stat` `Stat.lean:289`, `_pw` `PwBlock.lean:268`; used e.g. `Blocks/Train.lean:239` |
+| **Programs/Adam 6.1k, AdamBatch 7.5k, NormAdam 5.45k, AttentionAdam 4.9k** | **c (shared tool)** | `rows_close` applied (`AdamBatch/CloseInd.lean:265`); the per-step discharge and the consistent-pair fixed point repeat per copy ("batch copy of Programs/Adam/Exist.lean", `AdamBatch/Exist.lean:1`); AdamNet's statement covers their smooth case (§3) but none uses it |
+| TrainedAttention 8.1k, TrainedStack 6.0k, TrainedDeep 9.2k, TrainedRules 5.7k | c | rule-model upper bounds on an operator-norm event along a width × depth ray (Gronwall); `TrainedStack/CoreC.lean:1-5` re-proves TrainedDeep's core |
+| BlockDepthTwo 9.7k | c | `GenXBridge.lean:1`: "does not invoke a training-program limit theorem" |
+| TP4bLimits NT/Clip/Dichotomy 25k, TP4Class/Analytic 19.8k | c | general in optimizer / parameterisation, fixed to the H-layer MLP; neither applies `Mu.architecture_mu_limit`. The SGD abc (19.8k) and any-Q abcd (16.4k) classifications ask the same questions with different proofs; textual overlap ≈ 0 (`measure_dup.md`), so "duplicate" is semantic, not measured |
+| DepthRay 13.9k | c | per regime (α = 1, ½, nGPT, Adam) |
+| Rates, RatesPair, VardimRate | c | five parallel rate frameworks; `used_once_init_rate` instantiated once (`Rates/ResidualRate.lean:77`) |
 
-### 1.3 What the shipped engine reads (from `used_by` and `docs/formalization_map.md`)
+### 1.3 Engine reads (`docs/formalization_map.md` per-area table, `used_by`, grep of `tensor_engine/`)
 
-- **Engine-read.**
-  - Primitive closed-form areas: StreamMix, Routing, Norm, Attention, AttentionScale, UpdateNorms, Dropout, Capture,
-    RouteFlips, Elementwise, Precision, Updates, Schedules, GrownMap, Linear.
-  - `Calculus` (17 of 18 claims).
-  - `Proofs/Core` (the compiled core).
-  - `RuleCheck`: about 69% rule-model credit, tied by a sampled differential test.
-  - `TrainedRules` (30%).
-  - `StepConstants` (10 of 11 claims).
+- **Engine-read** (claims computed from, nonzero):
+  - Primitive closed-form areas: StreamMix 11/11, Routing 12/12, Attention 10/10, Norm 7/11, UpdateNorms 6/6,
+    AttentionScale 1/1, and others in `census_arch.md`/`census_optim.md`.
+  - `Calculus` 17/18.
+  - `Rates` 4/11 (`min_width`).
+  - `TrainedRules` 1/18.
+  - `StepConstants` 10/11.
+  - `RuleCheck`: 69% rule-model lines, tied by a sampled differential test.
+  - `Proofs/Core`, through the compiled core.
   - Solver and `Coefficients` certificates.
-  - The `Rates` MLP init chain (`min_width.py`).
-  - `Fixpoint`, `DepthMix`, `Recurrence`, `SinkhornSensitivity`.
-  - DepthRay's `depth_ray_sgd_exponents` (35 lines).
-  - TP4Class's 5 certificate claims.
-- **TP research only** (0 claims read; bridge "research", "extra" or "cited"):
-  - every directory in §1.2 except the TrainedRules fraction;
-  - Programs (0 of 37);
-  - AdamNet, Mu, TP4bLimits, TPCor, CLT, UniformInTime.
-
-  TrainedDeep and TrainedStack appear only as prose in `assumptions.py:989-995` (QUOTED, `census_arch.md`).
-- The map's own headline (QUOTED `docs/formalization_map.md`): "single-source (claims the engine computes from,
-  credited): 1% (2423 of 450765 lines)"; "rule model … 6% (25561 of 450765 lines)".
+- **Not engine-read** (0 claims read): every family of §1.2, and Programs (0/37), AdamNet, Mu/TP4bLimits, TP4Class
+  (0/46), DepthRay (0/23, "extra"), SinkhornSensitivity (0/1, "named"), TPCor, CLT, UniformInTime.
+  - TrainedDeep, TrainedAttention and TrainedStack are rule-model statements demoted to "one-sided" / "cited" (QUOTED
+    `formalization_map.md:104,106,110`).
 
 ### 1.4 Duplication, measured (`measure_dup.md`)
 
-- **Textual duplication is modest.** 8.1% of non-trivial lines have a strict normalised duplicate in another directory.
-  12-gram overlap is 17.6% (upper bound).
-- **Clusters:**
-  - {AdamBatch, AdamRelu, NormAdam, Programs/Adam} (NormAdam 51% of 12-grams shared);
+- 8.1% of non-trivial lines have a strict normalised duplicate in another directory. 12-gram overlap is 17.6%, an upper
+  bound.
+- Clusters:
+  - {AdamBatch, AdamRelu, NormAdam, Programs/Adam} (NormAdam shares 51% of 12-grams);
   - {TrainedDeep, TrainedStack};
-  - {PreNormLimit, ResidualLimit} (`Limit` 0.63 line share);
+  - {PreNormLimit, ResidualLimit};
   - {AttentionHeads, AttentionLimit};
   - {MuonBatch, Programs/Muon}.
-- **Duplication is semantic more than textual.** Same-named files share only 30–55% of lines verbatim, because the case
-  index (t ↦ (t, b)) changes every statement. That is exactly what an IR parameter absorbs.
+- Same-named files share 30–55% of lines verbatim. The case index (t ↦ (t, b)) changes most statements.
+  - That an IR parameter would absorb that difference is shown for one copy (§3), not in general (CONJECTURE).
 
 ## 2. The calculus (merge of A and B after both adversaries)
 
-The designs agree on the architecture and differ on which existing object is the IR. A proposes `Mu`'s `Row` and
-`Outer`. B proposes AdamNet's `Net`, made optimizer-parametric. The adjudication:
-- **AdamNet's `Net` is the instance language.** It is the one the prototype and Transformer actually instantiate.
-- **`Outer.master_xO` is the target master theorem.** It has no Consistent/Exist fixed point, and its limit object is
-  defined by recursion.
-- **`Mu` is not adopted.** Its limit object `Encoding.limit` has the identification with the printed recursion open
-  (QUOTED `TP4bLimits/Mu/Limit.lean:356`). Its executed run is bridged to the shipped run only for one hidden matrix at
-  B = 1 (`Mu/Adam.lean:200`; `adversary_A.md` break 1). Design A's "`shipped_adam_mu_limit` is a 10-line instance
-  covering AdamBatch" is WEAKER (adversary A).
+Both designs propose the same architecture: a network IR, an optimizer field, limit kinds as functors, and a separate
+bound functor. They differ on which existing object to use as the IR.
+
+**Adjudication:**
+- **AdamNet's `Net` is the instance language.** It is what Transformer and the prototype instantiate.
+- **`Outer.master_xO` is the long-run master.** Its limit is defined by recursion, so it has no Consistent/Exist fixed
+  point. It has no training instance today (QUOTED `referee.md`: used only by `Outer.lean`, `ClipMom/Netsor.lean`).
+- **`Mu` is rejected as the IR.**
+  - Its limit object's "identification with the printed operator recursion is open" (QUOTED `TP4bLimits/Mu/Limit.lean:356`).
+  - Its executed run is bridged to the shipped run only for `AdamMlp` (`TP4bLimits/Mu/Adam.lean:200`).
+  - So design A's "`shipped_adam_mu_limit` is a 10-line instance covering AdamBatch" is WEAKER, not HOLDS.
 
 ### 2.1 (i) Program class and composition
 
-- **Instance language: `Net Tag Mat Vec`** (QUOTED `AdamNet/Defs.lean:54`).
-  - A finite `Tag` set of instructions `Ins` (forward `fwd k e`, transposed, output) over row expressions `RE`.
-  - `RE` constructors (`Defs.lean:72-80`): `row | vpar | cst | sum | scl σ (moments) | lip g | bmul g | vmul`.
-  - Moments enter as scalar feedback.
-  - Gradients are outer forms `mgrad`/`vgrad`.
-- **Composition is a construction on `Tag` / `Numbering`.**
-  - Blocks: a sum type of tags.
-  - Residual: `sum`.
-  - Depth L: an L-fold tag family, the `repeat L` functor (B §2.2).
-  - Batch: `slots B`, a B-fold copy of the per-input tags, with batch-mean outer gradients. This is exactly the
-    prototype's `Tag B` encoding.
-  - Attention over a *fixed* number of positions: positions as tags, the scores as moments, softmax as a `scl` of a
-    pseudo-Lipschitz map of moments. Transformer does this today.
-  - Normalisers: `scl` with σ = (moment + ε)^(-1/2), pseudo-Lipschitz away from 0. ε = 0 needs the localisation X2 below.
-- **Closure properties needed, each proved once:**
-  1. Outer nonlinearities of any order (`master_xO`, exists).
-  2. **X1: piecewise kernels with no atom on the limit law** (relu', gates). This needs a PW version of the `Outer`
-     chain, about 3k lines (adversary B break 1; design A's 2.5k is low; CONJECTURE).
-  3. **X2: kernels that are only locally pseudo-Lipschitz at the limit scalars** (normaliser at ε = 0, Muon's
-     1/(√τ+ε0) at τ* > 0), about 0.8k. The argument holds with scalar coordinates tagged (adversary A break 3; PROVED
-     in outline in `design_A.md` §2.3).
-  4. **X4: sorts** (rectangular, heads, groups, experts) by the `Blocks/Embed` embedding, about 1.2k (CONJECTURE).
-- **Not in the class:** softmax over a *growing* key axis, which is not pseudo-Lipschitz in the program's sense (§6).
+- **IR.** `Net Tag Mat Vec` (QUOTED `AdamNet/Defs.lean:54`):
+  - a finite `Tag` set of instructions `Ins` over row expressions `RE`;
+  - the constructors are `row | vpar | cst | sum | scl σ (moments) | lip g | bmul g | vmul` (`Defs.lean:72-80`);
+  - moments are scalar feedback, and gradients are outer forms `mgrad`/`vgrad`.
+- **Composition is a construction on tags.** None of these is built as a generic functor today (CONJECTURE):
+  - blocks are sum types of tags; a residual is `sum`;
+  - depth L is an L-fold tag family (`repeat L`);
+  - batch is a B-fold slot copy with batch-mean outer gradients; the prototype's `Tag B` is this, MEASURED at 85 lines
+    with WF;
+  - attention over a *fixed* number of positions uses positions as tags, scores as moments, and softmax as `scl`
+    (Transformer does this);
+  - normalisers are `scl` with σ = (moment + ε)^(-1/2).
+- **Extensions to the class** (each proved once, all CONJECTURE in size):
+  - **X1.** Piecewise kernels with no atom on the limit law (relu', gates). This is a piecewise copy of the master
+    chain: the `Outer` chain's `momBdd_xO` needs `KernPLU`, and `frz_pl` fails for step kernels (`adversary_B.md`
+    break 1, `adversary_A.md` break 2). Size ≈ 3k.
+  - **X2.** Kernels pseudo-Lipschitz only near the limit scalars (normaliser at ε = 0, Muon's 1/(√τ+ε0) at τ* > 0).
+    Size ≈ 0.8k; the argument is unchecked.
+  - **X4.** Sorts (rectangular, heads, GQA, MoE) via `Blocks/Embed`. Size ≈ 1.2k.
+- **Outside the class:** softmax over a growing key axis.
 
 ### 2.2 (ii) Optimizers as program operations
 
-**The functor.** `Train (opt) (T) : Net → Net` unrolls T steps. Each step appends forward, backward and update tags.
-`opt` is a field (`OptSpec`) replacing AdamNet's hard-wired `adS`.
+**The functor.** `Train opt T : Net → Net` unrolls T steps. `opt : OptSpec` replaces AdamNet's hard-wired Adam map
+`adS`. An optimizer supplies two obligations:
+- **O-exec.** The symbolic step equals the shipped `calculus.py` step on the gradient array at every width.
+- **O-reg.** Its update map lies in an admissible kernel class, uniformly over histories.
 
-An optimizer supplies exactly two obligations (both designs agree):
-- **O-exec.** The symbolic step equals the shipped executed step at every width (`calculus.Elementwise.execute`,
-  `Ops.orthogonalise`). It is stated once per optimizer on the gradient array, not per model.
-- **O-reg.** The update map lies in an admissible kernel class, uniformly over histories.
-
-| `calculus.py` transform | class | O-reg | status |
-|---|---|---|---|
-| SGD, momentum (`Identity`) | E: linear in history | trivial | no IR proof exists (all SGD limits go through the frozen master per family); new, ≈0.3k |
-| Adam, ε > 0 (`Elementwise` damped) | E | `adS` Lipschitz/bounded, oddness, zero-history, alignment facts | exists inside AdamNet (≈2.7k Adam-specific lines: Align, Parity, Zero, Cont, Own; `adversary_B.md` break 2); must be split out as the Adam `OptSpec` |
-| sign, Lion, Adam ε → 0 (0-homogeneous) | E, needs X1/X2 off {m = 0} | the limit needs m* ≠ 0 a.s., and `atomless` fails for relu networks (δ_i x_j has an atom at 0; adversary B break 4) | obstruction (§6); `Programs/Adam/Eps0*` stays |
-| Muon, Newton–Schulz (`Orthogonal`) | C: update = A·R(Gram)·Bᵀ / n, R polynomial in normalised Grams | polynomial core + X2 at τ* > 0 | exact core form QUOTED `Programs/Muon/Core.lean:1-14`; design A's equivariance proof needs full column rank and is wrong as written, the polynomial algebra is the right proof (adversary A break 3); generic class C ≈3–4.5k |
-| clipping (global norm), weight decay, LARS/LAMB | scalar-register coefficient, `decay` | X2 for 1/‖·‖ | CONJECTURE; global clip is not entrywise (`TP4bLimits/Clip` 4.8k is separate today) |
-| Shampoo, SOAP, exact polar, Stiefel / spectral-ball | non-polynomial matrix functions | need spectral gap or full-rank Grams | obstruction (§6) |
-
-Realistic coverage after the build: SGD, momentum, Adam (ε > 0), Newton–Schulz Muon, decoupled decay. Clipping is a
-CONJECTURE. The rest of `calculus.py` is outside.
+| `calculus.py` transform | class | status |
+|---|---|---|
+| SGD, momentum (`Identity`) | E: linear in history | no IR instance exists; SGD limits go through the frozen master per family; ≈0.3k (CONJECTURE) |
+| Adam ε > 0 (`Elementwise` damped) | E | inside AdamNet, with Adam facts spread over `Align`, `Parity`, `Zero`, `Cont`, `Own` (1.66k MEASURED; 2.42k with `ContClose`/`ContRows`): to be split out as the Adam `OptSpec` (G4, 1–2k CONJECTURE) |
+| sign, Lion, Adam ε → 0 | E, 0-homogeneous | obstruction (§6.2) |
+| Muon, Newton–Schulz (`Orthogonal`) | C: A·R(Gram)·Bᵀ/n, R polynomial in normalised Grams | exact core form QUOTED `Programs/Muon/Core.lean:1-14`; a generic class C ≈3–4.5k (CONJECTURE). Design A's equivariance argument assumes full column rank, so the core form should come from `Core.lean`'s polynomial algebra (lead check of the argument as written in `design_A.md` §3.2) |
+| global clip, decoupled decay, LARS/LAMB | scalar-register coefficient / `decay` | CONJECTURE (X2 for 1/‖·‖) |
+| Shampoo, SOAP, exact polar, Stiefel/spectral-ball | non-polynomial matrix functions | obstruction (§6.3) |
 
 ### 2.3 (iii) Limit kinds
 
-| kind | proved once | instance supplies | status |
-|---|---|---|---|
-| init limit | `master_xO` / `netsorGenM_master_frozen` (exist) | the `Net` | exists |
-| trained limit, T steps, batch B fixed | `Net.mom_limit/avg_limit` generalised to `OptSpec` + X1 | `Net`, `OptSpec`, side premises | Adam/smooth exists; rest new |
-| finite-width rate | rate-ideal form of the master (`Programs/Rate/Master.lean:208` `netsorGenM_master_I`, `nexort_deterministic`) | none | exists as a theorem; not instantiated by any per-case rate dir |
-| explicit-constant rate | not a calculus target: the constants are about 10^(6.4e7) (RatesGeneral; no engine reader). The engine-read `Rates` MLP chain stays as is | — | — |
-| SDE / large batch / small lr | **second stage**: a theorem about the *limit recursion* as a parameter varies (AdamSde, AdamSdeLimit) | the limit object, handed over by the calculus | out of scope (time calculus); interface only |
-| depth L → ∞ (joint ray, α ∈ [½, 1]) | second stage: (U) about the limit recursion, not a corollary of the width limit | — | obstruction (§6) |
-| rule-model bound (TrainedAttention/Stack/Deep/Rules) | **bound functor B**: per-primitive local bound lemmas, chained on the shared operator-norm event (`Stab.opNormBound_holds`), stated about `RuleCheck`'s model | per-primitive lemma | CONJECTURE ≈5k (4–8k); both designs propose it, neither verified it against `TrainedStack/Sub*` |
+| kind | proved once | status |
+|---|---|---|
+| init limit | `master_xO` / `netsorGenM_master_frozen` | exists |
+| trained limit (T steps, fixed batch B) | `Net.mom_limit/avg_limit`, generalised to `OptSpec` + X1 | exists for Adam with smooth kernels; rest new |
+| finite-width rate | rate-ideal master (`Programs/Rate/Master.lean:208` `netsorGenM_master_I`) | exists; no per-case rate directory instantiates it |
+| explicit-constant rate | not a calculus target (constants ≈10^(6.4e7) in RatesGeneral, no engine reader). The engine-read `Rates` MLP chain stays | — |
+| SDE / large batch / small lr | second stage: a theorem about the limit recursion as a parameter varies | interface only; time calculus is out of scope |
+| depth L → ∞ | second stage (U) | obstruction (§6.5) |
+| rule-model bound | **bound functor**: per-primitive local bounds on the shared operator-norm event | CONJECTURE ≈4–8k; neither design checked it against `TrainedStack/Sub*` |
 
-### 2.4 (iv) Proved once versus per instance
+### 2.4 (iv) Proved once versus per instance (sizes CONJECTURE unless MEASURED)
 
-| piece | lines (CONJECTURE unless marked) |
+| piece | lines |
 |---|---|
-| exists: AdamNet (6.7k), `Outer`+`OuterAS/NG/Rate` (≈19k), frozen master, `linprog_limit`, `Blocks/Embed` | 0 new |
-| G1 re-index transport: `ToConst` along an injective re-indexing of the Gaussian arrays | ≈0.2–0.3k (MEASURED in the prototype: the "space bridge" is 235 lines, most of it generic) |
-| G2 limit-object identification: AdamNet's `Ostar/mStar` ↔ the per-case `Fstar/Gstar` (and ↔ `Outer`'s recursion), by uniqueness of consistent outer pairs | 1.5–2.5k (finisher's estimate; no uniqueness lemma exists today) |
-| G3 executed-network generation: `Net.exec` *is* the shipped run (gradients by a generic reverse-mode lemma) | ≈1k; replaces the per-case "run bridge" (175 lines in the prototype, 0.5–1.6k per family today) |
-| G4 `OptSpec` split of AdamNet (Adam facts out, SGD/momentum/decay in) | 1–2k |
-| X1 PW kernels, X2 local PL, X4 sorts | ≈3k + 0.8k + 1.2k |
+| exists: AdamNet (its `Limit` import closure is 28.4k, MEASURED), `Outer` family 22.8k (MEASURED), frozen master, `rows_close`, `linprog_limit`, `Blocks/Embed` | 0 new |
+| G1 transport of `ToConst` along an injective re-indexing of the Gaussian arrays (prior art: `NetLaw/Transport.map_matsLaw_sel`, `K4.matsLaw_map_blk`) | ≈0.1–0.2k; the prototype's generic part is 66 lines (MEASURED); its other ≈130 lines are layout-specific |
+| G2 limit-object identification: `Ostar/mStar` ↔ per-case `Fstar/Gstar` ↔ `Outer`'s recursion (no uniqueness lemma for consistent pairs exists) | 1.5–2.5k (finisher's estimate) |
+| G3 executed run generated from the IR (reverse-mode gradient lemma + `Net.exec` = shipped ops) | ≈1k; replaces the per-architecture run bridge (prototype 175 lines + 1.3k of per-case run definitions; Transformer ≈1.9k) |
+| G4 `OptSpec` split of AdamNet (+ SGD, momentum, decay) | 1–2k |
+| X1 / X2 / X4 | ≈3k / 0.8k / 1.2k |
 | class C (Muon) | 3–4.5k |
-| bound functor B | ≈5k (4–8k) |
-| **total new** | **≈17–25k** |
-| per new architecture (after G1–G3) | `Net` value + WF/Reg discharge: ≈0.1–0.15k (prototype: 85 + 32 lines) |
-| per new optimizer | O-exec + O-reg: ≈0.3–0.5k (smooth E class); a new class is new mathematics |
+| bound functor | 4–8k |
+| per new architecture after G1–G3 | `Net` value + WF/Reg: ≈0.1–0.2k (prototype 117 lines, MEASURED) |
+| per new optimizer in class E | O-exec + O-reg ≈0.3–0.5k |
 
-## 3. Prototype (PROVED, Lean)
+## 3. Prototype (PROVED)
 
-**File `Proofs/Proto/AdamBatchViaNet.lean` (520 lines).** The lead checked it with `lake env lean`: clean, no `sorry`,
-`#print axioms` = [propext, Classical.choice, Quot.sound].
+### `Proofs/Proto/AdamBatchViaNet.lean` (520 lines)
+
+Checked by the lead and the referee: `lake env lean` is clean, there is no `sorry`, and `#print axioms` gives
+[propext, Classical.choice, Quot.sound].
 
 ```lean
 theorem adam_out_limit_via_net (hc : Reg c) (hβ₁ : 0 ≤ c.β₁ ∧ c.β₁ < 1) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
     InProb.ToConst (M := K c.B d T + 1) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
         (run c (init c T Ws) t).U (run c (init c T Ws) t).v (c.xs b))
       ((net c).momR ((net c).mStar T ((net c).Ostar T)) t (.o ⟨b, hb⟩))
+-- proof: toConst_transport … (AdamNet.Net.mom_limit (net_reg hc hβ₁) net_wf ht (.o ⟨b, hb⟩))
 ```
 
-Proof: `toConst_transport … (AdamNet.Net.mom_limit (net_reg hc hβ₁) net_wf ht (.o ⟨b, hb⟩))`.
-
-Comparison with `Programs.AdamBatch.Reg.adam_out_limit` (`AdamBatch/Limit.lean:191`):
+**Comparison with `Programs.AdamBatch.Reg.adam_out_limit`** (`AdamBatch/Limit.lean:191`):
 - **Same:** the executed sequence (AdamBatch's own `run`, `init`, `netOut`), the sample space (`M := K c.B d T + 1`),
-  and the hypotheses `Reg c`, t ≤ T, b < B.
-- **Extra hypothesis:** `0 ≤ β₁ < 1`. It is carried by `AdamNet.Net.Reg` and used only in `stepReg_acfg`
-  (`AdamNet/Zero.lean:66`). It can be dropped by weakening `StepReg` in AdamNet, not in the instance.
-- **Limit value:** the IR's moment, not `∫ v* act(h2*)`. Identifying the two is G2 (§2.4). The finisher found no
-  uniqueness lemma for consistent outer pairs to make it short.
-- **Not covered:** the piecewise (relu) headline `adam_pw_out_limit`. It needs X1.
+  and `Reg c`, t ≤ T, b < B. It is derived from `AdamNet.Net.mom_limit`, not from the bespoke proof: the referee
+  compiled it importing only AdamBatch's definition files.
+- **Extra hypothesis:** `0 ≤ β₁ < 1`. It comes from `AdamNet.Net.Reg` and is used in `stepReg_acfg`
+  (`AdamNet/Zero.lean:66`) and rebundled in `RowCalc.lean:74`. Whether it can be dropped from AdamNet is CONJECTURE.
+  The claim's own statement says "No hypothesis on β₁" (`claims/adam_batch.py`).
+- **Limit value:** the IR's moment rather than `∫ v* act(h2*)`. This needs G2.
+- **Not covered:** the relu headline `adam_pw_out_limit`, from which AdamBatch derives `Reg.adam_out_limit`. It needs
+  X1.
 
-| part | lines | generic after the build? |
+| part | lines (MEASURED) | generic after the build? |
 |---|---:|---|
-| `Net` encoding (tags, `ins`, `mgrad`, `vgrad`, WF) | ≈85 | no: this *is* the instance |
-| hypothesis discharge (`net_reg`, Lipschitz of ℓ′) | ≈32 | no |
-| run bridge (executed batch-Adam step = IR step; 3 gradient equalities) | ≈175 | yes (G3) |
-| space bridge (re-indexing ι, pushforward of the Gaussian law, `toConst_transport`) | ≈235 | yes (G1) |
+| `Net` encoding + WF | ≈85 | no (this is the instance) |
+| hypothesis discharge | ≈32 | no |
+| run bridge (3 gradient equalities, step and run identity) | ≈175 | yes, with G3 (CONJECTURE) |
+| space bridge: layout-specific `Index` + `Res` | ≈130 | no today; yes with a canonical layout (CONJECTURE) |
+| space bridge: generic `Transport` | ≈66 | yes (G1) |
 | final theorem | ≈25 | — |
 
-**Bespoke side.**
-- **Direct count:** the `AdamBatch/` files on `AdamBatch/Limit.lean`'s import closure total about 3.2k lines.
-- **Wider count:** 11.5k lines in all lie outside AdamNet's closure. That figure includes about 4.9k of
-  `Programs/NonSmooth`, which serves the relu headline that the prototype does not cover.
-- **Ratio for the Lipschitz headline:** 520 : ≈3,200 today. It drops to about 140 : 3,200 once G1 and G3 exist
-  (measured parts plus CONJECTURE).
+**Bespoke side (MEASURED, import-closure script):**
+- 15 `AdamBatch/` files totalling 3.2k lines sit on `AdamBatch/Limit.lean`'s closure.
+- The prototype still needs 1.3k of them: the run definitions `Net`, `Defs`, `Exec`, `Layout`, `IdealPL`, `Congr`.
+- The other ≈1.9k is the piecewise closeness machinery the relu headline still needs.
+- **Deletable today: 0.** After X1 + G2: ≤1.9k for AdamBatch, ≤8.6k across the four Adam copies (referee recount).
+- Today's cost of the instance is 520 + 1.3k shared definitions. With G1 + G3 + a canonical layout it would be about
+  0.15k (CONJECTURE).
 
-**Second file `Proto/AdamMlpViaNet.lean` (349 lines, batch-1 MLP, `adam_mlp_t_steps_limit`).**
-- Checked clean, same axioms.
-- **Partial:** the sample space is the IR's (3T+7 matrices, not 3T+5), with the same limit-value gap.
-- Its bespoke closure has 8.7k lines outside AdamNet's.
-- It confirms the encoding cost: about 25 lines of `Net` plus about 30 of discharge.
+### `Proto/AdamMlpViaNet.lean` (354 lines; batch-1 MLP, `adam_mlp_t_steps_limit`)
 
-Representativeness: the census names the Adam closeness template the largest per-case (c) cluster in the
-optimizer × architecture space (4 copies, about 22k lines with pivots). AdamBatch is its biggest copy.
+- Clean, with the same axioms.
+- **Partial:** it lives on the IR's sample space (3T+7 matrices, not 3T+5) and has the same limit-value gap.
+- It confirms the encoding cost: ≈25 lines of `Net` and ≈30 of discharge.
+
+**Representativeness.** This is one headline of one of the four copies. NormAdam (normaliser: needs X2 at ε = 0) and
+AttentionAdam (already inside AdamNet's closure) are untried.
 
 ## 4. Moment-claims layer
 
-Dropped from this brief (a sibling effort owns it).
+Dropped from this brief; a sibling effort owns it. Census figure for them: 1,351 `Claim(` + 15 `ConstClaim(`, of
+which ≈150–300 are closed-form moment identities (`census_rules.md`, regex classification).
 
-The census figure stands for them: `Claim(` count 1,351 + 15 `ConstClaim(`. Only about 150–300 of these are
-closed-form moment identities (`census_rules.md`).
+## 5. Staged build plan
 
-## 5. Staged build plan (engine value first, then TP research)
+Ordered by engine value, then TP research. Sizes are CONJECTURE.
 
-Sizes are CONJECTURE. "Deletes" means removable once the stage lands, after porting importers. Adversary A measured
-the importers: 76k of the designers' 98k is imported from outside.
+There is no stage with engine value among the limit families: none is engine-read, and a calculus does not change
+that (§0.4). The plan is therefore conditional on the owner's decision there.
 
-| # | stage | new Lean | deletes (Lean) | Python / tests | engine value |
-|---|---|---|---|---|---|
-| 1 | **Bound functor B on RuleCheck's model**: per-primitive local bounds + the shared op-norm event; restate `TrainedRules/Attention/Stack/Deep` headlines as instances whose statements are about `Rules.Protocol` | 4–8k | 4–8k of the 29k (witnesses ≈7k stay) | claims modules `trained_*` (≈3k lines) rewritten; tests unchanged (they check Python ↔ statement) | **yes**: moves the families from "research/cited" to the rule-model bridge (differential-tested) |
-| 2 | **G1 + G3** (transport, executed-network generation) and route AdamBatch, Programs/Adam, NormAdam, AttentionAdam through AdamNet (smooth case) | 1–1.5k + 4 × 0.15k | ≈3.3k + 2.0k + 2.7k + 2.2k ≈ 10k of template; pivots/relu stay | `adam_batch`, `adam_limit`, `norm_adam`, `attention_adam` claims restated (statements only); no test deleted (the numeric limit tests check Python ↔ shipped run, which stays the Lean-model-vs-torch boundary) | none directly (0 claims read) |
-| 3 | **G2** limit-object identification + **G4** `OptSpec` (SGD, momentum, decay) | 2.5–4.5k | ≈9k SGD encoding plumbing (`adversary_B.md` recount) | `batch_limit`, `residual/prenorm/norm_limit` claims restated | none |
-| 4 | **X1, X2, X4** (PW, local PL, sorts) → relu headlines, ε = 0 norms, heads/GQA/MoE as instances | ≈5k | relu no-atom copies ≈6.9k (BatchLimit, TrainingNoAtom, AdamBatch, AdamRelu) partly | — | none |
-| 5 | **class C** (Muon core) | 3–4.5k | Muon copies ≈3.4k | `muon_*` restated; `MUON_RANK_CAP` (read by `step_constants.py`) must keep its proof | none (rank cap is engine-read: keep) |
-| 6 | **master-theorem consolidation**: one theorem parametric in (kernel class, rank, convergence ideal, entry law, syntax) | ≈4–6k | the ≈10 re-proofs: ≈15–25k, mostly in `Programs/` | none | none |
-| — | not staged: depth rays, SDE/time, explicit-constant rates, TP4Class vs TP4bLimits dichotomy duplication (≈36k, MLP-only: a second-stage classification, not a limit instance) | | | | |
+| # | stage | new Lean | deletes (Lean) | Python / tests |
+|---|---|---|---|---|
+| 0 | **Decide**: freeze the 0%-credit TP-research families (no new directories) or keep extending them | 0 | 0 | 0 |
+| A | **Narrow build (recommended if research continues)**: G1 transport, G3 generated executed run, G2 identification; rule: every *new* architecture/optimizer limit is a `Net` instance | ≈3–4.5k | 0 (it prevents ≈5k per future directory) | none |
+| B | X1 (piecewise kernels) → route the four Adam copies through AdamNet | ≈3k + 4 × 0.15k | ≤8.6k (Adam copies' discharge; MEASURED upper bound by the referee); pivots/no-atom stay | claim statements restated (`adam_batch`, `adam_limit`, `norm_adam`, `attention_adam`: limit object and β₁ hypothesis change); no test deleted |
+| C | G4 `OptSpec` (SGD, momentum, decay) → route the SGD frozen-master families | 1–2k | ≤9k of encoding plumbing (`adversary_B.md` recount, unverified by the referee) | `batch_limit`, `*_limit` claims restated |
+| D | X2, X4, class C (Muon) | ≈5–6.5k | Muon copies ≈3.4k | `MUON_RANK_CAP` is read by `step_constants.py`: its proof stays |
+| E | bound functor over the rule model | 4–8k | part of the 29k Trained* (witnesses stay) | `trained_*` claims restated |
+| F | master-theorem consolidation (one theorem parametric in kernel class, rank, ideal, entry law, syntax) | ≈4–6k | the ≈10 re-proofs, unmeasured (largest potential, mostly `Programs/`) | none |
 
-Totals for stages 2–6 (CONJECTURE): about 16–22k new against about 45–55k deletable. Net is about −25k to −35k,
-dominated by stage 6 (master consolidation).
+**Arithmetic (CONJECTURE).**
+- Stages B–D: ≈10–14k new against ≤21k deletable, so a net of about −7k at best and positive at worst.
+- Adding E and F gives the only route to a large cut, and F's deletions are unmeasured.
 
-Without stage 6, net is about −5k to −15k, in line with both adversaries. The durable gain is the per-case cost:
-- a new architecture: 5–7k → about 0.15k;
-- a new optimizer in an existing class: a directory → about 0.4k.
-
-"Proofs replace tests" deletes almost nothing here, for two reasons:
-- These areas have no Python logic compiled from Lean.
-- Their tests (`tests/test_claims_*`) check the Python↔shipped-torch boundary, which stays.
+**"Proofs replace tests" deletes nothing here.** These areas have no Python logic compiled from Lean. Their
+`tests/test_claims_*` (e.g. `test_executed_program_is_the_shipped_adam_run`, `test_batch_mean_gradient_is_autograd`)
+check the Python↔torch boundary, which stays.
 
 ## 6. Obstructions (where the cross product is genuine)
 
-1. **Nondegeneracy is (U), not (L).** About 23k lines are pivots, relu no-atom, Ridge/Dedup/Diag/Cancel, `TauPos` and
-   witnesses. They are facts about the inputs and the limit law, not about programs.
-   - The calculus emits them as side premises, e.g. "τ* > 0", "e has no atom on the limit pre-activations".
-   - Computation decides (L) at given constants and shape. It does not decide uniformity over steps, width, batch or
-     depth. QUOTED `origin/pro-answers:results/research/compute_not_prove/RESULT.md` §0: "Computation decides only (L)";
-     the step-4 heavy-ball witness e₁..e₃ > 0, e₄ = 0; "the alternating stack is zero at even L".
-   - The repo already holds sharpness witnesses:
-     - Muon at ε0 = 0, τ*₀ = 0 has no limit (`claims/muon_limit.py`, `muon_eps0_degenerate_no_limit`).
-     - Adam at ε = 0 has a two-point limit law (`claims/tp4b_mu.py`; `EpsZeroFrontier.lean:1283`
-       `second_trained_not_in_probability`).
-2. **Non-smooth kernels change the mathematics.**
-   - Order-0 jumps (relu') need X1, a PW copy of the `Outer` chain, not a lemma.
-   - Order ≥ 1 discontinuities (sign, Lion, Adam ε → 0) are not `RegularQ` (`EpsZeroFrontier.lean:720`
-     `eps0_not_regularQ`). Their limits hold only a.s. or in law.
+1. **Nondegeneracy is (U), not (L).** Pivots, relu no-atom, Ridge/Dedup/Diag/Cancel, `TauPos` and witnesses are facts
+   about inputs and the limit law. Their total size is unsummed: the census names them per family, e.g. AdamBatch's
+   pivot/dedup/gram 2.9k and relu no-atom ≈6.9k across four families (CONJECTURE for the total).
+   - The calculus emits them as side premises: τ* > 0, "no atom on the limit pre-activations".
+   - Computation decides (L) at given constants and shape, not uniformity over steps, width, batch or depth. QUOTED
+     `origin/pro-answers:results/research/compute_not_prove/RESULT.md` §0: "Computation decides only (L)". Its
+     witnesses are the heavy-ball e₁..e₃ > 0, e₄ = 0, and "the alternating stack is zero at even L".
+   - The repo holds sharpness witnesses: Muon at ε0 = 0, τ*₀ = 0 has no limit (`claims/muon_limit.py`,
+     `muon_eps0_degenerate_no_limit`).
+2. **Non-smooth kernels.**
+   - relu' needs X1, a piecewise copy of the master chain, not a lemma.
+   - Order ≥ 1 discontinuities (sign, Lion, Adam ε → 0) are not `RegularQ` (QUOTED `EpsZeroFrontier.lean:720`
+     `eps0_not_regularQ`). Their second trained limit is not in probability (`:1283`
+     `second_trained_not_in_probability`).
+   - Design B's `atomless` hypothesis fails for relu networks, since δ_i x_j has an atom at 0 (`adversary_B.md`
+     break 4).
 3. **Non-entrywise optimizers.**
-   - Muon needs the core class C.
-   - Exact polar, Shampoo and SOAP need a spectral gap (eigenvector discontinuity).
-   - Global-norm clipping and Stiefel/spectral-ball retractions act on the full-rank W₀.
-4. **Softmax over a growing axis.** No route closes it. The known limits fix the number of positions.
+   - Muon needs class C.
+   - Exact polar, Shampoo and SOAP need a spectral gap.
+   - Global clip and Stiefel/spectral-ball retractions act on the full-rank W₀.
+4. **Softmax over a growing axis.** No route; known limits fix the number of positions.
 5. **Depth and time uniformity.**
-   - DepthRay (13.9k), UniformInTime (7.7k) and BlockDepthTwo (9.7k) are second-stage statements about the limit
-     recursion along a ray.
-   - Their constants are towers (2^64 in UniformInTime).
-   - The calculus can hand them the limit object; the analysis stays per regime (α = 1 versus α = ½ are different
-     ODE/SDE arguments).
-6. **Rates.** There are five frameworks; Poincaré versus Stein versus Borel concentration are different proofs.
-   - A rate ideal parametrises the *mode*, not the concentration tool.
+   - DepthRay 13.9k, UniformInTime 7.7k and BlockDepthTwo 9.7k are second-stage statements about the limit
+     recursion along a ray, with tower constants (2^64 in UniformInTime).
+   - α = 1 and α = ½ are different ODE/SDE arguments.
+   - A calculus can hand them the limit object; it cannot prove them.
+6. **Rates.**
+   - Five frameworks exist (master-replay with explicit constants, rate ideal, Borel, Poincaré + clipping, explicit MLP
+     chain). Their concentration tools differ.
+   - A rate ideal parametrises the mode, not the tool.
    - Non-Gaussian rates need Lindeberg.
-   - The engine-read `Rates` MLP chain needs explicit constants, which the rate-ideal master does not give.
-7. **Bound semantics.** Rule-model bounds (§2.3) are deterministic statements on an operator-norm event, not limits.
-   They are a second functor, not an instance of the first.
+   - The engine-read `Rates` chain needs explicit constants the ideal master does not give.
+7. **Bound semantics.** The Trained* families are deterministic bounds on an operator-norm event. That is a second
+   functor, not an instance of the limit functor.
 
-## 7. Referee
+## 7. What was not verified
 
-See `referee.md` and §8 for what was changed.
+- Every size in §2.4 and §5 not marked MEASURED is a CONJECTURE.
+- No second instance was built through generated bridges (G1/G3 do not exist), so the 0.1–0.2k per-instance figure is
+  the encoding part of one prototype, not a measured end-to-end cost.
+- Claims sourced only to the adversary files (the 76k-of-98k reachability count, the 2.7k vs 1.66k Adam-specific
+  lines) were measured by those agents with import-line scripts; the referee did not re-run them.
 
-## 8. Referee outcome
+## 8. Referee outcome (`referee.md`)
 
-(filled after the referee)
+All seven MUST-FIX items are applied:
+1. **Lines replaced.** "3.2k lines replaced" → 0 deletable today, ≤1.9k after X1 + G2. The instance still imports
+   1.3k of run definitions.
+2. **Net arithmetic.** It is redone: +5k to −16k from the adversaries' inputs (§0.1), stages B–D at about −7k at best
+   (§5). The earlier ranges are withdrawn.
+3. **Engine claims.**
+   - The Trained* families are already rule-model statements (one-sided or cited).
+   - SinkhornSensitivity, DepthRay and TP4Class are moved to "not engine-read".
+   - Stage 1 "moves to the rule-model bridge" is withdrawn.
+4. **Verdict versus CLAUDE.md.** The verdict now leads with the owner's freeze-or-extend decision (stage 0) and
+   recommends only the narrow build.
+5. **Staging.** G2 now precedes any restatement or deletion (stages A/B).
+6. **Representativeness.** It is stated: one headline, one of four copies; AdamMlp is partial.
+7. **Missed general theorems.** `rows_close` is now the shared tool in §0.2 and §1.2, and G1's prior art is cited.
+   `Programs/Training/RowProg` (applied only by `AdamT` and `Batch`) is a further unused general piece.
+
+SHOULD-FIX applied:
+- the Muon citations;
+- the space-bridge generic part (66 lines);
+- sizes: AdamMlp 354, Outer 22.8k, four Adam directories 23.9k, NormAdam 5.45k, Adam-specific 1.66k / 2.42k, per-copy
+  template 2.9–3.7k;
+- X2 downgraded to CONJECTURE;
+- the 23k nondegeneracy total and the 36k abc/abcd "duplicate" relabelled;
+- the IR-absorbs claim labelled;
+- support directories placed outside `Proofs/`;
+- the placeholders removed.
 
 ## Branch
 
-`cl-limit-calculus`; SHA in the final message.
+`cl-limit-calculus` (see the commit that adds this file).
