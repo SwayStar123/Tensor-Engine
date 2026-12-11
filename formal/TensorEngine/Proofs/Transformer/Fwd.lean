@@ -127,8 +127,14 @@ def tfFins : FTag c.L c.H c.S c.O →
 /-- The output moment f_po as the index of the loss's argument. -/
 def lossIdx : Fin c.S × Fin c.O ≃ Fin (c.S * c.O) := finProdFinEquiv
 
+/-- The block groups' epsilons carry the depth factor 1/L (`Cfg.epsN`). -/
+def tfFveps : Vec c.L c.d c.O → ℝ
+  | .gA l => c.eps (.gainA l) / c.L
+  | .gM l => c.eps (.gainM l) / c.L
+  | v => c.eps (Vec.group c v)
+
 /-- The transformer's forward network: the loss Σ_p ℓ_p(f_p) of the K = S O output moments f_po, with the partials
-    ℓ_p'(f_p)_o (`Cfg.dl`); the rates and inits are those of `tfNet`. -/
+    ℓ_p'(f_p)_o (`Cfg.dl`); gains start at 1, embedding columns and readout rows iid N(0, 1). -/
 def tfF : FNet (FTag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c.L c.d c.O) where
   N := fnumbering c.L c.H c.S c.O
   ins := tfFins c
@@ -136,15 +142,32 @@ def tfF : FNet (FTag c.L c.H c.S c.O) (Mat c.L c.H) (Vec c.L c.d c.O) where
   loss i := .f ((lossIdx c).symm i).1 ((lossIdx c).symm i).2
   ℓ m := ∑ p, c.loss p fun o => m (lossIdx c (p, o))
   dℓ i m := c.dl ((lossIdx c).symm i).1 (fun o => m (lossIdx c (((lossIdx c).symm i).1, o))) ((lossIdx c).symm i).2
-  vinit := (tfNet c).vinit
+  vinit := fun
+    | .emb _ => none
+    | .rd _ => none
+    | _ => some 1
   β₁ := c.β₁
   β₂ := c.β₂
-  mlr := (tfNet c).mlr
-  meps := (tfNet c).meps
-  vlr := (tfNet c).vlr
-  veps := (tfNet c).veps
+  mlr k := c.lr (.mat k)
+  meps k := c.eps (.mat k) / c.L
+  vlr v := c.lr (Vec.group c v)
+  veps := tfFveps c
 
 variable {c}
+
+/-! ### The gauge: the IR's width-n rates are `Cfg.lrN` / `Cfg.epsN` -/
+
+lemma tfF_mlr_gauge (n : ℕ) (k : Mat c.L c.H) : (tfF c).mlr k / Real.sqrt n = c.lrN n (.mat k) := rfl
+
+lemma tfF_meps_gauge (n : ℕ) (k : Mat c.L c.H) :
+    (tfF c).meps k / (n * Real.sqrt n) = c.epsN n (.mat k) := by
+  simp only [tfF, Cfg.epsN, div_div, mul_assoc]
+
+lemma tfF_vlr_gauge (n : ℕ) (v : Vec c.L c.d c.O) : (tfF c).vlr v = c.lrN n (Vec.group c v) := by
+  cases v <;> rfl
+
+lemma tfF_veps_gauge (n : ℕ) (v : Vec c.L c.d c.O) : (tfF c).veps v / n = c.epsN n (Vec.group c v) := by
+  cases v <;> simp only [tfF, tfFveps, Vec.group, Cfg.epsN, div_div]
 
 /-! ### Well-formedness -/
 
@@ -159,6 +182,39 @@ theorem tfF_wf : (tfF c).WF := by
   cases t
   case x l p => cases l using Fin.cases <;> wf_tac
   all_goals wf_tac
+
+/-! ### Regularity -/
+
+/-- Unfold the regularity of a forward instruction; every map is regular under `Reg`. -/
+local macro "freg_tac" hc:term : tactic => `(tactic| (
+  simp [tfF, tfFins, FNet.Bdd, FIns.Reg, FE.Reg, fgnorm, fnrm, fsmul, Fin.forall_fin_succ, lip_const_mul,
+    pl_sN ($hc).εN, pl_sNd ($hc).εN, pl_softmax, pl_smPartial, ($hc).act, ($hc).dact, ($hc).dactB]))
+
+lemma pl_smPartial {S : ℕ} (p r j : Fin S) : ∃ L q, PseudoLipschitz (smPartial p r j) L q :=
+  (AttnNet.plx_softmaxBack (sc := fun j (u : Fin S → ℝ) => u j) (dp := fun j' _ => if j' = j then 1 else 0)
+    (fun _ => plx_coord _) (fun _ => plx_const _) p r).pl
+
+lemma pl_sNd {ε : ℝ} (hε : 0 < ε) : ∃ L p, PseudoLipschitz (fun u : Fin 1 → ℝ => sNd ε (u 0)) L p := by
+  have hs : Plx fun u : Fin 1 → ℝ => NormNet.sN ε (u 0) := (plx_coord 0).comp (NormNet.sN_lip hε)
+  exact ((plx_const (-1 / 2)).mul ((hs.mul hs).mul hs)).pl
+
+theorem tfF_reg (hc : Reg c) : (tfF c).Reg where
+  β₂pos := hc.β₂pos
+  β₂lt := hc.β₂lt
+  meps k := div_pos (hc.eps _) (Nat.cast_pos.2 k.L_pos)
+  veps v := by
+    cases v
+    case gA l => exact div_pos (hc.eps _) (Nat.cast_pos.2 l.pos)
+    case gM l => exact div_pos (hc.eps _) (Nat.cast_pos.2 l.pos)
+    all_goals exact hc.eps _
+  ins a := by
+    cases a
+    case x l p => cases l using Fin.cases <;> freg_tac hc
+    all_goals freg_tac hc
+  dℓ i := by
+    obtain ⟨L, q, h⟩ := pl_dl hc ((lossIdx c).symm i).1 ((lossIdx c).symm i).2
+    exact (LocPL.comp_pl h (F := fun o (_ : ℝ) (m : Fin (c.S * c.O) → ℝ) =>
+      m (lossIdx c (((lossIdx c).symm i).1, o))) fun o => plx_coord _).pl
 
 /-! ### Agreement with `tfNet` -/
 
