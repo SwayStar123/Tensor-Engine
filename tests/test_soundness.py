@@ -170,15 +170,15 @@ def _dropped_weights():
 
 
 def _biased_weights():
-    """A score table added to causal weights, query 0 reading no row: its masked zeros stay 0."""
+    """A score table added to causal weights, query 0 reading no row (its masked zeros stay 0), read by a linear: an
+    attend refuses the underived restriction."""
     g = Graph()
     d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     h = g.linear(g.input("x", d, encoding="dense"), d, "W")
-    v = g.linear(h, (heads, hd), "W_v")
     scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
     index = [[-1] * 8] + [[min(q - k, 3) if k <= q else -1 for k in range(8)] for q in range(1, 8)]
-    biased = g.score_bias(g.softmax(scores, "probs"), "biased", g.dim("buckets", base_size=4), index, (heads,))
-    g.loss(g.linear(g.attend(biased, v, "attn"), g.dim("out"), "head"))
+    tabled = g.score_bias(g.softmax(scores, "probs"), "tabled", g.dim("buckets", base_size=4), index, (heads,))
+    g.loss(g.linear(tabled, g.dim("out"), "head"))
     return g
 
 
@@ -808,12 +808,12 @@ def test_a_causal_sink_softmax_executed_unmasked_is_refuted_at_its_first_row(mon
     assert found and all("query 0" in r for r in found), found
 
 
-@pytest.mark.parametrize("graph, kind", [(None, "score_bias"), ("dropped weights", "dropout")])
+@pytest.mark.parametrize("graph, kind", [("conformance score_bias", "score_bias"),
+                                         ("dropped weights", "dropout")])
 def test_a_kept_or_narrowed_restriction_whose_op_moves_keys_is_refuted_at_its_held_key(monkeypatch, graph, kind):
     """A score bias keeps masked logits at -inf key by key, a dropout narrows zero weights; run with their keys reversed
     they still hold a wholly held input, but a held key 0 lands on the last key, which the key-by-key probe refutes."""
-    (site,) = [site for site in (_all_sites() if graph is None else sites()[graph])
-               if site.op.kind == kind and site.xs[0].dim() > 2]
+    (site,) = [site for site in sites()[graph] if site.op.kind == kind and site.xs[0].dim() > 2]
     assert soundness.check_hidden_after(site) == []
     run = type(PRIMITIVES[kind]).run
     monkeypatch.setattr(type(PRIMITIVES[kind]), "run",

@@ -528,8 +528,9 @@ def conformance_graph() -> Graph:
 def shows_every_row(op) -> bool:
     """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
     over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
-    reached through ops keeping both (an identity index map), so key t exists; anything else (a window over other keys
-    or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row none."""
+    reached through ops keeping both (an identity index map), so key t exists; anything else (an empty window, a window
+    over other keys or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row
+    none."""
     return (Keymask.own_position(op) is True and visible_keys(op.inputs[0]) is None
             and _own_pairs(op.inputs[0]))
 

@@ -11,11 +11,12 @@ first block), for a concat along queries unless every part's rows could be empty
 only along keys), for weights summed with others of another sign (a differential attention's p1 - p2 cancels), and for weights
 through dropout, mul, gain, relu or a zero scale (`hidden_after` KEPT though a 0
 multiplier joins visible weights to the held ones). Now those rows are empty (a new `NARROWED` state); a window over
-another own-pairs window is read empty too (sound; a precision loss), and attention dropout now leaves attend's
-index map unsure. A score table with -1 pairs released zero weights though they stay 0 there: now underived. `unmasked` still ignores `empty` (its pool and
-feature_softmax users read other axes). Probes `hidden_after` (kept, narrowed and released states executed) and
-`visible_keys` (a not-empty restriction shows every row a finite logit or a nonzero weight) refute each old derivation
-executed; corpus clean. No derivation-grid golden moved.
+another own-pairs window is read empty too (sound; a precision loss), as is an empty window (count 0, before read
+to show every row), and attention dropout now leaves attend's index map unsure. A score table with -1 pairs released
+zero weights though they stay 0 there: now underived, so attend refuses such weights (tables on logits, the
+masked case, are unaffected). `unmasked` still ignores `empty` (its pool and feature_softmax users read other axes).
+Probes `hidden_after` (kept, narrowed and released states executed) and `visible_keys` (a not-empty restriction shows
+every row a finite logit or a nonzero weight) refute each old derivation executed; corpus clean. No derivation-grid golden moved.
 
 ## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
 
