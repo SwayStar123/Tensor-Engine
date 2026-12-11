@@ -301,17 +301,24 @@ private lemma restricted_exp (q : Queries A X) (x : X) (m : A → ℝ) {b : ℝ}
   rw [show (1 : ℝ≥0∞)+1 = 2 by norm_num]
   exact mul_comm A₀ (2 : ℝ≥0∞)
 
-/-- At fixed mark and base mean, the restricted scores have all moments on bounded displacements. -/
-lemma likelihood_derivative_lp (q : Queries A X) (x : X) (m : A → ℝ) {b B L : ℝ}
+def likelihoodMomentConstant (B r : ℝ) : ℝ :=
+  ((B+1)^2+1) * (2*Real.exp (((B+2)*r)^2/2))^(1/r)
+
+lemma likelihoodMomentConstant_nonneg (B r : ℝ) : 0 ≤ likelihoodMomentConstant B r := by
+  unfold likelihoodMomentConstant
+  positivity
+
+/-- The constant is independent of the conditioned mark, base, leverage and noise scale. -/
+lemma likelihood_derivative_lp_uniform (q : Queries A X) (x : X) (m : A → ℝ) {b B L : ℝ}
     (hb : 0 < b) (hL : 0 < L) (k : ℕ) (e : A) (D : Set (Fin k → ℝ)) (hD : MeasurableSet D)
     (hl : ∀ s ∈ D, leverageOf (projection q x k s) e ≤ L)
     {r : ℝ} (hr : 1 ≤ r) (hB : 0 ≤ B) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ j : ℕ, j ≤ 2 → ∀ v : ℝ, |v| * (Real.sqrt L / b) ≤ B →
+    ∀ j : ℕ, j ≤ 2 → ∀ v : ℝ, |v| * (Real.sqrt L / b) ≤ B →
       eLpNorm (fun G =>
         let s := observe q x (m + b • G) k
         let P := projection q x k s
         D.indicator (fun _ => iteratedDeriv j (likelihood b (observedScore P G e) (leverageOf P e)) v) s)
-        (ENNReal.ofReal r) (stdG A) ≤ ENNReal.ofReal (C * (Real.sqrt L / b)^j) := by
+        (ENNReal.ofReal r) (stdG A) ≤ ENNReal.ofReal (likelihoodMomentConstant B r * (Real.sqrt L / b)^j) := by
   let s := fun G => observe q x (m+b • G) k
   let z := fun G => observedScore (projection q x k (s G)) G e
   let l := fun G => leverageOf (projection q x k (s G)) e
@@ -323,7 +330,7 @@ lemma likelihood_derivative_lp (q : Queries A X) (x : X) (m : A → ℝ) {b B L 
   have hC₀ : 0 ≤ C₀ := by dsimp [C₀]; positivity
   have hM₀ : 0 ≤ M₀ := by dsimp [M₀]; positivity
   have hr₀ : 0 < r := lt_of_lt_of_le zero_lt_one hr
-  refine ⟨C₀ * M₀^(1/r), by positivity, fun j hj v hv => ?_⟩
+  intro j hj v hv
   let F := fun G => D.indicator (fun _ => iteratedDeriv j (likelihood b (z G) (l G)) v) (s G)
   change eLpNorm F (ENNReal.ofReal r) (stdG A) ≤ _
   obtain ⟨hσ,hz,hl'⟩ := measurable_scores q x m b k e
@@ -369,6 +376,27 @@ lemma likelihood_derivative_lp (q : Queries A X) (x : X) (m : A → ℝ) {b B L 
   congr 1
   rw [Real.mul_rpow (by positivity) hM₀, ← Real.rpow_mul (by positivity),
     show r*(1/r)=1 by field_simp, Real.rpow_one]
+  have hM : M₀ = 2*Real.exp (((B+2)*r)^2/2) := by
+    dsimp [M₀,α]
+    congr 2
+    rw [div_pow, Real.sq_sqrt hL.le]
+    field_simp
+  rw [hM, likelihoodMomentConstant]
+  dsimp only [C₀, a]
   ring
+
+/-- At fixed mark and base mean, the restricted scores have all moments on bounded displacements. -/
+lemma likelihood_derivative_lp (q : Queries A X) (x : X) (m : A → ℝ) {b B L : ℝ}
+    (hb : 0 < b) (hL : 0 < L) (k : ℕ) (e : A) (D : Set (Fin k → ℝ)) (hD : MeasurableSet D)
+    (hl : ∀ s ∈ D, leverageOf (projection q x k s) e ≤ L)
+    {r : ℝ} (hr : 1 ≤ r) (hB : 0 ≤ B) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ j : ℕ, j ≤ 2 → ∀ v : ℝ, |v| * (Real.sqrt L / b) ≤ B →
+      eLpNorm (fun G =>
+        let s := observe q x (m + b • G) k
+        let P := projection q x k s
+        D.indicator (fun _ => iteratedDeriv j (likelihood b (observedScore P G e) (leverageOf P e)) v) s)
+        (ENNReal.ofReal r) (stdG A) ≤ ENNReal.ofReal (C * (Real.sqrt L / b)^j) := by
+  exact ⟨likelihoodMomentConstant B r, likelihoodMomentConstant_nonneg B r,
+    likelihood_derivative_lp_uniform q x m hb hL k e D hD hl hr hB⟩
 
 end TensorEngine.Programs.OuterNG.Transcript
