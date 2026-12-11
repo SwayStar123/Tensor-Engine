@@ -63,7 +63,7 @@ A replay rejects: a call key the op fixes, `$` outside unknown slots, unknowns n
 channels, a read the engine decided, an `orElse` whose first operand compares an unknown, and any claim (untaken `ite`
 conditions and an empty `orElse` first operand included) whose premise is unstated or decided.
 
-## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Replay.lean`)
+## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Verdict.lean`, `Proofs/Core/Replay.lean`)
 
 `certified`: a coefficient the report certifies is `LexMax` over the listed rows plus the rows `required` rebuilds
 (holding every `Imposed` row, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row
