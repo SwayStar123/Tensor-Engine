@@ -3637,7 +3637,7 @@ def test_a_fixed_k_flat_router_update_conforms_to_the_selected_rows_reading(
     assert route_op.attrs["member_values"] == (not identity_values)
 
     # Re-evaluate the held selection at the executed scales so both readings use the same coefficients.
-    with monkeypatch.context() as patch, provenance.scoped(provenance.zero_set(d)):
+    with monkeypatch.context() as patch, provenance.scoped():
         patch_claim(patch, claims, "SELECTED_RMS", replace(SELECTED_RMS, terms=((("x", F_(1)),),)))
         all_rows_reading = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, held_selection=True),
                                              d.evaluated_factors)

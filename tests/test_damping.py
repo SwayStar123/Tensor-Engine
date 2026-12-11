@@ -518,8 +518,7 @@ def test_an_evaluation_outside_a_derivation_reads_the_init_provenance_once(monke
 
 
 def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
-    """`onset.orders` at another reading, outside any scope, evaluates at the derivation's zero set
-    (`provenance.zero_set`), not at none."""
+    """`onset.orders` at another reading, outside any scope, reads the zeros on the derivation's graph."""
     graph, init = deep_transformer(), {"W_o": "zero"}
     d = derive_for(graph, ADAM, init=init)
     calls, real = [], provenance._init_provenance

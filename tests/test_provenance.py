@@ -1123,8 +1123,7 @@ def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
 
 
 def test_orders_read_zero_inits_from_the_derivation():
-    """A readout zeroed by ``init`` (not by the graph) delays the hidden updates to step 2, as a graph's zero init
-    does."""
+    """A readout zeroed by ``init`` delays the hidden updates to step 2, as a declared zero init does."""
     d = derive_for(mlp(depth=2, biases=False), ADAM, init={"W_out": "zero"})
     o = orders(d, ADAM, damping=False)
     assert (o.first("update", "W_out"), o.first("update", "W_h1"), o.at("update", "W_h1", 1)) == (1, 2, None)
