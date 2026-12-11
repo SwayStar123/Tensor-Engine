@@ -22,7 +22,7 @@ namespace TensorEngine.Core.Axes
 #print axioms tag_labelJoin_u_left
 #print axioms tag_labelJoin_u_right
 #print axioms tag_labelJoin_self
-#print axioms tag_labelJoin_pk
+#print axioms tag_labelJoin_k
 #print axioms joinTags_u
 #print axioms joinSort_nil
 #print axioms joinSort_single
