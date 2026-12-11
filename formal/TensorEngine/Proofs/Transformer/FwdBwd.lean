@@ -64,11 +64,13 @@ lemma row_fw (a : FTag c.L c.H c.S c.O) (i : Fin n) : 𝓡 (.row (.inl (.fw a)))
 
 lemma mom_fw (a : FTag c.L c.H c.S c.O) : 𝓜 (.inl (.fw a)) = ℳ a.toTag := tfF_momW W w a
 
+lemma last_ne_castSucc (l : Fin c.L) : Fin.last c.L ≠ l.castSucc := (Fin.castSucc_lt_last l).ne'
+
 /-- The simp set evaluating the pushes of the generated adjoints. -/
 local macro "ad_simp" : tactic => `(tactic| simp [FNet.cots, FNet.momTerms, tfF_ins_eq, tfFins,
   fgnorm, fnrm, fsmul, FE.vjpRow, FE.vjpMom, FE.vjpVec, tfF_loss, tfF_dℓ, List.map_ofFn, Function.comp_def, RE.map,
   FE.toRE, reW_ite, Net.reW_cst, Net.reW_sum, Net.reW_scl, Net.reW_vmul, Net.reW_bmul, reW_lip, row_fw, mom_fw,
-  FTag.toTag, ite_and, Finset.sum_add_distrib])
+  FTag.toTag, ite_and, Finset.sum_add_distrib, List.sum_ofFn, last_ne_castSucc])
 
 lemma mom_ad_f (hn : 0 < n) (p : Fin c.S) (o : Fin c.O) :
     𝓜 (.inl (.ad (FTag.f p o))) = c.dl p (fun o' => ℳ (.f p o')) o := by
@@ -112,6 +114,170 @@ lemma row_ad_x_last (hn : 0 < n) (hz : ∀ p i, 𝓡 (.row (.inl (.ad (FTag.z p)
   ad_simp
   simp only [mom_ad_msx_last W w hn hz, hz, normBack, nrm, nbScale, Net.reW_sum2, Net.reW_scl, Net.reW_vmul,
     Matrix.cons_val_zero, Matrix.cons_val_one, sNd]
+  ring
+
+/-- The adjoint of the stream x l is `tfNet`'s backward row dx l. -/
+def AdX (l : Fin (c.L + 1)) : Prop :=
+  ∀ (p : Fin c.S) (i : Fin n), 𝓡 (.row (.inl (.ad (FTag.x l p)))) i = ℛ (.row (.dx l p)) i
+
+lemma row_ad_dn {l : Fin c.L} (hx : AdX W w l.succ) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.dn l p)))) i = ℛ (smul c.res (.row (.dx l.succ p))) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .dn l p) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ]
+  ad_simp
+  rw [hx]
+  rfl
+
+lemma row_tu_dn {l : Fin c.L} (hx : AdX W w l.succ) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.tu (FTag.dn l p)))) i = ℛ (.row (.dd l p)) i := by
+  rw [FNet.reW_tu W w tfF_wf (k := .down l) rfl, Net.reW_row_bwd W w tfNet_wf (a := .dd l p) rfl]
+  exact congrFun (congrArg (Ops.linearT (1 / Real.sqrt n) (W (.down l))) (funext (row_ad_dn W w hx p))) i
+
+lemma row_ad_hid {l : Fin c.L} (hx : AdX W w l.succ) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.hid l p)))) i = ℛ (.row (.dh l p)) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .hid l p) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ,
+    Net.reW_row_row W w tfNet_wf (a := .dh l p) rfl]
+  ad_simp
+  simp [row_tu_dn W w hx]
+
+lemma row_tu_hid {l : Fin c.L} (hx : AdX W w l.succ) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.tu (FTag.hid l p)))) i = ℛ (.row (.db l p)) i := by
+  rw [FNet.reW_tu W w tfF_wf (k := .up l) rfl, Net.reW_row_bwd W w tfNet_wf (a := .db l p) rfl]
+  exact congrFun (congrArg (Ops.linearT (1 / Real.sqrt n) (W (.up l))) (funext (row_ad_hid W w hx p))) i
+
+lemma row_ad_b {l : Fin c.L} (hx : AdX W w l.succ) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.b l p)))) i = ℛ (.row (.db l p)) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .b l p) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ]
+  ad_simp
+  rw [row_tu_hid W w hx]
+
+lemma mom_ad_msy {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (p : Fin c.S) :
+    𝓜 (.inl (.ad (FTag.msy l p))) = sNd c.εN (ℳ (.msy l p)) * ℳ (.rM l p) := by
+  rw [FNet.momW_ad_list W w tfF_wf hn (b := FTag.msy l p) (e := .row (.y l p)) (e' := .row (.y l p)) rfl,
+    FTag.sum_univ_succ, Net.momW_mom W w tfNet_wf (a := .rM l p) rfl]
+  ad_simp
+  refine Or.inl (congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => ?_))
+  rw [row_ad_b W w hx]
+  ring
+
+lemma row_ad_y {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.y l p)))) i = ℛ (.row (.dy l p)) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .y l p) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ,
+    Net.reW_row_row W w tfNet_wf (a := .dy l p) rfl]
+  ad_simp
+  simp only [mom_ad_msy W w hn hx, row_ad_b W w hx, hx p i, normBack, nrm, nbScale, Net.reW_sum2, Net.reW_scl,
+    Net.reW_vmul, Matrix.cons_val_zero, Matrix.cons_val_one, sNd]
+  ring
+
+lemma row_ad_o {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.o l h p)))) i = ℛ (smul c.res (.row (.dy l p))) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .o l h p) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ]
+  ad_simp
+  rw [row_ad_y W w hn hx]
+  rfl
+
+lemma row_tu_o {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.tu (FTag.o l h p)))) i = ℛ (.row (.dA l h p)) i := by
+  rw [FNet.reW_tu W w tfF_wf (k := .o l h) rfl, Net.reW_row_bwd W w tfNet_wf (a := .dA l h p) rfl]
+  exact congrFun (congrArg (Ops.linearT (1 / Real.sqrt n) (W (.o l h))) (funext (row_ad_o W w hn hx h p))) i
+
+lemma row_ad_A {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.A l h p)))) i = ℛ (.row (.dA l h p)) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .A l h p) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ]
+  ad_simp
+  rw [row_tu_o W w hn hx]
+
+lemma smPartial_sum {S : ℕ} (p : Fin S) (u d : Fin S → ℝ) (j : Fin S) :
+    ∑ r, d r * smPartial p r j u = causalSoftmaxBackRow p u d j := by
+  simp only [smPartial, causalSoftmaxBackRow, Ops.sumFin_eq_sum, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq',
+    Finset.mem_univ, ite_true, mul_sub, Finset.sum_sub_distrib, mul_ite, mul_one, mul_zero]
+  have h : ∑ x, d x * (causalSoftmaxRow p u x * causalSoftmaxRow p u j) =
+      causalSoftmaxRow p u j * ∑ x, d x * causalSoftmaxRow p u x := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun x _ => by ring
+  rw [h]
+  ring
+
+lemma mom_ad_s {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (p r : Fin c.S) :
+    𝓜 (.inl (.ad (FTag.s l h p r))) =
+      causalSoftmaxBackRow p (fun j => ℳ (.s l h p j)) (fun j => ℳ (.dP l h p j)) r := by
+  rw [FNet.momW_ad_list W w tfF_wf hn (b := FTag.s l h p r) (e := .row (.q l h p)) (e' := .row (.k l h r)) rfl,
+    FTag.sum_univ_succ]
+  ad_simp
+  rw [← smPartial_sum]
+  refine Finset.sum_congr rfl fun x _ => ?_
+  rw [Net.momW_mom W w tfNet_wf (a := .dP l h p x) rfl, mul_comm]
+  simp only [row_ad_A W w hn hx, mul_comm]
+
+lemma sBack_append {l : Fin c.L} (h : Fin c.H) (p r : Fin c.S) :
+    (sBack p r fun j => ℳ (Fin.append (Tag.s l h p) (Tag.dP l h p) j)) =
+      causalSoftmaxBackRow p (fun j => ℳ (.s l h p j)) (fun j => ℳ (.dP l h p j)) r := by
+  simp [sBack, Fin.append_left, Fin.append_right, -Fin.natAdd_eq_addNat]
+
+lemma row_ad_v {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (r : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.v l h r)))) i = ℛ (.row (.dv l h r)) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .v l h r) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ,
+    Net.reW_row_row W w tfNet_wf (a := .dv l h r) rfl]
+  ad_simp
+  exact Finset.sum_congr rfl fun x _ => by rw [row_ad_A W w hn hx]
+
+lemma row_ad_q {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.q l h p)))) i = ℛ (.row (.dq l h p)) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .q l h p) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ,
+    Net.reW_row_row W w tfNet_wf (a := .dq l h p) rfl]
+  ad_simp
+  exact Finset.sum_congr rfl fun x _ => by rw [sBack_append, mom_ad_s W w hn hx]
+
+lemma row_ad_k {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (r : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.k l h r)))) i = ℛ (.row (.dk l h r)) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .k l h r) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ,
+    Net.reW_row_row W w tfNet_wf (a := .dk l h r) rfl]
+  ad_simp
+  exact Finset.sum_congr rfl fun x _ => by rw [sBack_append, mom_ad_s W w hn hx]
+
+lemma row_tu_q {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.tu (FTag.q l h p)))) i = ℛ (.row (.bq l h p)) i := by
+  rw [FNet.reW_tu W w tfF_wf (k := .q l h) rfl, Net.reW_row_bwd W w tfNet_wf (a := .bq l h p) rfl]
+  exact congrFun (congrArg (Ops.linearT (1 / Real.sqrt n) (W (.q l h))) (funext (row_ad_q W w hn hx h p))) i
+
+lemma row_tu_k {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.tu (FTag.k l h p)))) i = ℛ (.row (.bk l h p)) i := by
+  rw [FNet.reW_tu W w tfF_wf (k := .k l h) rfl, Net.reW_row_bwd W w tfNet_wf (a := .bk l h p) rfl]
+  exact congrFun (congrArg (Ops.linearT (1 / Real.sqrt n) (W (.k l h))) (funext (row_ad_k W w hn hx h p))) i
+
+lemma row_tu_v {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (h : Fin c.H) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.tu (FTag.v l h p)))) i = ℛ (.row (.bv l h p)) i := by
+  rw [FNet.reW_tu W w tfF_wf (k := .v l h) rfl, Net.reW_row_bwd W w tfNet_wf (a := .bv l h p) rfl]
+  exact congrFun (congrArg (Ops.linearT (1 / Real.sqrt n) (W (.v l h))) (funext (row_ad_v W w hn hx h p))) i
+
+lemma row_ad_a {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.a l p)))) i = ℛ (.row (.da l p)) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .a l p) (by simp [tfF_ins_eq, tfFins]) i, FTag.sum_univ_succ,
+    Net.reW_row_row W w tfNet_wf (a := .da l p) rfl]
+  ad_simp
+  simp only [row_tu_q W w hn hx, row_tu_k W w hn hx, row_tu_v W w hn hx]
+  simp [Fin.sum_univ_succ, Finset.sum_add_distrib]
+
+lemma mom_ad_msx_cs {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (p : Fin c.S) :
+    𝓜 (.inl (.ad (FTag.msx l.castSucc p))) = sNd c.εN (ℳ (.msx l.castSucc p)) * ℳ (.rA l p) := by
+  rw [FNet.momW_ad_list W w tfF_wf hn (b := FTag.msx l.castSucc p) (e := .row (.x l.castSucc p))
+    (e' := .row (.x l.castSucc p)) rfl, FTag.sum_univ_succ, Net.momW_mom W w tfNet_wf (a := .rA l p) rfl]
+  ad_simp
+  simp only [row_ad_a W w hn hx]
+  refine Or.inl (congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => ?_))
+  ring
+
+lemma ins_dx_castSucc (l : Fin c.L) (p : Fin c.S) : (tfNet c).ins (.dx l.castSucc p) =
+    .row (.sum ![.row (.dy l p), normBack c.εN (.msx l.castSucc p) (.rA l p) (.gA l) (.row (.da l p))
+      (.row (.x l.castSucc p))]) := by
+  simp only [tfNet, tfIns, Fin.lastCases_castSucc]
+
+lemma row_ad_x_cs {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.x l.castSucc p)))) i = ℛ (.row (.dx l.castSucc p)) i := by
+  rw [FNet.reW_ad W w tfF_wf (a := .x l.castSucc p) (fun e e' => ins_x_ne_mom _ _ e e') i, FTag.sum_univ_succ,
+    Net.reW_row_row W w tfNet_wf (ins_dx_castSucc l p)]
+  ad_simp
+  simp only [mom_ad_msx_cs W w hn hx, row_ad_a W w hn hx, row_ad_y W w hn hx, normBack, nrm, nbScale, Net.reW_sum2,
+    Net.reW_scl, Net.reW_vmul, Matrix.cons_val_zero, Matrix.cons_val_one, sNd]
   ring
 
 end TensorEngine.Programs.Transformer
