@@ -4,6 +4,7 @@
    behind `effective_memory`'s erasure horizon (`delta_rule_state_cap`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.Recurrence.Step
 
 open Finset MeasureTheory
@@ -11,33 +12,6 @@ open Finset MeasureTheory
 namespace TensorEngine
 
 namespace RecurrenceProofs
-
-/-- A sum of random terms times fixed weights, the terms pairwise orthogonal in L²: its second moment is the sum of
-    the weights' squares times the terms' second moments. -/
-lemma sum_sq_integral {Ω : Type*} [MeasureSpace Ω] {T : ℕ} (a : Fin T → Ω → ℝ) (v : Fin T → ℝ)
-    (hL2 : ∀ s, MemLp (a s) 2) (horth : ∀ s s', s ≠ s' → ∫ ω, a s ω * a s' ω = 0) :
-    ∫ ω, (∑ s, a s ω * v s) ^ 2 = ∑ s, v s ^ 2 * ∫ ω, (a s ω) ^ 2 := by
-  have hint : ∀ s s', Integrable (fun ω => a s ω * a s' ω) := fun s s' => (hL2 s).integrable_mul (hL2 s')
-  have hcross : ∀ s s', ∫ ω, a s ω * a s' ω = if s = s' then ∫ ω, (a s ω) ^ 2 else 0 := by
-    intro s s'
-    split_ifs with h
-    · subst h
-      simp [sq]
-    · exact horth s s' h
-  calc ∫ ω, (∑ s, a s ω * v s) ^ 2
-      = ∫ ω, ∑ s, ∑ s', (a s ω * a s' ω) * (v s * v s') := by
-        congr 1
-        ext ω
-        rw [sq, Finset.sum_mul_sum]
-        exact Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun s' _ => by ring
-    _ = ∑ s, ∑ s', (∫ ω, a s ω * a s' ω) * (v s * v s') := by
-        rw [integral_finsetSum _ fun s _ => integrable_finsetSum _ fun s' _ => (hint s s').mul_const _]
-        refine Finset.sum_congr rfl fun s _ => ?_
-        rw [integral_finsetSum _ fun s' _ => (hint s s').mul_const _]
-        exact Finset.sum_congr rfl fun s' _ => integral_mul_const _ _
-    _ = ∑ s, v s ^ 2 * ∫ ω, (a s ω) ^ 2 := by
-        simp only [hcross, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
-        exact Finset.sum_congr rfl fun s _ => by ring
 
 namespace WriteErasure
 
@@ -395,7 +369,10 @@ theorem write_erasure_telescope {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v
           (if s ≤ t then β s * ∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i else 0)) ^ 2
           = ∑ s : Fin T, (if s ≤ t then β s * ∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i else 0) ^ 2 *
             ∫ ω, (V s j ω) ^ 2 :=
-        RecurrenceProofs.sum_sq_integral (fun s => V s j) _ hL2 horth
+        by
+          simpa only [mul_comm] using Gram.expand_orth (fun s => V s j)
+            (fun s => if s ≤ t then β s * ∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i else 0)
+            (Gram.pairInt_of_memLp hL2) horth
       simp only [hread]
       rw [h2]
       simp only [hvar]

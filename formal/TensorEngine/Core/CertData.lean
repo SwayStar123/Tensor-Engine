@@ -227,7 +227,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol
 
 /-- A replayed call: its op, the channel of its terms (`forward` for a forward call), its terms and effects, the
     claims its taken branches read, whether every replay it ran stays in `Expr.substFrag`, whether every claim its
-    results rest on (`usedExpr`) is shown attained (`attainedAt`), and whether it reads a regime. -/
+    results rest on (`usedExpr`) is shown attained (`attainedAt`), whether it reads a regime, and whether it reads a
+    covered propagation share (`bound`, `Expr.coversShare`). -/
 structure Replayed where
   op : Nat
   channel : String
@@ -237,6 +238,7 @@ structure Replayed where
   frag : Bool
   attained : Bool
   regimes : Bool
+  bound : Bool
 
 abbrev Replay := Except String Replayed
 

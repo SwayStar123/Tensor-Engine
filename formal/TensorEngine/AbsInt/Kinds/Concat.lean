@@ -6,6 +6,7 @@
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Concat
+import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.RuleCheck.Concat
 
 namespace TensorEngine.AbsInt
