@@ -4416,6 +4416,7 @@ tests/test_primcheck_coverage_controls_witnesses.py
 tests/test_primcheck_coverage_d.py
 tests/test_primitive_isolation.py
 tests/test_primitives.py
+tests/test_probes.py
 tests/test_programs_stein_k4.py
 tests/test_programs_training.py
 tests/test_prop_prefix.py

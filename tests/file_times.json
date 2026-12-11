@@ -12108,6 +12108,9 @@
  "tests/test_primitives.py": {
   "fast": 217.0
  },
+ "tests/test_probes.py": {
+  "fast": 1.7
+ },
  "tests/test_programs_stein_k4.py": {
   "fast": 29.5
  },

@@ -443,6 +443,7 @@
  "tests/test_primcheck_coverage_controls_witnesses.py": 3.3,
  "tests/test_primcheck_coverage_d.py": 2.2,
  "tests/test_primitives.py": 2.5,
+ "tests/test_probes.py": 2.3,
  "tests/test_programs_stein_k4.py": 3.5,
  "tests/test_programs_training.py": 3.9,
  "tests/test_prop_prefix.py": 2.0,
