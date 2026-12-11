@@ -1,4 +1,4 @@
-/- The solver's LP certificate checker, executable and Mathlib-free: the verified core's (`Core/Cert.lean`, compiled
+/- The solver's LP certificate checker, executable and Mathlib-free: the verified core's (`Core/Verdict.lean`, compiled
    by `tools/build_core.py`) and the kernel's (`Proofs/Solver/Check.lean` states `LexMax` over the reals and the
    generated certificate modules run `check` by `decide +kernel`). Soundness: `lp_certificate_identity_holds`
    (`Proofs/Solver.lean`). -/
