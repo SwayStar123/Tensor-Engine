@@ -1,4 +1,5 @@
 -- owner: S-G9
+import TensorEngine.Proofs.VardimRate.BetaStar.RowStein
 import TensorEngine.Proofs.VardimRate.BetaStar.GoodProbability
 import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
 

@@ -175,15 +175,6 @@ def SteinAt (ρ : C → ℝ) (θ : P.Params) (t : Fin P.T) : Prop :=
 /-- The exact Stein equations (2.3), at every query. -/
 def Stein (ρ : C → ℝ) (θ : P.Params) : Prop := ∀ t : Fin P.T, P.SteinAt ρ θ t
 
-/-- Possible γ coefficients at one step, given the prefix and frozen moments. -/
-theorem stein_step (p q : ℕ) (hp : P.Valid p q) (t : Fin P.T) (K R : ℝ) (hK : 0 < K) (hR : 1 ≤ R) :
-    ∃ B > (0 : ℝ), ∀ (θ : P.Params) (ratio : ℝ), θ.Bounded K → 1/R ≤ ratio → ratio ≤ R →
-      ∃ γ : Fin P.T → ℝ, (∀ r, |γ r| ≤ B) ∧
-        ∀ s ∈ P.opposite t,
-          ratio * (∫ z, z s * P.rowH θ z t ∂Programs.stdPi P.T) =
-            ∑ r ∈ P.opposite t, (if s ≤ r then θ.a r s else 0) * γ r := by
-  sorry
-
 /-- Moments before a real query or needed by the final test; other terminal scalars can be dropped. -/
 def keptMoment (j : ℕ) : Prop := j ∈ P.liveMoments ∨ ∃ r ∈ P.steps, j < r
 
