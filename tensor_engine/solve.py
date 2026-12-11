@@ -5818,13 +5818,13 @@ def _growth_limits(graph: Graph) -> tuple[tuple[Scale, str], ...]:
     return rule_memo.once(("growth limits", graph), graph, limits)
 
 
-def ray_refusal(graph: Graph, rates: dict[str, Fraction]) -> str | None:
+def check_ray_domain(graph: Graph, rates: dict[str, Fraction]) -> str | None:
     """Why the graph's declared rule domain does not cover this direction, if any."""
     return next((f"undetermined along {ray_label(rates)}: {why}" for excess, why in _growth_limits(graph)
                  if excess.at(rates) > 0), None)
 
 
-def _cone_refusal(graph: Graph, axes: list[str]) -> str | None:
+def _check_cone_domain(graph: Graph, axes: list[str]) -> str | None:
     """A ray a whole-cone certificate would cover despite leaving the rules' domain."""
     axes = set(axes)
     for excess, why in _growth_limits(graph):
@@ -6249,7 +6249,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         independent = sorted(set(axes) & set(init_independent_of))
         # an init fixed along an axis cannot float; an exchange's midpoint and the ``unproved`` constants, read at the
         # held point, do not move: no atlas then
-        outside = _cone_refusal(graph, axes)
+        outside = _check_cone_domain(graph, axes)
         unpinnable = "; ".join(why for why, applies in (
             (f"the inits are independent of {', '.join(independent)}", independent),
             (f"an exchange fixes {', '.join(sorted(map(str, choices.moved)))} at its midpoint", choices.exchanges),
@@ -6492,7 +6492,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
     def solve(w, hold=held):
         key = frozenset(a for a, x in w.items() if x)
-        if why := ray_refusal(graph, w):
+        if why := check_ray_domain(graph, w):
             failed.setdefault(key, why)
             return None
         since = _Since()
@@ -6566,7 +6566,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
         def certified():
             """(the rendered rules, None) of the component's certified atlas, or (None, why there is none)."""
-            if why := _cone_refusal(graph, comp):
+            if why := _check_cone_domain(graph, comp):
                 return None, why
             family = _cone_family(variables, order, rows, stability + mandatory(comp), comp, lambda w: pins(w, hold))
             if family is None:

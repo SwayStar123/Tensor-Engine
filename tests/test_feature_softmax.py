@@ -539,14 +539,14 @@ def stacked_routers() -> Graph:
     (lambda: fixed_router("experts"), None, {"width": F(1), "experts": F(1)}),
 ], ids=["stacked", "separate", "fixed"])
 def test_a_mixed_ray_is_refused_only_where_the_count_and_an_upstream_sum_grow(build, softmax, rates):
-    from tensor_engine.solve import ray_refusal
+    from tensor_engine.solve import check_ray_domain
     graph = build()
-    why = ray_refusal(graph, rates)
+    why = check_ray_domain(graph, rates)
     if softmax is not None:
         assert why is not None and f"feature_softmax {softmax}" in why and "so does a sum" in why
     else:
         assert why is None
-    assert all(ray_refusal(graph, {axis: F(1)}) is None for axis in rates)
+    assert all(check_ray_domain(graph, {axis: F(1)}) is None for axis in rates)
 
 
 def test_the_derivation_leaves_the_joint_ray_undetermined(monkeypatch):

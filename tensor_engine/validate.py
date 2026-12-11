@@ -98,7 +98,7 @@ from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
-                    executed_eps_readings, ray_refusal, rests_on, step_crossovers, unattained_reasons)
+                    executed_eps_readings, check_ray_domain, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -2390,7 +2390,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
                          axis, ratios, step, executed, budget=own_row_budget)
     checks = []
-    outside = ray_refusal(graph, ray)
+    outside = check_ray_domain(graph, ray)
     for key in data[ratios[0]]:
         quantity, name = key
         if quantity == "update" and outside is None:
