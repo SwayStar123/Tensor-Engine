@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.DepthRay.InitLimit.Row
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.TrainedDeep.Basic
 
 /-! Gaussian moments of the relu block and of its rmsnorm row. -/

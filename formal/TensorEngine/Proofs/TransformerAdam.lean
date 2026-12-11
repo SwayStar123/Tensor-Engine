@@ -1,6 +1,7 @@
 /- Proofs of the generated TransformerAdam claim statements. -/
 import TensorEngine.Generated.TransformerAdam
 import TensorEngine.Proofs.Transformer.FeatureLearning
+import TensorEngine.Proofs.Transformer.Gradient
 import TensorEngine.Proofs.Transformer.QKLaw
 
 namespace TensorEngine
@@ -12,6 +13,10 @@ theorem transformer_adam_executed_identity_holds : transformer_adam_executed_ide
 theorem transformer_own_executed_identity_holds : transformer_own_executed_identity := by
   intro c T t n Ws
   exact Programs.Transformer.transformer_own_executed c t Ws
+
+theorem transformer_adam_gradient_identity_holds : transformer_adam_gradient_identity := by
+  intro c hε hact hloss n hn W w dW dw hp
+  exact Programs.Transformer.transformer_adam_gradient hε hact hloss hn W w dW dw hp
 
 theorem transformer_adam_spec_identity_holds : transformer_adam_spec_identity := by
   intro c
