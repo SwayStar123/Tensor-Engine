@@ -155,21 +155,16 @@ def _contracted_copies(w) -> None:
 
 # ----- a summed axis read as the first axis holding its dim (465006fc2, fdad9b5d2) --------------------------------
 
-def _first_matching_axes(prim, op, i, key) -> tuple[int, ...]:
-    """Pre-465006fc2 axes of ``key``'s dims: the first axis of input ``i`` holding each dim."""
-    return tuple(op.inputs[i].dims.index(dim) for dim in op.attrs[key])
+def _first_matching_axis() -> AbstractContextManager:
+    """Replace each reduced slot by the first logical axis with its dim; leave execution and retained slots alone."""
+    primitive = feature_reduce.FeatureReduce
+    read = primitive._layout_slots
 
+    def first_slots(self, op) -> dict:
+        dims = op.inputs[0].dims
+        return read(self, op) | {a: ("in", 0, dims.index(d)) for a, d in zip(op.attrs["reduce_axes"], op.attrs["over"])}
 
-def _first_matching_grown(prim, op, i, key) -> tuple[int, ...]:
-    return tuple(k for k in _first_matching_axes(prim, op, i, key) if provenance.grows((op.inputs[i].dims[k],)))
-
-
-@contextmanager
-def _first_matching_axis() -> Iterator[None]:
-    """`feature_reduce` reads its summed axes as the first axis holding each dim, not from `axis_links`."""
-    with _replaced(feature_reduce, "attr_axes", _first_matching_axes), \
-            _replaced(feature_reduce, "grown_attr_axes", _first_matching_grown):
-        yield
+    return _replaced(primitive, "_layout_slots", first_slots)
 
 
 def _second_axis_copies(w) -> None:
