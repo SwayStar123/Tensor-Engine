@@ -1,5 +1,6 @@
 -- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Defs
+import TensorEngine.Proofs.Programs.General.RowCvp
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
@@ -27,7 +28,25 @@ lemma rel_thetaStarG_gen (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ →
     (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K k : ℕ) :
     RelP (Programs.thetaStarG mat tr σ φ K k)
       (thetaStarG mat tr σ (phiMF φ) ψ K k) := by
-  sorry
+  induction k with
+  | zero => exact fun s => s.elim0
+  | succ k ih =>
+    refine RelP.growP ih _ _ fun t q => ?_
+    fin_cases q
+    · change cholRec (cls mat tr) (Programs.gramG mat tr σ φ k (Programs.thetaStarG mat tr σ φ K k)) k t =
+        cholRec (cls mat tr) (gramG mat tr σ (phiMF φ) k (thetaStarG mat tr σ (phiMF φ) ψ K k)) k t
+      rw [gramG_rel ih]
+    · rfl
+    · change Programs.newRowStar mat tr σ φ K k (Programs.thetaStarG mat tr σ φ K k) t 2 =
+        newRowStar mat tr σ (phiMF φ) ψ K k (thetaStarG mat tr σ (phiMF φ) ψ K k) t 2
+      simp only [Programs.newRowStar, newRowStar]
+      simp only [aRow_rel ih, stG_rel k ih, zG_rel ih, gramG_rel ih, inp_eq_inpM σ φ
+        (thetaStarG mat tr σ (phiMF φ) ψ K k)]
+      rfl
+    · change (if (t : ℕ) = k ∧ usedLater mat K k then
+        (cholRec (cls mat tr) (Programs.gramG mat tr σ φ k (Programs.thetaStarG mat tr σ φ K k)) k k)⁻¹ else 0) = _
+      rw [gramG_rel ih]
+      rfl
 
 lemma phiMF_frozen : phiMF p.frozen = phiFrozen p.mat p.tr p.σ p.φ p.ψ p.K := by
   funext a m u
@@ -59,7 +78,22 @@ lemma frozen_snoc_ae {k : ℕ} (hk : k < p.K)
     (hl : (fun e => p.frozenRow (k+1) e (Fin.last k)) =ᵐ[stdPi (k+1)]
       fun e => Programs.Measurable.zRow p.mat p.tr p.σ p.frozen 1 (k+1) e (Fin.last k)) :
     p.frozenRow (k+1) =ᵐ[stdPi (k+1)] Programs.Measurable.zRow p.mat p.tr p.σ p.frozen 1 (k+1) := by
-  sorry
+  have hi : (fun e : Fin (k+1) → ℝ => p.frozenRow k (Fin.init e)) =ᵐ[stdPi (k+1)]
+      fun e => Programs.Measurable.zRow p.mat p.tr p.σ p.frozen 1 k (Fin.init e) := by
+    change ∀ᵐ e ∂(stdPi (k+1)), p.frozenRow k (Fin.init e) =
+      Programs.Measurable.zRow p.mat p.tr p.σ p.frozen 1 k (Fin.init e)
+    exact ae_of_ae_map (μ := stdPi (k+1))
+      (p := fun e => p.frozenRow k e = Programs.Measurable.zRow p.mat p.tr p.σ p.frozen 1 k e)
+      (Programs.measurable_init k).aemeasurable (by rw [Programs.stdPi_map_init]; exact h)
+  filter_upwards [hi, hl] with e he hlast
+  have hf : Fin.init (p.frozenRow (k+1) e) = p.frozenRow k (Fin.init e) := by
+    change Fin.init (Programs.zG p.mat p.tr p.σ p.frozen (k+1)
+      (Programs.thetaStarG p.mat p.tr p.σ p.frozen p.K (k+1)) e) = _
+    rw [Programs.init_zG] <;> exact congrArg (fun θ => Programs.zG p.mat p.tr p.σ p.frozen k θ (Fin.init e)) (Programs.restP_growP _ _)
+  funext j
+  refine Fin.lastCases hlast (fun i => ?_) j
+  exact congrFun (hf.trans (he.trans (Programs.Measurable.init_zRow (mat := p.mat)
+    (tr := p.tr) (σ := p.σ) (φ := p.frozen) (θ := 1) k e).symm)) i
 
 /-- P447b Lemma 3.3a(2), equality of the Gaussian row maps almost everywhere. -/
 theorem zG_eq_zRow_ae {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
