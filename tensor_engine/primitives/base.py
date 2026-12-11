@@ -463,7 +463,6 @@ class Primitive:
     tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     # each output entry reads only the inputs' entries at the same place
     elementwise: bool = False   # Top: no entrywise read is derived (`local_along`, `parts`, `pair_inputs`)
-    checks_layout_in_run: bool = False  # a direct write checks its stream at the primitive boundary
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`

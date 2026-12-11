@@ -203,8 +203,8 @@ PLANTS = {
         *guards(_named, (None,), [(NO_RULE,)], DerivationError),
         *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError)),
     "tensor_engine.index_maps:_join_operands": (
-        *(plant for join in (_keepdim_key_join, _attended_join, _raw_grid_join, _regrouped_pair_join, _topk_query_join)
-          for plant in guards(join, (False,), [(True,)])),
+        *(Plant(lambda join=join: join(True), lambda: _pairwise_join("add", True), raises=ValueError)
+          for join in (_keepdim_key_join, _attended_join, _raw_grid_join, _regrouped_pair_join, _topk_query_join)),
         *guards(_pairwise_join, ("add", True), [("add", False), ("mul", False), ("lerp", False),
                                                ("add", False, True)]),
         *guards(_residual_layout, ("scores", "stream"), [("x", "scores"), ("scores", "x")]),

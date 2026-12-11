@@ -129,6 +129,7 @@ class IndexMap:
     reduction: tuple[tuple[int, ...], bool] | None = None  # input 0's reduced storage axes, keepdims
     query_join: tuple[int, ...] = ()  # these operands share physical query axis 1, but not their key relation
     layout_from: int | None = None   # this input's axes determine the output's storage
+    write: bool = False              # operand 1 must fit stream 0; the primitive guards its direct runner
 
 
 def unknown(op: Op) -> IndexMap:
@@ -373,16 +374,15 @@ def _declared_write_alignment(found):
     return len(batches) > 1
 
 
-def check_key_layout(op: Op, memo: dict) -> JoinLayout:
+def join_layout(op: Op, memo: dict) -> JoinLayout:
     """Pair-free ordinary joins need no certificate; potentially pair-bearing joins must prove their axes."""
     from .primitives import of
 
-    primitive = of(op)
-    # A true write cannot enlarge its stream. Markers with a through read do not join operands.
-    write = primitive.checks_layout_in_run
     if len(op.inputs) < 2:
-        return JoinLayout(write=write)
-    m = primitive.index_map(op)
+        return JoinLayout()
+    m = of(op).index_map(op)
+    # A true write cannot enlarge its stream. Markers with a through read do not join operands.
+    write = m.write
     aligned = _alignment(m)
     if len(aligned) < 2:
         return JoinLayout(write=write)
@@ -398,13 +398,9 @@ def check_key_layout(op: Op, memo: dict) -> JoinLayout:
 
 
 def _write_fits(xs):
-    import torch
-
     stream, branch = (tuple(x.shape) for x in xs)
-    try:
-        return torch.broadcast_shapes(stream, branch) == stream
-    except RuntimeError:
-        return False
+    placed = (1,) * (len(stream) - len(branch)) + branch
+    return len(placed) == len(stream) and all(b in (1, s) for b, s in zip(placed, stream))
 
 
 def check_executed_key_layout(op: Op, xs) -> None:

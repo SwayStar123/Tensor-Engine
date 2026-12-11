@@ -646,7 +646,7 @@ class Graph:
 
     def _op(self, kind: str, inputs: tuple[Tensor, ...], dims: tuple[Dim, ...], name: str,
             param: Param | None = None, **attrs) -> Tensor:
-        from .index_maps import check_key_layout
+        from .index_maps import join_layout
         from .primitives import of
         from .primitives.base import read_by
 
@@ -659,7 +659,7 @@ class Graph:
             )
         out = Tensor(name, dims)
         op = Op(kind, inputs, out, param, attrs)
-        op.key_layout = check_key_layout(op, self._join_axes)
+        op.key_layout = join_layout(op, self._join_axes)
         out.producer = op
         out.layout = of(op).output_layout(op)
         self._tensor(out)
