@@ -57,17 +57,27 @@ def showEnd (n : Int) : String :=
   let q := mkRat n (Nat.pow 2 P)
   s!"{q.num} {q.den}"
 
-def run : Parser String := do
-  let op ← token
-  if op != "quad" then throw s!"unknown op '{op}'"
+/-- `<ninstr> <instr>…`: a program reading only earlier slots (also `vanish`'s, `Core/VanishApi.lean`). -/
+def program : Parser (List Instr) := do
   let prog ← repeatP instr (← nat)
   if !backward 0 prog then throw "an instruction reads a later slot"
-  let ks ← repeatP nat (← nat)
-  if ks.isEmpty then throw "no output slot"
-  if ks.any (prog.length ≤ ·) then throw "no such output slot"
+  pure prog
+
+/-- `<G> <npts> <n_0> …` to the end: the grid exponent and points (also `vanish`'s). -/
+def grid : Parser (Nat × List Int) := do
   let G ← nat
   let pts ← ints (← nat)
   if !(← get).isEmpty then throw "trailing input"
+  pure (G, pts)
+
+def run : Parser String := do
+  let op ← token
+  if op != "quad" then throw s!"unknown op '{op}'"
+  let prog ← program
+  let ks ← repeatP nat (← nat)
+  if ks.isEmpty then throw "no output slot"
+  if ks.any (prog.length ≤ ·) then throw "no such output slot"
+  let (G, pts) ← grid
   let Is ← StateT.lift (expectMany prog ks [] G pts)
   pure (" ".intercalate (Is.map fun I => s!"{showEnd I.lo} {showEnd I.hi}"))
 

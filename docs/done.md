@@ -2504,7 +2504,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Window/Check into `Core/` (single source). `gauss_quad` targets relative 1e-7 for activation moments (1e-6 with a
   kink) and gives Mehler's series with its Parseval tail; `min_width._moment` reads them in place of its assumed 1e-15
   error. Activations without a program (sin, bounded_decay, softplus, sqrt, exp) are now Undetermined in min_width.
+- **Certified activation zero sets (2026-12-10, E12).** `Core/Vanish.lean` `vanish` certifies a program's zeros on
+  [-8, 8] as none (|g| >= c there, `vanish_none`) or one simple zero at 0 (g 0 = 0, |g z| >= c|z|, `vanish_simple`):
+  per dyadic cell a value enclosure excluding 0, or on the cell straddling 0 a jet derivative enclosure excluding 0
+  (mean value theorem), g(0) = 0 by point evaluation; served as the core's `vanish` op. `Act.vanishing_order` reads it
+  (`vanish.act_zero_set`) in place of its float grid scan, stating `ACT_ZEROS_IN_RANGE`. No longer derived: exp,
+  softplus, sqrt_softplus, bounded_decay (no program) and leaky_relu (a kink at 0).
 - **Copy ties, round 2 (2026-12-10).** `equivariant_at(op, axis)` is per axis (a fixed table breaks only the axes it
   varies along); `ties` reads the new `Primitive.permutes` (mixed axes order-free; GroupNorm's grouped dim, repeats and
   sliced biases refused). A tied read is decided BOUNDED with a `NotMaximal` report, never stated, from the rows
   that logged it. `gain_trajectory`: `tied_trajectory`'s hypotheses hold together under SGD.
+- **Per-token step-0 backward band (2026-12-11, many_tokens_limit 3a).** `Proofs/TransposeBounds/PerToken.lean`,
+  claim `per_token_step0_backward`: a Gaussian W0 used once, inputs h_q(theta) and signals g_q = F_q(W0 h_q, theta)
+  with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
+  (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
+  Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.

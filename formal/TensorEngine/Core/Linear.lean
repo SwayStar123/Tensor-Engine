@@ -264,6 +264,42 @@ def Cond.substFrag : Cond → Bool
   | .and a b | .or a b => a.substFrag && b.substFrag
 end
 
+mutual
+/-- Whether `e` has a subexpression (itself included, any branch) that `p` holds of. -/
+def Expr.has (p : Expr → Bool) (e : Expr) : Bool :=
+  p e || match e with
+  | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .emit _ b
+  | .deviation _ _ b | .effectiveCount b _ | .sumGains b _ => b.has p
+  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .letE _ a b | .require a b | .regime a b _
+  | .seq a b => a.has p || b.has p
+  | .ite c a b => c.has p || a.has p || b.has p
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.has p
+  | .case _ cs => cs.has p
+  | .acting parts _ _ _ => parts.has p
+  | .updateGains fi fo _ pos rank _ => fi.has p || fo.has p || pos.has p || rank.has p
+  | .propagationGain fi fo share _ => fi.has p || fo.has p || share.has p
+  | _ => false
+
+def Args.has (p : Expr → Bool) : Args → Bool
+  | .nil => false
+  | .cons _ e rest => e.has p || rest.has p
+
+def Parts.has (p : Expr → Bool) : Parts → Bool
+  | .nil => false
+  | .cons e rest => e.has p || rest.has p
+
+def Cases.has (p : Expr → Bool) : Cases → Bool
+  | .nil => false
+  | .cons _ e rest => e.has p || rest.has p
+
+def Cond.has (p : Expr → Bool) : Cond → Bool
+  | .absent e => e.has p
+  | .le a b => a.has p || b.has p
+  | .not c => c.has p
+  | .and a b | .or a b => a.has p || b.has p
+  | _ => false
+end
+
 /-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
     `orElse`'s empty first operand's). -/
 abbrev SpecM := StateT (List String × List String) RuleM

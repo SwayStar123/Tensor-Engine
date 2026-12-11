@@ -13,8 +13,8 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import (RADIAL_SHARE_BOUND, RMS_NORM_BACKWARD_LOWER_INIT, TRANSPOSE_SANDWICH,
-                                  TRANSPOSE_UNORDERED)
+from tensor_engine.claims import (PER_TOKEN_STEP0_BACKWARD, RADIAL_SHARE_BOUND, RMS_NORM_BACKWARD_LOWER_INIT,
+                                  TRANSPOSE_SANDWICH, TRANSPOSE_UNORDERED)
 
 TRIALS, WIDTH, EPS = 32, 512, 1e-12
 DRAWS = 4 * TRIALS  # the bounded and Chebyshev bands' draws
@@ -159,6 +159,54 @@ def test_an_ordered_transposed_use_lies_in_the_sandwich_and_its_z_dot_term_can_e
     lo, hi = (bound / (TRIALS * WIDTH) for bound in _chi2_band(TRIALS * dof))
     assert lo <= sum(ratios) / TRIALS <= hi, (sum(ratios) / TRIALS, lo, hi)
     assert not own or 2.0 < lo                       # replaced: Z-dot <= CLT, ratio at most 2
+
+
+@pytest.mark.parametrize("readout", ["own output", "shared theta", "fresh"])
+def test_every_token_of_a_batch_as_large_as_the_width_lies_in_the_per_token_band(readout):
+    """`per_token_step0_backward` on the executed op: Q = n_in tokens x_q -> z_q = W x_q / sqrt(n_in) (rho = 2), a
+    per-token loss seeing W only through z_q: own output |z_q|^2 / 2, theta . tanh(z_q) with one theta shared by all
+    tokens, or theta_q . z_q with a fresh theta_q per token. R_q = |W^T g_q|^2 / (n_in |g_q|^2) = |dL/dx_q|^2 / |g_q|^2
+    lies in [1 - eps, 1 + eps + (1 + eps) rho] for every token, eps the claim's at failure probability DELTA; the own
+    output sits near 1 + rho, above 1 + eps, so rho's term is needed. Fresh readout: given theta_q (independent of W),
+    n_in R_q ~ chi2_(n_in) exactly, so by Laurent-Massart and a union over the tokens every R_q lies in
+    [1 - 2 sqrt(t / n_in), 1 + 2 sqrt(t / n_in) + 2 t / n_in] except with probability 2 Q e^-t = DELTA: about
+    [0.67, 1.39], so an op scaled by sqrt(2) or 1 / sqrt(2) fails."""
+    n_in, rho, tokens, delta = 1024, 2, 1024, 1e-9
+    generator = torch.Generator().manual_seed(0)
+    w = _weight(generator, rho * n_in, n_in)
+    x = torch.randn(tokens, n_in, generator=generator, dtype=torch.float64, requires_grad=True)
+    z = _linear(x, w)
+    if readout == "own output":
+        loss = (z.pow(2) / 2).sum()
+    elif readout == "shared theta":
+        loss = (torch.randn(rho * n_in, generator=generator, dtype=z.dtype) * torch.tanh(z)).sum()
+    else:
+        loss = (torch.randn(z.shape, generator=generator, dtype=z.dtype) * z).sum()
+    grad_x, grad_z = torch.autograd.grad(loss, (x, z))
+    ratios = grad_x.pow(2).sum(-1) / grad_z.pow(2).sum(-1)
+    eps = PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n_in, n_out=rho * n_in, tokens=tokens, delta=delta)
+    assert 1 - eps <= ratios.min().item() and ratios.max().item() <= 1 + eps + (1 + eps) * rho, (ratios, eps)
+    assert readout != "own output" or 1 + eps < ratios.min().item()
+    if readout == "fresh":
+        t = math.log(2 * tokens / delta)
+        lo, hi = 1 - 2 * math.sqrt(t / n_in), 1 + 2 * math.sqrt(t / n_in) + 2 * t / n_in
+        assert lo <= ratios.min().item() and ratios.max().item() <= hi, (ratios, lo, hi)
+        assert hi < 2 and 0.5 < lo                   # a sqrt(2) op-scale error leaves the band
+
+
+@pytest.mark.parametrize("n_out", [4096, 10923])
+def test_the_per_token_release_epsilon_covers_the_smallest_certified_one(n_out):
+    """The evaluator's eps meets the Lean statement's three hypotheses at u = ln(3 Q / delta), one with equality; the
+    release reading's eps (n_in = 4096, Q = 2^18, delta = 10^-6, `TransposeBounds.per_token_release`) is at least it,
+    within 10^-3."""
+    constants = dict(PER_TOKEN_STEP0_BACKWARD.constants)
+    n_in, tokens, delta = 4096, 2 ** 18, float(constants["delta"])
+    eps = PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n_in, n_out=n_out, tokens=tokens, delta=delta)
+    u, m = math.log(3 * tokens / delta), n_in - 1
+    slacks = [(m - 2 * math.sqrt(m * u)) - (1 - eps) * n_in, (1 + eps) * n_in - (m + 2 * math.sqrt(m * u) + 2 * u),
+              (1 + eps) * n_out - (n_out + 2 * math.sqrt(n_out * u) + 2 * u)]
+    assert min(slacks) == pytest.approx(0, abs=1e-9) and min(slacks) > -1e-9, slacks
+    assert eps <= constants["eps"] < eps + 1e-3, (eps, constants["eps"])
 
 
 @pytest.mark.parametrize("target", [2.0, 0.0])

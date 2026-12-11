@@ -8,6 +8,7 @@ import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
+import TensorEngine.Proofs.Core.Vanish
 
 namespace TensorEngine.Core.Scale
 
@@ -118,5 +119,7 @@ namespace TensorEngine.Core.Interval
 
 #print axioms expect_sound
 #print axioms expectMany_sound
+#print axioms vanish_none
+#print axioms vanish_simple
 
 end TensorEngine.Core.Interval
