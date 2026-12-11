@@ -25,7 +25,12 @@ private lemma measurePreserving_insertColumn {n k : ℕ} (t : Fin (k + 1)) :
       fun q : Row k × ℝ => t.insertNth (α := fun _ => ℝ) q.2 q.1 := by
     funext q
     simp only [MeasurableEquiv.piFinSuccAbove_symm_apply, Fin.insertNthEquiv, Equiv.coe_fn_mk]
-  simpa only [insertColumn, Function.comp_def, he] using h2.comp h1
+  have hf : (fun (q : (Fin n → Row k) × Row n) i =>
+      (MeasurableEquiv.piFinSuccAbove (fun _ => ℝ) t).symm (q.2 i, q.1 i)) =
+      insertColumn t := by
+    funext q i
+    exact congrFun he (q.1 i, q.2 i)
+  exact hf ▸ h2.comp h1
 
 /-- A bounded direction that omits a column has a Gaussian scalar product with that column. -/
 lemma omitted_column_dot_tail {n k t : ℕ} (ht : t < k)
@@ -57,10 +62,13 @@ lemma omitted_column_dot_tail {n k t : ℕ} (ht : t < k)
           simp only [insertColumn, Fin.insertNth_apply_succAbove]
         have hz : GenX.colOf (insertColumn j (G, z)) t = z := by
           funext i
-          simp only [GenX.colOf, dite_eq_left ht, insertColumn, Fin.insertNth_apply_same]
+          simp only [GenX.colOf, dite_eq_left ht]
+          change j.insertNth (α := fun _ => ℝ) (z i) (G i) j = z i
+          exact Fin.insertNth_apply_same _ _ _
         change (R ≤ |dot (u (insertColumn j (G, z))) (GenX.colOf (insertColumn j (G, z)) t)|) ↔ _
         rw [hu', hz]
         rfl
+      change (stdPi n) (Prod.mk G ⁻¹' (insertColumn j ⁻¹' S)) ≤ _
       rw [he]
       exact StableDeg.stdPi_dot_tail _ (hnorm _) hR
     · simp
