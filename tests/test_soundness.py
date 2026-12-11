@@ -169,6 +169,19 @@ def _dropped_weights():
     return g
 
 
+def _biased_weights():
+    """A score table added to causal weights, query 0 reading no row: its masked zeros stay 0."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    v = g.linear(h, (heads, hd), "W_v")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
+    index = [[-1] * 8] + [[min(q - k, 3) if k <= q else -1 for k in range(8)] for q in range(1, 8)]
+    biased = g.score_bias(g.softmax(scores, "probs"), "biased", g.dim("buckets", base_size=4), index, (heads,))
+    g.loss(g.linear(g.attend(biased, v, "attn"), g.dim("out"), "head"))
+    return g
+
+
 def _subtracted_weights():
     """Two softmaxes over one window subtracted (a differential attention): their first rows cancel to no key."""
     g = Graph()
@@ -241,6 +254,7 @@ def _corpus():
     yield "joined window", _joined_window, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 2
     yield "window over blocks", _window_over_blocks, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "dropped weights", _dropped_weights, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
+    yield "biased weights", _biased_weights, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "subtracted weights", _subtracted_weights, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "queries joined", _queries_joined, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 4
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
@@ -472,6 +486,7 @@ PLANTED = [
     ("hidden_after", "act", "hidden_after", _plant(KEPT)),                                   # act(-inf) is finite
     ("hidden_after", "add", "hidden_after", _plant(KEPT)),                                   # 0 + y is not 0
     ("hidden_after", "dropout", "hidden_after", _plant(RELEASED)),                           # dropped zeros stay 0
+    ("hidden_after", "score_bias", "hidden_after", _plant(RELEASED)),                       # 0 stays 0 at a -1 pair
     ("visible_keys", "dropout", "hidden_after", _plant(KEPT)),                    # a dropped one-key row shows none
     ("visible_keys", "add", "visible_keys", lambda self, op: union_restrictions(      # p1 - p2 cancels row 0
         [visible_keys(t) for t in op.inputs], "zero", True) if all(visible_keys(t) is not None and

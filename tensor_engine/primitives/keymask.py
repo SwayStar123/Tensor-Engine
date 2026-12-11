@@ -530,7 +530,8 @@ def shows_every_row(op) -> bool:
     over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
     reached through ops keeping both (an identity index map), so key t exists; anything else (a window over other keys
     or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row none."""
-    return op.attrs["mode"] == "window" and visible_keys(op.inputs[0]) is None and _own_pairs(op.inputs[0])
+    return (Keymask.own_position(op) is True and visible_keys(op.inputs[0]) is None
+            and _own_pairs(op.inputs[0]))
 
 
 def _own_pairs(t) -> bool:
