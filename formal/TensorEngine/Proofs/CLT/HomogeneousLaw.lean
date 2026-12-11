@@ -1,7 +1,7 @@
 /- The energy of a finite-depth homogeneous Gaussian MLP has exactly the law of a product of
    independent empirical Gaussian energies. This identifies the executed network for fluctuation CLTs. -/
-import TensorEngine.Proofs.Rates.Hom
 import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Rates.Hom
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
