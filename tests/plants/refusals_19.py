@@ -12,6 +12,7 @@ from torch import nn
 from tensor_engine import ADAM, Graph, derive_for, parameterize, parts, solve, trace
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.calculus import Rotated
+from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
@@ -139,6 +140,13 @@ def _named(name: str | None):
     return parameterize(dataclasses.replace(d, issues=[*d.issues, NotDerived("a test refusal", (name,))]), ADAM)
 
 
+def _misfiled(convention: bool):
+    """`parameterize` of the MLP's derivation, a convention filed among its premises if ``convention``."""
+    d = _mlp_derived()
+    return parameterize(dataclasses.replace(d, stated=(*d.stated, DIAGNOSTIC_CROSSOVER_CONSTANT)) if convention else d,
+                        ADAM)
+
+
 def _logged(pruned: bool):
     """`SolveLog.of` the derivation `derive` made under a live log, its pruning trace dropped unless ``pruned``."""
     with solve.solve_log() as log:
@@ -199,7 +207,8 @@ PLANTS = {
         lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
     "tensor_engine.parameterization:parameterize": (
         *guards(_named, (None,), [(NO_RULE,)], DerivationError),
-        *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError)),
+        *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError),
+        *guards(_misfiled, (False,), [(True,)], AssertionError)),
     "tensor_engine.primitives.residual:Residual.residual": guards(_residual_layout, ("scores", "stream"),
                                                                   [("x", "scores"), ("scores", "x")], ValueError),
     "tensor_engine.primitives.residual:Residual.run": guards(_residual_run, ((2, 2, 2, 5),), [
