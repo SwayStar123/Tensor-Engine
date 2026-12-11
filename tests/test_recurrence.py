@@ -281,21 +281,22 @@ def test_a_fixed_memory_next_to_an_uncertified_decay_is_reported(erase):
     assert derive_for(_kda_graph(erase=erase), ADAM).issues == []
 
 
-    if not erase:
-        graph = Graph(seq=Mono.of(seq=1))
-        dk = graph.dim("dk", base_size=1)
-        q, k, v, decay = (graph.input(name, dk, encoding="dense") for name in ("q", "k", "v", "decay"))
-        y = graph.delta_rule(q, k, v, decay, None, "scan", erase=False)
-        op, prim = y.producer, of(y.producer)
-        for length in (4, 8):
-            values = torch.ones(1, length, 1)
-            assert prim.run(op, [values] * 4, None, None)[0, -1, 0].item() == length
-        span = next(f.length for f in prim.forward_sums(op) if f.what == "memory")
-        assert span == graph.seq and prim.count_dims(op) == (Dim(SUMMED, span),)
-        assert prim.coherence_count_dims(op) == (Dim(AVERAGED, ONE),)
-        resolve_assumptions(graph, Assumptions(init_coherent=((y, (AVERAGED,)),)))
-        with pytest.raises(DerivationError, match="name dims it does not sum or average over"):
-            resolve_assumptions(graph, Assumptions(init_coherent=((y, (SUMMED,)),)))
+def test_uncertified_decay_keeps_span_and_coherence_memory_distinct():
+    """The executed scan can sum the full sequence even when its moment rule reads a fixed memory."""
+    graph = Graph(seq=Mono.of(seq=1))
+    dk = graph.dim("dk", base_size=1)
+    q, k, v, decay = (graph.input(name, dk, encoding="dense") for name in ("q", "k", "v", "decay"))
+    y = graph.delta_rule(q, k, v, decay, None, "scan", erase=False)
+    op, prim = y.producer, of(y.producer)
+    for length in (4, 8):
+        values = torch.ones(1, length, 1)
+        assert prim.run(op, [values] * 4, None, None)[0, -1, 0].item() == length
+    span = next(f.length for f in prim.forward_sums(op) if f.what == "memory")
+    assert span == graph.seq and prim.count_dims(op) == (Dim(SUMMED, span),)
+    assert prim.coherence_count_dims(op) == (Dim(AVERAGED, ONE),)
+    resolve_assumptions(graph, Assumptions(init_coherent=((y, (AVERAGED,)),)))
+    with pytest.raises(DerivationError, match="name dims it does not sum or average over"):
+        resolve_assumptions(graph, Assumptions(init_coherent=((y, (SUMMED,)),)))
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])

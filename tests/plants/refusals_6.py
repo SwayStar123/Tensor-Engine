@@ -27,7 +27,7 @@ from tensor_engine.calculus import (Chain, Elementwise, Kronecker, MemoryClocks,
 from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
-from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, \
+from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, UnlinkedAxes, \
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
@@ -631,6 +631,28 @@ def _feature_reduce(fault=None):
                             arguments["axes"], False)
 
 
+def reordered_feature_reduce(ambiguous: bool, both: bool = False):
+    g = Graph()
+    d, a = g.dim("repeated", base_size=3), g.dim("retained", base_size=2)
+    x = g.input("x", (d, d, a) if ambiguous else (d, a, d), encoding="dense")
+    x.layout = ("batch", g.seq, d, a, d)
+    over, out, axes = ((d, d), (a,), (2, 4)) if both else ((d,), (a, d), (2,))
+    y = g.feature_reduce(x, over, out, "reduce", "sum", axes, False)
+    g.loss(y)
+    return g, y
+
+
+def _reduce_links(ambiguous: bool):
+    _, y = reordered_feature_reduce(ambiguous)
+    return PRIMITIVES["feature_reduce"].axis_links(y.producer)
+
+
+def _reduce_predict(ambiguous: bool):
+    _, y = reordered_feature_reduce(ambiguous)
+    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims), factor=lambda op: 1., ratios={})
+    return PRIMITIVES["feature_reduce"].predict(y.producer, [(1., 0.)], ctx)
+
+
 def _offset_op(**attrs):
     g = Graph()
     op = g.offset(g.input("x", g.dim("d"), encoding="dense"), "shifted", **({"value": 1.0} if not attrs else
@@ -668,6 +690,10 @@ def _offset_limit(value):
 
 
 OFFSETS = {
+    "tensor_engine.primitives.feature_reduce:FeatureReduce.axis_links": guards(
+        _reduce_links, (False,), [(True,)], UnlinkedAxes),
+    "tensor_engine.primitives.feature_reduce:FeatureReduce.predict": guards(
+        _reduce_predict, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": guards(_feature_reduce, (), [
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
     "tensor_engine.primitives.offset:Offset.offset": guards(

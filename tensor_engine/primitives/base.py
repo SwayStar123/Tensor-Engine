@@ -375,7 +375,8 @@ class ForwardSum:
     blocks). ``bounded``: a normaliser whose outputs are convex weights (each in [0, 1]): its count sets their 1/N,
     never an entry's range (`feature_softmax.joint_growth` exempts it). ``axes`` anchors its feature coordinates by
     slots of `Primitive.axis_links` or `PhysicalSumAxis` when only the physical axis is known; None means count-only.
-    Count reductions are declared by `Primitive.count_dims`, not by anchors.
+    Executed count reductions use `Primitive.count_dims`; length-only change accumulations (Stream / StreamMap)
+    declare no init reduction.
     ``count_alias`` names the count when it is also the single anchored coordinate."""
     what: str
     length: Mono

@@ -226,6 +226,20 @@ def _reshape_coherence():
     return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (a.name,)),)))
 
 
+def _ambiguous_reduce_coherence(both: bool, names: tuple[str, ...]):
+    from tests.plants.refusals_6 import reordered_feature_reduce
+    from tensor_engine.rules import summed_dims, summed_links
+
+    g, y = reordered_feature_reduce(True, both)
+    op = y.producer
+    v = torch.arange(1., 19.).reshape(1, 1, 3, 2, 3)
+    ctx = SimpleNamespace(numel=lambda dims: 3 ** len(dims), factor=lambda op: 1., ratios={})
+    torch.testing.assert_close(of(op).run(op, [v], None, ctx), v.sum(dim=(2, 4) if both else (2,)))
+    assert summed_dims(op) == op.attrs["over"] and not summed_links(op)
+    solve.resolve_assumptions(g, Assumptions())
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, names),)))
+
+
 def _score_bias_coherence():
     g = Graph()
     n, rows = g.dim("n", base_size=2), g.dim("rows", base_size=1)
@@ -542,6 +556,8 @@ SOLVE = {
         Plant(lambda: _bias_coherence(False), lambda: _conv_coherence("taps"), raises=DerivationError),
         Plant(lambda: _bias_coherence(True), _depth_coherence, raises=DerivationError),
         Plant(_reshape_coherence, _depth_coherence, raises=DerivationError),
+        Plant(lambda: _ambiguous_reduce_coherence(False, ("repeated", "repeated")),
+              lambda: _ambiguous_reduce_coherence(True, ("repeated", "repeated")), raises=DerivationError),
         Plant(_score_bias_coherence, lambda: _pool_coherence(AVERAGED), raises=DerivationError),
         Plant(lambda: _pool_coherence("block"), lambda: _pool_coherence(AVERAGED), raises=DerivationError),
         Plant(lambda: _ambiguous_norm_coherence(("n",)),

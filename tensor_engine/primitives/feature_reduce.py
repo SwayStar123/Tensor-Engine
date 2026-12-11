@@ -7,7 +7,7 @@ from typing import Literal, get_args
 
 from .. import provenance, rules
 from ..assumptions import TRAINED_GAIN_READING, Stated
-from ..errors import FirstStepRefused
+from ..errors import FirstStepRefused, UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..objectives import CROSS_ENTROPY
@@ -17,9 +17,9 @@ from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
 from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
-                   Sums, Tail, attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted,
-                   scaled_tail, feature_axis, grown_attr_axes, NONPOSITIVE)
-from .base import ForwardSum, forward_accumulation
+                   Sums, Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
+                   scaled_tail, NONPOSITIVE)
+from .base import ForwardSum, PhysicalSumAxis, forward_accumulation
 
 
 ALIGNED_CHANGES = Stated(
@@ -73,18 +73,21 @@ class FeatureReduce(Primitive):
         coherent = assumptions is None or rules.init_coherent(op, assumptions)
         return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
 
-    def axis_links(self, op):
+    def _layout_slots(self, op):
         x = op.inputs[0]
-        layout = x.physical_layout
-        reduced = [feature_axis(layout, x.dims, a) for a in op.attrs["reduce_axes"]]
-        retained = [k for k in range(len(x.dims)) if k not in reduced]
-        outputs = ([k for k in range(len(x.dims)) if k not in reduced] if op.attrs["keepdim"]
-                   else list(range(len(op.output.dims))))
-        # each entry of ``over`` names one reduced axis holding its dim (the builder checks them as a multiset)
-        free = list(reduced)
-        over = [free.pop(next(i for i, k in enumerate(free) if x.dims[k] == d)) for d in op.attrs["over"]]
-        return ([[("out", o), ("in", 0, k)] for o, k in zip(outputs, retained)]
-                + [[("in", 0, k), ("attr", "over", j)] for j, k in enumerate(over)])
+        if (layout := x.physical_layout) is None:
+            return {}
+        return {i: feature_sum_axis(0, layout, x.dims, i, d) for i, d in enumerate(layout) if isinstance(d, Dim)}
+
+    def axis_links(self, op):
+        slots = self._layout_slots(op)
+        if not slots or any(isinstance(slot, PhysicalSumAxis) for slot in slots.values()):
+            raise UnlinkedAxes(f"{op.output.name}: feature reduction has no unique logical slots for its layout")
+        reduced = op.attrs["reduce_axes"]
+        kept = ([(i, axis) for i, axis in enumerate(slots) if axis not in reduced] if op.attrs["keepdim"]
+                else list(enumerate(axis for axis in slots if axis not in reduced)))
+        return ([[("out", i), slots[axis]] for i, axis in kept]
+                + [[slots[axis], ("attr", "over", i)] for i, axis in enumerate(reduced)])
 
     sums = Sums.DECLARED
 
@@ -150,8 +153,10 @@ class FeatureReduce(Primitive):
         if not valid_out:
             raise ValueError(f"{name}: feature reduction output {out} does not describe retained dimensions {retained}")
         factor = -total_size(over) if operation == "mean" else ONE
+        free = list(zip(selected, reduced))
+        ordered = tuple(free.pop(next(i for i, (dim, _) in enumerate(free) if dim == d))[1] for d in over)
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
-                         operation=operation, reduce_axes=axes, keepdim=keepdim)
+                         operation=operation, reduce_axes=ordered, keepdim=keepdim)
 
     def entry_tail(self, op, tails):
         # over a fixed count ||sum_j x_j||_psi2 <= sum_j ||x_j||_psi2 (kept up to the multiplier); over a growing one,
@@ -173,7 +178,10 @@ class FeatureReduce(Primitive):
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
 
     def forward_sums(self, op):
-        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
+        slots, reduced = self._layout_slots(op), op.attrs["reduce_axes"]
+        # Consumers of a name do not need a complete logical map (axis_links does).
+        axes = (tuple(slots[a] for a in reduced) if slots and all(isinstance(s, tuple) for s in slots.values())
+                else tuple(PhysicalSumAxis(0, a, d) for a, d in zip(reduced, op.attrs["over"])))
         return (ForwardSum("reduction", semantics.quantity(SIZE, op), False, axes),)
 
     def sum_rule(self, op, d):
@@ -211,7 +219,8 @@ class FeatureReduce(Primitive):
         return ()
 
     def dependence(self, op):
-        return Dependence(along=tuple((0, axis) for axis in attr_axes(self, op, 0, "over")))   # `predict`'s CLT sum
+        slots = self._layout_slots(op)
+        return Dependence(along=tuple((0, s[2]) for a in op.attrs["reduce_axes"] if isinstance(s := slots.get(a), tuple)))
 
     def invariance(self, op, out, copies):
         return [passes(out)]
@@ -230,8 +239,12 @@ class FeatureReduce(Primitive):
         # it (`provenance.correlated`): read one source entry at several coordinates, or a mean not derived zero
         # (`provenance.feature_mean`); independent odd entries are a CLT sum
         x = op.inputs[0]
-        axes = grown_attr_axes(self, op, 0, "over")
-        if axes:
+        reduced = tuple(a for a, d in zip(op.attrs["reduce_axes"], op.attrs["over"]) if provenance.grows((d,)))
+        if reduced:
+            slots = self._layout_slots(op)
+            if any(not isinstance(slots.get(a), tuple) for a in reduced):
+                return provenance.own_mixed(xs[0])  # no positional evidence to decide this sum (UNDECIDED_SUMS)
+            axes = tuple(slots[a][2] for a in reduced)
             repeated = provenance.repeated_axes(sweep.out.lineage[x.name], x, axes)
             parity = provenance.summed_parity(xs[0], sweep.out)
             along = tuple(provenance.correlated(x, parity, shared, sweep.out) for shared in repeated)
@@ -260,6 +273,8 @@ class FeatureReduce(Primitive):
     def predict(self, op, xs, ctx):
         # a CLT sum of n entries (a coherent one is `unpredicted`)
         over = op.attrs["over"]
+        if len(self.dependence(op).along) != len(over):
+            raise FirstStepRefused(f"{op.output.name}: feature reduction has no logical slots for its CLT sum")
         n = ctx.numel(over)
         return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
 
