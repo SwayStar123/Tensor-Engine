@@ -392,14 +392,15 @@ def _attention() -> certificate.Emitted:
 
 def _attend_reads(drop: bool):
     """attention_block's first certificate in a what-if, as a derivation whose bound lines these are; ``drop``: each op
-    line binding operands past its inputs (attend's scores) binds none."""
+    line binding operands past its inputs (attend's scores) binds none. The what-if also accepts ln's symbolic norm
+    branch, whose non-lazy row the checker does not rebuild."""
     lines = [re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
              for line in _attention().text.split("\n")]
-    return _checked(lines, rebound=True, of=_attention)
+    return _checked(lines, certificate.DECIDED | {"symbolic branch"}, rebound=True, of=_attention)
 
 
 def _reads_unbound(report) -> bool:
-    return any("reads its inputs as variable" in v for v in report.verdicts.values())
+    return any("reads its inputs as" in v for v in report.verdicts.values())
 
 
 PLANTS = {
@@ -540,7 +541,8 @@ PLANTS = {
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
-              fired=_rejected(_desideratum_row, "(W_in's is not rebuilt: call 0: the forward rule of linear reads"),
+              fired=_rejected(_desideratum_row,
+                              "(W_in's is not rebuilt: call 1: the delta rule of linear reads update structure"),
               silent=_kept, core=True),
         Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
               fired=_rejected(_desideratum_row, "W_in is in stream s"),
