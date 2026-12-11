@@ -1,0 +1,70 @@
+Current branch: HEAD
+Using cache from origin: (some leanprover-community/mathlib4)
+No files to download
+Already decompressed 8908 file(s)
+lean cache: 3185 of 3187 modules found, 2 missed (23s)
+⚠ [2990/2996] Replayed TensorEngine.GramProto.Gram
+warning: TensorEngine/GramProto/Gram.lean:18:0: automatically included section variable(s) unused in theorem `TensorEngine.Gram.pairInt_of_memLp`:
+  [IsProbabilityMeasure ℙ]
+  [Fintype ι]
+consider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:
+  omit [IsProbabilityMeasure ℙ] [Fintype ι] in theorem ...
+
+Note: This linter can be disabled with `set_option linter.unusedSectionVars false`
+warning: TensorEngine/GramProto/Gram.lean:22:0: automatically included section variable(s) unused in theorem `TensorEngine.Gram.expand`:
+  [IsProbabilityMeasure ℙ]
+consider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:
+  omit [IsProbabilityMeasure ℙ] in theorem ...
+
+Note: This linter can be disabled with `set_option linter.unusedSectionVars false`
+warning: TensorEngine/GramProto/Gram.lean:58:0: automatically included section variable(s) unused in theorem `TensorEngine.Gram.entry_indep`:
+  [IsProbabilityMeasure ℙ]
+consider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:
+  omit [IsProbabilityMeasure ℙ] in theorem ...
+
+Note: This linter can be disabled with `set_option linter.unusedSectionVars false`
+warning: TensorEngine/GramProto/Gram.lean:75:0: automatically included section variable(s) unused in theorem `TensorEngine.Gram.pairInt_vec_indep`:
+  [IsProbabilityMeasure ℙ]
+consider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:
+  omit [IsProbabilityMeasure ℙ] in theorem ...
+
+Note: This linter can be disabled with `set_option linter.unusedSectionVars false`
+⚠ [3201/3202] Built TensorEngine.GramProto.Instances (46s)
+warning: TensorEngine/GramProto/Instances.lean:60:14: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+ℹ [3202/3202] Built TensorEngine.GramProto.Axioms (2.1s)
+info: TensorEngine/GramProto/Axioms.lean:4:0: 'TensorEngine.Gram.expand' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:5:0: 'TensorEngine.Gram.expand_affine' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:6:0: 'TensorEngine.Gram.expand_orth' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:7:0: 'TensorEngine.Gram.expand_affine_orth' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:8:0: 'TensorEngine.Gram.expand_mean_noise' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:9:0: 'TensorEngine.Gram.expand_ge_diag' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:10:0: 'TensorEngine.Gram.mean_noise_moment' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:11:0: 'TensorEngine.Gram.expand_rows' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:12:0: 'TensorEngine.Gram.entry_vec_indep' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:13:0: 'TensorEngine.Gram.mask_moments' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:14:0: 'TensorEngine.GramInst.weighted_sum_orthogonal' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:15:0: 'TensorEngine.GramInst.add_forward' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:16:0: 'TensorEngine.GramInst.residual_forward' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:17:0: 'TensorEngine.GramInst.sum_of_mean_plus_noise' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:18:0: 'TensorEngine.GramInst.attend_mean_plus_noise' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:19:0: 'TensorEngine.GramInst.grouped_member_sum' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:20:0: 'TensorEngine.GramInst.linear_init_forward' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:21:0: 'TensorEngine.GramInst.linear_backward_random' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:22:0: 'TensorEngine.GramInst.independent_update_action' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:23:0: 'TensorEngine.GramInst.dropout_noise_sum' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:24:0: 'TensorEngine.GramInst.attend_backward_values' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:25:0: 'TensorEngine.GramInst.attend_backward_probs' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:26:0: 'TensorEngine.GramInst.contract_backward_keys' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:27:0: 'TensorEngine.GramInst.contract_backward_queries' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:28:0: 'TensorEngine.GramInst.noncancel_sum' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:29:0: 'TensorEngine.GramInst.mul_forward' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:30:0: 'TensorEngine.GramInst.delta_rule_readout_moment' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:31:0: 'TensorEngine.GramInst.coefficient_gradient' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:32:0: 'TensorEngine.GramInst.gain_param_gradient' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/GramProto/Axioms.lean:33:0: 'TensorEngine.GramInst.broadcast_backward_sum' depends on axioms: [propext, Classical.choice, Quot.sound]
+Build completed successfully (3202 jobs).
+lean cache: uploaded 4 objects, 43012 bytes (384s)
+lean cache: 3185 modules fetched, 4 objects uploaded
+EXIT 0

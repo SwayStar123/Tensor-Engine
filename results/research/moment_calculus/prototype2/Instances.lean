@@ -119,7 +119,7 @@ theorem dropout_noise_sum : dropout_noise_sum_identity := by
   have hνind : IndepFun (fun ω i => m i ω / q - 1) (fun ω i => w i ω * x i ω) :=
     hind.comp (φ := fun v : Fin n → ℝ => fun i => v i / q - 1)
       (ψ := fun p : Fin n → ℝ × ℝ => fun i => (p i).1 * (p i).2)
-      (measurable_pi_lambda _ fun i => by fun_prop) (measurable_pi_lambda _ fun i => by fun_prop)
+      (measurable_pi_iff.2 fun i => by fun_prop) (measurable_pi_iff.2 fun i => by fun_prop)
   have hE := fun i j => Gram.entry_vec_indep (fun i ω => m i ω / q - 1) (fun i ω => w i ω * x i ω)
     hνind hνL hL2 i j
   have e : ∀ ω, ∑ i, w i ω * (m i ω * x i ω / q - x i ω)
