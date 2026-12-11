@@ -3,7 +3,7 @@
    conditioned row maps grow by p + 1 only once per two MatMuls (`spikeDegree_le`), and the refocusing round trip A Aᵀ
    keeps half of a spike with probability bounded below with no bulk control (`aat_row_eq`, `reflection_half`,
    `gaussian_sqnorm_half`). β* itself is maths only. -/
-import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
