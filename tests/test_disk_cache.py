@@ -76,6 +76,30 @@ def test_concurrent_callers_build_once(root, sources):
     assert len(results) == 4 and len(set(results)) == 1
 
 
+def _slow(path: str) -> bytes:
+    """Built once ``path`` exists: the build holds the entry's lock until the test lets it finish."""
+    import time
+    while not os.path.exists(path):
+        time.sleep(0.01)
+    return b"built"
+
+
+def test_a_caller_not_waiting_gets_none_while_another_builds(root, tmp_path):
+    """``wait=False`` while another caller builds the entry: None, at once; afterwards the built bytes."""
+    builder, keyed, release = f"{__name__}:_slow", [*disk_cache.default_sources(), Path(__file__)], tmp_path / "go"
+    results = []
+    building = threading.Thread(target=lambda: results.append(bytes(disk_cache.payload("n", builder, (str(release),),
+                                                                                      keyed))))
+    building.start()
+    while not list((root / "disk_cache").glob("n-*.bin.lock")):
+        building.join(0.01)
+    assert disk_cache.payload("n", builder, (str(release),), keyed, wait=False) is None
+    release.touch()
+    building.join()
+    assert results == [b"built"]
+    assert bytes(disk_cache.payload("n", builder, (str(release),), keyed, wait=False)) == b"built"
+
+
 def test_a_failing_builder_leaves_no_entry(root, sources):
     with pytest.raises(RuntimeError, match="building n with os:urandom failed"):
         disk_cache.payload("n", "os:urandom", (-1,), sources)

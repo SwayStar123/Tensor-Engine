@@ -111,12 +111,14 @@ def entry(name: str, builder: str, parse=lambda body: body):
     return cached.cache(lambda: parse(payload(name, builder)))
 
 
-def payload(name: str, builder: str, args: tuple = (), sources=None, env=None) -> memoryview | bytes:
+def payload(name: str, builder: str, args: tuple = (), sources=None, env=None, wait: bool = True
+            ) -> memoryview | bytes | None:
     """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args``, ``env``
     and the ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It
     runs in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory.
     ``env``: variables set in that interpreter over the caller's, None unsetting one (a numerical configuration),
-    which then builds even without a root (every call rebuilds without one)."""
+    which then builds even without a root (every call rebuilds without one). ``wait`` False: None while another process
+    builds the entry, instead of waiting for it."""
     module, function = builder.split(":")
     if ROOT is None and env is None:
         return getattr(importlib.import_module(module), function)(*args)
@@ -129,8 +131,8 @@ def payload(name: str, builder: str, args: tuple = (), sources=None, env=None) -
     key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args), json.dumps(env)]).encode()).hexdigest()
     if ROOT is None:
         with tempfile.TemporaryDirectory() as root:
-            return bytes(_entry(Path(root), name, key, builder, args, sources, env))
-    return _entry(ROOT, name, key, builder, args, sources, env)
+            return bytes(_entry(Path(root), name, key, builder, args, sources, env, wait))
+    return _entry(ROOT, name, key, builder, args, sources, env, wait)
 
 
 def _with(base: dict, env: dict) -> dict:
@@ -139,35 +141,42 @@ def _with(base: dict, env: dict) -> dict:
             **{name: value for name, value in env.items() if value is not None}}
 
 
-def _entry(root: Path, name: str, key: str, builder: str, args: tuple, sources: list, env: dict) -> memoryview | bytes:
-    """The entry of ``name`` and ``key`` under ``root``, built by the one caller holding its lock."""
+def _entry(root: Path, name: str, key: str, builder: str, args: tuple, sources: list, env: dict,
+           wait: bool) -> memoryview | bytes | None:
+    """The entry of ``name`` and ``key`` under ``root``, built by the one caller holding its lock (None for a caller not
+    to ``wait`` while another holds it)."""
     folder = root / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"{name}-{key}.bin"
     body = _read(path)
     if body is not None:
         return body
-    with filelock.FileLock(f"{path}.lock"):
-        body = _read(path)              # another worker may have built it while this one waited
-        if body is None:
-            fd, temp = tempfile.mkstemp(dir=folder)
-            os.close(fd)
-            listing = Path(f"{temp}.sources")
-            listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
-            try:
-                done = subprocess.run([sys.executable, "-c", _BUILD,
-                                       builder, json.dumps(args), temp], cwd=REPO,
-                                      stderr=subprocess.PIPE, text=True,
-                                      env=_with(child_env(DISK_CACHE_ROOT=str(root), DISK_CACHE_SOURCES=str(listing)),
-                                                env))
-                if done.returncode:
-                    raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
-                # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
-                os.replace(temp, path)
-            finally:
-                Path(temp).unlink(missing_ok=True)
-                listing.unlink(missing_ok=True)
-            body = _read(path)
-            if body is None:
-                raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")
+    try:
+        with filelock.FileLock(f"{path}.lock", timeout=-1 if wait else 0):
+            body = _read(path)              # another worker may have built it while this one waited
+            return _built(path, name, root, builder, args, sources, env) if body is None else body
+    except filelock.Timeout:
+        return None
+
+
+def _built(path: Path, name: str, root: Path, builder: str, args: tuple, sources: list, env: dict) -> memoryview:
+    """``path``'s entry, built now (its caller holds its lock)."""
+    fd, temp = tempfile.mkstemp(dir=path.parent)
+    os.close(fd)
+    listing = Path(f"{temp}.sources")
+    listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+    try:
+        done = subprocess.run([sys.executable, "-c", _BUILD, builder, json.dumps(args), temp], cwd=REPO,
+                              stderr=subprocess.PIPE, text=True,
+                              env=_with(child_env(DISK_CACHE_ROOT=str(root), DISK_CACHE_SOURCES=str(listing)), env))
+        if done.returncode:
+            raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+        # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
+        os.replace(temp, path)
+    finally:
+        Path(temp).unlink(missing_ok=True)
+        listing.unlink(missing_ok=True)
+    body = _read(path)
+    if body is None:
+        raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")
     return body

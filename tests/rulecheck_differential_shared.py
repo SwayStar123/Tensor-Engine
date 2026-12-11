@@ -98,7 +98,7 @@ from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine import rulecheck_fields as rf
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang.lean import camel
-from tests.child_process import cores
+from tests import child_process
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import holders_of, patch_everywhere
 
@@ -3092,18 +3092,26 @@ def _split_corpus_payloads(body):
     return parts[0], parts[1:]
 
 
+def _corpus_entry(shard: int, wait: bool = True):
+    """Shard ``shard``'s entry, built once per run (None for a caller not to ``wait`` while another builds it)."""
+    return disk_cache.payload("corpus", f"{__name__}:_build_corpus_payloads",
+                              (None, True, UNITS_PER_TASK, shard, SHARDS), wait=wait)
+
+
 @cached.cache
 def corpus_shard(shard: int):
-    """The summary pickle and call chunks of one shard of the corpus, built once per run."""
-    return _split_corpus_payloads(disk_cache.payload("corpus", f"{__name__}:_build_corpus_payloads",
-                                                     (None, True, UNITS_PER_TASK, shard, SHARDS)))
+    """The summary pickle and call chunks of one shard of the corpus."""
+    return _split_corpus_payloads(_corpus_entry(shard))
 
 
+@cached.cache
 def corpus() -> list:
-    """Every shard (`corpus_shard`); those not built yet build at once (one per core), each in an interpreter of its
-    own."""
-    with concurrent.futures.ThreadPoolExecutor(min(SHARDS, cores())) as pool:
-        return list(pool.map(corpus_shard, range(SHARDS)))
+    """Every shard's (`corpus_shard`). The shards no process builds yet build first, at most this worker's share of the
+    cores at once (`child_process.share`), each in an interpreter of its own; then the others are read as they are
+    built. The workers needing the corpus thus build it together, each shard once, a builder at a time per core."""
+    with concurrent.futures.ThreadPoolExecutor(min(SHARDS, child_process.share())) as pool:
+        found = list(pool.map(lambda shard: _corpus_entry(shard, wait=False), range(SHARDS)))
+    return [_split_corpus_payloads(_corpus_entry(shard) if body is None else body) for shard, body in enumerate(found)]
 
 
 def _loaded(payload):
