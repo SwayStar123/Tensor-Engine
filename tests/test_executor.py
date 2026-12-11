@@ -18,6 +18,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import ERROR_RATE
 from tests import bands
+from tests.test_lookup_growth import sum_change_readings
 
 
 def _stack(depth: Mono) -> Graph:
@@ -686,8 +687,8 @@ def test_a_tied_head_with_two_sources_has_no_own_row_rule():
 def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
-    lookup (the norm's input is named `sum`, not `embed`), but for premises only the second lookup's derivation states
-    (its sum's change terms, which embed's change reads)."""
+    lookup (the norm's input is named `sum`, not `embed`), but for the premise of the sum's change row embed's change
+    crosses."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
@@ -695,7 +696,8 @@ def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     for name in one_rules:
         assert replace(two_rules[name], assumes=()) == replace(one_rules[name], assumes=()), name
         assert set(one_rules[name].assumes) <= set(two_rules[name].assumes)
-        assert set(two_rules[name].assumes) - set(one_rules[name].assumes) <= set(two.stated) - set(one.stated)
+        gained = {s.name for s in two_rules[name].assumes} - {s.name for s in one_rules[name].assumes}
+        assert gained == sum_change_readings(two, "sum")
     assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
 
 

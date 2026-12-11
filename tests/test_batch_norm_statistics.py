@@ -20,7 +20,7 @@ from tensor_engine.graph import Graph, Reduction
 from tensor_engine.model_zoo import torch_models
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import POSITION, Primitive
-from tensor_engine.solve import downstream, upstream_params
+from tensor_engine.solve import upstream_params
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
@@ -28,6 +28,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import (CLASS_QUANTITIES, SMALL_SIZES, _HeldObjective, expected_quantities, fired, measured,
                                     module_conformance)
 from tests.cached import cache
+from tests.test_primitives import assert_carriers
 from tests.slope_null import Mean, predicted, shifted, slopes
 
 
@@ -116,8 +117,8 @@ def _case_derivation(case):
 def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
     """The statement is in `Derivation.stated`, on a batch-statistics norm's gains and on every batch rule exactly when
     a norm's statistic sums over the batch: BatchNorm in training, an l2 norm over the batch; not eval BatchNorm (a
-    loaded affine map), LayerNorm or GroupNorm (statistics within one example). Without batch rules it is on the rules
-    reading a coupled norm's rows: its forward (downstream, read at a fixed batch) or its backward (upstream)."""
+    loaded affine map), LayerNorm or GroupNorm (statistics within one example). Without batch rules its exact carriers
+    are the gains and the parameters whose gradient passes the norm's backward (its batch-mean and radial parts)."""
     coupled = CASES[case][3]
     traced, d = _case_derivation(case)
     assert (BATCH_COUPLED_STATISTICS in d.stated) is coupled
@@ -127,9 +128,10 @@ def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
     assert rules and all((BATCH_COUPLED_STATISTICS in rule.assumes) is coupled for rule in rules.values())
     without = {name for name, rule in parameterize(d, ADAM).items() if BATCH_COUPLED_STATISTICS in rule.assumes}
     norms = [op.output for op in d.graph.ops if BATCH_COUPLED_STATISTICS in of(op).stated(op)]
-    readers = upstream_params(norms) | {op.param.name for op in d.graph.ops
-                                        if op.param is not None and op.output in downstream(d.graph, norms)}
-    assert without == readers & set(rules) and set(gains) <= without if coupled else not without
+    if coupled:
+        assert_carriers(without, (set(gains) | upstream_params(norms)) & set(rules), ("batch statistics", case))
+    else:
+        assert not without
 
 
 @pytest.mark.parametrize("case", CASES)

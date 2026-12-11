@@ -19,6 +19,7 @@ from tensor_engine.validate import (Deviation, at_measurement, conformance, expe
 
 from tensor_engine.model_zoo.models import lookup_mlp
 from tests.known_misses import listed
+from tests.test_primitives import assert_carriers
 
 n, ONE = Mono.of(width=1), Mono()
 BASE = {"vocab": 64, "hidden": 32, "out": 32, "ctx": 16}
@@ -34,6 +35,13 @@ SPARSE = tuple(Deviation("param", name, UPPER, "the stored matrix's gradient RMS
 # the embedding's per-step learning rate and eps, by optimizer (exponents in the width n): SGD moves the selected column
 # by lr * (its gradient entry n^-1), Adam by lr, Muon's unit column has entries n^-1/2
 EMBED = {"sgd": (n, None), "adam": (ONE, Mono.of(width=-1)), "muon": (Mono.of(width="1/2"), Mono.of(width="-1/2"))}
+
+
+def sum_change_readings(d, name: str) -> set[str]:
+    """The stated readings of op ``name``'s change rows (`positivity.READINGS`), which a change crossing it reads."""
+    from tensor_engine.claims.positivity import READINGS
+    kind = d.graph.tensors[name].producer.kind
+    return {r.name for key, r in READINGS.items() if key[:2] == (kind, "delta")} & {s.name for s in d.stated}
 
 
 def _rules(graph, opt):
@@ -69,14 +77,14 @@ def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_growing_position_table_and_tied_head(opt):
     """A zero-init position-index table over a growing dim reads as one entry too (no n^-1/2 anywhere); a tied head
-    makes the matrix a dense use as well, but the lookup's own init is still Theta(1). The embedding's rule gains only
-    premises the table brings (its sum's change, W_h's input grown from zero), which its change and trained gradient
-    read."""
+    makes the matrix a dense use as well, but the lookup's own init is still Theta(1). The embedding's rule gains the
+    premise of the sum's change row its change crosses (`sum_change_readings`), and over-carries W_h's forward ones."""
     d, positions = _rules(lookup_mlp(positions=True), opt)
-    d_plain, plain = _rules(lookup_mlp(), opt)
+    _, plain = _rules(lookup_mlp(), opt)
     assert replace(positions["embed"], assumes=()) == replace(plain["embed"], assumes=())
     assert set(plain["embed"].assumes) <= set(positions["embed"].assumes)
-    assert set(positions["embed"].assumes) - set(plain["embed"].assumes) <= set(d.stated) - set(d_plain.stated)
+    gained = {s.name for s in positions["embed"].assumes} - {s.name for s in plain["embed"].assumes}
+    assert_carriers(gained, sum_change_readings(d, "embed+pos"), ("position table", "embed"))
     assert positions["pos_embed"].init_std is None
     assert positions["pos_embed"].lr == plain["embed"].lr
     assert d.forward["pos_embed"] == d.delta["pos_embed"] == ONE

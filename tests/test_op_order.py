@@ -20,14 +20,18 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
-from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE
+from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
+from tensor_engine.claims.positivity import READINGS
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
+from tensor_engine.kernel_regularity import two_sided_hidden
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo import models
 from tensor_engine.rescaling import Rescalings
-from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHECKED, SYMMETRIC_POINT
+from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHECKED, SYMMETRIC_POINT, upstream_params
 from tests import test_delta_rule_value as delta
 from tests import test_fused_slices as fused
+from tests.test_primitives import assert_carriers
 from tests.test_tied_head_gauge import TwoReads, V, T
 
 SEEDS = range(6)
@@ -217,8 +221,9 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
 def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the coefficients,
     factors and issues are the bare graph's, in both sum orders. The rules' statements (by name: 'attained change not
-    cancelled' also lists the carriers' outputs) are the bare graph's plus the premises a relu brings (its backward's
-    pairing, a kinked program's rank stability), which the rules reading its rows carry."""
+    cancelled' also lists the carriers' outputs) are the bare graph's plus the premises a relu brings: its backward's
+    pairing, on the rules its gradient passes, and a kinked program's rank stability, on its two-sided hidden matrices
+    (`kernel_regularity`)."""
     expected = rules(equal_depth(tied=tied), ADAM, texts=False)
     bare = {s.name for s in derive_for(equal_depth(tied=tied), ADAM).stated}
     for swap in (False, True):
@@ -228,6 +233,14 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
         assert found[0].keys() == expected[0].keys()
         for name, rule in found[0].items():
             assert rule[:-1] == expected[0][name][:-1] and set(rule[-1]) - brought == set(expected[0][name][-1]), name
+        for premise in brought:
+            carriers = {name for name, rule in found[0].items() if premise in rule[-1]}
+            if premise == RANK_STABLE_LIMIT.name:
+                assert carriers == two_sided_hidden(graph, param_geometry(graph))
+                continue
+            kinds = {key[0] for key, reading in READINGS.items() if reading.name == premise}
+            read = upstream_params([op.inputs[0] for op in graph.ops if op.kind in kinds])
+            assert_carriers(carriers, read, ("carried relu", "u" if "relu" in on_u else "w"))
 
 
 @pytest.mark.parametrize("kind, regime", [("tanh", True), ("stop", False)])

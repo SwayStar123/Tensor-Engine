@@ -3903,6 +3903,8 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     out.param_stated = {name: tuple(s for s in items if s is not EPS_DAMPED_ONSET)
                         for name, items in d.param_stated.items()}
     _size_all_eps(out, optimizer)
+    if added := frozenset(s.name for s in out.stated) - {s.name for s in d.stated}:
+        _decide_product_scales(out, added)
     return out
 
 
@@ -4176,13 +4178,16 @@ def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None
             d.capture[name] = replace(capture, deduplicated=tuple(s for s in capture.stated if s in dropped))
 
 
-def _decide_product_scales(d: Derivation) -> None:
-    """The product scale certificates' records (`backward_scale.decided`), a failure only where its regime is stated."""
+def _decide_product_scales(d: Derivation, added: frozenset[str] | None = None) -> None:
+    """The product scale certificates' records (`backward_scale.decided`), a failure only where its regime is stated;
+    ``added``: the regimes stated since they were recorded (`eps_sized_for`), whose failures alone are added."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     stated = {s.name for s in d.stated}
     with scoped(zero_set(d)):       # the derive's own zero set, as `_gradient_flow` read it
         found = backward_scale.decided(d.graph, d.assumptions)
-    d.decided += tuple(o for o in found if o.outcome is not Decision.FAILED or o.name in stated)
+    failed = [o for o in found if o.outcome is Decision.FAILED]
+    d.decided += (tuple(o for o in failed if o.name in added) if added is not None
+                  else tuple(o for o in found if o.outcome is not Decision.FAILED or o.name in stated))
 
 
 def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
@@ -4760,9 +4765,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         # the premises its rows rest on, every step read as sized from its gradient: `parameterize` may take another
         # optimizer (over-inclusive)
         _export_premises(d, frozenset(name for name, p in d.graph.params.items() if p.trainable))
-        _decide_product_scales(d)
-        if optimizer is not None:       # last, as `eps_sized_for` sizes a derivation made without it
+        if optimizer is not None:       # after the export, as `eps_sized_for` sizes a derivation made without it
             _size_all_eps(d, optimizer)
+        _decide_product_scales(d)
     d.claims_read = frozenset(read)
     return d
 
