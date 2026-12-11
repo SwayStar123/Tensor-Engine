@@ -29,6 +29,7 @@ from tensor_engine.exponents import ONE, Mono, mono_max, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
 from tensor_engine.graph import Graph
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.newton_schulz import Orthogonaliser, ROW_BLOCK_SATURATION
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.parameterization import COEFFICIENTS
@@ -77,7 +78,7 @@ def example(_model):
 
 
 def derived(build, optimizer=ADAM):
-    traced = trace(build, example, (8, 16), {"tokens": "BT"})
+    traced = trace(build, example, (8, 16), {"tokens": "BT"}, objective=CROSS_ENTROPY)
     return traced, derive_for(traced.graph, optimizer)
 
 
@@ -414,9 +415,9 @@ def _halved(other: str) -> Graph:
     if other.startswith("bias") or other == "tied bias":
         projections = [g.bias(full, f"b{k}", param_name="b") for k, full in enumerate(projections)]
     if other == "bias elsewhere":
-        g.loss(g.linear(g.bias(g.linear(x, rows, "Z"), "b1", param_name="b"), out, "R_b"))
+        g.loss(g.linear(g.bias(g.linear(x, rows, "Z"), "b1", param_name="b"), out, "R_b"), CROSS_ENTROPY)
     elif other == "whole":
-        g.loss(g.linear(g.linear(g.norm(x, "h"), rows, "W1", shared="W0"), out, "R_w"))
+        g.loss(g.linear(g.linear(g.norm(x, "h"), rows, "W1", shared="W0"), out, "R_w"), CROSS_ENTROPY)
     elif other == "unread":
         g.linear(g.norm(x, "h"), rows, "W1", shared="W0")
     elif other == "transposed":
@@ -425,7 +426,7 @@ def _halved(other: str) -> Graph:
     for k, full in enumerate(projections):
         for i in range(2):
             cut = g.slice(full, (half,), f"s{k}{i}", select={0: (Fraction(i, 2), Fraction(i, 2) + span)})
-            g.loss(g.linear(cut, out, f"R{k}{i}"))
+            g.loss(g.linear(cut, out, f"R{k}{i}"), CROSS_ENTROPY)
     return g
 
 
@@ -470,7 +471,7 @@ def test_several_uses_are_split_only_where_their_slices_rows_are_disjoint(parts_
             at = i + (use * 2 if parts_per_use == 4 else 0)
             cut = g.slice(full, (piece,), f"s{use}{i}", select={0: (Fraction(at, parts_per_use),
                                                                      Fraction(at + 1, parts_per_use))})
-            g.loss(g.linear(cut, out, f"R{use}{i}"))
+            g.loss(g.linear(cut, out, f"R{use}{i}"), CROSS_ENTROPY)
     (s,) = sliced(g)
     assert (s.param, s.reason) == ("W0", reason)
 
@@ -1164,8 +1165,8 @@ def bottlenecked_halves():
     fused = g.linear(g.linear(h, rank, "f_down"), g.dim("rows"), "W_ab")
     a = g.slice(fused, (half,), "a", select={0: (Fraction(0), Fraction(1, 2))})
     b = g.slice(fused, (half,), "b", select={0: (Fraction(1, 2), Fraction(1))})
-    g.loss(g.linear(g.norm(a, "ln_a"), out, "R_a"))
-    g.loss(g.linear(g.norm(g.linear(b, d, "F_up"), "ln_b"), out, "R_b"))
+    g.loss(g.linear(g.norm(a, "ln_a"), out, "R_a"), CROSS_ENTROPY)
+    g.loss(g.linear(g.norm(g.linear(b, d, "F_up"), "ln_b"), out, "R_b"), CROSS_ENTROPY)
     return g
 
 
@@ -1187,6 +1188,38 @@ def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, p
     assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
     assert d.params["W_ab"].eps_gradient.le(low) is per_slice
     assert EPS_DAMPED_ONSET not in d.param_stated.get("W_ab", ())
+
+
+def _normed_half(entries: int) -> Graph:
+    """A fused [W_a; W_b] whose a rows reach the loss only through a LayerNorm over ``entries`` (two: no tangent, so
+    a's gradient is an upper bound by structure) then a growing layer, below b's order; b's read out directly."""
+    g = Graph()
+    d, half, classes = g.dim("d", width=1), g.dim("half", base_size=entries), g.dim("classes", base_size=2)
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "W_in")
+    fused = g.linear(h, g.dim("rows", base_size=2 * entries), "W_ab")
+    a = g.slice(fused, (half,), "a", select={0: (Fraction(0), Fraction(1, 2))})
+    b = g.slice(fused, (half,), "b", select={0: (Fraction(1, 2), Fraction(1))})
+    up = g.linear(g.norm(a, "ln_a", kind="layer"), d, "F_up")
+    g.loss(g.linear(g.norm(up, "ln_up"), classes, "R_a"), CROSS_ENTROPY)
+    g.loss(g.linear(b, classes, "R_b"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("entries", [2, 3])
+def test_a_slice_read_only_as_an_upper_bound_states_its_damped_onset(entries):
+    """The whole W_ab is attained through b; a per-entry eps also reads a's slice, at both scales and each step, an
+    upper bound where its LayerNorm has two entries (`parts.slice_gradients`, `parts.slice_steps`), so no exact order
+    is certified there and `EPS_DAMPED_ONSET` is stated; b's slice is certified."""
+    d, weak = derive_for(_normed_half(entries), ADAM), entries == 2
+    other = solve._at_other_scale(d)
+    assert "W_ab" not in solve.unattained_readings(d, other)
+    assert (parts.slice_gradients(d)[2] == {"W_ab@a"}) is weak
+    found = solve.labelled_eps_readings(d, ADAM, ["W_ab"], other, solve._other_scale(d))[0]["W_ab"]
+    states = [x.upper for x in found if x.slice == "a" and x.step is None]
+    steps = [x.upper for x in parts.slice_steps(d, ADAM)["W_ab"] if x.slice == "a"]
+    assert states and steps and all((all(x) if weak else not any(x)) for x in (states, steps))   # each path alone
+    assert not any(x.upper for x in found if x.slice == "b")
+    assert (EPS_DAMPED_ONSET in d.param_stated.get("W_ab", ())) is weak
 
 
 def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
