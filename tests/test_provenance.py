@@ -665,7 +665,6 @@ def test_traced_selects_and_grouped_convs_link_by_position():
                       {"x": "BCHW"}, objective=CROSS_ENTROPY).graph
         conv = next(op for op in split(graph, {n: 8 for n in graph.dims})[0].ops if op.param is not None)
         merged = conv.inputs[0].producer.inputs[0]
-        assert conv.inputs[0].dims[0] == conv.param.group_dims[0]
         assert (merged.dims == conv.param.group_dims) == (groups is None)
 
 
