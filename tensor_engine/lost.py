@@ -136,7 +136,6 @@ def row_terms(lost: Lost, gram: np.ndarray, *, absolute: bool = False) -> tuple[
     return cross, square
 
 
-@carries_unknown
 def mapped(lost: Lost | None, left: np.ndarray | None, right: np.ndarray | None) -> Lost | None:
     """Map the rows and re-express the probes."""
     if lost is None or lost.empty:
@@ -180,7 +179,6 @@ def scaled(lost: Lost | None, factor: float) -> Lost | None:
     return replace(transformed(lost, lambda a: factor * a), deficit=deficit)
 
 
-@carries_unknown
 def transformed(lost: Lost, transform) -> Lost:
     return replace(lost, psi=transform(lost.psi), chi=transform(lost.chi))
 

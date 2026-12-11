@@ -110,7 +110,8 @@ def gaussian_factors(x: "Stat") -> int | None:
 UNKNOWN_DIRECTION_DROPPED = Stated(
     "unknown lost direction dropped at a random linear map",
     "a private random weight's backward W^T g reads an unknown lost direction of g (`lost.Unknown`) as absent: it maps "
-    "onto the input's own row, an O(1/rows) share of the gradient's mean square, not bounded")
+    "onto the input's own row, O(1/rows) of the gradient's mean square; its effect on a read along that row is not "
+    "bounded")
 LOST_DIRECTIONS_DROPPED = Stated(
     "lost directions dropped",
     "where a map does not transport derived lost directions, later reads treat the gradient as uncorrelated with "
@@ -344,7 +345,7 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
     from .primitives.base import UnsupportedFirstStepError
     from .draws import summands_apart
 
-    if g.lost is None or g.lost.unknown or g.lost.empty or g.lost.stored:     # an unknown loss: every summand's
+    if g.lost is None or g.lost.unknown or g.lost.empty or g.lost.stored:     # an unknown loss is every summand's
         return (g,) * len(projections)
     active = tuple(part for part, scale2 in zip(summands, projections) if part and scale2 != 0)
     if len(active) > 1:
@@ -2374,9 +2375,9 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
             parts = [fixed_lost(op, p, value.value, sc) for p in parts]
         g = _total(parts, value, ctx.numel(op.output.dims))
         active = [p for p in parts if p.rms > 0.0]
-        if (len(active) > 1 and all(p.lost is not None and not p.lost.unknown for p in active)
-                and any(not p.lost.empty for p in active)
-                and not any(p.lost.flat or p.lost.opaque for p in active)):
+        derived = [p.lost for p in active if p.lost is not None and not p.lost.unknown]
+        if (len(active) > 1 and all(p.lost is not None for p in active) and any(not d.empty for d in derived)
+                and not any(d.flat or d.opaque for d in derived)):
             sc.state(LOST_CROSS_PATHS)       # `_total` merges their coefficients (`lost.merged`)
         if g.lost is not None and g.lost.opaque and g.rms > 0.0:
             # no map carries them (only their removed mean square is derived) and every read upstream reads them

@@ -217,7 +217,7 @@ def _mixed_biased_written(**sinkhorn):
 
 def _gated_experts():
     """Sigmoid gates weighing independent experts (a linear onto (n, d)), normalised: values independent along the
-    summed axis, read by the mix's own rule (not `mixed_stream`)."""
+    summed axis, read over several sources (`mixed_stream`)."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     e = g.linear(g.input("tokens", vocab), d, "embed")

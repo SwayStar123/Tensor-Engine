@@ -8,7 +8,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Carrying dx's lost direction W ŷ through a normalised read of several streams (`lost.mapped` over several sources)
 derived `multi_stream`, `multi_stream_3` and `hyper` within budget at vocab 64 but missed `multi_stream_vocab2` (Adam
 W_res1 2.005×), and nothing principled separates the two. The direction is now `lost.Unknown` (master's radial None):
-maps carry it, any read of its directions refuses (one guard on `Lost`), a dense linear map drops it, stated. The
+maps carry it, any read of its directions refuses (one guard on `Lost`), an unstructured map leaves it underived
+and a private random linear map drops it (`UNKNOWN_DIRECTION_DROPPED`). The
 stacks refuse at the next stream mix (`hyper`: `hyper_residual`); `bias_before_norm`, `gated_experts`,
 `shifted_read_tanh` and `mixed_biased_written` derive, as on master. The transport is on `cl-token-law-part2`.
 

@@ -442,6 +442,9 @@ def test_a_sinkhorn_gradient_carried_by_eps_alone_is_refused_in_a_stack(monkeypa
         _predict(case, "adam")
 
 
+STREAM_REFUSED = rf"op kind 'mix'.*{STREAM_UNDERIVED}"
+
+
 def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch):
     """The conditioned forward uses valid fluctuation correlations."""
     seen, original = [], mix_module.fluctuation
@@ -465,9 +468,6 @@ def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
     assert LATENT_QUADRATURE in predicted.stated
     assert max(predicted.quadrature_error.values()) > 0
     _assert_listed_misses("mixed_biased_written_vocab2", "adam", predicted)
-
-
-STREAM_REFUSED = rf"op kind 'mix'.*{STREAM_UNDERIVED}"
 
 
 @pytest.mark.parametrize(("case", "kind"), [("multi_stream", "mix"), ("multi_stream_3", "mix"),
