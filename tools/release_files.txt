@@ -3663,6 +3663,7 @@ tensor_engine/intervals.py
 tensor_engine/jets.py
 tensor_engine/kernel_regularity.py
 tensor_engine/kinks.py
+tensor_engine/lag_enclosure.py
 tensor_engine/latent.py
 tensor_engine/lineage.py
 tensor_engine/linear_filter.py
@@ -3939,6 +3940,7 @@ tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/route_gradient.py
+tests/plants/scan_gaps.py
 tests/plants/scripts.py
 tests/plants/setup.py
 tests/plants/softmax_change.py
@@ -3964,6 +3966,7 @@ tests/relu_sign_recursion.py
 tests/requirements-corpus.txt
 tests/rule_quantities.py
 tests/rulecheck_differential_shared.py
+tests/scan_gaps.py
 tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
@@ -4304,6 +4307,7 @@ tests/test_init.py
 tests/test_init_coherence.py
 tests/test_init_law.py
 tests/test_input_set.py
+tests/test_interval_upper.py
 tests/test_intervals.py
 tests/test_kernel_regularity.py
 tests/test_keymask_diagonal.py
@@ -4379,6 +4383,7 @@ tests/test_normalized_stream_depth.py
 tests/test_normalized_stream_transport.py
 tests/test_null_blocks.py
 tests/test_numeric_constants.py
+tests/test_o17_soundness.py
 tests/test_objectives.py
 tests/test_observed.py
 tests/test_onset_step_breakit.py
@@ -4603,6 +4608,7 @@ tests/test_violations.py
 tests/test_weight_decay.py
 tests/test_working_precision.py
 tests/test_xarch_smoke.py
+tests/test_zero_limit_loss.py
 tests/tp_checks.py
 tests/tp_helpers.py
 tests/tp_models.py
