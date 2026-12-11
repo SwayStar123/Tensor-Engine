@@ -632,8 +632,8 @@ def test_axes_are_linked_by_position_not_by_name(copies):
 
 def test_traced_selects_and_grouped_convs_link_by_position():
     """Traced: (w, w) unbound along its first axis keeps the second (the frontend names both n8; the kept axis is the
-    second's space, not the removed one's), and a grouped conv's merged channels are not its group axis (it splits;
-    a depthwise conv's channels are)."""
+    second's space, not the removed one's), and a grouped conv reads its merged channels as (group, member channel):
+    they are not its group axis (it splits; a depthwise conv's channels are)."""
     import torch
     from torch import nn
     from tensor_engine.frontend import trace
@@ -664,7 +664,9 @@ def test_traced_selects_and_grouped_convs_link_by_position():
         graph = trace(lambda w: Conv(w, groups), lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),), (8, 16),
                       {"x": "BCHW"}, objective=CROSS_ENTROPY).graph
         conv = next(op for op in split(graph, {n: 8 for n in graph.dims})[0].ops if op.param is not None)
-        assert (conv.inputs[0].dims == conv.param.group_dims) == (groups is None)
+        merged = conv.inputs[0].producer.inputs[0]
+        assert conv.inputs[0].dims[0] == conv.param.group_dims[0]
+        assert (merged.dims == conv.param.group_dims) == (groups is None)
 
 
 SIZES = {"a": 2, "b": 4, "c": 5, "in": 3, "d": 8, "h": 2, "taps": 2, "e": 6, "e2": 3}
