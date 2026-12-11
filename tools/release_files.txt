@@ -1316,6 +1316,7 @@ formal/TensorEngine/Proofs/GateLevel/Looks.lean
 formal/TensorEngine/Proofs/GateLevel/SignReach.lean
 formal/TensorEngine/Proofs/GateLevel/SignTail.lean
 formal/TensorEngine/Proofs/GateLevel/TwoCone.lean
+formal/TensorEngine/Proofs/GaussMoments.lean
 formal/TensorEngine/Proofs/GaussPi.lean
 formal/TensorEngine/Proofs/Gaussian.lean
 formal/TensorEngine/Proofs/Gaussian/Basic.lean
@@ -1325,6 +1326,7 @@ formal/TensorEngine/Proofs/Gelu/CdfSeries.lean
 formal/TensorEngine/Proofs/Gelu/Elementwise.lean
 formal/TensorEngine/Proofs/Gelu/Gaussian.lean
 formal/TensorEngine/Proofs/Gelu/Pointwise.lean
+formal/TensorEngine/Proofs/Gram.lean
 formal/TensorEngine/Proofs/GrownMap.lean
 formal/TensorEngine/Proofs/GrownMap/Core.lean
 formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean
