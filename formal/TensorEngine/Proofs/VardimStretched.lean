@@ -19,4 +19,16 @@ theorem vardim_lipschitz_balanced_rate_identity_holds : vardim_lipschitz_balance
 theorem vardim_lipschitz_stretched_iff_identity_holds : vardim_lipschitz_stretched_iff_identity :=
   fun hρ n _ hn => VardimRate.vardim_lipschitz_stretched_iff hρ n hn
 
+theorem vardim_beta_star_rate_identity_holds : vardim_beta_star_rate_identity :=
+  @VardimReal.BetaStar.vardim_beta_star_rate
+
+theorem vardim_beta_star_sharp_identity_holds : vardim_beta_star_sharp_identity :=
+  @VardimReal.BetaStar.vardim_beta_star_sharp
+
+theorem vardim_beta_star_three_identity_holds : vardim_beta_star_three_identity :=
+  @VardimReal.BetaStar.vardim_beta_star_three
+
+theorem vardim_beta_star_stretched_iff_identity_holds : vardim_beta_star_stretched_iff_identity :=
+  @VardimReal.BetaStar.vardim_beta_star_stretched_iff
+
 end TensorEngine

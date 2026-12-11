@@ -22,6 +22,7 @@ theorem active_branch (D p out : ℕ) (hD : 1 ≤ D) :
     exponent D p out = 2 / (((out : ℝ)+1) * ((p : ℝ)+1)^((D-1)/2)) := by
   sorry
 
+omit [Fintype C] [Nonempty C] in
 /-- A tolerance relaxation for both finite equation families. -/
 theorem approx_mono (P : Program C) {ρ : C → ℝ} {θ : P.Params} {a b : ℝ}
     (h : P.ApproxEquations ρ θ a) (hab : a ≤ b) : P.ApproxEquations ρ θ b :=
@@ -103,7 +104,7 @@ theorem vardim_beta_star_three (p out : ℕ) :
     exponent 3 p out = min (1 / ((p : ℝ)+1)) (2 / (((out : ℝ)+1) * ((p : ℝ)+1))) := by
   have hp : 1 ≤ (p : ℝ) + 1 := by linarith [Nat.cast_nonneg (α := ℝ) p]
   have h : 1 / ((p : ℝ)+1) ≤ 1 := (div_le_iff₀ (by positivity)).2 (by linarith)
-  simp only [exponent, show 3 / 2 = (1 : ℕ) by decide, show (3 - 1) / 2 = (1 : ℕ) by decide, pow_one]
+  simp only [exponent, show 3 / 2 = (1 : ℕ) by decide, pow_one]
   exact min_eq_right ((min_le_left _ _).trans h)
 
 end TensorEngine.VardimReal.BetaStar
