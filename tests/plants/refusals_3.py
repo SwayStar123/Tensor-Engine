@@ -103,12 +103,14 @@ TORCH_OPS = {
 # ---- the Lipschitz certificate ----------------------------------------------------------------------------------
 def _heads(layout: str):
     """Pairwise scores of two dense head inputs laid (batch, positions, head_dim, heads), or ``layout`` "partial":
-    (batch, positions, head_dim) only, or "other": naming a dim not theirs; the scores' op and the query."""
+    (batch, positions, head_dim) only, "packed": both in one axis, or "other": naming a dim not theirs; the scores' op
+    and the query."""
     g = Graph()
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
     scores = g.contract(q, k, over=head_dim, name="scores")
     q.layout = k.layout = {"full": ("batch", g.seq, head_dim, heads), "partial": ("batch", g.seq, head_dim),
+                           "packed": ("batch", g.seq, ("mul", head_dim, heads)),
                            "other": ("batch", g.seq, head_dim, g.dim("other"))}[layout]
     return scores.producer, q
 
@@ -175,8 +177,10 @@ LIPSCHITZ = {
     "tensor_engine.lipschitz:projected_norms": guards(_projected, (False,), [(True,)]),
     "tensor_engine.lipschitz:certify.<locals>.entry": guards(_entry, ("dense",), [("bogus",)]),
     "tensor_engine.lipschitz:factor": guards(_factor, (True,), [(False,)]),
+    "tensor_engine.lipschitz:feature_entries": guards(lambda layout: L.feature_entries(_heads(layout)[1]), ("full",),
+                                                      [("partial",)]),
     "tensor_engine.lipschitz:feature_axes": guards(lambda layout: L.feature_axes(_heads(layout)[1]), ("full",),
-                                                   [("partial",)]),
+                                                   [("packed",)]),
     "tensor_engine.lipschitz:spread": guards(lambda op: L.spread(op), (_heads("full")[0],),
                                              [(M.mlp().ops[0],)]),
     "tensor_engine.lipschitz:spread_ratio": guards(_spread_ratio, ("full",), [("other",)]),

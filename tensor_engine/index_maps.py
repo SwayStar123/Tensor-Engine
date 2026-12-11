@@ -22,6 +22,7 @@ from typing import NamedTuple
 from . import core, dataflow
 from .checks import Fired
 from .graph import Dim, Graph, Op, Tensor, conv_extent, exact_count
+from .physical_layout import holds_features
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
 
@@ -262,18 +263,15 @@ def _shared(graph: Graph, expr):
 def recorded_index(t: Tensor) -> int | None:
     """The index of the position axis ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a
     bare number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch,
-    else (a channels-first layout) its one entry besides the batch and its dims (or a product of them, merged
-    channels); None where it states none."""
+    else (a channels-first layout) its one entry besides the batch and its features (`physical_layout.holds_features`);
+    None where it states none."""
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch":
         return None
-
-    def feature(entry) -> bool:
-        return any(entry is d for d in t.dims) or isinstance(entry, tuple) and entry[0] == "mul" and all(
-            feature(part) for part in entry[1:])
-    rest = [i for i in range(1, len(layout)) if not feature(layout[i])]
-    i = rest[0] if len(rest) == 1 else 1
-    return i if isinstance(layout[i], tuple) else None
+    rest = [i for i in range(1, len(layout)) if not holds_features(layout[i])]
+    if len(rest) != 1 and rest[:1] != [1]:
+        return None
+    return rest[0] if isinstance(layout[rest[0]], tuple) else None
 
 
 def _recorded_axis(t: Tensor):

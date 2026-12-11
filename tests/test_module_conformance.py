@@ -635,6 +635,28 @@ def test_the_pre_bias_tensors_of_biased_convolutions_and_channel_norms_are_measu
     assert {(q, name) for q in ("forward", "grad", "delta") for name in internal} <= measured(result["width"])
 
 
+class UnfoldedConvolution(nn.Module):
+    """A convolution's 2 x 2 windows gathered by nn.Unfold (channels and taps packed into one axis), then a linear map."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(3, width, 3, padding=1, bias=False)
+        self.unfold = nn.Unfold(2, stride=2)
+        self.head = nn.Linear(4 * width, 4, bias=False)
+
+    def forward(self, x):
+        return self.head(self.unfold(self.conv(x)).transpose(1, 2))
+
+
+def test_a_packed_feature_axis_is_no_position_axis_of_the_executed_extents():
+    """The unfold gather's packed (channel, tap) axis is a feature axis: its extents are compared over its windows and
+    the module measured, not refused."""
+    traced, result = _conformance(UnfoldedConvolution, lambda model: (torch.randn(4, 3, 4, 4),), {"x": "BCHW"},
+                                  seeds=1, ratios=(1, 2, 4))
+    assert {(q, name) for q in ("forward", "grad", "delta") for name in ("conv.weight", "head.weight")} <= measured(
+        result["width"])
+
+
 def test_a_batch_norm_reference_path_updates_the_running_statistics_once():
     """As the module's own call does; the float64 check runs on copies."""
     traced = trace(NormalisedConvolution, lambda model: (torch.randn(4, 3, 6, 6),), (16, 32), {"x": "BCHW"})
