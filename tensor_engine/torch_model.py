@@ -596,9 +596,11 @@ class GraphModel(torch.nn.Module):
 
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
-        check_executed_key_layout(op, xs)
+        primitive = of(op)
+        if not primitive.checks_layout_in_run:
+            check_executed_key_layout(op, xs)
         w = None if op.param is None else self.used_parameter(op, layer)
-        out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
+        out = primitive.run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
         return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:

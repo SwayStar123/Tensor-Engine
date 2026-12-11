@@ -463,6 +463,7 @@ class Primitive:
     tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     # each output entry reads only the inputs' entries at the same place
     elementwise: bool = False   # Top: no entrywise read is derived (`local_along`, `parts`, `pair_inputs`)
+    checks_layout_in_run: bool = False  # a direct write checks its stream at the primitive boundary
     sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
@@ -2763,11 +2764,13 @@ def pairwise_contractions(t) -> tuple:
     return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
 
 
-def key_axis(t, memo: dict | None = None) -> bool | None:
-    """The legacy key-role reading: contractions introduce keys, `key_inputs` carries them and `key_consumed` drops
-    them. A raw layout outside (batch, positions, *dims) is unknown. This is not a storage-layout certificate."""
+def key_axis(t) -> bool | None:
+    """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
+    (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
+    whose other inputs may have one: it may keep or drop it; a graph input whose recorded layout is not (batch,
+    positions, *dims)). Two undetermined layouts are not told apart (`Residual.run` runs them alike)."""
     from . import of
-    found = {} if memo is None else memo
+    found: dict = {}
     stack = [t]
     while stack:
         x = stack[-1]
@@ -2783,14 +2786,10 @@ def key_axis(t, memo: dict | None = None) -> bool | None:
             stack.extend(pending)
             continue
         else:
+            kept, consumed = of(op).key_inputs(op), of(op).key_consumed(op)
             ins = [found[y] for y in op.inputs]
-            possible = {i for i, state in enumerate(ins) if state is not False}
-            if not possible:
-                found[x] = False
-            else:
-                primitive = of(op)
-                found[x] = (True if any(ins[i] for i in primitive.key_inputs(op)) else
-                            None if possible - set(primitive.key_consumed(op)) else False)
+            found[x] = (True if any(ins[i] for i in kept) else
+                        None if any(v is not False for i, v in enumerate(ins) if i not in consumed) else False)
         stack.pop()
     return found[t]
 

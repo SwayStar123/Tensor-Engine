@@ -22,13 +22,17 @@ import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from collections.abc import Callable
-from typing import Any, Union
+from typing import TYPE_CHECKING, Any, NamedTuple, Union
 
 from .assumptions import Stated
 from .errors import DerivationError
 from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
 from .norm_ball import NormBall, is_column_lookup
 from .objectives import Objective
+
+
+if TYPE_CHECKING:
+    from .index_maps import JoinOperand
 
 
 @dataclass(frozen=True)
@@ -320,6 +324,14 @@ class Tensor:
         return f"Tensor({self.name}: {' x '.join(map(str, self.dims))})"
 
 
+class JoinLayout(NamedTuple):
+    operands: tuple[JoinOperand, ...] = ()
+    entrywise: bool = False
+    batch_optional: bool = True
+    write: bool = False
+    query_only: bool = False
+
+
 @dataclass(eq=False)
 class Op:
     kind: str
@@ -328,7 +340,7 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
-    key_layout: tuple = field(default=((), False, True), init=False, repr=False)
+    key_layout: JoinLayout = field(default=JoinLayout(), init=False, repr=False)
 
     @property
     def has_copies(self) -> bool:
@@ -439,7 +451,6 @@ class Graph:
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
-        self._key_axes: dict[Tensor, bool | None] = {}
         self._join_axes: dict[Tensor, tuple | None] = {}    # builder-time storage facts, read once per tensor
         self.loss_inputs: list[Tensor] = []
         self.objectives: dict[Tensor, Objective] = {}  # loss input -> its objective (`loss`)
@@ -648,7 +659,7 @@ class Graph:
             )
         out = Tensor(name, dims)
         op = Op(kind, inputs, out, param, attrs)
-        op.key_layout = check_key_layout(op, self._join_axes, self._key_axes)
+        op.key_layout = check_key_layout(op, self._join_axes)
         out.producer = op
         out.layout = of(op).output_layout(op)
         self._tensor(out)

@@ -7,8 +7,6 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
-import weakref
-
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
@@ -24,12 +22,9 @@ from ..index_maps import check_executed_key_layout, position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
-                   floor_read, identical_share, key_axis, mix, param_axes, passes, per_entry_support, rescaled,
+                   floor_read, identical_share, mix, param_axes, passes, per_entry_support, rescaled,
                    same_axes, stream_depth_sums, suffix_axes, undeclared, unknown_value, use_positions, weight_gradient)
 from .base import ForwardSum, forward_accumulation
-
-
-_ORDINARY_KEYS = weakref.WeakKeyDictionary()
 
 
 def _floored_end(branch):
@@ -142,6 +137,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
+    checks_layout_in_run = True
 
     def keeps_entries(self, op):
         return False
@@ -475,20 +471,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        stream, branch = xs[0].shape, xs[1].shape
-        if op.key_layout[0]:
-            misfit = len(branch) > len(stream) or any(b not in (1, s)
-                                                       for b, s in zip(reversed(branch), reversed(stream)))
-        else:
-            if op.output not in _ORDINARY_KEYS:
-                _ORDINARY_KEYS[op.output] = tuple(key_axis(t) for t in op.inputs)
-            keys = _ORDINARY_KEYS[op.output]
-            misfit = (any(b not in (1, s) for b, s in zip(branch, stream)) or keys[0] != keys[1]
-                      if len(branch) == len(stream) else len(branch) > len(stream) or keys != (False, False))
-        if misfit:
-            raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
-                                              f"{tuple(branch)} is not laid out as its stream "
-                                              f"{op.inputs[0].name} {tuple(stream)}")
         check_executed_key_layout(op, xs)
         if _normalized(op):
             return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))

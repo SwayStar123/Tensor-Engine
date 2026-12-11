@@ -251,3 +251,27 @@ def test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it():
     dropped = {q.replace("hidden_diagonal=width:-1/2", "hidden_diagonal=_"): a for q, a in queries.items()
                if "hidden_diagonal=width" in q}
     assert dropped and _mismatches(dropped)
+
+
+def test_topk_reads_every_candidate_without_differentiating_the_selector():
+    from tensor_engine.primitives.keymask import keymask
+
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    grid = g.contract(x, x, d, "scores")
+    joined = g.keymask(grid, "topk", "topk", count=1, selector=grid).producer
+    read = Keymask().index_map(joined).inputs[1]
+    assert read.kind == "identity" and read.keys == "all" and read.detached
+
+    scores = torch.zeros(1, 1, 3, requires_grad=True)
+    for candidate in range(3):
+        values = torch.zeros_like(scores)
+        values[..., candidate] = 1.
+        selector = values.requires_grad_()
+        masked = keymask(scores, "topk", count=1, selector=selector)
+        grad, selector_grad = torch.autograd.grad(masked.sum(), (scores, selector), allow_unused=True)
+        expected = torch.zeros_like(scores)
+        expected[..., candidate] = 1.
+        torch.testing.assert_close(grad, expected)
+        assert selector_grad is None

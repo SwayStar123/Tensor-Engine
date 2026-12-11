@@ -24,8 +24,9 @@ from tests.frontend_cases_split import Unpatchify, image_example
 from tests.frontend_cases_params import HEADDIM, Pair
 from tests.frontend_cases_params import tokens_example as params_example
 from tests.plants import Plant, calls, guards
-from tests.test_executor import (_pairwise_join, _residual_layout, _residual_run,
-                                 _selected_key_join, _transposed_cross_residual, _transposed_join)
+from tests.test_executor import (_attended_join, _keepdim_key_join, _pairwise_join, _raw_grid_join, _regrouped_pair_join,
+                                 _residual_layout, _residual_run, _selected_key_join, _topk_query_join,
+                                 _transposed_cross_residual, _transposed_join)
 from tests.test_frontend_reach import _joined, _latent_rules, _scalar_written, _written, _Block, _halves
 from tests.test_fused_slices import Attention, derived
 
@@ -201,7 +202,9 @@ PLANTS = {
     "tensor_engine.parameterization:parameterize": (
         *guards(_named, (None,), [(NO_RULE,)], DerivationError),
         *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError)),
-    "tensor_engine.index_maps:check_key_layout": (
+    "tensor_engine.index_maps:_join_operands": (
+        *(plant for join in (_keepdim_key_join, _attended_join, _raw_grid_join, _regrouped_pair_join, _topk_query_join)
+          for plant in guards(join, (False,), [(True,)])),
         *guards(_pairwise_join, ("add", True), [("add", False), ("mul", False), ("lerp", False),
                                                ("add", False, True)]),
         *guards(_residual_layout, ("scores", "stream"), [("x", "scores"), ("scores", "x")]),
@@ -218,13 +221,12 @@ PLANTS = {
     "tensor_engine.index_maps:check_executed_key_layout": (
         *guards(lambda branch: _residual_run(branch, primitive_only=True), ((2, 2, 2, 5),), [((2, 2, 5),)],
                 UnsupportedMeasurementError),
+        *guards(lambda branch: _residual_run(branch, (2, 2, 5), "x", primitive_only=True),
+                ((2, 2, 5),), [((2, 2, 2, 5),), ((2, 3, 5),)], UnsupportedMeasurementError),
         *guards(_residual_run, ((2, 2, 2, 5),), [
             ((2, 2, 5),), ((2, 2, 5), (2, 2, 2, 5), "permuted scores"),
             ((2, 2, 1, 5), (2, 2, 2, 5), "permuted scores")], UnsupportedMeasurementError),
     ),
-    "tensor_engine.primitives.residual:Residual.run": guards(
-        lambda branch: _residual_run(branch, (2, 2, 5), "x", primitive_only=True),
-        ((2, 2, 5),), [((2, 2, 2, 5),), ((2, 3, 5),)], UnsupportedMeasurementError),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
     "tensor_engine.primitives.route:Run.__post_init__": guards(Run, (Fraction(5, 4), math.floor), [
         (Fraction(5, 4), round), (Fraction(5, 4), math.trunc)], ValueError),

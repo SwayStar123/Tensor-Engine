@@ -67,7 +67,7 @@ class Attend(Primitive):
 
     def index_map(self, op):
         # at the queries: the weights' keys read whole, the values at the keys a row shows (all, unrestricted)
-        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
+        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None, reduction=((KEY_AXIS,), False))
 
     def axis_links(self, op):
         links = same_axes(op, [1])                       # the output has v's dims; probs prefix them
@@ -355,11 +355,14 @@ def _factors(step):
     return p.reshape(*p.shape, *[1] * (v.dim() - (p.dim() - 1))), v.unsqueeze(1)
 
 
+KEY_AXIS = 2
+
+
 def attend(p, v):
     """Weighted sum of values over key positions."""
     extra = v.dim() - (p.dim() - 1)
     p = p.reshape(*p.shape, *([1] * extra))
-    return (p * v.unsqueeze(1)).sum(2)
+    return (p * v.unsqueeze(1)).sum(KEY_AXIS)
 
 
 ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read (E p_i p_j)

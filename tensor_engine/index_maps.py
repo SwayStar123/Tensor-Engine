@@ -23,7 +23,7 @@ from typing import NamedTuple
 from . import core, dataflow
 from .checks import Fired
 from .errors import UnprovedJoinExtents, UnprovedJoinRoles, UnsupportedMeasurementError, UnsupportedSelector
-from .graph import Dim, Graph, Op, Tensor, exact_count
+from .graph import Dim, Graph, JoinLayout, Op, Tensor, exact_count
 from .physical_layout import factors
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
@@ -126,7 +126,9 @@ class IndexMap:
     order: tuple[int, ...] | None = None  # unary storage permutation
     selection: tuple | None = None       # unary storage-axis pick/slice
     pairs_of: tuple[int, int] | None = None  # inputs providing the query and key axes
-    reduction: tuple[tuple[int, ...], bool] | None = None  # reduced storage axes, keepdims
+    reduction: tuple[tuple[int, ...], bool] | None = None  # input 0's reduced storage axes, keepdims
+    query_join: tuple[int, ...] = ()  # these operands share physical query axis 1, but not their key relation
+    layout_from: int | None = None   # this input's axes determine the output's storage
 
 
 def unknown(op: Op) -> IndexMap:
@@ -155,7 +157,7 @@ class JoinOperand(NamedTuple):
 class _Storage(NamedTuple):
     axes: tuple[JoinAxis, ...] | None
     pair_free: bool
-    had_pairs: bool = False
+    picked_key: bool = False
 
 
 def normalize_selector(name, selection):
@@ -195,78 +197,91 @@ def _join_positions(axes):
     return tuple(a for a in axes if a.role != "feature")
 
 
-def _storage_transfer(t, op, m, ins):
-    """Transfer facts only along declared storage maps. An opaque op cannot create pair axes."""
-    from .primitives import of
+def _source_extent(storage):
+    axes = storage.axes or ()
+    return axes[1].extent if tuple(a.role for a in axes[:2]) == ("batch", "position") else None
 
-    pair_free = all(x.pair_free for x in ins)
-    had_pairs = any(x.had_pairs for x in ins)
-    features = tuple(JoinAxis("feature", d) for d in t.dims)
-    if m.pairs_of is not None:
-        slots = [ins[i] for i in m.pairs_of]
-        pos = [tuple(a.extent for a in x.axes or () if a.role == "position") for x in slots]
-        axes = None
-        if all(x.pair_free and x.axes is not None and not any(a.role == "unknown" for a in x.axes)
-               and len(p) == 1 for x, p in zip(slots, pos)):
-            q, k = pos
-            axes = (JoinAxis("batch", "batch"), JoinAxis("position", q[0]), JoinAxis("key", k[0]), *features)
-        return _Storage(axes, False, True)
-    source = ins[0].axes if ins else None
+
+def _selected_axes(source, selection):
+    axis, index = selection
+    if not -len(source) <= axis < len(source):
+        return None
+    axes = list(source)
+    old = axes[axis]
+    if isinstance(index, Integral):
+        del axes[axis]
+    elif isinstance(index, slice):
+        start, stop, step = index.start or 0, index.stop, index.step or 1
+        extent = old.extent if (start, stop, step) == (0, None, 1) else ("slice", old.extent, start, stop, step)
+        axes[axis] = JoinAxis(old.role, extent)
+    elif isinstance(index, (list, tuple)):
+        count = sum(index) if all(isinstance(k, bool) for k in index) else len(index)
+        axes[axis] = JoinAxis(old.role, count)
+    else:
+        return None
+    return tuple(axes)
+
+
+def _project_storage(source, m, features):
     if m.order is not None:
-        axes = tuple(source[i] for i in m.order) if source is not None and len(m.order) == len(source) else None
-        return _Storage(axes, pair_free, had_pairs)
-    if m.selection is not None or m.reduction is not None:
-        if source is None:
-            return _Storage(None, pair_free, had_pairs)
-        axes = list(source)
-        if m.selection is not None:
-            axis, index = m.selection
-            if not -len(axes) <= axis < len(axes):
-                return _Storage(None, pair_free, had_pairs)
-            old = axes[axis]
-            if isinstance(index, Integral):
-                del axes[axis]
-                pair_free = pair_free or old.role == "key"
-            elif isinstance(index, slice):
-                start, stop, step = index.start or 0, index.stop, index.step or 1
-                extent = old.extent if (start, stop, step) == (0, None, 1) else (
-                    "slice", old.extent, start, stop, step)
-                axes[axis] = JoinAxis(old.role, extent)
-            elif isinstance(index, (list, tuple)):
-                count = sum(index) if all(isinstance(k, bool) for k in index) else len(index)
-                axes[axis] = JoinAxis(old.role, count)
-            else:
-                return _Storage(None, pair_free, had_pairs)
-        else:
-            reduced, keepdim = m.reduction
-            reduced = {i % len(axes) for i in reduced}
-            pair_free = pair_free or any(a.role == "key" for i, a in enumerate(axes) if i in reduced)
-            axes = [a if i not in reduced else JoinAxis("reduced", 1) for i, a in enumerate(axes)
-                    if i not in reduced or keepdim]
-        return _Storage(tuple(axes), pair_free, had_pairs)
-    consumed = set(of(op).key_consumed(op))
-    pair_free = all(x.pair_free or i in consumed for i, x in enumerate(ins))
+        rank = len(source)
+        if any(not -rank <= i < rank for i in m.order) or sorted(i % rank for i in m.order) != list(range(rank)):
+            return None
+        return tuple(source[i] for i in m.order)
+    if m.selection is not None:
+        return _selected_axes(source, m.selection)
+    reduced, keepdim = m.reduction
+    reduced = {i % len(source) for i in reduced}
+    return tuple(a if i not in reduced else JoinAxis(a.role, 1) for i, a in enumerate(source)
+                 if (i not in reduced or keepdim) and (features is None or a.role != "feature"))
+
+
+def _kept_storage(t, op, m, ins, features):
     kept = [(i, x.axes) for i, (relation, x) in enumerate(zip(m.inputs, ins)) if relation.keeps]
     if not kept or any(axes is None for _, axes in kept):
-        return _Storage(None, pair_free, had_pairs)
-    positions = [tuple(a for a in _join_positions(axes) if a.role != "key" or i not in consumed)
-                 for i, axes in kept]
+        return None
+    positions = [_join_positions(axes) for _, axes in kept]
     if any(not _equal_axes(axes, positions[0]) for axes in positions[1:]):
-        return _Storage(None, pair_free, had_pairs)
+        return None
     recorded = _recorded_join_axes(t)
     if recorded is None:
-        recorded = next((axes for i, axes in kept if op.inputs[i].dims == t.dims
-                         and len(_join_positions(axes)) == len(positions[0])), None)
+        recorded = next((axes for i, axes in kept if op.inputs[i].dims == t.dims), None)
     if recorded is None:
-        return _Storage((*positions[0], *features), pair_free, had_pairs)
+        return (*positions[0], *features)
     if len(positions[0]) != len(_join_positions(recorded)):
-        return _Storage(None, pair_free, had_pairs)
+        return None
     carried = iter(positions[0])
-    axes = tuple(a if a.role == "feature" else next(carried) for a in recorded)
-    return _Storage(axes, pair_free, had_pairs)
+    return tuple(a if a.role == "feature" else next(carried) for a in recorded)
+
+
+def _storage_transfer(t, op, m, ins):
+    """Only score maps create pair axes; opaque transforms never prove their removal."""
+    pair_free = all(x.pair_free for x in ins)
+    picked = any(x.picked_key for x in ins)
+    features = tuple(JoinAxis("feature", d) for d in t.dims)
+    if m.pairs_of is not None:
+        q, k = (_source_extent(ins[i]) for i in m.pairs_of)
+        return _Storage((JoinAxis("batch", "batch"), JoinAxis("position", q), JoinAxis("key", k), *features), False)
+    if m.layout_from is not None:
+        return ins[m.layout_from]
+    if m.order is not None or m.selection is not None or m.reduction is not None:
+        source = ins[0].axes
+        if not source:
+            return _Storage(None, pair_free)
+        # A multi-input reduction such as attention takes its features from the value operand.
+        new_features = features if m.reduction is not None and len(ins) > 1 else None
+        axes = _project_storage(source, m, new_features)
+        others_free = all(x.pair_free for x in ins[1:])
+        if (axes is not None and others_free and any(a.role == "key" for a in source)
+                and all(a.role != "key" for a in axes)):
+            pair_free = True
+            picked = picked or m.selection is not None
+        return _Storage(None if axes is None else (*axes, *(new_features or ())), pair_free, picked)
+    return _Storage(_kept_storage(t, op, m, ins, features), pair_free, picked)
 
 
 def _join_storage(t, memo):
+    """A raw graph input declares no pair axis only with at most one non-batch position axis."""
     from .primitives import of
 
     stack = [t]
@@ -275,7 +290,9 @@ def _join_storage(t, memo):
         op = x.producer
         if x not in memo:
             if op is None:
-                memo[x] = _Storage(_recorded_join_axes(x), True)
+                axes = _recorded_join_axes(x)
+                memo[x] = _Storage(axes, axes is not None
+                                   and sum(a.role != "batch" for a in _join_positions(axes)) <= 1)
             elif pending := [y for y in op.inputs if y not in memo]:
                 stack.extend(pending)
                 continue
@@ -307,77 +324,116 @@ def _equal_axes(a, b):
     return _same_roles(a, b) and all(_equal_extent(x.extent, y.extent) for x, y in zip(a, b))
 
 
-def check_key_layout(op: Op, memo: dict, keys: dict) -> tuple[tuple[JoinOperand, ...], bool, bool]:
-    """Pair-free joins keep ordinary semantics; all other identity joins require a positive layout proof."""
-    from .primitives import of
-    from .primitives.base import key_axis
+def _alignment(m):
+    if m.query_join:
+        return [(i, m.inputs[i]) for i in m.query_join]
+    return [(i, read) for i, read in enumerate(m.inputs)
+            if read.kind == read.keys == "identity" and not read.through]
 
-    if len(op.inputs) < 2:
-        return (), False, True
-    primitive = of(op)
-    aligned = [(i, m) for i, m in enumerate(primitive.index_map(op).inputs)
-               if m.kind == m.keys == "identity" and not m.through]
-    if len(aligned) < 2:
-        return (), False, True
-    found = [(i, m, _join_storage(op.inputs[i], memo)) for i, m in aligned]
-    pair_free = all(f.pair_free for _, _, f in found)
-    legacy_mismatch = False
-    if pair_free:
-        if primitive.stream_role != "update":
-            return (), False, True
-        prior = {key_axis(op.inputs[i], keys) for i, _, _ in found}
-        # Only a proved surviving query or declared missing batch can resolve an old write ambiguity.
-        axes = [f.axes for _, _, f in found]
-        positions = [_nonbatch(_join_positions(a)) for a in axes if a is not None]
-        resolved = (len(prior) > 1 and len(positions) == len(found)
-                    and all(_same_roles(p, positions[0]) for p in positions)
-                    and (any(f.had_pairs for _, _, f in found)
-                         or any(not any(a.role == "batch" for a in x) for x in axes)))
-        legacy_mismatch = not resolved and prior == {False, True}
-        if not resolved and not legacy_mismatch:
-            return (), False, True
-    entrywise = all(op.inputs[i].dims == op.output.dims for i, _, _ in found)
-    batch_optional = primitive.stream_role != "update" or pair_free
-    operands = []
-    layouts = []
-    for i, m, facts in found:
+
+def _batch_optional(write, pair_free):
+    """Only pair-free writes can omit batch: a pairwise residual must keep the entire stream layout."""
+    return not write or pair_free
+
+
+def _compared_axes(axes, entrywise, batch_optional, query_only):
+    if query_only:
+        # The top-k storage adapter indexes physical axis 1 as the query, independent of the key mapping.
+        return axes[:2] if tuple(a.role for a in axes[:2]) == ("batch", "position") else None
+    axes = _nonbatch(axes) if batch_optional else axes
+    return axes if entrywise else _join_positions(axes)
+
+
+def _join_operands(op, found, entrywise, batch_optional, query_only):
+    operands, layouts = [], []
+    for i, read, facts in found:
         if facts.axes is None:
             break
-        axes = facts.axes if entrywise else _join_positions(facts.axes)
-        layouts.append(_nonbatch(axes) if batch_optional else axes)
-        operands.append(JoinOperand(i, facts.axes, m.auxiliary))
+        axes = _compared_axes(facts.axes, entrywise, batch_optional, query_only)
+        if axes is None:
+            break
+        operands.append(JoinOperand(i, facts.axes, read.auxiliary))
+        layouts.append(axes)
     where = f"{op.kind} {op.output.name}"
-    if (legacy_mismatch or len(operands) != len(found)
-            or any(not _same_roles(axes, layouts[0]) for axes in layouts)):
+    if len(operands) != len(found) or any(not _same_roles(axes, layouts[0]) for axes in layouts):
         raise UnprovedJoinRoles(f"{where}: incompatible or unproved query/key roles")
     if any(not _equal_axes(axes, layouts[0]) for axes in layouts):
         raise UnprovedJoinExtents(f"{where}: incompatible declared axes or unproved extent equality")
-    return tuple(operands), entrywise, batch_optional
+    return tuple(operands)
+
+
+def _declared_write_alignment(found):
+    """Prove the two explicit write adapters: a surviving query, or a declared missing leading batch."""
+    if any(f.axes is None for _, _, f in found):
+        return False
+    if all(any(a.role == "position" for a in f.axes) for _, _, f in found) and any(
+            f.picked_key for _, _, f in found):
+        return True
+    batches = {bool(f.axes and f.axes[0].role == "batch") for _, _, f in found}
+    return len(batches) > 1
+
+
+def check_key_layout(op: Op, memo: dict) -> JoinLayout:
+    """Pair-free ordinary joins need no certificate; potentially pair-bearing joins must prove their axes."""
+    from .primitives import of
+
+    primitive = of(op)
+    # A true write cannot enlarge its stream. Markers with a through read do not join operands.
+    write = primitive.checks_layout_in_run
+    if len(op.inputs) < 2:
+        return JoinLayout(write=write)
+    m = primitive.index_map(op)
+    aligned = _alignment(m)
+    if len(aligned) < 2:
+        return JoinLayout(write=write)
+    found = [(i, read, _join_storage(op.inputs[i], memo)) for i, read in aligned]
+    pair_free = all(f.pair_free for _, _, f in found)
+    query_only = bool(m.query_join)
+    if pair_free and not query_only and not (write and _declared_write_alignment(found)):
+        return JoinLayout(write=write)
+    entrywise = all(op.inputs[i].dims == op.output.dims for i, _, _ in found)
+    batch_optional = _batch_optional(write, pair_free)
+    operands = _join_operands(op, found, entrywise, batch_optional, query_only)
+    return JoinLayout(operands, entrywise, batch_optional, write, query_only)
+
+
+def _write_fits(xs):
+    import torch
+
+    stream, branch = (tuple(x.shape) for x in xs)
+    try:
+        return torch.broadcast_shapes(stream, branch) == stream
+    except RuntimeError:
+        return False
 
 
 def check_executed_key_layout(op: Op, xs) -> None:
     """Match concrete operand shapes against the build-time layout verdict."""
-    operands, entrywise, batch_optional = op.key_layout
-    if not operands:
+    layout = op.key_layout
+    if layout.write and not _write_fits(xs):
+        raise UnsupportedMeasurementError(f"{op.kind} {op.output.name}: branch {tuple(xs[1].shape)} "
+                                          f"is not laid out as its stream {tuple(xs[0].shape)}")
+    if not layout.operands:
         return
 
     def coordinates(operand):
         i, axes, auxiliary = operand
         shape = tuple(n for k, n in enumerate(xs[i].shape) if k not in auxiliary)
         roles = tuple(a.role for a in axes)
-        # A declared batchless input can also be generated from batched token ids.
-        if len(shape) == len(roles) + 1 and "batch" not in roles:
+        if len(shape) == len(roles) + 1 and "batch" not in roles and layout.batch_optional:
             roles = ("batch", *roles)
         if len(shape) != len(roles):
             return None, None
+        if layout.query_only:
+            return shape[1:2], shape[0]
         slots = list(zip(shape, roles))
-        batch = slots.pop(0)[0] if batch_optional and slots and slots[0][1] == "batch" else None
-        return tuple(n for n, role in slots if entrywise or role != "feature"), batch
+        batch = slots.pop(0)[0] if layout.batch_optional and slots and slots[0][1] == "batch" else None
+        return tuple(n for n, role in slots if layout.entrywise or role != "feature"), batch
 
-    shapes, batch = zip(*(coordinates(operand) for operand in operands))
+    shapes, batch = zip(*(coordinates(operand) for operand in layout.operands))
     batches = {n for n in batch if n is not None}
     if None in shapes or len(set(shapes)) != 1 or len(batches) > 1:
-        shown = ", ".join(f"{op.inputs[i].name} {tuple(xs[i].shape)}" for i, _, _ in operands)
+        shown = ", ".join(f"{op.inputs[i].name} {tuple(xs[i].shape)}" for i, _, _ in layout.operands)
         raise UnsupportedMeasurementError(f"{op.kind} {op.output.name}: incompatible key layouts for "
                                           f"{shown}; declare the expansion before combining them")
 

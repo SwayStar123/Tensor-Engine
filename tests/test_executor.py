@@ -982,6 +982,58 @@ def test_key_reduction_restores_pair_free_join_semantics():
     torch.testing.assert_close(out[0], torch.tensor([[13., 16.]]))
 
 
+def _keepdim_key_join(keepdim):
+    g, scores, bias = _pairwise_operands(False)
+    scores.layout = ("batch", g.seq, g.seq)
+    summed = g.position_reduce(scores, "sum_keys", axes=(2,), operation="sum", keepdim=keepdim)
+    return g.add(summed, bias, "joined")
+
+
+def _attended_join(transpose):
+    g, scores, bias = _pairwise_operands(False)
+    if transpose:
+        scores = g.reshape(scores, (), "transposed", order=(0, 2, 1))
+    v = g.input("v", (), encoding="dense")
+    out = g.attend(g.softmax(scores, "probs"), v, "attended")
+    return g.add(out, bias, "joined")
+
+
+def _raw_grid_join(grid):
+    g = Graph()
+    a, b = (g.input(name, (), encoding="dense") for name in ("a", "b"))
+    if grid:
+        a.layout = ("batch", g.seq, g.seq)
+    return g.add(a, b, "joined")
+
+
+def _regrouped_pair_join(regroup):
+    g, scores, bias = _pairwise_operands(False)
+    if regroup:
+        merged = g.reshape(scores, (), "merged")
+        merged.producer.attrs.update(physical_shape=("batch", "infer"), source_batch_axis=0)
+        return g.add(merged, bias, "joined")
+    return g.add(scores, scores, "joined")
+
+
+@pytest.mark.parametrize("join", [_keepdim_key_join, _attended_join, _raw_grid_join, _regrouped_pair_join])
+def test_unremoved_keys_and_unclassified_grids_cannot_take_the_pair_free_path(join):
+    with pytest.raises(UnprovedJoinRoles, match="query/key roles"):
+        join(True)
+    join(False)
+
+
+def _topk_query_join(singleton):
+    g, scores, _ = _pairwise_operands(False)
+    selector = g.slice(scores, (), "selector", position_index=(1, slice(0, 1))) if singleton else scores
+    return g.keymask(scores, "topk", "topk", selector=selector, count=1)
+
+
+def test_topk_selector_cannot_broadcast_its_queries():
+    with pytest.raises(UnprovedJoinExtents, match="unproved extent equality"):
+        _topk_query_join(True)
+    _topk_query_join(False)
+
+
 def test_a_declared_batchless_residual_shares_its_streams_position_extent():
     g = Graph()
     x = g.input("x", (), encoding="dense")
