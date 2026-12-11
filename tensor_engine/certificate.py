@@ -149,7 +149,7 @@ class Report:
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
-    stated: tuple[str, ...]
+    stated: tuple[str, ...]                 # premise names, whether stated for the whole derivation or one op
     verdicts: dict
     rejected: dict = field(default_factory=dict)
     reads: dict = field(default_factory=dict)

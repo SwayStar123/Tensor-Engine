@@ -2763,8 +2763,9 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized,
             for row in _entry_rows(d, key, op):
                 if not gated or _matches(reading, logging.get((id(op), row), set())):
                     own[row] = _union(own.get(row, ()), (reading,))
-    for (_, row), regimes in logging.items():
-        own[row] = _union(own.get(row, ()), tuple(r for r in regimes.values() if r.name not in HELD_KINDS))
+    for (at, row), regimes in logging.items():
+        placed = (r for r in regimes.values() if r.name not in HELD_KINDS and (at, r) not in decided)
+        own[row] = _union(own.get(row, ()), tuple(placed))
     for op in d.graph.ops:
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])

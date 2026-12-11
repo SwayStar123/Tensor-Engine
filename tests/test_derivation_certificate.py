@@ -2,8 +2,8 @@
 certificate's what-if (the engine's decisions accepted: the strict check certifies none of mlp's exponents, each
 first rejection a decided read) certifies exponents equal to the derivation's, accepting a blocker's family moves it
 on, no what-if accepts a refutation, its report echoes the premises and names what each certified exponent read,
-an op's own premise is stated for that op only, emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step reading no decided fact is
-held back only by the recipe's rows; the core's desideratum coverage is within the engine's; a certificate leaving rows out is not certified (the core rebuilds the recipe's
+an op's own premise is stated for that op only, emission changes no exponent, and a call is snapshot as it ran; a
+hand-built strict step reading no decided fact is held back only by the recipe's rows; the core's desideratum coverage is within the engine's; a certificate leaving rows out is not certified (the core rebuilds the recipe's
 rows); every premise's claims are in the core's table. The planted holes are in `tests/plants/certificate.py`."""
 from __future__ import annotations
 
