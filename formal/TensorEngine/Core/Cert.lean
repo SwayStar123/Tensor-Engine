@@ -297,8 +297,8 @@ def helperUsed (env : Env) (e : Expr) (args : Used) : Used :=
 
 mutual
 /-- The claims `e` reads in `env`, a superset of those the engine logs: an absent sum or difference logs none, a
-    binding's only where a reference uses it (`lets`), a requirement's only its gain helpers'; what is emitted or read
-    as a regime always counts, as does a branch left after specialization. -/
+    binding's only where a reference uses it (`lets`), a requirement's all (none reaches a term, their premises are
+    still demanded); what is emitted or read as a regime always counts, as does a branch left after specialization. -/
 def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | .none => ⟨some [], true, some []⟩
   | .change i => ⟨some [], env.dxs[i]? == some Option.none, some []⟩
