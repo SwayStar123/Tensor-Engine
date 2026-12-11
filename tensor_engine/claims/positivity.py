@@ -1299,7 +1299,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
     ('reshape', 'forward', 'select_forward', 0, 'x0'): 'exact: given representative selection',
     ('reshape', 'delta', 'select_forward', 0, 'dx0'): 'exact: given representative selection',
-    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact',
+    ('reshape', 'backward', 'select_backward_scatter', 0, 'in0: g'): 'exact',      # its premise: READINGS[SCATTER_KEY]
     # ----- position reduce -----
     ('position_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
     ('position_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
