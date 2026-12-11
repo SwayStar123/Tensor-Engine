@@ -444,15 +444,17 @@ def _eval_UpdateGains(node, env) -> list:
 
 
 def _eval_OnTestedInput(node, env) -> list:
+    tied = env.ctx is not None and env.ctx.channel == rules.Channel.DEVIATION and env.ctx.tied   # set on copy runs only
     if node.fan_in is not None:
         with unrecorded():
             fan_in = _one(evaluate(node.fan_in, env), "fan_in")
             positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
         routed = node.routed is not None and holds(node.routed, env)
-        read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
+        read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed, tied))
         return evaluate(node.e, env)
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
-    read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))
+    routed = node.routed is not None and holds(node.routed, env)
+    read_under(*rules.tested_use_stated(how, positions, fan_in, routed, tied))
     return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
 
 
