@@ -785,8 +785,8 @@ REPEATED_SELECTION = Stated(
 # a renormalised stream keeps no depth sum of its writes (`Primitive.depth_share`): not derived
 UNDERIVED_DEPTH_SUM = Stated(
     "underived depth sum",
-    "On a renormalised history stream, a read whose scale the loss ignores gets its parameter's gradient from the "
-    "stream's state, which sees only the writes.",
+    "On a renormalised history stream, a read whose scale the loss ignores has its parameter's gradient set by the "
+    "stream's state, which sees only the writes, with no depth sum of them.",
 )
 
 # a sign-flip certificate (`measurable.uncorrelated_along`) reads zero raw cross moments
@@ -844,9 +844,9 @@ CONTRACT_GRADIENT_INDEPENDENCE = Stated(
 
 COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "coefficient-gradient independence",
-    "The gradient of a coefficient (a mix weight, an attention probability, a routing weight) treats the output "
-    "gradient as independent of the vector the coefficient multiplies at init, and as fully aligned with it in "
-    "training.",
+    "The output gradient a coefficient's gradient reads (a mix weight's, an attention probability's, a routing "
+    "weight's) is independent of the noise of the vector the coefficient multiplies at init, and fully aligned with "
+    "it in training.",
     consequence=("coefficient_gradient", "attend_backward_probs"))
 
 # P: the largest gradient over both brackets of the onset recurrence (`onset.peak_gradients`); also stated where the
@@ -892,7 +892,8 @@ EPS_DAMPED_ONSET = Stated(
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
     "An eps sized at an early gradient below the trained one falls relative to the trained gradient along width, so "
-    "a base eps tuned in training does not transfer.")
+    "a base eps tuned in training does not transfer, and a premise reading eps against the gradient holds only up "
+    "to a width ratio, which is not derived.")
 
 ONSET_EPS_SCHEDULE = Stated(
     "onset eps under the batch law",
@@ -927,8 +928,8 @@ ALIGNED_MEMBERS = Stated(
 # rows`)
 PER_BLOCK_ACTION = Stated(
     "per-block grown action",
-    "A grown weight's backward on a gradient living on k of its N row blocks acts block by block, a flat (Muon) "
-    "update's top directions spread evenly over every block.")
+    "A grown weight's backward on a gradient living on k of its N row blocks acts block by block, with a flat "
+    "(Muon) update's top directions spread evenly over every block.")
 
 # HDEPTH and HORTH; a sign-flip symmetric init gives both, proved for the pre-norm ReLU MLP and Adam under joint
 # Gaussian init (`prenorm_adam_trained_alpha_half_gauss`), exponents only
@@ -955,8 +956,8 @@ ASSERTED_DEPTH_COHERENCE = Stated(
 # a self-product of what the gate's updates read, coefficient <phi(g_t), g> > 0 (backward alignment)
 BUILT_READ_COHERENCE = Stated(
     "built read coherence",
-    "A tensor every block reads into a per-block gate that is zero at init gets contributions from the blocks that "
-    "add coherently over depth (like L, not sqrt(L)), at init too.",
+    "A tensor every block reads, through no random parameter, into a per-block gate that is zero at init gets "
+    "contributions from the blocks that add coherently over depth (like L, not sqrt(L)), at init too.",
 )
 
 # the self-product's common part (W^T W c ~ c) may make it coherent: eps sized at it then reads up to L^-1/2 low
@@ -993,7 +994,7 @@ GROWN_UPDATE_OPERATOR = Stated(
 SIGN_UPDATE_OPERATOR = Stated(
     "grown update operator: sign",
     "A sign-like update's operator norm is within a constant of its tested gain n / sqrt(min(P_eff, n)), which needs "
-    "min(P_eff, n) no larger in order than the best-direction coherence count or fan-out.",
+    "min(P_eff, n) no larger in order than the best-direction coherence count and than the fan-out.",
     special_cases=("normalized_update_operator",),
 )
 
@@ -1276,7 +1277,7 @@ ATTAINED_STEP_MAGNITUDE = Stated(
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
     "Weight decay holds each weight at the radius its rule reads: the updates' correlation with the weight, E<W, u> "
-    "/ (R U), stays of order sqrt(lr wd).",
+    "/ (R U), stays at most of order sqrt(lr wd).",
     consequence=("weight_decay_equilibrium",),
     special_cases=("decay_tangent_momentum",),
 )
@@ -1406,8 +1407,8 @@ UNSPLIT_ROUTED_UPDATE = Stated(
 # never stated: refused (`NotDerived`), the obligation recorded failed (`Derivation.decided`)
 RESCALED_ROUTED_UPDATE = Stated(
     "rescaled routed update",
-    "A routed member's step rescaled by a size of the whole step, on a route whose selection grows, would need a "
-    "bound on its routed change that the engine does not derive, so its coefficients are refused.")
+    "A routed member whose sign or aligned step is rescaled by a size of the whole step, on a route whose k or N "
+    "grows, has no derived bound on its routed change, so its coefficients are refused.")
 
 # claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values
 ROUTER_OWN_DESCENT = Stated(
@@ -1461,8 +1462,9 @@ RESONANT_BASE_CONSTANTS = Stated(
 # claims.SELECTED_RMS; with more positions at isotropic init the lr there is below its maximal one
 POLAR_ROUTER_ROWS = Stated(
     "polar router rows",
-    "A flat (Muon) update on a routed output puts all its energy on the selected members, as where its positions per "
-    "step are at most about min(fan_in, N) or the routed inputs align with its row space.")
+    "A flat (Muon) update on a routed output puts all its energy on the selected members, which holds at init while "
+    "its positions per step are at most about min(fan_in, N) and in training while the routed inputs align with its "
+    "row space.")
 
 # the part along the output gradient an upper bound, the rest an uncorrelated sum
 SUMMED_ROUTER_UPDATE = Stated(
@@ -1472,13 +1474,14 @@ SUMMED_ROUTER_UPDATE = Stated(
 # refused (`NotDerived`), recorded failed (`Derivation.decided`)
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",
-    "A router with an independent, fractional or rescaled update over a growing route has a derived bound on its "
-    "weights' change.")
+    "A router with an independent, fractional or whole-step rescaled sign or aligned update over a growing k or N, "
+    "or with a flat update producing the member dim without the carried selection, has no derived bound on its "
+    "weights' change, so its coefficients are refused.")
 
 FIXED_COUNT_ROUTER_UPDATE = Stated(
     "fixed-count router update",
-    "A router selecting a fixed k of a fixed N members changes its weights at the coherent sum over k, which is "
-    "attained only without cancellation.")
+    "A router with an independent, fractional or rescaled update selecting a fixed k of a fixed N members changes "
+    "its weights at the coherent sum over k, which is attained only without cancellation.")
 
 # marginal symmetry or pairwise independence alone does not preserve the capture law
 JOINT_CAPTURE_INDEPENDENCE = Stated(
@@ -1765,7 +1768,9 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "On a normalised residual stream, every stream Jacobian between layers has operator norm at most a depth-free K "
     "over the run, the block average (not the minimum) of K_l Lambda_l (a branch's Lipschitz constant times its "
-    "normaliser's) is at most K, and every pre-normalisation sum has RMS at least 1 / K.",
+    "normaliser's) is at most K, and every pre-normalisation sum has RMS at least 1 / K, where K grows at most "
+    "subpolynomially in width; in training this is refuted asymptotically, for one Adam step with a specific smooth "
+    "activation and nearly equal inputs, at widths far past any practical one (findings 2026-11-18).",
     special_cases=("ngpt_transport_local",))
 
 # `normalized_residual_forward_lower` reads width before depth
@@ -1865,8 +1870,10 @@ SHARED_BATCH_MEAN = Stated(
 # O(1/B) cross-example covariances are dropped
 BATCH_COUPLED_STATISTICS = Stated(
     "batch-coupled statistics",
-    "A norm's batch statistic couples the examples only at leading order in B, so the step is a mean of B "
-    "per-example gradients.")
+    "A norm's batch statistic couples the examples, so width and depth rules read a fixed batch whose backward's "
+    "batch-mean and radial parts stay below a fixed fraction of the gradient, and batch and duration rules read the "
+    "step as a mean of B per-example gradients, keeping its leading order in B and dropping the O(1/B) cross-example "
+    "covariances and the O(1/(B positions)) shift of the loss.")
 
 # each example's scores read every other at O(1): batch and duration rules are not derived
 IN_BATCH_SCORES = Stated(
@@ -2022,10 +2029,11 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-def desideratum_members(open_members, failed) -> tuple[str, ...]:
-    """The members of a desideratum not shown to hold (`solve._decide_desiderata`), then those the derived point
-    violates, marked."""
-    return (*sorted(open_members), *(f"{name} (failed)" for name in sorted(failed)))
+def desideratum_members(open_members, failed) -> dict[str, tuple[str, ...]]:
+    """`Stated.at` and `Stated.reasons` of a desideratum: its members not shown to hold (`solve._decide_desiderata`),
+    then those the derived point violates, each given that reason."""
+    return {"at": (*sorted(open_members), *sorted(failed)),
+            "reasons": tuple(f"{name} failed" for name in sorted(failed))}
 
 
 def nondegenerate_reads(open_reads, failed) -> Stated:
@@ -2035,7 +2043,7 @@ def nondegenerate_reads(open_reads, failed) -> Stated:
         "nondegenerate reads",
         "Each input an op reads against an order-1 scale of its own (an activation's knee, a softmax's temperature, a "
         "norm's eps) has trained scale of order 1, so the op is not linearised in training.",
-        at=desideratum_members(open_reads, failed))
+        **desideratum_members(open_reads, failed))
 
 
 def non_lazy_tensors(open_names, failed) -> Stated:
@@ -2043,7 +2051,7 @@ def non_lazy_tensors(open_names, failed) -> Stated:
     return Stated(
         "non-lazy tensors",
         "Each tensor changes under its own parameters' updates at least as much as its init scale (the layer is not "
-        "linear in its parameters).", at=desideratum_members(open_names, failed))
+        "linear in its parameters).", **desideratum_members(open_names, failed))
 
 
 @dataclass(frozen=True)

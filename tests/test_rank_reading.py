@@ -19,7 +19,7 @@ from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, Exact
 from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, RANK_READING, Assignment, Chain, Elementwise,
                                     Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _ONE_TERM,
                                     _lifted_crossings, _outer_products, counted_rank, lag_bounds, read_rank)
-from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossovers
+from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, BaseCount, crossovers
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.graph import Graph
@@ -203,7 +203,7 @@ def test_every_rank_reading_transform_reads_the_shared_rank_and_its_crossover(tr
     assert {RANK_READING, LAG_LIFT} <= set(d.stated) and {RANK_READING, LAG_LIFT} <= set(d.param_stated["W"])
     rank_crossovers = [c for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name]
     assert all(RANK_READING in c.stated for c in rank_crossovers)
-    assert all((UNIT_CROSSOVER_CONSTANT in c.conventions) == (c.constant is None) for c in rank_crossovers)
+    assert all((DIAGNOSTIC_CROSSOVER_CONSTANT in c.conventions) == (c.constant is None) for c in rank_crossovers)
     if lifts and base_uses == FEW:      # 16 R below the fan, L R above it: the lift adds the width crossing
         assert {key for key in crossings if key[:2] not in step_one} == {("width", "above", "past step one")}
 

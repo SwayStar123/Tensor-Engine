@@ -274,7 +274,8 @@ class Check:
     bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
     floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
     expected: Deviation | None = None
-    stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
+    # the premises of the derivation compared (`Derivation.stated`); its conventions are no premise and not listed
+    stated: tuple[Stated, ...] = ()
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
     unresolved: frozenset[Unresolved] = frozenset()     # an undetermined row's coverage lost (measured, not read)
     refuted: str | None = None      # a stated premise its executed run refutes (`aligned_rows`): it fails

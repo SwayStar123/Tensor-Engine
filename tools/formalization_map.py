@@ -340,7 +340,13 @@ ASSUMPTION_DISPOSITIONS = {
     "crossover path mix": ("gate modelling assumption, not proved — a tied or cyclic row's RMS^2 is read as a series in "
                            "the dropped-term ratio within its radius, to the order the widths identify; the path Gram "
                            "matrix is not derived (gpt-6-pro P18, unverified)"),
-    "unit crossover constant": "diagnostic convention, not proved — a crossover's terms with no fixed constants are read equal where their exponent readings are (counts at base, other arguments at 1); it locates where an exponent is measurable, not the exponent",
+    "unit crossover constant": ("modelling premise, not proved — a floored divisor's crossover with undetermined "
+                                "term constants is located with them at 1, and that location decides at which sizes "
+                                "the coefficients its rows feed are emitted"),
+    "diagnostic crossover constant": ("diagnostic convention, not proved — a crossover's terms with no fixed "
+                                      "constants are read equal where their exponent readings are (counts at base, "
+                                      "other arguments at 1); it locates where an exponent is measurable, not the "
+                                      "exponent"),
     "diluted reads do not saturate": ("conditional modelling assumption, not proved — a sum read CLT only because an "
                                       "operand reads the shared source through a fixed number of growing sums takes "
                                       "the functions between those sums and the product as neither saturating nor "

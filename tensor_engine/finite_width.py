@@ -29,7 +29,6 @@ from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
 
-# P300 T1
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
     "A conditional prediction of step one: a sign or first-step Adam update's action on its own input is its "

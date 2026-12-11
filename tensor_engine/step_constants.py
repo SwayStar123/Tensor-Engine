@@ -1002,7 +1002,6 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     return s / s.mean() if s.mean() > 0 else np.ones(n)
 
 
-# the draw is `_gradient_draw`
 DRAWN_STEP = Stated(
     "drawn first step",
     "a first step without a closed form over its gradient's law (a spectral map's singular values and Stein ratio, "

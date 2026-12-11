@@ -23,9 +23,16 @@ from .graph import Dim, Op, Tensor
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
 # a crossover's terms with no fixed constants (no `Claim.term_constants`), or differing in a non-count argument (a
-# scale, a built share), are taken equal where their exponent readings are
+# scale, a built share), are taken equal where their exponent readings are; a floored divisor's location decides which
+# sizes a rule is emitted at (`parameterization.past_crossovers`), so there it is a premise
 UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
+    "Each floored divisor whose crossover's term constants are not derived changes branch where it would with those "
+    "constants at 1 and its counts at their base values, the location that decides at which sizes the coefficients "
+    "its rows feed are emitted.")
+# elsewhere the location only places diagnostics (where a derived exponent becomes measurable)
+DIAGNOSTIC_CROSSOVER_CONSTANT = Stated(
+    "diagnostic crossover constant",
     "A crossover whose terms' constants are not derived is located with those constants at 1 (counts at their base "
     "values): it places where a derived exponent becomes measurable, not the exponent.", convention=True)
 
@@ -65,7 +72,7 @@ class Crossover:
     to the base build where they are equal (None: unknown; inf: saturated, past the largest float);
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
-    differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
+    differ in, read at 1 (both `unit_constant`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
     before which are crossed (`crossed_by`); ``others``: the other counts its location reads (moving along ``axis``,
@@ -204,14 +211,21 @@ class Crossover:
         return any(s.check in PREMISE_CHECKS for s in self.under)
 
     @property
+    def unit_constant(self) -> Stated | None:
+        """What locating it with undetermined constants at 1 rests on: a premise for a floored divisor, whose location
+        gates emission, else a convention (None: its constants are derived)."""
+        if self.span is not None or (self.constant is not None and not self.unit):
+            return None
+        return UNIT_CROSSOVER_CONSTANT if self.claim == FLOORED_DIVISOR else DIAGNOSTIC_CROSSOVER_CONSTANT
+
+    @property
     def stated(self) -> tuple[Stated, ...]:
-        return self.under
+        return self.under + tuple(s for s in (self.unit_constant,) if s and not s.convention)
 
     @property
     def conventions(self) -> tuple[Stated, ...]:
         """The engine conventions its location reads (`Stated.convention`): no premise on the model."""
-        unit = self.span is None and (self.constant is None or self.unit)
-        return (UNIT_CROSSOVER_CONSTANT,) if unit else ()
+        return tuple(s for s in (self.unit_constant,) if s and s.convention)
 
     def __str__(self) -> str:
         def base(c):

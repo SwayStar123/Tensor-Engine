@@ -49,7 +49,6 @@ from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive,
                    backward_cuts, backward_sum, forward_accumulation, gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
-# P52
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
     "at init the scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they weight and the "
@@ -71,7 +70,6 @@ UNCORRELATED_SCORES = Stated(
     "at the others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs "
     "whose features grow")
 
-# P54, Thm 10
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "the state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
@@ -110,17 +108,15 @@ GRADIENT_INDEPENDENCE = Stated(
     "growing memory an upper bound, `TRAINED_MEMORY`); a real backward pass computes the gradient from a forward pass "
     "that used them")
 
-# P53
 TRAINED_MEMORY = Stated(
     "trained memory alignment",
     "the sum over a growing memory is read aligned in training (`activation_alignment`): the count H1 of its weights, "
-    "the Cauchy-Schwarz upper bound, not derived. A trained memory sum is certified only for deterministic weights "
-    "and an L2 projection of its terms onto one common component whose size and the residual sum's second moment are "
-    "bounded uniformly along the scaling: sqrt(H2) with no common component, H1 with one of order 1, "
+    "the Cauchy-Schwarz upper bound, not derived. For deterministic weights and an L2 projection of its terms onto one "
+    "common component whose size and the residual sum's second moment are bounded uniformly along the scaling, a "
+    "trained memory sum is sqrt(H2) with no common component, H1 with one of order 1, "
     "sqrt(H2 + H1^2 / d) with one of order d^-1/2. Input geometry alone does not fix it, and the diffuse "
     "averaged-loss classification is open")
 
-# P54's rank law
 POOLED_GATE_ENERGY = Stated(
     "pooled gate energy",
     "the init state energy (`DeltaRule.predict`, the init RMS constant) reads a gate whose per-channel law is not "

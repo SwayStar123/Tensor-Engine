@@ -195,6 +195,7 @@ LOAD_FAULTS = (
     lambda data, p: p["premises"][0].update(statement="other"),
     lambda data, p: p["rests_on"][0].update(convention=True),
     lambda data, p: data["derivation_rests_on"][0].update(convention=True),
+    lambda data, p: data["derivation_conventions"].append(data["derivation_rests_on"][0]),
     lambda data, p: p.update(status="bogus"),
     lambda data, p: p["entries"]["init_std"].pop("premises"),
     lambda data, p: p["entries"]["init_std"].update(premises=["other"]),

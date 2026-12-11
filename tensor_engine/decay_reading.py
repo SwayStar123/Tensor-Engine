@@ -22,21 +22,18 @@ DECAY_BOX = Stated(
     "steady-state cap: a step bound U gives |W_t - a^t W_0| <= lr U (1 - a^t) / (lr wd) (claim `decay_box`), a box "
     "falling as X^-rho against the init under the horizon reading; (2) remnant dominance: which of the init's remnant "
     "a^t W_0 and the learned part is larger, which the box decides only as a bound (an admissible history can have no "
-    "learned part at all); (3) loss-optimal transfer, which neither establishes. The engine's reading choice is a "
-    "conditional policy on (2) with ||W_0|| and U read at 1 in base units: the general base edge is "
-    "(1 - q) / q <= wd ||W_0|| / U, q = (1 - lr wd)^steps, with U a uniform step bound (an equilibrium step RMS is "
-    "not one). Past the remnant the weight's mean is the stationary displacement lr E u / (lr wd), carrying lr's "
-    "X^-rho only for a stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
+    "learned part at all); (3) loss-optimal transfer, which neither establishes. Past the remnant the weight's mean "
+    "is the stationary displacement lr E u / (lr wd), carrying lr's X^-rho only for a stationary gradient above eps; "
+    "a zero-mean step adds an RMS fluctuation instead.",
     consequence=("decay_box",),
 )
 
 # `readings`: ln((1 - q) / (q wd)) picks the reading, so it sets the decay exponent; ||W_0|| and U are not derived
 DECAY_EDGE = Stated(
     "decay edge at unit sizes",
-    "The weight-decay reading is chosen as if the weight's init norm ||W_0|| and its uniform step bound U were equal "
-    "in base units: the horizon reading is taken where (1 - q) / q <= wd, q = (1 - lr wd)^steps, while the true edge "
-    "is (1 - q) / q <= wd ||W_0|| / U, so a ratio ||W_0|| / U away from 1 can change which weight-decay exponent is "
-    "chosen.")
+    "Each decayed weight's init norm ||W_0|| over its uniform step bound U (an equilibrium step RMS is not one) is 1 "
+    "in base units, so the edge (1 - q) / q <= wd ||W_0|| / U, q = (1 - lr wd)^steps, between the horizon and "
+    "fixed-point readings is (1 - q) / q <= wd.")
 
 DECAY_HORIZON = Stated(
     "decay horizon",

@@ -893,7 +893,6 @@ GIVEN_INPUT = Stated(
     "its weights with its values' norms); over a fixed count of positions, also their meeting across positions "
     "through x_s . x_s', an O(1) constant that depends on the count")
 
-# p36, integral (6)
 GRAM_ACROSS_POSITIONS = Stated(
     "a shared input's Gram across positions",
     "averages whose operands meet across positions through one graph input (`Dependence.across`) are read coherent, "

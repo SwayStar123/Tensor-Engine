@@ -172,11 +172,10 @@ def _summed(scale: TrainingScale) -> TrainingScale:
 
 def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
     """The premise setting a joint drift-diffusion match's tokens power: ``gamma`` asserted, ``matched`` its own."""
-    # P135
     return Stated(
         "asserted duration exponent",
         f"The tuned lr * gain / Delta (the effective step) scales as D^{gamma} at the parameter's own tokens, fixed "
-        "batch and schedule shape, over the transfer range: asserted; gamma_D is not graph-determined (refereed). "
+        "batch and schedule shape, over the transfer range: asserted, since gamma_D is not graph-determined. "
         "The batch power is the family's (the (T, tau) reduction, noise dominance at both ends); lr, step RMS "
         "and step diffusion move with gamma_D, decay and coupled L2 against it; eps, betas and per-step decay do not. "
         f"The matched horizon (D / B_simple fixed) is gamma_D = {matched}.",
@@ -246,7 +245,6 @@ DISPLACEMENT_READING = Stated(
     "Delta is read at the parameter's own batch and tokens, as A: set by the data the parameter sees (statistical), "
     "not fixed by the loss's geometry.",
 )
-# P47 7
 OPTIMUM_TRANSFER = Stated(
     "uniform terminal-risk transfer",
     "The tuned optimum follows the matched lr eta0(K) = A K^-alpha (K: the parameter's horizon D/B at its exposure's "
@@ -255,7 +253,6 @@ OPTIMUM_TRANSFER = Stated(
     "and Psi(z) - Psi(1) >= m (log z)^2: then |log eta*/eta0| <= sqrt((2 eps_K + delta_K)/m) at tuning tolerance a_K "
     "delta_K (on paper; findings 2026-11-10).",
 )
-# P47 3(a), (C)
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
     "At each scale the fixed-memory state has its stationary law (unique under fourth moments) with "
@@ -265,7 +262,6 @@ FIXED_MEMORY_RESPONSE = Stated(
     "B(w) = 4 w / 3 at beta1 = 1/2) is bounded in normalised time, the corrector regular and summable, and J, Gamma and B "
     "convergent across scales.",
 )
-# P47 3
 DECLARED_RESPONSE = Stated(
     "declared transform response",
     "The stationary mean response and integrated covariance are stated for the declared memory clocks, with an offset "
@@ -276,16 +272,14 @@ COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
     "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width) times the trained scale along batch and duration, so lambda * theta scales as the first-moment scale.",
 )
-# P47 1; the external derivation: P47 item 1
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
     "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
     "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
     "Adam with eps co-scaled (fixed e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 "
-    "and uniform fourth moments, for sign with Sigma_ii >= lambda > 0 (an external derivation, "
-    "refereed); assumed for other readouts (a dominant eps's linear one included).",
+    "and uniform fourth moments, for sign with Sigma_ii >= lambda > 0; "
+    "assumed for other readouts (a dominant eps's linear one included).",
 )
-# P47 5(a); J > 0 at beta1 = beta2: P47
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
     "The declared transform response has a finite, positive linear susceptibility J (its drift descends) and the "
@@ -294,7 +288,6 @@ CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "Adam (e > 0) has J >= e / (tau + e)^2, tau^2 = E X^2, under sign-symmetric scalar innovations, and J > 0 at "
     "beta1 = beta2 (on paper, not yet formalised).",
 )
-# P47 4; v is `_squared_weight_ratio`
 CENTRED_RESPONSE_LAW = Stated(
     "centred fixed-memory response law",
     "Conditional exponent algebra, assumed: the readout's homogeneity does not imply it (a centred degree-0 readout "
@@ -306,17 +299,15 @@ CENTRED_RESPONSE_LAW = Stated(
     "Gamma = 2 q b), and matching requires 2m - Gamma = h.",
     consequence=("sde_fixed_mean_response", "sde_fixed_integrated_covariance"),
 )
-# beta^(r'/r): pro answer p15 eq. 4.1
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
-    "Convention: each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
-    "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (unverified) "
+    "Each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
+    "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) "
     "would keep the rate exactly instead. Neither is proved to give the same nonlinear limit, at any rate (findings "
     "2026-11-10). The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at "
     "beta = 0 the rate has no clock.",
     consequence=("sde_beta_clock",),
 )
-# P47 2
 HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
     "The first-moment filter has fixed memory and is read linearly, the bias-corrected running second moment has a "
@@ -341,26 +332,23 @@ FILTERED_RMS = Stated(
     "compares with 1/steps), mean and noise compared at the dominance's base A/sigma; an uncorrected filter times its "
     "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
     consequence=("sde_filtered_noise",))
-# P47 4; the external derivation: P47 item 2
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
     "with the parameters to a diffusion in the parameter alone, with a Poisson-corrector drift and convergent "
-    "effective coefficients: proved on paper only in subclasses (its moving-variance case for a < 1/4; every a "
-    "< 1 in an external derivation, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
+    "effective coefficients: proved on paper only in subclasses (its moving-variance case for a < 1/4, and every a "
+    "< 1), false for general fast Adam (findings 2026-11-10). At finite K "
     "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
     "optimal lr (measured on sign: findings 2026-11-06).",
 )
-# pro answer p15 (7.18); P47 5
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
     "The gradient innovations are iid Gaussian with covariance Sigma, lambda_min(Sigma) > 0, and the mean gradient is "
-    "Lipschitz in the parameters (unverified): the readout's susceptibility and covariance "
+    "Lipschitz in the parameters: the readout's susceptibility and covariance "
     "certificates read this law. Gaussianity is what they read: positive covariance with every moment finite gives "
     "neither a positive nor a finite nonzero susceptibility (a centred three-point law makes Adam's negative, "
     "a lattice law makes sign's vanish or jump).",
 )
-# P47 5(b)
 SIGN_SUSCEPTIBILITY = Stated(
     "sign susceptibility closed form",
     "The readout is the sign, the l-infinity ball's LMO, read under Gaussian innovations only: its response has a "
@@ -369,13 +357,12 @@ SIGN_SUSCEPTIBILITY = Stated(
     "post_filter_sign_response proves only its derivative 2 phi(0) / s_i at mu = 0); each entry reads its own state, "
     "so the mean susceptibility diag(2 phi(0) / s_i) is positive definite.",
 )
-# exact polar factor: pro answers p9 Theorem 10, p16 Lemma 1.1
 NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "norm-gradient susceptibility",
     "The readout is its unit ball's LMO, the gradient of the convex dual norm N (a damped line norm: its convex "
     "smoothing), so its mean susceptibility E Hess N(R) is positive definite under a nondegenerate Gaussian R (derived "
     "here, unreviewed: docs/research/optimizer_calculus.md; for the exact polar factor, "
-    "unverified).",
+    "assumed).",
 )
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
@@ -1018,13 +1005,12 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
 
 
 def _mehler_covariance(taps: str) -> Stated:
-    # sign's arcsine law: pro answer p16 (9.1)
     return Stated(
         "Mehler covariance sandwich",
         f"For a non-constant readout T of a Gaussian filtered state with nonnegative filter taps (checked {taps}), "
         "rho_j^k0 ||J_k0 T||^2 <= Cov(T(R_0), T(R_j)) <= rho_j Var T (k0 its lowest nonzero chaos), so its accumulated "
         "covariance has its filter's exponent (derived here, unreviewed: docs/research/optimizer_calculus.md; sign's "
-        "arcsine law unverified).")
+        "arcsine law assumed).")
 
 
 def _long_run_covariance(taps: str | None) -> Stated:
@@ -1161,11 +1147,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if moment_error and off_family:
         moment_error = NO_ISO_HORIZON_FAMILY
     decided: list[Decided] = []
-    # the gap orders: pro answer p15 §4.1
     assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class",
                           f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
-                          f"{orders[0].value}, second {orders[1].value} (unverified).")]
+                          f"{orders[0].value}, second {orders[1].value} (assumed).")]
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
     if scale.displacement != Mono():

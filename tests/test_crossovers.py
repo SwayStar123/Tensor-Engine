@@ -16,8 +16,8 @@ from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
 from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
-from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
-                                     BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
+from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, DIAGNOSTIC_CROSSOVER_CONSTANT, LOWERS, MIXED, PROBE,
+                                     RAISES, BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
@@ -74,9 +74,9 @@ def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_
     assert split.base == (BaseCount("fan_out", "fan-out vocab", Mono(), 50),)
     assert split.crossover == pytest.approx(50 / 64) and split.constant == 1.0 and split.unit == ("share",)
     assert not split.conservative and split.under == (CANONICAL_BUILT_PART,)
-    assert split.stated == (CANONICAL_BUILT_PART,) and split.conventions == (UNIT_CROSSOVER_CONSTANT,)
-    assert CANONICAL_BUILT_PART in d.stated and UNIT_CROSSOVER_CONSTANT not in d.stated
-    assert UNIT_CROSSOVER_CONSTANT in d.conventions
+    assert split.stated == (CANONICAL_BUILT_PART,) and split.conventions == (DIAGNOSTIC_CROSSOVER_CONSTANT,)
+    assert CANONICAL_BUILT_PART in d.stated and DIAGNOSTIC_CROSSOVER_CONSTANT not in d.stated
+    assert DIAGNOSTIC_CROSSOVER_CONSTANT in d.conventions
     assert CANONICAL_BUILT_PART.name in str(split)
     # local slope 1 - w/2, w = 1 / (1 + (n/n*)): within 0.15 once n >= n* (0.5/0.15 - 1)
     assert sign.min_ratio(TOLERANCE) == pytest.approx(sign.crossover * 7 / 3)
@@ -164,7 +164,7 @@ def test_no_base_size_sets_dominance_no_crossover(optimizer, uses):
     """A growing fan-out (both propagation terms grow alike), and SGD's single aligned term or Adam over one position
     (P_eff = 1: no fixed count above 1): no crossover."""
     d = derive_for(head(uses=uses, width_out=True), optimizer)
-    assert d.crossovers == {} and UNIT_CROSSOVER_CONSTANT not in d.conventions
+    assert d.crossovers == {} and DIAGNOSTIC_CROSSOVER_CONSTANT not in d.conventions
 
 
 def test_a_copy_deviation_runs_readings_count_as_its_change_rules():

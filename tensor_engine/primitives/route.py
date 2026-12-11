@@ -316,7 +316,6 @@ UNCORRELATED_OWN_CHANGES = Stated(
     "as sqrt(k)",
     consequence=("route_forward", "route_weights_split"))
 
-# P117 Thm 6B, 4A/4B, (69), 9.1; P107; P106
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "the k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
