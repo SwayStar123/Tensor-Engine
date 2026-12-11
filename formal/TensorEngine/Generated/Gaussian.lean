@@ -3,7 +3,6 @@
 import Mathlib.MeasureTheory.Measure.FiniteMeasurePi
 import Mathlib.Analysis.Matrix.MeasurableSpace
 import Mathlib.Probability.Independence.Basic
-import TensorEngine.Proofs.Gaussian.Defs
 import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Matrix
 open MeasureTheory
 open ProbabilityTheory
@@ -72,20 +71,31 @@ def gaussian_conditioning_rank_one_identity : Prop :=
       = (Measure.pi fun _ : Fin n => gaussianReal 0 (v * κ ^ 2 * ∑ j, x j ^ 2).toNNReal).prod
           ((GaussianCond.law n m v).map (fun W => Matrix.of W * (1 - (∑ j, x j ^ 2)⁻¹ • Matrix.vecMulVec x x)))
 
-/-- The posterior of a standard Gaussian vector after finitely many adaptive scalar queries: each query of the affine Gaussian uses coefficients measurable in the mark and past answers. The posterior is the reconstructed measured part plus fresh Gaussian noise projected onto the orthogonal complement of the realised query span, with no rank assumption.
-    Used by: stage 1 of the Tensor Programs master theorem (resampling a weight matrix given the products already computed with it); no engine rule computes from it. -/
+/-- Observe scalar linear queries of m + b G, with coefficients measurable in the mark and earlier answers. At a fixed mark the posterior of G, transcript-almost everywhere, is the reconstructed part plus a fresh standard Gaussian projected onto the orthogonal complement of the realised query span.
+    Used by: G10 transcript chain, VarDim beta-star conditioning, and Borel-feedback induction. -/
 def adaptive_gaussian_identity : Prop :=
   open Gaussian.AdaptiveQueries in
   ∀ {A X : Type} [Fintype A] [DecidableEq A] [MeasurableSpace X]
       (q : Queries A X) (x : X) (m : A → ℝ) (b : ℝ), 0 < b → ∀ k : ℕ,
     let s := fun G => observe q x (m + b • G) k
-    ∀ᵐ h ∂(Programs.stdG A).map s, condDistrib id s (Programs.stdG A) h =
-      (Programs.stdG A).map fun Z => measuredPart q x m b k h + (residual q x k h).mulVec Z
+    Measurable (fun z : X × (A → ℝ) => observe q z.1 z.2 k) ∧
+    Measurable (fun z : X × (Fin k → ℝ) => projection q z.1 k z.2) ∧
+    Measurable (fun z : X × (Fin k → ℝ) => residual q z.1 k z.2) ∧
+    Measurable (fun z : X × (A → ℝ) × (Fin k → ℝ) => measuredPart q z.1 z.2.1 b k z.2.2) ∧
+    (∀ h : Fin k → ℝ,
+      let P := projection q x k h
+      residual q x k h = 1 - P ∧ P.transpose = P ∧ P * P = P ∧
+      ∀ H : A → ℝ, P.mulVec H = 0 ↔
+        ∀ i : Fin k, dotProduct (q.coeff i (x, h ∘ Fin.castLE i.isLt.le)) H = 0) ∧
+    (∀ G, measuredPart q x m b k (s G) = (projection q x k (s G)).mulVec G) ∧
+    (∀ᵐ h ∂(Programs.stdG A).map s, condDistrib id s (Programs.stdG A) h =
+      (Programs.stdG A).map fun Z => measuredPart q x m b k h + (residual q x k h).mulVec Z)
 
-/-- The posterior of an iid standard Gaussian matrix queried by interleaved W u and Wᵀ v, with the orientation and input chosen measurably from the mark and earlier products. The posterior is the reconstructed known part plus (I - P_V) Z (I - P_U) for a fresh independent standard Gaussian matrix Z. P_U and P_V project onto the realised input spans, and these projections and the known part are Borel in the transcript.
-    Used by: stage 1 of the Tensor Programs master theorem (resampling a weight matrix given the products already computed with it); no engine rule computes from it. -/
+/-- Observe interleaved products W u and Wᵀ v, with orientation and input measurable in the mark and earlier products. At a fixed mark the posterior of the standard Gaussian matrix W, transcript-almost everywhere, is the reconstructed part plus fresh Gaussian noise projected on both sides onto the complements of the realised input spans.
+    Used by: G10 transcript chain, VarDim beta-star conditioning, and Borel-feedback induction. -/
 def adaptive_matrix_gaussian_identity : Prop :=
   open Gaussian.AdaptiveQueries in
+  open scoped Gaussian.AdaptiveQueries in
   ∀ {M N X : Type} [Fintype M] [Fintype N] [DecidableEq M] [DecidableEq N] [MeasurableSpace X]
       (q : MatrixQueries M N X) (x : X) (k : ℕ),
     Measurable (q.knownPart x (k := k)) ∧ Measurable (q.inputProjection x (k := k)) ∧
@@ -93,6 +103,14 @@ def adaptive_matrix_gaussian_identity : Prop :=
     (∀ h : Fin (k * matrixWidth M N) → ℝ,
       ProjectsOnto (q.inputProjection x h) (fun i : Fin k => q.u i (x, MatrixQueries.past h i)) ∧
       ProjectsOnto (q.outputProjection x h) (fun i : Fin k => q.v i (x, MatrixQueries.past h i))) ∧
+    (∀ (W : Matrix M N ℝ) (i : Fin k) (j : M ⊕ N),
+      let s := q.transcript x k W
+      let p := (x, MatrixQueries.past s i)
+      s (finProdFinEquiv (i, Fintype.equivFin (M ⊕ N) j)) =
+        Sum.elim (W.mulVec (q.u i p)) (W.transpose.mulVec (q.v i p)) j) ∧
+    (∀ W : Matrix M N ℝ,
+      let s := q.transcript x k W
+      q.knownPart x s + (1 - q.outputProjection x s) * W * (1 - q.inputProjection x s) = W) ∧
     (∀ᵐ h ∂(matrixLaw M N).map (q.transcript x k),
       condDistrib id (q.transcript x k) (matrixLaw M N) h =
         (matrixLaw M N).map fun Z => q.knownPart x h +
