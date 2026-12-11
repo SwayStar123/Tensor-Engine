@@ -67,6 +67,7 @@ def test_kernel_bounds_bind_both_directions():
         for t in (Fraction(1, 4), Fraction(1, 2), Fraction(3, 4)):
             assert total(float(t)) == t                                       # h(t) = t: within [t/2, t]
             assert -total(-float(t)) == t / big < t / 2                       # -h(-t) below the lower one
+    assert "both h(t) and -h(-t)" in CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.statement
 
 
 def test_tested_use_bound_needs_unit_inputs():

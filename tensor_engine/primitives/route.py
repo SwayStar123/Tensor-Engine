@@ -491,7 +491,7 @@ class Route(Primitive):
             return shrinking
         replaced = () if op.attrs["selection_bias"] else (Decided(
             BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
-            "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
+            "vanishing margin's ties (not formalised)"),)
         return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
     @staticmethod

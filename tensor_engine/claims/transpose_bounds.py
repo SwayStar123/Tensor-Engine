@@ -136,7 +136,7 @@ TRANSPOSE_EVENT_CORE = Claim(
     name="transpose_event_core",
     used_by=("read by no rule: the deterministic step of P51's depth-uniform init sandwich, an abstract inequality "
              "whose normalisation and events are not tied to VardimReal.execute"),
-    statement=("The deterministic core of P51 (gpt-6-pro, refereed, unverified until formalised), Theorem 1A, "
+    statement=("The deterministic core of P51 (refereed, unverified until formalised), Theorem 1A, "
                "x = t / d: T a matrix, S the span of "
                "its forward inputs, y = Tᵀ δ, on Lemma 3's events for the forward table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on "
                "S) and the fresh transpose table Ξ (P_S^⊥ Ξ keeps (1 - q) ‖c‖² up to (4 √x + 4x) ‖c‖², 0 ≤ q ≤ x; "

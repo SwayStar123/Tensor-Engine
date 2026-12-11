@@ -308,7 +308,7 @@ def _check(d, op, law, fan_in: BaseCount, axis: str) -> None:
         return
     hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
     if hard is not None and hard.base == 1 and hard.size.at(ray) == 0:
-        why = ("its trace records one use per step, where P_eff is 1 under every input law (P300 (8)) and no "
+        why = ("its trace records one use per step, where P_eff is 1 under every input law and no "
                "crossover is recorded")
     elif found:
         why = "; ".join(sorted({_unread(c, law, fan_in) for c in found}))

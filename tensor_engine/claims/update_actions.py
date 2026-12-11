@@ -158,8 +158,8 @@ ADAM_CLOCK_BOUND = Claim(
     used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on one clock from "
              "base betas 0 <= b1 < b2 < 1 and base eps > 0 (part (e); at eps = 0 a zero state and gradient make the "
              "executed step 0/0 = nan, Lean's adamDir 0); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
-    statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro "
-               "answer P45, reconciled). Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` "
+    statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1. "
+               "Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` "
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "
                "1 minus the product of its betas (`calculus._bias_correction`), is `adamDir` at constant betas and "
                "with per-step betas a mirror of `Elementwise.execute` checked only in Python "
@@ -248,8 +248,8 @@ ADEMAMIX_SLOW_MOMENT = Claim(
              "`AdEMAMix.also_reads` (its beta2 domain)"),
     statement=("AdEMAMix's step past its warmup, (m_hat_1 + alpha m_2)/(sqrt(v_hat) + eps) with the uncorrected slow "
                "EMA m_2 of beta3 = c, one entry normalised by its own second moment (the per-entry estimator, not the "
-               "factored or block ones), 0 < beta2 < 1, every gradient sequence, eps >= 0, t >= 1 (pro answer P45, "
-               "reconciled). Lean `Rules.Actions.ademamixDir` and its slow term `slowDir` mirror `AdEMAMix.execute` for "
+               "factored or block ones), 0 < beta2 < 1, every gradient sequence, eps >= 0, t >= 1. "
+               "Lean `Rules.Actions.ademamixDir` and its slow term `slowDir` mirror `AdEMAMix.execute` for "
                "eps > 0, checked only in Python (tests/test_adam_clock_bound.py); at eps = 0 the Lean division is "
                "total (x / 0 = 0) and the executed step is 0 / 0 = nan at a zero state, so the eps = 0 statements "
                "(the attained constants, the unbounded cases) are Lean's and the executed ones need eps > 0. (a) The step is Adam's plus alpha times the "

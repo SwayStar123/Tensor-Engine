@@ -361,7 +361,7 @@ class MemoryClass(Choice):
 
 class GapOrder(Choice):
     """A beta's gap order a in the horizon K = D/B, 1 - beta ~ K^-a: how long its state remembers relative to the run
-    (pro answer p15 §4.1, unverified). It classifies a declared clock; the memory class stays the declared choice."""
+    (unverified). It classifies a declared clock; the memory class stays the declared choice."""
     FIXED = "fixed"                             # a = 0: O(1) steps
     FAST = "fast relative to the horizon"       # 0 < a < 1: K^a steps
     SLOW = "slow"                               # a = 1: K steps, retained in the t = k/K limit
@@ -818,8 +818,8 @@ class Transform:
         """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
         count it replaces, meeting, sides, drift) at the input the user ``declared`` for a read (a sign step's P_eff,
         `effective_positions`) and declared ``options``; None: no law derived for that input (its crossover keeps the
-        hard count and `crossover.UNIT_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's RMS
-        (`Wrapper.scalar_reads_step`)."""
+        hard count and `crossover.DIAGNOSTIC_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's
+        RMS (`Wrapper.scalar_reads_step`)."""
         return None
 
     # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
@@ -1658,7 +1658,7 @@ class Elementwise(Transform):
             raise ValueError(f"{self.name}'s first step is damped by eps: declare damping=u, u = eps / sqrt(Var G) of "
                              "each row's gradient entries at init (0 declares the sign limit, eps negligible)")
         if damping and not (self.damped and self.power == 1 and self.second_moment_bias_corrected):
-            raise ValueError(f"damping {damping} on {self.name}: P300 (10) is the first step of bias-corrected Adam "
+            raise ValueError(f"damping {damping} on {self.name}: its law is the first step of bias-corrected Adam "
                              "with eps on sqrt(V); a sign step has no eps, eps on g^2 or an uncorrected V another law")
         return SignAction(declared, damping or 0.0)
 

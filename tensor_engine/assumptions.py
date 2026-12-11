@@ -355,7 +355,7 @@ class Stated:
 
 
 def format_stated(stated) -> str:
-    """One line per assumption, those stated at several ops merged (by family or name, each statement once) with the
+    """One line per assumption, those stated at several ops merged by (family or name, statement, evidence) with the
     ops listed, and how to check it."""
     groups: dict[tuple[str, str, str], tuple[list[str], list[str]]] = {}
     for item in stated:
@@ -885,8 +885,8 @@ INIT_SIZED_STEP = Stated(
 # a falling step keeps eps (`calculus.FALLING_STEP`), or a damped step lowers another's gradient
 EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
-    "Each eps stays below the gradient it is added to at every step of the run, else the damped step reaches its "
-    "derived update only once its gradient grows back.")
+    "Each eps stays below the gradient it is added to at every step of the run, since a step it damps reaches its "
+    "derived update only once its gradient grows back, which is not derived.")
 
 # eps's share falls as n^(e_min - e_trained) once the gradient grows to its trained order (`solve.size_eps`)
 EPS_BELOW_TRAINED_GRADIENT = Stated(
@@ -1004,22 +1004,22 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
 # decided per use (`solve._decide_grown_operators`) or stated by structure (below)
 GROWN_UPDATE_OPERATOR = Stated(
     "grown update operator",
-    "A grown map's update has an operator norm within a constant of its tested gain.")
+    "A grown map's update has an RMS operator norm within a constant of its tested gain.")
 
 # The update-operator part of `GROWN_MAP_NEAR_IDENTITY`, per update structure (`rules.grown_operator`)
 # a Gaussian sign-model theorem (not formalised) bounds ||S||_op by max(sqrt(m n / P_*), sqrt(m) + sqrt(n)) per matrix,
 # not on the common event over depths
 SIGN_UPDATE_OPERATOR = Stated(
     "grown update operator: sign",
-    "A sign-like update's operator norm is within a constant of its tested gain n / sqrt(min(P_eff, n)), which needs "
-    "min(P_eff, n) no larger in order than the best-direction coherence count and than the fan-out.",
+    "A sign-like update's RMS operator norm is within a constant of its tested gain n / sqrt(min(P_eff, n)), which "
+    "needs min(P_eff, n) no larger in order than the best-direction coherence count and than the fan-out.",
     special_cases=("normalized_update_operator",),
 )
 
 # Bai-Yin (not formalised): sqrt(n) (1 + sqrt(n / m)) in distribution, not samplewise
 INDEPENDENT_UPDATE_OPERATOR = Stated(
     "grown update operator: independent",
-    "An independent update's operator norm is within a constant of its tested gain sqrt(n), which needs fan-in no "
+    "An independent update's RMS operator norm is within a constant of its tested gain sqrt(n), which needs fan-in no "
     "larger in order than fan-out and entries that are not heavy-tailed.",
     special_cases=("normalized_update_operator",),
 )
@@ -1029,18 +1029,18 @@ INDEPENDENT_UPDATE_OPERATOR = Stated(
 # step coordinate scaling do not keep the iterates on the set
 RETRACTED_UPDATE_OPERATOR = Stated(
     "grown update operator: retraction",
-    "A constrained step's retraction term (a sphere's multiple of W) has operator norm within the transform's tested "
-    "gain, and its iterates stay on their manifold (fixed radius; equal singular values for Stiefel).")
+    "A constrained step's retraction term (a sphere's multiple of W) has RMS operator norm within the transform's "
+    "tested gain, and its iterates stay on their manifold (fixed radius; equal singular values for Stiefel).")
 
 # lr wd = Theta(1) sizes it by the init, ~sqrt(L) over an update at depth L; a coherent W adds ~sqrt(n)
 DECAYED_UPDATE_OPERATOR = Stated(
     "grown update operator: decay",
-    "Decoupled weight decay's step term lr wd W has operator norm within the update's tested gain.")
+    "Decoupled weight decay's step term lr wd W has RMS operator norm within the update's tested gain.")
 
 # only max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n is proved
 FRACTIONAL_UPDATE_OPERATOR = Stated(
     "grown update operator: fractional coherence",
-    "An update read with a fractional coherence has operator norm within a constant of its tested gain.",
+    "An update read with a fractional coherence has RMS operator norm within a constant of its tested gain.",
     special_cases=("normalized_update_operator",),
 )
 
@@ -1058,9 +1058,9 @@ ZERO_PRODUCTS = Stated(
 # `onset.block_null`; stated only under an update not linear in the gradient (`Optimizer.gradient_linear`)
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
-    "A gradient that the loss's invariance makes zero in part of a stream cancels exactly, although in floating "
-    "point a scale-invariant update (sign, Lion, Muon, Adam with small eps) turns its rounding residue into a full "
-    "step.")
+    "A gradient that the loss's invariance makes zero in part of a stream stays exactly zero under this update, which "
+    "is not linear in the gradient, although floats leave a rounding residue of order u that a scale-invariant "
+    "update (sign, Lion, Muon, Adam with eps below it) turns into a full-size step.")
 
 # `validate._objective`: logsumexp ignores a shift common to every class (key)
 CROSS_ENTROPY_SHIFT = Stated(
@@ -1078,8 +1078,9 @@ LOSS_INVARIANT_PARAMETER = Stated(
 # a skewed per-seed law inflates the level (simulated up to 4x at 30 % CV); calibrated at the design's measured law
 GAUSSIAN_GATE_SEEDS = Stated(
     "Gaussian gate seeds",
-    "The conformance gate's per-seed RMS measurements are i.i.d. Gaussian across seeds and widths, the approximation "
-    "its significance level rests on.",
+    "The conformance gate's per-seed coordinates are i.i.d. Gaussian across seeds and independent of the pilot, and "
+    "each gated row's per-seed y = RMS^q is jointly Gaussian across widths, the approximation its significance levels "
+    "rest on.",
     consequence=("two_cone_level", "certified_rejection_level", "exact_law_level", "decay_contrast_null"))
 
 # claims.DRIFT_LEVEL, claims.SIGN_TAIL_DOMINATION
@@ -1151,8 +1152,8 @@ DENSE_GRADIENT_SUPPORT = Stated(
 # `ratchet_drift`, `flushed_fraction`
 GAUSSIAN_GRADIENT_ENTRIES = Stated(
     "Gaussian gradient entries",
-    "Each gradient entry is a centred Gaussian, independent across steps and across the entries one second-moment "
-    "statistic adds.")
+    "Each gradient entry is a centred Gaussian of the stated variance, independent across steps and across the "
+    "entries one second-moment statistic adds.")
 
 # `ratchet_path`
 MEAN_FIELD_RATCHET = Stated(
@@ -1321,7 +1322,10 @@ DECAY_STEP_STATIONARITY = Stated(
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",
     "A sign-like update's coherence is its actual sign response mu = E[x sign G], which equals the covariance count "
-    "(P_sign = pi/2 P_eff) only for conditionally Gaussian coordinates.",
+    "(P_sign = pi/2 P_eff) only for conditionally Gaussian coordinates; with gradient G = c x + R, its order "
+    "|mu| ~ |c| / sqrt(v) with sign mu = sign c holds uniformly over remainder laws if and only if each kernel "
+    "h(t) = E sign(t + R) has h(0) = 0 and both h(t) and -h(-t) within constant multiples of min(1, t / sqrt v) for "
+    "t > 0 (not proved).",
     consequence=("sign_response_sum", "sign_update_coherence"),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )
@@ -1561,14 +1565,15 @@ SPREAD_ATTENTION = Stated(
 # under a linear loss
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",
-    "Along a growing key count, the lr of parameters computing normalised exp-logits (softmax, pooling, Sinkhorn, "
-    "depth read) follows the derived rate, which in general depends on your inputs' Gram and loss.")
+    "Along a growing key count, the lr of the parameters computing trained normalised exp-logits (softmax, pooling, "
+    "Sinkhorn, depth read) is undetermined in general, since the true rate depends on your inputs' Gram and loss, "
+    "which per-op exponents do not see, so the derived rate rests on the per-op reading of the logits' change.")
 
 # not inferred from the optimizer; at finite horizon it can depend on the step-size constant
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",
-    "The leading trained attention-score change is shared across heads, each head's own part staying at its init "
-    "scale.")
+    "The leading trained attention-score change is shared across fixed heads, each head's own part staying at its "
+    "init scale.")
 
 # stated on every read of claims.ATTENTION_SCORE_SCALE_MOMENT (attend's score-value covariance, `Assumptions.across_overlaps`)
 # `AttentionScale.attention_exact_moment_dominated` for bounded scores; Gaussian maps only under `Gaussian score moment
@@ -1776,8 +1781,10 @@ CLAMP_BRANCH_PARTICLES = Stated(
 # then a change of v, a decay or beta moves o_t by O(|o_t|) on the normaliser's positions
 DELTA_RULE_ROWS = Stated(
     "delta-rule output rows",
-    "The delta rule's query, key and value rows have bounded densities near zero, its value matrix is well "
-    "conditioned, its decay is bounded away from 0 and beta has finite inverse moments.")
+    "The delta rule's output at position t vanishes with order at least min(t + 1, dk, dv) (its query, key and value "
+    "rows having bounded densities near zero), its value matrix of t + 1 <= dv rows is injective almost surely with "
+    "finite moments E sigma_min^-p of its smallest singular value, its decay is bounded away from 0 and beta has "
+    "finite inverse moments.")
 
 # a group of one entry is a declared count, read as zero
 FIXED_NORM_GROUP_ENTRIES = Stated(
@@ -1798,8 +1805,8 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "On a normalised residual stream, every stream Jacobian between layers has operator norm at most a depth-free K "
     "over the run, the block average (not the minimum) of K_l Lambda_l (a branch's Lipschitz constant times its "
     "normaliser's) is at most K, and every pre-normalisation sum has RMS at least 1 / K, where K grows at most "
-    "subpolynomially in width; in training this is refuted asymptotically, for one Adam step with a specific smooth "
-    "activation and nearly equal inputs, at widths far past any practical one (findings 2026-11-18).",
+    "subpolynomially in width, a bound refuted in training only asymptotically (one Adam step, a specific smooth "
+    "activation, nearly equal inputs, widths far past any practical one).",
     special_cases=("ngpt_transport_local",))
 
 # `normalized_residual_forward_lower` reads width before depth
@@ -1832,7 +1839,8 @@ ATTAINED_MEMORY_SUM = Stated(
 # the gate's slope is at least 5 e^-5 / 11 on [-2, 2]
 ATTAINED_GATE_CHANGE = Stated(
     "attained gate change",
-    "A fixed fraction of a decay gate's input change sits on entries within [-2, 2].",
+    "A fixed fraction of a decay gate's input change's mean square sits on entries where x and x + dx both lie in "
+    "[-2, 2].",
     consequence=("act_lipschitz",))
 
 # act_bounded_decay_backward_lower; an input on the gate's cap (x <= -19) passes no gradient
@@ -1844,8 +1852,9 @@ ATTAINED_GATE_GRADIENT = Stated(
 # claims.delta_rule_backward_key / _beta / _decay bound them above
 ATTAINED_SCAN_GRADIENT = Stated(
     "attained scan gradient",
-    "A delta rule's key, write-strength and decay gradients reach their write- and erasure-path readings: those "
-    "paths do not cancel.",
+    "A delta rule's key, write-strength and decay gradients reach, up to a constant, the larger of their write- and "
+    "erasure-path readings, neither path cancelling below its read channel sums nor, with erasure, the two paths "
+    "cancelling each other.",
     consequence=("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"))
 
 # centring multiplies the expected mean square by 1 - 1/n (`layer_norm_backward_lower_init`)
@@ -1921,7 +1930,9 @@ MEAN_INDEPENDENT_ROUNDING = Stated(
 # true when the terms' products E[x_i x_l] are nonnegative
 BOUNDED_PARTIAL_SUMS = Stated(
     "bounded partial sums",
-    "Every partial sum of a recursively computed sum has second moment at most the whole sum's.")
+    "Every partial sum of a recursively computed sum has second moment at most the whole sum's (true in any order "
+    "when the terms' uncentred products E[x_i x_l] are nonnegative), the computed partial sums being read as the "
+    "exact ones, to first order in u K.")
 
 # exact for a weight at a Gaussian init
 GAUSSIAN_ENTRIES = Stated(

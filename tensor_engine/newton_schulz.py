@@ -11,7 +11,7 @@ The polar factor is monotone (`POLAR_MONOTONICITY`, a nuclear-norm subgradient).
 rational arithmetic in the tests), and `QUINTIC_WITNESS` is a pair with a negative inner product through `orthogonalise`.
 A monotone scale-invariant map is the gradient of a convex 1-homogeneous spectral function; a Frobenius-normalised
 Newton-Schulz polynomial need not be one even with an increasing singular-value map (one normalised cubic step has
-<M, J M> = -21/800 at a 2x2 point: pro answer p9 Lemma 11, unverified; checked in the tests), so none is offered.
+<M, J M> = -21/800 at a 2x2 point, unverified; checked in the tests), so none is offered.
 
 Correlation map: E<O(A), O(B)> / E|O(A)|^2 for jointly Gaussian A, B of entry correlation rho splits by Wiener chaos
 into a linear part and the rest, f(rho) = c1 rho + (1 - c1) h(rho). The linear fraction

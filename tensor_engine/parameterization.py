@@ -462,6 +462,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             if name not in rules:
                 raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
             rules[name].refused += (str(issue),)
+    if misfiled := {s.name for s in d.stated + tuple(s for r in rules.values() for s in r.assumes) if s.convention}:
+        raise AssertionError(f"conventions filed as premises: {sorted(misfiled)}")
     return rules
 
 

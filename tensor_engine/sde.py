@@ -227,7 +227,7 @@ def _unasserted_duration(lr: Mono, tokens: Mono) -> str:
     matched = lr.get("tokens")
     own = "D" if tokens == D else f"({tokens})"
     return (f"duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain / Delta ~ "
-            f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined (P135); in [-1, 0] under a "
+            f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined; in [-1, 0] under a "
             "constant or floored schedule with noise dominance (-1 transport-limited, 0 logarithmic loss); "
             f"{_MATCHED_HORIZON_IS}{matched}")
 
@@ -336,15 +336,15 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
     "with the parameters to a diffusion in the parameter alone, with a Poisson-corrector drift and convergent "
-    "effective coefficients: proved on paper only in subclasses (its moving-variance case for a < 1/4, and every a "
-    "< 1), false for general fast Adam (findings 2026-11-10). At finite K "
+    "effective coefficients: proved on paper only in subclasses (a moving-variance case at clock exponents "
+    "a < 1/4 and a further subclass at every a < 1), false for general fast Adam (findings 2026-11-10). At finite K "
     "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
     "optimal lr (measured on sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
     "The gradient innovations are iid Gaussian with covariance Sigma, lambda_min(Sigma) > 0, and the mean gradient is "
-    "Lipschitz in the parameters: the readout's susceptibility and covariance "
+    "Lipschitz in the parameters (assumed, not proved): the readout's susceptibility and covariance "
     "certificates read this law. Gaussianity is what they read: positive covariance with every moment finite gives "
     "neither a positive nor a finite nonzero susceptibility (a centred three-point law makes Adam's negative, "
     "a lattice law makes sign's vanish or jump).",
@@ -886,7 +886,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     sum f is the heads plus the tails' sums over the run, sum f^2 the heads squared plus each tail pair's
     c_j c_l (r_j r_l)^L / (1 - r_j r_l) over the run (`_run_sum`), its order read only where a square of a term of
     certain sign sets it. EMA and heavy ball on (B/D)^p: v = min(p, 1) h; Lion's argument on (p1, p2 <= 1):
-    min(2 p1, p2) h (pro answer p15 (7.20); P47 4), its tail truncated by the run beyond it."""
+    min(2 p1, p2) h, its tail truncated by the run beyond it."""
     name = data.transform.name
     powers, error = _clock_powers(clocks)
     if error:
@@ -951,7 +951,7 @@ def _run_clock_carrier(data: TransformRuleData, clocks: tuple[Mono, Mono], betas
     total = _filter_sum(head_sum, tails)
     if any(decay >= 1 and _run_sum(coefficient, decay).order == total.order for coefficient, decay in tails):
         return (f"transform {data.transform.name}: a tail as slow as the run carries its filter's DC gain while its "
-                "squared-weight ratio is faster, so a parameter-only diffusion is not established (P47 4: it fails "
+                "squared-weight ratio is faster, so a parameter-only diffusion is not established (it fails "
                 "for Lion's argument at p2 = 1, 0 < p1 < 1/2; unproved elsewhere)")
     return None
 
@@ -1093,10 +1093,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     law read off the readout's executed filter (`_readout_response`, `_squared_weight_ratio`); a readout of a filter
     faster than the run derives only under its certificate. Elsewhere on the iso-horizon family (A ~ sigma B^-1/2
     (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
-    (pro answer p15 (4.7)) and fixed memory is refused (a deterministic limit at lr = h / r may exist there, P47
-    6(f); not derived). The displacement Delta scales every lr by Delta (drift and
-    diffusion both matched in units of Delta, claim sde_horizon_response). A joint drift-diffusion match keeps its
-    batch power and takes its tokens power from ``scale.duration_exponent`` (`asserted_duration_exponent`); unasserted,
+    and fixed memory is refused (a deterministic limit at lr = h / r may exist there; not derived). The displacement
+    Delta scales every lr by Delta (drift and diffusion both matched in units of Delta, claim sde_horizon_response). A
+    joint drift-diffusion match keeps its batch power and takes its tokens power from ``scale.duration_exponent``
+    (`asserted_duration_exponent`); unasserted,
     its lr, decay, step RMS and step diffusion are undetermined. Off the family (a fixed force; A below
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
@@ -1197,9 +1197,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     uncorrected = data.uncorrected_damped_moment
     if uncorrected and GapOrder.BEYOND in orders and not moment_error:
         moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
-                        "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")
+                        "(gap order above 1 in D/B) is set by its zero init (not proved)")
     # the weak force: the mean at the run-averaged noise's scale, the per-step noise dominant, where the joint
-    # drift-diffusion law of the readout's filter sets the rule (pro answers p15 (4.6), p16 section 10)
+    # drift-diffusion law of the readout's filter sets the rule
     weak = (a == scale.mean_gradient == SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=tokens)[0]
             and b == step_noise and not declared_response)
     if custom_clocks and not declared_response and not weak and not moment_error:
@@ -1298,7 +1298,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             assumptions.append(_gaussian_response_assumption(
                 data, scope, betas, f" The {memory.value}-memory limit stated above (the joint, moving-parameter "
                                     "limit of its filter state with the parameters) stays assumed (on paper under "
-                                    "fourth moments, P47 1-2)."))
+                                    "fourth moments)."))
         response = (grade.second * b + step_noise if grade.first == 1 else
                     Undetermined(f"step diffusion: transform {name} is not linear in its filtered first moment"))
     m = gamma = None

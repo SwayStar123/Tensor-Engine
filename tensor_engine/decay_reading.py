@@ -22,7 +22,8 @@ DECAY_BOX = Stated(
     "steady-state cap: a step bound U gives |W_t - a^t W_0| <= lr U (1 - a^t) / (lr wd) (claim `decay_box`), a box "
     "falling as X^-rho against the init under the horizon reading; (2) remnant dominance: which of the init's remnant "
     "a^t W_0 and the learned part is larger, which the box decides only as a bound (an admissible history can have no "
-    "learned part at all); (3) loss-optimal transfer, which neither establishes. Past the remnant the weight's mean "
+    "learned part at all); (3) loss-optimal transfer, which neither establishes. The engine's choice between the "
+    "readings is a conditional policy on (2). Past the remnant the weight's mean "
     "is the stationary displacement lr E u / (lr wd), carrying lr's X^-rho only for a stationary gradient above eps; "
     "a zero-mean step adds an RMS fluctuation instead.",
     consequence=("decay_box",),

@@ -652,7 +652,7 @@ class Onset:
                 for op, dim in sorted(self.copied.items())]
             raise DegenerateInit(
                 "; ".join(causes) + ": every position ties (with a selection bias b: while b is equal across members "
-                "at init, e.g. b = 0), so the selection sits on its boundary (margin 0, p22 eq. 38) and is "
+                "at init, e.g. b = 0), so the selection sits on its boundary (margin 0) and is "
                 "discontinuous at lr -> 0 at every width: at lr = 0 the tie-break selects, for lr > 0 the gradient's "
                 "direction does. Change the init, or give each member its own score.")
         return self

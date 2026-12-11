@@ -271,7 +271,7 @@ class Sinkhorn(Primitive):
         if scale.powers:
             tail = "; the transfer keeps eps times the composed depth fixed: the loss is a fixed factor, not vanishing"
         else:
-            tail = "; eps does not shrink with depth: the loss grows with L (depth limit zero, gpt-6-pro p21 Lemma 2)"
+            tail = "; eps does not shrink with depth: the loss grows with L (depth limit zero)"
         if iters == 1:
             return Stated("Sinkhorn leakage over depth", text + tail)
         return Stated("Sinkhorn leakage over depth", text + tail,
