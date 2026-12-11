@@ -5708,10 +5708,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer neither sums nor
     averages over (`rules.coherence_dims`, or its sum over copies, `provenance.CopySum.over`; `rules.coherent_size`
-    trusts the names) or more often than it does, or only part of the growing summed dims of a contraction whose rules
-    read its verdict as one (not `rulelang.COHERENT_SIZE`: a delta rule's scores), or of a sum over
-    copies."""
-    from . import rulelang
+    trusts the names) or more often than it does, or only part of the dims of a sum over copies."""
     outputs = {tensor.source for tensor in graph.tensors.values()}
     copies = {c.site: Counter(d.name for d in c.over) for c in copy_sums(graph)
               if sum_kind(graph, c) == "expand"}      # a parameter use's: its broadcast mean
@@ -5722,20 +5719,11 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
         if output.producer is None:
             raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
         op = output.producer
-        summed_dims = rules.summed_dims(op)
         own = copies.get(output.name, Counter())
         named = Counter(d.name for d in rules.coherence_dims(op)) + own
         if Counter(dims) - named:
             raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum or "
                                   f"average over, or more often than it does ({sorted(named.elements())})")
-        rule_set = primitives.of(op).rule_set
-        uniform = rule_set is None or not any(isinstance(n, rulelang.Var) and n.name == rulelang.COHERENT_SIZE.name
-                                              for n in rulelang.walk(rule_set.forward))
-        growing = sorted(d.name for d in summed_dims if grows((d,)))
-        forward = Counter(name for name in dims if name != AVERAGED) - own    # the dims the op's forward sums over
-        if uniform and forward and Counter(growing) - forward:
-            raise DerivationError(f"init_coherent {output.name!r}: {op.kind} reads its init coherence along every "
-                                  f"growing summed dim ({growing}) alike, not along {list(dims)} alone")
         if own & Counter(dims) and own - Counter(dims):
             raise DerivationError(f"init_coherent {output.name!r}: its sum over copies is read coherent as one, along "
                                   f"every dim it sums over ({sorted(own.elements())}), not along {list(dims)} alone")
