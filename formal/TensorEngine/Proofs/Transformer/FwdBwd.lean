@@ -1,3 +1,12 @@
+/- The hand-written transformer `tfNet` and the generated network of its forward `tfF` have the same outer
+   gradients (`mOuterW_eq`, `vOuterW_eq`) and hence the same Adam runs (`tfNet_run_eq`).
+
+   Every adjoint of the generated network (`FNet.reW_ad`, `momW_ad_list`: a sum over the instructions that read it) is
+   `tfNet`'s backward row: first the top (`row_ad_z`, `row_ad_x_last`), then block l from the adjoint of the stream
+   x (l + 1) (`AdX`): MLP (`dn` `hid` `b`), norm moment `msy`, `y`, attention (`o` `A`, the score moments `s`, `v`
+   `q` `k`, `a`), `msx`, x l. The stream adjoints follow by reverse induction (`adX_all`). The gradients are then
+   sums over the uses of each parameter. The sums over instructions go through `FTag.sum_univ_succ`; `ad_simp` evaluates
+   the pushes of one instruction. -/
 import TensorEngine.Proofs.AdamNet.Congr
 import TensorEngine.Proofs.AdamNet.FwdLists
 import TensorEngine.Proofs.Transformer.Fwd
@@ -56,8 +65,8 @@ local notation "ℳ" => Net.momW (tfNet c) W w
 lemma reW_ite (P : Prop) [Decidable P] (e e' : RE (FNet.GTag (tfF c)) (Vec c.L c.d c.O)) (i : Fin n) :
     𝓡 (if P then e else e') i = if P then 𝓡 e i else 𝓡 e' i := apply_ite (fun e => 𝓡 e i) P e e'
 
-lemma reW_lip {G : Type} [Fintype G] (N : Net G (Mat c.L c.H) (Vec c.L c.d c.O)) (g : ℝ → ℝ) (e : RE G _) (i : Fin n) :
-    N.reW W w (.lip g e) i = g (N.reW W w e i) := rfl
+lemma reW_lip {G : Type} [Fintype G] (N : Net G (Mat c.L c.H) (Vec c.L c.d c.O)) (g : ℝ → ℝ) (e : RE G _)
+    (i : Fin n) : N.reW W w (.lip g e) i = g (N.reW W w e i) := rfl
 
 lemma row_fw (a : FTag c.L c.H c.S c.O) (i : Fin n) : 𝓡 (.row (.inl (.fw a))) i = ℛ (.row a.toTag) i :=
   (tfF_pass W w a).2 i
@@ -74,7 +83,8 @@ local macro "ad_simp" : tactic => `(tactic| simp [FNet.cots, FNet.momTerms, tfF_
 
 lemma mom_ad_f (hn : 0 < n) (p : Fin c.S) (o : Fin c.O) :
     𝓜 (.inl (.ad (FTag.f p o))) = c.dl p (fun o' => ℳ (.f p o')) o := by
-  rw [FNet.momW_ad_list W w tfF_wf hn (b := FTag.f p o) (e := .vpar (.rd o)) (e' := .row (.z p)) rfl, FTag.sum_univ_succ]
+  rw [FNet.momW_ad_list W w tfF_wf hn (b := FTag.f p o) (e := .vpar (.rd o)) (e' := .row (.z p)) rfl,
+    FTag.sum_univ_succ]
   ad_simp
   refine (Equiv.sum_comp (lossIdx c) _).symm.trans ?_
   simp [Fintype.sum_prod_type]
@@ -88,14 +98,14 @@ lemma row_ad_z (hn : 0 < n) (p : Fin c.S) (i : Fin n) :
     rw [mom_ad_f W w hn]
     rfl
 
-lemma mom_ad_msx_last (hn : 0 < n) (hz : ∀ p i, 𝓡 (.row (.inl (.ad (FTag.z p)))) i = ℛ (.row (.dz p)) i)
-    (p : Fin c.S) : 𝓜 (.inl (.ad (FTag.msx (Fin.last c.L) p))) = sNd c.εN (ℳ (.msx (Fin.last c.L) p)) * ℳ (.rF p) := by
+lemma mom_ad_msx_last (hn : 0 < n) (p : Fin c.S) :
+    𝓜 (.inl (.ad (FTag.msx (Fin.last c.L) p))) = sNd c.εN (ℳ (.msx (Fin.last c.L) p)) * ℳ (.rF p) := by
   rw [FNet.momW_ad_list W w tfF_wf hn (b := FTag.msx (Fin.last c.L) p) (e := .row (.x (Fin.last c.L) p))
     (e' := .row (.x (Fin.last c.L) p)) rfl, FTag.sum_univ_succ,
     Net.momW_mom W w tfNet_wf (a := .rF p) rfl]
   ad_simp
   refine Or.inl (congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => ?_))
-  rw [hz]
+  rw [row_ad_z W w hn]
   ring
 
 lemma ins_x_ne_mom (l : Fin (c.L + 1)) (p : Fin c.S) (e e' : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)) :
@@ -107,12 +117,12 @@ lemma ins_dx_last (p : Fin c.S) : (tfNet c).ins (.dx (Fin.last c.L) p) =
     .row (normBack c.εN (.msx (Fin.last c.L) p) (.rF p) .gF (.row (.dz p)) (.row (.x (Fin.last c.L) p))) := by
   simp only [tfNet, tfIns, Fin.lastCases_last]
 
-lemma row_ad_x_last (hn : 0 < n) (hz : ∀ p i, 𝓡 (.row (.inl (.ad (FTag.z p)))) i = ℛ (.row (.dz p)) i)
-    (p : Fin c.S) (i : Fin n) : 𝓡 (.row (.inl (.ad (FTag.x (Fin.last c.L) p)))) i = ℛ (.row (.dx (Fin.last c.L) p)) i := by
+lemma row_ad_x_last (hn : 0 < n) (p : Fin c.S) (i : Fin n) :
+    𝓡 (.row (.inl (.ad (FTag.x (Fin.last c.L) p)))) i = ℛ (.row (.dx (Fin.last c.L) p)) i := by
   rw [FNet.reW_ad W w tfF_wf (a := .x (Fin.last c.L) p) (fun e e' => ins_x_ne_mom _ _ e e') i, FTag.sum_univ_succ,
     Net.reW_row_row W w tfNet_wf (ins_dx_last p)]
   ad_simp
-  simp only [mom_ad_msx_last W w hn hz, hz, normBack, nrm, nbScale, Net.reW_sum2, Net.reW_scl, Net.reW_vmul,
+  simp only [mom_ad_msx_last W w hn, row_ad_z W w hn, normBack, nrm, nbScale, Net.reW_sum2, Net.reW_scl, Net.reW_vmul,
     Matrix.cons_val_zero, Matrix.cons_val_one, sNd]
   ring
 
@@ -288,7 +298,7 @@ lemma adX_castSucc {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) : AdX W w l.
   row_ad_x_cs W w hn hx
 
 lemma adX_last (hn : 0 < n) : AdX W w (Fin.last c.L) :=
-  row_ad_x_last W w hn (row_ad_z W w hn)
+  row_ad_x_last W w hn
 
 /-- Every stream's adjoint is `tfNet`'s backward row. -/
 theorem adX_all (hn : 0 < n) (l : Fin (c.L + 1)) : AdX W w l :=
@@ -309,5 +319,35 @@ theorem mOuterW_eq (k : Mat c.L c.H) (i j : Fin n) :
   simp [Net.mOuterW, tfNet_mgrad, tfMgrad, tfF_ins_eq, tfFins, ite_and, row_fw, FE.toRE, FTag.toTag, reW_lip,
     hq, hk, hv, ho, hh, hd] <;>
   rfl
+
+theorem vOuterW_eq (v : Vec c.L c.d c.O) (i : Fin n) :
+    (tfNet c).vOuterW W w v i = (tfF c).net.vOuterW W w v i := by
+  have hn : 0 < n := Fin.pos i
+  have hx := adX_all W w hn 0
+  have hz := row_ad_z W w hn
+  have hf := mom_ad_f W w hn
+  have ha := fun l p i => row_ad_a W w hn (adX_all W w hn (Fin.succ l)) p i
+  have hb := fun l p i => row_ad_b W w (adX_all W w hn (Fin.succ l)) p i
+  rw [FNet.vOuterW_eq, FTag.sum_univ_succ]
+  cases v <;>
+  simp [Net.vOuterW, tfNet_vgrad, tfVgrad, tfF_ins_eq, tfFins, FNet.cots, fgnorm, fnrm, fsmul, FE.vjpVec, row_fw,
+    mom_fw, FE.toRE, RE.map, FTag.toTag, Net.reW_scl, Net.reW_cst, List.map_ofFn, List.sum_ofFn, Function.comp_def,
+    FNet.sum_ite_list, nrm, Net.reW_bmul, hx _ i, hz, hf, ha, hb]
+  all_goals first
+    | rfl
+    | exact Finset.sum_congr rfl fun p _ => mul_comm _ _
+
+/-- `tfNet` and the generated network have the same Adam data. -/
+lemma sameAdam : (tfNet c).SameAdam (tfF c).net := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The hand-written transformer and the generated one take the same Adam steps from every state. -/
+theorem tfNet_step_eq (s : ℕ) (S : State (Mat c.L c.H) (Vec c.L c.d c.O) n) :
+    (tfNet c).step s S = (tfF c).net.step s S :=
+  Net.step_congr sameAdam (mOuterW_eq (c := c)) (vOuterW_eq (c := c)) s S
+
+/-- The hand-written transformer and the generated one have the same Adam runs. -/
+theorem tfNet_run_eq (W₀ : Mat c.L c.H → Fin n → Fin n → ℝ) (g : Vec c.L c.d c.O → Fin n → ℝ) (t : ℕ) :
+    (tfNet c).run W₀ g t = (tfF c).net.run W₀ g t :=
+  Net.run_congr sameAdam (mOuterW_eq (c := c)) (vOuterW_eq (c := c)) W₀ g t
 
 end TensorEngine.Programs.Transformer
