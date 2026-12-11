@@ -346,11 +346,11 @@ class AxisProg:
             nodes.append(f"{name} {executed} {len(body.split())} {body}")
         return f"axes.check {builds} {len(self.vars)} {vars_} {len(nodes)} {' '.join(nodes)}"
 
-    def check(self) -> dict[str, list | str]:
-        """Per program node: its typed slots (sort, extent tokens, checked at every build) or the reason it is not
-        typed."""
+    def check(self) -> tuple[dict[str, list | str], list[str]]:
+        """Per program node its typed slots (sort, extent tree, checked at every build) or the reason it is not typed;
+        and the reshapes' segment equations (each certified at every build), as `axes.eqv` premise tokens."""
         tokens = ask(self.program()).split()
-        out, k = {}, 1
+        out, premises, k = {}, [], 1
         for _ in range(int(tokens[0])):
             name, verdict = tokens[k], tokens[k + 1]
             k += 2
@@ -365,7 +365,12 @@ class AxisProg:
                 slots.append((sort, tree, tokens[k] == "1"))
             out[name] = slots
             k += 1
-        return out
+            count, k = int(tokens[k]), k + 1
+            for _ in range(count):
+                left, k = _read_ext(tokens, k)
+                right, k = _read_ext(tokens, k)
+                premises.append(f"{ext(left)} {ext(right)}")
+        return out, premises
 
 
 def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
@@ -376,7 +381,8 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
     from .frontend import Value
     if not core.available():
         return {"stated": NOT_DERIVED}
-    typed = prog.check()
+    typed, premises = prog.check()
+    premises = f"{len(premises)} {' '.join(premises)}"
     dim_sizes = {d.name: sizes for sizes, d in dims.items()}
     verdicts, disagreements, untyped = Counter(), [], Counter()
     for name, value in values.items():
@@ -413,7 +419,7 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
                 verdicts["checked"] += 1
                 continue
             answer = "unproved" if shipped == "?" else ask(      # extents are read clamped at 0 (`Ix.dom`)
-                f"axes.eqv {EQV_CAP} {len(prog.records)} {_vars(prog)} M {tokens} c 0 M {shipped} c 0")
+                f"axes.eqv {EQV_CAP} {len(prog.records)} {_vars(prog)} {premises} M {tokens} c 0 M {shipped} c 0")
             verdicts["proved" if answer == "equal" else answer] += 1
             if answer != "equal":
                 disagreements.append((where, answer, tokens, shipped))
