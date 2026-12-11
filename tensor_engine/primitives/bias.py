@@ -216,6 +216,11 @@ class Bias(AddedParameter):
         rank = len(op.output.dims)              # a sliced bias indexes the axes its bias_dims link, not by a param slot
         return keep - set(range(rank - len(op.attrs["bias_dims"]), rank))
 
+    def permutes(self, op, axis):
+        """Not along a dim a sliced bias adds to: its stored dim, of another name, is not permuted with it."""
+        return super().permutes(op, axis) and (op.attrs.get("param_slice") is None
+                                               or all(d.name != axis for d in op.attrs["bias_dims"]))
+
     def index_map(self, op):
         return position_wise(op)
 

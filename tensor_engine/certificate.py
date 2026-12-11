@@ -47,6 +47,7 @@ class Call:
     p: object
     assumptions: Assumptions
     deviation_axis: str | None
+    tied: bool
     deviations: tuple | None
     feeds: int
 
@@ -56,7 +57,8 @@ def _record(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> Call:
                                                              for t in op.inputs))
             if "copy_axis" in op.attrs else None)
     return Call(op, direction, None if direction == "forward" else str(ctx.channel), tuple(xs),
-                None if dxs is None else tuple(dxs), p, ctx.assumptions, ctx.deviation_axis, devs, id(ctx.feeds))
+                None if dxs is None else tuple(dxs), p, ctx.assumptions, ctx.deviation_axis, ctx.tied, devs,
+                id(ctx.feeds))
 
 
 def _fields(call: Call, enc: Along) -> str:
@@ -67,6 +69,8 @@ def _fields(call: Call, enc: Along) -> str:
               "deviations": deviations(call.op, call.deviations and list(call.deviations), enc)}
     if call.direction != "forward":
         fields["dxs"] = monos(call.dxs, enc)
+    if call.tied:       # a tied update read as its copy deviation (`copies.trained_terms`): a decided field
+        fields["tie"] = "1"
     return " ".join(f"{k}={v}" for k, v in fields.items())
 
 

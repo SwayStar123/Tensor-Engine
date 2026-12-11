@@ -895,6 +895,22 @@ EPS_BELOW_TRAINED_GRADIENT = Stated(
     "a base eps tuned in training does not transfer, and a premise reading eps against the gradient holds only up "
     "to a width ratio, which is not derived.")
 
+# `kernel_regularity`: past a kernel that is not pseudo-Lipschitz the Master Theorem's moment bound is implied only for
+# linear-growth kernels and degree-2 moments; not checked
+RANK_STABLE_LIMIT = Stated(
+    "rank-stable limit",
+    "At each two-sided hidden matrix the program reads through a kernel that is not pseudo-Lipschitz (a kink's "
+    "derivative below a trained parameter, or a sign-type step), the limit Grams of the Gram-Schmidt residuals of its "
+    "forward and backward query families are nonsingular after structural zeros.")
+
+# `kernel_regularity`: eps is compared with the live gradient, not the dead entries' smaller one; larger batches not
+# analysed
+KINKED_NORM_STEP = Stated(
+    "sign-type step through a norm and a kink",
+    "Under a sign-type step, a parameter feeding a normalisation and then a kink with dead entries moves each dead "
+    "entry by a full step on only the norm's CLT-scale projection y_i <y, dy> / n, so at batch 1 its first update and "
+    "the readings through it hold in law, not as the deterministic values the first-step rules read.")
+
 ONSET_EPS_SCHEDULE = Stated(
     "onset eps under the batch law",
     "An eps sized at an early gradient below the trained one scales with batch and duration like the training noise, "
@@ -941,12 +957,14 @@ DEPTH_COHERENCE = Stated(
                    "prenorm_adam_trained_alpha_half_gauss"),
 )
 
-# the coherent sum is also a proven upper bound whatever rho_T (claims.RESIDUAL_DEPTH_SUMS (2)); finite depth:
-# `depth_law`
+# the coherent sum is also a proven upper bound whatever rho_V (claims.RESIDUAL_DEPTH_SUMS (2)); the whole writes' ratio
+# rho_T is smaller by the learned share and tends to 0 at alpha < 1: `depth_law`'s finite-depth factor reads it only
+# where every write carries the depth factor
 TRAINED_DEPTH_COHERENCE = Stated(
     "trained depth coherence",
-    "For each residual stream, the blocks' accumulated writes at your tuning horizon have a Gram ratio rho_T bounded "
-    "below uniformly in depth L, so L of them add like L (the L >> (1 - rho_T) / rho_T limit).")
+    "For each residual stream, the changes the blocks' own updates build by your tuning horizon (each block's write "
+    "minus its init write, in the stream's metric before the final norm) have a Gram ratio rho_V bounded below "
+    "uniformly in depth L, so L of them add like L and alpha + gamma = 1.")
 
 # replaces `trained depth coherence`; the coherent sum's proven upper bound no longer covers it
 ASSERTED_DEPTH_COHERENCE = Stated(
@@ -1034,7 +1052,8 @@ FRACTIONAL_UPDATE_OPERATOR = Stated(
 ZERO_PRODUCTS = Stated(
     "exact zero products",
     "Gradients that are exactly zero because a zero-initialised parameter multiplies them stay zero, which needs "
-    "every value finite and no eps underflowing to 0 in the optimizer's state dtype.")
+    "every value finite and no eps (nor, with L2 coupled into a normalised step, (lambda W)^2) underflowing to 0 in "
+    "the dtype it is added in.")
 
 # `onset.block_null`; stated only under an update not linear in the gradient (`Optimizer.gradient_linear`)
 EXACT_CANCELLATION = Stated(
@@ -1312,8 +1331,18 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
 UPDATE_INPUT_ALIGNMENT = Stated(
     "update-input alignment",
     "An aligned update (rank one, built from past inputs) acts on later inputs as on the inputs it was built from, so "
-    "its action sums over fan-in coherently.",
+    "its action sums over fan-in coherently, which at many tokens per step needs its population pairing with the "
+    "mass-weighted tested input to have a nonzero width-free limit.",
     consequence=("aligned_update_action", "aligned_readout_exponent"),
+)
+
+# decided, never stated (`Derivation.decided`): a tied update's copy difference read whole (`solve._tied_updates`);
+# the tie is exact under `Core/Ties.lean`'s trusted hypotheses (`tied_trajectory`), the zero pairing not formalised
+COPY_TIE_PAIRING = Stated(
+    "tied update read whole",
+    "The update of a parameter whose copies are an exact tie is identical across them in exact arithmetic, so its "
+    "pairing with an operand's copy deviation is zero, which the copy pass reads at the whole update as an upper "
+    "bound.",
 )
 
 # proved for independent terms (`sign_sum_second_moment`, `sign_sum_small_ball`, `sign_sum_coherent`); a joint-law
@@ -2078,8 +2107,9 @@ class Assumptions:
         stability needs.
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
-        smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
-        then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
+        smaller = correlated (repeated tokens, shared context). Values whose position mean no declared sign flip
+        cancels (ids, fixed maps) are read coherent by derivation (`provenance.position_mean`), whatever beta. At init
+        (uniform attention) the output is then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
     depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
         per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio

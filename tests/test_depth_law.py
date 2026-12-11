@@ -13,7 +13,7 @@ from tensor_engine.assumptions import Beta
 from tensor_engine.depth_law import RunCoherence
 from tensor_engine import depth_law
 from tensor_engine.assumptions import ASSERTED_DEPTH_COHERENCE
-from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, OP_FACTOR, RUN_DEPTH_COHERENCE, _solution
+from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, OP_FACTOR, RUN_DEPTH_COHERENCE, SKEWED, SPLIT_SHARE, _solution
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer
@@ -97,6 +97,25 @@ def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(case
     for key, factor in law.factors.items():
         ends = sorted((L / L0) ** float(solved[how][key]) for how in (Coherence.INDEPENDENT, Coherence.ALIGNED))
         assert factor.ratio is None and factor.bounds == pytest.approx(tuple(ends), rel=1e-12), key
+
+
+def test_a_graph_fixed_branch_leaves_the_split_share_coefficients_undetermined():
+    """A branch multiplier fixed at L^-1/2: the parameters whose init keeps its depth exponent at both ends while their
+    lr's moves (an init write without the depth factor, a learned write with it) have every coefficient whose ends
+    differ undetermined (`SPLIT_SHARE`), the hidden lr among them; every other rho-dependent coefficient reads the
+    skewed rho_T (`SKEWED`); the rest keep the law's factor. The derived multiplier splits none."""
+    derivation = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM)
+    ends = [_solution(derivation, ADAM, MultiplierFree(), how)[1] for how in (Coherence.ALIGNED, Coherence.INDEPENDENT)]
+    split = {name for name, f in ends[0] if f == "lr" and ends[0][name, f] != ends[1][name, f]
+             and ends[0].get((name, "init_std")) == ends[1].get((name, "init_std"))}
+    law = depth_factors(derivation, ADAM, L0, L, RunCoherence(Fraction(1, 4), Fraction(1)))
+    moving = {key for key in ends[0] if ends[0][key] != ends[1][key]}
+    assert {key for key, why in law.undetermined.items() if why.startswith(SPLIT_SHARE)} == {
+        key for key in moving if key[0] in split}
+    assert {key for key, why in law.undetermined.items() if why == SKEWED} == {
+        key for key in moving if key[0] not in split}
+    assert ("W_up", "lr") in law.undetermined and law.factors.keys() | law.undetermined.keys() == ends[0].keys()
+    assert not depth_factors(derive_for(deep_transformer(), ADAM), ADAM, L0, L).undetermined
 
 
 @pytest.mark.parametrize("rho", (None, Fraction(0), Fraction(1, 7), Fraction(1)))

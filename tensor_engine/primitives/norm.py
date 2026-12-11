@@ -308,6 +308,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return None             # the statistics' gradient adds a small dense part at every position: not derived
         return dim not in op.attrs["over"].extents
 
+    def permutes(self, op, axis):
+        """Not along a feature dim split into contiguous groups (GroupNorm): a permutation moves entries across them."""
+        reduction = op.attrs["over"]
+        return super().permutes(op, axis) and (
+            reduction.groups == 1 or all(not isinstance(e, Dim) or e.name != axis for e in reduction.extents))
+
     def sign_equivariant(self, op):
         # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);
         # not centring (it moves every entry), a clamp, split groups, or a batch / position statistic
@@ -487,6 +493,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if not unit or floor_bound(op):        # at its floor the output is x / eps, below unit
             return None
         return over.extents, self.rescaling(op).stated.get(0, ())
+
+    def projects_backward(self, op):
+        return True         # dx = (g - [mean g] - y <y, g> / n) / rho over its group, a slot's or across slots
 
     def renormalises_output(self, op):
         constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
