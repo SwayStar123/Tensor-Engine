@@ -3,7 +3,6 @@
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
-import TensorEngine.Proofs.Core.Rank
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
