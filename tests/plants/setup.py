@@ -18,6 +18,7 @@ from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import PastCrossover, coefficient_premises, factor_branches
 from tensor_engine.read_log import Reads
 from tensor_engine.rules_data import _load_stock, _load_update
+from tensor_engine.setup_plan import setup_plan
 from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters
 from tensor_engine.setup_runtime import param_groups as param_groups_of
 from tensor_engine.torch_bridge import param_groups
@@ -25,7 +26,6 @@ from tests.plants import Plant, guards
 from tests.plants.render import _alias_generated, _generated, _marked
 from tests.cached import cache
 from tests.setup_cases import CASES, MHC, HeldBlock, derived_case, rules_case, traced_case
-from tests.test_codegen import MarkerGPT
 
 
 def _initialised(value: float):
@@ -81,16 +81,15 @@ def _marked_init(set_at: int | None):
         return traced.init_(CASES["marker"][0](scale), parameterize(d, ADAM), scale)
 
 
-def _runtime_init(applied: bool, written: bool):
-    """The generated runtime's `init_` of the marker GPT (markers and free factors), after its `apply_multipliers`
-    and `set_multipliers` if asked."""
-    runtime = _generated().load()
-    model = MarkerGPT(32, n_layer=1, tied=True)
-    if applied:
-        runtime["apply_multipliers"](model)
-    if written:
-        runtime["set_multipliers"]({})
-    return runtime["init_"](model)
+def _plan_markers(passed: bool):
+    """`setup_plan` of the marker GPT's init, its marker values passed (`markers`) or not."""
+    scale = CASES["marker"][3]
+    traced, d = traced_case("marker"), derived_case("marker")
+    with mock.patch.object(frontend, "_MULTIPLIERS", {}):
+        traced.set_multipliers(d.factors, scale, factor_branches(d))
+        model = CASES["marker"][0](scale)
+        return setup_plan(traced, model, parameterize(d, ADAM), scale, init=True,
+                          markers=frontend._MULTIPLIERS if passed else None)
 
 
 def _numeric(name: str = "held", applied: bool = True):
@@ -263,8 +262,7 @@ PLANTS = {
     "tensor_engine.setup_plan:setup_plan": (
         *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
         Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError),
-        Plant(lambda: _runtime_init(False, True), lambda: _runtime_init(True, True), raises=ValueError),
-        Plant(lambda: _runtime_init(True, False), lambda: _runtime_init(True, True), raises=ValueError),
+        Plant(lambda: _plan_markers(False), lambda: _plan_markers(True), raises=ValueError),
         Plant(lambda: _marked_init(None), lambda: _marked_init(128), raises=ValueError),
         Plant(lambda: _marked_init(64), lambda: _marked_init(128), raises=ValueError)),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
