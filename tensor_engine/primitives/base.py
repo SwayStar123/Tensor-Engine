@@ -92,7 +92,8 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
-KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
+HOLDS = {MASKED: -math.inf, ZERO: 0.0}       # the value each holds its hidden keys at
+KEPT, NARROWED, RELEASED = "kept", "narrowed", "released"     # what an op does to a key restriction (`hidden_after`)
 BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"     # entry laws at init (`Tail`), lighter first
 NORMALISED = "normalised"       # a mean-square bound only (`Tail`): lighter than none, incomparable with SUBGAUSSIAN
 POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
@@ -219,8 +220,8 @@ class Dependence:
     the op's rule); ``logits``: the tensor whose scale sets the averaged weights' departure from uniform
     (`Primitive.logits`): an ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks
     as the count grows;
-    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
-    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule;
+    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting, and a mean its terms share, through
+    the values' position correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so either leaves it a rule;
     ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
     makes the average coherent (`provenance.position_mean`)."""
     pairs: tuple[tuple[int, int], ...] = ()
@@ -1112,9 +1113,10 @@ class Primitive:
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
-        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
-        reads them itself."""
-        return tuple(range(len(op.inputs))) if self.elementwise or self.hidden_after(op, ZERO) == KEPT else ()
+        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT` or `NARROWED`);
+        none: the op reads them itself."""
+        passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
+        return tuple(range(len(op.inputs))) if passes else ()
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
@@ -1147,8 +1149,9 @@ class Primitive:
 
     def hidden_after(self, op: Op, hidden: str) -> str | None:
         """What the op does to a restricted input's entries held at ``hidden``: `KEPT` (they stay so held and the
-        others stay off it, so the `KeyRestriction` passes through; a multiplier of exactly 0 also zeroes visible
-        weights, the count then an upper bound), `RELEASED` (the output no longer holds them: they moved to visible
+        others stay off it, so the `KeyRestriction` passes through), `NARROWED` (they stay held and others may join
+        them, e.g. times a multiplier that may be 0: the count an upper bound, a row maybe empty), `RELEASED` (the
+        output no longer holds them: they moved to visible
         values, or the keys were summed over) or None (not known: the restriction is underived where read). The rules
         assume finite activations and parameters.
         Top: the key restriction after the op is underived."""
@@ -1156,14 +1159,15 @@ class Primitive:
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
-        the one restricted input's through an op that keeps its hidden entries, dropped when the op releases them; an
-        op that does neither (`hidden_after`), or several kept restrictions: underived."""
+        the one restricted input's through an op that keeps its hidden entries (one that narrows them: its rows may be
+        empty), dropped when the op releases them; an op that does none of these (`hidden_after`), or several kept
+        restrictions: underived."""
         found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
         lost = [r for r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
             r = min(lost, key=lambda r: r.hidden != MASKED)
             return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
-        kept = [r for r, state in found if state == KEPT]
+        kept = [replace(r, empty=True) if state == NARROWED else r for r, state in found if state != RELEASED]
         if len(kept) > 1:
             return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
                                                         "restrictions: the keys it leaves visible are not derived")
@@ -1653,6 +1657,12 @@ def count_rate_stated(op: Op) -> tuple[Stated, ...]:
 def undeclared(kind: str, sums: str):
     """A primitive's accumulations that are not declared yet: refuse rather than report none."""
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
+
+
+def coherent_sum(op: Op, assumptions, size) -> bool:
+    """Whether the forward reads its whole ``size`` sum coherent at init (``assumptions`` None: not read)."""
+    return (assumptions is not None and rules.init_coherent(op, assumptions)
+            and rules.coherent_size(op, assumptions) == semantics.quantity(size, op))
 
 
 def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:
@@ -2698,9 +2708,10 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     return restriction.pairs
 
 
-def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:
-    """The restriction of weights summed or joined along keys from restricted ``parts`` held at ``hidden``: as many keys
-    (and queries) as the largest part, to leading order (an underived part's restriction stands)."""
+def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: bool) -> KeyRestriction:
+    """The restriction of weights summed or joined along keys (``along_keys``, else joined along queries) from
+    restricted ``parts`` held at ``hidden``: as many keys (and queries) as the largest part, to leading order (an
+    underived part's restriction stands); a row is empty when every part's may be (along keys) or any part's (queries)."""
     unknown = next((r for r in parts if r.pairs is None), None)
     if unknown is not None:
         return unknown
@@ -2708,7 +2719,7 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
     if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
-    return KeyRestriction(union, hidden, empty=all(r.empty for r in parts))
+    return KeyRestriction(union, hidden, empty=(all if along_keys else any)(r.empty for r in parts))
 
 
 def _reached(t, gradient: bool = True):

@@ -26,7 +26,7 @@ from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..index_maps import position_wise
-from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
+from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
                    same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
@@ -262,7 +262,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
         """Entrywise, from the verified core's zero set of the activation's program on inputs in [-8, 8]
         (`vanish.act_zero_set`; the program assumed to be the executed function, `tests/test_gauss_quad.py`): infinite
         where it has no zero there, the input's order where its only zero is a simple one at 0 (|f(x)| >= c|x|); both
-        rest on `ACT_ZEROS_IN_RANGE` (no zero beyond 8 the input law reaches). Else (undecided, no program, no core)
+        rest on `ACT_ZEROS_IN_RANGE` (no zero or decay toward 0 beyond 8). Else (undecided, no program, no core)
         not derived."""
         verdict = act_zero_set(executed(op))
         if verdict == UNDECIDED:
@@ -441,8 +441,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return op.inputs
 
     def hidden_after(self, op, hidden):
-        # phi(0) = 0; phi(-inf) is not -inf
-        return KEPT if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
+        # phi(0) = 0, and phi may zero a visible weight too (relu); phi(-inf) is not -inf
+        return NARROWED if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
 
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)

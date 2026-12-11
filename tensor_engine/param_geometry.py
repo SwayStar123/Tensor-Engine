@@ -77,14 +77,17 @@ def lookup_ids(t) -> Mono:
 def step_uses(op, graph) -> tuple[Mono, int | None]:
     """A use's hard per-step count, the batch times `sequence_uses` (`base.weight_gradient`'s), and its base value: the
     traced count at the step's batch (`Graph.step_batch`); None where the graph records no base count."""
-    base = graph.base_uses.get(op.output.name)
+    return graph.batch + sequence_uses(op), step_count(graph, graph.base_uses.get(op.output.name), op.output.name)
+
+
+def step_count(graph, base: int | None, name: str) -> int | None:
+    """``name``'s ``base`` traced uses at the step's batch (`Graph.step_batch`); None: no base count."""
     if base is None:
-        return graph.batch + sequence_uses(op), None
+        return None
     count = base * graph.step_batch
     if count.denominator != 1:
-        raise DerivationError(f"{op.output.name}: {base} traced uses at the step's batch are {count}, "
-                              "not a whole count")
-    return graph.batch + sequence_uses(op), int(count)
+        raise DerivationError(f"{name}: {base} traced uses at the step's batch are {count}, not a whole count")
+    return int(count)
 
 
 def is_lookup_input(t) -> bool:
