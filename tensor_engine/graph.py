@@ -758,6 +758,16 @@ class Graph:
                 return callbacks.setdefault(id(item), _Identity(item))
             if isinstance(item, _TensorSource):
                 return _Identity(item)
+            key = id(item)
+            if key in ancestry:
+                return "cycle", ancestry[key]
+            ancestry[key] = len(ancestry)
+            try:
+                return contents(item)
+            finally:
+                del ancestry[key]
+
+        def contents(item):
             if isinstance(item, Mapping):
                 return type(item), tuple((value(k), value(v)) for k, v in item.items())
             if isinstance(item, (tuple, list)):
@@ -767,14 +777,7 @@ class Graph:
             if is_dataclass(item):
                 return type(item), tuple(value(getattr(item, f.name)) for f in fields(item))
             if hasattr(item, "__dict__"):
-                key = id(item)
-                if key in ancestry:
-                    return "cycle", ancestry[key]
-                ancestry[key] = len(ancestry)
-                try:
-                    return type(item), value(vars(item))
-                finally:
-                    del ancestry[key]
+                return type(item), value(vars(item))
             return item
 
         records = tuple((type(node), tuple((name, value(item)) for name, item in vars(node).items()))

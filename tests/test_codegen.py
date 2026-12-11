@@ -41,7 +41,7 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkey
     from tensor_engine.linting import lint
     from tensor_engine.objectives import Objective
     from tensor_engine.primitives.base import declared_base, sign_symmetric_draw
-    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.validate import at_measurement
     from tests.test_copy_sum import COPY_BASE, _span_prefix
 
@@ -92,6 +92,9 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkey
     annotation = Annotation()
     annotation.original = annotation
     cyclic.ops[0].attrs["annotation"] = annotation
+    cyclic.ops[0].attrs["recursive"] = recursive = {"list": []}
+    recursive["list"].append(recursive)
+    recursive["list"].append(recursive["list"])
     assert cyclic.declarations() == copy.deepcopy(cyclic).declarations()
 
     optimizer = Assignment([(lambda p, _: p.zero_init, SGD, None), (lambda *_: True, ADAM, None)],
@@ -146,12 +149,20 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkey
     measured = derive_for(batch_four, by_uses)
     measured_rules = parameterize(measured, by_uses)
     assert measured_rules[name].stock == "SGD"
-    GraphModel(batch_four, measured, measured_rules, engine.shape)
+    measured_model = GraphModel(batch_four, measured, measured_rules, engine.shape)
+    group_options = dict(optimizer=by_uses, stock=True, base_betas=(0.9, 0.99))
+    assert param_groups(measured_model, 0.01, **group_options)[0]["stock"] == "SGD"
     with pytest.raises(ValueError, match="another graph"):
         GraphModel(batch_one, measured, measured_rules, engine.shape)
+    with monkeypatch.context() as edited:
+        edited.setitem(measured.graph.base_uses, name, batch_one.base_uses[name])
+        with pytest.raises(ValueError, match="declarations have changed"):
+            param_groups(measured_model, 0.01, **group_options)
     batch_four.base_uses[name] = batch_one.base_uses[name]
     with pytest.raises(ValueError, match="declarations have changed"):
         GraphModel(batch_four, measured, measured_rules, engine.shape)
+    with pytest.raises(ValueError, match="declarations have changed"):
+        param_groups(measured_model, 0.01, **group_options)
 
     full = copy.deepcopy(traced.graph)
     x_name = full.ops[0].inputs[0].name
