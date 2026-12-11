@@ -618,7 +618,8 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   f"{axis} = {', '.join(map(str, values))} (integers and scalars exact over the pair; at the "
                   "third build integers within one rounding, scalars exact or an exact power of such a traced "
                   "integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp "
-                  "outside these builds is not seen by the derivation. Setup on a target refuses one in its parameter "
+                  "outside these builds is not seen by the derivation (e.g. a sliding attention window wider than every "
+                  "traced key count reads as causal). Setup on a target refuses one in its parameter "
                   "shapes, FX operations or a value the trace reads in every build, at the target's example input "
                   "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
 

@@ -306,6 +306,30 @@ def _masked(mask):
     return _net(_attend(lambda m, x: m.mask), lambda w: _projections(w, mask=mask(w)))
 
 
+class _Windowed(nn.Module):
+    """Attention under a sliding window of 64 keys over ``length`` positions."""
+    def __init__(self, width, length):
+        super().__init__()
+        self.length, self.q, self.k, self.v = length, *(nn.Linear(width, width) for _ in range(3))
+        i = torch.arange(length)
+        self.register_buffer("mask", (i[None, :] <= i[:, None]) & (i[:, None] - i[None, :] < 64))
+
+    def forward(self, x):
+        return F.scaled_dot_product_attention(self.q(x), self.k(x), self.v(x), attn_mask=self.mask)
+
+
+@functools.cache
+def _windowed():
+    """`_Windowed` traced along a length whose builds (4, 8, 16) its window covers: its mask reads as causal."""
+    return trace(_Windowed, lambda m: (torch.randn(2, m.length, m.q.in_features),), None, {"x": "BTF"},
+                 axes={"width": (8, 16), "length": (4, 8)})
+
+
+def _past_window():
+    """`_windowed` set up at a length past its window, where its mask is no longer causal."""
+    return _windowed().check_forward(_Windowed(16, 128), {"width": 16, "length": 128})
+
+
 def _mha(call=lambda m, x: m.mha(x, x, x, need_weights=False)[0], layout="BTF", **options):
     return _net(call, lambda w: {"mha": nn.MultiheadAttention(w, 2, batch_first=True, **options),
                                 "mask": ~_window(2), "pad": torch.zeros(2, 5, dtype=torch.bool)}, layout)
@@ -506,6 +530,7 @@ FRONTEND = {
         _masked(lambda w: torch.ones(5, 5, dtype=torch.bool).index_fill_(0, torch.tensor(0), False)),
         _masked(lambda w: CAUSAL.index_put((torch.tensor(3), torch.tensor(1)), torch.tensor(False))),
         _masked(_by_width(CAUSAL, torch.ones(5, 5, dtype=torch.bool))),
+        _past_window,
         *(functools.partial(_corrupt, "attention_mask", _masks(table), _masked(lambda w: CAUSAL)) for table in (
                 torch.ones(5, dtype=torch.bool), torch.ones(3, 3, dtype=torch.bool),
             torch.ones(5, 5, dtype=torch.long)))]),

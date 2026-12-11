@@ -553,6 +553,7 @@ BUILDER = {
     "reshape": (_b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).flatten(2)), (
         P_ + "test_one_traced_window_merged_into_the_batch_is_refused", _b(lambda m, q, k: q.reshape(2, -1)),
         _b(lambda m, q, k: q.reshape(2, 5 * m.width)), _b(lambda m, q, k: q.reshape(10, 2, m.width // 2)),
+        _b(lambda m, q, k: q[:, 0].reshape(-1)),
         R_ + "test_unflatten_sizes_read_off_a_traced_shape_split_features_as_written")),
     "regroup_rows": (WINDOWS, (_a("regroup_rows", WINDOWS, lambda a: [*a[:3], [*a[3][:-1], Axis("feat")]]),)),
     "kept_fraction": (_b(lambda m, q, k: q[..., : m.width // 2]), (_b(lambda m, q, k: q[..., :4]),)),
@@ -594,7 +595,7 @@ BUILDER = {
         _a("concat", FEATURE_CAT, _overridden(position_copies=lambda real, n, node, v, roles, suffix: replace(
             v, axes=[Axis("pos"), *v.axes[1:]]) if suffix == "_part1" else real(n, node, v, roles, suffix))))),
     "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain-False]",
-               (R_ + "test_tensor_repeats_are_refused",)),
+               (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q.transpose(0, 2).repeat_interleave(2)))),
     "copies": (_b(COPIES), (
         _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)),
         _b(lambda m, q, k: q[:, :, None].expand(size=(2, 5, 3, m.width)).flatten(2)),

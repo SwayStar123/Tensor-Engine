@@ -230,6 +230,11 @@ def _combined_terms(terms: list) -> list:
             for base, coefficient in coefficients.values() if coefficient]
 
 
+def growing(extent) -> bool:
+    """Whether a runtime extent expression can grow: an int (or literals folding to one) is a fixed extent."""
+    return isinstance(canonical_extent(extent), tuple)
+
+
 def padded_extent(source, before, after):
     """The extent of ``source`` padded by runtime amounts: the slice it keeps where it only crops to literal bounds (a
     stop computed from the extent, ``x[..., :6]``), else the sum."""
@@ -242,7 +247,7 @@ def padded_extent(source, before, after):
 def finite_key_count(query_axis: Axis, key_axis: Axis):
     """The key positions' count expression when it differs from the queries' (cross-attention, appended positions),
     else None."""
-    if key_axis.runtime_position is None and query_axis.runtime_position is not None:
+    if key_axis.runtime_position is None and growing(query_axis.runtime_position):
         raise FrontendError("attention over a fixed-size key axis with a runtime-varying query axis: its key count "
                             "is not represented")
     key = canonical_extent(key_axis.runtime_position)
@@ -254,9 +259,11 @@ def finite_key_count(query_axis: Axis, key_axis: Axis):
 def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes):
     """`finite_key_count`, checked against the traced extents: axes without an input lineage carry no count, so
     extents that differ between them would silently read as the queries'."""
-    if query_axis.runtime_position is None and key_axis.runtime_position is None and query_sizes != key_sizes:
-        raise FrontendError(f"{n.name}: attention query extents {query_sizes} and key extents {key_sizes} differ "
-                            "but their position axes have no input lineage to count the keys from")
+    if key_axis.runtime_position is None and not growing(query_axis.runtime_position) and query_sizes != key_sizes:
+        if query_axis.runtime_position is None or len(set(key_sizes)) != 1:
+            raise FrontendError(f"{n.name}: attention query extents {query_sizes} and key extents {key_sizes} differ "
+                                "but their position axes have no input lineage to count the keys from")
+        return key_sizes[0]     # fixed keys against fixed queries
     return finite_key_count(query_axis, key_axis)
 
 
@@ -9013,10 +9020,10 @@ class _Builder:
         one = tuple([1] * len(self.records))
         mul = lambda p, q: [x * y for x, y in zip(p, q)]  # noqa: E731
         order = lambda p: tuple(reversed(p))              # noqa: E731
-        axes, i, j, flattened = [], 0, 0, False
+        axes, i, j, flattened, folded = [], 0, 0, False, []
         while i < len(ins) or j < len(outs):
             if i < len(ins) and ins[i] == one and (j >= len(outs) or outs[j] != one):
-                if isinstance(x.axes[i].runtime_position, tuple):     # an int is a fixed extent, which cannot grow
+                if growing(x.axes[i].runtime_position):
                     raise FrontendError(f"{n.name}: a position axis of traced extent 1 that its runtime extent can "
                                         "grow "
                                         "(e.g. one window at the traced size) is merged away; trace at an input size "
@@ -9056,23 +9063,28 @@ class _Builder:
                 flattened = True
                 i, j = i + 1, j + 1
                 continue
-            largest = max(group_in, key=lambda k: order(ins[k]))
-            role = x.axes[largest].role
-            runtime_inputs = [k for k in group_in if x.axes[k].runtime_position]
+            roles = {x.axes[k].role for k in group_in if ins[k] != one} or {x.axes[k].role for k in group_in}
+            if {"batch", "feat"} <= roles:
+                raise FrontendError(f"{n.name}: reshape merges the batch axis with features, which is not modelled")
+            # positions merged into rows stay rows; fixed positions merged with features fold into them
+            role = "batch" if "batch" in roles else "feat" if "feat" in roles else roles.pop()
+            if role == "feat" and "pos" in roles:
+                folded += group_in
+            runtime_inputs = [k for k in group_in if growing(x.axes[k].runtime_position)]
             runtime_outputs = {k: runtime_shape[k] for k in group_out
                                if runtime_inputs and runtime_shape[k] is not None}
             inferred_outputs = [k for k in group_out
                                 if isinstance(shape_args[k], int) and shape_args[k] == -1]
             if runtime_inputs and not runtime_outputs and len(inferred_outputs) == 1:
                 # the inferred extent: the merged inputs' over the other outputs'
-                fixed = [ins[k] for k in group_in if not x.axes[k].runtime_position]
+                fixed = [ins[k] for k in group_in if k not in runtime_inputs]
                 divisors = [outs[k] for k in group_out if k != inferred_outputs[0]]
                 if len({Fraction(math.prod(sizes[b] for sizes in fixed), math.prod(sizes[b] for sizes in divisors))
                         for b in range(len(self.records))}) != 1:
                     raise FrontendError(f"{n.name}: reshape infers an extent merged with a runtime position axis, "
                                         "times the merged fixed axes over the other outputs, a ratio that differs "
                                         "between the traced builds, so no one runtime expression gives it")
-                extents = [x.axes[k].runtime_position or ins[k][0] for k in group_in]
+                extents = [x.axes[k].runtime_position if k in runtime_inputs else ins[k][0] for k in group_in]
                 extent = extents[0] if len(extents) == 1 else ("mul", *extents)
                 others = math.prod(outs[k][0] for k in group_out if k != inferred_outputs[0])
                 runtime_outputs = {inferred_outputs[0]: extent if others == 1 else ("floordiv", extent, others)}
@@ -9102,6 +9114,8 @@ class _Builder:
                 raise FrontendError(f"{n.name}: flattening batch and positions needs a canonical token layout "
                                     "with unchanged features")
             return replace(x, axes=axes)
+        if folded:
+            return self.fold_positions(n, x, folded, axes)
         return self.regroup(n, x, axes)
 
     def regroup_rows(self, n, x: Value, axes: list[Axis]) -> Value:
@@ -9253,7 +9267,8 @@ class _Builder:
         if all(a.role == "pos" for a in group):
             sources = [a.runtime_position if a.runtime_position is not None else self.sizes(n.args[0], start + k)[0]
                        for k, a in enumerate(group)]
-            runtime_position = ("mul", *sources) if any(a.runtime_position is not None for a in group) else None
+            runtime_position = (canonical_extent(("mul", *sources)) if any(a.runtime_position is not None for a in group)
+                                else None)
             # the keys alone stay keys; merged with other positions the axis is (query, key) pairs: no loss role
             spread = [k for k, a in enumerate(group) if any(size != 1 for size in self.sizes(n.args[0], start + k))]
             keys = (all(group[k].keys for k in spread) or None) if any(a.keys for a in group) else False
@@ -9266,11 +9281,11 @@ class _Builder:
             return self.fold_positions(n, x, range(start, end + 1), axes)
         return self.regroup(n, x, axes)
 
-    def fold_positions(self, n, x: Value, group: range, axes: list[Axis]) -> Value:
+    def fold_positions(self, n, x: Value, group, axes: list[Axis]) -> Value:
         """Position axes of fixed extent flattened with features (``group``: the flattened axes; a space-to-depth, e.g.
         Swin's patch merging): an executed regrouping, each output entry one input entry; the positions shrink by a
         fixed factor."""
-        if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or x.axes[k].runtime_position is not None
+        if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or growing(x.axes[k].runtime_position)
                                              or len(set(self.sizes(n.args[0], k))) != 1) for k in group):
             raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
                                 "grows or is read at runtime is not modelled (only a fixed block of positions folds)")
@@ -9377,36 +9392,26 @@ class _Builder:
             raise FrontendError(f"{what}: unfold kernel size, dilation, and stride must be positive")
         if any(value < 0 for value in config["padding"]):
             raise FrontendError(f"{what}: unfold padding must be nonnegative")
+        kernel = config["kernel_size"]
+
+        def extent(source, axis):
+            return ("conv", source, kernel[axis], config["stride"][axis], config["padding"][axis],
+                    config["dilation"][axis])
         for shape in self.shapes(node.args[0]):
             for axis in range(2):
-                output = ((shape[axis + 2] + 2 * config["padding"][axis]
-                           - config["dilation"][axis] * (config["kernel_size"][axis] - 1) - 1)
-                          // config["stride"][axis] + 1)
-                if output <= 0:
+                if count_value(extent(shape[axis + 2], axis), None) <= 0:
                     raise FrontendError(f"{what}: unfold produces a nonpositive spatial extent")
         if x.physical_axes is None:
             x = self.materialize_layout(node, x, node.args[0], force=True)
         elif x.tensor.physical_layout is None:
             x.tensor.layout = tuple(self.physical_shape(node.args[0], x.axes))
-        kernel = config["kernel_size"]
         taps = self.dim(*([math.prod(kernel)] * len(self.records)))
         output_feature = self.dim(*self.sizes(node, 1))
         sources = [x.axes[k].runtime_position for k in (2, 3)]
-        extents = []
-        for axis, source in enumerate(sources):
-            extent = None if source is None else (
-                "conv", source, kernel[axis], config["stride"][axis],
-                config["padding"][axis], config["dilation"][axis])
-            extents.append(extent)
-
-        def fixed_output(axis):
-            source = self.sizes(node.args[0], axis + 2)[0]
-            return ((source + 2 * config["padding"][axis]
-                     - config["dilation"][axis] * (kernel[axis] - 1) - 1)
-                    // config["stride"][axis] + 1)
-
-        position = None if not any(extents) else ("mul", *[
-            extent if extent is not None else fixed_output(axis) for axis, extent in enumerate(extents)])
+        position = None if not any(sources) else ("mul", *[
+            extent(source, axis) if source is not None else count_value(extent(self.sizes(node.args[0], axis + 2)[0],
+                                                                                 axis), None)
+            for axis, source in enumerate(sources)])
         gathered = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name + "_gather",
                                  {"kind": "spatial", **config})
         output = self.g.reshape(gathered, (output_feature,), node.name)
@@ -9563,7 +9568,9 @@ class _Builder:
         dimensions = tuple(dim % rank for dim, rank in zip(dimensions, ranks))
         dim = dimensions[0]
         if x.axes[dim].role in ("batch", "pos"):
-            parts = [self.param_tensor(n, v, node, x) if v.kind == "param" else v for node, v in pairs]
+            parts = [self.param_tensor(n, v, node, x) if v.kind == "param" else
+                     self.position_layout(n, v, node, f"_part{k}") for k, (node, v) in enumerate(pairs)]
+            x = next(v for (_, original), v in zip(pairs, parts) if original.kind == "float")
             if any(v.kind != "float" or self.feat_dims(v.axes) != self.feat_dims(x.axes) for v in parts):
                 raise FrontendError(f"{n.name}: concatenating along a physical axis tensors with different features")
             if any(len(v.axes) != len(x.axes) or any(a.role != b.role for a, b in zip(v.axes, x.axes))
@@ -9642,6 +9649,8 @@ class _Builder:
         if isinstance(counts, torch.Tensor) and counts.numel() != 1:
             raise FrontendError(f"{n.name}: repeat_interleave with a tensor of repeats (each entry its own count) is "
                                 "not supported")
+        if node_argument(n, "dim", 2) is None and len(x.axes) != 1:
+            raise FrontendError(f"{n.name}: repeat_interleave without dim flattens its input; flatten it first")
         axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
                 else self.copy_axis(n, x, k, repeats) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
                 for k, a in enumerate(x.axes)]
@@ -10120,10 +10129,10 @@ class _Builder:
         output.layout = self.position_shape(n, axes)
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
-    def position_layout(self, n, x: Value, source) -> Value:
+    def position_layout(self, n, x: Value, source, suffix: str = "_source") -> Value:
         """``x`` executed in its axes' order (a pending permutation materialized)."""
         if x.physical_axes is None and tuple(axis.role for axis in x.axes) != x.storage_axes:
-            return self.materialize_layout(n, x, source, force=True, suffix="_source")
+            return self.materialize_layout(n, x, source, force=True, suffix=suffix)
         return x
 
     def traced_layout(self, n, x: Value, source, what: str) -> Value:

@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 from . import core, dataflow
 from .checks import Fired
-from .graph import Dim, Graph, Op, Tensor, exact_count
+from .graph import Dim, Graph, Op, Tensor, conv_extent, exact_count
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
 
@@ -262,12 +262,17 @@ def _shared(graph: Graph, expr):
 def recorded_index(t: Tensor) -> int | None:
     """The index of the position axis ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a
     bare number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch,
-    else (a channels-first layout) its one entry besides the batch and its dims; None where it states none."""
+    else (a channels-first layout) its one entry besides the batch and its dims (or a product of them, merged
+    channels); None where it states none."""
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch":
         return None
-    rest = [i for i in range(1, len(layout)) if not any(layout[i] is d for d in t.dims)]
-    i = 1 if isinstance(layout[1], tuple) or len(rest) != 1 else rest[0]
+
+    def feature(entry) -> bool:
+        return any(entry is d for d in t.dims) or isinstance(entry, tuple) and entry[0] == "mul" and all(
+            feature(part) for part in entry[1:])
+    rest = [i for i in range(1, len(layout)) if not feature(layout[i])]
+    i = rest[0] if len(rest) == 1 else 1
     return i if isinstance(layout[i], tuple) else None
 
 
@@ -385,9 +390,7 @@ class _Encoder:
         if kind == "floordiv" and len(args) == 2:
             return f"/ {self.expr(args[0])} {self.expr(args[1])}"
         if kind == "conv" and all(type(v) is int for v in args[1:]):     # its `count_value`, in the core's arithmetic
-            source, kernel, stride, padding, dilation = args
-            shift = 2 * padding - dilation * (kernel - 1) - 1
-            return self.expr(("add", ("floordiv", ("add", source, shift), stride), 1))
+            return self.expr(conv_extent(*args))
         if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
             return " ".join(["s", self.expr(args[0]), *("_" if b is None else str(b) for b in args[1:])])
         if kind == "slice":     # its kind names the bounds present, so different slices stay apart

@@ -3572,6 +3572,30 @@ def test_spatial_pooling_graph_model_matches_values_and_gradients(module, functi
     assert blind(module_trace) == blind(functional_trace)
 
 
+@pytest.mark.parametrize("head", ["flatten", "view_inferred", "view_product", "flatten_view"])
+def test_pooled_grid_heads_trace(head):
+    """AlexNet / VGG heads: a fixed pooled grid folded into features, however the reshape spells it."""
+    grid = 1 if head == "flatten_view" else 6
+
+    class Head(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.conv = nn.Conv2d(3, width, 3, padding=1)
+            self.pool = nn.AdaptiveAvgPool2d(grid)
+            self.fc = nn.Linear(width * grid * grid, 10)
+
+        def forward(self, x):
+            y = self.pool(self.conv(x))
+            return self.fc({"flatten": lambda: y.flatten(1), "view_inferred": lambda: y.view(y.size(0), -1),
+                            "view_product": lambda: y.view(y.size(0), self.width * 36),
+                            "flatten_view": lambda: y.flatten(2).view(y.size(0), self.width)}[head]())
+
+    traced = trace(Head, lambda m: (torch.randn(2, 3, 12, 12),), (8, 16), {"x": "BCHW"})
+    fc = next(op.param for op in traced.graph.ops if op.param is not None and op.param.name.startswith("fc"))
+    assert [d.size for d in fc.in_dims] == [Mono.of(width=1)]
+
+
 @pytest.mark.parametrize("functional", [False, True])
 def test_spatial_pooling_rejects_invalid_layout_and_growing_axes(functional):
     class Pool(nn.Module):
@@ -4611,6 +4635,25 @@ def test_written_cross_attention_records_the_traced_pair_counts(grown):
         op = next(op for op in traced.graph.ops if op.kind == kind and "keys" in op.attrs)
         assert (op.attrs["keys"], op.attrs["queries"]) == (Mono.of(key=1) if grown == "key" else Mono(),
                                                            Mono.of(query=1) if grown == "query" else Mono()), kind
+
+
+def test_fixed_grid_queries_attend_fixed_gathered_keys():
+    """A pooled 7 x 7 grid's queries over 16 keys gathered by a fixed table: both counts fixed."""
+    class Grid(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv, self.pool = nn.Conv2d(3, width, 3, padding=1), nn.AdaptiveAvgPool2d(7)
+            self.q, self.k = nn.Linear(width, width), nn.Linear(width, width)
+            self.register_buffer("index", torch.arange(0, 48, 3))
+
+        def forward(self, x):
+            grid = self.pool(self.conv(x)).flatten(2).transpose(1, 2)
+            keys = self.k(grid[:, self.index])
+            return F.scaled_dot_product_attention(self.q(grid), keys, keys)
+
+    traced = trace(Grid, lambda _: (torch.randn(2, 3, 14, 14),), (8, 16), {"x": "BCHW"}, objective=CROSS_ENTROPY)
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert softmax.attrs["keys"] == Mono()
 
 
 def test_attention_masks_reject_missing_rules_precisely():
@@ -6816,6 +6859,9 @@ def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
     assert gather.attrs["unfold"] == {
         "kind": "spatial", "kernel_size": (2, 3), "dilation": (1, 2),
         "padding": (1, 0), "stride": (2, 1)}
+    windows = gather.output.physical_layout[-1]     # not the merged channel x tap entry
+    assert extents(traced.graph)[gather.output].axis == windows == ("mul", ("conv", ("input", "x", 2), 2, 2, 1, 1),
+                                                                    ("conv", ("input", "x", 3), 3, 1, 0, 2))
     assert gather.output.dims[0] == gather.inputs[0].dims[0]
     assert gather.output.dims[1].size == Mono()
 
@@ -8134,6 +8180,19 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_concat_of_a_transposed_value_concatenates_its_executed_axis():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width)
+
+        def forward(self, x):
+            y = self.proj(x).transpose(0, 1)
+            return torch.cat((y, 2 * y), dim=0).transpose(0, 1)
+
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
 def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
