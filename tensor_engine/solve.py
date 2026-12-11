@@ -5089,7 +5089,8 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
     if not gap:
         given = d.derived_with[1]
         d.held_maximal = tuple(name for name in d.held_inits if (name not in d.pretraining or name in given)
-                               and f"sigma[{name}]" in check.floated and not d.ray_limits.get(("rule", name)))
+                               and (not d.ray_limits or f"sigma[{name}]" in check.floated)
+                               and not d.ray_limits.get(("rule", name)))
     elif check.held is not None and not check.reads and not moved(check.held):
         owners = {owner(label) for label in gap}
         d.issues.append(NotMaximal(

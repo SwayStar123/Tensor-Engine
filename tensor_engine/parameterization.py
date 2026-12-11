@@ -224,11 +224,16 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor], inherited:
                     for tail in dict.fromkeys(selections)))
 
 
+def factor_refusals(d: Derivation) -> dict[str, Undetermined]:
+    """Free multipliers refused by the derivation."""
+    return {name: Undetermined(str(issue)) for issue in d.issues if isinstance(issue, NotDerived)
+            for name in issue.params if name in d.factors}
+
+
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | Undetermined]:
     """Crossovers or an outright refusal of each derived factor, for `require_factor_branch`."""
     inherited = inherited_premises(d)
-    refused = {name: Undetermined(str(issue)) for issue in d.issues if isinstance(issue, NotDerived)
-               for name in issue.params if name in d.factors}
+    refused = factor_refusals(d)
     return {name: refused[name] if name in refused else _past(
         d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])}, inherited)
             for name in d.factors}
