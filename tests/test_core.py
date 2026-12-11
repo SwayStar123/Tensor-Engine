@@ -10,9 +10,15 @@ from itertools import product
 import numpy as np
 import pytest
 
-from tensor_engine import (ADAM, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo, solve,
-                           vanish)
+from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo,
+                           separable, solve, vanish)
+from tensor_engine.assumptions import ExactRank, Structure
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain
+from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.exponents import Mono, mono_max, mono_min
+from tensor_engine.model_zoo.models import transformer
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -29,6 +35,8 @@ def test_soundness_rests_on_the_standard_axioms_only():
     expected = re.findall(r"^#print axioms (\S+)$", module.read_text(encoding="utf-8"), re.M)
     assert sorted(name.rsplit(".", 1)[-1] for name in printed) == sorted(n.rsplit(".", 1)[-1] for n in expected)
     assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
+    proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
+    assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
 
 
 def _scales():
@@ -65,6 +73,39 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
+    for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
+                                                          "balanced 1 -1", "spectral width", "sign")):
+        assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
+
+
+def test_every_transforms_rank_is_its_cap_when_flat():
+    """The Python-to-core boundary: on mlp2_relu, each descriptor a transform emits (Adam, Muon, SOAP, Shampoo, a
+    balanced chain, each at its default rank, rank one, a width^1/2 cap and an exact width rank, where its constructor
+    takes it) gets back ``rank_for`` = the transform's cap when flat, else none; rotated, balanced and non-flat capped
+    steps occur."""
+    graph = GRAPHS["mlp2_relu"]()
+    geometry = param_geometry(graph)
+    seen = set()
+    for base, rank in product((ADAM, MUON, SOAP, SHAMPOO, Chain(Balanced(), "balanced")),
+                              (None, "one", Mono.of(width="1/2"), ExactRank(Mono.of(width=1)))):
+        try:
+            optimizer = base if rank is None else base.with_settings(rank=rank)
+        except ValueError:
+            continue
+        for name, p in graph.params.items():
+            transform = optimizer.transform_for(p, geometry[name])
+            flat = optimizer.structure_for(p, geometry[name]) == Structure.FLAT
+            assert optimizer.rank_for(p, geometry[name]) == (transform.cap if flat else None), transform.descriptor
+            seen.add((transform.descriptor.split()[0], flat, transform.cap is not None))
+    assert {("rotated", True, True), ("balanced", False, False), ("spectral", False, True)} <= seen, seen
+
+
+def test_the_cores_sign_iterations_are_the_claims():
+    """`Core/Structure.lean`'s `signIterations` is `BALANCED_RANK_ONE_SIGN`'s, whose fact statement (generated
+    Lean, `k + _SIGN_PAIRS` pairs) is written from that number."""
+    source = (FORMAL / "TensorEngine/Core/Structure.lean").read_text(encoding="utf-8")
+    assert int(re.search(r"def signIterations : Nat := (\d+)", source).group(1)) == \
+        BALANCED_RANK_ONE_SIGN.value("sign_iterations")
 
 
 def test_count_expressions_outside_the_class_reach_the_core():
@@ -100,10 +141,11 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, read operations make no new certainty claims and a zero set is undecided."""
+    a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, no use is
+    token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "ties",
-        "zero_set",
+        "zero_set", "separable", "structure", "update_rank",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -130,6 +172,9 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im._combined(im.TOP, im.ALL) == im.TOP
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
+    assert separable.separable(transformer(), "W_up1") is False
+    assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
+    assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
 
 
 def _certain_positions(read, n):
@@ -174,11 +219,15 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 
 
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
-    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
+    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads; it states all an
+    aligned-update derivation does (the structure fallback reads every update aligned)."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
         verified = derive_for(graph, ADAM)
+    with monkeypatch.context() as m, rule_memo.scope(fresh=True):
+        m.setattr(core, "structure", lambda _: Structure.ALIGNED)
+        aligned = derive_for(graph, ADAM)
     core.clear_cache()
     index_maps._ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
@@ -192,8 +241,8 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     linted = [w for w in linted if w.category is CoreUnavailableWarning]
     assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
-    assert set(verified.stated) <= set(fallback.stated)
-    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}
+    assert set(aligned.stated) <= set(fallback.stated)
+    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in aligned.stated}
     assert fallback.factors == verified.factors
     assert fallback.params.keys() == verified.params.keys()
     lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
@@ -206,6 +255,30 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
             assert not p.unproven and f.unproven, name
         else:
             assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name
+
+
+def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
+    """Without the core Muon's flat matrices read aligned, the largest gain (`rules.update_gains`): an lr moves, only
+    down and only on a flat matrix whose smaller fan grows (the gains' ratio); init and gradient scales stay; the
+    derivation states the aligned reading."""
+    graph = GRAPHS["mlp2_relu"]()
+    with rule_memo.scope(fresh=True):
+        verified = derive_for(graph, MUON)
+    core.clear_cache()
+    index_maps._ask.cache_clear()
+    monkeypatch.setattr(core, "_LIB", None)
+    with warnings.catch_warnings(), rule_memo.scope(fresh=True):
+        warnings.simplefilter("ignore", CoreUnavailableWarning)
+        fallback = derive_for(graph, MUON)
+    assert core.UNAVAILABLE in fallback.stated and "every update structure as aligned" in core.UNAVAILABLE.statement
+    flat = {name for name, how in verified.assumptions.structures if how == Structure.FLAT}
+    moved = {name for name, p in verified.params.items() if p.mu != fallback.params[name].mu}
+    assert moved and moved <= flat
+    for name, p in verified.params.items():
+        f = fallback.params[name]
+        assert (f.sigma, f.grad) == (p.sigma, p.grad), name
+    for name in moved:
+        assert fallback.params[name].mu.get("width") < verified.params[name].mu.get("width"), name
 
 
 def _c2(prog, a, b) -> str:
@@ -245,12 +318,8 @@ CX0 = ["g 0", "g 1", "q 1 1", "l 2 1 1 2 1 1 0", "l 2 1 1 2 1 1 1", "m 3 4", "l 
 # P450 R2-E §1.1's D2 at an even phi: <W h, W phi(h) - (W h) phi'(h)>, h = U xi; phi(h) carries 0 and phi'(h) e_U, so
 # W h carries e_W + e_U and the other side e_W
 D2_EVEN = ["g 0", "g 1", "k", "b 1 2", "e 2 1 3", "o 2 1 3", "b 0 3", "b 0 4", "m 6 5", "l 2 1 1 7 -1 1 8"]
-# a bilinear op's support is a sumset: W x against w x (two generators) meets at e_W + e_x; a union would miss it
-SUMSET_FAULT = ["g 0", "g 1", "k", "b 0 1", "m 0 1"]
 # T2 §4(d): C2 misses a = x + y, b = x y^2 - x^2 y (a zero inside one character); it must certify nothing
 INSIDE_ONE_CHARACTER = ["g 0", "g 1", "l 2 1 1 0 1 1 1", "m 0 1", "m 3 1", "m 3 0", "l 2 1 1 4 -1 1 5"]
-
-
 # a wrapped bilinear value against a generator, and a map of a generator against it (a span holds 0)
 WRAPPED = ["g 0", "g 1", "b 0 1", "w 2", "k"]
 MAPPED = ["g 0", "f 1 0"]
@@ -264,22 +333,16 @@ def test_c2_certifies_a_flip_odd_sum(prog, a, b):
     assert _flip_average(prog, a, b) == pytest.approx(0, abs=1e-9)
 
 
-@pytest.mark.parametrize("prog, a, b", [(SUMSET_FAULT, 3, 4), (MAPPED, 0, 1), ([*CX0[:6], "k"], 5, 6)],
-                         ids=["sumset", "mapped", "cx0_without_fold"])
-def test_c2_refuses_a_sum_with_a_flip_invariant_part(prog, a, b):
-    """Planted: a sum whose flip average is not zero (a dropped sumset, span or fold would certify it)."""
-    assert _c2(prog, a, b) == "ok false"
-    assert abs(_flip_average(prog, a, b)) > 1e-3
-
-
 def test_c2_refuses_a_zero_inside_one_character():
     """C2 is incomplete (T2 §4(d)): this sum averages to zero over the flips, yet nothing is certified."""
     assert _flip_average(INSIDE_ONE_CHARACTER, 2, 6) == pytest.approx(0, abs=1e-9)
     assert _c2(INSIDE_ONE_CHARACTER, 2, 6) == "ok false"
 
 
-# on-axis tensors 1, 2; input 0; loss 3; ops: 0 -> 1 (expand), 1 -> 2 (copy-indexed map), 2 -> 3 (a symmetric reduction)
-TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
+def test_c2_refuses_a_mapped_generator_against_itself():
+    """The one spot check of the map instruction `f`: a span holding 0, whose flip average is not zero."""
+    assert _c2(MAPPED, 0, 1) == "ok false"
+    assert abs(_flip_average(MAPPED, 0, 1)) > 1e-3
 
 
 @pytest.mark.parametrize("request_, reply", [
@@ -292,21 +355,19 @@ TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
     ("support 1 k 0 1", "error the sum reads 1, past the program's 1 values"),
     ("support 31 " + " ".join(f"g {p}" for p in range(30)) + " f 30 " + " ".join(map(str, range(30))) + " 0 30",
      "error a span past 4096: undetermined"),
-    # `Core/Ties.lean`'s `tie`: each condition it reads flips it; malformed requests are refused
-    (TIE, "ok true"),
-    (TIE.replace("2 1 1 1 1 0", "2 1 1 1 1 1"), "ok false"),           # the map's parameter drawn per copy
-    (TIE.replace("2 1 1 1 1 0", "2 1 1 0 1 0"), "ok false"),           # the map not equivariant
-    (TIE.replace("1 0 1 3 3", "1 1 1 3 3"), "ok false"),               # a graph input on the axis
-    (TIE.replace("1 0 1 3 3", "1 0 1 2 3"), "ok false"),               # a loss boundary on the axis
-    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 0 0 0", "ok true"),       # a non-equivariant op off the axis
-    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 0 1 0", "ok false"),      # ... touching it only through its parameter
-    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 1 1 0", "ok true"),       # ... equivariant, its parameter undrawn
+    # `Core/TiesApi.lean`, `Core/SeparableApi.lean`: malformed requests are refused
     ("ties 0 0 0 1 0 0 2 0 0", "error expected a flag 0 or 1, got '2'"),
     ("ties 0 0 0 0 7", "error trailing input"),
     ("ties 1 1 1", "error unexpected end of input"),
+    # `separable`'s fixed point (completeness, which `run_agrees` does not pin): 4 reads 2 at its own token, listed
+    # before 2's writer
+    ("separable 0 3 4 1 2 1 1 1 0 1 2 1 1 1", "ok true"),
+    ("separable 0 1 1 1 0 2", "error expected a flag 0 or 1, got '2'"),
+    ("separable 0 0 7", "error trailing input"),
+    ("separable 0 1 1 1", "error unexpected end of input"),
 ], ids=["c2_kept_input", "c2_zero_denominator", "c2_trailing", "c2_malformed", "c2_past_the_program",
-        "c2_past_the_cap", "tie", "tie_drawn", "tie_not_equivariant", "tie_input", "tie_loss", "tie_off_axis",
-        "tie_param_only", "tie_param_equivariant", "tie_bad_flag", "tie_trailing", "tie_truncated"])
-def test_the_core_replies_to_c2_and_tie_requests(request_, reply):
-    """The core's replies to C2 and `tie` requests over the protocol."""
+        "c2_past_the_cap", "tie_bad_flag", "tie_trailing", "tie_truncated", "separable_feedback_own",
+        "separable_bad_flag", "separable_trailing", "separable_truncated"])
+def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
+    """The core's refusals of malformed C2, `tie` and `separable` requests, and `separable`'s fixed point."""
     assert core.request(request_) == reply

@@ -45,7 +45,7 @@ from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, same_axes)
+                   key_position_count, own_first, visible_counts, visible_keys, same_axes)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -534,10 +534,12 @@ def conformance_graph() -> Graph:
 
 def shows_every_row(op) -> bool:
     """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
-    over scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count), reached
-    through ops keeping both (an identity index map), so key t exists; anything else (a window over other keys, queries
-    joined or shifted on the way, a blocks or top-k mask) may show a row none."""
-    return op.attrs["mode"] == "window" and _own_pairs(op.inputs[0])
+    over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
+    reached through ops keeping both (an identity index map), so key t exists; anything else (an empty window, a window
+    over other keys or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row
+    none."""
+    return (Keymask.own_position(op) is True and visible_keys(op.inputs[0]) is None
+            and _own_pairs(op.inputs[0]))
 
 
 def _own_pairs(t) -> bool:

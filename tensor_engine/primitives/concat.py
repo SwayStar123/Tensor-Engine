@@ -218,7 +218,8 @@ class Concat(Gather, Primitive):
     def visible_keys(self, op):
         """Along positions, parts restricted to fewer keys alike (`Primitive.visible_keys`) show a query the sum of
         their visible keys (an unrestricted part joined with masked logits: its contractions', `base.contracted_pairs`)
-        and a key its own part's queries: the largest part's counts to leading order; zero weights joined with an
+        and a key its own part's queries: the largest part's counts to leading order, rows empty as `union_restrictions`
+        joins them; zero weights joined with an
         unrestricted part show every key. Anything else joined with a restricted part: not derived."""
         parts = [visible_keys(x) for x in op.inputs]
         restricted = [r for r in parts if r is not None]
@@ -229,7 +230,8 @@ class Concat(Gather, Primitive):
         if along == "positions" and all(r.hidden == hidden for r in restricted):
             plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
             if not plain or hidden == MASKED and None not in plain:
-                return union_restrictions(restricted + [KeyRestriction(pairs, MASKED) for pairs in plain], hidden)
+                return union_restrictions(restricted + [KeyRestriction(pairs, MASKED) for pairs in plain], hidden,
+                                          _joined_axis(op, _rank(op.output)) == 2)
             if hidden == ZERO:
                 return None
         hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)

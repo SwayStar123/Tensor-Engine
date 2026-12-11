@@ -41,7 +41,7 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
                    passes, product_sum, rescaled, conditional_mean, shown_values, weights_logits)
-from .base import ForwardSum
+from .base import ForwardSum, coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -216,8 +216,11 @@ class Mix(BaseValue, Primitive):
     unit_constant = False
     gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
-    assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
+    assumes = (PRODUCT_CHANGE_MOMENTS,)
     output_factor = True
+
+    def own_stated(self, op, assumptions=None):
+        return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
 
     def keeps_entries(self, op):
         return False
@@ -285,9 +288,7 @@ class Mix(BaseValue, Primitive):
         values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
         w, x = op.inputs
         term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
-        size = semantics.quantity(OVER, op)
-        coherent = rules.init_coherent(op, d.assumptions) and rules.coherent_size(op, d.assumptions) == size
-        assumes = () if coherent else (ORTHOGONAL_TERMS,)     # unless coherent along every growing dim
+        assumes = () if coherent_sum(op, d.assumptions, OVER) else (ORTHOGONAL_TERMS,)
         sums = (product_sum("forward", term, op, d, assumes),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)

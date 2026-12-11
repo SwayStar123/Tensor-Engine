@@ -26,7 +26,7 @@ from tensor_engine import dual, max_norm
 from tensor_engine.dual import Dual
 from tensor_engine.max_norm import bound
 from tensor_engine.unit_ball import UnitBall
-from tests.patching import patch_claim, without_facts
+from tests.patching import patch_claim
 
 F = Fraction
 ONE = Mono()
@@ -310,18 +310,6 @@ def test_soap_rank_one_rotation_model():
     assert torch.allclose(QL @ signs @ QR.T, torch.outer(a / a.norm(), b / b.norm()), atol=1e-9)
 
 
-def test_rotated_rank_one_reads_its_proved_fact(monkeypatch):
-    """The rank-one two-sided step's aligned structure is `rotated_rank_one`'s own-eigenbasis fact: without it the rule
-    falls back to the sign structure."""
-    rank_one, full = Rotated(True, True, rank="one"), Rotated(True, True, rank="full")
-    assert rank_one.structure is Structure.ALIGNED
-    fact = "own_eigenbasis_sign_step_is_unit_rank_one"
-    patch_claim(monkeypatch, calculus, "ROTATED_RANK_ONE",
-                without_facts(ROTATED_RANK_ONE, fact))
-    assert rank_one.structure is Structure.SIGN
-    assert full.structure is Structure.FLAT                          # the full-rank reading is not this claim's
-
-
 def test_blocked_rotated_rank_one_is_not_read_as_the_unit_rank_one_step(monkeypatch):
     """The fact is about unblocked two-sided rotation: blocked SOAP on its own eigenbases keeps the general (sign)
     reading even though the fact is present."""
@@ -329,6 +317,7 @@ def test_blocked_rotated_rank_one_is_not_read_as_the_unit_rank_one_step(monkeypa
     assert "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts
     assert blocked.structure is Structure.SIGN
     assert Rotated(True, True, rank="one").structure is Structure.ALIGNED
+    assert Rotated(True, True, rank="full").structure is Structure.FLAT    # the full-rank reading is not this claim's
 
 
 def test_grafting_keeps_the_norm_of_the_first_transform():

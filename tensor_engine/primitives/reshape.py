@@ -10,7 +10,7 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
-from ..assumptions import REPEATED_SELECTION, REPRESENTATIVE_SELECTION
+from ..assumptions import REPRESENTATIVE_SELECTION
 from ..capture import Law
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -325,8 +325,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     claims = rule_set.claims()
 
     def own_stated(self, op, assumptions=None):
-        selection = (REPRESENTATIVE_SELECTION,) if op.attrs.get("slice") else ()
-        return super().own_stated(op, assumptions) + selection + ((REPEATED_SELECTION,) if repeats_entries(op) else ())
+        return super().own_stated(op, assumptions) + ((REPRESENTATIVE_SELECTION,) if op.attrs.get("slice") else ())
 
     def init_rows(self, op, over, rows):
         x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries

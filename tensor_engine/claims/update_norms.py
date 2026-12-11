@@ -130,8 +130,8 @@ BALANCED_UNIT_ROWS = Claim(
 
 BALANCED_DIAGONAL = Claim(
     name="balanced_diagonal",
-    used_by=("update_norms.Balanced.structure / cap (a rank-one gradient's balanced step has rank one; on more "
-             "terms the step D_r G D_c is read as a normalised sum over positions, "
+    used_by=("Core/Structure.lean, Core/Rank.lean and update_norms.Balanced.cap (a rank-one gradient's balanced step "
+             "has rank one; on more terms the step D_r G D_c is read as a normalised sum over positions, "
              "`update_norms.BALANCED_POSITION_SUM`)"),
     statement=("The balanced step before its sqrt(n) factor, U^(K) = (rowN o colN)^k (rowN (D_keep G)) with K = 2k + 1 "
                "normalisations (rowN / colN: l2 normalisation of every row / column, a zero one staying zero) and "
@@ -154,8 +154,9 @@ BALANCED_DIAGONAL = Claim(
 
 BALANCED_RANK_ONE_SIGN = Claim(
     name="balanced_rank_one_sign",
-    used_by=("update_norms.Balanced.structure / cap / assumes / first_step (a rank-one gradient: the balanced step is "
-             "a sign outer product, an aligned rank-one update acting coherently on the example's input)"),
+    used_by=("Core/Structure.lean, whose reading update_norms.Balanced's assumes / first_step take (a rank-one "
+             "gradient: the balanced step is a sign outer product, an aligned rank-one update acting coherently on the "
+             "example's input)"),
     statement=("On a rank-one gradient G = a b^T (a in R^m, b in R^n, any signs or zeros): the row normalisation is "
                f"exactly sign(a) (b / |b|)^T; after K = 2k + {_SIGN_ITERATIONS} >= {_SIGN_ITERATIONS} alternating "
                "normalisations (row first and last) the "

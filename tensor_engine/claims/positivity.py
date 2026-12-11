@@ -22,8 +22,8 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT, INIT_STREAM_BRANCH_ORTHOGONALITY,
-                           NONCANCELLING_CHANGE_TERMS, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION, SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE,
+                           SYMMETRIC_ACT_INPUT, VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -687,6 +687,15 @@ SPREAD_FEATURE_READINGS = {('feature_softmax', 'backward', 'block_softmax_deriva
                            SPREAD_MEMBERS_DERIVATIVE}
 
 
+# a selection that may take an entry twice: its scatter accumulates the copies' gradients, read as attained
+SCATTER_KEY = ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g')
+
+
+def _repeated_entries(op, init) -> bool:
+    from ..primitives.reshape import repeats_entries  # Import cycle: primitives -> rules -> claims -> positivity.
+    return repeats_entries(op)
+
+
 def _keeps_input_scale(op, init) -> bool:
     from ..primitives.keymask import keeps_input_scale  # Import cycle: primitives -> rules -> claims -> positivity.
     return keeps_input_scale(op, init.assumptions)
@@ -704,6 +713,7 @@ STRUCTURAL = {
     **{key: {"spread members stated": _spread_members, "several members": _several_members}
        for key in SPREAD_FEATURE_READINGS},
     ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): {"visible scores kept": _keeps_input_scale},
+    SCATTER_KEY: {"repeated entries": _repeated_entries},
 }
 
 CLAIMS: tuple[Claim, ...] = (
@@ -1465,7 +1475,8 @@ READINGS = {key: (reading,) for key, reading in {
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
        if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN},
-    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS}.items()}
+    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS,
+    SCATTER_KEY: REPEATED_SELECTION}.items()}
 assert not {key for key, how in ATTAINS.items() if _paired(key, how)} & {
     key for key, how in ATTAINS.items() if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}, \
     'a key with both a symmetric and a Gaussian reading would be overwritten in READINGS'
