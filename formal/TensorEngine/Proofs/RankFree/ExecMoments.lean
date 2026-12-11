@@ -72,7 +72,7 @@ private lemma probability_momBdd_of_columns (S : Set ℕ) (k : ℕ)
         intro n W
         funext i
         simp [mask, hj, GenX.colOf, j.isLt]
-      simpa only [hj'] using h j j.isLt hj (q + 1) (Nat.succ_pos q)
+      simpa only [hj', Mode.bdd] using h j j.isLt hj (q + 1) (Nat.succ_pos q)
     · have hj' : ∀ (n : ℕ) (W : Draw M n), (fun i => mask S (P.rows k n W i) j) = 0 := by
         intro n W
         funext i
@@ -108,7 +108,7 @@ private lemma coordinate_power_hcont {k l : ℕ} (t : Fin k) (m : ℕ)
       simpa only [zero_mul] using ht.mul (tendsto_const_nhds (x := ∫ u, D u ∂μ))
     · apply ae_of_all
       intro u r hr v a hv _
-      have hd : | |v t| - |u t| | ≤ r :=
+      have hd : abs (|v t| - |u t|) ≤ r :=
         (abs_abs_sub_abs_le_abs_sub _ _).trans <| by
           have hh := norm_le_pi_norm (v - u) t
           simpa only [Real.norm_eq_abs, Pi.sub_apply] using hh.trans hv
@@ -127,8 +127,10 @@ private lemma coordinate_power_hcont {k l : ℕ} (t : Fin k) (m : ℕ)
       refine hpow.trans ?_
       dsimp only [D]
       rw [← mul_assoc]
-      gcongr
-      exact hr.1.le
+      have hm : (0 : ℝ) ≤ m := Nat.cast_nonneg _
+      have hmax₀ : 0 ≤ max |v t| |u t| := (abs_nonneg _).trans (le_max_left _ _)
+      exact mul_le_mul (mul_le_mul_of_nonneg_right hd hm) (pow_le_pow_left₀ hmax₀ hmax _)
+        (pow_nonneg hmax₀ _) (mul_nonneg hr.1.le hm)
 
 lemma bdd_of_mode_cv {M : ℕ} (mode : Mode) {X : ∀ n, Draw M n → ℝ} {c : ℝ}
     (h : Conv mode.rate X c) : mode.bdd X := by
@@ -249,8 +251,9 @@ lemma Program.emp_measurable (S : Set ℕ) (h : P.Mixed S) (n k l : ℕ) :
           apply measurable_pi_iff.2
           intro j
           by_cases hj : (j : ℕ) < k
-          · simpa only [read, eg, dite_eq_left hj, Function.comp_apply] using
-              (measurable_pi_apply (⟨j, hj⟩ : Fin k)).comp (measurable_pi_apply i)
+          · simp only [read, eg, dite_eq_left hj]
+            change Measurable ((fun u : Row k => u ⟨j, hj⟩) ∘ (fun G : Fin n → Row k => G i))
+            exact (measurable_pi_apply (⟨j, hj⟩ : Fin k)).comp (measurable_pi_apply i)
           · simp only [read, eg, dite_eq_right hj]
             exact measurable_const
         have hf (G : Fin n → Row k) : P.emp G l =
