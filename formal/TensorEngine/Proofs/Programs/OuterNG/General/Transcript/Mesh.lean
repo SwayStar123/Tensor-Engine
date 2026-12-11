@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Marked
-import Mathlib.Probability.Kernel.IonescuTulcea.Traj
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshChain
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 
 open MeasureTheory ProbabilityTheory Set
