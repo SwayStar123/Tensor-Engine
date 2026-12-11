@@ -376,7 +376,7 @@ def linear_rank_free_rate_identity : Prop :=
       (f : Programs.RankFree.Kernel K (Programs.RankFree.count L P.stage K)) (_hf : Programs.RankFree.HCont 2 f (P.law K) (fun l => P.star K l)),
     P.transfer Rate.FastRate f
 
-/-- At every even order, the masked answer and its unmasked projected innovation satisfy the explicit fixed-ceiling fast tails. A direction of normalized mean square at most one has a deterministic finite-width moment ceiling.
+/-- At every even order, the masked answer and its unmasked projected innovation satisfy the explicit fixed-ceiling fast tails (with the repository’s larger ceiling factor). A direction of normalized mean square at most one has a deterministic finite-width moment ceiling.
     Used by: P449 T2.1; no rule consumes it. -/
 def answer_moment_bound_identity : Prop :=
   ∀ {M n K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap)
@@ -403,10 +403,11 @@ def mixed_growth_rate_identity : Prop :=
       (f : Programs.RankFree.Kernel K (Programs.RankFree.count L P.stage K)) (_hf : Programs.RankFree.Admissible S 1 f (P.law K) (fun l => P.star K l)),
     P.momBdd .fast S K ∧ P.transfer Rate.FastRate f
 
-/-- Locally jointly PL inputs and moments and locally Lipschitz scalar maps yield the G9 stretched-exponential coordinate moment bounds and fast convergence for all (H-cont) tests.
+/-- Conditional on P445b G9 Theorem T2 for globally PL square programs (SquareG9), locally jointly PL inputs and moments and locally Lipschitz scalar maps yield stretched-exponential coordinate moment tails at the G9 class exponent and fast convergence for all (H-cont) tests.
     Used by: P449 T2.4 (square); no rule consumes it. -/
 def local_joint_pl_rate_identity : Prop :=
-  ∀ {M K L : ℕ} (P : Programs.RankFree.Program M K L) (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p),
+  ∀ {M K L : ℕ} (P : Programs.RankFree.Program M K L) (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p)
+      (_hG9 : ∀ Q : Programs.RankFree.Program M K L, Q.globalPL p → Programs.RankFree.SquareG9 Q p),
     (∀ k < K, ∀ r > 0, Programs.RankFree.Stretched (min (Programs.RankFree.beta K p p) (Programs.RankFree.beta K p (2 * r - 1))) fun n =>
       Programs.matsLaw M n {W | (∫ u, |Programs.eg u k| ^ (2 * r) ∂P.law K) + 1 <
         Programs.StableDeg.mom (2 * r) (Programs.GenX.colOf (P.rows K n W) k)}) ∧ P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rate.FastRate

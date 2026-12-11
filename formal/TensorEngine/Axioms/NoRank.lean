@@ -43,6 +43,10 @@ namespace TensorEngine
 #print axioms Programs.RankFree.linear_rank_free_rate_instance
 #print axioms Programs.RankFree.all_degree_reduction_instance
 #print axioms Programs.RankFree.mixed_growth_rate_instance
+#print axioms Programs.RankFree.single_pivot_instance
+#print axioms Programs.RankFree.mixed_term_instance
+#print axioms Programs.RankFree.local_joint_pl_degree_one_instance
+#print axioms Programs.RankFree.ofGenX_rows
 #print axioms Programs.RankFree.local_joint_pl_rate_instance
 #print axioms Programs.RankFree.local_joint_lip_rate_instance
 #print axioms Programs.RankFree.exact_opposite_rate_instance

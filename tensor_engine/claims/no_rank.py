@@ -52,6 +52,10 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.RankFree.linear_rank_free_rate_instance",
     "Programs.RankFree.all_degree_reduction_instance",
     "Programs.RankFree.mixed_growth_rate_instance",
+    "Programs.RankFree.single_pivot_instance",
+    "Programs.RankFree.mixed_term_instance",
+    "Programs.RankFree.local_joint_pl_degree_one_instance",
+    "Programs.RankFree.ofGenX_rows",
     "Programs.RankFree.local_joint_pl_rate_instance",
     "Programs.RankFree.local_joint_lip_rate_instance",
     "Programs.RankFree.exact_opposite_rate_instance",
@@ -774,7 +778,7 @@ ANSWER_MOMENT_BOUND = Claim(
     name="answer_moment_bound",
     used_by="P449 T2.1; no rule consumes it",
     statement=("At every even order, the masked answer and its unmasked projected innovation satisfy the explicit "
-               "fixed-ceiling fast tails. A direction of normalized mean square at most one has a deterministic "
+               "fixed-ceiling fast tails (with the repository’s larger ceiling factor). A direction of normalized mean square at most one has a deterministic "
                "finite-width moment ceiling."),
     terms=(),
     lean_identity=f"""
@@ -820,11 +824,13 @@ MIXED_GROWTH_RATE = Claim(
 LOCAL_JOINT_PL_RATE = Claim(
     name="local_joint_pl_rate",
     used_by="P449 T2.4 (square); no rule consumes it",
-    statement=("Locally jointly PL inputs and moments and locally Lipschitz scalar maps yield the G9 "
-               "stretched-exponential coordinate moment bounds and fast convergence for all (H-cont) tests."),
+    statement=("Conditional on P445b G9 Theorem T2 for globally PL square programs (SquareG9), locally jointly PL "
+               "inputs and moments and locally Lipschitz scalar maps yield stretched-exponential coordinate "
+               "moment tails at the G9 class exponent and fast convergence for all (H-cont) tests."),
     terms=(),
     lean_identity=f"""
-{_RF_PROGRAM} (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p),
+{_RF_PROGRAM} (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p)
+    (_hG9 : ∀ Q : {_RF}.Program M K L, Q.globalPL p → {_RF}.SquareG9 Q p),
   (∀ k < K, ∀ r > 0, {_RF}.Stretched (min ({_RF}.beta K p p) ({_RF}.beta K p (2 * r - 1))) fun n =>
     Programs.matsLaw M n {{W | (∫ u, |Programs.eg u k| ^ (2 * r) ∂P.law K) + 1 <
       Programs.StableDeg.mom (2 * r) (Programs.GenX.colOf (P.rows K n W) k)}}) ∧ {_RF_TAIL}
