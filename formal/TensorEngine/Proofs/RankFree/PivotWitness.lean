@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.RankFree.Admission
-import TensorEngine.Proofs.RankFree.SpikeWitness
 import TensorEngine.Proofs.RankFree.LocalPL
+import TensorEngine.Proofs.RankFree.SpikeWitness
 
 open MeasureTheory
 

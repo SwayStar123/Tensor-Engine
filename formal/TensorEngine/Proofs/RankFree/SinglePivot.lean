@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.RankFree.AdmissionDefs
+import TensorEngine.Proofs.RankFree.Reduction
 
 open MeasureTheory
 open scoped ENNReal Classical

@@ -1,7 +1,4 @@
 import TensorEngine.Proofs.Programs.Measurable.Limit
-import TensorEngine.Proofs.Programs.NoRank.Zdot
-import TensorEngine.Proofs.Programs.Rate.CvI
-import TensorEngine.Proofs.Programs.Rate.Fast
 
 open MeasureTheory
 open scoped ENNReal

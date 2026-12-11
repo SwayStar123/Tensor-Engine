@@ -1,6 +1,6 @@
 import Mathlib.Analysis.SpecialFunctions.SmoothTransition
 import Mathlib.Basic.Real.Sign
-import TensorEngine.Proofs.RankFree.Reduction
+import TensorEngine.Proofs.RankFree.Continuity
 
 open Filter MeasureTheory Topology
 

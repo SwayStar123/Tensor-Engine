@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.RankFree.Reduction
-import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.Programs.ClipMom.Netsor
 
 open MeasureTheory
 open scoped ENNReal
