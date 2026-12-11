@@ -1,5 +1,7 @@
 -- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Stage
+import TensorEngine.Proofs.BorelFeedback.ProgramResampling
+import TensorEngine.Proofs.BorelFeedback.RankEventMeasurability
 import TensorEngine.Proofs.BorelFeedback.Transfer
 import TensorEngine.Proofs.ProgramsAS.InvSq
 
@@ -14,23 +16,46 @@ open TensorEngine.Programs
 
 variable {M L K : ℕ} {P : Program M L}
 
-/-- Finite resampling preserves the law of Borel events on the complete G-array. -/
+/-- Finite resampling preserves Borel event probabilities at every executed prefix. -/
+lemma resampled_event_rate_before {k : ℕ} (h : Standing P K) (hk : k ≤ K)
+    {B : ∀ n, Set (Fin n → Row k)} (hm : ∀ n, MeasurableSet (B n))
+    (hr : resRate (k := k) (fun n => P.resampled ⁻¹' B n)) :
+    P.badRate k B := by
+  apply Rate.FastRate.mono _ hr
+  intro n _
+  have hRun := measurable_run_before h n k hk
+  have hRes := measurable_resampled_before h n k hk
+  apply le_of_eq
+  rw [← Measure.map_apply hRun (hm n), run_resampled_law h n k hk, Measure.map_apply hRes (hm n)]
+
 lemma resampled_event_rate (h : Standing P K) {B : ∀ n, Set (Fin n → Row K)}
     (hm : ∀ n, MeasurableSet (B n))
     (hr : resRate (k := K) (fun n => P.resampled ⁻¹' B n)) :
-    P.badRate K B := by
-  sorry
+    P.badRate K B :=
+  resampled_event_rate_before h le_rfl hm hr
+
+private lemma policy_event_borel (h : Standing P K) (q : StagePolicy L) (n : ℕ) :
+    MeasurableSet (q.event P : Set (Fin n → Row K)) := by
+  cases q with
+  | restricted => exact measurableSet_rankEvent_before h n K le_rfl
+  | hybrid dead c => exact MeasurableSet.univ
 
 lemma scalar_dev_borel (h : Standing P K) (q : StagePolicy L) (n : ℕ) (ε : ℝ) :
     MeasurableSet ((q.event P : Set (Fin n → Row K)) ∩
       {G | ε ≤ ‖P.evalScalars G - (P.pop K).θ‖}) := by
-  sorry
+  exact (policy_event_borel h q n).inter (measurableSet_le measurable_const
+    ((measurable_evalScalars h n K).sub_const (P.pop K).θ).norm)
 
 lemma test_dev_borel (h : Standing P K) (q : StagePolicy L) (n : ℕ) (ε : ℝ)
     {F : Row K × Row L → ℝ} (hFm : Measurable F) :
     MeasurableSet ((q.event P : Set (Fin n → Row K)) ∩
       {G | ε ≤ |P.stat F G - P.center F|}) := by
-  sorry
+  have hs : Measurable (P.stat (n := n) F) := by
+    unfold Program.stat
+    exact Programs.Measurable.measurable_winAvg n fun i =>
+      hFm.comp ((measurable_pi_apply i).prodMk (measurable_evalScalars h n K))
+  exact (policy_event_borel h q n).inter (measurableSet_le measurable_const
+    (hs.sub_const (P.center F)).abs)
 
 /-- The restricted mode transfers its test using an empirical embedding close to the frozen surrogate. -/
 lemma restricted_terminal_rate (h : (StagePolicy.restricted (L := L)).Valid P K)
