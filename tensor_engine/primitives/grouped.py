@@ -77,12 +77,9 @@ class Grouped(MatrixUse):
         return False
 
     def axis_links(self, op):
-        # output (group, *out); weight (group | out | in). A conv's input is its merged channels (group x inp): the
-        # group's own axis only where it is the group (depthwise), its members' channels not one of the weight's sides
+        # output (group, *out); weight (group | out | in); a conv's kernel window is no axis of x
         out = [[("out", 1 + j), ("param", "out_dims", j)] for j in range(len(op.output.dims) - 1)]
-        x, group = op.inputs[0].dims, op.param.group_dims[0]
-        if "kernel" in op.attrs:
-            return [[("out", 0), ("param", "group_dims", 0), *((("in", 0, 0),) if x == (group,) else ())]] + out
+        x = op.inputs[0].dims
         lead = 1 if op.attrs["batched"] else 0           # batched: x (group, *in); else x (*in)
         links = [[("out", 0), ("param", "group_dims", 0), *((("in", 0, 0),) if lead else ())]]
         return links + [[("in", 0, lead + j), ("param", "in_dims", j)] for j in range(len(x) - lead)] + out
@@ -111,8 +108,10 @@ class Grouped(MatrixUse):
     def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
                      zero_init: bool = False, positions: Mono | None = None, uses: Mono | None = None,
                      base_uses: int | None = None, param_name: str | None = None) -> Tensor:
-        """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit. ``param_name``: the
-        declared weight read again."""
+        """Independent maps with member fan-in ``inp * kernel`` on x (group, inp): member g reads x[g]; spatial
+        positions are implicit. ``param_name``: the declared weight read again."""
+        if x.dims != (group, inp):
+            raise ValueError(f"grouped_conv {name}: the input's dims {x.dims} are not (group, inp)")
         p = graph._param(param_name or name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,),
                          shared=param_name is not None)
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,

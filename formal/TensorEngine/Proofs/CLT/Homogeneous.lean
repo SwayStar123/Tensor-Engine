@@ -1,7 +1,7 @@
 /- Centered energy fluctuations of an executed homogeneous Gaussian MLP at arbitrary fixed depth. -/
-import TensorEngine.Proofs.CLT.ProductDelta
-import TensorEngine.Proofs.CLT.HomogeneousLaw
 import TensorEngine.Proofs.CLT.HomCovariance
+import TensorEngine.Proofs.CLT.HomogeneousLaw
+import TensorEngine.Proofs.CLT.ProductDelta
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
