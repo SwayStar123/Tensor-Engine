@@ -13,7 +13,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.SPTanh
 
 open Instance (d d_bounds q q_pos integrable_bounded integrable_tanh_sq integrable_d_sq)
-open Rates (integral_sq_std integrable_sq_std abs_sqrt_sub_le)
+open Rates (integrable_sq_std abs_sqrt_sub_le)
 
 /-! ### The constants -/
 
