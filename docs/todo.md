@@ -626,6 +626,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Boxes: forward rules', one in another stream feeding a divergence; init-order attainment past the rows.
   - Readings: non-default `orders` readings' premises, sticky upper marks, the Lean corner read, max-plus form;
     `solve.forward_premises` still states the concat premises the derivation decided (#694's ``decided``).
+  - The box read runs in the aligned bracket only (`_recurrence`'s ``low``); the unaligned one, which
+    `peak_gradients` also reads, takes falling inputs at their upper order (time-calculus F6). No case found: boxing
+    both brackets moves no derivation golden, no unaligned order on 5 normalised grid graphs, Models B-D or 18
+    hand-scaled norm inputs. `solve._corners` enumerates 2^#free corners where the sign split needs 2^#mixed (F8).
   - Labels: `INIT_KINK_DENSITY` narrowed to singular laws, regime (a) / (b), `FALLING_STEP`'s C_m per filter pair;
     fuzz 34's first-block zero.
   Next (P450
