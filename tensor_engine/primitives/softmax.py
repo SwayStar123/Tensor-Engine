@@ -14,7 +14,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import Graph, Tensor, exact_count
+from ..graph import Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
@@ -92,7 +92,9 @@ class Softmax(Primitive):
         plain = op.attrs["plain_rows"]
         if keys == 1 and plain:
             return IndexMap((Map(detached=True),))    # one finite logit per row normalises to 1
-        many = keys >= 2 if keys is not None else extent is not None and _at_least(extent, 2)
+        # Along growth rays from the base, a nonshrinking count Dim never falls below its declared base.
+        nonshrinking = isinstance(extent, Dim) and (extent.base_size or 0) >= 2 and ONE.le(extent.size)
+        many = nonshrinking or (keys >= 2 if keys is not None else extent is not None and _at_least(extent, 2))
         causal = _mask(op) == "causal"
         return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), unsure=not (plain and many)),), None)
 

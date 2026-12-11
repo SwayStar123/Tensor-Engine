@@ -492,6 +492,19 @@ def test_unmasked_singleton_from_a_contract_operand_is_may_read():
     assert soundness.check_index_map(site) == []
 
 
+@pytest.mark.parametrize("base,power,must", [(2, 1, True), (2, 0, True), (2, -1, False), (1, 1, False)])
+def test_softmax_key_read_uses_declared_nonshrinking_base(base, power, must):
+    g = Graph()
+    d = g.dim("dot", base_size=2)
+    extent = g.dim("key_count", base_size=base, seq=power)
+    q, k = (g.input(n, d, encoding="dense") for n in ("q", "k"))
+    scores = g.contract(q, k, d, "scores", key_count=extent)
+    op = g.softmax(scores, "probs").producer
+    declaration = of(op).index_map(op).inputs[0]
+    assert not declaration.detached
+    assert declaration.unsure is not must
+
+
 def test_softmax_key_declaration_does_not_visit_ancestor_maps(monkeypatch):
     from tensor_engine.primitives.softmax import Softmax
 
