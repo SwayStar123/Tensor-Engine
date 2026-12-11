@@ -717,9 +717,13 @@ PRODUCT_SCALE_COEFFICIENT = Stated(
     "on paper, not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source "
     "tall on the whole family (any g, any training), else read only through causal products with Q queries per "
     "orientation fixed along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within "
-    "`backward_scale.band`. In training that Q counts the stated run length (`Assumptions.steps`): the premise is that "
-    "the run length is fixed, the certificate does not hold across a duration or batch transfer, which the engine does "
-    "not check. "
+    "`backward_scale.band`, or at init per token for a source used once whose downstream is token-separable into "
+    "per-entry loss laws, ln(3Q / delta) / fan nonincreasing along every family axis and eps < 1 from the base "
+    "build up, within band(1, aspect) (claims.PER_TOKEN_STEP0_BACKWARD, in Lean; the trained budget's Q is "
+    "unchanged): Q is the base build's per-step count, a batch transfer at fixed width is not checked (eps grows "
+    "like sqrt(log B / d*)). In training that Q counts the "
+    "stated run length (`Assumptions.steps`): the premise is that the run length is fixed, the certificate does not "
+    "hold across a duration or batch transfer, which the engine does not check. "
     "The skip-branch cross moment is not covered (`attained change not cancelled`).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
@@ -2481,8 +2485,9 @@ class Assumptions:
         its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
         MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
         random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
-    transforms: each such parameter's transform descriptor (`calculus.Transform.descriptor`), whose structure the
-        verified core decides; only certificates read it (their `xf` lines). A structure set otherwise has none.
+    transforms: each such parameter's transform descriptor (`calculus.Transform.descriptor`), whose structure and
+        rank the verified core decides; only certificates read it (their `xf` lines). A structure or rank set
+        otherwise has none.
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built

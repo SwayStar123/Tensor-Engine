@@ -14,10 +14,7 @@ from .graph import Op, Tensor, total_size
 @functools.lru_cache(maxsize=1 << 16)
 def _ask(text: str) -> bool:
     """The core's answer to a draw request; a refusal raises and is not cached."""
-    status, _, answer = core.request(text).partition(" ")
-    if status != "ok" or answer not in ("true", "false"):
-        raise core.CoreError(f"{text.split(' ', 1)[0]}: {answer}")
-    return answer == "true"
+    return core._truth(core.ask(text))
 
 
 def _dependent(*args) -> bool:

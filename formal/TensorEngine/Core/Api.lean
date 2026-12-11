@@ -6,15 +6,17 @@
    `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
    scale. Read ops (`reads.*`): `Core/ReadsApi.lean`; draw ops (`draws.*`): `Core/DrawsApi.lean`; the C2 op
    (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`): `Core/GaussApi.lean`; the zero set
-   (`vanish`): `Core/VanishApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; `structure <descriptor>` answers
-   the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`). A request whose first line is `cert` is a
-   derivation certificate (`Core/Cert.lean`):
-   the reply is its report; `cert-whatif <family>|...` reports what it would be with those blocker families accepted
-   (`Cert.accepts`; `decided`: the engine's decisions), a what-if, never a verdict. -/
+   (`vanish`): `Core/VanishApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider
+   (`separable`): `Core/SeparableApi.lean`; `structure <descriptor>` answers the update structure
+   (`Core/Structure.lean`: `aligned`, `flat` or `sign`), `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`,
+   `exact` or a mono); `proved` answers the table `proved`. A request whose first line is `cert` is a derivation
+   certificate (`Core/Cert.lean`): the reply is its report; `cert-whatif <family>|...` reports what it would be with
+   those blocker families accepted (`Cert.accepts`; `decided`: the engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
-import TensorEngine.Core.Scale
 import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.DrawsApi
+import TensorEngine.Core.Scale
+import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.VanishApi
@@ -81,14 +83,42 @@ def run : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   pure answer
 
+/-- Each op whose replies are proved sound, with its soundness theorems (`Proofs/Core`, each axiom-checked in
+    `Proofs/Core/Axioms.lean`); `proved` answers one line per op. Not `cert`: a checked rule replay is not proved the
+    rule model's term (`Proofs/Core/Replay.lean`). -/
+def proved : List (String × List String) :=
+  let scale := fun (ts : List String) => ts.map ("TensorEngine.Core.Scale." ++ ·)
+  let reads := fun (t : String) => ["TensorEngine.Core.Reads." ++ t]
+  let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
+  [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
+   ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
+   ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
+   ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
+   ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
+   ("reads.atleast", reads "atLeastAt_sound"),
+   ("draws.apart", ["TensorEngine.Core.Draws.apart_sound", "TensorEngine.Core.Draws.apart_indep"]),
+   ("draws.private", ["TensorEngine.Core.Draws.isPrivate_sound"]),
+   ("draws.fresh", ["TensorEngine.Core.Draws.freshSum_sound"]),
+   ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
+   ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
+   ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
+   ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
+   ("quad", interval ["expect_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"])]
+
 @[export te_core_call]
 def call (request : String) : String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
   let other := fun (_ : Unit) => match tokens.head? with
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
+    | some "separable" => SeparableApi.run.run' tokens
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
+    | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens
+    | some "proved" => if tokens.length == 1
+      then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
+      else .error "trailing input"
     | some "vanish" => VanishApi.run.run' tokens
     | some t =>
       if t.startsWith "reads." then ReadsApi.run.run' tokens

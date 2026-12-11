@@ -1,14 +1,17 @@
 """The scale certificates of a Gaussian source's backward product W0^T g (`PRODUCT_SCALE_COEFFICIENT`; P60b, P60c):
-from its shape alone at a tall use, else within a query budget. `budgets` decides each use at a gradient scale,
+from its shape alone at a tall use, else within a query budget, else at init per token where its one use's downstream
+is token-separable (`claims.PER_TOKEN_STEP0_BACKWARD`). `budgets` decides each use at a gradient scale,
 `reading` swaps a certified use's backward regime for the coefficient. `width_threshold` is the premise and `band` the
 constant, each the one place a later result changes."""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from functools import partial
 
 from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
                           TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Decided, Decision, GradientScale, Stated)
+from .claims import PER_TOKEN_STEP0_BACKWARD
 from .errors import DerivationError
 from .exponents import ONE, Mono
 
@@ -130,21 +133,103 @@ def _uncounted(ops, tied: bool) -> str | None:
     return None if detached is None else f"a detached use ({detached.output.name}) whose queries are not counted"
 
 
-def _queries(ops, geometry, snapshots: int | None, read: str | None, tied: bool) -> int | str:
-    """The source's vector queries per orientation, or why they are not bounded."""
+def _queries(ops, geometry, per_step: int | None, snapshots: int | None, read: str | None, tied: bool) -> int | str:
+    """The source's vector queries per orientation (``per_step`` uses at the base build, `param_geometry.step_count`),
+    or why they are not bounded."""
     if (why := read or _uncounted(ops, tied)) is not None:
         return why
     if growing := _grows(geometry.uses):
         return f"query budget exceeded: its queries grow along {', '.join(sorted(growing))}"
-    if not geometry.base_uses:
+    if not per_step:
         return "its per-step uses at the base build are unknown"
     if snapshots is None:
         return "no horizon stated (`Assumptions.steps`), so its query count is unknown"
-    return geometry.base_uses * snapshots
+    return per_step * snapshots
 
 
-def _budget(op, queries: int | str, uses: int | None) -> Budget:
-    """``op``'s backward certificate given its source's ``queries`` (or why unbounded) and per-step ``uses``."""
+def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, float] | str:
+    """(the base build's eps, `PER_TOKEN_STEP0_BACKWARD.evaluate`; `_family_eps`, its bound at every build from the base
+    up) where the source's backward at init (not ``training``) is inside the claim's hypotheses, else why not: its
+    Gaussian draw read through products (`_refusal`), one use, not depth-tied or detached, reading each token's input
+    alone through the whole matrix (no prefix, no group, its input at its own token), every loss boundary's law a
+    declared per-entry law (`objectives.LAWS`: a supplied cotangent law sees the whole boundary; all boundaries, not
+    only those reached), ln(3Q / delta) over each fan nonincreasing along every family axis (`_outgrown`), the family
+    eps < 1 at the base build's ``tokens`` per step (its batch's: a batch transfer at fixed width is not checked), and
+    a token-separable downstream (`separable.separable`)."""
+    from . import core
+    from .objectives import LAWS
+    from .primitives.linear import use_axes
+    from .separable import own, separable
+    if training:
+        return "its band holds at init only"
+    if "any_token_count" not in PER_TOKEN_STEP0_BACKWARD.facts:
+        return "PER_TOKEN_STEP0_BACKWARD states no band at every token count"
+    if len(ops) != 1:
+        return f"used {len(ops)} times per layer"
+    (op,) = ops
+    if op.param.depth_tied:
+        return "depth-tied: one matrix read by every layer"
+    if op.attrs.get("parameter_detached"):
+        return "a detached use"
+    if op.param.group_dims:
+        return "a grouped matrix: its stack's members share tokens"
+    if use_axes(op)[0]:
+        return "its use keeps a prefix of its input, read by several output entries"
+    if not all(own(op)):
+        return "its use reads its input off its own token"
+    for t in graph.loss_inputs:
+        if (law := graph.objectives[t].law) not in LAWS:
+            return (f"loss {t.name}'s objective law is "
+                    f"{'undeclared' if law is None else 'a supplied cotangent law, which can mix tokens'}")
+    if not tokens:
+        return "its tokens per step at the base build are unknown"
+    (k, out), (d, inp) = oriented(op, True)
+    delta = PER_TOKEN_STEP0_BACKWARD.value("delta")
+    u = math.log(3 * tokens / delta)
+    if (why := _outgrown(op, u, out, inp)) is not None:
+        return why
+    eps = float(PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=d, n_out=k, tokens=tokens, delta=delta))
+    family = _family_eps(u, d, k)
+    if family >= 1:
+        return (f"eps = {family:.2f} >= 1 from the base build up (n_in = {d}, Q = {tokens}): the band bounds nothing "
+                "there")
+    if not core.available():
+        return "the verified core is unavailable, so token separability is not decided"
+    if not separable(graph, op.output.name):
+        return "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
+    return eps, family
+
+
+def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
+    """Why ln(3Q / delta) / n does not stay at most its base value u / n0 for each fan n along the family, read from
+    the base build up (None: it does). With Q ~ s^a (tokens per example; the batch is the stated premise) and n ~ s^b
+    per axis, u + sum a_i t_i <= u (1 + sum b_i t_i) <= u e^(sum b_i t_i) for all t >= 0 exactly when every
+    a_i <= b_i u; a shrinking fan (b_i < 0) is refused too (`_family_eps` needs n_in not to shrink)."""
+    from .param_geometry import sequence_uses
+    tokens = dict(sequence_uses(op).powers)
+    fans = (("fan-in", dict(inp.powers)), ("fan-out", dict(out.powers)))
+    for axis in sorted(set(tokens).union(*(fan for _, fan in fans))):
+        a = tokens.get(axis, 0)
+        for side, fan in fans:
+            if (b := fan.get(axis, 0)) < 0:
+                return f"its {side} shrinks along {axis}"
+            if a > b * u:
+                return (f"its tokens per example grow along {axis} as {axis}^{a}, faster than ln(3Q / delta) = "
+                        f"{u:.2f} times its {side}'s exponent {b}: eps grows along it")
+    return None
+
+
+def _family_eps(u: float, n_in: int, n_out: int) -> float:
+    """An upper bound on `PER_TOKEN_STEP0_BACKWARD.evaluate` at every build from the base up while u / n does not
+    grow (`_outgrown`): its three deviations with -1/n_in dropped and sqrt((n_in - 1) / n_in) <= 1, each then
+    increasing in u / n and in 1 / n_in (the base eps alone does not bound the family: -1/n_in rises toward 0)."""
+    x, y = u / n_in, u / n_out
+    return max(1 / n_in + 2 * math.sqrt(x), 2 * math.sqrt(x) + 2 * x, 2 * math.sqrt(y) + 2 * y)
+
+
+def _budget(op, queries: int | str, uses: int | None, per_token) -> Budget:
+    """``op``'s backward certificate given its source's ``queries`` (or why unbounded) and per-step ``uses``, else
+    per token where ``per_token()`` returns its eps (at init, `_per_token`)."""
     name = f"{op.param.name} at {op.output.name}"
     if (why := _tall(op)) is not None:
         return Budget(True, f"{name}: {why}")
@@ -157,14 +242,31 @@ def _budget(op, queries: int | str, uses: int | None) -> Budget:
     if not _grows(rows) & _grows(inp):
         return Budget(False, f"{name}: d* grows along no axis, and the certificate is a width limit")
     if isinstance(queries, str):
-        return Budget(False, f"{name}: {queries}")
+        return _token_band(name, k / d, uses, queries, per_token())
     d_star = min(member, d)
     count = f"Q = {uses} uses per step x {queries // uses} snapshot(s) = {queries}"
     if d_star < (threshold := width_threshold(queries)):
-        return Budget(False, f"{name}: query budget exceeded, {count}: d* = {d_star} < 4Q - 2 = {threshold}")
+        return _token_band(name, k / d, uses,
+                           f"query budget exceeded, {count}: d* = {d_star} < 4Q - 2 = {threshold}", per_token())
     low, high = band(queries, k / d)
     return Budget(True, f"{name}: {count}, d* = {d_star} >= 4Q - 2 = {threshold}: within about "
                         f"[10^{low:.2f}, 10^{high:.2f}] of the CLT size in the width limit")
+
+
+def _token_band(name: str, aspect: float, tokens: int | None, failed: str,
+                eps: tuple[float, float] | str) -> Budget:
+    """The per-token certificate at ``eps`` (the base build's, the family's), else the query budget's ``failed``
+    reason and why not."""
+    if isinstance(eps, str):
+        return Budget(False, f"{name}: {failed}; per token: {eps}")
+    base, family = eps
+    low, high = band(1, aspect)
+    return Budget(True, f"{name}: used once, no op downstream mixes tokens: per token, eps = {family:.3f} at every "
+                        f"build from the base up (Q = {tokens}, base eps {base:.3f}; ln(3Q / delta) / fan "
+                        f"nonincreasing along the family), within [{1 - family:.3f}, "
+                        f"{(1 + family) * (1 + aspect):.3f}] of the CLT size and about [10^{low:.2f}, 10^{high:.2f}] in the width limit; Q at the base build's "
+                        "batch: a batch transfer at fixed width is not checked, eps grows like sqrt(log B / d*) "
+                        "(claims.PER_TOKEN_STEP0_BACKWARD)")
 
 
 def budgets(graph, assumptions) -> dict[str, Budget]:
@@ -180,7 +282,7 @@ def budgets(graph, assumptions) -> dict[str, Budget]:
 
 
 def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
-    from .param_geometry import param_geometry
+    from .param_geometry import param_geometry, step_count
     from .primitives import of
     from .provenance import zero_at_init
     uses: dict[str, list] = {}
@@ -209,9 +311,16 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
         if (why := read(name)) is not None:     # W_t may not be c W0 + Delta: not even a tall readout
             out.update({op.output.name: Budget(False, f"{name} at {op.output.name}: {why}") for op in ops})
             continue
-        queries = _queries(ops, geometry[name], snapshots, read(name), graph.params[name].depth_tied)
+        try:
+            per_step = step_count(graph, geometry[name].base_uses, name)
+        except DerivationError as error:
+            out.update({op.output.name: Budget(False, str(error)) for op in ops})
+            continue
+        queries = _queries(ops, geometry[name], per_step, snapshots, read(name), graph.params[name].depth_tied)
+        per_token = partial(_per_token, graph, ops, training, per_step)
         out.update({op.output.name: (Budget(False, f"{name}: its fans at the base build are unknown")
-                                     if oriented(op, True) is None else _budget(op, queries, geometry[name].base_uses))
+                                     if oriented(op, True) is None else
+                                     _budget(op, queries, per_step, per_token))
                     for op in ops})
     return out
 
