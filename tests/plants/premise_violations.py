@@ -1,7 +1,7 @@
 """Structural refutations: the same primitives on fault and clean graphs."""
 from tensor_engine import ADAM, Graph, derive_for
 from tensor_engine.affine_lineage import Term, smaller_ray
-from tensor_engine.exponents import Mono, ONE
+from tensor_engine.exponents import Mono, ONE, mono_max, nonnegative_ray
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.norm import _centred_share_failure
 from tensor_engine.primitives.residual import _write_correlation_failure
@@ -56,9 +56,18 @@ def _ray(shrink):
     d = derive_for(model(shrink=shrink), ADAM)
     return smaller_ray((Term(d.graph.tensors["small"]),), d.forward, ONE)
 
+def _equality_ray(separate):
+    skew = Mono.of(width=2, heads=-1)
+    upper = mono_max((skew, -skew))
+    return nonnegative_ray(-upper - separate, upper.axes)
+
+
 
 PLANTS = {
     "tensor_engine.affine_lineage:smaller_ray": Plant(lambda: _ray(Mono.of(width=-1)), lambda: _ray(ONE)),
+    "tensor_engine.exponents:nonnegative_ray": Plant(
+        lambda: _equality_ray(ONE), lambda: _equality_ray(Mono.of(width=1, heads=1)),
+        fired=bool, silent=lambda ray: ray is None),
     "tensor_engine.primitives.norm:_centred_share_failure": (_plant(False, _centred_share_failure, fault=False),
                                                        _plant(False, _centred_share_failure, shrink=ONE)),
     "tensor_engine.primitives.residual:_write_correlation_failure": _plant(True, _write_correlation_failure, fault=False),

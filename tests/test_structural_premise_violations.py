@@ -4,9 +4,10 @@ import pytest
 from dataclasses import replace
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine.affine_lineage import polynomial_dominance
 from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, LAYER_NORM_UNCORRELATED, Decision
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import ONE, Mono
+from tensor_engine.exponents import ONE, Mono, mono_max
 from tensor_engine.graph import Reduction
 from tensor_engine.measurable import rows
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -87,9 +88,10 @@ def test_joint_ray_is_recorded_without_a_coordinate_axis_witness():
     assert _load_decided(_decided(verdict), "refutation") == verdict
 
 
-@pytest.mark.parametrize("axis", [None, 3, 2], ids=["implicit", "explicit", "wrong-physical-axis"])
+@pytest.mark.parametrize("axis,layout", [(None, True), (3, True), (2, True), (2, False), (3, False)],
+                         ids=["implicit", "explicit", "wrong-physical-axis", "unknown-wrong-axis", "unknown-layout"])
 @pytest.mark.parametrize("mixed", [False, True])
-def test_exact_copies_must_cover_the_whole_statistic(axis, mixed):
+def test_exact_copies_must_cover_the_whole_statistic(axis, layout, mixed):
     g = Graph()
     i, h = g.dim("in", base_size=8), g.dim("h", width=1, base_size=64)
     r = g.dim("r", width=1, base_size=64)
@@ -103,11 +105,13 @@ def test_exact_copies_must_cover_the_whole_statistic(axis, mixed):
         varying = g.linear(data, (h, r), "W_varying")
         tiled = g.concat([tiled, varying], (h, over), "mixed")
     flat = g.dim("flat", width=2, base_size=64 * over.base_size)
+    if not layout:
+        tiled.layout = None
     statistic = (over,) if axis is None else Reduction.of(g, (over,), "explicit", executed=((axis,), 4))
     y = g.norm(tiled, "y", kind="layer", over=statistic, eps=1e-6)
     g.loss(g.linear(g.reshape(y, (flat,), "flat"), k, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
-    assert (("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises) is (not mixed and axis != 2)
+    assert (("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises) is (not mixed and axis != 2 and layout)
 
 
 def test_a_gradient_cut_stops_upstream_refusal_without_cutting_value_reads():
@@ -125,7 +129,7 @@ def test_a_gradient_cut_stops_upstream_refusal_without_cutting_value_reads():
     assert not rules["W_clean_head"].refused
 
 
-@pytest.mark.parametrize("write,refuted", [("dominated", False), ("antiparallel", True), ("cancelled", False)])
+@pytest.mark.parametrize("write,refuted", [("dominated", False), ("antiparallel", True), ("zero-factor", True), ("cancelled", False)])
 def test_residual_combines_copy_powers_and_compares_the_remainder(write, refuted):
     g = Graph()
     i, h, k = g.dim("i", base_size=8), g.dim("h", width=1, base_size=64), g.dim("k", base_size=8)
@@ -136,8 +140,12 @@ def test_residual_combines_copy_powers_and_compares_the_remainder(write, refuted
     echo = g.scale(sx, shrink if write == "dominated" else ONE, "negative", base_factor=-1)
     if write == "cancelled":
         echo = g.add(echo, sx, "cancel")
-    rest = (g.scale(sx, shrink, "negative_small", base_factor=-1) if write == "antiparallel" else
-            g.linear(g.input("noise", i, encoding="dense"), h, "W_write"))
+    if write == "antiparallel":
+        rest = g.scale(sx, shrink, "negative_small", base_factor=-1)
+    elif write == "zero-factor":
+        rest = g.scale(sx, ONE, "zero_factor", base_factor=0)
+    else:
+        rest = g.linear(g.input("noise", i, encoding="dense"), h, "W_write")
     y = g.residual(x, g.add(echo, rest, "write"), "y", normalized="step")
     g.loss(g.linear(y, k, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
@@ -175,3 +183,38 @@ def test_refutation_does_not_remove_another_norms_open_premise():
     assert BOUNDED_CENTRED_SHARE in rules["W_clean"].assumes
     assert BOUNDED_CENTRED_SHARE not in rules["W_in"].assumes
     assert not rules["W_clean"].refused
+
+
+def test_incomparable_copy_powers_do_not_refute_on_their_componentwise_join():
+    width, depth = Mono.of(width=1), Mono.of(depth=1)
+    ray = polynomial_dominance({width: -1, depth: -1}, ONE, width + depth, centred=True)
+    assert ray is None or ray and max(width.at(ray), depth.at(ray)) >= (width + depth).at(ray)
+
+
+def test_centred_remainder_can_tie_only_on_a_nonunit_joint_ray():
+    skew = Mono.of(width=2, heads=-1)
+    upper = mono_max((skew, -skew))
+    ray = polynomial_dominance({ONE: -1}, ONE, upper, centred=True)
+    assert ray and ray["heads"] == 2 * ray["width"]
+
+
+@pytest.mark.parametrize("base_depth", [None, 1, 2], ids=["undeclared", "one-block", "two-blocks"])
+def test_copy_witness_cannot_use_an_unexecuted_block(base_depth):
+    g = Graph()
+    i, n, h = g.dim("i", base_size=8), g.dim("n", base_size=4), g.dim("h", width=1, base_size=64)
+    k, flat = g.dim("k", base_size=8), g.dim("flat", width=1, base_size=256)
+    start = g.linear(g.input("x", i, encoding="dense"), (n, h), "W_in")
+    x = g.stream(start, "stream", depth=ONE)
+    if base_depth is not None:
+        g.base_depths["stream"] = base_depth
+    over = Reduction.of(g, (n,), "stream axis", executed=((2,), 4))
+    y = g.norm(x, "y", kind="layer", over=over, eps=1e-6, gain=False)
+    b = g.feature_reduce(g.act(y, "relu", "relu"), (n,), (h,), "branch", operation="mean",
+                         axes=(2,), keepdim=False)
+    logits = g.zero(g.input("mix", (n, n), encoding="dense"), "zero_mix")
+    m = g.sinkhorn(logits, n, n, "mixing", eps=0)
+    write = g.act(g.zero(g.input("weight", n, encoding="dense"), "zero_weight"), "sigmoid", "write")
+    z = g.hyper_residual(x, m, write, b, "update", scale=ONE)
+    g.loss(g.linear(g.reshape(z, (flat,), "merge"), k, "W_out"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert (("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises) == (base_depth == 2)

@@ -1017,7 +1017,7 @@ class Primitive:
         return None
 
     def scalar_multiplier(self, op: Op):
-        """The exact nonzero scalar coefficient and fixed power multiplying input 0.
+        """The exact finite scalar coefficient and fixed power multiplying input 0.
         Top: no exact scalar multiple is known."""
         return None
 

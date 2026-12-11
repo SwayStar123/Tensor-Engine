@@ -119,12 +119,34 @@ def _copy_statistic_axes(x, over):
     indices = tuple(x.dims.index(e) for e in over.extents)
     layout = x.physical_layout
     if layout is None:
-        # With no physical annotation the feature axes form a trailing suffix, after the leading slots.
-        offsets = {axis - k for axis, k in zip(over.axes, indices)}
-        return frozenset(indices) if len(offsets) == 1 and min(offsets) >= 0 else frozenset()
+        return frozenset()
     if any(axis >= len(layout) or layout[axis] != dim for axis, dim in zip(over.axes, over.extents)):
         return frozenset()
     return frozenset(indices)
+
+
+def _executed_copy_states(op, graph, states):
+    """The recurrence describes hypothetical depth; read only blocks known to execute."""
+    from .. import roles
+    from . import of
+    ancestors = Graph.upstream_ops(op.inputs)
+    streams = {graph.stream_of(o.output).name for o in ancestors if of(o).stream_role is not None}
+    if not streams:
+        return states[:1]
+    if len(streams) != 1:
+        return ()                         # no aligned block index for two independent executions
+    (name,) = streams
+    block = roles.blocks(graph).get(name)
+    if block is None:
+        return states[:1]
+    depth = of(block.stream.producer).stream_depth(block.stream.producer)
+    declared = graph.base_depths.get(name)
+    count = max(1, declared or 1)
+    if op in block.ops:
+        # Nonnegative powers never execute fewer blocks than the declared reference count.
+        return states[:count] if all(power >= 0 for _, power in depth.powers) else states[:1]
+    # Outside the stream we read its final block, not one of its intermediate states.
+    return states[count - 1:count] if declared is not None and depth == ONE else ()
 
 
 def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
@@ -147,7 +169,8 @@ def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Re
         from ..onset import copies_at_init
         zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
         # Each depth entry describes the whole tensor, not a feature/position subregion.
-        if any(not zeros[x.name] and axes <= copies[x.name] for zeros, copies in copies_at_init(d.graph, zero)):
+        states = _executed_copy_states(op, d.graph, copies_at_init(d.graph, zero))
+        if any(not zeros[x.name] and axes <= copies[x.name] for zeros, copies in states):
             return f"{x.name}: every entry in each statistic is an exact copy at init in a block", None
     return None
 

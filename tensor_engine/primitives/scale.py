@@ -204,7 +204,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def scalar_multiplier(self, op):
         coef = op.attrs.get("base_factor", 1.0)
-        if self.scalar_function(op) == () and op.factor is not None and coef and math.isfinite(coef):
+        if self.scalar_function(op) == () and op.factor is not None and math.isfinite(coef):
             return Fraction(coef), op.factor
         return None
 

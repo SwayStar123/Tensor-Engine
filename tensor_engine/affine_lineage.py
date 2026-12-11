@@ -8,7 +8,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from . import coordinates, provenance
-from .exponents import ONE, mono_max, ray_label, witness
+from .exponents import ONE, mono_max, nonnegative_ray, ray_label, witness
 from .jets import Jet
 
 if TYPE_CHECKING:
@@ -54,6 +54,8 @@ class _Lineage:
             return self.read(op.inputs[0])
         if multiplier := p.scalar_multiplier(op):
             coef, power = multiplier
+            if not coef:
+                return {}
             return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[0]).items()}
         if scalar_cone_op(op) and p.affine and p.scalar_function(op) == () and not op.has_factor:
             affine = self.affine(op, p)
@@ -105,9 +107,10 @@ def polynomial_dominance(coefficients, lower, upper, *, centred):
     On a ray, collect powers again after projection: distinct monomials can coincide and cancel there.
     Centred remainder terms may tie the copy; otherwise they must be strictly smaller.
     """
+    assert coefficients
     leading = mono_max(coefficients) + lower
     same_sign = all(c > 0 for c in coefficients.values()) or all(c < 0 for c in coefficients.values())
-    if same_sign and (upper is None or centred and upper.le(leading)):
+    if same_sign and (upper is None or centred and any(upper.le(power + lower) for power in coefficients)):
         return {}
     axes = sorted(leading.axes | (upper.axes if upper is not None else set())
                   | set().union(*(m.axes for m in coefficients)))
@@ -117,6 +120,8 @@ def polynomial_dominance(coefficients, lower, upper, *, centred):
         if upper is not None:
             competitors.append(upper)
         if competitors and (ray := witness(power + lower, mono_max(competitors))):
+            rays.append(ray)
+        elif centred and upper is not None and (ray := nonnegative_ray(power + lower - upper, axes)):
             rays.append(ray)
     for ray in rays:
         if not ray:
