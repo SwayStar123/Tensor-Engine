@@ -43,7 +43,7 @@ CHANGE_DRAWS = 400      # fixed-seed quadrature draws per size
 CHANGE_SE_BOUND = 0.01  # the model slope's quadrature SE above which it is refused
 
 
-def joint_router(fan_experts: int = 0, free: bool = False) -> Graph:
+def joint_router(fan_experts: int | Fraction = 0, free: bool = False) -> Graph:
     """A router whose fan-in grows with the width and members with the experts, read by a vocab readout: its softmax
     has no derived mixed-ray reading."""
     g = Graph()

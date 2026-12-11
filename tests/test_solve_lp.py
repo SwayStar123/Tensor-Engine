@@ -1605,3 +1605,42 @@ def test_admitted_component_atlases_are_not_composed_across_an_exclusion():
         frozenset(("width", "u")), frozenset(("experts", "v"))}
     assert [atlas.at(dict.fromkeys(atlas.axes, F(1)))[v] for atlas in faces.atlases] == [1, 1]
     assert any("composed cone crosses the rule domain" in note.reason for note in unchecked)
+
+
+def test_an_excluded_diagonal_does_not_certify_the_product_on_an_admitted_oblique_ray():
+    from tensor_engine.sde import Undetermined
+    from tests.softmax_change_audit import joint_router
+
+    graph = joint_router(F(-1, 2))  # the member count grows, but the fan-in is fixed on the oblique ray
+    limits = solve._growth_limits(graph)
+    axes = ["width", "experts"]
+    diagonal = dict.fromkeys(axes, F(1))
+    oblique = {"width": F(1), "experts": F(2)}
+    v = Var("mu", "W_logits")
+    rows = [(Affine.var(v) - Mono.of(**{axis: 1}), "upper") for axis in axes]
+    assert solve.check_ray_domain(limits, diagonal)
+    assert not solve.check_ray_domain(limits, oblique)
+    assert solve._solve_axis(rows, [v], [v], oblique, {})[v] == 1
+
+    def unexpected(point, rates):
+        pytest.fail(f"the withheld diagonal or oblique ray was solved: {rates}")
+
+    maps, _, _, _, faces = solve._couplings(
+        graph, rows, (), lambda w: (), [v], [v], axes, {v: dict.fromkeys(axes, F(0))},
+        lambda w, hold=False: {}, unexpected, limits=limits)
+    d = solve.Derivation(graph, solve.Assumptions(),
+                         {v.owner: SimpleNamespace(mu=maps.get((v.kind, v.owner), Mono()), sigma=None)},
+                         {"p": Mono.of(experts=-1)}, {}, {}, {}, ray_limits=limits, face_readings=faces)
+    refusal = d.rules_along(oblique)
+    assert isinstance(refusal, Undetermined)
+    assert "skipped the excluded diagonal" in refusal.reason
+    assert d.exponent_at("mu", v.owner, oblique) == d.exponent_at("forward", "p", oblique) == refusal
+    assert d.unsound_along(oblique) == refusal
+    assert "outside the rule domain" in d.rules_along(diagonal).reason
+    assert all(d.rules_along({axis: F(1)})[str(v)] == 0 for axis in axes)
+
+    derived = derive_for(graph, ADAM)
+    assert isinstance(derived.rules_along(oblique), Undetermined)
+    assert derived.ray_refusal({"width": F(1), "experts": F(0)}) is None
+    projection = derive_for(graph.along(oblique), ADAM)
+    assert isinstance(projection.rules_along({"t": F(1)})[str(v)], F)

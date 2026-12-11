@@ -374,22 +374,36 @@ class FaceAtlas:
     axes: tuple[str, ...]
     _rules: Mapping[Var, Scale]
 
+    def covers(self, rates: Mapping[str, Fraction]) -> bool:
+        return all(rate >= 0 and (not rate or axis in self.axes) for axis, rate in rates.items())
+
     def at(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | None:
-        if any(rate < 0 or rate and axis not in self.axes for axis, rate in rates.items()):
+        if not self.covers(rates):
             return None
         return {v: rule.at(rates) for v, rule in self._rules.items()}
 
 
 @dataclass(frozen=True)
 class FaceReadings:
-    """The separately certified faces of split components, and their ordinary point solver."""
+    """The certified faces, their point solver and the diagonals discovery could not compare."""
     components: tuple[frozenset[str], ...]
     atlases: tuple[FaceAtlas, ...]
     _solve_point: Callable[[dict[str, Fraction]], dict[Var, Fraction] | None] = field(repr=False, compare=False)
+    skipped_diagonals: Mapping[tuple[str, ...], Undetermined] = field(default_factory=dict)
+
+    def skipped_refusal(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
+        """A missing diagonal is not evidence that the two axes have independent rules."""
+        from .sde import Undetermined
+        skipped = [why.reason for pair, why in self.skipped_diagonals.items() if all(rates.get(a) for a in pair)]
+        if skipped and not any(atlas.covers(rates) for atlas in self.atlases):
+            return Undetermined(f"joint reading undetermined along {ray_label(rates)}: "
+                                "coupling discovery skipped the excluded diagonal(s): " + "; ".join(skipped))
+        return None
 
     def needs_reading(self, rates: Mapping[str, Fraction]) -> bool:
         support = {axis for axis, rate in rates.items() if rate}
-        return any(len(component & support) > 1 for component in self.components)
+        return (any(len(component & support) > 1 for component in self.components)
+                or any(support.issuperset(pair) for pair in self.skipped_diagonals))
 
     def _on_admitted_ray(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
         from .sde import Undetermined
@@ -595,8 +609,10 @@ class Derivation(DesiderataReport):
         return frozenset(self.source.params.keys() - self.graph.params.keys() - self.unreached)
 
     def ray_refusal(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
-        """Why the whole derivation has no reading along this direction, if excluded."""
-        return self.outside_domain or _domain_refusal(self.ray_limits, rates)
+        """Why the whole derivation has no reading along this direction."""
+        if refusal := self.outside_domain or _domain_refusal(self.ray_limits, rates):
+            return refusal
+        return None if self.face_readings is None else self.face_readings.skipped_refusal(rates)
 
     def _point_along(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
         if refusal := self.ray_refusal(rates):
@@ -5352,7 +5368,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 with _certified_searches(requests) as searches:
                     faces = derivation.face_readings
                     made = tuple(c for c in (*{id(c): c for c in certificates}.values(), *searches)
-                                 if not check_ray_domain(limits, c.weights)
+                                 if derivation.ray_refusal(c.weights) is None
                                  and (faces is None or not faces.needs_reading(c.weights)))
                     try:
                         _verify_sampled_rules(derivation, made)
@@ -6737,8 +6753,13 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
     made: dict[frozenset, tuple[list, list]] = {}    # each pair's diagonal solve: its certificates and searches
     diagonals: dict[frozenset, dict | None] = {}     # and its solution (with the inits held once a group holds them)
+    skipped_diagonals: dict[tuple[str, ...], Undetermined] = {}
+
     def excluded(w):
-        return bool(check_ray_domain(limits, w))
+        if reason := _domain_refusal(limits, w):
+            skipped_diagonals[tuple(w)] = reason
+            return True
+        return False
 
     components = _components(axes, solve, product, candidates, diagonals, made, excluded=excluded)
     split = tuple(frozenset(comp) for comp in components if _excluded_cone(limits, comp))
@@ -6944,8 +6965,14 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                     return point
         return None
 
-    face_readings = FaceReadings(split, tuple(atlas for face, atlas in atlases.items()
-                                              if any(face <= region for region in split)), read_point) if split else None
+    face_readings = None
+    if split or skipped_diagonals:
+        certified_faces = tuple(atlas for face, atlas in atlases.items() if any(face <= region for region in split))
+        face_readings = FaceReadings(split, certified_faces, read_point, skipped_diagonals)
+    for reason in skipped_diagonals.values():
+        unchecked.append(Verdict(Checked.KEPT, None,
+                                 f"coupling discovery skipped an excluded diagonal ({reason.reason}); "
+                                 "joint readings mixing its axes are undetermined unless certified on a face"))
     return envelopes, sampled, unchecked, floated_inits, face_readings
 
 
