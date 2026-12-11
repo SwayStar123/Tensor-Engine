@@ -33,8 +33,6 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
-
-import numpy as np
 from dataclasses import dataclass
 
 from . import core
@@ -48,6 +46,8 @@ from .damped import consumed
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
 from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
+from .lag_enclosure import LagLift
+from .linear_filter import Filter
 from .working_precision import working_dtype
 
 BALANCED_POSITION_SUM = Stated(
@@ -100,9 +100,10 @@ class UnitRMS(Wrapper):
     def clip_premise(self):
         return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
 
-    def lag_response(self, t, uses):
+    @property
+    def lag_lift(self):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
-        return self.inner.lag_response(t, uses) if self.by == "shape" else None
+        return self.inner.lag_lift if self.by == "shape" else None
 
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
@@ -403,9 +404,11 @@ class Balanced(Transform):
         """Itself where "auto" reads rank one; None where it reads more terms, which its action does not read."""
         return self if self.unresolved_rank and read_rank(geometry, self).rank == "one" else None
 
-    def lag_response(self, t, uses):
-        """One term without momentum: lag 0 alone (b = 0: the Nesterov EMA is G); else None (not derived)."""
-        return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
+    @property
+    def lag_lift(self):
+        """One term without momentum: lag 0 alone (b = 0: the Nesterov EMA is G), at one direction per lag; else None
+        (not derived)."""
+        return LagLift(Filter((1.0,)), None, single_direction=True) if self.momentum == 0 else None
 
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
@@ -539,9 +542,11 @@ class SignOrthogonal(Orthogonal):
             raise DerivationError(f"SignOrthogonal rank 'auto' read {rank}: Sign(M) keeps no rank cap")
         return dataclasses.replace(self, rank=rank)
 
-    def lag_response(self, t, uses):
-        """One term without momentum: lag 0 alone (no lift); else None (Sign(M) mixes the lags' directions)."""
-        return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
+    @property
+    def lag_lift(self):
+        """One term without momentum: lag 0 alone (no lift), at one direction per lag; else None (Sign(M) mixes the
+        lags' directions)."""
+        return LagLift(Filter((1.0,)), None, single_direction=True) if self.momentum == 0 else None
 
     def eps(self, g, fi, fo):
         return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
