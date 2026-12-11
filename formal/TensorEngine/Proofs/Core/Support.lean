@@ -17,7 +17,6 @@
 import Mathlib.Data.LawfulXor.Basic
 import Mathlib.Data.Nat.Bitwise
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Tactic.Module
 import TensorEngine.Core.Support
 
 namespace TensorEngine.Core.Support
