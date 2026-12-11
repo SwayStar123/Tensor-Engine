@@ -8,7 +8,8 @@ import pytest
 import torch
 from scipy import stats
 
-from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
+from tensor_engine.errors import (DerivationError, UnprovedJoinExtents, UnprovedJoinRoles, UnsupportedMeasurementError,
+                                  UnsupportedSelector)
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import Graph, Mono, derive_for, onset, parameterize, roles
 from tensor_engine.primitives import of
@@ -942,6 +943,7 @@ def _pairwise_operands(explicit: bool, mask: bool = False):
         bias.layout = ("batch", g.seq, g.seq)
     scores = g.contract(x, x, d, "scores")
     if explicit:
+        bias.layout = ("batch", ("input", x.name, 1), d)
         ones = g.offset(g.zero(x), "ones", value=1)
         bias = g.contract(bias, ones, d, "bias_grid")      # bias[batch, query, 0] * 1[batch, key, 0]
     return g, scores, bias
@@ -955,18 +957,41 @@ def _pairwise_join(kind: str, explicit: bool, mask: bool = False):
     return g, y
 
 
-def _pairwise_mask_run(mask):
-    g, _ = _pairwise_join("add", False, True)
+def test_a_raw_mask_cannot_inherit_roles_from_matching_runtime_shapes():
+    with pytest.raises(UnprovedJoinRoles, match="unproved query/key roles"):
+        _pairwise_join("add", False, True)
+
+
+def test_pair_free_join_keeps_ordinary_position_broadcasting():
+    g = Graph()
+    a, b = (g.input(name, (), encoding="dense") for name in ("a", "b"))
+    g.loss(g.add(a, b), Objective("value", "sum", "mean", "mean"))
+    model = GraphModel(g, None, {}, Shape({}, {}, {}))
+    out, _ = model(None, inputs={"a": torch.tensor([[10., 20.]]), "b": torch.tensor([[3.]])})
+    torch.testing.assert_close(out[0], torch.tensor([[13., 23.]]))
+
+
+def test_key_reduction_restores_pair_free_join_semantics():
+    g, scores, bias = _pairwise_operands(False)
+    scores.layout = ("batch", g.seq, g.seq)
+    summed = g.position_reduce(scores, "sum_keys", axes=(2,), operation="sum")
+    g.loss(g.add(summed, bias), Objective("value", "sum", "mean", "mean"))
     model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
-    out, _ = model(None, inputs={"x": torch.zeros(1, 2, 1), "bias": mask})
-    return out[0]
+    inputs = {"x": torch.tensor([[[1.], [2.]]]), "bias": torch.tensor([[10.]])}
+    out, _ = model(None, inputs=inputs)
+    torch.testing.assert_close(out[0], torch.tensor([[13., 16.]]))
 
 
-def test_an_unknown_key_role_accepts_a_concrete_pairwise_mask():
-    mask = torch.tensor([[[0., -1.], [-2., 0.]]])
-    torch.testing.assert_close(_pairwise_mask_run(mask), mask)
-    with pytest.raises(UnsupportedMeasurementError, match="incompatible key layouts"):
-        _pairwise_mask_run(mask[:, 0])
+def test_a_declared_batchless_residual_shares_its_streams_position_extent():
+    g = Graph()
+    x = g.input("x", (), encoding="dense")
+    b = g.input("b", (), encoding="dense")
+    b.layout = (("input", x.name, 1),)
+    y = g.residual(g.stream(x, "s", depth=Mono()), b, "y", scale=Mono())
+    g.loss(y, Objective("value", "sum", "mean", "mean"))
+    model = GraphModel(g, None, {}, Shape({}, {}, {"s": 1}))
+    out, _ = model(None, inputs={"x": torch.zeros(2, 3), "b": torch.arange(3.)})
+    torch.testing.assert_close(out[0], torch.arange(3.).expand(2, 3))
 
 
 def test_a_failed_join_does_not_register_an_op_or_discard_a_declared_parameter():
@@ -976,7 +1001,7 @@ def test_a_failed_join_does_not_register_an_op_or_discard_a_declared_parameter()
     declared = initial.param
     before = tuple(g.ops), dict(g.tensors), dict(g.params)
     for name in ("declared", "new"):
-        with pytest.raises(ValueError, match="scores has a key axis bias lacks"):
+        with pytest.raises(UnprovedJoinRoles, match="query/key roles"):
             g.lerp(scores, bias, "refused", name)
         assert before == (tuple(g.ops), g.tensors, g.params)
         assert declared.init_use is initial and declared.tied
@@ -990,22 +1015,28 @@ def _transposed_join(singleton: bool):
 
 
 def test_a_transpose_does_not_hide_a_key_axis_or_permit_a_singleton_broadcast():
-    with pytest.raises(ValueError, match="has a key axis"):
+    with pytest.raises(UnprovedJoinRoles, match="query/key roles"):
         _transposed_join(False)
     with pytest.raises(ValueError, match="incompatible declared axes"):
         _transposed_join(True)
 
 
 def _selected_key_join(left, right):
-    g, scores, _ = _pairwise_operands(False)
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(x, x, d, "scores")
     a = g.slice(scores, (), "left", position_index=(2, left))
     b = g.slice(scores, (), "right", position_index=(2, right))
     return g.add(a, b, "joined")
 
 
-@pytest.mark.parametrize("left, right, clean", [([0], [0, 1], [1]), (slice(0, 1), slice(0, 2), slice(None, 1))])
+@pytest.mark.parametrize("left, right, clean", [
+    ([0], [0, 1], [1]), (slice(0, 1), slice(0, 2), slice(None, 1)),
+    (slice(None, None, 2), slice(1, None, 2), slice(0, None, 2)),
+])
 def test_two_selections_of_one_key_axis_must_declare_equal_extents(left, right, clean):
-    with pytest.raises(ValueError, match="incompatible declared axes"):
+    with pytest.raises(UnprovedJoinExtents, match="unproved extent equality"):
         _selected_key_join(left, right)
     _selected_key_join(left, clean)
 
@@ -1016,13 +1047,13 @@ def test_a_positionwise_feature_concat_checks_keys_without_an_elementwise_flag()
     a = g.input("a", (f, d), encoding="dense")
     b = g.input("b", f, encoding="dense")
     scores = g.contract(a, a, d, "scores")
-    with pytest.raises(ValueError, match="scores has a key axis b lacks"):
+    with pytest.raises(UnprovedJoinRoles, match="query/key roles"):
         g.concat([scores, b], (g.dim("joined", base_size=2),), "joined")
 
 
 @pytest.mark.parametrize("kind", ["add", "mul", "lerp"])
 def test_a_pointwise_join_requires_an_explicit_key_axis(kind):
-    with pytest.raises(ValueError, match="scores has a key axis bias lacks"):
+    with pytest.raises(UnprovedJoinRoles, match="query/key roles"):
         _pairwise_join(kind, explicit=False)
     _pairwise_join(kind, explicit=True)
 
@@ -1077,25 +1108,27 @@ def _residual_layout(stream_from: str, branch_from: str, batchless: bool = False
 
 @pytest.mark.parametrize("stream_from, branch_from, fits", [
     ("scores", "stream", True), ("x", "stream", True), ("scores", "permuted", False), ("x", "permuted scores", False),
-    ("x", "query of permuted scores", True), ("x", "pair of scores", False), ("x", "query of a key of scores", False),
+    ("x", "query of permuted scores", True), ("x", "pair of scores", True), ("x", "query of a key of scores", True),
     ("x", "scores", False), ("scores", "x", False), ("x", "query of probabilities", False),
     ("attended", "scores", False), ("x", "query of cross scores", False)])
 def test_a_residual_requires_compatible_positional_axes(stream_from, branch_from, fits):
     if fits:
         _residual_layout(stream_from, branch_from)
     else:
-        with pytest.raises(ValueError, match="has a key axis|incompatible declared axes"):
+        with pytest.raises(UnprovedJoinRoles, match="query/key roles"):
             _residual_layout(stream_from, branch_from)
 
 
-def _transposed_cross_residual(pick: int):
+def _transposed_cross_residual(pick: int, index=0, *, shared_extent: bool = True):
     g = Graph()
     d = g.dim("d", base_size=1)
     q = g.input("q", d, encoding="dense")
     k = g.input("k", d, encoding="dense")
     x = g.input("x", (), encoding="dense")
+    if shared_extent:
+        x.layout = ("batch", ("input", q.name, 1))
     scores = g.reshape(g.contract(q, k, d, "scores"), (), "transposed", order=(0, 2, 1))
-    branch = g.slice(scores, (), "row", position_index=(pick, 0))
+    branch = g.slice(scores, (), "row", position_index=(pick, index))
     y = g.residual(g.stream(x, "s", depth=Mono()), branch, "y", scale=Mono())
     g.loss(y, Objective("value", "sum", "mean", "mean"))
     model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {"s": 1}))
@@ -1105,8 +1138,12 @@ def _transposed_cross_residual(pick: int):
 
 def test_cross_score_pick_must_leave_queries_not_keys_for_a_query_stream():
     # Both slices have equal storage rank and extent. Only picking a key leaves queries.
-    with pytest.raises(ValueError, match="has a key axis"):
+    with pytest.raises(UnprovedJoinRoles, match="query/key roles"):
         _transposed_cross_residual(2)
+    with pytest.raises(UnsupportedSelector, match="unsupported position selector"):
+        _transposed_cross_residual(2, torch.tensor(0))
+    with pytest.raises(UnprovedJoinExtents, match="unproved extent equality"):
+        _transposed_cross_residual(1, shared_extent=False)
     torch.testing.assert_close(_transposed_cross_residual(1), torch.tensor([[13., 26.]]))
 
 

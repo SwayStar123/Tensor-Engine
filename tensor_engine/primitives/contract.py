@@ -95,7 +95,7 @@ class Contract(Primitive):
 
     def index_map(self, op):
         # at the queries, every key's position read
-        return IndexMap((Map(), Map("all")), None)
+        return IndexMap((Map(), Map("all")), None, pairs_of=(0, 1))
 
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free

@@ -24,7 +24,7 @@ from tests.frontend_cases_split import Unpatchify, image_example
 from tests.frontend_cases_params import HEADDIM, Pair
 from tests.frontend_cases_params import tokens_example as params_example
 from tests.plants import Plant, calls, guards
-from tests.test_executor import (_pairwise_join, _pairwise_mask_run, _residual_layout, _residual_run,
+from tests.test_executor import (_pairwise_join, _residual_layout, _residual_run,
                                  _selected_key_join, _transposed_cross_residual, _transposed_join)
 from tests.test_frontend_reach import _joined, _latent_rules, _scalar_written, _written, _Block, _halves
 from tests.test_fused_slices import Attention, derived
@@ -202,18 +202,21 @@ PLANTS = {
         *guards(_named, (None,), [(NO_RULE,)], DerivationError),
         *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError)),
     "tensor_engine.index_maps:check_key_layout": (
-        *guards(_pairwise_join, ("add", False, True), [("add", False), ("mul", False), ("lerp", False)]),
+        *guards(_pairwise_join, ("add", True), [("add", False), ("mul", False), ("lerp", False),
+                                               ("add", False, True)]),
         *guards(_residual_layout, ("scores", "stream"), [("x", "scores"), ("scores", "x")]),
         *guards(_transposed_cross_residual, (1,), [(2,)]),
         Plant(lambda: _transposed_join(True), lambda: _pairwise_join("add", True), raises=ValueError),
-        Plant(lambda: _transposed_join(False), lambda: _pairwise_join("add", False, True), raises=ValueError),
+        Plant(lambda: _transposed_join(False), lambda: _pairwise_join("add", True), raises=ValueError),
         *guards(_selected_key_join, ([0], [1]), [([0], [0, 1])]),
-        *guards(_selected_key_join, (slice(0, 1), slice(None, 1)), [(slice(0, 1), slice(0, 2))]),
+        *guards(_selected_key_join, (slice(0, 1), slice(None, 1)), [
+            (slice(0, 1), slice(0, 2)), (slice(None, None, 2), slice(1, None, 2))]),
+        Plant(lambda: _transposed_cross_residual(1, shared_extent=False), lambda: _transposed_cross_residual(1),
+              raises=ValueError),
     ),
+    "tensor_engine.index_maps:normalize_selector": guards(_transposed_cross_residual, (1,), [(2, torch.tensor(0))]),
     "tensor_engine.index_maps:check_executed_key_layout": (
         *guards(lambda branch: _residual_run(branch, primitive_only=True), ((2, 2, 2, 5),), [((2, 2, 5),)],
-                UnsupportedMeasurementError),
-        *guards(_pairwise_mask_run, (torch.zeros(1, 2, 2),), [(torch.zeros(1, 2),), (torch.zeros(1, 2, 1),)],
                 UnsupportedMeasurementError),
         *guards(_residual_run, ((2, 2, 2, 5),), [
             ((2, 2, 5),), ((2, 2, 5), (2, 2, 2, 5), "permuted scores"),

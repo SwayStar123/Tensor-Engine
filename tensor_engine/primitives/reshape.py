@@ -18,7 +18,7 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from ..index_maps import IndexMap, Map
+from ..index_maps import IndexMap, Map, normalize_selector
 from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
                    Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise, own_first, passes, rescaled)
 from .dependence import Gather
@@ -307,7 +307,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         """Select fractional feature ranges or positions, then regroup into the output dimensions."""
         attrs = {} if select is None else {"select": dict(select)}
         if position_index is not None:
-            attrs["position_index"] = position_index
+            attrs["position_index"] = normalize_selector(name, position_index)
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------

@@ -2764,10 +2764,8 @@ def pairwise_contractions(t) -> tuple:
 
 
 def key_axis(t, memo: dict | None = None) -> bool | None:
-    """A contraction forms a key axis; `key_inputs` carries it, `key_consumed` drops it. An input without a layout
-    uses the default non-pairwise layout. In recorded layouts, count axes other than the batch marker and feature
-    dims (packed features included): at most one cannot hold both query and key; more leave their roles unknown.
-    Undetermined layouts are not distinguished by key role: only their executed positions can be compared."""
+    """The legacy key-role reading: contractions introduce keys, `key_inputs` carries them and `key_consumed` drops
+    them. A raw layout outside (batch, positions, *dims) is unknown. This is not a storage-layout certificate."""
     from . import of
     found = {} if memo is None else memo
     stack = [t]
@@ -2778,9 +2776,7 @@ def key_axis(t, memo: dict | None = None) -> bool | None:
             pass
         elif op is None:
             layout = x.physical_layout
-            positions = sum(axis != "batch" and not isinstance(axis, Dim)
-                            for physical in layout or () for axis in factors(physical))
-            found[x] = False if positions <= 1 else None
+            found[x] = False if layout is None or len(layout) == 2 + len(x.dims) else None
         elif of(op).contracts_pairs:
             found[x] = True
         elif pending := [y for y in op.inputs if y not in found]:

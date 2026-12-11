@@ -55,6 +55,18 @@ class FrontendError(RuntimeError):
     """A model the frontend cannot turn into an engine graph."""
 
 
+class UnprovedJoinRoles(ValueError):
+    """The graph cannot establish compatible query/key roles for an identity join."""
+
+
+class UnprovedJoinExtents(ValueError):
+    """The graph cannot prove equal symbolic extents for an identity join."""
+
+
+class UnsupportedSelector(ValueError):
+    """The graph cannot assign a shared layout and execution meaning to a selector."""
+
+
 class UnsupportedMeasurementError(RuntimeError):
     """An executor cannot run the graph or an optimizer, or observe a quantity the traced graph requires."""
 
