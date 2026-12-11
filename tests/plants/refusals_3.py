@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 import tensor_engine
-from tensor_engine import lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
+from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.dual import Dual
@@ -471,13 +471,15 @@ def _start(unsettled: bool):
         return onset._start(d, d.assumptions)
 
 
-def _undamped(model: str, sized: bool):
-    """The undamped orders of an SGD derivation, sized at the peak the search starts from if ``sized``."""
+def _undamped(model: str, sized: bool, unstepped: bool = False):
+    """The undamped orders of an SGD derivation, sized at the peak the search starts from if ``sized``, the core not
+    stepping its recurrence if ``unstepped``."""
     d = _derived(model, "SGD")
     d.orders_memo.clear()       # the shared derivation's memo would skip the recurrence
     sgd = tensor_engine.SGD
     peak = {p: r.grad for p, r in d.params.items() if r.mu is not None and sgd.sized_by_peak(r.param, r.geometry)}
-    return onset.orders(d, sgd, damping=False, **({"peak": peak} if sized else {}))
+    with mock.patch.object(core, "time_round", lambda *_: core.UNKNOWN) if unstepped else contextlib.nullcontext():
+        return onset.orders(d, sgd, damping=False, **({"peak": peak} if sized else {}))
 
 
 def _peak(fault: str | None):
@@ -533,8 +535,9 @@ ONSET = {
     "tensor_engine.onset:_forward_at": guards(_forward_at, ("prenorm_mlp_stack",), [
         ("prenorm_mlp_stack", 3), ("keys_joined",)], (onset.InvalidState, onset.NoLimit)),
     "tensor_engine.onset:_start": guards(_start, (False,), [(True,)], onset.Unsettled),
-    "tensor_engine.onset:_recurrence": guards(_undamped, ("mlp", False), [("two_stage_stack", True)],
-                                              onset.Overstep),
+    "tensor_engine.onset:_recurrence": guards(_undamped, ("mlp", False),
+                                              [("two_stage_stack", True), ("mlp", False, True)],
+                                              (onset.Overstep, DerivationError)),
     "tensor_engine.onset:peak_gradients": guards(_peak, (None,), [("no gradient",), ("refused",), ("every round",)],
                                                  DerivationError),
 }
