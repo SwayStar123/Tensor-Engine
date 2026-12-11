@@ -679,8 +679,9 @@ One suite, one command (`tests/conftest.py`'s docstring has the options). `--dis
 (`tests/schedule.py`: files, each test of a `PER_TEST` file, each first parameter of a `BY_FIRST_PARAMETER` file): the
 units building a run's shared entry first (`FIRST`: the rulecheck corpus' shards, read by other units through
 `tests/disk_cache.py`), then longest first by `tests/file_times.json`, each only while every worker's live memory
-(`tree_gib`) plus its units' recorded increases (`tests/file_memory.json`) fit the memory budget; while a shard waits,
-every other unit's increase also holds the largest waiting shard's, which it would build if it read it. Time rows are
+(`tree_gib`) plus its units' recorded increases (`tests/file_memory.json`) fit the memory budget; while shards have not
+started, every other unit is charged the increases of as many of them as it builds at once if it reads them (its core
+share; an over-count, as most units read none). Time rows are
 seconds in the suite command's run on the reference box (an xlarge, 16 vCPU, at `-n 14`): `--record-times` writes them
 only from that run, and memory rows from any Linux run. `tests/test_file_times.py` replays the scheduler on the tables
 and fails a unit above 1,200 s or a run above 1 h. Each worker's intra-op threads default to its share of the cores

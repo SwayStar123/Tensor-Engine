@@ -682,7 +682,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects ~10,300 s (the 2026-12-12 run
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects ~10,400 s (the 2026-12-12 run
   stopped at 1 h with 13 % of items done). Interim time rows until a complete reference run: unfinished units are
   their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
   share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the

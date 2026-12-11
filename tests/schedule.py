@@ -146,9 +146,21 @@ class Budgeted(LoadFileScheduling):
     def _held(self, node):
         return held(self.live.get(node, self.memory["fresh"]), list(self.assigned_work[node]), self._row)
 
+    def _unstarted_first(self):
+        """`FIRST` units not yet started: queued (`_order` puts them first), behind another unit, or alone on a worker
+        with none of their items run (xdist runs a worker's last item only once another item or its shutdown comes)."""
+        yield from itertools.takewhile(lambda unit: file_of(unit) in FIRST, self.workqueue)
+        for node, work in self.assigned_work.items():
+            units = list(work.items())
+            for position, (unit, items) in enumerate(units):
+                alone = len(units) == 1 and not node.shutting_down and not any(items.values())
+                if file_of(unit) in FIRST and (position or alone):
+                    yield unit
+
     def _row(self, unit):
-        """A unit's row, its increase raised while a `FIRST` unit waits (queued, or behind another unit) by the largest
-        waiting one's: a unit reading it would build it."""
+        """A unit's row, conservatively over-counted while `FIRST` units have not started: every other unit assigned
+        then (a reader would build them, up to its core share at once) also holds that many of their largest
+        increases (judged at assignment: once all have started, none waits again)."""
         increase, retained = self.row(unit)
         return increase + (self.waiting if file_of(unit) not in FIRST else 0.0), retained
 
@@ -160,9 +172,8 @@ class Budgeted(LoadFileScheduling):
         if not self.workqueue:
             return False
         self._plan()
-        queued = itertools.takewhile(lambda unit: file_of(unit) in FIRST, self.workqueue)    # `_order` puts them first
-        behind = (unit for work in self.assigned_work.values() for unit in list(work)[1:] if file_of(unit) in FIRST)
-        self.waiting = max((self.row(unit)[0] for unit in itertools.chain(queued, behind)), default=0.0)
+        self.waiting = math.fsum(heapq.nlargest(max(1, cores() // self.numnodes),
+                                                (self.row(unit)[0] for unit in self._unstarted_first())))
         others = [self._load(other) for other in self.assigned_work if other is not node]
         peak, base = self._held(node)
         room = self.budget - math.fsum(others)
@@ -170,10 +181,10 @@ class Budgeted(LoadFileScheduling):
         scope = next((unit for unit in self.workqueue if self._row(unit)[0] <= limit), None)
         if scope is None:
             self.refused.add(node)
-            waiting = [other for other in self.assigned_work if not other.shutting_down]
+            serving = [other for other in self.assigned_work if not other.shutting_down]
             draining = any(other.shutting_down for other in self.assigned_work)    # its removal re-offers the rest
-            if not draining and self.refused.issuperset(waiting):
-                max(waiting, key=lambda other: self.live.get(other, self.memory["fresh"])).shutdown()
+            if not draining and self.refused.issuperset(serving):
+                max(serving, key=lambda other: self.live.get(other, self.memory["fresh"])).shutdown()
             return False
         self.refused.discard(node)
         self.workqueue.move_to_end(scope, last=False)
