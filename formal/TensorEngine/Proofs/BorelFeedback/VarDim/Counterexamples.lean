@@ -231,7 +231,52 @@ lemma decoder76_usage (D : Decoder76) :
       (∀ k < 3, ∀ r, U.Opp r k → IsEmpty (Derivation U k r)) ∧
       (∀ k < 3, ∀ (u v : Row k) (t : Row 4),
         (∀ j : Fin k, j.val ∈ U.reads k → u j = v j) → P.gate k u t = P.gate k v t) := by
-  sorry
+  let P := program76 D
+  let U : Usage (Fin 2) 2 :=
+    { skeleton :=
+        { mat := P.mat
+          tr := P.tr
+          source := P.source
+          target := P.target
+          time := Fin.elim0
+          ordered := fun i => i.elim0
+          scalar := fun i => i.elim0
+          momentClass := Fin.elim0
+          φ := fun _ _ => 0 }
+      reads := fun j => if j = 2 then {0} else ∅
+      causal := by
+        intro j i hi
+        by_cases hj : j = 2
+        · subst j
+          have hi₀ : i = 0 := by simpa using hi
+          subst i
+          exact ⟨by decide, rfl⟩
+        · simp [hj] at hi }
+  have hreads {a b : ℕ} (h : a ∈ U.reads b) : a = 0 ∧ b = 2 := by
+    by_cases hb : b = 2
+    · exact ⟨by simpa [U, hb] using h, hb⟩
+    · simp [U, hb] at h
+  refine ⟨U, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
+  · intro k _ r hr
+    refine ⟨fun T => ?_⟩
+    cases T with
+    | leaf h =>
+      obtain ⟨rfl, rfl⟩ := hreads h
+      have hne : cls U.skeleton.mat U.skeleton.tr 0 ≠
+          oppClass U.skeleton.mat U.skeleton.tr 2 := by
+        change cls (program76 D).mat (program76 D).tr 0 ≠
+          oppClass (program76 D).mat (program76 D).tr 2
+        simp [program76, cls, oppClass, fClass]
+      exact hne hr.2
+    | node h hs _ _ =>
+      exact (Nat.not_lt_zero _) ((hreads h).1 ▸ hs.1)
+  · intro k _ u v t h
+    by_cases hk : k = 2
+    · subst k
+      have h0 := h (0 : Fin 2) (by simp [U])
+      simpa [P, Program.gate, TensorEngine.BorelFeedback.Program.input, program76, eg,
+        Program.mask, Program.outputClass, Program.inputClass, h0]
+    · simp [P, Program.gate, TensorEngine.BorelFeedback.Program.input, program76, hk]
 
 /-- Bounded scalar-amplitude perturbation satisfies H1 and leaves all population pivots positive. -/
 lemma decoder76_population (D : Decoder76) (h : GoodDecoder76 D) :

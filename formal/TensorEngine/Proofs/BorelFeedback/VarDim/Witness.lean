@@ -84,7 +84,110 @@ abbrev momentFreeWitness := rectWitness.frozen (rectWitness.balanced 1)
 lemma instance_momentfree :
     MomentFreeRegular momentFreeWitness ∧
     0 < momentFreeWitness.pivot unitScales 0 ∧ momentFreeWitness.pivot unitScales 1 = 0 := by
-  sorry
+  let P := momentFreeWitness
+  let f := P.freeze unitScales
+  have hgate (k : ℕ) (u : Row k) :
+      P.gate k u 0 =
+        if 2 ≤ k then (1 + (rectWitness.pop (rectWitness.balanced 1) k).θ 0) *
+          eg (rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u)) 0
+        else 1 := by
+    change rectWitness.gate k (P.mask (P.inputClass k) u) ((rectWitness.pop (rectWitness.balanced 1) k).θ) = _
+    unfold Program.gate BorelFeedback.Program.input
+    by_cases hk : 2 ≤ k
+    · simp [rectWitness, hk]
+    · simp [rectWitness, hk, BorelFeedback.c1]
+  have hmask {j : ℕ} (Q : Program (Fin 2) 1 j) (a : Fin 2) (k : ℕ) :
+      Measurable (Q.mask a : Row k → Row k) := by
+    apply measurable_pi_iff.2
+    intro i
+    change Measurable fun u : Row k => if Q.outputClass i = a then u i else (0 : ℝ)
+    split_ifs
+    · exact measurable_pi_apply i
+    · exact measurable_const
+  have hnorm {j k : ℕ} (Q : Program (Fin 2) 1 j) (a : Fin 2) (u : Row k) :
+      ‖Q.mask a u‖ ≤ ‖u‖ := by
+    refine (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => ?_
+    change ‖(if Q.outputClass i = a then u i else (0 : ℝ))‖ ≤ ‖u‖
+    split_ifs
+    · exact norm_le_pi_norm u i
+    · simp
+  have hm (k : ℕ) : Measurable (fun u => P.gate k u 0) := by
+    simp only [hgate]
+    split_ifs
+    · exact measurable_const.mul ((measurable_eg k 0).comp
+        ((hmask rectWitness (rectWitness.inputClass k) k).comp (hmask P (P.inputClass k) k)))
+    · exact measurable_const
+  have hb (k : ℕ) : PolyBounded (fun u => P.gate k u 0) := by
+    by_cases hk : 2 ≤ k
+    · let a : ℝ := 1 + (rectWitness.pop (rectWitness.balanced 1) k).θ 0
+      refine ⟨|a|, 1, fun u => ?_⟩
+      change |P.gate k u 0| ≤ |a| * (1 + ‖u‖) ^ 1
+      rw [hgate, if_pos hk, abs_mul, pow_one]
+      apply mul_le_mul_of_nonneg_left _ (abs_nonneg a)
+      have h : |eg (rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u)) 0| ≤ ‖u‖ := by
+        unfold eg
+        split_ifs with hz
+        · exact (by simpa [Real.norm_eq_abs] using
+            norm_le_pi_norm (rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u)) ⟨0, hz⟩ :
+            |rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u) ⟨0, hz⟩| ≤
+            ‖rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u)‖).trans
+            ((hnorm rectWitness _ _).trans (hnorm P _ _))
+        · simp
+      linarith
+    · refine ⟨1, 0, fun u => ?_⟩
+      change |P.gate k u 0| ≤ 1 * (1 + ‖u‖) ^ 0
+      rw [hgate, if_neg hk, abs_one, pow_zero, mul_one]
+  have hf (k : ℕ) : f k = fun u => P.gate k u 0 := by
+    funext u
+    change P.gate k u (P.pop unitScales k).θ = P.gate k u 0
+    rw [Subsingleton.elim (P.pop unitScales k).θ 0]
+  have h0 (u : Row 0) : f 0 u = 1 := by
+    rw [hf]
+    exact (hgate 0 u).trans (if_neg (by decide))
+  have h1 (u : Row 1) : f 1 u = 1 := by
+    rw [hf]
+    exact (hgate 1 u).trans (if_neg (by decide))
+  have hp0 : P.pivot unitScales 0 = 1 := by
+    change qStar P.mat P.tr unitScales.σ f (Measure.dirac Fin.elim0) = 1
+    simp only [qStar, resStar, retained, Finset.range_zero, Finset.filter_empty, Finset.sum_empty, sub_zero]
+    simp [inp, unitScales, h0]
+  refine ⟨⟨hm, hb⟩, by rw [hp0]; exact one_pos, ?_⟩
+  let ν := (P.pop unitScales 1).law
+  have hf_meas (k : ℕ) : Measurable (f k) := by rw [hf]; exact hm k
+  have hν : ν = limLaw P.mat P.tr unitScales.σ f unitScales.γ 1 :=
+    pop_law_of_frozen P _ f (fun _ _ => rfl)
+  letI : IsProbabilityMeasure ν := by
+    rw [hν]
+    exact isProbabilityMeasure_limLaw hf_meas 1
+  let Γ := popGram unitScales.σ f ν
+  have hΓ₀ : Γ 0 0 = 1 := by simp [Γ, popGram, inp, unitScales, h0]
+  have hΓ₁ : Γ 0 1 = 1 := by simp [Γ, popGram, inp, unitScales, h0, h1]
+  have hpiv : cholRec (cls P.mat P.tr) Γ 0 0 = 1 := by
+    rw [cholRec]
+    simp [hΓ₀]
+  have hs : retained P.mat P.tr unitScales.σ f ν (cls P.mat P.tr 1) = {0} := by
+    have hc : cls P.mat P.tr 0 = cls P.mat P.tr 1 := rfl
+    ext j
+    simp only [retained, Finset.mem_filter, Finset.mem_range, Finset.mem_singleton]
+    constructor
+    · exact fun h => by omega
+    · rintro rfl
+      exact ⟨by decide, hc, by change cholRec (cls P.mat P.tr) Γ 0 0 ≠ 0; simp [hpiv]⟩
+  have hgram : gramMat Γ {0} = 1 := by
+    ext i j
+    have hi := Finset.mem_singleton.1 i.2
+    have hj := Finset.mem_singleton.1 j.2
+    have heq : i = j := Subtype.ext (hi.trans hj.symm)
+    subst j
+    simp [gramMat, hi, hΓ₀]
+  have hc : cStar P.mat P.tr unitScales.σ f ν 0 = 1 := by
+    rw [cStar, hs]
+    change solveMat Γ {0} (fun j => Γ j 1) 0 = 1
+    rw [solveMat, dite_eq_left (mem_singleton_self 0), hgram, inv_one, Matrix.one_mulVec]
+    exact hΓ₁
+  change qStar P.mat P.tr unitScales.σ f ν = 0
+  simp only [qStar, resStar, hs, Finset.sum_singleton, hc, one_mul]
+  simp [inp, unitScales, h0, h1]
 
 /-- Both Convention-II box hypotheses are satisfied by the rectangular Gaussian feedback witness. -/
 lemma instance_directed_feedback :
@@ -133,7 +236,9 @@ def directUsage : Usage (Fin 2) 1 where
 
 lemma instance_necessity :
     directUsage.Opp 0 1 ∧ 0 ∈ directUsage.reads 1 ∧ Nonempty (Refocusing directUsage 1 0) := by
-  sorry
+  have hr : directUsage.Opp 0 1 := ⟨Nat.zero_lt_one, rfl⟩
+  have hread : 0 ∈ directUsage.reads 1 := Finset.mem_singleton_self _
+  exact ⟨hr, hread, ⟨⟨hr, .leaf hread⟩⟩⟩
 
 /-- Matrix-orientation diagram A, B, C, Cᵀ, D, Dᵀ, Bᵀ, Aᵀ on classes a=0, x=1. -/
 def erratumProgram : Program (Fin 2) 4 0 where
@@ -155,7 +260,40 @@ theorem refocusing_self_loop_erratum :
       Refocusing.exponent U T 0 = 1 ∧
       (∀ j, Refocusing.monomial U T (wideClass 0 j) = √((j : ℝ)+1)) ∧
       (∀ j, ((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 0 = 1) := by
-  sorry
+  let U : Usage (Fin 2) 4 :=
+    { skeleton := erratumProgram
+      reads := fun j => if j ∈ Finset.Icc (1 : ℕ) 7 then {j-1} else ∅
+      causal := by
+        intro j i hi
+        by_cases hj : j ∈ Finset.Icc (1 : ℕ) 7
+        · have he : i = j - 1 := by simpa [hj] using hi
+          subst i
+          obtain ⟨hlo, hhi⟩ := Finset.mem_Icc.1 hj
+          interval_cases j <;> exact ⟨by decide, rfl⟩
+        · simp [hj] at hi }
+  let T : Refocusing U 7 0 :=
+    ⟨⟨by decide, rfl⟩,
+      .node (s := 6) (t := 1) (Finset.mem_singleton_self _) ⟨by decide, rfl⟩
+        (.node (s := 5) (t := 4) (Finset.mem_singleton_self _) ⟨by decide, rfl⟩
+          (.leaf (Finset.mem_singleton_self _))
+          (.node (s := 3) (t := 2) (Finset.mem_singleton_self _) ⟨by decide, rfl⟩
+            (.leaf (Finset.mem_singleton_self _)) (.leaf (Finset.mem_singleton_self _))))
+        (.leaf (Finset.mem_singleton_self _))⟩
+  refine ⟨U, T, rfl, rfl, rfl, ?_, ?_⟩
+  · intro j
+    let x := (j : ℝ) + 1
+    have hx : 0 < x := by dsimp [x]; positivity
+    have h0 : ((wideClass (0 : Fin 2) j).1 0 : ℝ) = x ^ 2 := by simp [wideClass, x]
+    have h1 : ((wideClass (0 : Fin 2) j).1 1 : ℝ) = x := by simp [wideClass, x]
+    change √(((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 1) *
+      (√(((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 1) *
+      (√(((wideClass (0 : Fin 2) j).1 1 : ℝ) / (wideClass (0 : Fin 2) j).1 0) *
+      (√(((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 0) * 1))) = √x
+    rw [h0, h1, show x ^ 2 / x = x by field_simp, show x / x ^ 2 = x⁻¹ by field_simp,
+      div_self (pow_ne_zero _ hx.ne'), Real.sqrt_one, Real.sqrt_inv]
+    field_simp [Real.sqrt_ne_zero'.2 hx]
+  · intro j
+    exact div_self (by exact_mod_cast ((wideClass (0 : Fin 2) j).2 0).ne')
 
 /-- Two topological orders of the disconnected A1 and Aᵀ1 uses exercise different directed boxes. -/
 lemma instance_reordering_boxes :
