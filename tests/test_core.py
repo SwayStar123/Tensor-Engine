@@ -280,7 +280,13 @@ def test_c2_refuses_a_zero_inside_one_character():
     assert _c2(INSIDE_ONE_CHARACTER, 2, 6) == "ok false"
 
 
+# on-axis tensors 1, 2; input 0; loss 3; ops: 0 -> 1 (expand), 1 -> 2 (copy-indexed map), 2 -> 3 (a symmetric reduction)
+TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
+
+
 @pytest.mark.parametrize("request_, reply", [
+    # C2 (`Core/Support.lean`): an odd map's flip must negate every input; malformed requests and supports past the
+    # cap are refused
     ("support 3 g 0 g 1 o 1 1 1 2 1", "error flip 1 keeps input character 2"),
     ("support 1 q 1 0 0 0", "error a zero denominator"),
     ("support 1 k 0 0 7", "error trailing input"),
@@ -288,17 +294,7 @@ def test_c2_refuses_a_zero_inside_one_character():
     ("support 1 k 0 1", "error the sum reads 1, past the program's 1 values"),
     ("support 31 " + " ".join(f"g {p}" for p in range(30)) + " f 30 " + " ".join(map(str, range(30))) + " 0 30",
      "error a span past 4096: undetermined"),
-], ids=["kept_input", "zero_denominator", "trailing", "malformed", "past_the_program", "past_the_cap"])
-def test_c2_refuses_a_request_it_cannot_check(request_, reply):
-    """An odd map's flip must negate every input; malformed requests and supports past the cap are refused."""
-    assert core.request(request_) == reply
-
-
-# on-axis tensors 1, 2; input 0; loss 3; ops: 0 -> 1 (expand), 1 -> 2 (copy-indexed map), 2 -> 3 (a symmetric reduction)
-TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
-
-
-@pytest.mark.parametrize("request_, reply", [
+    # `Core/Ties.lean`'s `tie`: each condition it reads flips it; malformed requests are refused
     (TIE, "ok true"),
     (TIE.replace("2 1 1 1 1 0", "2 1 1 1 1 1"), "ok false"),           # the map's parameter drawn per copy
     (TIE.replace("2 1 1 1 1 0", "2 1 1 0 1 0"), "ok false"),           # the map not equivariant
@@ -310,8 +306,9 @@ TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
     ("ties 0 0 0 1 0 0 2 0 0", "error expected a flag 0 or 1, got '2'"),
     ("ties 0 0 0 0 7", "error trailing input"),
     ("ties 1 1 1", "error unexpected end of input"),
-], ids=["tie", "drawn", "not_equivariant", "input", "loss", "off_axis", "param_only", "param_equivariant", "bad_flag",
-        "trailing", "truncated"])
-def test_ties_protocol(request_, reply):
-    """`Core/Ties.lean`'s `tie` over the protocol: each condition it reads flips it; malformed requests are refused."""
+], ids=["c2_kept_input", "c2_zero_denominator", "c2_trailing", "c2_malformed", "c2_past_the_program",
+        "c2_past_the_cap", "tie", "tie_drawn", "tie_not_equivariant", "tie_input", "tie_loss", "tie_off_axis",
+        "tie_param_only", "tie_param_equivariant", "tie_bad_flag", "tie_trailing", "tie_truncated"])
+def test_the_core_replies_to_c2_and_tie_requests(request_, reply):
+    """The core's replies to C2 and `tie` requests over the protocol."""
     assert core.request(request_) == reply
