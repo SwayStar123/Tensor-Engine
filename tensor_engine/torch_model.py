@@ -284,14 +284,11 @@ class GraphModel(torch.nn.Module):
     def _dependent(self, op: Op) -> list:
         """The records of `correlated` that ``op``'s init moment reads (a sum needs only E[a b] = 0; a meeting only
         across positions is carried by an `across_moment` rule's position correlation, as is a shared mean of terms
-        reading only inputs whose law gives rho, `Encoding.derived_rho`)."""
+        its inputs' law gives, `Correlated.law_mean`)."""
         found = self.correlated.get(op.output.name, ())
         dependence = of(op).dependence(op)
-        carried = dependence.across_moment and all(
-            t.encoding in ops.ENCODINGS and ops.ENCODINGS[t.encoding].derived_rho
-            for t in _graph_inputs(op.inputs[i] for i in dependence.means))
         return [c for c in found if not (c.uncorrelated and dependence.sum or c.across and dependence.across_moment
-                                         or c.mean and carried)]
+                                         or c.law_mean)]
 
     @cached_property
     def own_rows(self) -> dict[str, OwnRow]:
@@ -653,18 +650,3 @@ def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:
     if targets.shape != y.shape[:-1]:
         raise ValueError(f"targets shape {tuple(targets.shape)} does not match logits prefix {tuple(y.shape[:-1])}")
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1))
-
-
-def _graph_inputs(ts) -> list[Tensor]:
-    """The graph inputs ``ts`` are computed from."""
-    seen, stack, found = set(), list(ts), []
-    while stack:
-        t = stack.pop()
-        if t.name in seen:
-            continue
-        seen.add(t.name)
-        if t.producer is None:
-            found.append(t)
-        else:
-            stack.extend(t.producer.inputs)
-    return found

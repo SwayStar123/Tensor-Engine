@@ -646,13 +646,14 @@ def test_attention_moments_read_values_of_the_queries_tokens():
 def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
     """Values of ids share a mean across positions (`provenance.position_mean`); attend's moment carries it through
     their rho, the ids' collision chance 1 / vocab, which execution meets (attend_out against a given rho:
-    `test_score_row_law`). Values of a dense fixed map have a mean its assumed rho 0 drops: their moment is refused.
-    Tolerance: 4 SE over 30 seeds."""
+    `test_score_row_law`). Values of a dense fixed map have a mean its assumed rho 0 drops: their moment is refused,
+    and only the carried mean states `GRAM_ACROSS_POSITIONS`. Tolerance: 4 SE over 30 seeds."""
     import statistics
 
     from tensor_engine import ADAM, Graph, Mono, derive_for
     from tensor_engine.errors import DerivationError
     from tensor_engine.graph import DENSE
+    from tensor_engine.provenance import GRAM_ACROSS_POSITIONS, correlated_operands
     from tensor_engine.torch_model import GraphModel, Shape
 
     def model(graph, base, seed=0):
@@ -660,8 +661,15 @@ def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
         d = derive_for(graph, ADAM)
         return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
 
+    def carried(graph):
+        """attn's mean records' `law_mean`, and whether attn states the Gram clause."""
+        stated = {s.statement for s in derive_for(graph, ADAM).stated}
+        return ([c.law_mean for c in correlated_operands(graph)[0] if c.op == "attn" and "may share a mean" in c.reason],
+                f"attn: {GRAM_ACROSS_POSITIONS.statement}" in stated)
+
     base = {"vocab": 4, "d_model": 16, "heads": 2, "head_dim": 8}
     graph = _attention_graph(lambda g, scores: g.softmax(scores, "probs"))
+    assert carried(graph) == ([True], True)
     ((_, predicted),) = model(graph, base).predicted_rms(8, with_rho=True)["W_v"]
     correlations = []
     for seed in range(30):
@@ -686,6 +694,7 @@ def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
     out = g.reshape(g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"), v, "attn"), (d,),
                     "merge")
     g.loss(g.linear(out, vocab, "unembed"), CROSS_ENTROPY)
+    assert carried(g) == ([False], False)
     with pytest.raises(DerivationError, match="attn: .*may share a mean.*has no rule for correlated operands"):
         model(g, {**base, "feats": 16}).predicted_rms(8)
 
