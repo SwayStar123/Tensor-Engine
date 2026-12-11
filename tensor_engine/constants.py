@@ -125,9 +125,10 @@ MOMENT_TOLERANCE = 1e-4     # relative width of the certified activation moments
 
 
 def act_moment_range(fn: str, p: int, input_rms: float = 1.0) -> tuple[float, float]:
-    """An enclosure of E fn(x)^p, x ~ N(0, input_rms^2), by the verified core (`gauss_quad.act_moment_bound`), rounded
-    outward to floats (the core's answers are cached by program, `gauss_quad._request`): at most `MOMENT_TOLERANCE` of
-    max(|E fn(x)^p|, `gauss_quad.moment_unit`^p) wide, else refused; fn(0)^p at input RMS 0."""
+    """An enclosure of E fn(x)^p, x ~ N(0, input_rms^2), of the activation's program (`gauss_quad.act_moment_bound`;
+    not of its `program_excess`) rounded outward to floats: at most `MOMENT_TOLERANCE` of max(|E fn(x)^p|,
+    `gauss_quad.moment_unit`^p) wide, else refused, as is input RMS beyond the core's range (above 2^12, or below 2^-32
+    where fn(0) = 0); fn(0)^p at input RMS 0."""
     from .gauss_quad import act_moment_bound, moment_unit
     _gaussian(fn)
     if input_rms == 0:
@@ -142,12 +143,15 @@ def act_moment_range(fn: str, p: int, input_rms: float = 1.0) -> tuple[float, fl
 
 
 def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
-    """E[fn(x)^p] for x ~ N(0, input_rms^2) by composite Gauss-Legendre quadrature at the activation's own length scale
-    (`gaussian_mean`), refused outside its certified enclosure (`act_moment_range`); exactly fn(0)^p at input RMS 0."""
+    """E[fn(x)^p] for x ~ N(0, input_rms^2): the float of composite Gauss-Legendre quadrature at the activation's own
+    length scale (`gaussian_mean`), which the verified core certifies only to lie in its enclosure
+    (`act_moment_range`, refused outside it); exact for a claimed second moment (`act_rms`) and at input RMS 0."""
     r = abs(input_rms)
     f = _numpy(fn)
     if r == 0:
         return float(f(np.array(0.0))) ** p
+    if p == 2 and _gaussian(fn).second_moment_claim is not None:
+        return act_rms(fn, r) ** 2
     breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
     value = gaussian_mean(lambda z: f(r * z) ** p, feature=1.0 / r, breaks=breaks)
     low, high = act_moment_range(fn, p, r)

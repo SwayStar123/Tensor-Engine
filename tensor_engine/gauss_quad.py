@@ -135,7 +135,7 @@ def expectation(program: Program, slot: int, scale: float = 1.0, size: float = 0
         raise DerivationError(f"no certified Gaussian expectation at feature scale {scale:g}: beyond 2^{MAX_SHIFT} the "
                               "core's exact elementary functions are too costly")
     instructions = tuple(program.instructions)
-    for level in range(GRID - max(0, int(math.log(tolerance / TOLERANCE, 4))), GRID + REFINEMENTS):
+    for level in range(max(0, GRID - max(0, int(math.log(tolerance / TOLERANCE, 4)))), GRID + REFINEMENTS):
         try:
             lo, hi = _request(instructions, slot, level, shift, 12.0 + 4 * max(0, level - GRID))
         except core.CoreError as error:

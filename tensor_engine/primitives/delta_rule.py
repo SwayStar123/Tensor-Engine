@@ -333,12 +333,10 @@ def independent_inputs(op) -> bool:
 
 
 def _atoms(law, moments, ctx):
-    """A gate's channel atoms: probability, and the (low, mid, high) rows of their mean and mean square: its law's
-    (`channel_law.ChannelLaw.scales`), the act's moments at each scale (Gaussian, or the sphere projection after a
-    norm) around its input's pooled RMS (the pass's `ctx.moments`), times the executed output's ratio to the pooled act
-    (an op scale); one pooled atom without a law. The rows are the low end of the certified Gaussian moments' enclosures
-    (`constants.act_moment_range`), their value (`constants.act_moment`) and the high end (the sphere's moments are
-    its quadrature's value in all three rows)."""
+    """A gate's channel atoms: probability and the (low, value, high) rows of their mean and mean square: its law's
+    (`channel_law.ChannelLaw.scales`) act moments at each scale (Gaussian, or the sphere's after a norm, its value in
+    all rows) around its input's pooled RMS (`ctx.moments`), times the executed output's ratio to the pooled act; one
+    pooled atom without a law. The ends are the certified enclosures' (`constants.act_moment_range`)."""
     import numpy as np
     from ..activations import ACTIVATIONS
     from ..channel_law import sphere_moment
@@ -365,15 +363,17 @@ def _atoms(law, moments, ctx):
     if rms == 0:
         return weight, rows(np.zeros_like(ratio)), rows(np.zeros_like(ratio))
     low, high = act_moment_range(fn, 2, pooled)
+    if low <= 0:
+        raise DerivationError(f"{law.act.output.name}: E {fn}(x)^2 at input RMS {pooled:g} is not certified positive, "
+                              "so the gate's op scale has no certified end")
     factor = rms ** 2 / np.array([high, act_moment(fn, 2, pooled), low])[:, None]   # the squared op scale's rows
     scales = pooled * np.sqrt(ratio)
     if law.sphere is not None:
         f, n = ACTIVATIONS[fn].numpy, ctx.numel(law.sphere)
         means, squares = rows(sphere_moment(f, scales, n, 1)), rows(sphere_moment(f, scales, n, 2))
     else:
-        means, squares = (np.array([[act_moment_range(fn, p, x)[0] for x in scales],
-                                    [act_moment(fn, p, x) for x in scales],
-                                    [act_moment_range(fn, p, x)[1] for x in scales]]) for p in (1, 2))
+        ends = {p: np.array([act_moment_range(fn, p, x) for x in scales]).T for p in (1, 2)}
+        means, squares = (np.stack([ends[p][0], [act_moment(fn, p, x) for x in scales], ends[p][1]]) for p in (1, 2))
     scale = np.sqrt(factor)         # positive: a mean's ends are those of its own ends times either end of the scale
     mean = np.stack([np.minimum(scale[0] * means[0], scale[2] * means[0]), scale[1] * means[1],
                      np.maximum(scale[0] * means[2], scale[2] * means[2])])

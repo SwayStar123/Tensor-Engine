@@ -477,3 +477,14 @@ def test_cross_entropy_gradient_ms_is_exact():
     square = float((weights * (1 / (1 + np.exp(-sd * nodes))) ** 2).sum() / math.sqrt(2 * math.pi))
     assert constants.cross_entropy_gradient_ms(2, rms) == pytest.approx(square, rel=1e-12)
     assert constants.cross_entropy_gradient_ms(classes) == (classes - 1) / classes ** 2
+
+
+@pytest.mark.parametrize("fn", ["relu", "abs"])
+@pytest.mark.parametrize("r", [0.0029, 0.0171, 0.1515134292476053, 0.174, 3.0])
+def test_a_claimed_second_moment_is_read_exactly(fn, r):
+    """relu's and abs's E fn(x)^2 = r^2 / 2 and r^2 come from their claims, never from a quadrature whose last ulps
+    would fall outside the claim's exact enclosure (`act_moment`)."""
+    exact = r * r * (0.5 if fn == "relu" else 1.0)
+    assert constants.act_moment(fn, 2, r) == pytest.approx(exact, rel=1e-15)
+    low, high = constants.act_moment_range(fn, 2, r)
+    assert low <= constants.act_moment(fn, 2, r) <= high
