@@ -1639,7 +1639,7 @@ def test_a_rule_is_refused_at_a_target_outside_its_established_branch():
 
 def test_a_refusal_names_the_confirmation_that_would_place_its_location_only_where_one_would():
     """A location resting on a premise no one confirmed is refused naming the `confirmed=` of its build (`reference_confirmed=`
-    for the reference's); once confirmed, where the end rests on none, or where none is derived to place, the refusal
+    for the reference's) where confirming admits the build (inside the located crossover); once confirmed, where the end rests on none, or where none is derived to place, the refusal
     past it names no remedy."""
     from dataclasses import replace
     from tensor_engine.errors import DerivationError
@@ -1649,12 +1649,12 @@ def test_a_refusal_names_the_confirmation_that_would_place_its_location_only_whe
     premised = replace(end, premise=("h",))
     edited = replace(rule, past_crossover=(premised,))
     with pytest.raises(DerivationError, match=r"pass `reference_confirmed=` \(the reference build's\) the ops h,"):
-        require_branch(edited, {"width": 128}, STEP_FIELDS, reference={"width": 64}, kwarg="reference_confirmed")
+        require_branch(edited, {"width": 64}, STEP_FIELDS, reference={"width": 64}, kwarg="reference_confirmed")
     with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h,") as error:
-        require_branch(edited, {"width": 128}, STEP_FIELDS)
+        require_branch(edited, {"width": 64}, STEP_FIELDS)
     assert "reference_confirmed" not in str(error.value)
     with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h,") as error:
-        require_factor_branch({"free": (premised,)}, ("free",), {"width": 128})
+        require_factor_branch({"free": (premised,)}, ("free",), {"width": 64})
     assert "reference_confirmed" not in str(error.value)
     underived = replace(rule, past_crossover=(replace(premised, branch="eps-free", at=None),))   # nothing to place
     for refused in (lambda: require_branch(edited, {"width": 128}, STEP_FIELDS, frozenset({"h"})),
