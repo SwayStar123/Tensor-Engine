@@ -184,6 +184,18 @@ def test_hermite_coefficients_contain_their_references(fn, r):
                 assert _mp(lo) <= _hermite_reference(fn, r, k) <= _mp(hi), (fn, k, float(lo), float(hi))
 
 
+def test_uncorrelated_entries_keep_exactly_zero_covariance_through_an_activation():
+    """`act._forward_along` reads the squared mean as h(0) from the same certified map (Mehler): an uncorrelated pair's
+    output covariance is exactly 0 and every entry keeps unit mean square."""
+    from tensor_engine.along import Along
+    from tensor_engine.primitives.act import _forward_along
+    h = constants.act_corr_map("silu", 0.25)
+    correlation = np.array([[1.0, 0.5, 0.0], [0.5, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    out = _forward_along(Along(0.0, correlation), correlation, h, 1.0)
+    assert out.cov[0, 2] == out.cov[1, 2] == 0.0 and out.cov[0, 1] == h(0.5) - h(0.0) != 0.0
+    np.testing.assert_allclose(np.diag(out.second(3)), 1.0, rtol=1e-15)
+
+
 def _corr_reference(fn, r, rho):
     """E fn(rX) fn(rY) / E fn(rX)^2 at correlation rho to 30 digits (nested mpmath quadrature)."""
     b, out = _program(fn)
