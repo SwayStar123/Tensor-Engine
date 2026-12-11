@@ -495,6 +495,7 @@ formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
+formal/TensorEngine/Core/ScaleApi.lean
 formal/TensorEngine/Core/Separable.lean
 formal/TensorEngine/Core/SeparableApi.lean
 formal/TensorEngine/Core/Sha256.lean
