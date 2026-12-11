@@ -1,12 +1,16 @@
-"""Sharp stretched-exponential VarDim concentration and the schedules on which a.s. convergence holds (P444, P445b, G9).
+"""Sharp stretched-exponential VarDim concentration and the schedules on which a.s. convergence holds (P444, G9).
 
-No rule computes from these claims. P445b supplies the full transpose-and-feedback skeleton alongside the
-proved P444 forward and Lipschitz special cases.
+No rule computes from these claims. They close G9's "a.s. on ratio schedules without summable w⁻ˢ" for forward
+moment-free pseudo-Lipschitz programs and for Lipschitz programs with transposes and feedback.
 """
 from .core import Claim, claim_exports
 
 AREA = "VardimStretched"
-LEAN_IMPORTS = ("TensorEngine.Proofs.VardimRate.BetaStar.Schedule",)
+LEAN_IMPORTS = (
+    "TensorEngine.Proofs.VardimPL.FeedbackContinuity",
+    "TensorEngine.Proofs.VardimRate.BalancedProfile",
+    "TensorEngine.Proofs.VardimRate.Stretched",
+)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
 EXTRA_THEOREMS = ("Poincare.hasSubgaussianMGF_of_euclLip", "VardimReal.Forward.iid_average_stretched_tail")
 
@@ -46,8 +50,8 @@ VARDIM_FORWARD_STRETCHED_RATE = Claim(
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
-  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (_P : VardimReal.PLProgram S T L p) (_hf : S.Forward T) (c : C)
-  (ψ : (Fin T → ℝ) → ℝ) (_hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (_hε : 0 < ε),
+  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
+  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε),
   ∃ a > (0 : ℝ), ∃ K : ℝ≥0, ∀ n : C → ℕ, (∀ b, 0 < n b) →
     VardimReal.law S n {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ -
       S.realLimit (fun _ => 1) c ψ|} ≤
@@ -100,7 +104,7 @@ VARDIM_LIPSCHITZ_BALANCED_RATE = Claim(
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T : ℕ} {L R Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
-  (_P : VardimReal.FeedbackPLProgram S T L 0) (_hf : Limits.PseudoLipschitz f Lf 0) (_hR : 1 ≤ R) (c : C),
+  (P : VardimReal.FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0) (hR : 1 ≤ R) (c : C),
   ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ∃ N₀ : ℕ, ∀ n : C → ℕ,
     VardimReal.Balanced n R (VardimReal.minDim n) → N₀ ≤ VardimReal.minDim n →
     VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
@@ -135,68 +139,7 @@ VARDIM_LIPSCHITZ_STRETCHED_IFF = Claim(
 """,
 )
 
-_BETA_CLASSES = "∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C],"
-
-VARDIM_BETA_STAR_RATE = Claim(
-    name="vardim_beta_star_rate",
-    used_by="No rule consumes this claim",
-    statement=(
-        "P445b T2(1). Balanced-box concentration about the moving real-ratio center for arbitrary matrix reuse, "
-        "transposes, and jointly pseudo-Lipschitz nonlins and moment feedback, with class exponent "
-        "min(1, (p+1)^(-floor(D/2)), 2/((p_out+1)*(p+1)^floor((D-1)/2)))."
-    ),
-    terms=(),
-    lean_identity=_BETA_CLASSES + """
-  ∀ (P : VardimReal.BetaStar.Program C) {p q : ℕ}, P.Valid p q → 1 ≤ P.depth →
-    ∀ {R ε : ℝ}, 1 ≤ R → 0 < ε → ε ≤ 1 →
-    VardimReal.BetaStar.Upper P R (VardimReal.BetaStar.exponent P.depth p (P.outDegree p q)) ε
-""",
-)
-
-VARDIM_BETA_STAR_SHARP = Claim(
-    name="vardim_beta_star_sharp",
-    used_by="No rule consumes this claim",
-    statement="P445b T2(2). For every positive exponent constant, a matching lower-tail witness exists.",
-    terms=(),
-    lean_identity=_BETA_CLASSES + """
-  ∀ (D p q out : ℕ), 1 ≤ D → VardimReal.BetaStar.OutputLabel p q out →
-    ∀ {R a : ℝ}, 1 ≤ R → 0 < a →
-    ∃ P : VardimReal.BetaStar.Program C, P.Valid p q ∧ P.depth = D ∧ P.outDegree p q = out ∧
-      ∃ ε > (0 : ℝ), ε ≤ 1 ∧ VardimReal.BetaStar.Lower P R (VardimReal.BetaStar.exponent D p out) a ε
-""",
-)
-
-VARDIM_BETA_STAR_THREE = Claim(
-    name="vardim_beta_star_three",
-    used_by="No rule consumes this claim",
-    statement="P445b T1. At three MatMuls the class exponent is min(1/(p+1), 2/((p_out+1)*(p+1))).",
-    terms=(),
-    lean_identity="""
-  ∀ p out : ℕ, VardimReal.BetaStar.exponent 3 p out =
-    min (1 / ((p : ℝ)+1)) (2 / (((out : ℝ)+1) * ((p : ℝ)+1)))
-""",
-)
-
-VARDIM_BETA_STAR_STRETCHED_IFF = Claim(
-    name="vardim_beta_star_stretched_iff",
-    used_by="No rule consumes this claim",
-    statement=(
-        "P445b T3. Along a positive-ratio schedule, every program of the class converges almost surely "
-        "under every coupling iff the stretched-exponential series is summable for every positive constant."
-    ),
-    terms=(),
-    lean_identity=_BETA_CLASSES + """
-  ∀ (D p q out : ℕ), 1 ≤ D → VardimReal.BetaStar.OutputLabel p q out →
-    ∀ {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ},
-    (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
-    ((∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m ^ VardimReal.BetaStar.exponent D p out))) ↔
-      ∀ P : VardimReal.BetaStar.Program C, P.Valid p q → P.depth = D → P.outDegree p q = out →
-        VardimReal.BetaStar.AllCouplings P n)
-""",
-)
-
 CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDIM_FORWARD_STRETCHED_IFF,
-          VARDIM_LIPSCHITZ_BALANCED_RATE, VARDIM_LIPSCHITZ_STRETCHED_IFF,
-          VARDIM_BETA_STAR_RATE, VARDIM_BETA_STAR_SHARP, VARDIM_BETA_STAR_THREE, VARDIM_BETA_STAR_STRETCHED_IFF)
+          VARDIM_LIPSCHITZ_BALANCED_RATE, VARDIM_LIPSCHITZ_STRETCHED_IFF)
 
 __all__ = claim_exports(globals())
