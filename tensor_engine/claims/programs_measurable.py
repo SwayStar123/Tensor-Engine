@@ -19,7 +19,8 @@ from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
-                                 "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order")
+                                 "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order",
+                                 "TensorEngine.Proofs.BorelFeedback.Identification")
 LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder", "scoped Matrix")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.IV.zdot_witness",)
 
@@ -446,10 +447,27 @@ NETSOR_BPLIKE_GAUSSIAN_LIMIT = Claim(
 """,
 )
 
+BOREL_FEEDBACK_IDENTIFICATION = Claim(
+    name="borel_feedback_identification",
+    used_by="Identification of the population recursion for square Borel programs with moment feedback.",
+    statement=("For every prefix of the square Borel feedback program the population row law equals the law "
+               "with input functions frozen at their causal population scalars (P446 Proposition 1.5). "
+               "The terminal law is the image of a standard Gaussian row under the existing TP3 limit-row "
+               "map. Each population scalar is its map of earlier scalars or its moment under the "
+               "corresponding frozen prefix law."),
+    terms=(),
+    lean_identity="""
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K),
+  (∀ k ≤ K, (P.pop k).law = Programs.Measurable.limLaw P.mat P.tr 1 P.freeze 1 k) ∧
+  (P.pop K).law = (Programs.stdPi K).map (Programs.Measurable.zRow P.mat P.tr 1 P.freeze 1 K) ∧
+  BorelFeedback.FrozenScalarRecursion P K
+""",
+)
+
 CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
           NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
           NETSOR_MEASURABLE_MASTER_TP3, ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE, NETSOR_CONTROLLED_GAUSSIAN_LIMIT,
-          NETSOR_BPLIKE_GAUSSIAN_LIMIT)
+          NETSOR_BPLIKE_GAUSSIAN_LIMIT, BOREL_FEEDBACK_IDENTIFICATION)
 
 __all__ = claim_exports(globals())
