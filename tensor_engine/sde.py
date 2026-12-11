@@ -9,7 +9,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, ROUTED_SELECTION, ROW_MEMORY, ROW_STEP_HITS, RUN_WITHIN_STEPS,
+                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, ROW_STEP_HITS, RUN_WITHIN_STEPS,
                           Choice, Decided, Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, checked_memory_class, clip_binds,
@@ -127,7 +127,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
-        routed = (ROUTED_SELECTION, LIMITING_MEMBER_TAIL) if exposures[name] != Exposure() else ()
+        routed = (LIMITING_MEMBER_TAIL,) if exposures[name] != Exposure() else ()
         result[name] = replace(scheduled, assumes=scheduled.assumes + coupled + routed + row_premises(d, name))
     return result
 
@@ -173,17 +173,17 @@ def _summed(scale: TrainingScale) -> TrainingScale:
 
 
 def seen_scale(scale: TrainingScale, exposure: Exposure, summed: bool) -> TrainingScale:
-    """``scale`` as one parameter sees it: under a batch-sum objective (``summed``) its moments carry the global B, then
-    every moment that moves with the data (A, the noise sigma, Delta) is read at the exposure's unit change B -> B + E,
-    D -> D + E, which shifts a power law by E times its batch plus tokens powers. The declared response
+    """``scale`` as one parameter sees it: every moment that moves with the data (A, the noise sigma, Delta) is read at
+    the exposure's unit change B -> B + E, D -> D + E, which shifts a power law by E times its batch plus tokens
+    powers; then, under a batch-sum objective (``summed``), A and sigma carry the global B (the loss is B times the
+    mean's, for every parameter alike, so the exposure never shifts that factor). The declared response
     (`stationary_mean_response`, `integrated_covariance`) is the user's own law, read as stated, and the clocks move
     through ``exposure`` in `schedule`."""
-    if summed:
-        scale = _summed(scale)
-    return replace(scale, **{name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
+    seen = replace(scale, **{name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
                              for name, value in (("mean_gradient", scale.mean_gradient),
                                                  ("token_noise", scale.token_noise),
                                                  ("displacement", scale.displacement))})
+    return _summed(seen) if summed else seen
 
 
 def parameter_moments(graph, scale: TrainingScale, exposure: Exposure, *, require_first: bool):

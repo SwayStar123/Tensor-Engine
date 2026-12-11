@@ -813,6 +813,14 @@ def _load_capture(data, name: str, dropped: tuple[Stated, ...]) -> Capture | Non
         raise ValueError(f"{where}: malformed certificate ({error!r})") from None
 
 
+def _is_rational(text: str) -> bool:
+    try:
+        Fraction(text)
+    except (ValueError, ZeroDivisionError):
+        return False
+    return True
+
+
 def load_rules(data: Mapping) -> LoadedRules:
     """Load coefficients, reference sizes, and stated assumptions. Retain optimizer and gauge separately. Premises are
     checked against their parameters' entries and rests_on; a factor's are taken as stored."""
@@ -863,6 +871,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                 if not isinstance(reason, str) or not reason:
                     raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")
                 matched = entry.get("matched_horizon")
+                if matched is not None and not (isinstance(matched, str) and _is_rational(matched)):
+                    raise ValueError(f"{name}.{coefficient}: matched_horizon must be a rational string")
                 values[coefficient] = Undetermined(reason, None if matched is None else Fraction(matched))
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
