@@ -18,7 +18,7 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from ..index_maps import position_wise
+from ..index_maps import check_executed_key_layout, position_wise
 from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, Sums, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
@@ -475,6 +475,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
             raise UnsupportedMeasurementError(f"residual {op.output.name}: branch {op.inputs[1].name} "
                                               f"{tuple(branch)} is not laid out as its stream "
                                               f"{op.inputs[0].name} {tuple(stream)}")
+        check_executed_key_layout(op, xs)
         if _normalized(op):
             return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))

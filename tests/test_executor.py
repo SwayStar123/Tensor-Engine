@@ -996,6 +996,20 @@ def test_a_transpose_does_not_hide_a_key_axis_or_permit_a_singleton_broadcast():
         _transposed_join(True)
 
 
+def _selected_key_join(left, right):
+    g, scores, _ = _pairwise_operands(False)
+    a = g.slice(scores, (), "left", position_index=(2, left))
+    b = g.slice(scores, (), "right", position_index=(2, right))
+    return g.add(a, b, "joined")
+
+
+@pytest.mark.parametrize("left, right, clean", [([0], [0, 1], [1]), (slice(0, 1), slice(0, 2), slice(None, 1))])
+def test_two_selections_of_one_key_axis_must_declare_equal_extents(left, right, clean):
+    with pytest.raises(ValueError, match="incompatible declared axes"):
+        _selected_key_join(left, right)
+    _selected_key_join(left, clean)
+
+
 def test_a_positionwise_feature_concat_checks_keys_without_an_elementwise_flag():
     g = Graph()
     f, d = g.dim("f", base_size=1), g.dim("d", base_size=1)
@@ -1128,6 +1142,9 @@ def test_a_residual_write_aligns_axis_by_axis():
             with pytest.raises(UnsupportedMeasurementError, match="incompatible key layouts"):
                 _residual_run(branch, stream_from=stream_from)
         torch.testing.assert_close(_residual_run((2, 2, 2, 5), stream_from=stream_from), torch.ones(2, 2, 2, 5))
+    with pytest.raises(UnsupportedMeasurementError, match="incompatible key layouts"):
+        _residual_run((2, 2, 5), primitive_only=True)
+    torch.testing.assert_close(_residual_run((2, 2, 2, 5), primitive_only=True), torch.ones(2, 2, 2, 5))
     for branch in ((2, 2, 2, 5), (2, 3, 5)):
         with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
             _residual_run(branch, (2, 2, 5), "x", primitive_only=True)
