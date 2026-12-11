@@ -5,6 +5,7 @@
    (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z (`Identify.lean`), with initial vectors
    (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
+import TensorEngine.Proofs.BorelFeedback.Identification
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.Programs.Measurable.GramStability
 import TensorEngine.Proofs.TPCor.BorelMaster
@@ -97,5 +98,9 @@ theorem netsor_bplike_gaussian_limit_identity_holds : netsor_bplike_gaussian_lim
   let P := TPCor.RowProgram.ofIV mat tr σ φ hm μ S hS
   rw [← P.regressionMean_eq hψm (P.backprop_row_law hφ ⟨hμ, hro, hBP⟩)]
   exact P.polynomial_test_rate hφ hψm hψ
+
+theorem borel_feedback_identification_identity_holds : borel_feedback_identification_identity := by
+  intro M L K P h
+  exact BorelFeedback.borel_feedback_identification h
 
 end TensorEngine
