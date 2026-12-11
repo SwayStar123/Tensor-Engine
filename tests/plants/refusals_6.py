@@ -293,7 +293,8 @@ SMALL = {
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
     "tensor_engine.copies:centered": guards(_centered, (ONE,), [(None,)], DerivationError),
     "tensor_engine.step_correlation:decay_correlation_factor": guards(
-        lambda a: decay_correlation_factor(ADAM.transform, (0.9, 0.99), a, 2, 2), (0.0,), [(1.0,)]),
+        lambda a: decay_correlation_factor(ADAM.transform.momentum_filter((0.9, 0.99)),
+                                           ADAM.transform.correlation_map(2, 2), a), (0.0,), [(1.0,)]),
 }
 
 

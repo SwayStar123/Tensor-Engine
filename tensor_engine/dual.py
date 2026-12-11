@@ -287,11 +287,11 @@ class Dual(Transform):
             return Elementwise(damped=False).correlation_map(rows, cols)      # the sign's arcsine law, exact
         if self.kind == "spectral":
             return self._orthogonal.correlation_map(rows, cols)
-        # normalised Gaussian vectors keep their correlation up to O(1 / length): `stateless_step` measures the rest
+        # normalised Gaussian vectors keep their correlation only approximately at finite length
         return _linear_map(rows, cols)
 
     def stateless_step(self):
-        """The step's stateless form, measured per shape where the map above is approximate (its default eps
+        """The step's stateless form, which experiments sample where the map above is approximate (its default eps
         negligible against Gaussian vector norms, as for Muon's); a max of uses' norms always."""
         return None if self.kind == "sign" and not self.uses else self.direction
 

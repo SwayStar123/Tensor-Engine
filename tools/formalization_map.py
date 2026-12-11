@@ -1077,9 +1077,6 @@ ASSUMPTION_DISPOSITIONS = {
                          "non-Gaussian law only for square hidden matrices in NETSOR⊤-form programs (`init_law.stated`); "
                          "vector-like parameters, rectangular matrices, softmax / norm ops and Adam / Muon training are "
                          "not covered; no derived exponent depends on the law"),
-    "probed effective positions": ("diagnostic — finite-size joint-gradient covariance P_eff (a sign update's only "
-                                   "for jointly Gaussian coordinates) for the supplied examples, stored "
-                                   "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
     "regular map in training": ("conditional modelling assumption — a value map of a parameter with spread initial "
@@ -1161,7 +1158,7 @@ ASSUMPTION_DISPOSITIONS = {
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
-    "loss reads every output entry", "probed effective positions",
+    "loss reads every output entry",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
     "delta-rule output rows",

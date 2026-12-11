@@ -236,6 +236,7 @@ experiments/soap_spread_theory.py
 experiments/spectral_view.py
 experiments/sphere_step_rank.py
 experiments/step_conformance.py
+experiments/step_correlation.py
 experiments/step_group_constants.py
 experiments/tied_blocks.py
 experiments/tied_knorm.py
@@ -4179,6 +4180,7 @@ tests/test_eps_sizes_breakit.py
 tests/test_exact_arithmetic.py
 tests/test_exchange.py
 tests/test_executor.py
+tests/test_experiment_correlations.py
 tests/test_experiment_helpers.py
 tests/test_experiments_import.py
 tests/test_feature_softmax.py
@@ -4414,7 +4416,6 @@ tests/test_primcheck_coverage_controls_witnesses.py
 tests/test_primcheck_coverage_d.py
 tests/test_primitive_isolation.py
 tests/test_primitives.py
-tests/test_probes.py
 tests/test_programs_stein_k4.py
 tests/test_programs_training.py
 tests/test_prop_prefix.py

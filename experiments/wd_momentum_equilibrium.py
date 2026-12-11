@@ -3,8 +3,9 @@
 The shipped `EngineOptimizer` (Adam, Muon; non-sphere group with weight_decay) on pure-noise gradients, or on the
 gradient of a scale-invariant loss (orthogonal to W). Reports mean |W|^2 after burn-in divided by the per-step
 reading eta^2 U_step^2 / (1 - a^2), a = 1 - eta wd, next to the theory's factor K_a = 1 + 2 sum_d a^d rho_d, with
-rho_d from the engine's own momentum filter and correlation map
-(`step_correlation.decay_correlation_factor`). Null: beta = 0 (uncorrelated steps), where the ratio is 1. Three seeds.
+rho_d from the engine's momentum filter and its stated correlation map (measured from the executed step where the
+transform names one, `experiments.step_correlation`). Null: beta = 0 (uncorrelated steps), where the ratio is 1. Three
+seeds.
 
     python -m experiments.wd_momentum_equilibrium
 """
@@ -19,8 +20,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine.calculus import transform_named, Chain
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.torch_optim import EngineOptimizer
+from experiments.step_correlation import measure
 
 ROWS = COLS = 64
+MAP_ERROR = 5e-4      # standard error the sampled map is drawn to
 ETA, ETA_WD = 0.01, 1e-3
 A = 1 - ETA_WD
 STEPS, BURN = 8000, 4000
@@ -36,10 +39,13 @@ def make_optimizer(W, direction, beta):
 
 
 def predicted_factor(direction, beta):
-    """K_a from the engine's description of the executed step (theory only)."""
+    """Stated-map K_a, with experiment-side sampling for stateless directions."""
     W = torch.nn.Parameter(torch.empty(ROWS, COLS))
     group = make_optimizer(W, direction, beta).param_groups[0]
-    return decay_correlation_factor(group["transform"], group["betas"], A, ROWS, COLS)
+    transform = group["transform"]
+    correlation = (transform.correlation_map(ROWS, COLS) if transform.stateless_step() is None
+                   else measure(transform, ROWS, COLS, MAP_ERROR))
+    return decay_correlation_factor(transform.momentum_filter(group["betas"]), correlation, A)
 
 
 def run(direction, beta, mode, seed):

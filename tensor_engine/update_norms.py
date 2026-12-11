@@ -311,8 +311,8 @@ class Balanced(Transform):
     (BALANCED_DIAGONAL), the aligned sign outer product from three normalisations (BALANCED_RANK_ONE_SIGN); on more
     terms "sign", a normalised sum over positions like Adafactor's factored step (`BALANCED_POSITION_SUM`), not
     Muon's flat spectrum. Vectors run Adam (as published). Its correlation map is the linear one, an approximation
-    (on Gaussian noise the balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the executed map is
-    measured at each shape (`stateless_step`)."""
+    (on Gaussian noise the balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); experiments sample the
+    executed map from `stateless_step`."""
     rank: str = "full"
     momentum: float = 0.95
     tau: float = 1e-3

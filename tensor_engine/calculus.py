@@ -858,8 +858,7 @@ class Transform:
 
     def stateless_step(self) -> Callable | None:
         """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one torch
-        gradient in, the step out), whose map is measured at each matrix's shape (`step_correlation.shape_map`).
-        None: the stated map is used as it is."""
+        gradient in, the step out), which experiments sample at each matrix's shape. None: the stated map is used."""
         return None
 
     def unit_rows(self, geometry: ParamGeometry) -> bool:
@@ -2538,7 +2537,7 @@ class Orthogonal(Transform):
         return correlation_map(rows, cols, self.orthogonaliser)
 
     def stateless_step(self):
-        return self.orthogonaliser        # the higher-chaos table is for one shape
+        return self.orthogonaliser        # experiments measure the finite-shape correlation map
 
     def unit_rows(self, geometry):
         """Q Q^T = I up to the band its stated saturated branch keeps the counted singular values in, when the counted

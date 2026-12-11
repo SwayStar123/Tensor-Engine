@@ -17,9 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import MUON, Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import with_settings
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.step_correlation import measured_map, step_gram
+from tensor_engine.step_correlation import step_gram
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from experiments.step_correlation import measure
 
 GRAPH = mlp(biases=False)
 BASE_BETAS = (0.9, 0.99)
@@ -118,14 +119,14 @@ def predicted_tail_energy(batch: int, tokens: int) -> tuple[float, float, float]
     """(low, central, high) tail energy from the filter/map/decay covariance recursion.
 
     low / high shift every off-diagonal step correlation by minus / plus the measured map's standard error plus its
-    interpolation estimate (`step_correlation.MeasuredMapView.interpolation_error`): a first-order band on the map's
-    own error, not a bound.
+    interpolation estimate (`experiments.step_correlation.MeasuredMap.interpolation_error`): a first-order band on
+    the map's own error, not a bound.
     """
     condition = _condition(batch, tokens)
     group = condition.group
     transform = group["transform"]
     steps = tokens // batch
-    response_map = measured_map(transform, *condition.weight.shape).refine(MAP_ERROR)
+    response_map = measure(transform, *condition.weight.shape, MAP_ERROR)
     band = response_map.standard_error + response_map.interpolation_error
     direction_correlation = step_gram(transform.momentum_filter(group["betas"]), response_map, 0, steps)
     retain = 1 - group["lr"] * group["weight_decay"]
