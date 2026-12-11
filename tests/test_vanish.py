@@ -18,10 +18,12 @@ from tensor_engine.vanish import NONE, SIMPLE, UNDECIDED, act_zero_set, zero_set
 pytestmark = pytest.mark.skipif(not core.available(), reason="needs the verified core (tools/build_core.py)")
 
 # by their real zeros on [-8, 8]; undecided: a zero interval (relu, relu6, hardsigmoid, hardswish), a kink at the zero
-# (abs, leaky_relu: no derivative there for the jet), 1 + tanh below the core's 2^-64 near -8 (gelu_tanh)
+# (abs, leaky_relu: no derivative there for the jet), 1 + tanh below the core's 2^-64 near -8 (gelu_tanh), zeros
+# besides 0 (sin)
 EXPECTED = {"identity": SIMPLE, "tanh": SIMPLE, "gelu": SIMPLE, "silu": SIMPLE, "sigmoid": NONE,
             "relu": UNDECIDED, "relu6": UNDECIDED, "hardsigmoid": UNDECIDED, "hardswish": UNDECIDED,
-            "abs": UNDECIDED, "leaky_relu": UNDECIDED, "leaky_relu@0.2": UNDECIDED, "gelu_tanh": UNDECIDED}
+            "abs": UNDECIDED, "leaky_relu": UNDECIDED, "leaky_relu@0.2": UNDECIDED, "gelu_tanh": UNDECIDED,
+            "exp": NONE, "softplus": NONE, "sqrt_softplus": NONE, "bounded_decay": NONE, "sin": UNDECIDED}
 
 
 def test_every_program_has_an_expected_verdict():
@@ -81,6 +83,6 @@ def test_the_vanishing_order_reads_the_verdict(monkeypatch):
         assert _act_order(fn, orders) == order and orders.stated == [ACT_ZEROS_IN_RANGE]
     orders = Orders(None)
     assert _act_order("relu", orders) is None and orders.stated == []
-    assert _act_order("softplus") is None
+    assert act_zero_set("sqrt") == UNDECIDED
     monkeypatch.setattr(core, "_LIB", None)
     assert act_zero_set("tanh") == UNDECIDED and _act_order("tanh") is None
