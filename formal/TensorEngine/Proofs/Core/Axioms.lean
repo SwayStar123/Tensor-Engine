@@ -3,9 +3,10 @@
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
-import TensorEngine.Proofs.Core.Replay
+import TensorEngine.Proofs.Core.Rank
 import TensorEngine.Proofs.Core.ReadsPull
-import TensorEngine.Proofs.Core.Structure
+import TensorEngine.Proofs.Core.Replay
+import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.Vanish
@@ -47,6 +48,9 @@ namespace TensorEngine.Core.Cert
 #print axioms structureOf_withStructures
 #print axioms fieldsOf_xf
 #print axioms decided_structure_xf
+#print axioms rankOf_withRanks
+#print axioms fieldsOf_rank
+#print axioms decided_rank_core
 
 end TensorEngine.Core.Cert
 
@@ -61,6 +65,9 @@ namespace TensorEngine.Core.Structure
 #print axioms signOuter_iff
 #print axioms Desc.decide_sound
 #print axioms Spec.deterministic
+#print axioms rank_unread
+#print axioms Desc.rank_sound
+#print axioms RankSpec.deterministic
 
 end TensorEngine.Core.Structure
 
@@ -125,6 +132,16 @@ namespace TensorEngine.Core.Ties
 #print axioms swap_witness
 
 end TensorEngine.Core.Ties
+
+namespace TensorEngine.Core.Separable
+
+#print axioms of_certifies
+#print axioms step_agrees
+#print axioms run_agrees
+#print axioms chain_witness
+#print axioms mixing_witness
+
+end TensorEngine.Core.Separable
 
 namespace TensorEngine.Core.Interval
 
