@@ -89,6 +89,7 @@ def measured(optimizer, axis: str = "width") -> Mean:
     `validate.measure`'s path (its groups, inputs, targets and mean loss)."""
     (graph, axis), seq, batch = swept(joint_router(), axis), SETTINGS["seq"], SETTINGS["batch"]
     d = derive_for(at_measurement(graph, JOINT_BASE, {}, batch=batch, seq=seq), optimizer)
+    graph = d.graph
     rules = _unrefused(parameterize(d, optimizer))
     factors = {r: [] for r in RATIOS}
     for ratio in RATIOS:
