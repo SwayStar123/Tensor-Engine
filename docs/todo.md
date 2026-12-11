@@ -183,8 +183,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
-  - **O8 Unowned soundness backlog.** Unattributed failed requirements; a tied W^T W h over a dim growing off width
-    reads its Z-dot part at the width ratio (fx^-1/2 against Theta(1), findings 2026-12-07).
+  - **O8 Unowned soundness backlog.** Unattributed failed requirements.
+    - A linear sum coherent along every growing summed dim reads `linear_init_coherent` as a lower bound, but a
+      fixed summed dim its slices vary along (the slices' coefficients c_r) is outside the claim's single c: the
+      slice means' sum is not shown non-cancelling.
+    - The rule model's forward soundness has no per-op theorem for a partially coherent linear use (the claim at
+      the coherent size plus a CLT gain over the growing rest).
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.
@@ -952,10 +956,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   means that cancel (`zero_mean`'s parity heuristic). A contraction odd only under sources its operands' lineages
   do not read (`Wx · Wy` of one W on inputs of odd product) is read coherent (per-axis verdict, findings 2026-11-15):
   CLT by its Gaussian rows, which the lineage does not certify.
-  - Under-stated (pre-existing, O16 axes re-review): two maps applied along an axis c their input carries, over a
-    fixed side, contracted over c (`Linear.lineage` lays the weight's entries as distinct along c, but E[T_c T_c'] =
-    σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: operands scaled by an even copy (the read-once
-    guard takes any omitted source for a joint flip). xfail regression in `tests/test_lineage.py`.
+  - Over-stated by `product_coherence`: operands scaled by an even copy (the read-once guard takes any omitted
+    source for a joint flip). Two maps along c over a summed side h growing slower than c read as copies (1/2 against
+    1/2 - h/2). xfail regressions in `tests/test_lineage.py`.
   - A read through a fixed number of width sums (`lineage.diluted`) is still a same-coordinate meeting for
     `correlated_operands`: `first · k` of a query read from an attention over k refuses its first-step constant
     (correlation O(n^-1/2)). The dilution's non-saturating premise is stated (`DILUTED_READS`), not derived: the
