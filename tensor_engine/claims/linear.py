@@ -395,10 +395,7 @@ CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LIN
 
 # further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
 # weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)
-EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent",
-                                   # vector independence implies the pairwise product independence the proofs use;
-                                   # the pairwise form of `linear_init_forward` (used by Proofs/Steps.lean)
-                                   "indepFun_pair_products", "linear_init_forward_pairwise")
+EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

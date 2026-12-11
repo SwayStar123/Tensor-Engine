@@ -16,6 +16,7 @@ import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Recurrence.DecayWeights
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -121,10 +122,12 @@ theorem delta_rule_state_bound_scaling_holds : delta_rule_state_bound_scaling :=
 /-! ### delta_rule_readout_moment -/
 
 theorem delta_rule_readout_moment_identity_holds : delta_rule_readout_moment_identity := by
-  intro Ω _ _ T a v hL2 horth
-  refine ⟨sum_sq_integral a v hL2 horth, fun ω => ?_⟩
-  have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun _ => (1 : ℝ)) (fun s => a s ω * v s)
-  simpa using h
+  intro Ω _ _ T a v ha horth
+  refine ⟨?_, fun ω => ?_⟩
+  · have e : ∀ ω, ∑ s, a s ω * v s = ∑ s, v s * a s ω := fun ω => Finset.sum_congr rfl fun s _ => mul_comm _ _
+    simp_rw [e]
+    exact Gram.expand_orth a v (Gram.pairInt_of_memLp ha) horth
+  · simpa using sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := fun s => a s ω * v s)
 
 theorem delta_rule_readout_moment_scaling_holds : delta_rule_readout_moment_scaling := by
   intro N t w ξ hN

@@ -19,6 +19,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttnCond.Gaussian
 import TensorEngine.Proofs.AttnCond.Norm
 import TensorEngine.Proofs.AttnCond.Rope
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -51,10 +52,13 @@ theorem attend_mean_plus_noise_scaling_holds : attend_mean_plus_noise_scaling :=
   congr 2 <;> ring
 
 theorem attend_mean_plus_noise_identity_holds : attend_mean_plus_noise_identity := by
-  intro Ω _ _ T p m s ξ hL2 horth hmean hvar
-  have h := weighted_mean_plus_noise_uncorr p (fun _ => m) s ξ hL2 horth hmean hvar
-  rw [← Finset.sum_mul, mul_pow] at h
-  simpa only [attend_eq] using h
+  intro Ω _ _ T p m s ξ hξ horth hmean hvar
+  have e : ∀ ω, Ops.attend p (fun k => m + ξ k ω) = ∑ k, p k * (m + ξ k ω) := fun ω => by
+    simp [Ops.attend_eq]
+  simp_rw [e]
+  rw [Gram.expand_mean_noise p (fun _ => m) ξ hξ horth hmean]
+  simp only [hvar]
+  rw [← Finset.sum_mul, ← Finset.sum_mul]; ring
 
 /-- The round-1 statement (independent values) as a corollary. -/
 theorem attend_mean_plus_noise_independent {Ω : Type*} [MeasureSpace Ω]
@@ -104,19 +108,19 @@ theorem contract_backward_keys_scaling_holds : contract_backward_keys_scaling :=
   congr 2 <;> ring
 
 theorem contract_backward_keys_identity_holds : contract_backward_keys_identity := by
-  intro Ω _ _ Tq Tk d factor s dS μ ξ q c hL2 horth hmean hvar
-  refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
-  have h : ∫ ω, (∑ k, dS q k * factor * (μ k c + ξ k c ω)) ^ 2
-      = (∑ k, dS q k * factor * μ k c) ^ 2 + (∑ k, (dS q k * factor) ^ 2) * s ^ 2 :=
-    weighted_mean_plus_noise_uncorr (fun k => dS q k * factor) (fun k => μ k c) s (fun k => ξ k c)
-      hL2 horth hmean hvar
-  have e1 : ∑ k, dS q k * factor * μ k c = (∑ k, dS q k * μ k c) * factor := by
-    rw [Finset.sum_mul]; exact Finset.sum_congr rfl fun k _ => by ring
-  have e2 : ∑ k, (dS q k * factor) ^ 2 = (∑ k, dS q k ^ 2) * factor ^ 2 := by
-    rw [Finset.sum_mul]; exact Finset.sum_congr rfl fun k _ => by ring
-  simp only [contractBackA_apply]
-  rw [h, e1, e2]
-  ring
+  intro Ω _ _ Tq Tk d factor s dS μ ξ q c hξ horth hmean hvar
+  have e : ∀ ω, Ops.contractBackA factor dS (fun k c' => μ k c' + ξ k c' ω) q c
+      = ∑ k, (factor * dS q k) * (μ k c + ξ k c ω) := fun ω => by
+    simp only [contractBackA_apply]; exact Finset.sum_congr rfl fun k _ => by ring
+  simp_rw [e]
+  obtain ⟨h1, -⟩ := Gram.mean_noise_moment (fun k => factor * dS q k) (fun k => μ k c) (fun k ω => ξ k c ω) s
+    hξ horth hmean hvar
+  refine ⟨?_, by simpa using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun k => dS q k) (fun k => μ k c)⟩
+  have a : ∑ k, factor * dS q k * μ k c = factor * ∑ k, dS q k * μ k c := by
+    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun k _ => by ring
+  have b : ∑ k, (factor * dS q k) ^ 2 = factor ^ 2 * ∑ k, dS q k ^ 2 := by
+    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun k _ => by ring
+  rw [h1, a, b]; ring
 
 theorem contract_backward_queries_scaling_holds : contract_backward_queries_scaling := by
   intro N t γ κ μ σ hN
@@ -124,19 +128,19 @@ theorem contract_backward_queries_scaling_holds : contract_backward_queries_scal
   congr 2 <;> ring
 
 theorem contract_backward_queries_identity_holds : contract_backward_queries_identity := by
-  intro Ω _ _ Tq Tk d factor s dS μ ξ k c hL2 horth hmean hvar
-  refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
-  have h : ∫ ω, (∑ q, dS q k * factor * (μ q c + ξ q c ω)) ^ 2
-      = (∑ q, dS q k * factor * μ q c) ^ 2 + (∑ q, (dS q k * factor) ^ 2) * s ^ 2 :=
-    weighted_mean_plus_noise_uncorr (fun q => dS q k * factor) (fun q => μ q c) s (fun q => ξ q c)
-      hL2 horth hmean hvar
-  have e1 : ∑ q, dS q k * factor * μ q c = (∑ q, dS q k * μ q c) * factor := by
-    rw [Finset.sum_mul]; exact Finset.sum_congr rfl fun q _ => by ring
-  have e2 : ∑ q, (dS q k * factor) ^ 2 = (∑ q, dS q k ^ 2) * factor ^ 2 := by
-    rw [Finset.sum_mul]; exact Finset.sum_congr rfl fun q _ => by ring
-  simp only [contractBackB_apply]
-  rw [h, e1, e2]
-  ring
+  intro Ω _ _ Tq Tk d factor s dS μ ξ k c hξ horth hmean hvar
+  have e : ∀ ω, Ops.contractBackB factor dS (fun q c' => μ q c' + ξ q c' ω) k c
+      = ∑ q, (factor * dS q k) * (μ q c + ξ q c ω) := fun ω => by
+    simp only [contractBackB_apply]; exact Finset.sum_congr rfl fun q _ => by ring
+  simp_rw [e]
+  obtain ⟨h1, -⟩ := Gram.mean_noise_moment (fun q => factor * dS q k) (fun q => μ q c) (fun q ω => ξ q c ω) s
+    hξ horth hmean hvar
+  refine ⟨?_, by simpa using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun q => dS q k) (fun q => μ q c)⟩
+  have a : ∑ q, factor * dS q k * μ q c = factor * ∑ q, dS q k * μ q c := by
+    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun q _ => by ring
+  have b : ∑ q, (factor * dS q k) ^ 2 = factor ^ 2 * ∑ q, dS q k ^ 2 := by
+    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun q _ => by ring
+  rw [h1, a, b]; ring
 
 theorem softmax_uniform_init_scaling_holds : softmax_uniform_init_scaling := by
   intro N t hN
@@ -221,12 +225,13 @@ theorem attend_backward_values_scaling_holds : attend_backward_values_scaling :=
   congr 2 <;> ring
 
 theorem attend_backward_values_identity_holds : attend_backward_values_identity := by
-  intro Ω _ _ Tq Tk d s p μ ξ k c hL2 horth hmean hvar
-  refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
-  have hcomm : ∀ ω, ∑ q, (μ q c + ξ q c ω) * p q k = ∑ q, p q k * (μ q c + ξ q c ω) :=
-    fun ω => Finset.sum_congr rfl fun q _ => mul_comm _ _
-  simp only [attendBackV_apply, hcomm]
-  exact weighted_mean_plus_noise_uncorr (fun q => p q k) (fun q => μ q c) s (fun q => ξ q c) hL2 horth hmean hvar
+  intro Ω _ _ Tq Tk d s p μ ξ k c hξ horth hmean hvar
+  have e : ∀ ω, Ops.attendBackV p (fun q c' => μ q c' + ξ q c' ω) k c
+      = ∑ q, p q k * (μ q c + ξ q c ω) := fun ω => by
+    rw [Ops.attendBackV_apply]; exact Finset.sum_congr rfl fun q _ => mul_comm _ _
+  simp_rw [e]
+  exact Gram.mean_noise_moment (fun q => p q k) (fun q => μ q c) (fun q ω => ξ q c ω) s
+    hξ horth hmean hvar
 
 theorem attend_backward_probs_scaling_holds : attend_backward_probs_scaling := by
   intro N t γ μ σ hN
@@ -234,10 +239,12 @@ theorem attend_backward_probs_scaling_holds : attend_backward_probs_scaling := b
   congr 2 <;> ring
 
 theorem attend_backward_probs_identity_holds : attend_backward_probs_identity := by
-  intro Ω _ _ Tq Tk d s g μ ξ q k hL2 horth hmean hvar
-  refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
-  simp only [attendBackP_apply]
-  exact weighted_mean_plus_noise_uncorr (fun c => g q c) (fun c => μ k c) s (ξ k) hL2 horth hmean hvar
+  intro Ω _ _ Tq Tk d s g μ ξ q k hξ horth hmean hvar
+  have e : ∀ ω, Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k
+      = ∑ c, g q c * (μ k c + ξ k c ω) := fun ω => by simp
+  simp_rw [e]
+  exact Gram.mean_noise_moment (fun c => g q c) (fun c => μ k c) (fun c ω => ξ k c ω) s
+    hξ horth hmean hvar
 
 /-! ### The round-1 (independent) statements, as corollaries of the uncorrelated ones -/
 

@@ -736,7 +736,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_we
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
                                    "mul_lower_glu_gaussian",
                                    # the helper lemmas the claims are assembled from (generic, reusable)
-                                   "Positivity.correlated_lower", "Positivity.sum_lower", "Positivity.dominance_lower",
+                                   "Positivity.correlated_lower", "Positivity.dominance_lower",
                                    "Positivity.dominance_lower_vec", "L2.sq_integral_le",
                                    "Positivity.gaussian_layer_moments", "Positivity.glu_inner",
                                    "normalized_residual_forward_lower_flip",

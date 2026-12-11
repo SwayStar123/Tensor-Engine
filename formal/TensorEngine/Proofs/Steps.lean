@@ -8,6 +8,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Composition3.ReuseRound3
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -167,10 +168,14 @@ theorem transpose_reuse_action_identity_holds : transpose_reuse_action_identity 
     have per_i : ∀ i, ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => X j ω) i) ^ 2
         = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (X j ω) ^ 2) := by
       intro i
-      refine linear_init_forward_pairwise p m k s W X i (fun j => hW2 i j) hX (hrow i)
-        (fun j => hvar i j) fun j j' => ?_
-      exact hXind.comp ((measurable_pi_apply (i, j)).mul (measurable_pi_apply (i, j')))
-        ((measurable_pi_apply j).mul (measurable_pi_apply j'))
+      have hrowX : IndepFun (fun ω j => W i j ω) (fun ω j => X j ω) :=
+        hXind.comp (φ := fun M : Fin p × Fin m → ℝ => fun j => M (i, j)) (by fun_prop) measurable_id
+      have e : ∀ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => X j ω) i) ^ 2
+          = (∑ j, k * (W i j ω * X j ω)) ^ 2 := fun ω => by
+        rw [linear_apply, Finset.sum_mul]
+        congr 1; exact Finset.sum_congr rfl fun j _ => by ring
+      simp_rw [e]
+      exact Gram.expand_rows (W i) X k s hrowX (fun j => hW2 i j) hX (hrow i) fun j => hvar i j
     simp only [per_i, hXvar, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     ring
 

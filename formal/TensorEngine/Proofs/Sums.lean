@@ -21,6 +21,7 @@ import TensorEngine.Generated.Sums
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -42,11 +43,12 @@ theorem sum_of_mean_plus_noise_scaling_holds : sum_of_mean_plus_noise_scaling :=
   congr 2 <;> ring
 
 theorem sum_of_mean_plus_noise_identity_holds : sum_of_mean_plus_noise_identity := by
-  intro Ω _ _ K m s ξ hL2 horth hmean hvar
-  have h := weighted_mean_plus_noise_uncorr (fun _ => 1) (fun _ => m) s ξ hL2 horth hmean hvar
-  simp only [one_mul, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-    nsmul_eq_mul, mul_one] at h
-  simp only [sumFin_eq_sum, h]
+  intro Ω _ _ K m s ξ hξ horth hmean hvar
+  have e : ∀ ω, Ops.sumFin K (fun j => m + ξ j ω) = ∑ j, 1 * (m + ξ j ω) := fun ω => by
+    simp [Ops.sumFin_eq_sum]
+  simp_rw [e]
+  rw [Gram.expand_mean_noise (fun _ => 1) (fun _ => m) ξ hξ horth hmean]
+  simp [hvar]
   ring
 
 /-- The round-1 statement (independent terms) as a corollary of the uncorrelated one. -/
@@ -83,7 +85,7 @@ theorem equicorrelated_sum_identity_holds : equicorrelated_sum_identity := by
     linarith
   have htot : ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c := by
     simp only [sumFin_eq_sum]
-    rw [integral_sq_sum X fun i j => (hL2 i).integrable_mul (hL2 j)]
+    rw [Gram.expand_sum X (Gram.pairInt_of_memLp hL2)]
     have h := sum_offdiag (fun i j => ∫ ω, X i ω * X j ω)
     simp only [hdiag] at h
     linarith

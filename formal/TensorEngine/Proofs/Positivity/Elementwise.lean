@@ -15,6 +15,7 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.L2Basics
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -95,7 +96,7 @@ theorem glu_inner {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume :
     rw [integral_mul_const, h]
     ring
   refine ⟨?_, hx, hy⟩
-  rw [indep_sq_integral _ _ hXL2 hYL2 hind, hx, hy]
+  rw [Gram.entry_indep_sq hind hXL2 hYL2, hx, hy]
 
 /-- A GLU gate with its input u independent of the weights (iterated expectation): E[(x y)²] =
     k1² s1² k2² s2² E|u|⁴ ≥ E x² E y². -/

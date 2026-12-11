@@ -18,6 +18,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open Finset MeasureTheory ProbabilityTheory
 
@@ -114,7 +115,7 @@ theorem combo_mean_plus_noise {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasu
     (horth : ∀ s t, s ≠ t → ∫ ω, ξ s ω * ξ t ω = 0) (hmean : ∀ s, ∫ ω, ξ s ω = 0)
     (hvar : ∀ s, ∫ ω, (ξ s ω) ^ 2 = σ ^ 2) :
     ∫ ω, (∑ s, c s * (μ + ξ s ω)) ^ 2 = (∑ s, c s) ^ 2 * μ ^ 2 + (∑ s, c s ^ 2) * σ ^ 2 := by
-  have h := weighted_mean_plus_noise_uncorr c (fun _ => μ) σ ξ hL2 horth hmean hvar
+  have h := (Gram.mean_noise_moment c (fun _ => μ) ξ σ hL2 horth hmean hvar).1
   rw [← Finset.sum_mul, mul_pow] at h
   exact h
 

@@ -367,16 +367,6 @@ lemma hasDerivAt_affine_sum {n : ℕ} (f : Fin n → ℝ → ℝ) (c0 c1 : Fin n
 
 /-! ### mul -/
 
-lemma indep_sq_integral {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (X Y : Ω → ℝ) (hX : MemLp X 2) (hY : MemLp Y 2) (hind : IndepFun X Y) :
-    ∫ ω, (X ω * Y ω) ^ 2 = (∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2 := by
-  have h := (hind.comp (φ := fun x : ℝ => x ^ 2) (ψ := fun y : ℝ => y ^ 2) (by fun_prop) (by fun_prop))
-  have h2 := h.integral_fun_mul_eq_mul_integral hX.integrable_sq.aestronglyMeasurable
-    hY.integrable_sq.aestronglyMeasurable
-  simp only [Function.comp_def] at h2
-  rw [← h2]
-  exact integral_congr_ae (Filter.Eventually.of_forall fun ω => by ring)
-
 lemma meanSquare_add3_le {n : ℕ} (p q r : Fin n → ℝ) :
     meanSquare n (fun i => p i + q i + r i) ≤ 3 * (meanSquare n p + meanSquare n q + meanSquare n r) := by
   simp only [meanSquare_eq]
@@ -434,11 +424,7 @@ lemma hasDerivAt_affine_sum2 {K n : ℕ} (f : Fin K → Fin n → ℝ → ℝ) (
     HasDerivAt (fun t : ℝ => ∑ c, ∑ j, f c j t) (∑ c, ∑ j, c1 c j) 0 :=
   HasDerivAt.fun_sum (u := Finset.univ) fun c _ => hasDerivAt_affine_sum (f c) (c0 c) (c1 c) (hf c)
 
-/-! #### Second moments of sums of pairwise-uncorrelated terms (only second moments enter)
-
-Local versions of `second_moment_weighted` / `mean_plus_noise_weighted` (Proofs/Common.lean) whose
-hypothesis is pairwise orthogonality `E[W_i W_j] = 0` (i ≠ j) instead of `iIndepFun`; with mean zero this is
-pairwise uncorrelatedness. `Elementwise.orth_of_iIndepFun` recovers the independent case. -/
+/-! #### Independent mean-zero terms are pairwise orthogonal (the `Gram` entry rule, `iIndepFun` form) -/
 
 /-- Independent mean-zero terms are pairwise orthogonal: E[W_i W_j] = E[W_i] E[W_j] = 0 for i ≠ j. -/
 lemma Elementwise.orth_of_iIndepFun {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -446,70 +432,6 @@ lemma Elementwise.orth_of_iIndepFun {Ω : Type*} [MeasureSpace Ω] [IsProbabilit
     (hmean : ∀ j, ∫ ω, W j ω = 0) : ∀ i j, i ≠ j → ∫ ω, W i ω * W j ω = 0 := fun i j h => by
   rw [(hind.indepFun h).integral_fun_mul_eq_mul_integral (hL2 i).aestronglyMeasurable
     (hL2 j).aestronglyMeasurable, hmean i, zero_mul]
-
-/-- E[(Σ_j W_j x_j)²] = Σ_j x_j² E[W_j²] for pairwise orthogonal W_j (E[W_i W_j] = 0, i ≠ j). -/
-theorem Elementwise.second_moment_weighted_orth {Ω : Type*} [MeasureSpace Ω]
-    [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (W : Fin n → Ω → ℝ) (x : Fin n → ℝ)
-    (hL2 : ∀ j, MemLp (W j) 2) (horth : ∀ i j, i ≠ j → ∫ ω, W i ω * W j ω = 0) :
-    ∫ ω, (∑ j, W j ω * x j) ^ 2 = ∑ j, x j ^ 2 * ∫ ω, (W j ω) ^ 2 := by
-  have hcross : ∀ i j, ∫ ω, W i ω * W j ω = if i = j then ∫ ω, (W i ω) ^ 2 else 0 := by
-    intro i j
-    split_ifs with h
-    · subst h
-      simp [sq]
-    · exact horth i j h
-  have hint : ∀ i j, Integrable (fun ω => W i ω * W j ω) := fun i j =>
-    (hL2 i).integrable_mul (hL2 j)
-  calc ∫ ω, (∑ j, W j ω * x j) ^ 2
-      = ∫ ω, ∑ i, ∑ j, (W i ω * W j ω) * (x i * x j) := by
-        congr 1
-        ext ω
-        rw [sq, Finset.sum_mul_sum]
-        refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
-        ring
-    _ = ∑ i, ∑ j, (∫ ω, W i ω * W j ω) * (x i * x j) := by
-        rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).mul_const _]
-        refine Finset.sum_congr rfl fun i _ => ?_
-        rw [integral_finsetSum _ fun j _ => (hint i j).mul_const _]
-        refine Finset.sum_congr rfl fun j _ => ?_
-        exact integral_mul_const _ _
-    _ = ∑ j, x j ^ 2 * ∫ ω, (W j ω) ^ 2 := by
-        simp only [hcross, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
-        refine Finset.sum_congr rfl fun j _ => ?_
-        ring
-
-/-- E[(Σ_j p_j (m + ξ_j))²] = (Σ p)² m² + Σ_j p_j² E[ξ_j²] for mean-zero, pairwise uncorrelated ξ_j and
-    fixed weights p. -/
-theorem Elementwise.mean_plus_noise_weighted_orth {Ω : Type*} [MeasureSpace Ω]
-    [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (p : Fin n → ℝ) (m : ℝ) (ξ : Fin n → Ω → ℝ)
-    (hL2 : ∀ j, MemLp (ξ j) 2) (horth : ∀ i j, i ≠ j → ∫ ω, ξ i ω * ξ j ω = 0)
-    (hmean : ∀ j, ∫ ω, ξ j ω = 0) :
-    ∫ ω, (∑ j, p j * (m + ξ j ω)) ^ 2 = (∑ j, p j) ^ 2 * m ^ 2 + ∑ j, p j ^ 2 * ∫ ω, (ξ j ω) ^ 2 := by
-  set X : Ω → ℝ := fun ω => ∑ j, ξ j ω * p j with hX
-  have hnoise : ∫ ω, X ω ^ 2 = ∑ j, p j ^ 2 * ∫ ω, (ξ j ω) ^ 2 :=
-    Elementwise.second_moment_weighted_orth n ξ p hL2 horth
-  have hXL2 : MemLp X 2 := memLp_finsetSum _ fun j _ => (hL2 j).mul_const (p j)
-  have hXint : Integrable X := hXL2.integrable one_le_two
-  have hXmean : ∫ ω, X ω = 0 := by
-    rw [hX, integral_finsetSum _ fun j _ => ((hL2 j).integrable one_le_two).mul_const _]
-    simp [integral_mul_const, hmean]
-  have hexpand : ∀ ω, (∑ j, p j * (m + ξ j ω)) ^ 2
-      = ((∑ j, p j) * m) ^ 2 + (2 * (∑ j, p j) * m) * X ω + X ω ^ 2 := by
-    intro ω
-    have : ∑ j, p j * (m + ξ j ω) = (∑ j, p j) * m + X ω := by
-      rw [hX, Finset.sum_mul, ← Finset.sum_add_distrib]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    rw [this]
-    ring
-  simp_rw [hexpand]
-  have hlin : Integrable (fun ω => ((∑ j, p j) * m) ^ 2 + (2 * (∑ j, p j) * m) * X ω) :=
-    (integrable_const _).add (hXint.const_mul _)
-  rw [integral_add hlin hXL2.integrable_sq, integral_add (integrable_const _) (hXint.const_mul _),
-    integral_const, integral_const_mul, hXmean, hnoise]
-  simp
-  ring
 
 /-! ### lerp -/
 
