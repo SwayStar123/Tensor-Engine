@@ -149,9 +149,11 @@ class _Interpreter:
 
 
 def _spread(tensor, labels) -> _Value:
-    """``tensor`` read with ``labels``: one axis each but a position label, which holds what the others leave."""
-    rest = tensor.dim() - (len(labels) - 1)
-    return _Value(tensor, [(lab, rest if lab.sort == POSITION else 1) for lab in labels])
+    """``tensor`` read with ``labels``: one axis each but a run of positions (a position label with no dim), which
+    holds what the others leave."""
+    run = [lab.sort == POSITION and lab.dim is None for lab in labels]
+    rest = tensor.dim() - (len(labels) - sum(run))
+    return _Value(tensor, [(lab, rest if r else 1) for lab, r in zip(labels, run)])
 
 
 def _flat(x: _Value) -> list:

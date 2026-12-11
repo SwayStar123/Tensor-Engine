@@ -57,7 +57,7 @@ def position(count: Mono | None = None) -> Label:
 def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
     recorded layout places them otherwise (a run of position entries one position label, a later run another; a lead
-    dim the op is applied across is a position entry)."""
+    dim the op is applied across, not among ``t``'s dims, a position label of its own)."""
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or list(layout[2:]) == list(t.dims) and layout[0] == "batch":
         return (b, p, *features)
@@ -67,10 +67,18 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P) -> tupl
         by_dim.setdefault(d, []).append(lab)
     labels: list[Label] = []
     for entry in layout:
-        if entry == "batch" or by_dim.get(entry):
-            labels.append(b if entry == "batch" else by_dim[entry].pop(0))
-        elif not labels or labels[-1].sort != POSITION:
+        if entry == "batch":
+            labels.append(b)
+        elif entry in t.dims:
+            if not by_dim[entry]:
+                raise ValueError(f"{t.name}'s layout places {entry.name} more often than its dims")
+            labels.append(by_dim[entry].pop(0))
+        elif isinstance(entry, Dim):
+            labels.append(Label(f"lead {entry.name}", POSITION, entry))
+        elif not labels or labels[-1].sort != POSITION or labels[-1].dim is not None:
             labels.append(next(spare))
+    if any(by_dim.values()):
+        raise ValueError(f"{t.name}'s layout does not place all of its dims")
     return tuple(labels)
 
 

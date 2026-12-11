@@ -61,12 +61,13 @@ class Strided(nn.Module):
 
 
 def dim_lead():
-    """A matrix applied across a dim laid out as a lead axis (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
+    """A norm, an activation and a matrix applied across a dim laid out as a lead axis
+    (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
     g = Graph()
     group, d = g.dim("group"), g.dim("d", width=1)
     x = g.input("x", d, encoding=DENSE)
     x.layout = ("batch", g.seq, group, d)
-    g.loss(g.linear(x, g.dim("out"), "W"), MSE)
+    g.loss(g.linear(g.act(g.norm(x, "h"), "relu", "a"), g.dim("out"), "W"), MSE)
     return g
 
 
