@@ -473,6 +473,15 @@ ASSUMPTION_DISPOSITIONS = {
     "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
                            "its copies' gradients: the injective scatter's exponent is an upper bound (Cauchy-Schwarz "
                            "over the table's fixed multiplicity), read as attained (the copies do not cancel)"),
+    "injective selection": ("decided from the op's fixed table (`primitives.reshape.repeats_positions`) — the "
+                            "hypothesis `Function.Injective` of reshape_backward_scatter; a repeating table is read "
+                            "under repeated selection"),
+    "Gaussian propagation draws": ("conditional modelling assumption — propagation_split proves its operator-norm "
+                                   "tail and CLT term for i.i.d. Gaussian init entries; a uniform or orthogonal init "
+                                   "is outside the proof (restated by `init_law`)"),
+    "activation gradient independence": ("conditional modelling assumption, not proved — the `IndepFun G X` "
+                                         "hypothesis of the activation backward lower bounds; a real backward pass "
+                                         "computes G through the forward"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
                                     "a readout reads them (`provenance.copy_sums`); identical copies are derived "
