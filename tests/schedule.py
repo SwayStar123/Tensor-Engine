@@ -292,7 +292,8 @@ def projected_run(times, memory, workers, budget):
 class RecordTimes:
     """The controller's (or a serial run's) `--record-times`: each report streams to LOG as it ends. A unit keeps its
     old rows when a test of it failed, skipped for want of Lean, has no report (a crashed worker), or none of its
-    tests ran (a skip is not its cost). ``factor`` is re-derived when every calibration unit is recorded."""
+    tests ran (a skip is not its cost; an expected failure is). ``factor`` is re-derived when every calibration unit
+    is recorded."""
 
     def __init__(self, log, only=None):
         self.log = open(log, "a", encoding="utf-8")
@@ -325,7 +326,7 @@ class RecordTimes:
         self.reported.add(report.nodeid)
         if report.failed or (report.skipped and LEAN_SKIP_REASON in str(report.longrepr)):
             self.failed.add(unit)
-        if report.when == "call" and report.passed:
+        if report.when == "call" and (report.passed or hasattr(report, "wasxfail")):    # an expected failure ran
             self.ran.add(unit)
 
     def pytest_collectreport(self, report):

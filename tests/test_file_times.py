@@ -297,3 +297,34 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
     for other in (projected_run(times, memory, 2, float("inf")), projected_run(times, childless, 2, 12.25),
                   projected_run(two_items, memory, 2, 12.25)):
         assert by_worker(other[1]) != by_worker(replayed)
+
+
+def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none(tmp_path, monkeypatch):
+    """`RecordTimes`: an expected failure ran, so it is its unit's cost; a skip is not."""
+    from types import SimpleNamespace
+
+    from _pytest.reports import TestReport
+
+    from tests import schedule
+    for name, table in (("FILE_TIMES", {"calibration": {"tests/test_xfailing.py": 1.5}, "factor": 1.0, "seconds": {}}),
+                        ("FILE_MEMORY", {"fresh": 0.5, "units": {}})):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(table))
+        monkeypatch.setattr(schedule, name, path)
+    recorder = schedule.RecordTimes(tmp_path / "record.jsonl")
+    readings = [(schedule.START_GIB, 1.0), (schedule.END_GIB, 1.25), (schedule.PEAK_GIB, 1.5)]
+    for nodeid, setup in (("tests/test_xfailing.py::test_a", "passed"), ("tests/test_skipping.py::test_a", "skipped")):
+        recorder.collected.add(nodeid)
+        reports = [TestReport(nodeid, ("f", 0, "t"), {}, setup, None, "setup", duration=0.5)]
+        if setup == "passed":
+            reports.append(TestReport(nodeid, ("f", 0, "t"), {}, "skipped", ("f", 0, "xfail"), "call", duration=0.5,
+                                      wasxfail=""))
+        reports.append(TestReport(nodeid, ("f", 0, "t"), {}, "passed", None, "teardown", duration=0.5,
+                                  user_properties=readings))
+        for report in reports:
+            recorder.pytest_runtest_logreport(report)
+    writer = SimpleNamespace(line=lambda *args, **kwargs: None)
+    config = SimpleNamespace(option=SimpleNamespace(), args=["tests"], get_terminal_writer=lambda: writer)
+    recorder.pytest_sessionfinish(SimpleNamespace(config=config), pytest.ExitCode.OK)
+    assert read(schedule.FILE_TIMES)["seconds"] == {"tests/test_xfailing.py": [1.5, 1]}
+    assert read(schedule.FILE_MEMORY)["units"] == {"tests/test_xfailing.py": [0.5, 0.25]}
