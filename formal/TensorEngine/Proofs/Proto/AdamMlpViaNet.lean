@@ -1,6 +1,11 @@
 import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.Programs.Adam.Limit
 
+/- Prototype: the batch-1 MLP Adam limit (`adam_mlp_t_steps_limit`) as an instance of `AdamNet.mom_limit` /
+   `avg_limit`: the MLP as an `AdamNet.Net` (`mlpNet`), the executed `AdamNet` state equal to the `AdamMlp` state
+   at every width (`toMlp_run`, `init_eq`), the limits for the `AdamMlp` run's output (`out_limit`) and trained
+   quantities (`avg_limit`). -/
+
 open Finset
 
 noncomputable section
