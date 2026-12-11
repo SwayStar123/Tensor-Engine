@@ -479,13 +479,18 @@ formal/TensorEngine/Axioms/VardimZdot.lean
 formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Attained.lean
+formal/TensorEngine/Core/Axes.lean
+formal/TensorEngine/Core/AxesApi.lean
+formal/TensorEngine/Core/AxesEval.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
+formal/TensorEngine/Core/Ext.lean
 formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
+formal/TensorEngine/Core/Ix.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
@@ -1230,6 +1235,8 @@ formal/TensorEngine/Proofs/Composition3/ReuseMoments.lean
 formal/TensorEngine/Proofs/Composition3/ReuseRound3.lean
 formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
+formal/TensorEngine/Proofs/Core/Axes.lean
+formal/TensorEngine/Proofs/Core/AxesEval.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
@@ -1237,7 +1244,9 @@ formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
 formal/TensorEngine/Proofs/Core/Elementary.lean
 formal/TensorEngine/Proofs/Core/Erf.lean
+formal/TensorEngine/Proofs/Core/Ext.lean
 formal/TensorEngine/Proofs/Core/Gauss.lean
+formal/TensorEngine/Proofs/Core/Ix.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
@@ -3472,6 +3481,7 @@ tensor_engine/absorption.py
 tensor_engine/activations.py
 tensor_engine/along.py
 tensor_engine/assumptions.py
+tensor_engine/axes.py
 tensor_engine/backward_scale.py
 tensor_engine/bitmask.py
 tensor_engine/bound_types.py
@@ -3894,6 +3904,7 @@ tests/models_pretrained.py
 tests/normalized_stream_shared.py
 tests/patching.py
 tests/plants/__init__.py
+tests/plants/axes.py
 tests/plants/blocks.py
 tests/plants/bound_types.py
 tests/plants/certificate.py
@@ -3990,6 +4001,7 @@ tests/test_attention_coherence.py
 tests/test_attention_mask_signals.py
 tests/test_attention_query_gram.py
 tests/test_attnres_residual_reading.py
+tests/test_axes.py
 tests/test_axis_rule_diff.py
 tests/test_backward_chronology.py
 tests/test_backward_scale.py
