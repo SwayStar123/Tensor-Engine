@@ -1,4 +1,5 @@
 -- owner: S-G9
+import TensorEngine.Proofs.VardimRate.BetaStar.ScheduleBounds
 import TensorEngine.Proofs.VardimRate.BetaStar.Main
 import TensorEngine.Proofs.VardimRate.StretchedWitness
 import TensorEngine.Proofs.ProgramsModes.ClassRows
@@ -17,26 +18,6 @@ def AllCouplings (P : Program C) (n : ℕ → C → ℕ) : Prop :=
   ∀ {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → WIdx P.spec (n m) → ℝ),
     (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = law P.spec (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => P.deviation (n m) (W m ω)) atTop (𝓝 0)
-
-/-- Specialize the existing ratio-summation machinery to an eventual balanced-box bound. -/
-theorem box_tail_summable {β : ℝ} (hβ : 0 < β) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c)
-    (n : ℕ → C → ℕ) {w : ℕ → ℝ}
-    (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c)))
-    (hw : ∀ a > (0 : ℝ), Summable fun m => Real.exp (-(a * w m ^ β)))
-    (bad : (C → ℕ) → ℝ≥0∞) (hf : ∀ k, bad k ≠ ∞)
-    (hb : ∀ R ≥ (1 : ℝ), ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∃ N : ℕ, ∀ k,
-      Balanced k R (minDim k) → N ≤ minDim k →
-      bad k ≤ ENNReal.ofReal (K * Real.exp (-(a * (minDim k : ℝ) ^ β)))) :
-    (∑' m, bad (n m)) ≠ ∞ := by
-  sorry
-
-/-- Normalize a local lower bound to the unit-prefactor interface of the existing converse. -/
-theorem normalize_lower (P : Program C) {ε β a : ℝ} (n : ℕ → C → ℕ)
-    (h : LocalLower P β a ε) (hf : (∑' m, P.tail ε (n m)) ≠ ∞) :
-    ∃ (bad : (C → ℕ) → ℝ≥0∞) (N : ℕ), (∑' m, bad (n m)) ≠ ∞ ∧
-      ∀ k, (∀ c, 0 < k c) → N ≤ k P.testClass →
-        ENNReal.ofReal (Real.exp (-(a * (k P.testClass : ℝ) ^ β))) ≤ bad k := by
-  sorry
 
 /-- P445b T3; the equivalence is for the moving deviation, using the existing product-coupling criterion. -/
 theorem vardim_beta_star_stretched_iff (D p q out : ℕ) (hD : 1 ≤ D) (hout : OutputLabel p q out)
