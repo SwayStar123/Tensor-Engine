@@ -2,6 +2,7 @@ import TensorEngine.OpsReal
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Gaussian.Defs
 import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Blocks
+import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Marked
 import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Sandwich
 import Mathlib.Data.Fintype.Sum
 
@@ -94,9 +95,13 @@ def past {k : ℕ} (s : Fin (k * matrixWidth M N) → ℝ) (i : Fin k) :
 def transcript (x : X) (k : ℕ) (W : Matrix M N ℝ) : Fin (k * matrixWidth M N) → ℝ :=
   observe q.blocks.scalar x (fun p => W p.1 p.2) (k * matrixWidth M N)
 
-lemma measurable_transcript (x : X) (k : ℕ) : Measurable (q.transcript x k) :=
+lemma measurable_transcript_joint (k : ℕ) :
+    Measurable (fun z : X × Matrix M N ℝ => q.transcript z.1 k z.2) :=
   (measurable_observe q.blocks.scalar _).comp
-    (measurable_const.prodMk (measurable_pi_iff.2 fun _ => measurable_id.eval_matrix))
+    (measurable_fst.prodMk (measurable_pi_iff.2 fun _ => measurable_snd.eval_matrix))
+
+lemma measurable_transcript (x : X) (k : ℕ) : Measurable (q.transcript x k) :=
+  (q.measurable_transcript_joint k).comp measurable_prodMk_left
 
 /-- Each block consists of the requested product, padded with zeros in the inactive orientation. -/
 lemma transcript_apply (x : X) (k : ℕ) (W : Matrix M N ℝ) (i : Fin k) (j : M ⊕ N) :
@@ -119,7 +124,6 @@ lemma transcript_apply (x : X) (k : ℕ) (W : Matrix M N ℝ) (i : Fin k) (j : M
       rw [show ofFlat z = W from rfl] at h
       simpa only [blocks, e, Equiv.symm_apply_apply] using h
 
-
 /-- The indexed transcript through the executed forward and transpose products. -/
 lemma transcript_apply_ops {m n : ℕ} (q : MatrixQueries (Fin m) (Fin n) X)
     (x : X) (k : ℕ) (W : Matrix (Fin m) (Fin n) ℝ) (i : Fin k) (j : Fin m ⊕ Fin n) :
@@ -138,7 +142,6 @@ lemma transcript_apply_ops {m n : ℕ} (q : MatrixQueries (Fin m) (Fin n) X)
     change W.transpose.mulVec _ c = Ops.linearT 1 (fun i j => W i j) _ c
     rw [Ops.linearT_apply, mul_one]
     simp only [Matrix.mulVec, Matrix.transpose_apply, dotProduct, mul_comm]
-
 
 def inputProjection (x : X) {k : ℕ} (s : Fin (k * matrixWidth M N) → ℝ) : Matrix N N ℝ :=
   spanProjection fun i : Fin k => q.u i (x, past s i)
@@ -159,27 +162,25 @@ def affineKnownPart (x : X) (m : Matrix M N ℝ) (b : ℝ) {k : ℕ}
     (s : Fin (k * matrixWidth M N) → ℝ) : Matrix M N ℝ :=
   m + b • ofFlat (measuredPart q.blocks.scalar x (fun p => m p.1 p.2) b _ s)
 
-def knownPart (x : X) {k : ℕ} (s : Fin (k * matrixWidth M N) → ℝ) : Matrix M N ℝ :=
-  ofFlat (measuredPart q.blocks.scalar x 0 1 _ s)
+abbrev knownPart (x : X) {k : ℕ} (s : Fin (k * matrixWidth M N) → ℝ) : Matrix M N ℝ :=
+  q.affineKnownPart x 0 1 s
 
-lemma measurable_affineKnownPart (x : X) (m : Matrix M N ℝ) (b : ℝ) (k : ℕ) :
-    Measurable (q.affineKnownPart x m b (k := k)) :=
+lemma measurable_affineKnownPart_joint (m : Matrix M N ℝ) (b : ℝ) (k : ℕ) :
+    Measurable fun z : X × (Fin (k * matrixWidth M N) → ℝ) => q.affineKnownPart z.1 m b z.2 :=
   (measurable_affine_ofFlat m b).comp ((measurable_measuredPart q.blocks.scalar b _).comp
-    (measurable_const.prodMk (measurable_const.prodMk measurable_id)))
+    (measurable_fst.prodMk (measurable_const.prodMk measurable_snd)))
 
 omit [DecidableEq M] [DecidableEq N] in
-lemma measurable_inputProjection (x : X) (k : ℕ) : Measurable (q.inputProjection x (k := k)) :=
+lemma measurable_inputProjection_joint (k : ℕ) :
+    Measurable fun z : X × (Fin (k * matrixWidth M N) → ℝ) => q.inputProjection z.1 z.2 :=
   (measurable_spanProjection k).comp (measurable_pi_iff.2 fun i => (q.measurable_u i).comp
-    (measurable_const.prodMk (measurable_pi_iff.2 fun _ => measurable_pi_apply _)))
+    (measurable_fst.prodMk (measurable_pi_iff.2 fun _ => (measurable_pi_apply _).comp measurable_snd)))
 
 omit [DecidableEq M] [DecidableEq N] in
-lemma measurable_outputProjection (x : X) (k : ℕ) : Measurable (q.outputProjection x (k := k)) :=
+lemma measurable_outputProjection_joint (k : ℕ) :
+    Measurable fun z : X × (Fin (k * matrixWidth M N) → ℝ) => q.outputProjection z.1 z.2 :=
   (measurable_spanProjection k).comp (measurable_pi_iff.2 fun i => (q.measurable_v i).comp
-    (measurable_const.prodMk (measurable_pi_iff.2 fun _ => measurable_pi_apply _)))
-
-lemma measurable_knownPart (x : X) (k : ℕ) : Measurable (q.knownPart x (k := k)) :=
-  measurable_ofFlat.comp ((measurable_measuredPart q.blocks.scalar 1 _).comp
-    (measurable_const.prodMk (measurable_const.prodMk measurable_id)))
+    (measurable_fst.prodMk (measurable_pi_iff.2 fun _ => (measurable_pi_apply _).comp measurable_snd)))
 
 omit [DecidableEq M] in
 lemma inputProjection_spec (x : X) {k : ℕ} (s : Fin (k * matrixWidth M N) → ℝ) :
@@ -221,26 +222,38 @@ private lemma residual_eq (x : X) {k : ℕ} (s : Fin (k * matrixWidth M N) → �
       | inl r => exact congrFun (h i).1 r
       | inr c => exact congrFun (h i).2 c
   · intro w
-    rw [Matrix.mulVec_mulVec, show T * T = T from (show IsIdempotentElem (projection q.blocks.scalar x _ s) from hidem).one_sub]
+    have hT : IsIdempotentElem T :=
+      (show IsIdempotentElem (projection q.blocks.scalar x _ s) from hidem).one_sub
+    rw [Matrix.mulVec_mulVec, hT.eq]
 
-/-- The recovered part and the two-sided residual sum to the original matrix. -/
-lemma knownPart_add_residual (x : X) (k : ℕ) (W : Matrix M N ℝ) :
+/-- The reconstructed affine component plus the centered residual is the original matrix. -/
+lemma affineKnownPart_add_residual (x : X) (m : Matrix M N ℝ) {b : ℝ} (hb : 0 < b)
+    (k : ℕ) (W : Matrix M N ℝ) :
     let s := q.transcript x k W
-    q.knownPart x s + (1 - q.outputProjection x s) * W * (1 - q.inputProjection x s) = W := by
-  let z : M × N → ℝ := fun p => W p.1 p.2
+    q.affineKnownPart x m b s +
+      (1 - q.outputProjection x s) * (W - m) * (1 - q.inputProjection x s) = W := by
+  let z : M × N → ℝ := b⁻¹ • (fun p => (W - m) p.1 p.2)
+  let m₀ : M × N → ℝ := fun p => m p.1 p.2
   let s := q.transcript x k W
-  have h := measuredPart_eq q.blocks.scalar x 0 z (b := 1) zero_lt_one (k * matrixWidth M N)
-  simp only [zero_add, one_smul] at h
-  change measuredPart q.blocks.scalar x 0 1 _ s = (projection q.blocks.scalar x _ s).mulVec z at h
-  have hW : ofFlat z = W := rfl
-  have hr := q.residual_eq x s z
-  rw [hW] at hr
-  change q.knownPart x s + (1 - q.outputProjection x s) * W * (1 - q.inputProjection x s) = W
-  rw [← hr]
-  change ofFlat (measuredPart q.blocks.scalar x 0 1 _ s + (residual q.blocks.scalar x _ s).mulVec z) = W
-  rw [h, residual, Matrix.sub_mulVec, Matrix.one_mulVec, ← hW]
-  congr 1
-  abel
+  have hz : b • ofFlat z = W - m := by
+    ext i j
+    change b * (b⁻¹ * (W i j - m i j)) = _
+    rw [← mul_assoc, mul_inv_cancel₀ hb.ne', one_mul, Matrix.sub_apply]
+  have hW : m + b • ofFlat z = W := by rw [hz]; abel
+  have hs : observe q.blocks.scalar x (m₀ + b • z) (k * matrixWidth M N) = s := by
+    change q.transcript x k (m + b • ofFlat z) = s
+    rw [hW]
+  have h := measuredPart_eq q.blocks.scalar x m₀ z hb (k * matrixWidth M N)
+  change measuredPart q.blocks.scalar x m₀ b _ (observe q.blocks.scalar x (m₀ + b • z) _) =
+    (projection q.blocks.scalar x _ (observe q.blocks.scalar x (m₀ + b • z) _)).mulVec z at h
+  rw [hs] at h
+  change m + b • ofFlat (measuredPart q.blocks.scalar x m₀ b _ s) + _ = W
+  rw [← hz, Matrix.mul_smul, Matrix.smul_mul, ← q.residual_eq x s z, h, add_assoc, ← smul_add]
+  change m + b • ofFlat ((projection q.blocks.scalar x _ s).mulVec z +
+    (residual q.blocks.scalar x _ s).mulVec z) = W
+  rw [residual, Matrix.sub_mulVec, Matrix.one_mulVec]
+  have hsum (a : M × N → ℝ) : a + (z - a) = z := by abel
+  rw [hsum, hW]
 
 end MatrixQueries
 
@@ -323,6 +336,31 @@ lemma map_affine_ofFlat (m : Matrix M N ℝ) (b : ℝ) :
   simp_rw [h]
   exact map_ofFlat_pi _
 
+private lemma map_affine_posterior (q : MatrixQueries M N X) (x : X) (m : Matrix M N ℝ)
+    (b : ℝ) {k : ℕ} (t : Fin (k * matrixWidth M N) → ℝ) :
+    let m₀ : M × N → ℝ := fun p => m p.1 p.2
+    let μ := (stdG (M × N)).map fun Z =>
+      measuredPart q.blocks.scalar x m₀ b _ t + (residual q.blocks.scalar x _ t).mulVec Z
+    μ.map (fun z => m + b • ofFlat z) =
+      (matrixLaw M N).map fun Z => q.affineKnownPart x m b t +
+        b • ((1 - q.outputProjection x t) * Z * (1 - q.inputProjection x t)) := by
+  let m₀ : M × N → ℝ := fun p => m p.1 p.2
+  have hm : Measurable fun Z => measuredPart q.blocks.scalar x m₀ b (k * matrixWidth M N) t +
+      (residual q.blocks.scalar x (k * matrixWidth M N) t).mulVec Z :=
+    (posterior_measurable q.blocks.scalar x m₀ b _).comp (measurable_const.prodMk measurable_id)
+  have hf : Measurable fun Z : Matrix M N ℝ => q.affineKnownPart x m b t +
+      b • ((1 - q.outputProjection x t) * Z * (1 - q.inputProjection x t)) :=
+    (continuous_const.add (((continuous_const.matrix_mul continuous_id).matrix_mul
+      continuous_const).const_smul b)).measurable
+  dsimp only
+  rw [Measure.map_map (MatrixQueries.measurable_affine_ofFlat m b) hm, ← map_ofFlat_stdG,
+    Measure.map_map hf measurable_ofFlat]
+  congr 1
+  funext Z
+  have hadd : ∀ u v : M × N → ℝ, ofFlat (u + v) = ofFlat u + ofFlat v := fun _ _ => rfl
+  simp only [Function.comp_apply, MatrixQueries.affineKnownPart, hadd, smul_add,
+    q.residual_eq, ← add_assoc, m₀]
+
 /-- Adaptive forward and transpose products of an affine Gaussian matrix. -/
 theorem adaptive_affine_matrix_gaussian (q : MatrixQueries M N X) (x : X) (m : Matrix M N ℝ)
     {b : ℝ} (hb : 0 < b) (k : ℕ) :
@@ -355,20 +393,65 @@ theorem adaptive_affine_matrix_gaussian (q : MatrixQueries M N X) (x : X) (m : M
       Measure.map_map hpair hF, Measure.map_map hs hF]
     exact hh.map_eq
   filter_upwards [condDistrib_ae_eq_of_measure_eq_compProd_of_measurable hs measurable_id hj] with t ht
-  have hm : Measurable fun Z => measuredPart q.blocks.scalar x m₀ b (k * matrixWidth M N) t +
-      (residual q.blocks.scalar x (k * matrixWidth M N) t).mulVec Z :=
-    (posterior_measurable q.blocks.scalar x m₀ b _).comp (measurable_const.prodMk measurable_id)
-  rw [ht, Kernel.map_apply _ hF, posteriorKernel_apply, Measure.map_map hF hm]
-  have hf : Measurable fun Z : Matrix M N ℝ => q.affineKnownPart x m b t +
-      b • ((1 - q.outputProjection x t) * Z * (1 - q.inputProjection x t)) :=
-    (continuous_const.add (((continuous_const.matrix_mul continuous_id).matrix_mul
-      continuous_const).const_smul b)).measurable
-  rw [← map_ofFlat_stdG, Measure.map_map hf measurable_ofFlat]
-  congr 1
-  funext Z
-  have hadd : ∀ u v : M × N → ℝ, ofFlat (u + v) = ofFlat u + ofFlat v := fun _ _ => rfl
-  simp only [Function.comp_apply, F, MatrixQueries.affineKnownPart, hadd, smul_add,
-    q.residual_eq, ← add_assoc, m₀]
+  rw [ht, Kernel.map_apply _ hF, posteriorKernel_apply]
+  exact map_affine_posterior q x m b t
+
+/-- Matrix posterior given both the independent mark and the product history. -/
+def markedMatrixPosteriorKernel (q : MatrixQueries M N X) (m : Matrix M N ℝ) (b : ℝ) (k : ℕ) :
+    Kernel (X × (Fin (k * matrixWidth M N) → ℝ)) (Matrix M N ℝ) :=
+  (markedPosteriorKernel q.blocks.scalar (fun p => m p.1 p.2) b _).map (fun z => m + b • ofFlat z)
+
+instance (q : MatrixQueries M N X) (m : Matrix M N ℝ) (b : ℝ) (k : ℕ) :
+    IsMarkovKernel (markedMatrixPosteriorKernel q m b k) :=
+  Kernel.IsMarkovKernel.map _ (MatrixQueries.measurable_affine_ofFlat m b)
+
+lemma markedMatrixPosteriorKernel_apply (q : MatrixQueries M N X) (m : Matrix M N ℝ) (b : ℝ)
+    (k : ℕ) (x : X) (t : Fin (k * matrixWidth M N) → ℝ) :
+    markedMatrixPosteriorKernel q m b k (x,t) =
+      (matrixLaw M N).map fun Z => q.affineKnownPart x m b t +
+        b • ((1 - q.outputProjection x t) * Z * (1 - q.inputProjection x t)) := by
+  rw [markedMatrixPosteriorKernel, Kernel.map_apply _ (MatrixQueries.measurable_affine_ofFlat m b),
+    markedPosteriorKernel_apply]
+  exact map_affine_posterior q x m b t
+
+/-- Disintegrate an affine Gaussian matrix jointly over the independent mark and the observations. -/
+theorem hasCondDistrib_adaptive_matrix_marked (ν : Measure X) [IsProbabilityMeasure ν]
+    (q : MatrixQueries M N X) (m : Matrix M N ℝ) {b : ℝ} (hb : 0 < b) (k : ℕ) :
+    HasCondDistrib Prod.snd (fun z => (z.1, q.transcript z.1 k z.2))
+      (markedMatrixPosteriorKernel q m b k) (ν.prod (matrixEntryLaw m (Real.toNNReal (b ^ 2)))) := by
+  let F : (M × N → ℝ) → Matrix M N ℝ := fun z => m + b • ofFlat z
+  let μ := ν.prod (matrixEntryLaw m (Real.toNNReal (b ^ 2)))
+  let E : X × (M × N → ℝ) → X × Matrix M N ℝ := Prod.map id F
+  let S := fun z : X × Matrix M N ℝ => (z.1, q.transcript z.1 k z.2)
+  have hF : Measurable F := MatrixQueries.measurable_affine_ofFlat m b
+  have hE : Measurable E := measurable_id.prodMap hF
+  have hS : Measurable S := measurable_fst.prodMk (q.measurable_transcript_joint k)
+  have hJ : Measurable (fun z => (S z, z.2)) := hS.prodMk measurable_snd
+  have hFmap : (stdG (M × N)).map F = matrixEntryLaw m (Real.toNNReal (b ^ 2)) :=
+    map_affine_ofFlat m b
+  have hμ : (ν.prod (stdG (M × N))).map E = μ := by
+    simpa only [E, μ, Measure.map_id, hFmap] using
+      (Measure.map_prod_map ν (stdG (M × N)) measurable_id hF).symm
+  let m₀ : M × N → ℝ := fun p => m p.1 p.2
+  let T := fun z : X × (M × N → ℝ) =>
+    (z.1, observe q.blocks.scalar z.1 (m₀ + b • z.2) (k * matrixWidth M N))
+  have hT : T = S ∘ E := by
+    funext ⟨x,Z⟩
+    refine Prod.ext rfl ?_
+    change observe q.blocks.scalar x (m₀ + b • Z) _ =
+      observe q.blocks.scalar x (fun p => F Z p.1 p.2) _
+    have hflat : (fun p : M × N => F Z p.1 p.2) = m₀ + b • Z := by
+      funext ⟨i,j⟩
+      rfl
+    rw [hflat]
+  have h := (hasCondDistrib_adaptive_marked ν q.blocks.scalar m₀ hb (k * matrixWidth M N)).comp_left hF
+  refine ⟨hJ.aemeasurable, ?_⟩
+  change μ.map (fun z => (S z, z.2)) = μ.map S ⊗ₘ markedMatrixPosteriorKernel q m b k
+  rw [← hμ, Measure.map_map hJ hE, Measure.map_map hS hE]
+  change (ν.prod (stdG (M × N))).map (fun z => ((S ∘ E) z, F z.2)) =
+    (ν.prod (stdG (M × N))).map (S ∘ E) ⊗ₘ markedMatrixPosteriorKernel q m b k
+  rw [← hT]
+  exact h.map_eq
 
 /-- Adaptive forward and transpose products leave a Gaussian in the two orthogonal complements. -/
 theorem adaptive_matrix_gaussian (q : MatrixQueries M N X) (x : X) (k : ℕ) :
@@ -377,8 +460,8 @@ theorem adaptive_matrix_gaussian (q : MatrixQueries M N X) (x : X) (k : ℕ) :
       condDistrib id s (matrixLaw M N) h =
         (matrixLaw M N).map fun Z => q.knownPart x h +
           (1 - q.outputProjection x h) * Z * (1 - q.inputProjection x h) := by
-  simpa only [one_pow, Real.toNNReal_one, matrixLaw, MatrixQueries.affineKnownPart,
-    MatrixQueries.knownPart, Matrix.zero_apply, ← Pi.zero_def, one_smul, zero_add] using
+  simpa only [one_pow, Real.toNNReal_one, matrixLaw, MatrixQueries.knownPart, MatrixQueries.affineKnownPart,
+    Matrix.zero_apply, ← Pi.zero_def, one_smul, zero_add] using
     adaptive_affine_matrix_gaussian q x 0 zero_lt_one k
 
 end TensorEngine.Gaussian.AdaptiveQueries
