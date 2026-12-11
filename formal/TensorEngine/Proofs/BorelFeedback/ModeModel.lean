@@ -1,6 +1,8 @@
 -- owner: S-G5sq
 import TensorEngine.Proofs.ProgramsModes.Measurable
-import TensorEngine.Proofs.BorelFeedback.Master
+import TensorEngine.Proofs.Programs.ClipMom.Seed
+import TensorEngine.Proofs.BorelFeedback.Population
+import TensorEngine.Proofs.BorelFeedback.ProgramResampling
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -66,10 +68,48 @@ def SetwiseRows (P : Program M L) (K : ℕ) : Prop :=
   ∀ B : Set (Row K), MeasurableSet B → ∀ ε > 0, ∀ᶠ n in atTop, ∀ i : Fin n,
     |((matsLaw M n) {W | P.run n K W i ∈ B}).toReal - ((P.pop K).law B).toReal| < ε
 
+private lemma evalScalars_permute (P : Program M L) {n k : ℕ} (π : Equiv.Perm (Fin n)) (G : Fin n → Row k) :
+    P.evalScalars (fun i => G (π i)) = P.evalScalars G := by
+  unfold Program.evalScalars
+  congr 1
+  funext t j
+  split_ifs with hj
+  · cases P.scalar j with
+    | map => rfl
+    | moment ψ =>
+      simp only [Programs.Measurable.winAvg, Fin.isLt, if_true]
+      rw [Equiv.sum_comp π (fun i => ψ (GenX.restrRow hj (G i), prior j t))]
+  · rfl
+
 lemma permute_feedback (h : Standing P K) : AugmentedExchangeable P K := by
-  sorry
+  intro n π
+  have hX : ClipMom.Equivariant P.X := by
+    intro m k p G
+    funext i
+    simp only [Program.X, evalScalars_permute]
+  have hrun := measurable_run_before h n K le_rfl
+  have ha : Measurable (P.augmented n K) := measurable_pi_iff.2 fun i =>
+    ((measurable_pi_apply i).comp hrun).prodMk ((measurable_evalScalars h n K).comp hrun)
+  have hrow : Measurable (fun G : Fin n → Row K × Row L => fun i => G (π i)) :=
+    measurable_pi_iff.2 fun i => measurable_pi_apply (π i)
+  let e : Equiv.Perm (Idx M n) := (Equiv.refl _).prodCongr (π.prodCongr π)
+  have hperm : MeasurePreserving (ClipMom.permW (M := M) π) (matsLaw M n) (matsLaw M n) := by
+    have he : ClipMom.permW (M := M) π = MeasurableEquiv.piCongrLeft (fun _ => ℝ) e.symm := by
+      funext W i
+      change W (e i) = _
+      simpa only [Equiv.symm_apply_apply] using
+        (MeasurableEquiv.piCongrLeft_apply_apply e.symm (β := fun _ => ℝ) W (e i)).symm
+    rw [he]
+    exact measurePreserving_piCongrLeft (fun _ : Idx M n => ProbabilityTheory.gaussianReal 0 1) e.symm
+  have he : (fun G : Fin n → Row K × Row L => fun i => G (π i)) ∘ P.augmented n K =
+      P.augmented n K ∘ ClipMom.permW π := by
+    funext W i
+    have hg : P.run n K (ClipMom.permW π W) = fun i => P.run n K W (π i) :=
+      ClipMom.gvarsT_perm (mat := P.mat) (tr := P.tr) hX π W K
+    simp only [Function.comp_apply, Program.augmented, hg, evalScalars_permute]
+  rw [Measure.map_map hrow ha, he, ← Measure.map_map ha hperm.measurable, hperm.map_eq]
 
 lemma mode_limit_prob (h : Standing P K) : IsProbabilityMeasure (P.pop K).law := by
-  sorry
+  exact (probability_moments_pop h K le_rfl).1
 
 end TensorEngine.BorelFeedback
