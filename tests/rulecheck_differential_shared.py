@@ -633,7 +633,7 @@ class _Context:
                  deviation_axis="", deviations=None, inputs=()):
         self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
         self.requires, self.emits = [], []
-        self.deviation_axis = deviation_axis
+        self.deviation_axis, self.tied = deviation_axis, False
         self.deviations = {}
         for t, d in zip(inputs, deviations or ()):
             assert self.deviations.setdefault(id(t), d) == d, f"two copy deviations of {t.name}"

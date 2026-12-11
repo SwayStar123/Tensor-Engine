@@ -200,11 +200,16 @@ ACT_ABS_FORWARD = Claim(
 """,
 )
 
+
+def _leaky_second_moment(k, s):
+    return k["second_moment"] + k["slope_second_moment"] * s * s
+
+
 ACT_LEAKY_RELU_FORWARD = Claim(
     name="act_leaky_relu_forward",
     bounds=Bounds.EXACT,
     used_by=("rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs "
-             "(activations.Parameter)"),
+             "(activations.Parameter); constants.act_rms (its evaluator at the member's slope)"),
     statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
                "For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for "
                "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) phi(z)^2 + phi(-z)^2 = "
@@ -213,9 +218,12 @@ ACT_LEAKY_RELU_FORWARD = Claim(
                "ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when "
                "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law)."),
     terms=((("x", F(1)),),),
+    constants=(("second_moment", F(1, 2)), ("slope_second_moment", F(1, 2))),
+    evaluator=_leaky_second_moment,
     lean_identity="""
 (∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
-  ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 + s ^ 2) / 2)) ∧
+  ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) =
+    (v : ℝ) * ({k_second_moment} + {k_slope_second_moment} * s ^ 2)) ∧
   ∀ s : ℝ, 0 ≤ s → s ≤ 1 → ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Ops.leakyRelu s z ^ 2 ∧ Ops.leakyRelu s z ^ 2 ≤ z ^ 2
 """,
     lean_scaling="""
@@ -617,11 +625,12 @@ ACT_GAUSSIAN_MOMENTS = Claim(
                "activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v "
                "(|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = "
                "1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric "
-               "law), which lies in [1/4, 1]. These are brackets, not the constants: tanh, silu and gelu have "
-               "no closed-form E[act^2] (it is a Gaussian integral that constants.py evaluates by "
-               "quadrature); the brackets make that quadrature checkable (tests/test_claims_elementwise.py). "
-               "Only relu's constant is exact: `act_relu_forward` (two-sided Gaussian brackets for silu and gelu: "
-               "`act_silu_lower`, `act_gelu_lower`). No exponent reading."),
+               "law), which lies in [1/4, 1]. These are brackets, not the constants: tanh and silu have no "
+               "closed-form E[act^2] (constants.py evaluates it by quadrature; erf-gelu's is closed form, "
+               "closed_forms.Gelu); the brackets make those constants checkable (tests/test_claims_elementwise.py). "
+               "Exact constants are other claims': `act_relu_forward`, `act_leaky_relu_forward`, `act_abs_mean` "
+               "(two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent "
+               "reading."),
     terms=(),
     lean_identity="""
 ∀ (v : NNReal),

@@ -37,7 +37,8 @@ LR_REASON = ("lr: its effect is the change of the op output over the steps of tr
 STATE_REASON = "{field}: acts through the optimizer's state over many steps; no finite-width rate theorem covers it"
 MARGIN = Fraction(1, 10 ** 9)            # relative widening of the sigma, s0 and phi(0) floats
 CERTIFIED = ("enclosed by the verified core's quadrature checker (gauss_quad.act_moment_bound) for the activation's "
-             "program (Activation.program; equal to the executed function by test, not by proof)")
+             "program (Activation.program; equal to the executed function by test, not by proof, up to "
+             "Activation.program_excess, which the enclosure does not include: softplus omits torch's threshold)")
 Z4 = Fraction(13161, 10 ** 4)            # an upper bound of 3^(1/4) = (E Z⁴)^(1/4)
 MIN_KERNEL = 1e-100                      # a smaller non-zero q_l may be float underflow, not a value
 MAX_WIDTH_BITS = 1024                    # no width search beyond 2^MAX_WIDTH_BITS

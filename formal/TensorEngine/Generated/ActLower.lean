@@ -221,11 +221,12 @@ def act_sin_lower_scaling : Prop :=
       ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (1 : ℝ) * (N ^ ξ) ^ 2
 
 /-- SiLU and exact GELU as executed (`Ops.silu` = x sigma(x), `Ops.gelu` = x Phi(x)) under a centred Gaussian z ~ N(0, v), every v >= 0: E|silu(z)| = E|gelu(z)| = E|z| / 2, exactly. Both are x s(x) with 0 <= s <= 1 and s(-x) = 1 - s(x), so |act(z)| + |act(-z)| = |z| (s(z) + s(-z)) = |z|, and the law is symmetric. With E|z| = sqrt(2 v / pi) (the Gaussian absolute moment, proved as `Updates.integral_abs_gaussianReal`, formal/TensorEngine/Proofs/Updates.lean, v > 0) the mean |.| is sqrt(v / (2 pi)), monotone in v. No exponent reading.
-    Used by: coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v)). -/
+    Used by: coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v)), constants.act_abs (silu, gelu: `Activation.abs_mean_claim`).
+    Read by (generated): constants.act_abs. -/
 def act_abs_mean_identity : Prop :=
   ∀ (v : NNReal),
-    ∫ z, |Ops.silu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2 ∧
-      ∫ z, |Ops.gelu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2
+    ∫ z, |Ops.silu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) * ((1 : ℝ) / 2) ∧
+      ∫ z, |Ops.gelu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) * ((1 : ℝ) / 2)
 
 /-- (1) For every integrable law of z with mean zero, the executed homogeneous activations have E relu(z) = E|z| / 2, E leaky_relu_s(z) = (1 - s) E|z| / 2 (every real s), E |z| = E|z|: each is (phi(1) + phi(-1)) E|z| / 2, since phi(z) = ((phi(1) + phi(-1)) |z| + (phi(1) - phi(-1)) z) / 2. (2) The mean's share: (E z^2)^3 <= (E|z|)^2 E z^4 (Hoelder), so with kurtosis at most k, (E|z|)^2 >= E z^2 / k: on a Gaussian (k = 3; E|z| = 2 sqrt(v / (2 pi)), so E relu(z) = sqrt(v / (2 pi))) the mean is a fixed share of the output's scale, E phi^2 being (phi(1)^2 + phi(-1)^2) E z^2 / 2 (act_relu_forward, act_leaky_relu_forward). (3) Writes y_m whose every coordinate has mean at least c_m >= 0 sum to E ms(sum_m y_m) >= (sum_m c_m)^2 (Jensen). The depth reading is the engine's: (1)-(3) give the L writes' sum at least (L c)^2 at mean c, coherent; with z Gaussian given the past at a random variance, c is read at the variance's typical value (it concentrates at large width). No exponent reading.
     Used by: `Act.centred_mean` (a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2), read by `roles._op_mean` (at init such a write of inputs mean zero given the earlier blocks adds a mean of a Theta(1) share, read coherently over depth at its output's scale) and `Act.capture_law` (Law.MEAN). -/
