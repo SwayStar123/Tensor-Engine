@@ -43,7 +43,7 @@ def attention_score_scale_moment_identity : Prop :=
       DeltaMemory.gramQuad h w - AttentionScale.secondOrder h w ≤ 4 * AttentionScale.meanSq h w
 
 /-- Exponent reading of `attention_score_scale_moment_identity` (coefficients generated from the engine).
-    Conditional: Attention's exact output has mean square at most a constant times its linearised bound sigma_v^2 (m + lambda P). -/
+    Conditional: Attention's exact output has mean square at most a constant times its linearised bound sigma_v^2 (m + lambda P) (an upper bound), proved for scores within M <= M_0 on the attended keys for every draw with M^4 P^1/2 <= K (m + lambda P), and for Gaussian maps only under the Gaussian score moment regime. -/
 def attention_score_scale_moment_scaling : Prop :=
   ∀ (N μ ℓ ρ : ℝ), 0 < N →
     (N ^ μ) ^ 2 + (N ^ ℓ) ^ 2 * (N ^ ρ) ^ 2

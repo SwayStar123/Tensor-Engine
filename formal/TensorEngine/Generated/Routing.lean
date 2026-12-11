@@ -130,7 +130,7 @@ def sparse_aligned_sum_identity : Prop :=
     ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
 
 /-- Exponent reading of `sparse_aligned_sum_identity` (coefficients generated from the engine).
-    Conditional: The row blocks of a weight that receive a gradient (a group's members, a routed output's blocks) act along the shared input's past directions, so their contributions to the input's gradient add coherently. -/
+    Conditional: The row blocks of a weight's grown part that receive a gradient (a group's members, a routed output's blocks) act along the shared input's past directions, so their contributions to the input's gradient add coherently over the active blocks; blocks trained on unrelated inputs would add incoherently. -/
 def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2
@@ -199,7 +199,7 @@ def act_softplus_lipschitz_identity : Prop :=
           Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1)
 
 /-- Exponent reading of `act_softplus_lipschitz_identity` (coefficients generated from the engine).
-    Conditional: Few softplus inputs step across torch's threshold 20: the expected fraction is of the order of the change's mean square. -/
+    Conditional: The expected fraction of a softplus input's entries whose step crosses torch's threshold 20 is of the order of the change's mean square, each straddling entry moving by up to log(1 + e^-20) ~ 2e-9; with an unbounded input entries straddle with positive probability at every size, so where the change's exponent is negative this floor is dropped as an approximation (the jump exists only over the reals and in float64). -/
 def act_softplus_lipschitz_scaling : Prop :=
   ∀ (N δ K : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
     Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ≤ K * Ops.meanSquare n d →

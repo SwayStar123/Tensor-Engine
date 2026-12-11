@@ -158,7 +158,7 @@ def linear_backward_random_identity : Prop :=
       = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 
 /-- Exponent reading of `linear_backward_random_identity` (coefficients generated from the engine).
-    Conditional: At init, a random init matrix's backward product W0^T g has its independent-sum size: the dependence of g on W0 neither cancels it nor exceeds it by more than a constant. -/
+    Conditional: At init, a random init matrix's backward product W0^T g has its CLT size over fan-out: the dependence of g on W0 neither cancels it nor exceeds it by more than a constant. The proved per-vector bound holds only for one ordered pass (not across steps, a tied embedding or checkpointing) at widths unsatisfiable in practice, a fan ratio growing with width has only the operator-norm upper bound, and out of order a square W0 can cancel it or exceed 1 + fan_out / fan_in. It is stated where the backward-scale certificate does not cover its source at one snapshot, in any order; where it does, only the product scale coefficient is. At the training gradient's scale it is trained random backward independence. -/
 def linear_backward_random_scaling : Prop :=
   ∀ (N f σ γ κ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
@@ -173,7 +173,7 @@ def linear_backward_aligned_identity : Prop :=
     Ops.linearT k (fun i j' => c * g i * x j') g j = k * (c * x j * ∑ i, g i ^ 2)
 
 /-- Exponent reading of `linear_backward_aligned_identity` (coefficients generated from the engine).
-    Conditional: A trained weight's update acts on the backward signal as it acts on its forward input, fan-in and fan-out swapped. -/
+    Conditional: A grown weight part's update acts on the backward signal g with its declared structure as it acts on its tested input, fan-in and fan-out swapped, which fails if the update's output side does not relate to g as its input side relates to the tested input. -/
 def linear_backward_aligned_scaling : Prop :=
   ∀ (N f γ υ κ : ℝ), 0 < N →
     N ^ κ * (N ^ υ * (N ^ f * (N ^ γ) ^ 2))

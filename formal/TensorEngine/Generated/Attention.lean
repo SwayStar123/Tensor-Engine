@@ -124,7 +124,7 @@ def contract_backward_keys_identity : Prop :=
       (∑ k, dS q k * μ k c) ^ 2 ≤ (∑ k, dS q k ^ 2) * ∑ k, μ k c ^ 2
 
 /-- Exponent reading of `contract_backward_keys_identity` (coefficients generated from the engine).
-    Conditional: A contraction's score gradient is independent of its operands' noise, and the operands' common part is repeated content. -/
+    Conditional: A contraction's score gradient is independent of its operands' noise, and the operands' common part is repeated content; keys and values from one width-D input add T_eff / D to the query gradient's mean square, which the init-gradient reading misses by (T_eff / D)^1/2 once T_eff > D (SGD lr overstated, Adam or Muon eps understated). -/
 def contract_backward_keys_scaling : Prop :=
   ∀ (N t γ κ μ σ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
@@ -147,7 +147,7 @@ def contract_backward_queries_identity : Prop :=
       (∑ q, dS q k * μ q c) ^ 2 ≤ (∑ q, dS q k ^ 2) * ∑ q, μ q c ^ 2
 
 /-- Exponent reading of `contract_backward_queries_identity` (coefficients generated from the engine).
-    Conditional: A contraction's score gradient is independent of its operands' noise, and the operands' common part is repeated content. -/
+    Conditional: A contraction's score gradient is independent of its operands' noise, and the operands' common part is repeated content; keys and values from one width-D input add T_eff / D to the query gradient's mean square, which the init-gradient reading misses by (T_eff / D)^1/2 once T_eff > D (SGD lr overstated, Adam or Muon eps understated). -/
 def contract_backward_queries_scaling : Prop :=
   ∀ (N t γ κ μ σ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)

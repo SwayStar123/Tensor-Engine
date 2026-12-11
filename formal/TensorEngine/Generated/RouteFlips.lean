@@ -222,7 +222,7 @@ def route_flip_identity : Prop :=
     route_flip_probability_identity.{0, 0}
 
 /-- Exponent reading of `route_flip_identity` (coefficients generated from the engine).
-    Conditional: A step re-selects a fraction min(1, (r / sigma)^beta) of a route's selected members, beta = Assumptions.route_margin_exponent (default 1: Gaussian scores at init). -/
+    Conditional: A step of RMS r re-selects a fraction min(1, (r / sigma)^beta) of a route's k selected members, sigma the ranking's forward scale and beta = Assumptions.route_margin_exponent (default 1, for Gaussian scores at init and a step of oscillation O(r); an RMS budget alone allows 2/3, after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing contrast can have no power modulus at all); a part common to the members makes sigma over-read. -/
 def route_flip_scaling : Prop :=
   ∀ (N j r τ β : ℝ), 1 ≤ N → 0 < β →
     (N ^ j) ^ 2 * min 1 ((N ^ r / N ^ τ) ^ β) = (N ^ ((1 : ℝ) * j + ((1 : ℝ) / 2) * (β * min 0 (r - τ)))) ^ 2
