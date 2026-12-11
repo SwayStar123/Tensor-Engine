@@ -21,7 +21,7 @@ theorem local_joint_pl_rate (p : ℕ) (hφ : P.gatePL p) (hψ : P.scalarPL p)
   obtain ⟨ρ, hρ, hg⟩ := clamp_global P p hφ hψ
   let Q := P.clamped ρ
   obtain ⟨hy, hys⟩ := yang_regression_limit Q p hg K le_rfl
-  obtain ⟨hμ, hθ⟩ := clamp_population P ρ hρ
+  obtain ⟨hμ, hθ⟩ := clamp_population P ρ hρ hφ hψ
   obtain ⟨hs, hm⟩ := hG9 Q hg
   have ht := unclamp_tails P p hρ Q rfl
     (fun _ hn W => clamped_exec_agrees P hρ hn W)
