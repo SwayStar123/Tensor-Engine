@@ -45,7 +45,7 @@ UNDECLARED_USES = {"deep_modern_tied_pos"}
 @pytest.mark.parametrize("graph", sorted(GRAPHS))
 def test_term_names_the_sum_rule_sums(graph):
     d = derive(GRAPHS[graph]())
-    ops = [op for op in d.graph.ops if op.kind in KINDS]
+    ops = [op for op in d.graph.ops if of(op).defn(op) is not None]
     if graph in UNDECLARED_USES:
         with pytest.raises(ValueError, match="declare the graph's uses"):
             [of(op).accumulations(op, d) for op in ops]

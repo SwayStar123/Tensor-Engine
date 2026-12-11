@@ -213,7 +213,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `run`, the read hooks (`Core/Term.lean`) and the forward sums. Open: the other 38 kinds; `base_counts` and the
     `sum_rule` lengths from the term (its names are checked, `tests/test_defn_reads.py`); an uncovered-window mode
     (a strided conv reads top, its locality undetermined); a `Rec` along a label spanning several axes reads `pfx`
-    as identity (none today: delta_rule's runs along one).
+    as identity (none today: delta_rule's runs along one); the soundness oracle probes no `key_consumed`, `passes`
+    or `axis_links` and skips `tests/defn_corpus.py`, the unproved term rules' only execution check.
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
     monotone max-min-plus systems on the certified atlas terminates exactly.
