@@ -1,0 +1,356 @@
+name	area	KIND	secondary	MOMENT_DECIDABLE	PROCEDURE	proof_file:line_span(identity)	reason	identity_proof_lines	scaling_proof_span	scaling_proof_lines
+rms_norm_output	Norm	P1		YES	POINTWISE-RCF	Proofs/Norm.lean:27-44	ms of RMSNorm output = g^2 ms/(ms+eps); algebraic with sqrt	18	Proofs/Norm.lean:22-25	4
+rms_norm_output_nonuniform	Norm	P1		YES	POINTWISE-RCF	Proofs/Norm.lean:130-175	convex-weight identity and sandwich bounds; algebraic	46	Proofs/Norm.lean:125-128	4
+rms_norm_backward	Norm	P1		PART	POINTWISE-RCF	Proofs/Norm.lean:185-246	ms of VJP identity in sums sum u^2, sum ux, sum x^2; algebraic	62	Proofs/Norm.lean:179-183	5
+rms_norm_backward_adjoint	Norm	P1		NO	none	Proofs/Norm.lean:248-270	HasDerivAt adjoint of RMSNorm VJP	23		0
+layer_norm_backward	Norm	P1		PART	POINTWISE-RCF	Proofs/Norm.lean:332-379	centred-norm VJP ms identity; algebraic in sums	48	Proofs/Norm.lean:326-330	5
+layer_norm_backward_adjoint	Norm	P1		NO	none	Proofs/Norm.lean:381-393	HasDerivAt adjoint of LayerNorm VJP	13		0
+l2_norm_output	Norm	P1		YES	POINTWISE-RCF	Proofs/Norm.lean:403-419	unit-L2 norm output sum of squares identity	17	Proofs/Norm.lean:397-401	5
+l2_norm_backward	Norm	P1		PART	POINTWISE-RCF	Proofs/Norm.lean:427-488	L2-norm VJP ms identity in sums; algebraic	62	Proofs/Norm.lean:421-425	5
+l2_norm_backward_adjoint	Norm	P1		NO	none	Proofs/Norm.lean:490-510	HasDerivAt adjoint of L2-norm VJP	21		0
+normalized_residual_forward	Norm	P1		YES	POINTWISE-RCF	Proofs/Norm.lean:518-535	nGPT residual mix identity and ms ratio bound	18	Proofs/Norm.lean:514-516	3
+normalized_residual_backward	Norm	P1		NO	none	Proofs/Norm.lean:555-573	HasDerivAt adjoints plus bounds for nGPT residual	19	Proofs/Norm.lean:550-553	4
+act_gelu_exact	Elementwise	P1	G2	NO	none	Proofs/Elementwise.lean:30-30	erf/GELU defs vs Gaussian cdf plus derivative formulas; no expectation	1		0
+act_relu_forward	Elementwise	G2	P1	YES	HALFLINE	Proofs/ElementwiseClaims.lean:52-55	relu homogeneity plus E relu(z)^2 = v*const	4	Proofs/Elementwise.lean:77-80	4
+act_bounded_forward	Elementwise	P1	N1	NO	none	Proofs/ElementwiseClaims.lean:15-50	transcendental pointwise bounds on tanh/silu/gelu/relu6/hardswish	36	Proofs/Elementwise.lean:24-27	4
+act_sigmoid_forward	Elementwise	P1		NO	none	Proofs/Elementwise.lean:36-59	sigmoid lower bound via exp; transcendental pointwise	24	Proofs/Elementwise.lean:32-34	3
+act_hardsigmoid_forward	Elementwise	D1	P1	YES	DISTFREE-SOS	Proofs/Elementwise.lean:61-69	piecewise-linear bound plus symmetric-law second-moment bound	9	Proofs/Elementwise.lean:71-73	3
+act_abs_forward	Elementwise	G2	P1	YES	HALFLINE	Proofs/ElementwiseClaims.lean:57-59	abs homogeneity and E|z|^2 = v	3	Proofs/ElementwiseClaims.lean:114-116	3
+act_leaky_relu_forward	Elementwise	G2	P1	YES	HALFLINE	Proofs/ElementwiseClaims.lean:61-108	leaky relu second moment per slope s, plus sandwich	48	Proofs/ElementwiseClaims.lean:110-112	3
+act_exp_forward	Elementwise	P1		NO	none	Proofs/Elementwise.lean:577-585	exp range bounds on bounded entries	9	Proofs/Elementwise.lean:573-575	3
+act_exp_lipschitz	Elementwise	P1		NO	none	Proofs/Elementwise.lean:591-598	exp bi-Lipschitz on [-R,R] via mean value theorem	8	Proofs/Elementwise.lean:587-589	3
+act_exp_backward	Elementwise	P1		NO	none	Proofs/Elementwise.lean:604-610	derivative of exp plus vjp mean-square bounds	7	Proofs/Elementwise.lean:600-602	3
+act_exp_subgaussian_forward	Elementwise	D1		PART	DISTFREE-SOS	Proofs/Elementwise.lean:708-715	MGF hypotheses; Jensen-type bounds on E exp(2x)	8	Proofs/Elementwise.lean:669-671	3
+act_exp_subgaussian_change	Elementwise	D1		NO	none	Proofs/Elementwise.lean:857-912	MGF hypotheses at lambda 4, Holder-style change bound, long	56	Proofs/Elementwise.lean:673-675	3
+act_exp_subgaussian_backward	Elementwise	D1	P1	PART	DISTFREE-SOS	Proofs/Elementwise.lean:934-941	independence factorisation conjunct plus Jensen/MGF bounds	8	Proofs/Elementwise.lean:677-679	3
+act_exp_nonpositive_forward	Elementwise	P1		NO	none	Proofs/Elementwise.lean:637-648	exp on nonpositive entries; transcendental pointwise bounds	12	Proofs/Elementwise.lean:633-635	3
+act_exp_nonpositive_change	Elementwise	P1		NO	none	Proofs/Elementwise.lean:654-661	exp 1-Lipschitz on (-inf,0]	8	Proofs/Elementwise.lean:650-652	3
+act_exp_nonpositive_backward	Elementwise	P1	D1	PART	DISTFREE-SOS	Proofs/Elementwise.lean:973-1007	deterministic vjp bound plus independent-gradient factorisation	35	Proofs/Elementwise.lean:663-665	3
+act_sqrt_forward	Elementwise	D1	P1	YES	DISTFREE-SOS	Proofs/Elementwise.lean:1011-1021	sqrt squares back; mean^2<=ms by Cauchy-Schwarz on uniform law	11	Proofs/Elementwise.lean:1023-1025	3
+act_sqrt_lipschitz	Elementwise	P1		YES	POINTWISE-RCF	Proofs/Elementwise.lean:1039-1044	sqrt Lipschitz on [m,inf): real-closed-field per entry	6	Proofs/Elementwise.lean:1046-1049	4
+act_sqrt_backward	Elementwise	P1		PART	POINTWISE-RCF	Proofs/Elementwise.lean:1051-1058	derivative conjunct NO; vjp bound is RCF	8	Proofs/Elementwise.lean:1060-1063	4
+act_gaussian_moments	Elementwise	G2		PART	WICK	Proofs/Elementwise.lean:1542-1609	bounds E act(z)^2 <= v via pointwise domination; sigmoid identity not closed form	68		0
+act_lipschitz	Elementwise	P1		PART	POINTWISE-RCF	Proofs/Elementwise.lean:482-532	piecewise-linear acts decidable; tanh/sigmoid/gelu Lipschitz transcendental	51	Proofs/Elementwise.lean:408-411	4
+act_backward_adjoint	Elementwise	P1		NO	none	Proofs/Elementwise.lean:280-312	HasDerivAt adjoint identities for activations	33		0
+act_backward	Elementwise	P1		PART	POINTWISE-RCF	Proofs/Elementwise.lean:356-404	piecewise acts decidable; transcendental vjp bounds not	49	Proofs/Elementwise.lean:84-87	4
+mul_forward	Elementwise	D1		YES	DISTFREE-SOS	Proofs/Elementwise.lean:1072-1074	E[(XY)^2]=E X^2 E Y^2 by independence	3	Proofs/Elementwise.lean:1067-1070	4
+mul_backward_adjoint	Elementwise	P1		NO	none	Proofs/Elementwise.lean:1085-1093	HasDerivAt of product adjoint	9		0
+mul_backward	Elementwise	D1		YES	DISTFREE-SOS	Proofs/Elementwise.lean:1081-1083	independent gradient factorisation of second moment	3	Proofs/Elementwise.lean:1076-1079	4
+mul_delta	Elementwise	P1		YES	POINTWISE-RCF	Proofs/Elementwise.lean:1100-1106	polynomial identity and 3-term Cauchy bound	7	Proofs/Elementwise.lean:1095-1098	4
+add_forward	Elementwise	D1		YES	DISTFREE-SOS	Proofs/Elementwise.lean:1140-1160	variance of orthogonal sum	21	Proofs/Elementwise.lean:1135-1138	4
+add_bound	Elementwise	P1		YES	POINTWISE-RCF	Proofs/Elementwise.lean:1115-1118	(x+y)^2<=2(x^2+y^2) lifted to means	4	Proofs/Elementwise.lean:1110-1113	4
+add_backward	Elementwise	P1		NO	none	Proofs/Elementwise.lean:1125-1133	HasDerivAt adjoint of add	9	Proofs/Elementwise.lean:1120-1123	4
+gain_forward	Elementwise	P1		YES	POINTWISE-RCF	Proofs/ElementwiseClaims.lean:118-121	ms of gain output identity and sandwich bounds	4	Proofs/Elementwise.lean:1175-1178	4
+gain_backward	Elementwise	P1		PART	POINTWISE-RCF	Proofs/Elementwise.lean:1185-1195	HasDerivAt conjunct NO; ms identities RCF	11	Proofs/Elementwise.lean:1180-1183	4
+gain_delta	Elementwise	P1		YES	POINTWISE-RCF	Proofs/Elementwise.lean:1532-1538	polynomial change identity and 3-term bound	7	Proofs/Elementwise.lean:1527-1530	4
+broadcast_backward_adjoint	Elementwise	P1		NO	none	Proofs/Elementwise.lean:1199-1221	HasDerivAt adjoints of broadcast/expand ops	23		0
+broadcast_backward_sum	Elementwise	D1		YES	DISTFREE-SOS	Proofs/Elementwise.lean:1234-1241	second moment of sum of mean-zero uncorrelated terms	8	Proofs/Elementwise.lean:1229-1232	4
+gain_param_gradient	Elementwise	D1		YES	DISTFREE-SOS	Proofs/Elementwise.lean:1271-1279	second moment of weighted sum of uncorrelated terms	9	Proofs/Elementwise.lean:1266-1269	4
+residual_forward	Elementwise	D1		YES	DISTFREE-SOS	Proofs/Elementwise.lean:1310-1326	variance of orthogonal sum over L blocks	17	Proofs/Elementwise.lean:1305-1308	4
+residual_backward	Elementwise	P1		PART	POINTWISE-RCF	Proofs/Elementwise.lean:1355-1362	HasDerivAt conjuncts NO; ms(scale) identity RCF	8	Proofs/Elementwise.lean:1350-1353	4
+lerp_forward	Elementwise	D1	P1	YES	DISTFREE-SOS	Proofs/Elementwise.lean:1371-1387	lerp identity, bound, orthogonal second moment	17	Proofs/Elementwise.lean:1366-1369	4
+lerp_backward	Elementwise	P1		PART	POINTWISE-RCF	Proofs/Elementwise.lean:1405-1431	HasDerivAt conjuncts NO; ms identities RCF	27	Proofs/Elementwise.lean:1400-1403	4
+lerp_delta	Elementwise	P1		YES	POINTWISE-RCF	Proofs/Elementwise.lean:1438-1454	polynomial change identity and 7-term bound	17	Proofs/Elementwise.lean:1433-1436	4
+reshape_forward	Elementwise	P1		NO	none	Proofs/ElementwiseClaims.lean:123-140	combinatorial reindex mean-square statement	18	Proofs/Elementwise.lean:1613-1616	4
+reshape_backward_scatter	Elementwise	P1		NO	none	Proofs/Elementwise.lean:1624-1651	combinatorial scatter mean-square identity	28	Proofs/Elementwise.lean:1618-1622	5
+concat_forward	Elementwise	P1		NO	none	Proofs/Elementwise.lean:1463-1509	combinatorial concat mean-square weighted-mean identities	47	Proofs/Elementwise.lean:1458-1461	4
+expand_forward	Elementwise	P1		NO	none	Proofs/Elementwise.lean:1516-1525	combinatorial repeat mean-square identity	10	Proofs/Elementwise.lean:1511-1514	4
+aligned_update_action	Updates	P1		YES	POINTWISE-RCF	Proofs/Updates.lean:32-35	aligned rank-one update acts as k a_i sum x_j^2; sum identity	4	Proofs/Updates.lean:27-30	4
+independent_update_action	Updates	D1		YES	DISTFREE-SOS	Proofs/Updates.lean:44-84	E (sum D_ij x_j)^2 = s^2 E|x|^2 by independence and mean zero	41	Proofs/Updates.lean:39-42	4
+sign_update_coherence	Updates	G3	R1	PART	PAIRKERNEL	Proofs/Updates.lean:120-205	E[x sign(cx+R)] orthant/Stein coherence mu then second moment; Adam algebra conjunct recursive	86	Proofs/Updates.lean:97-118	22
+flat_update_action	Updates	P1		NO	none	Proofs/Updates.lean:220-277	semi-orthogonal update action identities; orthogonality-constrained sums	58	Proofs/Updates.lean:209-218	10
+newton_schulz_spectral	Updates	P1		NO	none	Proofs/Updates.lean:289-299	Newton-Schulz acts on singular values by iterated quintic; matrix identity	11		0
+newton_schulz_band	Updates	N1	P1	NO	none	Proofs/Updates.lean:305-309	band of iterated quintic polynomial for all k>=5; constants certified, uniform in k	5		0
+mlp_init_forward	Composition	D1	G5	YES	DISTFREE-SOS	Proofs/Composition.lean:39-79	relu(z)^2+relu(-z)^2=z^2 with symmetric laws; layer-2 second moment factorises	41	Proofs/Composition.lean:30-37	8
+mlp_init_backward	Composition	D1		YES	DISTFREE-SOS	Proofs/Composition.lean:92-157	uncorrelated masked terms with symmetric rows; exact second moment of input gradient	66	Proofs/Composition.lean:83-90	8
+residual_depth_bound	Composition	D1	A1	PART	DISTFREE-SOS	Proofs/Composition.lean:177-199	orthogonal-sum identity; the divergence-for-alpha<1/2 conjunct is asymptotic	23	Proofs/Composition.lean:161-164	4
+residual_stream_filtration	Composition	D1	R1	PART	DISTFREE-SOS	Proofs/Composition.lean:208-397	per-layer second-moment recursion by filtration independence; symbolic depth induction	190	Proofs/Composition.lean:201-206	6
+deep_mlp_init	Composition	D1	R1	PART	DISTFREE-SOS	Proofs/Composition.lean:552-552	layerwise second-moment recursion and product bound; filtration independence	1		0
+residual_mlp_stream	Composition	D1	R1	PART	DISTFREE-SOS	Proofs/Composition.lean:554-554	residual MLP stream recursion with orthogonal branch; symbolic depth	1		0
+residual_attention_stream	Composition	D1	R1	PART	DISTFREE-SOS	Proofs/Composition.lean:556-557	residual attention stream recursion; softmax Jensen bound; filtration independence	2		0
+dropout_forward	Dropout	D1		YES	DISTFREE-SOS	Proofs/Dropout.lean:19-39	Bernoulli-mask factorisation: unbiased, E y^2 = E x^2/q	21	Proofs/Dropout.lean:41-44	4
+dropout_noise	Dropout	D1		YES	DISTFREE-SOS	Proofs/Dropout.lean:48-75	pairwise independent masks give noise second moment (1-q)/q E x^2	28	Proofs/Dropout.lean:77-80	4
+dropout_noise_sum	Dropout	D1		YES	DISTFREE-SOS	Proofs/Dropout.lean:84-132	second moment of weighted noise sum with arbitrary input-dependent weights	49	Proofs/Dropout.lean:134-144	11
+dropout_fresh_pair	Dropout	D1		YES	DISTFREE-SOS	Proofs/Dropout.lean:148-152	independent fresh masks: cross moment equals undropped, factorised	5		0
+batch_mlp_gradient	BatchLimit	P1		NO	none	Proofs/BatchLimit.lean:22-25	exact HasDerivAt gradient of the executed batch MLP	4		0
+batch_mlp_t_steps_executed	BatchLimit	S1		NO	none	Proofs/BatchLimit.lean:27-29	executed batch SGD network equals TP program exactly at every width	3		0
+batch_mlp_t_steps_free	BatchLimit	A1	R1	NO	none	Proofs/BatchLimit.lean:31-33	batch SGD MLP: program-limit convergence in probability/PL averages	3		0
+batch_mlp_t_steps_executed_free	BatchLimit	A1	R1	NO	none	Proofs/BatchLimit.lean:35-37	batch SGD MLP: program-limit convergence in probability/PL averages	3		0
+batch_mlp_trained_averages	BatchLimit	A1	R1	NO	none	Proofs/BatchLimit.lean:39-41	batch SGD MLP: program-limit convergence in probability/PL averages	3		0
+batch_relu_mlp_t_steps	BatchLimit	A1	R1	NO	none	Proofs/BatchLimit.lean:43-47	batch SGD MLP: program-limit convergence in probability/PL averages	5		0
+batch_relu_trained_averages	BatchLimit	A1	R1	NO	none	Proofs/BatchLimit.lean:49-51	batch SGD MLP: program-limit convergence in probability/PL averages	3		0
+batch_relu_kinks_ok	BatchLimit	S1		NO	none	Proofs/BatchLimit.lean:53-56	discharges the no-atom KinksOK hypothesis under freshness conditions	4		0
+batch_relu_mlp_t_steps_fresh	BatchLimit	A1	R1	NO	none	Proofs/BatchLimit.lean:58-59	batch SGD MLP: program-limit convergence in probability/PL averages	2		0
+batch_relu_trained_averages_fresh	BatchLimit	A1	R1	NO	none	Proofs/BatchLimit.lean:61-63	batch SGD MLP: program-limit convergence in probability/PL averages	3		0
+batch_relu_kinks_ok_one_step	BatchLimit	S1		NO	none	Proofs/BatchLimit.lean:65-66	KinksOK iff nonzero inputs at T=1	2		0
+batch_relu_mlp_t_steps_one_step	BatchLimit	A1	R1	NO	none	Proofs/BatchLimit.lean:68-69	batch SGD MLP: program-limit convergence in probability/PL averages	2		0
+batch_relu_trained_averages_one_step	BatchLimit	A1	R1	NO	none	Proofs/BatchLimit.lean:71-73	batch SGD MLP: program-limit convergence in probability/PL averages	3		0
+batch_relu_fresh_witness	BatchLimit	S1		NO	none	Proofs/BatchLimit.lean:75-84	freshness hypotheses satisfiable (non-vacuity)	10		0
+batch_mlp_tanh_logistic	BatchLimit	P1	A1	NO	none	Proofs/BatchLimit.lean:86-89	logistic loss derivative and Lipschitz facts, then tanh batch limit	4		0
+batch_mlp_tanh_weighted	BatchLimit	S1	A1	NO	none	Proofs/BatchLimit.lean:91-97	expanded weighted batch equals aggregated exactly; limit transfer	7		0
+adam_batch_gradient	AdamBatch	P1		NO	none	Proofs/AdamBatch.lean:90-94	exact HasDerivAt gradient of executed batch network at every width	5		0
+adam_batch_executed	AdamBatch	S1		NO	none	Proofs/AdamBatch.lean:96-101	executed Adam batch network equals the TP program exactly at every width	6		0
+adam_batch_outer_consistent	AdamBatch	S1		NO	none	Proofs/AdamBatch.lean:103-106	ideal program kernels pseudo-Lipschitz and consistent; regularity of the limit program	4		0
+adam_batch_pw_limit	AdamBatch	A1	R1	NO	none	Proofs/AdamBatch.lean:108-112	piecewise-act batch Adam limit under kink-free hypothesis	5		0
+adam_batch_limit	AdamBatch	A1	R1	NO	none	Proofs/AdamBatch.lean:114-117	batch Adam network: executed output/averages converge in probability to program limit	4		0
+adam_batch_relu_limit	AdamBatch	A1	R1	NO	none	Proofs/AdamBatch.lean:119-122	batch Adam network: executed output/averages converge in probability to program limit	4		0
+adam_batch_relu_null_top	AdamBatch	S1		NO	none	Proofs/AdamBatch.lean:124-126	relu kink-free hypothesis NullTop discharged from loss/disjointness conditions	3		0
+adam_batch_relu_limit_disjoint	AdamBatch	A1	R1	NO	none	Proofs/AdamBatch.lean:128-132	batch Adam network: executed output/averages converge in probability to program limit	5		0
+adam_batch_relu_witness	AdamBatch	S1		NO	none	Proofs/AdamBatch.lean:134-140	witness config meeting the disjoint relu hypotheses (non-vacuity)	7		0
+adam_batch_pivots	AdamBatch	X1	A1	NO	none	Proofs/AdamBatch.lean:142-145	nonzero limit pivots of ideal program (Cholesky recursion) under hypotheses	4		0
+adam_batch_tanh_logistic	AdamBatch	S1		NO	none	Proofs/AdamBatch.lean:147-149	tanh/logistic config satisfies Reg regularity	3		0
+adam_batch_diag_pivots	AdamBatch	X1	A1	NO	none	Proofs/AdamBatch.lean:151-155	nonzero limit pivots for diagonal inputs	5		0
+adam_batch_gram_pivots	AdamBatch	X1	A1	NO	none	Proofs/AdamBatch.lean:157-160	nonzero limit pivots for nonsingular Gram inputs	4		0
+adam_batch_sep_pivots	AdamBatch	X1	A1	NO	none	Proofs/AdamBatch.lean:162-165	nonzero limit pivots for ridge-separated inputs	4		0
+adam_batch_tanh_dependent	AdamBatch	X1	A1	NO	none	Proofs/AdamBatch.lean:167-171	pivots nonzero for sign-distinct dependent tanh batches	5		0
+adam_batch_dedup	AdamBatch	S1	R1	NO	none	Proofs/AdamBatch.lean:173-176	exact deduplication of signed batch: runs equal; limit transfer	4		0
+adam_batch_dedup_quantities	AdamBatch	S1		NO	none	Proofs/AdamBatch.lean:178-180	dedup preserves the five per-sample quantities exactly	3		0
+adam_batch_tanh_weighted	AdamBatch	S1		NO	none	Proofs/AdamBatch.lean:37-39	signed expanded tanh batch equals weighted aggregate exactly	3		0
+adam_batch_tanh_weighted_limit	AdamBatch	A1	S1	NO	none	Proofs/AdamBatch.lean:41-44	weighted tanh batch limit via dedup	4		0
+adam_batch_cancel_pivot_zero	AdamBatch	X1	A1	NO	none	Proofs/AdamBatch.lean:46-88	pivot zero for cancelling classes; step-0 output zero by oddness plus witnesses	43		0
+adam_relu_outer_pair	AdamRelu	S1		NO	none	Proofs/AdamRelu.lean:14-15	Adam-relu ideal program kernels are pseudo-Lipschitz / consistent	2		0
+adam_relu_null_h2	AdamRelu	S1	G5	NO	none	Proofs/AdamRelu.lean:17-19	kink-free hypothesis for second layer discharged	3		0
+adam_relu_t_steps_limit	AdamRelu	A1	R1	NO	none	Proofs/AdamRelu.lean:21-23	relu MLP trained by Adam converges in probability to program limit	3		0
+adam_relu_t_steps_limit_beta0	AdamRelu	A1	R1	NO	none	Proofs/AdamRelu.lean:25-27	relu MLP trained by Adam converges in probability to program limit	3		0
+adam_relu_logistic_beta0	AdamRelu	A1	R1	NO	none	Proofs/AdamRelu.lean:29-32	relu MLP trained by Adam converges in probability to program limit	4		0
+adam_relu_null_h1	AdamRelu	S1	G5	NO	none	Proofs/AdamRelu.lean:34-36	kink-free hypothesis: limit pre-activation has no atom at 0, discharged	3		0
+adam_relu_t_steps_limit_momentum	AdamRelu	A1	R1	NO	none	Proofs/AdamRelu.lean:38-40	relu MLP trained by Adam converges in probability to program limit	3		0
+adam_relu_logistic	AdamRelu	A1	R1	NO	none	Proofs/AdamRelu.lean:42-45	relu MLP trained by Adam converges in probability to program limit	4		0
+adam_relu_squared	AdamRelu	A1	R1	NO	none	Proofs/AdamRelu.lean:47-49	relu MLP trained by Adam converges in probability to program limit	3		0
+attention_t_steps_executed	AttentionLimit	S1	R1	NO	none	Proofs/AttentionLimit.lean:22-25	executed attention SGD network equals TP program exactly at every width	4		0
+attention_backward_is_gradient	AttentionLimit	P1		NO	none	Proofs/AttentionLimit.lean:27-29	HasDerivAt: executed backward is the loss gradient	3		0
+attention_limit	AttentionLimit	A1	R1	NO	none	Proofs/AttentionLimit.lean:31-34	attention network width limit / limit-moment table under SGD	4		0
+attention_t_steps_limit	AttentionLimit	A1	R1	NO	none	Proofs/AttentionLimit.lean:36-39	attention network width limit / limit-moment table under SGD	4		0
+attention_init_uniform	AttentionLimit	A1	R1	NO	none	Proofs/AttentionLimit.lean:41-44	attention network width limit / limit-moment table under SGD	4		0
+attention_step2_closed_form	AttentionLimit	P1		YES	POINTWISE-RCF	Proofs/AttentionLimit.lean:46-49	polynomial algebra (ring) of step-2 score closed form and nonvanishing	4		0
+attention_step2_limit_general	AttentionLimit	A1	R1	NO	none	Proofs/AttentionLimit.lean:51-57	attention network width limit / limit-moment table under SGD	7		0
+attention_step2_tokens	AttentionLimit	A1	R1	NO	none	Proofs/AttentionLimit.lean:59-63	attention network width limit / limit-moment table under SGD	5		0
+attention_step2_limit	AttentionLimit	A1	R1	NO	none	Proofs/AttentionLimit.lean:65-73	attention network width limit / limit-moment table under SGD	9		0
+attention_step2_general_closed_form	AttentionLimit	P1		PART	POINTWISE-RCF	Proofs/AttentionLimit.lean:75-78	factorisation of general-S step-2 score; sums over symbolic S	4		0
+attention_adam_first_step	AttentionLimit	R1	P1	YES	POINTWISE-RCF	Proofs/AttentionLimit.lean:80-87	first Adam step g0/(|g0|+eps) algebra, sign and coherent-gain bounds	8		0
+attend_coherent_bound	RuleBundles	P1	D1	YES	DISTFREE-SOS	Proofs/RuleBundles.lean:15-18	Cauchy-Schwarz bound on attention output; softmax-row ms >= 1/T^2	4		0
+attend_random_weights	RuleBundles	D1		YES	DISTFREE-SOS	Proofs/RuleBundles.lean:20-27	E z^2 = sum E[PP]E[vv] by independence plus bounds	8		0
+attend_linear_values	RuleBundles	D1		YES	DISTFREE-SOS	Proofs/RuleBundles.lean:29-31	second moments of linear map of orthogonal-entry W; independence	3		0
+attend_spread_product	RuleBundles	P1	D1	PART	DISTFREE-SOS	Proofs/RuleBundles.lean:33-35	softmax row is probability row; spread bound transcendental	3		0
+attend_claims_real	RuleBundles	S1	D1	NO	none	Proofs/RuleBundles.lean:37-38	rule-claim bundle for attention semantics (expected ms quantities)	2		0
+attend_claims_spread	RuleBundles	S1	D1	NO	none	Proofs/RuleBundles.lean:40-44	rule-claim bundle for spread attention semantics	5		0
+residual_depth_sums	RuleBundles	D1	P1	YES	DISTFREE-SOS	Proofs/RuleBundles.lean:46-50	E ms of sum of M vectors; cross terms vanish or bounded	5		0
+forced_response_exact	RuleBundles	R1	P1	NO	none	Proofs/RuleBundles.lean:52-54	least forced-response constant of linear recurrence equals Gram norm	3		0
+forced_response_near_identity	RuleBundles	R1	P1	NO	none	Proofs/RuleBundles.lean:56-58	forced-response bound for near-identity maps uniform in L	3	Proofs/RuleBundles.lean:60-63	4
+residual_branch_orthogonal	RuleBundles	D1	G5	YES	DISTFREE-SOS	Proofs/RuleBundles.lean:65-67	cross term of stream and random-matrix branch vanishes by independence	3		0
+residual_stack_forward_real	RuleBundles	D1	S1	YES	DISTFREE-SOS	Proofs/RuleBundles.lean:69-71	orthogonal-branch residual stack second-moment identity (Rules.EQ wrapper)	3		0
+residual_claims_real	RuleBundles	S1	D1	NO	none	Proofs/RuleBundles.lean:73-74	rule-claim bundle for residual semantics	2		0
+residual_claims_last_matrix	RuleBundles	S1	D1	NO	none	Proofs/RuleBundles.lean:76-80	rule-claim bundle with last-matrix independence hypotheses	5		0
+prenorm_prop_alpha	TrainedDeep	S1		NO	none	Proofs/TrainedDeep.lean:11-12	kernel-evaluated exponent rule of the residual delta rule (decide +kernel)	2		0
+prenorm_adam_trained_alpha_one	TrainedDeep	A1	R1	NO	none	Proofs/TrainedDeep.lean:14-17	width/depth-limit exponent bounds for Adam-trained prenorm net	4		0
+prenorm_adam_trained_alpha_half	TrainedDeep	A1	R1	NO	none	Proofs/TrainedDeep.lean:19-22	width/depth-limit exponent bounds for Adam-trained prenorm net	4		0
+prenorm_stream_uniform_alpha_one	TrainedDeep	A1	R1	NO	none	Proofs/TrainedDeep.lean:24-30	residual stream bounded uniformly over depth for Adam-trained net	7		0
+prenorm_stream_uniform_alpha_half	TrainedDeep	A1	R1	NO	none	Proofs/TrainedDeep.lean:32-38	residual stream bounded uniformly over depth for Adam-trained net	7		0
+prenorm_trained_nonvacuous	TrainedDeep	S1	R1	NO	none	Proofs/TrainedDeep.lean:40-46	witness network satisfies the trained-rule hypotheses	7		0
+prenorm_trained_nonvacuous_history	TrainedDeep	S1	R1	NO	none	Proofs/TrainedDeep.lean:48-53	witness network satisfies the trained-rule hypotheses	6		0
+prenorm_hdepth_from_symmetry	TrainedDeep	D1	S1	PART	DISTFREE-SOS	Proofs/TrainedDeep.lean:55-61	sign-symmetry kills cross terms in expectation; depth-sum conclusion in model	7		0
+prenorm_adam_trained_alpha_half_sym	TrainedDeep	A1	R1	NO	none	Proofs/TrainedDeep.lean:63-67	width/depth-limit exponent bounds for Adam-trained prenorm net	5		0
+prenorm_trained_nonvacuous_history_half	TrainedDeep	S1	R1	NO	none	Proofs/TrainedDeep.lean:69-77	witness network satisfies the trained-rule hypotheses	9		0
+prenorm_adam_trained_alpha_half_gauss	TrainedDeep	A1	R1	NO	none	Proofs/TrainedDeep.lean:79-82	width/depth-limit exponent bounds for Adam-trained prenorm net	4		0
+prenorm_trained_nonvacuous_history_half_gauss	TrainedDeep	S1	R1	NO	none	Proofs/TrainedDeep.lean:84-93	witness network satisfies the trained-rule hypotheses	10		0
+muon_step_opbound	TrainedStack	R1	P1	NO	none	Proofs/TrainedStack.lean:10-11	Muon step operator-norm bound for arbitrary directions; deterministic	2		0
+prenorm_muon_trained_alpha_one	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:13-16	width-limit exponent bounds for Muon-trained prenorm net, alpha=1	4		0
+prenorm_muon_trained_alpha_half	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:18-21	same under depth-sum hypothesis, alpha=1/2	4		0
+prenorm_muon_trained_alpha_half_sym	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:23-27	alpha=1/2 Muon, sign-symmetric history; width-limit bounds	5		0
+prenorm_muon_trained_nonvacuous	TrainedStack	S1	R1	NO	none	Proofs/TrainedStack.lean:30-36	witness network satisfies the trained-rule hypotheses	7		0
+prenorm_gain_adam_trained_alpha_one	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:38-41	width-limit bounds, Adam-trained norm gains, alpha=1	4		0
+prenorm_gain_adam_trained_alpha_half	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:43-47	alpha=1/2 Adam-trained gains width-limit bounds	5		0
+prenorm_gain_adam_trained_alpha_half_sym	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:49-53	alpha=1/2 Adam gains sign-symmetric history	5		0
+prenorm_gain_muon_trained	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:55-67	mixed Muon matrices plus Adam gains width-limit bounds	13		0
+prenorm_gain_trained_nonvacuous	TrainedStack	S1	R1	NO	none	Proofs/TrainedStack.lean:69-80	witness network with nonzero Adam gain history	12		0
+prenorm_hdepth_trained_nonvacuous	TrainedStack	S1	R1	NO	none	Proofs/TrainedStack.lean:83-96	alpha=1/2 witness with nonzero Muon history	14		0
+prenorm_stream_init_part_one	TrainedStack	A1	G5	NO	none	Proofs/TrainedStack.lean:151-161	alpha=1 stream initialisation bound, Gaussian init, symmetric history	11		0
+substack_stream_bound	TrainedStack	P1	R1	NO	none	Proofs/TrainedStack.lean:98-101	deterministic sublayer-stack recursion bound with exponential factor	4		0
+attention_ops_global	TrainedStack	P1		NO	none	Proofs/TrainedStack.lean:103-105	rmsnorm Lipschitz and causal-softmax L1 sensitivity; deterministic	3		0
+attention_score_features	TrainedStack	P1		NO	none	Proofs/TrainedStack.lean:107-109	identity and qk-norm score feature bounds; deterministic	3		0
+attention_sublayer_bounds	TrainedStack	P1		NO	none	Proofs/TrainedStack.lean:111-113	deterministic attention sublayer change decomposition bounds	3		0
+mlp_sublayer_bounds	TrainedStack	P1		NO	none	Proofs/TrainedStack.lean:115-118	deterministic MLP sublayer change decomposition bounds	4		0
+prenorm_transformer_trained_alpha_one	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:120-121	AdamW-trained fixed-head transformer width-limit bounds	2		0
+prenorm_transformer_hypotheses_satisfiable	TrainedStack	S1	P1	NO	none	Proofs/TrainedStack.lean:123-125	hypotheses of the transformer theorem hold on a witness family	3		0
+substack_nonvacuous	TrainedStack	S1	P1	NO	none	Proofs/TrainedStack.lean:127-128	norm-only sublayer satisfies the four stack bounds	2		0
+prenorm_transformer_alpha_half_reduction	TrainedStack	P1		NO	none	Proofs/TrainedStack.lean:130-131	deterministic depth reduction of stream displacement with incoherence hypotheses	2		0
+alpha_half_certificate_depth	TrainedStack	P1		NO	none	Proofs/TrainedStack.lean:133-134	deterministic Gram-matrix inequality bounding depth L	2		0
+alpha_half_prefix_from_cross	TrainedStack	P1		NO	none	Proofs/TrainedStack.lean:136-137	deterministic prefix incoherence from cross-term bounds	2		0
+prenorm_transformer_alpha_half_sym_prefix	TrainedStack	D1	P1	PART	DISTFREE-SOS	Proofs/TrainedStack.lean:142-144	measure-preserving sign symmetry kills cross-term expectation; surrounding model large	3		0
+prenorm_transformer_alpha_half_trained	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:139-140	depth-uniform stream bound at alpha=1/2 for AdamW transformer	2		0
+prenorm_transformer_alpha_half_conditional_bound	TrainedStack	A1	R1	NO	none	Proofs/TrainedStack.lean:146-149	witness transformer alpha=1/2 conditional width-limit bound	4		0
+delta_rule_unroll	Recurrence	R1	P1	NO	none	Proofs/Recurrence.lean:36-68	closed-form unroll of the delta-rule scan; recurrence induction	33	Proofs/Recurrence.lean:70-74	5
+delta_rule_contraction	Recurrence	P1	R1	NO	none	Proofs/Recurrence/Identities.lean:48-66	norm identity/contraction of delta-rule transition; sums over symbolic dimension	19	Proofs/Recurrence.lean:76-80	5
+delta_rule_state_bound	Recurrence	R1	P1	NO	none	Proofs/Recurrence.lean:84-113	geometric state bound for contracting recurrence in normed space	30	Proofs/Recurrence.lean:115-119	5
+delta_rule_readout_moment	Recurrence	D1	P1	YES	DISTFREE-SOS	Proofs/Recurrence.lean:123-127	second moment of orthogonal-weighted sum plus Cauchy-Schwarz	5	Proofs/Recurrence.lean:129-132	4
+delta_rule_shared_projection	Recurrence	D1	P1	PART	DISTFREE-SOS	Proofs/Recurrence/Identities.lean:70-144	second moment from factored fourth moments; Gram-matrix inequalities deterministic	75		0
+delta_rule_self_read	Recurrence	P1	R1	NO	none	Proofs/Recurrence/Identities.lean:148-161	one-step self-read identity with sums over symbolic dimension	14		0
+delta_rule_backward_query	Recurrence	P1		NO	none	Proofs/Recurrence.lean:136-147	HasDerivAt query gradient of delta-rule read	12	Proofs/Recurrence.lean:149-153	5
+delta_rule_backward_value	Recurrence	P1		NO	none	Proofs/Recurrence.lean:157-170	HasDerivAt value gradient	14	Proofs/Recurrence.lean:172-176	5
+delta_rule_backward_key	Recurrence	P1		NO	none	Proofs/Recurrence.lean:180-230	HasDerivAt key gradient of one scan step plus bound	51	Proofs/Recurrence.lean:232-240	9
+delta_rule_backward_beta	Recurrence	P1		NO	none	Proofs/Recurrence.lean:244-267	HasDerivAt beta gradient plus Cauchy bound	24	Proofs/Recurrence.lean:269-277	9
+delta_rule_backward_decay	Recurrence	P1		NO	none	Proofs/Recurrence.lean:281-326	HasDerivAt decay gradient plus bound	46	Proofs/Recurrence.lean:328-336	9
+delta_rule_decay_weights	Recurrence	P1	R1	NO	none	Proofs/Recurrence.lean:340-347	closed form of executed scan as decay-product weighted sum	8	Proofs/Recurrence.lean:349-356	8
+delta_rule_state_cap	Recurrence	P1	R1	NO	none	Proofs/Recurrence.lean:360-362	write-erasure telescoping of executed erasing scan	3	Proofs/Recurrence.lean:364-373	10
+shortconv_window	Recurrence	D1		YES	DISTFREE-SOS	Proofs/Recurrence.lean:377-411	second moment of window sum with independent orthogonal taps; Cauchy-Schwarz	35	Proofs/Recurrence.lean:413-416	4
+bounded_decay_forward	Recurrence	P1		NO	none	Proofs/Recurrence.lean:449-470	range bounds and derivative of exp/sigmoid decay gate	22	Proofs/Recurrence.lean:472-474	3
+position_block_pairing	PositionPairing	P1		NO	none	Proofs/PositionPairing.lean:65-76	deterministic damped-Adam pairing bound over positions; sums of absolute values	12		0
+position_block_pairing_nnz	PositionPairing	P1		NO	none	Proofs/PositionPairing.lean:78-91	sharper deterministic pairing bound charging eps for nonzero entries	14		0
+adam_gain_on_large_sum	PositionPairing	P1		YES	POINTWISE-RCF	Proofs/PositionPairing.lean:93-109	rational inequality (S/(|S|+eps))^2>=1/4 from eps^2<=theta V<=S^2	17		0
+gaussian_row_abs_sum	PositionPairing	G2		YES	HALFLINE	Proofs/PositionPairing.lean:111-124	E|linear Gaussian| = sqrt(2/pi) sigma per row, summed over n rows	14		0
+positive_part_square_jensen	PositionPairing	D1		PART	DISTFREE-SOS	Proofs/PositionPairing.lean:126-158	Jensen for convex (max(0,y-C))^2; convexity schema not polynomial SOS	33		0
+gaussian_fixed_delta_pairing	PositionPairing	G4	D1	NO	none	Proofs/PositionPairing.lean:167-279	damped sign-like pairing lower bound: Stein-type coherence plus Jensen, not one procedure	113		0
+gaussian_fixed_delta_pairing_zero	PositionPairing	G4	D1	PART	STEIN	Proofs/PositionPairing.lean:281-292	E[sign(S) Z_k] orthant moment then mean-square>=square-of-mean	12		0
+gaussian_fixed_delta_witness	PositionPairing	G4	S1	PART	STEIN	Proofs/PositionPairing.lean:294-301	explicit two-position instance of zero-damping bound	8		0
+post_filter_moments	PostFilter	P1		PART	POINTWISE-RCF	Proofs/PostFilter.lean:33-48	geometric-series power sums (HasSum) of filter taps; positivity and cleared relations rational	16		0
+post_filter_joint_clock_algebra	PostFilter	P1		YES	POINTWISE-RCF	Proofs/PostFilter.lean:50-57	linear exponent algebra in kappa	8	Proofs/PostFilter.lean:59-61	3
+post_filter_response_exponent_algebra	PostFilter	P1		YES	POINTWISE-RCF	Proofs/PostFilter.lean:63-68	linear exponent algebra from 2m-g=1	6	Proofs/PostFilter.lean:70-72	3
+post_filter_sign_response	PostFilter	G2	P1	PART	POINTWISE-RCF	Proofs/PostFilter.lean:74-103	sign average zero pointwise is decidable; HasDerivAt of Gaussian-CDF response is not	30		0
+post_filter_muon_odd	PostFilter	P1		NO	none	Proofs/PostFilter.lean:121-132	oddness of executed Newton-Schulz orthogonalisation for any shape	12		0
+post_filter_muon_scale	PostFilter	P1		NO	none	Proofs/PostFilter.lean:134-151	joint scale invariance of Newton-Schulz with eps	18		0
+post_filter_muon_zero_mean	PostFilter	D1	P1	PART	DISTFREE-SOS	Proofs/PostFilter.lean:201-213	symmetric-law mean zero given oddness of the black-box map	13		0
+post_filter_muon_descent_mean	PostFilter	P1	G5	NO	none	Proofs/PostFilter.lean:263-300	Gaussian expectation of <G,orth(G)> bounded via pointwise NS inequality; no closed form	38		0
+post_filter_muon_susceptibility_trace	PostFilter	G4	P1	PART	STEIN	Proofs/PostFilter.lean:304-323	Gaussian-shift derivative equals E[G f]/v for black-box f; rest via NS inequality	20		0
+shift_activation_lipschitz	ShiftExp	P1		NO	none	Proofs/ShiftExp.lean:8-10	HasDerivAt and Lipschitz of derivatives of tanh/sigmoid/silu/gelu	3		0
+shift_gaussian_moments	ShiftExp	G2		YES	HALFLINE	Proofs/ShiftExp.lean:12-15	E u^2 = tau^2 and E|u|^3 = 2 sqrt(2/pi) tau^3	4		0
+shift_sgd_expectation	ShiftExp	G4	P1	NO	none	Proofs/ShiftExp.lean:17-19	Taylor lower bound with abstract Lipschitz F-prime under product Gaussian	3		0
+shift_adam_expectation	ShiftExp	G4	P1	NO	none	Proofs/ShiftExp.lean:21-23	Adam Taylor lower bound with abstract bounded Lipschitz F-prime	3		0
+shift_monotone_pointwise	ShiftExp	P1		NO	none	Proofs/ShiftExp.lean:26-28	pointwise lower bound for shift of abstract monotone smooth F	3		0
+shift_monotone_expectation	ShiftExp	G4	P1	NO	none	Proofs/ShiftExp.lean:30-32	monotone Adam expectation bound with abstract F-prime under Gaussian	3		0
+shift_expectation_nonvacuity	ShiftExp	S1		NO	none	Proofs/ShiftExp.lean:34-35	existence of identity-activation witness for the three bounds	2		0
+adam_network_unused_input_column_run	NetLaw	R1	P1	NO	none	Proofs/NetLaw.lean:16-22	Adam run invariance when an unused input column is replaced; deterministic	7		0
+netsor_mlp_t_steps_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:24-29	SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit	6		0
+adam_mlp_t_steps_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:39-42	Adam network trained from iid N(0,1) init converges in probability to program limit	4		0
+adam_net_avg_all_degrees_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:44-53	Adam network trained from iid N(0,1) init converges in probability to program limit	10		0
+norm_mlp_adam_t_steps_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:55-58	Adam network trained from iid N(0,1) init converges in probability to program limit	4		0
+norm_mlp_adam_eps0_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:60-69	Adam network trained from iid N(0,1) init converges in probability to program limit	10		0
+norm_mlp_adam_relu_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:71-75	Adam network trained from iid N(0,1) init converges in probability to program limit	5		0
+norm_mlp_adam_relu_eps0_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:77-85	Adam network trained from iid N(0,1) init converges in probability to program limit	9		0
+norm_mlp_t_steps_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:87-89	SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit	3		0
+norm_mlp_tanh_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:91-97	SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit	7		0
+adam_relu_t_steps_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:100-109	Adam network trained from iid N(0,1) init converges in probability to program limit	10		0
+batch_mlp_t_steps_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:111-117	SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit	7		0
+batch_relu_mlp_t_steps_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:119-125	SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit	7		0
+batch_relu_network_law_fresh	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:127-129	SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit	3		0
+batch_relu_network_law_one_step	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:131-133	SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit	3		0
+adam_batch_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:135-138	Adam network trained from iid N(0,1) init converges in probability to program limit	4		0
+adam_batch_relu_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:140-145	Adam network trained from iid N(0,1) init converges in probability to program limit	6		0
+adam_batch_relu_limit_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:147-152	Adam network trained from iid N(0,1) init converges in probability to program limit	6		0
+muon_batch_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:154-157	Muon network trained from iid N(0,1) init converges in probability to program limit	4		0
+muon_mlp_t_steps_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:159-165	Muon network trained from iid N(0,1) init converges in probability to program limit	7		0
+muon_eps0_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:167-169	witness: no limit exists for eps=0 Muon network at T=1	3		0
+netsor_relu_mlp_t_steps_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:32-37	SGD/batch SGD network trained from iid N(0,1) init converges in probability to program limit	6		0
+attention_adam_network_law	NetLaw	A1	R1	NO	none	Proofs/NetLaw.lean:171-174	attention Adam network law: convergence in probability to program limit	4		0
+nexort_language	Outer	G5	A1	NO	none	Proofs/Outer.lean:10-14	program G-var law equals Gaussian weight law pushforward (structural)	5		0
+nexort_master	Outer	A1		NO	none	Proofs/Outer.lean:16-17	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_witness	Outer	P1		NO	none	Proofs/Outer.lean:19-22	explicit kernel registers of a witness program; pointwise sums	4		0
+nexort_deterministic	Outer	A1		NO	none	Proofs/Outer.lean:24-25	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_tight_moments	Outer	A1		NO	none	Proofs/Outer.lean:27-28	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_in_probability	Outer	A1		NO	none	Proofs/Outer.lean:30-31	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_complete	Outer	A1		NO	none	Proofs/Outer.lean:33-34	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_ae	Outer	A1		NO	none	Proofs/Outer.lean:36-37	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_ae_every_coupling	Outer	A1		NO	none	Proofs/Outer.lean:39-40	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_as_init_not_complete	Outer	A1		NO	none	Proofs/Outer.lean:42-43	witness/counterexample for a width-limit statement of a program	2		0
+nexort_copy_product_diverges	Outer	A1		NO	none	Proofs/Outer.lean:45-46	witness/counterexample for a width-limit statement of a program	2		0
+nexort_scalar_rate	Outer	A1		NO	none	Proofs/Outer.lean:48-49	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_vector_rate	Outer	A1		NO	none	Proofs/Outer.lean:51-52	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_scalar_rate_as	Outer	A1		NO	none	Proofs/Outer.lean:54-55	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_vector_rate_as	Outer	A1		NO	none	Proofs/Outer.lean:57-58	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_scalar_rate_witness	Outer	A1	G5	NO	none	Proofs/Outer.lean:60-61	sqrt(n)*avg has law N(0,1) per n, but rate claim and failure of faster order	2		0
+nexort_shifted_avg_rate_witness	Outer	A1		NO	none	Proofs/Outer.lean:63-64	witness/counterexample for a width-limit statement of a program	2		0
+nexort_feedback_rate_as	Outer	A1		NO	none	Proofs/Outer.lean:66-67	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+gaussian_feedback_rate_witness	Outer	A1		NO	none	Proofs/Outer.lean:69-70	witness/counterexample for a width-limit statement of a program	2		0
+nongaussian_master	Outer	A1		NO	none	Proofs/Outer.lean:72-73	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nongaussian_scalar_in_probability	Outer	A1		NO	none	Proofs/Outer.lean:78-79	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nongaussian_scalar_complete	Outer	A1		NO	none	Proofs/Outer.lean:81-82	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nongaussian_scalar_rate	Outer	A1		NO	none	Proofs/Outer.lean:84-85	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+rademacher_feedback_witness	Outer	A1		NO	none	Proofs/Outer.lean:75-76	witness/counterexample for a width-limit statement of a program	2		0
+gaussian_empirical_probability	Outer	A1		NO	none	Proofs/Outer.lean:87-88	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+gaussian_empirical_complete	Outer	A1		NO	none	Proofs/Outer.lean:90-91	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+gaussian_empirical_ae	Outer	A1		NO	none	Proofs/Outer.lean:93-94	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nongaussian_empirical_probability	Outer	A1		NO	none	Proofs/Outer.lean:96-97	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nongaussian_empirical_complete	Outer	A1		NO	none	Proofs/Outer.lean:99-100	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nongaussian_empirical_ae	Outer	A1		NO	none	Proofs/Outer.lean:102-103	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+complete_order_iff_subpower_envelope	Outer	A1		NO	none	Proofs/Outer.lean:105-106	equivalence of two asymptotic order notions; measure-theoretic envelope	2		0
+gaussian_quantization_floor	Outer	X1	D1	NO	none	Proofs/Outer.lean:108-109	Wasserstein lower bound of empirical law to N(0,I_d); optimal transport	2		0
+nexort_master_theorem	Outer	A1		NO	none	Proofs/Outer.lean:111-112	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_ket_clauses	Outer	G5		NO	none	Proofs/Outer.lean:114-115	ket row satisfies Def 2.6.5 clauses: Gaussian hat, covariances, differentiability	2		0
+nexort_ket_law	Outer	G5		NO	none	Proofs/Outer.lean:117-118	ket law clauses on a probability space; Gaussian structure of kets	2		0
+nexort_wasserstein_witness	Outer	A1		NO	none	Proofs/Outer.lean:120-121	witness/counterexample for a width-limit statement of a program	2		0
+nexort_scalar_wasserstein	Outer	A1		NO	none	Proofs/Outer.lean:123-124	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_pl_wasserstein	Outer	A1		NO	none	Proofs/Outer.lean:126-127	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_vector_wasserstein	Outer	A1		NO	none	Proofs/Outer.lean:129-130	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_scalar_partials	Outer	A1		NO	none	Proofs/Outer.lean:132-133	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_scalar_partials_random	Outer	A1		NO	none	Proofs/Outer.lean:135-136	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_vector_partials_random	Outer	A1		NO	none	Proofs/Outer.lean:141-142	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_vector_partials	Outer	A1		NO	none	Proofs/Outer.lean:138-139	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_vector_wasserstein_nongaussian	Outer	A1		NO	none	Proofs/Outer.lean:144-145	TP4b program-limit/rate theorem: convergence in a growing width	2		0
+nexort_vector_wasserstein_nongaussian_witness	Outer	A1		NO	none	Proofs/Outer.lean:147-149	witness/counterexample for a width-limit statement of a program	3		0
+adam_net_exec_eq	AdamNet	S1	R1	NO	none	Proofs/AdamNet.lean:7-9	executed Adam net equals program exactly at every width	3		0
+adam_net_mom_limit	AdamNet	A1	R1	NO	none	Proofs/AdamNet.lean:11-13	Adam net limit/continuity/positivity statement in width limit	3		0
+adam_net_avg_limit	AdamNet	A1	R1	NO	none	Proofs/AdamNet.lean:15-17	Adam net limit/continuity/positivity statement in width limit	3		0
+adam_net_own_limit	AdamNet	A1	R1	NO	none	Proofs/AdamNet.lean:19-21	Adam net limit/continuity/positivity statement in width limit	3		0
+adam_net_vown_limit	AdamNet	A1	R1	NO	none	Proofs/AdamNet.lean:23-25	Adam net limit/continuity/positivity statement in width limit	3		0
+adam_net_step_alignment	AdamNet	D1	R1	PART	DISTFREE-SOS	Proofs/AdamNet.lean:27-30	E[adS1(G)G]>0 iff sum E[LL]E[RR]>0 for independent factors; positivity step is measure-theoretic	4		0
+adam_net_const_history	AdamNet	R1	P1	NO	none	Proofs/AdamNet.lean:32-34	Adam update of constant gradient history equals first step; induction on t	3		0
+adam_net_zero_lr_static	AdamNet	A1	R1	NO	none	Proofs/AdamNet.lean:36-39	Adam net limit/continuity/positivity statement in width limit	4		0
+adam_net_parity	AdamNet	A1	R1	NO	none	Proofs/AdamNet.lean:41-44	Adam net limit/continuity/positivity statement in width limit	4		0
+adam_net_lr_continuity	AdamNet	A1	R1	NO	none	Proofs/AdamNet.lean:46-51	Adam net limit/continuity/positivity statement in width limit	6		0
+adam_net_small_lr_positivity	AdamNet	A1	R1	NO	none	Proofs/AdamNet.lean:53-60	Adam net limit/continuity/positivity statement in width limit	8		0
+adam_sde_limit_column_sums	AdamSdeLimit	P1	R1	NO	none	Proofs/AdamSdeLimit.lean:24-31	EMA weight column sums bounds; Bernoulli-type inequality symbolic in K	8		0
+adam_sde_limit_classes	AdamSdeLimit	A1	R1	NO	none	Proofs/AdamSdeLimit.lean:40-216	Adam sum-of-updates mean/variance bounds uniform in K with explicit constants	177	Proofs/AdamSdeLimit.lean:225-307	83
+adam_sde_limit_decay	AdamSdeLimit	P1		NO	none	Proofs/AdamSdeLimit.lean:309-310	(1-l/K)^K between e^-2l and e^-l; transcendental pointwise	2	Proofs/AdamSdeLimit.lean:312-313	2
+stream_transport_doob_intervals	StreamTransport	D1	A1	NO	none	Proofs/StreamTransport.lean:8-10	Doob maximal inequality over intervals for independent operator products	3		0
+stream_transport_frame_change	StreamTransport	P1		NO	none	Proofs/StreamTransport.lean:12-14	operator-norm equality of frame-changed products	3		0
+stream_transport_scalar_mean	StreamTransport	G5		NO	none	Proofs/StreamTransport.lean:16-17	O(V)-invariant random operator has mean c*identity (Schur)	2		0
+stream_transport_moving_frame	StreamTransport	G5	R1	NO	none	Proofs/StreamTransport.lean:19-22	equivariant block model with O(E)-invariant weight law; frame rotation	4		0
+tanh_one_step_lr_transfer	LrTransfer	N1		PART	QUAD	Proofs/LrTransfer.lean:14-15	certified Gaussian-integral limit output at eta*, uniform linear lower bound on interval	2		0
+tanh_one_step_lr_transfer_order_one	LrTransfer	N1		PART	QUAD	Proofs/LrTransfer.lean:17-18	certified limit output equals 1 at eta*; local bound on interval	2		0
+tanh_lr_transfer_order_one_every_horizon	LrTransfer	N1	A1	PART	QUAD	Proofs/LrTransfer.lean:20-21	certified T=1 constants; claim for every horizon T uniform	2		0
+tanh_two_step_order_one_displacement	LrTransfer	N1		PART	QUAD	Proofs/LrTransferTwoStepCert.lean:8-10	two-step certificate bounds K and limit outputs on points/interval	3		0
+tanh_argmin_set_transfer	LrTransfer	A1		NO	none	Proofs/LrTransfer.lean:23-26	argmin sets of limit loss; selectors converge in probability	4		0
+tanh_crossing_zero_stability	LrTransfer	A1		NO	none	Proofs/LrTransfer.lean:28-32	sign change of limit output forces executed output hits target w.p.->1	5		0
+tanh_horizon_noncollapse	LrTransfer	N1	P1	PART	QUAD	Proofs/LrTransfer.lean:34-41	bounds on one-step tangent K and horizon-uniform expansion constants	8		0
+tanh_one_step_noncollapse	LrTransfer	N1	P1	PART	QUAD	Proofs/LrTransfer.lean:43-48	closed-law quadratic bound |f(eta)-eta y K|<=20(eta y)^2 uniform in eta,y	6		0
+sp_tanh_min_argmin_rate	LrTransfer	A1		NO	none	Proofs/LrTransfer.lean:50-54	measurable smallest argmin selector for SP tanh loss; rate	5		0
+sp_tanh_no_uniform_transfer	LrTransfer	A1		NO	none	Proofs/LrTransfer.lean:56-57	no argmin selector converges in probability to one eta*	2		0
+round_nearest_stall	Precision	P1		NO	none	Proofs/Precision.lean:313-342	round-to-nearest stalls below u|w| on a floating grid	30		0
+stochastic_rounding_variance	Precision	D1	P1	PART	POINTWISE-RCF	Proofs/Precision.lean:344-508	two-point stochastic rounding law: unbiased and variance (b-|x|)(|x|-a); floor/ulp pointwise	165		0
+netsor_master_vardim_real_pl	VardimPL	A1		NO	none	Proofs/VardimPL.lean:46-47	variable-dimension program limit/stability theorem over a growing width	2		0
+vardim_pl_law_stability	VardimPL	A1		NO	none	Proofs/VardimPL.lean:49-51	variable-dimension program limit/stability theorem over a growing width	3		0
+truncation_l1	VardimPL	A1	D1	NO	none	Proofs/VardimPL.lean:53-54	L1 truncation bound uniform in width profile	2		0
+pl_master_witnesses	VardimPL	S1	A1	NO	none	Proofs/VardimPL.lean:56-60	SwiGLU/GEGLU programs satisfy PL hypotheses (witness)	5		0
+uniform_moments_feedback	VardimPL	A1		NO	none	Proofs/VardimPL.lean:10-12	width-uniform moments with moment feedback	3		0
+feedback_witness_moments	VardimPL	S1	A1	NO	none	Proofs/VardimPL.lean:14-15	RMS feedback program satisfies hypotheses (witness)	2		0
+uniform_moments_pl	VardimPL	A1		NO	none	Proofs/VardimPL.lean:17-18	width-uniform moments of PL variable-dimension programs	2		0
+pl_witness_moments	VardimPL	S1	A1	NO	none	Proofs/VardimPL.lean:20-24	concrete SwiGLU/relu-Gram programs meet hypotheses (witness)	5		0
+lipschitz_program_moments	VardimPL	A1	D1	NO	none	Proofs/VardimPL.lean:26-27	Lipschitz-program moment bounds uniform over balanced widths	2		0
+clipping_defect_from_predecessor_moments	VardimPL	D1	A1	NO	none	Proofs/VardimPL.lean:29-32	clipped-execution L2 gap bound from predecessor moments	4		0
+adaptive_clipping_closes_moments	VardimPL	D1		NO	none	Proofs/VardimPL.lean:34-36	abstract moment bootstrap from clipped approximants; K-optimisation	3		0
+event_poincare_moments	VardimPL	X1	D1	NO	none	Proofs/VardimPL.lean:38-39	Lipschitz statistic of Gaussian entries on an event; Poincare/concentration	2		0
+lipschitz_program_estimates	VardimPL	A1	D1	NO	none	Proofs/VardimPL.lean:41-44	Lipschitz-program estimates on operator event	4		0
+executed_frozen_gap	VardimPL	A1		NO	none	Proofs/VardimPL.lean:62-63	variable-dimension program limit/stability theorem over a growing width	2		0
+vardim_initial_scalars_balanced_rate	VardimPL	A1		NO	none	Proofs/VardimPL.lean:65-66	variable-dimension program limit/stability theorem over a growing width	2		0
+vardim_initial_scalars_as_of_summable	VardimPL	A1		NO	none	Proofs/VardimPL.lean:68-70	variable-dimension program limit/stability theorem over a growing width	3		0
+vardim_initial_scalars_in_probability	VardimPL	A1		NO	none	Proofs/VardimPL.lean:72-75	variable-dimension program limit/stability theorem over a growing width	4		0
+vardim_initial_scalars_as	VardimPL	A1		NO	none	Proofs/VardimPL.lean:77-81	variable-dimension program limit/stability theorem over a growing width	5		0
+route_change_split	RouteFlips	P1		NO	none	Proofs/RouteFlips.lean:12-16	routed output change splits into held-selection and flip parts; finite-sum algebra	5		0
+convex_combination_diameter	RouteFlips	P1		NO	none	Proofs/RouteFlips.lean:18-33	difference of convex combinations bounded by diameter	16		0
+route_flip_rms	RouteFlips	D1	P1	PART	DISTFREE-SOS	Proofs/RouteFlips.lean:35-38	flip RMS bracket from event probability and bounds; Gram/top-k conjuncts combinatorial	4		0
+route_flip_probability	RouteFlips	P1		NO	none	Proofs/RouteFlips.lean:40-42	top-k selection flips iff score gap crossing; combinatorial	3		0
+route_flip	RouteFlips	P1		NO	none	Proofs/RouteFlips.lean:44-50	route change decomposition and flip-part bound; top-k combinatorics	7	Proofs/RouteFlips.lean:58-69	12
+route_two_scale	RouteFlips	P1		NO	none	Proofs/RouteFlips.lean:52-56	lexicographic top-k stability under two-scale scores	5		0
+sde_fixed_stationary_state	FilterStates	R1	P1	NO	none	Proofs/FilterStates.lean:89-122	stationary EMA state bounded and satisfies recursion; infinite sum	34		0
+sde_adam_entrance	FilterStates	R1	P1	NO	none	Proofs/FilterStates.lean:173-179	finite-step Adam update bounds G/e at every t	7		0
+normalized_update_operator	GrownMap	P1		NO	none	Proofs/GrownMap.lean:10-24	operator-norm bounds for matrix with fixed Frobenius norm	15	Proofs/GrownMap.lean:26-32	7
+grown_block_jacobian	GrownMap	P1		NO	none	Proofs/GrownMap.lean:34-40	operator-norm perturbation bound of grown block Jacobian	7		0
+grown_step_certificate	GrownMap	P1		NO	none	Proofs/GrownMap.lean:42-45	deterministic step certificate with norm bounds	4		0
+grown_depth_certificate	GrownMap	P1	R1	NO	none	Proofs/GrownMap.lean:47-49	depth-uniform certificate for near-identity block maps	3		0
+sign_product_arcsine	SignLaws	G3	G2	YES	PAIRKERNEL	Proofs/SignLaws.lean:8-8	E[sign Z1 sign Y] = (2/pi) arcsin rho and orthant probability	1		0
+tp4_certified_optimum	TP4ClassCert	S1		NO	none	Proofs/TP4ClassCert.lean:6-8	LP lexicographic optimum certificate for SGD MLP	3		0
+tp4_feasible_without_max_init	TP4ClassCert	S1		NO	none	Proofs/TP4ClassCert.lean:10-11	LP feasibility witness point without max init	2		0
+vardim_ratio_modes	VardimModes	A1		NO	none	Proofs/VardimModes.lean:8-9	variable-dimension modes/limit statement over growing widths	2		0
+vardim_ratio_modes_as	VardimModes	A1		NO	none	Proofs/VardimModes.lean:11-12	variable-dimension modes/limit statement over growing widths	2		0
+vardim_box_modes	VardimModes	A1		NO	none	Proofs/VardimModes.lean:14-15	variable-dimension modes/limit statement over growing widths	2		0
+every_coupling_equivalence	VardimModes	A1		NO	none	Proofs/VardimModes.lean:17-18	equivalence of a.s./summable/every-coupling convergence notions	2		0
+vardim_shared_adversarial_fields	VardimModes	A1	S1	NO	none	Proofs/VardimModes.lean:20-21	counterexample: modes fail on slow log schedule	2		0

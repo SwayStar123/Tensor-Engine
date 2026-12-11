@@ -30,9 +30,9 @@ Census worker output. Source: `results/research/moment_calculus/slice2.json` (35
 | X1 | 1 | 0 | 0 | 1 | none 1 |
 | **all** | **355** | **20** | **48** | **287** | WICK 27, DISTFREE-SOS 14, QUAD 7, HALFLINE 6, STEIN 4, POINTWISE-RCF 3, PAIRKERNEL 2, none 292 |
 
-Kind names: G1 POLY-GAUSS, G2 NONLIN-GAUSS, G3 PAIR-GAUSS, G4 STEIN, G5 GAUSS-STRUCT, N1 NUMERIC, D1 DIST-FREE, P1 POINTWISE, A1 ASYMPTOTIC, R1 RECURSION, S1 META, X1 OTHER (X1 = one claim: `coef_algebraic_analytic`, real-analyticity of coefficient expressions). No claim in this slice is PAIR-GAUSS-pure beyond 2 (`step_function_space_sign`, `step_function_space_coherent`).
+Kind names: G1 POLY-GAUSS, G2 NONLIN-GAUSS, G3 PAIR-GAUSS, G4 STEIN, G5 GAUSS-STRUCT, N1 NUMERIC, D1 DIST-FREE, P1 POINTWISE, A1 ASYMPTOTIC, R1 RECURSION, S1 META, X1 OTHER (X1 = one claim: `coef_algebraic_analytic`, real-analyticity of coefficient expressions).
 
-**Headline.** 20 YES + 48 PART of 355 (5.6% / 13.5%). 124 A1 + 83 S1 + 54 P1 + 11 R1 + 11 G5 + 5 N1 + 1 X1 = 289 claims are outside a moment calculus by kind. The calculus-relevant mass is G1-G4 + D1 = 66 claims. Procedure mass among YES+PART (excluding `none`): WICK 27, DISTFREE-SOS 14, QUAD 7, HALFLINE 6, STEIN 4, PAIRKERNEL 2; `none` on PART: 8.
+**Headline.** 20 YES + 48 PART of 355 (5.6% / 13.5%). 124 A1 + 83 S1 + 54 P1 + 11 R1 + 5 N1 + 1 X1 = 278 claims are outside a moment calculus by kind (S1 contributes its 20 PART). The calculus-relevant mass is G1-G4 + D1 = 66 claims. Procedure mass among YES+PART (excluding `none`): WICK 27, DISTFREE-SOS 14, QUAD 7, HALFLINE 6, STEIN 4, PAIRKERNEL 2; `none` on PART: 8.
 
 ## 2. Per-area table
 
