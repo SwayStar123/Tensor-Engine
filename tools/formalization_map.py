@@ -858,9 +858,6 @@ ASSUMPTION_DISPOSITIONS = {
                               "the largest weights; sharp logits violate the 1/N weights",
     "spread feature softmax derivative": "conditional modelling assumption — a signal concentrated on its mean over "
                                          "the members has J v ~ 0; not derived from the graph",
-    "feature softmax joint-ray reading": "conditional modelling assumption, not validated and partly contradicted — on "
-                                         "a ray mixing an axis N grows on with one a sum computing the logits grows on, "
-                                         "the rules read as each axis's added; the one-axis case departs under Muon",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread pooling derivative": "conditional modelling assumption — a signal concentrated on its mean over the live "
                                  "slots has J v ~ 0; not derived from the graph",
