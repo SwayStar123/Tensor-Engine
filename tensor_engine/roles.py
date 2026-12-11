@@ -661,17 +661,16 @@ def copied_axes(graph: Graph, t: Tensor) -> frozenset[int]:
     return cached(("copied axes",), graph, compute).get(id(t), frozenset())
 
 
-def map_refusal(graph: Graph, op: Op, zero: frozenset[str]) -> str | None:
+def map_refusal(graph: Graph, op: Op) -> str | None:
     """Why ``op``, a stream map (an update continuing its stream at another input's value,
     `Primitive.value_preserving_inputs`), is not derived where it sits: not one map between residual updates as the
-    blocks repeat (`unmapped_composition`), or its normaliser's gain set to zero by the derivation's init (``zero``: the
-    parameters it overrides to zero). None: admitted, or no map."""
+    blocks repeat (`unmapped_composition`), or its normaliser's gain zero at init. None: admitted, or no map."""
     if of(op).stream_role != "update" or not any(of(op).value_preserving_inputs(op)):
         return None
     stream, value = op.inputs
     before = set(Graph.upstream_ops((stream,)))
     zeroed = sorted(o.param.name for o in Graph.upstream_ops((value,)) if o not in before
-                    and o.param is not None and o.param.name in zero and of(o).floored(o) is not None)
+                    and o.param is not None and o.param.zero_init and not o.param.pretrained and of(o).floored(o) is not None)
     if zeroed:
         return f"the derivation's init sets its normaliser's gain {zeroed[0]} to zero"
     return unmapped_composition(graph, op)

@@ -110,7 +110,7 @@ class EffectivePositions:
         return math.inf if self.inverse == 0 else 1 / self.inverse
 
     def misses(self, graph, op, init: dict) -> str | None:
-        """Why the law does not hold for the read ``op`` (`scope`) at init ``init`` (`derive`'s, `provenance.zero_set`),
+        """Why the law does not hold for the read ``op`` (`scope`) at init (``init``: hypothetical zeros),
         or None."""
         if not self.own_row and (bare := _bare_reader(graph, op, zero_params(graph, init))) is not None:
             return (f"{op.output.name} is read by {bare}, not by one normaliser alone: the law counts only what "

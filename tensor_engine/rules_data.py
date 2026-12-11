@@ -22,7 +22,7 @@ from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Past
 from .roles import ParamRole
 from .sde import BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CoherentCopySum, CertificateValidationError, DerivationError
-from .provenance import across_overlaps, averages, coherent_at_init, memoized, scoped, zero_set
+from .provenance import across_overlaps, averages, coherent_at_init, scoped
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
@@ -284,7 +284,7 @@ def _ablations(derivation: Derivation):
     parameters = tuple(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
     from .primitives import of
-    with scoped(zero_set(derivation)):       # the graph read at the derivation's zero set
+    with scoped():       # the graph read at the derivation's zero set
         overlaps, coherent = across_overlaps(graph), coherent_at_init(graph, every=True)
     structural_items = {
         "across_overlaps": overlaps,
@@ -479,7 +479,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
     independent, init = derivation.derived_with
     for label, assumptions in _ablations(derivation):
         try:
-            with memoized(dict(init)):              # the derivation's zero set
+            with scoped():
                 resolved = resolve_assumptions(derivation.graph, assumptions)
             if resolved == derivation.assumptions:
                 continue

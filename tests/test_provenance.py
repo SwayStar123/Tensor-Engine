@@ -309,7 +309,7 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
             payload = {"structures": "flat", "transforms": "plain", "broadcast_means": BroadcastMean(Mono()),
                        "activation_alignments": Coherence.INDEPENDENT}.get(named.path[-1], Mono())
             value = ((name, payload),) if pair else (name,)
-        _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], _supplying(named.path, value))
+        _, issues = _without_pruned(graph, unstepped_graph(graph)[0], _supplying(named.path, value))
         assert [issue for issue in issues if f"assumption {'.'.join(named.path)} names " in issue
                 and issue.endswith("dropped")], named
 

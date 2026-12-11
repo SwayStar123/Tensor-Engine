@@ -463,19 +463,15 @@ def memoized_state() -> dict | None:
 
 
 @contextmanager
-def scoped(init: dict):
-    """`memoized` at ``init`` unless a scope at that zero set is open (its memo reused)."""
+def scoped(init: dict | None = None):
+    """Reuse an open memo at these hypothetical zeros (by default, just the graph's init)."""
+    init = {} if init is None else init
     state = _memo.get()
     if state is not None and state["init"] == init:
         yield
         return
     with memoized(init):
         yield
-
-
-def zero_set(d) -> dict:
-    """The zero set derivation ``d`` was derived under (`derive`'s ``init``; none for an evaluation)."""
-    return d.derived_with[1] if d.derived_with else {}
 
 
 @contextmanager
@@ -536,7 +532,7 @@ def _refreshed(graph: Graph, attrs: tuple[str, ...], before: list[dict]) -> None
 
 def _cached(kind: str, graph: Graph, init: dict | None, compute):
     """``compute(init)`` once per kind, graph and zero set. ``init`` None: the enclosing `memoized`'s; outside one, the
-    graph's declared zero set (no derive's overrides: a consumer of a derivation opens its scope, `scoped`)."""
+    graph's zero set."""
     memo = _memo.get()
     if init is None:
         init = {} if memo is None else memo["init"]
@@ -555,7 +551,7 @@ def cached(kind: tuple, graph: Graph, compute):
 
 
 def init_provenance(graph: Graph, init: dict | None = None) -> InitProvenance:
-    """Parities and lineages of every tensor at init (`Primitive.init_parity`, `Primitive.lineage`; ``init``: `derive`'s,
+    """Parities and lineages of every tensor at init (`Primitive.init_parity`, `Primitive.lineage`; ``init``: hypothetical zeros,
     default the enclosing `memoized`'s) and the coherence of every growing contraction. A graph input is a source of its
     lineage only; a zero-init matrix is the source its updates build. A stream's start also carries what its other layers
     wrote, swept to a fixed point (`_layers`)."""
@@ -695,7 +691,6 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
             out.law[op.output.name] = law
         lin[op.output.name] = lineage.merged([of(op).lineage(op, summed_reads(op, [lin[t.name] for t in op.inputs]),
                                                              sweep), layers_lineage])
-        # ``zero`` also holds derive's init overrides, which `differs_at_init` (graph-level zero_init only) misses
         random_param = op.param is not None and op.param.name not in zero and differs_at_init(op)
         if (not layers_lineage and not random_param and all(t.name in deterministic for t in op.inputs)
                 and not of(op).lineage(op, [{} for _ in op.inputs], sweep)):
@@ -2022,7 +2017,7 @@ class _Along:
 def along_ray(d, rates: dict[str, Fraction]) -> _Along:
     from . import solve
     from .rules import ParamScales
-    with scoped(zero_set(d)):
+    with scoped():
         graph = solve.along_graph(d.graph, rates)
         assumptions = solve._along_assumptions(d.assumptions, rates, d.graph, graph)
     scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))

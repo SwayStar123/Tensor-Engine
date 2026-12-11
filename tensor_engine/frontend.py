@@ -1295,9 +1295,9 @@ class Traced:
             moved(factor, ratios, name)
         with torch.random.fork_rng(devices=[]), torch.device("meta"):      # read its constants only: no parameters
             engine = self._graph_model(ratios, rules, derivation, init_law, None)
-        constants = absorbed(self.graph, engine.unit_op_scales(seq_len))
+        constants = absorbed(engine.graph, engine.unit_op_scales(seq_len))
         uses: dict[str, list[Op]] = {}
-        for op in self.graph.ops:
+        for op in engine.graph.ops:
             if op.param is not None:
                 uses.setdefault(op.param.name, []).append(op)
 

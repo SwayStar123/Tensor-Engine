@@ -17,7 +17,7 @@ from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
 from .graph import Graph, Op, Tensor
 from .newton_schulz import ROW_BLOCK_SATURATION
 from .primitives import of
-from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
+from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped
 
 
 @dataclass(frozen=True)
@@ -190,7 +190,7 @@ def row_steps_mismatch(d, optimizer) -> str | None:
     """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises)."""
     if d.row_steps is not None and d.row_steps[0] == optimizer:
         return None
-    with scoped(zero_set(d)):
+    with scoped():
         steps = row_block_steps(d, optimizer)
     held = RowBlockSteps() if d.row_steps is None else d.row_steps[1]
     same = (steps.shifts, steps.eps_gradients, steps.issues) == (held.shifts, held.eps_gradients, held.issues)

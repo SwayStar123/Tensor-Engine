@@ -1603,7 +1603,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
                                "identically zero gradient, so there is no first step")
     tracked = frozenset(name for name, flag in gradient_tracked(graph).items() if flag)
-    with scoped(model.derivation_init):
+    with scoped():
         bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph) if c.site in model.bounded_copies}
     facts = measurable.analyse(graph)
     # eps unused: only transform / lr / sphere / step are read

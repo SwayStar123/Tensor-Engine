@@ -915,7 +915,7 @@ def _cut(zero: bool):
     d = g.dim("d", width=1)
     h = g.stop_gradient(g.linear(g.input("x", d, encoding="dense"), d, "W_a", zero_init=zero), "cut")
     g.loss(g.linear(g.add(h, g.linear(g.input("y", d, encoding="dense"), d, "W_y"), "s"), d, "W_out"))
-    return solve.unstepped_graph(g, None)
+    return solve.unstepped_graph(g)
 
 
 def _role_terms(count: int):

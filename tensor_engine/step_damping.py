@@ -12,7 +12,7 @@ from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
-from .provenance import backward_regimes_at, scoped, zero_set
+from .provenance import backward_regimes_at, scoped
 from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
 
 # statuses from the most to the least exact
@@ -178,7 +178,7 @@ def _response_degree(optimizer, param, geometry) -> int:
 
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
     """Each trained parameter's gradient and update deficit (below its trained update) over the first ``steps``."""
-    with scoped(zero_set(derivation)), fixpoint.memoized():
+    with scoped(), fixpoint.memoized():
         return _damping(derivation, optimizer, steps)
 
 

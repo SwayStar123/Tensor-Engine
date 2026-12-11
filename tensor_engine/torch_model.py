@@ -129,6 +129,8 @@ class GraphModel(torch.nn.Module):
         init RMS (`unit_op_scales`), so every tensor starts at unit scale."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
+        if derivation is not None and graph is derivation.input_graph:
+            graph = derivation.source
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
@@ -169,7 +171,6 @@ class GraphModel(torch.nn.Module):
         }
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
-        self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
         # the sums over copies read coherent at init (a derivation's: on its stepped graph, the uses it pruned pass no
         # gradient; unsupplied: the graph's defaults): the first step's backward reads them so
         if derivation is None:
@@ -271,7 +272,7 @@ class GraphModel(torch.nn.Module):
         """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name, with
         their records: every constant read from their independence rejects."""
         out = {}
-        for c in correlated_operands(self.graph, self.derivation_init)[0]:
+        for c in correlated_operands(self.graph)[0]:
             out.setdefault(c.op, []).append(c)
         return out
 
@@ -279,7 +280,7 @@ class GraphModel(torch.nn.Module):
     def scalar_maps(self) -> dict[str, ScalarMap]:
         """The ops of `correlated` whose output is a scalar function of one zero-mean Gaussian tensor in their own block
         (`scalar_maps.scalar_maps`), by output name: their init moments are computed under its Gaussian law."""
-        return scalar_maps(self.graph, init_provenance(self.graph, self.derivation_init), self.correlated)
+        return scalar_maps(self.graph, init_provenance(self.graph), self.correlated)
 
     def _dependent(self, op: Op) -> list:
         """The records of `correlated` that ``op``'s init moment reads (a sum needs only E[a b] = 0; a meeting only
@@ -294,7 +295,7 @@ class GraphModel(torch.nn.Module):
     def own_rows(self) -> dict[str, OwnRow]:
         """The linear uses reading their weight's own rows (`own_rows.own_rows`), by output name; their moment reads the
         init law's fourth moment, of independent entries only."""
-        rows = own_rows(self.graph, init_provenance(self.graph, self.derivation_init))
+        rows = own_rows(self.graph, init_provenance(self.graph))
         law = f"its rows are drawn by the {self.init_law.value} law, whose entries are not independent"
         return {name: row if row.missing or self.init_law in ENTRY_KURTOSIS else replace(row, missing=law)
                 for name, row in rows.items()}
