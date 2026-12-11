@@ -181,18 +181,20 @@ def discovered() -> dict[str, Found]:
 
 
 def _op(text: ast.AST) -> str | None:
-    """The op a request's text names by a literal: a whole ``" ".join`` item, else a literal's first word that
-    whitespace ends (a string, an f-string's first part, a sum's left side)."""
+    """The op a request's text names by a literal: a whole ``" ".join`` item or string, else a literal's first word
+    that whitespace in that literal ends (a string, an f-string's first part, a sum's left side)."""
     match text:
         case ast.Call(func=ast.Attribute(value=ast.Constant(value=" "), attr="join"),
                       args=[ast.List(elts=[first, *_])]):
             return first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else _op(first)
-        case ast.Constant(value=str() as value) | ast.JoinedStr(values=[ast.Constant(value=str() as value), *_]):
-            op, *rest = value.split(maxsplit=1) or [""]
-            ended = isinstance(text, ast.Constant) and not rest or value[len(op):len(op) + 1].isspace()
-            return op if op and ended else None
+        case ast.Constant(value=str() as value) if not value[:1].isspace() and len(value.split(maxsplit=1)) == 1:
+            return value
         case ast.BinOp(op=ast.Add(), left=left):
-            return _op(left)
+            text = left
+    match text:
+        case ast.Constant(value=str() as value) | ast.JoinedStr(values=[ast.Constant(value=str() as value), *_]):
+            op = (value.split(maxsplit=1) or [""])[0]
+            return op if op and value.startswith(op) and value[len(op):len(op) + 1].isspace() else None
     return None
 
 
@@ -206,17 +208,22 @@ def _asks(node: ast.AST, module: str) -> bool:
 def requested(found: Found) -> frozenset[str] | None:
     """The ops of the core requests its own body makes (`core.ask`); None where a request's op is not a literal."""
     nodes = list(found.own())
-    named = {target.id: node.value for node in nodes if isinstance(node, ast.Assign) for target in node.targets
-             if isinstance(target, ast.Name)}
+    bound = [(target.id, node) for node in nodes if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign))
+             for target in getattr(node, "targets", [getattr(node, "target", None)]) if isinstance(target, ast.Name)]
+    once = {name: node.value for name, node in bound if isinstance(node, ast.Assign)
+            and [n for n, _ in bound].count(name) == 1}       # a name bound twice is not read
     texts = [node.args[0] for node in nodes if _asks(node, found.module)]
-    ops = [_op(named.get(text.id, text) if isinstance(text, ast.Name) else text) for text in texts]
+    ops = [_op(once.get(text.id) if isinstance(text, ast.Name) else text) for text in texts]
     return None if None in ops else frozenset(ops)
+
+
+DECODERS = frozenset({"_truth", "_ray", "decode"})     # `core`'s readers of a reply, nothing else
 
 
 def _the_reply(value: ast.AST | None, module: str) -> bool:
     """Whether a returned value is a core reply as it came: the request itself or a `core` decoder of it alone."""
-    decoded = isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and getattr(
-        value.func.value, "id", "") == "core" and len(value.args) == 1 and not value.keywords
+    decoded = isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in DECODERS \
+        and getattr(value.func.value, "id", "") == "core" and len(value.args) == 1 and not value.keywords
     return _asks(value, module) or decoded and _asks(value.args[0], module)
 
 
@@ -224,7 +231,9 @@ def proved(found: Found) -> bool:
     """Whether the verified core decides ``found``: it judges nothing itself (no raise or assert of its own) and every
     return is the reply, as it came, to a request for an op the compiled core proves sound (`core.proved`)."""
     ops, returns = requested(found), [node for node in found.own() if isinstance(node, ast.Return)]
-    return bool(ops) and ops <= core.proved().keys() and not found.sites() and bool(returns) and all(
+    body = getattr(found.node, "body", None)
+    ends = isinstance(body, list) and isinstance(body[-1], ast.Return)      # no path falls off its end
+    return bool(ops) and ops <= core.proved().keys() and not found.sites() and ends and all(
         _the_reply(node.value, found.module) for node in returns)
 
 

@@ -145,6 +145,10 @@ def _concat_inputs(parts):
     return [_input(Map(("part", i)), span) for i, span in enumerate(parts)]
 
 
+def _through_concat(i, out, parts):
+    return transfer(_concat_inputs(parts), ("add", *parts), (), out, 1)[0][i]
+
+
 def _through_broadcast(kind, out, span, out_span):
     inputs = [_input(Map(kind), span), _input(Map(), out_span)]
     return transfer(inputs, out_span, (), out, 1)[0][0]
@@ -155,6 +159,18 @@ def _through_broadcast(kind, out, span, out_span):
 def test_a_bool_slice_bound_reads_some_position(index):
     """A bool bound places no position: some one is read, not determined which."""
     assert _through(Map(("slice", index)), ALL, None) == SOME
+
+
+def test_an_open_slice_maps_each_listed_read_to_its_position_from_the_start():
+    """Output position p of x[:, 2:] is x's p + 2 at any extent; one from the end is x's own only where the output is
+    never empty (x has at least 3), else possible only; a certain output position is a certain input one."""
+    tail = Map(("slice", slice(2, None)))
+    assert _through(tail, exactly(frozenset({0, 3})), None) == exactly(frozenset({2, 5}))
+    assert _through(tail, Reads(frozenset({0}), None, True), None) == Reads(frozenset({2}), None, True)
+    assert _through(tail, exactly(frozenset({-1})), None) == Reads(frozenset(), frozenset({-1}), True)
+    assert _through(tail, exactly(frozenset({0, -1})), ("input", "x", 1)) == Reads(
+        frozenset({2}), frozenset({2, -1}), True)
+    assert _through(tail, exactly(frozenset({-1})), 3) == exactly(frozenset({-1}))
 
 
 def test_a_tail_slice_certifies_reads_only_through_the_concat_parts_it_keeps():
@@ -346,6 +362,22 @@ class TwoHeads(nn.Module):
         return (torch.cat([p, q], dim=1)[:, :16][:, -1] + self.width ** -1.0 * own).sum(-1)
 
 
+def test_a_concat_part_past_an_inexact_part_keeps_possible_what_the_missing_may_reach():
+    """Missing positions 0 and 1 may reach the next part's first after a prefix of one or more, but not after two.
+
+    The input floor clears `some` when the part may consist of only missing positions.
+    """
+    whole = Reads(None, None, True, missing=frozenset({0, 1}))
+    missing_first = Reads(None, None, True, missing=frozenset({0}))
+    assert _through_concat(1, whole, (LEAF, Mono.of(seq=1))) == replace(missing_first, some=False)
+    assert _through_concat(1, missing_first, (LEAF, Mono.of(seq=1))) == ALL
+    assert _through_concat(0, whole, (1, Mono.of(seq=1))) == replace(whole, some=False)
+    assert _through_concat(1, whole, (1, 3)) == missing_first
+    assert _through_concat(1, whole, (2, 3)) == ALL
+    assert not _through(Map(), missing_first, 1).some
+    assert _through(Map(), missing_first, 3).some
+
+
 @pytest.mark.parametrize("own", ["first", "sum"])
 def test_a_read_not_placed_never_sizes_eps_above_a_heads_live_gradient(own):
     """p's live gradient is n^-1 (q alone is read through the concat): the unplaced read's O(1) is not a proven part of
@@ -376,6 +408,19 @@ class BroadcastMean(nn.Module):
     def forward(self, x):
         h = self.emb(x)
         return self.head((h.mean(1, keepdim=True) + self.proj(h))[:, :3].mean(1))
+
+
+def test_an_identity_read_is_sound_through_a_broadcast():
+    """A position-wise op's input of exactly one position is read whole wherever its output is (it broadcasts); one of
+    the output's extent is read where the output is; one whose extent is not decided reads only what both agree on
+    (its one position is anchor 0 and -1 alike)."""
+    out, wide = exactly(frozenset({2})), ("input", "x", 1)
+    assert _through_broadcast("identity", SOME, ("mul", 1, 1), wide) == ALL
+    assert _through_broadcast("identity", TOP, ("mul", 1, 1), wide) == TOP
+    assert _through_broadcast("identity", out, wide, wide) == out
+    assert _through_broadcast("identity", exactly(frozenset({0, 2})), None, wide) == Reads(
+        frozenset({0}), frozenset({0, 2}), True)
+    assert _through_broadcast("identity", exactly(frozenset({-1})), None, wide) == exactly(frozenset({-1}))
 
 
 def test_a_one_position_input_a_residual_broadcasts_is_read_whole():
