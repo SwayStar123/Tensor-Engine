@@ -69,14 +69,17 @@ lemma mixed_power_growth {k d q : ℕ} {S : Set ℕ} {f : Kernel k d} {θ₀ : R
   have hpow (b : ℝ) : (y ^ b) ^ q = y ^ (b * (q : ℝ)) := by
     rw [← Real.rpow_natCast, Real.rpow_mul hy0]
   have hU' : U ^ q ≤ x ^ p := by
-    rw [U, ← pow_mul]
+    dsimp only [U]
+    rw [← pow_mul]
     exact pow_le_pow_right₀ hx (le_max_left _ _)
   have hV' : V ^ q ≤ x ^ p + y ^ 2 := by
-    rw [V, mul_pow, ← pow_mul, hpow]
+    dsimp only [V]
+    rw [mul_pow, ← pow_mul, hpow]
     exact (hm (x ^ (p₂ * q)) y (one_le_pow₀ hx) hy).trans
-      (add_le_add_right (by rw [← pow_mul]; exact pow_le_pow_right₀ hx (le_max_right _ _)) _)
+      (add_le_add (by rw [← pow_mul]; exact pow_le_pow_right₀ hx (le_max_right _ _)) le_rfl)
   have hW' : W ^ q = y ^ 2 := by
-    rw [W, hpow, div_mul_cancel₀ _ hqr.ne', Real.rpow_two]
+    dsimp only [W]
+    rw [hpow, div_mul_cancel₀ _ hqr.ne', Real.rpow_two]
   have hh : (U + V + W) ^ q ≤ D ^ 2 * (U ^ q + V ^ q + W ^ q) := by
     calc
       _ ≤ D * ((U + V) ^ q + W ^ q) := add_pow_le (add_nonneg hU hV) hW q
@@ -276,9 +279,9 @@ lemma bad_rows_small_of_fraction (mode : Mode) (S : Set ℕ) {k q d : ℕ}
               pow_le_pow_left₀ (by positivity) (by dsimp [v, b]; linarith only [ha]) _
             _ ≤ _ := (quad_triangle hv1 (norm_nonneg _)).trans (by linarith only [hd])
         have hb (T : Set ℕ) (m : ℕ) : (1 + ‖mask T b‖) ^ m ≤ v n W i ^ m :=
-          pow_le_pow_left₀ (by positivity) (add_le_add_left (mask_norm_le T b) 1) _
+          pow_le_pow_left₀ (by positivity) (add_le_add (show (1 : ℝ) ≤ 1 from le_rfl) (mask_norm_le T b)) _
         have h1 := (hg a (θ n W) hθW).trans
-          (mul_le_mul_of_nonneg_left (add_le_add_left hya _) hB)
+          (mul_le_mul_of_nonneg_left (add_le_add le_rfl hya) hB)
         have h2 := (hg b θ₀ (by simpa using hρ.le)).trans
           (mul_le_mul_of_nonneg_left (add_le_add (hb S p) (hb Sᶜ 2)) hB)
         calc
@@ -305,8 +308,8 @@ lemma bad_rows_small_of_fraction (mode : Mode) (S : Set ℕ) {k q d : ℕ}
               _ = _ := by ring
       · simp only [if_neg hi, add_zero, zero_add]
         exact mul_nonneg hC (hz0 i)
-    have he := div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => hh i)
-      (Nat.cast_nonneg n)
+    have he := div_le_div_of_nonneg_right
+      (Finset.sum_le_sum (s := (Finset.univ : Finset (Fin n))) fun i _ => hh i) (Nat.cast_nonneg n)
     simpa only [Program.badRowError, s, Au, Av, D, z, avg, ← Finset.mul_sum,
       Finset.sum_add_distrib, mul_div_assoc, add_div] using he
   intro ε hε
