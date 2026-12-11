@@ -731,6 +731,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Unit scaling divided the delta rule's gates off their facts; rope and contract carry rho; attend misses two dependences](findings_log.md#2026-12-11--unit-scaling-divided-the-delta-rules-gates-off-their-facts-rope-and-contract-carry-rho-attend-misses-two-dependences)
+- [Init coherence: a sum no decision covers is read coherent, never CLT by default](findings_log.md#2026-12-11--init-coherence-a-sum-no-decision-covers-is-read-coherent-never-clt-by-default)
 - [A shared position mean reaches attend's init moment only through an input law's rho](findings_log.md#2026-12-11--a-shared-position-mean-reaches-attends-init-moment-only-through-an-input-laws-rho)
 - [Audit E14/E15: a key restriction's empty rows were claimed shown through an earlier mask, a queries join or a zeroing op; probes now check them](findings_log.md#2026-12-10--audit-e14e15-a-key-restrictions-empty-rows-were-claimed-shown-through-an-earlier-mask-a-queries-join-or-a-zeroing-op-probes-now-check-them)
 - [constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72](findings_log.md#2026-12-10--constantsact_moment-misses-exps-high-moments-e-exp3z4-reads-42e29-not-e72)

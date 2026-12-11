@@ -15,7 +15,8 @@ Trusted: the bound lines, the generated rule sets (`Rules/Gen.lean`) and the cla
 (`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`/`var`: each op's inputs, their
 declared encodings, output, stream, factor, own-change budget and fields, each variable's kind and owner), which
 `frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
-axis, assumptions (enabled desiderata included), lex order, pins, stated premises and decided list. Their SHA-256
+axis (a ray's rates included), assumptions (enabled desiderata included), each parameter's transform descriptor (`xf`,
+`Transform.descriptor`), lex order, pins, stated premises and decided list. Their SHA-256
 (computed in Lean) is echoed; `check` refuses any other, a verdict set other than the solve's solved and pinned
 exponents, and a certified value other than the engine's.
 
@@ -24,8 +25,10 @@ fields come from the graph's op; a call's parameter scales and input changes are
 and a rule or require call leaves out no input change its channel has; what the engine decides (an exact point, a copy
 axis or deviations, an attained update, `Linear.decided` reads) is rejected in the strict
 check, naming the decider; facts the core decides itself are not: lookup input from the bound graph (`Core/Lookup.lean`,
-the op line's `selects` ignored) and desideratum coverage (below); pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
-follow the bound order.
+the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
+`Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
+carries) and desideratum coverage (below); pins are uncertified (no chained certificate); `x*` satisfies
+every row; the steps follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
 bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
@@ -71,8 +74,14 @@ coefficient whether its rows' replays stay in the fragment.
 Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`, `propagationGain`
 and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. `Proofs/Core/Lookup.lean`:
 every replayed call reads `selects` as `Lookup.selects` decides it (`fieldsOf_selects`), which holds exactly for a graph
-input of a lookup encoding (`selects_iff`); the declared encoding is trusted. Other decided facts have no core checker
-yet (init coherence, floor bound, update structure, update attained, `measurable.independent_where_read`);
+input of a lookup encoding (`selects_iff`); the declared encoding is trusted. `Proofs/Core/Structure.lean`: the
+structure decision is the table `Spec` (`decide_sound`, `Spec.deterministic`), three readings fact-premised, the other
+flat and sign ones resting on stated premises; a replay reads it wherever an `xf` line is (`structureOf_withStructures`,
+`fieldsOf_xf`); the descriptor is trusted. `Proofs/Core/Rank.lean`: the rank decision is the table `RankSpec`
+(`rank_sound`, `RankSpec.deterministic`): none off a flat update, which the rule model's gain does not read
+(`rank_unread`), the balanced rank-one step's one fact-premised, the other flat caps resting on stated rank premises; a
+replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rankOf_withRanks`, `fieldsOf_rank`). Other decided facts have no core checker yet (init coherence, floor bound,
+update attained, `measurable.independent_where_read`);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed
