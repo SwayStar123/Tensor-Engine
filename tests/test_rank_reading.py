@@ -820,15 +820,30 @@ def test_a_declared_shrinking_rank_is_refused_as_a_mono_or_an_exact_rank(optimiz
     assert ExactRank.reading(Mono.of(width=-1)).read
 
 
-def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
-    """A routed member whose route exposure is not recorded has no share to read: "auto" refuses it, naming why."""
-    graph = _moe_graph(4 * MANY)
-    for op in graph.ops:
-        if op.output.name in ("up", "down"):
-            del op.attrs["exposure_scale"], op.attrs["exposure_constant"]
+def unrecorded_member_graph() -> Graph:
+    """Expert matrices ``up`` with a support declared over the experts on a use no route carries: their share is
+    unrecorded (`refresh_routed_support` keeps it; a routed member's exposure it rewrites from its route)."""
+    graph = Graph(uses=ONE)
+    d, ff = graph.dim("d", width=1, base_size=FAN), graph.dim("ff", width=1, base_size=FAN)
+    experts, top = graph.dim("experts", base_size=8), graph.dim("top", base_size=2)
+    up = graph.grouped(graph.norm(graph.input("x", d, encoding="dense"), "ln"), experts, ff, "up", base_uses=4 * MANY)
+    up.producer.attrs.update(support_over=experts, support=top.size)
+    graph.loss(graph.linear(graph.act(up, "relu", "h"), graph.dim("out", base_size=8), "head", base_uses=4 * MANY))
+    return graph
+
+
+def test_an_unrecorded_member_share_refuses_the_rank_reading_and_parameterize_not_the_derive():
+    """A routed member whose exposure is not recorded has no share to read: "auto" refuses it, naming why; a step
+    reading no rank derives; `parameterize` refuses (every rule records its parameter's exposure)."""
+    graph = unrecorded_member_graph()
     assert param_geometry(graph)["up"].routed == (UNRECORDED,) == (Share(None, None),)
     with pytest.raises(DerivationError, match="parameter up: rank 'auto': a routed member's share k / N is not recorded"):
         derive_for(graph, Chain(Orthogonal(rank="auto")))
+    for optimizer in (ADAM, Chain(Orthogonal())):
+        d = derive_for(graph, optimizer)
+        assert d.settled and d.issues == []
+        with pytest.raises(DerivationError, match="up: a routed share k / N is not recorded .*data exposure"):
+            parameterize(d, optimizer)
 
 
 @pytest.mark.parametrize("base_uses", [FEW, MANY])

@@ -15,8 +15,8 @@ from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CON
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, member_share, routed_share,
-                              sequence_uses, use_terms)
+from ..param_geometry import (LOOKUP_ENCODINGS, UNRECORDED, LookupLaw, is_lookup_input, lookup_ids, member_share,
+                              op_share, routed_share, sequence_uses, use_terms)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
@@ -517,8 +517,8 @@ class MatrixUse(Primitive):
                   BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
                             None if None in fans else min(fans))]
         if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-            top = None if over.base_size is None else routed_share(over.base_size, op.attrs["exposure_constant"],
-                                                                   f"members selected of {over.name}")
+            top = None if over.base_size is None or op_share(op) == UNRECORDED else routed_share(
+                over.base_size, op.attrs["exposure_constant"], f"members selected of {over.name}")
             counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
                        BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
         return tuple(counts)
