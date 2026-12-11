@@ -723,6 +723,14 @@ def test_class_step_gate_uses_only_the_losses_the_class_moves():
     assert gate([reference], SMALL_SIZES) == ([str(reference)], [])
     assert gate([row], SMALL_SIZES) == ([str(row)], [])
 
+    # A supplied rule cannot make a loss's excluded reading into an admissible comparison bound.
+    rules = parameterize(d, ADAM)
+    trial = replace(d, ray_limits=d.ray_limits | {("delta", "clean_out"): d.ray_limits["delta", "unembed"]})
+    ratios = (1, 2, 4)
+    data = {r: {("step", "clean"): [1.0] * 4} for r in ratios}
+    refused, = compare(trial.graph, trial, "t", ratios, data, rules)
+    assert refused.undetermined and math.isnan(refused.engine)
+
 
 @pytest.mark.parametrize("law", ["value", "mse"])
 def test_constant_vjp_carries_only_the_objectives_reads(law):
