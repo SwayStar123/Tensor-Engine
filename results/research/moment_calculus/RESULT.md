@@ -10,8 +10,9 @@ dyadic intervals) and compute_not_prove (a computation decides a value at a poin
 
 ## 1. Verdict
 
-**Build two small calculi, not one moment calculus. "Every moment claim a computed query, a new claim costs nothing" does
-not hold for this corpus.**
+**Not worth building as a moment calculus. Worth building narrowly: one Gram library (S1, about line-neutral, cheaper
+future claims), and the half-line decider in the core (S3) only to single-source the engine-read activation constants
+(net Lean growth about +475). "Every moment claim a computed query, a new claim costs nothing" does not hold for this corpus.**
 
 1. **The corpus is mostly not moments.** Of 1,421 claims, 248 (17%) have *any* conjunct a moment procedure could decide
    (114 YES, 134 PART); 561 are limit theorems, 288 pointwise algebra, 199 engine meta / witnesses, 63 recursions
@@ -27,17 +28,18 @@ not hold for this corpus.**
      computation.
    - **Half-line Gaussian moment decider** (`prototype/`, 113-line Lean-core-only decider + 415-line soundness proof):
      exact E f(Z), Z ~ N(0, v), every v ≥ 0, for f piecewise polynomial on the two half-lines (relu, |·|, leaky at rational
-     slope, relu′, sign, z, closed under + · powers), **10 theorems: 8 claim conjuncts across 6 claims** (+ 1 out-of-claim
-     spot check). This is the only part that fits "the implementation is the calculus": compiled into the core it gives
+     slope, relu′, sign, z, closed under + · powers), **9 in-claim theorems covering parts of 7 claims** (only `shift_gaussian_moments`
+     whole; e.g. 1 of 9 conjuncts of `act_backward_lower`) + 1 out-of-claim spot check. This is the only part that fits "the implementation is the calculus": compiled into the core it gives
      the engine the exact Gaussian moments of any such activation with no per-activation claim, and it subsumes ≈185
-     lines of single-variable Gaussian moment lemmas re-proved in 9 places (§6 E1).
+     lines of single-variable Gaussian moment lemmas (7 independent re-proofs + 2 one-line aliases, §6 E1).
 4. **Do not build** design A's full exact stack (Price/Mehler, orthant tables, sign-pattern `≤`; ≈1.4k core + 5k proof
    lines for ≈6–7 decided claims, a v = 0 unsoundness, an `≤` that decides none of its worked inequalities:
    `adversary_A.md`) or design B's moment-LP Positivstellensatz (≈1k core + 3.7k proof for ≈15–30 claims; Cauchy–Schwarz
-   is not linear-certifiable: `adversary_B.md`). Both are net Lean growth with no consumer.
+   is not linear-certifiable: `adversary_B.md`). Both are larger net Lean growth (≈+4–6k) for ≈7–30 claims and no new engine consumer.
 5. **What it buys, honestly:** soundness and single sourcing of the 4 engine-read Gaussian constants (today Python
    `consts` mirrored in Lean); zero-proof exact moments for future piecewise-polynomial activations; one Gram theorem in
-   place of ~8 helper variants; ≈−300 to −500 Lean lines net after migration (§7), not thousands. Test deletion is small
+   place of ~8 helper variants; Lean lines are **net growth** (≈+500 to +650 for S1 + S3, §7), not a saving; the gain is single sourcing, soundness
+   of the engine-read constants and per-new-claim cost. Test deletion is small
    (§7): the claims are already proofs, and their tests are generic.
 
 ## 2. Census (MEASURED: `census{1..4}.tsv`, every claim read by a worker, no keyword classifier)
@@ -62,8 +64,9 @@ Smallest deciding procedure among the 248 YES/PART: DISTFREE-SOS 111, WICK 41 (d
 stated moments), POINTWISE-RCF 36, QUAD 18, HALFLINE 14, STEIN 9, PAIRKERNEL 8, other 11.
 The brief's 1,343 is an older count; `AREAS` holds 1,421 at c2b094b (MEASURED, `python -c 'import tensor_engine.claims'`).
 
-**Recurrence per case.** Identity-theorem spans (theorem line to next declaration): YES 1,661 lines / 114 claims, PART
-1,990 / 134, NO 9,081 / 1,173 (MEASURED, spans in the TSVs). They are wrappers: the work is in helpers shared across
+**Recurrence per case.** Identity-theorem spans (theorem line to next declaration): YES ≈1.7k lines / 114 claims, PART
+≈2.0k / 134, NO ≈9.1–9.3k / 1,173 (MEASURED from the TSVs; the four slices record spans in different columns, so the lead's
+span parse (1,661 / 1,990 / 9,081) and the referee's identity-line sum (1,713 / 2,075 / 9,283) differ by ≈3%). They are wrappers: the work is in helpers shared across
 claims (`gaussian_relu_sq` 20 uses, `integral_sq_gaussianReal_zero` 56, `weighted_mean_plus_noise_uncorr` 13: MEASURED,
 `grep -rnw`). Families that recur:
 
@@ -149,7 +152,7 @@ instances (not done; CONJECTURE that each rewire is ≤ 3 lines).
 
 **Prototype 2** (`prototype2/`, `prototype2.md`). `wc -l`: Gram.lean 196, Instances.lean 250, Axioms.lean 33. Agent's
 build `… build TensorEngine.GramProto.Axioms` → `Build completed successfully (3202 jobs).`; the log's 30 `depends on axioms`
-lines are all `[propext, Classical.choice, Quot.sound]` (lead checked `build_prototype2.log` with grep; sources identical to the
+lines are all `[propext, Classical.choice, Quot.sound]` (lead audited `build_prototype2.log` with grep, did not re-run the build; sources identical to the
 built copies by `diff`). 20 theorems typed `<claim>_identity`: weighted_sum_orthogonal, add_forward, residual_forward,
 sum_of_mean_plus_noise, attend_mean_plus_noise, grouped_member_sum, linear_init_forward, linear_backward_random,
 independent_update_action, dropout_noise_sum, attend_backward_values, attend_backward_probs, contract_backward_keys,
@@ -166,15 +169,15 @@ behaviour; they expire by age).
   ActLower/Gaussian.lean:31, Rates/Gaussian.lean:62, ElementwiseBasic.lean:239, ShiftExp/Gaussian.lean:63 (τ² form),
   Soundness/Rates.lean:25 (v = 1); E|z| at ActLower/HomMean.lean:89, UpdatesBasic.lean:54, and E|z|ⁿ at
   Programs/OuterNG/Swap/OneDim.lean:70 (private); E|z|³ ShiftExp/Gaussian.lean:10 (52 lines); E z⁴
-  Limits/Gaussian.lean:210 (43); E relu² ElementwiseBasic.lean:267 (23). ≈185 lines, every one an instance of §3.1 at a
-  fixed power (MEASURED, span script on the listed lines). CLAUDE.md "no duplication".
+  Limits/Gaussian.lean:210 (43); E relu² ElementwiseBasic.lean:267 (23). ≈185 lines (of which Rates/Gaussian.lean:62 and Soundness/Rates.lean:25 are 2-line aliases: ≈181 of independent
+  proof), every one an instance of §3.1 at a fixed power (MEASURED, span script on the listed lines). CLAUDE.md "no duplication".
 - **E2 (duplication).** The Gram expansion exists as 8 partial helpers: `integral_sq_sum` (SumsBasic.lean:19, 10 uses),
   `second_moment_random_weights` (:41, 7), `weighted_mean_plus_noise_uncorr` (:79, 13),
   `Elementwise.mean_plus_noise_weighted_orth` (ElementwiseBasic.lean:484, 5), `indep_sq_integral` (:370, 4),
   `indepFun_pair_products` (Linear.lean:25, 6), `linear_init_forward_pairwise` (:38, 5), `sum_lower`
   (Positivity/NonCancel.lean:42, 3) (MEASURED, `grep -rnw`). Prototype 2's `expand` + entry rules subsume them.
 - **E3 (single source).** The 4 engine-read Gaussian constants (relu/abs/leaky second moments, abs-mean ratio ½) live
-  twice: as Python `Fraction` consts (`constants.claimed_second_moment`, constants.py:138; `act_abs`, :416) and as the
+  twice: as Python `Fraction` consts (`constants.claimed_second_moment`, constants.py:130–138; `act_abs`, :416) and as the
   Lean claims they instantiate (QUOTED `measure.md` §1). Not a wrong value; a twin the core decider removes.
 - **E4 (certification gap, known class).** `softmax_moments.py` (#681) is float Python with a docstring error bound and
   no core call (MEASURED, `grep -n core`), and feeds unit-scaled attention's `op_scale` (QUOTED, commit e81def3's message).
@@ -186,16 +189,18 @@ behaviour; they expire by age).
 
 ## 7. Staged build plan
 
-| stage | Lean add | Python | deletes | tests deleted |
-|---|---|---|---|---|
-| S1 Gram library into `Proofs/Common/Gram.lean`; migrate the 20 proved instances | +200 (Gram) | 0 | 20 bespoke roots (252 → 207); `sum_lower` (13) now; the other 7 helpers of E2 (≈110) after their remaining users migrate (Compression, AttnCalc2/Grown, Steps, ReuseRound3, WriteErasure, `mul_backward`) | none (Lean proofs only) |
-| S2 Gram fourth-moment entries (squares as variables, stated E X⁴) | +150 (CONJECTURE) | 0 | 4 more claims + ≈8 degree-4 WICK-on-stated-moments claims' roots | none |
-| S3 `Core/Moment.lean` into the core (`Core/Api` request `moment <term>`; soundness in `Proofs/Core/Moment.lean`) | +530 (113 + 415) + ≈40 Api | +≈40 binding (term from the activation's piecewise spec); −≈30 (`claimed_second_moment` tables, the 4 claims' `consts`) | ≈10 claim-proof lines; ≈185 duplicate lemma lines (E1) after rewiring ≈100 call sites; the 4 claims' constants and their `Rules/Claims` stubs regenerate from the core value | the per-constant cross-checks of these 4 constants only (CONJECTURE; `test_claims_gaussian.py` is 8 tests, 1 s, MEASURED in `measure.md`) — the generic `test_claims.py` / certificate tests stay |
-| not built | exp/erf/Φ, pair kernels, moment-LP | — | — | — |
+| stage | Lean add | Python | deletes (Lean unless stated) | tests deleted | net Lean |
+|---|---|---|---|---|---|
+| S1 Gram library `Proofs/Common/Gram.lean`; migrate the 20 proved instances | +196 | 0 | 20 bespoke roots 252 → 207 (−45); `sum_lower` −13 now; 7 other E2 helpers ≈−110 after their remaining users migrate (Compression, AttnCalc2/Grown, Steps, ReuseRound3, WriteErasure, `mul_backward`) | none (proofs only) | ≈+30 |
+| S2 Gram fourth-moment entries (squares as variables, stated E X⁴) | ≈+150 (CONJECTURE) | 0 | roots of ≈4 + ≈8 degree-4 claims (≈−100, CONJECTURE) | none | ≈+50 |
+| S3 `Core/Moment.lean` into the core (`Core/Api` request `moment <term>`, soundness `Proofs/Core/Moment.lean`); each activation in `activations.py` gains a `Term` (one data row; a non-piecewise-polynomial activation has none and keeps its current path) | +528 (113 + 415) + ≈40 Api | +≈40 binding; −≈30 (`claimed_second_moment` / `act_abs` constant tables and the 4 claims' `consts`) | ≈10 claim-proof lines; ≈181 E1 lines, with ≈100 one-line rewires of their call sites (≈−80 net) | the 4 constants' cross-checks only (CONJECTURE; `test_claims_gaussian.py` is 8 tests, 1 s, `measure.md`); one Lean-vs-Python boundary spot check of the `moment` request is added, per "Proofs replace tests" | ≈+475 |
+| not built | exp/erf/Φ, pair kernels, moment-LP | — | — | — | — |
 
-Net: Lean ≈ +920 added (S1–S3) against ≈ 600–800 deleted once call sites migrate (CONJECTURE; the rewire is the
-uncertain term); Python ≈ 0. Every-new-claim cost: 0 for a new piecewise-polynomial activation's Gaussian moments (core
-query), 5–15 lines for a new Gram-family claim, unchanged elsewhere.
+Net (itemised): S1 + S3 ≈ +500 Lean, S1–S3 ≈ +555 (CONJECTURE on the rewire and S2 terms); Python ≈ 0. This is growth,
+not a saving: the case for S3 is single sourcing (E3) and soundness of the engine-read constants, and zero-proof moments
+for new piecewise-polynomial activations; the case for S1 is per-new-claim cost (5–15 lines). Order: S1 now; S3 when the
+next piecewise-polynomial activation or a change to the 4 constants arrives; S2 only if the census's degree-4 family is
+touched again.
 
 ## 8. Obstructions (candid)
 
@@ -216,5 +221,19 @@ query), 5–15 lines for a new Gram-family claim, unchanged elsewhere.
 
 ## 9. Referee verdict
 
-See `referee.md` (cold referee: given this file, the census TSVs, the prototype sources and build logs; not the designs or
-adversaries). Its findings and their disposition are summarised here after it reports.
+Cold referee (`referee.md`; it read this file, the TSVs, sources and logs, not the designs or adversaries): **ACCEPT WITH
+FIXES**. It reproduced the census table (1,421; 114 / 134 / 1,173), the procedure and Gaussian-kind counts, the prototype
+`wc -l`, every `depends on axioms` line (14 + 30, all `[propext, Classical.choice, Quot.sound]`), the `sound` statement
+(`Proofs/Moment.lean:399`, with the `mid` guard), that the v ≠ 0 hypotheses are the Generated statements' own, that
+prototype 2's 20 theorems are literally `X : X_identity`, and the 4 engine-read constants. Sample of 15 census rows
+(seed 7): 14 agree, 1 borderline (`attention_step2_general_closed_form`, PART by symbolic sums); the sample is mostly easy
+A1 rows, so the YES/PART boundary is only lightly tested.
+
+Disposition: MUST-FIX 1 (my "−300 to −500 net" contradicted §7; the plan is net growth) — fixed in §1 and §7, and the
+verdict now rests on single sourcing and per-claim cost, judged by the same standard as designs A and B. MUST-FIX 2
+(prototype 1 counts) — fixed: 9 in-claim theorems over parts of 7 claims + 1 spot check. MUST-FIX 3 (E1 counts two
+aliases) — fixed: ≈181 lines of independent proof. SHOULD-FIX applied: span totals given as ranges, `constants.py:130–138`,
+prototype 2's build audited not re-run, S3's activation data and boundary test named. Recorded, not changed: three of
+prototype 1's links are `example (h : claim) : conjunct := h.2.x` (they show the instance is a conjunct of the claim, not
+that it proves the claim; only `shift_gaussian_moments` is whole); a few `grep -rnw` use counts are off by one; "mostly
+not moments" counts the sibling swarms' scopes (limits 561, recursions 63) as NO, which is what the brief's scope asks.
