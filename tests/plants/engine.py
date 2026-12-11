@@ -200,10 +200,10 @@ def _coherent(build, entry):
 
 def _bias_coherence(sliced: bool, fault: bool):
     g = Graph()
-    d = g.dim("n", width=1, base_size=4)
+    d = g.dim("n", base_size=4)
     x = g.input("x", d, encoding="dense")
     if sliced:
-        stored = g.dim("stored", width=1, base_size=8)
+        stored = g.dim("stored", base_size=8)
         y = g.bias(x, "b", param_dims=(stored,), param_slice=(Fraction(0), Fraction(1, 2)))
     else:
         stored, y = d, g.bias(x, "b")
