@@ -20,6 +20,7 @@ from tensor_engine.graph import Graph, Reduction
 from tensor_engine.model_zoo import torch_models
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import POSITION, Primitive
+from tensor_engine.solve import downstream, upstream_params
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
@@ -115,7 +116,8 @@ def _case_derivation(case):
 def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
     """The statement is in `Derivation.stated`, on a batch-statistics norm's gains and on every batch rule exactly when
     a norm's statistic sums over the batch: BatchNorm in training, an l2 norm over the batch; not eval BatchNorm (a
-    loaded affine map), LayerNorm or GroupNorm (statistics within one example)."""
+    loaded affine map), LayerNorm or GroupNorm (statistics within one example). Without batch rules it is on the rules
+    reading a coupled norm's rows: its forward (downstream, read at a fixed batch) or its backward (upstream)."""
     coupled = CASES[case][3]
     traced, d = _case_derivation(case)
     assert (BATCH_COUPLED_STATISTICS in d.stated) is coupled
@@ -124,7 +126,10 @@ def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
     rules = parameterize(d, ADAM, training=TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
     assert rules and all((BATCH_COUPLED_STATISTICS in rule.assumes) is coupled for rule in rules.values())
     without = {name for name, rule in parameterize(d, ADAM).items() if BATCH_COUPLED_STATISTICS in rule.assumes}
-    assert without == (set(gains) if coupled else set())       # without batch rules: the gains its rules read
+    norms = [op.output for op in d.graph.ops if BATCH_COUPLED_STATISTICS in of(op).stated(op)]
+    readers = upstream_params(norms) | {op.param.name for op in d.graph.ops
+                                        if op.param is not None and op.output in downstream(d.graph, norms)}
+    assert without == readers & set(rules) and set(gains) <= without if coupled else not without
 
 
 @pytest.mark.parametrize("case", CASES)

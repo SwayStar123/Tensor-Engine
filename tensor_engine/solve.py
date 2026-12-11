@@ -4757,12 +4757,12 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
                                                         for s in reading or ())))
         _decide_grown_operators(d, set())
-        if optimizer is not None:
-            _size_all_eps(d, optimizer)
         # the premises its rows rest on, every step read as sized from its gradient: `parameterize` may take another
         # optimizer (over-inclusive)
         _export_premises(d, frozenset(name for name, p in d.graph.params.items() if p.trainable))
         _decide_product_scales(d)
+        if optimizer is not None:       # last, as `eps_sized_for` sizes a derivation made without it
+            _size_all_eps(d, optimizer)
     d.claims_read = frozenset(read)
     return d
 

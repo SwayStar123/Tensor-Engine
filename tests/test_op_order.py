@@ -215,12 +215,19 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
                                         (("relu",), ("scale",))])
 @pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
 def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
-    """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the rules are the
-    bare graph's, in both sum orders (their statements by name: 'attained change not cancelled' also lists the
-    carriers' outputs)."""
+    """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the coefficients,
+    factors and issues are the bare graph's, in both sum orders. The rules' statements (by name: 'attained change not
+    cancelled' also lists the carriers' outputs) are the bare graph's plus the premises a relu brings (its backward's
+    pairing, a kinked program's rank stability), which the rules reading its rows carry."""
     expected = rules(equal_depth(tied=tied), ADAM, texts=False)
+    bare = {s.name for s in derive_for(equal_depth(tied=tied), ADAM).stated}
     for swap in (False, True):
-        assert rules(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM, texts=False)[:3] == expected[:3]
+        graph = equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w)
+        found, brought = rules(graph, ADAM, texts=False), {s.name for s in derive_for(graph, ADAM).stated} - bare
+        assert found[1:3] == expected[1:3] and bool(brought) == ("relu" in on_u + on_w)
+        assert found[0].keys() == expected[0].keys()
+        for name, rule in found[0].items():
+            assert rule[:-1] == expected[0][name][:-1] and set(rule[-1]) - brought == set(expected[0][name][-1]), name
 
 
 @pytest.mark.parametrize("kind, regime", [("tanh", True), ("stop", False)])
