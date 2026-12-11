@@ -41,7 +41,7 @@ from . import core
 from .assumptions import NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _crossings, _inner, _limit, _linear_map, read_rank, scaled_l2)
+                       _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .crossover import BaseCount, Crossover
 from .damped import consumed
@@ -310,9 +310,7 @@ class Balanced(Transform):
     degree-0 homogeneous, no damping: ``tau`` is relative). Structure: on a rank-one gradient a rank-one step
     (BALANCED_DIAGONAL), the aligned sign outer product from three normalisations (BALANCED_RANK_ONE_SIGN); on more
     terms "sign", a normalised sum over positions like Adafactor's factored step (`BALANCED_POSITION_SUM`), not
-    Muon's flat spectrum. Vectors run Adam (as published). Its correlation map is the linear one, an approximation
-    (on Gaussian noise the balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); experiments sample the
-    executed map from `stateless_step`."""
+    Muon's flat spectrum. Vectors run Adam (as published)."""
     rank: str = "full"
     momentum: float = 0.95
     tau: float = 1e-3
@@ -441,15 +439,6 @@ class Balanced(Transform):
     def momentum_filter(self, betas):
         return Momentum.NESTEROV_EMA.filter(self.momentum)
 
-    def correlation_map(self, rows, cols):
-        return _linear_map(rows, cols)
-
-    def stateless_step(self):
-        import functools
-
-        return functools.partial(self.balance, tau=self.tau, iterations=self.iterations, side=self.side)
-
-
 SIGN_TERM_COUNT = Stated(
     "sign_term_count",
     "Sign(M) of k comparable rank-one terms (uses times momentum lags) is a kernel matrix whose top singular value is "
@@ -472,10 +461,6 @@ SIGN_SHARED_INPUT = Stated(
     "The spread Sign step acts coherently on an input part its terms share (a nonzero mean, e.g. relu's), which the "
     "flat rule undercounts (measured on relu inputs, not on zero-mean sin; tests/test_update_norms.py); Muon's "
     "action-ratio correction is not derived for Sign.")
-SIGN_CORRELATION_MAP = Stated(
-    "sign_correlation_map",
-    "The step correlation reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid "
-    "for sign matrices only by universality (not proved).")
 
 
 @dataclass(frozen=True)
@@ -528,7 +513,7 @@ class SignOrthogonal(Orthogonal):
             regime = (FULL_RANK_GRADIENT, SIGN_SHARED_INPUT)
         else:       # a fixed term count rests on `SIGN_TERM_COUNT` alone
             regime = (RANK_ONE_GRADIENT,) if self.rank == "one" else ()
-        return (SIGN_RANK_ONE_STEP, *regime, SIGN_TERM_COUNT, SIGN_CORRELATION_MAP, self.spectrum_assumption,
+        return (SIGN_RANK_ONE_STEP, *regime, SIGN_TERM_COUNT, self.spectrum_assumption,
                 *self.capture_assumptions)
 
     def resolved(self, geometry):
@@ -600,15 +585,6 @@ class SignOrthogonal(Orthogonal):
             return 1.0
         from .step_constants import drawn_action
         return drawn_action(law, self, betas)
-
-    def correlation_map(self, rows, cols):
-        import numpy as np
-        f = super().correlation_map(rows, cols)
-        return lambda rho: f(2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0)))     # `SIGN_CORRELATION_MAP`
-
-    def stateless_step(self):
-        return lambda g: self.orthogonaliser(g.sign())
-
 
 BLOCK_MOMENTS_COMPARABLE = Stated(
     "block_moments_comparable",

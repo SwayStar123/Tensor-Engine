@@ -55,9 +55,10 @@ def _declaring():
 def test_declared_monotonicity_matches_the_executed_stateless_step(transform):
     """A declared monotone step keeps <T(A) - T(B), A - B> >= -(its declared violation: the rank cut's, else 0) on
     every random pair and on the quintic's witness; a declared refutation is seen on those pairs. The step is its
-    stateless form, or (where it declares none: the sign, whose stated map is exact) its executed first step with no
-    momentum, betas (0, 0)."""
-    step = transform.stateless_step() or (lambda g: transform.execute(g, {}, 1, (0.0, 0.0), 0.0))
+    executed first step with no damping and zero initial filter state."""
+    def step(g):
+        return transform.execute(g, {}, 1, (0.0, 0.0), 0.0)
+
     violation = transform.monotonicity.violation or (lambda a, b: 0.0)
     pairs = [*_pairs(), _witness_pair(torch.float64)]
     margins = [((step(a) - step(b)) * (a - b)).sum().item() + violation(a, b) for a, b in pairs]
@@ -71,8 +72,9 @@ def test_every_orthogonaliser_is_declared_and_adamuon_s_direction_is_not():
     assert all(SignOrthogonal(orthogonaliser=o).monotonicity is None for o in Orthogonaliser)
     a = torch.tensor([[-1.04, -0.02, -0.93], [0.66, 3.69, 1.67]], dtype=torch.float64)
     b = torch.tensor([[-0.98, 0.20, -0.30], [0.13, 0.45, 0.63]], dtype=torch.float64)
-    step = SignOrthogonal(orthogonaliser="exact_polar").stateless_step()
-    assert ((step(a) - step(b)) * (a - b)).sum().item() < -0.5
+    transform = SignOrthogonal(orthogonaliser="exact_polar")
+    first, second = (transform.execute(g, {}, 1, (0.0, 0.0), 0.0) for g in (a, b))
+    assert ((first - second) * (a - b)).sum().item() < -0.5
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
@@ -212,14 +214,6 @@ def test_exact_polar_cites_no_newton_schulz_certificate():
     assert "W_h1" in derive_for(graph, MUON, init_independent_of=("depth",)).capture
     assert isinstance(_transform(exact, op, graph), Unavailable)
     assert not isinstance(_transform(MUON, op, graph), Unavailable)
-
-
-def test_polar_runs_under_vmap():
-    """`experiments.step_correlation.measure` vmaps the stateless step: the batched polar is the per-sample one."""
-    gen = torch.Generator().manual_seed(4)
-    batch = torch.randn(3, 4, 6, generator=gen, dtype=torch.float64)
-    batched = torch.func.vmap(Orthogonal(orthogonaliser="exact_polar").stateless_step())(batch)
-    assert torch.allclose(batched, torch.stack([polar(g) for g in batch]), atol=1e-12)
 
 
 def test_the_limit_core_is_the_polar_factor_on_the_span():

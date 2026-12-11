@@ -240,8 +240,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).
     (d) Soundness gaps: `_lifted_crossings` misses two crossings in one step; `schedule_tail` misses a stretch inside a
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
-    (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete `Transform.stateless_step`
-    (read only by experiments and tests). (h) Certified activation
+    (f) #280's RQMC: exact conditional expectation given the common draw. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
     formalised; `act_corr_bound` checks `act_corr` but the engine still reads the float map.
@@ -1268,7 +1267,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 ## Open questions (not tasks yet)
 
 Decay coherence (2026-11-24): derive whether a group's learned part is a coherent mean step over 1 / (lr wd) steps
-(K_a, `step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
+(K_a, `experiments.step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
 rho_T is the writes' coherence across blocks at the tuning horizon, asserted (`RUN_DEPTH_COHERENCE`), not a weight's
 coherence over its own decay memory.
 

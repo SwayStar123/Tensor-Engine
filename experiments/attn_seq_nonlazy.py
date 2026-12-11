@@ -38,9 +38,15 @@ ASSUME = Assumptions(activation_alignment="independent", value_independence="1/2
 def linear_positions(values, signals):
     """Reciprocal mean squared cosine between input rows and their summed-gradient rows."""
     x, g = values.detach().double(), signals.detach().double()
+    row_energy = x.square().sum(-1)
+    diagonal_energy = row_energy @ g.square().sum(-1)
+    if not torch.isfinite(diagonal_energy) or diagonal_energy <= 0:
+        raise ValueError("position measurement requires positive finite diagonal gradient energy")
     gradient = g.T @ x
-    denominator = x.square().sum(-1)[:, None] * gradient.square().sum(-1)[None, :]
+    denominator = row_energy[:, None] * gradient.square().sum(-1)[None, :]
     numerator = (x @ gradient.T).square()
+    if not torch.isfinite(denominator).all() or not torch.isfinite(numerator).all():
+        raise ValueError("position measurement produced nonfinite energy")
     coherence = (numerator / denominator.masked_fill(denominator == 0, 1)).masked_fill(denominator == 0, 0)
     return coherence.mean().reciprocal()
 

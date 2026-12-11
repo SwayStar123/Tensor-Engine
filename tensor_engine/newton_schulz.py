@@ -1,10 +1,9 @@
-"""Muon's orthogonalisation as executed and its correlation map on Gaussian gradients.
+"""Muon's orthogonalisation as executed.
 
 The execution-side knowledge of `calculus.Orthogonal`, in one place, per `Orthogonaliser`: the shipped Newton-Schulz
 quintic (`orthogonalise`) or the exact polar factor (`polar`); what each does to singular values
 (`OrthogonaliserRules.singular_value_map`; the quintic's `newton_schulz_polynomial` is also the Tensor Programs limit's,
-`tp.updates`), whether it is monotone (`OrthogonaliserRules.monotonicity`), and its correlation map (`correlation_map`, read
-by `step_correlation`).
+`tp.updates`), and whether it is monotone (`OrthogonaliserRules.monotonicity`).
 
 Monotonicity, <O(A) - O(B), A - B>_F >= 0, makes the mean response of O under any noise positive semidefinite.
 The polar factor is monotone (`POLAR_MONOTONICITY`, a nuclear-norm subgradient). The quintic is not: its singular-value map p has p'(1/160) < 0 (`QUINTIC_DECREASING_AT`, exact
@@ -12,15 +11,6 @@ rational arithmetic in the tests), and `QUINTIC_WITNESS` is a pair with a negati
 A monotone scale-invariant map is the gradient of a convex 1-homogeneous spectral function; a Frobenius-normalised
 Newton-Schulz polynomial need not be one even with an increasing singular-value map (one normalised cubic step has
 <M, J M> = -21/800 at a 2x2 point: pro answer p9 Lemma 11, unverified; checked in the tests), so none is offered.
-
-Correlation map: E<O(A), O(B)> / E|O(A)|^2 for jointly Gaussian A, B of entry correlation rho splits by Wiener chaos
-into a linear part and the rest, f(rho) = c1 rho + (1 - c1) h(rho). The linear fraction
-c1 = (E<O(A), A>)^2 / (D E|O(A)|^2) is derived (`orthogonal_linear_fraction`): Newton-Schulz acts on the singular
-values s of A / |A|_F as a fixed scalar polynomial p, so c1 = m (E p(s) s)^2 / E p(s)^2 over the Marchenko-Pastur law
-of a Gaussian (m x n) matrix (m <= n), by quadrature. It carries the dependence on aspect ratio (c1 -> 1 for thin
-matrices, whose polar factor is ~ A / sqrt(n)) and on size (unconverged small singular values stay linear). For
-diagnostics, the remaining chaos is approximated by a cubic, h(rho) = rho^3, not a bound. Experiments sample the
-map at the actual shape. Marchenko-Pastur is the large-matrix singular-value law.
 
 torch is imported only when executing tensor operations.
 """
@@ -300,32 +290,3 @@ def spectrum_status(normalised_singular_values, weights=None) -> SpectrumStatus:
         raise ValueError("Newton-Schulz spectrum maps to zero energy")
     effective = energy * energy / float(np.sum(measure * mapped ** 4))
     return SpectrumStatus(bool(np.all(in_band[measure > 0])), float(np.sum(measure[in_band])), effective)
-
-
-def orthogonal_linear_fraction(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ,
-                               points: int = 4001) -> float:
-    """c1, the linear (first-chaos) fraction of orthogonalisation's correlation map for a Gaussian
-    (rows x cols) matrix, by quadrature over the Marchenko-Pastur law (see module docstring)."""
-    m, n = min(rows, cols), max(rows, cols)
-    q = m / n
-    lo, hi = (1 - math.sqrt(q)) ** 2, (1 + math.sqrt(q)) ** 2
-    t = np.linspace(0.0, math.pi, points)
-    lam = lo + (hi - lo) * (1 - np.cos(t)) / 2          # removes the edge singularities of the density
-    density = np.sqrt(np.clip((hi - lam) * (lam - lo), 0.0, None)) / (2 * math.pi * q * np.maximum(lam, 1e-300))
-    weight = density * (hi - lo) * np.sin(t) / 2
-    weight /= np.trapezoid(weight, t)
-    s = np.sqrt(lam / m)                                 # singular values of A / |A|_F (|A|_F^2 ~ m n)
-    p = orthogonaliser.rules.singular_value_map(s)
-    return float(m * np.trapezoid(weight * p * s, t) ** 2 / np.trapezoid(weight * p * p, t))
-
-
-def correlation_map(rows: int, cols: int, orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
-                    ) -> Callable[[np.ndarray], np.ndarray]:
-    """Third-chaos closure of the Gaussian step correlation: an approximation, not a bound."""
-    c1 = orthogonal_linear_fraction(rows, cols, orthogonaliser)
-
-    def approximate(rho):
-        rho = np.asarray(rho, dtype=float)
-        return c1 * rho + (1 - c1) * rho ** 3
-
-    return approximate

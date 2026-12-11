@@ -17,10 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import MUON, Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import with_settings
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.step_correlation import step_gram
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from experiments.step_correlation import measure
+from experiments.step_correlation import correlation_for, step_gram
 
 GRAPH = mlp(biases=False)
 BASE_BETAS = (0.9, 0.99)
@@ -41,7 +40,6 @@ FIXED_SCALE = TrainingScale(
 )
 VALIDATION_STARTS = (0, 1_000, 2_000)
 CONTROL_START = 40_000
-MAP_ERROR = 1e-3
 TRANSFER_CONDITIONS = ((16, BASE_TOKENS), (BASE_BATCH, 4 * BASE_TOKENS), (BASE_BATCH, 16 * BASE_TOKENS))
 
 
@@ -126,7 +124,7 @@ def predicted_tail_energy(batch: int, tokens: int) -> tuple[float, float, float]
     group = condition.group
     transform = group["transform"]
     steps = tokens // batch
-    response_map = measure(transform, *condition.weight.shape, MAP_ERROR)
+    response_map = correlation_for(transform, *condition.weight.shape)
     band = response_map.standard_error + response_map.interpolation_error
     direction_correlation = step_gram(transform.momentum_filter(group["betas"]), response_map, 0, steps)
     retain = 1 - group["lr"] * group["weight_decay"]

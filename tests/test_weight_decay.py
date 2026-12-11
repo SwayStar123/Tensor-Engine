@@ -15,8 +15,7 @@ import pytest
 import torch
 from scipy import stats
 
-from tensor_engine.calculus import LION, transform_named, Chain
-from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.calculus import LION
 from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere,
                            UnitInit, derive_for, parameterize, sde)
 from tensor_engine import calculus
@@ -27,11 +26,9 @@ from tensor_engine.param_geometry import is_vector
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.relative import Relative
-from experiments.step_correlation import measure
 from tests import bands
 from tests.patching import patch_claim
 from tests.slope_null import LEVEL
@@ -41,14 +38,6 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 F = Fraction
 n = Mono.of(width=1)
-MAP_ERROR = 5e-4
-
-
-def decay_factor(opt, betas, a, rows, cols):
-    transform = opt.param_groups[0]["transform"]
-    correlation = (transform.correlation_map(rows, cols) if transform.stateless_step() is None
-                   else measure(transform, rows, cols, MAP_ERROR))
-    return decay_correlation_factor(transform.momentum_filter(betas), correlation, a)
 
 
 def _rules(opt, graph=None, **kw):
@@ -148,20 +137,14 @@ def test_tangent_momentum_counts_the_coherence_once():
     are one correction. The executed step is m' = beta m + g, W' = a W - eta m' entry by entry (to its rounding). With g
     the projection of an independent standard Gaussian onto W's tangent space (<W, g> = 0, E|g|^2 = N - 1,
     E<m, g'> = 0), (E|W|^2, E<W,m>, E|m|^2) follow `decay_tangent_momentum`'s linear recursions exactly, whose fixed
-    point has radius eta^2 E|m|^2 K / (1 - a^2) with K = (1 + a beta) / (1 - a beta), `decay_correlation_factor`'s K for
-    the step (not K times a radial factor), and radial share -beta sqrt((1 - a^2) / (1 - a^2 beta^2))."""
+    point has radius eta^2 E|m|^2 K / (1 - a^2) with K = (1 + a beta) / (1 - a beta) (not K times a radial factor), and radial share -beta sqrt((1 - a^2) / (1 - a^2 beta^2))."""
     beta, eta, a, size = F(7, 8), F(1, 128), F(63, 64), 32      # dyadic: lr * wd = 1 - a exactly
+    unit = 2.0 ** -53
     K = (1 + a * beta) / (1 - a * beta)
     gen = torch.Generator().manual_seed(1)
     weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
     opt = EngineOptimizer([{"optimizer": SGD, "betas": (float(beta), 0.99), "params": [weight], "lr": float(eta),
                             "weight_decay": float((1 - a) / eta), "direction": "sgd"}])
-    # truncation where a^n reaches machine epsilon (tail <= 2 eps beta / (1 - a beta)), plus n terms' rounding
-    unit = 2.0 ** -53
-    terms = math.ceil(math.log(2 * unit) / math.log(a))
-    budget = 4 * unit * float(beta / (1 - a * beta)) + (terms + 8) * unit * float(K)
-    factor = decay_factor(opt, (float(beta), 0.99), float(a), size, size)
-    assert abs(factor - float(K)) <= budget
     with torch.no_grad():
         weight.add_(torch.randn(size, size, generator=gen, dtype=torch.float64))
     m = torch.zeros(size, size, dtype=torch.float64)
@@ -244,7 +227,6 @@ def test_unbiased_noise_sign_teacher_refutes_width_independent_coherence(size):
     weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
     opt = EngineOptimizer([{"optimizer": LION, "betas": (0.0, 0.5), "params": [weight], "lr": eta, "weight_decay": 1.0,
                             "direction": "lion"}])
-    assert decay_factor(opt, (0.0, 0.5), a, size, size) == 1.0
     radii, burn, steps, offset = [], 20 * size, 200 * size, 0.0
     for t in range(burn + steps):
         noise = torch.where(torch.rand(size, size, generator=gen, dtype=torch.float64) < 0.75, -3.0, 9.0)
@@ -292,9 +274,8 @@ def test_iid_gradients_hold_the_radius_only_when_centred(a, law):
     stationary = (eta * eta * g2 - 2 * a * eta * mu * stationary_mean) / (1 - a * a)
     K = (1 - a * a) * stationary / (eta * eta * g2)
     assert K == (1 / (1 - a) if mu else 1)
-    assert decay_factor(opt, (0.0, 0.99), float(a), 1, 2 ** steps) == 1.0
     for text in (WEIGHT_DECAY_EQUILIBRIUM.statement, DECAY_EQUILIBRIUM.statement,
-                 calculus.Optimizer.weight_decay.__doc__, decay_correlation_factor.__doc__):
+                 calculus.Optimizer.weight_decay.__doc__):
         for sentence in re.split(r"\.\s+(?=[A-Z(])", text):
             if "Theta(1)" in sentence and ("i.i.d." in sentence or "independent" in sentence):
                 assert "mean zero" in sentence, sentence
@@ -526,39 +507,6 @@ def test_negative_norm_eps_is_refused_so_unfloored_means_eps_free():
     w = torch.tensor([2.0, 0.0], dtype=torch.float64, requires_grad=True)
     (w[0] / (w.square().mean() - 1).sqrt()).backward()
     assert float(w.grad @ w.detach()) == pytest.approx(-2.0)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("direction,momentum", [("adam", 0.0), ("adam", 0.9), ("adam", 0.99),
-                                                  ("muon", 0.0), ("muon", 0.95)])
-def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction, momentum):
-    """The free-weight equilibrium includes correlations between shipped optimizer steps, not only their norms. Eight
-    independent runs (seeds 1729, 1730, ...) are the replicates of the paired ratio of their post-burn-in radius and
-    update contribution, tested against K."""
-    eta, wd, size, runs = 0.01, 1.0, 64, 8
-    a = 1 - eta * wd
-    burn = max(1000, round(10 / (1 - momentum)))        # ten memories: the start is forgotten
-    radius, moved = np.zeros(runs), np.zeros(runs)
-    for run in range(runs):
-        torch.manual_seed(1729 + run)
-        weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
-        betas, kwargs = ((momentum, 0.99), {}) if direction == "adam" else ((0.9, 0.99), {"momentum": momentum})
-        opt = EngineOptimizer([{"optimizer": Chain(transform_named(direction)), "betas": betas, "params": [weight], "lr": eta, "eps": DEFAULT_EPS,
-                                "weight_decay": wd, "direction": direction, "sphere": False, "out_ndim": 1}], **kwargs)
-        radii, steps = [], []
-        for t in range(3 * burn):
-            old = weight.detach().clone()
-            weight.grad = torch.randn_like(weight)
-            opt.step()
-            if t >= burn:
-                radii.append(float(weight.detach().square().sum()))
-                steps.append(float(((a * old - weight.detach()) / eta).square().sum()))
-        radius[run], moved[run] = np.mean(radii), eta ** 2 * np.mean(steps) / (1 - a ** 2)
-    K = decay_factor(opt, opt.param_groups[0]["betas"], a, size, size)
-    measured = radius.mean() / moved.mean()
-    assert measured == pytest.approx(K, rel=bands.ratio_rel(radius, moved, K))
-    if direction == "adam" and momentum == 0.9:
-        assert measured > 10
 
 
 def test_adam_ema_correlation_closed_form():

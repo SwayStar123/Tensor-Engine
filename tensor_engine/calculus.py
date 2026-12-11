@@ -14,7 +14,7 @@ Momentum and EMAs change no exponents.
 A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass (or a
 `Wrapper` of another): its exponents (above), its step and damping over its states (`grades`), and the declarations
 and hooks `Transform` documents (assumptions, vector and per-geometry forms, execution, its steps' filter and
-correlation on Gaussian gradients (`step_correlation`), the Tensor Programs limit).
+the Tensor Programs limit).
 
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
@@ -450,12 +450,6 @@ def _bias_correction(state: dict, moment: str, beta: float) -> float:
     return 1 - state[product_key]
 
 
-def _linear_map(rows: int, cols: int) -> Callable:
-    """Linear directions, and Adam / Shampoo / SOAP preconditioning assuming slowly varying second-moment
-    statistics (an approximation, checked against the executed steps in tests/test_step_correlation.py)."""
-    return lambda rho: rho
-
-
 _TRANSFORMS: list[type] = []      # every Transform subclass, in definition order (`executed_transforms`)
 
 
@@ -844,21 +838,12 @@ class Transform:
         return self.momentum_filter(betas)
 
     def momentum_filter(self, betas) -> Filter:
-        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `step_correlation`)."""
+        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`)."""
         raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
     def zero_state_term(self, betas) -> Filter | None:
         """e: run from a zero state, the executed filtered gradient is the stationary filter's output minus e_T G_0
         (`capture.MOMENTUM_LEDGER`). None: the two agree."""
-        return None
-
-    def correlation_map(self, rows: int, cols: int) -> Callable:
-        """f: the executed direction's correlation as a function of its input's (`step_correlation`)."""
-        raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
-
-    def stateless_step(self) -> Callable | None:
-        """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one torch
-        gradient in, the step out), which experiments sample at each matrix's shape. None: the stated map is used."""
         return None
 
     def unit_rows(self, geometry: ParamGeometry) -> bool:
@@ -975,8 +960,6 @@ class Wrapper(Transform):
     momentum_filter = _inner_hook("momentum_filter")
     step_scale_filter = _inner_hook("step_scale_filter")
     zero_state_term = _inner_hook("zero_state_term")
-    correlation_map = _inner_hook("correlation_map")
-    stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
     sign_type = _inner_hook("sign_type")
 
@@ -1146,10 +1129,6 @@ class Identity(Transform):
 
     def momentum_filter(self, betas):
         return Momentum.HEAVY_BALL.filter(betas[0])
-
-    def correlation_map(self, rows, cols):
-        return _linear_map(rows, cols)
-
 
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
@@ -1670,12 +1649,6 @@ class Elementwise(Transform):
         if self.damped:
             return Filter.ema(betas[0])
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
-
-    def correlation_map(self, rows, cols):  # boundary: float — executed direction's map
-        if self.damped:          # every estimator: a slowly varying positive rescaling of the filtered gradient
-            return _linear_map(rows, cols)
-        return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
-
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
@@ -2532,13 +2505,6 @@ class Orthogonal(Transform):
     def momentum_filter(self, betas):
         return self.form.filter(self._mu(betas))
 
-    def correlation_map(self, rows, cols):
-        from .newton_schulz import correlation_map
-        return correlation_map(rows, cols, self.orthogonaliser)
-
-    def stateless_step(self):
-        return self.orthogonaliser        # experiments measure the finite-shape correlation map
-
     def unit_rows(self, geometry):
         """Q Q^T = I up to the band its stated saturated branch keeps the counted singular values in, when the counted
         rank min(R, fan_in, fan_out) is literally fan_out. Exponents decide that only where fan_out grows strictly
@@ -2794,11 +2760,6 @@ class Kronecker(Transform):
 
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
-
-    def correlation_map(self, rows, cols):
-        self._executed()
-        return _linear_map(rows, cols)
-
 
 DEGENERATE_EIGENBASIS = Stated(
     "degenerate eigenbasis",
@@ -3088,11 +3049,6 @@ class Rotated(Transform):
 
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
-
-    def correlation_map(self, rows, cols):
-        self._executed()
-        return _linear_map(rows, cols)
-
 
 @dataclass(frozen=True)
 class Grafted(Transform):

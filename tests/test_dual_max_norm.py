@@ -479,23 +479,6 @@ def test_the_max_norm_step_is_degree_zero_and_degree_one_below_its_damping(rows,
     assert 0 < max(norm_value(use, 0, small) for use in norm.uses) < 1e-4
 
 
-def test_the_correlation_map_is_the_governing_use_s_and_raises_only_for_the_admm_solve():
-    """The rescaled step has its governing use's correlations (a positive rescale), so its map is that use's, and it
-    vmaps (`experiments.step_correlation.measure` samples it); `solve` raises where it solves instead of returning a
-    wrong map."""
-    spectral = Dual(kind="spectral", flipped=True)
-    for rows in (4, 16):
-        assert _tied().correlation_map(rows, 64)(0.5) == spectral.correlation_map(rows, 64)(0.5)
-    with pytest.raises(DerivationError, match="convex solve"):
-        _tied(solve=True).correlation_map(4, 64)
-    assert _tied(solve=True).correlation_map(16, 64)(0.5) == spectral.correlation_map(16, 64)(0.5)
-    torch.manual_seed(2)
-    for rows in (4, 16):
-        batch = torch.randn(3, rows, 64)
-        torch.testing.assert_close(torch.func.vmap(_tied().stateless_step())(batch),
-                                   torch.stack([_tied().direction(u) for u in batch]))
-
-
 def _loss(model, tokens, targets):
     return loss_fn(model(tokens)[0], targets)
 

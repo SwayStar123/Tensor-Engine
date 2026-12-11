@@ -3768,7 +3768,6 @@ tensor_engine/softmax_moments.py
 tensor_engine/solve.py
 tensor_engine/soundness.py
 tensor_engine/step_constants.py
-tensor_engine/step_correlation.py
 tensor_engine/step_damping.py
 tensor_engine/structural.py
 tensor_engine/symbolic_betas.py
@@ -4181,7 +4180,6 @@ tests/test_eps_sizes_breakit.py
 tests/test_exact_arithmetic.py
 tests/test_exchange.py
 tests/test_executor.py
-tests/test_experiment_correlations.py
 tests/test_experiment_helpers.py
 tests/test_experiments_import.py
 tests/test_feature_softmax.py
@@ -4495,7 +4493,6 @@ tests/test_scalar_temperature.py
 tests/test_scale.py
 tests/test_scan.py
 tests/test_score_row_law.py
-tests/test_sde_post_filter.py
 tests/test_sde_refutations.py
 tests/test_second_moment.py
 tests/test_seeded.py
@@ -4528,7 +4525,6 @@ tests/test_stated_hypotheses.py
 tests/test_step_constants_1.py
 tests/test_step_constants_2.py
 tests/test_step_constants_3.py
-tests/test_step_correlation.py
 tests/test_step_share_measured.py
 tests/test_storage_covariance.py
 tests/test_stream_fixed_point.py

@@ -566,28 +566,6 @@ def optimizer_section() -> list[str]:
     return out
 
 
-# ----- step correlation ------------------------------------------------------------------------------------
-
-def correlation_section() -> list[str]:
-    import numpy as np
-
-    from tensor_engine import newton_schulz
-    out = []
-    rhos = np.array([-0.5, 0.0, 0.1, 0.5, 0.9, 0.99])
-    for direction, transform in _transforms().items():
-        f = transform.momentum_filter((0.9, 0.99))
-        rho = f.autocorrelation()
-        tails = [x for tail in f.tails for x in tail]
-        lags = [*rho.taps[1:], *(x for tail in rho.tails for x in tail)]        # rho_0 = 1
-        out.append(f"filter {direction}: {' '.join(_fl(x) for x in (*f.taps, *tails))} "
-                   f"lag={' '.join(_fl(x) for x in lags)}")
-        for shape in ((16, 16), (8, 32)):
-            out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
-    for shape in ((16, 16), (8, 32), (64, 16)):
-        out.append(f"linear fraction {shape}: {_fl(newton_schulz.orthogonal_linear_fraction(*shape))}")
-    return out
-
-
 def execution() -> str:
     import torch
     threads = torch.get_num_threads()
@@ -598,7 +576,6 @@ def execution() -> str:
         lines += traced_section()
         lines += model_section(frozen)
         lines += optimizer_section()
-        lines += correlation_section()
     finally:
         torch.set_num_threads(threads)
     return "\n".join(lines) + "\n"
