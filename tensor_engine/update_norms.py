@@ -333,6 +333,9 @@ class Balanced(Transform):
     def below_damping_degree(self):
         return None
 
+    def sign_type(self, eps_vanishing):
+        return True         # unit-RMS rows from a row-norm threshold: a CLT-scale row moves a full step
+
     def __post_init__(self):
         object.__setattr__(self, "rank", _checked_rank("Balanced", self.rank))
         if self.rank not in ("one", "full", "auto"):
@@ -504,6 +507,9 @@ class SignOrthogonal(Orthogonal):
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
     row_blocks = RowBlocks.EQUAL    # Sign(M)'s slices have unit entries; comparable spectra (`parts.ROW_BLOCK_SPECTRA`)
 
+    def sign_type(self, eps_vanishing):
+        return True         # Sign(M) first
+
     def __post_init__(self):
         super().__post_init__()
         fixed = isinstance(self.rank, ExactRank) and self.rank.read and self.rank.r == ONE     # a read fixed count
@@ -662,6 +668,9 @@ class PostSecondMoment(Wrapper):
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     spectral = False                # D Q is not U f(S) V^T
+
+    def sign_type(self, eps_vanishing):
+        return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)

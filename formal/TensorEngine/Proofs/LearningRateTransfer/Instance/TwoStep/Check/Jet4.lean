@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Program
+import TensorEngine.Core.Program
 
 /-! Interval 4-jets of #90's straight-line programs: enclosures of the Taylor coefficients f, f′, f″/2, f‴/6, f⁗/24 of
 every slot over an input interval, by Leibniz's rule for products and Faà di Bruno's formula for the unary operations
@@ -6,7 +6,7 @@ every slot over an input interval, by Leibniz's rule for products and Faà di Br
 
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
-open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 /-- Enclosures of a value and of its Taylor coefficients of orders 1 to 4. -/
 structure J4 where

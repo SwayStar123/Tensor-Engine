@@ -7,6 +7,7 @@ import pytest
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import DerivationError
+from tensor_engine.assumptions import FIXED_ID_LAW, UNIFORM_GROWTH
 from tensor_engine.capture import Law
 from tensor_engine.graph import Graph
 from tensor_engine.calculus import ADAM, MUON, SGD
@@ -43,17 +44,22 @@ def _rules(graph, opt):
 
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
-    """Fixed and growing vocabularies have equal coefficients; only Muon capture laws differ."""
+    """Fixed and growing vocabularies have equal coefficients; they rest on `FIXED_ID_LAW` and `UNIFORM_GROWTH`
+    respectively, and only Muon capture laws differ."""
     d_fixed, fixed = _rules(lookup_mlp(vocab_grows=False), opt)
     d_grows, grows = _rules(lookup_mlp(vocab_grows=True), opt)
-    def coefficients(rules):    # the capture and the records deduplicated beside its premises differ by law
-        return {k: replace(r, capture=None, deduplicated=()) for k, r in rules.items()}
+    def coefficients(rules):    # the capture, its deduplicated records and the stated id law differ by law
+        return {k: replace(r, capture=None, deduplicated=(), assumes=()) for k, r in rules.items()}
     assert coefficients(grows) == coefficients(fixed)
+    swap = {FIXED_ID_LAW: UNIFORM_GROWTH}
+    assert {k: {swap.get(a, a) for a in r.assumes} for k, r in fixed.items()} == \
+        {k: set(r.assumes) for k, r in grows.items()}
+    assert FIXED_ID_LAW in fixed["embed"].assumes and UNIFORM_GROWTH in grows["embed"].assumes
     if opt is MUON:
         assert {r.capture.law for r in fixed.values()} == {Law.FRAME}
         assert {r.capture.law for r in grows.values()} == {Law.UNKNOWN}
     else:
-        assert grows == fixed
+        assert all(grows[k].capture == r.capture and grows[k].deduplicated == r.deduplicated for k, r in fixed.items())
     assert d_grows.forward == d_fixed.forward and d_grows.delta == d_fixed.delta
     lr, eps = EMBED[opt.name]
     assert grows["embed"].init_std == ONE and grows["embed"].lr == lr and grows["embed"].eps == eps

@@ -30,6 +30,8 @@ from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from tensor_engine import primitives
+from tensor_engine.activations import ACTIVATIONS, resolve
+from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
@@ -40,7 +42,7 @@ from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
-from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, GROWN_MAP_ATTAINMENT, UNIFORM_IDS, GradientScale,
+from tensor_engine.assumptions import (FIRST_STEP_ALIGNMENT, FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, GradientScale,
                                        bounded_input_range, nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
@@ -683,6 +685,25 @@ def test_mlp_width_leaky_relu(slope):
     assert off(checks, MLP_SIZES) == []
 
 
+_KINK_ACTIVATIONS = [*ACTIVATIONS, "leaky_relu@0.3", "leaky_relu@0.7"]
+
+
+@pytest.mark.parametrize("activation", _KINK_ACTIVATIONS)
+def test_each_activation_declares_exactly_the_kinks_it_executes(activation):
+    """The executed torch function jumps (phi or phi') at every declared breakpoint (`Act.kinked`) and nowhere else
+    that `kinks.check_kinks` sees."""
+    a = ACTIVATIONS[activation]
+    assert check_kinks(resolve(a.torch), a.breakpoints) == []
+
+
+@pytest.mark.parametrize("activation", _KINK_ACTIVATIONS)
+def test_the_kink_band_sits_far_above_each_activations_smooth_null(activation):
+    """Off its kinks, over one bisection width, every activation moves `kinks`' jump readings by at most 1e-3 of the
+    band."""
+    a = ACTIVATIONS[activation]
+    assert null_residual(resolve(a.torch), a.breakpoints) < 1e-3 * BAND
+
+
 def _floored_sqrt() -> Graph:
     """An MLP whose hidden layers are sqrt(h * h + 1): sqrt's input floored at 1
     (`assumptions.positive_input_floor`)."""
@@ -1308,7 +1329,7 @@ def test_a_position_rows_gradient_is_its_share_of_the_mean_loss(opt):
     """Fuzzer A2: under the mean loss over the B T uses of a step, row t of a position table gets
     (1 / (B T)) sum_b g_{b,t}: only the B uses at position t read it, a share B / (B T) of one use's gradient (the
     output gradient times the one-hot entry and the factor). The engine read one use's. Adam's eps tracks that
-    gradient; the token rows' share rests on `UNIFORM_IDS`."""
+    gradient; the token rows' share, at a fixed vocabulary, on `FIXED_ID_LAW`."""
     g = learned_positions()
     d = derive_for(g, opt)
     batch = Mono.of(batch=1)
@@ -1318,7 +1339,7 @@ def test_a_position_rows_gradient_is_its_share_of_the_mean_loss(opt):
     rules = parameterize(d, opt)
     if opt is ADAM:
         assert rules["pos_embed"].eps.get("seq") == share.get("seq")
-    assert UNIFORM_IDS in rules["embed"].assumes and UNIFORM_IDS in d.stated
+    assert FIXED_ID_LAW in rules["embed"].assumes and FIXED_ID_LAW in d.stated
 
 
 def position_mean_loss() -> Graph:

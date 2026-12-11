@@ -83,7 +83,8 @@ theorem param_activation_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     example (use u: one-hot input at `ids N u`, output gradient `dy N u`, fused factor `fk N`). Still assumed: each
     use's output gradient within `qg` (`hdy`), the factor within `kk` (`hfk`), the one-hot input's nonzero entry 1
     within `qx` (`hx1`: the engine reads graph inputs at O(1) entries; a one-hot read at its RMS V^(-1/2) would
-    violate it), and the id law (`hshare`: the row's share c_t / U within `qs`, UNIFORM_IDS for a token id;
+    violate it), and the id law (`hshare`: the row's share c_t / U within `qs`: any id law at a fixed V,
+    UNIFORM_GROWTH where V grows;
     `param_activation_lookup_injective_sound` derives it for a position index). The executed lookup has no prefix: the
     rule's prefix factor n² qm + n is at least one (its exponent `hv` is nonnegative). -/
 theorem param_activation_lookup_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)

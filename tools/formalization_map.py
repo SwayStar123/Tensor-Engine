@@ -548,6 +548,7 @@ ASSUMPTION_DISPOSITIONS = {
         "certificates only, not on the whole cone"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices; its width crossover is reported undetermined",
     "eigenbasis_diagonal_gradient": "conditional modelling assumption — whether gradient noise exceeds eps in the statistics' eigenbases depends on data and batch; the stale-basis step-two algebra is exact (tested)",
+    "stable_eigenbases": "conditional modelling assumption with a known counterexample — `claims.ROTATED_DAMPING` bounds SOAP's step before its first refresh and, at beta1 = 0, across refreshes (proved); past a refresh with beta1 > 0 an eigenvalue crossing pairs the first moment's lag with another slot's second moment and the step is unbounded (executed 2 x 2 witness, tests/test_claims_calculus.py)",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound (HDEPTH) is proved "
                                "for any Adam history only for the gain-free pre-norm ReLU MLP at alpha = 1/2 with "
                                "jointly iid Gaussian init independent of the input, HORTH derived too "
@@ -835,6 +836,8 @@ ASSUMPTION_DISPOSITIONS = {
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — stated where the run's peak (`onset.peak_gradients`) exceeds the training-scale gradient: the trained step is then below the update the derivation reads as attained (the gap itself is an `assumptions.NotMaximal` issue); and where the readings rest on a premise",
     "eps below the trained gradient": "conditional numerical regime — an eps sized below the trained gradient (`solve.size_eps`) falls relative to it along width: a premise reading eps against the gradient (roundoff, cancellation) holds only up to a width ratio",
+    "rank-stable limit": "conditional limit hypothesis — (RS_lim) on a two-sided hidden matrix where the program reads a kernel that is not pseudo-Lipschitz (`kernel_regularity`): beyond Tier 1 the moment bound is refuted there (P450 Prop R) and the limit is proved under (RS_lim) (P450 R2-A Theorem C'), which the engine does not check; Tier 1 and all-PL programs need nothing",
+    "sign-type step through a norm and a kink": "conditional limit in law — a sign-type step on a parameter feeding a normalisation and then a kink with dead entries (`kernel_regularity`): the dead rows' step-1 update has a global random sign (P450 Example K), so the first-step readings hold per branch, not deterministically",
     "eps-damped onset": "conditional modelling assumption — stated where a step's eps cannot be sized at its run's smallest gradient reading (`solve.size_eps`: a reading refused, unsettled or exactly zero; a falling step's below its sizing gradient; a concat's column blocks unread; one lowered by a step still damped): the derived update is reached only where the gradient grows back, which is not derived",
     "onset eps under the batch law": "conditional modelling assumption — an eps sized at an onset reading takes the training noise's batch / duration factor; a mean-dominated first gradient's batch law differs, not derived",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
@@ -1124,9 +1127,17 @@ ASSUMPTION_DISPOSITIONS = {
     "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
     "window ids": ("conditional modelling assumption — ids computed from token ids (maps, shifts, n-gram hashes) are "
                    "read independently of the other lookups' ids, an enumerated map's rows exact at the traced builds"),
-    "spread ids": ("checked at init on declared data (`validate.uniform_ids`) — computed ids not enumerated spread over "
+    "spread ids": ("conditional modelling assumption — computed ids not enumerated spread over "
                    "Theta(table) rows; refused where a map of the tokens alone shows a cap below the table"),
-    "uniform ids": "checked at init on declared data (`validate.uniform_ids`) — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
+    "fixed id law": ("checked on the declared token laws of the sweep's sizes (`validate.fixed_id_law`) — one id law "
+                     "at every size: exponents hold for any fixed law, its per-row constants transfer"),
+    "row memory": ("checked from the declared token law (`validate.row_memory`) — every read row hit many times "
+                   "within the statistic's memory and the run, so a lookup's batch and duration factors and "
+                   "statistics follow the dense law"),
+    "row step hits": ("checked from the declared token law (`validate.row_step_hits`) — every read row hit many times "
+                      "per step, so a lookup's stored gradient follows the dense batch law"),
+    "uniform id growth": ("conditional modelling assumption — a growing vocabulary keeps uniform ids, so a row's "
+                          "share falls as 1 / vocabulary"),
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
     "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",
     "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
