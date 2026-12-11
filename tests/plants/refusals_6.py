@@ -701,7 +701,7 @@ LEAN = {
                                                          [(MaxOf(Var("rank")),)]),
     "tensor_engine.rulelang.lean:expr": guards(lean.expr, (UpdateGains(Var("fan_in"), Var("fan_out"), Str("structure"),
                                                                       Var("positions"), Var("rank")),),
-                                               {(MaxOf(Var("rank")),): ValueError, (object(),): TypeError}),
+                                               {(MaxOf(Var("rank")),): ValueError, (Str("how"),): TypeError}),
     "tensor_engine.rulelang.lean:_fold": guards(lean._fold, ("add", (), {}, "zero"), [("add", (), {})]),
     "tensor_engine.rulelang.lean:rule_sets": Plant(_duplicate_rule_set, lean.rule_sets, raises=ValueError),
     "tensor_engine.rulelang.lean:parts": Plant(_aliased_parts, lean.parts, raises=ValueError),
