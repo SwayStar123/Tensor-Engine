@@ -221,6 +221,14 @@ def test_the_derived_ce_seed_does_not_state_a_unit_loss_gradient(optimizer):
     assert not any(UNIT_LOSS_GRADIENT in rule.assumes for rule in fixed.values())
 
 
+def test_cross_entropy_over_a_scaled_dim_derives_its_gradient_rms():
+    """The executed CE gradient over the mix's m classes agrees with the derived seed, without a unit premise."""
+    checks = conformance(gated_mix(readout=False), SGD, "width", ratios=(1, 2, 4, 8),
+                         base={"vocab": 32, "n": 32, "m": 32}, seeds=8)
+    (row,) = [c for c in checks if (c.quantity, c.name) == ("grad", "mix")]
+    assert not fired([row], SMALL_SIZES) and UNIT_LOSS_GRADIENT not in row.stated
+
+
 def test_a_falling_step_is_sized_by_the_training_gradient():
     """`Optimizer.step_gradient` reads the peak only for a step growing with the gradient (degree > 0): Shampoo's
     inverse-root step (degree -1) is sized at the training scale even where the init gradient is the larger."""

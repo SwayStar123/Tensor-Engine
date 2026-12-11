@@ -250,6 +250,34 @@ def test_the_seed_follows_the_boundary_through_graph_maps():
         assert seed(along, along.loss_inputs[0]) == Mono.of(t=2 * power)
 
 
+@pytest.mark.parametrize("grow_keys", [False, True])
+def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(grow_keys):
+    """At zero scores with K keys, the per-entry cotangent has mean square (1-1/K)/K, for any head count."""
+    from tensor_engine.objectives import seed, stated_entry_rms
+
+    graph = Graph(seq=Mono.of(tokens=int(grow_keys)))
+    heads, feature = graph.dim("heads", width=1, base_size=2), graph.dim("feature", base_size=4)
+    q, k = (graph.input(name, (heads, feature), encoding="dense") for name in ("q", "k"))
+    scores = graph.contract(q, k, feature, "scores")
+    graph.loss(scores, CROSS_ENTROPY)
+    scale = seed(graph, scores)
+    assert not stated_entry_rms(graph, scores)
+    measured = []
+    for width, tokens in ((1, 1), (16, 4 if grow_keys else 1)):
+        ratios = AxisRatios({"width": width, "tokens": tokens})
+        shape = Shape({"heads": 2, "feature": 4}, ratios, {})
+        model = GraphModel(graph, None, {}, shape).double()
+        keys = 4 * tokens
+        data = torch.zeros(1, keys, 2 * width, 4, dtype=torch.float64, requires_grad=True)
+        (y,), _ = model(None, inputs={"q": data, "k": data})
+        y.retain_grad()
+        validate.mean_loss(graph, [y], None, 1, ratios).backward()
+        per_entry_ms = y.grad.square().mean() * keys ** 2
+        torch.testing.assert_close(per_entry_ms, y.new_tensor((1 - 1 / keys) / keys))
+        measured.append(float(per_entry_ms) / (1 - 1 / keys))
+    assert measured[1] / measured[0] == pytest.approx(scale.value(ratios) ** 2)
+
+
 def _models(objective, ratio=4.0, zero=False):
     graph = _hand_built(objective)
     derivation = derive_for(graph, SGD)

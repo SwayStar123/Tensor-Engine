@@ -139,7 +139,7 @@ from typing import TYPE_CHECKING
 
 from ..exponents import Mono
 from ..objectives import law as objective_law
-from ..objectives import reduction as objective_reduction
+from ..objectives import ce_axis, reduction as objective_reduction
 from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS
 from . import act_lower
@@ -1216,6 +1216,8 @@ def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono, occurrences):
     within a factor 2, E|.| exact, and the gradient depends on every forward weight (``occurrences``)."""
     if law != "cross_entropy":
         return Unavailable(f"loss gradient: law {law!r} has no reading")
+    if ce_axis(t) != -1:
+        return Unavailable("loss gradient: no feature class axis")
     logits = fwd[t.name]
     if isinstance(logits, Unavailable):
         return Unavailable(f"loss gradient: {logits.reason}")

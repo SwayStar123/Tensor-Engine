@@ -18,7 +18,7 @@ theory (an experiment), never an input to a derivation.
 Conventions matching the engine's: the step is the mean loss's (over the batch and the loss's positions,
 `torch_model.loss_fn`; on a user's module, `_ModuleRecorder.loss`), the mean over a parameter's uses the rules assume
 (`rules.param_activation`) wherever a parameter is used once per loss position; tensor gradients are reported on the
-loss summed over the batch and positions (`Derivation.grad`, per output entry its objective's reduction, `objectives.reduction`);
+loss summed over the batch and positions (`Derivation.grad`, per output entry its objective's RMS seed, `objectives.seed`);
 base_eps is relative to the position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow),
 so the step runs base_eps / seq; block tensors are averaged over layers.
 A slope and its standard error come from the seeds (`fit`); finite sizes bias slopes from the exponent, which the gate
@@ -75,7 +75,7 @@ from .crossover import FLOORED_DIVISOR, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, moved, search_steps_remaining
 from .graph import Dim, Graph, Op
 from .objectives import law as objective_law
-from .objectives import batch_scale, reduction as objective_reduction
+from .objectives import batch_scale, ce_axis, reduction as objective_reduction
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -812,7 +812,7 @@ def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
 def _classes(graph, shape: Shape) -> int:
     """The number of classes of the cross-entropy loss: the size of the loss input's (single) feature dim."""
     (logits,) = graph.loss_inputs
-    if len(logits.dims) != 1:
+    if len(logits.dims) != 1 or ce_axis(logits) != -1:
         raise UnsupportedMeasurementError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
     return shape.size(graph, logits.dims[0].name)
 
@@ -835,10 +835,11 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
             raise ValueError(f"{t.name}: a squared error's targets: shape {None if targets is None else tuple(targets.shape)}, "
                              f"expected its values' {tuple(y.shape)}")
         return (y - targets).square().sum() / batch
-    if y.dim() == 3 + len(t.dims):
+    axis = ce_axis(t, y.dim())
+    if axis == 2:
         rows, finite = _visible_rows(y)
         return F.cross_entropy(rows, torch.multinomial(finite.double(), 1).squeeze(1), reduction="sum") / batch
-    if len(t.dims) != 1:
+    if axis is None:
         raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
         targets = torch.randint(0, y.shape[-1], y.shape[:2])
@@ -873,13 +874,8 @@ def _mix(z: torch.Tensor) -> torch.Tensor:
 
 
 def _cotangent(shape, roles: tuple[str, ...], index: int) -> torch.Tensor:
-    """The derivation's loss seed (`Derivation.grad`) on returned value ``index``: a standard Gaussian per entry, a
-    function of (the measured seed, ``index``, the entry's index on each axis) alone (a counter-based draw: an entry
-    two sizes share reads one value, common random numbers across the ratios), from `torch.initial_seed`, which
-    `_module_measure` sets before the build (a module reseeding the global generator moves it); centred where the
-    cross-entropy ignores a shift (`onset.loss_invariance`: one feature dim of several classes; several feature dims
-    have none, one class is read live, as the derivation's seed). The probe of a boundary declaring no objective law
-    (`_HeldObjective`, `_loss_read`)."""
+    """A unit Gaussian probe for an undeclared loss. Entries shared across shapes use the same draw, keyed by
+    `torch.initial_seed`, the value's index and entry coordinates. Centre only a single feature axis with >1 entry."""
     # the value's index mixed into the seed's key (value 0's key is the seed's): keys one bit apart, as seed + index
     # gave an even seed's values 0 and 1, read each other's entries with the first index's low bit flipped
     key = _signed(torch.initial_seed() * 1_000_003) ^ int(_mix(torch.tensor(index, dtype=torch.int64)))
@@ -923,7 +919,7 @@ class _HeldObjective:
                                               f"returned with {features} feature axes")
         if not self.drawn:
             self.targets, self.drawn = self._draw(y), True
-        if self.law == "cross_entropy" and y.dim() == 3 + len(self.t.dims):        # pairwise: its held visible keys
+        if self.law == "cross_entropy" and ce_axis(self.t, y.dim()) == 2:        # pairwise: its held visible keys
             loss = F.cross_entropy(_visible_rows(y)[0], self.targets, reduction="sum")
         else:
             loss = _objective(self.graph, self.t, y, self.targets, 1)
@@ -938,7 +934,7 @@ class _HeldObjective:
             return drawn.to(y.dtype) * self.data.gaussian_target_rms
         if self.law != "cross_entropy":
             return None
-        if y.dim() == 3 + len(self.t.dims):
+        if ce_axis(self.t, y.dim()) == 2:
             return torch.multinomial(_visible_rows(y)[1].double(), 1, generator=self.generator).squeeze(1)
         return torch.randint(0, y.shape[-1], y.shape[:2], generator=self.generator)
 
@@ -1393,8 +1389,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
         accs: dict[int, dict[tuple[str, str], list[float]]] = {s: {} for s in steps}
         for seed in range(seed_offset, seed_offset + seeds):
-            single = (len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-                      and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
+            single = (len(graph.loss_inputs) == 1 and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy"
+                      and ce_axis(graph.loss_inputs[0]) == -1)
 
             def batch_and_targets(dtype) -> tuple:
                 inputs = {n: x.to(dtype) if x.is_floating_point() else x

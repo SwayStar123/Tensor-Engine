@@ -1,21 +1,20 @@
-"""A loss boundary's cotangent law, its seed order, and reductions over features, positions and batch."""
+"""A loss boundary's cotangent law, its seed order, and reductions over features, positions and batch.
+A field a coefficient reads but nobody declared raises, never a default."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from fractions import Fraction
 
 from .exponents import ONE, Mono
 
 LAWS = ("cross_entropy", "mse", "value")
 REDUCTIONS = ("sum", "mean")
-CE_ENTRY_POWER = Fraction(-1, 2)
 
 
 @dataclass(frozen=True)
 class Objective:
-    """``law``: "cross_entropy" (over the boundary's one class dim, against class targets), "mse" (the squared error
-    against real targets), "value" (the boundary's entries are the loss terms, a traced objective: derivative one) or a
+    """``law``: "cross_entropy" (class targets; RMS under uniform independent targets), "mse" (squared error
+    against real targets), "value" (the boundary's entries are the loss terms, derivative one), or a
     supplied cotangent law ``law(y, targets)`` -> the derivative per entry. ``features``, ``positions``, ``batch``:
     "sum" or "mean" over each. None: undeclared. A weighted or sparse reduction is not declarable."""
     law: str | Callable | None = None
@@ -44,16 +43,47 @@ def law(graph, t) -> str | Callable:
     return found
 
 
+def ce_axis(t, rank: int | None = None) -> int | None:
+    """CE axis in the executor's (batch, positions[, keys], *features) order."""
+    from .primitives.base import key_axis, laid_out_pairwise
+    if rank is not None:
+        if rank == 3 + len(t.dims):
+            return 2
+    else:
+        keys = key_axis(t)
+        if keys is not False:
+            return 2 if keys and laid_out_pairwise(t) else None
+    return -1 if len(t.dims) == 1 else None
+
+
+def _ce_count(t) -> Mono | None:
+    """The count of classes when uniform targets range over the whole class axis."""
+    from .graph import Dim
+    from .primitives.base import loss_key_count, visible_keys
+    axis = ce_axis(t)
+    if axis == -1:
+        return None if t.dims[0].extent == 1 else t.dims[0].size
+    if axis == 2 and visible_keys(t) is None:
+        extent, keys = loss_key_count(t)
+        if isinstance(extent, Dim):
+            extent = extent.extent
+        if extent != 1 and len(keys) == 1:
+            return keys[0]
+    return None
+
+
 def stated_entry_rms(graph, t) -> bool:
-    """MSE assumes order-one error; arbitrary and undeclared laws supply no RMS."""
+    """Whether the unit order still rests on a premise, rather than the objective law."""
     kind = graph.objectives[t].law
-    return kind != "value" and not (kind == "cross_entropy" and len(t.dims) == 1)
+    if kind == "cross_entropy":
+        return _ce_count(t) is None
+    return kind != "value" and any(dim.size.powers for dim in t.dims)
 
 
 def _entry_rms(graph, t) -> Mono:
-    # For exchangeable logits and an independent class target, E||p - e_y||² is in [1 - 1/L, 2].
-    return (t.dims[0].size * CE_ENTRY_POWER
-            if graph.objectives[t].law == "cross_entropy" and len(t.dims) == 1 else ONE)
+    # For uniform independent targets, 1 - 1/L <= E||p - e_y||² <= 2.
+    count = _ce_count(t) if graph.objectives[t].law == "cross_entropy" else None
+    return ONE if count is None else -count / 2
 
 
 def seed(graph, t) -> Mono:
@@ -80,16 +110,6 @@ def at_shape(graph, t, features: int, positions: int, batch: int) -> float:
             raise ValueError(f"{t.name}: its objective's {axis} reduction is undeclared: a count at a shape reads it")
     return ((1 / features if objective.features == "mean" else 1.0) * (positions if objective.positions == "sum" else 1)
             * (batch if objective.batch == "sum" else 1))
-
-
-def trace_over_cotangent(graph, t) -> Mono | None:
-    """Hessian trace / cotangent norm order; feature reductions cancel. None means zero (value)."""
-    kind = law(graph, t)
-    if kind == "value":
-        return None
-    size = sum((dim.size for dim in t.dims), ONE)
-    trace = size if kind == "mse" else ONE
-    return trace - (_entry_rms(graph, t) + size / 2)
 
 
 def batch_scale(graph, t, batch: int) -> int:
