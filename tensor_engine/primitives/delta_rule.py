@@ -463,26 +463,10 @@ def _erasure_contracts(op) -> bool:
     return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
 
 
-def _gate_outside(op, s) -> str | None:
-    """The first executed input of ``s`` off a fact `_value_facts` reads: the decay beyond its contraction
-    certificate's executed cap (|decay|: either sign contracts), the write strength outside its producer's
-    `Primitive.value_bounds`, a key of ||k||^2 above 2 (the erasure's bound)."""
-    import torch
-    facts = _value_facts(op)
-    inside = {}
-    if "decay" in facts:
-        inside["decay"] = lambda x: x.abs() <= facts["decay"][0].consumer_bound
-    if "beta" in facts:
-        inside["beta"] = lambda x: (facts["beta"][0][0] <= x) & (x <= facts["beta"][0][1])
-    if "k" in facts:
-        inside["k"] = lambda x: x.pow(2).sum(-1) <= 2
-    return next((slot for slot, holds in inside.items() if not bool(torch.all(holds(s[slot])))), None)
-
-
 def _value_facts(op) -> dict[str, tuple[object, tuple[Op, ...]]]:
     """The facts on gate and key values the rules read, by slot, each with the producers up to the one establishing
     it (`_trace`): the decay's contraction certificate, and, for a contracting erasure, the write strength's bounds
-    and the keys' unit norm."""
+    and the keys' unit norm. A constant on those producers (unit scaling) would move the values off the facts."""
     slots = op.attrs["slots"]
     facts = {"decay": lambda primitive, producer: primitive.contraction_certificate(producer)}
     if op.attrs["erase"] and _short_memory(op):
@@ -858,10 +842,6 @@ class DeltaRule(Primitive):
                 raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
                                       f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
                                       f"in {ctx.dtype}: the erasure may amplify")
-        if (outside := _gate_outside(op, s)) is not None:
-            raise DerivationError(f"{op.output.name}: delta_rule's memory rests on its {outside} input within the "
-                                  "range its producer's rule certifies, which the executed input leaves (a constant on it, "
-                                  "such as a unit gauge's): the scan may amplify")
         return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 
     def limit(self, op, model, xs, layer, name):

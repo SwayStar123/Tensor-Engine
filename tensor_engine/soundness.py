@@ -877,45 +877,34 @@ VALUE_FACTS = ("value_bounds", "contraction_certificate", "unit_l2_over")      #
 
 
 def check_fact_producers(site: Site):
-    """`Primitive.fact_producers`: a producer upstream along held values (`kept_inputs`) that declares a value fact
-    and is not listed is one whose facts the op neither executes on (its run accepts the input at 4 times its
-    value) nor derives from (blanking them leaves its forward sums)."""
+    """`Primitive.fact_producers`: blanking the value facts of a producer upstream along held values (`kept_inputs`)
+    that the op does not list leaves its rules (forward sums and issues) unchanged."""
     op, primitive = site.op, of(site.op)
-    listed, reached = set(primitive.fact_producers(op)), {}
-    for i, tensor in enumerate(op.inputs):
-        stack = [tensor]
-        while stack:
-            producer = stack.pop().producer
-            if producer is not None and producer not in reached:
-                reached[producer] = i
-                stack.extend(producer.inputs[j] for j in kept_inputs(producer))
-    declaring = {producer: i for producer, i in reached.items() if producer not in listed
-                 and any(getattr(of(producer), f)(producer) is not None for f in VALUE_FACTS)}
+    listed, reached, stack = set(primitive.fact_producers(op)), set(), list(op.inputs)
+    while stack:
+        producer = stack.pop().producer
+        if producer is not None and producer not in reached:
+            reached.add(producer)
+            stack.extend(producer.inputs[j] for j in kept_inputs(producer))
+    declaring = [producer for producer in reached - listed
+                 if any(getattr(of(producer), f)(producer) is not None for f in VALUE_FACTS)]
     if not declaring:
         return None
-    before, refuted = primitive.forward_sums(op), []
-    for producer, i in declaring.items():
-        if i in site.free and _refuses(site, *site.with_slot(i, 4 * site.xs[i])):
-            refuted.append(refute(site, "fact_producers", f"runs on {producer.output.name}'s value facts, unlisted"))
-            continue
+    assumptions = site.model.derivation.assumptions
+
+    def rules():
+        return primitive.forward_sums(op), primitive.issues(op, assumptions)
+    before, refuted = rules(), []
+    for producer in declaring:
         cls = type(of(producer))
         with contextlib.ExitStack() as blanked:
             for f in VALUE_FACTS:
                 blanked.enter_context(mock.patch.object(
                     cls, f, lambda self, at, original=getattr(cls, f), producer=producer:
                     None if at is producer else original(self, at)))
-            if primitive.forward_sums(op) != before:
-                refuted.append(refute(site, "fact_producers", f"derives from {producer.output.name}'s value facts, "
-                                                              "unlisted"))
+            if rules() != before:
+                refuted.append(refute(site, "fact_producers", f"reads {producer.output.name}'s value facts, unlisted"))
     return refuted
-
-
-def _refuses(site: Site, xs, w) -> bool:
-    try:
-        site.run(xs, w)
-    except DerivationError:
-        return True
-    return False
 
 
 def check_fixed_sums(site: Site):
