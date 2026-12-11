@@ -147,7 +147,7 @@ private lemma clamp_mem {l : ℕ} (θ : Row l) {ρ : ℝ} (hρ : 0 ≤ ρ) (a : 
   · have h := max_le (show θ j - ρ ≤ θ j + ρ by linarith) (min_le_left _ (a j))
     linarith
 
-private lemma clamp_eq {l : ℕ} {θ a : Row l} {ρ : ℝ} (hρ : 0 ≤ ρ)
+lemma clamp_eq {l : ℕ} {θ a : Row l} {ρ : ℝ} (hρ : 0 ≤ ρ)
     (ha : ‖a - θ‖ ≤ ρ) : clamp θ ρ a = a := by
   funext j
   have h := (pi_norm_le_iff_of_nonneg hρ).1 ha j
@@ -196,31 +196,15 @@ private lemma LocalPL.clamped {k l p : ℕ} {f : Kernel k l} {θ : Row l} {ρ : 
     _ ≤ C * (2 * ‖x - y‖) * (3 * (1 + ‖x‖ + ‖y‖) ^ p) := by gcongr
     _ = _ := by ring
 
-private lemma frozen_gate (k a : ℕ) (ha : a < k) :
-    P.frozen k a = fun u => P.φ a (u, fun l => P.star a l) := by
-  induction k with
-  | zero => omega
-  | succ k ih =>
-    by_cases e : a = k
-    · subst a
-      simp [Program.frozen, Program.star, Program.law]
-    · simp [Program.frozen, e, ih (by omega)]
-
 private lemma frozen_regular (p : ℕ) (hφ : P.gatePL p) (k : ℕ) (hk : k ≤ K) (a : ℕ) :
     Measurable (P.frozen k a) ∧ Measurable.PolyBounded (P.frozen k a) := by
   by_cases ha : a < k
-  · rw [frozen_gate P k a ha]
+  · rw [P.frozen_gate_eq k a ha]
     have h := hφ a (ha.trans_le hk)
     obtain ⟨ρ, hρ, A, _, hg⟩ := local_pl_growth h
     exact ⟨h.1.comp (measurable_id.prodMk measurable_const),
       ⟨A, p + 1, fun u => hg u _ (by simpa using hρ.le)⟩⟩
-  · have heq : P.frozen k a = fun _ => 0 := by
-      induction k with
-      | zero => rfl
-      | succ k ih =>
-        rw [Program.frozen]
-        simp only [ite_eq_right (show a ≠ k by omega), ih (by omega) (by omega)]
-    rw [heq]
+  · rw [P.frozen_gate_outside k a (Nat.le_of_not_lt ha)]
     exact ⟨measurable_const, Measurable.PolyBounded.const _⟩
 
 lemma pl_program_hcont (p : ℕ) (hφ : P.gatePL p) (hψ : P.scalarPL p)
@@ -327,107 +311,11 @@ lemma clamp_global (p : ℕ) (hφ : P.gatePL p) (hψ : P.scalarPL p) :
             C * ‖a - b‖ = C * 1 * ‖a - b‖ := by ring
             _ ≤ _ := by gcongr
 
-private lemma lt_count_iff {k l : ℕ} :
-    l < count L P.stage k ↔ l < L ∧ P.stage l ≤ k := by
-  classical
-  constructor
-  · intro hl
-    by_contra h
-    have hsub : (Finset.range L).filter (fun a => P.stage a ≤ k) ⊆ Finset.range l := by
-      intro a ha
-      obtain ⟨haL, hak⟩ := Finset.mem_filter.mp ha
-      by_contra hn
-      have hla : l ≤ a := Nat.le_of_not_lt (fun hlt => hn (Finset.mem_range.mpr hlt))
-      exact h ⟨hla.trans_lt (Finset.mem_range.mp haL), (P.ordered hla).trans hak⟩
-    have hcard := Finset.card_le_card hsub
-    simp only [Finset.card_range] at hcard
-    exact (not_lt_of_ge hcard) hl
-  · rintro ⟨hl, hk⟩
-    have hsub : Finset.range (l + 1) ⊆ (Finset.range L).filter (fun a => P.stage a ≤ k) := by
-      intro a ha
-      have hal := Nat.le_of_lt_succ (Finset.mem_range.mp ha)
-      exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (hal.trans_lt hl), (P.ordered hal).trans hk⟩
-    simpa [count] using Finset.card_le_card hsub
-
-private lemma law_frozen_prefix {j k : ℕ} (h : j ≤ k) :
-    Measurable.limLaw P.mat P.tr 1 (P.frozen k) 1 j = P.law j := by
-  have hcongr {φ ψ : (a : ℕ) → Row a → ℝ} (m : ℕ) (he : ∀ a < m, φ a = ψ a) :
-      Measurable.limLaw P.mat P.tr 1 φ 1 m = Measurable.limLaw P.mat P.tr 1 ψ 1 m := by
-    induction m with
-    | zero => rfl
-    | succ m ih =>
-      have hi := ih (fun a ha => he a (Nat.lt_succ_of_lt ha))
-      have hinp (a : ℕ) : inp 1 φ m a = inp 1 ψ m a := by
-        funext v
-        by_cases ha : a ≤ m
-        · simp only [inp, dite_eq_left ha, he a (Nat.lt_succ_of_le ha)]
-        · simp only [inp, dite_eq_right ha]
-      rw [Measurable.limLaw, Measurable.limLaw, hi]
-      let ν := Measurable.limLaw P.mat P.tr 1 ψ 1 m
-      have hgram : Measurable.popGram 1 φ ν = Measurable.popGram 1 ψ ν := by
-        funext a b
-        simp only [Measurable.popGram, hinp]
-      congr 1
-      funext x
-      change Measurable.stepRow P.mat P.tr 1 φ 1 ν x = Measurable.stepRow P.mat P.tr 1 ψ 1 ν x
-      simp only [Measurable.stepRow, Measurable.meanStar, Measurable.qStar, Measurable.dStar,
-        Measurable.resStar, Measurable.cStar, Measurable.retained, hgram, hinp]
-  apply hcongr j
-  intro a ha
-  rw [frozen_gate P k a (ha.trans_le h), frozen_gate P j a ha]
-
-open GenX (restrRow measurable_restrRow stdPi_map_restr) in
-private lemma law_map_prefix (p : ℕ) (hφ : P.gatePL p) {j k : ℕ} (hjk : j ≤ k) (hk : k ≤ K) :
-    (P.law k).map (restrRow hjk) = P.law j := by
-  have hm a := (frozen_regular P p hφ k hk a).1
-  rw [← law_frozen_prefix P hjk]
-  change (Measurable.limLaw P.mat P.tr 1 (P.frozen k) 1 k).map _ = _
-  rw [Measurable.limLaw_eq_map_zRow hm k, Measurable.limLaw_eq_map_zRow hm j,
-    Measure.map_map (measurable_restrRow hjk) (Measurable.measurable_zRow hm k),
-    ← stdPi_map_restr hjk,
-    Measure.map_map (Measurable.measurable_zRow hm j) (measurable_restrRow hjk)]
-  congr 1
-  exact funext (Measurable.restrRow_zRow hjk)
-
-open GenX (restrRow measurable_restrRow) in
 lemma star_prefix_of_localPL (p : ℕ) (hφ : P.gatePL p) (hψ : P.scalarPL p)
     {j k : ℕ} (hjk : j ≤ k) (hk : k ≤ K) {l : ℕ} (hl : l < count L P.stage j) :
     P.star k l = P.star j l := by
-  induction l using Nat.strong_induction_on with
-  | h l ih =>
-    obtain ⟨hL, hs⟩ := (lt_count_iff P).1 hl
-    have hlk := (lt_count_iff P).2 ⟨hL, hs.trans hjk⟩
-    have he : (fun a : Fin l => P.star k a) = fun a : Fin l => P.star j a :=
-      funext fun a => ih a a.isLt (a.isLt.trans hl)
-    rw [Program.star, Program.star, Program.scalars, Program.scalars, ite_eq_left hlk, ite_eq_left hl]
-    change (match P.scalar l with
-      | .inl f => ∫ u, f (read u (P.stage l), fun a => P.star k a) ∂(P.law k)
-      | .inr f => f (fun a => P.star k a)) = _
-    rw [he]
-    have hlocal := hψ l hL
-    cases hm : P.scalar l with
-    | inr f => rfl
-    | inl f =>
-      rw [hm] at hlocal
-      have hf : Measurable (fun u : Row j => f (read u (P.stage l), fun a => P.star j a)) :=
-        hlocal.1.comp ((measurable_pi_iff.2 fun a => Measurable.measurable_eg _ _).prodMk measurable_const)
-      have hr (u : Row k) : read (restrRow hjk u) (P.stage l) = read u (P.stage l) := by
-        funext a
-        simp only [read, restrRow, eg, dite_eq_left (a.isLt.trans_le hs),
-          dite_eq_left (a.isLt.trans_le (hs.trans hjk))]
-        rfl
-      change (∫ u, f (read u (P.stage l), fun a => P.star j a) ∂(P.law k)) =
-        ∫ u, f (read u (P.stage l), fun a => P.star j a) ∂(P.law j)
-      rw [← law_map_prefix P p hφ hjk hk, integral_map (measurable_restrRow hjk).aemeasurable
-        hf.aestronglyMeasurable]
-      simp_rw [hr]
-
-private lemma star_eq_of_lt {k l : ℕ} (hl : l < count L P.stage k) :
-    P.star k l = match P.scalar l with
-      | .inl f => ∫ u, f (read u (P.stage l), fun a : Fin l => P.star k a) ∂(P.law k)
-      | .inr f => f (fun a : Fin l => P.star k a) := by
-  conv_lhs => rw [Program.star, Program.scalars, ite_eq_left hl]
-  rfl
+  obtain ⟨hgate, hsc⟩ := pl_program_hcont P p hφ hψ
+  exact P.star_prefix_mixed (all_degree_program_mixed P ⟨_, hgate⟩ ⟨_, hsc⟩) hjk hk hl
 
 lemma clamp_population (ρ : ℝ) (hρ : 0 < ρ) {p : ℕ} (hφ : P.gatePL p) (hψ : P.scalarPL p) :
     (∀ k ≤ K, (P.clamped ρ).law k = P.law k) ∧
@@ -437,9 +325,9 @@ lemma clamp_population (ρ : ℝ) (hρ : 0 < ρ) {p : ℕ} (hφ : P.gatePL p) (h
     induction l using Nat.strong_induction_on with
     | h l ih =>
       by_cases hl : l < count L P.stage k
-      · obtain ⟨hL, hstage⟩ := (lt_count_iff P).1 hl
+      · obtain ⟨hL, hstage⟩ := P.lt_count_iff.1 hl
         have ht (a : Fin l) : P.star k a = P.star (P.stage l) a :=
-          star_prefix_of_localPL P p hφ hψ hstage hk ((lt_count_iff P).2
+          star_prefix_of_localPL P p hφ hψ hstage hk (P.lt_count_iff.2
             ⟨a.isLt.trans hL, P.ordered a.isLt.le⟩)
         have he : (fun a : Fin l => (P.clamped ρ).star k a) =
             fun a : Fin l => P.star (P.stage l) a := funext fun a => (ih a a.isLt).trans (ht a)
@@ -463,7 +351,7 @@ lemma clamp_population (ρ : ℝ) (hρ : 0 < ρ) {p : ℕ} (hφ : P.gatePL p) (h
       funext a u
       by_cases ha : a = k
       · subst a
-        rw [frozen_gate _ _ _ (Nat.lt_succ_self _), frozen_gate _ _ _ (Nat.lt_succ_self _)]
+        rw [(P.clamped ρ).frozen_gate_eq _ _ (Nat.lt_succ_self _), P.frozen_gate_eq _ _ (Nat.lt_succ_self _)]
         change (P.clamped ρ).φ k (u, fun l => (P.clamped ρ).star k l) =
           P.φ k (u, fun l => P.star k l)
         simp only [hs k (Nat.le_of_succ_le hk) hlaw]
