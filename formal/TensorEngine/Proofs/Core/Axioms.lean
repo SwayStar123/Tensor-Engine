@@ -249,8 +249,14 @@ namespace TensorEngine.Core.Ext
 #print axioms fmod_nat
 #print axioms Poly.eval_fdiv
 #print axioms Poly.eval_fmod
-#print axioms norm_eval
-#print axioms eval_congr
+#print axioms Top.unique
+#print axioms leaves_top
+#print axioms fold_top
+#print axioms arg_top
+#print axioms boundPoly_sound
+#print axioms norm_sound
+#print axioms subst_vars
+#print axioms refuted_sound
 #print axioms subst_eval
 #print axioms lookup_assign
 #print axioms eqv_sound

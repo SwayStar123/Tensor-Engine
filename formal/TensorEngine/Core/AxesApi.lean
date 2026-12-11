@@ -18,7 +18,8 @@
    the `<p>` equations the typing rests on, one per reshape segment whose input product `e` and output product `e` are
    not syntactically equal, each certified at every build: `Ext.eqv` with them as premises proves the declared
    extents; an untyped node with a shape stands in as fresh counts `fr:<name>:<k>` for its users); `axes.eqv <cap>
-   <builds> <k> (<id> <value>…)… e e` answers `equal` (`Ext.eqv`), `differ` (unequal at a build) or `unproved`.
+   <builds> <k> (<id> <value>…)… <j> (e e)… e e` (`j` premise equations) answers `equal` (`Ext.eqv` under the
+   premises), `differ` (unequal at a build satisfying the premises) or `unproved`.
 
    `axes.eval <k> (<rank> e…)… <n> <id>… <m> <instruction>…` (one concrete build: extents are `c <int>`; the first
    instruction takes the `k` operands, each later one the previous output; `<id>…` is every `gat`'s index tensor) answers
@@ -218,10 +219,14 @@ def eqv : Parser String := do
   let cap ← nat
   let builds ← nat
   let env ← envP builds
+  let mut ps : List (Ext × Ext) := []
+  for _ in List.range (← nat) do
+    let a ← extP []
+    ps := ps ++ [(a, ← extP [])]
   let e ← extP []
   let e' ← extP []
-  if Ext.eqv cap e e' then pure "equal"
-  else if env.any fun ρ => e.eval ρ != e'.eval ρ then pure "differ"
+  if Ext.eqv cap ps e e' then pure "equal"
+  else if env.any fun ρ => ps.all (fun p => p.1.eval ρ == p.2.eval ρ) && e.eval ρ != e'.eval ρ then pure "differ"
   else pure "unproved"
 
 def evalOp : Parser String := do

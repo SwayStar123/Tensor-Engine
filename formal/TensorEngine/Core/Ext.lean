@@ -1,6 +1,6 @@
 /- AX's extent expressions: an axis extent as an integer expression in runtime counts (a graph input's extent, a
    parameter slot's leaf), with floors and residues by positive literals. `eqv` decides equality for every count
-   (sound: `Proofs/Core/Ext.lean`); `max` / `min` are outside it, equal only syntactically. -/
+   (sound: `Proofs/Core/Ext.lean`), seeing through `max` / `min` as canonical opaque atoms. -/
 
 namespace TensorEngine.Core.Ext
 
@@ -83,18 +83,75 @@ def Poly.fdiv (p : Poly) (n : Nat) : Option Poly :=
 def Poly.fmod (p : Poly) (n : Nat) : Option Poly :=
   if 0 < n ∧ ∀ t ∈ p.rest, (n : Int) ∣ t.1 then some [(Int.fmod p.const n, [])] else none
 
+/-- The variable standing for the `k`-th `max` / `min` atom of a comparison (`#` repeated `k + 1` times). -/
+def atomName (k : Nat) : String := String.ofList (List.replicate (k + 1) '#')
+
+def isAtom (x : String) : Bool := x.toList.head? == some '#'
+
 namespace Ext
 
-/-- The integer polynomial an expression equals, where it has one. -/
-def norm : Ext → Option Poly
-  | lit z => some [(z, [])]
-  | var x => some [(1, [x])]
-  | add a b => (norm a).bind fun p => (norm b).map (p ++ ·)
-  | mul a b => (norm a).bind fun p => (norm b).map (Poly.mul p)
-  | fdiv a n => (norm a).bind (Poly.fdiv · n)
-  | fmod a n => (norm a).bind (Poly.fmod · n)
-  | max _ _ => none
-  | min _ _ => none
+/-- The operands of a nested chain of `max` (`isMax`) or of `min`. -/
+def leaves (isMax : Bool) : Ext → List Ext
+  | max a b => if isMax then a.leaves isMax ++ b.leaves isMax else [max a b]
+  | min a b => if isMax then [min a b] else a.leaves isMax ++ b.leaves isMax
+  | e => [e]
+
+def bound (isMax : Bool) (a b : Ext) : Ext := if isMax then max a b else min a b
+
+/-- The `max` / `min` of `x` and the list. -/
+def fold (isMax : Bool) (x : Ext) : List Ext → Ext
+  | [] => x
+  | y :: ys => bound isMax x (fold isMax y ys)
+
+/-- A variable's expression: an atom is its table entry (a closed expression). -/
+def atomExt (T : List Ext) (x : String) : Ext := if isAtom x then T.getD (x.toList.length - 1) (lit 0) else var x
+
+end Ext
+
+def Mono.toExt (T : List Ext) : Mono → Ext
+  | [] => .lit 1
+  | x :: m => .mul (Ext.atomExt T x) (Mono.toExt T m)
+
+def Poly.toExt (T : List Ext) : Poly → Ext
+  | [] => .lit 0
+  | (c, m) :: p => .add (.mul (.lit c) (Mono.toExt T m)) (Poly.toExt T p)
+
+namespace Ext
+
+/-- The value of a variable when atoms are the table's expressions. -/
+def env (T : List Ext) (ρ : String → Int) (x : String) : Int := (atomExt T x).eval ρ
+
+/-- The operands a `max` / `min` argument contributes: an atom contributes its own operands. -/
+def arg (isMax : Bool) (T : List Ext) (p : Poly) : List Ext :=
+  match p.canon with
+  | [(1, [x])] => (atomExt T x).leaves isMax
+  | q => [Poly.toExt T q]
+
+def byRepr (a b : Ext) : Bool := !decide ((repr b).pretty < (repr a).pretty)
+
+/-- `max` / `min` of two polynomials as a polynomial: equal polynomials give themselves; else one atom, keyed by the
+    sorted, deduplicated operands (so nested same-kind chains and operand order do not matter), added to the table. -/
+def boundPoly (isMax : Bool) (p q : Poly) (T : List Ext) : Option (Poly × List Ext) :=
+  if p.canon == q.canon then some (p, T)
+  else
+    match ((arg isMax T p ++ arg isMax T q).mergeSort byRepr).eraseDups with
+    | [] => none
+    | x :: xs =>
+      let k := fold isMax x xs
+      if T.idxOf k < T.length then some ([(1, [atomName (T.idxOf k)])], T)
+      else some ([(1, [atomName T.length])], T ++ [k])
+
+/-- The integer polynomial an expression equals, over its variables and the table's atoms; the table grows by the
+    atoms met. -/
+def norm : Ext → List Ext → Option (Poly × List Ext)
+  | lit z, T => some ([(z, [])], T)
+  | var x, T => some ([(1, [x])], T)
+  | add a b, T => (norm a T).bind fun r => (norm b r.2).map fun s => (r.1 ++ s.1, s.2)
+  | mul a b, T => (norm a T).bind fun r => (norm b r.2).map fun s => (Poly.mul r.1 s.1, s.2)
+  | fdiv a n, T => (norm a T).bind fun r => (Poly.fdiv r.1 n).map fun q => (q, r.2)
+  | fmod a n, T => (norm a T).bind fun r => (Poly.fmod r.1 n).map fun q => (q, r.2)
+  | max a b, T => (norm a T).bind fun r => (norm b r.2).bind fun s => boundPoly true r.1 s.1 s.2
+  | min a b, T => (norm a T).bind fun r => (norm b r.2).bind fun s => boundPoly false r.1 s.1 s.2
 
 def vars : Ext → List String
   | lit _ => []
@@ -102,21 +159,28 @@ def vars : Ext → List String
   | add a b | mul a b | max a b | min a b => a.vars ++ b.vars
   | fdiv a _ | fmod a _ => a.vars
 
-def divisors : Ext → List Nat
+/-- The variables under a floor or residue. -/
+def fvars : Ext → List String
   | lit _ | var _ => []
-  | add a b | mul a b | max a b | min a b => a.divisors ++ b.divisors
-  | fdiv a n | fmod a n => n :: a.divisors
+  | add a b | mul a b | max a b | min a b => a.fvars ++ b.fvars
+  | fdiv a _ | fmod a _ => a.vars
 
-/-- Each variable `x` becomes `L·x + r x`. -/
-def subst (L : Nat) (r : String → Int) : Ext → Ext
+/-- A residue modulus after which every floor is a polynomial: nested floors multiply, siblings share. -/
+def modulus : Ext → Nat
+  | lit _ | var _ => 1
+  | add a b | mul a b | max a b | min a b => Nat.lcm a.modulus b.modulus
+  | fdiv a n | fmod a n => n * a.modulus
+
+/-- Each variable of `S` becomes `L·x + r x`. -/
+def subst (L : Nat) (S : List String) (r : String → Int) : Ext → Ext
   | lit z => lit z
-  | var x => add (mul (lit L) (var x)) (lit (r x))
-  | add a b => add (a.subst L r) (b.subst L r)
-  | mul a b => mul (a.subst L r) (b.subst L r)
-  | fdiv a n => fdiv (a.subst L r) n
-  | fmod a n => fmod (a.subst L r) n
-  | max a b => max (a.subst L r) (b.subst L r)
-  | min a b => min (a.subst L r) (b.subst L r)
+  | var x => if x ∈ S then add (mul (lit L) (var x)) (lit (r x)) else var x
+  | add a b => add (a.subst L S r) (b.subst L S r)
+  | mul a b => mul (a.subst L S r) (b.subst L S r)
+  | fdiv a n => fdiv (a.subst L S r) n
+  | fmod a n => fmod (a.subst L S r) n
+  | max a b => max (a.subst L S r) (b.subst L S r)
+  | min a b => min (a.subst L S r) (b.subst L S r)
 
 /-- Every residue assignment `x ↦ [0, L)` of the variables. -/
 def assigns (L : Nat) : List String → List (List (String × Int))
@@ -125,17 +189,30 @@ def assigns (L : Nat) : List String → List (List (String × Int))
 
 def lookup (a : List (String × Int)) (x : String) : Int := ((a.find? (·.1 == x)).map (·.2)).getD 0
 
-/-- Equal for every count: syntactically, or equal polynomials on every residue class mod `L`, the product of all the
-    literal divisors (with multiplicity, for nested floors). Refuses (false) past `cap` classes. -/
-def eqv (cap : Nat) (e e' : Ext) : Bool :=
-  let L := (e.divisors ++ e'.divisors).prod
-  let vs := (e.vars ++ e'.vars).eraseDups
+/-- A premise is refuted in a class when its two sides differ by a nonzero constant there. -/
+def refuted (p : Ext × Ext) : Bool :=
+  match ((norm (sub p.1 p.2) []).map (·.1.canon)) with
+  | some [(c, [])] => c != 0
+  | _ => false
+
+/-- Equal for every count satisfying the premises (equations `p.1 = p.2`): syntactically, or equal polynomials on every
+    residue class mod `L` (the modulus of all the expressions) that no premise refutes. `max` / `min` are atoms, keyed
+    by their normalised operands. Refuses (false) past `cap` classes. -/
+def eqv (cap : Nat) (ps : List (Ext × Ext)) (e e' : Ext) : Bool :=
+  let es := e :: e' :: ps.flatMap fun p => [p.1, p.2]
+  let L := es.foldl (fun l x => Nat.lcm l x.modulus) 1
+  let S := (es.flatMap Ext.fvars).eraseDups
   e == e' ||
-    (0 < L && L ^ vs.length ≤ cap &&
-      (assigns L vs).all fun a =>
-        match (e.subst L (lookup a)).norm, (e'.subst L (lookup a)).norm with
-        | some p, some q => p.canon == q.canon
-        | _, _ => false)
+    (es.all (fun x => x.vars.all fun v => !isAtom v) && 0 < L && L ^ S.length ≤ cap &&
+      (assigns L S).all fun a =>
+        let sub := subst L S (lookup a)
+        ps.any (fun p => refuted (sub p.1, sub p.2)) ||
+          match norm (sub e) [] with
+          | some (p, T) =>
+            match norm (sub e') T with
+            | some (q, _) => p.canon == q.canon
+            | none => false
+          | none => false)
 
 end Ext
 

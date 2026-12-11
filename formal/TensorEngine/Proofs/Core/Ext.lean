@@ -142,49 +142,233 @@ theorem Poly.eval_fmod {p q : Poly} {n : Nat} (h : p.fmod n = some q) (ρ : Stri
     ring
   · cases h
 
-/-- Verifies `norm`: the polynomial it returns is the expression's value. -/
-theorem norm_eval {e : Ext} {p : Poly} (h : e.norm = some p) (ρ : String → Int) : Poly.eval ρ p = e.eval ρ := by
-  induction e generalizing p with
-  | lit z => cases h; simp [Poly.eval, Mono.eval, Ext.eval]
-  | var x => cases h; simp [Poly.eval, Mono.eval, Ext.eval]
-  | add a b iha ihb =>
-    simp only [Ext.norm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-    obtain ⟨pa, ha, pb, hb, rfl⟩ := h
-    simp [Poly.eval_append, iha ha, ihb hb, Ext.eval]
-  | mul a b iha ihb =>
-    simp only [Ext.norm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-    obtain ⟨pa, ha, pb, hb, rfl⟩ := h
-    simp [Poly.eval_mul, iha ha, ihb hb, Ext.eval]
-  | fdiv a n iha =>
-    simp only [Ext.norm, Option.bind_eq_some_iff] at h
-    obtain ⟨pa, ha, hq⟩ := h
-    simp [Poly.eval_fdiv hq, iha ha, Ext.eval]
-  | fmod a n iha =>
-    simp only [Ext.norm, Option.bind_eq_some_iff] at h
-    obtain ⟨pa, ha, hq⟩ := h
-    simp [Poly.eval_fmod hq, iha ha, Ext.eval]
-  | max a b => cases h
-  | min a b => cases h
 
-theorem eval_congr {e : Ext} {ρ ρ' : String → Int} (h : ∀ x ∈ e.vars, ρ x = ρ' x) : e.eval ρ = e.eval ρ' := by
+/-- The extreme (`max` if `isMax`, else `min`) of two values. -/
+def opv (isMax : Bool) (a b : Int) : Int := if isMax then Max.max a b else Min.min a b
+
+/-- `v` is the greatest (`isMax`) or least element of the list. -/
+def Top (isMax : Bool) (l : List Int) (v : Int) : Prop := v ∈ l ∧ ∀ x ∈ l, if isMax then x ≤ v else v ≤ x
+
+theorem Top.single (isMax : Bool) (v : Int) : Top isMax [v] v := by
+  cases isMax <;> simp [Top]
+
+theorem Top.append {isMax : Bool} {l l' : List Int} {v v' : Int} (h : Top isMax l v) (h' : Top isMax l' v') :
+    Top isMax (l ++ l') (opv isMax v v') := by
+  obtain ⟨hm, ha⟩ := h
+  obtain ⟨hm', ha'⟩ := h'
+  cases isMax
+  · simp only [opv, Bool.false_eq_true, ite_false] at ha ha' ⊢
+    refine ⟨?_, ?_⟩
+    · rcases le_total v v' with hle | hle
+      · rw [min_eq_left hle]; exact List.mem_append_left _ hm
+      · rw [min_eq_right hle]; exact List.mem_append_right _ hm'
+    · intro x hx
+      rcases List.mem_append.1 hx with hx | hx
+      · exact le_trans (min_le_left _ _) (ha x hx)
+      · exact le_trans (min_le_right _ _) (ha' x hx)
+  · simp only [opv, ite_true] at ha ha' ⊢
+    refine ⟨?_, ?_⟩
+    · rcases le_total v v' with hle | hle
+      · rw [max_eq_right hle]; exact List.mem_append_right _ hm'
+      · rw [max_eq_left hle]; exact List.mem_append_left _ hm
+    · intro x hx
+      rcases List.mem_append.1 hx with hx | hx
+      · exact le_trans (ha x hx) (le_max_left _ _)
+      · exact le_trans (ha' x hx) (le_max_right _ _)
+
+theorem Top.unique {isMax : Bool} {l l' : List Int} {v v' : Int} (h : Top isMax l v) (h' : Top isMax l' v')
+    (hm : ∀ x, x ∈ l ↔ x ∈ l') : v = v' := by
+  have h1 := h.2 v' ((hm v').2 h'.1)
+  have h2 := h'.2 v ((hm v).1 h.1)
+  cases isMax <;> simp at h1 h2 <;> omega
+
+theorem bound_eval (isMax : Bool) (a b : Ext) (ρ : String → Int) :
+    (Ext.bound isMax a b).eval ρ = opv isMax (a.eval ρ) (b.eval ρ) := by
+  cases isMax <;> rfl
+
+theorem leaves_top (isMax : Bool) (e : Ext) (ρ : String → Int) :
+    Top isMax ((e.leaves isMax).map (·.eval ρ)) (e.eval ρ) := by
   induction e with
-  | lit z => rfl
-  | var x => exact h x (by simp [Ext.vars])
-  | add a b iha ihb | mul a b iha ihb | max a b iha ihb | min a b iha ihb =>
-    simp only [Ext.vars, List.mem_append] at h
-    simp [Ext.eval, iha fun x hx => h x (Or.inl hx), ihb fun x hx => h x (Or.inr hx)]
-  | fdiv a n iha | fmod a n iha => simp [Ext.eval, iha h]
+  | max a b iha ihb =>
+    cases isMax
+    · simpa [Ext.leaves] using Top.single false _
+    · simpa [Ext.leaves, Ext.eval, opv, List.map_append] using Top.append iha ihb
+  | min a b iha ihb =>
+    cases isMax
+    · simpa [Ext.leaves, Ext.eval, opv, List.map_append] using Top.append iha ihb
+    · simpa [Ext.leaves] using Top.single true _
+  | _ => simpa [Ext.leaves] using Top.single isMax _
 
-/-- Verifies the residue split: at a point whose variables are `L·y + r` (`r` the residue), the expression equals the
-    substituted expression at `y`. -/
-theorem subst_eval {L : Nat} {r ρ : String → Int} (e : Ext)
-    (h : ∀ x ∈ e.vars, r x = Int.fmod (ρ x) L) :
-    (e.subst L r).eval (fun x => Int.fdiv (ρ x) L) = e.eval ρ := by
+theorem fold_top (isMax : Bool) (xs : List Ext) (x : Ext) (ρ : String → Int) :
+    Top isMax ((x :: xs).map (·.eval ρ)) ((Ext.fold isMax x xs).eval ρ) := by
+  induction xs generalizing x with
+  | nil => simpa [Ext.fold] using Top.single isMax _
+  | cons y ys ih =>
+    have := Top.append (Top.single isMax (x.eval ρ)) (ih y)
+    simpa [Ext.fold, bound_eval] using this
+
+theorem Mono.toExt_eval (T : List Ext) (ρ : String → Int) (m : Mono) :
+    (Mono.toExt T m).eval ρ = Mono.eval (Ext.env T ρ) m := by
+  induction m with
+  | nil => simp [Mono.toExt, Mono.eval, Ext.eval]
+  | cons x m ih => simp [Mono.toExt, Mono.eval, Ext.eval, ih, Ext.env]
+
+theorem Poly.toExt_eval (T : List Ext) (ρ : String → Int) (p : Poly) :
+    (Poly.toExt T p).eval ρ = Poly.eval (Ext.env T ρ) p := by
+  induction p with
+  | nil => simp [Poly.toExt, Poly.eval, Ext.eval]
+  | cons t p ih => obtain ⟨c, m⟩ := t; simp [Poly.toExt, Poly.eval, Ext.eval, ih, Mono.toExt_eval]
+
+theorem arg_top (isMax : Bool) (T : List Ext) (p : Poly) (ρ : String → Int) :
+    Top isMax (((Ext.arg isMax T p)).map (·.eval ρ)) (Poly.eval (Ext.env T ρ) p) := by
+  have hc := Poly.canon_eval (Ext.env T ρ) p
+  unfold Ext.arg
+  generalize p.canon = q at hc ⊢
+  rw [← hc]
+  split
+  · rename_i x
+    simp only [Poly.eval, Mono.eval, Ext.env]
+    simpa using leaves_top isMax (Ext.atomExt T x) ρ
+  · rename_i hne
+    rw [List.map_singleton, Poly.toExt_eval]
+    exact Top.single _ _
+
+/-- A polynomial's value stays the same however the table grows. -/
+def Stable (T : List Ext) (p : Poly) (A : (String → Int) → Int) : Prop :=
+  ∀ U ρ, Poly.eval (Ext.env (T ++ U) ρ) p = A ρ
+
+theorem Stable.grow {T V : List Ext} {p : Poly} {A : (String → Int) → Int} (h : Stable T p A) : Stable (T ++ V) p A :=
+  fun U ρ => by rw [List.append_assoc]; exact h (V ++ U) ρ
+
+theorem env_atom (T U : List Ext) {i : Nat} (hi : i < T.length) (ρ : String → Int) :
+    Poly.eval (Ext.env (T ++ U) ρ) [(1, [atomName i])] = (T[i]).eval ρ := by
+  have h1 : isAtom (atomName i) = true := by simp [isAtom, atomName, List.replicate_succ]
+  have h2 : (atomName i).toList.length - 1 = i := by simp [atomName]
+  simp [Poly.eval, Mono.eval, Ext.env, Ext.atomExt, h1, h2, List.getElem?_append_left hi, List.getElem?_eq_getElem hi]
+
+theorem boundPoly_sound {isMax : Bool} {p q r : Poly} {T T' : List Ext} {A B : (String → Int) → Int}
+    (hp : Stable T p A) (hq : Stable T q B) (h : Ext.boundPoly isMax p q T = some (r, T')) :
+    (∃ V, T' = T ++ V) ∧ Stable T' r fun ρ => opv isMax (A ρ) (B ρ) := by
+  unfold Ext.boundPoly at h
+  split at h
+  · rename_i hc
+    cases h
+    refine ⟨⟨[], by simp⟩, fun U ρ => ?_⟩
+    have hc : p.canon = q.canon := by simpa using hc
+    have h1 := hp [] ρ
+    have h2 := hq [] ρ
+    simp only [List.append_nil] at h1 h2
+    have : A ρ = B ρ := by
+      rw [← h1, ← h2, ← Poly.canon_eval, ← Poly.canon_eval (p := q), hc]
+    have h3 := hp U ρ
+    beta_reduce
+    rw [h3, ← this]
+    cases isMax <;> simp [opv]
+  · split at h
+    · cases h
+    · rename_i x xs hl
+      simp only at h
+      have htop : ∀ ρ, (Ext.fold isMax x xs).eval ρ = opv isMax (A ρ) (B ρ) := by
+        intro ρ
+        have h1 := hp [] ρ
+        have h2 := hq [] ρ
+        simp only [List.append_nil] at h1 h2
+        have hs := Top.append (arg_top isMax T p ρ) (arg_top isMax T q ρ)
+        rw [h1, h2, ← List.map_append] at hs
+        refine Top.unique (fold_top isMax xs x ρ) hs fun y => ?_
+        have : ∀ a, a ∈ x :: xs ↔ a ∈ Ext.arg isMax T p ++ Ext.arg isMax T q := fun a => by
+          rw [← hl, List.mem_eraseDups, List.mem_mergeSort]
+        simp only [List.mem_map]
+        exact ⟨fun ⟨a, ha, e⟩ => ⟨a, (this a).1 ha, e⟩, fun ⟨a, ha, e⟩ => ⟨a, (this a).2 ha, e⟩⟩
+      split at h
+      · rename_i hi
+        cases h
+        refine ⟨⟨[], by simp⟩, fun U ρ => ?_⟩
+        beta_reduce
+        rw [env_atom T U hi, ← htop ρ]
+        congr 1
+        exact List.getElem_idxOf hi
+      · cases h
+        refine ⟨⟨_, rfl⟩, fun U ρ => ?_⟩
+        beta_reduce
+        rw [← htop ρ, List.append_assoc]
+        simp [Poly.eval, Mono.eval, Ext.env, Ext.atomExt, atomName, isAtom, List.replicate_succ]
+
+/-- Verifies `norm`: the polynomial is the expression's value however the table grows, and the table only grows. -/
+theorem norm_sound {e : Ext} {T T' : List Ext} {p : Poly} (hv : ∀ x ∈ e.vars, isAtom x = false)
+    (h : e.norm T = some (p, T')) :
+    (∃ V, T' = T ++ V) ∧ Stable T' p e.eval := by
+  induction e generalizing T T' p with
+  | lit z => cases h; exact ⟨⟨[], by simp⟩, fun U ρ => by simp [Poly.eval, Mono.eval, Ext.eval]⟩
+  | var x =>
+    cases h
+    refine ⟨⟨[], by simp⟩, fun U ρ => ?_⟩
+    have := hv x (by simp [Ext.vars])
+    simp [Poly.eval, Mono.eval, Ext.eval, Ext.env, Ext.atomExt, this]
+  | add a b iha ihb | mul a b iha ihb =>
+    simp only [Ext.vars, List.mem_append] at hv
+    simp only [Ext.norm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨⟨pa, T1⟩, ha, ⟨pb, T2⟩, hb, h⟩ := h
+    obtain ⟨⟨V1, rfl⟩, sa⟩ := iha (fun x hx => hv x (Or.inl hx)) ha
+    obtain ⟨⟨V2, rfl⟩, sb⟩ := ihb (fun x hx => hv x (Or.inr hx)) hb
+    simp only [Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    refine ⟨⟨V1 ++ V2, by simp⟩, fun U ρ => ?_⟩
+    have h1 := (sa.grow (V := V2)) U ρ
+    have h2 := sb U ρ
+    simp only [List.append_assoc] at h1 h2 ⊢
+    first
+    | (simp [Poly.eval_append, h1, h2, Ext.eval]; done)
+    | simp [Poly.eval_mul, h1, h2, Ext.eval]
+  | fdiv a n iha =>
+    simp only [Ext.vars] at hv
+    simp only [Ext.norm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨⟨pa, T1⟩, ha, q, hq, h⟩ := h
+    obtain ⟨hV, sa⟩ := iha hv ha
+    simp only [Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨hV, fun U ρ => by simp [Poly.eval_fdiv hq, sa U ρ, Ext.eval]⟩
+  | fmod a n iha =>
+    simp only [Ext.vars] at hv
+    simp only [Ext.norm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨⟨pa, T1⟩, ha, q, hq, h⟩ := h
+    obtain ⟨hV, sa⟩ := iha hv ha
+    simp only [Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨hV, fun U ρ => by simp [Poly.eval_fmod hq, sa U ρ, Ext.eval]⟩
+  | max a b iha ihb | min a b iha ihb =>
+    simp only [Ext.vars, List.mem_append] at hv
+    simp only [Ext.norm, Option.bind_eq_some_iff] at h
+    obtain ⟨⟨pa, T1⟩, ha, ⟨pb, T2⟩, hb, h⟩ := h
+    obtain ⟨⟨V1, rfl⟩, sa⟩ := iha (fun x hx => hv x (Or.inl hx)) ha
+    obtain ⟨⟨V2, rfl⟩, sb⟩ := ihb (fun x hx => hv x (Or.inr hx)) hb
+    obtain ⟨⟨V3, rfl⟩, sc⟩ := boundPoly_sound (sa.grow (V := V2)) sb h
+    refine ⟨⟨V1 ++ V2 ++ V3, by simp⟩, fun U ρ => ?_⟩
+    simpa [Ext.eval, opv] using sc U ρ
+
+theorem subst_vars {L : Nat} {S : List String} {r : String → Int} (e : Ext) :
+    ∀ x ∈ (e.subst L S r).vars, x ∈ e.vars := by
+  induction e with
+  | lit z => simp [Ext.subst, Ext.vars]
+  | var y => intro x hx; by_cases hc : y ∈ S <;> simp_all [Ext.subst, Ext.vars]
+  | add a b iha ihb | mul a b iha ihb | max a b iha ihb | min a b iha ihb =>
+    intro x hx
+    simp only [Ext.subst, Ext.vars, List.mem_append] at hx ⊢
+    exact hx.imp (iha x) (ihb x)
+  | fdiv a n iha | fmod a n iha => exact iha
+
+/-- Verifies the residue split: at a point whose variables of `S` are `L·y + r` (`r` the residue), the expression equals
+    the substituted expression at `y`. -/
+theorem subst_eval {L : Nat} {S : List String} {r ρ : String → Int} (e : Ext)
+    (h : ∀ x ∈ e.vars, x ∈ S → r x = Int.fmod (ρ x) L) :
+    (e.subst L S r).eval (fun x => if x ∈ S then Int.fdiv (ρ x) L else ρ x) = e.eval ρ := by
   induction e with
   | lit z => rfl
   | var x =>
-    simp only [Ext.subst, Ext.eval]
-    rw [h x (by simp [Ext.vars]), Int.mul_fdiv_add_fmod]
+    by_cases hc : x ∈ S
+    · simp only [Ext.subst, Ext.eval, hc, ite_true]
+      rw [h x (by simp [Ext.vars]) hc, Int.mul_fdiv_add_fmod]
+    · simp [Ext.subst, Ext.eval, hc]
   | add a b iha ihb | mul a b iha ihb | max a b iha ihb | min a b iha ihb =>
     simp only [Ext.vars, List.mem_append] at h
     simp [Ext.subst, Ext.eval, iha fun x hx => h x (Or.inl hx), ihb fun x hx => h x (Or.inr hx)]
@@ -209,27 +393,78 @@ theorem lookup_assign {L : Nat} {f : String → Int} (vs : List String) (h : ∀
         rw [List.find?_cons_of_neg (by simp [Ne.symm hxy])]
         exact this
 
-/-- Verifies `Ext.eqv`: a `true` verdict is equality of the two expressions at every integer point. -/
-theorem eqv_sound {cap : Nat} {e e' : Ext} (h : Ext.eqv cap e e' = true) (ρ : String → Int) :
-    e.eval ρ = e'.eval ρ := by
-  simp only [Ext.eqv, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  rcases h with rfl | ⟨⟨hL, -⟩, hall⟩
+/-- A refuted premise fails at every point (its two sides differ by a nonzero constant). -/
+theorem refuted_sound {p : Ext × Ext} (hv : ∀ x ∈ p.1.vars ++ p.2.vars, isAtom x = false)
+    (hr : Ext.refuted p = true) (ρ : String → Int) : p.1.eval ρ ≠ p.2.eval ρ := by
+  intro heq
+  unfold Ext.refuted at hr
+  split at hr
+  · rename_i c hs
+    simp only [Option.map_eq_some_iff] at hs
+    obtain ⟨⟨q, T⟩, hn, hq⟩ := hs
+    have hv' : ∀ x ∈ (Ext.sub p.1 p.2).vars, isAtom x = false := by
+      intro x hx
+      simp only [Ext.sub, Ext.vars, List.mem_append, List.not_mem_nil] at hx
+      exact hv x (List.mem_append.2 (by rcases hx with h | h | h; exacts [Or.inl h, h.elim, Or.inr h]))
+    have h1 := (norm_sound hv' hn).2 [] ρ
+    have h0 : Poly.eval (Ext.env (T ++ []) ρ) q = 0 := by
+      rw [h1]; simp [Ext.sub, Ext.eval, heq]
+    have h2 := Poly.canon_eval (Ext.env (T ++ []) ρ) q
+    simp only at hq
+    rw [hq, h0] at h2
+    simp [Poly.eval, Mono.eval] at h2
+    simp [h2] at hr
+  · cases hr
+
+/-- Verifies `Ext.eqv`: a `true` verdict is equality of the two expressions at every integer point satisfying the
+    premises. -/
+theorem eqv_sound {cap : Nat} {ps : List (Ext × Ext)} {e e' : Ext} (h : Ext.eqv cap ps e e' = true)
+    (ρ : String → Int) (hps : ∀ p ∈ ps, p.1.eval ρ = p.2.eval ρ) : e.eval ρ = e'.eval ρ := by
+  simp only [Ext.eqv, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    Bool.not_eq_true'] at h
+  rcases h with rfl | ⟨⟨⟨hv, hL⟩, -⟩, hall⟩
   · rfl
-  · set L := (e.divisors ++ e'.divisors).prod
-    set vs := (e.vars ++ e'.vars).eraseDups
+  · set es := e :: e' :: ps.flatMap fun p => [p.1, p.2] with hes
+    set L := es.foldl (fun l x => Nat.lcm l x.modulus) 1
+    set S := (es.flatMap Ext.fvars).eraseDups
     have hLi : (0 : Int) < L := by exact_mod_cast hL
-    obtain ⟨a, ha, hl⟩ := lookup_assign (f := fun x => Int.fmod (ρ x) L) (L := L) vs fun x _ => by
+    obtain ⟨a, ha, hl⟩ := lookup_assign (f := fun x => Int.fmod (ρ x) L) (L := L) S fun x _ => by
       rw [fmod_nat]
       exact ⟨Int.emod_nonneg _ (by omega), Int.emod_lt_of_pos _ hLi⟩
     have key := hall a ha
-    have hr : ∀ x ∈ e.vars ++ e'.vars, Ext.lookup a x = Int.fmod (ρ x) L := fun x hx =>
-      hl x (List.mem_eraseDups.2 hx)
-    split at key
-    · rename_i p q hp hq
-      have hpq : p.canon = q.canon := by simpa using key
-      have h1 := subst_eval (L := L) e (r := Ext.lookup a) (ρ := ρ) fun x hx => hr x (List.mem_append_left _ hx)
-      have h2 := subst_eval (L := L) e' (r := Ext.lookup a) (ρ := ρ) fun x hx => hr x (List.mem_append_right _ hx)
-      rw [← h1, ← h2, ← norm_eval hp, ← norm_eval hq, ← Poly.canon_eval, ← Poly.canon_eval (p := q), hpq]
-    · simp at key
+    set ρy : String → Int := fun x => if x ∈ S then Int.fdiv (ρ x) L else ρ x with hρy
+    have hr : ∀ x, x ∈ S → Ext.lookup a x = Int.fmod (ρ x) L := fun x hx =>
+      hl x (by simpa using hx)
+    have hsub : ∀ x ∈ es, (x.subst L S (Ext.lookup a)).eval ρy = x.eval ρ := fun x _ =>
+      subst_eval x fun y _ hy => hr y hy
+    have hvs : ∀ x ∈ es, ∀ y ∈ (x.subst L S (Ext.lookup a)).vars, isAtom y = false := fun x hx y hy =>
+      hv x hx y (subst_vars x y hy)
+    have mem_e : e ∈ es := by simp [hes]
+    have mem_e' : e' ∈ es := by simp [hes]
+    simp only [List.any_eq_true] at key
+    rcases key with ⟨p, hp, hrf⟩ | key
+    · have hpm : p ∈ ps := hp
+      have : p.1 ∈ es ∧ p.2 ∈ es := by
+        simp only [hes, List.mem_cons, List.mem_flatMap]
+        exact ⟨Or.inr (Or.inr ⟨p, hpm, by simp⟩), Or.inr (Or.inr ⟨p, hpm, by simp⟩)⟩
+      exact absurd (by rw [hsub _ this.1, hsub _ this.2]; exact hps p hpm)
+        (refuted_sound (p := (p.1.subst L S (Ext.lookup a), p.2.subst L S (Ext.lookup a)))
+          (fun y hy => by
+            rcases List.mem_append.1 hy with hy | hy
+            · exact hvs _ this.1 y hy
+            · exact hvs _ this.2 y hy) hrf ρy)
+    · split at key
+      · rename_i p T hp
+        split at key
+        · rename_i q T2 hq
+          have hpq : p.canon = q.canon := by simpa using key
+          obtain ⟨-, sp⟩ := norm_sound (hvs e mem_e) hp
+          obtain ⟨⟨V2, rfl⟩, sq⟩ := norm_sound (hvs e' mem_e') hq
+          have h1 := (sp.grow (V := V2)) [] ρy
+          have h2 := sq [] ρy
+          beta_reduce at h2
+          rw [← hsub e mem_e, ← hsub e' mem_e', ← h1, ← h2, ← Poly.canon_eval, hpq, Poly.canon_eval]
+        · cases key
+      · cases key
 
 end TensorEngine.Core.Ext
