@@ -71,7 +71,7 @@ def _encode(op: Op, defn: term.Defn) -> str:
         if isinstance(t, term.Sel):
             return f"sel {own} {labels.setdefault(t.along, len(labels))} {ids[id(t.arg)]}"
         if isinstance(t, term.Window):
-            return f"win {own} {ids[id(t.arg)]}"
+            return f"win {own} {int(t.covers)} {ids[id(t.arg)]}"
         if isinstance(t, term.Rec):
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
         if isinstance(t, term.Opaque):

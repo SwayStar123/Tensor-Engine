@@ -17,7 +17,7 @@
 
    `reads.term <k> <label>… <k> <node>… <root> <k> <dims>… <dims>` (`Term.readings`): a label is its sort (`b`, `p`,
    `k`, `f`) and what it shows (`-`, `all`, `w0`, `w1`: a window, unsure); a node `in <i> <ls>`, `leaf <ls>`,
-   `slot <ls>`, `ein <ls> <ns>`, `co <ls> <mul> <ns>`, `red <ls> <ls> <n>`, `sel <ls> <l> <n>`, `win <ls> <n>`,
+   `slot <ls>`, `ein <ls> <ns>`, `co <ls> <mul> <ns>`, `red <ls> <ls> <n>`, `sel <ls> <l> <n>`, `win <ls> <covers> <n>`,
    `rec <ls> <ns> <n> <ns> <n> <n>` or `op <ls> <ns>`, lists `<k> <nat>…`; dims `<k> (<dim> <label>)…`, the inputs'
    then the output's. It answers `<k>` readings `<map> <keys> <consumed> <absent> <k> <local>…` (a verdict `0`, `1`
    or `_`) and the rows (`_` or an int), a map as an input's above. -/
@@ -174,7 +174,7 @@ def node : Parser Node := do
   | "co" => do let ls ← nats; let m ← bit; .co ls m <$> nats
   | "red" => do let ls ← nats; let o ← nats; .red ls o <$> nat
   | "sel" => do let ls ← nats; let l ← nat; .sel ls l <$> nat
-  | "win" => do let ls ← nats; .window ls <$> nat
+  | "win" => do let ls ← nats; let c ← bit; .window ls c <$> nat
   | "rec" => do
       let ls ← nats
       let args ← nats

@@ -157,6 +157,7 @@ class Window(Term):
     arg: Term = None
     taps: Label = None
     spatial: Callable = None        # ctx -> the executed spatial attributes
+    covers: bool = False            # every input position lies in some window (stride 1)
 
     @property
     def operands(self):

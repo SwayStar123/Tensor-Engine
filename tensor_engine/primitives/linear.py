@@ -637,7 +637,8 @@ class Linear(BaseValue, InitRows, MatrixUse):
         kernel = op.attrs.get("kernel")
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
             patches = term.Window((term.B, *read[:-1], term.P, read[-1]),
-                                  term.Input((term.B, *read[:-1], term.P), 0), read[-1], lambda ctx: spatial(op, ctx))
+                                  term.Input((term.B, *read[:-1], term.P), 0), read[-1], lambda ctx: spatial(op, ctx),
+                                  "spatial" in op.attrs and "stride" not in op.attrs["spatial"])
             y = term.ein((term.B, *other, term.P), patches, w, name="forward",
                          grads=("input gradient", "weight gradient"))
             return term.Defn(term.co("mul", y, term.Fac()),
