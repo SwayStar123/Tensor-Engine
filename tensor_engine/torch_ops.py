@@ -493,7 +493,7 @@ class Encoding:
     indices: Callable[[int], int | None] = lambda seq_len: None
     # the ids an executed value holds, flattened (``build``'s inverse; None: it reads none)
     ids: Callable[[torch.Tensor], torch.Tensor] | None = None
-    # whether ``moments``' rho is the input law's (a shared position mean it carries), not an assumption
+    # whether ``moments``' rho is the input law's, not an assumption
     derived_rho: bool = False
 
 
