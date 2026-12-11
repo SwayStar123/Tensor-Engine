@@ -1,5 +1,6 @@
 -- owner: S-G5sq
-import TensorEngine.Proofs.BorelFeedback.Master
+import Mathlib.LinearAlgebra.Matrix.Rank
+import TensorEngine.Proofs.BorelFeedback.Stage
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
