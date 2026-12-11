@@ -4563,6 +4563,7 @@ tests/test_violations.py
 tests/test_weight_decay.py
 tests/test_working_precision.py
 tests/test_xarch_smoke.py
+tests/test_zero_limit_loss.py
 tests/tp_checks.py
 tests/tp_helpers.py
 tests/tp_models.py
