@@ -493,6 +493,8 @@ class Encoding:
     indices: Callable[[int], int | None] = lambda seq_len: None
     # the ids an executed value holds, flattened (``build``'s inverse; None: it reads none)
     ids: Callable[[torch.Tensor], torch.Tensor] | None = None
+    # whether ``moments``' rho is the input law's (a shared position mean it carries), not an assumption
+    derived_rho: bool = False
 
 
 def token_range(t, size_of: Callable) -> int:
@@ -626,11 +628,12 @@ ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
     ONE_HOT: Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
                       lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho),
-                      from_ids=True, identical_across=lambda size, seq_len: 1.0 / size, ids=_one_hot_ids),
+                      from_ids=True, identical_across=lambda size, seq_len: 1.0 / size, ids=_one_hot_ids,
+                      derived_rho=True),
     # different positions never share an index
     POSITION_INDEX: Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0),
                              identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),
-                             indices=lambda seq_len: seq_len),
+                             indices=lambda seq_len: seq_len, derived_rho=True),
     # assumed unit RMS, independent and zero-mean across positions
     DENSE: Encoding(None, lambda size, input_rho: (1.0, 0.0)),
 }

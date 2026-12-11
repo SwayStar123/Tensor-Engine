@@ -910,7 +910,8 @@ GRAM_ACROSS_POSITIONS = Stated(
     "value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no unit-scaling "
     "constant comes from m + lambda P: it needs p36's integral (6)), the crossover (the values' common part against "
     "var(scores) P) at a constant the theory leaves undetermined. An average whose init moment carries the meeting "
-    "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho the "
+    "or its terms' shared position mean (`Dependence.across_moment`: attend, pool; a mean only from inputs whose law "
+    "gives rho, ids and position indices) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho the "
     "values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
     "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal "
@@ -943,10 +944,10 @@ class Correlated:
     (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
-    ``across``: a meeting only across positions (not at the same ones); ``mean``: averaged terms that may share a mean
-    across positions (`Dependence.means`), the values' position correlation of an `across_moment` rule; ``overlap``: there, the exponent of P^1/2 of
+    ``across``: a meeting only across positions (not at the same ones); ``overlap``: there, the exponent of P^1/2 of
     its shared input (`overlap.overlap`), None where not derived; ``along``: (operand, dim) of a reading of one
-    operand's entries along a dim as uncorrelated."""
+    operand's entries along a dim as uncorrelated; ``mean``: averaged terms that may share a mean across positions
+    (`Dependence.means`)."""
     op: str
     kind: str
     reason: str
@@ -1091,6 +1092,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                            + f" ({_names(mean[1])})" * bool(mean[1]) + ": they may share a mean")
             record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
                    f"init, but {shares}", mean[1], mean=True)
+            gram += [op.output.name] * dependence.across_moment
         for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             t = op.inputs[i]
             dim = t.dims[axis]

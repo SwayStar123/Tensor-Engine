@@ -219,8 +219,8 @@ class Dependence:
     the op's rule); ``logits``: the tensor whose scale sets the averaged weights' departure from uniform
     (`Primitive.logits`): an ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks
     as the count grows;
-    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
-    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule;
+    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting, and a mean its terms share, through
+    the values' position correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so either leaves it a rule;
     ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
     makes the average coherent (`provenance.position_mean`)."""
     pairs: tuple[tuple[int, int], ...] = ()

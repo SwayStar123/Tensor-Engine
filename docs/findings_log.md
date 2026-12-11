@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-11 — A shared position mean reaches attend's init moment only through an input law's rho
+
+#696's position-mean record (an average over an undecided mean read coherent) made the moment pass refuse attend on
+values of ids, failing two certificate tests. Attend's moment reads the values' rho, which for ids (and position
+indices) is their law's (1 / vocab for uniform ids; measured 0.257 +- 0.019 against 0.25 at vocab 4), so those predict
+again, stating `GRAM_ACROSS_POSITIONS`. A dense input's rho is assumed 0: a fixed map's mean is dropped (attn predicted
+0.64 against 0.86 measured), so it stays refused. Open: an op dropping rho on the way (rope, contract) still predicts
+rho 0, for these and for `across` meetings alike.
+
 ## 2026-12-10 — Audit E14/E15: a key restriction's empty rows were claimed shown through an earlier mask, a queries join or a zeroing op; probes now check them
 
 `KeyRestriction.empty` (read by attend's and mix's `unsure` maps, `emptied_rows` and the keymask index map) said every row shows a
