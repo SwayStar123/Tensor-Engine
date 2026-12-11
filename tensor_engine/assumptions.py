@@ -545,7 +545,6 @@ class Verdict:
     owners: tuple[str, ...] | None
     reason: str
     rule: Var | None = None
-    faces: tuple[tuple[str, ...], ...] = ()  # if present, only these coordinate faces were checked
 
     def text(self) -> str:
         return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason

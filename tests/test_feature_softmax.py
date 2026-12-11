@@ -648,6 +648,27 @@ def test_concrete_graph_model_and_loaded_rules_refuse_the_mixed_ray():
     assert d.rules_along({"width": F(1)})["mu[W_logits]"] == d.exponent_at("mu", "W_logits", {"width": F(1)})
 
 
+def test_certified_face_diagnostics_do_not_enter_exported_application_rules():
+    from tensor_engine.exponents import Var
+    from tensor_engine.solve import FaceAtlas, FaceReadings
+
+    graph = joint_router(-1)
+    d = derive_for(graph, ADAM)
+    sizes = {"width": 32, "experts": 32, "z": 2}
+    ordinary = parameterize(d, ADAM)
+    expected = export_rules(d, ordinary, optimizer=ADAM, base_sizes=sizes)
+    var = Var("mu", "W_logits")
+    atlas = FaceAtlas(("width", "z"), {var: Mono.min(Mono.of(width=1), Mono.of(z=1))})
+    d.face_readings = FaceReadings((frozenset(sizes),), (atlas,), lambda rates: {var: F(1)})
+    assert d.rules_along({"width": F(1), "z": F(1)})[str(var)] == 1
+    assert export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes=sizes) == expected
+    loaded = load_rules(expected)
+    equal = {"width": 2, "experts": 2, "z": 2}
+    require_branch(loaded.rules["W_logits"], equal, ("lr",))
+    assert loaded.rules["W_logits"].lr == ordinary["W_logits"].lr
+
+
+
 def test_frontend_and_codegen_guard_the_build_with_loaded_rules():
     traced = trace(_Router, lambda m: (torch.randn(2, 3, m.router.in_features),), None, {"x": "BTF"},
                    axes={"width": (8, 16), "experts": (4, 8)})

@@ -64,9 +64,9 @@ Rays. The builder refuses a sum growing on an axis N changes on, including when 
 another. If both N and a sum computing its logits grow along a ray, the entire derivation is undetermined on that
 direction. `Derivation.exponent_at` checks the same domain as conformance and the joint solver. A projected graph
 with an excluded axis has no derived rules; otherwise the exported rules keep their per-axis coefficients and mark the
-excluded directions. Applying exported rules also checks the direction of the log build ratios. Coupling envelopes
-are certified only on cones or coordinate faces that avoid the exclusion. Growth is tested at the ray's actual
-rates. On `joint_router` (96 seeds), the former additive prediction -1 for the weights' change missed under Muon
+excluded directions. Applying exported rules also checks the direction of the log build ratios. Face atlases of a
+split cone are separate from executable coefficients: joint queries read a checked face or solve the admitted ray
+with the ordinary LP. Growth is tested at the ray's actual rates. On `joint_router` (96 seeds), the former additive prediction -1 for the weights' change missed under Muon
 (-0.61 ± 0.014); Adam's -0.82 ± 0.009 was within the allowance.
 
 Along the width alone the same row measured -0.49 (Adam), -0.47 (Muon) against 0. N is fixed there, so no sum grows

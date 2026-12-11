@@ -368,6 +368,39 @@ class RayLimit:
     reason: str
 
 
+@dataclass(frozen=True)
+class FaceAtlas:
+    """An exact LP rule vector on one nonnegative coordinate face, not an executable parameterization."""
+    axes: tuple[str, ...]
+    _rules: Mapping[Var, Scale]
+
+    def at(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | None:
+        if any(rate < 0 or rate and axis not in self.axes for axis, rate in rates.items()):
+            return None
+        return {v: rule.at(rates) for v, rule in self._rules.items()}
+
+
+@dataclass(frozen=True)
+class FaceReadings:
+    """The separately certified faces of split components, and their ordinary point solver."""
+    components: tuple[frozenset[str], ...]
+    atlases: tuple[FaceAtlas, ...]
+    _solve_point: Callable[[dict[str, Fraction]], dict[Var, Fraction] | None] = field(repr=False, compare=False)
+
+    def needs_reading(self, rates: Mapping[str, Fraction]) -> bool:
+        support = {axis for axis, rate in rates.items() if rate}
+        return any(len(component & support) > 1 for component in self.components)
+
+    def _on_admitted_ray(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
+        from .sde import Undetermined
+        at = [point for atlas in self.atlases if (point := atlas.at(rates)) is not None]
+        if at and all(point == at[0] for point in at):
+            return at[0]
+        if (point := self._solve_point(dict(rates))) is not None:
+            return point
+        return Undetermined(f"no solved joint point along admitted ray {ray_label(rates)}")
+
+
 @dataclass
 class Derivation(DesiderataReport):
     """What `derive` / `derive_for` return: each parameter's and tensor's exponents, the derived multipliers
@@ -382,6 +415,7 @@ class Derivation(DesiderataReport):
     grad: dict[str, Mono | None]
     ray_limits: tuple[RayLimit, ...] = ()
     outside_domain: Undetermined | None = None    # a refused axis: no solve was run
+    face_readings: FaceReadings | None = field(default=None, repr=False, compare=False)
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
     # a change with an unattained part (beside `attained_delta`): a bound on that part, its unattained claims' terms
@@ -564,25 +598,38 @@ class Derivation(DesiderataReport):
         """Why the whole derivation has no reading along this direction, if excluded."""
         return self.outside_domain or _domain_refusal(self.ray_limits, rates)
 
-    def exponent_at(self, quantity: str, name: str, rates: Mapping[str, Fraction]) -> Fraction | None | Undetermined:
-        """Read a tensor exponent or a parameter's sigma, mu or param (gradient) on an admitted ray."""
+    def _point_along(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
         if refusal := self.ray_refusal(rates):
             return refusal
-        if quantity in ("sigma", "mu", "param"):
-            scale = getattr(self.params[name], "grad" if quantity == "param" else quantity)
-        elif quantity == "alpha":
-            scale = self.factors[name]
-        else:
-            scale = getattr(self, quantity)[name]
+        faces = self.face_readings
+        return faces._on_admitted_ray(rates) if faces is not None and faces.needs_reading(rates) else {}
+
+    def exponent_at(self, quantity: str, name: str, rates: Mapping[str, Fraction]) -> Fraction | None | Undetermined:
+        """Read a tensor exponent or a rule variable on an admitted ray, not an extrapolation from a face."""
+        from .sde import Undetermined
+        if quantity in ("sigma", "mu", "alpha"):
+            point = self._point_along(rates)
+            return point if isinstance(point, Undetermined) else self._coefficient_at(Var(quantity, name), rates, point)
+        if refusal := self.ray_refusal(rates):
+            return refusal
+        scale = self.params[name].grad if quantity == "param" else getattr(self, quantity)[name]
+        return None if scale is None else scale.at(rates)
+
+    def _coefficient_at(self, v: Var, rates: Mapping[str, Fraction], point: Mapping[Var, Fraction]) -> Fraction | None:
+        if v in point:
+            return point[v]
+        scale = self.factors[v.owner] if v.kind == "alpha" else getattr(self.params[v.owner], v.kind)
         return None if scale is None else scale.at(rates)
 
     def rules_along(self, rates: Mapping[str, Fraction]) -> dict[str, Fraction | None] | Undetermined:
-        """The solved rule variables on an admitted ray, not their rendered optimizer coefficients."""
-        if refusal := self.ray_refusal(rates):
-            return refusal
-        return {**{f"{part}[{name}]": self.exponent_at(part, name, rates)
-                   for name in self.params for part in ("sigma", "mu")},
-                **{f"alpha[{name}]": self.exponent_at("alpha", name, rates) for name in self.factors}}
+        """The solved rule variables on an admitted ray. Face and point readings are not rendered for execution."""
+        from .sde import Undetermined
+        point = self._point_along(rates)
+        if isinstance(point, Undetermined):
+            return point
+        variables = [Var(part, name) for name in self.params for part in ("sigma", "mu")]
+        variables += [Var("alpha", name) for name in self.factors]
+        return {str(v): self._coefficient_at(v, rates, point) for v in variables}
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]] | Undetermined:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there. A stream member's row is every
@@ -4921,20 +4968,12 @@ def _certified_searches(requests):
             _gradient_evaluators.reset(token)
 
 
-def _sample_covers(derivation: Derivation, label: str, certificate) -> bool:
-    verdict = derivation.coupled[label]
-    faces = verdict.faces if isinstance(verdict, Verdict) else ()  # synthetic certificate controls
-    support = frozenset(axis for axis, rate in certificate.weights.items() if rate)
-    return len(support) <= 1 or not faces or any(support <= set(face) for face in faces)
-
-
 def _verify_sampled_rules(derivation: Derivation, certificates: tuple) -> None:
     """Authenticate each sampled rule (`Derivation.coupled`) at every certified solve (or search over the stability
     case splits) that maximised its variable: on the samples, not on every ray."""
     for label in derivation.coupled:
         rule = _returned(derivation, label)
-        covering = [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)
-                    and _sample_covers(derivation, label, c)]
+        covering = [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)]
         if not covering:
             raise CertificateValidationError(f"sampled rule {label}: no certified sample covers the returned rule")
         for c in covering:
@@ -4948,8 +4987,8 @@ def _verify_gradients(derivation: Derivation, certificates: tuple) -> None:
     against that solve's recorded gradient evaluation (itself re-run on the certified point)."""
     evaluators = _gradient_evaluators.get() or {}
     labels_to_check = list(derivation.coupled)
-    covering = {label: [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)
-                        and _sample_covers(derivation, label, c)] for label in labels_to_check}
+    covering = {label: [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)]
+                for label in labels_to_check}
     for label in labels_to_check:
         if not covering[label]:
             raise CertificateValidationError(f"sampled rule {label}: no certified gradient sample covers it")
@@ -5311,8 +5350,10 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                     certifying = couplings and since.lists[0] is not None
                     certificates, requests = since.made() if certifying else ([], [])
                 with _certified_searches(requests) as searches:
+                    faces = derivation.face_readings
                     made = tuple(c for c in (*{id(c): c for c in certificates}.values(), *searches)
-                                 if not check_ray_domain(limits, c.weights))
+                                 if not check_ray_domain(limits, c.weights)
+                                 and (faces is None or not faces.needs_reading(c.weights)))
                     try:
                         _verify_sampled_rules(derivation, made)
                         coupled_inits = any(f"sigma[{name}]" in derivation.coupled for name in derivation.floated_inits)
@@ -5339,9 +5380,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                       f"{assumptions.grown_starts} -> {_grown_starts(graph, derivation)}")
             if certifying:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
-                derivation.certificates = tuple(c for c in made if all(
-                    _sample_covers(derivation, label, c) for label in derivation.coupled if label in c.names)
-                    and (len(c.weights) == 1 or _reproduces(derivation, c)))
+                derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
@@ -6341,12 +6380,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         solution = request[6]
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
-    envelopes, sampled, unchecked, floated = _couplings(
+    envelopes, sampled, unchecked, floated, face_readings = _couplings(
         graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
         conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits, bound=derivation.ray_binding,
         limits=limits)
     derivation.floated_inits = tuple(floated)
+    derivation.face_readings = face_readings
     if len(axes) > 1 and not _excluded_cone(limits, axes):
         free = set() if hold_inits else floating(dict.fromkeys(axes, Fraction(1)))
         derivation.held_inits = tuple(sorted(v.owner for v in order if v.kind == "sigma" and v.owner not in crossed
@@ -6614,19 +6654,6 @@ def _admitted_faces(limits: tuple[RayLimit, ...], axes: list[str]) -> list[list[
     return [[a for a in axes if a in face] for face in sorted(faces, key=lambda x: tuple(sorted(x)))]
 
 
-def _join_faces(base: Mono, faces) -> Scale | None:
-    """Extend face maps by adding residuals; differing overlap values have no common extension."""
-    envelope = base
-    try:
-        for face, rule, *_ in faces:
-            envelope += rule - _on_face(envelope, face)
-        if all(same(_on_face(envelope, face), rule) for face, rule, *_ in faces):
-            return envelope
-    except ScaleTooComplex:
-        pass
-    return None
-
-
 def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
                desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False, bound=None,
                *, limits=()):
@@ -6634,7 +6661,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
-    sampling boundary that was checked before they are returned. ``bound`` receives the joint rays' binding records
+    sampling boundary that was checked before they are returned. Face atlases of an excluded component are returned
+    separately from executable coefficients. ``bound`` receives the joint rays' binding records
     (`Derivation.ray_binding`) of the solves the returned rules come from: a component kept at the per-axis product,
     or re-solved with its inits held, drops those its solves made, a variable kept at its product its own."""
     envelopes, sampled, unchecked = {}, {}, []
@@ -6645,9 +6673,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
     failed: dict[frozenset, str] = {}     # the axes of a ray whose solve failed -> why, naming the ray
 
-    def solve(w, hold=held):
+    def solve(w, hold=held, *, record=True):
         if refusal := _domain_refusal(limits, w):
-            failed.setdefault(frozenset(a for a, x in w.items() if x), refusal.reason)
+            if record:
+                failed.setdefault(frozenset(a for a, x in w.items() if x), refusal.reason)
             return None
         since = _Since()
         try:
@@ -6655,7 +6684,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         except (Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
             key = frozenset(a for a, x in w.items() if x)
-            if key not in failed:       # the cap is the engine's limit: no claim that the ray has no stable point
+            if record and key not in failed:       # the cap is the engine's limit: no claim that the ray has no stable point
                 failed[key] = (f"not evaluated along {ray_label(w)} (outgrew the scale cap: {error})"
                                if isinstance(error, ScaleTooComplex) else
                                f"no stable point along {ray_label(w)} ({_reason(error)})")
@@ -6669,10 +6698,11 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
                 failing = violated(e, {"t": Fraction(1)})
                 if not failing:
-                    found = _bound_by(enforced, desiderata(), lambda kept: solution if not kept else _probe(
-                        rows, variables, order, w, pins(w, hold), stability + mandatory(w) + kept))
-                    if found:
-                        records.append((frozenset(a for a, x in w.items() if x), hold, (ray, w, enforced, found)))
+                    if record:
+                        found = _bound_by(enforced, desiderata(), lambda kept: solution if not kept else _probe(
+                            rows, variables, order, w, pins(w, hold), stability + mandatory(w) + kept))
+                        if found:
+                            records.append((frozenset(a for a, x in w.items() if x), hold, (ray, w, enforced, found)))
                     solution, d = enforced, e
                 else:
                     fallback = _still_violates(failing)
@@ -6680,12 +6710,14 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 raise
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
                 if isinstance(error, Infeasible):
-                    if conflicts is not None:
+                    if record and conflicts is not None:
                         conflicts[ray] = describe(error, w)
                 else:
                     fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"
-            if fallback is not None and unmet is not None:
+            if record and fallback is not None and unmet is not None:
                 unmet[ray] = fallback
+        if not record:
+            return solution
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
         since.keep((lambda c: not c.infeasible and all(c.point[i] == solution[v] for i, v in enumerate(variables)
                                                        if v.kind in RULE_KINDS),
@@ -6709,7 +6741,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
         return bool(check_ray_domain(limits, w))
 
     components = _components(axes, solve, product, candidates, diagonals, made, excluded=excluded)
-    floated_inits = sorted({v.owner for pair in diagonals for v in order
+    split = tuple(frozenset(comp) for comp in components if _excluded_cone(limits, comp))
+    floated_inits = sorted({v.owner for pair in diagonals if not any(pair <= comp for comp in split) for v in order
                             if v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)), held)})
 
     h = PIECE_STEP
@@ -6717,16 +6750,15 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     # by variable, its maps per component: (axes, map, from a certified atlas, the checks made)
     component_maps: dict[Var, list[tuple[list[str], Envelope | Mono, bool, str]]] = {}
     pending = [(c, held) for c in components if len(c) > 1]    # (axes, every init held)
-    split_faces: set[frozenset[str]] = set()
+    atlases: dict[frozenset[str], FaceAtlas] = {}
     while pending:
         comp, hold = pending.pop(0)
-        if _excluded_cone(limits, comp):
-            faces = _admitted_faces(limits, comp)
-            split_faces.update(map(frozenset, faces))
-            pending[:0] = [(face, hold) for face in faces]
+        on_split = any(set(comp) <= region for region in split)
+        if on_split and _excluded_cone(limits, comp):
+            pending[:0] = [(face, hold) for face in _admitted_faces(limits, comp)]
             unchecked.append(Verdict(Checked.KEPT, None,
                                      f"({', '.join(comp)}): outside the rule domain on part of the cone; "
-                                     "joint rules off its admitted coordinate faces are unchecked"))
+                                     "coordinate face readings are separate from executable rules"))
             continue
         interior = pins({axis: Fraction(1) for axis in comp}, hold)
         floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
@@ -6755,6 +6787,13 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
         _discard_floated(made, comp, lambda w: pins(w, held), interior)
         rendered_maps, fallback_reason = certified()
+        if limits and rendered_maps is not None:
+            atlases[frozenset(comp)] = FaceAtlas(tuple(comp), rendered_maps)
+        if on_split:
+            if rendered_maps is None:
+                unchecked.append(Verdict(Checked.KEPT, None,
+                                         f"({', '.join(comp)}): no certified face map ({fallback_reason})"))
+            continue
         if floated and rendered_maps is None:   # an init's coupling is returned from a certified atlas only
             _discard_floated(made, comp, lambda w: pins(w, held), {v for v in order if v.kind == "sigma"})
             for key in [key for key in failed if key <= set(comp)]:
@@ -6775,7 +6814,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                       + (", crossed inits floated (twice the atlas work)" if floated else "") + held_note)
             for v in candidates:
                 component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
-                if frozenset(comp) in split_faces or not same(rendered_maps[v], component_product):
+                if not same(rendered_maps[v], component_product):
                     component_maps.setdefault(v, []).append((comp, rendered_maps[v], True, checks))
             continue
         pieces = {v: set() for v in candidates}
@@ -6836,30 +6875,32 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             component_maps.setdefault(v, []).append(
                 (comp, component, False, (fallback_reason or "sampled after atlas exploration fallback") + held_note))
 
+    # Even disjoint components can compose into a forbidden cone. Keep their atlases for scoped reads, not as a sum.
+    blocked = set()
+    for v, found in component_maps.items():
+        comp = [axis for component, *_ in found for axis in component]
+        if _excluded_cone(limits, comp):
+            blocked.add(frozenset(comp))
+            unchecked.append(Verdict(Checked.KEPT, _rule_owners(graph, v),
+                                     f"{v}: the composed cone crosses the rule domain; use scoped joint readings"))
+    if blocked:
+        split += tuple(sorted(blocked, key=lambda group: tuple(sorted(group))))
+        for v, found in component_maps.items():
+            kept = [entry for entry in found if not any(set(entry[0]) <= region for region in blocked)]
+            if len(kept) != len(found):
+                rejected.add(v)
+            component_maps[v] = kept
+        floated_inits = [name for name in floated_inits if not any(
+            v.kind == "sigma" and v.owner == name for v in rejected)]
+
     # A variable coupled within several independent groups of axes (e.g. a gradient, which inherits
     # a multiplier's rule along one group of axes and an update's width x positions rule): if the groups add
     # up, its rule is the min (or max) over every combination of their pieces. Checked on rays that
     # grow all the groups' axes together.
-    unrendered_faces: set[str] = set()
     for v, found in component_maps.items():
-        comp = list(dict.fromkeys(axis for component, *_ in found for axis in component))
-        faces = tuple(tuple(face) for face, *_ in found)
-        if any(frozenset(face) in split_faces for face in faces) or _excluded_cone(limits, comp):
-            baseline = Mono.from_dict(values[v])
-            # Faces can overlap. Their extension is a representation, not a certificate for the enclosing cone.
-            joined = _join_faces(baseline, found)
-            if joined is None:
-                unrendered_faces.update(comp)
-                rejected.add(v)
-                unchecked.append(Verdict(Checked.KEPT, _rule_owners(graph, v),
-                                         f"{v}: could not render a common rule on the admitted coordinate faces {faces}"))
-            elif not same(joined, baseline):
-                envelopes[(v.kind, v.owner)] = joined
-                exact = all(atlas for _, _, atlas, _ in found)
-                sampled[str(v)] = Verdict(Checked.CERTIFIED if exact else Checked.SAMPLED, _rule_owners(graph, v),
-                                          f"{v}: {'certified' if exact else 'checked by samples'} only on "
-                                          f"coordinate faces {faces}: {joined}", v, faces)
+        if not found:
             continue
+        comp = [axis for component, *_ in found for axis in component]
         rest = Mono.from_dict({axis: value for axis, value in values[v].items() if axis not in comp})
         envelope = rest
         for _, component, *_ in found:
@@ -6887,21 +6928,25 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             sampled[str(v)] = Verdict(Checked.SAMPLED, _rule_owners(graph, v),
                                       f"{v}: composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
                                       f"{envelope}; {provenance}", v)
-    if unrendered_faces:
-        # A face certificate checks the full rule vector. Do not retain neighbouring extensions of a failed one.
-        affected = {v for v, found in component_maps.items()
-                    if any(unrendered_faces.intersection(face) for face, *_ in found)}
-        for v in affected:
-            if envelopes.pop((v.kind, v.owner), None) is not None:
-                sampled.pop(str(v))
-                unchecked.append(Verdict(Checked.KEPT, _rule_owners(graph, v),
-                                         f"{v}: shares faces with an unrenderable rule vector"))
-        rejected.update(affected)
     for along, hold, (ray, w, solution, found) in records:
-        if bound is not None and not any(along <= comp and hold == h for comp, h in discarded):
+        if (bound is not None and not any(along <= comp and hold == h for comp, h in discarded)
+                and not any(len(along & comp) > 1 for comp in split)):
             if kept := {family: moved - rejected for family, moved in found.items() if moved - rejected}:
                 bound.append(RayBinding(ray, w, solution, kept))
-    return envelopes, sampled, unchecked, floated_inits
+    def read_point(rates):
+        with rule_memo.scope(fresh=True), _certifying():
+            try:
+                point = solve({axis: rates[axis] for axis in axes if rates.get(axis)}, record=False)
+            except CaseSplitLimitError:
+                return None
+            if point is not None:
+                with _certified_searches(_branch_requests.get()):
+                    return point
+        return None
+
+    face_readings = FaceReadings(split, tuple(atlas for face, atlas in atlases.items()
+                                              if any(face <= region for region in split)), read_point) if split else None
+    return envelopes, sampled, unchecked, floated_inits, face_readings
 
 
 def _float_held(rows, branches, variables: list[Var], order: list[Var], axes: list[str], pins, inits: list[str],

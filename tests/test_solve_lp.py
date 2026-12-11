@@ -455,7 +455,7 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
         return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _, _, _ = solve._couplings(
+    envelopes, _, _, _, _ = solve._couplings(
         SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], axes,
         {variable: {axis: F(0) for axis in axes}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
@@ -493,7 +493,7 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
         return real_explore(family, max_regions=max_regions)
 
     monkeypatch.setattr(solve, "explore", explore)
-    envelopes, labels, unchecked, _ = solve._couplings(
+    envelopes, labels, unchecked, _, _ = solve._couplings(
         SimpleNamespace(params={}), rows, (), lambda weights: (), [variable, left, right], [variable, left, right],
         axes,
         {item: {axis: solve._solve_axis(rows, [variable, left, right], [variable, left, right], axis, {})[item]
@@ -618,7 +618,7 @@ def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
         return {variable: min(rate("a") / 65, rate("b") / 65)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _, _, _ = solve._couplings(
+    envelopes, _, _, _, _ = solve._couplings(
         SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
         {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
@@ -637,7 +637,7 @@ def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
     rows = [(Affine(-bound, ((variable, F(1)),)), f"bound {index}")
             for index, bound in enumerate(bounds)]
     values = {variable: {"u": F(-1), "v": F(-1499, 1000)}}
-    envelopes, labels, unchecked, _ = solve._couplings(
+    envelopes, labels, unchecked, _, _ = solve._couplings(
         SimpleNamespace(params={}), rows, (), lambda weights: (), [variable], [variable], ["u", "v"],
         values,
         lambda weights, hold=False: {}, lambda values, weights: SimpleNamespace(params={}),
@@ -663,7 +663,7 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
         return {variable: min(weights.get("a", F(0)), weights.get("b", F(0)))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, sampled, unchecked, _ = solve._couplings(
+    envelopes, sampled, unchecked, _, _ = solve._couplings(
         SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
         {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
@@ -688,7 +688,7 @@ def test_a_joint_ray_whose_evaluation_outgrows_the_scale_cap_is_recorded_failed(
 
     monkeypatch.setattr(solve, "_solve_axis", lambda rows, variables, order, weights, pinned, desiderata=(): {
         variable: min(weights.get("a", F(0)), weights.get("b", F(0)))})
-    envelopes, sampled, unchecked, _ = solve._couplings(
+    envelopes, sampled, unchecked, _, _ = solve._couplings(
         SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
         {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at)
     assert envelopes == {} and sampled == {}
@@ -1382,7 +1382,7 @@ def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(
     monkeypatch.setattr(solve, "explore", over_budget)
     certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
     try:
-        envelopes, _, unchecked, _ = solve._couplings(
+        envelopes, _, unchecked, _, _ = solve._couplings(
             SimpleNamespace(params={}, ops=[]), [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
             {sigma: {"a": F(-1), "b": F(0), "c": F(0)}, mu: {"a": F(0), "b": F(-1), "c": F(-1)}},
             lambda weights, hold=False: {sigma: -weights.get("a", F(0))} if hold else {},
@@ -1409,7 +1409,7 @@ def test_a_sampled_group_with_an_unidentified_piece_is_kept_at_the_product(monke
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     monkeypatch.setattr(solve, "explore", over_budget)
-    envelopes, _, unchecked, _ = solve._couplings(
+    envelopes, _, unchecked, _, _ = solve._couplings(
         SimpleNamespace(params={}), [], (), lambda weights: (), [fits, curved], [fits, curved], ["a", "b"],
         {fits: {"a": F(-1), "b": F(-1)}, curved: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}))
@@ -1530,7 +1530,7 @@ def test_the_coupling_certificate_requires_the_whole_cone_to_be_admitted(admitte
     target = Mono.min(*(Mono.of(**{axis: 1}) for axis in axes))
     limits = solve._growth_limits(graph)
     assert not solve.check_ray_domain(limits, dict.fromkeys(axes, F(1)))
-    envelopes, certificates, _, _ = solve._couplings(
+    envelopes, certificates, _, _, _ = solve._couplings(
         graph, [(Affine.var(var) - target, "upper")], (), lambda w: (), [var], [var], axes, {var: {}},
         lambda w, hold=False: {}, lambda point, w: SimpleNamespace(params={}), limits=limits)
     if admitted:
@@ -1548,18 +1548,60 @@ def test_coupled_admitted_faces_survive_an_excluded_enclosing_cone():
     axes = ["width", "experts", "z"]
     bounds = [Mono.of(**{x: 1}) + Mono.of(**{y: 1}) for x in ("width", "z") for y in ("experts", "z")]
     rows = [(Affine.var(var) - bound, "upper") for bound in bounds]
-    maps, verified, unchecked, _ = solve._couplings(
-        joint_router(), rows, (), lambda w: (), [var], [var], axes, {var: dict.fromkeys(axes, F(0))},
+    graph = joint_router()
+    maps, verified, unchecked, _, faces = solve._couplings(
+        graph, rows, (), lambda w: (), [var], [var], axes, {var: dict.fromkeys(axes, F(0))},
         lambda w, hold=False: {}, lambda point, w: SimpleNamespace(params={}), limits=limits)
-    coefficient = maps["mu", "independent"]
-    verdict = verified[str(var)]
-    assert verdict.kind is Checked.CERTIFIED
-    assert {frozenset(face) for face in verdict.faces} == {frozenset(("width", "z")), frozenset(("experts", "z"))}
-    assert all(not solve._excluded_cone(limits, face) for face in verdict.faces)
-    assert [coefficient.at(dict.fromkeys(face, F(1))) for face in verdict.faces] == [1, 1]
-    assert all(coefficient.get(axis) == 0 for axis in axes)
-    derivation = SimpleNamespace(coupled=verified)
-    for face in verdict.faces:
-        assert solve._sample_covers(derivation, str(var), SimpleNamespace(weights=dict.fromkeys(face, F(1))))
-    assert not solve._sample_covers(derivation, str(var), SimpleNamespace(weights=dict.fromkeys(axes, F(1))))
-    assert any("unchecked" in note.reason for note in unchecked)
+    assert not maps and not verified  # no extension is available to execution
+    assert {frozenset(atlas.axes) for atlas in faces.atlases} == {
+        frozenset(("width", "z")), frozenset(("experts", "z"))}
+    d = solve.Derivation(graph, solve.Assumptions(), {var.owner: SimpleNamespace(mu=Mono(), sigma=None)},
+                         {}, {}, {}, {}, ray_limits=limits, face_readings=faces)
+    for atlas in faces.atlases:
+        assert not solve._excluded_cone(limits, atlas.axes)
+        assert d.rules_along(dict.fromkeys(atlas.axes, F(1)))[str(var)] == 1
+        assert atlas.at(dict.fromkeys(axes, F(1))) is None
+    assert all(d.exponent_at("mu", var.owner, {axis: F(1)}) == 0 for axis in axes)
+    assert any("separate from executable rules" in note.reason for note in unchecked)
+
+
+def test_an_admitted_noncoordinate_ray_is_solved_without_extending_the_face_maps():
+    from tests.softmax_change_audit import joint_router
+
+    graph = joint_router(-1)  # width / experts is fixed at equal growth, so the three-axis ray is admitted.
+    axes = ["width", "experts", "z"]
+    rates = dict.fromkeys(axes, F(1))
+    v = Var("mu", "W_logits")
+    rows = [(Affine.var(v) - bound, "upper") for bound in (Mono.of(width=1, experts=1), Mono.of(z=1))]
+    limits = solve._growth_limits(graph)
+    assert limits and not solve.check_ray_domain(limits, rates)
+    expected = solve._solve_axis(rows, [v], [v], rates, {})[v]
+    maps, verified, _, _, faces = solve._couplings(
+        graph, rows, (), lambda w: (), [v], [v], axes, {v: dict.fromkeys(axes, F(0))},
+        lambda w, hold=False: {}, lambda point, w: SimpleNamespace(params={}), limits=limits)
+    assert not maps and not verified
+    d = solve.Derivation(graph, solve.Assumptions(), {v.owner: SimpleNamespace(mu=Mono(), sigma=None)},
+                         {}, {}, {}, {}, ray_limits=limits, face_readings=faces)
+    assert len(faces.atlases) == 2
+    assert all(d.rules_along(dict.fromkeys(atlas.axes, F(1)))[str(v)] == 1 for atlas in faces.atlases)
+    assert d.rules_along(rates)[str(v)] == d.exponent_at("mu", v.owner, rates) == expected == 1
+    assert d.params[v.owner].mu == Mono()  # the diagnostic LP does not alter the ordinary coefficient
+
+
+def test_admitted_component_atlases_are_not_composed_across_an_exclusion():
+    from tests.softmax_change_audit import joint_router
+
+    graph = joint_router()
+    axes = ["width", "u", "experts", "v"]
+    v = Var("mu", "W_logits")
+    bounds = [Mono.of(**{x: 1, y: 1}) for x in ("width", "u") for y in ("experts", "v")]
+    rows = [(Affine.var(v) - bound, "upper") for bound in bounds]
+    limits = solve._growth_limits(graph)
+    maps, verified, unchecked, _, faces = solve._couplings(
+        graph, rows, (), lambda w: (), [v], [v], axes, {v: dict.fromkeys(axes, F(0))},
+        lambda w, hold=False: {}, lambda point, w: SimpleNamespace(params={}), limits=limits)
+    assert not maps and not verified
+    assert {frozenset(atlas.axes) for atlas in faces.atlases} == {
+        frozenset(("width", "u")), frozenset(("experts", "v"))}
+    assert [atlas.at(dict.fromkeys(atlas.axes, F(1)))[v] for atlas in faces.atlases] == [1, 1]
+    assert any("composed cone crosses the rule domain" in note.reason for note in unchecked)
