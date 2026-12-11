@@ -4,6 +4,7 @@
    `window_count` is the counting argument behind conv / pool / unfold / slice / pad extents. Coordinates are
    `List Nat`; a box is the coordinates below the extents. -/
 import Mathlib.Data.List.Forall2
+import Mathlib.Data.List.Perm.Subperm
 import Mathlib.Data.Set.Card
 import Mathlib.Tactic.Ring
 import TensorEngine.Core.Ix
@@ -426,5 +427,277 @@ theorem drop_bijective (ρ : String → Int) (ids e₁ e₃ : List Nat) :
     have : y = 0 := by omega
     subst this
     exact ⟨x₁ ++ x₃, h₁.append h₃, by simp only [Ix.eval, insert_at h₁.length_eq.symm]⟩
+
+/-! ### perm -/
+
+theorem box_iff {e c : List Nat} :
+    Box e c ↔ c.length = e.length ∧ ∀ i < e.length, c.getD i 0 < e.getD i 0 := by
+  induction e generalizing c with
+  | nil => simp [Box, List.forall₂_nil_right_iff]
+  | cons m e ih =>
+    cases c with
+    | nil => simp [Box]
+    | cons n c =>
+      rw [box_cons, ih]
+      constructor
+      · rintro ⟨hn, hl, h⟩
+        refine ⟨by simp [hl], fun i hi => ?_⟩
+        cases i with
+        | zero => simpa using hn
+        | succ i => simpa using h i (by simpa using hi)
+      · rintro ⟨hl, h⟩
+        refine ⟨by simpa using h 0 (by simp), by simpa using hl, fun i hi => ?_⟩
+        simpa using h (i + 1) (by simpa using hi)
+
+theorem getD_map_lt (g : Nat → Nat) (l : List Nat) {i : Nat} (hi : i < l.length) (d d' : Nat) :
+    (l.map g).getD i d = g (l.getD i d') := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem hi]
+
+theorem isPerm_perm {π : List Nat} {r : Nat} (h : isPerm π r = true) : π.Perm (List.range r) := by
+  simp only [isPerm, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem, List.mem_range] at h
+  obtain ⟨hl, hm⟩ := h
+  exact ((List.nodup_range.subperm fun j hj => hm j (List.mem_range.1 hj)).perm_of_length_le (by simp [hl])).symm
+
+/-- Verifies `Ix.perm`: output axis `i` is input axis `π[i]`, a bijection of the boxes for a permutation `π`. -/
+theorem perm_bijective (ρ : String → Int) (ids π xs : List Nat) (h : isPerm π xs.length = true) :
+    Bij (Box (π.map fun i => xs.getD i 1)) (fun t => t.1 = 0 ∧ Box xs t.2) (Ix.eval ρ ids (.perm π) [xs]) := by
+  have hp := isPerm_perm h
+  have hlen : π.length = xs.length := by simpa using hp.length_eq
+  have hnd : π.Nodup := hp.nodup_iff.2 List.nodup_range
+  have hlt : ∀ p ∈ π, p < xs.length := fun p hp' => List.mem_range.1 (hp.subset hp')
+  have hmem : ∀ j < xs.length, j ∈ π := fun j hj => hp.symm.subset (List.mem_range.2 hj)
+  have hA : ∀ j < xs.length, π.getD (π.idxOf j) 0 = j := fun j hj => by
+    have := List.idxOf_lt_length_iff.2 (hmem j hj)
+    simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem this]
+  have hB : ∀ i < xs.length, π.idxOf (π.getD i 0) = i := fun i hi => by
+    have hi' : i < π.length := by omega
+    simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi'] using hnd.idxOf_getElem i hi'
+  have hxget : ∀ (c : List Nat) j, j < xs.length →
+      ((List.range π.length).map fun j => c.getD (π.idxOf j) 0).getD j 0 = c.getD (π.idxOf j) 0 := fun c j hj => by
+    simp [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range (by omega : j < π.length)]
+  have hxlen : ∀ c : List Nat, ((List.range π.length).map fun j => c.getD (π.idxOf j) 0).length = xs.length := by
+    intro c
+    simp [hlen]
+  refine ⟨fun c hc => ?_, fun c c' hc hc' he => ?_, fun t ht => ?_⟩
+  · refine ⟨_, rfl, rfl, box_iff.2 ⟨hxlen c, fun j hj => ?_⟩⟩
+    rw [hxget c j hj]
+    obtain ⟨hcl, hcb⟩ := box_iff.1 hc
+    have hi : π.idxOf j < π.length := List.idxOf_lt_length_iff.2 (hmem j hj)
+    have := hcb _ (by simpa using hi)
+    rw [getD_map_lt _ _ hi 0 0, hA j hj] at this
+    simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj] using this
+  · simp only [Ix.eval, Option.some.injEq, Prod.mk.injEq, true_and] at he
+    have hcl : c.length = π.length := by simpa using (box_iff.1 hc).1
+    have hcl' : c'.length = π.length := by simpa using (box_iff.1 hc').1
+    apply List.ext_getElem (by omega)
+    intro i h1 h2
+    have hi' : i < π.length := by omega
+    have hi : i < xs.length := by omega
+    have hj : π.getD i 0 < xs.length := by
+      simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi'] using hlt _ (List.getElem_mem hi')
+    have := congrArg (fun x => x.getD (π.getD i 0) 0) he
+    simp only [hxget _ _ hj, hB i hi] at this
+    simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] using this
+  · obtain ⟨i, x⟩ := t
+    obtain ⟨rfl, hx⟩ := ht
+    obtain ⟨hxl, hxb⟩ := box_iff.1 hx
+    have hxd : ∀ p ∈ π, x.getD p 0 < xs.getD p 1 := fun p hp' => by
+      have := hxb p (hlt p hp')
+      simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (hlt p hp')] using this
+    refine ⟨π.map fun p => x.getD p 0, box_iff.2 ⟨by simp, fun i hi => ?_⟩, ?_⟩
+    · have hi' : i < π.length := by simpa using hi
+      rw [getD_map_lt _ _ hi' 0 0, getD_map_lt _ _ hi' 0 0]
+      exact hxd _ (by simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi'])
+    · simp only [Ix.eval]
+      congr 2
+      apply List.ext_getElem (by simp [hlen, hxl])
+      intro j h1 h2
+      have hj : j < xs.length := by
+        have := h1
+        simp at this
+        omega
+      have hi : π.idxOf j < π.length := List.idxOf_lt_length_iff.2 (hmem j hj)
+      simp only [List.getElem_map, List.getElem_range]
+      rw [getD_map_lt _ _ hi 0 0, hA j hj]
+      simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2]
+
+/-! ### the output domain: `Ix.outExts` evaluated at a build -/
+
+theorem dom_getD (ρ : String → Int) (xs : List Ext) (i : Nat) :
+    (dom ρ xs).getD i 1 = ((xs.getD i (.lit 1)).eval ρ).toNat := by
+  by_cases h : i < xs.length
+  · simp [dom, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h]
+  · simp [dom, List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega : xs.length ≤ i), Ext.eval]
+
+theorem split_axis {α : Type} {xs : List α} {a : Nat} (h : a < xs.length) :
+    xs = xs.take a ++ xs[a] :: xs.drop (a + 1) := by
+  rw [← List.drop_eq_getElem_cons h, List.take_append_drop]
+
+/-- One axis replaced by `n`: the build's output domain differs from the operand's only there. -/
+theorem dom_set (ρ : String → Int) {xs : List Ext} {a : Nat} (h : a < xs.length) (n : Ext) :
+    ∃ e₁ v e₃, a = e₁.length ∧ dom ρ xs = e₁ ++ v :: e₃ ∧ dom ρ (xs.set a n) = e₁ ++ (n.eval ρ).toNat :: e₃ ∧
+      ∃ vE, xs[a]? = some vE ∧ v = (vE.eval ρ).toNat := by
+  have hl : a < (dom ρ xs).length := by simpa [dom] using h
+  refine ⟨(dom ρ xs).take a, (dom ρ xs)[a], (dom ρ xs).drop (a + 1), by simp [hl.le], split_axis hl, ?_,
+    xs[a], List.getElem?_eq_getElem h, by simp [dom]⟩
+  rw [dom, List.map_set, List.set_eq_take_append_cons_drop]
+  simp [dom, h]
+
+/-- `perm`: the output domain is the operand's permuted, with `perm_bijective`'s side condition. -/
+theorem outExts_perm {ρ : String → Int} {π : List Nat} {xs ys : List Ext} (h : Ix.outExts (.perm π) [xs] = some ys) :
+    isPerm π (dom ρ xs).length = true ∧ dom ρ ys = π.map fun i => (dom ρ xs).getD i 1 := by
+  simp only [Ix.outExts] at h
+  split at h
+  · rename_i hp
+    cases h
+    exact ⟨by simpa [dom] using hp, by
+      rw [dom, List.map_map]
+      exact List.map_congr_left fun i _ => (dom_getD ρ xs i).symm⟩
+  · cases h
+
+/-- `mod` and `gat`: the axis takes the extent `n`. -/
+theorem outExts_set {ρ : String → Int} {a : Nat} {n : Ext} {xs ys : List Ext}
+    (h : Ix.outExts (.mod a n s) [xs] = some ys ∨ Ix.outExts (.gat a n) [xs] = some ys) :
+    ∃ e₁ v e₃, a = e₁.length ∧ dom ρ xs = e₁ ++ v :: e₃ ∧ dom ρ ys = e₁ ++ (n.eval ρ).toNat :: e₃ := by
+  have key : a < xs.length ∧ ys = xs.set a n := by
+    rcases h with h | h <;> simp only [Ix.outExts] at h <;> split at h <;> simp_all
+  obtain ⟨ha, rfl⟩ := key
+  obtain ⟨e₁, v, e₃, h1, h2, h3, -⟩ := dom_set ρ ha n
+  exact ⟨e₁, v, e₃, h1, h2, h3⟩
+
+/-- `aff`: the axis `[v]` becomes `[window count, kernel]`; the count is `window_count`'s. -/
+theorem outExts_aff {ρ : String → Int} {a : Nat} {w : Window} {xs ys : List Ext}
+    (h : Ix.outExts (.aff a w) [xs] = some ys) :
+    w.wf = true ∧ ∃ e₁ v e₃ vE, a = e₁.length ∧ xs[a]? = some vE ∧ dom ρ xs = e₁ ++ v :: e₃ ∧ v = (vE.eval ρ).toNat ∧
+      dom ρ ys = e₁ ++ ((w.ext vE).eval ρ).toNat :: w.kernel :: e₃ := by
+  simp only [Ix.outExts] at h
+  split at h
+  · rename_i vE hv
+    split at h
+    · rename_i hw
+      cases h
+      have ha : a < xs.length := (List.getElem?_eq_some_iff.1 hv).1
+      obtain ⟨e₁, v, e₃, h1, h2, -, vE', hv', hv''⟩ := dom_set ρ ha (.lit 0)
+      rw [hv] at hv'
+      cases hv'
+      refine ⟨hw, e₁, v, e₃, vE, h1, hv, h2, hv'', ?_⟩
+      have : dom ρ (xs.take a) = e₁ := by
+        rw [dom, List.map_take, ← dom, h2, h1, List.take_left]
+      have : dom ρ (xs.drop (a + 1)) = e₃ := by
+        rw [dom, List.map_drop, ← dom, h2, h1]
+        simp
+      simp_all [dom, Ext.eval]
+    · cases h
+  · cases h
+
+/-- `bc`: the new axis has the extent `e`; the operand is the output with it deleted. -/
+theorem outExts_bc {ρ : String → Int} {a : Nat} {e : Ext} {xs ys : List Ext} (h : Ix.outExts (.bc a e) [xs] = some ys) :
+    ∃ e₁ e₃, a = e₁.length ∧ dom ρ xs = e₁ ++ e₃ ∧ dom ρ ys = e₁ ++ (e.eval ρ).toNat :: e₃ := by
+  simp only [Ix.outExts] at h
+  split at h
+  · rename_i ha
+    cases h
+    have hl : a ≤ (dom ρ xs).length := by simpa [dom] using ha
+    refine ⟨(dom ρ xs).take a, (dom ρ xs).drop a, by simp [hl], (List.take_append_drop _ _).symm, ?_⟩
+    rw [dom, List.map_insertIdx, ← dom, ← List.take_append_drop a (dom ρ xs), insert_at (by simp [hl])]
+    simp
+  · cases h
+
+/-- `drop`: the dropped axis has extent 1. -/
+theorem outExts_drop {ρ : String → Int} {a : Nat} {xs ys : List Ext} (h : Ix.outExts (.drop a) [xs] = some ys) :
+    ∃ e₁ e₃, a = e₁.length ∧ dom ρ xs = e₁ ++ 1 :: e₃ ∧ dom ρ ys = e₁ ++ e₃ := by
+  simp only [Ix.outExts, beq_iff_eq] at h
+  split at h
+  · rename_i hx
+    cases h
+    have ha : a < xs.length := (List.getElem?_eq_some_iff.1 hx).1
+    have hxa : xs[a] = .lit 1 := by simpa using (List.getElem?_eq_some_iff.1 hx).2
+    refine ⟨(xs.take a).map fun e => (e.eval ρ).toNat, (xs.drop (a + 1)).map fun e => (e.eval ρ).toNat, ?_, ?_, ?_⟩
+    · simp [ha.le]
+    · conv_lhs => rw [split_axis ha, hxa]
+      simp [dom, Ext.eval]
+    · rw [List.eraseIdx_eq_take_drop_succ]
+      simp [dom]
+  · cases h
+
+theorem sum_eval (ρ : String → Int) (es : List Ext) : (Ext.sum es).eval ρ = (es.map (·.eval ρ)).sum := by
+  induction es with
+  | nil => rfl
+  | cons e es ih => simp [Ext.sum, Ext.eval, ← ih]
+
+theorem sum_nonneg' (l : List Int) (h : ∀ z ∈ l, 0 ≤ z) : 0 ≤ l.sum := by
+  induction l with
+  | nil => simp
+  | cons z l ih =>
+    have := h z (by simp)
+    have := ih fun w hw => h w (List.mem_cons_of_mem _ hw)
+    simp only [List.sum_cons]
+    omega
+
+theorem toNat_sum (l : List Int) (h : ∀ z ∈ l, 0 ≤ z) : l.sum.toNat = (l.map Int.toNat).sum := by
+  induction l with
+  | nil => rfl
+  | cons z l ih =>
+    have := ih fun w hw => h w (List.mem_cons_of_mem _ hw)
+    have hz := h z (by simp)
+    have hs := sum_nonneg' l fun w hw => h w (List.mem_cons_of_mem _ hw)
+    simp only [List.sum_cons, List.map_cons]
+    omega
+
+theorem set_eq_split {α : Type} {x y : List α} {a : Nat} {z : α} (hx : a < x.length) (hy : a < y.length)
+    (h : y.set a z = x.set a z) : y.take a = x.take a ∧ y.drop (a + 1) = x.drop (a + 1) := by
+  rw [List.set_eq_take_append_cons_drop, List.set_eq_take_append_cons_drop] at h
+  simp only [hx, hy, ↓reduceIte] at h
+  obtain ⟨h1, h2⟩ := List.append_inj h (by simp [hx.le, hy.le])
+  exact ⟨h1, (List.cons.inj h2).2⟩
+
+/-- `cat`: the operands agree off the axis and the output extent along it is the sum (`Ext.sum`) of theirs; with
+    extents nonnegative at the build this is `cat_bijective`'s shape. -/
+theorem outExts_cat {ρ : String → Int} {a : Nat} {ops : List (List Ext)} {ys : List Ext}
+    (hnn : ∀ y ∈ ops, ∀ e ∈ y, 0 ≤ e.eval ρ) (h : Ix.outExts (.cat a) ops = some ys) :
+    ∃ (e₁ e₃ ns : List Nat), a = e₁.length ∧ ops.map (dom ρ) = ns.map (fun n => e₁ ++ n :: e₃) ∧
+      dom ρ ys = e₁ ++ ns.sum :: e₃ := by
+  cases ops with
+  | nil => simp [Ix.outExts] at h
+  | cons x xs =>
+    simp only [Ix.outExts] at h
+    split at h
+    · rename_i hc
+      cases h
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hc
+      obtain ⟨hax, hall⟩ := hc
+      obtain ⟨e₁, v, e₃, h1, h2, h3, -⟩ := dom_set ρ hax (Ext.sum ((x :: xs).map fun y => y.getD a (.lit 0)))
+      have hy : ∀ y ∈ x :: xs, dom ρ y = e₁ ++ ((y.getD a (.lit 0)).eval ρ).toNat :: e₃ := by
+        intro y hym
+        obtain ⟨hl, hs⟩ := hall y hym
+        have hay : a < y.length := hl ▸ hax
+        obtain ⟨ht, hd⟩ := set_eq_split hax hay hs
+        have hdx : dom ρ x = e₁ ++ v :: e₃ := h2
+        have t1 : (x.take a).map (fun e => (e.eval ρ).toNat) = e₁ := by
+          rw [List.map_take]
+          change (dom ρ x).take a = e₁
+          rw [hdx, h1]
+          exact List.take_left
+        have t3 : (x.drop (a + 1)).map (fun e => (e.eval ρ).toNat) = e₃ := by
+          rw [List.map_drop]
+          change (dom ρ x).drop (a + 1) = e₃
+          rw [hdx, h1, show e₁ ++ v :: e₃ = (e₁ ++ [v]) ++ e₃ by simp]
+          exact List.drop_left' (by simp)
+        conv_lhs => rw [split_axis hay]
+        simp only [dom, List.map_append, List.map_cons, ht, hd, t1, t3]
+        simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hay]
+      refine ⟨e₁, e₃, (x :: xs).map fun y => ((y.getD a (.lit 0)).eval ρ).toNat, h1, ?_, ?_⟩
+      · rw [List.map_map]
+        exact List.map_congr_left fun y hym => hy y hym
+      · rw [h3, sum_eval, List.map_map, toNat_sum]
+        · simp [Function.comp_def]
+        · intro z hz
+          simp only [List.mem_map, Function.comp_def] at hz
+          obtain ⟨y, hym, rfl⟩ := hz
+          by_cases hay : a < y.length
+          · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hay]
+            exact hnn y hym _ (List.getElem_mem hay)
+          · simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega : y.length ≤ a), Ext.eval]
+    · cases h
 
 end TensorEngine.Core.Ix
