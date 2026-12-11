@@ -278,6 +278,12 @@ class Mix(BaseValue, Primitive):
         # Weights broadcast over keys; values keep their query, key and unsummed feature coordinates.
         return IndexMap((Map(), Map(passes=True)), None)
 
+    def pair_inputs(self, op):
+        if op.attrs.get("keys") is None:
+            return super().pair_inputs(op)
+        values = self.index_map(op).inputs[1]
+        return (1,) if values.kind == values.keys == "identity" else ()
+
     def forward_sums(self, op):
         return (ForwardSum("forward", semantics.quantity(OVER, op), False),)
 

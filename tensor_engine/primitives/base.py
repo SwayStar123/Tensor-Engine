@@ -2843,10 +2843,9 @@ def read_by(op) -> None:
     """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
     passes their pairs on (`Primitive.pair_inputs`)."""
     from . import of
-    if of(op).pair_inputs(op):
-        return
-    for x, stopped in zip(op.inputs, backward_cuts(op)[0]):
-        if not stopped:
+    passed = of(op).pair_inputs(op)
+    for i, (x, stopped) in enumerate(zip(op.inputs, backward_cuts(op)[0])):
+        if not stopped and i not in passed:
             read_pairs(x)
 
 

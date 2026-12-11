@@ -12,7 +12,7 @@ import torch
 
 from tensor_engine import Graph, liveness, parameterize, soundness
 from tensor_engine.calculus import ADAM
-from tensor_engine.exponents import Mono
+from tensor_engine.exponents import Mono, ONE
 from tensor_engine.index_maps import IndexMap, Map, exactly, pulled
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import (KEPT, NONPOSITIVE, POSITIVE, RELEASED, Primitive, rescaled,
@@ -273,13 +273,19 @@ def _executed(make, base, depth, seq) -> list:
     return soundness.sites(model, model.tape)
 
 
-def keyed_mix_site():
+def _keyed_mix_graph():
     g = Graph(seq=Mono.of(seq=1))
     heads, rest, over = (g.dim(name, base_size=2) for name in ("heads", "rest", "over"))
     w = g.input("weights", heads, encoding="dense")
     q, k = (g.input(name, (heads, rest, over), encoding="dense") for name in ("q", "k"))
     values = g.contract(q, k, over, "values")
-    g.loss(g.mix(w, values, heads, "mixed", keys=g.seq))
+    g.mix(w, values, heads, "mixed", keys=g.seq)
+    return g
+
+
+def keyed_mix_site():
+    g = _keyed_mix_graph()
+    g.loss(g.tensors["mixed"])
     model, xs = liveness.executed(g, seq=4)
     model.tape = []
     model(None, inputs=xs)
@@ -290,18 +296,39 @@ def keyed_mix_site():
 def test_keyed_mix_reads_only_the_selected_pair_and_retained_feature():
     site = keyed_mix_site()
     w, v = (torch.ones_like(x).requires_grad_() for x in site.xs)
-    dw, dv = torch.autograd.grad(site.run((w, v))[0, 1, 2, 0], (w, v))
+    y = site.run((w, v))
+    half = y.shape[-1] // 2
+    dw, dv = torch.autograd.grad(y[0, 1, 2, :half].sum(), (w, v))
     want_w, want_v = torch.zeros_like(w, dtype=torch.bool), torch.zeros_like(v, dtype=torch.bool)
-    want_w[0, 1, :], want_v[0, 1, 2, :, 0] = True, True
+    want_w[0, 1, :], want_v[0, 1, 2, :, :half] = True, True
     assert torch.equal(dw != 0, want_w)
     assert torch.equal(dv != 0, want_v)
 
-    read = exactly(frozenset({1}))
-    reached = frozenset((dv != 0).any(dim=(0, 2, 3, 4)).nonzero().flatten().tolist())
-    assert pulled(site.model.graph, site.op, read)[1] == exactly(reached)
-    weights, values = of(site.op).index_map(site.op).inputs
-    assert w.ndim == 3 and weights.kind == weights.keys == "identity"
-    assert values.kind == values.keys == "identity" and values.passes
+    rest, = site.op.output.dims
+    requested = ((rest, ((Fraction(0), Fraction(1, 2)),)),)
+    read = replace(exactly(frozenset({1})), features=requested)
+    query_hits = (dv != 0).any(dim=(0, 2, 3, 4)).nonzero().flatten().tolist()
+    feature_hits = (dv != 0).any(dim=(0, 1, 2, 3)).nonzero().flatten().tolist()
+    got = pulled(site.model.graph, site.op, read)[1]
+    assert replace(got, features=()) == exactly(frozenset(query_hits))
+    assert got.features == ((rest, ((Fraction(feature_hits[0], dv.shape[-1]),
+                                     Fraction(feature_hits[-1] + 1, dv.shape[-1])),)),)
+
+
+def test_window_restricts_contraction_pairs_through_keyed_mix():
+    g = _keyed_mix_graph()
+    values, mixed = (g.tensors[n] for n in ("values", "mixed"))
+    masked = g.keymask(mixed, "window", "window", count=1)
+    g.loss(masked)
+
+    model, xs = liveness.executed(g, seq=4)
+    model.tape = []
+    (out,), _ = model(None, inputs={n: torch.ones_like(x).requires_grad_() for n, x in xs.items()})
+    scores, = [y for op, _, _, y in model.tape if op is values.producer]
+    dv, = torch.autograd.grad(out, scores, torch.ones_like(out))
+    diagonal = torch.eye(out.shape[1], dtype=torch.bool)[None, :, :, None, None]
+    assert torch.equal(dv != 0, diagonal.expand_as(dv))
+    assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (ONE, ONE)
 
 
 @functools.cache

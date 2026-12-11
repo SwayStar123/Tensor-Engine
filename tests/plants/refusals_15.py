@@ -111,7 +111,7 @@ def _keyed_mix(plant: bool):
     if not plant:
         return soundness.check_index_map(site)
     with mock.patch.object(type(PRIMITIVES["mix"]), "index_map",
-                           lambda self, op: IndexMap((Map(), Map("across", passes=True)), None)):
+                           lambda self, op: IndexMap((Map(), Map(keys="all", passes=True)), None)):
         return soundness.check_index_map(site)
 
 
@@ -123,5 +123,5 @@ PLANTS["tensor_engine.soundness:check"] = _whole()
 PLANTS["tensor_engine.soundness:check_index_map"] = (
     PLANTS["tensor_engine.soundness:check_index_map"],
     Plant(lambda: _keyed_mix(True), lambda: _keyed_mix(False), fired=_refutes,
-          silent=lambda found: found == [], core=True),
+          silent=lambda found: found == []),
 )
