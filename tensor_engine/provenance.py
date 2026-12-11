@@ -943,7 +943,8 @@ class Correlated:
     (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
-    ``across``: a meeting only across positions (not at the same ones); ``overlap``: there, the exponent of P^1/2 of
+    ``across``: a meeting only across positions (not at the same ones); ``mean``: averaged terms that may share a mean
+    across positions (`Dependence.means`), the values' position correlation of an `across_moment` rule; ``overlap``: there, the exponent of P^1/2 of
     its shared input (`overlap.overlap`), None where not derived; ``along``: (operand, dim) of a reading of one
     operand's entries along a dim as uncorrelated."""
     op: str
@@ -958,6 +959,7 @@ class Correlated:
     logits: str | None = None
     count: Mono | None = None
     across: bool = False
+    mean: bool = False
     overlap: Mono | None = None
     along: tuple[int, str] | None = None
 
@@ -1088,7 +1090,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                       else "no flip of declared sign-symmetric data makes them odd across positions"
                            + f" ({_names(mean[1])})" * bool(mean[1]) + ": they may share a mean")
             record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
-                   f"init, but {shares}", mean[1])
+                   f"init, but {shares}", mean[1], mean=True)
         for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             t = op.inputs[i]
             dim = t.dims[axis]
