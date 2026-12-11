@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Master
-import TensorEngine.Proofs.Programs.Measurable.GramStability
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal

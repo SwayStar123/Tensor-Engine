@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.Modes
 import TensorEngine.Proofs.BorelFeedback.Rank
-import TensorEngine.Proofs.BorelFeedback.Selector
+import TensorEngine.Proofs.BorelFeedback.Transfer
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal

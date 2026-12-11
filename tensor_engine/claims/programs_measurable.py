@@ -20,9 +20,13 @@ from .core import Claim, claim_exports
 AREA = "ProgramsMeasurable"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order",
-                                 "TensorEngine.Proofs.BorelFeedback.Witness")
+                                 "TensorEngine.Proofs.BorelFeedback.Gaussian",
+                                 "TensorEngine.Proofs.BorelFeedback.Modes",
+                                 "TensorEngine.Proofs.BorelFeedback.Rank",
+                                 "TensorEngine.Proofs.BorelFeedback.Transfer")
 LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u v",)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.Witness",)
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.IV.zdot_witness",
     "BorelFeedback.borel_feedback_interpolation",

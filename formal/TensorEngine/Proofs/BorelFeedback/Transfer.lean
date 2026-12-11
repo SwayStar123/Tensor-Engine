@@ -9,7 +9,6 @@ noncomputable section
 namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC)
-open TensorEngine.Rate (FastRate)
 
 /-- Every-order event bound along a filter, with an arbitrary scale of positive widths. -/
 def FilterRate {ι : Type*} (f : Filter ι) (m : ι → ℕ) (a : ι → ℝ≥0∞) : Prop :=

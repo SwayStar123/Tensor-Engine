@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.Master
-import TensorEngine.Proofs.ProgramsModes.MeasurablePoly
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
+import TensorEngine.Proofs.BorelFeedback.Master
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal

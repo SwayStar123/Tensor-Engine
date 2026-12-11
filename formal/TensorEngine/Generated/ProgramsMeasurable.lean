@@ -3,7 +3,10 @@
 import TensorEngine.Proofs.Programs.Initial.ZDefs
 import Mathlib.Probability.Distributions.Gaussian.Basic
 import Mathlib.Analysis.Matrix.Order
-import TensorEngine.Proofs.BorelFeedback.Witness
+import TensorEngine.Proofs.BorelFeedback.Gaussian
+import TensorEngine.Proofs.BorelFeedback.Modes
+import TensorEngine.Proofs.BorelFeedback.Rank
+import TensorEngine.Proofs.BorelFeedback.Transfer
 open MeasureTheory
 open scoped MatrixOrder
 open scoped Matrix

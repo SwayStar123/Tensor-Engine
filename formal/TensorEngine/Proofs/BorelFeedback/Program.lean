@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.Envelope
-import TensorEngine.Proofs.Programs.General.X.LawG
 import TensorEngine.Proofs.Programs.General.X.MCalc
+import TensorEngine.Proofs.Programs.Measurable.Moments
 import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 
 open Finset MeasureTheory ProbabilityTheory

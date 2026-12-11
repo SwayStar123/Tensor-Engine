@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.Counterexamples
 import TensorEngine.Proofs.BorelFeedback.Step
-import TensorEngine.Proofs.Programs.Measurable.Identify
+import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal

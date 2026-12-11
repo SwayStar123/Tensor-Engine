@@ -5,8 +5,8 @@
    (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z (`Identify.lean`), with initial vectors
    (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
 import TensorEngine.Generated.ProgramsMeasurable
-import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.Programs.Measurable.GramStability
+import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.TPCor.BorelMaster
 import TensorEngine.Proofs.TPCor.BorelZInit
 

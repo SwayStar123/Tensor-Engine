@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.Programs.Measurable.Moments
-import TensorEngine.Proofs.Programs.Rate.Fast
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.MeasureTheory.Constructions.BorelSpace.ContinuousLinearMap
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
 
 open Filter MeasureTheory
 open scoped Topology ENNReal

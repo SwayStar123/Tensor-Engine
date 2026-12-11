@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.Transfer
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
+import TensorEngine.Proofs.BorelFeedback.Program
+import TensorEngine.Proofs.Programs.Rate.Fast
 
 open Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical
@@ -9,7 +9,7 @@ noncomputable section
 namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
-open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC limLaw)
+open TensorEngine.Programs.Measurable (PolyBounded)
 open TensorEngine.Rate (FastRate)
 
 variable {M L K : ℕ} {P : Program M L}

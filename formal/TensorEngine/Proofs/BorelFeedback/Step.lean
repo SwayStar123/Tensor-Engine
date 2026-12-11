@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Stage
-import TensorEngine.Proofs.Programs.Measurable.Leverage
 
 open Finset MeasureTheory
 open scoped ENNReal

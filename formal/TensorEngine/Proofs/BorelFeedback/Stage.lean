@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.Pivots
-import TensorEngine.Proofs.BorelFeedback.Gaussian
-import TensorEngine.Proofs.ProgramsAS.InvSq
+import TensorEngine.Proofs.Programs.Measurable.ZeroInnovation
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal

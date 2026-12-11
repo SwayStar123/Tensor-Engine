@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.Gaussian
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
 import Mathlib.Analysis.SpecialFunctions.Log.Base
-import Mathlib.MeasureTheory.Constructions.Polish.Basic
+import Mathlib.Probability.Distributions.Gaussian.Basic
+import TensorEngine.Proofs.BorelFeedback.Envelope
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical
