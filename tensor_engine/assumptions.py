@@ -2088,8 +2088,9 @@ NORMALISER_TAIL = Stated(
 ACT_ZEROS_IN_RANGE = Stated(
     "activation zeros in range",
     "an activation's vanishing order is read from its certified zero set on inputs in [-8, 8] (`vanish`): none there "
-    "reads as infinite, one simple zero at 0 as its input's order. A zero beyond 8 (in the activation's input units) "
-    "would add the input law's mass near it to the small-ball probability; that mass is assumed negligible, unchecked.")
+    "reads as infinite, one simple zero at 0 as its input's order. A zero or a decay toward 0 beyond 8 (in the "
+    "activation's input units; sigmoid, exp and softplus below -8) would add the input law's mass there to the "
+    "small-ball probability; that mass is assumed negligible, unchecked.")
 # `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the threshold
 FIXED_EPS_PARTICLES = Stated(
     "fixed-eps particles",
