@@ -162,13 +162,20 @@ def Attr.decided : Attr → Option String
   | .depth => some "depth (vocabulary.earliest)"
   | _ => none
 
-/-- `aaEntry`: the op has its own `Assumptions.activation_alignments` entry (the global setting is stated). -/
-def StrVar.decided (env : Env) (aaEntry : Bool) : StrVar → Option String
+/-- What decides an op's own entries: whether it has its own `Assumptions.activation_alignments` entry (the global
+    setting is stated) and whether the core decides its parameter's update structure (`Core/Structure.lean`, from the
+    certificate's `xf` line). -/
+structure Own where
+  aa : Bool := false
+  xf : Bool := false
+
+/-- An update structure the core decides is not the engine's; one set in `st` without an `xf` line is. -/
+def StrVar.decided (env : Env) (own : Own) : StrVar → Option String
   | .structure => match env.op.paramName with
-    | some n => if env.ctx.assumptions.structures.any (·.1 == n) then
+    | some n => if !own.xf && env.ctx.assumptions.structures.any (·.1 == n) then
         some "update structure (the optimizer's, rules.param_structure)" else none
     | none => none
-  | .activationAlignment => if aaEntry then some "activation alignment (Assumptions.activation_alignments)" else none
+  | .activationAlignment => if own.aa then some "activation alignment (Assumptions.activation_alignments)" else none
   | .depthHow => some "depth tying (Assumptions.depth_tied)"
   | _ => none
 
@@ -183,50 +190,50 @@ def Flag.decided (env : Env) : Flag → Option String
     else none
   | _ => none
 
-def Str.decided (env : Env) (aaEntry : Bool) : Str → List String
-  | .var v => (v.decided env aaEntry).toList
+def Str.decided (env : Env) (own : Own) : Str → List String
+  | .var v => (v.decided env own).toList
   | .lit _ => []
 
 mutual
 /-- The decided items `e` reads (any branch). -/
-def Expr.decided (env : Env) (aa : Bool) : Expr → List String
+def Expr.decided (env : Env) (own : Own) : Expr → List String
   | .var v => (v.decided env).toList
   | .attr a => a.decided.toList
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
   | .deviation _ _ b | .each _ b | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b | .scale _ _ _ b =>
-    b.decided env aa
-  | .times b r | .effectiveCount b r | .sumGains b r => b.decided env aa ++ r.decided env aa
+    b.decided env own
+  | .times b r | .effectiveCount b r | .sumGains b r => b.decided env own ++ r.decided env own
   | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _
-  | .letE _ a b => a.decided env aa ++ b.decided env aa
-  | .ite c a b => c.decided env aa ++ a.decided env aa ++ b.decided env aa
-  | .case s cs => s.decided env aa ++ cs.decided env aa
-  | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env aa
-  | .acting parts _ _ _ => parts.decided env aa
+  | .letE _ a b => a.decided env own ++ b.decided env own
+  | .ite c a b => c.decided env own ++ a.decided env own ++ b.decided env own
+  | .case s cs => s.decided env own ++ cs.decided env own
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env own
+  | .acting parts _ _ _ => parts.decided env own
   | .updateGains fi fo how pos rank _ =>
-    fi.decided env aa ++ fo.decided env aa ++ how.decided env aa ++ pos.decided env aa ++ rank.decided env aa
-  | .propagationGain fi fo share _ => fi.decided env aa ++ fo.decided env aa ++ share.decided env aa
+    fi.decided env own ++ fo.decided env own ++ how.decided env own ++ pos.decided env own ++ rank.decided env own
+  | .propagationGain fi fo share _ => fi.decided env own ++ fo.decided env own ++ share.decided env own
 
-def Args.decided (env : Env) (aa : Bool) : Args → List String
+def Args.decided (env : Env) (own : Own) : Args → List String
   | .nil => []
-  | .cons _ e rest => e.decided env aa ++ rest.decided env aa
+  | .cons _ e rest => e.decided env own ++ rest.decided env own
 
-def Parts.decided (env : Env) (aa : Bool) : Parts → List String
+def Parts.decided (env : Env) (own : Own) : Parts → List String
   | .nil => []
-  | .cons e rest => e.decided env aa ++ rest.decided env aa
+  | .cons e rest => e.decided env own ++ rest.decided env own
 
-def Cases.decided (env : Env) (aa : Bool) : Cases → List String
+def Cases.decided (env : Env) (own : Own) : Cases → List String
   | .nil => []
-  | .cons _ e rest => e.decided env aa ++ rest.decided env aa
+  | .cons _ e rest => e.decided env own ++ rest.decided env own
 
-def Cond.decided (env : Env) (aa : Bool) : Cond → List String
+def Cond.decided (env : Env) (own : Own) : Cond → List String
   | .flag f => (f.decided env).toList
   | .fixedSums _ _ => ["fixed sums (vocabulary.fixes_sums)"]
-  | .strIn s _ => s.decided env aa
+  | .strIn s _ => s.decided env own
   | .deviatingAlong _ | .onCopies _ _ => []
-  | .absent e => e.decided env aa
-  | .le a b => a.decided env aa ++ b.decided env aa
-  | .not c => c.decided env aa
-  | .and a b | .or a b => a.decided env aa ++ b.decided env aa
+  | .absent e => e.decided env own
+  | .le a b => a.decided env own ++ b.decided env own
+  | .not c => c.decided env own
+  | .and a b | .or a b => a.decided env own ++ b.decided env own
 end
 
 mutual
@@ -264,6 +271,42 @@ def Cond.substFrag : Cond → Bool
   | .and a b | .or a b => a.substFrag && b.substFrag
 end
 
+mutual
+/-- Whether `e` has a subexpression (itself included, any branch) that `p` holds of. -/
+def Expr.has (p : Expr → Bool) (e : Expr) : Bool :=
+  p e || match e with
+  | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .emit _ b
+  | .deviation _ _ b | .effectiveCount b _ | .sumGains b _ => b.has p
+  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .letE _ a b | .require a b | .regime a b _
+  | .seq a b => a.has p || b.has p
+  | .ite c a b => c.has p || a.has p || b.has p
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.has p
+  | .case _ cs => cs.has p
+  | .acting parts _ _ _ => parts.has p
+  | .updateGains fi fo _ pos rank _ => fi.has p || fo.has p || pos.has p || rank.has p
+  | .propagationGain fi fo share _ => fi.has p || fo.has p || share.has p
+  | _ => false
+
+def Args.has (p : Expr → Bool) : Args → Bool
+  | .nil => false
+  | .cons _ e rest => e.has p || rest.has p
+
+def Parts.has (p : Expr → Bool) : Parts → Bool
+  | .nil => false
+  | .cons e rest => e.has p || rest.has p
+
+def Cases.has (p : Expr → Bool) : Cases → Bool
+  | .nil => false
+  | .cons _ e rest => e.has p || rest.has p
+
+def Cond.has (p : Expr → Bool) : Cond → Bool
+  | .absent e => e.has p
+  | .le a b => a.has p || b.has p
+  | .not c => c.has p
+  | .and a b | .or a b => a.has p || b.has p
+  | _ => false
+end
+
 /-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
     `orElse`'s empty first operand's). -/
 abbrev SpecM := StateT (List String × List String) RuleM
@@ -274,64 +317,64 @@ def noteClaims (claims : List String) : SpecM Unit := modify fun (d, k) => (d, k
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
     `holds`, `eval` and `Env.str`, so that `linear`, `claims` and `decided` see only what that evaluation reads; the
-    decided items a choice reads are recorded (`aa`: `Str.decided`'s). A choice that may read an unknown is refused
+    decided items a choice reads are recorded (`own`: `Str.decided`'s). A choice that may read an unknown is refused
     (`tainted`: the let-names bound to values that may hold one): a condition that compares one, an `orElse` whose
     first operand is not `linear`. An `each` is kept whole: its body runs once per input. -/
-partial def Expr.specialize (env : Env) (aa : Bool) (tainted : List String) : Expr → SpecM Expr
+partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → SpecM Expr
   | .ite c a b => do
     if !c.linear tainted then throw "a branch condition compares an unknown"
-    noteDecided (c.decided env aa)
+    noteDecided (c.decided env own)
     noteClaims c.claims
-    if ← holds env c then a.specialize env aa tainted else b.specialize env aa tainted
+    if ← holds env c then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
-    noteDecided (s.decided env aa)
-    Cases.pick (← env.str s) cs |>.specialize env aa tainted
+    noteDecided (s.decided env own)
+    Cases.pick (← env.str s) cs |>.specialize env own tainted
   | .orElse a b => do
     if !a.linear tainted then throw "an orElse's first operand compares an unknown"
-    noteDecided (a.decided env aa)
+    noteDecided (a.decided env own)
     if (← eval env a).isEmpty then
       noteClaims a.claims
-      b.specialize env aa tainted
-    else a.specialize env aa tainted
+      b.specialize env own tainted
+    else a.specialize env own tainted
   | .letE n v b => do
-    let v' ← v.specialize env aa tainted
+    let v' ← v.specialize env own tainted
     let inner := { env with bound := (n, ← eval env v) :: env.bound }
-    return .letE n v' (← b.specialize inner aa (if v.tainted tainted then n :: tainted else tainted))
-  | .sum a b => return .sum (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .sub a b => return .sub (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .cat a b => return .cat (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .saturate a b => return .saturate (← a.specialize env.atExact aa tainted) (← b.specialize env aa tainted)
-  | .require a b => return .require (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .seq a b => return .seq (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .regime a b s => return .regime (← a.specialize env aa tainted) (← b.specialize env aa tainted) s
-  | .scale c n t b => return .scale c n t (← b.specialize env aa tainted)
-  | .times b r => return .times (← b.specialize env aa tainted) r
-  | .maxOf b => return .maxOf (← b.specialize env aa tainted)
-  | .prune b => return .prune (← b.specialize env aa tainted)
-  | .term b i n => return .term (← b.specialize env aa tainted) i n
-  | .need b w => return .need (← b.specialize env aa tainted) w
-  | .emit ch b => return .emit ch (← b.specialize env aa tainted)
-  | .deviation i ax o => return .deviation i ax (← o.specialize env aa tainted)
-  | .effectiveCount s how => return .effectiveCount (← s.specialize env aa tainted) how
-  | .sumGains s how => return .sumGains (← s.specialize env aa tainted) how
-  | .claim c args p => return .claim c (← args.specialize env aa tainted) p
-  | .actingClaim c args i g d => return .actingClaim c (← args.specialize env aa tainted) i g d
-  | .acting parts i g d => return .acting (← parts.specialize env aa tainted) i g d
+    return .letE n v' (← b.specialize inner own (if v.tainted tainted then n :: tainted else tainted))
+  | .sum a b => return .sum (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .sub a b => return .sub (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .cat a b => return .cat (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .saturate a b => return .saturate (← a.specialize env.atExact own tainted) (← b.specialize env own tainted)
+  | .require a b => return .require (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .seq a b => return .seq (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .regime a b s => return .regime (← a.specialize env own tainted) (← b.specialize env own tainted) s
+  | .scale c n t b => return .scale c n t (← b.specialize env own tainted)
+  | .times b r => return .times (← b.specialize env own tainted) r
+  | .maxOf b => return .maxOf (← b.specialize env own tainted)
+  | .prune b => return .prune (← b.specialize env own tainted)
+  | .term b i n => return .term (← b.specialize env own tainted) i n
+  | .need b w => return .need (← b.specialize env own tainted) w
+  | .emit ch b => return .emit ch (← b.specialize env own tainted)
+  | .deviation i ax o => return .deviation i ax (← o.specialize env own tainted)
+  | .effectiveCount s how => return .effectiveCount (← s.specialize env own tainted) how
+  | .sumGains s how => return .sumGains (← s.specialize env own tainted) how
+  | .claim c args p => return .claim c (← args.specialize env own tainted) p
+  | .actingClaim c args i g d => return .actingClaim c (← args.specialize env own tainted) i g d
+  | .acting parts i g d => return .acting (← parts.specialize env own tainted) i g d
   | .updateGains fi fo how pos rank part =>
-    return .updateGains (← fi.specialize env aa tainted) (← fo.specialize env aa tainted) how
-      (← pos.specialize env aa tainted) (← rank.specialize env aa tainted) part
+    return .updateGains (← fi.specialize env own tainted) (← fo.specialize env own tainted) how
+      (← pos.specialize env own tainted) (← rank.specialize env own tainted) part
   | .propagationGain fi fo share part =>
-    return .propagationGain (← fi.specialize env aa tainted) (← fo.specialize env aa tainted)
-      (← share.specialize env aa tainted) part
+    return .propagationGain (← fi.specialize env own tainted) (← fo.specialize env own tainted)
+      (← share.specialize env own tainted) part
   | e => pure e
 
-partial def Args.specialize (env : Env) (aa : Bool) (tainted : List String) : Args → SpecM Args
+partial def Args.specialize (env : Env) (own : Own) (tainted : List String) : Args → SpecM Args
   | .nil => pure .nil
-  | .cons n e rest => return .cons n (← e.specialize env aa tainted) (← rest.specialize env aa tainted)
+  | .cons n e rest => return .cons n (← e.specialize env own tainted) (← rest.specialize env own tainted)
 
-partial def Parts.specialize (env : Env) (aa : Bool) (tainted : List String) : Parts → SpecM Parts
+partial def Parts.specialize (env : Env) (own : Own) (tainted : List String) : Parts → SpecM Parts
   | .nil => pure .nil
-  | .cons e rest => return .cons (← e.specialize env aa tainted) (← rest.specialize env aa tainted)
+  | .cons e rest => return .cons (← e.specialize env own tainted) (← rest.specialize env own tainted)
 end
 
 end TensorEngine.Rules

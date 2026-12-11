@@ -33,18 +33,29 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
+- **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
+  "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
+  - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds, derived = shipped) running; stages 2-7 after its go/no-go.
+  - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 running; then stage 1 (`Claim.rests`, premise lint).
+  - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
+    (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
+  - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
+    its ~10 re-proofs (stage F); bridges G1-G3 and the four Adam copies routed through AdamNet (stages A-B); every new
+    architecture or optimizer limit is a `Net` instance.
+  - Moment, time: research swarms running.
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
   checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
   2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond mlp and
   lookup_mlp). Checker order from the per-family what-if (findings 2026-12-10, `tools/cert_whatif.py`): init coherence,
-  desideratum coverage, update attained / rank / structure and propagation share together (9), then floor bound and
-  norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
+  desideratum coverage (in the core), update attained / rank / structure and propagation share together (9), then
+  floor bound and norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
   each a structured family). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads
   unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
   against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
-  `M`/`T` variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads
-  (init coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
+  `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
+  for the decided reads (init coherence: `coherent_reads` in the core, with `undecided_sums` / `premised_sums` and
+  the coherent-or-CLT verdict, no Python twin; floor bound once its floor premise is per op in the table, update
   structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
@@ -340,7 +351,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       tested-use premise). Next: change rules log their regimes per operand term.
     - routed closure: routed sign coherence reaches the router and the readout R (and B at a fixed member fan-out).
     - an op premise no rule logs sits on all its op's rows, stated (`BROAD_PREMISE_EXPORT`): most attention, softmax,
-      contraction and norm premises; 25 of the 27 grid golden shards state it. Next: log them per row.
+      contraction and norm premises; 25 of the 27 grid golden shards state it. Recorded: batch statistics on the
+      norms' downstream readers, a linear's forward premises on the embedding upstream. Next: log them per row.
     `upstream_stated` premises go by their own reach, outside the closure.
   - **O33 Coherent population term (2026-12-08).** At batch 64 x 32 thirteen gains miss, pinned (`tests/known_misses.py`):
     five behind a final norm (Adam), four each without one (Adam, SGD: W_up 0.06), stated (`POPULATION_COHERENT`): the gradient's mean given the weights, which the step omits there, has energy
@@ -754,6 +766,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **An unrecorded routed share refuses all of `parameterize`.** `sde.parameter_exposures` refuses a member whose share
+  k / N is unrecorded (a declared support no route carries), and every `Rule` records its exposure, so width-only
+  coefficients are refused too: report that parameter's exposure undetermined and keep the rest.
 - **Revive #598's own-row non-laziness.** An exempt op (an unattained delta claim upstream, e.g. relu's) drops its
   own ΔW·x row too, so no non-lazy row survives in a relu stack; #598 kept the witnessed own SHARED/LOCAL terms.
   Train v57 dropped it over a DeepSeek issue, not on merit: port it and fix that issue.
@@ -860,12 +875,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   in the tie set itself.
 - **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver (`dataflow`), each analysis a
   domain. Done: A1, read sets (`index_maps.reads`); A2, `index_map` the one position hook (extents, counts,
-  `on_sequence` a forward pass). Then B: vanishing order as a `Jet` through forward and the executed pullback,
-  replacing `Act.vanishing_order`'s float grid; z = tanh(u), u = n^-1/2 v, loss (u - z).sum(-1) + n^-1 z.sum(-1)
-  summed, not max-kept. Every rejection a stated premise. Stage 1 done (2026-11-26); open: the constant
+  `on_sequence` a forward pass). Then B: the other primitives' vanishing orders as a `Jet` domain through forward
+  and the executed pullback (`Act`'s reads the core's certified zero set, `vanish`); z = tanh(u), u = n^-1/2 v, loss
+  (u - z).sum(-1) + n^-1 z.sum(-1) summed, not max-kept. Every rejection a stated premise. Stage 1 done (2026-11-26); open: the constant
   defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
   constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
+- Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|
+  (`vanish`); their vanishing order is not derived now.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
   decay run beside batch / duration schedules (refused: the schedules hold lr wd steps, not (1 - lr wd)^steps); step

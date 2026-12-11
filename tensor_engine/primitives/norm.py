@@ -1526,6 +1526,8 @@ def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
     if order is not None and order > threshold:
         if not fixed:
             model.rests_on(op.output.name, NORMALISER_TAIL)
+        for stated in orders.stated:
+            model.rests_on(op.output.name, stated)
         return
     if fixed:
         model.rests_on(op.output.name, FIXED_EPS_PARTICLES)
@@ -1550,10 +1552,11 @@ def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
 class Orders:
     """`Primitive.vanishing_order`'s view: ``of(t, n)``, a lower bound on t's order at 0 over n of its feature entries
     along its producers; a graph input: ids never vanish (one-hot), a dense one is standard normal (n); None where no
-    rule derives one. ``numel``: entry counts at ``ctx``'s shape."""
+    rule derives one. ``numel``: entry counts at ``ctx``'s shape; ``stated``: what the orders read rest on."""
 
     def __init__(self, ctx):
         self.ctx = ctx
+        self.stated: list[Stated] = []
 
     def numel(self, dims) -> int:
         return self.ctx.numel(list(dims))

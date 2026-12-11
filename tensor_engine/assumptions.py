@@ -2090,6 +2090,13 @@ NORMALISER_TAIL = Stated(
     "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
     "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
     "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+# `Act.vanishing_order`: its certified zero set covers inputs in [-8, 8] only
+ACT_ZEROS_IN_RANGE = Stated(
+    "activation zeros in range",
+    "an activation's vanishing order is read from its certified zero set on inputs in [-8, 8] (`vanish`): none there "
+    "reads as infinite, one simple zero at 0 as its input's order. A zero or a decay toward 0 beyond 8 (in the "
+    "activation's input units; sigmoid, exp and softplus below -8) would add the input law's mass there to the "
+    "small-ball probability; that mass is assumed negligible, unchecked.")
 # `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the threshold
 FIXED_EPS_PARTICLES = Stated(
     "fixed-eps particles",
@@ -2474,6 +2481,8 @@ class Assumptions:
         its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
         MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
         random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
+    transforms: each such parameter's transform descriptor (`calculus.Transform.descriptor`), whose structure the
+        verified core decides; only certificates read it (their `xf` lines). A structure set otherwise has none.
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built
@@ -2559,10 +2568,11 @@ class Assumptions:
         bound, `provenance.CopySum.bound`). An averaged count (`graph.AVERAGED`: attention's keys, a pool's block, a
         delta rule's memory, a route's top k): the average over a growing count is read as a
         coherent (LLN) sum, its Cauchy-Schwarz bound (`provenance.COHERENT_AVERAGE`). None (default): derived from the
-        graph's structure by `derive` (`provenance.coherent_reads`); a tuple overrides it, naming dims of
+        graph's structure by `derive` (`provenance.coherent_reads`; an undecided sum coherent,
+        `provenance.UNDECIDED_SUMS`); a tuple overrides it, naming dims of
         `rules.coherence_dims` (`provenance.CopySum.over` for a sum over copies) and, for a linear use or a delta rule's
-        keys (one verdict), every growing summed one; one leaving out a bounded copy sum or the averaged count of a
-        meeting average refuses.
+        keys (one verdict), every growing summed one; one leaving out a bounded copy sum, the averaged count of a
+        meeting average or an undecided sum refuses.
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
@@ -2587,6 +2597,7 @@ class Assumptions:
     update_alignment: Structure | Beta = field(default=Structure.ALIGNED, metadata=UNNAMED)
     structures: tuple[tuple[str, Structure | Beta], ...] = field(
         default=(), metadata={"names": "param", "fallback": "update_alignment"})
+    transforms: tuple[tuple[str, str], ...] = field(default=(), metadata={"names": "param"})
     propagation: Propagation | None = field(default=None, metadata={"nested": Propagation})
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     activation_alignments: tuple[tuple[str, Coherence], ...] = field(

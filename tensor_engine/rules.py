@@ -155,6 +155,19 @@ def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
     return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
 
 
+@functools.cache
+def _rule_set_reads_init_coherence(kind: str) -> bool:
+    from .rulelang import COHERENT_SIZE, INIT_COHERENT, Flag, Var, walk
+    rule_set = primitives.PRIMITIVES[kind].rule_set
+    return rule_set is not None and any(isinstance(n, Flag) and n.name == INIT_COHERENT.name
+                                        or isinstance(n, Var) and n.name == COHERENT_SIZE.name for n in walk(rule_set))
+
+
+def reads_init_coherence(op: Op) -> bool:
+    """Whether ``op``'s rules read its `Assumptions.init_coherent` entry (`rulelang.INIT_COHERENT`, `COHERENT_SIZE`)."""
+    return _rule_set_reads_init_coherence(op.kind)
+
+
 def init_coherent(op: Op, assumptions: Assumptions) -> bool:
     """Whether this contraction is read coherent at init along some summed dim (its averaged count aside)."""
     return any(name != AVERAGED for name in coherent_dims(op, assumptions))

@@ -124,6 +124,15 @@ def routed_derivation():
     return derive_for(_tied_router(cut=False, top=2), ADAM)
 
 
+def _member_graph(recorded: bool):
+    """`unrecorded_member_graph`, or with its member's share recorded (2 of its 8 experts)."""
+    from tests.test_rank_reading import unrecorded_member_graph
+    graph = unrecorded_member_graph()
+    if recorded:
+        next(op for op in graph.ops if op.output.name == "up").attrs.update(exposure_scale=Mono(), exposure_constant=Fraction(1, 4))
+    return graph
+
+
 @cache
 def _in_batch_derivation():
     from tensor_engine.frontend import trace
@@ -149,7 +158,9 @@ SDE = {
         Plant(lambda: parameter_exposures(mlp(2), ["ghost"]), lambda: parameter_exposures(mlp(2), ["W_out"]),
               raises=ValueError),
         Plant(lambda: parameter_exposures(routed_derivation().graph, routed_derivation().trained_uses),
-              lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError)),
+              lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError),
+        Plant(lambda: parameter_exposures(_member_graph(False), ["up"]),
+              lambda: parameter_exposures(_member_graph(True), ["up"]), raises=DerivationError)),
     "tensor_engine.sde:parameter_schedules": (
         Plant(lambda: parameter_schedules(_in_batch_derivation(), ADAM, TrainingScale()),
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError),

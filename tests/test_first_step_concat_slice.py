@@ -367,7 +367,9 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     d = derive_for(graph, SGD)
     distinct = len({i % 3 for i in index}) == len(index)
     assert (REPEATED_SELECTION in d.stated) == (not distinct)
-    model = GraphModel(graph, d, parameterize(d, SGD), Shape({"feats": 2, "width": 4, "out": 3}, {"width": 1.0}, {}))
+    rules = parameterize(d, SGD)
+    assert (REPEATED_SELECTION in rules["W_in"].assumes) == (not distinct)     # its gradient passes the scatter
+    model = GraphModel(graph, d, rules, Shape({"feats": 2, "width": 4, "out": 3}, {"width": 1.0}, {}))
     x = torch.randn(2, 3, 4, requires_grad=True)
     gate = torch.randn(2, 3, 4)
     (PRIMITIVES["reshape"].run(picked.producer, [x], None, model.ctx) * gate).sum().backward()

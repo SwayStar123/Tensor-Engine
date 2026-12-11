@@ -367,6 +367,7 @@ class Op:
 
 ONE_HOT, POSITION_INDEX, DENSE = "one_hot", "position_index", "dense"     # input encodings (`torch_ops.ENCODINGS`)
 INPUT_ENCODINGS = (ONE_HOT, POSITION_INDEX, DENSE)    # `Graph.input`
+LAW_RHO = frozenset({ONE_HOT, POSITION_INDEX})    # encodings whose law gives their position correlation (DENSE: assumed)
 # what a graph input is: the model's data, or one the frontend made from fixed tables (a feature map, a fixed
 # projection) whose entries a map with a cap bounds ("capped_map") or nothing derived bounds ("fixed_map")
 INPUT_ORIGINS = ("data", "capped_map", "fixed_map")
@@ -956,6 +957,21 @@ class Graph:
     def free_scales(self) -> list[Op]:
         """Ops carrying a multiplier the engine must derive (``factor=None``)."""
         return [op for op in self.ops if op.is_free_scale]
+
+
+def graph_inputs(ts) -> list[Tensor]:
+    """The graph inputs ``ts`` are computed from."""
+    seen, stack, found = set(), list(ts), []
+    while stack:
+        t = stack.pop()
+        if t.name in seen:
+            continue
+        seen.add(t.name)
+        if t.producer is None:
+            found.append(t)
+        else:
+            stack.extend(t.producer.inputs)
+    return found
 
 
 # The op builders (`Graph.linear`, `Graph.norm`, ...) are defined by the primitives (`tensor_engine.primitives`), one

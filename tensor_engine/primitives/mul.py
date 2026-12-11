@@ -13,7 +13,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, KEPT, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+from .base import (first_order, CARRIES, NARROWED, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian, weaker, same_axes, NONPOSITIVE)
 
 
@@ -119,7 +119,7 @@ class Mul(Primitive):
         return rescaled(op, {0: 1, 1: 1})
 
     def hidden_after(self, op, hidden):
-        return KEPT if hidden == ZERO else None     # 0 y = 0 for a finite y; -inf y has y's sign
+        return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign
 
     def linear_inputs(self, op):
         return (0, 1)

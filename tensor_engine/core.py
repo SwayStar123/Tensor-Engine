@@ -1,7 +1,7 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
 into a shared library (`tools/build_core.py`) and called through ctypes. `Proofs/Core` proves `le`, `witness`, `max`
-and `add` on parsed scales and the certificate checker's LP layer (`certificate`); the text protocol, its parser and
-the decoding below (through `exponents.normal`) are not.
+and `add` on parsed scales, the update structure (`structure`) and the certificate checker's LP layer (`certificate`);
+the text protocol, its parser and the decoding below (through `exponents.normal`) are not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
 platform. A request is text (`Core/Api.lean` gives the protocol); replies are cached per process, by the scales as
@@ -10,7 +10,8 @@ written (equal scales written differently are separate entries), and read at eve
 ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
 Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
-at import): it proves less (an order is `UNKNOWN`, summands dependent: `draws`), and every derivation run without the core states `UNAVAILABLE`."""
+at import): it proves less (an order is `UNKNOWN`, summands dependent: `draws`, an update structure the largest-gain
+`ALIGNED`), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
@@ -21,7 +22,7 @@ from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
 
-from .assumptions import Stated
+from .assumptions import Stated, Structure
 from .exponents import Mono, Scale, _exact, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
@@ -30,7 +31,8 @@ LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "l
 UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
                      "conservative fallbacks, which prove less (an order between scales reads as unknown, summands as "
-                     "dependent and no draw as private)")
+                     "dependent and no draw as private) and read every update structure as aligned, the largest gain "
+                     "(`rules.update_gains`), so a flat or sign-like update's coefficients can differ from the core's")
 
 
 class CoreError(Exception):
@@ -176,6 +178,7 @@ def _answer(op: str, fx, fy):
 
 def clear_cache() -> None:
     _reply.cache_clear()
+    _structure_reply.cache_clear()
 
 
 def _unknown(x: Scale, y: Scale) -> Unknown:
@@ -215,6 +218,27 @@ def scale_add(x: Scale, y: Scale) -> Scale:
     return _answer("add", representation(x), representation(y))
 
 
+@lru_cache(maxsize=None)
+def _structure_reply(descriptor: str) -> str:
+    """The core's structure of a transform descriptor; a refusal raises and is not cached."""
+    status, _, answer = request(f"structure {descriptor}").partition(" ")
+    if status != "ok":
+        raise CoreError(f"structure {descriptor}: {answer}")
+    return answer
+
+
+def _aligned(descriptor: str) -> Structure:
+    """The largest-gain reading (`rules.update_gains`: an aligned update's gain bounds every other structure's)."""
+    return Structure.ALIGNED
+
+
+@verified(_aligned)
+def structure(descriptor: str) -> Structure:
+    """The update structure of a transform of ``descriptor`` (`calculus.Transform.descriptor`; `Core/Structure.lean`,
+    `Proofs/Core/Structure.lean`: `decide_sound`, `Spec.deterministic`)."""
+    return Structure(_structure_reply(descriptor))
+
+
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
     op, *rest = text.split()
     tokens = iter(rest)
@@ -237,7 +261,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith("reads."):       # a read request: its reply as logged (`index_maps`)
+        if text.startswith(("reads.", "structure ")):       # its reply as logged (`index_maps`, `structure`)
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

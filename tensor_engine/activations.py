@@ -11,7 +11,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   its input's (None: output ~ input, as for the identity or sin at an O(1) input).
 * ``torch``: the executed function (`torch_ops.act`), a callable or the dotted path of a torch function
   (resolved on use, so that this module, and the IR importing it, do not need torch).
-* ``numpy``: the same function on numpy arrays, for the unit-scaling quadrature (`constants.act_rms`).
+* ``numpy``: the same function on numpy arrays, for the float quadratures (`constants`).
 * ``modules`` / ``functions`` / ``methods``: what traces to it in torch code (`frontend`): module classes,
   functions (dotted paths) and tensor-method names, called with exactly the non-default ``options`` (e.g. GELU's
   ``approximate="tanh"``; a module's options are its attributes). ``formulas``: torch functions of one tensor that
@@ -34,7 +34,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   variance (`constants.act_abs`).
 * ``derivative``: phi' on numpy arrays (the backward constants). ``gaussian``: its closed-form Gaussian expectations
   (`closed_forms`: the pieces of a piecewise polynomial, or exp's, sin's or exact GELU's forms); without it, or for
-  what it leaves open, `constants` integrates numerically.
+  what it leaves open, `constants` integrates numerically, checked inside ``program``'s certified enclosure.
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M

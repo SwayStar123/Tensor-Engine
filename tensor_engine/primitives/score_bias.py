@@ -14,7 +14,8 @@ from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import first_order, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_rms, param_axes, same_axes, suffix_axes
+from .base import (first_order, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_rms, param_axes,
+                   same_axes, suffix_axes)
 from .bias import AddedParameter
 
 
@@ -43,6 +44,11 @@ class ScoreBias(AddedParameter):
 
     def index_map(self, op):
         return IndexMap((Map(),), None)          # a (query, key) table row by relative position
+
+    def hidden_after(self, op, hidden):
+        if hidden == ZERO and any(row < 0 for keys in op.attrs["index_table"] for row in keys):
+            return None         # released where a row is added, held at a -1 pair: underived
+        return super().hidden_after(op, hidden)
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],

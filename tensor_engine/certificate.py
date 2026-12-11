@@ -4,7 +4,8 @@ the derivation's graph IR with what justifies every LP row, for the verified cor
 row, and each pinned one uncertified.
 
 The bound lines (`op`: each op's fields, inputs, output, stream, factor and own-change budget; `var`: each LP
-variable's kind and owner; the axis, the assumptions, the lex order, the pins, the stated and decided premises) are the
+variable's kind and owner; the axis, the assumptions, each parameter's transform descriptor (`xf`, whose update
+structure the core decides), the lex order, the pins, the stated and decided premises) are the
 trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the other mode, of
 other exponents than the solve's, or a certified value other than the engine's. The core rebuilds from them the rows
 the recipe imposes (`op` lines carry `unit`, `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
@@ -31,7 +32,7 @@ from .roles import stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, monos, op_fields, param_fields, token
 
 UNAVAILABLE = "uncertified (core unavailable)"
-BOUND = ("op ", "var ", "axis ", "assume ", "order ", "pin ", "stated ", "decided ")    # the bound lines' prefixes
+BOUND = ("op ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "stated ", "decided ")  # the bound lines' prefixes
 
 
 @dataclass(frozen=True)
@@ -143,7 +144,7 @@ class Report:
     index), each solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the
     family of that rejection (`Cert.familyOf`) with whether a what-if may accept it and, for a certified one, the
     claims its rows read, the premises they rest on and whether every replay it read stays in the proved fragment
-    (`Expr.substFrag`)."""
+    (`Expr.substFrag`), and the tensors it shows the non-laziness desideratum covers."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -153,6 +154,7 @@ class Report:
     reads: dict = field(default_factory=dict)
     fragment: dict = field(default_factory=dict)
     blockers: dict = field(default_factory=dict)
+    covered: tuple[str, ...] = ()
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
@@ -213,6 +215,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
         lines = graph_lines(graph, lex.variables, enc, derivation.assumptions)
         lines += [f"axis {axis}", f"assume {_assume(derivation.assumptions, enc)}",
+                  *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
                   "order " + (",".join(map(str, cert.order)) or "-")]
         pins = [f"pin {i}" for i in cert.pins]
         premises = [f"stated {_token(s.name)}" for s in stated]
@@ -298,13 +301,16 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
+    covered = next((_names(line.split()[1]) for line in lines if line.startswith("covered ")), None)
+    if covered is None:
+        raise core.CoreError("cert: a report without its covered line")
     rejected = {int(i): why for i, why in (line.split(" ", 2)[1:] for line in lines if line.startswith("rejected "))}
     blocked = [(emitted.variables[int(t)], (unquote(f), state == "open"))
                for t, f, state in (line.split()[1:] for line in lines if line.startswith("blocker "))]
     blockers = dict(blocked)
     verdicts, reads, fragment = {}, {}, {}
     for line in lines:
-        if line.startswith(("stated ", "rejected ", "blocker ")):
+        if line.startswith(("stated ", "covered ", "rejected ", "blocker ")):
             continue
         _, target, verdict = line.split(" ", 2)
         variable = emitted.variables[int(target)]
@@ -326,4 +332,4 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
     return Report(accept, (int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, rejected,
-                  reads, fragment, blockers)
+                  reads, fragment, blockers, covered)

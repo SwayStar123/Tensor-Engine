@@ -23,7 +23,7 @@ theorem callFields_selects (c : Cert) (g : GOp) (call : Call) (factor aa : Strin
     simp [callFields, h, Protocol.bool, Protocol.str, Protocol.lookupField]
 
 /-- A replayed call's fields read `selects` as `Lookup.selects` decides it on the bound graph. -/
-theorem fieldsOf_selects (c : Cert) (k : Nat) (call : Call) (g : GOp) (f : Protocol.Fields) (own : Bool)
+theorem fieldsOf_selects (c : Cert) (k : Nat) (call : Call) (g : GOp) (f : Protocol.Fields) (own : Own)
     (h : fieldsOf c k call = .ok (g, f, own)) :
     Protocol.bool f "selects" = Lookup.selects (produced c) g.ins g.encs := by
   unfold fieldsOf at h

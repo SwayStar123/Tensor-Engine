@@ -11,8 +11,8 @@ import numpy as np
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
-from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input, positive_input_floor,
-                           subgaussian_input)
+from ..assumptions import (ACT_ZEROS_IN_RANGE, Stated, bounded_data, bounded_input_range, nonpositive_input,
+                           positive_input_floor, subgaussian_input)
 from ..capture import Law
 from ..claims.core import attributing
 from ..constants import claimed_second_moment
@@ -24,8 +24,9 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
+from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..index_maps import position_wise
-from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
+from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
                    same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling, UnsupportedFirstStepError)
@@ -262,19 +263,17 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
 
     def vanishing_order(self, op, orders, n):
-        """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,
-        f'(0) != 0: as small as its input), infinite where it has none there; else not
-        derived (a zero interval, as ReLU's, puts mass at 0; f ~ x^p divides the order). Beyond 8 sigma the input law's
-        tail, not the function, decides."""
-        import torch
-        from .. import torch_ops
-        grid = torch.arange(-800, 801, dtype=torch.float64) / 100
-        values = torch_ops.act(grid, executed(op))
-        zeros = (values == 0).sum().item() + (values[:-1] * values[1:] < 0).sum().item()
-        if zeros == 0:
-            return math.inf
-        slope = (values[801] - values[799]).item() / 0.02
-        return orders.of(op.inputs[0], n) if zeros == 1 and values[800] == 0 and abs(slope) > 1e-3 else None
+        """Entrywise, from the verified core's zero set of the activation's program on inputs in [-8, 8]
+        (`vanish.act_zero_set`; the program assumed to be the executed function, `tests/test_gauss_quad.py`): infinite
+        where it has no zero there, the input's order where its only zero is a simple one at 0 (|f(x)| >= c|x|); both
+        rest on `ACT_ZEROS_IN_RANGE` (no zero or decay toward 0 beyond 8). Else (undecided, no program, no core)
+        not derived."""
+        verdict = act_zero_set(executed(op))
+        if verdict == UNDECIDED:
+            return None
+        if ACT_ZEROS_IN_RANGE not in orders.stated:
+            orders.stated.append(ACT_ZEROS_IN_RANGE)
+        return math.inf if verdict == NONE else orders.of(op.inputs[0], n)
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -446,8 +445,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return op.inputs
 
     def hidden_after(self, op, hidden):
-        # phi(0) = 0; phi(-inf) is not -inf
-        return KEPT if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
+        # phi(0) = 0, and phi may zero a visible weight too (relu); phi(-inf) is not -inf
+        return NARROWED if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
 
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)

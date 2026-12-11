@@ -31,7 +31,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
 from ..index_maps import IndexMap, Map
-from .base import first_order, CARRIES, KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
+from .base import (first_order, CARRIES, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes,
+                   weights_logits)
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
@@ -125,7 +126,7 @@ class Dropout(Primitive):
         return rescaled(op, {0: 1})  # m x / q
 
     def hidden_after(self, op, hidden):
-        return KEPT if hidden == ZERO else None     # a kept or dropped zero weight stays 0; -inf times 0 is NaN
+        return NARROWED if hidden == ZERO else None     # a zero weight stays 0, a dropped one joins it; -inf 0 is NaN
 
     def linear_inputs(self, op):
         return (0,)

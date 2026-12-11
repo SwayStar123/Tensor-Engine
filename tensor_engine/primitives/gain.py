@@ -10,11 +10,11 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, KEPT, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
-                   init_value_and_derivative, param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
-                   same_axes, sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient,
-                   NONNEGATIVE, multiplied_ceiling)
+from .base import (first_order, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence,
+                   OwnGains, Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
+                   init_value_and_derivative, param_along, passes, per_entry_support,
+                   refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw, unit_start, unknown_value,
+                   use_positions, weight_gradient, NONNEGATIVE, multiplied_ceiling)
 
 
 def aligned(op, w):
@@ -139,7 +139,7 @@ class Gain(BaseValue, Primitive):
         return per_entry_support(op)
 
     def hidden_after(self, op, hidden):
-        return KEPT if hidden == ZERO else None     # 0 g = 0 for a finite gain; -inf g has g's (either) sign
+        return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign
 
     def carried(self, op):
         return op.inputs

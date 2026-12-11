@@ -35,7 +35,6 @@ EXECUTED_SCALAR = 'an executed scalar tested for an exact zero'
 FIT_TOL = 'todo: calibrated tolerance bands; a band on a slope fitted to planted synthetic data'
 FLOAT_DECISION = '#451: a float comparison choosing an exact branch; decide it exactly'
 FRAMEWORK = "torch calls `add_param_group` (it overrides torch.optim.Optimizer's); the rest are its helpers"
-GRID = '#455: derivative order and zeros measured on a float grid (theory-only rule)'
 GRID_TOL = 'todo: calibrated tolerance bands; a band set by a scan grid spacing, not a statistic'
 GUARD462 = ('#462: a divisor guard written before the checker landed (an attrs default, a dtype probe in a rule, a '
             'constant default): classify')
@@ -638,7 +637,6 @@ DEFECTS: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/sde.py', 'TrainingScale.noise_dominated', '0.5', 1, FLOAT_DECISION),
     Site('getattr-default', 'tensor_engine/calculus.py', 'Transform.unresolved_rank', "getattr(self, 'rank', None)", 1,
          RANK),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/act.py', 'Act.vanishing_order', 'import torch', 1, GRID),
     Site('numeric-in-derivation', 'tensor_engine/primitives/base.py', 'draw', 'torch.randn', 1, REACHED),
     Site('numeric-in-derivation', 'tensor_engine/primitives/base.py', 'mapped_parameter',
          'torch.autograd.functional.jvp', 1, REACHED),

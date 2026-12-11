@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from . import primitives, rules
 from .assumptions import Assumptions, ExactRank, Propagation
-from .exponents import Affine, Envelope, Var
+from .exponents import Affine, Var, is_envelope
 from .graph import total_size
 from .param_geometry import is_lookup_input
 from .primitives.act import nonpositive_read, subgaussian_read
@@ -52,7 +52,7 @@ def mono(m, enc: Along | None = None) -> str:
     """A monomial (`_powers`), or with an encoder ``enc`` a scale or affine form on its ray."""
     if enc is not None:
         return enc(m)
-    if isinstance(m, Envelope):
+    if is_envelope(m):
         raise Piecewise(str(m))
     return _powers(m.powers)
 
