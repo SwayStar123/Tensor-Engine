@@ -90,8 +90,8 @@ lemma UniformOff.of_along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → F
         have hle := Finset.single_le_sum (f := fun j => (bad j).2) (fun _ _ => Nat.zero_le _) hjmem
         omega
       have hnear := (hbad j).1.trans (hJ j hj')
-      simpa only [θ, dif_pos hs] using hnear
-    · simpa only [θ, dif_neg hs, sub_self, norm_zero] using hd
+      simpa only [θ, dite_eq_left hs] using hnear
+    · simpa only [θ, dite_eq_right hs, sub_self, norm_zero] using hd
   obtain ⟨C, hC, hbound⟩ := h θ hθ ε hε
   obtain ⟨j, hj⟩ := exists_nat_gt C.toReal
   let n := (bad j).2
@@ -100,7 +100,7 @@ lemma UniformOff.of_along {k : ℕ} {X : (Fin l → ℝ) → ∀ n, (Fin n → F
   have hjb : j ≤ b := Finset.le_max' _ _ hmem
   have hb : (bad b).2 = n :=
     (Finset.mem_filter.1 (Finset.max'_mem _ ⟨j, hmem⟩)).2
-  have hθn : θ n = (bad b).1 := dif_pos ⟨j, hmem⟩
+  have hθn : θ n = (bad b).1 := dite_eq_left ⟨j, hmem⟩
   have hnb := hbound n (hbad j).2.1
   change ((Limits.weightLaw n k).restrict (resampledRank e (θ n) k n)ᶜ)
     {E | ε ≤ |X (θ n) n E - c|} ≤ C / (n : ℝ≥0∞)^2 at hnb
