@@ -14,6 +14,8 @@ seed held a break-it hunt; tied `FIXED_MIXING` held it but fell to review (noise
 as did the forward/unbuilt independence link, hardsigmoid symmetry and the tested-use pairing (a live row needs
 each): they stay. Dropping the seed shrinks no grid stated set: `BROAD_PREMISE_EXPORT` re-adds them, so that export
 is where over-statement lives. Dropout's mask-independent gradient link holds but is kept for the backward replay.
+Zoo what-if against master: mlp 6 -> 7 of 9, gpt 34 -> 41 of 57 (master stopped them at linear_init_forward's unstated
+unbuilt change independence, now stated where `propagation_gain` reads it); strict verdicts unchanged.
 ## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
 
 The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides
