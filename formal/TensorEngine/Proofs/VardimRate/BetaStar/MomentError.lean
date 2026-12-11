@@ -71,7 +71,8 @@ private theorem pl_weight {d q : ℕ} (u v : Fin d → ℝ) :
       (6 : ℝ) ^ q * (1 + (∑ j, |u j| ^ q) + ∑ j, |v j| ^ q) := by
   by_cases hq₀ : q = 0
   · subst q
-    simp <;> linarith [Nat.cast_nonneg (α := ℝ) d]
+    simp
+    linarith [Nat.cast_nonneg (α := ℝ) d]
   have hq : 0 < q := Nat.pos_of_ne_zero hq₀
   let M := max (1 : ℝ) (max ‖u‖ ‖v‖)
   have h1 : 1 ≤ M := le_max_left _ _
@@ -94,6 +95,18 @@ private theorem pl_weight {d q : ℕ} (u v : Fin d → ℝ) :
         exact hel.trans (by linarith [show 0 ≤ ∑ j, |u j| ^ q by positivity])
   exact (pow_le_pow_left₀ (by positivity) hsmall q).trans
     (by rw [mul_pow]; exact mul_le_mul_of_nonneg_left hM (by positivity))
+
+/-- A pointwise PL error separates the controlled row weights from the error-only powers. -/
+theorem pl_pointwise_error {d p : ℕ} {L : ℝ} (hL : 0 ≤ L) {f : (Fin d → ℝ) → ℝ}
+    (hf : Limits.PseudoLipschitz f L p) (g r : Fin d → ℝ) :
+    |f (g+r)-f g| ≤ (6:ℝ)^p*L*(∑ j, |r j|)*
+      (1+(∑ j, |g j|^p)+(∑ j, |r j|^p)) := by
+  have h := hf (g+r) g
+  rw [add_sub_cancel_left] at h
+  refine h.trans ?_
+  refine (mul_le_mul (mul_le_mul_of_nonneg_left (pl_weight g r) hL)
+    (Limits.pi_norm_le_sum_abs r) (norm_nonneg _) (by positivity)).trans_eq ?_
+  ring
 
 /-- Hölder transfer (2.10) at fixed scalar parameters. -/
 def MomentTransfer : Prop :=
