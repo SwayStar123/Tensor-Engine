@@ -1,9 +1,13 @@
 -- owner: S-G5sq
+import Mathlib.MeasureTheory.Function.JacobianOneDim
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.SpecialFunctions.Log.Base
 import Mathlib.Probability.Distributions.Gaussian.Basic
 import Mathlib.MeasureTheory.Function.Floor
 import Mathlib.Analysis.Normed.Group.FunctionSeries
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.ArctanDeriv
+import Mathlib.Analysis.Calculus.MeanValue
 import Mathlib.Analysis.Calculus.MeanValue
 import TensorEngine.Proofs.BorelFeedback.Envelope
 
@@ -92,13 +96,14 @@ private lemma measurable_dyadicTerm (i : ℕ) : Measurable (dyadicTerm i) :=
   (measurable_of_countable (fun v : ℕ => (2:ℝ)^(-(Nat.factorial (binIndex (i+1) v):ℤ)))).comp
     ((measurable_id.const_mul ((2:ℝ)^(i+1))).nat_floor)
 
-lemma code_borel : Measurable independentMoment := by
-  have h : Measurable dyadicCode := by
-    apply measurable_of_tendsto_metrizable (f := fun N x => ∑ i ∈ Finset.range N, dyadicTerm i x)
-    · intro N
-      exact Finset.measurable_sum _ fun i _ => measurable_dyadicTerm i
-    · exact tendsto_pi_nhds.2 fun x => (summable_dyadicTerm x).hasSum.tendsto_sum_nat
-  exact h.comp continuous_squash.measurable
+lemma measurable_dyadicCode : Measurable dyadicCode := by
+  apply measurable_of_tendsto_metrizable (f := fun N x => ∑ i ∈ Finset.range N, dyadicTerm i x)
+  · intro N
+    exact Finset.measurable_sum _ fun i _ => measurable_dyadicTerm i
+  · exact tendsto_pi_nhds.2 fun x => (summable_dyadicTerm x).hasSum.tendsto_sum_nat
+
+lemma code_borel : Measurable independentMoment :=
+  measurable_dyadicCode.comp continuous_squash.measurable
 
 lemma code_bounded : ∀ u, independentMoment u ∈ Set.Icc 0 1 := by
   intro u
@@ -160,7 +165,7 @@ lemma code_continuous_off_dyadics : ∀ u, squash u ∉ dyadics → ContinuousAt
     (∑ i ∈ Finset.range N, f i u)]
 
 private lemma squash_sub_le (u v : ℝ) : |squash v - squash u| ≤ |v-u|/Real.pi := by
-  have h := norm_image_sub_le_of_norm_hasDerivWithin_le
+  have h := Convex.norm_image_sub_le_of_norm_hasDerivWithin_le
     (f := Real.arctan) (f' := fun x => 1/(1+x^2)) (s := Set.univ) (C := 1)
     (fun x _ => (Real.hasDerivAt_arctan x).hasDerivWithinAt)
     (fun x _ => by
@@ -216,8 +221,10 @@ private lemma dyadicTail_le (k : ℕ) (x : ℝ) :
     have hidx : i+b ≤ binIndex (i+k+1) ⌊(2:ℝ)^(i+k+1)*x⌋₊ := by
       unfold b binIndex
       simpa only [add_zero] using hpow.trans (Nat.le_add_right _ _)
-    have hfact := (Nat.add_factorial_le_factorial_add i (by positivity : 1 ≤ b)).trans
-      (Nat.factorial_le hidx)
+    have hb : 0 < b := by
+      dsimp [b, binIndex]
+      positivity
+    have hfact := (Nat.add_factorial_le_factorial_add i hb).trans (Nat.factorial_le hidx)
     have he : B*(1/2:ℝ)^i = (2:ℝ)^(-(i+Nat.factorial b:ℕ):ℤ) := by
       dsimp [B]
       rw [show (1/2:ℝ)^i = (2:ℝ)^(-(i:ℤ)) by simp [one_div, zpow_neg, inv_pow],
@@ -229,7 +236,8 @@ private lemma dyadicTail_le (k : ℕ) (x : ℝ) :
     unfold dyadicTerm
     exact zpow_le_zpow_right₀ (by norm_num) (neg_le_neg (by exact_mod_cast hfact))
   have h := ((summable_nat_add_iff k).2 (summable_dyadicTerm x)).tsum_le_tsum hbound hsum
-  rw [tsum_mul_left, tsum_geometric_of_lt_one (by norm_num) (by norm_num)] at h
+  have hg : (1 - (1/2 : ℝ))⁻¹ = 2 := by norm_num
+  rw [tsum_mul_left, tsum_geometric_of_lt_one (by norm_num) (by norm_num), hg] at h
   simpa [B, b, mul_comm] using h
 
 lemma code_envelope_pointwise (r : ℝ) (_hr : 0 < r) (_hr₁ : r ≤ 1) :
@@ -280,11 +288,238 @@ lemma code_envelope_pointwise (r : ℝ) (_hr : 0 < r) (_hr₁ : r ≤ 1) :
     · linarith [(code_bounded v).1, (code_bounded u).2]
     · linarith [(code_bounded v).2, (code_bounded u).1]
 
+private lemma normal_density_le_arctan_deriv (u : ℝ) :
+    gaussianPDFReal 0 1 u ≤ 2 * ((1 / (1 + u^2)) / Real.pi) := by
+  let t := u^2/2
+  have ht : 0 ≤ t := by
+    dsimp [t]
+    positivity
+  have hq := Real.quadratic_le_exp_of_nonneg ht
+  have hP : 1+u^2 ≤ (3/2:ℝ)*Real.exp t := by
+    have hu : u^2 = 2*t := by
+      dsimp [t]
+      ring
+    rw [hu]
+    nlinarith [sq_nonneg (t-1)]
+  have hE : Real.exp (-t) * (1+u^2) ≤ 3/2 := by
+    refine (mul_le_mul_of_nonneg_left hP (Real.exp_pos _).le).trans_eq ?_
+    rw [mul_left_comm, ← Real.exp_add, neg_add_cancel, Real.exp_zero, mul_one]
+  let s := Real.sqrt (2*Real.pi)
+  have hs : 0 < s := Real.sqrt_pos.2 (by positivity)
+  have hsq : s^2 = 2*Real.pi := Real.sq_sqrt (by positivity)
+  have hsp : s ≤ 8/3 := by
+    by_contra H
+    have hz : 8/3 < s := not_le.1 H
+    have hm : (8/3:ℝ)^2 ≤ s^2 := pow_le_pow_left₀ (by norm_num) hz.le 2
+    linarith [Real.pi_lt_d2]
+  have he : Real.pi / s = s/2 := (div_eq_iff hs.ne').2 (by nlinarith [hsq])
+  have hπ : Real.pi / s ≤ 4/3 := by
+    rw [he]
+    linarith
+  rw [gaussianPDFReal]
+  simp only [NNReal.coe_one, mul_one, sub_zero]
+  rw [show -(u^2) / 2 = -t by
+    dsimp [t]
+    ring]
+  change s⁻¹ * Real.exp (-t) ≤ _
+  simp only [div_div, ← mul_div_assoc, mul_one]
+  refine (le_div_iff₀ (by positivity)).2 ?_
+  calc
+    s⁻¹ * Real.exp (-t) * ((1+u^2)*Real.pi) =
+        (Real.exp (-t) * (1+u^2)) * (Real.pi/s) := by ring
+    _ ≤ (3/2:ℝ)*(4/3) := mul_le_mul hE hπ (by positivity) (by norm_num)
+    _ = _ := by norm_num
+
+/-- The law of the squashed Gaussian has Borel set masses at most twice Lebesgue measure. -/
+private lemma gaussianReal_preimage_arctan_le (B : Set ℝ) (hB : MeasurableSet B) :
+    gaussianReal 0 1 ((fun x : ℝ => 1/2 + Real.arctan x / Real.pi) ⁻¹' B) ≤ 2 * volume B := by
+  let f (x : ℝ) := 1/2 + Real.arctan x/Real.pi
+  let D (x : ℝ) := (1/(1+x^2))/Real.pi
+  let S := f ⁻¹' B
+  have hf : Continuous f := continuous_const.add (Real.continuous_arctan.div_const _)
+  have hf' : ∀ x, HasDerivAt f (D x) x := fun x =>
+    ((Real.hasDerivAt_arctan x).div_const _).const_add _
+  have hs : StrictMono f := fun a b h => by
+    unfold f
+    linarith [((div_lt_div_iff_of_pos_right Real.pi_pos).2 (Real.arctan_strictMono h))]
+  have hS : MeasurableSet S := hB.preimage hf.measurable
+  have hJ : volume (f '' S) = ∫⁻ x in S, ENNReal.ofReal |D x| := by
+    simpa only [mul_one, lintegral_const, Measure.restrict_apply_univ, one_mul] using
+      lintegral_image_eq_lintegral_abs_deriv_mul hS (fun x _ => (hf' x).hasDerivWithinAt) hs.injective.injOn (fun _ => 1)
+  change gaussianReal 0 1 S ≤ _
+  rw [gaussianReal_apply _ one_ne_zero]
+  calc
+    _ ≤ ∫⁻ x in S, 2 * ENNReal.ofReal |D x| := by
+      apply lintegral_mono
+      intro x
+      change gaussianPDF 0 1 x ≤ 2 * ENNReal.ofReal |D x|
+      rw [show (2:ℝ≥0∞) = ENNReal.ofReal 2 by norm_num, ← ENNReal.ofReal_mul (by norm_num)]
+      exact ENNReal.ofReal_le_ofReal ((normal_density_le_arctan_deriv x).trans
+        (mul_le_mul_of_nonneg_left (le_abs_self (D x)) (by norm_num)))
+    _ = 2 * volume (f '' S) := by rw [lintegral_const_mul' _ _ (by norm_num), hJ]
+    _ ≤ 2 * volume B :=
+      mul_le_mul_right (measure_mono (μ := (volume : Measure ℝ)) (Set.image_preimage_subset f B)) 2
+
+
+private lemma oscLevel_mass_factor (r : ℝ) (hr : 0 < r) (hr₁ : r ≤ 1) :
+    r * (2 : ℝ) ^ oscLevel r ≤ Real.sqrt r + r := by
+  let x := Real.logb 2 (1/r)/2
+  by_cases hx : 1 ≤ x
+  · have hk : oscLevel r = ⌊x⌋₊ := by
+      unfold oscLevel
+      exact max_eq_right (Nat.le_floor (n := 1) (by simpa [x] using hx))
+    have hpow : (2 : ℝ) ^ oscLevel r ≤ Real.sqrt (1/r) := by
+      rw [hk, ← Real.rpow_natCast]
+      calc
+        _ ≤ (2 : ℝ) ^ x := Real.rpow_le_rpow_of_exponent_le (by norm_num) (Nat.floor_le (by linarith))
+        _ = Real.sqrt (1/r) := by
+          have hx' : x = Real.logb 2 (1/r) * (1/2) := by
+            dsimp [x]
+            ring
+          rw [Real.sqrt_eq_rpow, hx',
+            Real.rpow_mul (by norm_num : (0:ℝ) ≤ 2),
+            Real.rpow_logb (by norm_num) (by norm_num) (by positivity)]
+    have he : r * Real.sqrt (1/r) = Real.sqrt r := by
+      rw [Real.sqrt_div (by norm_num : (0:ℝ) ≤ 1), Real.sqrt_one, mul_one_div]
+      exact (div_eq_iff (Real.sqrt_pos.2 hr).ne').2 (by
+        rw [← sq, Real.sq_sqrt hr.le])
+    exact ((mul_le_mul_of_nonneg_left hpow hr.le).trans_eq he).trans (le_add_of_nonneg_right hr.le)
+  · have hk : oscLevel r = 1 := by
+      unfold oscLevel
+      rw [show Nat.floor (Real.logb 2 (1/r)/2) = 0 from Nat.floor_eq_zero.2 (lt_of_not_ge hx)]
+      rfl
+    rw [hk, pow_one]
+    have hs : Real.sqrt r ≤ 1 := by simpa using Real.sqrt_le_sqrt hr₁
+    nlinarith [Real.sq_sqrt hr.le, mul_nonneg (Real.sqrt_nonneg r) (sub_nonneg.2 hs)]
+
+/-- The endpoints contribute half intervals, so the count is the number of bins. -/
+private lemma gaussian_bad_grid (r : ℝ) (hr : 0 < r) (hr₁ : r ≤ 1) :
+    (gaussianReal 0 1).real
+      {u | ¬ ∀ v : ℤ, r / Real.pi < |squash u - (v:ℝ)/(2:ℝ)^(oscLevel r)|} ≤
+      (4/Real.pi) * (Real.sqrt r+r) := by
+  let d : ℕ := 2 ^ oscLevel r
+  let e := r / Real.pi
+  have hd : 0 < d := by
+    dsimp [d]
+    positivity
+  have he : 0 ≤ e := div_nonneg hr.le Real.pi_pos.le
+  let band (i : Fin (d-1)) : Set ℝ :=
+    Set.Icc (((i.val+1:ℕ):ℝ)/d-e) (((i.val+1:ℕ):ℝ)/d+e)
+  let B := (Set.Icc 0 e ∪ Set.Icc (1-e) 1) ∪ ⋃ i, band i
+  have hm : MeasurableSet B :=
+    (measurableSet_Icc.union measurableSet_Icc).union (MeasurableSet.iUnion fun _ => measurableSet_Icc)
+  have hsub : {u | ¬ ∀ v : ℤ, e < |squash u - (v:ℝ)/(2:ℝ)^(oscLevel r)|} ⊆ squash ⁻¹' B := by
+    intro u hu
+    obtain ⟨v, hv⟩ := not_forall.mp hu
+    have h : |squash u - (v:ℝ)/(d:ℝ)| ≤ e := by
+      change ¬ e < _ at hv
+      simpa [d] using not_lt.mp hv
+    obtain ⟨hl, hu'⟩ := abs_le.mp h
+    obtain ⟨hx0, hx1⟩ := squash_open u
+    change squash u ∈ B
+    by_cases hv0 : v ≤ 0
+    · have hz : (v:ℝ)/(d:ℝ) ≤ 0 := div_nonpos_of_nonpos_of_nonneg (by exact_mod_cast hv0) (by positivity)
+      exact Or.inl (Or.inl ⟨hx0.le, by linarith⟩)
+    by_cases hv1 : (d:ℤ) ≤ v
+    · have hz : 1 ≤ (v:ℝ)/(d:ℝ) := (one_le_div (by exact_mod_cast hd)).2 (by exact_mod_cast hv1)
+      exact Or.inl (Or.inr ⟨by linarith, hx1.le⟩)
+    have hvcast : (v.toNat:ℤ) = v := Int.toNat_of_nonneg (by omega)
+    have hvnat : 0 < v.toNat := by omega
+    have hvd : v.toNat < d := by omega
+    let i : Fin (d-1) := ⟨v.toNat-1, by omega⟩
+    have hcast : ((i.val+1:ℕ):ℝ) = (v:ℝ) := by
+      have hh : i.val + 1 = v.toNat := by
+        dsimp [i]
+        omega
+      rw [hh]
+      exact_mod_cast hvcast
+    apply Or.inr
+    refine Set.mem_iUnion.2 ⟨i, ?_⟩
+    unfold band
+    rw [hcast]
+    exact ⟨by linarith, by linarith⟩
+  have hband (i : Fin (d-1)) : volume (band i) = ENNReal.ofReal (2*e) := by
+    unfold band
+    rw [Real.volume_Icc]
+    congr 1
+    ring
+  have hB : volume B ≤ ENNReal.ofReal (2*e*(d:ℝ)) := by
+    calc
+      _ ≤ volume (Set.Icc 0 e) + volume (Set.Icc (1-e) 1) + ∑' i, volume (band i) :=
+        (measure_union_le _ _).trans (add_le_add (measure_union_le _ _) (measure_iUnion_le _))
+      _ = _ := by
+        simp only [Real.volume_Icc, sub_zero, sub_sub_cancel, hband, tsum_fintype,
+          Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        rw [← ENNReal.ofReal_natCast (d-1), ← ENNReal.ofReal_mul (Nat.cast_nonneg _),
+          ← ENNReal.ofReal_add he he, ← ENNReal.ofReal_add (add_nonneg he he) (by positivity),
+          Nat.cast_sub (by omega : 1 ≤ d), Nat.cast_one]
+        congr 1
+        ring
+  have hmass : gaussianReal 0 1
+      {u | ¬ ∀ v : ℤ, e < |squash u - (v:ℝ)/(2:ℝ)^(oscLevel r)|} ≤ ENNReal.ofReal (4*e*d) := by
+    calc
+      _ ≤ gaussianReal 0 1 (squash ⁻¹' B) := measure_mono hsub
+      _ ≤ 2 * volume B := gaussianReal_preimage_arctan_le B hm
+      _ ≤ 2 * ENNReal.ofReal (2*e*d) := by gcongr
+      _ = _ := by
+        rw [show (2:ℝ≥0∞) = ENNReal.ofReal 2 by norm_num, ← ENNReal.ofReal_mul (by norm_num)]
+        congr 1
+        ring
+  have hf := (ENNReal.toReal_le_toReal (measure_ne_top _ _) ENNReal.ofReal_ne_top).2 hmass
+  rw [ENNReal.toReal_ofReal (by positivity)] at hf
+  refine hf.trans ?_
+  change 4 * (r/Real.pi) * ((2 ^ oscLevel r : ℕ):ℝ) ≤ _
+  push_cast
+  rw [show 4 * (r/Real.pi) * (2:ℝ)^oscLevel r = (4/Real.pi)*(r*(2:ℝ)^oscLevel r) by ring]
+  exact mul_le_mul_of_nonneg_left (oscLevel_mass_factor r hr hr₁) (by positivity)
+
 lemma code_envelope_gaussian (r : ℝ) (hr : 0 < r) (hr₁ : r ≤ 1) (q : ℝ) (hq : 1 ≤ q) :
     (∫ u, (codeEnvelope r u) ^ q ∂gaussianReal 0 1) ≤
       2 ^ q * (2 : ℝ) ^ (-q * (Nat.factorial (binIndex (oscLevel r + 1) 0) : ℝ))
         + (4 / Real.pi) * (Real.sqrt r + r) := by
-  sorry
+  let B : Set ℝ := {u | ¬ ∀ v : ℤ, r/Real.pi < |squash u-(v:ℝ)/(2:ℝ)^oscLevel r|}
+  let a := (Nat.factorial (binIndex (oscLevel r+1) 0) : ℤ)
+  let c := 2*(2:ℝ)^(-a)
+  have hm : MeasurableSet B := by
+    have h : {u | ∀ v : ℤ, r/Real.pi < |squash u-(v:ℝ)/(2:ℝ)^oscLevel r|} =
+        ⋂ v : ℤ, {u | r/Real.pi < |squash u-(v:ℝ)/(2:ℝ)^oscLevel r|} := by
+      ext u
+      simp
+    change MeasurableSet ({u | ∀ v : ℤ, r/Real.pi < |squash u-(v:ℝ)/(2:ℝ)^oscLevel r|} : Set ℝ)ᶜ
+    rw [h]
+    exact (MeasurableSet.iInter fun v => measurableSet_lt measurable_const (continuous_squash.measurable.sub_const _).abs).compl
+  have hpt (u : ℝ) : (codeEnvelope r u)^q ≤ c^q + B.indicator (fun _ => (1:ℝ)) u := by
+    classical
+    by_cases hu : u ∈ B
+    · have hbad : ¬ ∀ v : ℤ, r/Real.pi < |squash u-(v:ℝ)/(2:ℝ)^oscLevel r| := hu
+      rw [Set.indicator_of_mem hu]
+      simp only [codeEnvelope, if_neg hbad, Real.one_rpow]
+      exact le_add_of_nonneg_left (by positivity)
+    · have hgood : ∀ v : ℤ, r/Real.pi < |squash u-(v:ℝ)/(2:ℝ)^oscLevel r| := not_not.mp hu
+      rw [Set.indicator_of_notMem hu, add_zero]
+      simp [codeEnvelope, hgood, c, a]
+  have hi : Integrable (fun u => (codeEnvelope r u)^q) (gaussianReal 0 1) := by
+    have he := code_envelope_pointwise r hr hr₁
+    have hm' := (Real.continuous_rpow_const (zero_le_one.trans hq)).measurable.comp he.1
+    refine (integrable_const 1).mono' hm'.aestronglyMeasurable (ae_of_all _ fun u => ?_)
+    have hu := (he.2 u).1
+    rw [Real.norm_of_nonneg (Real.rpow_nonneg hu.1 q)]
+    simpa only [Real.one_rpow] using Real.rpow_le_rpow hu.1 hu.2 (le_trans zero_le_one hq)
+  calc
+    _ ≤ ∫ u, c^q + B.indicator (fun _ => (1:ℝ)) u ∂gaussianReal 0 1 :=
+      integral_mono hi ((integrable_const _).add ((integrable_const _).indicator hm)) hpt
+    _ = c^q + (gaussianReal 0 1).real B := by
+      rw [integral_add (integrable_const _) ((integrable_const _).indicator hm), integral_const,
+        probReal_univ, one_smul, integral_indicator_const 1 hm, smul_eq_mul, mul_one]
+    _ ≤ _ := by
+      have hc : c^q = 2 ^ q * (2 : ℝ) ^ (-q * (Nat.factorial (binIndex (oscLevel r + 1) 0) : ℝ)) := by
+        dsimp [c, a]
+        rw [Real.mul_rpow (by norm_num) (by positivity), ← Real.rpow_intCast,
+          ← Real.rpow_mul (by norm_num : (0:ℝ) ≤ 2)]
+        push_cast
+        ring_nf
+      rw [hc]
+      exact add_le_add le_rfl (gaussian_bad_grid r hr hr₁)
 
 lemma code_oscillation : CodeOscillation :=
   ⟨code_borel, code_bounded, code_continuous_off_dyadics, fun r hr hr₁ =>
