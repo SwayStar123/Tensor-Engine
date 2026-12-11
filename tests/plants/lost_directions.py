@@ -12,7 +12,7 @@ from tensor_engine import ADAM, Graph, derive_for, latent, parameterize
 from tensor_engine.along import Along, nonnegative
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE as ONE_MONO
-from tensor_engine.lost import MAX_KEYS, Lost, Projection, _check_keys, merged
+from tensor_engine.lost import MAX_KEYS, Lost, Projection, Unknown, UnknownRead, _check_keys, merged
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import mix as mix_module
@@ -171,6 +171,15 @@ def _sweep(heads):
     return predict(graph, ADAM, {"vocab": 16, "d": 32, "h": heads}, {"width": 1.0}, 2, 4)._selected(None)
 
 
+def _several_streams(streams):
+    """mHC over ``streams`` streams: a read of several hands its values an unknown lost direction (`lost.Unknown`),
+    which the stream mix before it reads (refused there); one stream's is derived."""
+    from tensor_engine.model_zoo.models import multi_stream
+    from tests.step_constants_cases import predict
+    graph = multi_stream(blocks=1, streams=1 if streams == 1 else None)
+    return predict(graph, ADAM, {"vocab": 64, "d": 32, "d_ff": 64, "n": streams}, {"width": 1.0}, 2, 4)._selected(None)
+
+
 def _opaque_sweep(kind):
     """A norm of ``kind`` over a bias on rows of nonzero mean: LayerNorm's centred directions are underived
     (`Lost.opaque`), refusing the bias at the sweep's last total; RMSNorm's are derived."""
@@ -250,8 +259,12 @@ PLANTS = {
         raises=UnsupportedFirstStepError),
     "tensor_engine.step_constants:summand_gradients": guards(_summands, (False,), [(True,)],
                                                               raises=UnsupportedFirstStepError),
-    "tensor_engine.step_constants:_compose.<locals>.through": guards(_sweep, (4,), [(65,)],
-                                                                      raises=UnsupportedFirstStepError),
+    "tensor_engine.step_constants:_compose.<locals>.transported": guards(_sweep, (4,), [(65,)],
+                                                                          raises=UnsupportedFirstStepError),
+    "tensor_engine.step_constants:_compose.<locals>.through": guards(_several_streams, (1,), [(4,)],
+                                                                      raises=UnsupportedFirstStepError, slow=True),
+    "tensor_engine.lost:Unknown.__getattribute__": guards(lambda name: getattr(Unknown(refusal="unread"), name),
+                                                          ("own_only",), [("empty",), ("psi",)], raises=UnknownRead),
     "tensor_engine.step_constants:_compose.<locals>.total": guards(_opaque_sweep, ("rms",), [("layer",)],
                                                                     raises=UnsupportedFirstStepError),
 }

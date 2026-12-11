@@ -266,6 +266,8 @@ class Expand(BaseValue, Gather, Primitive):
             moments = lost.only_if_empty(g.lost)
             if projects or out.rms == 0:
                 moments = lost.Lost()
+            elif g.lost is not None and g.lost.unknown:
+                moments = g.lost                    # a copy sum maps rows: carried
             elif fixed_copies and g.lost is not None and not g.lost.empty and not coherent:
                 gather = (np.arange(size)[:, None] == entries[:, 0]).astype(float)
                 moments = lost.mapped(g.lost, gather, None if g.lost.stored else gather)

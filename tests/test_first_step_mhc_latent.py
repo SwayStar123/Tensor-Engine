@@ -30,7 +30,7 @@ from tensor_engine.torch_ops import act
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.use_kernels import Coherence
 from tests import bands
-from tests.first_step_mhc_cases import (BATCH, LOST_DIRECTIONS, SEQ, THROUGH, _back, _drawn, _drop_mix_moments,
+from tests.first_step_mhc_cases import (BATCH, LOST_DIRECTIONS, SEQ, STREAM_UNDERIVED, THROUGH, _back, _drawn,
                                         _fixed_model, _latent_rule, _local, _measured, _misses, _own, _predict)
 
 step_constants_module = importlib.import_module("tensor_engine.step_constants")
@@ -338,63 +338,17 @@ def test_a_near_constant_value_is_checked_to_its_own_rounding():
     assert not latent_module._close((1.0, 2.0), (1.0,), 1.0)
 
 
-@pytest.mark.parametrize("case", ["written_read", "written_read_copy", "near_copies_0.1", "near_copies_0.01",
-                                  "scaled_copies"])
-@pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_normalised_read_of_streams_matches_the_executed_gate_step(monkeypatch, case, name):
-    """Gate gains reflect the direction removed by the normalised read, including on exact and near copies."""
-    exact_reads = {"written_read": {"read"}, "scaled_copies": {"collapse", "mixed"}}.get(case, set())
-    seen = set()
-    original = mix_module.mixed_stream
-
-    def checked_mix(sc, op, *args):
-        out, backward = original(sc, op, *args)
-        if op.output.name not in exact_reads:
-            return out, backward
-
-        def back(g):
-            dw, dx = backward(g)
-            # annihilated up to the composed second moments' rounding (`PREDICTED_ZERO`, against the values' gradient)
-            assert dw.rms <= PREDICTED_ZERO * dx.rms, op.output.name
-            seen.add(op.output.name)
-            return dw, dx
-
-        return out, back
-
-    with monkeypatch.context() as check:
-        check.setattr(mix_module, "mixed_stream", checked_mix)
-        predicted = _predict(case, name)
-    assert seen == exact_reads
-    cancellations = {"written_read": ("W_pre", "S_pre", "W_post", "S_post"),
-                     "scaled_copies": ("W_res", "S_res", "W_head_pre", "S_head_pre")}
-    assert _misses(case, name, predicted, cancellations=tuple((p, 0) for p in cancellations.get(case, ()))) == []
-    if case == "scaled_copies":
-        _drop_mix_moments(monkeypatch, "lost", lambda op: op.output.name == "mixed")
-        kind = "mix"
-    else:
-        expand = type(PRIMITIVES["expand"])
-        first_step = expand.first_step
-
-        def drop_moments(self, op, xs, y, sc):
-            rule = first_step(self, op, xs, y, sc)
-            if op.output.name == "Cx":
-                return dataclasses.replace(rule, backward=lambda g: rule.backward(dataclasses.replace(g, lost=None)))
-            return rule
-
-        monkeypatch.setattr(expand, "first_step", drop_moments)
-        kind = "expand"
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{LOST_DIRECTIONS}"):
-        _predict(case, name)
-
-
-@pytest.mark.parametrize("case, gates", [("written_read_eps", ("W_pre", "S_pre", "W_post", "S_post")),
-                                         ("scaled_copies_eps", ("W_res", "S_res", "W_head_pre", "S_head_pre"))])
-@pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_the_default_norm_eps_leaves_the_cancelled_gates_below_rounding(case, gates, name):
-    """At the norms' default eps (1e-12) the normalised read is not exactly scale-free: the gates' gains, predicted and
-    executed, stay below the composed moments' resolution (`PREDICTED_ZERO`), every other gain within budget."""
-    predicted = _predict(case, name)
-    assert _misses(case, name, predicted, cancellations=tuple((p, 0) for p in gates)) == []
+@pytest.mark.parametrize(("case", "kind"), [("written_read", "expand"), ("scaled_copies", "mix"),
+                                            ("written_read_copy", "expand"), ("near_copies_0.1", "expand"),
+                                            ("near_copies_0.01", "expand")])
+def test_a_normalised_read_of_streams_refuses_the_gates_read_of_its_gradient(case, kind):
+    """Streams X_j = C_j b + s e read by gates and normalised: g is orthogonal to the read, so C's gradient, read along
+    b (its copies' sum), loses (2a - a^2) cos^2(y^, b) of its mean square: all of it at s = 0 (executed gain exactly 0),
+    1 - O(s^2) near it. The read leaves that direction unknown (`lost.Unknown`): refused at C's copies (expand), at
+    every s; a one-iteration Sinkhorn of copies at its mix's weights."""
+    for name in ("adam", "sgd"):
+        with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{STREAM_UNDERIVED}"):
+            _predict(case, name)
 
 
 def test_values_of_sources_with_different_use_correlations_are_refused():

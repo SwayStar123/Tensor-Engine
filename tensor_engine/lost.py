@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import wraps
 
 import numpy as np
 
@@ -37,6 +38,50 @@ class Lost:
     def covariance(self, sigma: np.ndarray) -> np.ndarray:
         return sigma if self.deficit is None else sigma - self.deficit
 
+    @property
+    def unknown(self) -> bool:
+        return False
+
+
+class UnknownRead(FirstStepRefused):
+    """A rule read the directions of an `Unknown` loss."""
+
+
+# what a rule reads of a loss's directions (whether it has any included); an `Unknown` loss refuses each
+DIRECTIONS = frozenset({"empty", "keys", "psi", "chi", "s", "deficit", "covariance"})
+
+
+@dataclass(frozen=True, eq=False, kw_only=True, repr=False)
+class Unknown(Lost):
+    """Directions removed upstream that no rule derives: maps carry them, any read of them refuses with ``refusal``.
+    Their removed mean square is not subtracted (no rule bounds it)."""
+
+    refusal: str
+
+    def __getattribute__(self, name):
+        if name in DIRECTIONS:
+            raise UnknownRead(object.__getattribute__(self, "refusal"))
+        return object.__getattribute__(self, name)
+
+    @property
+    def removed_ms(self) -> float:
+        return 0.0
+
+    @property
+    def unknown(self) -> bool:
+        return True
+
+    def __repr__(self) -> str:
+        return f"Unknown({object.__getattribute__(self, 'refusal')!r})"
+
+
+def carries_unknown(f):
+    """A map of lost directions hands an `Unknown` loss on unchanged."""
+    @wraps(f)
+    def carried(lost, *args, **kwargs):
+        return lost if lost is not None and lost.unknown else f(lost, *args, **kwargs)
+    return carried
+
 
 def supported(rows: int) -> bool:
     return rows * rows <= ALONG_ENTRIES
@@ -44,7 +89,7 @@ def supported(rows: int) -> bool:
 
 def only_if_empty(lost: Lost | None) -> Lost | None:
     """Keep a derived empty loss through a map with no coefficient rule."""
-    return lost if lost is not None and lost.empty else None
+    return lost if lost is not None and not lost.unknown and lost.empty else None
 
 
 def directed(lost: Lost, sigma: np.ndarray, gram: np.ndarray) -> np.ndarray:
@@ -91,6 +136,7 @@ def row_terms(lost: Lost, gram: np.ndarray, *, absolute: bool = False) -> tuple[
     return cross, square
 
 
+@carries_unknown
 def mapped(lost: Lost | None, left: np.ndarray | None, right: np.ndarray | None) -> Lost | None:
     """Map the rows and re-express the probes."""
     if lost is None or lost.empty:
@@ -126,6 +172,7 @@ def rescaled(lost: Lost, left: np.ndarray, right: np.ndarray) -> Lost:
     return replace(transformed(lost, lambda a: a * np.outer(left, right)), deficit=deficit)
 
 
+@carries_unknown
 def scaled(lost: Lost | None, factor: float) -> Lost | None:
     if lost is None or lost.empty or factor == 1:
         return lost
@@ -133,6 +180,7 @@ def scaled(lost: Lost | None, factor: float) -> Lost | None:
     return replace(transformed(lost, lambda a: factor * a), deficit=deficit)
 
 
+@carries_unknown
 def transformed(lost: Lost, transform) -> Lost:
     return replace(lost, psi=transform(lost.psi), chi=transform(lost.chi))
 

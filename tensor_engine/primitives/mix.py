@@ -211,6 +211,9 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
             dx_lost = lost.Lost()
         elif right is None:
             dx_lost = moments
+        elif over > 1:      # dx loses W y^, over several sources not the values' own direction: no rule derives it
+            dx_lost = lost.Unknown(refusal="a gradient whose orthogonality to the weighted sum (lost along W y^ by a "
+                                   "read of several sources) is not derived")
         else:
             left = weights * w.rms
             dx_lost = lost.mapped(in_rows, left, None)

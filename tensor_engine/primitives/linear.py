@@ -805,8 +805,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
         from .. import lost
         from ..init_law import InitLaw
         from ..along import Along, INDEPENDENT, fixed_dims, fixed_size, structured
-        from ..step_constants import (GAUSSIAN_ROWS, INHERITED, SCALED_ROWS, PointMass, GradientLaw, StepRule,
-                                      dense_columns, mixed_gaussian, scaled, union_mass, varies, with_profile)
+        from ..step_constants import (GAUSSIAN_ROWS, INHERITED, SCALED_ROWS, UNKNOWN_DIRECTION_DROPPED, PointMass,
+                                      GradientLaw, StepRule, dense_columns, mixed_gaussian, scaled, union_mass, varies,
+                                      with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
@@ -836,6 +837,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
             if selects:
                 return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT,
                                 lost=lost.Lost(), shared_scale=()),)
+            if g.lost is not None and g.lost.unknown and independent and not p.tied:
+                sc.state(UNKNOWN_DIRECTION_DROPPED)
+                g = replace(g, lost=lost.Lost(), lost_reason=None)
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
             mixed = mixed_gaussian(sc, op.inputs[0], g, alpha2 * g.rms ** 2, fan_in,
                                    orthogonal_rows, summed=summed, axis_map=axis_map, new_axes=new_axes)

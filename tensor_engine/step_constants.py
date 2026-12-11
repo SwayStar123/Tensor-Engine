@@ -107,6 +107,10 @@ def gaussian_factors(x: "Stat") -> int | None:
     return 1 if x.row == GAUSSIAN_ROWS else x.row.factors if isinstance(x.row, GaussianProduct) else None
 
 
+UNKNOWN_DIRECTION_DROPPED = Stated(
+    "unknown lost direction dropped at a random linear map",
+    "a private random weight's backward W^T g reads an unknown lost direction of g (`lost.Unknown`) as absent: it maps "
+    "onto the input's own row, an O(1/rows) share of the gradient's mean square, not bounded")
 LOST_DIRECTIONS_DROPPED = Stated(
     "lost directions dropped",
     "where a map does not transport derived lost directions, later reads treat the gradient as uncorrelated with "
@@ -340,7 +344,7 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
     from .primitives.base import UnsupportedFirstStepError
     from .draws import summands_apart
 
-    if g.lost is None or g.lost.empty or g.lost.stored:
+    if g.lost is None or g.lost.unknown or g.lost.empty or g.lost.stored:     # an unknown loss: every summand's
         return (g,) * len(projections)
     active = tuple(part for part, scale2 in zip(summands, projections) if part and scale2 != 0)
     if len(active) > 1:
@@ -995,7 +999,7 @@ def broadcast_gain_probe(op, g: Stat) -> None:
     from .primitives.base import UnsupportedFirstStepError
 
     detail = (f"lost directions are not derived ({g.lost_reason or 'missing row moments'})" if g.lost is None
-              else "the probe does not read the derived nonempty lost directions")
+              else g.lost.refusal if g.lost.unknown else "the probe does not read the derived nonempty lost directions")
     raise UnsupportedFirstStepError(op.kind, op, f"the broadcast gain's probe is unsupported: {detail}")
 
 
@@ -1339,8 +1343,8 @@ class StepContext:
     def drop_lost(self, op: Op, g: Stat, reason: str, *, entries: int | None = None) -> Stat:
         """``g`` past a map that does not transport its lost directions: derived ones whose removed mean square is
         known (`Lost.deficit`) are dropped under `LOST_DIRECTIONS_DROPPED`; underived ones stay underived, so a later
-        read requiring them refuses."""
-        if lost.only_if_empty(g.lost) is not None:
+        read requiring them refuses; `lost.Unknown` ones are carried."""
+        if lost.only_if_empty(g.lost) is not None or (g.lost is not None and g.lost.unknown):
             return g
         if g.lost is None or g.lost.deficit is None:
             return g.with_lost(None, reason)
@@ -2370,7 +2374,8 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
             parts = [fixed_lost(op, p, value.value, sc) for p in parts]
         g = _total(parts, value, ctx.numel(op.output.dims))
         active = [p for p in parts if p.rms > 0.0]
-        if (len(active) > 1 and all(p.lost is not None for p in active) and any(not p.lost.empty for p in active)
+        if (len(active) > 1 and all(p.lost is not None and not p.lost.unknown for p in active)
+                and any(not p.lost.empty for p in active)
                 and not any(p.lost.flat or p.lost.opaque for p in active)):
             sc.state(LOST_CROSS_PATHS)       # `_total` merges their coefficients (`lost.merged`)
         if g.lost is not None and g.lost.opaque and g.rms > 0.0:
@@ -2380,6 +2385,13 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
 
     def through(op, ins, g: Stat, rule: StepRule) -> list[tuple[int, Stat]]:
         """``rule``'s gradients of the instance's inputs (by instance id) on its output gradient ``g``."""
+        from .primitives.base import UnsupportedFirstStepError
+        try:
+            return transported(op, ins, g, rule)
+        except lost.UnknownRead as read:        # the rule read the directions of a `lost.Unknown` loss
+            raise UnsupportedFirstStepError(op.kind, op, str(read)) from read
+
+    def transported(op, ins, g: Stat, rule: StepRule) -> list[tuple[int, Stat]]:
         sent = []
         requires_lost = of(op).first_step_requires_lost
         incoming = g
@@ -2389,7 +2401,8 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                                     entries=ctx.numel(op.output.dims))
         backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
         untransported = [gi.lost_reason for gi in backward if gi.rms > 0.0 and gi.lost is None]
-        if untransported and not requires_lost and incoming.lost is not None and incoming.lost.deficit is not None:
+        if (untransported and not requires_lost and incoming.lost is not None and not incoming.lost.unknown
+                and incoming.lost.deficit is not None):
             # drop the derived directions before the map, where their removed mean square is known
             incoming = sc.drop_lost(op, incoming, untransported[0] or "no adjoint probe map")
             backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
@@ -2400,9 +2413,11 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                     gi = replace(gi, along=None if structured(g.along) else INDEPENDENT)
                 if gi.rms == 0:
                     gi = replace(gi, lost=lost.Lost(), lost_reason=None)
-                elif (growing and lost.only_if_empty(gi.lost) is None
+                elif (growing and lost.only_if_empty(gi.lost) is None and not (gi.lost is not None and gi.lost.unknown)
                       and not lost.supported(fixed_size(t.dims, ctx))):
                     gi = gi.with_lost(None, "too many fixed rows to transport lost directions")
+                elif not rule.structured and incoming.lost is not None and incoming.lost.unknown:
+                    gi = gi.with_lost(None, incoming.lost.refusal)      # underived, as a derived loss here
                 elif not rule.structured:
                     gi = gi.with_lost(lost.only_if_empty(incoming.lost),
                                       incoming.lost_reason or "the primitive does not transport lost directions")
@@ -2416,7 +2431,8 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                         gi = sc.drop_lost(op, gi, reason)
                 elif gi.rms > 0.0 and not requires_lost and not rule.fixed_directions and not growing:
                     gi = sc.drop_lost(op, gi, "no adjoint probe map on fixed entries", entries=ctx.numel(t.dims))
-                if gi.lost is not None and not gi.lost.empty and not gi.lost.stored and stats[i].rms == 0:
+                if (gi.lost is not None and not gi.lost.unknown and not gi.lost.empty and not gi.lost.stored
+                        and stats[i].rms == 0):
                     gi = replace(gi, lost=lost.transformed(gi.lost, lambda a: 0 * a))   # its probe component: 0
                 sent.append((i, gi))
         return sent
@@ -2745,10 +2761,11 @@ def _total(parts: list[Stat], value: Stat | None = None, features: float = 1.0) 
                    for p in active_parts if p.lost is None), None)
     base_weights = w
     merged_ms = total
+    unknown = next((p.lost for p in active_parts if p.lost is not None and p.lost.unknown), None)
     if all(p.lost is not None for p in active_parts):
         base_energy = [p.base_ms for p in active_parts]
         base_total = sum(base_energy)
-        keyed = [p.lost for p in active_parts if not p.lost.empty]
+        keyed = [p.lost for p in active_parts if not p.lost.unknown and not p.lost.empty]
         moments = lost.Lost()
         if any(p.flat for p in keyed):
             moments = None
@@ -2781,6 +2798,8 @@ def _total(parts: list[Stat], value: Stat | None = None, features: float = 1.0) 
                         magnitude += float((2 * cross.diagonal() + square.diagonal()).mean()) / width
                     depth += 2 * rows + probes + len(moments.keys) + 4
                 merged_ms = nonnegative(merged_ms, magnitude, depth, "the merged gradient mean square")
+    if unknown is not None and moments is not None:
+        moments = unknown                       # the derived parts' merge sets the mean square; the sum's stays unknown
     out = Stat(math.sqrt(merged_ms), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
                sum(wi * (p.rho if p.rho_across is None else p.rho_across)
                    for wi, p in zip(w, active_parts)), uses,

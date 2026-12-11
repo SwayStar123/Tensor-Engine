@@ -239,7 +239,7 @@ class Latent:
 def fixed_lost(op, g: Stat, value: np.ndarray, sc: StepContext) -> Stat:
     """Use the realised row to express a whole-row coefficient in stored coordinates."""
     moments = g.lost
-    if moments is None or moments.empty or moments.stored:
+    if moments is None or moments.unknown or moments.empty or moments.stored:
         return g
     from .primitives import of
     from .primitives.base import UnsupportedFirstStepError
@@ -381,7 +381,7 @@ def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, covariance: n
         return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, lost=lost.Lost(), **common)
     moments = g.lost
     along = Along(0.0, cov / ms) if len(v) > 1 else INDEPENDENT
-    if moments is not None and not moments.empty:
+    if moments is not None and not moments.unknown and not moments.empty:
         left = jacobian.T * (~zero)[:, None]
         if g.profile is not None:
             left *= np.sqrt(g.profile)

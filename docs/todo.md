@@ -622,6 +622,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     "first-step misses": a plain norm stack, vocab 4 and 2; findings 2026-11-20). Diagnose; state or refuse token
     collisions (a vocabulary small against batch x seq: vocab 4's SGD gains are 0.27-0.46x); measure the release
     models' first steps, so their misses can block the release.
+    Part 2 (branch `cl-token-law-part2`, unreviewed WIP): token-fed latent reads take ρ = 1/V from the input law
+    (`graph.law_fed`, #698's `LAW_RHO`); the latent K-use closure needs the exact finite-V law (at V = 2 the per-use
+    energies given the common draw are two-point, so the Gamma match is wrong); the output side needs the 2-class
+    loss. It also carries the several-stream lost-direction transport (`mix.mixed_stream`, `lost.mapped` over
+    several sources, in place of `lost.Unknown`): `multi_stream`, `multi_stream_3` and `hyper` derive within budget
+    at vocab 64 but miss at vocab 2. Measured (`multi_stream_vocab2`, Adam, predicted / measured): W_res1 2.005
+    (transport alone) → 1.78 with the token law, W_down0 1.65, W_up0 1.56, ln_f 1.54, embed 1.24, head 1.18; output
+    vocab 2 only: ln_f 1.35; input vocab 2 only: W_res1 1.25, W_up0 1.27.
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
   - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
     verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the

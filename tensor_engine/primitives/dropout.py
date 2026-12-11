@@ -235,8 +235,10 @@ class Dropout(Primitive):
         out = masked(x)
 
         def backward(g):
-            moments = g.lost if q == 1 else lost.only_if_empty(g.lost)
-            if (q != 1 and g.lost is not None and not g.lost.empty and not g.lost.own_only and not g.lost.stored):
+            unknown = g.lost is not None and g.lost.unknown     # carried: the mask keeps it underived
+            moments = g.lost if q == 1 or unknown else lost.only_if_empty(g.lost)
+            if (q != 1 and not unknown and g.lost is not None and not g.lost.empty and not g.lost.own_only
+                    and not g.lost.stored):
                 pair = np.full((rows, rows), q)
                 np.fill_diagonal(pair, q + (1.0 - q))
                 moments = lost.transformed(g.lost, lambda a: a * (pair / math.sqrt(q)))

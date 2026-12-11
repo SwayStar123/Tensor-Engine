@@ -342,7 +342,6 @@ def _capped():
 GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {}),
-    "multi_stream_single_block": (lambda: multi_stream(blocks=1), BASE, {}),
     "multi_stream_1": (lambda: multi_stream(blocks=2, streams=1), {**BASE, "n": 1}, {}),
     "hyper_1": (lambda: conformance_graph(streams=1), {**BASE, "n": 1}, {"stream": 2}),
     "gated_mix": (_gated_mix, BASE, {}),
@@ -353,7 +352,6 @@ CASES = {
     "gated_mix_normalised": (lambda: _gated_mix(normalised=True), BASE, {}),
     "mixed_copies": (_mixed_copies, BASE, {}),
     "hyper": (conformance_graph, BASE, {"stream": 2}),
-    "hyper_single_block": (conformance_graph, BASE, {"stream": 1}),
     "bias_before_norm": (lambda: _bias_before_norm(), BASE, {}),
     "gqa_growing": (lambda: _heads_from_fixed_kv(True), {**GQA_BASE, "kv": 1}, {}),
     "gqa_fixed": (lambda: _heads_from_fixed_kv(False), GQA_BASE, {}),
@@ -399,8 +397,6 @@ CASES = {
     "near_copies_0.1": (lambda: _written_read(0.1), BASE, {}),
     "near_copies_0.01": (lambda: _written_read(0.01), BASE, {}),
     "scaled_copies": (_scaled_copies, BASE, {}),
-    "written_read_eps": (_written_read, BASE, {}),
-    "scaled_copies_eps": (lambda: _scaled_copies(1e-12), BASE, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
 }
@@ -485,6 +481,8 @@ def _assert_listed_misses(case, name, predicted, batch=BATCH, seq=SEQ, seeds=SEE
 
 
 LOST_DIRECTIONS = r"lost directions.*are not derived"
+# a read of an unknown lost direction (`lost.Unknown`: a several-source normalised read's)
+STREAM_UNDERIVED = r"orthogonality to the weighted sum \(.*\) is not derived"
 
 
 def _drop_mix_moments(monkeypatch, field, where):

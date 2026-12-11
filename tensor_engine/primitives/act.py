@@ -556,11 +556,12 @@ class Act(BaseValue, ConditionalMean, Primitive):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
             # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
-            moments = only_if_empty(g.lost)
+            unknown = g.lost is not None and g.lost.unknown     # carried: an activation keeps it underived
+            moments = g.lost if unknown else only_if_empty(g.lost)
             derivative_rms = act_derivative_rms(fn, r)
             if activation.preserves_values:
                 moments = scaled(g.lost, derivative_rms)
-            elif (g.lost is not None and not g.lost.empty and not g.lost.stored and not g.lost.own_only
+            elif (not unknown and g.lost is not None and not g.lost.empty and not g.lost.stored and not g.lost.own_only
                   and g.lost.psi.shape[1:] == (1, 1) and fixed_size(op.output.dims, sc.ctx) == 1
                   and any(d.size.powers for d in op.output.dims) and not structured(g.along)
                   and g.profile is None and r > 0.0 and act_rms(fn, r) > 0.0

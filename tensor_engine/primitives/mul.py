@@ -196,10 +196,11 @@ class Mul(Primitive):
 
         def backward(g):
             gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
-            rows = fixed_size(op.output.dims, sc.ctx) if g.lost is not None and not g.lost.empty else 0
+            unknown = g.lost is not None and g.lost.unknown     # carried: the product's lost direction is g's times b
+            rows = fixed_size(op.output.dims, sc.ctx) if g.lost is not None and not unknown and not g.lost.empty else 0
             out = []
             for to, other, scale in zip(op.inputs, (b, a), scales):
-                moments = lost.only_if_empty(g.lost)
+                moments = g.lost if unknown else lost.only_if_empty(g.lost)
                 reason = g.lost_reason or "the product does not transport these lost directions"
                 grad = product_stat(sc, to, g, other, shared=g.shared_scale + scale)
                 if rows and other.gated and other.value is None:

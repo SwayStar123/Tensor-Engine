@@ -24,14 +24,16 @@ from tensor_engine.primitives import mix as mix_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import (GAUSSIAN_ROWS, LOSS_HIT_UNIFORM, LOST_DIRECTIONS_DROPPED, Stat, StepContext,
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, LOSS_HIT_UNIFORM, LOST_DIRECTIONS_DROPPED,
+                                          UNKNOWN_DIRECTION_DROPPED, Stat, StepContext,
                                           _total, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 from tests import bands
-from tests.first_step_mhc_cases import (BASE, BATCH, CASES, LOST_DIRECTIONS, SEED_BLOCK, SEQ, _assert_listed_misses,
+from tests.first_step_mhc_cases import (BASE, BATCH, CASES, LOST_DIRECTIONS, SEED_BLOCK, SEQ, STREAM_UNDERIVED,
+                                        _assert_listed_misses,
                                         _back, _copies, _drop_mix_moments, _fixed_model, _latent_rule, _local, _misses,
                                         _mixed_biased_written, _mixed_copies, _model, _predict)
 from tests.step_constants_cases import hashed_seeds, predict, refused
@@ -449,37 +451,35 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
         seen.append(float(np.max(np.abs(out))))
         return out
     monkeypatch.setattr(mix_module, "fluctuation", recorded)
-    _predict("multi_stream", "adam")
+    with pytest.raises(UnsupportedFirstStepError, match=STREAM_REFUSED):     # after the forward reads
+        _predict("multi_stream", "adam")
     assert seen and max(seen) <= 1.0 + 1e-12
 
 
 def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
-    """Token collisions leave the biased write within the quadrature's half-width."""
+    """Token collisions leave the biased write within the quadrature's half-width; `multi_stream` reaches its
+    backward's refusal."""
+    with pytest.raises(UnsupportedFirstStepError, match=STREAM_REFUSED):
+        _predict("multi_stream_vocab2", "adam")
     predicted = _predict("mixed_biased_written_vocab2", "adam")
     assert LATENT_QUADRATURE in predicted.stated
     assert max(predicted.quadrature_error.values()) > 0
     _assert_listed_misses("mixed_biased_written_vocab2", "adam", predicted)
 
 
-@pytest.mark.parametrize(("case", "kind"), [("multi_stream_single_block", "mix"), ("multi_stream", "mix"),
-                                            ("multi_stream_3", "mix"), ("hyper_single_block", "hyper_residual"),
+STREAM_REFUSED = rf"op kind 'mix'.*{STREAM_UNDERIVED}"
+
+
+@pytest.mark.parametrize(("case", "kind"), [("multi_stream", "mix"), ("multi_stream_3", "mix"),
                                             ("hyper", "hyper_residual")])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_mhc_stacks_match_with_a_directed_read_of_a_normalised_stream_mix(monkeypatch, case, kind, name):
-    assert _misses(case, name, _predict(case, name)) == []
-    _drop_mix_moments(monkeypatch, "lost", lambda op: op.kind == kind)
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{LOST_DIRECTIONS}"):
+def test_mhc_stacks_refuse_a_directed_read_of_a_normalised_read_of_streams(case, kind, name):
+    """A normalised read y = sum_o w_o x_o of several streams hands each stream w_o g, g orthogonal to y: dx loses
+    W y^, not x's own direction, which no rule derives (`lost.Unknown`). Maps carry it; refused where a directed read
+    meets it, the next block's stream mix's weights. A read whose dx meets no directed read derives
+    (`bias_before_norm`, `gated_experts`)."""
+    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{STREAM_UNDERIVED}"):
         _predict(case, name)
-
-
-@pytest.mark.parametrize("name", ["sgd", "adam"])
-def test_the_residual_gate_gain_with_colliding_token_rows(name):
-    """Within budget, or a listed miss at its pin (Adam: the latent closure does not track which uses share a token
-    row)."""
-    case = "multi_stream_vocab2"
-    predicted = _predict(case, name)
-    assert LATENT_QUADRATURE in predicted.stated
-    _assert_listed_misses(case, name, predicted, params={"W_res1"})
 
 
 @pytest.mark.parametrize("attenuation", [0.5, 1.0])
@@ -506,6 +506,15 @@ def test_growing_mix_adjoints_share_the_output_radial_probe(attenuation):
     assert share(dx) == pytest.approx(radial, abs=0.0)
     joined = _total([dw, dx], normal, width)
     assert share(joined) == pytest.approx((math.sqrt(width) + 1) ** 2 * radial, rel=1e-12, abs=0.0)
+
+
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_a_random_linear_map_drops_an_unknown_direction_stated(name):
+    """`gated_experts` reads a several-source mix's values through private random weights: the unknown direction is
+    dropped there, stated (`UNKNOWN_DIRECTION_DROPPED`), and every gain is derived."""
+    predicted = _predict("gated_experts", name)
+    assert UNKNOWN_DIRECTION_DROPPED in predicted.stated
+    assert not predicted.refused
 
 
 def test_a_negative_mix_scale_preserves_the_sign_of_stored_lost_directions():
@@ -833,8 +842,7 @@ def test_silu_adjoint_uses_the_gaussian_own_row_variance():
     gram = np.eye(2)
     cov = derivative_ms * gram + (expected - derivative_ms) * np.outer(p, p) / (p @ p)
     np.testing.assert_allclose(y_ms * dw.rms ** 2 * dw.stored_second(2) / (width * value_rms ** 2), cov, rtol=1e-8)
-    np.testing.assert_allclose(y_ms * directed(dv.lost, dv.base_ms * dv.along.second(2), gram),
-                               np.einsum("fs,qt->fqst", np.outer(p, p), cov), rtol=1e-8)
+    assert dv.lost.unknown          # a read of several sources: its values' lost direction is not derived
 
 
 def test_conditioned_mix_uses_the_base_shape_softmax_weights_for_the_probe():

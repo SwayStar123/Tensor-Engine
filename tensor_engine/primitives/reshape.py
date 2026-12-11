@@ -677,7 +677,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 return a.reshape(coarse, factor, coarse, factor).diagonal(axis1=1, axis2=3).mean(axis=-1)
 
             def regroup_lost(moments, base):
-                if moments is None or moments.empty:
+                if moments is None or moments.unknown or moments.empty:
                     return moments
                 rows = coarse if folding else fine
                 if moments.stored or moments.flat or moments.own_only or moments.psi.shape[1:] != (rows, rows):
@@ -718,7 +718,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 else:
                     base = regroup_along(g.along, folding)
                     moments = regroup_lost(g.lost, base)
-                if (order is not None and not identity and moments is not None and not moments.empty
+                if (order is not None and not identity and moments is not None and not moments.unknown
+                        and not moments.empty
                         and (moments.stored or moments.psi.shape[1] == len(order))):
                     moments = lost.permuted(moments, order)
                 out = replace(g, along=base,
