@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.Programs.BPLikePlus.Yang
 import TensorEngine.Proofs.VardimRate.BetaStar.Remainder
-import TensorEngine.Proofs.Programs.BPLikePlus.YangDerivative
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped MatrixOrder Matrix Topology
@@ -94,6 +94,8 @@ theorem exact_stage (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : ∀ c
     (Programs.stdPi P.T).map (fun z => (WithLp.toLp 2 (P.hats θ z) : Vec (Fin P.T))) =
       multivariateGaussian 0 ((S.stage ρ P.T).hatCov P.T) ∧
     (∀ j : Fin P.T, P.keptMoment j → θ.mu j = P.spec.alpha ρ j) ∧
+    (∀ t : Fin P.T, P.zdot θ t =ᵐ[Programs.stdPi P.T] fun z =>
+      P.spec.feedbackDot ρ t (WithLp.toLp 2 (P.hats θ z))) ∧
     P.rowMean P.testClass (P.rowTest θ) = P.center ρ := by
   sorry
 

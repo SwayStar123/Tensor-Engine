@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.Main
-import TensorEngine.Proofs.VardimRate.StretchedSchedule
+import TensorEngine.Proofs.VardimRate.StretchedWitness
 
 open MeasureTheory Filter
 open scoped ENNReal Topology

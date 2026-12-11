@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.SubWeibull
+import TensorEngine.Proofs.GaussPi
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal

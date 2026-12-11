@@ -1,6 +1,6 @@
 import Mathlib.Data.Finset.Sort
-import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
 import TensorEngine.Proofs.VardimRate.BetaStar.Degrees
+import TensorEngine.Proofs.VardimRate.BetaStar.Model
 
 open MeasureTheory Finset
 

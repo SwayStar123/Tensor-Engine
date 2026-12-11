@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Model
-import TensorEngine.Proofs.VardimRate.TransposeExponent
+import Mathlib.Algebra.Order.Ring.Unbundled.Rat
+import Mathlib.Order.Lattice.Nat
 
 open Finset
 

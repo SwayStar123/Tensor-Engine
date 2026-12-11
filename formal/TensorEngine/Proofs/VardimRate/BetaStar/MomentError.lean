@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Rows
+import TensorEngine.Proofs.Limits.Defs
 
 open Finset
 
@@ -26,7 +26,7 @@ theorem pl_average_error : MomentTransfer := by
 
 /-- Euclidean-to-normalized error conversion used for the nonlinear remainder. -/
 theorem lpAvg_le_euclidean {N : ℕ} (x : Fin N → ℝ) (r : ℕ) (hr : 2 ≤ r) :
-    lpAvg r x ≤ (N : ℝ) ^ (-(1 / (r : ℝ))) * ‖(WithLp.toLp 2 x : Vec (Fin N))‖ := by
+    lpAvg r x ≤ (N : ℝ) ^ (-(1 / (r : ℝ))) * ‖(WithLp.toLp 2 x : PiLp 2 (fun _ : Fin N => ℝ))‖ := by
   sorry
 
 end TensorEngine.VardimReal.BetaStar

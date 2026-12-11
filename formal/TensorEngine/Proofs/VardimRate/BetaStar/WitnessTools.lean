@@ -1,7 +1,7 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
-import TensorEngine.Proofs.VardimRate.TransposeExponent
 import Mathlib.Analysis.CStarAlgebra.Matrix
-import Mathlib.LinearAlgebra.Matrix.Trace
+import Mathlib.Analysis.Matrix.MeasurableSpace
+import TensorEngine.Proofs.VardimRate.Defs
+import TensorEngine.Proofs.VardimReal.UniformNet
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal NNReal

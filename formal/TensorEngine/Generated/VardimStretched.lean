@@ -21,8 +21,8 @@ def gaussian_lipschitz_concentration_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_forward_stretched_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
-    {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε),
+    {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (_P : VardimReal.PLProgram S T L p) (_hf : S.Forward T) (c : C)
+    (ψ : (Fin T → ℝ) → ℝ) (_hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (_hε : 0 < ε),
     ∃ a > (0 : ℝ), ∃ K : ℝ≥0, ∀ n : C → ℕ, (∀ b, 0 < n b) →
       VardimReal.law S n {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ -
         S.realLimit (fun _ => 1) c ψ|} ≤
@@ -46,7 +46,7 @@ def vardim_forward_stretched_iff_identity : Prop :=
 def vardim_lipschitz_balanced_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} {L R Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
-    (P : VardimReal.FeedbackPLProgram S T L 0) (hf : Limits.PseudoLipschitz f Lf 0) (hR : 1 ≤ R) (c : C),
+    (_P : VardimReal.FeedbackPLProgram S T L 0) (_hf : Limits.PseudoLipschitz f Lf 0) (_hR : 1 ≤ R) (c : C),
     ∃ a > (0 : ℝ), ∃ K : ℝ, 0 ≤ K ∧ ∀ ε, 0 < ε → ∃ N₀ : ℕ, ∀ n : C → ℕ,
       VardimReal.Balanced n R (VardimReal.minDim n) → N₀ ≤ VardimReal.minDim n →
       VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -

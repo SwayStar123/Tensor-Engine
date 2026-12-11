@@ -53,7 +53,7 @@ theorem vardim_beta_star_rate (P : Program C) {p q : ℕ} (hp : P.Valid p q)
     intro ρ hρ θ hs hg
     have hpρ : ∀ c, 0 < ρ c := fun c => zero_lt_one.trans_le (hρ.1 c).1
     exact (P.exact_stage p q hp ρ hpρ θ hs hg
-      (fun t r hr => P.zdot_normal p q hp ρ hpρ θ hs hg t r hr)).2.2
+      (fun t r hr => P.zdot_normal p q hp ρ hpρ θ hs hg t r hr)).2.2.2
   obtain ⟨η, hη, hanchor⟩ := P.anchor p q hp R (K.radius P.T) ε hR hK hε hexact
   let δ := min 1 (min η (ε/4) / B)
   have hδ : 0 < δ := lt_min zero_lt_one (div_pos (lt_min hη (by positivity)) hB)

@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.VardimRate.BetaStar.Rows
+import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
 import TensorEngine.Proofs.VardimRate.BetaStar.Nagaev
+import TensorEngine.Proofs.VardimRate.BetaStar.Rows
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal InnerProductSpace
