@@ -90,17 +90,21 @@ lemma fixed_lipschitz_on_op {ρ C : ℝ} (hρ : 0 < ρ) (hC : 0 < C) (h : P.lipC
       ‖param a k - θk k‖ ≤ ρ := by
     apply (pi_norm_le_iff_of_nonneg hρ.le).2
     intro l
-    let j : Fin L := ⟨l, (P.lt_count_iff.1 l.isLt).1⟩
+    have hl : (l : ℕ) < L := (P.lt_count_iff.1 l.isLt).1
+    let j : Fin L := ⟨l, hl⟩
     have he : param a k l = a j := by
-      simp only [param, read, eg, dite_eq_left j.isLt]
-      rfl
-    rw [Pi.sub_apply, he, ← P.star_prefix_mixed hm hk le_rfl l.isLt]
+      dsimp only [param, read, eg]
+      exact dite_eq_left hl
+    rw [Pi.sub_apply, he]
+    change ‖a j - P.star k l‖ ≤ ρ
+    rw [← P.star_prefix_mixed hm hk le_rfl l.isLt]
     exact (norm_le_pi_norm (a - θ) j).trans ha
   have hpSub (a b : Row L) (k : ℕ) : ‖param a k - param b k‖ ≤ ‖a - b‖ := by
     apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2
     intro l
-    let j : Fin L := ⟨l, (P.lt_count_iff.1 l.isLt).1⟩
-    simpa only [param, read, eg, dite_eq_left j.isLt, Pi.sub_apply] using norm_le_pi_norm (a - b) j
+    have hl : (l : ℕ) < L := (P.lt_count_iff.1 l.isLt).1
+    let j : Fin L := ⟨l, hl⟩
+    simpa only [param, read, eg, dite_eq_left hl, Pi.sub_apply] using norm_le_pi_norm (a - b) j
   let g (k n : ℕ) (a : Row L) (W : Draw M n) (t : ℕ) :=
     GenX.colOf (P.fixedRows a k n W) t
   have hcol {k t n : ℕ} (ht : t < k) (a : Row L) (W : Draw M n) :
@@ -110,8 +114,16 @@ lemma fixed_lipschitz_on_op {ρ C : ℝ} (hρ : 0 < ρ) (hC : 0 < C) (h : P.lipC
   have hop {k n : ℕ} (a : Row L) (W : Draw M n) :
       g (k + 1) n a W k = ClipMom.act P.mat P.tr W k
         (fun i => P.φ k (P.fixedRows a k n W i, param a k)) := by
-    simp only [g, GenX.colOf, dite_eq_left (Nat.lt_succ_self k)]
-    exact ClipMom.gvarsT_last (P.atParams a) W
+    funext i
+    change (if hk : k < k + 1 then P.fixedRows a (k + 1) n W i ⟨k, hk⟩ else 0) = _
+    rw [dite_eq_left (Nat.lt_succ_self k)]
+    exact congrFun (ClipMom.gvarsT_last (mat := P.mat) (tr := P.tr) (k := k) (P.atParams a) W) i
+  have hcolRow (k n : ℕ) (a : Row L) (W : Draw M n) (l : Fin k) :
+      g k n a W l = fun i => P.fixedRows a k n W i l := by
+    funext i
+    change (if hl : (l : ℕ) < k then P.fixedRows a k n W i ⟨l, hl⟩ else 0) =
+      P.fixedRows a k n W i l
+    exact dite_eq_left l.isLt
   have hJ (J : ℕ) (hJ : J ≤ K) : ∃ B > 0, ∀ n > 0, ∀ a b : Row L,
       ‖a - θ‖ ≤ ρ → ‖b - θ‖ ≤ ρ → ∀ W ∈ opEvent M n, ∀ V ∈ opEvent M n, ∀ t < J,
         ClipMom.vn (g J n a W t) ≤ B * √(n : ℝ) ∧
@@ -126,25 +138,30 @@ lemma fixed_lipschitz_on_op {ρ C : ℝ} (hρ : 0 < ρ) (hC : 0 < C) (h : P.lipC
       let D := B + 8 * A + (8 * C * (J : ℝ) * B + A) + 8 * C * ((J : ℝ) * B + 1) + 1
       have hA : 0 ≤ A := by dsimp [A]; positivity
       have hD : 0 < D := by dsimp [D]; positivity
-      have hDB : B ≤ D := by dsimp [D]; nlinarith only [hA, mul_nonneg (show 0 ≤ 8 * C by positivity)
-        (show 0 ≤ (J : ℝ) * B by positivity), mul_nonneg (show 0 ≤ 8 * C by positivity)
-        (show 0 ≤ (J : ℝ) * B + 1 by positivity)]
+      have hD₀' : 0 ≤ 8 * C * (J : ℝ) * B := by positivity
+      have hD₁' : 0 ≤ 8 * C * ((J : ℝ) * B + 1) := by positivity
+      have hDB : B ≤ D := by
+        dsimp [D]
+        nlinarith only [hA, hD₀', hD₁']
       refine ⟨D, hD, fun n hn a b ha hba W hW V hV t ht => ?_⟩
       let d := √(n : ℝ)
       have hd : 0 < d := Real.sqrt_pos.mpr (Nat.cast_pos.mpr hn)
-      have hD₁ : 8 * A ≤ D := by dsimp [D]; nlinarith only [hA, hB,
-        mul_nonneg (show 0 ≤ 8 * C by positivity) (show 0 ≤ (J : ℝ) * B by positivity),
-        mul_nonneg (show 0 ≤ 8 * C by positivity) (show 0 ≤ (J : ℝ) * B + 1 by positivity)]
-      have hD₂ : 8 * C * (J : ℝ) * B + A ≤ D := by dsimp [D]; nlinarith only [hA, hB,
-        mul_nonneg (show 0 ≤ 8 * C by positivity) (show 0 ≤ (J : ℝ) * B + 1 by positivity)]
-      have hD₃ : 8 * C * ((J : ℝ) * B + 1) ≤ D := by dsimp [D]; nlinarith only [hA, hB,
-        mul_nonneg (show 0 ≤ 8 * C by positivity) (show 0 ≤ (J : ℝ) * B by positivity)]
-      rcases (Nat.le_of_lt_succ ht).lt_or_eq with ht' | rfl
+      have hD₁ : 8 * A ≤ D := by
+        dsimp [D]
+        nlinarith only [hA, hB, hD₀', hD₁']
+      have hD₂ : 8 * C * (J : ℝ) * B + A ≤ D := by
+        dsimp [D]
+        nlinarith only [hA, hB, hD₁']
+      have hD₃ : 8 * C * ((J : ℝ) * B + 1) ≤ D := by
+        dsimp [D]
+        nlinarith only [hA, hB, hD₀']
+      rcases (Nat.le_of_lt_succ ht).lt_or_eq with ht' | heq
       · simp only [hcol ht']
         have hh := hb n hn a b ha hba W hW V hV t ht'
         exact ⟨hh.1.trans (mul_le_mul_of_nonneg_right hDB hd.le),
           hh.2.1.trans (mul_le_mul_of_nonneg_right hDB (Real.sqrt_nonneg _)),
           hh.2.2.trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hDB hd.le) (norm_nonneg _))⟩
+      subst t
       let X (a : Row L) (W : Draw M n) : Row n := fun i => P.φ J (P.fixedRows a J n W i, param a J)
       have hsum (b : ℝ) (f : Fin J → ℝ) (hf : ∀ i, f i ≤ b) :
           (∑ i, f i) ≤ (J : ℝ) * b :=
@@ -154,11 +171,11 @@ lemma fixed_lipschitz_on_op {ρ C : ℝ} (hρ : 0 < ρ) (hC : 0 < C) (h : P.lipC
         have hvol := vn_le_mul_row_sum (x := X a W - e) (P.fixedRows a J n W) (0 : Fin n → Row J)
           hC.le hρ.le (fun i => by
             have hh := h J hk (P.fixedRows a J n W i) 0 (param a J) (θk J)
-              (hp a hk.le ha) (by simpa using hρ.le)
-            exact hh.trans (mul_le_mul_of_nonneg_left (add_le_add_left (hp a hk.le ha) _) hC.le))
+              (hp a hk.le ha) (by simpa only [θk, sub_self, norm_zero] using hρ.le)
+            exact hh.trans (mul_le_mul_of_nonneg_left (add_le_add_right (hp a hk.le ha) _) hC.le))
         have hsum' : (∑ j : Fin J, ClipMom.vn (fun i => P.fixedRows a J n W i j - (0 : Row J) j))
             ≤ (J : ℝ) * (B * d) := hsum _ _ fun j => by
-          simpa only [g, GenX.colOf, dite_eq_left j.isLt, Pi.zero_apply, sub_zero] using
+          simpa only [hcolRow, Pi.zero_apply, sub_zero] using
             (hb n hn a b ha hba W hW W hW j j.isLt).1
         have he : X a W = (X a W - e) + e := (sub_add_cancel _ _).symm
         rw [he]
@@ -166,7 +183,7 @@ lemma fixed_lipschitz_on_op {ρ C : ℝ} (hρ : 0 < ρ) (hC : 0 < C) (h : P.lipC
           _ ≤ ClipMom.vn (X a W - e) + ClipMom.vn e := ClipMom.vn_add_le _ _
           _ ≤ C * ((J : ℝ) * (B * d) + ρ * d) + |P.φ J (0, θk J)| * d := by
             rw [show ClipMom.vn e = |P.φ J (0, θk J)| * d from ClipMom.vn_const _]
-            exact add_le_add_right (hvol.trans (mul_le_mul_of_nonneg_left (add_le_add_right hsum' _) hC.le)) _
+            exact add_le_add_left (hvol.trans (mul_le_mul_of_nonneg_left (add_le_add_left hsum' _) hC.le)) _
           _ = _ := by dsimp [A]; ring
       have hgap (a' : Row L) (ha' : ‖a' - θ‖ ≤ ρ) (W V : Draw M n) (D₀ : ℝ)
           (hcols : ∀ j : Fin J, ClipMom.vn (g J n a W j - g J n a' V j) ≤ D₀) :
@@ -174,9 +191,11 @@ lemma fixed_lipschitz_on_op {ρ C : ℝ} (hρ : 0 < ρ) (hC : 0 < C) (h : P.lipC
         have hv := vn_le_mul_row_sum (x := X a W - X a' V) (P.fixedRows a J n W)
           (P.fixedRows a' J n V) hC.le (norm_nonneg (a - a')) (fun i =>
             (h J hk _ _ _ _ (hp a hk.le ha) (hp a' hk.le ha')).trans
-              (mul_le_mul_of_nonneg_left (add_le_add_left (hpSub a a' J) _) hC.le))
-        refine hv.trans (mul_le_mul_of_nonneg_left (add_le_add_right (hsum _ _ fun j => ?_) _) hC.le)
-        simpa only [g, GenX.colOf, dite_eq_left j.isLt] using hcols j
+              (mul_le_mul_of_nonneg_left (add_le_add_right (hpSub a a' J) _) hC.le))
+        refine hv.trans (mul_le_mul_of_nonneg_left (add_le_add_left (hsum _ _ fun j => ?_) _) hC.le)
+        have hj := hcols j
+        rw [hcolRow, hcolRow] at hj
+        exact hj
       rw [hop, hop, hop]
       refine ⟨?_, ?_, ?_⟩
       · exact ((act_vn_le P.mat P.tr (by norm_num : 0 ≤ (8 : ℝ)) hn (hW (P.mat J)) (X a W)).trans
@@ -193,9 +212,10 @@ lemma fixed_lipschitz_on_op {ρ C : ℝ} (hρ : 0 < ρ) (hC : 0 < C) (h : P.lipC
         have h₂ := hseed.trans (mul_le_mul_of_nonneg_left (hmag V hV)
           (div_nonneg (Real.sqrt_nonneg _) hd.le))
         rw [he] at h₂
-        exact (add_le_add h₁ h₂).trans (by
-          have hh := mul_le_mul_of_nonneg_right hD₂ (Real.sqrt_nonneg (∑ i, (W - V) i ^ 2))
-          convert hh using 1 <;> ring)
+        refine (add_le_add h₁ h₂).trans ?_
+        calc
+          _ = (8 * C * (J : ℝ) * B + A) * euclid (W - V) := by ring
+          _ ≤ _ := mul_le_mul_of_nonneg_right hD₂ (Real.sqrt_nonneg _)
       · have hfirst := hgap b hba W W (B * d * ‖a - b‖) fun j =>
           (hb n hn a b ha hba W hW W hW j j.isLt).2.2
         have hh := (act_vn_sub_le P.mat P.tr (by norm_num : 0 ≤ (8 : ℝ)) hn (hW (P.mat J)) _ _).trans
