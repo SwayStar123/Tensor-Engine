@@ -4,12 +4,11 @@
    directional derivative of the loss along a line W + s dW, w + s dw is Σ gradient · direction. Proof: forward
    tangents of every forward row and moment (rank induction), the expression-level chain rule with cotangents
    (`FE.chain`: ∂e · ē is the sum of the pushes `vjpRow`, `vjpVec`, `vjpMom`), and the telescoping of the pushes. -/
-import TensorEngine.Proofs.AdamNet.Fwd
+import TensorEngine.Proofs.AdamNet.FwdReg
 
 open Finset
 
 set_option linter.unusedSectionVars false
-set_option linter.unusedVariables false
 
 noncomputable section
 
@@ -19,19 +18,9 @@ open GenX
 
 variable {Tag Mat Vec G : Type}
 
-/-! ### Reads, well-formedness, differentiability of a forward network -/
+/-! ### Differentiability of a forward network -/
 
 namespace FE
-
-/-- Every row and moment read is of a tag in P. -/
-def Reads (P : Tag → Prop) : FE Tag Vec → Prop
-  | row a => P a
-  | vpar _ => True
-  | cst _ => True
-  | sum es => ∀ i, (es i).Reads P
-  | scl _ _ ms e => (∀ j, P (ms j)) ∧ e.Reads P
-  | lip _ _ e => e.Reads P
-  | vmul _ e => e.Reads P
 
 /-- The derivatives of the maps are those given: g' for g, the partials dσ for σ. -/
 def Diff : FE Tag Vec → Prop
@@ -43,46 +32,9 @@ def Diff : FE Tag Vec → Prop
   | lip g g' e => (∀ x, HasDerivAt g (g' x) x) ∧ e.Diff
   | vmul _ e => e.Diff
 
-lemma reads_all {P : Tag → Prop} (h : ∀ b, P b) : ∀ e : FE Tag Vec, e.Reads P
-  | row a => h a
-  | vpar _ => trivial
-  | cst _ => trivial
-  | sum es => fun i => reads_all h (es i)
-  | scl _ _ ms e => ⟨fun j => h _, reads_all h e⟩
-  | lip _ _ e => reads_all h e
-  | vmul _ e => reads_all h e
-
-lemma toRE_reads {f : Tag → G} {Q : G → Prop} : ∀ e : FE Tag Vec, e.Reads (fun b => Q (f b)) → (e.toRE f).Reads Q
-  | row a, h => h
-  | vpar _, _ => trivial
-  | cst _, _ => trivial
-  | sum es, h => fun i => toRE_reads (es i) (h i)
-  | scl _ _ ms e, h => ⟨h.1, toRE_reads e h.2⟩
-  | lip _ _ e, h => toRE_reads e h
-  | vmul _ e, h => toRE_reads e h
-
-lemma toRE_reads_all {f : Tag → G} {Q : G → Prop} (hf : ∀ b, Q (f b)) (e : FE Tag Vec) : (e.toRE f).Reads Q :=
-  toRE_reads e (reads_all hf e)
-
 end FE
 
-lemma RE.map_reads {f : Tag → G} {Q : G → Prop} : ∀ e : RE Tag Vec, e.Reads (fun b => Q (f b)) → (e.map f).Reads Q
-  | .row a, h => h
-  | .vpar _, _ => trivial
-  | .cst _, _ => trivial
-  | .sum es, h => fun i => RE.map_reads (es i) (h i)
-  | .scl _ ms e, h => ⟨h.1, RE.map_reads e h.2⟩
-  | .lip _ e, h => RE.map_reads e h
-  | .bmul _ e e', h => ⟨RE.map_reads e h.1, RE.map_reads e' h.2⟩
-  | .vmul _ e, h => RE.map_reads e h
-
 namespace FIns
-
-/-- Every row and moment read is of a tag in P. -/
-def Reads (P : Tag → Prop) : FIns Tag Mat Vec → Prop
-  | fwd _ e => e.Reads P
-  | row e => e.Reads P
-  | mom e e' => e.Reads P ∧ e'.Reads P
 
 /-- Every map of the instruction is differentiable with the given derivative. -/
 def Diff : FIns Tag Mat Vec → Prop
@@ -96,80 +48,15 @@ section FNetDefs
 
 variable [Fintype Tag] (F : FNet Tag Mat Vec)
 
-/-- Every instruction reads rows and moments of strictly smaller rank only. -/
-def FNet.WF : Prop := ∀ a, (F.ins a).Reads fun b => F.N.rk b < F.N.rk a
-
 /-- Every map is differentiable with the declared derivatives, also the loss ℓ. -/
 def FNet.Diff : Prop :=
   (∀ a, (F.ins a).Diff) ∧ ∀ u, HasFDerivAt F.ℓ (∑ i, F.dℓ i u • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) i) u
 
 end FNetDefs
 
-/-! ### Reads of the pushed cotangents -/
-
-section VjpReads
-
-variable [DecidableEq Tag] [DecidableEq Vec] {f : Tag → G} {Q : G → Prop}
-
-lemma FE.vjpRow_reads (hf : ∀ b, Q (f b)) {P : Tag → Prop} (a : Tag) :
-    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reads P → (P a → ē.Reads Q) → (e.vjpRow f a ē).Reads Q
-  | .row b, ē, h, hē => by
-      by_cases hb : b = a
-      · simp only [vjpRow, hb, ite_true]
-        exact hē (hb ▸ h)
-      · simp only [vjpRow, hb, ite_false, RE.Reads]
-  | .vpar _, _, _, _ => trivial
-  | .cst _, _, _, _ => trivial
-  | .sum es, ē, h, hē => fun i => vjpRow_reads hf a (es i) ē (h i) hē
-  | .scl σ _ ms e, ē, h, hē => vjpRow_reads hf a e _ h.2 fun hP => ⟨fun j => hf _, hē hP⟩
-  | .lip _ g' e, ē, h, hē => vjpRow_reads hf a e _ h fun hP => ⟨toRE_reads_all hf e, hē hP⟩
-  | .vmul v e, ē, h, hē => vjpRow_reads hf a e _ h hē
-
-/-- The moments a push reads are those the expression reads. -/
-lemma FE.vjpMom_b {P : Tag → Prop} :
-    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reads P → ∀ t ∈ e.vjpMom f ē, P t.b
-  | .row _, _, _, t, ht => by simp [vjpMom] at ht
-  | .vpar _, _, _, t, ht => by simp [vjpMom] at ht
-  | .cst _, _, _, t, ht => by simp [vjpMom] at ht
-  | .sum es, ē, h, t, ht => by
-      simp only [vjpMom, List.mem_flatten, List.mem_ofFn] at ht
-      obtain ⟨_, ⟨i, rfl⟩, ht⟩ := ht
-      exact vjpMom_b (es i) ē (h i) t ht
-  | .scl σ dσ ms e, ē, h, t, ht => by
-      simp only [vjpMom, List.mem_append, List.mem_ofFn] at ht
-      rcases ht with ⟨j, rfl⟩ | ht
-      · exact h.1 j
-      · exact vjpMom_b e _ h.2 t ht
-  | .lip _ g' e, ē, h, t, ht => vjpMom_b e _ h t ht
-  | .vmul v e, ē, h, t, ht => vjpMom_b e _ h t ht
-
-/-- The factors of a pushed moment term read the forward rows and the cotangent. -/
-lemma FE.vjpMom_reads (hf : ∀ b, Q (f b)) :
-    ∀ (e : FE Tag Vec) (ē : RE G Vec), ē.Reads Q → ∀ t ∈ e.vjpMom f ē, t.l.Reads Q ∧ t.r.Reads Q
-  | .row _, _, _, t, ht => by simp [vjpMom] at ht
-  | .vpar _, _, _, t, ht => by simp [vjpMom] at ht
-  | .cst _, _, _, t, ht => by simp [vjpMom] at ht
-  | .sum es, ē, h, t, ht => by
-      simp only [vjpMom, List.mem_flatten, List.mem_ofFn] at ht
-      obtain ⟨_, ⟨i, rfl⟩, ht⟩ := ht
-      exact vjpMom_reads hf (es i) ē h t ht
-  | .scl σ dσ ms e, ē, h, t, ht => by
-      simp only [vjpMom, List.mem_append, List.mem_ofFn] at ht
-      rcases ht with ⟨j, rfl⟩ | ht
-      · exact ⟨toRE_reads_all hf e, h⟩
-      · exact vjpMom_reads hf e (.scl σ (f ∘ ms) ē) ⟨fun j => hf _, h⟩ t ht
-  | .lip _ g' e, ē, h, t, ht => vjpMom_reads hf e (.bmul g' (e.toRE f) ē) ⟨toRE_reads_all hf e, h⟩ t ht
-  | .vmul v e, ē, h, t, ht => vjpMom_reads hf e (.vmul v ē) h t ht
-
-end VjpReads
-
-/-! ### The generated network is well-formed -/
-
 namespace FNet
 
 variable [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] (F : FNet Tag Mat Vec)
-
-lemma rk_lt_R (a : Tag) : F.N.rk a < F.R := Nat.lt_succ_of_le (le_sup (f := F.N.rk) (mem_univ a))
 
 variable {F}
 
@@ -211,149 +98,6 @@ lemma cots_mom {c : Tag} {e e' : FE Tag Vec} (h : F.ins c = .mom e e') :
     F.cots c = [(e, .scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .ad c) (e'.toRE .fw)),
       (e', .scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .ad c) (e.toRE .fw))] := by
   simp only [cots, h]
-
-/-- The expression of a push of c reads the forward rows and backward tags of rank below B. -/
-lemma cots_reads (c : Tag) {B : ℕ} (hB : F.R + 3 * (F.R - F.N.rk c) + 1 < B) :
-    ∀ p ∈ F.cots c, p.2.Reads fun g : BTag Tag => F.grk (.inl g) < B := by
-  have hc := F.rk_lt_R c
-  have hf : ∀ b, F.grk (.inl (.fw b)) < B := fun b => by
-    have := F.rk_lt_R b
-    simp only [grk]
-    omega
-  intro p hp
-  rcases h : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩
-  · rw [cots_fwd h] at hp
-    rw [List.mem_singleton.1 hp]
-    exact hB
-  · rw [cots_row h] at hp
-    rw [List.mem_singleton.1 hp]
-    show F.R + 3 * (F.R - F.N.rk c) < B
-    omega
-  · rw [cots_mom h] at hp
-    have hs : ∀ e : FE Tag Vec, (RE.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => BTag.ad c) (e.toRE BTag.fw)).Reads
-        fun g : BTag Tag => F.grk (.inl g) < B := fun e =>
-      ⟨fun _ => by
-        show F.R + 3 * (F.R - F.N.rk c) < B
-        omega, FE.toRE_reads_all hf e⟩
-    rcases List.mem_pair.1 hp with rfl | rfl
-    · exact hs e'
-    · exact hs e
-
-/-- The moment terms of c: the moment read is below c; the factors read forward and backward tags below B. -/
-lemma momTerms_mem {c : Tag} {t : MomTerm (BTag Tag) Tag Vec} (ht : t ∈ F.momTerms c) :
-    ∃ p ∈ F.cots c, t ∈ p.1.vjpMom BTag.fw p.2 := by
-  simp only [momTerms, List.mem_flatten, List.mem_map] at ht
-  obtain ⟨_, ⟨p, hp, rfl⟩, ht⟩ := ht
-  exact ⟨p, hp, ht⟩
-
-lemma cots_fe_reads (hwf : F.WF) (c : Tag) : ∀ p ∈ F.cots c, p.1.Reads fun b => F.N.rk b < F.N.rk c := by
-  intro p hp
-  have hw := hwf c
-  rcases h : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩
-  · rw [cots_fwd h] at hp
-    rw [List.mem_singleton.1 hp]
-    rw [h] at hw
-    exact hw
-  · rw [cots_row h] at hp
-    rw [List.mem_singleton.1 hp]
-    rw [h] at hw
-    exact hw
-  · rw [cots_mom h] at hp
-    rw [h] at hw
-    rcases List.mem_pair.1 hp with rfl | rfl
-    · exact hw.1
-    · exact hw.2
-
-lemma term_mem (c : Tag) (j : Fin (F.nmt c)) : ∃ t ∈ F.momTerms c, F.term c j = t.map Sum.inl :=
-  ⟨_, List.get_mem _ _, rfl⟩
-
-lemma term_b_lt (hwf : F.WF) (c : Tag) (j : Fin (F.nmt c)) : F.N.rk (F.term c j).b < F.N.rk c := by
-  obtain ⟨t, ht, h⟩ := F.term_mem c j
-  obtain ⟨p, hp, hpt⟩ := momTerms_mem ht
-  rw [h]
-  exact FE.vjpMom_b p.1 p.2 (cots_fe_reads hwf c p hp) t hpt
-
-
-lemma adRow_reads (hwf : F.WF) (a : Tag) : (F.adRow a).Reads fun g => F.grk g < F.grk (.inl (.ad a)) := by
-  have ha := F.rk_lt_R a
-  intro c i
-  have hp : (F.cots ((Fintype.equivFin Tag).symm c)).get i ∈ F.cots ((Fintype.equivFin Tag).symm c) :=
-    List.get_mem _ _
-  refine FE.vjpRow_reads (fun b => ?_) a _ _ (cots_fe_reads hwf _ _ hp) fun hlt => ?_
-  · have := F.rk_lt_R b
-    simp only [grk]
-    omega
-  · have := F.rk_lt_R ((Fintype.equivFin Tag).symm c)
-    refine RE.map_reads _ (cots_reads _ (B := F.grk (.inl (.ad a))) ?_ _ hp)
-    simp only [grk]
-    omega
-
-lemma adMom_reads (hwf : F.WF) (b : Tag) : (F.adMom b).Reads fun g => F.grk g < F.grk (.inl (.ad b)) := by
-  have hb := F.rk_lt_R b
-  have hf : ∀ x, F.grk (F.fw x) < F.grk (.inl (.ad b)) := fun x => by
-    have := F.rk_lt_R x
-    simp only [grk]
-    omega
-  refine Fin.forall_fin_two.2 ⟨⟨fun j => hf _, trivial⟩, fun c j => ?_⟩
-  dsimp only
-  split_ifs with ht
-  · refine ⟨fun jj => ?_, trivial⟩
-    have hlt := term_b_lt hwf ((Fintype.equivFin Tag).symm c) j
-    rw [ht] at hlt
-    have := F.rk_lt_R ((Fintype.equivFin Tag).symm c)
-    refine Fin.lastCases ?_ (fun i => ?_) jj
-    · simp only [Fin.snoc_last, grk]
-      omega
-    · simp only [Fin.snoc_castSucc]
-      exact hf _
-  · trivial
-
-/-- The generated network is well-formed. -/
-lemma net_wf (hwf : F.WF) : F.net.WF := by
-  intro g
-  rcases g with (a | a | a) | ⟨c, j⟩
-  · show (F.net.ins (.inl (.fw a))).Reads fun b => F.grk b < F.grk (.inl (.fw a))
-    have hw := hwf a
-    rcases h : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [h] at hw
-    · rw [ins_fw_fwd h]
-      exact FE.toRE_reads e hw
-    · rw [ins_fw_row h]
-      exact FE.toRE_reads e hw
-    · rw [ins_fw_mom h]
-      exact ⟨FE.toRE_reads e hw.1, FE.toRE_reads e' hw.2⟩
-  · show (F.net.ins (.inl (.ad a))).Reads fun b => F.grk b < F.grk (.inl (.ad a))
-    rcases h : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩
-    · rw [ins_ad_fwd h]
-      exact adRow_reads hwf a
-    · rw [ins_ad_row h]
-      exact adRow_reads hwf a
-    · rw [ins_ad_mom h]
-      exact ⟨trivial, adMom_reads hwf a⟩
-  · show (F.net.ins (.inl (.tu a))).Reads fun b => F.grk b < F.grk (.inl (.tu a))
-    rcases h : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩
-    · rw [ins_tu_fwd h]
-      show F.grk (.inl (.ad a)) < F.grk (.inl (.tu a))
-      simp only [grk]
-      omega
-    · have : F.net.ins (.inl (.tu a)) = .row (.cst 0) := by simp only [net, gins, h]
-      rw [this]
-      trivial
-    · have : F.net.ins (.inl (.tu a)) = .row (.cst 0) := by simp only [net, gins, h]
-      rw [this]
-      trivial
-  · show ((F.term c j).l.Reads fun b => F.grk b < F.grk (.inr ⟨c, j⟩)) ∧
-      ((F.term c j).r.Reads fun b => F.grk b < F.grk (.inr ⟨c, j⟩))
-    have hc := F.rk_lt_R c
-    obtain ⟨t, ht, h⟩ := term_mem c j
-    obtain ⟨p, hp, hpt⟩ := momTerms_mem ht
-    have hr := cots_reads c (B := F.grk (.inr ⟨c, j⟩)) (by simp only [grk]; omega) p hp
-    have := FE.vjpMom_reads (f := BTag.fw) (Q := fun g' : BTag Tag => F.grk (.inl g') < F.grk (.inr ⟨c, j⟩))
-      (fun b => by
-        have := F.rk_lt_R b
-        simp only [grk]
-        omega) p.1 p.2 hr t hpt
-    rw [h]
-    exact ⟨RE.map_reads _ this.1, RE.map_reads _ this.2⟩
 
 end FNet
 
@@ -538,6 +282,10 @@ lemma diffble (hwf : F.WF) (hd : F.Diff) : F.Diffble L := by
 
 /-! ### The chain rule with cotangents -/
 
+lemma diffAt_all (hT : F.Diffble L) (i : Fin n) (e : FE Tag Vec) (hd : e.Diff) :
+    DifferentiableAt ℝ (F.val L (e.toRE F.fw) i) 0 :=
+  diffAt (fun a _ => hT.1 a) (fun a _ => hT.2 a) i e hd (FE.reads_true e)
+
 lemma sum_flatten_ofFn {k : ℕ} (Ls : Fin k → List G) (h : G → ℝ) :
     ((List.ofFn Ls).flatten.map h).sum = ∑ j, ((Ls j).map h).sum := by
   simp [List.map_flatten, List.sum_flatten, List.map_ofFn, List.sum_ofFn, Function.comp_def]
@@ -567,7 +315,7 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
       simp [FE.toRE, this, FE.vjpRow, FE.vjpVec, FE.vjpMom, val_cst]
   | .sum es, hd, ē => by
       have hx : ∀ j, HasDerivAt (F.val L ((es j).toRE F.fw) i) (deriv (F.val L ((es j).toRE F.fw) i) 0) 0 :=
-        fun j => (diffAt (fun a _ => hT.1 a) (fun a _ => hT.2 a) i (es j) (hd j) (FE.reads_all (fun _ => trivial) _)).hasDerivAt
+        fun j => (diffAt_all hT i (es j) (hd j)).hasDerivAt
       have hs := (HasDerivAt.fun_sum (u := univ) fun j _ => hx j).deriv
       have e1 : F.val L ((FE.sum es).toRE F.fw) i = fun s => ∑ j, F.val L ((es j).toRE F.fw) i s := rfl
       rw [e1, hs, Finset.sum_mul]
@@ -576,7 +324,7 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
       simp only [FE.vjpRow, FE.vjpVec, FE.vjpMom, val_sum, sum_flatten_ofFn, Finset.sum_mul, Finset.sum_add_distrib]
       rw [Finset.sum_comm (t := (univ : Finset Tag)), Finset.sum_comm (t := (univ : Finset Vec))]
   | .scl σ dσ ms e, hd, ē => by
-      have hX := (diffAt (fun a _ => hT.1 a) (fun a _ => hT.2 a) i e hd.2 (FE.reads_all (fun _ => trivial) e)).hasDerivAt
+      have hX := (diffAt_all hT i e hd.2).hasDerivAt
       have hpi : HasDerivAt (fun s j => F.mval L (F.fw (ms j)) s) (fun j => F.momT L (ms j)) 0 :=
         hasDerivAt_pi.2 fun j => (hT.2 _).hasDerivAt
       have hS := (hd.1 (fun j => F.mval L (F.fw (ms j)) 0)).comp_hasDerivAt (0 : ℝ) hpi
@@ -599,7 +347,7 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
         exact Finset.sum_congr rfl fun j _ => by ring
       linear_combination ih - hsum
   | .lip g g' e, hd, ē => by
-      have hX := (diffAt (fun a _ => hT.1 a) (fun a _ => hT.2 a) i e hd.2 (FE.reads_all (fun _ => trivial) e)).hasDerivAt
+      have hX := (diffAt_all hT i e hd.2).hasDerivAt
       have e1 : F.val L ((FE.lip g g' e).toRE F.fw) i = g ∘ F.val L (e.toRE F.fw) i := rfl
       rw [e1, ((hd.1 (F.val L (e.toRE F.fw) i 0)).comp 0 hX).deriv]
       have ih := chain hT i e hd.2 (.bmul g' (e.toRE F.fw) ē)
@@ -607,7 +355,7 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
       simp only [FE.vjpRow, FE.vjpVec, FE.vjpMom]
       linear_combination ih
   | .vmul v' e, hd, ē => by
-      have hX := (diffAt (fun a _ => hT.1 a) (fun a _ => hT.2 a) i e hd (FE.reads_all (fun _ => trivial) e)).hasDerivAt
+      have hX := (diffAt_all hT i e hd).hasDerivAt
       have e1 : F.val L ((FE.vmul v' e).toRE F.fw) i =
           fun s => F.val L (.vpar v') i s * F.val L (e.toRE F.fw) i s := funext fun s => by
         show F.val L (.vmul v' (e.toRE F.fw)) i s = _
@@ -763,10 +511,6 @@ lemma yV_mom (hwf : F.WF) (hn : 0 < n) {c : Tag} {e e' : FE Tag Vec} (h : F.ins 
   have : (n : ℝ) ≠ 0 := by positivity
   field_simp
 
-
-lemma diffAt_all (hT : F.Diffble L) (i : Fin n) (e : FE Tag Vec) (hd : e.Diff) :
-    DifferentiableAt ℝ (F.val L (e.toRE F.fw) i) 0 :=
-  diffAt (fun a _ => hT.1 a) (fun a _ => hT.2 a) i e hd (FE.reads_all (fun _ => trivial) e)
 
 /-! ### The identity of one instruction -/
 
