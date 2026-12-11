@@ -685,8 +685,8 @@ class Primitive:
         return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
-                            readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided, ...]:
-        """Premises and decisions that need the solved scales and consumer graph."""
+                            readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
+        """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
         return ()
 
     def contraction_certificate(self, op: Op):
@@ -1030,6 +1030,16 @@ class Primitive:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`).
         Probed: `soundness.check_added_table` refutes the default's claim wherever it is false."""
         return None
+
+    def scalar_multiplier(self, op: Op):
+        """The exact finite scalar coefficient and fixed power multiplying input 0.
+        Top: no exact scalar multiple is known."""
+        return None
+
+    def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
+        """Additional inputs whose attained scales a post-solve premise check may read.
+        Top: no extra attainment is requested."""
+        return ()
 
     def jet(self, op: Op, xs: list):
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the

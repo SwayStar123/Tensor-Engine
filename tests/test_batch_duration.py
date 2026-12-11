@@ -14,6 +14,8 @@ from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine import calculus
+from tensor_engine.contract import update_contract
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.assumptions import Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
@@ -1016,6 +1018,25 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner, training):
     assert rule.response_source == "underived"
 
 
+def test_a_declared_scaling_clock_under_a_normalising_manifold_is_refused_for_the_manifold():
+    """A normalised step runs fixed memory (`Assignment.memory_class_for`); a clock pair declared for slow memory is
+    refused naming that cause, not as a contradiction with a memory class the user never chose. The refusal needs no
+    training scale: `rule_data_for` and the contract (recorded as a refusal) read it too."""
+    optimizer = Sphere(Chain(Elementwise(), memory_clocks=MemoryClocks(DRIFT, DRIFT)))
+    graph = mlp(biases=False)
+    param, geometry = graph.params["W_h1"], param_geometry(graph)["W_h1"]
+    cause = "manifold normalises the step.*normalisation fixes the memory \\(fixed\\)"
+    with pytest.raises(ValueError, match=cause):
+        parameterize(derive_for(graph, optimizer), optimizer, training=ranged())
+    with pytest.raises(ValueError, match=cause):
+        optimizer.rule_data_for(param, geometry)
+    recorded = [i for i in update_contract(optimizer, param, geometry).update if i.startswith("memory clocks")]
+    assert len(recorded) == 1
+    assert "refused (ValueError" in recorded[0] and "normalisation fixes the memory" in recorded[0]
+    fixed = Sphere(Chain(Elementwise(), memory_clocks=MemoryClocks(Mono(), Mono())))
+    assert parameterize(derive_for(graph, fixed), fixed, training=ranged())["W_h1"].memory_class == "fixed"
+
+
 def test_innovations_do_not_reach_a_sphere_normalised_step():
     optimizer = Sphere(ADAM)
     derivation = derive_for(mlp(biases=False), optimizer)
@@ -1129,6 +1150,36 @@ def test_bias_corrected_flag_matches_execution(transform):
             out = transform.execute(g, state, t, (beta1, 0.99), 1e-12, weight=torch.ones_like(g))
         outputs.append(out)
     assert torch.allclose(outputs[0], outputs[1]) == transform.bias_corrected
+
+
+def test_hybrid_memory_without_a_second_moment_is_refused_by_one_check():
+    """The constructors and `schedule` (a wrapper imposing hybrid memory on a transform with none) refuse with the same
+    text, from `calculus.checked_memory_class`."""
+    with pytest.raises(ValueError) as built:
+        Identity(memory_class="hybrid")
+    data = dataclasses.replace(transform_rule_data(Identity()), memory_class=MemoryClass.HYBRID)
+    with pytest.raises(ValueError) as scheduled:
+        schedule(data, WEAK)
+    expected = "transform sgd cannot use hybrid memory: it has no running second moment"
+    assert str(built.value) == str(scheduled.value) == expected
+
+
+@pytest.mark.parametrize("build, keeps_second_moment", [
+    (lambda memory: Identity(memory_class=memory), False),
+    (lambda memory: Orthogonal(memory_class=memory), False),
+    (lambda memory: Elementwise(damped=False, memory_class=memory), False),
+    (lambda memory: Elementwise(memory_class=memory), True),
+    (lambda memory: Kronecker(memory_class=memory), True),
+    (lambda memory: Rotated(memory_class=memory), True)], ids=["identity", "orthogonal", "sign", "adam", "kronecker",
+                                                               "rotated"])
+def test_each_constructor_admits_hybrid_memory_iff_it_keeps_a_second_moment(build, keeps_second_moment):
+    if keeps_second_moment:
+        assert build("hybrid").memory_class is MemoryClass.HYBRID
+    else:
+        with pytest.raises(ValueError, match="cannot use hybrid memory"):
+            build("hybrid")
+    with pytest.raises(ValueError, match="unknown memory class 'bogus'"):
+        build("bogus")
 
 
 def _sgd_filtered(coefficients):
