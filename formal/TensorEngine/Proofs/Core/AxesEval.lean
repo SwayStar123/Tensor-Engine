@@ -177,31 +177,31 @@ theorem dom_eq (ρ : String → Int) (es : List Ext) : dom ρ es = (es.map (·.e
   simp [dom, List.map_map, Function.comp_def]
 
 /-- The stages of a typed chain: `Ix.type` instruction by instruction, each stage's operand extents the slot extents. -/
-def typeStages (site : Nat) (builds : List (String → Int)) : List Ix → List Ty → Option (List Stage × Ty)
+def typeStages (builds : List (String → Int)) : List Ix → List Ty → Option (List Stage × Ty)
   | [], [τ] => some ([], τ)
   | [], _ => none
-  | i :: is, τs => (Ix.type site builds i τs).bind fun τ =>
-    (typeStages site builds is [τ]).map fun (st, τ') => ((i, τs.map (·.map slotExt)) :: st, τ')
+  | i :: is, τs => (Ix.type builds i τs).bind fun τ =>
+    (typeStages builds is [τ]).map fun (st, τ') => ((i, τs.map (·.map slotExt)) :: st, τ')
 
 /-- `typeStages` types a node's `ix` body as `AxesApi.body` does: the fold of `Ix.type` over the instructions. -/
-theorem typeStages_fold {site : Nat} {builds : List (String → Int)} (is : List Ix) (τ₀ : Ty) :
-    (typeStages site builds is [τ₀]).map (·.2) = is.foldlM (fun τ i => Ix.type site builds i [τ]) τ₀ := by
+theorem typeStages_fold {builds : List (String → Int)} (is : List Ix) (τ₀ : Ty) :
+    (typeStages builds is [τ₀]).map (·.2) = is.foldlM (fun τ i => Ix.type builds i [τ]) τ₀ := by
   induction is generalizing τ₀ with
   | nil => rfl
   | cons i is ih =>
     simp only [typeStages, List.foldlM]
-    cases Ix.type site builds i [τ₀] with
+    cases Ix.type builds i [τ₀] with
     | none => rfl
     | some τ =>
-      change _ = List.foldlM (fun τ i => Ix.type site builds i [τ]) τ is
+      change _ = List.foldlM (fun τ i => Ix.type builds i [τ]) τ is
       rw [← ih τ]
       simp only [Option.bind_some]
-      cases typeStages site builds is [τ] <;> rfl
+      cases typeStages builds is [τ] <;> rfl
 
 /-- Typed nodes: a chain typed by `Ix.type` (a reshape's inferred `-1` output excluded) has, at every build in `builds`,
     the stages' chain over the operand's and output's slot extents. -/
-theorem typeStages_chain {site : Nat} {builds : List (String → Int)} {is : List Ix} {τs : List Ty}
-    {stages : List Stage} {τ : Ty} (h : typeStages site builds is τs = some (stages, τ))
+theorem typeStages_chain {builds : List (String → Int)} {is : List Ix} {τs : List Ty}
+    {stages : List Stage} {τ : Ty} (h : typeStages builds is τs = some (stages, τ))
     (hn : ∀ i ∈ is, ∀ outs, i = .radix outs → Ext.lit (-1) ∉ outs) {ρ : String → Int} (hρ : ρ ∈ builds) :
     Chain ρ stages (τs.map fun t => dom ρ (t.map slotExt)) (dom ρ (τ.map slotExt)) := by
   induction is generalizing τs stages with
@@ -211,10 +211,10 @@ theorem typeStages_chain {site : Nat} {builds : List (String → Int)} {is : Lis
     exact Chain.nil _
   | cons i is ih =>
     simp only [typeStages] at h
-    cases ht : Ix.type site builds i τs with
+    cases ht : Ix.type builds i τs with
     | none => simp [ht] at h
     | some τ₁ =>
-      cases hr : typeStages site builds is [τ₁] with
+      cases hr : typeStages builds is [τ₁] with
       | none => simp [ht, hr] at h
       | some r =>
         obtain ⟨st, o⟩ := r
@@ -228,8 +228,8 @@ theorem typeStages_chain {site : Nat} {builds : List (String → Int)} {is : Lis
 
 /-- Typing implies the index map: every output coordinate of a typed `ix` body reads an in-bounds coordinate of its
     operand or is a padding fill, at every build whose stages' premises hold. -/
-theorem typed_reads {site : Nat} {builds : List (String → Int)} {is : List Ix} {τ₀ τ : Ty} {stages : List Stage}
-    (h : typeStages site builds is [τ₀] = some (stages, τ))
+theorem typed_reads {builds : List (String → Int)} {is : List Ix} {τ₀ τ : Ty} {stages : List Stage}
+    (h : typeStages builds is [τ₀] = some (stages, τ))
     (hn : ∀ i ∈ is, ∀ outs, i = .radix outs → Ext.lit (-1) ∉ outs) {ρ : String → Int} (hρ : ρ ∈ builds)
     {ids : List Nat} (hs : ∀ s ∈ stages, Sound ρ ids s.1 s.2) {c : List Nat} (hb : Box (dom ρ (τ.map slotExt)) c) :
     (∃ c', (evalStages ρ ids stages c).map (·.2) = some c' ∧ Box (dom ρ (τ₀.map slotExt)) c') ∨

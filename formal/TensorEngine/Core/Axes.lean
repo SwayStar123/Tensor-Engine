@@ -268,32 +268,32 @@ def outExt (as : List Atom) (os : List Out) (e : Ext) : Option Ext :=
     | [_] => some (slotExt as)
     | _ => (litProd ((os.map (·.ext)).filter (· != .lit (-1)))).map (.fdiv (slotExt as) ·)
 
-def freshSlots (site : Nat) (s : AxSort) (as : List Atom) (os : List Out) : Nat → List Out → Option (List Slot)
-  | _, [] => some []
-  | k, o :: r => do
+def freshSlots (s : AxSort) (as : List Atom) (os : List Out) : List Out → Option (List Slot)
+  | [] => some []
+  | o :: r => do
     let e ← outExt as os o.ext
-    let rest ← freshSlots site s as os (k + 1) r
+    let rest ← freshSlots s as os r
     some ([⟨s, e⟩] :: rest)
 
 /-- A merge (one output) is the word of the segment's atoms; a split (one atom) or a carry gives each output one fresh
     atom of the join of the segment's sorts. -/
-def segSlots (site k : Nat) (as : List Atom) (os : List Out) : Option (List Slot) :=
+def segSlots (as : List Atom) (os : List Out) : Option (List Slot) :=
   match os with
   | [o] =>
     if as.isEmpty then (outExt as os o.ext).map fun e => [[⟨.U, e⟩]] else some [as]
-  | _ => (joinSort as).bind fun s => freshSlots site s as os k os
+  | _ => (joinSort as).bind fun s => freshSlots s as os os
 
-def segTys (site : Nat) : Nat → List (List Atom × List Out) → Option Ty
-  | _, [] => some []
-  | k, (as, os) :: rest => do
-    let s ← segSlots site k as os
-    let r ← segTys site (k + os.length) rest
+def segTys : List (List Atom × List Out) → Option Ty
+  | [] => some []
+  | (as, os) :: rest => do
+    let s ← segSlots as os
+    let r ← segTys rest
     some (s ++ r)
 
 /-- A row-major reshape of the slots' digit word to `outs`. -/
-def reshape (site : Nat) (builds : List (String → Int)) (σs : List Slot) (outs : List Ext) : Option Ty :=
+def reshape (builds : List (String → Int)) (σs : List Slot) (outs : List Ext) : Option Ty :=
   (mkOuts builds σs.flatten outs).bind fun os =>
-    (segments builds (2 * (σs.flatten.length + os.length) + 2) [] [] σs.flatten os).bind (segTys site 0)
+    (segments builds (2 * (σs.flatten.length + os.length) + 2) [] [] σs.flatten os).bind segTys
 
 /-- The equation a segment rests on: its input atoms' product is its outputs' (an inferred one as `outExt` gives it).
     `segments` certifies it at every build; none when both sides are syntactically equal. -/
@@ -316,15 +316,15 @@ namespace TensorEngine.Core.Ix
 open TensorEngine.Core.Ext TensorEngine.Core.Axes
 
 /-- The output type of an instruction from its operands' types, mirroring `Ix.outExts` slot by slot. A slot of several
-    atoms under `aff` / `mod` / `gat` / `cat` is read as one atom of the join of its sorts. `site` numbers the fresh
-    atoms and literals; `builds` are the extent assignments the reshape certificate is checked at. -/
-def Ix.type (site : Nat) (builds : List (String → Int)) : Ix → List Ty → Option Ty
+    atoms under `aff` / `mod` / `gat` / `cat` is read as one atom of the join of its sorts.
+    `builds` are the extent assignments the reshape certificate is checked at. -/
+def Ix.type (builds : List (String → Int)) : Ix → List Ty → Option Ty
   | .perm π, [τ] => if isPerm π τ.length then some (π.map fun i => τ.getD i []) else none
   | .bc a e, [τ] => if a ≤ τ.length then some (τ.insertIdx a [⟨.U, e⟩]) else none
   | .drop a, [τ] => match τ[a]? with
     | some σ => if slotExt σ = .lit 1 then some (τ.eraseIdx a) else none
     | none => none
-  | .radix outs, [τ] => reshape site builds τ outs
+  | .radix outs, [τ] => reshape builds τ outs
   | .aff a w, [τ] => match τ[a]? with
     | some σ =>
       if w.wf then

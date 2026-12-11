@@ -128,7 +128,7 @@ def einP (env : Env) (types : Types) : Parser Ty := do
     | none => throw "an output label no operand names"
 
 /-- A node's type and the equations it rests on. -/
-def body (site : Nat) (env : Env) (types : Types) : Parser (Ty × List (Ext × Ext)) := do
+def body (env : Env) (types : Types) : Parser (Ty × List (Ext × Ext)) := do
   match ← token with
   | "in" => do
     let τ ← repeatP (do
@@ -139,7 +139,7 @@ def body (site : Nat) (env : Env) (types : Types) : Parser (Ty × List (Ext × E
   | "ix" => do
     let τ ← StateT.lift (lookup types (← token))
     let instrs ← repeatP (instrP types) (← nat)
-    instrs.foldlM (fun (τ, ps) i => match Ix.type site env i [τ] with
+    instrs.foldlM (fun (τ, ps) i => match Ix.type env i [τ] with
       | some τ' => pure (τ', ps ++ Ix.premises env i [τ])
       | none => throw s!"{reprStr i |>.takeWhile (· != ' ')} does not type") (τ, [])
   | "cat" => do
@@ -148,7 +148,7 @@ def body (site : Nat) (env : Env) (types : Types) : Parser (Ty × List (Ext × E
     let rank := (parts.head?.map List.length).getD 0
     let shared ← StateT.lift ((List.range rank).mapM fun k =>
       if k == a then pure [] else unifyLabel env (parts.map (·.getD k [])))
-    match Ix.type site env (.cat a) (parts.map fun τ => shared.set a (τ.getD a [])) with
+    match Ix.type env (.cat a) (parts.map fun τ => shared.set a (τ.getD a [])) with
     | some τ => pure (τ, [])
     | none => throw "cat does not type"
   | "ein" => do pure (← einP env types, [])
@@ -186,14 +186,14 @@ def check : Parser String := do
   let count ← nat
   let mut types : Types := []
   let mut lines : List String := []
-  for site in List.range count do
+  for _ in List.range count do
     let name ← token
     let shapes ← shapeP builds
     let size ← nat
     let tokens ← get
     set (tokens.drop size)
     if tokens.length < size then throw "a truncated node"
-    match (body site env types).run (tokens.take size) with
+    match (body env types).run (tokens.take size) with
     | .ok (_, t :: _) => throw s!"node {name}: a body token '{t}' left unread"
     | .ok ((τ, premises), []) =>
       if rankOk τ shapes then
