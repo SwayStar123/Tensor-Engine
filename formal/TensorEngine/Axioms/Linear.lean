@@ -25,7 +25,5 @@ namespace TensorEngine
 #print axioms grouped_member_sum_scaling_holds
 #print axioms linear_init_forward_independent
 #print axioms linear_backward_random_independent
-#print axioms indepFun_pair_products
-#print axioms linear_init_forward_pairwise
 
 end TensorEngine

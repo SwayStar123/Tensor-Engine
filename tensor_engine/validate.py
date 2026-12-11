@@ -74,6 +74,7 @@ from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstant
 from .crossover import FLOORED_DIVISOR, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, moved, search_steps_remaining
 from .graph import Dim, Graph, Op
+from .objectives import Objective
 from .objectives import law as objective_law
 from .objectives import batch_scale, seed as objective_seed
 from .init_law import InitLaw
@@ -3252,13 +3253,13 @@ def _structural_position(traced, base_positions, name) -> tuple:
 
 def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: Mapping[str, float], device,
                  init_law: InitLaw | str, seq_len: int | None = None) -> tuple:
-    """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set (a unit gauge's at
-    ``seq_len``, `Traced.apply_multipliers`), and its example inputs."""
+    """The user's ``model`` at ``scale`` with its multipliers set (a unit gauge's at ``seq_len``,
+    `Traced.apply_multipliers`) and initialised by ``rules``, and its example inputs."""
     branches = factor_branches(d)
     traced.set_multipliers(d.factors, scale, branches)
-    traced.init_(model, rules, scale, init_law=init_law)
     traced.apply_multipliers(model, rules, scale, d.factors, branches=branches, derivation=d, seq_len=seq_len,
                              init_law=init_law)
+    traced.init_(model, rules, scale, init_law=init_law)
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 
@@ -4396,10 +4397,11 @@ def confirmed(build: Callable, example: Callable, traced, derivation: Derivation
     return found, seeds
 
 
-def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes: Mapping, **options) -> Verified:
-    """Trace ``build`` along ``axes``, derive and render its rules, and verify every coefficient on the user's module
-    (`verify_traced`)."""
-    traced = trace(build, example, None, layouts, axes=axes)
+def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes: Mapping, *,
+           objective: Objective | None = None, **options) -> Verified:
+    """Trace ``build`` along ``axes`` (``objective``: as `frontend.trace`), derive and render its rules, and verify
+    every coefficient on the user's module (`verify_traced`)."""
+    traced = trace(build, example, None, layouts, axes=axes, objective=objective)
     derivation = derive_for(traced.graph, optimizer)
     return verify_traced(build, example, traced, derivation, parameterize(derivation, optimizer), optimizer,
                          **options)

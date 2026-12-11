@@ -1538,10 +1538,11 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case
     models = [BiaslessMLP(32), BiaslessMLP(32)]
     torch.manual_seed(0)
+    for model in models:
+        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors,
+                                 branches=factor_branches(derivation), derivation=derivation)
     traced.init_(models[0], rules, {"width": 32})
     models[1].load_state_dict(models[0].state_dict())
-    for model in models:
-        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation)
     x = torch.randn(8, 16)
     for model in models:
         model(x).sum().backward()
