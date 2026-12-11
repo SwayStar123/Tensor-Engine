@@ -27,8 +27,9 @@ STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
 
 @requires_lean
-def test_soundness_rests_on_the_standard_axioms_only():
-    module = FORMAL / "TensorEngine" / "Proofs" / "Core" / "Axioms.lean"
+@pytest.mark.parametrize("name", ["Axioms", "CertAxioms"])
+def test_soundness_rests_on_the_standard_axioms_only(name):
+    module = FORMAL / "TensorEngine" / "Proofs" / "Core" / f"{name}.lean"
     done = lake("env", "lean", str(module.relative_to(FORMAL)))
     assert done.returncode == 0, done.stdout + done.stderr
     printed = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
