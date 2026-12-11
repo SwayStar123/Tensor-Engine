@@ -320,13 +320,13 @@ def _infeasible():
     return _checked([f"row {value - 1} {form}" if k == rows[i] else line for k, line in enumerate(lines)])
 
 
-GATE = "attained gate change"      # the premise `sigma[W_out]`'s first rejected row rests on, unstated
-UNSTATED = (GATE, "unbuilt change independence")     # premises mlp's rows rest on, unstated
+PREMISE = "unbuilt change independence"      # the premise `sigma[W_in]`'s first rejected row rests on, unstated
+UNSTATED = (PREMISE,)     # the premises mlp's rows rest on, unstated
 
 
-def _gate(decided: bool):
-    """The certificate with `GATE` stated, and also listed decided when ``decided``."""
-    token = quote(GATE, safe="")
+def _premise(decided: bool):
+    """The certificate with `PREMISE` stated, and also listed decided when ``decided``."""
+    token = quote(PREMISE, safe="")
     return _checked(_lines() + [f"stated {token}"] + [f"decided {token} planted"] * decided, rebound=True)
 
 
@@ -480,7 +480,7 @@ PLANTS = {
         # break-it: the axis, assumptions and premises are bound too; the assumptions set no call or op field
         Plant(lambda: _assume("ic=-", "ic=_", rebound=False), _clean, raises=core.CoreError, silent=_certified(CLEAN),
               core=True),
-        Plant(lambda: _checked(_lines() + [f"stated {quote(GATE, safe='')}"]), _clean, raises=core.CoreError,
+        Plant(lambda: _checked(_lines() + [f"stated {quote(PREMISE, safe='')}"]), _clean, raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
         Plant(lambda: _assume("rme=1", "rme=1 channel=noise"), _clean, raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
@@ -516,9 +516,9 @@ PLANTS = {
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
-        Plant(lambda: _gate(True), lambda: _gate(False),
-              fired=_uncertified("sigma[W_out]", f"{GATE}, decided by the engine"),
-              silent=lambda r: GATE not in _verdict(r, "sigma[W_out]"), core=True),
+        Plant(lambda: _premise(True), lambda: _premise(False),
+              fired=_uncertified("sigma[W_in]", f"{PREMISE}, decided by the engine"),
+              silent=lambda r: PREMISE not in _verdict(r, "sigma[W_in]"), core=True),
         # hole 10: x* satisfies every row, masked ones included
         Plant(_infeasible, _clean, fired=_uncertified(CLEAN, "x* violates"), silent=_certified(CLEAN), core=True),
         # M2: a call leaves out no change its input has; what the engine decides is no call field in the strict check

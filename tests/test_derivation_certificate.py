@@ -194,7 +194,7 @@ def test_the_cores_desideratum_coverage_is_within_the_engines(model):
         core_ = set(certificate.check(e, accept=certificate.DECIDED).covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":
-            assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out"}
+            assert core_ == engine == {"W_in", "b_in", "h0", "b_h1", "h1", "b_out"}      # relu outputs: attained change
 
 
 def _context(assumptions: Assumptions, channel: str):
