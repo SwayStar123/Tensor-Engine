@@ -143,7 +143,7 @@ class Report:
     index), each solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the
     family of that rejection (`Cert.familyOf`) with whether a what-if may accept it and, for a certified one, the
     claims its rows read, the premises they rest on and whether every replay it read stays in the proved fragment
-    (`Expr.substFrag`)."""
+    (`Expr.substFrag`), and the tensors it shows the non-laziness desideratum covers."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -153,6 +153,7 @@ class Report:
     reads: dict = field(default_factory=dict)
     fragment: dict = field(default_factory=dict)
     blockers: dict = field(default_factory=dict)
+    covered: tuple[str, ...] = ()
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
@@ -294,13 +295,16 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
+    covered = next((_names(line.split()[1]) for line in lines if line.startswith("covered ")), None)
+    if covered is None:
+        raise core.CoreError("cert: a report without its covered line")
     rejected = {int(i): why for i, why in (line.split(" ", 2)[1:] for line in lines if line.startswith("rejected "))}
     blocked = [(emitted.variables[int(t)], (unquote(f), state == "open"))
                for t, f, state in (line.split()[1:] for line in lines if line.startswith("blocker "))]
     blockers = dict(blocked)
     verdicts, reads, fragment = {}, {}, {}
     for line in lines:
-        if line.startswith(("stated ", "rejected ", "blocker ")):
+        if line.startswith(("stated ", "covered ", "rejected ", "blocker ")):
             continue
         _, target, verdict = line.split(" ", 2)
         variable = emitted.variables[int(target)]
@@ -322,4 +326,4 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
     return Report(accept, (int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, rejected,
-                  reads, fragment, blockers)
+                  reads, fragment, blockers, covered)

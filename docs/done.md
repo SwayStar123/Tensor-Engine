@@ -2514,3 +2514,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   varies along); `ties` reads the new `Primitive.permutes` (mixed axes order-free; GroupNorm's grouped dim, repeats and
   sliced biases refused). A tied read is decided BOUNDED with a `NotMaximal` report, never stated, from the rows
   that logged it. `gain_trajectory`: `tied_trajectory`'s hypotheses hold together under SGD.
+- **Per-token step-0 backward band (2026-12-11, many_tokens_limit 3a).** `Proofs/TransposeBounds/PerToken.lean`,
+  claim `per_token_step0_backward`: a Gaussian W0 used once, inputs h_q(theta) and signals g_q = F_q(W0 h_q, theta)
+  with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
+  (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
+  Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
