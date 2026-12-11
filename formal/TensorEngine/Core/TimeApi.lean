@@ -3,12 +3,14 @@
    Tokens as in `Core/Api.lean` (a scale: `Core/ScaleCodec.lean`; every scale here must be well formed). `_` is none
    for an optional int, rational or scale. A step description is `<degree num den> <damped> <matched 0|1> <mu> <sized>
    <eps>`, a parameter `<step description> <onset> <stepping 0|1> <moved>`, the parameters `<n> (<name> <parameter>)…`
-   with distinct names. A key is `<name> <copy 0|1>`; readings, or a state's grown or history orders, are `<n> (<key>
-   <scale>)…`, an absent key none.
+   with distinct names. A key is `<name> <copy 0|1>`; readings, or a state's grown, history or attained orders, are
+   `<n> (<key> <scale>)…`, an absent key none; a set of keys is `<n> <key>…`.
 
    Ops: `time.class <K> <parameters> <readings>…` (the readings of steps 1 … K+1) answers `true` / `false`
-   (`staircaseClass`); `time.round <k> <parameters> <readings> <grown> <history>` answers the state after step `k`
-   (`round`), its grown, history and update orders in that encoding, a key with no order left out. -/
+   (`staircaseClass`); `time.round <k> <parameters> <readings> <upper> <grown> <history> <historyUpper> <attained>`
+   (`upper`: `<n> <name>…`) answers the state after step `k` (`round`): its grown, history, update and attained
+   orders, its historyUpper and bounded keys, a key with no order left out; an update above `mu` answers `error
+   overstep` and the overstepping keys' updates in the encoding of orders. -/
 import TensorEngine.Core.ScaleCodec
 import TensorEngine.Core.TimeStep
 
@@ -62,11 +64,19 @@ def orders (names : List String) : Parser (Key → Option Scale) := do
   pure fun q => (entries.find? (·.1 == q)).map (·.2)
 
 def showOrders (names : List String) (f : Key → Option Scale) : String :=
-  let entries := (copies names).filterMap fun q => (f q).map (q, ·)
-  " ".intercalate (toString entries.length :: entries.flatMap fun (q, s) => [escape q.1, toString q.2.val, showScale s])
+  showEntries ((copies names).filterMap fun q => (f q).map (q, ·))
+
+def flags (names : List String) : Parser (Key → Bool) := do
+  let keys ← repeatP (key names) (← nat)
+  pure fun q => keys.contains q
+
+def showFlags (names : List String) (f : Key → Bool) : String :=
+  let keys := (copies names).filter f
+  " ".intercalate (toString keys.length :: keys.flatMap fun q => [escape q.1, toString q.2.val])
 
 def showState (names : List String) (x : State) : String :=
-  " ".intercalate [showOrders names x.grown, showOrders names x.history, showOrders names x.update]
+  " ".intercalate [showOrders names x.grown, showOrders names x.history, showOrders names x.update,
+    showOrders names x.attained, showFlags names x.historyUpper, showFlags names x.bounded]
 
 def run : Parser String := do
   let op ← token
@@ -83,10 +93,13 @@ def run : Parser String := do
       let table ← params
       let names := table.map (·.1)
       let r ← orders names
+      let upper ← repeatP name (← nat)
       let grown ← orders names
       let history ← orders names
-      StateT.lift ((round (fun n => (table.lookup n).getD default) names k r ⟨grown, history, fun _ => none⟩).map
-        (showState names))
+      let historyUpper ← flags names
+      let attained ← orders names
+      let x : State := ⟨grown, history, fun _ => none, historyUpper, attained, fun _ => false⟩
+      StateT.lift ((round (fun n => (table.lookup n).getD default) names k r upper.contains x).map (showState names))
     | _ => throw s!"unknown op '{op}'"
   if !(← get).isEmpty then throw "trailing input"
   pure answer

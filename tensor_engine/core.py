@@ -17,8 +17,8 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
@@ -312,12 +312,26 @@ class TimeParam:
 Orders = Mapping[tuple[str, int], Scale]        # a scale per (parameter, copy); an absent key is none
 
 
+Keys = frozenset[tuple[str, int]]
+
+
 @dataclass(frozen=True)
 class TimeState:
-    """The recurrence's state after a step (`Core/TimeStep.lean` `State`)."""
-    grown: Orders
-    history: Orders
-    update: Orders
+    """The recurrence's state after a step (`Core/TimeStep.lean` `State`; the zero state before the first)."""
+    grown: Orders = field(default_factory=dict)
+    history: Orders = field(default_factory=dict)
+    update: Orders = field(default_factory=dict)
+    attained: Orders = field(default_factory=dict)
+    history_upper: Keys = frozenset()       # keys whose history rests on an upper reading
+    bounded: Keys = frozenset()             # keys whose update this step is an upper reading only
+
+
+class TimeOverstep(CoreError):
+    """A round's update above `mu`: ``updates`` are the overstepping keys' orders."""
+
+    def __init__(self, updates: Orders):
+        super().__init__(f"time.round: overstep {dict(updates)}")
+        self.updates = updates
 
 
 def _scale(x: Scale) -> str:
@@ -355,19 +369,32 @@ def _read_orders(tokens) -> dict[tuple[str, int], Scale]:
 def time_class(params: Mapping[str, TimeParam], K: int, readings: Sequence[Orders]) -> bool | Unknown:
     """Whether the recurrence is in the staircase class (`Core/TimeStep.lean` `staircaseClass`; `staircase_collapse`,
     `staircase_feedback`): ``readings`` are steps 1 .. K+1's, K bounding every finite onset."""
-    if len(readings) != K + 1:
-        raise CoreError(f"time.class: {len(readings)} readings for steps 1 .. {K + 1}")
     return _truth(ask(f"time.class {K} {_params(params)} {' '.join(map(_orders, readings))}"))
 
 
-@verified(lambda params, k, readings, grown, history: UNKNOWN)
-def time_round(params: Mapping[str, TimeParam], k: int, readings: Orders, grown: Orders,
-               history: Orders) -> TimeState | Unknown:
-    """The state after step ``k`` read ``readings`` at the state of ``grown`` and ``history`` (`Core/TimeStep.lean`
-    `round`; its refusal, an update above `mu`, raises)."""
-    tokens = iter(ask(f"time.round {k} {_params(params)} {_orders(readings)} {_orders(grown)} "
-                      f"{_orders(history)}").split())
-    return TimeState(*(_read_orders(tokens) for _ in range(3)))
+def _keys(keys: Keys) -> str:
+    return " ".join([str(len(keys)), *(f"{_name(n)} {copy}" for n, copy in sorted(keys))])
+
+
+def _read_keys(tokens) -> Keys:
+    return frozenset((_unname(next(tokens)), int(next(tokens))) for _ in range(int(next(tokens))))
+
+
+@verified(lambda params, k, readings, upper, state: UNKNOWN)
+def time_round(params: Mapping[str, TimeParam], k: int, readings: Orders, upper: Collection[str],
+               state: TimeState) -> TimeState | Unknown:
+    """The state after step ``k`` read ``readings`` at ``state``, ``upper`` the parameters whose readings are upper
+    ones (`Core/TimeStep.lean` `round`; its refusal, an update above `mu`, raises `TimeOverstep`)."""
+    status, _, answer = request(
+        f"time.round {k} {_params(params)} {_orders(readings)} {len(upper)} {' '.join(map(_name, upper))} "
+        f"{_orders(state.grown)} {_orders(state.history)} {_keys(state.history_upper)} "
+        f"{_orders(state.attained)}").partition(" ")
+    tokens = iter(answer.split())
+    if status != "ok":
+        if next(tokens, None) == "overstep":
+            raise TimeOverstep(_read_orders(tokens))
+        raise CoreError(f"time.round: {answer}")
+    return TimeState(*(_read_orders(tokens) for _ in range(4)), *(_read_keys(tokens) for _ in range(2)))
 
 
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:

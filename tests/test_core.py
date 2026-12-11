@@ -190,7 +190,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
     assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
-    assert core.time_round(params, 1, readings, {}, {}) is core.UNKNOWN
+    assert core.time_round(params, 1, readings, (), core.TimeState()) is core.UNKNOWN
 
 
 def _time_params():
@@ -203,19 +203,25 @@ def _time_params():
 
 def test_a_time_round_is_the_hand_computed_recurrence_step():
     """Lean's `round` on two parameters against the staircase by hand: the stepping one moves at step 1, both step `mu`
-    from their onset 2, the history is the max of the readings, and the orders read back in `exponents`' normal form."""
+    from their onset 2, the history is the max of the readings, a reading above its history is an upper one only where
+    marked or the history was, and the orders read back in `exponents`' normal form."""
     params, low, high = _time_params(), Mono.of(width=1), mono_max([Mono.of(width=1), Mono.of(width=2)])
     mu = {"a": Mono.of(depth=-1), "b ä%": Mono.of(width=Fraction(-1, 2))}
     keys = [(n, c) for n in params for c in (0, 1)]
     read = lambda g: {q: g for q in keys}
-    first = core.time_round(params, 1, {}, {}, {})
-    assert first.grown == first.update == {("a", 0): mu["a"], ("a", 1): mu["a"]} and not first.history
-    second = core.time_round(params, 2, read(low), first.grown, first.history)
+    first = core.time_round(params, 1, {}, (), core.TimeState())
+    assert first.grown == first.update == first.attained == {("a", 0): mu["a"], ("a", 1): mu["a"]}
+    assert not first.history and not first.history_upper and not first.bounded
+    second = core.time_round(params, 2, read(low), (), first)
     assert second.grown == second.update == {q: mu[q[0]] for q in keys}
-    assert second.history == read(low)
-    third = core.time_round(params, 3, read(high), second.grown, second.history)
-    assert third.grown == second.grown and third.update == second.update
-    assert all(g.le(high) and high.le(g) for g in third.history.values()) and third.history.keys() == set(keys)
+    assert second.history == read(low) and second.attained == second.grown and not second.bounded
+    third = core.time_round(params, 3, read(low), (), second)
+    assert third.bounded == frozenset() and third.history_upper == frozenset()
+    fourth = core.time_round(params, 4, read(high), ["a"], third)
+    assert fourth.grown == second.grown and fourth.update == second.update
+    assert all(g.le(high) and high.le(g) for g in fourth.history.values()) and fourth.history.keys() == set(keys)
+    assert fourth.history_upper == fourth.bounded == {("a", 0), ("a", 1)}
+    assert fourth.attained == third.attained
     assert core.time_class(params, 2, [{}, read(low), read(high)]) is True
     assert core.time_class(params, 2, [{}, read(Mono.of(width=Fraction(1, 4))), read(high)]) is False
     assert core.time_class(params, 2, [{}, read(low), {}]) is False         # a read copy with no reading
@@ -223,16 +229,17 @@ def test_a_time_round_is_the_hand_computed_recurrence_step():
 
 def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
     """Orders with names the protocol escapes come back from a round that reads nothing unchanged; an update above
-    `mu` (a step growing with its gradient, read above its sizing) is the core's refusal."""
+    `mu` (a step growing with its gradient, read above its sizing) is the core's refusal, naming the update."""
     names = {("a b%", 0): Mono.of(width=1), ("ä", 1): Mono.of(depth=Fraction(1, 3))}
     assert core._read_orders(iter(core._orders(names).split())) == names
     params = {n: core.TimeParam(core.TimeStep(Fraction(0), None, False, Mono(), Mono(), None), None, False, None)
               for n in ("a b%", "ä")}
-    state = core.time_round(params, 1, {}, names, names)
+    state = core.time_round(params, 1, {}, (), core.TimeState(grown=names, history=names))
     assert state.grown == state.history == names and not state.update
     rising = {"w": core.TimeParam(core.TimeStep(Fraction(1), None, False, Mono(), Mono(), None), 1, False, None)}
-    with pytest.raises(core.CoreError, match="overstep"):
-        core.time_round(rising, 1, {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}, {}, {})
+    with pytest.raises(core.TimeOverstep) as refused:
+        core.time_round(rising, 1, {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}, (), core.TimeState())
+    assert refused.value.updates == {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}
 
 
 def _certain_positions(read, n):
@@ -277,8 +284,9 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 
 
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
-    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads; it states all an
-    aligned-update derivation does (the structure fallback reads every update aligned)."""
+    """The MLP keeps its init, step and gradient scales but loses epsilon sizing: its onset recurrence, which only
+    the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven; it
+    states the rest of what an aligned-update derivation does (the structure fallback reads every update aligned)."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
@@ -299,20 +307,17 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     linted = [w for w in linted if w.category is CoreUnavailableWarning]
     assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
-    assert set(aligned.stated) <= set(fallback.stated)
-    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in aligned.stated}
+    names = lambda d: {s.name for s in d.stated}
+    assert names(aligned) - names(fallback) == {"random backward independence"}      # a regime the recurrence reads
+    assert {"eps-damped onset", "attainment unknown: recurrence refused"} <= names(fallback) - names(aligned)
     assert fallback.factors == verified.factors
     assert fallback.params.keys() == verified.params.keys()
     lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
     for name, p in verified.params.items():
         f = fallback.params[name]
         assert (f.sigma, f.mu, f.grad) == (p.sigma, p.mu, p.grad), name
-        assert f.proven_grad is None, name
-        if name in lost:
-            assert p.eps_gradient is not None and f.eps_gradient is None, name
-            assert not p.unproven and f.unproven, name
-        else:
-            assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name
+        assert f.proven_grad is None and f.eps_gradient is None and p.eps_gradient is not None, name
+        assert (f.unproven, p.unproven) == (name in lost, False), name
 
 
 def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):

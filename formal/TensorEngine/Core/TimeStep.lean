@@ -2,13 +2,14 @@
    and compiled into the verified core (`Core/Api.lean`: `time.round`, `time.class`). The Python loop keeps the rule
    evaluator F (`solve.state`) and calls `round` once per step with that step's readings, so the trajectory the engine
    computes is `run` with the readings F gave. A key is a parameter's copy: 0 the representative, 1 the earliest layer.
-   One `run` is one bracket (aligned or unaligned); brackets and the slice recurrence are separate runs.
-   Soundness: `Proofs/Core/TimeStep.lean`. -/
-import TensorEngine.Core.Scale
+   One `run` is one bracket (aligned or unaligned); brackets and the slice recurrence are separate runs. The state also
+   carries which readings were only upper bounds (`historyUpper`, `bounded`) and the largest attained update
+   (`attained`), the engine's `Orders.upper` marks. Soundness: `Proofs/Core/TimeStep.lean`. -/
+import TensorEngine.Core.ScaleCodec
 
 namespace TensorEngine.Core.Time
 
-open TensorEngine.Rules TensorEngine.Core
+open TensorEngine.Rules TensorEngine.Core TensorEngine.Core.ScaleCodec
 
 /-- One trained parameter copy's step (`_step_order`'s inputs other than the gradient and history). -/
 structure StepDesc where
@@ -61,11 +62,14 @@ structure State where
   grown : Key → Option Scale        -- the grown order (none: not moved yet)
   history : Key → Option Scale      -- the largest gradient read so far
   update : Key → Option Scale       -- this step's update order
+  historyUpper : Key → Bool         -- the history rests on an upper reading
+  attained : Key → Option Scale     -- the largest update read at an attained gradient
+  bounded : Key → Bool              -- this step's update is an upper reading only
 
 /-- `f` with its value at `q` replaced. -/
-def put (f : Key → Option Scale) (q : Key) (v : Option Scale) : Key → Option Scale := fun a => if a = q then v else f a
+def put {β : Type} (f : Key → β) (q : Key) (v : β) : Key → β := fun a => if a = q then v else f a
 
-def State.zero : State := ⟨fun _ => none, fun _ => none, fun _ => none⟩
+def State.zero : State := ⟨fun _ => none, fun _ => none, fun _ => none, fun _ => false, fun _ => none, fun _ => false⟩
 
 /-- `x ∨ u`, `x` itself where it already holds every group of `u` (as `exponents.mono_max` of one distinct scale). -/
 def join : Option Scale → Option Scale → Option Scale
@@ -76,37 +80,90 @@ def join : Option Scale → Option Scale → Option Scale
 /-- `onset.Onset` gate: step `k` reads `p`'s gradient. -/
 def reads (p : Param) (k : Nat) : Bool := p.onset.any (· ≤ k)
 
-/-- Key `q`'s step `k` at readings `r`: its update order and the gradient it read. A copy reads only where copy 0's
-    gated reading exists; a `stepping` parameter with no gradient steps `mu` from `moved` on (following copy 0); an
-    update above `mu` is refused, the recurrence's no-overstep check. -/
-def stepKey (p : Param) (k : Nat) (r : Key → Option Scale) (x : State) (q : Key) :
-    Except String (Option Scale × Option Scale) := do
+/-- `holds e`: the decision `e` answered true (an error is not a proof). -/
+def holds (e : Except String Bool) : Bool := e matches .ok true
+
+/-- The same order: equal, or each at most the other. -/
+def same (a b : Scale) : Bool := a == b || holds (Scale.le a b) && holds (Scale.le b a)
+
+/-- `onset._step_attained` for a gradient `g` at its history: a falling step's reading is attained only at the cap its
+    gradient sits at (matched memory, `g` at eps's size), any other is. -/
+def stepAttained (d : StepDesc) (g : Scale) : Bool :=
+  d.degree ≥ 0 || (match d.eps with
+    | none => true
+    | some e => d.matched && same g e)
+
+/-- The reading `g` is an upper one only: the caller's graph analysis says so (`up`), or the history `seen` it was read
+    with exceeds `g` and either was read upper itself or the step reads differently without it. -/
+def upperRead (d : StepDesc) (g : Scale) (seen : Option Scale) (hu up : Bool) (value : Option Scale) : Bool :=
+  let differs := match stepOrder d (some g) none with
+    | .ok (some v) => !(value.any (same v ·))
+    | _ => true
+  up || seen.any fun s => !holds (Scale.le s g) && (hu || differs)
+
+/-- One key's step: its update order, the gradient it read, and whether that reading is an upper one and the update
+    attained. -/
+structure Step where
+  update : Option Scale
+  read : Option Scale
+  upper : Bool
+  attained : Bool
+
+/-- Key `q`'s step `k` at readings `r` (`up`: the graph analysis marks this parameter's reading an upper one). A copy
+    reads only where copy 0's gated reading exists; a `stepping` parameter with no gradient steps `mu` from `moved` on
+    (following copy 0). -/
+def stepKey (p : Param) (k : Nat) (r : Key → Option Scale) (x : State) (up : Bool) (q : Key) :
+    Except String Step := do
   let g0 := if reads p k then r (q.1, 0) else none
   let g := g0.bind fun _ => r q
-  let u ← if g0.isNone && p.stepping && p.moved.any (· ≤ k) then pure (some p.desc.mu)
-    else stepOrder p.desc g (x.history q)
-  if let some v := u then
-    if v != p.desc.mu then
-      if !(← Scale.le v p.desc.mu) then throw "overstep"
-  return (u, g)
+  if g0.isNone && p.stepping && p.moved.any (· ≤ k) then return ⟨some p.desc.mu, g, false, true⟩
+  let u ← stepOrder p.desc g (x.history q)
+  let some gv := g | return ⟨u, none, false, true⟩
+  let upper := upperRead p.desc gv (x.history q) (x.historyUpper q) up u
+  let seen := (join (x.history q) g).getD gv
+  return ⟨u, g, upper, !upper && stepAttained p.desc seen⟩
+
+/-- An update above `mu`, the recurrence's no-overstep check. -/
+def overstepped (p : Param) (u : Option Scale) : Except String Bool :=
+  match u with
+  | none => pure false
+  | some v => if v == p.desc.mu then pure false else do pure !(← Scale.le v p.desc.mu)
 
 def copies (names : List String) : List Key := names.flatMap fun n => [(n, 0), (n, 1)]
 
-/-- Step `k` of `_recurrence` at the readings `r` (F's, at the state before the step); grown never falls
-    (x' = x ∨ u). -/
-def round (ps : String → Param) (names : List String) (k : Nat) (r : Key → Option Scale) (x : State) :
-    Except String State :=
-  (copies names).foldlM (init := { x with update := fun _ => none }) fun y q => do
-    let (u, g) ← stepKey (ps q.1) k r x q
-    return { grown := put y.grown q (join (x.grown q) u),
-             history := put y.history q (join (x.history q) g),
-             update := put y.update q u }
+/-- The keys' updates as `<n> (<name> <copy> <scale>)…`. -/
+def showEntries (entries : List (Key × Scale)) : String :=
+  " ".intercalate (toString entries.length :: entries.flatMap fun (q, s) => [escape q.1, toString q.2.val, showScale s])
 
-/-- The engine's trajectory from the zero state, `rs k` the readings of step `k`. -/
-def run (ps : String → Param) (names : List String) (rs : Nat → Key → Option Scale) :
+/-- The keys among `l` whose update is above `mu`. -/
+def overKeys (ps : String → Param) (y : State) (l : List Key) : Except String (List Key) :=
+  l.foldlM (init := []) fun acc q => do
+    if ← overstepped (ps q.1) (y.update q) then pure (q :: acc) else pure acc
+
+/-- The state with key `q`'s step `s` absorbed (grown never falls: x' = x ∨ u). -/
+def absorb (x : State) (s : Step) (y : State) (q : Key) : State :=
+  { grown := put y.grown q (join (x.grown q) s.update),
+    history := put y.history q (join (x.history q) s.read),
+    update := put y.update q s.update,
+    historyUpper := put y.historyUpper q (x.historyUpper q || s.upper),
+    attained := put y.attained q (join (x.attained q) (if s.attained then s.update else none)),
+    bounded := put y.bounded q !s.attained }
+
+/-- Step `k` of `_recurrence` at the readings `r` (F's, at the state before the step; `up` the parameters the graph
+    analysis marks upper). An update above `mu` is refused, naming each such key's. -/
+def round (ps : String → Param) (names : List String) (k : Nat) (r : Key → Option Scale) (up : String → Bool)
+    (x : State) : Except String State := do
+  let y ← (copies names).foldlM (init := { x with update := fun _ => none, bounded := fun _ => false }) fun y q => do
+    return absorb x (← stepKey (ps q.1) k r x (up q.1) q) y q
+  let over ← overKeys ps y (copies names)
+  if over.isEmpty then return y
+  throw ("overstep " ++ showEntries (over.filterMap fun q => (y.update q).map (q, ·)))
+
+/-- The engine's trajectory from the zero state, `rs k` the readings of step `k`, `ups k` its upper marks. -/
+def run (ps : String → Param) (names : List String) (rs : Nat → Key → Option Scale) (ups : Nat → String → Bool) :
     Nat → Except String State
   | 0 => pure State.zero
-  | k + 1 => do round ps names (k + 1) (rs (k + 1)) (← run ps names rs k)
+  | k + 1 => do round ps names (k + 1) (rs (k + 1)) (ups (k + 1)) (← run ps names rs ups k)
 
 /-- The static staircase σ_k: each copy at its steady order from its onset (or, for a stepping one, `moved`,
     whichever is first) on, else not moved. -/
@@ -142,19 +199,21 @@ def undamped (d : StepDesc) : StepDesc := if d.degree < 0 then d else { d with e
 
 def undampedPs (ps : String → Param) : String → Param := fun n => { ps n with desc := undamped (ps n).desc }
 
-/-- The trajectory with the rule evaluator in the loop: `F k` reads off the grown states before step `k`, newest first. -/
+/-- The trajectory with the rule evaluator in the loop: `F k` reads off the grown states before step `k`, newest first;
+    `U k` marks upper readings off the states before it. -/
 def runF (ps : String → Param) (names : List String)
-    (F : Nat → List (Key → Option Scale) → Key → Option Scale) : Nat → Except String (List State)
+    (F : Nat → List (Key → Option Scale) → Key → Option Scale) (U : Nat → List State → String → Bool) :
+    Nat → Except String (List State)
   | 0 => pure [State.zero]
   | k + 1 => do
-    let xs ← runF ps names F k
-    let x ← round ps names (k + 1) (F (k + 1) (xs.map (·.grown))) (xs.headD State.zero)
+    let xs ← runF ps names F U k
+    let x ← round ps names (k + 1) (F (k + 1) (xs.map (·.grown))) (U (k + 1) xs) (xs.headD State.zero)
     return x :: xs
 
 /-- The readings `runF` feeds step `k` (none where an earlier step failed). -/
 def fed (ps : String → Param) (names : List String) (F : Nat → List (Key → Option Scale) → Key → Option Scale)
-    (k : Nat) : Key → Option Scale :=
-  match runF ps names F (k - 1) with
+    (U : Nat → List State → String → Bool) (k : Nat) : Key → Option Scale :=
+  match runF ps names F U (k - 1) with
   | .ok xs => F k (xs.map (·.grown))
   | .error _ => fun _ => none
 
