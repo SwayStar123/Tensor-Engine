@@ -4,6 +4,7 @@ are calibrated against valid identities and small local violations, and the prob
 from __future__ import annotations
 
 import functools
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -14,7 +15,8 @@ from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono
 from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
-from tensor_engine.primitives.base import NONPOSITIVE, POSITIVE, Primitive, rescaled
+from tensor_engine.primitives.base import (KEPT, NONPOSITIVE, POSITIVE, RELEASED, Primitive, rescaled,
+                                          union_restrictions, visible_keys)
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
@@ -144,6 +146,66 @@ def _empty_rows():
     return g
 
 
+def _window_over_blocks():
+    """A window keymask over a blocks keymask's scores: the first block's queries show no key through either."""
+    g = Graph()
+    d, heads, hd, block = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim"), g.dim("block")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
+    masked = g.keymask(g.keymask(scores, "blocks", "blocks", block=block), "masked", "window", count=2)
+    g.loss(g.linear(g.sink_softmax(masked, "probs"), g.dim("out"), "head"))
+    return g
+
+
+def _dropped_weights():
+    """Dropout on the weights of a two-key window: a dropped weight leaves query 0, which sees one key, no key."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    v = g.linear(h, (heads, hd), "W_v")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
+    probs = g.dropout(g.softmax(g.keymask(scores, "masked", "window", count=2), "probs", mask="none"), 0.5, "dropped")
+    g.loss(g.linear(g.attend(probs, v, "attn"), g.dim("out"), "head"))
+    return g
+
+
+def _biased_weights():
+    """A score table added to causal weights, query 0 reading no row (its masked zeros stay 0), read by a linear: an
+    attend refuses the underived restriction."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
+    index = [[-1] * 8] + [[min(q - k, 3) if k <= q else -1 for k in range(8)] for q in range(1, 8)]
+    tabled = g.score_bias(g.softmax(scores, "probs"), "tabled", g.dim("buckets", base_size=4), index, (heads,))
+    g.loss(g.linear(tabled, g.dim("out"), "head"))
+    return g
+
+
+def _subtracted_weights():
+    """Two softmaxes over one window subtracted (a differential attention): their first rows cancel to no key."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    probs = [g.softmax(g.contract(g.linear(h, (heads, hd), f"W_q{i}"), g.linear(h, (heads, hd), f"W_k{i}"), over=hd,
+                                  name=f"scores{i}"), f"probs{i}", mask="causal") for i in (1, 2)]
+    diff = g.add(probs[0], g.scale(probs[1], base_factor=-1.0, name="negated"), "diff")
+    g.loss(g.linear(g.attend(diff, g.linear(h, (heads, hd), "W_v"), "attn"), g.dim("out"), "head"))
+    return g
+
+
+def _queries_joined():
+    """A window-masked and a blocks-masked score joined along queries: the blocks part's first queries show no key."""
+    g = Graph()
+    d, heads, hd, block = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim"), g.dim("block")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="scores")
+    parts = [g.keymask(scores, "window", "window", count=2), g.keymask(scores, "blocks", "blocks", block=block)]
+    joined = g.concat(parts, scores.dims, "joined", along="positions", physical_axis=1)
+    g.loss(g.linear(g.sink_softmax(joined, "probs"), g.dim("out"), "head"))
+    return g
+
+
 POSITION_TABLE = ((1,) + (0,) * 7, (0, 1, 1) + (0,) * 5, (0,) * 8)       # a sparse row, a denser one, an empty one
 
 
@@ -190,6 +252,11 @@ def _corpus():
     yield "tabled offset", _tabled_offset, {"d": 8, "out": 8}, {}, 8
     yield "one-slot pool", _one_slot_pool, {"d": 8, "block": 1, "out": 8}, {}, 8
     yield "joined window", _joined_window, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 2
+    yield "window over blocks", _window_over_blocks, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
+    yield "dropped weights", _dropped_weights, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
+    yield "biased weights", _biased_weights, {"d": 8, "heads": 2, "head_dim": 4, "buckets": 4, "out": 8}, {}, 8
+    yield "subtracted weights", _subtracted_weights, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
+    yield "queries joined", _queries_joined, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 4
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
     pool = dict(conformance_cases()["pool"].kwargs)
     yield "pool odd tail", conformance_cases()["pool"].graph, pool["base"], {}, 5     # blocks of 2: the 5th dropped
@@ -431,6 +498,16 @@ PLANTED = [
       for fact in ("forward_zero", "backward_zero", "constants", "changes")),
     # a fully masked row (`_constant_patterns`: logits all -inf) taken as having a nonzero sum
     *(("constants", kind, "divisor_nonzero", _plant(True)) for kind in ("softmax", "feature_softmax", "pool")),
+    ("hidden_after", "act", "hidden_after", _plant(KEPT)),                                   # act(-inf) is finite
+    ("hidden_after", "add", "hidden_after", _plant(KEPT)),                                   # 0 + y is not 0
+    ("hidden_after", "dropout", "hidden_after", _plant(RELEASED)),                           # dropped zeros stay 0
+    ("hidden_after", "score_bias", "hidden_after", _plant(RELEASED)),                       # 0 stays 0 at a -1 pair
+    ("visible_keys", "dropout", "hidden_after", _plant(KEPT)),                    # a dropped one-key row shows none
+    ("visible_keys", "add", "visible_keys", lambda self, op: union_restrictions(      # p1 - p2 cancels row 0
+        [visible_keys(t) for t in op.inputs], "zero", True) if all(visible_keys(t) is not None and
+        visible_keys(t).hidden == "zero" for t in op.inputs) else Primitive.visible_keys(self, op)),
+    ("visible_keys", "keymask", "visible_keys", _plant(lambda op: replace(  # a blocks row shows no key
+        type(PRIMITIVES["keymask"]).pair_restriction(PRIMITIVES["keymask"], op), empty=False))),
 ]
 
 
@@ -744,3 +821,31 @@ def test_a_causal_sink_softmax_executed_unmasked_is_refuted_at_its_first_row(mon
     monkeypatch.setattr(type(PRIMITIVES["sink_softmax"]), "run", unmasked)
     found = [r for site in causal for r in soundness.check_index_map(site) or ()]
     assert found and all("query 0" in r for r in found), found
+
+
+@pytest.mark.parametrize("graph, kind", [("conformance score_bias", "score_bias"),
+                                         ("dropped weights", "dropout")])
+def test_a_kept_or_narrowed_restriction_whose_op_moves_keys_is_refuted_at_its_held_key(monkeypatch, graph, kind):
+    """A score bias keeps masked logits at -inf key by key, a dropout narrows zero weights; run with their keys reversed
+    they still hold a wholly held input, but a held key 0 lands on the last key, which the key-by-key probe refutes."""
+    (site,) = [site for site in sites()[graph] if site.op.kind == kind and site.xs[0].dim() > 2]
+    assert soundness.check_hidden_after(site) == []
+    run = type(PRIMITIVES[kind]).run
+    monkeypatch.setattr(type(PRIMITIVES[kind]), "run",
+                        lambda self, op, xs, w, ctx: run(self, op, [xs[0].flip(2), *xs[1:]], w, ctx))
+    assert soundness.check_hidden_after(site)
+
+
+@pytest.mark.parametrize("graph, kind, old", [
+    ("window over blocks", "keymask", lambda m: ("shows_every_row", lambda op: op.attrs["mode"] == "window"
+                                                 and m._own_pairs(op.inputs[0]))),
+    ("queries joined", "concat", lambda m: ("union_restrictions", lambda parts, hidden, along_keys:
+                                            union_restrictions(parts, hidden, True)))])
+def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind, old):
+    """A window over a blocks mask and a queries join inherit empty rows; the old derivations, refuted, did not."""
+    import importlib
+    module = importlib.import_module(f"tensor_engine.primitives.{kind}")
+    (site,) = [site for site in sites()[graph] if site.op.kind == kind and site.op.output.name in ("masked", "joined")]
+    assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
+    monkeypatch.setattr(module, *old(module))
+    assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)
