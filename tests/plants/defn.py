@@ -7,7 +7,8 @@ from tests.plants import guards
 
 
 def _laid_out(order: str):
-    """`laid_out` of an input of dims (group, d) stored as batch, the seq lead dim, then ``order``'s dims ("g": group, "d": d)."""
+    """`laid_out` of an input of dims (group, d) stored as batch, the seq lead dim, then ``order``'s dims ("g": group,
+    "d": d)."""
     g = Graph()
     dims = {"g": g.dim("group"), "d": g.dim("d")}
     x = g.input("x", (dims["g"], dims["d"]), encoding=DENSE)
