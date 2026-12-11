@@ -147,8 +147,8 @@ def Env.coherenceDecided (env : Env) : Option String :=
   if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
 
 /-- A propagation share read: a share below 1 or none, listed or the stated default, is the engine's
-    (`provenance.derive_propagation`); one at its bound 1 is decided too except where `Expr.decided` finds it covered
-    (`Proofs/Core/Share.lean`). -/
+    (`provenance.derive_propagation`); one at its bound 1 is decided too except where `Expr.decided` finds it free
+    (`Env.shareFree`) or covered (`Proofs/Core/Share.lean`). -/
 def Env.shareDecided (env : Env) : String :=
   if shareOf env.op env.ctx.assumptions == some Exp.one then
     "propagation share (at its bound 1, read where no proof covers it)"
@@ -161,6 +161,8 @@ structure Own where
   aa : Bool := false
   xf : Bool := false
   rank : Bool := false
+  /-- The replay reads the op's share at none, the core's lower reading (`Cert.replay`'s `lower`). -/
+  lower : Bool := false
 
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
@@ -209,6 +211,19 @@ def Expr.isShare : Expr → Bool
   | .var .share => true
   | _ => false
 
+/-- A propagation gain's fans `fi`, `fo` as `eval` reads them (none: not one term each). -/
+def Env.fans (env : Env) (fi fo : Expr) : Option (Exp × Exp) :=
+  match ((do pure (← oneTerm (← eval env fi), ← oneTerm (← eval env fo))) : RuleM (Exp × Exp)).run' {} with
+  | .ok p => some p
+  | .error _ => none
+
+/-- A share read no result depends on: fan-in at most fan-out on every axis (not a contraction,
+    `provenance.contractions`), the stated share none or at most 1, and not the built part; the gain is then the same at
+    every share at most 1 or none (`Proofs/Core/Share.lean`, `propagationGainPart_share_free`). -/
+def Env.shareFree (env : Env) (fi fo : Expr) (part : String) : Bool :=
+  part != "built" && (env.fans fi fo).any (fun (a, b) => a.le b) &&
+    (shareOf env.op env.ctx.assumptions).all (·.le Exp.one)
+
 mutual
 /-- Whether every `ref n` in `e` sits where its terms reach `e`'s terms and effects unchanged or summed (`mono`: `e`
     itself does; `Expr.decided`'s positions). -/
@@ -253,7 +268,9 @@ end
 mutual
 /-- The decided items `e` reads (any branch). `mono`: `e`'s terms reach the rule's terms and effects unchanged or summed
     (a sum, union, branch, let, effect or `acting` route); there a whole propagation gain's share at its bound 1 is
-    covered (`Proofs/Core/Share.lean`: the gain over-states none at a share at most 1 or none), so not decided. -/
+    covered (`Proofs/Core/Share.lean`: the gain over-states none at a share at most 1 or none), so not decided, and so
+    is the core's lower reading there (`Own.lower`: share none, the gain at most the one at any share). A share no
+    result depends on (`Env.shareFree`) is not decided anywhere. -/
 def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List String
   | .var v => (v.decided env own).toList
   | .attr a => a.decided.toList
@@ -272,7 +289,8 @@ def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List 
   | .updateGains fi fo how pos rank _ =>
     fi.decided env own ++ fo.decided env own ++ how.decided env own ++ pos.decided env own ++ rank.decided env own
   | .propagationGain fi fo share part => fi.decided env own ++ fo.decided env own ++
-    if mono && part == "whole" && share.isShare && shareOf env.op env.ctx.assumptions == some Exp.one then []
+    if share.isShare && (env.shareFree fi fo part || own.lower && mono && part != "built") then []
+    else if mono && part == "whole" && share.isShare && shareOf env.op env.ctx.assumptions == some Exp.one then []
     else share.decided env own
 
 def Args.decided (env : Env) (own : Own) : Args → List String
