@@ -222,7 +222,7 @@ theorem xi_linear_rms_dev {k : ℕ} (a : Fin k → ℝ) (v : Fin k → NNReal) {
   have hmean : ∫ x, f x ∂(stdPi k) = Q := by
     have h := integral_map hℓm.aemeasurable (f := fun x : ℝ => x ^ 2) (μ := stdPi k)
       (by rw [hmap]; fun_prop)
-    rw [hmap, integral_sq_gaussian, Real.coe_toNNReal _ hQ0] at h
+    rw [hmap, integral_sq_gaussianReal_zero, Real.coe_toNNReal _ hQ0] at h
     exact h.symm
   have hvar : Var[f; stdPi k] = 2 * Q ^ 2 := by
     have h := variance_map (X := fun x : ℝ => x ^ 2) (μ := stdPi k) (Y := ℓ)

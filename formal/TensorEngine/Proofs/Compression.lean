@@ -4,7 +4,7 @@
    The softmax facts are proved once for a softmax whose denominator carries an extra nonnegative constant c (the sink
    slot's exp(b); c = 0 is the plain block softmax): positivity and the range bounds, and the derivative of a
    softmax-weighted sum in one logit (`wsum_hasDerivAt`). The convex combination's second moment is
-   `weighted_mean_plus_noise_uncorr` (Proofs/Sums.lean) with a constant mean. -/
+   `Gram.mean_noise_moment` with a constant mean. -/
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -16,7 +16,7 @@ import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import TensorEngine.Generated.Compression
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -213,7 +213,7 @@ theorem block_softmax_derivative_scaling_holds : block_softmax_derivative_scalin
 theorem convex_mean_plus_noise_identity_holds : convex_mean_plus_noise_identity := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro Ω _ _ n w m s ξ hL2 horth hmean hvar
-    have h := weighted_mean_plus_noise_uncorr w (fun _ => m) s ξ hL2 horth hmean hvar
+    have h := (Gram.mean_noise_moment w (fun _ => m) ξ s hL2 horth hmean hvar).1
     rw [← Finset.sum_mul, mul_pow] at h
     exact h
   · intro n w v lo hi hw hsum hv

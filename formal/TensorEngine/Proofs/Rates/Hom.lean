@@ -2,8 +2,8 @@
    Var φ(Z)² = v² κ exactly, so the mean-square recursion of `Rates/MLP.lean` has the exact gain σ² G(1) and the
    exact conditional variance (constants `homSq`, `homConst`, `homMs` of `HomDefs.lean`). Only homogeneity of φ
    is assumed: it forces φ = a relu(y) − b relu(−y), hence Lipschitz (`hom_lip`). -/
-import TensorEngine.Proofs.Rates.MLP
 import TensorEngine.Proofs.Rates.HomDefs
+import TensorEngine.Proofs.Rates.MLP
 
 open MeasureTheory ProbabilityTheory
 
