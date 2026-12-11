@@ -630,7 +630,9 @@ def backward_input_reads(rs: RuleSet, op) -> tuple[tuple[frozenset[int], ...], f
                     found.add(item)
             elif isinstance(node, Regime) and (index := _regime_input(node, op)) is not None:
                 found.add(index)
-        return frozenset(found)
+        # A non-selected arm may name an optional input this variant does not have.
+        arity = len(op.inputs)
+        return frozenset(i for i in found if -arity <= i < arity)
 
     backward = (tuple(inputs(rs.backward.body, i) for i in range(len(op.inputs))) if isinstance(rs.backward, Each)
                 else tuple(inputs(expr) for expr in rs.backward))
