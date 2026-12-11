@@ -27,7 +27,8 @@ axis or deviations, an attained update, `Linear.decided` reads) is rejected in t
 check, naming the decider; facts the core decides itself are not: lookup input from the bound graph (`Core/Lookup.lean`,
 the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
 `Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
-carries) and desideratum coverage (below); pins are uncertified (no chained certificate); `x*` satisfies
+carries), a whole propagation gain's share at its bound 1 in an upper-bound position (below) and desideratum coverage
+(below); pins are uncertified (no chained certificate); `x*` satisfies
 every row; the steps follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
@@ -63,7 +64,7 @@ A replay rejects: a call key the op fixes, `$` outside unknown slots, unknowns n
 channels, a read the engine decided, an `orElse` whose first operand compares an unknown, and any claim (untaken `ite`
 conditions and an empty `orElse` first operand included) whose premise is unstated or decided.
 
-## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Replay.lean`)
+## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Verdict.lean`, `Proofs/Core/Replay.lean`)
 
 `certified`: a coefficient the report certifies is `LexMax` over the listed rows plus the rows `required` rebuilds
 (holding every `Imposed` row, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row
@@ -80,8 +81,14 @@ flat and sign ones resting on stated premises; a replay reads it wherever an `xf
 `fieldsOf_xf`); the descriptor is trusted. `Proofs/Core/Rank.lean`: the rank decision is the table `RankSpec`
 (`rank_sound`, `RankSpec.deterministic`): none off a flat update, which the rule model's gain does not read
 (`rank_unread`), the balanced rank-one step's one fact-premised, the other flat caps resting on stated rank premises; a
-replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rankOf_withRanks`, `fieldsOf_rank`). Other decided facts have no core checker yet (init coherence, floor bound,
-update attained, `measurable.independent_where_read`);
+replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rankOf_withRanks`, `fieldsOf_rank`).
+`Proofs/Core/Share.lean`: a replay reads the stated shares and `prd` (`shareOf_replay`). The one share read not decided
+is a whole gain's at share 1 where its terms reach the rule's summed or unchanged (`decided_whole_share`): the gain there
+is at least at any share at most 1 or none (`propagationGain_le_whole`), so such a replay is marked bound
+(`Expr.coversShare`, `whole_share_bound`) and its terms bound no attained, non-lazy or exact-scale row (`boundRead`).
+At the default `prd=1` a share-reading linear op's attained-change and non-lazy rows are therefore refused; the gain is
+in its `D`, `F` and require rows. Other decided facts have no core checker yet (init coherence, floor bound,
+update attained, every other share read, `measurable.independent_where_read`);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed
