@@ -6,11 +6,13 @@ declares something the probe cannot reach. Gradient facts are probed on autograd
 """
 from __future__ import annotations
 
+import contextlib
 import itertools
 import math
 from fractions import Fraction
 from dataclasses import dataclass, replace
 from typing import NamedTuple
+from unittest import mock
 
 import numpy as np
 import torch
@@ -22,7 +24,7 @@ from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
 from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, ZERO, entry_ceiling, entry_floor,
-                              laid_out_pairwise, visible_keys)
+                              kept_inputs, laid_out_pairwise, visible_keys)
 from .uniform_value import DTYPES, Uniform
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
@@ -871,6 +873,51 @@ def _undeclared_unit_norm(site: Site):
     return []
 
 
+VALUE_FACTS = ("value_bounds", "contraction_certificate", "unit_l2_over")      # facts on a producer's executed values
+
+
+def check_fact_producers(site: Site):
+    """`Primitive.fact_producers`: a producer upstream along held values (`kept_inputs`) that declares a value fact
+    and is not listed is one whose facts the op neither executes on (its run accepts the input at 4 times its
+    value) nor derives from (blanking them leaves its forward sums)."""
+    op, primitive = site.op, of(site.op)
+    listed, reached = set(primitive.fact_producers(op)), {}
+    for i, tensor in enumerate(op.inputs):
+        stack = [tensor]
+        while stack:
+            producer = stack.pop().producer
+            if producer is not None and producer not in reached:
+                reached[producer] = i
+                stack.extend(producer.inputs[j] for j in kept_inputs(producer))
+    declaring = {producer: i for producer, i in reached.items() if producer not in listed
+                 and any(getattr(of(producer), f)(producer) is not None for f in VALUE_FACTS)}
+    if not declaring:
+        return None
+    before, refuted = primitive.forward_sums(op), []
+    for producer, i in declaring.items():
+        if i in site.free and _refuses(site, *site.with_slot(i, 4 * site.xs[i])):
+            refuted.append(refute(site, "fact_producers", f"runs on {producer.output.name}'s value facts, unlisted"))
+            continue
+        cls = type(of(producer))
+        with contextlib.ExitStack() as blanked:
+            for f in VALUE_FACTS:
+                blanked.enter_context(mock.patch.object(
+                    cls, f, lambda self, at, original=getattr(cls, f), producer=producer:
+                    None if at is producer else original(self, at)))
+            if primitive.forward_sums(op) != before:
+                refuted.append(refute(site, "fact_producers", f"derives from {producer.output.name}'s value facts, "
+                                                              "unlisted"))
+    return refuted
+
+
+def _refuses(site: Site, xs, w) -> bool:
+    try:
+        site.run(xs, w)
+    except DerivationError:
+        return True
+    return False
+
+
 def check_fixed_sums(site: Site):
     """`Primitive.fixed_sums`: the sum over each declared axis does not depend on the input."""
     axes = of(site.op).fixed_sums(site.op)
@@ -1258,7 +1305,7 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
     check_multiplicative_inputs, check_parameter_multiplied_inputs,
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_entry_ceiling,
-    check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
+    check_unit_l2_over, check_fact_producers, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
     check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_dead_entries,
     check_projects_backward, check_kinked, check_hidden_after, check_visible_keys)}

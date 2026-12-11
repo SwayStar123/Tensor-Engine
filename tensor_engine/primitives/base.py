@@ -445,6 +445,14 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
 
 
+def kept_inputs(op: Op) -> tuple[int, ...]:
+    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
+    first (each block replaces the stream with its output, `GraphModel._walk`)."""
+    from . import of
+    primitive = of(op)
+    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+
+
 def first_order(self, op: Op, i: int | None) -> int:
     """`Primitive.gradient_order` of an op whose output depends on every input and its parameter to first order."""
     return 1
@@ -720,7 +728,8 @@ class Primitive:
 
     def fact_producers(self, op: Op) -> tuple[Op, ...]:
         """The producers whose executed values this op's rules read through their facts (`value_bounds`,
-        `contraction_certificate`, `unit_l2_over`): unit scaling leaves them unscaled. Default: none."""
+        `contraction_certificate`, `unit_l2_over`): unit scaling leaves them unscaled.
+        Probed: `soundness.check_fact_producers` refutes the default's claim wherever it is false."""
         return ()
 
     def channel_law(self, op: Op, inner):

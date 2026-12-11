@@ -46,7 +46,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
 from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive, Sums, backward_coherence,
-                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, rescaled)
+                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, kept_inputs, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -409,19 +409,11 @@ def _trace(tensor: Tensor, fact) -> tuple[object, tuple[Op, ...]] | None:
     found = fact(of(producer), producer)
     if found is not None:
         return found, (producer,)
-    for index in _kept(producer):
+    for index in kept_inputs(producer):
         traced = _trace(producer.inputs[index], fact)
         if traced is not None:
             return traced[0], (producer,) + traced[1]
     return None
-
-
-def _kept(op) -> tuple[int, ...]:
-    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
-    first (each block replaces the stream with its output, `GraphModel._walk`)."""
-    from . import of
-    primitive = of(op)
-    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
@@ -431,7 +423,7 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     on the path has no exact map (not guessed)."""
     from . import of
     path = []
-    while tensor.producer is not None and (kept := _kept(tensor.producer)):
+    while tensor.producer is not None and (kept := kept_inputs(tensor.producer)):
         path.append((tensor.producer, kept[0]))
         tensor = tensor.producer.inputs[kept[0]]
     held, passes = coordinates.source(tensor.name, tensor.dims), True
@@ -472,18 +464,19 @@ def _erasure_contracts(op) -> bool:
 
 
 def _gate_outside(op, s) -> str | None:
-    """The first executed gate of ``s`` outside the range a fact `_value_facts` reads certifies: the decay within its
-    contraction certificate's executed cap, the write strength within its producer's `Primitive.value_bounds`."""
+    """The first executed input of ``s`` off a fact `_value_facts` reads: the decay beyond its contraction
+    certificate's executed cap (|decay|: either sign contracts), the write strength outside its producer's
+    `Primitive.value_bounds`, a key of ||k||^2 above 2 (the erasure's bound)."""
     import torch
     facts = _value_facts(op)
-    ranges = {}
+    inside = {}
     if "decay" in facts:
-        bound = facts["decay"][0].consumer_bound
-        ranges["decay"] = (-bound, bound)           # a contraction needs |decay| <= its cap, either sign
+        inside["decay"] = lambda x: x.abs() <= facts["decay"][0].consumer_bound
     if "beta" in facts:
-        ranges["beta"] = facts["beta"][0]
-    return next((slot for slot, (low, high) in ranges.items()
-                 if not bool(torch.all((low <= s[slot]) & (s[slot] <= high)))), None)
+        inside["beta"] = lambda x: (facts["beta"][0][0] <= x) & (x <= facts["beta"][0][1])
+    if "k" in facts:
+        inside["k"] = lambda x: x.pow(2).sum(-1) <= 2
+    return next((slot for slot, holds in inside.items() if not bool(torch.all(holds(s[slot])))), None)
 
 
 def _value_facts(op) -> dict[str, tuple[object, tuple[Op, ...]]]:
@@ -866,8 +859,8 @@ class DeltaRule(Primitive):
                                       f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
                                       f"in {ctx.dtype}: the erasure may amplify")
         if (outside := _gate_outside(op, s)) is not None:
-            raise DerivationError(f"{op.output.name}: delta_rule's memory rests on its {outside} gate within the range "
-                                  "its producer's rule certifies, which the executed gate leaves (a constant on it, "
+            raise DerivationError(f"{op.output.name}: delta_rule's memory rests on its {outside} input within the "
+                                  "range its producer's rule certifies, which the executed input leaves (a constant on it, "
                                   "such as a unit gauge's): the scan may amplify")
         return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 

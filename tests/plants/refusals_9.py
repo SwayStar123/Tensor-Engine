@@ -715,13 +715,13 @@ def _group_limit(masked: int):
 
 def _scan_inputs(entries: int, gate: str = "decay", gain: float = 1.0):
     """The certified erasing scan (unit keys, bounded decay and write strength) and its inputs on keys of ``entries``
-    entries, its ``gate`` times ``gain`` (above 1: a unit-scaling constant on the gate leaves its certified range)."""
+    entries, its ``gate`` input times ``gain`` (above 1: a unit-scaling constant leaves its certified range)."""
     op = _producer(gated_scan("bounded_decay", True, True, "sigmoid"), "o")
     gen = torch.Generator().manual_seed(0)
     shapes = {"q": (entries,), "k": (entries,), "v": (2,), "decay": (entries,), "beta": ()}
     xs = [torch.rand((1, 4, 1, *shapes[slot]), generator=gen, dtype=torch.float64) for slot in op.attrs["slots"]]
-    return op, [x / x.norm(dim=-1, keepdim=True) if slot == "k" else gain * x if slot == gate else x
-                for slot, x in zip(op.attrs["slots"], xs)]
+    xs = [x / x.norm(dim=-1, keepdim=True) if slot == "k" else x for slot, x in zip(op.attrs["slots"], xs)]
+    return op, [gain * x if slot == gate else x for slot, x in zip(op.attrs["slots"], xs)]
 
 
 def _run_scan(dtype, entries: int, gate: str = "decay", gain: float = 1.0):
@@ -740,10 +740,10 @@ FEATURE_SOFTMAX = {
     "tensor_engine.primitives.delta_rule:DeltaRule.run": (
         Plant(lambda: _run_scan(torch.float16, 128), lambda: _run_scan(torch.float32, 128), raises=DerivationError),
         *(Plant(lambda gate=gate: _run_scan(torch.float32, 128, gate, 4.0), lambda: _run_scan(torch.float32, 128),
-                raises=DerivationError) for gate in ("decay", "beta"))),
+                raises=DerivationError) for gate in ("decay", "beta", "k"))),
     "tensor_engine.primitives.delta_rule:_gate_outside": tuple(
         Plant(lambda gate=gate: _gate_outside_scan(gate, 4.0), lambda gate=gate: _gate_outside_scan(gate, 1.0))
-        for gate in ("decay", "beta")),
+        for gate in ("decay", "beta", "k")),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.feature_softmax": _against(
         _feature_softmax, (lambda: _feature_softmax("a"), ValueError), (lambda: _feature_softmax(layout="ba"),
                                                                         DerivationError),

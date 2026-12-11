@@ -3977,6 +3977,7 @@ tests/test_assumption_reach.py
 tests/test_assumptions.py
 tests/test_attained_step.py
 tests/test_attend_gate.py
+tests/test_attend_init_moments.py
 tests/test_attention_block_grid.py
 tests/test_attention_coherence.py
 tests/test_attention_mask_signals.py
