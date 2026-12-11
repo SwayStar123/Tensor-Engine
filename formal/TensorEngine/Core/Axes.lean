@@ -98,9 +98,18 @@ def unify : Slot → Slot → Option Slot
     some (x :: r)
   | _, _ => none
 
-def unifyAll (s : Slot) : List Slot → Option Slot
+/-- Slot-wise unification of two types. -/
+def unifyTy : Ty → Ty → Option Ty
+  | [], [] => some []
+  | s :: ss, t :: ts => do
+    let u ← unify s t
+    let r ← unifyTy ss ts
+    some (u :: r)
+  | _, _ => none
+
+def unifyTys (s : Ty) : List Ty → Option Ty
   | [] => some s
-  | t :: ts => (unify s t).bind (unifyAll · ts)
+  | t :: ts => (unifyTy s t).bind (unifyTys · ts)
 
 /-! ### Reshape -/
 
@@ -242,9 +251,8 @@ def Ix.type (site : Nat) (builds : List (String → Int)) : Ix → List Ty → O
     let parts := x :: xs
     if a < x.length && parts.all (·.length == x.length) then do
       let s ← joinSort (parts.flatMap (·.getD a []))
-      (List.range x.length).mapM fun i =>
-        if i = a then some [⟨s, Ext.sum (parts.map fun y => slotExt (y.getD a [])), .fresh site 0⟩]
-        else unifyAll (x.getD i []) (xs.map (·.getD i []))
+      let rest ← unifyTys (x.set a []) (xs.map (·.set a []))
+      some (rest.set a [⟨s, Ext.sum (parts.map fun y => slotExt (y.getD a [])), .fresh site 0⟩])
     else none
   | _, _ => none
 

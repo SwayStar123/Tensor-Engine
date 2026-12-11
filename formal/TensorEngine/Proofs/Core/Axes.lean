@@ -301,4 +301,299 @@ theorem reshape_sorts {site : Nat} {builds : List (String → Int)} {σs : List 
       obtain ⟨S, hS, hj⟩ := segTys_sorts segs 0 τ h σ hσ o ho
       exact ⟨S, by simpa [this] using hS, hj⟩
 
+/-- A reshape's output slots have the requested extents at every build (an inferred `.lit (-1)` excluded). -/
+theorem reshape_ext {site : Nat} {builds : List (String → Int)} {σs : List Slot} {outs : List Ext} {τ : Ty}
+    (h : reshape site builds σs outs = some τ) (hn : Ext.lit (-1) ∉ outs) :
+    ∀ ρ ∈ builds, (τ.map slotExt).map (·.eval ρ) = outs.map (·.eval ρ) := by
+  cases hm : mkOuts builds σs.flatten outs with
+  | none => simp [reshape, hm] at h
+  | some os =>
+    cases hg : segments builds (2 * (σs.flatten.length + os.length) + 2) [] [] σs.flatten os with
+    | none => simp only [reshape, hm, hg, Option.bind_some, Option.bind_none] at h; cases h
+    | some segs =>
+      simp only [reshape, hm, hg, Option.bind_some] at h
+      obtain ⟨-, h2, h3⟩ := segments_spec _ _ _ _ _ _ _ hg
+      obtain ⟨he, hw⟩ := mkOuts_exts hm hn
+      intro ρ hρ
+      rw [segTys_ext segs 0 τ h ?_ ρ hρ, h2, ← he]
+      · simp
+      · intro seg hseg
+        refine ⟨fun o ho => hw o ?_, h3 seg hseg⟩
+        have : o ∈ segs.flatMap (·.2) := List.mem_flatMap.mpr ⟨seg, hseg, ho⟩
+        simpa [h2] using this
+
+theorem map_insertIdx {α β : Type} (f : α → β) : ∀ (l : List α) (i : Nat) (a : α),
+    (l.insertIdx i a).map f = (l.map f).insertIdx i (f a)
+  | [], 0, a => by simp
+  | [], i + 1, a => by simp
+  | x :: l, 0, a => by simp
+  | x :: l, i + 1, a => by simp [map_insertIdx f l i a]
+
+theorem map_eraseIdx {α β : Type} (f : α → β) : ∀ (l : List α) (i : Nat),
+    (l.eraseIdx i).map f = (l.map f).eraseIdx i
+  | [], i => by simp
+  | x :: l, 0 => by simp
+  | x :: l, i + 1 => by simp [map_eraseIdx f l i]
+
+theorem slotExt_nil : slotExt [] = .lit 1 := rfl
+
+theorem map_slotExt_getD (τ : Ty) (i : Nat) : (τ.map slotExt).getD i (.lit 1) = slotExt (τ.getD i []) := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
+  cases τ[i]? <;> rfl
+
+theorem type_perm {site builds π} {x τ : Ty} (h : Ix.type site builds (.perm π) [x] = some τ) :
+    Ix.outExts (.perm π) [x.map slotExt] = some (τ.map slotExt) := by
+  simp only [Ix.type] at h
+  split at h
+  · cases h
+    simp_all [Ix.outExts, Function.comp_def]
+    intro a _
+    cases x[a]? <;> rfl
+  · cases h
+
+theorem type_bc {site builds a e} {x τ : Ty} (h : Ix.type site builds (.bc a e) [x] = some τ) :
+    Ix.outExts (.bc a e) [x.map slotExt] = some (τ.map slotExt) := by
+  simp only [Ix.type] at h
+  split at h
+  · cases h
+    simp_all [Ix.outExts, map_insertIdx, slotExt_single]
+  · cases h
+
+theorem type_drop {site builds a} {x τ : Ty} (h : Ix.type site builds (.drop a) [x] = some τ) :
+    Ix.outExts (.drop a) [x.map slotExt] = some (τ.map slotExt) := by
+  simp only [Ix.type] at h
+  cases hx : x[a]? with
+  | none => simp [hx] at h
+  | some σ =>
+    simp only [hx] at h
+    split at h
+    · cases h
+      rename_i he
+      simp [Ix.outExts, hx, he, map_eraseIdx]
+    · cases h
+
+/-! ### Unification and the other instructions -/
+
+theorem unifyAtom_ext {a b x : Atom} (h : a.unify b = some x) : b.ext = a.ext ∧ x.ext = a.ext := by
+  unfold Atom.unify at h
+  split at h
+  · rename_i he
+    obtain ⟨t, -, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨he.symm, rfl⟩
+  · cases h
+
+theorem unify_ext : ∀ (s t u : Slot), unify s t = some u → t.map (·.ext) = s.map (·.ext) ∧ u.map (·.ext) = s.map (·.ext)
+  | [], [], u, h => by simp [unify] at h; subst h; simp
+  | [], _ :: _, u, h => by simp [unify] at h
+  | _ :: _, [], u, h => by simp [unify] at h
+  | a :: s, b :: t, u, h => by
+    simp only [unify] at h
+    cases ha : a.unify b with
+    | none => simp [ha] at h
+    | some x =>
+      cases hr : unify s t with
+      | none => simp [ha, hr] at h
+      | some r =>
+        simp [ha, hr] at h
+        subst h
+        obtain ⟨h1, h2⟩ := unifyAtom_ext ha
+        obtain ⟨h3, h4⟩ := unify_ext s t r hr
+        simp [h1, h2, h3, h4]
+
+theorem unifyTy_ext : ∀ (s t u : Ty), unifyTy s t = some u →
+    t.map (·.map (·.ext)) = s.map (·.map (·.ext)) ∧ u.map (·.map (·.ext)) = s.map (·.map (·.ext))
+  | [], [], u, h => by simp [unifyTy] at h; subst h; simp
+  | [], _ :: _, u, h => by simp [unifyTy] at h
+  | _ :: _, [], u, h => by simp [unifyTy] at h
+  | a :: s, b :: t, u, h => by
+    simp only [unifyTy] at h
+    cases ha : unify a b with
+    | none => simp [ha] at h
+    | some x =>
+      cases hr : unifyTy s t with
+      | none => simp [ha, hr] at h
+      | some r =>
+        simp [ha, hr] at h
+        subst h
+        obtain ⟨h1, h2⟩ := unify_ext _ _ _ ha
+        obtain ⟨h3, h4⟩ := unifyTy_ext s t r hr
+        simp [h1, h2, h3, h4]
+
+theorem unifyTys_ext : ∀ (ts : List Ty) (s u : Ty), unifyTys s ts = some u →
+    (∀ t ∈ ts, t.map (·.map (·.ext)) = s.map (·.map (·.ext))) ∧ u.map (·.map (·.ext)) = s.map (·.map (·.ext))
+  | [], s, u, h => by simp [unifyTys] at h; subst h; simp
+  | t :: ts, s, u, h => by
+    simp only [unifyTys] at h
+    cases hu : unifyTy s t with
+    | none => simp [hu] at h
+    | some v =>
+      simp only [hu, Option.bind_some] at h
+      obtain ⟨h1, h2⟩ := unifyTy_ext _ _ _ hu
+      obtain ⟨h3, h4⟩ := unifyTys_ext ts v u h
+      refine ⟨fun t' ht' => ?_, by rw [h4, h2]⟩
+      rcases List.mem_cons.mp ht' with rfl | ht'
+      · exact h1
+      · rw [h3 t' ht', h2]
+
+theorem type_aff {site builds a w} {x τ : Ty} (h : Ix.type site builds (.aff a w) [x] = some τ) :
+    Ix.outExts (.aff a w) [x.map slotExt] = some (τ.map slotExt) := by
+  simp only [Ix.type] at h
+  cases hx : x[a]? with
+  | none => simp [hx] at h
+  | some σ =>
+    simp only [hx] at h
+    split at h
+    · rename_i hw
+      cases hj : joinSort σ with
+      | none => simp [hj] at h
+      | some s =>
+        simp [hj] at h
+        subst h
+        simp [Ix.outExts, hx, hw, slotExt_single]
+    · cases h
+
+theorem set_case {site a n} {x τ : Ty}
+    (h : (match x[a]? with
+      | some σ => (joinSort σ).map fun s => x.set a [⟨s, n, .fresh site 0⟩]
+      | none => none) = some τ) :
+    a < x.length ∧ τ.map slotExt = (x.map slotExt).set a n := by
+  cases hx : x[a]? with
+  | none => simp [hx] at h
+  | some σ =>
+    simp only [hx] at h
+    cases hj : joinSort σ with
+    | none => simp [hj] at h
+    | some s =>
+      simp [hj] at h
+      subst h
+      exact ⟨(List.getElem?_eq_some_iff.mp hx).1, by simp [slotExt_single]⟩
+
+theorem type_mod {site builds a n sh} {x τ : Ty} (h : Ix.type site builds (.mod a n sh) [x] = some τ) :
+    Ix.outExts (.mod a n sh) [x.map slotExt] = some (τ.map slotExt) := by
+  obtain ⟨ha, he⟩ := set_case h
+  simp [Ix.outExts, ha, he]
+
+theorem type_gat {site builds a n} {x τ : Ty} (h : Ix.type site builds (.gat a n) [x] = some τ) :
+    Ix.outExts (.gat a n) [x.map slotExt] = some (τ.map slotExt) := by
+  obtain ⟨ha, he⟩ := set_case h
+  simp [Ix.outExts, ha, he]
+
+theorem getD_map_slotExt (z : Ty) (a : Nat) (d : Ext) (h : a < z.length) :
+    (z.map slotExt).getD a d = slotExt (z.getD a []) := by
+  simp [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem h]
+
+theorem slotExt_congr {σ σ' : Slot} (h : σ.map (·.ext) = σ'.map (·.ext)) : slotExt σ = slotExt σ' := by
+  simp only [slotExt, h]
+
+theorem map_slotExt (z : Ty) : z.map slotExt = (z.map (·.map (·.ext))).map extProd := by
+  simp [slotExt, List.map_map, Function.comp_def]
+
+theorem type_cat {site builds a} {x : Ty} {xs : List Ty} {τ : Ty}
+    (h : Ix.type site builds (.cat a) (x :: xs) = some τ) :
+    Ix.outExts (.cat a) ((x :: xs).map (·.map slotExt)) = some (τ.map slotExt) := by
+  simp only [Ix.type] at h
+  split at h
+  · rename_i hc
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hc
+    obtain ⟨ha, hl⟩ := hc
+    cases hj : joinSort ((x :: xs).flatMap (·.getD a [])) with
+    | none => simp only [hj, Bind.bind, Option.bind] at h; cases h
+    | some s =>
+      cases hu : unifyTys (x.set a []) (xs.map (·.set a [])) with
+      | none => simp only [hj, hu, Bind.bind, Option.bind] at h; cases h
+      | some rest =>
+        simp only [hj, hu, Bind.bind, Option.bind, Option.some.injEq] at h
+        subst h
+        obtain ⟨h1, h2⟩ := unifyTys_ext _ _ _ hu
+        have hset : ∀ y : Ty, y ∈ x :: xs →
+            (y.map slotExt).set a (.lit 0) = (x.map slotExt).set a (.lit 0) := by
+          intro y hmem
+          have e : (y.set a []).map slotExt = (x.set a []).map slotExt := by
+            rcases List.mem_cons.mp hmem with rfl | hm
+            · rfl
+            · rw [map_slotExt, map_slotExt, h1 (y.set a []) (List.mem_map.mpr ⟨y, hm, rfl⟩)]
+          simp only [List.map_set, slotExt_nil] at e
+          have := congrArg (·.set a (Ext.lit 0)) e
+          simpa [List.set_set] using this
+        have hr : rest.map slotExt = (x.map slotExt).set a (.lit 1) := by
+          rw [map_slotExt, h2, ← map_slotExt]
+          simp [List.map_set, slotExt_nil]
+        have hsum : ((x :: xs).map (·.map slotExt)).map (fun y => y.getD a (.lit 0)) =
+            (x :: xs).map fun y => slotExt (y.getD a []) := by
+          rw [List.map_map]
+          exact List.map_congr_left fun y hy => by
+            simp only [Function.comp_def]
+            exact getD_map_slotExt y a _ (by rw [hl y hy]; exact ha)
+        simp only [List.map_cons] at hsum
+        simp only [List.map_cons, Ix.outExts]
+        split
+        · rw [Option.some.injEq, List.map_set, hr, slotExt_single, List.set_set]
+          simp only [Ext.sum] at *
+          rw [← hsum]
+        · rename_i hcnd
+          exfalso
+          apply hcnd
+          simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq, List.mem_cons,
+            List.mem_map, forall_eq_or_imp, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
+          refine ⟨by simpa using ha, ⟨trivial, trivial⟩, fun y hy => ⟨?_, hset y (List.mem_cons_of_mem _ hy)⟩⟩
+          simp [hl y (List.mem_cons_of_mem _ hy)]
+  · cases h
+
+/-- Every instruction's typing agrees with `Ix.outExts` on the slot extents: syntactically except a reshape, which
+    agrees at every build by its certificate (an inferred `.lit (-1)` output excluded). -/
+theorem type_outExts {site : Nat} {builds : List (String → Int)} {i : Ix} {τs : List Ty} {τ : Ty}
+    (h : Ix.type site builds i τs = some τ) (hn : ∀ outs, i = .radix outs → Ext.lit (-1) ∉ outs) :
+    ∃ es, Ix.outExts i (τs.map (·.map slotExt)) = some es ∧
+      ∀ ρ ∈ builds, (τ.map slotExt).map (·.eval ρ) = es.map (·.eval ρ) := by
+  have syn : ∀ {es : List Ext}, Ix.outExts i (τs.map (·.map slotExt)) = some es → es = τ.map slotExt →
+      ∃ es, Ix.outExts i (τs.map (·.map slotExt)) = some es ∧
+        ∀ ρ ∈ builds, (τ.map slotExt).map (·.eval ρ) = es.map (·.eval ρ) :=
+    fun he hs => ⟨_, he, fun ρ _ => by rw [hs]⟩
+  cases i with
+  | cat a =>
+    rcases τs with _ | ⟨x, xs⟩
+    · simp [Ix.type] at h
+    · exact syn (type_cat h) rfl
+  | radix outs =>
+    rcases τs with _ | ⟨x, _ | ⟨y, r⟩⟩
+    all_goals try (simp [Ix.type] at h; done)
+    exact ⟨outs, rfl, reshape_ext h (hn outs rfl)⟩
+  | perm π =>
+    rcases τs with _ | ⟨x, _ | ⟨y, r⟩⟩
+    all_goals try (simp [Ix.type] at h; done)
+    exact syn (type_perm h) rfl
+  | bc a e =>
+    rcases τs with _ | ⟨x, _ | ⟨y, r⟩⟩
+    all_goals try (simp [Ix.type] at h; done)
+    exact syn (type_bc h) rfl
+  | drop a =>
+    rcases τs with _ | ⟨x, _ | ⟨y, r⟩⟩
+    all_goals try (simp [Ix.type] at h; done)
+    exact syn (type_drop h) rfl
+  | aff a w =>
+    rcases τs with _ | ⟨x, _ | ⟨y, r⟩⟩
+    all_goals try (simp [Ix.type] at h; done)
+    exact syn (type_aff h) rfl
+  | mod a n sh =>
+    rcases τs with _ | ⟨x, _ | ⟨y, r⟩⟩
+    all_goals try (simp [Ix.type] at h; done)
+    exact syn (type_mod h) rfl
+  | gat a n =>
+    rcases τs with _ | ⟨x, _ | ⟨y, r⟩⟩
+    all_goals try (simp [Ix.type] at h; done)
+    exact syn (type_gat h) rfl
+
+/-- Reshape typing invents no sort. -/
+theorem radix_sorts {site : Nat} {builds : List (String → Int)} {outs : List Ext} {x τ : Ty}
+    (h : Ix.type site builds (.radix outs) [x] = some τ) :
+    ∀ σ ∈ τ, ∀ o ∈ σ, ∃ S, S.Sublist x.flatten ∧ joinSort S = some o.sort :=
+  reshape_sorts h
+
+/-- A `U` atom never changes a join. -/
+theorem joinSort_u (S₁ S₂ : List Atom) (a : Atom) (ha : a.sort = .U) :
+    joinSort (S₁ ++ a :: S₂) = joinSort (S₁ ++ S₂) := by
+  have : a.tag = (.U, true) := by simp [Atom.tag, ha]
+  simp only [joinSort, List.map_append, List.map_cons, this]
+  rw [joinTags_u]
+
 end TensorEngine.Core.Axes
