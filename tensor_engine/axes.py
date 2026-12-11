@@ -20,7 +20,7 @@ from .graph import Dim
 
 SHADOW = os.environ.get("TE_AXES_SHADOW") == "1"
 LOG = os.environ.get("TE_AXES_LOG")     # a file each shadow verdict is appended to (one JSON line per trace)
-EQV_CAP = 4096      # residue classes `Ext.eqv` may enumerate
+EQV_CAP = 1 << 20    # residue classes `Ext.eqv` may enumerate
 
 NOT_DERIVED = Stated("axis extents not derived",
                      "the verified core is not built here, so AX typed and checked no traced extent")
@@ -31,9 +31,13 @@ ROLES = {"batch": "B", "pos": "P", "feat": "F"}
 ENTRYWISE = {"add", "sub", "mul", "truediv", "div", "neg", "pow", "abs", "exp", "log", "sqrt", "rsqrt", "sin", "cos",
              "tanh", "sigmoid", "silu", "relu", "gelu", "softplus", "erf", "where", "masked_fill", "clamp", "square",
              "softmax", "log_softmax", "normalize", "rms_norm", "layer_norm", "dropout", "contiguous", "detach",
-             "float", "to", "type_as", "clone", "reciprocal", "maximum", "minimum", "iadd", "imul", "radd", "rmul"}
+             "float", "to", "type_as", "clone", "reciprocal", "maximum", "minimum", "iadd", "imul", "radd", "rmul",
+             "relu6", "leaky_relu", "elu", "hardtanh", "lerp", "ge", "gt", "le", "lt", "eq", "ne", "type",
+             "batch_norm", "group_norm", "instance_norm", "floor", "ceil", "round", "mish", "hardswish"}
 ENTRYWISE_MODULES = (nn.RMSNorm, nn.LayerNorm, nn.Dropout, nn.Identity, nn.ReLU, nn.GELU, nn.SiLU, nn.Tanh,
-                     nn.Sigmoid, nn.Softmax)
+                     nn.Sigmoid, nn.Softmax, nn.ReLU6, nn.LeakyReLU, nn.ELU, nn.Hardtanh, nn.Mish, nn.Hardswish,
+                     nn.modules.batchnorm._BatchNorm, nn.GroupNorm, nn.modules.instancenorm._InstanceNorm)
+POOL_MODULES = (nn.MaxPool1d, nn.MaxPool2d, nn.MaxPool3d, nn.AvgPool1d, nn.AvgPool2d, nn.AvgPool3d)
 REDUCTIONS = {"sum", "mean", "amax", "amin", "logsumexp"}
 
 
@@ -233,6 +237,8 @@ class AxisProg:
                             values)
         if isinstance(module, (nn.Conv1d, nn.Conv2d, nn.Conv3d)):
             return self.conv(n, values, x, module)
+        if isinstance(module, POOL_MODULES):
+            return self.pool(n, values, x, module)
         raise Unbound(f"module {type(module).__name__} has no binding row")
 
     def conv(self, n, values, x, module) -> None:
@@ -249,6 +255,25 @@ class AxisProg:
         self.ein(n.name, [(f"{n.name}#windows", ["b", "c", *grid]),
                           (self.param(f"{n.target}.weight"), ["o", "c", *taps])],
                  ["b", "o", *(f"e{j}" for j in range(spatial))], values)
+
+    def pool(self, n, values, x, module) -> None:
+        """Windows along each trailing spatial axis (`aff`), their taps reduced."""
+        spatial = {"1d": 1, "2d": 2, "3d": 3}[type(module).__name__[-2:]]
+        each = lambda v: tuple(v) if isinstance(v, (tuple, list)) else (v,) * spatial     # noqa: E731
+        kernel, stride, padding = each(module.kernel_size), each(module.stride or module.kernel_size), \
+            each(module.padding)
+        dilation = each(getattr(module, "dilation", 1))
+        if getattr(module, "ceil_mode", False):
+            raise Unbound("a ceil-mode pool (its window-start guard is not in `Aff`)")
+        rank = self.rank(x)
+        lead = rank - spatial
+        windows = [f"aff {lead + 2 * j} c {p} c {p} {s} {d} {k}" for j, (k, s, p, d) in enumerate(
+            zip(kernel, stride, padding, dilation))]
+        self.ix(f"{n.name}#windows", x.name, windows)
+        labels = [f"a{k}" for k in range(lead)]
+        grid = [label for j in range(spatial) for label in (f"e{j}", f"t{j}")]
+        self.ein(n.name, [(f"{n.name}#windows", [*labels, *grid])], [*labels, *(f"e{j}" for j in range(spatial))],
+                 values)
 
     def getitem(self, n, values) -> None:
         source, index = n.args
@@ -561,6 +586,57 @@ def _repeat_interleave(prog: AxisProg, n, values):
                                   f"radix {rank} {' '.join('?' if o == '?' else ext(o) for o in outs)}"], values)
 
 
+def _movedim(prog: AxisProg, n, values):
+    rank = prog.rank(n.args[0])
+    sources, targets = (n.args[1], n.args[2]) if len(n.args) > 2 else (n.kwargs["source"], n.kwargs["destination"])
+    sources, targets = ([d % rank for d in (v if isinstance(v, (tuple, list)) else [v])] for v in (sources, targets))
+    rest = iter(k for k in range(rank) if k not in sources)
+    placed = dict(zip(targets, sources))
+    order = [placed[k] if k in placed else next(rest) for k in range(rank)]
+    prog.ix(n.name, n.args[0].name, [f"perm {rank} {' '.join(map(str, order))}"], values)
+
+
+def _pad(prog: AxisProg, n, values):
+    """A constant pad: per padded axis a window of one tap over the frame padded by (before, after)."""
+    source, pads = n.args[0], n.args[1] if len(n.args) > 1 else n.kwargs["pad"]
+    mode = n.args[2] if len(n.args) > 2 else n.kwargs.get("mode", "constant")
+    rank = prog.rank(source)
+    if mode != "constant":
+        raise Unbound(f"a {mode} pad (a `Cat` of windows, not bound)")
+    instructions = []
+    for j in range(len(pads) // 2):
+        axis = rank - 1 - j
+        before, after = (prog.scalar(n, -1, b) if isinstance(b, fx.Node) else b for b in pads[2 * j:2 * j + 2])
+        instructions += [f"aff {axis} {ext(before)} {ext(after)} 1 1 1", f"drop {axis + 1}"]
+    prog.ix(n.name, source.name, instructions, values)
+
+
+def _repeat(prog: AxisProg, n, values):
+    """A tile: per axis repeated r times, extent r·v, coordinate c reading c mod v (`mod`)."""
+    source, repeats = n.args[0], _dims(n)
+    rank = prog.rank(source)
+    if len(repeats) != rank:
+        raise Unbound("a repeat that adds leading axes")
+    instructions = [f"mod {k} {ext(('*', prog.scalar(n, 1 + k, r), ('s', source.name, k)))} 0"
+                    for k, r in enumerate(repeats) if not (type(r) is int and r == 1)]
+    prog.ix(n.name, source.name, instructions or [f"perm {rank} {' '.join(map(str, range(rank)))}"], values)
+
+
+def _embedding(prog: AxisProg, n, values):
+    ids, weight = n.args[:2]
+    labels = [f"a{k}" for k in range(prog.rank(ids))]
+    prog.rank(weight)
+    prog.ein(n.name, [(ids.name, labels), (weight.name, ["v", "d"])], [*labels, "d"], values)
+
+
+def _arange(prog: AxisProg, n, values):
+    """A fresh index axis whose extent is its (end - start) / step count, all literal or a count AX derives."""
+    args = n.args
+    if len(args) != 1 or n.kwargs.get("step", 1) != 1 or "start" in n.kwargs:
+        raise Unbound("an arange other than arange(end)")
+    prog.node(n.name, f"in 1 U {ext(prog.scalar(n, 0, args[0]))}", values)
+
+
 def _cat(prog: AxisProg, n, values):
     tensors = n.args[0] if n.args else n.kwargs["tensors"]
     dim = (n.args[1] if len(n.args) > 1 else n.kwargs.get("dim", 0)) % values[0].dim()
@@ -618,7 +694,8 @@ BINDINGS = {
     "unsqueeze": _unsqueeze, "squeeze": _squeeze, "expand": _expand, "repeat_interleave": _repeat_interleave,
     **dict.fromkeys(("cat", "concat", "concatenate"), _cat),
     "linear": _linear, **dict.fromkeys(("matmul", "bmm"), _matmul),
-    "scaled_dot_product_attention": _attention,
+    "scaled_dot_product_attention": _attention, "movedim": _movedim, "pad": _pad, "repeat": _repeat,
+    "embedding": _embedding, "arange": _arange,
     "getitem": AxisProg.getitem,
     **dict.fromkeys(REDUCTIONS, _reduce),
 }
