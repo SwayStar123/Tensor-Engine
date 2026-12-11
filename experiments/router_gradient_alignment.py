@@ -17,11 +17,10 @@ from scipy.stats import binom
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, MUON, Assumptions, EngineOptimizer, derive_for, parameterize, trace
+from tensor_engine import ADAM, MUON, Assumptions, EngineOptimizer, Undetermined, derive_for, parameterize, trace
 from tensor_engine.assumptions import TAIL_CHANCE, TAIL_SHORTFALL
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import Route, route
-from tensor_engine.sde import Undetermined
 
 OPTIMIZERS = tuple(o.with_settings(momentum=0.0) for o in (ADAM, MUON))     # momentum-free steps, derived for as run
 SEQ = 8             # tokens per sequence; the batch sets the per-step count P = batch x SEQ (`tail_batch`)

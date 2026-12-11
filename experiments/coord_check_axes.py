@@ -50,7 +50,7 @@ from torch.nn.utils import parametrize
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, DerivationError, factor_branches, validate
+from tensor_engine import ADAM, DerivationError, Undetermined, factor_branches, validate
 from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
                                         load_cifar, loss_fn, train_batch)
 from experiments.hf_transfer import code_version, tree_hash, write_atomic
@@ -313,7 +313,6 @@ class Prediction:
 
 def predict(derivation, tensors, expected, condition):
     """Read each row on the condition's joint ray, keeping domain refusals separate from absent signals."""
-    from tensor_engine.sde import Undetermined
     ray = {axis: Fraction(1) for axis in condition}
     exponents, zeros, refusals = {}, {}, {}
     for quantity, row in (("delta", "delta"), ("init_rms", "forward")):
