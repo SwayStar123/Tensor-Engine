@@ -250,6 +250,8 @@ namespace TensorEngine.Core.Ext
 #print axioms leaves_top
 #print axioms fold_top
 #print axioms arg_top
+#print axioms lower_sound
+#print axioms Dom.lbT
 #print axioms Mono.eval_lb
 #print axioms Poly.eval_lb
 #print axioms nonneg_sound

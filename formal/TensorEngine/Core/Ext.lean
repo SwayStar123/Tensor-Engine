@@ -129,13 +129,42 @@ def arg (isMax : Bool) (T : List Ext) (p : Poly) : List Ext :=
 
 def byRepr (a b : Ext) : Bool := !decide ((repr b).pretty < (repr a).pretty)
 
+/-- A certified lower bound of an expression above `lb`: a sum adds, a product of nonnegative bounds multiplies, a
+    `max` takes the greatest known bound and a `min` the least; floors have none. -/
+def lower (lb : String → Int) : Ext → Option Int
+  | lit z => some z
+  | var x => if 0 ≤ lb x then some (lb x) else none
+  | add a b => (lower lb a).bind fun x => (lower lb b).map (x + ·)
+  | mul a b =>
+    match a, b with
+    | lit c, lit d => some (c * d)
+    | _, _ => (lower lb a).bind fun x => (lower lb b).bind fun y => if 0 ≤ x ∧ 0 ≤ y then some (x * y) else none
+  | max a b =>
+    match lower lb a, lower lb b with
+    | some x, some y => some (Max.max x y)
+    | some x, none => some x
+    | none, some y => some y
+    | none, none => none
+  | min a b => (lower lb a).bind fun x => (lower lb b).map (Min.min x)
+  | fdiv _ _ => none
+  | fmod _ _ => none
+
+/-- The lower bounds with the table's atoms bounded by their entries (a negative value: none). -/
+def lbT (lb : String → Int) (T : List Ext) (x : String) : Int :=
+  if isAtom x then
+    match T[x.toList.length - 1]? with
+    | some k => (lower lb k).getD (-1)
+    | none => -1
+  else lb x
+
 /-- A variable's lower bound in a residue class `r`: a count is at least 1; a split variable stands for the quotient `q`
     of `L·q + r`, at least 1 when `r = 0` and at least 0 otherwise. -/
 def lbv (S : List String) (r : String → Int) (x : String) : Int := if x ∈ S then (if r x == 0 then 1 else 0) else 1
 
-/-- `d ≥ 0` is certified: no atoms, every non-constant coefficient is `≥ 0`, and `d` is `≥ 0` at the lower bounds `lb`. -/
+/-- `d ≥ 0` is certified: every variable has a lower bound `lb x ≥ 0` (a negative `lb x` means none), every non-constant
+    coefficient is `≥ 0`, and `d` is `≥ 0` at the lower bounds. -/
 def nonneg (lb : String → Int) (d : Poly) : Bool :=
-  d.all (fun t => t.2.all (fun x => !isAtom x) && (t.2.isEmpty || decide (0 ≤ t.1))) &&
+  d.all (fun t => t.2.all (fun x => decide (0 ≤ lb x)) && (t.2.isEmpty || decide (0 ≤ t.1))) &&
     decide (0 ≤ Poly.eval lb d)
 
 /-- `p ≥ q` is certified at every point above the lower bounds. -/
@@ -145,8 +174,8 @@ def geq (lb : String → Int) (p q : Poly) : Bool := nonneg lb (p ++ q.map fun t
     by the sorted, deduplicated operands (so nested same-kind chains and operand order do not matter), added to the
     table. -/
 def boundPoly (lb : String → Int) (isMax : Bool) (p q : Poly) (T : List Ext) : Option (Poly × List Ext) :=
-  if geq lb p q then some (if isMax then p else q, T)
-  else if geq lb q p then some (if isMax then q else p, T)
+  if geq (lbT lb T) p q then some (if isMax then p else q, T)
+  else if geq (lbT lb T) q p then some (if isMax then q else p, T)
   else
     match ((arg isMax T p ++ arg isMax T q).mergeSort byRepr).eraseDups with
     | [] => none

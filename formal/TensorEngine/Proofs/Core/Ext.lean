@@ -233,8 +233,8 @@ theorem arg_top (isMax : Bool) (T : List Ext) (p : Poly) (ρ : String → Int) :
     rw [List.map_singleton, Poly.toExt_eval]
     exact Top.single _ _
 
-/-- The points above the nonnegative lower bounds `lb`. -/
-def Dom (lb ρ : String → Int) : Prop := ∀ x, isAtom x = false → 0 ≤ lb x ∧ lb x ≤ ρ x
+/-- The points above the lower bounds `lb` (a negative bound constrains nothing). -/
+def Dom (lb ρ : String → Int) : Prop := ∀ x, 0 ≤ lb x → lb x ≤ ρ x
 
 /-- A polynomial's value on `Dom` stays the same however the table grows. -/
 def Stable (lb : String → Int) (T : List Ext) (p : Poly) (A : (String → Int) → Int) : Prop :=
@@ -244,9 +244,80 @@ theorem Stable.grow {lb : String → Int} {T V : List Ext} {p : Poly} {A : (Stri
     (h : Stable lb T p A) : Stable lb (T ++ V) p A :=
   fun U ρ hd => by rw [List.append_assoc]; exact h (V ++ U) ρ hd
 
-theorem Dom.env {lb ρ : String → Int} (hd : Dom lb ρ) (T : List Ext) :
-    ∀ x, isAtom x = false → 0 ≤ lb x ∧ lb x ≤ Ext.env T ρ x := fun x hx => by
-  simpa [Ext.env, Ext.atomExt, hx, Ext.eval] using hd x hx
+/-- Verifies `lower`: the bound holds at every point above `lb`. -/
+theorem lower_sound {lb ρ : String → Int} (hd : Dom lb ρ) (e : Ext) {k : Int} (h : Ext.lower lb e = some k) :
+    k ≤ e.eval ρ := by
+  induction e generalizing k with
+  | lit z => cases h; simp [Ext.eval]
+  | var x =>
+    simp only [Ext.lower] at h
+    split at h
+    · cases h; exact hd x ‹_›
+    · cases h
+  | add a b iha ihb =>
+    simp only [Ext.lower, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, y, hy, rfl⟩ := h
+    have := iha hx
+    have := ihb hy
+    simp only [Ext.eval]; omega
+  | mul a b iha ihb =>
+    simp only [Ext.lower] at h
+    split at h
+    · cases h; simp [Ext.eval]
+    · simp only [Option.bind_eq_some_iff] at h
+      obtain ⟨x, hx, y, hy, h⟩ := h
+      split at h
+      · rename_i hxy
+        cases h
+        exact Int.mul_le_mul (iha hx) (ihb hy) hxy.2 (le_trans hxy.1 (iha hx))
+      · cases h
+  | max a b iha ihb =>
+    simp only [Ext.lower, Ext.eval] at h ⊢
+    cases ha : Ext.lower lb a with
+    | none =>
+      cases hb : Ext.lower lb b with
+      | none => simp [ha, hb] at h
+      | some y => simp only [ha, hb, Option.some.injEq] at h; subst h; have := ihb hb; omega
+    | some x =>
+      cases hb : Ext.lower lb b with
+      | none => simp only [ha, hb, Option.some.injEq] at h; subst h; have := iha ha; omega
+      | some y =>
+        simp only [ha, hb, Option.some.injEq] at h; subst h
+        have := iha ha; have := ihb hb; omega
+  | min a b iha ihb =>
+    simp only [Ext.lower, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, y, hy, rfl⟩ := h
+    have := iha hx
+    have := ihb hy
+    simp only [Ext.eval]; omega
+  | fdiv a n _ => cases h
+  | fmod a n _ => cases h
+
+/-- Verifies `lbT`: the table's atoms keep their bounds at the point `env`. -/
+theorem Dom.lbT {lb ρ : String → Int} (hd : Dom lb ρ) (T U : List Ext) : Dom (Ext.lbT lb T) (Ext.env (T ++ U) ρ) := by
+  intro x hx
+  by_cases ha : isAtom x = true
+  · have hl : Ext.lbT lb T x = (match T[x.toList.length - 1]? with
+        | some k => (Ext.lower lb k).getD (-1) | none => -1) := by
+      unfold Ext.lbT; exact if_pos ha
+    rw [hl] at hx ⊢
+    cases hk : T[x.toList.length - 1]? with
+    | none => simp [hk] at hx
+    | some k =>
+      simp only [hk] at hx ⊢
+      cases hb : Ext.lower lb k with
+      | none => simp [hb] at hx
+      | some b =>
+        simp only [hb, Option.getD_some]
+        have hi : x.toList.length - 1 < T.length := (List.getElem?_eq_some_iff.1 hk).1
+        have : Ext.env (T ++ U) ρ x = k.eval ρ := by
+          simp [Ext.env, Ext.atomExt, ha, List.getElem?_append_left hi, hk]
+        rw [this]
+        exact lower_sound hd k hb
+  · have hl : Ext.lbT lb T x = lb x := by simp [Ext.lbT, ha]
+    rw [hl] at hx ⊢
+    have : Ext.env (T ++ U) ρ x = ρ x := by simp [Ext.env, Ext.atomExt, ha, Ext.eval]
+    rw [this]; exact hd x hx
 
 theorem Mono.eval_lb {lb ρ : String → Int} (m : Mono) (h : ∀ x ∈ m, 0 ≤ lb x ∧ lb x ≤ ρ x) :
     0 ≤ Mono.eval lb m ∧ Mono.eval lb m ≤ Mono.eval ρ m := by
@@ -279,7 +350,7 @@ theorem nonneg_sound {lb : String → Int} {d : Poly} (h : Ext.nonneg lb d = tru
     Bool.not_eq_true'] at h
   obtain ⟨ha, h0⟩ := h
   have := Poly.eval_lb (lb := lb) (ρ := ρ) d fun t ht =>
-    ⟨fun x hx => hd x (by simpa using (ha t ht).1 x hx), by simpa using (ha t ht).2⟩
+    ⟨fun x hx => by have h := (ha t ht).1 x hx; exact ⟨h, hd x h⟩, by simpa using (ha t ht).2⟩
   omega
 
 theorem Poly.eval_neg (ρ : String → Int) (q : Poly) : Poly.eval ρ (q.map fun t => (-t.1, t.2)) = - Poly.eval ρ q := by
@@ -309,14 +380,14 @@ theorem boundPoly_sound {lb : String → Int} {isMax : Bool} {p q r : Poly} {T T
   · rename_i hg
     cases h
     refine ⟨⟨[], by simp⟩, fun U ρ hd => ?_⟩
-    have hle := geq_sound hg (hd.env (T ++ U))
+    have hle := geq_sound hg (hd.lbT T U)
     rw [hp U ρ hd, hq U ρ hd] at hle
     cases isMax <;> simp [opv, hp U ρ hd, hq U ρ hd, hle]
   split at h
   · rename_i hg
     cases h
     refine ⟨⟨[], by simp⟩, fun U ρ hd => ?_⟩
-    have hle := geq_sound hg (hd.env (T ++ U))
+    have hle := geq_sound hg (hd.lbT T U)
     rw [hp U ρ hd, hq U ρ hd] at hle
     cases isMax <;> simp [opv, hp U ρ hd, hq U ρ hd, hle]
   · split at h
@@ -495,7 +566,7 @@ theorem eqv_sound {cap : Nat} {ps : List (Ext × Ext)} {e e' : Ext} (h : Ext.eqv
       subst_eval x fun y _ hy => hr y hy
     have hvs : ∀ x ∈ es, ∀ y ∈ (x.subst L S (Ext.lookup a)).vars, isAtom y = false := fun x hx y hy =>
       hv x hx y (subst_vars x y hy)
-    have hd : Dom (Ext.lbv S (Ext.lookup a)) ρy := fun x _ => by
+    have hd0 : ∀ x, 0 ≤ Ext.lbv S (Ext.lookup a) x ∧ Ext.lbv S (Ext.lookup a) x ≤ ρy x := fun x => by
       have hx := hρ x
       by_cases hS : x ∈ S
       · have hy : ρy x = Int.fdiv (ρ x) L := by simp [hρy, hS]
@@ -516,6 +587,7 @@ theorem eqv_sound {cap : Nat} {ps : List (Ext × Ext)} {e e' : Ext} (h : Ext.eqv
         · simp [h0, hq]
       · simp [Ext.lbv, hS, hρy]
         omega
+    have hd : Dom (Ext.lbv S (Ext.lookup a)) ρy := fun x _ => (hd0 x).2
     have mem_e : e ∈ es := by simp [hes]
     have mem_e' : e' ∈ es := by simp [hes]
     simp only [List.any_eq_true] at key
