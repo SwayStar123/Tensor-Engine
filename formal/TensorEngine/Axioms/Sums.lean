@@ -28,7 +28,6 @@ namespace TensorEngine
 #print axioms Gram.expand_affine_orth
 #print axioms Gram.expand_mean_noise
 #print axioms Gram.mean_noise_moment
-#print axioms Gram.mask_moments
 #print axioms uncorrelated_of_iIndepFun
 #print axioms second_moment_weighted_uncorr
 #print axioms sum_of_mean_plus_noise_independent
