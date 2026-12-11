@@ -254,7 +254,7 @@ def _corpus():
     yield "joined window", _joined_window, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 2
     yield "window over blocks", _window_over_blocks, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "dropped weights", _dropped_weights, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
-    yield "biased weights", _biased_weights, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
+    yield "biased weights", _biased_weights, {"d": 8, "heads": 2, "head_dim": 4, "buckets": 4, "out": 8}, {}, 8
     yield "subtracted weights", _subtracted_weights, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "queries joined", _queries_joined, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 4
     yield "one-row members", _one_row_members, {"d": 16, "group": 2, "one": 1, "out": 8}, {}, 8
