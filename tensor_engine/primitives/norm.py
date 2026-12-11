@@ -120,28 +120,37 @@ def _copy_statistic_axes(x, over):
     return frozenset(x.dims.index(e) for e in over.extents)
 
 
-def _executed_copy_states(op, graph, states):
-    """The recurrence describes hypothetical depth; read only blocks known to execute."""
+def _copied_at_executed_depth(op, graph, recurrence, axes) -> bool:
+    """Use only guaranteed block reads from the finite prefix and cycle."""
     from .. import roles
     from . import of
+    x = op.inputs[0].name
+
+    def copied(state):
+        zeros, copies = state
+        return not zeros[x] and axes <= copies[x]
+
     ancestors = Graph.upstream_ops(op.inputs)
     streams = {graph.stream_of(o.output).name for o in ancestors if of(o).stream_role is not None}
     if not streams:
-        return states[:1]
+        return copied(recurrence.states[0])
     if len(streams) != 1:
-        return ()                         # no aligned block index for two independent executions
+        return False                     # no aligned block index for two independent executions
     (name,) = streams
     block = roles.blocks(graph).get(name)
     if block is None:
-        return states[:1]
+        return copied(recurrence.states[0])
     depth = of(block.stream.producer).stream_depth(block.stream.producer)
     declared = graph.base_depths.get(name)
     count = max(1, declared or 1)
     if op in block.ops:
         # Nonnegative powers never execute fewer blocks than the declared reference count.
-        return states[:count] if all(power >= 0 for _, power in depth.powers) else states[:1]
-    # Outside the stream we read its final block, not one of its intermediate states.
-    return states[count - 1:count] if declared is not None and depth == ONE else ()
+        executed = count if all(power >= 0 for _, power in depth.powers) else 1
+        return any(map(copied, recurrence.states[:executed]))
+    if declared is not None and depth == ONE:
+        return copied(recurrence.at(count - 1))
+    # An unknown final index can use only facts that hold throughout the recurrence.
+    return all(map(copied, recurrence.states))
 
 
 def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
@@ -164,9 +173,8 @@ def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Re
         from ..onset import copies_at_init
         zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
         # Each depth entry describes the whole tensor, not a feature/position subregion.
-        states = _executed_copy_states(op, d.graph, copies_at_init(d.graph, zero))
-        if any(not zeros[x.name] and axes <= copies[x.name] for zeros, copies in states):
-            return f"{x.name}: every entry in each statistic is an exact copy at init in a block", None
+        if _copied_at_executed_depth(op, d.graph, copies_at_init(d.graph, zero), axes):
+            return f"{x.name}: every entry in each statistic is an exact copy at an executed read at init", None
     return None
 
 

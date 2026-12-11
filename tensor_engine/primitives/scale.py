@@ -204,9 +204,11 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def scalar_multiplier(self, op):
         coef = op.attrs.get("base_factor", 1.0)
-        if self.scalar_function(op) == () and op.factor is not None and math.isfinite(coef):
-            return Fraction(coef), op.factor
-        return None
+        if self.scalar_function(op) != () or not math.isfinite(coef):
+            return None
+        if not coef:
+            return Fraction(0), Mono()     # zero at every shape, regardless of the free multiplier's power
+        return None if op.factor is None else (Fraction(coef), op.factor)
 
     def jet(self, op, xs):
         # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none

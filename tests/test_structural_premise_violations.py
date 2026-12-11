@@ -11,6 +11,7 @@ from tensor_engine.exponents import ONE, Mono, mono_max
 from tensor_engine.graph import Reduction
 from tensor_engine.measurable import rows
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.onset import copies_at_init
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import UndeclaredSums
@@ -129,7 +130,10 @@ def test_a_gradient_cut_stops_upstream_refusal_without_cutting_value_reads():
     assert not rules["W_clean_head"].refused
 
 
-@pytest.mark.parametrize("write,refuted", [("dominated", False), ("antiparallel", True), ("zero-factor", True), ("cancelled", False)])
+@pytest.mark.parametrize("write,refuted", [
+    ("dominated", False), ("antiparallel", True), ("zero-factor", True), ("free-zero-factor", True),
+    ("cancelled", False),
+])
 def test_residual_combines_copy_powers_and_compares_the_remainder(write, refuted):
     g = Graph()
     i, h, k = g.dim("i", base_size=8), g.dim("h", width=1, base_size=64), g.dim("k", base_size=8)
@@ -142,8 +146,8 @@ def test_residual_combines_copy_powers_and_compares_the_remainder(write, refuted
         echo = g.add(echo, sx, "cancel")
     if write == "antiparallel":
         rest = g.scale(sx, shrink, "negative_small", base_factor=-1)
-    elif write == "zero-factor":
-        rest = g.scale(sx, ONE, "zero_factor", base_factor=0)
+    elif write in ("zero-factor", "free-zero-factor"):
+        rest = g.scale(sx, None if write == "free-zero-factor" else ONE, "zero_factor", base_factor=0)
     else:
         rest = g.linear(g.input("noise", i, encoding="dense"), h, "W_write")
     y = g.residual(x, g.add(echo, rest, "write"), "y", normalized="step")
@@ -218,3 +222,24 @@ def test_copy_witness_cannot_use_an_unexecuted_block(base_depth):
     g.loss(g.linear(g.reshape(z, (flat,), "merge"), k, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert (("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises) == (base_depth == 2)
+    recurrence = copies_at_init(d.graph, frozenset())
+    assert 0 not in recurrence.at(0)[1]["stream"]
+    assert 0 in recurrence.at(len(recurrence.states) + 2)[1]["stream"]
+
+
+@pytest.mark.parametrize("depth", [ONE, Mono.of(depth=1)], ids=["fixed", "growing"])
+@pytest.mark.parametrize("zero_write", [False, True], ids=["live-write", "zero-write"])
+def test_copied_statistic_after_the_stream_holds_at_every_final_depth(depth, zero_write):
+    g = Graph()
+    i, h = g.dim("i", base_size=8), g.dim("h", width=1, base_size=64)
+    r, flat = g.dim("r", width=1, base_size=64), g.dim("flat", width=2, base_size=4096)
+    k = g.dim("k", base_size=8)
+    data = g.input("x", i, encoding="dense")
+    x = g.stream(g.linear(data, h, "W_in"), "stream", depth=depth)
+    g.base_depths["stream"] = 5
+    b = g.linear(data, h, "W_write")
+    z = g.residual(x, g.zero(b, "zero_write") if zero_write else b, "update", scale=ONE)
+    y = g.norm(g.expand(z, (h, r), "tile", new=(1,)), "y", kind="layer", over=(r,), eps=1e-6)
+    g.loss(g.linear(g.reshape(y, (flat,), "merge"), k, "W_out"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert ("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises

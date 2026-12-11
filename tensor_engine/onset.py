@@ -190,12 +190,25 @@ def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str
                          lambda x, previous, start, ops: x.union(*(previous[r.output.name] for r in ops)))
 
 
-def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False
-            ) -> list[tuple[dict[str, bool], dict[str, frozenset[int]]]]:
-    """Per block of the streams, whether each tensor is identically zero at init (``pzero`` parameters zero) and the
-    axes (positions) along which its slices are identical (a zero tensor's: all, else `Primitive.copy_flow`): each
-    stream start reading what its last update wrote in the block before, until the starts repeat. ``every_step``: no
-    parameter keeps copies (a constant one at init need not be after a step)."""
+CopyState = tuple[dict[str, bool], dict[str, frozenset[int]]]
+
+
+class CopyRecurrence(NamedTuple):
+    """Whole-tensor zero and copy facts: a finite prefix followed by a repeating cycle, not executed block counts."""
+    states: tuple[CopyState, ...]
+    cycle: int
+
+    def at(self, index: int) -> CopyState:
+        if index >= self.cycle:
+            index = self.cycle + (index - self.cycle) % (len(self.states) - self.cycle)
+        return self.states[index]
+
+
+def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False) -> CopyRecurrence:
+    """Iterate the streams' zero flags and identical-slice axes until their starts recur.
+
+    Each block reads the previous block's updates. With every_step, only parameter-free ops keep copies.
+    """
     last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
     inputs = [t.name for t in graph.tensors.values() if t.producer is None]
     starts: dict[str, tuple[bool, frozenset[int]]] = {}
@@ -216,19 +229,19 @@ def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False
                                                 copy_sets.shared(op, op.param is not None and pzero[op.param.name])))
         blocks.append((zero, copies))
         starts = {name: (zero[written], copies[written]) for name, written in last.items()}
-    return blocks
+    return CopyRecurrence(tuple(blocks), seen.index(starts))
 
 
 def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool], dict[str, frozenset[int]]]:
     """Whether each tensor is identically zero at init at *some* depth, and the axes along which its slices are
     identical at some depth (`_blocks`). Any one depth's tie refuses."""
-    blocks = _blocks(graph, pzero)
+    blocks = _blocks(graph, pzero).states
     return ({t: any(zero[t] for zero, _ in blocks) for t in blocks[0][0]},
             {t: frozenset().union(*(copies[t] for _, copies in blocks)) for t in blocks[0][1]})
 
 
-def copies_at_init(graph: Graph, zero: frozenset[str]):
-    """Whole-tensor zero and copy facts per depth, not facts about disjoint subregions of a tensor."""
+def copies_at_init(graph: Graph, zero: frozenset[str]) -> CopyRecurrence:
+    """Init copies in the finite prefix and cycle of the depth recurrence."""
     from . import rule_memo
     return rule_memo.once(("init copies", graph, zero), graph,
                           lambda: _blocks(graph, {p: p in zero for p in graph.params}))
@@ -440,7 +453,7 @@ def _block_invariances(graph: Graph, zero: Iterable[str]) -> list[Invariances]:
         pzero = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
         dominated = eps_dominated(graph, zero)
         return [invariances(graph, {t: c for t, c in copies.items() if not zeros[t]}, dominated)
-                for zeros, copies in _blocks(graph, pzero)]
+                for zeros, copies in _blocks(graph, pzero).states]
     return rule_memo.once(("block invariances", graph, zero), graph, compute)
 
 
@@ -533,7 +546,7 @@ def invariant_layers(graph: Graph) -> dict[str, Ignored]:
     blocks there). Sound since `Primitive.invariance` only gains kinds as copies grow, so dropping copies elsewhere
     leaves the copy-free kinds (e.g. a residual's POSITION), which hold at every point."""
     def compute():
-        blocks = _blocks(graph, dict.fromkeys(graph.params, False), every_step=True)
+        blocks = _blocks(graph, dict.fromkeys(graph.params, False), every_step=True).states
         last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
         if len(blocks) > 1 and any(blocks[-1][0][w] != blocks[-2][0][w] or blocks[-1][1][w] != blocks[-2][1][w]
                                    for w in last.values()):
