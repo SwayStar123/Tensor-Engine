@@ -48,7 +48,15 @@ theorem gaussian_coordinates_measurable (n : C → ℕ) (p q : ℕ) (hp : P.Vali
     (hn : ∀ c, 0 < n c) (c : C) :
     Measurable (P.innovationColumn n) ∧ Measurable (P.columnsToRows n c) := by
   have h := P.innovation_law n p q hp hn (P.residual_law n p q hp hn)
-  sorry
+  refine ⟨Measurable.of_eval (fun t => (h t).1), ?_⟩
+  refine Measurable.of_eval fun i => Measurable.of_eval fun t => ?_
+  by_cases ht : c = P.spec.outputClass t
+  · have hcol : Measurable
+        (fun v : ∀ s : Fin P.T, Fin (n (P.spec.outputClass s)) → ℝ => v t) :=
+      measurable_pi_apply t
+    simp only [columnsToRows, dif_pos ht]
+    exact (measurable_pi_apply (ht ▸ i)).comp hcol
+  · simp [columnsToRows, ht]
 
 /-- Exact i.i.d. Gaussian law of the rows in each width class. -/
 theorem gaussian_rows_law (n : C → ℕ) (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c)
