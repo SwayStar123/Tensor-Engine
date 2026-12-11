@@ -1,0 +1,56 @@
+Current branch: HEAD
+Using cache from origin: (some leanprover-community/mathlib4)
+No files to download
+Already decompressed 8908 file(s)
+info: lake/leanprover-lean4-v4.34.1/linux-x86_64/876259494e143627: downloaded artifact 9b3803a6d05dd639
+  local path: /root/.elan/toolchains/leanprover--lean4---v4.34.1/lake/cache/artifacts/9b3803a6d05dd639.ltar
+  remote URL: http://127.0.0.1:35387/lake/leanprover-lean4-v4.34.1/linux-x86_64/876259494e143627/9b3803a6d05dd639.art
+lean cache: 3180 of 3187 modules found, 7 missed (21s)
+⚠ [3167/3216] Replayed TensorEngine.MomentProto.Proofs.Moment
+warning: TensorEngine/MomentProto/Proofs/Moment.lean:116:46: This simp argument is unused:
+  evalR
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [sem, Term.norm, PW.const, denote]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: TensorEngine/MomentProto/Proofs/Moment.lean:118:56: This simp argument is unused:
+  h'
+
+Hint: Omit it from the simp argument list.
+  [apply] simp [sem, Term.norm, PW.const, denote, evalR, h, abs_of_pos h, Real.sign_of_pos h, max_eq_left h.le]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: TensorEngine/MomentProto/Proofs/Moment.lean:302:71: Unused tactic linter: `push_cast` does nothing
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+warning: TensorEngine/MomentProto/Proofs/Moment.lean:373:4: Variable name `a` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _a
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+warning: TensorEngine/MomentProto/Proofs/Moment.lean:373:9: Variable name `p` is not explicitly referenced.
+
+Hint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:
+  [apply] _p
+
+Note: This linter can be disabled with `set_option linter.unusedVariables false`
+ℹ [3216/3216] Replayed TensorEngine.MomentProto.Proofs.MomentAxioms
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:5:0: 'TensorEngine.MomentProto.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:6:0: 'TensorEngine.MomentProto.integral_denote' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:7:0: 'TensorEngine.MomentProto.hmono_moment' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:8:0: 'TensorEngine.MomentProto.sem_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:9:0: 'TensorEngine.MomentProto.act_relu_forward_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:10:0: 'TensorEngine.MomentProto.act_abs_forward_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:11:0: 'TensorEngine.MomentProto.act_leaky_relu_forward_gaussian' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:12:0: 'TensorEngine.MomentProto.shift_gaussian_moments' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:13:0: 'TensorEngine.MomentProto.act_backward_lower_relu' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:14:0: 'TensorEngine.MomentProto.gaussian_abs' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:15:0: 'TensorEngine.MomentProto.step_atoms_abs' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:16:0: 'TensorEngine.MomentProto.step_atoms_sq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:17:0: 'TensorEngine.MomentProto.step_atoms_sign' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/MomentProto/Proofs/MomentAxioms.lean:18:0: 'TensorEngine.MomentProto.gaussian_max_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+Build completed successfully (3216 jobs).
+lean cache: uploaded 8 objects, 146748 bytes (414s)
+lean cache: 3180 modules fetched, 8 objects uploaded

@@ -25,9 +25,9 @@ theorem expand (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y) :
     rw [sq, Finset.sum_mul_sum]
     exact sum_congr rfl fun i _ => sum_congr rfl fun j _ => by ring
   simp_rw [hpt]
-  rw [integral_finset_sum _ fun i _ => integrable_finset_sum _ fun j _ => (hY i j).const_mul _]
+  rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hY i j).const_mul _]
   refine sum_congr rfl fun i _ => ?_
-  rw [integral_finset_sum _ fun j _ => (hY i j).const_mul _]
+  rw [integral_finsetSum _ fun j _ => (hY i j).const_mul _]
   exact sum_congr rfl fun j _ => integral_const_mul _ _
 
 /-- With a constant part: E(a + sum_i c_i Y_i)^2 = a^2 + 2 a sum_i c_i E Y_i + sum_ij c_i c_j G_ij. -/
@@ -35,13 +35,13 @@ theorem expand_affine (Y : ι → Ω → ℝ) (c : ι → ℝ) (a : ℝ) (hY : P
     (hI : ∀ i, Integrable (Y i)) :
     ∫ ω, (a + ∑ i, c i * Y i ω) ^ 2
       = a ^ 2 + 2 * a * (∑ i, c i * (∫ ω, Y i ω)) + ∑ i, ∑ j, c i * c j * (∫ ω, Y i ω * Y j ω) := by
-  have hS : Integrable (fun ω => ∑ i, c i * Y i ω) := integrable_finset_sum _ fun i _ => (hI i).const_mul _
+  have hS : Integrable (fun ω => ∑ i, c i * Y i ω) := integrable_finsetSum _ fun i _ => (hI i).const_mul _
   have hpt2 : ∀ ω, (∑ i, c i * Y i ω) ^ 2 = ∑ i, ∑ j, c i * c j * (Y i ω * Y j ω) := fun ω => by
     rw [sq, Finset.sum_mul_sum]
     exact sum_congr rfl fun i _ => sum_congr rfl fun j _ => by ring
   have hQ : Integrable (fun ω => (∑ i, c i * Y i ω) ^ 2) := by
     simp_rw [hpt2]
-    exact integrable_finset_sum _ fun i _ => integrable_finset_sum _ fun j _ => (hY i j).const_mul _
+    exact integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hY i j).const_mul _
   have h2 : Integrable (fun ω => (2 * a) * ∑ i, c i * Y i ω) := hS.const_mul _
   have h3 : Integrable (fun _ : Ω => a ^ 2) := integrable_const _
   have h1 : Integrable (fun ω => a ^ 2 + (2 * a) * ∑ i, c i * Y i ω) := h3.add h2
@@ -49,7 +49,7 @@ theorem expand_affine (Y : ι → Ω → ℝ) (c : ι → ℝ) (a : ℝ) (hY : P
       = (a ^ 2 + (2 * a) * ∑ i, c i * Y i ω) + (∑ i, c i * Y i ω) ^ 2 := fun ω => by ring
   simp_rw [hpt]
   rw [integral_add h1 hQ, integral_add h3 h2, integral_const_mul, integral_const,
-    integral_finset_sum _ fun i _ => (hI i).const_mul _, expand Y c hY]
+    integral_finsetSum _ fun i _ => (hI i).const_mul _, expand Y c hY]
   simp [integral_const_mul]
 
 /-! ### Hypothesis vocabulary: each lemma rewrites one Gram entry. -/

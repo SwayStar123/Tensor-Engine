@@ -8,6 +8,9 @@ import TensorEngine.Generated.StreamMix
 import TensorEngine.Generated.Sums
 import TensorEngine.Generated.Positivity
 import TensorEngine.Generated.Recurrence
+import TensorEngine.Generated.Updates
+import TensorEngine.Generated.Dropout
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Attention
 
