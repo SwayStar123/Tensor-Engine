@@ -8,6 +8,7 @@ import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
+import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
 
@@ -42,6 +43,15 @@ namespace TensorEngine.Core.Scale
 #print axioms AtLeast.mul
 
 end TensorEngine.Core.Scale
+
+namespace TensorEngine.Core.Time
+
+#print axioms staircase_collapse
+#print axioms staircase_feedback
+#print axioms Witness.inClass
+#print axioms Witness.collapses
+
+end TensorEngine.Core.Time
 
 namespace TensorEngine.Core.Cert
 

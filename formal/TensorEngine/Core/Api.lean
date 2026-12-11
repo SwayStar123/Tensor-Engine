@@ -4,7 +4,8 @@
    `error <message>`. Scale ops (`le`, `witness`, `max`, `min`, `add`): `Core/ScaleApi.lean`; read ops (`reads.*`):
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
    `Core/GaussApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the tie decider (`ties`):
-   `Core/TiesApi.lean`; the separability decider (`separable`): `Core/SeparableApi.lean`; `structure <descriptor>`
+   `Core/TiesApi.lean`; the separability decider (`separable`): `Core/SeparableApi.lean`; the onset
+   recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`; `structure <descriptor>`
    answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`), `rank <descriptor>` its update
    rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table `proved`. A request whose first line is
    `cert` is a derivation certificate (`Core/Cert.lean`): the reply is its report; `cert-whatif <family>|...` reports
@@ -16,6 +17,7 @@ import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
+import TensorEngine.Core.TimeApi
 import TensorEngine.Core.VanishApi
 
 namespace TensorEngine.Core.Api
@@ -26,9 +28,11 @@ namespace TensorEngine.Core.Api
 def proved : List (String × List String) :=
   let scale := fun (ts : List String) => ts.map ("TensorEngine.Core.Scale." ++ ·)
   let reads := fun (t : String) => ["TensorEngine.Core.Reads." ++ t]
+  let time := fun (ts : List String) => ts.map ("TensorEngine.Core.Time." ++ ·)
   let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
-   ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
+   ("max", scale ["sval_max", "wf_max"]), ("min", scale ["sval_min", "wf_min"]),
+   ("add", scale ["sval_add", "wf_add"]),
    ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
    ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
@@ -38,6 +42,7 @@ def proved : List (String × List String) :=
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
+   ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", time ["staircase_collapse"]),
    ("quad", interval ["expect_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"])]
 
 @[export te_core_call]
@@ -54,7 +59,8 @@ def call (request : String) : String :=
       then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
       else .error "trailing input"
     | some "vanish" => VanishApi.run.run' tokens
-    | some t => if t.startsWith "reads." then ReadsApi.run.run' tokens else ScaleApi.run.run' tokens
+    | some t => if t.startsWith "reads." then ReadsApi.run.run' tokens
+      else if t.startsWith "time." then TimeApi.run.run' tokens else ScaleApi.run.run' tokens
     | none => ScaleApi.run.run' tokens
   let reply := match request.splitOn "\n" with
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)

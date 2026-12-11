@@ -157,7 +157,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_min", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined",
-        "ties", "zero_set", "separable", "structure", "update_rank",
+        "ties", "zero_set", "separable", "structure", "update_rank", "time_class", "time_round",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_min(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -188,6 +188,51 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert separable.separable(transformer(), "W_up1") is False
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
+    params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
+    assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
+    assert core.time_round(params, 1, readings, {}, {}) is core.UNKNOWN
+
+
+def _time_params():
+    """A stepping parameter moved at step 1 before its onset 2 and a zero-init one, both damped by an eps."""
+    sized, eps = mono_max([Mono.of(width=1), Mono.of(depth=2)]), Mono.of(width=Fraction(1, 2))
+    step = lambda mu: core.TimeStep(Fraction(0), Fraction(1), False, mu, sized, eps)
+    return {"a": core.TimeParam(step(Mono.of(depth=-1)), 2, True, 1),
+            "b ä%": core.TimeParam(step(Mono.of(width=Fraction(-1, 2))), 2, False, None)}
+
+
+def test_a_time_round_is_the_hand_computed_recurrence_step():
+    """Lean's `round` on two parameters against the staircase by hand: the stepping one moves at step 1, both step `mu`
+    from their onset 2, the history is the max of the readings, and the orders read back in `exponents`' normal form."""
+    params, low, high = _time_params(), Mono.of(width=1), mono_max([Mono.of(width=1), Mono.of(width=2)])
+    mu = {"a": Mono.of(depth=-1), "b ä%": Mono.of(width=Fraction(-1, 2))}
+    keys = [(n, c) for n in params for c in (0, 1)]
+    read = lambda g: {q: g for q in keys}
+    first = core.time_round(params, 1, {}, {}, {})
+    assert first.grown == first.update == {("a", 0): mu["a"], ("a", 1): mu["a"]} and not first.history
+    second = core.time_round(params, 2, read(low), first.grown, first.history)
+    assert second.grown == second.update == {q: mu[q[0]] for q in keys}
+    assert second.history == read(low)
+    third = core.time_round(params, 3, read(high), second.grown, second.history)
+    assert third.grown == second.grown and third.update == second.update
+    assert all(g.le(high) and high.le(g) for g in third.history.values()) and third.history.keys() == set(keys)
+    assert core.time_class(params, 2, [{}, read(low), read(high)]) is True
+    assert core.time_class(params, 2, [{}, read(Mono.of(width=Fraction(1, 4))), read(high)]) is False
+    assert core.time_class(params, 2, [{}, read(low), {}]) is False         # a read copy with no reading
+
+
+def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
+    """Orders with names the protocol escapes come back from a round that reads nothing unchanged; an update above
+    `mu` (a step growing with its gradient, read above its sizing) is the core's refusal."""
+    names = {("a b%", 0): Mono.of(width=1), ("ä", 1): Mono.of(depth=Fraction(1, 3))}
+    assert core._read_orders(iter(core._orders(names).split())) == names
+    params = {n: core.TimeParam(core.TimeStep(Fraction(0), None, False, Mono(), Mono(), None), None, False, None)
+              for n in ("a b%", "ä")}
+    state = core.time_round(params, 1, {}, names, names)
+    assert state.grown == state.history == names and not state.update
+    rising = {"w": core.TimeParam(core.TimeStep(Fraction(1), None, False, Mono(), Mono(), None), 1, False, None)}
+    with pytest.raises(core.CoreError, match="overstep"):
+        core.time_round(rising, 1, {("w", 0): Mono.of(width=1), ("w", 1): Mono.of(width=1)}, {}, {})
 
 
 def _certain_positions(read, n):

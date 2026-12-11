@@ -496,6 +496,7 @@ formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/ScaleApi.lean
+formal/TensorEngine/Core/ScaleCodec.lean
 formal/TensorEngine/Core/Separable.lean
 formal/TensorEngine/Core/SeparableApi.lean
 formal/TensorEngine/Core/Sha256.lean
@@ -504,6 +505,8 @@ formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
 formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
+formal/TensorEngine/Core/TimeApi.lean
+formal/TensorEngine/Core/TimeStep.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
@@ -1255,6 +1258,7 @@ formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
+formal/TensorEngine/Proofs/Core/TimeStep.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
 formal/TensorEngine/Proofs/Core/Verdict.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean

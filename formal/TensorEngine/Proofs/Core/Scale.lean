@@ -708,7 +708,7 @@ private theorem flatMap_singleton_eq_map {α β : Type} (g : α → β) (l : Lis
   induction l <;> simp_all
 
 /-- Adding `ONE = [[Exp.one]]` returns a scale of canonical monomials unchanged (`Exp.add m Exp.one = m`). The
-    protocol parser (`Api.mono`) builds every monomial as `Exp.normalize pairs`, which is canonical. -/
+    protocol parser (`ScaleCodec.mono`) builds every monomial as `Exp.normalize pairs`, which is canonical. -/
 theorem add_one_of_canonical {s : Scale} (hc : ∀ G ∈ s, ∀ m ∈ G, ∃ pairs, Exp.normalize pairs = m) :
     add s [[Exp.one]] = s := by
   have hmono : ∀ m, (∃ pairs, Exp.normalize pairs = m) → Exp.add m Exp.one = m := by

@@ -17,7 +17,8 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
@@ -287,6 +288,88 @@ def update_rank(descriptor: str) -> Mono | str | None:
     return None if answer == "_" else EXACT if answer == EXACT else _rank_mono(answer)
 
 
+@dataclass(frozen=True)
+class TimeStep:
+    """One trained copy's step (`Core/TimeStep.lean` `StepDesc`): `onset._step_order`'s inputs other than the gradient
+    and history."""
+    degree: Fraction
+    damped: Fraction | None
+    matched: bool
+    mu: Scale
+    sized: Scale
+    eps: Scale | None
+
+
+@dataclass(frozen=True)
+class TimeParam:
+    """A trained parameter: its step and static onsets (`Core/TimeStep.lean` `Param`)."""
+    desc: TimeStep
+    onset: int | None
+    stepping: bool
+    moved: int | None
+
+
+Orders = Mapping[tuple[str, int], Scale]        # a scale per (parameter, copy); an absent key is none
+
+
+@dataclass(frozen=True)
+class TimeState:
+    """The recurrence's state after a step (`Core/TimeStep.lean` `State`)."""
+    grown: Orders
+    history: Orders
+    update: Orders
+
+
+def _scale(x: Scale) -> str:
+    return encode(representation(x))
+
+
+def _optional(value, write: Callable) -> str:
+    return "_" if value is None else write(value)
+
+
+def _fraction(q: Fraction) -> str:
+    return f"{q.numerator} {q.denominator}"
+
+
+def _step(d: TimeStep) -> str:
+    return " ".join([_fraction(d.degree), _optional(d.damped, _fraction), str(int(d.matched)), _scale(d.mu),
+                     _scale(d.sized), _optional(d.eps, _scale)])
+
+
+def _params(params: Mapping[str, TimeParam]) -> str:
+    return " ".join([str(len(params)), *(" ".join([_name(n), _step(p.desc), _optional(p.onset, str),
+                                                    str(int(p.stepping)), _optional(p.moved, str)])
+                                         for n, p in params.items())])
+
+
+def _orders(orders: Orders) -> str:
+    return " ".join([str(len(orders)), *(f"{_name(n)} {copy} {_scale(s)}" for (n, copy), s in orders.items())])
+
+
+def _read_orders(tokens) -> dict[tuple[str, int], Scale]:
+    return {(_unname(next(tokens)), int(next(tokens))): normal(read_groups(tokens)) for _ in range(int(next(tokens)))}
+
+
+@verified(lambda params, K, readings: UNKNOWN)
+def time_class(params: Mapping[str, TimeParam], K: int, readings: Sequence[Orders]) -> bool | Unknown:
+    """Whether the recurrence is in the staircase class (`Core/TimeStep.lean` `staircaseClass`; `staircase_collapse`,
+    `staircase_feedback`): ``readings`` are steps 1 .. K+1's, K bounding every finite onset."""
+    if len(readings) != K + 1:
+        raise CoreError(f"time.class: {len(readings)} readings for steps 1 .. {K + 1}")
+    return _truth(ask(f"time.class {K} {_params(params)} {' '.join(map(_orders, readings))}"))
+
+
+@verified(lambda params, k, readings, grown, history: UNKNOWN)
+def time_round(params: Mapping[str, TimeParam], k: int, readings: Orders, grown: Orders,
+               history: Orders) -> TimeState | Unknown:
+    """The state after step ``k`` read ``readings`` at the state of ``grown`` and ``history`` (`Core/TimeStep.lean`
+    `round`; its refusal, an update above `mu`, raises)."""
+    tokens = iter(ask(f"time.round {k} {_params(params)} {_orders(readings)} {_orders(grown)} "
+                      f"{_orders(history)}").split())
+    return TimeState(*(_read_orders(tokens) for _ in range(3)))
+
+
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
     op, *rest = text.split()
     tokens = iter(rest)
@@ -310,7 +393,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ")):     # its reply as logged (`index_maps`, descriptors)
+        if text.startswith(("reads.", "structure ", "rank ", "time.")):     # its reply as logged (`index_maps`, descriptors)
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")
