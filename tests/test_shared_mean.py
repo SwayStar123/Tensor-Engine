@@ -6,14 +6,18 @@ ops (`GraphModel`, float64) against the engine's derivation.
   weight's flip) is the control: there the CLT exponent is the executed one, so the check can fire both ways.
 * Over a fixed dim (`Dependence.uncorrelated`): the exponent is unaffected, but its terms' cross moment is executed
   nonzero, so `UNCORRELATED_COORDINATES` is stated; the zero-mean control executes a null cross moment and states
-  nothing."""
+  nothing.
+* A matrix after its own transpose (W^T W h): its input carries the weight's rows, so the sum has the mean f s^2 h
+  beside its CLT part; with f growing faster than d the mean leads (the Z-dot term). An untied U is the control."""
 import math
+from fractions import Fraction
 
 import pytest
 import torch
 from scipy.stats import t as student_t
 
 from tensor_engine import ADAM, Graph, parameterize
+from tensor_engine.graph import total_size
 from tensor_engine import provenance
 from tensor_engine.provenance import UNCORRELATED_COORDINATES, dilution_extent
 from tensor_engine.solve import derive_for
@@ -136,3 +140,64 @@ def test_a_reread_through_a_sum_over_a_dim_growing_along_another_axis_is_not_dil
         return [dim.name for dim in verdict.diluted], "d" in {dim.name for dim in verdict.coherent}
     assert read({"width": 1}) == (["d"], False)
     assert read({"width": 1, "fx": 1}) == ([], True)
+
+
+def _transposed(kind: str, d_size: dict, k_size: dict | None = None, normed: bool = False) -> Graph:
+    """sum = W^T (W h) ("tied"), W^T ((W h) (V h)) ("gated": the own row's factor V h varies over f, so its mean is a
+    CLT sum; "copied": W over (k, f), V h copied along k, still apart along f) or U (W h) ("untied"): W maps d to
+    f ~ fx; `normed` reads sum through a norm."""
+    g = Graph()
+    vocab, d, f, k = g.dim("vocab"), g.dim("d", **d_size), g.dim("f", fx=1), g.dim("k", **(k_size or {}))
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    y = g.linear(h, (k, f) if kind == "copied" else f, "W")
+    if kind == "gated":
+        y = g.mul(y, g.linear(h, f, "V"), "gated")
+    if kind == "copied":
+        y = g.mul(y, g.expand(g.linear(h, f, "V"), (k, f), "copies", new=(0,)), "gated")
+    out = g.linear(y, d, "sum") if kind == "untied" else g.linear(y, d, "sum", shared="W", parameter_transpose=True)
+    if normed:
+        out = g.norm(out, "ln2")
+    g.loss(g.linear(out, vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("d_size", ({"fx": Fraction(1, 2)}, {}), ids=("both_sides_grow", "fixed_side"))
+@pytest.mark.parametrize("kind", ("tied", "gated", "copied", "untied"))
+def test_a_matrix_after_its_transpose_reads_its_mean_where_the_summed_side_outgrows_the_other(kind, d_size):
+    """The executed slope along fx is the derived one, resolved against the readings half the fan ratio's exponent off
+    either way (the tied sum's CLT reading below, the gated sum's coherent one above). Finite size: ms = s^4 f (f + d +
+    1) puts the tied slope at most ~0.07 below its exponent at these sizes, under the half gap."""
+    g = _transposed(kind, d_size)
+    d = derive_for(g, ADAM)
+    derived = float(d.forward["sum"].get(AXIS))
+    gap = float((total_size((g.dims["f"],)) - total_size((g.dims["d"],))).get(AXIS)) / 2
+    sizes = {"vocab": 8, "d": 32, "f": 32, "k": 4}
+    rules = parameterize(d, ADAM)
+
+    def slope(seed):
+        rms = []
+        for ratio in RATIOS:
+            torch.manual_seed(seed)
+            model = GraphModel(g, d, rules, Shape(sizes, AxisRatios({AXIS: ratio}), {})).double()
+            torch.manual_seed(100 + seed)
+            rms.append(model(None, record=True, inputs=draw_inputs(model, 4, 3))[1]["sum"][0].pow(2).mean().sqrt())
+        return math.log(rms[1] / rms[0]) / math.log(RATIOS[1] / RATIOS[0])
+    executed = Mean.of([slope(seed) for seed in range(SEEDS)])
+    assert all(executed.resolves(derived, derived + s * gap) for s in (-1, 1)), (derived, executed)
+
+
+@pytest.mark.parametrize("d_size", ({"fx": Fraction(1, 2)}, {}), ids=("both_sides_grow", "fixed_side"))
+@pytest.mark.parametrize("kind, k_size, partial", (("copied", {"fx": 1}, True), ("tied", None, False)))
+def test_a_sum_read_through_a_norm_is_attained_only_where_coherent_along_its_whole_summed_side(kind, k_size, partial,
+                                                                                                d_size):
+    """Copied along a growing k, the sum is coherent along k and CLT along f, so its slice means' sum is not shown
+    attained; the tied sum is coherent along all of f and its coherent claim is a lower bound. A norm reading either
+    classifies it (no refusal) and leaves its derived scale unchanged."""
+    graphs = [_transposed(kind, d_size, k_size, normed) for normed in (False, True)]
+    dims = graphs[1].dims
+    (verdict,) = [c for c in provenance.init_coherence(graphs[1]) if c.op == "sum"]
+    assert set(verdict.over) - set(verdict.coherent) == ({dims["f"]} if partial else set())
+    derived = [derive_for(g, ADAM) for g in graphs]
+    assert derived[0].forward["sum"] == derived[1].forward["sum"]
+    divisors = [s.statement for s in derived[1].stated if s.name == "attained divisors"]
+    assert any("scales of sum," in s for s in divisors) == partial, divisors
