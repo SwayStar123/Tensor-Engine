@@ -192,7 +192,8 @@ theorem ownDir_zero (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht :
 
 /-- **At η = 0 the vector own-update direction is Adam's first step of the step-0 gradient times the step-0 input**
     at a.e. static limit row (`Zero.lean`). -/
-theorem vdirQ_zero_ae (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) :
+theorem vdirQ_zero_ae (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec)
+    (rs : Fin D → RE Tag Vec) :
     ∀ᵐ ξ ∂(stdPi ((net.scaleLr 0).K T)), net.vdirQ vs rs t 0 ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
       ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) = ∑ d, -net.vlr (vs d) * adS₁ (net.acfg (net.veps (vs d)))
         ((net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
