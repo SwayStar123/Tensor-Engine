@@ -3,6 +3,7 @@
 import Mathlib.Probability.CDF
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
 import TensorEngine.Proofs.Coefficients.Atoms
+import TensorEngine.Ops.Sinkhorn
 open MeasureTheory
 open ProbabilityTheory
 
@@ -58,6 +59,18 @@ def cross_entropy_uniform_gradient_identity : Prop :=
     (∑ i : Fin V, ((1 : ℝ) / V - if i = y then 1 else 0) ^ 2 = ((V : ℝ) - 1) / V) ∧
     (∑ i : Fin V, |(1 : ℝ) / V - if i = y then 1 else 0| = 2 * ((V : ℝ) - 1) / V) ∧
     (2 ≤ V → ∀ i, ((1 : ℝ) / V - if i = y then 1 else 0) ≠ 0)
+
+/-- The cross-entropy gradient p - onehot(y), p the executed row softmax (`Ops.softmaxRow`) of logits s over V classes, at any logit scale. If permuting the classes of the logits leaves the joint law of (s, y) unchanged (assumption `exchangeable_logits`), then E p_y = 1/V; pointwise its l1 norm is 2 (1 - p_y), its squared norm sum p^2 + 1 - 2 p_y with sum p^2 in [1/V, 1], and (Cauchy-Schwarz off the label) its squared norm is at least (1 - p_y)^2 V / (V - 1). So E l1 = 2 (V - 1)/V exactly, E l2^2 lies in [(V - 1)/V, 2 (V - 1)/V] and E l2 >= sqrt((V - 1)/V): averaged over the V classes (not per class: the label's marginal weights them), mean absolute value 2 (V - 1)/V^2 and mean square in [(V - 1)/V^2, 2 (V - 1)/V^2]; the l2 bound keeps E|W^T (p - onehot)| >= sqrt(2 ms / pi) for the Gaussian mixture behind it. Not vacuous: the uniform law over the permutations of a non-constant logit vector, any label, satisfies the hypothesis with sum p^2 strictly inside its range (tests/test_claims_coefficients.py).
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): the loss gradient's reading at Theta(1) logits (coefficient_certificates: _loss_gradient). -/
+def cross_entropy_exchangeable_gradient_identity : Prop :=
+  ∀ (V : ℕ) (Ω : Type) [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] (s : Ω → Fin V → ℝ)
+    (y : Ω → Fin V), 0 < V → Measurable s → Measurable y →
+    (∀ σ : Equiv.Perm (Fin V), μ.map (fun ω => (s ω ∘ σ, y ω)) = μ.map (fun ω => (s ω, y ω))) →
+    ∫ ω, ∑ i, |Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0| ∂μ = 2 * ((V : ℝ) - 1) / V ∧
+      ((V : ℝ) - 1) / V ≤ ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ∧
+      ∫ ω, ∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2 ∂μ ≤ 2 * ((V : ℝ) - 1) / V ∧
+      Real.sqrt (((V : ℝ) - 1) / V) ≤
+        ∫ ω, Real.sqrt (∑ i, (Ops.softmaxRow (s ω) i - if i = y ω then 1 else 0) ^ 2) ∂μ
 
 /-- For a ~ N(0, v) (v > 0, `gaussianReal 0 v.toNNReal`) and L >= 0: E[min(L, max(a, 0))] >= L (1 - Phi(L / sqrt v)), Phi = `cdf (gaussianReal 0 1)`. min(L, max(a, 0)) = 1[a > 0] min(L, a) is the change of a relu unit whose pre-activation a is lowered by L on the active side: H(L) of the readout derivation. Proof: min(L, max(a, 0)) >= L 1[a > L]; a = sqrt(v) z with z ~ N(0, 1) (`gaussianReal_map_const_mul`), so P(a > L) = P(z > L / sqrt v) = 1 - Phi(L / sqrt v). Exact; the Phi atom (`atom_cdf_enclosure`) then brackets the right-hand side.
     Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): a readout's init constant through a relu layer shifted by an Adam step (coefficient_certificates: _readout_coefficient, the Phi atom's argument L / sqrt(v)). -/

@@ -9,8 +9,9 @@ import math
 from fractions import Fraction
 from functools import lru_cache
 
-from . import claims, core
+from . import core
 from .activations import ACTIVATIONS
+from .constants import claimed_second_moment
 from .errors import DerivationError
 
 GRID = 11               # finest cells 2^-GRID wide (in z) at unit scale
@@ -157,9 +158,8 @@ def act_moment_bound(fn: str, p: int, input_rms) -> tuple[Fraction, Fraction]:
     p = 2 and the activation's second moment is a claim (`Activation.second_moment_claim`). Below input RMS 1 the
     program is (fn(rZ) / r)^p and the enclosure is scaled by r^p, so the core's absolute precision stays relative."""
     r = Fraction(abs(input_rms))
-    claim = ACTIVATIONS[fn].second_moment_claim
-    if p == 2 and claim is not None:
-        second = r * r * Fraction(getattr(claims, claim).value("second_moment"))
+    if p == 2 and ACTIVATIONS[fn].second_moment_claim is not None:
+        second = r * r * claimed_second_moment(fn)
         return second, second
     if 0 < r < MIN_RMS:
         raise DerivationError(f"{fn}: no certified moment at input RMS {float(r):g} < 2^-32: the core's precision is "

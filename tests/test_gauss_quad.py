@@ -109,7 +109,10 @@ def test_kinked_and_other_programs_enclose_their_reference(fn):
 
 
 def test_a_claimed_second_moment_is_exact():
+    """relu's 1/2 and a leaky member's (1 + s^2)/2 at its slope s, from their claims."""
     assert act_moment_bound("relu", 2, 3.0) == (Fraction(9, 2), Fraction(9, 2))
+    leaky = 4 * (1 + Fraction(0.2) ** 2) / 2
+    assert act_moment_bound("leaky_relu@0.2", 2, 2.0) == (leaky, leaky)
 
 
 @pytest.mark.parametrize("fn", ["tanh", "silu"])
