@@ -98,7 +98,7 @@ from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
-                    executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+                    executed_eps_readings, ray_refusal, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -2390,9 +2390,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
                          axis, ratios, step, executed, budget=own_row_budget)
     checks = []
+    outside = ray_refusal(graph, ray)
     for key in data[ratios[0]]:
         quantity, name = key
-        if quantity == "update":
+        if quantity == "update" and outside is None:
             continue        # `_update_checks`
         seeds = [data[r][key] for r in ratios]
         if len({len(v) for v in seeds}) != 1:
@@ -2424,6 +2425,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                          crossings: tuple = ()) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
                          unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
+        if outside is not None:
+            checks.append(undetermined(outside))
+            continue
         if quantity == "forward":
             if not executed.first_pass and _zero_init_use(graph, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
@@ -2522,7 +2526,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
                for key, why in executed.unread.items()]
-    checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
+    if outside is None:
+        checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
     # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
             if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c

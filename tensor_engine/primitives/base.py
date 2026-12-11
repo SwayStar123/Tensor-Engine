@@ -369,6 +369,22 @@ class ForwardSum:
     what: str
     length: Mono
     bounded: bool
+    fixed_sums_of: Tensor | None = None  # this count may grow only where this operand's unbounded sums do not
+
+
+def unbounded_forward_sums(x: Tensor):
+    """The unbounded sums upstream of ``x``, with None for an op that has not declared its sums."""
+    from ..graph import Graph
+    from . import of
+    for op in Graph.upstream_ops((x,)):
+        try:
+            sums = of(op).forward_sums(op)
+        except UndeclaredSums:
+            yield op, None
+        else:
+            for s in sums:
+                if not s.bounded:
+                    yield op, s
 
 
 class Sums(Enum):

@@ -78,9 +78,9 @@ from .core import UNAVAILABLE, available as core_available
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
-                              positions_stated, unknown_value, use_positions)
+                              positions_stated, unbounded_forward_sums, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
-from .primitives.base import refresh_use_attrs
+from .primitives.base import UndeclaredSums, refresh_use_attrs
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
@@ -107,7 +107,7 @@ from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidation
                      DerivationError, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
-                        sweeping, unswept, vanishes_where_grows)
+                        normal, sweeping, unswept, vanishes_where_grows, witness)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
@@ -5792,6 +5792,50 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
     return rule_memo.once(("along", graph, tuple(sorted(rates.items()))), graph, lambda: graph.along(rates))
 
 
+def _growth_limits(graph: Graph) -> tuple[tuple[Scale, str], ...]:
+    """The exponents whose growth puts an op outside its forward sum's declared domain, with reasons."""
+    def limits():
+        found = []
+        for op in graph.ops:
+            try:
+                sums = primitives.of(op).forward_sums(op)
+            except UndeclaredSums:
+                continue
+            for count in sums:
+                x = count.fixed_sums_of
+                if x is None or count.length.le(ONE):
+                    continue
+                why = f"{op.kind} {op.output.name}: its {count.what} count grows and "
+                for producer, source in unbounded_forward_sums(x):
+                    if source is None:
+                        found.append((count.length, why + f"{producer.kind} {producer.output.name} computes "
+                                      f"{x.name} without declared forward sums"))
+                    elif not source.length.le(ONE):
+                        found.append((mono_min((count.length, source.length)),
+                                      why + f"so does a sum computing {x.name} "
+                                      f"({producer.kind} {producer.output.name}'s {source.what})"))
+        return tuple(found)
+    return rule_memo.once(("growth limits", graph), graph, limits)
+
+
+def ray_refusal(graph: Graph, rates: dict[str, Fraction]) -> str | None:
+    """Why the graph's declared rule domain does not cover this direction, if any."""
+    return next((f"undetermined along {ray_label(rates)}: {why}" for excess, why in _growth_limits(graph)
+                 if excess.at(rates) > 0), None)
+
+
+def _cone_refusal(graph: Graph, axes: list[str]) -> str | None:
+    """A ray a whole-cone certificate would cover despite leaving the rules' domain."""
+    axes = set(axes)
+    for excess, why in _growth_limits(graph):
+        if not excess.axes <= axes:
+            groups = excess.groups if is_envelope(excess) else ((excess,),)
+            excess = normal([[Mono(tuple((a, p) for a, p in m.powers if a in axes)) for m in g] for g in groups])
+        if ray := witness(excess, ONE):
+            return f"undetermined along {ray_label(ray)}: {why}"
+    return None
+
+
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
     """The derivation's resolved assumptions along a sampled direction, so the ray re-runs the derivation (`_reach`):
@@ -6205,10 +6249,12 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         independent = sorted(set(axes) & set(init_independent_of))
         # an init fixed along an axis cannot float; an exchange's midpoint and the ``unproved`` constants, read at the
         # held point, do not move: no atlas then
+        outside = _cone_refusal(graph, axes)
         unpinnable = "; ".join(why for why, applies in (
             (f"the inits are independent of {', '.join(independent)}", independent),
             (f"an exchange fixes {', '.join(sorted(map(str, choices.moved)))} at its midpoint", choices.exchanges),
-            (unproved, unproved)) if applies)
+            (unproved, unproved),
+            (outside, outside)) if applies)
         check = _float_held(
             rows, stability + mandatory(axes), variables, order, axes, lambda w: pins(w, hold_inits),
             [name for name in derivation.held_inits if name not in fixed], set(fixed),
@@ -6445,12 +6491,15 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     failed: dict[frozenset, str] = {}     # the axes of a ray whose solve failed -> why, naming the ray
 
     def solve(w, hold=held):
+        key = frozenset(a for a, x in w.items() if x)
+        if why := ray_refusal(graph, w):
+            failed.setdefault(key, why)
+            return None
         since = _Since()
         try:
             solution = _solve_axis(rows, variables, order, w, pins(w, hold), stability + mandatory(w))
             d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         except (Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
-            key = frozenset(a for a, x in w.items() if x)
             if key not in failed:       # the cap is the engine's limit: no claim that the ray has no stable point
                 failed[key] = (f"not evaluated along {ray_label(w)} (outgrew the scale cap: {error})"
                                if isinstance(error, ScaleTooComplex) else
@@ -6517,6 +6566,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
         def certified():
             """(the rendered rules, None) of the component's certified atlas, or (None, why there is none)."""
+            if why := _cone_refusal(graph, comp):
+                return None, why
             family = _cone_family(variables, order, rows, stability + mandatory(comp), comp, lambda w: pins(w, hold))
             if family is None:
                 return None, "sampled after pin support or value changes on a component face"

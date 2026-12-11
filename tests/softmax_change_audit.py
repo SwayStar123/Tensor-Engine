@@ -11,6 +11,7 @@ input (its own change) is outside it. Planted faults: `tests/plants/softmax_chan
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from functools import lru_cache
 
 import numpy as np
@@ -21,7 +22,6 @@ from tensor_engine import CROSS_ENTROPY, DerivationError, EngineOptimizer, Graph
 from tensor_engine.checks import Fired
 from tensor_engine.effective_positions import _lookup
 from tensor_engine.primitives import of
-from tensor_engine.primitives.feature_softmax import joint_ray
 from tensor_engine.provenance import init_provenance, zero_params
 from tensor_engine.step_constants import _executed_first
 from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
@@ -41,7 +41,7 @@ CHANGE_SE_BOUND = 0.01  # the model slope's quadrature SE above which it is refu
 
 def joint_router() -> Graph:
     """A router whose fan-in grows with the width and members with the experts, read by a vocab readout: its softmax
-    derives on the mixed ray only by `JOINT_RAY_READING`."""
+    has no derived mixed-ray reading."""
     g = Graph()
     vocab, members = g.dim("vocab"), g.dim("members", experts=1)
     x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1), "embed"), "ln")
@@ -58,13 +58,10 @@ def frozen_input_router() -> Graph:
 
 
 def swept(graph: Graph, axis: str) -> tuple[Graph, str]:
-    """(``graph``, ``axis``), or for "ray" its softmax p's mixed ray (`joint_ray`, as `solve` samples it, fastest axis
-    at 1) and that ray's axis."""
+    """Project the empirical audit's width–experts sweep to one axis; no asymptotic rule is claimed there."""
     if axis != "ray":
         return graph, axis
-    op = graph.tensors["p"].producer
-    ray = joint_ray(op.inputs[0], op.attrs["over"])
-    return graph.along({a: rate / max(ray.values()) for a, rate in ray.items()}), "t"
+    return graph.along(dict.fromkeys(("width", "experts"), Fraction(1))), "t"
 
 
 def tied_router() -> Graph:

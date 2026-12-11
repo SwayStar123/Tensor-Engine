@@ -60,16 +60,11 @@ sets the weights' 1/N, never an entry's range. Positivity alone gives no such co
 zero row and RMS-normalised at eps 0 has one logit sqrt(N) and the rest 0, so the softmax over the joined N concentrates
 (RMS ~ N^-1/2, the rules' N^-1). It is refused at the norm. Sums whose count shrinks (exponent -1) are accepted.
 
-Rays. The derivation also reads rays mixing axes (`solve`'s sampled directions, `Graph.along`), even for one MoE
-block (experts with width). A sum growing on an axis N's size changes on, either way, is refused: the derivation reads
-each axis alone (a head dim on the width, shrinking with the heads, over a sum on the heads, is refused on the heads).
-Where only a ray mixing axes grows N with a sum (a router's experts with its fan-in's width), the softmax derives and
-states `JOINT_RAY_READING`. Its rules are read there as each axis's added. That reading is not validated and partly
-contradicted: projected to one axis the ray is the guard's refusal, and the direct router below, that case on one axis,
-departs beyond its N-alone value under Muon. It is stated, not passed. On `joint_router` (96 seeds, the weights'
-change, derived -1 on the ray) Muon's ray gives -0.61 +- 0.014, beyond the allowance: a listed miss, a strict xfail in
-`test_feature_softmax`. Adam's -0.82 +- 0.009 conforms, though 0.054 +- 0.013 above its experts-alone slope. The
-solver leaving such rays undetermined is todo O29.
+Rays. The builder refuses a sum growing on an axis N changes on, including when N shrinks on that axis but grows on
+another. The solver leaves a sampled joint ray undetermined when both N and a sum computing its logits grow there,
+keeping the per-axis coefficients. Growth is tested on the ray, not by whether it mentions the axes of either count.
+A whole-cone certificate cannot cover a refused ray. On `joint_router` (96 seeds), the former additive prediction -1
+for the weights' change missed under Muon (-0.61 ± 0.014); Adam's -0.82 ± 0.009 was within the allowance.
 
 Along the width alone the same row measured -0.49 (Adam), -0.47 (Muon) against 0. N is fixed there, so no sum grows
 with it. The miss is P1 at the base: the logits' RMS is 1 over 32 members and falls as width^-1/2, so the factors the

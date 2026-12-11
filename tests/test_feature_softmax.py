@@ -18,8 +18,7 @@ from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
-from tensor_engine.primitives.feature_softmax import (JOINT_RAY_READING, WEIGHTS_CHANGE, FeatureSoftmax, joint_growth,
-                                                     joint_ray, sharpness_deviation)
+from tensor_engine.primitives.feature_softmax import (WEIGHTS_CHANGE, FeatureSoftmax, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -30,8 +29,6 @@ from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests import softmax_change_audit as audit
 from tests.cached import cache
-from tests.known_misses import listed
-from tests.slope_null import expected_miss
 from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, swept, tied_router
 
 from .slope_checks import slope_check
@@ -536,39 +533,33 @@ def stacked_routers() -> Graph:
     return moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
 
 
-@pytest.mark.parametrize(("build", "softmax", "ray_axes"), [
-    (stacked_routers, "scores1", {"width", "experts"}), (lambda: coupled_logits(False), "p", {"width", "heads"}),
-    (lambda: fixed_router("experts"), "p", None)], ids=["stacked", "separate", "fixed"])
-def test_a_ray_mixing_axes_that_grows_a_sum_with_the_softmax_is_stated(build, softmax, ray_axes):
-    """Where no axis alone grows a sum with N but a ray mixing axes does (the second router's experts with its fan-in's
-    width, a head dim on the width read from a sum over the heads), the softmax derives and states `JOINT_RAY_READING`;
-    on that ray
-    projected to one axis (`Graph.along`, as the derivation reads it) the guard refuses. A router of a fixed-size
-    input states nothing."""
+@pytest.mark.parametrize(("build", "softmax", "rates"), [
+    (stacked_routers, "scores", {"width": F(1), "experts": F(1)}),
+    (lambda: coupled_logits(False), "p", {"width": F(1), "heads": F(1)}),
+    (lambda: fixed_router("experts"), None, {"width": F(1), "experts": F(1)}),
+], ids=["stacked", "separate", "fixed"])
+def test_a_mixed_ray_is_refused_only_where_the_count_and_an_upstream_sum_grow(build, softmax, rates):
+    from tensor_engine.solve import ray_refusal
     graph = build()
-    op = graph.tensors[softmax].producer
-    ray = joint_ray(op.inputs[0], op.attrs["over"])
-    assert (JOINT_RAY_READING in of(op).own_stated(op)) is (ray_axes is not None)
-    if ray_axes is None:
-        assert ray is None
-        return
-    assert set(ray) == ray_axes
-    projected = graph.along(ray).tensors[softmax].producer
-    assert joint_growth(projected.inputs[0], projected.attrs["over"]) is not None
+    why = ray_refusal(graph, rates)
+    if softmax is not None:
+        assert why is not None and f"feature_softmax {softmax}" in why and "so does a sum" in why
+    else:
+        assert why is None
+    assert all(ray_refusal(graph, {axis: F(1)}) is None for axis in rates)
 
 
-def test_the_derivation_states_the_joint_ray_it_reads(monkeypatch):
-    """The stacked routers' derivation reads rays growing both width and experts (`solve`'s sampled directions,
-    recorded) and states `JOINT_RAY_READING`; a fixed-size router's states nothing."""
+def test_the_derivation_leaves_the_joint_ray_undetermined(monkeypatch):
     from tensor_engine import solve
     read, along = [], solve.along_graph
     monkeypatch.setattr(solve, "along_graph", lambda graph, rates: read.append(rates) or along(graph, rates))
-    assert JOINT_RAY_READING in derive_for(stacked_routers(), ADAM).stated
-    assert any(rates.get("width", 0) > 0 and rates.get("experts", 0) > 0 for rates in read)
-    assert JOINT_RAY_READING not in derive_for(fixed_router("experts"), ADAM).stated
+    derived = derive_for(stacked_routers(), ADAM)
+    assert any("undetermined along experts=1, width=1" in v.reason for v in derived.joint_optimality_unchecked)
+    assert not any(rates.get("width", 0) > 0 and rates.get("experts", 0) > 0 for rates in read)
+    assert not any("undetermined along" in v.reason
+                   for v in derive_for(fixed_router("experts"), ADAM).joint_optimality_unchecked)
 
 
-JOINT_RAY_MISSES = listed("feature softmax joint ray")     # (optimizer, axis) -> None: the weights' change row
 JOINT_RAY_SEEDS = 24
 JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
@@ -581,29 +572,26 @@ def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
     kwargs = {"ratios": ratios, **SETTINGS}
     checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
-    return {(c.quantity, c.name): c for c in expect(checks, sharpness_deviation(graph, optimizer, "p", axis, **kwargs),
-                                                     axis)}
+    if axis == "width":
+        checks = expect(checks, sharpness_deviation(graph, optimizer, "p", axis, **kwargs), axis)
+    return {(c.quantity, c.name): c for c in checks}
 
 
 @pytest.mark.parametrize("axis", ["ray", "width"])
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_joint_routers_weights_conform_or_their_change_is_a_listed_miss(optimizer, axis):
-    """`joint_router`'s weights on the mixed ray (width and experts: -1, each axis's added) and along the width alone
-    (0). The forward, with its derived sharpness offset attached, must pass; the change, whose step includes the
-    input's (the propagated part, not derived), carries no offset and is gated alone, a listed miss xfailing strictly.
-    The ray's rows rest on `JOINT_RAY_READING`, so they fail once it is no longer stated (O29)."""
-    if axis == "ray":
-        assert JOINT_RAY_READING in derive_for(joint_router(), optimizer).stated, "the reading is fixed: drop its misses"
+def test_the_joint_routers_weights_are_undetermined_only_on_the_mixed_ray(optimizer, axis):
+    """The mixed ray is undetermined. Along width the derived sharpness offset still gates forward."""
     rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
     forward, change = rows["forward", "p"], rows["delta", "p"]
-    assert forward.engine == change.engine == (-1 if axis == "ray" else 0), rows
+    if axis == "ray":
+        for row in (forward, change):
+            assert math.isnan(row.engine) and row.undetermined.startswith("undetermined along t=1:")
+        assert gate([forward, change], SMALL_SIZES) == ([], [str(forward), str(change)])
+        return
+    assert forward.engine == change.engine == 0, rows
     assert forward.expected is not None and forward.expected.derived and change.expected is None, rows
     assert gate([forward], SMALL_SIZES) == ([], []), forward
-    failing, unresolved = gate([change], SMALL_SIZES)
-    assert unresolved == []
-    if (optimizer.name, axis) in JOINT_RAY_MISSES:
-        expected_miss(failing, f"listed miss {(optimizer.name, axis)}")
-    assert failing == []
+    assert gate([change], SMALL_SIZES) == ([], []), change
 
 
 @pytest.mark.parametrize("ratios", [(1, 2, 4), (16, 32, 64)], ids=["near", "far"])
