@@ -1,8 +1,10 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.LeverageGram
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Geometry
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Interpolator
+import TensorEngine.Proofs.Programs.OuterNG.Wasserstein
 
-open MeasureTheory Filter
+open MeasureTheory ProbabilityTheory Filter
+open scoped ProbabilityTheory
 open scoped Matrix ENNReal
 
 noncomputable section
@@ -17,15 +19,23 @@ def goodLeverage (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (L : ℝ) :
     Set (Inputs V n × Rows n K) :=
   {z | ∀ e, leverage P c z.1 z.2 e ≤ L}
 
+set_option maxHeartbeats 800000 in
 lemma measurableSet_goodLeverage (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (n K : ℕ) (L : ℝ) :
     MeasurableSet (goodLeverage (n := n) (K := K) P c L) := by
   have hp (i j : Idx M n) : Measurable fun z : Inputs V n × Rows n K =>
       observedProjection P c z.1 z.2 i j :=
     (measurable_pi_apply j).comp ((measurable_pi_apply i).comp (measurable_observedProjection P K n c))
-  have h (e : Idx M n) : Measurable fun z : Inputs V n × Rows n K => leverage P c z.1 z.2 e :=
-    measurable_dot (measurable_mv hp measurable_const) (measurable_mv hp measurable_const)
-  change MeasurableSet {z | ∀ e : Idx M n, leverage P c z.1 z.2 e ≤ L}
-  rw [Set.setOf_forall]
+  have h (e : Idx M n) : Measurable fun z : Inputs V n × Rows n K => leverage P c z.1 z.2 e := by
+    let v : Inputs V n × Rows n K → Entries M n :=
+      fun z => (observedProjection P c z.1 z.2).mulVec (Pi.single e 1)
+    have hv : Measurable v := measurable_mv hp measurable_const
+    change Measurable (fun z => dotProduct (v z) (v z))
+    exact measurable_dot hv hv
+  have hset : goodLeverage (n := n) (K := K) P c L =
+      ⋂ e : Idx M n, {z : Inputs V n × Rows n K | leverage P c z.1 z.2 e ≤ L} := by
+    ext z
+    simp only [goodLeverage, Set.mem_iInter, Set.mem_setOf_eq]
+  rw [hset]
   exact MeasurableSet.iInter fun e => measurableSet_le (h e) measurable_const
 
 /-- G2 at constant scalars, on the scaled per-orientation input Gram readouts. -/
@@ -41,7 +51,8 @@ lemma input_gram_rate (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded 
   let f : (Fin (K+K) → ℝ) → ℝ := fun R =>
     (ak * R (Fin.natAdd K k)) * (al * R (Fin.natAdd K l))
   have hf : Univ.PolySmooth f :=
-    ((Univ.polySmooth_coord _).const_mul _).mul ((Univ.polySmooth_coord _).const_mul _)
+    ((Univ.polySmooth_const ak).mul (Univ.polySmooth_coord (Fin.natAdd K k))).mul
+      ((Univ.polySmooth_const al).mul (Univ.polySmooth_coord (Fin.natAdd K l)))
   let ν := Measure.infinitePi fun n => drawLaw E V n
   have hX (n : ℕ) := measurePreserving_eval_infinitePi (fun n => drawLaw E V n) n
   have hzero : LpRootRate ν (fun n (z : ∀ n, PrimitiveDraw M V n) => ‖c-c‖) :=
@@ -113,6 +124,7 @@ lemma spanProjection_diagonal_of_gram {m : ℕ} (A : Matrix (Fin n) (Fin m) ℝ)
     exact dotProduct_comm _ _
   let t := dotProduct (A i) u
   have ht : 0 ≤ t := by
+    change 0 ≤ dotProduct (A i) u
     rw [← hform]
     exact Finset.sum_nonneg fun _ _ => mul_self_nonneg _
   have hle : lam * dotProduct u u ≤ t := (hgram u).trans_eq hform
@@ -168,7 +180,8 @@ private lemma otilde_bad_event {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω 
   rw [ENNReal.toReal_natCast, ← hset, ENNReal.rpow_natCast, ENNReal.rpow_natCast,
     ← ENNReal.ofReal_pow ht.le] at hm
   calc
-    _ ≤ μ n {x | t ≤ |F n x|} := measure_mono fun _ h => h.le
+    _ ≤ μ n {x | t ≤ |F n x|} := measure_mono fun x h =>
+      show t ≤ |F n x| from (show t < |F n x| from h).le
     _ ≤ eLpNorm (F n) k (μ n) ^ k / ENNReal.ofReal (t^k) := by
       rw [ENNReal.le_div_iff_mul_le (Or.inl (by simpa using pow_pos ht k)) (Or.inl ENNReal.ofReal_ne_top),
         mul_comm]
@@ -184,13 +197,14 @@ private lemma otilde_bad_event {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω 
         congr 2
         dsimp [η]
         ring
-      rw [heq,mul_pow,←Real.rpow_natCast ((n : ℝ)^(-η)) k,←Real.rpow_mul hn₀.le]
-      congr 2
-      ring
+      have hexp : -η * (k : ℝ) = -(k : ℝ) * η := by ring
+      rw [heq, mul_pow, ← Real.rpow_natCast ((n : ℝ)^(-η)) k, ← Real.rpow_mul hn₀.le, hexp]
     _ ≤ _ := by
-      gcongr
-      exact Real.rpow_le_rpow_of_exponent_le hn₁' (by linarith)
+      apply ENNReal.ofReal_le_ofReal
+      exact mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow_of_exponent_le hn₁' (by linarith)) (by positivity)
 
+set_option maxHeartbeats 1600000 in
 /-- Joint bad-event probabilities, uniformly over the angle; not conditional tail bounds given T. -/
 lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded K)
     (c : Fin d → ℝ) (hnd : NonDegenerateKets P K c) (E : EntryLaws M) {γ : ℝ} (hγ : 0 < γ) :
@@ -204,15 +218,18 @@ lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded
   let J := Σ w : Fin M, Σ t : Bool, activeIndex P K w t × activeIndex P K w t
   have hJ : Fintype J := inferInstance
   let G := fun w t => momentGram (fun j ξ => P.encoded.ketIn c ξ ((e w t).symm j).val)
-  choose lmin hλ hlow using (fun w t => restrictedGram_lower P c hnd w t)
+  choose lmin hLam hlow using (fun w t => restrictedGram_lower P c hnd w t)
   let τ := fun w t => lmin w t / (2*((K:ℝ)+1))
-  have hτ (w : Fin M) (t : Bool) : 0 < τ w t := by dsimp [τ]; positivity
+  have hτ (w : Fin M) (t : Bool) : 0 < τ w t :=
+    div_pos (hLam w t) (by positivity)
   let Cₛ : ℝ := 1+∑ k : Fin K, |P.encoded.scale k|
   have hs0 : 0 ≤ Cₛ := by dsimp [Cₛ]; positivity
   let Cᵦ := fun w t => (K:ℝ)*Cₛ^2 / (lmin w t/2)
-  have hb0 (w : Fin M) (t : Bool) : 0 ≤ Cᵦ w t := by dsimp [Cᵦ]; positivity
+  have hb0 (w : Fin M) (t : Bool) : 0 ≤ Cᵦ w t :=
+    div_nonneg (by positivity) (le_of_lt (half_pos (hLam w t)))
   let C₀ := 1 + ∑ w : Fin M, ∑ t : Bool, Cᵦ w t
-  have hC0 : 0 < C₀ := by dsimp [C₀]; positivity
+  have hC0 : 0 < C₀ := zero_lt_one.trans_le (le_add_of_nonneg_right
+    (Finset.sum_nonneg fun w _ => Finset.sum_nonneg fun t _ => hb0 w t))
   let err := fun j : J => fun (n : ℕ) (x : PrimitiveDraw M V n) =>
     ((B n x j.1 j.2.1).transpose * B n x j.1 j.2.1) j.2.2.1.val j.2.2.2.val / n -
       ∫ ξ, P.encoded.ketIn c ξ j.2.2.1.val * P.encoded.ketIn c ξ j.2.2.2.val ∂stdPi K
@@ -226,22 +243,28 @@ lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded
       let A : Matrix (Fin n) (Fin m) ℝ :=
         Matrix.of (fun i j => B n x w t i ((e w t).symm j).val)
       let H := (1/(n:ℝ)) • (A.transpose*A)
-      have hmk : (m:ℝ) ≤ K := by
-        exact_mod_cast (Fintype.card_le_of_injective (f := fun z : activeIndex P K w t => z.val)
-          Subtype.val_injective)
+      have hmkNat : m ≤ K := by
+        simpa only [m, Fintype.card_fin] using
+          (Fintype.card_le_of_injective (f := fun z : activeIndex P K w t => z.val) Subtype.val_injective)
+      have hmk : (m : ℝ) ≤ K := by exact_mod_cast hmkNat
       have hClose (i j : Fin m) : |H i j - G w t i j| ≤ τ w t := by
         have h := hgram ⟨w,t,(e w t).symm i,(e w t).symm j⟩
         change |H i j-G w t i j| ≤ _
-        simpa only [H,Matrix.smul_apply,smul_eq_mul,one_div,div_eq_mul_inv,mul_comm] using h
+        simpa only [err, H, A, G, momentGram, Matrix.smul_apply, smul_eq_mul, Matrix.mul_apply,
+          Matrix.transpose_apply, Matrix.of_apply, one_div, div_eq_mul_inv, mul_comm, mul_one, one_mul] using h
       have hPos (u : Fin m → ℝ) :
           (n:ℝ)*(lmin w t/2) * dotProduct u u ≤ dotProduct (A.mulVec u) (A.mulVec u) := by
         have hQ := quad_error H (G w t) (le_of_lt (hτ w t)) hClose u
         have hbase := hlow w t u
         have hd : 0 ≤ dotProduct u u := Finset.sum_nonneg fun _ _ => mul_self_nonneg _
         have hτm : τ w t * (m:ℝ) ≤ lmin w t/2 := by
-          dsimp [τ]
-          rw [div_mul_eq_mul_div,le_div_iff₀ (by positivity)]
-          nlinarith [mul_le_mul_of_nonneg_left hmk (hlmin w t).le]
+          have hKp : 0 < (K : ℝ) + 1 := by positivity
+          calc
+            τ w t * (m : ℝ) ≤ τ w t * ((K : ℝ) + 1) :=
+              mul_le_mul_of_nonneg_left (by linarith) (hτ w t).le
+            _ = lmin w t / 2 := by
+              dsimp [τ]
+              field_simp [hKp.ne'] <;> ring
         have hmul : lmin w t/2 * dotProduct u u ≤ dotProduct u (H.mulVec u) := by
           have herr := (le_abs_self _).trans hQ
           have herr' := (neg_le_abs (dotProduct u (H.mulVec u)-dotProduct u ((G w t).mulVec u))).trans hQ
@@ -254,8 +277,9 @@ lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded
         rw [mul_comm ((n:ℝ)⁻¹), ←div_eq_mul_inv] at hmul
         have hh := (le_div_iff₀ hn').1 hmul
         nlinarith
-      have hdiag := spanProjection_diagonal_of_gram A
-        (show 0 < (n:ℝ)*(lmin w t/2) by positivity) hPos i
+      have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+      have hden := mul_pos hn' (half_pos (hLam w t))
+      have hdiag := spanProjection_diagonal_of_gram A hden hPos i
       have he : spanProjection A = spanProjection (B n x w t) :=
         spanProjection_restrict (B n x w t) (fun k => ∃ s, P.step k = .matMul w t s) (fun k i hk => by
           unfold B blockInputs
@@ -267,7 +291,6 @@ lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded
             simp [h,hno])
       rw [← he]
       refine hdiag.trans ?_
-      have hn' : (0:ℝ) < n := by exact_mod_cast hn
       have hrow (j : Fin m) : |A i j| ≤ Cₛ * (n:ℝ)^γ := by
         let k := (e w t).symm j
         obtain ⟨sk,hsk⟩ := k.property
@@ -283,7 +306,8 @@ lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded
           calc
             |sk| ≤ ∑ l : Fin K, |P.encoded.scale l| := by
               rw [← hh]
-              exact Finset.single_le_sum (fun l _ => abs_nonneg (P.encoded.scale l)) (Finset.mem_univ k.val)
+              exact Finset.single_le_sum (f := fun l : Fin K => |P.encoded.scale l|)
+                (fun l _ => abs_nonneg _) (Finset.mem_univ k.val)
             _ ≤ _ := by linarith
         have hx : |P.rows K c x i (Fin.natAdd K k.val)| ≤ (n:ℝ)^γ := by
           rw [← Real.norm_eq_abs]
@@ -296,26 +320,34 @@ lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded
         calc
           _ ≤ ∑ _ : Fin m, (Cₛ*(n:ℝ)^γ)^2 :=
             Finset.sum_le_sum fun j _ => by
-              rw [←sq,←sq_abs]
+              rw [← pow_two, ← sq_abs]
               exact pow_le_pow_left₀ (abs_nonneg _) (hrow j) _
           _ ≤ _ := by
-            rw [Finset.sum_const,Fintype.card_fin,nsmul_eq_mul]
-            gcongr
-      refine (div_le_div_of_nonneg_right hsum (by positivity : 0 ≤ (n:ℝ)*(lmin w t/2))).trans_eq ?_
+            rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+            exact mul_le_mul_of_nonneg_right hmk (sq_nonneg _)
+      refine (div_le_div_of_nonneg_right hsum hden.le).trans_eq ?_
+      have hnPow : ((n : ℝ)^γ)^2 / (n : ℝ) = (n : ℝ)^(-1 + 2 * γ) := by
+        rw [← Real.rpow_natCast ((n : ℝ)^γ) 2, ← Real.rpow_mul hn'.le]
+        rw [← Real.rpow_sub_one hn'.ne']
+        congr 1
+        push_cast
+        ring
+      rw [← hnPow]
       dsimp [Cᵦ]
-      rw [mul_pow, ← Real.rpow_natCast ((n:ℝ)^γ), ← Real.rpow_mul hn'.le,
-        div_eq_mul_inv, mul_inv, ← Real.rpow_neg_one, ← Real.rpow_add hn']
-      convert rfl using 1 <;> ring
+      rw [mul_pow]
+      field_simp [hn'.ne', (hLam w t).ne']
+      <;> ring
     intro i
     have hlev := leverage_le_diagonals P c x K i
     refine (hlev.trans (add_le_add (hβ i.1 true i.2.1) (hβ i.1 false i.2.2))).trans ?_
     rw [← add_mul]
     refine mul_le_mul_of_nonneg_right ?_ (by positivity)
-    dsimp [C₀]
+    change Cᵦ i.1 true + Cᵦ i.1 false ≤ 1 + ∑ w : Fin M, ∑ t : Bool, Cᵦ w t
     have hsum : (∑ t : Bool, Cᵦ i.1 t) ≤ ∑ w : Fin M, ∑ t : Bool, Cᵦ w t :=
       Finset.single_le_sum (fun w _ => Finset.sum_nonneg fun t _ => hb0 w t) (Finset.mem_univ _)
-    simp only [Fintype.sum_bool] at hsum
-    linarith
+    have hpair : Cᵦ i.1 true + Cᵦ i.1 false = ∑ t : Bool, Cᵦ i.1 t := by
+      rw [Fintype.sum_bool]
+    exact (hpair.le.trans hsum).trans (le_add_of_nonneg_left zero_le_one)
   refine ⟨C₀,hC0,fun A => ?_⟩
   let P₀ (C : ℝ) (n : ℕ) (θ : ℝ) :=
     mixLaw E V n {z | ((mixDraw θ z).1, matMulOutputs P K c (mixDraw θ z)) ∉
@@ -352,13 +384,22 @@ lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded
       apply hx
       exact hgood n hn x (le_of_not_gt hbad.1) (fun j => le_of_not_gt (fun h => hbad.2 (Set.mem_iUnion.2 ⟨j,h⟩)))
     refine (measure_mono hsub).trans ((measure_union_le Z _).trans ?_)
-    refine (add_le_add (by simpa only [one_mul,abs_of_nonneg (show ∀ x, 0 ≤ frameSize P K c x from
-      fun x => by unfold frameSize; linarith [one_le_Lambda P K c x,norm_nonneg x.1])] using hb₁)
-      ((measure_iUnion_le Z').trans ?_)).trans_eq ?_
-    · rw [tsum_fintype]
+    have hz' : ∀ x : PrimitiveDraw M V n, |frameSize P K c x| = frameSize P K c x := by
+      intro x
+      apply abs_of_nonneg
+      unfold frameSize
+      linarith [one_le_Lambda P K c x, norm_nonneg x.1]
+    have hb₁' : ν n Z ≤ ENNReal.ofReal (C₁ * (n : ℝ)^(-A)) := by
+      simpa only [Z, one_mul, hz'] using hb₁
+    have hu : ν n (⋃ j, Z' j) ≤ ∑ j : J, ENNReal.ofReal (C₂ j * (n : ℝ)^(-A)) := by
+      refine (measure_iUnion_le Z').trans ?_
+      rw [tsum_fintype]
       exact Finset.sum_le_sum fun j _ => hb₂ j
-    · rw [← ENNReal.ofReal_sum_of_nonneg (fun j _ => by positivity), ←Finset.sum_mul,
-        ← ENNReal.ofReal_add (by positivity) (by positivity),add_mul]
+    refine (add_le_add hb₁' hu).trans_eq ?_
+    rw [← ENNReal.ofReal_sum_of_nonneg (fun j _ =>
+      mul_nonneg (hC₂ j) (Real.rpow_nonneg (Nat.cast_nonneg n) _)), ← Finset.sum_mul,
+      ← ENNReal.ofReal_add (mul_nonneg hC₁ (by positivity))
+        (mul_nonneg (Finset.sum_nonneg fun j _ => hC₂ j) (by positivity)), add_mul]
   · intro C D n θ hCD h
     exact h.trans (ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_right hCD (by positivity)))
 
