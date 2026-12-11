@@ -1,9 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
-import TensorEngine.Proofs.Core.Axes
 import TensorEngine.Proofs.Core.AxesEval
-import TensorEngine.Proofs.Core.Ext
-import TensorEngine.Proofs.Core.Ix
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Rank
