@@ -308,5 +308,5 @@ TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
         "c2_past_the_cap", "tie", "tie_drawn", "tie_not_equivariant", "tie_input", "tie_loss", "tie_off_axis",
         "tie_param_only", "tie_param_equivariant", "tie_bad_flag", "tie_trailing", "tie_truncated"])
 def test_the_core_replies_to_c2_and_tie_requests(request_, reply):
-    """C2's (`Core/Support.lean`) and `tie`'s (`Core/Ties.lean`) replies over the protocol."""
+    """The core's replies to C2 and `tie` requests over the protocol."""
     assert core.request(request_) == reply
