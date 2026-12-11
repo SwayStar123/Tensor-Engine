@@ -15,7 +15,7 @@ from ..capture import factor_scale, join, join_scaled, leading_indices, renormal
 from ..crossover import BaseCount
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import SUMMED, Dim, Graph, Op, Tensor
+from ..graph import SUMMED as SUMMED_COUNT, Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
@@ -404,7 +404,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return op.inputs
 
     def count_dims(self, op):
-        return (Dim(SUMMED, op.attrs["depth"]),)
+        return (Dim(SUMMED_COUNT, op.attrs["depth"]),)
 
     def forward_sums(self, op):
         # one write per block; a normalised stream's renormalisation (unbounded) over its features
