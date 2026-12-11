@@ -399,8 +399,8 @@ def _flipped(real):
     """`_blocks` whose stream starts never repeat: one more block, every tensor's zero flag flipped."""
     def blocks(graph, pzero, every_step=False):
         found = real(graph, pzero, every_step)
-        zero, copies = found[-1]
-        return [*found, ({t: not z for t, z in zero.items()}, copies)]
+        zero, copies = found.states[-1]
+        return found._replace(states=(*found.states, ({t: not z for t, z in zero.items()}, copies)))
     return blocks
 
 
