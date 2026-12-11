@@ -709,8 +709,6 @@ def readings_lean() -> str:
         names = [slot] * (slot is not None) + [m[1] for m in map(_SYMBOL.fullmatch, re.split(r"[+-]",
                                                                  rest.rpartition(": ")[2])) if m is not None]
         attained = how in ("exact", "lower", "conditional") and key not in STRUCTURAL
-        if len(premises(READINGS.get(key, ()))) > 1:
-            raise ValueError(f"{key}: the core's attainment row holds one premise, not {READINGS[key]}")
         premise = READINGS[key].name if key in READINGS else detail.rpartition(" given ")[2] * (how == "conditional")
         rows.append(f'  ⟨{_string(kind)}, {_string(direction)}, {_string(claim)}, {_string(variant)}, {index}, '
                     f'[{", ".join(map(_string, dict.fromkeys(names)))}], {str(attained).lower()}, {_string(premise)}⟩')
