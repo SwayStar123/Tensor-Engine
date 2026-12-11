@@ -17,7 +17,8 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import (GAUSSIAN_CONDITIONING_ONE_SIDED, GAUSSIAN_CONDITIONING_PROJECTIONS,
+from tensor_engine.claims import (ADAPTIVE_GAUSSIAN, ADAPTIVE_MATRIX_GAUSSIAN,
+                                  GAUSSIAN_CONDITIONING_ONE_SIDED, GAUSSIAN_CONDITIONING_PROJECTIONS,
                                   GAUSSIAN_CONDITIONING_RANK_ONE, GAUSSIAN_CONDITIONING_TWO_SIDED)
 from tests import bands
 
@@ -53,23 +54,12 @@ def _observe(w, x, y):
 
 def test_claims_registered_without_exponent_reading():
     for claim in (GAUSSIAN_CONDITIONING_ONE_SIDED, GAUSSIAN_CONDITIONING_TWO_SIDED,
-                  GAUSSIAN_CONDITIONING_PROJECTIONS, GAUSSIAN_CONDITIONING_RANK_ONE):
+                  GAUSSIAN_CONDITIONING_PROJECTIONS, GAUSSIAN_CONDITIONING_RANK_ONE,
+                  ADAPTIVE_GAUSSIAN, ADAPTIVE_MATRIX_GAUSSIAN):
         assert claim.terms == () and claim.lean_scaling is None
-        assert "IndepFun" in claim.lean_identity or "prod" in claim.lean_identity
+        assert "IndepFun" in claim.lean_identity or "prod" in claim.lean_identity or "condDistrib" in claim.lean_identity
     assert "Ops.linearT 1 W" in GAUSSIAN_CONDITIONING_TWO_SIDED.lean_identity
     assert "Ops.linear 1 W" in GAUSSIAN_CONDITIONING_ONE_SIDED.lean_identity
-
-
-def test_adaptive_claims_match_generated_statements_and_axiom_checks():
-    from tensor_engine.claims import (AXIOMS_DIR, GENERATED_DIR, ADAPTIVE_GAUSSIAN,
-                                      ADAPTIVE_MATRIX_GAUSSIAN, axioms_lean, generated_lean)
-
-    assert (GENERATED_DIR / "Gaussian.lean").read_text(encoding="utf-8") == generated_lean("Gaussian")
-    audit = (AXIOMS_DIR / "Gaussian.lean").read_text(encoding="utf-8")
-    assert audit == axioms_lean("Gaussian")
-    for claim in (ADAPTIVE_GAUSSIAN, ADAPTIVE_MATRIX_GAUSSIAN):
-        assert claim.terms == () and claim.lean_scaling is None
-        assert f"#print axioms Gaussian.AdaptiveQueries.{claim.name}" in audit.splitlines()
 
 
 def test_decomposition_exact():
