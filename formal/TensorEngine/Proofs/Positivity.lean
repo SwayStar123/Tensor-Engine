@@ -46,12 +46,10 @@ theorem noncancel_correlated_scaling_holds : noncancel_correlated_scaling := by
     (le_add_of_nonneg_left (sq_nonneg _))) (by linarith)
 
 theorem noncancel_sum_identity_holds : noncancel_sum_identity := by
-  intro Ω _ _ K X hX hcorr
-  have h := Positivity.sum_lower X hX hcorr
-  simp only [sumFin_eq_sum]
-  refine ⟨h, fun i => le_trans ?_ h⟩
-  exact Finset.single_le_sum (f := fun j => ∫ ω, (X j ω) ^ 2) (fun j _ => integral_nonneg fun ω => sq_nonneg _)
-    (Finset.mem_univ i)
+  intro Ω _ _ K X hX hP
+  have e : ∀ ω, Ops.sumFin K (fun j => X j ω) = ∑ j, 1 * X j ω := fun ω => by simp [Ops.sumFin_eq_sum]
+  simp_rw [e]
+  simpa using Gram.expand_ge_diag X (fun _ => 1) (Gram.pairInt_of_memLp hX) (fun _ => zero_le_one) hP
 
 theorem centred_sum_noncancel_identity_holds : centred_sum_noncancel_identity := by
   intro Ω _ _ A B hA hB hcross hsymm

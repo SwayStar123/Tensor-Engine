@@ -1,4 +1,5 @@
 -- owner: S-G5sq
+import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
 import TensorEngine.Proofs.BorelFeedback.Cutoff
 import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 import TensorEngine.Proofs.BorelFeedback.PopulationScalars
