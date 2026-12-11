@@ -29,7 +29,7 @@ UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
     "Each floored divisor whose crossover's term constants are not derived changes branch where it would with those "
     "constants at 1 and its counts at their base values, the location that decides at which sizes the coefficients "
-    "its rows feed are emitted.")
+    "its rows feed are emitted. It is stated derivation-wide, not on the rules whose fields it gates.")
 # elsewhere the location only places diagnostics (where a derived exponent becomes measurable)
 DIAGNOSTIC_CROSSOVER_CONSTANT = Stated(
     "diagnostic crossover constant",
@@ -262,16 +262,19 @@ class Crossover:
 
 LOWERS, RAISES, MIXED = "lowers", "raises", "mixed"
 PROBE = Fraction(1, 1024)     # the infinitesimal probe's share of a crossover's gap (`probe`)
-# probed down and up by `PROBE` of its gap and down by the whole gap; a breakpoint leaves the coefficient underived,
-# an unsettled raised sweep is hopped (`CYCLE_RATE`)
 CROSSOVER_PROBE = Stated(
     "crossover probe",
-    "A crossover's reach on a row (`Derivation.crossover_reach`) is read from small probes of the claim's value, the "
-    "row's response taken monotone between them and linear over the small ones.", convention=True)
-# the row sums its passes through the cycle (`PATH_MIX`), whose law reads the gaps, not mu
+    "A crossover's reach (`Derivation.crossover_reach`) is read off the derivation's sweep with the claim's value "
+    f"probed down and up by {PROBE} of its gap and down by the whole gap: a row's response is taken monotone between "
+    "the probes and linear over the small ones, so their signs give its direction and their common slope its "
+    "coefficient; a raised sweep that does not settle is hopped (`CYCLE_RATE`), or, where its rows do not grow "
+    "periodically, read for its sign only. Where the two small probes move a row by different amounts (a "
+    "breakpoint), the coefficient is not derived.", convention=True)
 CYCLE_RATE = Stated(
     "crossover cycle rate",
-    "A raised probe lifting a cycle of gain 1 records a row's growth per hop as its coefficient.", convention=True)
+    "A raised probe lifting a cycle of gain 1 has no fixed point; hopped from the derived one, a row on the cycle "
+    "grows by mu per hop, recorded by convention as its coefficient. The row sums its passes through the cycle "
+    "(`PATH_MIX`), whose law reads the gaps, not mu.", convention=True)
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_i, each reading every crossover k reaching the row (a tie's "

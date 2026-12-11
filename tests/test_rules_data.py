@@ -18,7 +18,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARIT
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
                                        GradientScale, UNIT_BASE_RATIOS, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
-from tensor_engine.crossover import FLOORED_DIVISOR
+from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
@@ -164,6 +164,14 @@ def test_crossovers_reach_the_export_and_load_back():
     assert split["crossover"] == pytest.approx(50 / 64)
     assert [a["name"] for a in split["under"]] == ["canonical built part"]
     assert load_rules(data).crossovers == derivation.crossovers
+
+
+def test_derivation_conventions_reach_the_export_and_load_back_as_conventions():
+    derivation, _ = _head_crossover_case()
+    loaded = load_rules(_head_crossover_export()).derivation_conventions
+    assert [(s.name, s.statement, s.convention) for s in loaded] == [
+        (DIAGNOSTIC_CROSSOVER_CONSTANT.name, DIAGNOSTIC_CROSSOVER_CONSTANT.statement, True)]
+    assert [s.name for s in derivation.conventions] == [s.name for s in loaded]
 
 
 def test_derivation_diagnostics_reach_the_export():

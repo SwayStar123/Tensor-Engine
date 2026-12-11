@@ -361,7 +361,7 @@ class MemoryClass(Choice):
 
 class GapOrder(Choice):
     """A beta's gap order a in the horizon K = D/B, 1 - beta ~ K^-a: how long its state remembers relative to the run
-    (unverified). It classifies a declared clock; the memory class stays the declared choice."""
+    (a stated reading, not proved). It classifies a declared clock; the memory class stays the declared choice."""
     FIXED = "fixed"                             # a = 0: O(1) steps
     FAST = "fast relative to the horizon"       # 0 < a < 1: K^a steps
     SLOW = "slow"                               # a = 1: K steps, retained in the t = k/K limit

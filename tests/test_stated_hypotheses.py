@@ -99,7 +99,11 @@ def test_comparable_contributions_are_sufficient_only():
     for p in (4, 8, 16):
         assert math.isclose(_positions([1 / p] + [1.0] * (p - 1)), 1 + p ** 2 * (p - 1), rel_tol=1e-14)
         assert math.isclose(_positions([1.0] * (p // 2) + [1 / p] * (p // 2)), p / 2 + 1 / (2 * p), rel_tol=1e-14)
-    assert "P_eff = 1 effective independent positions" in declared_positions(Mono()).statement
+    text = declared_positions(Mono()).statement
+    assert "P_eff = 1 effective independent positions" in text
+    assert "if the contributions |g_p| sigma_p stay comparable" in text                  # sufficient condition
+    assert "only if" not in text and "only while" not in text                           # never necessary
+    assert "nor does vanishing covariance" in text                                      # insufficient on its own
     text = CLAIMS["gaussian_effective_positions"].statement
     assert "Theta(P) only where the products stay comparable" in text                    # sufficient condition
     assert "Vanishing covariance alone does not make P_eff diverge" in text              # insufficient on its own

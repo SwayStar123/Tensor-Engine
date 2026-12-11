@@ -305,11 +305,11 @@ CENTRED_RESPONSE_LAW = Stated(
 )
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
-    "Each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
-    "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) "
-    "would keep the rate exactly instead. Neither is proved to give the same nonlinear limit, at any rate (findings "
-    "2026-11-10). The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at "
-    "beta = 0 the rate has no clock.",
+    "The clock is a chosen, convention-like choice, not a model fact: each 1 - beta transfers by its clock's factor "
+    "r'/r, keeping heavy ball's gain 1/(1 - beta) exactly and the memory rate -log beta to within a factor 1/beta "
+    "(claim sde_beta_clock); beta^(r'/r) would keep the rate exactly instead. Neither is proved to give the same "
+    "nonlinear limit, at any rate (findings 2026-11-10). The rate follows the clock's exponent while beta stays off 0 "
+    "(automatic on a moving clock); at beta = 0 the rate has no clock.",
     consequence=("sde_beta_clock",),
 )
 HYBRID_LIMIT = Stated(
