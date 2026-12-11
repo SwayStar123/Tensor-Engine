@@ -29,11 +29,8 @@ from .linear_filter import Filter
 _TAIL = 2.0 ** -40      # a sum runs over the lags until the weight left is at most this (then A's range)
 _LAGS = 1 << 21         # the most lags a sum encloses (refused past it: momentum above about 0.99999)
 _CHUNK = 1 << 14        # lags per energy call
-_STEP = math.log(2) / 4096  # `_means`'s bin width in log y
-_FLOOR = 2.0 ** -24     # `_means`'s bins stop below it (B's range under them)
 _NODES = 1 << 12        # the step ranges `_pieces` splits before it refuses
 _BINS = 8               # `_ranges` bins per octave of u, from u = 2 down to 2^-_OCTAVES
-_OCTAVES = 64
 _SPLIT = 64             # boxes per `_ranges` bin
 _SETTLED = 2.0 ** -40   # past this q a meeting is bounded by A's range over (0, q] (`meetings`)
 _BOX = 2.0 ** -7        # the log-q width below which a cell's own enclosure is read (`meetings`)
@@ -139,7 +136,7 @@ def odd_polynomial_energy(coefficients: tuple[float, ...], steps: int, u):
 def _ranges(energy: Callable):
     """Bin tops t_j = 2^(1 - j / _BINS) and, per j, ranges over (0, t_j] of eta = u A'(u) / A(u) (inf, sup), A' (sup), A
     (inf, sup), u A' (inf, sup), and A' (inf), from `_SPLIT` boxes per bin."""
-    edges = 2.0 ** (1 - np.arange(_BINS * (_OCTAVES + 1) * _SPLIT + 1) / (_BINS * _SPLIT))
+    edges = 2.0 ** (1 - np.arange(_BINS * 65 * _SPLIT + 1) / (_BINS * _SPLIT))
     u = (np.append(edges[1:], 0.0), np.append(edges[:-1], edges[-1]))         # contiguous boxes, then [0, last]
     a, da = energy(u)
     ua = _mul(u, da)
@@ -171,7 +168,6 @@ class _Lags(NamedTuple):
     rho: tuple[float, float]
     w0: tuple[float, float]
     w1: tuple[float, float]
-    e1: tuple[float, float]
     w: tuple[np.ndarray, np.ndarray]
     eps: tuple[np.ndarray, np.ndarray]
     power: tuple[float, float]        # sum of squared lag weights
@@ -207,7 +203,7 @@ def _lags(filt: Filter) -> _Lags:
     powers = _powers(rho_i, lags)
     rest, eps = _mul(w1, powers), _mul(e1_i, powers)
     tail_power = (1 - rho) / (1 + rho)
-    return _Lags(rho_i, _point(w0), w1, e1_i, (np.append(_point(w0)[0], rest[0][:-1]), np.append(_point(w0)[1],
+    return _Lags(rho_i, _point(w0), w1, (np.append(_point(w0)[0], rest[0][:-1]), np.append(_point(w0)[1],
                  rest[1][:-1])), (np.append(1.0, eps[0]), np.append(1.0, eps[1])),
                  _point(w0 ** 2 + e1 ** 2 * tail_power), _point(tail_power))
 
@@ -249,7 +245,7 @@ def _sums(lift: LagLift, q, lam, t: int | None, share=(1.0, 1.0)):
 
 
 class _Means(NamedTuple):
-    """Bins of y (ascending, from below `_FLOOR` up to 2) with ranges of B = (u A)' and of Q(y) = (1 - rho) sum_j
+    """Bins of y (ascending, from below 2^-24 up to 2) with ranges of B = (u A)' and of Q(y) = (1 - rho) sum_j
     rho^j B(y rho^j) over each, and B's range over (0, the lowest bin] below them."""
     lo: np.ndarray
     hi: np.ndarray
@@ -267,16 +263,17 @@ def _b_range(lift: LagLift, y: float) -> tuple[float, float]:
 @functools.lru_cache(maxsize=8)
 @np.errstate(all="ignore")
 def _means(lift: LagLift) -> _Means:
-    """`_Means` in O(lags) energy calls: bins aligned to rho^n (s bins per n lags, bin width about `_STEP`) give
+    """`_Means` in O(lags) energy calls: bins aligned to rho^n (s bins per n lags, log bin width about log(2)/4096) give
     Q(bin) within (1 - rho) sum_(j<n) rho^j B(bin rho^j) + rho^n Q(bin rho^n), bin rho^n the bin s places lower."""
     lags = _lags(lift.filt)
     step = -math.log(lags.rho[1])
-    n, s = (max(1, int(_STEP / step)), 1) if step <= _STEP else (1, math.ceil(step / _STEP))
+    width = math.log(2) / 4096
+    n, s = (max(1, int(width / step)), 1) if step <= width else (1, math.ceil(step / width))
     powers = _powers(lags.rho, n + 1)
     shift, weights = (powers[0][n], powers[1][n]), _mul(_sub((1.0, 1.0), lags.rho), (powers[0][:n], powers[1][:n]))
     top = [2.0 * lags.rho[1] ** (n * i / s) for i in range(s)] + [float(_mul((2.0, 2.0), shift)[0])]
     levels = [(np.array(top[1:]), np.array(top[:-1]))]
-    while levels[-1][1][-1] > _FLOOR:
+    while levels[-1][1][-1] > 2.0 ** -24:
         levels.append(_mul(levels[-1], shift))
     lo, hi = np.concatenate([x[0] for x in levels]), np.concatenate([x[1] for x in levels])
     u = _mul((lo[:, None], hi[:, None]), (powers[0][None, :n], powers[1][None, :n]))
