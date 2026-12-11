@@ -14,7 +14,8 @@
    Ops: `axes.check <builds> <k> (<id> <value>…)… <k> <node>…` answers `<k>` then per node `<name> no <reason>` (whitespace as `_`) or
    `<name> ok <r> (<sort> e <checked 0|1>)…` (`?` for a sort the join refuses; an untyped node with a shape stands in
    as fresh counts `fr:<name>:<k>` for its users); `axes.eqv <cap> <builds> <k> (<id>
-   <value>…)… e e` answers `equal` (`Ext.eqv`), `differ` (unequal at a build) or `unproved`. -/
+   <value>…)… <j> (e e)… e e` (`j` premise equations, each a pair of extents) answers `equal` (`Ext.eqv` under the
+   premises), `differ` (unequal at a build satisfying the premises) or `unproved`. -/
 import TensorEngine.Core.Axes
 import TensorEngine.Core.Protocol
 
@@ -229,10 +230,14 @@ def eqv : Parser String := do
   let cap ← nat
   let builds ← nat
   let env ← envP builds
+  let mut ps : List (Ext × Ext) := []
+  for _ in List.range (← nat) do
+    let a ← extP []
+    ps := ps ++ [(a, ← extP [])]
   let e ← extP []
   let e' ← extP []
-  if Ext.eqv cap e e' then pure "equal"
-  else if env.any fun ρ => e.eval ρ != e'.eval ρ then pure "differ"
+  if Ext.eqv cap ps e e' then pure "equal"
+  else if env.any fun ρ => ps.all (fun p => p.1.eval ρ == p.2.eval ρ) && e.eval ρ != e'.eval ρ then pure "differ"
   else pure "unproved"
 
 def run : Parser String := do
