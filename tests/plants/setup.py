@@ -4,26 +4,28 @@ from __future__ import annotations
 
 from dataclasses import replace
 from fractions import Fraction
+from unittest import mock
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize, trace
+from tensor_engine import ADAM, Mono, derive_for, frontend, parameterize, trace
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
-from tensor_engine.parameterization import PastCrossover, coefficient_premises
+from tensor_engine.parameterization import PastCrossover, coefficient_premises, factor_branches
 from tensor_engine.read_log import Reads
 from tensor_engine.rules_data import _load_stock, _load_update
+from tensor_engine.setup_plan import setup_plan
 from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters
 from tensor_engine.setup_runtime import param_groups as param_groups_of
 from tensor_engine.torch_bridge import param_groups
 from tests.plants import Plant, guards
 from tests.plants.render import _alias_generated, _generated, _marked
 from tests.cached import cache
-from tests.setup_cases import CASES, MHC, HeldBlock, rules_case, traced_case
+from tests.setup_cases import CASES, MHC, HeldBlock, derived_case, rules_case, traced_case
 
 
 def _initialised(value: float):
@@ -68,10 +70,38 @@ def _applied(case: str):
                              [("", "eps", 2.0 if case == "stale" else 1.0, 0.5)])
 
 
-def _numeric(name: str):
-    """Traced setup of an mHC case at depth 3, where the derivation moves its Sinkhorn eps (`setup_cases`)."""
+def _marked_init(set_at: int | None, bare: bool = False):
+    """`Traced.init_` of the marker GPT at width 128, its marker values set (`Traced.set_multipliers`) at ``set_at``
+    (None: not set; ``bare``: as plain floats, without ratios)."""
+    scale = CASES["marker"][3]
+    traced, d = traced_case("marker"), derived_case("marker")
+    with mock.patch.object(frontend, "_MULTIPLIERS", {}):
+        if set_at is not None:
+            traced.set_multipliers(d.factors, {"width": set_at}, factor_branches(d))
+        if bare:
+            frontend._MULTIPLIERS.update({name: float(value) for name, value in frontend._MULTIPLIERS.items()})
+        return traced.init_(CASES["marker"][0](scale), parameterize(d, ADAM), scale)
+
+
+def _plan_markers(passed: bool):
+    """`setup_plan` of the marker GPT's init, its marker values passed (`markers`) or not."""
+    scale = CASES["marker"][3]
+    traced, d = traced_case("marker"), derived_case("marker")
+    with mock.patch.object(frontend, "_MULTIPLIERS", {}):
+        traced.set_multipliers(d.factors, scale, factor_branches(d))
+        model = CASES["marker"][0](scale)
+        return setup_plan(traced, model, parameterize(d, ADAM), scale, init=True,
+                          markers=frontend._MULTIPLIERS if passed else None)
+
+
+def _numeric(name: str = "held", applied: bool = True):
+    """Traced setup of an mHC case at depth 3, where the derivation moves its Sinkhorn eps (`setup_cases`); ``applied``:
+    its numeric writes applied before the init."""
     scale = {"width": 32, "depth": 3}
-    return traced_case(name).init_(CASES[name][0](scale), rules_case(name), scale)
+    traced, model, rules = traced_case(name), CASES[name][0](scale), rules_case(name)
+    if applied:
+        traced.apply_multipliers(model, rules, scale)
+    return traced.init_(model, rules, scale)
 
 
 class _RuntimeEps(HeldBlock):
@@ -231,8 +261,13 @@ PLANTS = {
         Plant(lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
               _generated, raises=ValueError),
         Plant(lambda: _alias_generated((DECAY_EQUILIBRIUM,)), _alias_generated, raises=ValueError)),
-    "tensor_engine.setup_plan:setup_plan": guards(_law, ("derived",), [("squared",), ("widthwise", 1),
-                                                                       ("derived", 3, True)], raises=FrontendError),
+    "tensor_engine.setup_plan:setup_plan": (
+        *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
+        Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError),
+        Plant(lambda: _plan_markers(False), lambda: _plan_markers(True), raises=ValueError),
+        Plant(lambda: _marked_init(128, bare=True), lambda: _marked_init(128), raises=ValueError),
+        Plant(lambda: _marked_init(None), lambda: _marked_init(128), raises=ValueError),
+        Plant(lambda: _marked_init(64), lambda: _marked_init(128), raises=ValueError)),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
     + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching), (None, _Normed), (None, _Shifted)],
              raises=FrontendError),
