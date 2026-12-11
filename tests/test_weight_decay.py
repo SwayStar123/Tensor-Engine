@@ -251,8 +251,8 @@ def test_iid_gradients_hold_the_radius_only_when_centred(a, law):
     """The shipped SGD step (beta1 = 0) with coupled decay on gradients i.i.d. uniform on ``law``, independent of W.
     The parameter's 2^T entries enumerate every gradient path and every executed value is a dyadic rational float64
     holds exactly, so the entries' mean square IS E W_T^2 and equals the exact moment recurrence. Its stationary
-    K_a = (1 - a^2) E W^2 / (eta^2 E g^2) is 1 + 2 a mu^2 / ((1 - a) E g^2): 1 when centred (the engine's i.i.d. K,
-    `decay_correlation_factor`) and 1 / (1 - a) for {0, 2}, unbounded as a -> 1. Independence alone does not give
+    K_a = (1 - a^2) E W^2 / (eta^2 E g^2) is 1 + 2 a mu^2 / ((1 - a) E g^2): 1 when centred, and 1 / (1 - a) for {0, 2},
+    unbounded as a -> 1. Independence alone does not give
     K_a = Theta(1), so the texts claim it only for mean-zero gradients."""
     from tensor_engine.assumptions import DECAY_EQUILIBRIUM
     steps, eta = 12, 1 - a                          # lr = 1 - a, wd = 1: every value has at most 4 T + 2 bits

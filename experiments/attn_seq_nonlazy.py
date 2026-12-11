@@ -50,7 +50,10 @@ def linear_positions(values, signals):
     coherence = (numerator / denominator.masked_fill(denominator == 0, 1)).masked_fill(denominator == 0, 0)
     if not torch.isfinite(coherence).all():
         raise ValueError("position measurement produced nonfinite coherence")
-    return coherence.mean().reciprocal()
+    positions = coherence.mean().reciprocal()
+    if not torch.isfinite(positions) and (coherence > 0).any():
+        raise ValueError("positive coherence has a nonfinite reciprocal")
+    return positions
 
 
 def stats(seq, seed, steps, lr, distinct, width=1):
