@@ -201,8 +201,8 @@ class Rope(Primitive):
 
     def predict(self, op, xs, ctx):
         # a copy two positions share (ids' collisions, a shared mean) keeps each plane's energy and turns by the planes'
-        # angle difference, so rho is carried times the mean cosine over position pairs and planes (planes of equal
-        # energy: exchangeable features)
+        # angle difference, so rho (a mean over position pairs) is carried times the mean cosine over pairs and planes,
+        # each plane weighted by its energy: equal, as the pass's (rms, rho) gives every feature one mean square
         rms, rho = xs[0]
         T = ctx.seq_len
         if T == 1 or rho == 0:

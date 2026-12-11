@@ -713,36 +713,37 @@ def _group_limit(masked: int):
                                                    "x", mask)], 0, "p")
 
 
-def _scan_inputs(entries: int, decay_gain: float = 1.0):
+def _scan_inputs(entries: int, gate: str = "decay", gain: float = 1.0):
     """The certified erasing scan (unit keys, bounded decay and write strength) and its inputs on keys of ``entries``
-    entries, its decay times ``decay_gain`` (above 1: a unit-scaling constant on the gate leaves [0, 1])."""
+    entries, its ``gate`` times ``gain`` (above 1: a unit-scaling constant on the gate leaves its certified range)."""
     op = _producer(gated_scan("bounded_decay", True, True, "sigmoid"), "o")
     gen = torch.Generator().manual_seed(0)
     shapes = {"q": (entries,), "k": (entries,), "v": (2,), "decay": (entries,), "beta": ()}
     xs = [torch.rand((1, 4, 1, *shapes[slot]), generator=gen, dtype=torch.float64) for slot in op.attrs["slots"]]
-    return op, [x / x.norm(dim=-1, keepdim=True) if slot == "k" else decay_gain * x if slot == "decay" else x
+    return op, [x / x.norm(dim=-1, keepdim=True) if slot == "k" else gain * x if slot == gate else x
                 for slot, x in zip(op.attrs["slots"], xs)]
 
 
-def _run_scan(dtype, entries: int, decay_gain: float = 1.0):
+def _run_scan(dtype, entries: int, gate: str = "decay", gain: float = 1.0):
     """`_scan_inputs` run in ``dtype``: refused where its L2 norm's rounding bound fails (float16 at 128 entries:
     128 u > 1/16) or a gate leaves its range."""
-    op, xs = _scan_inputs(entries, decay_gain)
+    op, xs = _scan_inputs(entries, gate, gain)
     return of(op).run(op, [x.to(dtype) for x in xs], None, SimpleNamespace(dtype=dtype))
 
 
-def _gate_outside_scan(decay_gain: float):
-    op, xs = _scan_inputs(8, decay_gain)
+def _gate_outside_scan(gate: str, gain: float):
+    op, xs = _scan_inputs(8, gate, gain)
     return _gate_outside(op, dict(zip(op.attrs["slots"], xs)))
 
 
 FEATURE_SOFTMAX = {
     "tensor_engine.primitives.delta_rule:DeltaRule.run": (
         Plant(lambda: _run_scan(torch.float16, 128), lambda: _run_scan(torch.float32, 128), raises=DerivationError),
-        Plant(lambda: _run_scan(torch.float32, 128, 4.0), lambda: _run_scan(torch.float32, 128),
-              raises=DerivationError)),
-    "tensor_engine.primitives.delta_rule:_gate_outside": Plant(lambda: _gate_outside_scan(4.0),
-                                                               lambda: _gate_outside_scan(1.0)),
+        *(Plant(lambda gate=gate: _run_scan(torch.float32, 128, gate, 4.0), lambda: _run_scan(torch.float32, 128),
+                raises=DerivationError) for gate in ("decay", "beta"))),
+    "tensor_engine.primitives.delta_rule:_gate_outside": tuple(
+        Plant(lambda gate=gate: _gate_outside_scan(gate, 4.0), lambda gate=gate: _gate_outside_scan(gate, 1.0))
+        for gate in ("decay", "beta")),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.feature_softmax": _against(
         _feature_softmax, (lambda: _feature_softmax("a"), ValueError), (lambda: _feature_softmax(layout="ba"),
                                                                         DerivationError),

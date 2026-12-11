@@ -718,10 +718,9 @@ class Primitive:
         Top: no input's values are read through the op."""
         return ()
 
-    def value_read_inputs(self, op: Op) -> tuple[int, ...]:
-        """Inputs whose executed values, not only their scale, the op's rules read through their producers' facts
-        (`value_bounds`, `contraction_certificate`, `unit_l2_over`): unit scaling puts no constant on those producers
-        (`GraphModel.unit_op_scales`), which would move the values off the facts. Default: none."""
+    def fact_producers(self, op: Op) -> tuple[Op, ...]:
+        """The producers whose executed values this op's rules read through their facts (`value_bounds`,
+        `contraction_certificate`, `unit_l2_over`): unit scaling leaves them unscaled. Default: none."""
         return ()
 
     def channel_law(self, op: Op, inner):

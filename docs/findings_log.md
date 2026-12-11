@@ -10,9 +10,9 @@ K3's KDA head-norm input read 1e24 to 1e34 (predicted 0.93) under the unit gauge
 coefficient is at stake. Cause: `act` has a unit constant, so the unit gauge divided sigmoid's β (RMS 0.54) and the
 bounded decay (RMS 0.27, range (0, 1]) to RMS 1: the decay reached ~3.7 and the scan grew geometrically, while the
 delta rule's facts (β in [0, 1], the decay's contraction certificate) read the unscaled values and `predict`'s
-second-moment recursion (i.i.d. gates) stayed below 1. Now `Primitive.value_read_inputs` names the inputs a rule reads
-by value; unit scaling puts no constant on their producers, and `DeltaRule.run` refuses a gate outside its certified
-range (planted). After: 0.141 / 0.154 / 0.150 against 0.140 (3 seeds). Unit constants change for the delta rule's
+second-moment recursion (i.i.d. gates) stayed below 1. Now `Primitive.fact_producers` names the producers whose values a
+rule's facts read (up to the one establishing each); unit scaling leaves them unscaled, and `DeltaRule.run` refuses a
+gate outside its certified range (planted). After: 0.141 / 0.154 / 0.150 against 0.140 (3 seeds). Unit constants change for the delta rule's
 gates under the unit gauge only.
 
 Rope and contract predicted rho 0 (findings 2026-12-11 below). A copy two positions share keeps each plane's energy
@@ -28,7 +28,8 @@ Two open, as failing tests there (no fix yet):
   S2 + σ²(1 − S2 − 6 S3 + 6 Q) / r for a Gaussian rank-r source (Stein; Monte Carlo 0.169 to 0.176 from measured
   weights). Provenance records shared operands only over a growing count (a growing sequence refuses), so at K3's
   fixed sequence attend predicts as if independent.
-- Attending ids' own values: predicted RMS 3.2 / 2.4 / 1.3 / 0.7% above at vocab 4 / 8 / 32 / 256 (T = 8, 200 seeds).
+- Attending ids' own values: predicted RMS 3.2 / 2.4 / 1.3 / 0.7% above at vocab 4 / 8 / 32 / 256 (T = 8, 200 seeds; 5.1% at
+  vocab 4, T = 32).
   Repeated ids tie keys, so a row's scores are correlated (rho 1 / vocab) and E Σp² falls below the row law's
   i.i.d. value (0.414 against 0.453 at vocab 4; a tied-key Monte Carlo gives 0.418). The row law reads only the
   scores' RMS.

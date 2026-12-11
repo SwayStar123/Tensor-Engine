@@ -358,7 +358,7 @@ class GraphModel(torch.nn.Module):
                                    self.op_scale.get((o, layer if o in self.in_block else 0), 1.0))
             fixed = row is not None and (op, layer) in self.op_scale        # set at the base shape (`unit_op_scales`)
             if (make_unit and y[0] > 0 and (of(op).unit_constant or row is not None) and not fixed
-                    and op not in self._value_read):
+                    and op not in self._fact_producers):
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
@@ -381,16 +381,9 @@ class GraphModel(torch.nn.Module):
         return out
 
     @cached_property
-    def _value_read(self) -> frozenset[Op]:
-        """The producers of the inputs a consumer reads by value (`Primitive.value_read_inputs`), followed up
-        value-preserving inputs: unit scaling gives them no constant."""
-        found, stack = set(), [op.inputs[i] for op in self.graph.ops for i in of(op).value_read_inputs(op)]
-        while stack:
-            producer = stack.pop().producer
-            if producer is not None and producer not in found:
-                found.add(producer)
-                stack.extend(producer.inputs[i] for i in of(producer).value_preserving_inputs(producer))
-        return frozenset(found)
+    def _fact_producers(self) -> frozenset[Op]:
+        """The ops a rule reads by value (`Primitive.fact_producers`): unit scaling gives them no constant."""
+        return frozenset(producer for op in self.graph.ops for producer in of(op).fact_producers(op))
 
     def _own(self, op: Op, xs: list, y: Moments, own: dict, ctx) -> dict[Op, float]:
         """``op``'s output's coefficients on the own-row sources' outputs (`own_rows`) from its inputs' (``own``). An op

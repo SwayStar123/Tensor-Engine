@@ -70,7 +70,7 @@ def test_rope_and_contract_carry_the_ids_position_correlation():
     base, T = {"vocab": 4, "d_model": 256, "heads": 16, "head_dim": 16}, 32
     names = ("q_rope", "v_rope", "scores")
     draws, predicted = _measure(_attention(rope=True), base, T, 256, ("W_q",) + names, _rho, seeds=10)
-    assert predicted["W_q"][0][1] == 1 / 4
+    assert math.isclose(predicted["W_q"][0][1], 1 / 4)
     for name in names:
         rho = predicted[name][0][1]
         half = bands.mean(draws[name], tests=len(names))

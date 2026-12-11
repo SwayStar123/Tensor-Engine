@@ -242,7 +242,7 @@ def test_read_scale_with_a_growing_head_dim():
 @pytest.mark.parametrize("width", [1.0, 2.0])
 def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width):
     """The unit gauge divides activations by their init RMS, but not the gates the scan's short memory reads by value
-    (`DeltaRule.value_read_inputs`; a reshape on the way is followed): a unit decay would exceed 1 and its scan grow
+    (`DeltaRule.fact_producers`; a reshape on the way is followed): a unit decay would exceed 1 and its scan grow
     geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges at three seeds, which
     `DeltaRule.run` checks."""
     from tensor_engine.parameterization import UnitInit

@@ -301,7 +301,8 @@ class Contract(Primitive):
         return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        # two query rows read the same key: E[z_ts z_t's] = rho_a E z^2 for operands of independent weights
+        # the output's positions are operand 0's rows (the layout, `constants`), two of which read one key:
+        # E[z_ts z_t's] = rho_0 E z^2 for independent operands, the premise of the RMS's CLT product too
         return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), xs[0][1]
 
     def base_factor(self, op, value, ctx):

@@ -37,7 +37,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
-from ..graph import DENSE, Graph, Tensor
+from ..graph import DENSE, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -396,16 +396,24 @@ def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
 
 def _upstream(tensor: Tensor, fact):
     """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
+    traced = _trace(tensor, fact)
+    return None if traced is None else traced[0]
+
+
+def _trace(tensor: Tensor, fact) -> tuple[object, tuple[Op, ...]] | None:
+    """`_upstream`'s fact and the producers from ``tensor`` up to the one establishing it."""
     from . import of
     producer = tensor.producer
     if producer is None:
         return None
-    primitive = of(producer)
-    found = fact(primitive, producer)
+    found = fact(of(producer), producer)
     if found is not None:
-        return found
-    return next((found for index in _kept(producer)
-                 if (found := _upstream(producer.inputs[index], fact)) is not None), None)
+        return found, (producer,)
+    for index in _kept(producer):
+        traced = _trace(producer.inputs[index], fact)
+        if traced is not None:
+            return traced[0], (producer,) + traced[1]
+    return None
 
 
 def _kept(op) -> tuple[int, ...]:
@@ -464,15 +472,34 @@ def _erasure_contracts(op) -> bool:
 
 
 def _gate_outside(op, s) -> str | None:
-    """The first executed gate of ``s`` (by slot) outside the range `_short_memory` reads: the decay within [0, 1], the
-    write strength within its producer's `Primitive.value_bounds`."""
-    slots = op.attrs["slots"]
-    ranges = {"decay": (0.0, 1.0)}
-    if "beta" in slots:
-        ranges["beta"] = _upstream(op.inputs[slots.index("beta")],
-                                   lambda primitive, producer: primitive.value_bounds(producer))
+    """The first executed gate of ``s`` outside the range a fact `_value_facts` reads certifies: the decay within its
+    contraction certificate's executed cap, the write strength within its producer's `Primitive.value_bounds`."""
+    import torch
+    facts = _value_facts(op)
+    ranges = {}
+    if "decay" in facts:
+        bound = facts["decay"][0].consumer_bound
+        ranges["decay"] = (-bound, bound)
+    if "beta" in facts:
+        ranges["beta"] = facts["beta"][0]
     return next((slot for slot, (low, high) in ranges.items()
-                 if slot in s and not (low <= float(s[slot].min()) and float(s[slot].max()) <= high)), None)
+                 if not bool(torch.all((low <= s[slot]) & (s[slot] <= high)))), None)
+
+
+def _value_facts(op) -> dict[str, tuple[object, tuple[Op, ...]]]:
+    """The facts on gate and key values the rules read, by slot, each with the producers up to the one establishing
+    it (`_trace`): the decay's contraction certificate, and, for a contracting erasure, the write strength's bounds
+    and the keys' unit norm."""
+    slots = op.attrs["slots"]
+    facts = {"decay": lambda primitive, producer: primitive.contraction_certificate(producer)}
+    if op.attrs["erase"] and _short_memory(op):
+        facts |= {"beta": lambda primitive, producer: primitive.value_bounds(producer),
+                  "k": lambda primitive, producer: primitive.unit_l2_over(producer)}
+    found = {}
+    for slot, fact in facts.items():
+        if slot in slots and (traced := _trace(op.inputs[slots.index(slot)], fact)) is not None:
+            found[slot] = traced
+    return found
 
 
 def _short_memory(op) -> bool:
@@ -723,10 +750,8 @@ class DeltaRule(Primitive):
         ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
         return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
 
-    def value_read_inputs(self, op):
-        # the decay's contraction gap, the write strength's [0, 1] and the keys' unit norm (`_short_memory`)
-        slots = op.attrs["slots"]
-        return tuple(slots.index(s) for s in ("decay", "beta", "k") if s in slots)
+    def fact_producers(self, op):
+        return tuple(producer for _, path in _value_facts(op).values() for producer in path)
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
@@ -840,10 +865,10 @@ class DeltaRule(Primitive):
                 raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
                                       f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
                                       f"in {ctx.dtype}: the erasure may amplify")
-            if (outside := _gate_outside(op, s)) is not None:
-                raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on its {outside} gate within "
-                                      "the range its producer's rule certifies, which the executed gate leaves (a "
-                                      "constant on it): the scan may amplify")
+        if (outside := _gate_outside(op, s)) is not None:
+            raise DerivationError(f"{op.output.name}: delta_rule's memory rests on its {outside} gate within the range "
+                                  "its producer's rule certifies, which the executed gate leaves (a constant on it, "
+                                  "such as a unit gauge's): the scan may amplify")
         return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 
     def limit(self, op, model, xs, layer, name):
