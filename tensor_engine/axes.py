@@ -147,7 +147,7 @@ class AxisProg:
         if n.op == "get_attr":
             if not isinstance(v0, torch.Tensor):
                 raise Unbound("a non-tensor attribute")
-            return self.declared(n.name, values, f"pr:{n.target}", "F" if n.target in self.params[0] else "U")
+            return self.declared(n.name, values, f"pr:{n.target}", "U")     # a table's axes take their users' sorts
         if type(v0) is int:
             self.scalars[n.name] = self.count(n, values)
             return
@@ -176,7 +176,7 @@ class AxisProg:
         self.node(n.name, f"in {len(atoms)} {' '.join(atoms)}", values)
 
     def declared(self, name: str, values, stem: str, sort: str = "F") -> None:
-        """A parameter (sort F) or buffer (no declared sort: U): a leaf per axis."""
+        """A module parameter a binding row reads (sort F) or a tensor read as an attribute (U): a leaf per axis."""
         atoms = [f"{sort} {self.var(f'{stem}:{k}', [v.shape[k] for v in values])}" for k in range(values[0].dim())]
         self.node(name, f"in {len(atoms)} {' '.join(atoms)}", values)
 
