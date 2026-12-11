@@ -2528,3 +2528,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   stated): the last block's W_o, W_up, W_down of a decoder at Q = 2^18, width 4096. Query budgets read the
   per-step count (`step_count`). Scope: only where nothing downstream mixes tokens, in a stream model the head, in
   an unrolled model the last block's attention output, its MLP and the head.
+- **Generated executed run (2026-12-11, R10 G3).** `AdamNet/Fwd*.lean`: a forward IR `FNet` (maps with their
+  derivatives) generates its AdamNet net by reverse mode; `FNet.hasDerivAt_lossW` proves its gradients are the loss
+  derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
+  (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
+  `ExecBwd.lean`, the step bridge and the Python backward transcription.
