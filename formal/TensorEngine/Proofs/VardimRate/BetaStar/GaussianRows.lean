@@ -1,4 +1,5 @@
 -- owner: S-G9
+import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInnovation
 import TensorEngine.Proofs.VardimRate.BetaStar.Empirical
 
 open MeasureTheory ProbabilityTheory Finset

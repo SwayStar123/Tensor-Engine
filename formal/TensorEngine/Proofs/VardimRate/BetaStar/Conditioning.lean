@@ -401,12 +401,6 @@ theorem residual_law (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c) (t : �
     have ht' : t < P.T := Nat.lt_of_succ_le ht
     exact P.residual_step n p q hp hn t ht' (ih ht'.le)
 
-/-- Innovations are Borel functions of the enlarged transcript, so the innovation filtration is smaller. -/
-theorem innovation_observed (p q : ℕ) (hp : P.Valid p q) (t : Fin P.T) :
-    ∃ f : (Fin (t.val+1) → Vec (Coord n) × Vec (Coord n)) → Vec (Coord n),
-      Measurable f ∧ ∀ x, P.G n x t = f (P.observations n x.1 (P.noise n x) (t.val+1)) := by
-  sorry
-
 /-- The exact Gaussian innovations are independent of the entire observed prefix. -/
 theorem innovation_law (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c)
     (hr : ∀ t ≤ P.T, P.ResidualEq n t)
