@@ -3591,7 +3591,8 @@ def test_pooled_grid_heads_trace(head):
                             "view_product": lambda: y.view(y.size(0), self.width * 36),
                             "flatten_view": lambda: y.flatten(2).view(y.size(0), self.width)}[head]())
 
-    traced = trace(Head, lambda m: (torch.randn(2, 3, 12, 12),), (8, 16), {"x": "BCHW"})
+    # widths below the 36 pooled positions: a merged axis takes the role of its growing part, not its largest
+    traced = trace(Head, lambda m: (torch.randn(2, 3, 12, 12),), (4, 8), {"x": "BCHW"})
     fc = next(op.param for op in traced.graph.ops if op.param is not None and op.param.name.startswith("fc"))
     assert [d.size for d in fc.in_dims] == [Mono.of(width=1)]
 

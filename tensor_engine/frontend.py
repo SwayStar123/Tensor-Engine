@@ -9063,13 +9063,12 @@ class _Builder:
                 flattened = True
                 i, j = i + 1, j + 1
                 continue
-            roles = {x.axes[k].role for k in group_in if ins[k] != one} or {x.axes[k].role for k in group_in}
-            if {"batch", "feat"} <= roles:
-                raise FrontendError(f"{n.name}: reshape merges the batch axis with features, which is not modelled")
-            # positions merged into rows stay rows; fixed positions merged with features fold into them
-            role = "batch" if "batch" in roles else "feat" if "feat" in roles else roles.pop()
-            if role == "feat" and "pos" in roles:
-                folded += group_in
+            # the role of the parts that grow between builds; among fixed parts only, the largest's
+            grown = {x.axes[k].role for k in group_in if len(set(ins[k])) > 1}
+            role = grown.pop() if len(grown) == 1 else x.axes[max(group_in, key=lambda k: order(ins[k]))].role
+            positions = [k for k in group_in if x.axes[k].role == "pos" and ins[k] != one]
+            if role == "feat" and positions and not any(growing(x.axes[k].runtime_position) for k in positions):
+                folded += group_in      # fixed positions folded into features, as `flatten` folds them
             runtime_inputs = [k for k in group_in if growing(x.axes[k].runtime_position)]
             runtime_outputs = {k: runtime_shape[k] for k in group_out
                                if runtime_inputs and runtime_shape[k] is not None}
