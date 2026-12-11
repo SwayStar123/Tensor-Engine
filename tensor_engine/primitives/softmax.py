@@ -151,7 +151,7 @@ class Softmax(Primitive):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
 
     def forward_sums(self, op):
-        return softmax_forward(semantics.quantity(VISIBLE, op), op.inputs[0])
+        return softmax_forward(semantics.quantity(VISIBLE, op))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -268,9 +268,9 @@ def score_backward(sc, scores, rows: ScoreRows | None):
     return backward
 
 
-def softmax_forward(keys: Mono, logits: Tensor | None) -> tuple[ForwardSum, ...]:
+def softmax_forward(keys: Mono) -> tuple[ForwardSum, ...]:
     """A softmax's normaliser over its ``keys`` entries: convex weights, so bounded (`ForwardSum.bounded`)."""
-    return (ForwardSum("denominator", keys, True, fixed_sums_of=logits),)
+    return (ForwardSum("denominator", keys, True),)
 
 
 def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:

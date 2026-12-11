@@ -43,13 +43,14 @@ CHANGE_DRAWS = 400      # fixed-seed quadrature draws per size
 CHANGE_SE_BOUND = 0.01  # the model slope's quadrature SE above which it is refused
 
 
-def joint_router(fan_experts: int = 0) -> Graph:
+def joint_router(fan_experts: int = 0, free: bool = False) -> Graph:
     """A router whose fan-in grows with the width and members with the experts, read by a vocab readout: its softmax
     has no derived mixed-ray reading."""
     g = Graph()
     vocab, members = g.dim("vocab"), g.dim("members", experts=1)
     x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1, experts=fan_experts), "embed"), "ln")
-    g.loss(g.linear(g.feature_softmax(g.linear(x, members, "W_logits"), members, "p"), vocab, "unembed"), CROSS_ENTROPY)
+    p = g.feature_softmax(g.linear(x, members, "W_logits"), members, "p")
+    g.loss(g.linear(g.scale(p, name="free") if free else p, vocab, "unembed"), CROSS_ENTROPY)
     return g
 
 

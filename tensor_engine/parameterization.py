@@ -224,23 +224,28 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor], inherited:
                     for tail in dict.fromkeys(selections)))
 
 
-def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
-    """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds: what
-    applying it is checked against (`require_factor_branch`); data, as `Rule.past_crossover` is."""
+def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | Undetermined]:
+    """Crossovers or an outright refusal of each derived factor, for `require_factor_branch`."""
     inherited = inherited_premises(d)
-    return {name: _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
-                        inherited)
+    refused = {name: Undetermined(str(issue)) for issue in d.issues if isinstance(issue, NotDerived)
+               for name in issue.params if name in d.factors}
+    return {name: refused[name] if name in refused else _past(
+        d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])}, inherited)
             for name in d.factors}
 
 
-def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],
-                          confirmed: frozenset[str] = frozenset()) -> None:
-    """Refuse applying derived factors ``names`` at ``ratios`` where a build there may lie off the branch of a floored
-    divisor on a forward row they feed (``branches``: their derivation's `factor_branches`; ``confirmed``: as
-    `require_branch`)."""
+def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | Undetermined], names,
+                          ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> None:
+    """Refuse a factor whose coefficient or branch does not cover the build."""
     if unknown := [name for name in names if name not in branches]:
         raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
-    off = [f"{name}: {p}" for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
+    off = []
+    for name in names:
+        branch = branches[name]
+        if isinstance(branch, Undetermined):
+            off.append(f"{name}: {branch}")
+        else:
+            off.extend(f"{name}: {p}" for p in branch if p.excludes(ratios, confirmed))
     if off:
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
 
@@ -359,9 +364,8 @@ def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """By coefficient owner, every parameter (stepped, frozen or not stepped) and every derived factor (a free module's
     or a marker's multiplier), the premises under which its sigma / mu / alpha are not checked maximal (a per-axis
-    product kept, a built share bounded, or an excluded part of the ray domain: `solve.QUALIFYING_KINDS`); empty: none. The one source of `Rule.qualified_by`,
-    `rules_data`'s premises and `codegen.generate`'s. A factor named as a parameter (its op's output) shares its
-    premises."""
+    product kept, a built share bounded, or an excluded ray domain; `solve.QUALIFYING_KINDS`).
+    These qualify the same coefficients in `Rule`, rule exports and codegen."""
     return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in QUALIFYING_KINDS)
             for name in (*d.source.params, *d.factors)}
 
@@ -460,6 +464,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
+            if name not in rules and name in d.factors:
+                continue   # reported by factor_branches
             if name not in rules:
                 raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
             rules[name].refused += (str(issue),)

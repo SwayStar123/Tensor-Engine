@@ -387,6 +387,13 @@ def unbounded_forward_sums(x: Tensor):
                     yield op, s
 
 
+def sum_growth_limits(x: Tensor, count: Mono):
+    """The count's growing directions shared with each upstream sum (including undeclared sums)."""
+    if not count.le(ONE):
+        for op, source in unbounded_forward_sums(x):
+            yield op, source, count if source is None else mono_min((count, source.length))
+
+
 class Sums(Enum):
     """What a primitive's `accumulations` covers (a str in its place names the sums not declared yet)."""
     NONE = "none"           # no sum along a scaling axis
@@ -1089,8 +1096,8 @@ class Primitive:
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
-        lengths (`forward_accumulation`) and of `solve._growth_limits`'s ray domain and `feature_softmax.joint_growth`'s builder refusals. Under ``Sums.NONE``, none
-        unless the op's change adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own."""
+        lengths (`forward_accumulation`) and its count's ray domain (`solve._growth_limits`).
+        ``Sums.NONE`` has none unless the op adds over a stream's blocks; undeclared sums raise."""
         if isinstance(self.sums, str):
             undeclared(self.kind, self.sums)
         if self.sums is Sums.NONE:

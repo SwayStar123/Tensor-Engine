@@ -227,7 +227,7 @@ class Pool(BaseValue, Primitive):
 
     def forward_sums(self, op):
         size = semantics.quantity(SIZE, op)       # the softmax's normaliser (convex weights) and the weighted values
-        return ForwardSum("denominator", size, True, fixed_sums_of=op.inputs[1]), ForwardSum("pooled values", size, False)
+        return ForwardSum("denominator", size, True), ForwardSum("pooled values", size, False)
 
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the

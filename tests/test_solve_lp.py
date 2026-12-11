@@ -415,8 +415,12 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
 
 @pytest.mark.parametrize("infeasible", [True, False])
 def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
-    graph = Graph()
-    variable = Var("mu", "weight")
+    from tests.softmax_change_audit import joint_router
+
+    graph = joint_router()
+    x = graph.input("other", graph.dims["source"], encoding="dense")
+    graph.loss(graph.linear(x, graph.dims["vocab"], "unrelated"), CROSS_ENTROPY)
+    variable = Var("mu", "unrelated")
     unmet, conflicts = {}, {}
 
     real_solver = solve._solve_axis
@@ -429,11 +433,11 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
         return {variable: Fraction(0)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
+    solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "experts"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
                      lambda _: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
                      conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
-    ray = "depth=1, width=1"
+    ray = "experts=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
         assert "HiGHS Infeasible; stability constraints are infeasible" in str(conflicts[ray])
@@ -475,6 +479,32 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
     assert envelope.kind == "min"
     assert set(envelope.terms) == expected
     assert certified[str(variable)].rule == variable and unchecked == []
+
+
+def test_an_excluded_infeasible_router_block_does_not_veto_an_independent_atlas():
+    from tests.softmax_change_audit import joint_router
+
+    graph = joint_router()
+    x = graph.input("other", graph.dims["source"], encoding="dense")
+    graph.loss(graph.linear(x, graph.dims["vocab"], "unrelated"), CROSS_ENTROPY)
+    a, b = Var("mu", "W_logits"), Var("mu", "unrelated")
+    width, experts = Mono.of(width=1), Mono.of(experts=1)
+    target = Mono.min(width, experts)
+    axes = ["experts", "width"]
+    unrelated = [(Affine(-c, ((b, F(1)),)), "independent upper") for c in (width, experts)]
+    router = [(Affine(Mono(), ((a, F(1)),)), "router upper"),
+              (Affine(target, ((a, F(-1)),)), "router lower")]
+
+    def solve_rows(rows, variables):
+        return solve._couplings(
+            graph, rows, (), lambda w: (), variables, variables, axes,
+            {v: dict.fromkeys(axes, F(0)) for v in variables},
+            lambda w, hold=False: {}, lambda values, weights: SimpleNamespace(params={}))
+
+    maps, certificates, notes, _ = solve_rows(unrelated + router, [a, b])
+    assert maps["mu", "unrelated"] == solve_rows(unrelated, [b])[0]["mu", "unrelated"] == target
+    assert certificates[str(b)].kind is Checked.CERTIFIED
+    assert all(v.owners == ("W_logits",) for v in notes)
 
 
 def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):

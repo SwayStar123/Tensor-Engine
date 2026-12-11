@@ -21,7 +21,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.feature_softmax import (WEIGHTS_CHANGE, FeatureSoftmax, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.sde import Undetermined
 from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, compare, conformance, expect, fired, gate, measure, off,
                                     seed_mean)
@@ -30,7 +30,7 @@ from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests import softmax_change_audit as audit
 from tests.cached import cache
-from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, swept, tied_router
+from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, tied_router
 
 from .slope_checks import slope_check
 
@@ -555,6 +555,29 @@ def test_a_mixed_ray_is_refused_only_where_the_count_and_an_upstream_sum_grow(bu
     assert all(not check_ray_domain(limits, {axis: F(1)}) for axis in rates)
 
 
+def test_bounded_key_scores_keep_their_reading_when_both_counts_grow():
+    g = Graph(seq=Mono.of(seq=1))
+    hd, heads = g.dim("hd", width=1), g.dim("heads")
+    query, key, values = (g.input(name, (heads, hd), encoding="dense") for name in ("query", "key", "values"))
+    q = g.norm(query, "q", gain=False, over=(hd,), kind="l2")
+    k = g.norm(key, "k", gain=False, over=(hd,), kind="l2")
+    weights = g.softmax(g.contract(q, k, hd, "cos"), "p", mask="none")
+    g.loss(g.attend(weights, values, "attend"), MSE)
+    d = derive_for(g, ADAM)
+    ray = {"seq": F(1), "width": F(1)}
+    assert d.exponent_at("forward", weights.name, ray) == d.forward[weights.name].at(ray)
+
+
+def test_an_excluded_projected_factor_is_refused_when_applied():
+    from tensor_engine.parameterization import factor_branches, require_factor_branch
+
+    projected = derive_for(joint_router(free=True).along(audit.EMPIRICAL_RAY), MUON)
+    branches = factor_branches(projected)
+    assert isinstance(branches["free"], Undetermined)
+    with pytest.raises(DerivationError, match="undetermined"):
+        require_factor_branch(branches, ("free",), {"t": 2})
+
+
 def test_the_derivation_leaves_the_joint_ray_undetermined():
     source = joint_router()
     other = source.input("other", source.dims["source"], encoding="dense")
@@ -593,37 +616,14 @@ JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 
 
 @cache
-def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
-    """`joint_router`'s weights' forward and change along ``axis`` (`swept`) over ``ratios``, by (quantity, name), the
-    forward with its derived offset (`sharpness_deviation`) attached, the change with none."""
-    source = joint_router()
-    graph, axis = swept(source, axis)
+def _joint_router_rows(optimizer, ratios: tuple) -> dict:
+    """Width-only router readings, with the derived forward offset."""
+    graph = joint_router()
     kwargs = {"ratios": ratios, **SETTINGS}
-    if axis == "t":
-        trial = audit.ray_product(source, optimizer, **SETTINGS)
-        kwargs["edit_rules"] = lambda _: trial
-    checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
+    checks = [c for c in conformance(graph, optimizer, "width", seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
-    if axis == "width":
-        checks = expect(checks, sharpness_deviation(graph, optimizer, "p", axis, **kwargs), axis)
+    checks = expect(checks, sharpness_deviation(graph, optimizer, "p", "width", **kwargs), "width")
     return {(c.quantity, c.name): c for c in checks}
-
-
-@pytest.mark.parametrize("axis", ["ray", "width"])
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_the_joint_routers_weights_are_undetermined_only_on_the_mixed_ray(optimizer, axis):
-    """The mixed ray is undetermined. Along width the derived sharpness offset still gates forward."""
-    rows = _joint_router_rows(optimizer, axis, (1, 2, 4))
-    forward, change = rows["forward", "p"], rows["delta", "p"]
-    if axis == "ray":
-        for row in (forward, change):
-            assert math.isnan(row.engine) and row.undetermined
-        assert gate([forward, change], SMALL_SIZES) == ([], [str(forward), str(change)])
-        return
-    assert forward.engine == change.engine == 0, rows
-    assert forward.expected is not None and forward.expected.derived and change.expected is None, rows
-    assert gate([forward], SMALL_SIZES) == ([], []), forward
-    assert gate([change], SMALL_SIZES) == ([], []), change
 
 
 @pytest.mark.parametrize("ratios", [(1, 2, 4), (16, 32, 64)], ids=["near", "far"])
@@ -634,7 +634,8 @@ def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer, rat
     offset is -0.22. Both rows conform, the forward at its derived offset two-sided, the change (no offset: its step
     includes the input's) at its upper bound; an exponent 1/2 off fires on either toward a row's closed side (the
     bound's: 1/2 below its measured slope)."""
-    rows = _joint_router_rows(optimizer, "width", ratios)
+    rows = _joint_router_rows(optimizer, ratios)
+    assert rows["forward", "p"].engine == rows["delta", "p"].engine == 0, rows
     checks = [rows["forward", "p"], rows["delta", "p"]]
     if ratios == (1, 2, 4):
         assert checks[0].expected.offset == pytest.approx(-0.22, abs=0.005), checks

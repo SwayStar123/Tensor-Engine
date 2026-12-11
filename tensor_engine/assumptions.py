@@ -545,6 +545,7 @@ class Verdict:
     owners: tuple[str, ...] | None
     reason: str
     rule: Var | None = None
+    axes: tuple[str, ...] = field(default=(), compare=False)   # the cone this rule was checked over
 
     def text(self) -> str:
         return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason

@@ -24,14 +24,14 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import is_envelope, is_mono
+from ..exponents import Mono, is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unbounded_forward_sums,
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, sum_growth_limits,
                    unmasked)
 from ..softmax_moments import KEY, expect
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
@@ -134,7 +134,8 @@ class FeatureSoftmax(Primitive):
 
     def forward_sums(self, op):
         logits = None if "groups" in op.attrs else op.inputs[0]
-        return softmax_forward(semantics.quantity(OVER, op), logits)
+        denominator, = softmax_forward(semantics.quantity(OVER, op))
+        return (replace(denominator, fixed_sums_of=logits),)
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",
@@ -304,16 +305,19 @@ def joint_growth(x: Tensor, over: Dim) -> str | None:
     """Why a softmax over ``over`` of the logits ``x`` is not validated, or None: an op computing them declares no
     forward sums, or adds one (`Primitive.forward_sums`, a bounded normaliser aside) growing on an axis ``over``'s
     size changes on, given it grows on one. A dim merely carried is not a sum."""
+    from ..solve import RayLimit, check_ray_domain
     if not any(p > 0 for _, p in over.size.powers):
         return None
-    for op, s in unbounded_forward_sums(x):
-        if s is None:
-            return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
-        terms = [m for g in s.length.groups for m in g] if is_envelope(s.length) else [s.length]
-        axis = next((a for a, _ in over.size.powers if any(m.get(a) > 0 for m in terms)), None)
-        if axis is not None:
-            return (f"a sum of {s.length} terms computing its logits ({op.kind} {op.output.name}'s {s.what}) "
-                    f"grows along {axis}, on which its size changes")
+    # The builder also refuses growth on a shrinking member axis. For that check use the magnitude of the count rate.
+    count = Mono(tuple((axis, abs(rate)) for axis, rate in over.size.powers))
+    for op, source, growth in sum_growth_limits(x, count):
+        limit = RayLimit(x.name, growth, "")
+        for axis, _ in count.powers:
+            if check_ray_domain((limit,), {axis: 1}):
+                if source is None:
+                    return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
+                return (f"a sum of {source.length} terms computing its logits "
+                        f"({op.kind} {op.output.name}'s {source.what}) grows along {axis}, on which its size changes")
     return None
 
 
