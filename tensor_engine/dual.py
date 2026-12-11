@@ -20,7 +20,6 @@ import functools
 from dataclasses import dataclass
 
 from . import max_norm
-from .assumptions import Structure
 from .newton_schulz import Orthogonaliser
 from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise, MemoryClass, Orthogonal,
                        Transform, _frobenius, _linear_map,
@@ -144,12 +143,6 @@ class Dual(Transform):
     @property
     def cap(self) -> Mono | None:
         return self._orthogonal.cap if self._matrix else ONE     # a vector block has rank one
-
-    @property
-    def structure(self):
-        if self.kind == "sign":
-            return Structure.SIGN
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
 
     @property
     def descriptor(self):

@@ -403,9 +403,18 @@ def _xf(edit, accept: frozenset = certificate.DECIDED):
     return _checked(edit(_lines()), accept, rebound=True)
 
 
-def _plain(lines: list[str]) -> list[str]:
-    """W_h1's transform descriptor rebound to a plain step (aligned, where Adam's is sign-like)."""
-    return [re.sub("^xf W_h1 .*", "xf W_h1 plain", line) for line in lines]
+def _flat(lines: list[str]) -> list[str]:
+    """W_h1's transform descriptor rebound to an orthogonalised step (flat, where Adam's is sign-like)."""
+    return [re.sub("^xf W_h1 .*", "xf W_h1 spectral _", line) for line in lines]
+
+
+def _w_h1_unreplayed(report) -> bool:
+    """A row a call of W_h1's op justifies is rejected: no replayed term equals it."""
+    op = next(line.split()[1] for line in _of(_lines(), "op ") if " pname=W_h1 " in f"{line} ")
+    calls = {str(k) for k, line in enumerate(_of(_lines(), "call ")) if line.split()[1] == op}
+    rows = {i for i, line in enumerate(_of(_lines(), "why ")) if line.startswith("why rule ")
+            and calls & set(line.split()[3].split(","))}
+    return any("no replayed term" in report.rejected.get(i, "") for i in rows)
 
 
 def _no_xf(lines: list[str]) -> list[str]:
@@ -518,7 +527,8 @@ PLANTS = {
               silent=lambda r: _lookup_row() not in r.rejected, core=True),
         # update structure is the core's, from the `xf` lines (`Core/Structure.lean`): a rebound line changes what W_h1's
         # rows replay; without them the strict check reads `st` as the engine's decision
-        Plant(lambda: _xf(_plain), lambda: _xf(list), fired=XF_FIRED, silent=_certified(CLEAN), core=True),
+        Plant(lambda: _xf(_flat), lambda: _xf(list), fired=_w_h1_unreplayed,
+              silent=lambda r: not _w_h1_unreplayed(r), core=True),
         Plant(lambda: _xf(_no_xf, frozenset()), lambda: _xf(list, frozenset()), fired=_reads_structure,
               silent=lambda r: not _reads_structure(r), core=True),
         Plant(lambda: _checked(_lines(), frozenset()), _clean,

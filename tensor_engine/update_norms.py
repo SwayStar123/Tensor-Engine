@@ -388,15 +388,10 @@ class Balanced(Transform):
         return ONE if self._sign_outer_product or (self.rank == "one" and kept) else None
 
     @property
-    def structure(self):
-        # rank one: the aligned sign outer product (claims.BALANCED_RANK_ONE_SIGN) or a rank-one update
-        # (claims.BALANCED_DIAGONAL); else a normalised sum over positions (`BALANCED_POSITION_SUM`)
-        if self._sign_outer_product:
-            return Structure.ALIGNED
-        return Structure.FLAT if self.cap == ONE else Structure.SIGN
-
-    @property
     def descriptor(self):
+        # the core's structure (`Core/Structure.lean`): rank one, the aligned sign outer product
+        # (claims.BALANCED_RANK_ONE_SIGN) or a rank-one update (claims.BALANCED_DIAGONAL); else a normalised sum over
+        # positions (`BALANCED_POSITION_SUM`)
         return f"balanced {int(self.rank == 'one')} {self.iterations}"
 
     def entry(self, g, fi, fo):

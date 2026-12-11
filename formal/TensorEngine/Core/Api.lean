@@ -12,7 +12,6 @@
 import TensorEngine.Core.Cert
 import TensorEngine.Core.Scale
 import TensorEngine.Core.ReadsApi
-import TensorEngine.Core.Structure
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.GaussApi
 

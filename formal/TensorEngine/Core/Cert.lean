@@ -30,7 +30,6 @@ import TensorEngine.Core.Sha256
 import TensorEngine.Core.Structure
 import TensorEngine.Generated.Readings
 import TensorEngine.Generated.Rests
-import TensorEngine.Rules.Fields
 import TensorEngine.Rules.Model
 
 namespace TensorEngine.Core.Cert

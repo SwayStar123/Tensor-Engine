@@ -182,11 +182,15 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 
 
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
-    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
+    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads; it states all an
+    aligned-update derivation does (the structure fallback reads every update aligned)."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
         verified = derive_for(graph, ADAM)
+    with monkeypatch.context() as m, rule_memo.scope(fresh=True):
+        m.setattr(core, "structure", lambda _: Structure.ALIGNED)
+        aligned = derive_for(graph, ADAM)
     core.clear_cache()
     index_maps._ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
@@ -200,8 +204,8 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     linted = [w for w in linted if w.category is CoreUnavailableWarning]
     assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
-    assert set(verified.stated) <= set(fallback.stated)
-    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}
+    assert set(aligned.stated) <= set(fallback.stated)
+    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in aligned.stated}
     assert fallback.factors == verified.factors
     assert fallback.params.keys() == verified.params.keys()
     lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}

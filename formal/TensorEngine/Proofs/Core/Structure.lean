@@ -32,7 +32,8 @@ inductive Spec : Desc → Kind → Prop
       Spec (.balanced true n) .flat
 
 theorem signOuter_iff (n : Nat) : signOuter n = true ↔ ∃ k, n = 2 * k + 3 := by
-  simp only [signOuter, signIterations, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+  unfold signOuter signIterations
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
   constructor
   · intro ⟨h1, h2⟩
     exact ⟨(n - 3) / 2, by omega⟩
@@ -106,7 +107,7 @@ theorem structureOf_withStructures (c : Cert) (op : OpInfo) (a : Assumptions) (n
   have hfind : ((c.xfs.map fun (m, e) => (m, e.decide.str)).reverse.find? (·.1 == n)) =
       some (x.1, x.2.decide.str) := by
     rw [← List.map_reverse, List.find?_map]
-    simp [Function.comp_def, hfx]
+    simp [hfx]
   simp [structureOf, Cert.withStructures, hp, need, List.reverse_append, List.find?_append, hfind]
 
 /-- A replayed call's own entries mark its parameter's structure the core's exactly where it has an `xf` line. -/

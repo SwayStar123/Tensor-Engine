@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 from ._scalar import full_rank_rms_width
-from . import certified
+from . import certified, core
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
                           Monotonicity, Stated, Structure)
@@ -50,7 +50,7 @@ from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, SHAMPOO_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
-                     ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
+                     ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .claims.core import BetaEither, BetaRange, Claim, claims_used
 from .damped import consumed, reused
@@ -564,7 +564,6 @@ class MomentStatistic:
 
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
-    structure = Structure.ALIGNED
     descriptor = "plain"    # the fields its update structure reads (`Core/Structure.lean`'s `Desc`): the core decides it
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
@@ -625,6 +624,11 @@ class Transform:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         _TRANSFORMS.append(cls)
+
+    @property
+    def structure(self) -> Structure:
+        """How Q(G) acts on inputs (`rules.update_gains`): the verified core's decision of its `descriptor`."""
+        return core.structure(self.descriptor)
 
     @property
     def keeps_sign(self) -> bool:
@@ -950,7 +954,6 @@ class Wrapper(Transform):
     damped_quantities = _inner("damped_quantities")
     shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
-    structure = _inner("structure")
     descriptor = _inner("descriptor")
     cap = _inner("cap")
     clip_premise = _inner("clip_premise")
@@ -1351,7 +1354,6 @@ class Elementwise(Transform):
     damped: bool = True
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
-    structure = Structure.SIGN
     descriptor = "elementwise"
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
@@ -2442,10 +2444,6 @@ class Orthogonal(Transform):
         return _rank_cap(self.rank)
 
     @property
-    def structure(self):
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
-
-    @property
     def descriptor(self):
         return f"spectral {descriptor_cap(self.cap)}"
 
@@ -2704,10 +2702,6 @@ class Kronecker(Transform):
     @property
     def cap(self) -> Mono | None:
         return _rank_cap(self.rank)
-
-    @property
-    def structure(self):
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
 
     @property
     def descriptor(self):
@@ -2995,15 +2989,6 @@ class Rotated(Transform):
         return self.left and self.right and self._spreads == (0, 0)
 
     @property
-    def structure(self):
-        if self._flat:
-            return Structure.FLAT
-        # rank one: Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE, unblocked: a blocked step is not proved unit)
-        unit_rank_one = (self._own_eigenbases and self.block is None
-                         and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts)
-        return Structure.ALIGNED if unit_rank_one else Structure.SIGN
-
-    @property
     def descriptor(self):
         sides = " ".join(str(int(side)) for side in (self.left, self.right))
         return (f"rotated {sides} {' '.join(map(str, self._spreads))} {int(self.block is not None)} "
@@ -3235,10 +3220,6 @@ class Grafted(Transform):
         shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
         return tuple(dict.fromkeys(with_rank_premise(self, norm + self.direction.assumes + shared,
                                                      self.direction.assumes)))
-
-    @property
-    def structure(self):
-        return self.direction.structure
 
     @property
     def descriptor(self):

@@ -141,7 +141,6 @@ BRIDGES = {
     'rope_pair_zero_cross_moment': 'undeclared',
     'rope_rotation': 'rule',
     'rotated_damping': 'undeclared',
-    'rotated_rank_one': 'undeclared',
     'round_nearest_stall': 'rule',
     'route_backward_values': 'rule',
     'route_flip': 'conditional',
