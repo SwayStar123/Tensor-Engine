@@ -1,5 +1,5 @@
-/- Soundness of AX's axis typing (`Core/Axes.lean`): the merge-join is a commutative, associative join with `U` neutral;
-   reshape typing invents no sort; the typing agrees with `Ix.outExts` on extents. -/
+/- Soundness of AX's axis typing (`Core/Axes.lean`): `U` is neutral in the merge and label joins; label unification is a
+   per-build certificate; reshape typing invents no sort; the typing agrees with `Ix.outExts` on extents. -/
 import TensorEngine.Core.Axes
 
 namespace TensorEngine.Core.Axes
@@ -8,39 +8,44 @@ open TensorEngine.Core.Ext TensorEngine.Core.Ix
 
 /-! ### The join -/
 
-theorem tag_join_comm (a b : Tag) : a.join b = b.join a := by
-  obtain ⟨sa, fa⟩ := a
-  obtain ⟨sb, fb⟩ := b
-  cases sa <;> cases sb <;> cases fa <;> cases fb <;> rfl
-
-theorem tag_join_assoc (a b c : Tag) : (a.join b).bind (·.join c) = (b.join c).bind (a.join ·) := by
-  obtain ⟨sa, fa⟩ := a
-  obtain ⟨sb, fb⟩ := b
-  obtain ⟨sc, fc⟩ := c
-  cases sa <;> cases sb <;> cases sc <;> cases fa <;> cases fb <;> cases fc <;> rfl
-
 theorem tag_join_u_left (t : Tag) : Tag.join (AxSort.U, true) t = some t := by
   obtain ⟨s, f⟩ := t
   cases s <;> cases f <;> rfl
 
 theorem tag_join_u_right (t : Tag) : Tag.join t (AxSort.U, true) = some t := by
-  rw [tag_join_comm]
-  exact tag_join_u_left t
+  obtain ⟨s, f⟩ := t
+  cases s <;> cases f <;> rfl
 
-theorem joinTags_u (acc : Tag) (l₁ l₂ : List Tag) :
-    joinTags acc (l₁ ++ (AxSort.U, true) :: l₂) = joinTags acc (l₁ ++ l₂) := by
+theorem tag_labelJoin_u_left (t : Tag) : Tag.labelJoin (AxSort.U, true) t = some t := by
+  obtain ⟨s, f⟩ := t
+  cases s <;> cases f <;> rfl
+
+theorem tag_labelJoin_u_right (t : Tag) : Tag.labelJoin t (AxSort.U, true) = some t := by
+  obtain ⟨s, f⟩ := t
+  cases s <;> cases f <;> rfl
+
+theorem tag_labelJoin_self (s : AxSort) (f f' : Bool) :
+    Tag.labelJoin (s, f) (s, f') = some (s, f && f') := by
+  cases s <;> simp [Tag.labelJoin]
+
+theorem tag_labelJoin_pk (f f' : Bool) :
+    Tag.labelJoin (.P, f) (.K, f') = some (.K, f && f') ∧ Tag.labelJoin (.K, f) (.P, f') = some (.K, f && f') := by
+  simp [Tag.labelJoin]
+
+theorem joinTags_u (j : Tag → Tag → Option Tag) (hj : ∀ t, j t (AxSort.U, true) = some t) (acc : Tag) (l₁ l₂ : List Tag) :
+    joinTags j acc (l₁ ++ (AxSort.U, true) :: l₂) = joinTags j acc (l₁ ++ l₂) := by
   induction l₁ generalizing acc with
-  | nil => simp [joinTags, tag_join_u_right]
+  | nil => simp [joinTags, hj]
   | cons t ts ih =>
     simp only [List.cons_append, joinTags]
-    cases h : acc.join t with
+    cases h : j acc t with
     | none => rfl
     | some a => exact ih a
 
 theorem joinSort_nil : joinSort [] = some .U := rfl
 
 theorem joinSort_single (a : Atom) : joinSort [a] = some a.sort := by
-  obtain ⟨s, e, o⟩ := a
+  obtain ⟨s, e⟩ := a
   cases s <;> rfl
 
 /-! ### Reshape segments -/
@@ -322,6 +327,184 @@ theorem reshape_ext {site : Nat} {builds : List (String → Int)} {σs : List Sl
         have : o ∈ segs.flatMap (·.2) := List.mem_flatMap.mpr ⟨seg, hseg, ho⟩
         simpa [h2] using this
 
+/-! ### Reshape premises -/
+
+theorem prodO_nil (ρ : String → Int) : prodO ρ [] = 1 := rfl
+
+theorem prodO_cons (ρ : String → Int) (o : Out) (r : List Out) : prodO ρ (o :: r) = o.val ρ * prodO ρ r := rfl
+
+theorem prodO_filter (ρ : String → Int) (p : Out → Bool) :
+    ∀ os : List Out, prodO ρ os = prodO ρ (os.filter p) * prodO ρ (os.filter (!p ·))
+  | [] => rfl
+  | o :: r => by
+    have ih := prodO_filter ρ p r
+    cases hp : p o <;> simp [hp, prodO_cons, ih, Int.mul_assoc, Int.mul_left_comm]
+
+theorem map_ext_of {outs : List Ext} (f : Ext → Out) (hf : ∀ e, (f e).ext = e) : (outs.map f).map (·.ext) = outs := by
+  simp [List.map_map, Function.comp_def, hf]
+
+theorem mkOuts_val {builds : List (String → Int)} {ins : List Atom} {outs : List Ext} {os : List Out}
+    (h : mkOuts builds ins outs = some os) :
+    (∀ o ∈ os, o.ext ≠ .lit (-1) → o.val = o.ext.eval) ∧ (os.filter (·.ext == .lit (-1))).length ≤ 1 := by
+  unfold mkOuts at h
+  dsimp only at h
+  split at h
+  · rename_i hc
+    cases h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    refine ⟨?_, ?_⟩
+    · intro o ho hne
+      obtain ⟨e, -, rfl⟩ := List.mem_map.mp ho
+      by_cases he : e == Ext.lit (-1)
+      · simp [he] at hne
+        exact absurd (by simpa using he) hne
+      · simp [he]
+    · have hlen : ∀ l : List Out, (l.filter (·.ext == Ext.lit (-1))).length
+          = ((l.map (·.ext)).filter (· == Ext.lit (-1))).length := fun l => by
+        rw [List.filter_map]
+        simp [Function.comp_def]
+      rw [hlen, map_ext_of]
+      · exact hc.1.1
+      · intro e
+        split <;> rfl
+  · cases h
+
+theorem litProd_spec (ρ : String → Int) : ∀ (l : List Ext) (n : Nat), litProd l = some n →
+    0 < n ∧ (n : Int) = (l.map (·.eval ρ)).foldr (· * ·) 1
+  | [], n, h => by
+    simp only [litProd, Option.some.injEq] at h
+    subst h
+    simp
+  | e :: r, n, h => by
+    cases e
+    case lit z =>
+      simp only [litProd] at h
+      split at h
+      · rename_i hz
+        obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨h1, h2⟩ := litProd_spec ρ r m hm
+        refine ⟨Nat.mul_pos (by omega) h1, ?_⟩
+        simp only [List.map_cons, List.foldr_cons, Ext.eval]
+        push_cast
+        rw [Int.toNat_of_nonneg (by omega), h2]
+      · cases h
+    all_goals simp [litProd] at h
+
+/-- An output's extent as `outExt` gives it (inferred or not) has the output's value at a build where the segment's
+    products agree. -/
+theorem outExt_eval {as : List Atom} {os : List Out} {o : Out} {e : Ext} {ρ : String → Int}
+    (hv : ∀ o ∈ os, o.ext ≠ .lit (-1) → o.val = o.ext.eval) (h1 : (os.filter (·.ext == .lit (-1))).length ≤ 1)
+    (hp : prodA ρ as = prodO ρ os) (ho : o ∈ os) (h : outExt as os o.ext = some e) : e.eval ρ = o.val ρ := by
+  by_cases hne : o.ext = .lit (-1)
+  · rw [hne] at h
+    unfold outExt at h
+    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h
+    rcases os with _ | ⟨o1, _ | ⟨o2, rest⟩⟩
+    · simp at ho
+    · obtain rfl := List.mem_singleton.mp ho
+      dsimp only at h
+      obtain rfl := Option.some.inj h
+      rw [eval_slotExt, hp]
+      simp [prodO_cons, prodO_nil]
+    · dsimp only at h
+      generalize hL : o1 :: o2 :: rest = L at *
+      obtain ⟨n, hn, rfl⟩ := Option.map_eq_some_iff.mp h
+      obtain ⟨hn0, hn1⟩ := litProd_spec ρ _ n hn
+      have hfilt : ((L.map (·.ext)).filter (· != Ext.lit (-1))).map (·.eval ρ)
+          = (L.filter fun x => !(x.ext == Ext.lit (-1))).map (·.val ρ) := by
+        rw [List.filter_map, List.map_map]
+        refine List.map_congr_left fun x hx => ?_
+        obtain ⟨hxL, hb⟩ := List.mem_filter.mp hx
+        exact (congrFun (hv x hxL (by simpa using hb)) ρ).symm
+      have hq : o ∈ L.filter (·.ext == Ext.lit (-1)) := List.mem_filter.mpr ⟨ho, by simpa using hne⟩
+      have hsing : L.filter (·.ext == Ext.lit (-1)) = [o] := by
+        match hl : L.filter (·.ext == Ext.lit (-1)) with
+        | [] => rw [hl] at hq; simp at hq
+        | [x] => rw [hl] at hq; simp at hq; rw [hq]; exact hl
+        | x :: y :: t => rw [hl] at h1; simp at h1
+      have hK : (n : Int) = prodO ρ (L.filter fun x => !(x.ext == Ext.lit (-1))) := by
+        rw [hn1, hfilt]
+        rfl
+      have hprod : prodA ρ as = o.val ρ * n := by
+        rw [hp, prodO_filter ρ (·.ext == Ext.lit (-1)) L, hsing, hK]
+        simp [prodO_cons, prodO_nil]
+      simp only [Ext.eval]
+      rw [eval_slotExt, hprod, Int.fdiv_eq_ediv_of_nonneg _ (Int.natCast_nonneg n)]
+      exact Int.mul_ediv_cancel _ (by omega)
+  · have : (o.ext != Ext.lit (-1)) = true := by simpa using hne
+    unfold outExt at h
+    simp only [this, ↓reduceIte] at h
+    obtain rfl := Option.some.inj h
+    exact (congrFun (hv o ho hne) ρ).symm
+
+theorem mapM_outExt {as : List Atom} {os : List Out} {ρ : String → Int}
+    (hv : ∀ o ∈ os, ∀ e, outExt as os o.ext = some e → e.eval ρ = o.val ρ) :
+    ∀ (l : List Out), (∀ o ∈ l, o ∈ os) → ∀ es, l.mapM (fun o => outExt as os o.ext) = some es →
+      es.map (·.eval ρ) = l.map (·.val ρ)
+  | [], _, es, h => by simp at h; subst h; rfl
+  | o :: r, hs, es, h => by
+    simp only [List.mapM_cons] at h
+    cases h1 : outExt as os o.ext with
+    | none => simp [h1] at h
+    | some e =>
+      cases h2 : r.mapM (fun o => outExt as os o.ext) with
+      | none => simp [h1, h2] at h
+      | some es' =>
+        simp [h1, h2] at h
+        subst h
+        simp [hv o (hs o List.mem_cons_self) e h1, mapM_outExt hv r (fun x hx => hs x (List.mem_cons_of_mem _ hx)) es' h2]
+
+theorem sublist_flatMap_snd {seg : List Atom × List Out} :
+    ∀ segs : List (List Atom × List Out), seg ∈ segs → seg.2.Sublist (segs.flatMap (·.2))
+  | [], h => by simp at h
+  | x :: r, h => by
+    simp only [List.flatMap_cons]
+    rcases List.mem_cons.mp h with rfl | hm
+    · exact List.sublist_append_left _ _
+    · exact (sublist_flatMap_snd r hm).trans (List.sublist_append_right _ _)
+
+/-- Each reshape premise holds at every build: the segment's input product is its outputs' (inferred ones included). -/
+theorem reshapePremises_holds {builds : List (String → Int)} {σs : List Slot} {outs : List Ext} {p : Ext × Ext}
+    (hp : p ∈ reshapePremises builds σs outs) : ∀ ρ ∈ builds, p.1.eval ρ = p.2.eval ρ := by
+  unfold reshapePremises at hp
+  cases hm : mkOuts builds σs.flatten outs with
+  | none => simp [hm] at hp
+  | some os =>
+    cases hg : segments builds (2 * (σs.flatten.length + os.length) + 2) [] [] σs.flatten os with
+    | none => simp only [hm, hg] at hp; simp at hp
+    | some segs =>
+      simp only [hm, hg] at hp
+      obtain ⟨seg, hseg, hsp⟩ := List.mem_filterMap.mp hp
+      obtain ⟨-, h2, h3⟩ := segments_spec _ _ _ _ _ _ _ hg
+      obtain ⟨hv, h1⟩ := mkOuts_val hm
+      have hsub : seg.2.Sublist os := by
+        have := sublist_flatMap_snd segs hseg
+        simpa [h2] using this
+      intro ρ hρ
+      unfold segPremise at hsp
+      cases hmM : seg.2.mapM (fun o => outExt seg.1 seg.2 o.ext) with
+      | none => simp [hmM] at hsp
+      | some es =>
+        simp only [hmM, Option.bind_some] at hsp
+        split at hsp
+        · cases hsp
+        · obtain rfl := Option.some.inj hsp
+          have hp' := eqP_at (h3 seg hseg) hρ
+          have hvo : ∀ o ∈ seg.2, ∀ e, outExt seg.1 seg.2 o.ext = some e → e.eval ρ = o.val ρ :=
+            fun o ho e he => outExt_eval (fun o' ho' => hv o' (hsub.subset ho'))
+              (Nat.le_trans (hsub.filter _).length_le h1) hp' ho he
+          show (slotExt seg.1).eval ρ = (extProd es).eval ρ
+          rw [eval_slotExt, eval_extProd, mapM_outExt hvo seg.2 (fun o ho => ho) es hmM, hp']
+          rfl
+
+/-- Every premise of an instruction holds at every build. -/
+theorem premises_hold {builds : List (String → Int)} {i : Ix} {τs : List Ty} {p : Ext × Ext}
+    (hp : p ∈ Ix.premises builds i τs) : ∀ ρ ∈ builds, p.1.eval ρ = p.2.eval ρ := by
+  unfold Ix.premises at hp
+  split at hp
+  · exact reshapePremises_holds hp
+  · simp at hp
+
 theorem map_insertIdx {α β : Type} (f : α → β) : ∀ (l : List α) (i : Nat) (a : α),
     (l.insertIdx i a).map f = (l.map f).insertIdx i (f a)
   | [], 0, a => by simp
@@ -452,9 +635,9 @@ theorem type_aff {site builds a w} {x τ : Ty} (h : Ix.type site builds (.aff a 
         simp [Ix.outExts, hx, hw, slotExt_single]
     · cases h
 
-theorem set_case {site a n} {x τ : Ty}
+theorem set_case {a n} {x τ : Ty}
     (h : (match x[a]? with
-      | some σ => (joinSort σ).map fun s => x.set a [⟨s, n, .fresh site 0⟩]
+      | some σ => (joinSort σ).map fun s => x.set a [⟨s, n⟩]
       | none => none) = some τ) :
     a < x.length ∧ τ.map slotExt = (x.map slotExt).set a n := by
   cases hx : x[a]? with
@@ -487,6 +670,76 @@ theorem slotExt_congr {σ σ' : Slot} (h : σ.map (·.ext) = σ'.map (·.ext)) :
 
 theorem map_slotExt (z : Ty) : z.map slotExt = (z.map (·.map (·.ext))).map extProd := by
   simp [slotExt, List.map_map, Function.comp_def]
+
+/-! ### Label unification -/
+
+theorem bestSlot_mem (σ₀ : Slot) (l : List Slot) : bestSlot σ₀ l ∈ σ₀ :: l := by
+  unfold bestSlot
+  suffices ∀ (acc : Slot) (l : List Slot), l.foldl (fun b τ => if τ.rank < b.rank then τ else b) acc ∈ acc :: l from
+    this σ₀ l
+  intro acc l
+  induction l generalizing acc with
+  | nil => simp
+  | cons τ r ih =>
+    simp only [List.foldl_cons]
+    rcases List.mem_cons.mp (ih (if τ.rank < acc.rank then τ else acc)) with h | h
+    · rw [h]
+      split <;> simp
+    · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h)
+
+theorem slotExt_setSort (s : AxSort) (σ : Slot) : slotExt (σ.setSort s) = slotExt σ := by
+  simp [slotExt, Slot.setSort, List.map_map, Function.comp_def]
+
+/-- What `unifyLabel` guarantees, per build: (a) the extents are one input slot's; (b) every input slot that is not
+    1 at every build has the result's extent at every build (a certificate at `env`, not a symbolic equality);
+    (c) with such a slot, the sort of a single-atom result is the label join of the non-stand-in non-unit slots' sorts. -/
+theorem unifyLabel_sound {env : Env} {slots : List Slot} {σ : Slot} (h : unifyLabel env slots = .ok σ) :
+    (∃ τ ∈ slots, σ.map (·.ext) = τ.map (·.ext)) ∧
+    (∀ τ ∈ slots, unit env τ = false → ∀ ρ ∈ env, (slotExt τ).eval ρ = (slotExt σ).eval ρ) ∧
+    ((∃ τ ∈ slots, unit env τ = false) → ∃ t, labelTag env slots = some t ∧ ∀ a, σ = [a] → a.sort = t.1) := by
+  unfold unifyLabel at h
+  cases hf : slots.filter (!unit env ·) with
+  | nil =>
+    have hnone : ∀ τ ∈ slots, unit env τ = false → False := fun τ hτ hu => by
+      have : τ ∈ slots.filter (!unit env ·) := List.mem_filter.mpr ⟨hτ, by simp [hu]⟩
+      simp [hf] at this
+    simp only [hf] at h
+    rcases slots with _ | ⟨σ', ss⟩
+    · cases h
+    · obtain rfl := Except.ok.inj h
+      exact ⟨⟨σ', List.mem_cons_self, rfl⟩, fun τ hτ hu => (hnone τ hτ hu).elim,
+        fun ⟨τ, hτ, hu⟩ => (hnone τ hτ hu).elim⟩
+  | cons σ₀ rest =>
+    simp only [hf] at h
+    have hmem : ∀ τ, τ ∈ σ₀ :: rest ↔ τ ∈ slots ∧ unit env τ = false := fun τ => by
+      rw [← hf]
+      simp [List.mem_filter]
+    have hbest := bestSlot_mem σ₀ rest
+    have hbs : bestSlot σ₀ rest ∈ slots := ((hmem _).mp hbest).1
+    split at h
+    · cases h
+    · rename_i hc
+      have hall' : (σ₀ :: rest).all (fun τ => env.all fun ρ => (slotExt τ).eval ρ == (slotExt (bestSlot σ₀ rest)).eval ρ)
+          = true := by simpa using hc
+      have hall : ∀ τ ∈ σ₀ :: rest, ∀ ρ ∈ env, (slotExt τ).eval ρ = (slotExt (bestSlot σ₀ rest)).eval ρ :=
+        fun τ hτ ρ hρ => beq_iff_eq.mp (List.all_eq_true.mp (List.all_eq_true.mp hall' τ hτ) ρ hρ)
+      generalize bestSlot σ₀ rest = b at hbs hall h
+      cases ht : labelTag env slots with
+      | none => simp [ht] at h
+      | some t =>
+        simp only [ht] at h
+        have key : σ.map (·.ext) = b.map (·.ext) ∧ ∀ a, σ = [a] → a.sort = t.1 := by
+          rcases b with _ | ⟨a, _ | ⟨a', r⟩⟩
+          · obtain rfl := Except.ok.inj h
+            simp
+          · obtain rfl := Except.ok.inj h
+            simp
+          · obtain rfl := Except.ok.inj h
+            simp
+        have hext : slotExt σ = slotExt b := slotExt_congr key.1
+        refine ⟨⟨b, hbs, key.1⟩, fun τ hτ hu ρ hρ => ?_, fun _ => ⟨t, rfl, key.2⟩⟩
+        rw [hext]
+        exact hall τ ((hmem τ).mpr ⟨hτ, hu⟩) ρ hρ
 
 theorem type_cat {site builds a} {x : Ty} {xs : List Ty} {τ : Ty}
     (h : Ix.type site builds (.cat a) (x :: xs) = some τ) :
@@ -593,8 +846,8 @@ theorem radix_sorts {site : Nat} {builds : List (String → Int)} {outs : List E
 theorem joinSort_u (S₁ S₂ : List Atom) (a : Atom) (ha : a.sort = .U) :
     joinSort (S₁ ++ a :: S₂) = joinSort (S₁ ++ S₂) := by
   have : a.tag = (.U, true) := by simp [Atom.tag, ha]
-  simp only [joinSort, List.map_append, List.map_cons, this]
-  rw [joinTags_u]
+  simp only [joinSort, slotTag, List.map_append, List.map_cons, this]
+  rw [joinTags_u _ tag_join_u_right]
 
 /-! ### Reshape digits: Theorem 1 of the axis calculus over ℕ -/
 

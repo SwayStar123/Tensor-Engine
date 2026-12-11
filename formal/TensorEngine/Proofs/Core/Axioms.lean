@@ -16,10 +16,12 @@ import TensorEngine.Proofs.Core.Vanish
 
 namespace TensorEngine.Core.Axes
 
-#print axioms tag_join_comm
-#print axioms tag_join_assoc
 #print axioms tag_join_u_left
 #print axioms tag_join_u_right
+#print axioms tag_labelJoin_u_left
+#print axioms tag_labelJoin_u_right
+#print axioms tag_labelJoin_self
+#print axioms tag_labelJoin_pk
 #print axioms joinTags_u
 #print axioms joinSort_nil
 #print axioms joinSort_single
@@ -38,6 +40,14 @@ namespace TensorEngine.Core.Axes
 #print axioms mkOuts_exts
 #print axioms reshape_sorts
 #print axioms reshape_ext
+#print axioms prodO_filter
+#print axioms mkOuts_val
+#print axioms litProd_spec
+#print axioms outExt_eval
+#print axioms mapM_outExt
+#print axioms sublist_flatMap_snd
+#print axioms reshapePremises_holds
+#print axioms premises_hold
 #print axioms map_insertIdx
 #print axioms map_eraseIdx
 #print axioms slotExt_nil
@@ -56,6 +66,9 @@ namespace TensorEngine.Core.Axes
 #print axioms getD_map_slotExt
 #print axioms slotExt_congr
 #print axioms map_slotExt
+#print axioms bestSlot_mem
+#print axioms slotExt_setSort
+#print axioms unifyLabel_sound
 #print axioms type_cat
 #print axioms type_outExts
 #print axioms radix_sorts

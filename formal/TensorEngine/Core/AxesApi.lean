@@ -6,23 +6,25 @@
    program also `s <node> <k>` (that node's slot `k`) and `?` (a reshape output torch infers, `.lit (-1)`). A sort is
    `B P K F U`. An instruction is `perm <r> <i>…`, `bc <a> e`, `drop <a>`, `radix <r> e…`, `aff <a> e e <stride>
    <dilation> <kernel>` (lo, hi), `mod <a> e <shift>`, `gat <a> e`. A node is `<name>` then its body: `in <r> (<sort>
-   e)…` (declared atoms), `ix <node> <m> <instruction>…` (applied in order), `cat <a> <k> <node>…` (its parts' other slots unified as a label's), or `ein <k> (<node>
-   <r> <label>…)… <r> <label>…` (equal labels unify their slots: the slots of every build value 1 give way to the
-   others, which must agree at every build; the first stays, its sort joined with theirs); then its executed shape
-   `_` or `<r>` and the builds' extents, build by build, comes after the name, then the body's token count.
+   e)…` (declared atoms), `ix <node> <m> <instruction>…` (applied in order), `cat <a> <k> <node>…` (its parts' other
+   slots unified as a label's), or `ein <k> (<node> <r> <label>…)… <r> <label>…` (equal labels unify their slots: the
+   slots of every build value 1 give way to the others, which must agree at every build; the kept slot prefers a
+   real slot, then one mentioning no `pr:` variable; its sort is the label join of theirs; a label of the output
+   that is the keys of another of the same sort `B` / `P` from an earlier operand becomes `K`); then its executed
+   shape `_` or `<r>` and the builds' extents, build by build, comes after the name, then the body's token count.
 
-   Ops: `axes.check <builds> <k> (<id> <value>…)… <k> <node>…` answers `<k>` then per node `<name> no <reason>` (whitespace as `_`) or
-   `<name> ok <r> (<sort> e <checked 0|1>)…` (`?` for a sort the join refuses; an untyped node with a shape stands in
-   as fresh counts `fr:<name>:<k>` for its users); `axes.eqv <cap> <builds> <k> (<id>
-   <value>…)… e e` answers `equal` (`Ext.eqv`), `differ` (unequal at a build) or `unproved`. -/
+   Ops: `axes.check <builds> <k> (<id> <value>…)… <k> <node>…` answers `<k>` then per node `<name> no <reason>`
+   (whitespace as `_`) or `<name> ok <r> (<sort> e <checked 0|1>)… <p> (e e)…` (`?` for a sort the join refuses; then
+   the `<p>` equations the typing rests on, one per reshape segment whose input product `e` and output product `e` are
+   not syntactically equal, each certified at every build: `Ext.eqv` with them as premises proves the declared
+   extents; an untyped node with a shape stands in as fresh counts `fr:<name>:<k>` for its users); `axes.eqv <cap>
+   <builds> <k> (<id> <value>…)… e e` answers `equal` (`Ext.eqv`), `differ` (unequal at a build) or `unproved`. -/
 import TensorEngine.Core.Axes
 import TensorEngine.Core.Protocol
 
 namespace TensorEngine.Core.AxesApi
 
 open TensorEngine.Core.Protocol TensorEngine.Core.Ext TensorEngine.Core.Ix TensorEngine.Core.Axes
-
-abbrev Env := List (String → Int)
 
 /-- The typed nodes so far, by name (`none`: not typed). -/
 abbrev Types := List (String × Option Ty)
@@ -101,32 +103,6 @@ def envP (builds : Nat) : Parser Env := do
   let vars ← repeatP (do let i ← token; pure (i, ← repeatP int builds)) (← nat)
   pure ((List.range builds).map fun b i => ((vars.find? (·.1 == i)).bind (·.2[b]?)).getD 0)
 
-/-- Whether a slot's extent is 1 at every build. -/
-def unit (env : Env) (σ : Slot) : Bool := env.all fun ρ => (slotExt σ).eval ρ == 1
-
-/-- An untyped node's stand-in slot (`standIn`): it carries no extent of its own. -/
-def standInSlot (σ : Slot) : Bool :=
-  σ.all fun a => a.sort == .U && match a.ext with
-    | .var i => i.startsWith "fr:"
-    | _ => false
-
-/-- The slots one label names (or one axis of a `cat`'s parts): those of extent 1 at every build give way to the
-    others, which must agree at every build (the per-build certificate); the first that is no stand-in stays, its sort
-    joined with the others'. -/
-def unifyLabel (env : Env) (slots : List Slot) : Except String Slot := do
-  let real := slots.filter (!unit env ·)
-  match (real.filter (!standInSlot ·)) ++ real.filter standInSlot with
-  | [] => match slots with
-    | σ :: _ => pure σ
-    | [] => throw "a label no operand names"
-  | σ :: rest =>
-    if !rest.all fun τ => env.all fun ρ => (slotExt τ).eval ρ == (slotExt σ).eval ρ then
-      throw "a label's slots differ at a build"
-    match σ, joinSort ((real.filter (!standInSlot ·)).flatMap id) with
-    | [a], some s => pure [{ a with sort := s }]
-    | _, some _ => pure σ
-    | _, none => throw "a label's sorts do not join"
-
 def einP (env : Env) (types : Types) : Parser Ty := do
   let operands ← repeatP (do
     let τ ← StateT.lift (lookup types (← token))
@@ -137,22 +113,27 @@ def einP (env : Env) (types : Types) : Parser Ty := do
   let named := operands.flatten
   let unified ← (named.map (·.1)).eraseDups.mapM fun l => do
     pure (l, ← StateT.lift (unifyLabel env ((named.filter (·.1 == l)).map (·.2))))
+  let sortOf (l : Nat) := (unified.lookup l).bind joinSort
+  let ops := operands.map (·.map (·.1))
   out.mapM fun l => match unified.lookup l with
-    | some σ => pure σ
+    | some σ => pure (if keyed ops out sortOf l then σ.setSort .K else σ)
     | none => throw "an output label no operand names"
 
-def body (site : Nat) (env : Env) (types : Types) : Parser Ty := do
+/-- A node's type and the equations it rests on. -/
+def body (site : Nat) (env : Env) (types : Types) : Parser (Ty × List (Ext × Ext)) := do
   match ← token with
-  | "in" => repeatP (do
+  | "in" => do
+    let τ ← repeatP (do
       let s ← sortP
       let e ← extP types
-      pure [⟨s, e, .fresh site 0⟩]) (← nat)
+      pure [⟨s, e⟩]) (← nat)
+    pure (τ, [])
   | "ix" => do
     let τ ← StateT.lift (lookup types (← token))
     let instrs ← repeatP (instrP types) (← nat)
-    instrs.foldlM (fun τ i => match Ix.type site env i [τ] with
-      | some τ' => pure τ'
-      | none => throw s!"{reprStr i |>.takeWhile (· != ' ')} does not type") τ
+    instrs.foldlM (fun (τ, ps) i => match Ix.type site env i [τ] with
+      | some τ' => pure (τ', ps ++ Ix.premises env i [τ])
+      | none => throw s!"{reprStr i |>.takeWhile (· != ' ')} does not type") (τ, [])
   | "cat" => do
     let a ← nat
     let parts ← repeatP (do StateT.lift (lookup types (← token))) (← nat)
@@ -160,9 +141,9 @@ def body (site : Nat) (env : Env) (types : Types) : Parser Ty := do
     let shared ← StateT.lift ((List.range rank).mapM fun k =>
       if k == a then pure [] else unifyLabel env (parts.map (·.getD k [])))
     match Ix.type site env (.cat a) (parts.map fun τ => shared.set a (τ.getD a [])) with
-    | some τ => pure τ
+    | some τ => pure (τ, [])
     | none => throw "cat does not type"
-  | "ein" => einP env types
+  | "ein" => do pure (← einP env types, [])
   | t => throw s!"expected a node body, got '{t}'"
 
 /-- The executed shape at each build, or none. -/
@@ -171,13 +152,14 @@ def shapeP (builds : Nat) : Parser (Option (List (List Int))) := do
   | "_" :: ts => set ts; pure none
   | _ => do let r ← nat; some <$> repeatP (repeatP int r) builds
 
-def verdict (env : Env) (τ : Ty) (shapes : Option (List (List Int))) : String :=
+def verdict (env : Env) (τ : Ty) (premises : List (Ext × Ext)) (shapes : Option (List (List Int))) : String :=
   let checked (k : Nat) := match shapes with
     | none => true
     | some shapes => (env.zip shapes).all fun (ρ, shape) => (slotExt (τ.getD k [])).eval ρ == shape.getD k (-1)
   s!"ok {τ.length} " ++ " ".intercalate ((List.range τ.length).map fun k =>
     let σ := τ.getD k []
     s!"{showSort (joinSort σ)} {showExt (slotExt σ)} {if checked k then 1 else 0}")
+    ++ s!" {premises.length}" ++ premises.foldl (fun acc (l, r) => acc ++ s!" {showExt l} {showExt r}") ""
 
 /-- An untyped node's stand-in: per executed axis a `U` atom of a fresh count `fr:<name>:<k>`, valued at each build
     by the executed extent. -/
@@ -188,7 +170,7 @@ def standIn (name : String) (env : Env) (shapes : List (List Int)) : Env × Ty :
     match (List.range rank).find? (key · == i) with
     | some k => shape.getD k 0
     | none => ρ i
-  (env', (List.range rank).map fun k => [⟨.U, .var (key k), .fresh 0 k⟩])
+  (env', (List.range rank).map fun k => [⟨.U, .var (key k)⟩])
 
 def check : Parser String := do
   let builds ← nat
@@ -205,10 +187,10 @@ def check : Parser String := do
     if tokens.length < size then throw "a truncated node"
     match (body site env types).run (tokens.take size) with
     | .ok (_, t :: _) => throw s!"node {name}: a body token '{t}' left unread"
-    | .ok (τ, []) =>
+    | .ok ((τ, premises), []) =>
       if rankOk τ shapes then
         types := types ++ [(name, some τ)]
-        lines := lines ++ [s!"{name} {verdict env τ shapes}"]
+        lines := lines ++ [s!"{name} {verdict env τ premises shapes}"]
       else
         let (env', τ') := standIn name env (shapes.getD [])
         env := env'

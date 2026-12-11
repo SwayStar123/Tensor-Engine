@@ -1,4 +1,4 @@
-/- AX's axis types: every tensor axis is a word of atoms (sort, extent, origin), and each index instruction has a typing
+/- AX's axis types: every tensor axis is a word of atoms (sort, extent), and each index instruction has a typing
    rule mirroring `Ix.outExts` slot by slot, in particular reshape as a per-build digit certificate. Facts about the
    rules: `Proofs/Core/Axes.lean`. -/
 import TensorEngine.Core.Ix
@@ -24,19 +24,9 @@ inductive AxSort where
   | B | P | K | F | U
   deriving Repr, Inhabited, DecidableEq
 
-/-- Where an atom comes from (`inp`: a graph input's axis, `pr`: a parameter slot, `lit`: an op literal, `fresh`: made
-    by an instruction at a site). -/
-inductive Origin where
-  | inp (input : String) (k : Nat)
-  | pr (param : String) (slot : Nat)
-  | lit (site k : Nat)
-  | fresh (site k : Nat)
-  deriving Repr, Inhabited, DecidableEq
-
 structure Atom where
   sort : AxSort
   ext : Ext
-  origin : Origin
   deriving Repr, Inhabited, DecidableEq
 
 /-- A mixed-radix word of atoms, row-major digits. -/
@@ -56,39 +46,56 @@ def slotExt (σ : Slot) : Ext := extProd (σ.map (·.ext))
 /-- A sort with whether its extent has no runtime variable. -/
 abbrev Tag := AxSort × Bool
 
-/-- The merge-join policy on non-`U` sorts: `B·P = B`, `B·B = B`, `P·P = P`, `F·F = F`, a fixed `P` with `F` is `F`;
-    `B·F`, `K` with anything, and a non-fixed `P` with `F` are refused. The flags say whether the extent has no
-    variable. -/
+/-- The merge-join policy (the carry segments of a reshape, folded major digit first) on non-`U` sorts: `B·B = B`,
+    `B·P = P·B = B`, `P·P = P`, `F·F = F`; a fixed minor digit takes the major's sort among `P` / `F` (`P·F = P`,
+    `F·P = F`: depth-to-space, space-to-depth), and a fixed major `P` with a non-fixed minor `F` is `F`. `B·F`, `K` with
+    anything and a non-fixed `P` under an `F` are refused. The flags say whether the extent has no variable. -/
 def AxSort.join : AxSort → Bool → AxSort → Bool → Option AxSort
   | .B, _, .B, _ => some .B
   | .B, _, .P, _ => some .B
   | .P, _, .B, _ => some .B
   | .P, _, .P, _ => some .P
   | .F, _, .F, _ => some .F
-  | .P, true, .F, _ => some .F
+  | .P, _, .F, true => some .P
   | .F, _, .P, true => some .F
+  | .P, true, .F, false => some .F
   | _, _, _, _ => none
 
-/-- `U` is neutral. -/
+/-- The merge join; `U` is neutral. Not commutative (the major digit wins among fixed `P` / `F`) and not associative. -/
 def Tag.join : Tag → Tag → Option Tag
   | (.U, f), (.U, f') => some (.U, f && f')
   | (.U, _), t => some t
   | t, (.U, _) => some t
   | (s, f), (s', f') => (AxSort.join s f s' f').map (·, f && f')
 
+/-- The join of the sorts one label (or a `cat`'s other axis) names: equal sorts join to themselves, `U` is neutral,
+    `P` with `K` is `K`, anything else is the merge join. -/
+def Tag.labelJoin : Tag → Tag → Option Tag
+  | (.U, f), (.U, f') => some (.U, f && f')
+  | (.U, _), t => some t
+  | t, (.U, _) => some t
+  | (s, f), (s', f') =>
+    if s = s' then some (s, f && f')
+    else if (s = .P && s' = .K) || (s = .K && s' = .P) then some (.K, f && f')
+    else Tag.join (s, f) (s', f')
+
 /-- `U` atoms are tagged fixed (the identity of the join, whatever their extent). -/
 def Atom.tag (a : Atom) : Tag := (a.sort, a.sort == .U || a.ext.isFixed)
 
-def joinTags (acc : Tag) : List Tag → Option Tag
+/-- Fold a join over tags, the accumulated (major) side first. -/
+def joinTags (j : Tag → Tag → Option Tag) (acc : Tag) : List Tag → Option Tag
   | [] => some acc
-  | t :: ts => (acc.join t).bind (joinTags · ts)
+  | t :: ts => (j acc t).bind (joinTags j · ts)
+
+/-- The tag of the atoms merged into one (`U` for none). -/
+def slotTag (σ : Slot) : Option Tag := joinTags Tag.join (.U, true) (σ.map Atom.tag)
 
 /-- The sort of the atoms merged into one (`U` for none). -/
-def joinSort (as : List Atom) : Option AxSort := (joinTags (.U, true) (as.map Atom.tag)).map (·.1)
+def joinSort (as : List Atom) : Option AxSort := (slotTag as).map (·.1)
 
-/-- Atoms unify when their extents agree and their sorts join; the result keeps the first's origin. -/
+/-- Atoms unify when their extents agree and their sorts label-join. -/
 def Atom.unify (a b : Atom) : Option Atom :=
-  if a.ext = b.ext then (a.tag.join b.tag).map fun t => { a with sort := t.1 } else none
+  if a.ext = b.ext then (a.tag.labelJoin b.tag).map fun t => { a with sort := t.1 } else none
 
 def unify : Slot → Slot → Option Slot
   | [], [] => some []
@@ -110,6 +117,72 @@ def unifyTy : Ty → Ty → Option Ty
 def unifyTys (s : Ty) : List Ty → Option Ty
   | [] => some s
   | t :: ts => (unifyTy s t).bind (unifyTys · ts)
+
+/-! ### Label unification -/
+
+/-- The extent assignments (builds) a certificate is checked at. -/
+abbrev Env := List (String → Int)
+
+/-- Whether a slot's extent is 1 at every build. -/
+def unit (env : Env) (σ : Slot) : Bool := env.all fun ρ => (slotExt σ).eval ρ == 1
+
+/-- An untyped node's stand-in slot: it carries no extent of its own (a fresh count `fr:<node>:<k>`). -/
+def standInSlot (σ : Slot) : Bool :=
+  σ.all fun a => a.sort == .U && match a.ext with
+    | .var i => i.startsWith "fr:"
+    | _ => false
+
+/-- Which slot of equal extents a label keeps: a real slot over a stand-in, then one whose extent mentions no `pr:`
+    variable (a parameter or buffer table's declared length) over one that does, so an activation axis broadcast
+    against a fixed buffer keeps the activation's extent. Lower is preferred. -/
+def Slot.rank (σ : Slot) : Nat :=
+  (if standInSlot σ then 2 else 0) + (if (slotExt σ).vars.any (·.startsWith "pr:") then 1 else 0)
+
+/-- The first slot of least rank, given the first. -/
+def bestSlot (σ₀ : Slot) (l : List Slot) : Slot := l.foldl (fun b τ => if τ.rank < b.rank then τ else b) σ₀
+
+/-- The label join of the sorts of the slots that are neither stand-ins nor units. -/
+def labelTag (env : Env) (slots : List Slot) : Option Tag :=
+  ((slots.filter fun σ => !unit env σ && !standInSlot σ).mapM slotTag).bind (joinTags Tag.labelJoin (.U, true))
+
+/-- The slots one label names (or one axis of a `cat`'s parts), a per-build certificate: those of extent 1 at every
+    build give way to the others, whose extents must agree at every build; the one kept is `bestSlot`, its sort the
+    label join of the real slots' sorts (set on a single atom). All-unit slots give the first. -/
+def unifyLabel (env : Env) (slots : List Slot) : Except String Slot :=
+  match slots.filter (!unit env ·) with
+  | [] => match slots with
+    | σ :: _ => pure σ
+    | [] => throw "a label no operand names"
+  | σ₀ :: rest =>
+    let real := σ₀ :: rest
+    let best := bestSlot σ₀ rest
+    if !real.all fun τ => env.all fun ρ => (slotExt τ).eval ρ == (slotExt best).eval ρ then
+      throw "a label's slots differ at a build"
+    else match labelTag env slots, best with
+      | none, _ => throw "a label's sorts do not join"
+      | some t, [a] => pure [{ a with sort := t.1 }]
+      | some _, _ => pure best
+
+/-- Every atom of the slot takes the sort. -/
+def Slot.setSort (s : AxSort) (σ : Slot) : Slot := σ.map fun a => { a with sort := s }
+
+/-- The operand indices of an `ein` that name a label. -/
+def homes (ops : List (List Nat)) (l : Nat) : List Nat := (List.range ops.length).filter fun i => (ops.getD i []).contains l
+
+def soleHome (ops : List (List Nat)) (l : Nat) : Option Nat :=
+  match homes ops l with
+  | [i] => some i
+  | _ => none
+
+/-- Whether an output label becomes `K`: stage-1 approximation of the key rule. The output keeps another label of the
+    same sort `B` or `P`, each named by exactly one operand and the two operands different; the later operand's label
+    is the keys (in-batch scores `(B, B) → (B, K)`, attention scores `(P, P) → (P, K)`). Stage 1's rule also asks for
+    a normaliser over the label, which this does not check. -/
+def keyed (ops : List (List Nat)) (out : List Nat) (sortOf : Nat → Option AxSort) (l : Nat) : Bool :=
+  match soleHome ops l with
+  | some j => (sortOf l == some .B || sortOf l == some .P) &&
+      out.any fun l' => l' != l && sortOf l' == sortOf l && (soleHome ops l').any (· < j)
+  | none => false
 
 /-! ### Reshape -/
 
@@ -199,14 +272,14 @@ def freshSlots (site : Nat) (s : AxSort) (as : List Atom) (os : List Out) : Nat 
   | k, o :: r => do
     let e ← outExt as os o.ext
     let rest ← freshSlots site s as os (k + 1) r
-    some ([⟨s, e, .fresh site k⟩] :: rest)
+    some ([⟨s, e⟩] :: rest)
 
 /-- A merge (one output) is the word of the segment's atoms; a split (one atom) or a carry gives each output one fresh
     atom of the join of the segment's sorts. -/
 def segSlots (site k : Nat) (as : List Atom) (os : List Out) : Option (List Slot) :=
   match os with
   | [o] =>
-    if as.isEmpty then (outExt as os o.ext).map fun e => [[⟨.U, e, .fresh site k⟩]] else some [as]
+    if as.isEmpty then (outExt as os o.ext).map fun e => [[⟨.U, e⟩]] else some [as]
   | _ => (joinSort as).bind fun s => freshSlots site s as os k os
 
 def segTys (site : Nat) : Nat → List (List Atom × List Out) → Option Ty
@@ -221,6 +294,20 @@ def reshape (site : Nat) (builds : List (String → Int)) (σs : List Slot) (out
   (mkOuts builds σs.flatten outs).bind fun os =>
     (segments builds (2 * (σs.flatten.length + os.length) + 2) [] [] σs.flatten os).bind (segTys site 0)
 
+/-- The equation a segment rests on: its input atoms' product is its outputs' (an inferred one as `outExt` gives it).
+    `segments` certifies it at every build; none when both sides are syntactically equal. -/
+def segPremise (as : List Atom) (os : List Out) : Option (Ext × Ext) :=
+  (os.mapM fun o => outExt as os o.ext).bind fun es =>
+    if slotExt as = extProd es then none else some (slotExt as, extProd es)
+
+/-- The premises of a reshape, one per segment. -/
+def reshapePremises (builds : List (String → Int)) (σs : List Slot) (outs : List Ext) : List (Ext × Ext) :=
+  match mkOuts builds σs.flatten outs with
+  | none => []
+  | some os => match segments builds (2 * (σs.flatten.length + os.length) + 2) [] [] σs.flatten os with
+    | none => []
+    | some segs => segs.filterMap fun seg => segPremise seg.1 seg.2
+
 end TensorEngine.Core.Axes
 
 namespace TensorEngine.Core.Ix
@@ -232,7 +319,7 @@ open TensorEngine.Core.Ext TensorEngine.Core.Axes
     atoms and literals; `builds` are the extent assignments the reshape certificate is checked at. -/
 def Ix.type (site : Nat) (builds : List (String → Int)) : Ix → List Ty → Option Ty
   | .perm π, [τ] => if isPerm π τ.length then some (π.map fun i => τ.getD i []) else none
-  | .bc a e, [τ] => if a ≤ τ.length then some (τ.insertIdx a [⟨.U, e, .lit site 0⟩]) else none
+  | .bc a e, [τ] => if a ≤ τ.length then some (τ.insertIdx a [⟨.U, e⟩]) else none
   | .drop a, [τ] => match τ[a]? with
     | some σ => if slotExt σ = .lit 1 then some (τ.eraseIdx a) else none
     | none => none
@@ -241,20 +328,25 @@ def Ix.type (site : Nat) (builds : List (String → Int)) : Ix → List Ty → O
     | some σ =>
       if w.wf then
         (joinSort σ).map fun s =>
-          τ.take a ++ [[⟨s, w.ext (slotExt σ), .fresh site 0⟩],
-            [⟨if w.kernel = 1 then .U else .P, .lit w.kernel, .lit site 1⟩]] ++ τ.drop (a + 1)
+          τ.take a ++ [[⟨s, w.ext (slotExt σ)⟩],
+            [⟨if w.kernel = 1 then .U else .P, .lit w.kernel⟩]] ++ τ.drop (a + 1)
       else none
     | none => none
   | .mod a n _, [τ] | .gat a n, [τ] => match τ[a]? with
-    | some σ => (joinSort σ).map fun s => τ.set a [⟨s, n, .fresh site 0⟩]
+    | some σ => (joinSort σ).map fun s => τ.set a [⟨s, n⟩]
     | none => none
   | .cat a, x :: xs =>
     let parts := x :: xs
     if a < x.length && parts.all (·.length == x.length) then do
       let s ← joinSort (parts.flatMap (·.getD a []))
       let rest ← unifyTys (x.set a []) (xs.map (·.set a []))
-      some (rest.set a [⟨s, Ext.sum (parts.map fun y => slotExt (y.getD a [])), .fresh site 0⟩])
+      some (rest.set a [⟨s, Ext.sum (parts.map fun y => slotExt (y.getD a []))⟩])
     else none
   | _, _ => none
+
+/-- The equations a typing rests on (each holds at every build of `builds`): a reshape's segment products. -/
+def Ix.premises (builds : List (String → Int)) : Ix → List Ty → List (Ext × Ext)
+  | .radix outs, [τ] => reshapePremises builds τ outs
+  | _, _ => []
 
 end TensorEngine.Core.Ix
