@@ -80,4 +80,14 @@ lemma clipScalars_pop (P : Program M L) {j k : ℕ} (hjk : j ≤ k) :
   · exact population_scalar_preserved P i hi hjk
   · exact (population_scalar_future_zero P i j (lt_of_not_ge hi)).symm
 
+/-- Each executed input is frozen once and stored unchanged in all later population states. -/
+lemma population_frozen_before (P : Program M L) {a k : ℕ} (ha : a < k) :
+    (P.pop k).frozen a = P.freeze a := by
+  induction k with
+  | zero => exact (Nat.not_lt_zero _ ha).elim
+  | succ k ih =>
+    rcases Nat.lt_succ_iff_lt_or_eq.1 ha with h | rfl
+    · simpa only [Program.pop, dite_eq_right (Nat.ne_of_lt h)] using ih h
+    · simp [Program.pop] <;> rfl
+
 end TensorEngine.BorelFeedback
