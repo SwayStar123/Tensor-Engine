@@ -478,8 +478,10 @@ formal/TensorEngine/Axioms/VardimUniform.lean
 formal/TensorEngine/Axioms/VardimZdot.lean
 formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
+formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
+formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
 formal/TensorEngine/Core/Gauss.lean
@@ -493,6 +495,8 @@ formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
+formal/TensorEngine/Core/Separable.lean
+formal/TensorEngine/Core/SeparableApi.lean
 formal/TensorEngine/Core/Sha256.lean
 formal/TensorEngine/Core/Structure.lean
 formal/TensorEngine/Core/Support.lean
@@ -501,6 +505,7 @@ formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
+formal/TensorEngine/Core/Verdict.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
@@ -1228,6 +1233,7 @@ formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
+formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
 formal/TensorEngine/Proofs/Core/Elementary.lean
 formal/TensorEngine/Proofs/Core/Erf.lean
@@ -1243,10 +1249,13 @@ formal/TensorEngine/Proofs/Core/ReadsJoin.lean
 formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
+formal/TensorEngine/Proofs/Core/Separable.lean
+formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
+formal/TensorEngine/Proofs/Core/Verdict.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
@@ -3653,6 +3662,7 @@ tensor_engine/intervals.py
 tensor_engine/jets.py
 tensor_engine/kernel_regularity.py
 tensor_engine/kinks.py
+tensor_engine/lag_enclosure.py
 tensor_engine/latent.py
 tensor_engine/lineage.py
 tensor_engine/linear_filter.py
@@ -3761,6 +3771,7 @@ tensor_engine/scalar_maps.py
 tensor_engine/score_clip.py
 tensor_engine/sde.py
 tensor_engine/seeded.py
+tensor_engine/separable.py
 tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
 tensor_engine/softmax_moments.py
@@ -3928,6 +3939,7 @@ tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/route_gradient.py
+tests/plants/scan_gaps.py
 tests/plants/scripts.py
 tests/plants/setup.py
 tests/plants/softmax_change.py
@@ -3936,7 +3948,6 @@ tests/plants/streams.py
 tests/plants/tp_bands.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
-tests/plants/vanish.py
 tests/prebuild.py
 tests/prebuild_watchdog.py
 tests/prenorm_scaffolding.py
@@ -3954,6 +3965,7 @@ tests/relu_sign_recursion.py
 tests/requirements-corpus.txt
 tests/rule_quantities.py
 tests/rulecheck_differential_shared.py
+tests/scan_gaps.py
 tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
@@ -4369,6 +4381,7 @@ tests/test_normalized_stream_depth.py
 tests/test_normalized_stream_transport.py
 tests/test_null_blocks.py
 tests/test_numeric_constants.py
+tests/test_o17_soundness.py
 tests/test_objectives.py
 tests/test_observed.py
 tests/test_onset_step_breakit.py

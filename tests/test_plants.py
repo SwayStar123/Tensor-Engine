@@ -5,11 +5,12 @@ or a lambda named check / checked / verify...; a def whose return annotation nam
 verdict names its polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to
 judge; in `LAYER`, where every def states its return type, every def returning ``bool``; in `RENDERERS`, every
 public function that raises; in `tensor_engine`, every def whose own body raises a refusal (`Found.refuses`); and
-every def nested in a check whose own body raises or asserts. A case passes only through the watched call: its
-verdict is what the check's outermost call returned, read from a copy taken as it returned, and its exception what
-unwound from that call; a raise or assert is credited only to the call whose own frame raised it there. A clean
-reading must be silent (a `CheckReading` confirmed) and a fired reading a real bool; a verdict check needs a fault
-that fires by its verdict, and its faults together must leave it from every raise and assert of its own body."""
+every def nested in a check whose own body raises or asserts; but not a check the verified core decides (`proved`). A
+case passes only through the watched call: its verdict is what the check's outermost call returned, read from a copy
+taken as it returned, and its exception what unwound from that call; a raise or assert is credited only to the call
+whose own frame raised it there. A clean reading must be silent (a `CheckReading` confirmed) and a fired reading a
+real bool; a verdict check needs a fault that fires by its verdict, and its faults together must leave it from every
+raise and assert of its own body."""
 from __future__ import annotations
 
 import ast
@@ -38,7 +39,7 @@ from tests.plants import Plant, merged
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("tensor_engine", "experiments", "tests/conftest.py", "tests/branch_coverage.py", "tests/primcheck_audit.py",
-           "tests/tp_checks.py", "tests/copy_deviation_audit.py", "tests/softmax_change_audit.py")
+           "tests/tp_checks.py", "tests/copy_deviation_audit.py", "tests/softmax_change_audit.py", "tests/scan_gaps.py")
 LAYER = ("tensor_engine.validate", "tensor_engine.verification", "experiments.verdicts", "experiments.fuzz.gate",
          "experiments.fuzz.understate", "experiments.fuzz.mutants", "experiments.fuzz.controls",
          "experiments.fuzz.clocks", "experiments.release.coord", "experiments.release.collect",
@@ -177,6 +178,63 @@ def discovered() -> dict[str, Found]:
     return checks | {found.key: found for found in defs() if found.sites() and any(
         found.module == check.module and found.qualname.startswith(f"{check.qualname}.<locals>.")
         for check in checks.values())}
+
+
+def _op(text: ast.AST) -> str | None:
+    """The op a request's text names by a literal: a whole ``" ".join`` item or string, else a literal's first word
+    that whitespace in that literal ends (a string, an f-string's first part, a sum's left side)."""
+    match text:
+        case ast.Call(func=ast.Attribute(value=ast.Constant(value=" "), attr="join"),
+                      args=[ast.List(elts=[first, *_])]):
+            return first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else _op(first)
+        case ast.Constant(value=str() as value) if not value[:1].isspace() and len(value.split(maxsplit=1)) == 1:
+            return value
+        case ast.BinOp(op=ast.Add(), left=left):
+            text = left
+    match text:
+        case ast.Constant(value=str() as value) | ast.JoinedStr(values=[ast.Constant(value=str() as value), *_]):
+            op = (value.split(maxsplit=1) or [""])[0]
+            return op if op and value.startswith(op) and value[len(op):len(op) + 1].isspace() else None
+    return None
+
+
+def _asks(node: ast.AST, module: str) -> bool:
+    """Whether ``node`` is a call of `core.ask` (``core.ask(...)``; in `tensor_engine.core`, ``ask(...)``)."""
+    return isinstance(node, ast.Call) and bool(node.args) and (
+        isinstance(node.func, ast.Attribute) and node.func.attr == "ask" and getattr(node.func.value, "id", "") ==
+        "core" or getattr(node.func, "id", "") == "ask" and module == "tensor_engine.core")
+
+
+def requested(found: Found) -> frozenset[str] | None:
+    """The ops of the core requests its own body makes (`core.ask`); None where a request's op is not a literal."""
+    nodes = list(found.own())
+    bound = [(target.id, node) for node in nodes if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign))
+             for target in getattr(node, "targets", [getattr(node, "target", None)]) if isinstance(target, ast.Name)]
+    once = {name: node.value for name, node in bound if isinstance(node, ast.Assign)
+            and [n for n, _ in bound].count(name) == 1}       # a name bound twice is not read
+    texts = [node.args[0] for node in nodes if _asks(node, found.module)]
+    ops = [_op(once.get(text.id) if isinstance(text, ast.Name) else text) for text in texts]
+    return None if None in ops else frozenset(ops)
+
+
+DECODERS = frozenset({"_truth", "_ray", "decode"})     # `core`'s readers of a reply, nothing else
+
+
+def _the_reply(value: ast.AST | None, module: str) -> bool:
+    """Whether a returned value is a core reply as it came: the request itself or a `core` decoder of it alone."""
+    decoded = isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in DECODERS \
+        and getattr(value.func.value, "id", "") == "core" and len(value.args) == 1 and not value.keywords
+    return _asks(value, module) or decoded and _asks(value.args[0], module)
+
+
+def proved(found: Found) -> bool:
+    """Whether the verified core decides ``found``: it judges nothing itself (no raise or assert of its own) and every
+    return is the reply, as it came, to a request for an op the compiled core proves sound (`core.proved`)."""
+    ops, returns = requested(found), [node for node in found.own() if isinstance(node, ast.Return)]
+    body = getattr(found.node, "body", None)
+    ends = isinstance(body, list) and isinstance(body[-1], ast.Return)      # no path falls off its end
+    return bool(ops) and ops <= core.proved().keys() and not found.sites() and ends and all(
+        _the_reply(node.value, found.module) for node in returns)
 
 
 def _codes(obj, seen: set) -> Iterator:
@@ -394,7 +452,7 @@ def check_problems(found: Found, plants: tuple[Plant, ...]) -> list[str]:
 
 
 def test_every_check_has_a_plant_and_every_plant_a_check():
-    checks = discovered().keys() - NOT_CHECKS.keys()
+    checks = {key for key, found in discovered().items() if not proved(found)} - NOT_CHECKS.keys()
     assert not (missing := sorted(checks - PLANTS.keys())), f"{len(missing)} checks without a plant: {missing}"
     assert not (stale := sorted(PLANTS.keys() - checks)), f"plants of no check: {stale}"
 

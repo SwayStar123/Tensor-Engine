@@ -114,10 +114,7 @@ def _request(instructions: tuple[str, ...], slot: int, level: int, shift: int, w
     points = _points(width, level, shift)
     text = " ".join(["quad", str(len(instructions)), *instructions, str(slot), str(level + shift), str(len(points)),
                      *map(str, points)])
-    status, _, answer = core.request(text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"quad: {answer}")
-    lo_num, lo_den, hi_num, hi_den = map(int, answer.split())
+    lo_num, lo_den, hi_num, hi_den = map(int, core.ask(text).split())
     return Fraction(lo_num, lo_den), Fraction(hi_num, hi_den)
 
 

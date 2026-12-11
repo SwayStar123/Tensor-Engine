@@ -333,6 +333,35 @@ def _graph_edited():
                      for line in lines])
 
 
+AT_BOUND = "propagation share (at its bound 1, in a lower-bound row)"
+BELOW_ONE = "propagation share (provenance.derive_propagation: a share below 1 or none)"
+COHERENT = frozenset({"init coherence"})
+LIVE = COHERENT | {"update attained"}     # what holds back the replays of mlp's linear calls
+SHARE = LIVE | {"propagation share"}
+
+
+def _grown_forward(split: bool, accept: frozenset):
+    """Mlp's certificate with `W_in`'s step variable its grown part's (a pretrained weight, read by its forward call:
+    `Rules.grownRun`), its forward reads split where ``split``."""
+    def edit(line: str) -> str:
+        if line == f"var {_index('mu[W_in]')} mu W_in":
+            return line.replace(" mu ", " grown ")
+        if line.startswith("call 0 forward "):
+            return line.replace(f"mu=${_index('mu[W_in]')}:1", "mu=_")
+        return line.replace(" split=0", " split=1") if split and line.startswith("op 0 ") else line
+    return _checked([edit(line) for line in _lines()], accept, rebound=True)
+
+
+def _attained_row() -> int:
+    return [line.split()[:3] for line in _of(_lines(), "why ")].index(["why", "rule", str(_index("Ashared[W_h1]"))])
+
+
+def _recipe_attained(report) -> bool:
+    """`CLEAN` held back by a rebuilt attained-change row whose call reads the share at its bound."""
+    verdict = _verdict(report, CLEAN)
+    return verdict.startswith("uncertified: the recipe's rows are not rebuilt: call ") and AT_BOUND in verdict
+
+
 def _assume(old: str, new: str, accept: frozenset = certificate.DECIDED, rebound: bool = True):
     lines = [line.replace(old, new) if line.startswith("assume ") else line for line in _lines()]
     return _checked(lines, accept, rebound)
@@ -481,7 +510,9 @@ def _weighted(rate: str):
 
 
 def _reads_unbound(report) -> bool:
-    return any("reads its inputs as" in v for v in report.verdicts.values())
+    """A recipe call missing: no call of an op reads its inputs as its rows do (its forward call or a change call)."""
+    return any(phrase in v for v in report.verdicts.values()
+               for phrase in ("reads its inputs as", "reads its inputs at their forward scales"))
 
 
 def _rank_source(rank: Mono):
@@ -589,10 +620,11 @@ PLANTS = {
               fired=lambda r: "no replayed term" in r.rejected.get(_lookup_row(), ""),
               silent=lambda r: _lookup_row() not in r.rejected, core=True),
         # the core's structure, from the `xf` lines: a rebound line changes what W_h1's rows replay; without them the
-        # strict check reads `st` as the engine's decision; a duplicate, unparsable or parameterless line is refused
+        # check (init coherence accepted) reads `st` as the engine's decision; a duplicate, unparsable or parameterless
+        # line is refused
         Plant(lambda: _xf(_flat), lambda: _xf(list), fired=_w_h1_unreplayed,
               silent=lambda r: not _w_h1_unreplayed(r), core=True),
-        Plant(lambda: _xf(_no_xf, frozenset()), lambda: _xf(list, frozenset()), fired=_reads_structure,
+        Plant(lambda: _xf(_no_xf, COHERENT), lambda: _xf(list, COHERENT), fired=_reads_structure,
               silent=lambda r: not _reads_structure(r), core=True),
         *(Plant(lambda edit=edit: _xf(edit), lambda: _xf(list), raises=core.CoreError, silent=_certified(CLEAN),
                 core=True) for edit in (_twice, _unparsable, _no_parameter)),
@@ -651,11 +683,28 @@ PLANTS = {
                                 for line in _lines()], rebound=True),
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
-        # strictly, W_in's non-lazy row is held back by the propagation share (its structure and rank are the core's)
-        Plant(lambda: _checked(_lines(), frozenset()), _clean,
-              fired=_rejected(_desideratum_row,
-                              "(W_in's is not rebuilt: call 1: the delta rule of linear reads propagation share"),
+        # init coherence accepted, W_in's non-lazy row is held back by the propagation share: read at its bound 1, its
+        # delta call's terms over-state, so they bound no lower-bound row; a stated default other than 1 stays the
+        # engine's
+        Plant(lambda: _checked(_lines(), COHERENT), _clean,
+              fired=_rejected(_desideratum_row, f"(W_in's is not rebuilt: call 1 reads {AT_BOUND}"),
               silent=_kept, core=True),
+        *(Plant(lambda d=d: _assume("prd=1", f"prd={d}", COHERENT), lambda: _assume("prd=1", "prd=1", COHERENT),
+                fired=_rejected(_desideratum_row, BELOW_ONE), silent=_rejected(_desideratum_row, AT_BOUND), core=True)
+          for d in ("_", "width:-1/2")),
+        # a replay reading the share at its bound bounds no lower-bound row: an exact scale, the non-lazy row's
+        # forward terms, a certificate's attained-change row, the recipe's attained-change rows
+        Plant(lambda: _grown_forward(False, COHERENT), lambda: _grown_forward(False, COHERENT | {"propagation share"}),
+              fired=_rejected(_desideratum_row, f"call 0 at its inputs' exact scales reads {AT_BOUND}"),
+              silent=lambda r: AT_BOUND not in r.rejected[_desideratum_row()], core=True),
+        Plant(lambda: _grown_forward(True, COHERENT), lambda: _grown_forward(True, COHERENT | {"propagation share"}),
+              fired=_rejected(_desideratum_row, f"(W_in's is not rebuilt: call 0 reads {AT_BOUND}"),
+              silent=lambda r: AT_BOUND not in r.rejected[_desideratum_row()], core=True),
+        Plant(lambda: _checked(_lines(), LIVE), lambda: _checked(_lines(), SHARE),
+              fired=_rejected(_attained_row, f": reads {AT_BOUND}"),
+              silent=lambda r: _attained_row() not in r.rejected, core=True),
+        Plant(lambda: _assume("ds=non_lazy|", "ds=", LIVE), lambda: _assume("ds=non_lazy|", "ds=", SHARE),
+              fired=_recipe_attained, silent=lambda r: AT_BOUND not in _verdict(r, CLEAN), core=True),
         Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
               fired=_rejected(_desideratum_row, "W_in is in stream s"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),

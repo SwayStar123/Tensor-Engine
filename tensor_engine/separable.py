@@ -46,7 +46,4 @@ def separable(graph: Graph, start: str) -> Passed:
 @functools.lru_cache(maxsize=1 << 10)
 def _decided(text: str) -> bool:
     """The core's verdict on a `separable` request; a refusal raises and is not cached."""
-    status, _, answer = core.request(text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"separable: {answer}")
-    return core._truth(answer)
+    return core._truth(core.ask(text))
