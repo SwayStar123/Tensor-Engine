@@ -622,3 +622,18 @@ def test_wave_7s_eps_cases_and_their_controls_pass(case):
         damped = [c for c in checks if c.quantity == "damped"]
         failing, unresolved = validate.gate(damped, SMALL_SIZES, ERROR_RATE / n_tests(checks))
         assert damped and failing == [] and unresolved == []
+
+
+@pytest.mark.parametrize("b2", [0.9, 0.99])
+def test_soap_forms_its_eigenbasis_from_the_bias_corrected_statistics(b2):
+    """`Rotated` declares `second_moment_bias_corrected`: after the first step the corrected Gram statistics (and so the
+    eigenvalues eps is added to) are G G^T and G^T G whatever b2, as `Kronecker`'s are."""
+    g = torch.randn(4, 3, generator=torch.Generator().manual_seed(1), dtype=torch.double)
+    transform = Rotated(True, True, rank="full")
+    assert transform.second_moment_bias_corrected
+    with recording() as found:
+        transform.execute(g, {}, 1, (0.9, b2), 1e-12, weight=torch.ones_like(g))
+    sizes = [use.size() for quantity, use in found.events if quantity in transform.shifted_quantities]
+    expected = [(torch.linalg.eigvalsh(gram).abs() ** 2).sum().item() / torch.linalg.eigvalsh(gram).abs().sum().item()
+                for gram in (g @ g.T, g.T @ g)]
+    assert sizes == pytest.approx(expected, rel=1e-9)

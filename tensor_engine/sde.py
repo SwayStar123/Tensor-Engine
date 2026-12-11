@@ -12,7 +12,7 @@ from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA
                           REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, ROW_STEP_HITS, RUN_WITHIN_STEPS, Choice, Decided,
                           Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
-                       ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
+                       ResponseScope, StepForm, Transform, TransformRuleData, checked_memory_class, clip_binds, horizon_power,
                        transform_rule_data)
 from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
@@ -1115,7 +1115,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         raise ValueError("exposure must be an Exposure")
     data = _rule_data(transform)
     name = data.transform.name         # reasons name it: a repr's fields would churn them
-    memory = data.memory_class
+    memory = checked_memory_class(name, data.memory_class, data.keeps_second_moment)
     default_clocks = MemoryClocks.default(memory)
     clocks = data.memory_clocks or default_clocks
     custom_clocks = clocks != default_clocks
@@ -1128,8 +1128,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     orders = clocks.orders
-    if memory is MemoryClass.HYBRID and not data.keeps_second_moment:
-        raise ValueError(f"keeps_second_moment: transform {name} has no running second moment")
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     batch = B + exposure.scale

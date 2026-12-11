@@ -1016,6 +1016,17 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner, training):
     assert rule.response_source == "underived"
 
 
+def test_a_declared_scaling_clock_under_a_normalising_manifold_is_refused_for_the_manifold():
+    """A normalised step runs fixed memory (`Assignment.memory_class_for`); a clock pair declared for slow memory is
+    refused naming that cause, not as a contradiction with a memory class the user never chose."""
+    clocks = MemoryClocks(DRIFT, DRIFT)
+    optimizer = Sphere(Chain(Elementwise(), memory_clocks=clocks))
+    with pytest.raises(ValueError, match="manifold normalises the step.*normalisation fixes the memory \\(fixed\\)"):
+        parameterize(derive_for(mlp(biases=False), optimizer), optimizer, training=ranged())
+    fixed = Sphere(Chain(Elementwise(), memory_clocks=MemoryClocks(Mono(), Mono())))
+    assert parameterize(derive_for(mlp(biases=False), fixed), fixed, training=ranged())["W_h1"].memory_class == "fixed"
+
+
 def test_innovations_do_not_reach_a_sphere_normalised_step():
     optimizer = Sphere(ADAM)
     derivation = derive_for(mlp(biases=False), optimizer)
@@ -1129,6 +1140,19 @@ def test_bias_corrected_flag_matches_execution(transform):
             out = transform.execute(g, state, t, (beta1, 0.99), 1e-12, weight=torch.ones_like(g))
         outputs.append(out)
     assert torch.allclose(outputs[0], outputs[1]) == transform.bias_corrected
+
+
+def test_hybrid_memory_without_a_second_moment_is_refused_by_one_check():
+    """The constructors and `schedule` (a wrapper imposing hybrid memory on a transform with none) refuse with the same
+    text, from `calculus.checked_memory_class`."""
+    with pytest.raises(ValueError) as built:
+        Identity(memory_class="hybrid")
+    data = dataclasses.replace(transform_rule_data(Identity()), memory_class=MemoryClass.HYBRID)
+    with pytest.raises(ValueError) as scheduled:
+        schedule(data, WEAK)
+    assert str(built.value) == str(scheduled.value) == "transform sgd cannot use hybrid memory: it has no running second moment"
+    with pytest.raises(ValueError, match="unknown memory class 'bogus'"):
+        Kronecker(memory_class="bogus")
 
 
 def _sgd_filtered(coefficients):
