@@ -1,5 +1,6 @@
 """Plants of the verified core binding's refusals (`tensor_engine.core`), on stand-ins for the library's replies, so
-they run where the core is not built; and of the suite's session check that it is built."""
+they run where the core is not built; of the suite's session check that it is built; and of the separability decider
+(`separable.separable`)."""
 from __future__ import annotations
 
 import tempfile
@@ -9,8 +10,9 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import copies, core, index_maps
+from tensor_engine import copies, core, index_maps, separable
 from tensor_engine.exponents import ONE
+from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tests.conftest import check_core_built
 from tests.plants import Plant
 
@@ -81,6 +83,16 @@ def _tie_answer(reply: str):
         copies._decided.cache_clear()
 
 
+def _separable_answer(reply: str):
+    """`separable._decided` on a stand-in reply, kept out of its cache before and after."""
+    separable._decided.cache_clear()
+    try:
+        with mock.patch.object(core, "request", return_value=reply):
+            return separable._decided("separable 0 0")
+    finally:
+        separable._decided.cache_clear()
+
+
 def _session_check(built: bool):
     """The suite's session check with a stand-in library loaded or none."""
     with mock.patch.object(core, "_LIB", object() if built else None):
@@ -106,6 +118,16 @@ PLANTS = {
                                           lambda: _read_answer("ok true"), raises=core.CoreError),
     "tensor_engine.copies:_decided": Plant(lambda: _tie_answer("error trailing input"), lambda: _tie_answer("ok true"),
                                            raises=core.CoreError),
+    "tensor_engine.separable:_decided": Plant(lambda: _separable_answer("error trailing input"),
+                                              lambda: _separable_answer("ok true"), raises=core.CoreError),
+    # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
+    # `own` flags passes the first
+    "tensor_engine.separable:separable": (
+        Plant(lambda: separable.separable(transformer(), "W_q1"), lambda: separable.separable(transformer(), "W_up1"),
+              core=True),
+        # a compact stream's block feeds the next layer's attention: fires only through the feedback edges
+        Plant(lambda: separable.separable(deep_transformer(), "W_up"),
+              lambda: separable.separable(deep_transformer(), "unembed"), core=True)),
     "tensor_engine.index_maps:_Encoder.flat": Plant(
         lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
         lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),
