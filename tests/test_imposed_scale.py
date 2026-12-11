@@ -11,6 +11,7 @@ import torch
 from tensor_engine import Assumptions, DerivationError, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
+from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.exponents import ONE, Affine, Envelope, Var
 from tests import bands
@@ -132,13 +133,14 @@ def test_normalized_residual_half_scale_uses_saturated_change_piece():
 
 
 def test_normalized_stream_transport_is_structural_and_parameter_visible():
-    from tensor_engine.roles import blocks
-
+    """On the rules reading a normalised residual's rows: upstream its carried gradient (the embedding's included),
+    downstream its stream and that stream's change (the readout's)."""
     normalized = derive_for(deep_transformer(stream="normalized"), ADAM)
     plain = derive_for(deep_transformer(), ADAM)
     assumption = next(item for item in normalized.stated if item.name == "normalised-stream transport")
-    expected = {op.param.name for block in blocks(normalized.graph).values()
-                for op in block.ops if op.param is not None}
+    residuals = [op.output for op in normalized.graph.ops if assumption in of(op).stated(op)]
+    expected = solve.upstream_params(residuals) | {op.param.name for op in normalized.graph.ops if op.param is not None
+                                                   and op.output in solve.downstream(normalized.graph, residuals)}
     assert {name for name, rule in parameterize(normalized, ADAM).items() if assumption in rule.assumes} == expected
     assert {name for name, stated in normalized.param_stated.items() if assumption in stated} == expected
     assert all(assumption not in stated for stated in plain.param_stated.values())
