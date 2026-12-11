@@ -6490,9 +6490,17 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
     failed: dict[frozenset, str] = {}     # the axes of a ray whose solve failed -> why, naming the ray
 
+    def domain(w):
+        why = check_ray_domain(graph, w)
+        if why is not None:
+            verdict = Verdict(Checked.KEPT, None, why)
+            if verdict not in unchecked:
+                unchecked.append(verdict)
+        return why
+
     def solve(w, hold=held):
         key = frozenset(a for a, x in w.items() if x)
-        if why := check_ray_domain(graph, w):
+        if why := domain(w):
             failed.setdefault(key, why)
             return None
         since = _Since()
@@ -6550,7 +6558,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
     made: dict[frozenset, tuple[list, list]] = {}    # each pair's diagonal solve: its certificates and searches
     diagonals: dict[frozenset, dict | None] = {}     # and its solution (with the inits held once a group holds them)
-    components = _components(axes, solve, product, candidates, diagonals, made)
+    components = _components(axes, solve, product, candidates, diagonals, made, outside=domain)
     floated_inits = sorted({v.owner for pair in diagonals for v in order
                             if v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)), held)})
 
@@ -6561,13 +6569,16 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     pending = [(c, held) for c in components if len(c) > 1]    # (axes, every init held)
     while pending:
         comp, hold = pending.pop(0)
+        if why := _check_cone_domain(graph, comp):
+            _discard_floated(made, comp, lambda w: pins(w, held), {v for v in order if v.kind == "sigma"})
+            discarded.append((frozenset(comp), hold))
+            unchecked.append(Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over ({', '.join(comp)}): {why}"))
+            continue
         interior = pins({axis: Fraction(1) for axis in comp}, hold)
         floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
 
         def certified():
             """(the rendered rules, None) of the component's certified atlas, or (None, why there is none)."""
-            if why := _check_cone_domain(graph, comp):
-                return None, why
             family = _cone_family(variables, order, rows, stability + mandatory(comp), comp, lambda w: pins(w, hold))
             if family is None:
                 return None, "sampled after pin support or value changes on a component face"
@@ -6601,7 +6612,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                                                              f"coupling is returned from a certified atlas only "
                                                              f"({fallback_reason})"))
             pending += [(part, True) for part in _components(comp, lambda w: solve(w, True), product, candidates,
-                                                             diagonals)
+                                                             diagonals, outside=domain)
                         if len(part) > 1]       # grouped again by the diagonals with the inits held
             continue
         held_note = " (inits held)" if hold else ""
@@ -6838,9 +6849,9 @@ def _drop_superseded(since: _Since, variables: list[Var], values: dict) -> None:
                 lambda r: r[6] is None or final(r[3], r[6])))
 
 
-def _components(axes: list[str], solve, product, candidates, diagonals: dict, made: dict | None = None) -> list:
-    """``axes`` grouped by the pair diagonals ``solve`` takes off the per-axis ``product`` (`_couplings`), each
-    diagonal's solution recorded in ``diagonals`` and, given ``made``, its certificates and searches there."""
+def _components(axes: list[str], solve, product, candidates, diagonals: dict, made: dict | None = None, *, outside) -> list:
+    """Group axes by diagonal solves that leave their per-axis product. Record their points and certificates.
+    A diagonal outside the rules' domain does not show that its axes couple."""
     group = {axis: axis for axis in axes}
 
     def root(axis):
@@ -6851,6 +6862,8 @@ def _components(axes: list[str], solve, product, candidates, diagonals: dict, ma
     for i, a in enumerate(axes):
         for b in axes[i + 1:]:
             w = {a: Fraction(1), b: Fraction(1)}
+            if outside(w):
+                continue
             since = _Since()
             diagonal = diagonals[frozenset(w)] = solve(w)
             if made is not None:
