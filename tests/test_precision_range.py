@@ -7,7 +7,7 @@ from statistics import NormalDist
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, compounding, derive, derive_for, parameterize
+from tensor_engine import Exposure, Graph, Mono, compounding, derive, derive_for, parameterize
 from tensor_engine.exponents import mono_min
 from tensor_engine.onset import orders
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES, ROW_MEMORY, ROW_STEP_HITS, DataLaw
@@ -19,7 +19,8 @@ from tensor_engine.parameterization import MultiplierFree, UnitInit
 from tensor_engine.precision.range import (
     EMPTY, INSTANTANEOUS_SQUARE, MEAN_LOSS, READOUT_ENTRIES, ZERO_INIT, Kind, Regime, Stored, Threshold,
     block_fractions, crossings, fixed_scale, fractions, loss_scale, stored_tensors, window)
-from tensor_engine.sde import TrainingScale, Undetermined
+from tensor_engine.objectives import Objective
+from tensor_engine.sde import B, TrainingScale, Undetermined, parameter_moments
 from tensor_engine.update_norms import PostSecondMoment
 from tensor_engine.validate import ShippedModel, SweepRun, row_memory, row_step_hits
 
@@ -838,3 +839,46 @@ def test_mx_block_fractions_match_algorithm_one(fmt, dtype, seed):
         assert predicted.overflow > 20 * math.sqrt(predicted.overflow / n)     # the clamp is resolvable here
         for event in ("overflow", "subnormal", "flush"):
             _agree(measured[event], getattr(predicted, event), n)
+
+
+def _routed(batch: str) -> Graph:
+    """A weight read through a top-2-of-8 route (exposure k / N) under a loss reducing the batch by ``batch``."""
+    g = Graph()
+    experts = g.dim("experts", base_size=8, experts=1)
+    width = g.dim("width")
+    values = g.grouped(g.input("x", width), experts, width, "W")
+    routed = g.route(g.input("scores", experts, encoding="dense"), values, experts, g.dim("top", base_size=2), "routed")
+    g.loss(routed, Objective("cross_entropy", "sum", "mean", batch))
+    return g
+
+
+def _summed_rows(graph, batch: str, training):
+    """``graph``'s stored rows (and stated premises) with every loss reducing the batch by ``batch``."""
+    graph.objectives = {t: Objective("cross_entropy", "sum", "mean", batch) for t in graph.loss_inputs}
+    tensors, stated = stored_tensors(derive_for(graph, ADAM), ADAM, training=training)
+    return by_key(tensors), stated
+
+
+def test_a_batch_summed_objective_carries_its_b_in_the_gradient_not_the_backward():
+    """The mean loss puts 1/B on the backward tensors (`MEAN_LOSS`); a sum puts none there and its B on the parameter
+    gradient, through the parameter's own moments (`parameter_moments`, the batch law the schedule reads). A routed
+    weight's gradient row stays open (its support is not declared full), so the gradient is read on a dense weight."""
+    training = TrainingScale.noise_dominated("experts", duration_exponent=Fraction(-1, 2))
+    rows, stated = {}, {}
+    for batch in ("mean", "sum"):
+        rows[batch], stated[batch] = _summed_rows(_routed(batch), batch, training)
+    assert MEAN_LOSS in stated["mean"] and MEAN_LOSS not in stated["sum"]
+    backward = [key for key in rows["mean"] if key[0] is Kind.BACKWARD]
+    assert backward
+    for key in backward:
+        assert rows["sum"][key].rms == rows["mean"][key].rms + B
+        assert MEAN_LOSS in rows["mean"][key].assumes and MEAN_LOSS not in rows["sum"][key].assumes
+    dense, laws = {}, {}
+    for batch in ("mean", "sum"):
+        graph = mlp(2)
+        dense[batch], _ = _summed_rows(graph, batch, MATCHED_SCALE)
+        laws[batch] = parameter_moments(graph, MATCHED_SCALE, Exposure(), require_first=False)[1]
+    shift = laws["sum"] - laws["mean"]
+    assert shift != Mono()
+    key = (Kind.GRADIENT, "W_h1", TRAINED)
+    assert dense["sum"][key].rms == dense["mean"][key].rms + shift
