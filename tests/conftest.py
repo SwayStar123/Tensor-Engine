@@ -11,12 +11,14 @@ Markers: ``corpus`` (needs `tests/requirements-corpus.txt`; selecting one with a
 aborts the run without `lake`; ``TE_REQUIRE_LEAN=0`` skips it instead.
 
 Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the tests of each first parameter of a
-`BY_FIRST_PARAMETER` file) go out longest first (`tests/schedule.py`: `file_times.json`), each only while every worker's
-live memory (`tree_gib`) plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux
-default: MemTotal, or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere).
+`BY_FIRST_PARAMETER` file) go out longest first, a shared entry's builders (`FIRST`) before all (`tests/schedule.py`:
+`file_times.json`), each only while every worker's live memory (`tree_gib`) plus its units' recorded increases
+(`file_memory.json`) fit `--memory-budget GiB` (Linux default: MemTotal, or the memory cgroup's cap when lower, minus
+1.5 GiB; required elsewhere).
 `--record-times LOG` appends each report's unit, seconds and memory readings (the peak on Linux only) to LOG as the run
 goes, so a killed run keeps them; at the end of a run of whole files it rewrites the rows of each unit that ran
-without a failure (`--record-only` limits that to one table).
+without a failure (`--record-only` limits that to one table); time rows only from the suite command on the reference
+box (`schedule.WORKERS` workers on `schedule.REFERENCE_CORES` cores).
 """
 import ctypes
 import gc

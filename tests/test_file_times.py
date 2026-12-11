@@ -11,7 +11,8 @@ import pytest
 from _pytest.reports import TestReport
 
 from tests import schedule
-from tests.schedule import (FILE_MEMORY, FILE_TIMES, MARGIN_GIB, REFERENCE_GIB, ROOT, SUITE_SECONDS, WORKERS,
+from tests.child_process import cores
+from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, REFERENCE_GIB, ROOT, SUITE_SECONDS, WORKERS,
                             projected_run, read, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
@@ -240,8 +241,7 @@ def test_a_worker_refused_beside_a_drained_one_waits_for_its_removal():
     refused beside it, waits for the removal instead of being shut down with units queued."""
     units = {"test_a.py": (4.0, 0.0, 4.0), "test_c.py": (3.0, 0.0, 1.0), "test_d.py": (3.0, 0.0, 1.0),
              "test_e.py": (3.0, 2.0, 0.0), "test_f.py": (6.0, 0.0, 2.0)}
-    times = {"calibration": {}, "factor": 1.0,
-             "seconds": {unit: [seconds, 1] for unit, (seconds, _, _) in units.items()}}
+    times = {"seconds": {unit: [seconds, 1] for unit, (seconds, _, _) in units.items()}}
     memory = {"fresh": 1.0, "units": {unit: [increase, held] for unit, (_, increase, held) in units.items()}}
     _, decisions = projected_run(times, memory, 2, 10.0)
     assert {unit for _, _, unit in decisions} - {None} == units.keys()
@@ -284,8 +284,7 @@ def _real_run(tmp_path, times, memory, *options, **env):
 def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
     """The real run, its children counted, decides as the replay; it records the child as its unit's increase and
     leftover. Ignoring children (the planted fault) it decides otherwise."""
-    times = {"calibration": {}, "factor": 1.0,
-             "seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in SYNTHETIC.items()}}
+    times = {"seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in SYNTHETIC.items()}}
     memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in SYNTHETIC.items()}}
     _, replayed = projected_run(times, memory, 2, 12.25)
     assert _real_run(tmp_path, times, memory, "--record-times", str(tmp_path / "record.jsonl"),
@@ -302,10 +301,12 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
         assert by_worker(other[1]) != by_worker(replayed)
 
 
-def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none(tmp_path, monkeypatch):
-    """`RecordTimes`: an expected failure ran, so it is its unit's cost; a skip is not."""
-    for name, table in (("FILE_TIMES", {"calibration": {"tests/test_xfailing.py": 1.5}, "factor": 1.0, "seconds": {}}),
-                        ("FILE_MEMORY", {"fresh": 0.5, "units": {}})):
+@pytest.mark.parametrize("workers", [WORKERS, WORKERS - 1])
+def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none(tmp_path, monkeypatch, workers):
+    """`RecordTimes`: an expected failure ran, so it is its unit's cost; a skip is not. Time rows come only from the
+    suite command's run on the reference box."""
+    monkeypatch.setattr(schedule, "REFERENCE_CORES", cores())
+    for name, table in (("FILE_TIMES", {"seconds": {}}), ("FILE_MEMORY", {"fresh": 0.5, "units": {}})):
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(table))
         monkeypatch.setattr(schedule, name, path)
@@ -322,7 +323,17 @@ def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none
         for report in reports:
             recorder.pytest_runtest_logreport(report)
     writer = SimpleNamespace(line=lambda *args, **kwargs: None)
-    config = SimpleNamespace(option=SimpleNamespace(), args=["tests"], get_terminal_writer=lambda: writer)
+    config = SimpleNamespace(option=SimpleNamespace(numprocesses=workers), args=["tests"],
+                             get_terminal_writer=lambda: writer)
     recorder.pytest_sessionfinish(SimpleNamespace(config=config), pytest.ExitCode.OK)
-    assert read(schedule.FILE_TIMES)["seconds"] == {"tests/test_xfailing.py": [1.5, 1]}
+    assert read(schedule.FILE_TIMES)["seconds"] == ({"tests/test_xfailing.py": [1.5, 1]} if workers == WORKERS else {})
     assert read(schedule.FILE_MEMORY)["units"] == {"tests/test_xfailing.py": [0.5, 0.25]}
+
+
+def test_a_unit_building_an_entry_others_read_is_handed_out_before_longer_units():
+    """`FIRST`: a corpus shard's unit starts before a longer unit, which would otherwise start first."""
+    shard = f"{next(iter(FIRST))}::test_shard"
+    times = {"seconds": {shard: [1.0, 1], "tests/test_long.py": [5.0, 1], "tests/test_longer.py": [6.0, 1]}}
+    memory = {"fresh": 0.5, "units": {unit: [0.1, 0.0] for unit in times["seconds"]}}
+    _, decisions = projected_run(times, memory, 1, 10.0)
+    assert [unit for _, _, unit in decisions if unit] == [shard, "tests/test_longer.py", "tests/test_long.py"]

@@ -1,8 +1,7 @@
 """The suite's scheduling units, their recorded tables, the memory-budgeted `--dist loadfile` scheduler and its replay.
 
-`file_times.json`: per unit ``[seconds, items]`` on the recording box; ``factor``, reference-box seconds per
-recording-box second, derived in the recording run from the ``calibration`` units' reference seconds (units that derive
-nothing, so no cache the suite shares changes their work).
+`file_times.json`: per unit ``[seconds, items]``, its seconds in the suite command's run on the reference box (`WORKERS`
+workers on `REFERENCE_CORES` cores: a unit's time under that load, which no other box or worker count scales to).
 `file_memory.json`: per unit ``[increase, retained]`` in GiB (the memory the worker's process tree holds of its own,
 `conftest.tree_gib`, at its peak and end over its start: a unit's subprocesses are its own, one still running at its
 end its leftover) and ``fresh``, a worker's at its first unit in a run collecting the whole suite. File pages (Lean's
@@ -20,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 from xdist.scheduler import LoadFileScheduling
 
+from tests.child_process import cores
 from tests.lean_runner import LEAN_SKIP_REASON
 
 ROOT = Path(__file__).parent.parent
@@ -30,6 +30,7 @@ END_GIB = "unit_end_gib"
 PEAK_GIB = "unit_peak_gib"
 UNPEAKED = pytest.StashKey[int]()   # collected units without a memory row (`Budgeted` counts the largest rows)
 WORKERS = 14                # the suite command's `-n` on its reference box, an xlarge (16 vCPU, 32 GB)
+REFERENCE_CORES = 16
 REFERENCE_GIB = 32e9 / 2**30
 MARGIN_GIB = 1.5            # `--memory-budget`'s Linux default: MemTotal less this
 SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
@@ -55,6 +56,9 @@ PER_TEST = frozenset({
 # files whose tests share process state by their first parameter (a conformance case's runs): a unit per first
 # parameter id (up to its first "-"), and one for the tests without parameters
 BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py"})
+# files whose units each build a run's shared entry (`tests.disk_cache`) that other units read: handed out first, so
+# the entries build in parallel, each charged to its own unit, and their readers only read (the rulecheck corpus)
+FIRST = frozenset({"tests/test_rulecheck_differential_corpus.py"})
 
 
 def file_of(nodeid):
@@ -84,7 +88,7 @@ def weights(times, units):
     """Reference seconds per unit; a unit without a row weighs the median row (1 s if none)."""
     seconds = {unit: row[0] for unit, row in times["seconds"].items()}
     default = statistics.median(seconds.values()) if seconds else 1.0
-    return {unit: seconds.get(unit, default) * times["factor"] for unit in units}
+    return {unit: seconds.get(unit, default) for unit in units}
 
 
 def rows(memory):
@@ -131,8 +135,8 @@ class Budgeted(LoadFileScheduling):
             self._order()
 
     def _order(self):
-        """The queue longest first."""
-        for scope in sorted(self.workqueue, key=lambda unit: (-self.weights[unit], unit)):
+        """The queue `FIRST` units first, then longest first."""
+        for scope in sorted(self.workqueue, key=lambda unit: (file_of(unit) not in FIRST, -self.weights[unit], unit)):
             self.workqueue.move_to_end(scope)
 
     def _split_scope(self, nodeid):
@@ -292,8 +296,8 @@ def projected_run(times, memory, workers, budget):
 class RecordTimes:
     """The controller's (or a serial run's) `--record-times`: each report streams to LOG as it ends. A unit keeps its
     old rows when a test of it failed, skipped for want of Lean, has no report (a crashed worker), or none of its
-    tests ran (a skip is not its cost; an expected failure is). ``factor`` is re-derived when every calibration unit
-    is recorded."""
+    tests ran (a skip is not its cost; an expected failure is). Time rows are written only from the suite command's
+    run on the reference box."""
 
     def __init__(self, log, only=None):
         self.log = open(log, "a", encoding="utf-8")
@@ -360,23 +364,16 @@ class RecordTimes:
             rows = old | {unit: row for unit, row in new.items() if unit not in unsettled}
             return {unit: rows[unit] for unit in sorted(rows) if kept(unit)}
         notes = []
-        if self.only != "memory":
-            times = read(FILE_TIMES)
+        reference = cores() == REFERENCE_CORES and getattr(session.config.option, "numprocesses", None) == WORKERS
+        if self.only != "memory" and not reference:
+            notes.append(f"time rows kept (not {WORKERS} workers on {REFERENCE_CORES} cores)")
+        elif self.only != "memory":
             items = {}
             for nodeid in self.collected:
                 items[unit_of(nodeid)] = items.get(unit_of(nodeid), 0) + 1
             seconds = {unit: [max(round(value, 1), 0.1), items[unit]] for unit, value in self.seconds.items()
                        if unit in items}
-            calibration, factor = times["calibration"], times["factor"]
-            if calibration.keys() <= (seconds.keys() - unsettled):
-                recorded = math.fsum(seconds[unit][0] for unit in calibration)
-                factor = round(math.fsum(calibration.values()) / recorded, 3)
-            else:
-                notes.append(f"factor {factor} kept (calibration units not all recorded)")
-            # a kept row keeps its reference seconds under the new factor
-            old = {unit: [round(value * times["factor"] / factor, 1), count]
-                   for unit, (value, count) in times["seconds"].items()}
-            write(FILE_TIMES, times | {"factor": factor, "seconds": merged(old, seconds)})
+            write(FILE_TIMES, {"seconds": merged(read(FILE_TIMES)["seconds"], seconds)})
         if self.only != "times":
             memory = read(FILE_MEMORY)
             units = {unit: [round(sizes[PEAK_GIB] - sizes[START_GIB], 2), round(sizes[END_GIB] - sizes[START_GIB], 2)]
