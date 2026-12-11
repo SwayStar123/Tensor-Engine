@@ -51,6 +51,32 @@ def Program.balanced (ρ : C → ℝ) : Scales :=
   ⟨fun k => √(ρ (P.inputClass k) / ρ (P.source (P.mat k))),
     fun k => √(ρ (P.inputClass k) / ρ (P.outputClass k))⟩
 
+/-- A rectangular engine spec with the same matrix layout as the feedback syntax. -/
+def layoutSpec {C : Type} [Nonempty C] (Q : Program C M L) : Spec C where
+  M := M
+  source := Q.source
+  target := Q.target
+  mat := Q.mat
+  tr := Q.tr
+  σ := 1
+  φ := fun _ _ _ => 0
+  ψ := fun _ _ _ => 0
+  momentClass := fun _ => Classical.choice ‹Nonempty C›
+
+lemma balanced_eq_local {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] (Q : Program C M L) (ρ : C → ℝ) :
+    Q.balanced ρ =
+      ⟨fun j => localScale (layoutSpec Q) ρ (cls Q.mat Q.tr j), localTheta (layoutSpec Q) Q.tr ρ⟩ := by
+  unfold Program.balanced
+  apply congrArg₂ Scales.mk
+  · funext j
+    change _ = localScale (layoutSpec Q) ρ (cls (layoutSpec Q).mat Q.tr j)
+    rw [localScale, classWin_cls, classMat_cls]
+    rfl
+  · funext j
+    rw [localTheta, classWin_cls, classWin_opp]
+    rfl
+
+
 variable [DecidableEq C]
 
 /-- The row gate applied only to its input class. -/
@@ -85,6 +111,60 @@ abbrev Program.pop (p : Scales) := P.popWith p (fun _ => none)
 
 /-- The frozen class-masked gates. -/
 def Program.freeze (p : Scales) (k : ℕ) (u : Row k) : ℝ := P.gate k u (P.pop p k).θ
+
+/-- A stored gate stays frozen after its instruction has executed. -/
+lemma frozen_at_prefix (p : Scales) {a k : ℕ} (ha : a < k) :
+    (P.pop p k).frozen a = P.freeze p a := by
+  induction k with
+  | zero => exact (Nat.not_lt_zero _ ha).elim
+  | succ k ih =>
+    rcases Nat.lt_succ_iff_lt_or_eq.1 ha with h | rfl
+    · simpa only [Program.pop, Program.popWith, dite_eq_right (Nat.ne_of_lt h)] using ih h
+    · simp only [Program.pop, Program.popWith]
+      rfl
+
+/-- The regression kernel depends on its active prefix (including the new input), at any scales. -/
+lemma scaled_stepRow_congr_prefix {k : ℕ} (ν : Measure (Row k)) (mat : ℕ → Fin M) (tr : ℕ → Bool)
+    (σ θ : ℕ → ℝ) {f g : (a : ℕ) → Row a → ℝ} (hf : ∀ a ≤ k, f a = g a) :
+    stepRow mat tr σ f θ ν = stepRow mat tr σ g θ ν := by
+  have hi (a : ℕ) : inp σ f k a = inp σ g k a := by
+    unfold inp
+    split_ifs with h
+    · rw [hf a h]
+    · rfl
+  have hG : popGram σ f ν = popGram σ g ν := by
+    funext a b
+    unfold popGram
+    rw [hi a, hi b]
+  have hB (w : Fin (2*M)) : retained mat tr σ f ν w = retained mat tr σ g ν w := by
+    unfold retained
+    rw [hG]
+  have hc : cStar mat tr σ f ν = cStar mat tr σ g ν := by
+    simp only [cStar, hB, hG]
+  have hR : resStar mat tr σ f ν = resStar mat tr σ g ν := by
+    funext x
+    simp only [resStar, hB, hc, hi]
+  have hq : qStar mat tr σ f ν = qStar mat tr σ g ν := by
+    simp only [qStar, hR]
+  have hd : dStar mat tr σ f θ ν = dStar mat tr σ g θ ν := by
+    simp only [dStar, hB, hG, hR]
+  funext w
+  simp only [stepRow, meanStar, hB, hc, hd, hq, hi]
+
+/-- The interleaved population law agrees with the frozen-gate law on every finite prefix. -/
+lemma pop_law_of_frozen (p : Scales) (f : (j : ℕ) → Row j → ℝ) {k : ℕ}
+    (hf : ∀ j < k, f j = P.freeze p j) :
+    (P.pop p k).law = limLaw P.mat P.tr p.σ f p.γ k := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    change (((P.pop p k).law.prod (gaussianReal 0 1)).map
+      (stepRow P.mat P.tr p.σ (P.pop p (k+1)).frozen p.γ (P.pop p k).law)) = _
+    rw [scaled_stepRow_congr_prefix _ P.mat P.tr p.σ p.γ
+      (f := (P.pop p (k+1)).frozen) (g := f)
+      (fun a ha => (frozen_at_prefix P p (Nat.lt_succ_of_le ha)).trans (hf a (Nat.lt_succ_of_le ha)).symm),
+      ih (fun a ha => hf a (ha.trans (Nat.lt_succ_self k)))]
+    rfl
 
 /-- The population residual variance at the next matrix use. -/
 def Program.pivot (p : Scales) (k : ℕ) : ℝ := qStar P.mat P.tr p.σ (P.freeze p) (P.pop p k).law
