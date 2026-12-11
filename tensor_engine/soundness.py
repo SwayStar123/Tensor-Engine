@@ -23,7 +23,7 @@ from .exponents import ONE
 from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
-from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, ZERO, entry_ceiling, entry_floor,
+from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, entry_ceiling, entry_floor,
                               kept_inputs, laid_out_pairwise, visible_keys)
 from .uniform_value import DTYPES, Uniform
 
