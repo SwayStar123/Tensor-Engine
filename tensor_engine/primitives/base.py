@@ -2766,8 +2766,7 @@ def pairwise_contractions(t) -> tuple:
 def key_axis(t) -> bool | None:
     """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
     (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
-    whose other inputs may have one: it may keep or drop it; a graph input whose recorded layout is not (batch,
-    positions, *dims))."""
+    whose other inputs may have one: it may keep or drop it; a graph input with several non-batch position axes)."""
     from . import of
     found: dict = {}
     stack = [t]
@@ -2778,7 +2777,9 @@ def key_axis(t) -> bool | None:
             pass
         elif op is None:
             layout = x.physical_layout
-            found[x] = False if layout is None or len(layout) == 2 + len(x.dims) else None
+            positions = sum(axis != "batch" and not isinstance(axis, Dim)
+                            for physical in layout or () for axis in factors(physical))
+            found[x] = False if positions <= 1 else None
         elif of(op).contracts_pairs:
             found[x] = True
         elif pending := [y for y in op.inputs if y not in found]:
