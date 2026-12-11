@@ -133,7 +133,7 @@ from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
-                         derive_propagation, extrapolate_propagation, grows, init_coherence, nonlinear_gradients,
+                         derive_propagation, extrapolate_propagation, init_coherence, nonlinear_gradients,
                          own_reading, reads_copies_coherent, score_readers, share_owners, stated_for, sum_kind,
                          UNDECIDED_SUMS, coherent_at_init, premised_sums, undecided_sums)
 from .rules import Assumptions, Channel, ParamScales
