@@ -57,8 +57,9 @@ PER_TEST = frozenset({
 # parameter id (up to its first "-"), and one for the tests without parameters
 BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py"})
 # files whose units each build a run's shared entry (`tests.disk_cache`) that other units read: handed out first, so
-# the entries build in parallel, each charged to its own unit (one the budget defers is built, uncharged, by a reader
-# started before it; holding or charging the others for it stalls the shards, whose last item waits for another)
+# the entries build in parallel, each charged to its own unit (one not yet started, being queued, behind another unit or
+# alone on a refused worker, can be built uncharged by a reader started before it; holding or charging the other
+# units for it stalls the shards, as a worker's last item waits for another)
 FIRST = frozenset({"tests/test_rulecheck_differential_corpus.py"})
 
 
