@@ -33,6 +33,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
+- **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
+  "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
+  - Primitive (`primitive_calculus/`): stage 1 (Defn IR, six kinds, derived = shipped) running; stages 2-7 after its go/no-go.
+  - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 running; then stage 1 (`Claim.rests`, premise lint).
+  - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
+    (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
+  - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
+    its ~10 re-proofs (stage F); bridges G1-G3 and the four Adam copies routed through AdamNet (stages A-B); every new
+    architecture or optimizer limit is a `Net` instance.
+  - Moment, time: research swarms running.
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
   checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
