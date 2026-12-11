@@ -1,5 +1,6 @@
 """Structural refutations: the same primitives on fault and clean graphs."""
 from tensor_engine import ADAM, Graph, derive_for
+from tensor_engine.affine_lineage import Term, smaller_ray
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.norm import _centred_share_failure
@@ -51,7 +52,13 @@ def _plant(written, reading, **clean):
     return Plant(run, lambda: run(**clean), fired=bool, silent=lambda reason: not reason)
 
 
+def _ray(shrink):
+    d = derive_for(model(shrink=shrink), ADAM)
+    return smaller_ray((Term(d.graph.tensors["small"]),), d.forward, ONE)
+
+
 PLANTS = {
+    "tensor_engine.affine_lineage:smaller_ray": Plant(lambda: _ray(Mono.of(width=-1)), lambda: _ray(ONE)),
     "tensor_engine.primitives.norm:_centred_share_failure": (_plant(False, _centred_share_failure, fault=False),
                                                        _plant(False, _centred_share_failure, shrink=ONE)),
     "tensor_engine.primitives.residual:_write_correlation_failure": _plant(True, _write_correlation_failure, fault=False),
