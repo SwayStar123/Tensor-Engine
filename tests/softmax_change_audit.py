@@ -70,8 +70,7 @@ def class_step_probe(graph: Graph, slope: int):
     d = derive_for(graph, ADAM)
     ratios = (1, 2, 4)
     data = {r: {("step", clean.name): [float(r ** slope)] * 4} for r in ratios}
-    row, = compare(d.graph, d, "t", ratios, data, parameterize(d, ADAM))
-    return d, row
+    return d, compare(d.graph, d, "t", ratios, data, parameterize(d, ADAM))
 
 
 def frozen_input_router() -> Graph:

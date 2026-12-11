@@ -715,8 +715,8 @@ def test_router_domain_does_not_cross_a_provably_zero_vjp():
 
 
 def test_class_step_gate_uses_only_the_losses_the_class_moves():
-    _, reference = audit.class_step_probe(Graph(), 0)
-    d, row = audit.class_step_probe(joint_router().along(audit.EMPIRICAL_RAY), 0)
+    _, (reference,) = audit.class_step_probe(Graph(), 0)
+    d, (row,) = audit.class_step_probe(joint_router().along(audit.EMPIRICAL_RAY), 0)
     ray = {"t": F(1)}
     assert isinstance(d.exponent_at("delta", "unembed", ray), Undetermined)
     assert row.engine == reference.engine == d.exponent_at("delta", "clean_out", ray)

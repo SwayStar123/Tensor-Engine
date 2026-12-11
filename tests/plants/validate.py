@@ -343,7 +343,7 @@ OWN_ROWS = {"tensor_engine.validate:_own_rows": (
 
 
 def _independent_class_step(slope: int):
-    return [class_step_probe(joint_router().along(EMPIRICAL_RAY), slope)[1]]
+    return class_step_probe(joint_router().along(EMPIRICAL_RAY), slope)[1]
 
 
 def _update_coefficient(refused: bool):
