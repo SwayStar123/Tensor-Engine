@@ -95,7 +95,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
+                          TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNREACHED_PARAMETER,
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
@@ -113,7 +113,7 @@ from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
-from .objectives import seed as objective_seed, stated_entry_rms
+from .objectives import seed as objective_seed, seed_premise
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
@@ -4112,10 +4112,10 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
-    # Report the unit seed where the objective does not derive its RMS.
-    for name in upstream_params([t for t in graph.loss_inputs if stated_entry_rms(graph, t)]):
-        if name in by_param:
-            by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
+    for t in graph.loss_inputs:
+        if (premise := seed_premise(graph, t)) is not None:
+            for name in upstream_params([t]) & by_param.keys():
+                by_param[name] = tuple(dict.fromkeys(by_param[name] + (premise,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
                               *_tied_sources_stated(graph, d, optimizer, geometry).items(),
                               *_copy_param_stated(d).items(),

@@ -43,52 +43,63 @@ def law(graph, t) -> str | Callable:
     return found
 
 
-def ce_axis(t, rank: int | None = None) -> int | None:
-    """CE axis in the executor's (batch, positions[, keys], *features) order."""
+def ce_axis(t) -> int | None:
+    """CE class axis in the physical layout, or None if the executor does not support it."""
+    from .lipschitz import layout_of
     from .primitives.base import key_axis, laid_out_pairwise
-    if rank is not None:
-        if rank == 3 + len(t.dims):
-            return 2
-    else:
-        keys = key_axis(t)
-        if keys is not False:
-            return 2 if keys and laid_out_pairwise(t) else None
-    return -1 if len(t.dims) == 1 else None
+    keys = key_axis(t)
+    layout = layout_of(t)
+    if layout is not None and t.dims and layout[-len(t.dims):] != t.dims:
+        return None
+    if keys is True and laid_out_pairwise(t):
+        return 2 if layout is None or len(layout) == 3 + len(t.dims) else None
+    if keys is False and len(t.dims) == 1:
+        return -1 if layout is None or len(layout) in (2, 3) else None
+    return None
 
 
 def _ce_count(t) -> Mono | None:
     """The count of classes when uniform targets range over the whole class axis."""
+    from .errors import DerivationError
     from .graph import Dim
     from .primitives.base import loss_key_count, visible_keys
     axis = ce_axis(t)
     if axis == -1:
-        return None if t.dims[0].extent == 1 else t.dims[0].size
-    if axis == 2 and visible_keys(t) is None:
+        d = t.dims[0]
+        extent, scale = d.extent, d.size
+    elif axis == 2 and visible_keys(t) is None:
         extent, keys = loss_key_count(t)
         if isinstance(extent, Dim):
             extent = extent.extent
-        if extent != 1 and len(keys) == 1:
-            return keys[0]
-    return None
+        scale = keys[0] if len(keys) == 1 else None
+    else:
+        return None
+    if extent == 1:
+        raise DerivationError(f"{t.name}: one-class cross-entropy has an identically zero cotangent")
+    return scale
 
 
-def stated_entry_rms(graph, t) -> bool:
-    """Whether the unit order still rests on a premise, rather than the objective law."""
+def seed_premise(graph, t):
+    """The premise of a growing boundary's per-entry RMS, if any."""
+    from .assumptions import SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT
+    from .primitives.base import contracted_pairs, key_axis
     kind = graph.objectives[t].law
+    if kind == "value":
+        return None
     if kind == "cross_entropy":
-        return _ce_count(t) is None
-    return kind != "value" and any(dim.size.powers for dim in t.dims)
-
-
-def _entry_rms(graph, t) -> Mono:
-    # For uniform independent targets, 1 - 1/L <= E||p - e_y||² <= 2.
-    count = _ce_count(t) if graph.objectives[t].law == "cross_entropy" else None
-    return ONE if count is None else -count / 2
+        count = _ce_count(t)
+        if count is not None:
+            return SPREAD_CE_TARGETS if count.powers else None
+        if key_axis(t) is True:
+            pairs = contracted_pairs(t)
+            return UNIT_LOSS_GRADIENT if pairs is not None and pairs.keys.powers else None
+    return UNIT_LOSS_GRADIENT if any(dim.size.powers for dim in t.dims) else None
 
 
 def seed(graph, t) -> Mono:
     """Per-entry cotangent RMS relative to the base, including the declared reductions."""
-    return reduction(graph, t) + _entry_rms(graph, t)
+    count = _ce_count(t) if graph.objectives[t].law == "cross_entropy" else None
+    return reduction(graph, t) + (ONE if count is None else -count / 2)
 
 
 def reduction(graph, t) -> Mono:
@@ -102,7 +113,7 @@ def reduction(graph, t) -> Mono:
     return (-features if objective.features == "mean" else ONE) + (positions if objective.positions == "sum" else ONE)
 
 
-def at_shape(graph, t, features: int, positions: int, batch: int) -> float:
+def reduction_at_shape(graph, t, features: int, positions: int, batch: int) -> float:
     """The reduction multiplier in absolute counts; the finite law supplies the cotangent's mean square."""
     objective = graph.objectives[t]
     for axis in ("features", "positions", "batch") if t.dims else ("positions", "batch"):

@@ -947,6 +947,12 @@ UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per entry",
     "the loss's derivative per entry, before the reduction `Graph.loss` declares, has RMS Theta(1)")
 
+SPREAD_CE_TARGETS = Stated(
+    "spread cross-entropy targets",
+    "the growing-class RMS seed assumes class labels independent of logits and uniform over classes; "
+    "then the expected squared cotangent norm is between 1 - 1/L and 2 for L classes. A concentrated target law "
+    "can give a smaller RMS.")
+
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
     "Every loss input gets a unit seed per entry before averaging. A selector gets its gradient from its own "

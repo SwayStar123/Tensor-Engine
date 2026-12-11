@@ -7,7 +7,7 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
-from tensor_engine.objectives import CROSS_ENTROPY, Objective, _count, at_shape, batch_scale, law
+from tensor_engine.objectives import CROSS_ENTROPY, Objective, _count, reduction_at_shape, batch_scale, law, seed
 from tensor_engine.sde import _objective_batch
 from tests.plants import Plant, guards
 
@@ -41,17 +41,25 @@ def _shifted(both: bool):
     return derive_for(g, ADAM)
 
 
+def _ce_seed(classes: int):
+    g = Graph()
+    logits = g.input("logits", g.dim("classes", base_size=classes), encoding="dense")
+    g.loss(logits, CROSS_ENTROPY)
+    return seed(g, logits)
+
+
 UNDECLARED = Objective()
 WIDE = Mono.of(width=1)
 
 PLANTS = {
+    "tensor_engine.objectives:_ce_count": guards(_ce_seed, (2,), [(1,)], DerivationError),
     "tensor_engine.objectives:Objective.__post_init__": guards(
         Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
     "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),
     "tensor_engine.objectives:_count": guards(
         lambda reduction, count: _count(reduction, count, _head(UNDECLARED).loss_inputs[0], "feature entries"),
         ("sum", WIDE), [("sum", None), (None, WIDE)]),
-    "tensor_engine.objectives:at_shape": guards(lambda o: _read(at_shape, o, 4, 8, 2), (CROSS_ENTROPY,),
+    "tensor_engine.objectives:reduction_at_shape": guards(lambda o: _read(reduction_at_shape, o, 4, 8, 2), (CROSS_ENTROPY,),
                                                 [(Objective("cross_entropy", "sum", "mean"),)]),
     "tensor_engine.objectives:batch_scale": guards(lambda o: _read(batch_scale, o, 4), (CROSS_ENTROPY,),
                                                    [(Objective("cross_entropy", "sum", "mean"),)]),

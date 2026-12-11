@@ -835,14 +835,15 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
             raise ValueError(f"{t.name}: a squared error's targets: shape {None if targets is None else tuple(targets.shape)}, "
                              f"expected its values' {tuple(y.shape)}")
         return (y - targets).square().sum() / batch
-    axis = ce_axis(t, y.dim())
+    axis = ce_axis(t)
+    ranks = (3 + len(t.dims),) if axis == 2 else (2, 3)
+    if axis is None or y.dim() not in ranks:
+        raise UnsupportedMeasurementError(f"cross-entropy over {t.name}: unsupported physical class layout")
     if axis == 2:
         rows, finite = _visible_rows(y)
         return F.cross_entropy(rows, torch.multinomial(finite.double(), 1).squeeze(1), reduction="sum") / batch
-    if axis is None:
-        raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
-        targets = torch.randint(0, y.shape[-1], y.shape[:2])
+        targets = torch.randint(0, y.shape[-1], y.shape[:-1])
     expected = y.shape[:-1]
     if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
@@ -919,7 +920,7 @@ class _HeldObjective:
                                               f"returned with {features} feature axes")
         if not self.drawn:
             self.targets, self.drawn = self._draw(y), True
-        if self.law == "cross_entropy" and ce_axis(self.t, y.dim()) == 2:        # pairwise: its held visible keys
+        if self.law == "cross_entropy" and ce_axis(self.t) == 2:        # pairwise: its held visible keys
             loss = F.cross_entropy(_visible_rows(y)[0], self.targets, reduction="sum")
         else:
             loss = _objective(self.graph, self.t, y, self.targets, 1)
@@ -934,9 +935,9 @@ class _HeldObjective:
             return drawn.to(y.dtype) * self.data.gaussian_target_rms
         if self.law != "cross_entropy":
             return None
-        if ce_axis(self.t, y.dim()) == 2:
+        if ce_axis(self.t) == 2:
             return torch.multinomial(_visible_rows(y)[1].double(), 1, generator=self.generator).squeeze(1)
-        return torch.randint(0, y.shape[-1], y.shape[:2], generator=self.generator)
+        return torch.randint(0, y.shape[-1], y.shape[:-1], generator=self.generator)
 
 
 def _auxiliary(graph, traced, base_positions: Mapping, ratios, draw: int, data=None) -> dict:

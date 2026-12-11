@@ -1123,9 +1123,9 @@ class LimitModel:
         keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), over its visible
         keys against a uniformly random visible key per row; a squared error against real ``targets`` in its physical
         layout; its value; or a supplied cotangent law. Multiply by its objective's reduction
-        (`objectives.reduction`); the loss is their sum divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
-        `validate.mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the loss
-        is instead the weighted sum of the positions' cross-entropies (renormalised over the positions a loss input
+        (`objectives.reduction`); the loss is their sum divided by B T, T the loss inputs' common position count
+        (a pairwise input's queries), as `validate.mean_loss` (different counts raise). ``weights`` (batch, positions),
+        summing to 1: instead weight the positions' cross-entropies (renormalised over the positions a loss input
         reads), and ``targets`` may then be target distributions (batch, positions, classes): a batch of repeated
         examples given by their counts, at the cost of its distinct ones; not with ``loss_grads`` or a pairwise input."""
         expected_losses = {t.name for t in self.graph.loss_inputs}

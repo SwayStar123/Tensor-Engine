@@ -9,8 +9,8 @@ from torch import nn
 
 from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph, Mono, Objective, derive_for,
                            format_table, parameterize, trace, validate)
-from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
-from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
+from tensor_engine.assumptions import SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT, DataLaw
+from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
 from tensor_engine.sde import TrainingScale, parameter_schedules
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -253,7 +253,7 @@ def test_the_seed_follows_the_boundary_through_graph_maps():
 @pytest.mark.parametrize("grow_keys", [False, True])
 def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(grow_keys):
     """At zero scores with K keys, the per-entry cotangent has mean square (1-1/K)/K, for any head count."""
-    from tensor_engine.objectives import seed, stated_entry_rms
+    from tensor_engine.objectives import seed, seed_premise
 
     graph = Graph(seq=Mono.of(tokens=int(grow_keys)))
     heads, feature = graph.dim("heads", width=1, base_size=2), graph.dim("feature", base_size=4)
@@ -261,7 +261,7 @@ def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(grow_keys):
     scores = graph.contract(q, k, feature, "scores")
     graph.loss(scores, CROSS_ENTROPY)
     scale = seed(graph, scores)
-    assert not stated_entry_rms(graph, scores)
+    assert seed_premise(graph, scores) == (SPREAD_CE_TARGETS if grow_keys else None)
     measured = []
     for width, tokens in ((1, 1), (16, 4 if grow_keys else 1)):
         ratios = AxisRatios({"width": width, "tokens": tokens})
@@ -276,6 +276,27 @@ def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(grow_keys):
         torch.testing.assert_close(per_entry_ms, y.new_tensor((1 - 1 / keys) / keys))
         measured.append(float(per_entry_ms) / (1 - 1 / keys))
     assert measured[1] / measured[0] == pytest.approx(scale.value(ratios) ** 2)
+
+
+@pytest.mark.parametrize("grow_classes", [False, True])
+def test_cross_entropy_refuses_a_transposed_class_layout(grow_classes):
+    """The last physical axis is positions, not classes; do not silently run CE over it."""
+    from tensor_engine.objectives import seed, seed_premise
+
+    graph = Graph()
+    classes = graph.dim("classes", width=int(grow_classes), base_size=3)
+    x = graph.input("x", classes, encoding="dense")
+    logits = graph.reshape(x, (classes,), "transposed", order=(0, 2, 1))
+    graph.loss(logits, CROSS_ENTROPY)
+    assert seed(graph, logits) == Mono()
+    assert seed_premise(graph, logits) == (UNIT_LOSS_GRADIENT if grow_classes else None)
+    width = 4 if grow_classes else 1
+    shape = Shape({"classes": 3}, AxisRatios({"width": width}), {})
+    model = GraphModel(graph, None, {}, shape).double()
+    (y,), _ = model(None, inputs={"x": torch.zeros(1, 4, 3 * width, dtype=torch.float64)})
+    assert y.shape == (1, 3 * width, 4)
+    with pytest.raises(UnsupportedMeasurementError, match="unsupported physical class layout"):
+        validate._objective(graph, logits, y, torch.zeros(1, 3 * width, dtype=torch.long), 1)
 
 
 def _models(objective, ratio=4.0, zero=False):
@@ -339,7 +360,7 @@ def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
 
 
 def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
-    """MSE's first step, a finite prediction in absolute counts (`objectives.at_shape`): the loss gradient's mean
+    """MSE's first step, a finite prediction in absolute counts (`objectives.reduction_at_shape`): the loss gradient's mean
     square is 4 (ms(y) + ms(t)) s^2 / rows^2 with s = 1/V under the feature mean (the trainer's own MSELoss follows
     it at its executed ms(y)), its curvature 2 V s rms^2. At V = 32 against the sum, under each one's lr (n / n0 = 4 apart): mean square
     V^-2, gain 4 V^-2 and curvature 16 V^-3 times, so the greedy base lr is V / 4 = V0 = 8 times the sum's (the base

@@ -20,7 +20,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED, PEAK_STEP_ONSET, SGD_PEAK,
-                                       UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
+                                       SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.linting import lint
@@ -216,7 +216,7 @@ def test_above_somewhere_is_above_on_some_ray():
 def test_the_derived_ce_seed_does_not_state_a_unit_loss_gradient(optimizer):
     """Neither growing-class CE (derived) nor fixed-class CE (constant order) reads a unit-gradient premise."""
     scaled = parameterize(derive_for(gated_mix(readout=False), optimizer), optimizer, GAUGE)
-    assert UNIT_LOSS_GRADIENT not in scaled["W_gate"].assumes
+    assert SPREAD_CE_TARGETS in scaled["W_gate"].assumes and UNIT_LOSS_GRADIENT not in scaled["W_gate"].assumes
     fixed = parameterize(derive_for(gated_mix(), optimizer), optimizer, GAUGE)
     assert not any(UNIT_LOSS_GRADIENT in rule.assumes for rule in fixed.values())
 
@@ -226,7 +226,7 @@ def test_cross_entropy_over_a_scaled_dim_derives_its_gradient_rms():
     checks = conformance(gated_mix(readout=False), SGD, "width", ratios=(1, 2, 4, 8),
                          base={"vocab": 32, "n": 32, "m": 32}, seeds=8)
     (row,) = [c for c in checks if (c.quantity, c.name) == ("grad", "mix")]
-    assert not fired([row], SMALL_SIZES) and UNIT_LOSS_GRADIENT not in row.stated
+    assert not fired([row], SMALL_SIZES) and SPREAD_CE_TARGETS in row.stated and UNIT_LOSS_GRADIENT not in row.stated
 
 
 def test_a_falling_step_is_sized_by_the_training_gradient():
