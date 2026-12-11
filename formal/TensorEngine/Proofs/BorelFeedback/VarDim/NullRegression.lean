@@ -65,13 +65,12 @@ lemma zero_pivot_change_measure {a : ℕ} (ha : a < k)
   rwa [gramB_inpL2 hn] at hz
 
 /-- Coefficients of an exact relation on a retained basis are its normal-equation coefficients. -/
-lemma exact_coefficients_of_ae {s : ℕ → ℝ} (ν : Measure (Row k)) (J : Finset ℕ)
-    {w : Fin (2*M)} (hJ : J ⊆ retained mat tr s φ ν w) (hL : ∀ j, MemLp (inp s φ k j) 2 ν)
+lemma exact_coefficients_of_ae_of_unit {s : ℕ → ℝ} (ν : Measure (Row k)) (J : Finset ℕ)
+    (hd : IsUnit (gramMat (popGram s φ ν) J).det) (hL : ∀ j, MemLp (inp s φ k j) 2 ν)
     (b : ℕ → ℝ) (h : ∀ᵐ u ∂ν, inp s φ k k u = ∑ j ∈ J, b j * inp s φ k j u) :
     ∀ j ∈ J, b j = solveMat (popGram s φ ν) J (fun i => popGram s φ ν i k) j := by
   let Γ := popGram s φ ν
   let G := gramMat Γ J
-  have hd : IsUnit G.det := isUnit_det_gramMat_retained hL hJ
   have hm : G *ᵥ (fun j : J => b j) = fun i : J => Γ i k := by
     funext i
     change (∑ j : J, Γ i j * b j) = Γ i k
@@ -89,8 +88,15 @@ lemma exact_coefficients_of_ae {s : ℕ → ℝ} (ν : Measure (Row k)) (J : Fin
     rw [hu, Finset.mul_sum]
     exact Finset.sum_congr rfl fun _ _ => by dsimp [f]; ring
   have hx := congrArg (fun x => G⁻¹ *ᵥ x) hm
-  rw [Matrix.mulVec_mulVec, Matrix.nonsing_inv_mul _ hd, Matrix.one_mulVec] at hx
+  rw [Matrix.mulVec_mulVec, Matrix.nonsing_inv_mul _ (show IsUnit G.det from hd), Matrix.one_mulVec] at hx
   intro j hj
   simpa only [solveMat, dite_eq_left hj] using congrFun hx ⟨j,hj⟩
+
+/-- Coefficients of an exact relation on a retained basis are its normal-equation coefficients. -/
+lemma exact_coefficients_of_ae {s : ℕ → ℝ} (ν : Measure (Row k)) (J : Finset ℕ)
+    {w : Fin (2*M)} (hJ : J ⊆ retained mat tr s φ ν w) (hL : ∀ j, MemLp (inp s φ k j) 2 ν)
+    (b : ℕ → ℝ) (h : ∀ᵐ u ∂ν, inp s φ k k u = ∑ j ∈ J, b j * inp s φ k j u) :
+    ∀ j ∈ J, b j = solveMat (popGram s φ ν) J (fun i => popGram s φ ν i k) j :=
+  exact_coefficients_of_ae_of_unit ν J (isUnit_det_gramMat_retained hL hJ) hL b h
 
 end TensorEngine.BorelFeedback.VarDim
