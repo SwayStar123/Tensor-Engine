@@ -27,8 +27,8 @@ axis or deviations, an attained update, `Linear.decided` reads) is rejected in t
 check, naming the decider; facts the core decides itself are not: lookup input from the bound graph (`Core/Lookup.lean`,
 the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
 `Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
-carries), an unlisted use's propagation share (read at its bound 1, `prd` ignored; a listed share below 1 or none is
-the engine's) and desideratum coverage (below); pins are uncertified (no chained certificate); `x*` satisfies
+carries), a whole propagation gain's share at its bound 1 in an upper-bound position (below) and desideratum coverage
+(below); pins are uncertified (no chained certificate); `x*` satisfies
 every row; the steps follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
@@ -82,11 +82,11 @@ flat and sign ones resting on stated premises; a replay reads it wherever an `xf
 (`rank_sound`, `RankSpec.deterministic`): none off a flat update, which the rule model's gain does not read
 (`rank_unread`), the balanced rank-one step's one fact-premised, the other flat caps resting on stated rank premises; a
 replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rankOf_withRanks`, `fieldsOf_rank`).
-`Proofs/Core/Share.lean`: an unlisted use reads share 1 (`shareOf_withShares`), only another share is a decided read
-(`decided_share_iff`), and the gain at 1 is at least the gain at any share at most 1 (`propagationGain_le_whole`); the
-other share reads (a built term, a short conv's built input) are additive, monotone by syntax, unproved. Other decided
-facts have no core checker yet (init coherence, floor bound, update attained, a listed share below 1,
-`measurable.independent_where_read`);
+`Proofs/Core/Share.lean`: a replay reads the stated shares and `prd` (`shareOf_replay`). The one share read not decided
+is a whole gain's at share 1 where its terms reach the rule's summed or unchanged (`decided_whole_share`): the gain there
+is at least at any share at most 1 or none (`propagationGain_le_whole`), so such a replay's terms bound no attained,
+non-lazy or exact-scale row (`boundRead`). Other decided facts have no core checker yet (init coherence, floor bound,
+update attained, every other share read, `measurable.independent_where_read`);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed

@@ -324,6 +324,10 @@ def _graph_edited():
                      for line in lines])
 
 
+AT_BOUND = "propagation share (at its bound 1, in a lower-bound row)"
+BELOW_ONE = "propagation share (provenance.derive_propagation: a share below 1 or none)"
+
+
 def _assume(old: str, new: str, accept: frozenset = certificate.DECIDED, rebound: bool = True):
     lines = [line.replace(old, new) if line.startswith("assume ") else line for line in _lines()]
     return _checked(lines, accept, rebound)
@@ -633,12 +637,14 @@ PLANTS = {
                                 for line in _lines()], rebound=True),
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
-        # strictly, W_in's non-lazy row is held back by init coherence (its structure, rank and share are the core's)
+        # strictly, W_in's non-lazy row is held back by the propagation share: read at its bound 1, its delta call's
+        # terms over-state, so they bound no lower-bound row; a stated default other than 1 stays the engine's
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
-              fired=_rejected(_desideratum_row,
-                              "(W_in's is not rebuilt: call 0 at its inputs' exact scales: the forward rule of linear "
-                              "reads init coherence"),
+              fired=_rejected(_desideratum_row, f"(W_in's is not rebuilt: call 1 reads {AT_BOUND}"),
               silent=_kept, core=True),
+        *(Plant(lambda d=d: _assume("prd=1", f"prd={d}", frozenset()), lambda: _assume("prd=1", "prd=1", frozenset()),
+                fired=_rejected(_desideratum_row, BELOW_ONE), silent=_rejected(_desideratum_row, AT_BOUND), core=True)
+          for d in ("_", "width:-1/2")),
         Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
               fired=_rejected(_desideratum_row, "W_in is in stream s"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),

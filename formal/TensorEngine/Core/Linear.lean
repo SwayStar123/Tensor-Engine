@@ -146,11 +146,13 @@ it naming the decider. Graph IR fields, the stated assumption settings and the L
 def Env.coherenceDecided (env : Env) : Option String :=
   if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
 
-/-- A propagation share read at other than its bound 1 (the whole change built): a share below 1 or none, the engine's
-    (`provenance.derive_propagation`). The bound is the core's reading of every unlisted use (`Cert.withShares`). -/
-def Env.shareDecided (env : Env) : Option String :=
-  if shareOf env.op env.ctx.assumptions == some Exp.one then none
-  else some "propagation share (provenance.derive_propagation: a share below 1)"
+/-- A propagation share read: a share below 1 or none, listed or the stated default, is the engine's
+    (`provenance.derive_propagation`); one at its bound 1 is decided too except where `Expr.decided` finds it covered
+    (`Proofs/Core/Share.lean`). -/
+def Env.shareDecided (env : Env) : String :=
+  if shareOf env.op env.ctx.assumptions == some Exp.one then
+    "propagation share (at its bound 1, read where no proof covers it)"
+  else "propagation share (provenance.derive_propagation: a share below 1 or none)"
 
 /-- What decides an op's own entries: whether it has its own `Assumptions.activation_alignments` entry (the global
     setting is stated), and whether the core decides its parameter's update structure (`Core/Structure.lean`) and
@@ -166,7 +168,7 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
   | .rank => if own.rank then none else
     some "update rank (Assumptions.update_ranks: without an xf line, or an exact rank's value, calculus.read_rank)"
-  | .share => env.shareDecided
+  | .share => some env.shareDecided
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
     some "across overlap (Assumptions.across_overlaps, overlap.mean_collision)"
@@ -202,36 +204,88 @@ def Str.decided (env : Env) (own : Own) : Str → List String
   | .var v => (v.decided env own).toList
   | .lit _ => []
 
+/-- `e` is the share read itself. -/
+def Expr.isShare : Expr → Bool
+  | .var .share => true
+  | _ => false
+
 mutual
-/-- The decided items `e` reads (any branch). -/
-def Expr.decided (env : Env) (own : Own) : Expr → List String
+/-- Whether every `ref n` in `e` sits where its terms reach `e`'s terms and effects unchanged or summed (`mono`: `e`
+    itself does; `Expr.decided`'s positions). -/
+def Expr.refMono (n : String) (mono : Bool) : Expr → Bool
+  | .ref m => m != n || mono
+  | .sum a b | .cat a b | .seq a b => a.refMono n mono && b.refMono n mono
+  | .ite c a b => c.refMono n && a.refMono n mono && b.refMono n mono
+  | .letE m a b => a.refMono n (mono && b.refMono m mono) && (m == n || b.refMono n mono)
+  | .emit _ b | .need b _ => b.refMono n mono
+  | .require a b => a.refMono n mono && b.refMono n false
+  | .acting parts _ _ _ => parts.refMono n mono
+  | .deviation _ _ b | .each _ b | .term b _ _ | .maxOf b | .prune b | .scale _ _ _ b | .times b _
+  | .effectiveCount b _ | .sumGains b _ => b.refMono n false
+  | .sub a b | .orElse a b | .saturate a b | .regime a b _ => a.refMono n false && b.refMono n false
+  | .case _ cs => cs.refMono n mono
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.refMono n
+  | .updateGains fi fo _ pos rank _ =>
+    fi.refMono n false && fo.refMono n false && pos.refMono n false && rank.refMono n false
+  | .propagationGain fi fo share _ => fi.refMono n false && fo.refMono n false && share.refMono n false
+  | .var _ | .attr _ | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ => true
+
+def Args.refMono (n : String) : Args → Bool
+  | .nil => true
+  | .cons _ e rest => e.refMono n false && rest.refMono n
+
+def Parts.refMono (n : String) (mono : Bool) : Parts → Bool
+  | .nil => true
+  | .cons e rest => e.refMono n mono && rest.refMono n mono
+
+def Cases.refMono (n : String) (mono : Bool) : Cases → Bool
+  | .nil => true
+  | .cons _ e rest => e.refMono n mono && rest.refMono n mono
+
+def Cond.refMono (n : String) : Cond → Bool
+  | .absent e => e.refMono n false
+  | .le a b => a.refMono n false && b.refMono n false
+  | .not c => c.refMono n
+  | .and a b | .or a b => a.refMono n && b.refMono n
+  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+end
+
+mutual
+/-- The decided items `e` reads (any branch). `mono`: `e`'s terms reach the rule's terms and effects unchanged or summed
+    (a sum, union, branch, let, effect or `acting` route); there a whole propagation gain's share at its bound 1 is
+    covered (`Proofs/Core/Share.lean`: the gain over-states none at a share at most 1 or none), so not decided. -/
+def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List String
   | .var v => (v.decided env own).toList
   | .attr a => a.decided.toList
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
-  | .deviation _ _ b | .each _ b | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b | .scale _ _ _ b =>
-    b.decided env own
+  | .sum a b | .cat a b | .seq a b => a.decided env own mono ++ b.decided env own mono
+  | .ite c a b => c.decided env own ++ a.decided env own mono ++ b.decided env own mono
+  | .letE n a b => a.decided env own (mono && b.refMono n mono) ++ b.decided env own mono
+  | .emit _ b | .need b _ => b.decided env own mono
+  | .require a b => a.decided env own mono ++ b.decided env own
+  | .acting parts _ _ _ => parts.decided env own mono
+  | .case s cs => s.decided env own ++ cs.decided env own mono
+  | .deviation _ _ b | .each _ b | .term b _ _ | .maxOf b | .prune b | .scale _ _ _ b => b.decided env own
   | .times b r | .effectiveCount b r | .sumGains b r => b.decided env own ++ r.decided env own
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _
-  | .letE _ a b => a.decided env own ++ b.decided env own
-  | .ite c a b => c.decided env own ++ a.decided env own ++ b.decided env own
-  | .case s cs => s.decided env own ++ cs.decided env own
+  | .sub a b | .orElse a b | .saturate a b | .regime a b _ => a.decided env own ++ b.decided env own
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env own
-  | .acting parts _ _ _ => parts.decided env own
   | .updateGains fi fo how pos rank _ =>
     fi.decided env own ++ fo.decided env own ++ how.decided env own ++ pos.decided env own ++ rank.decided env own
-  | .propagationGain fi fo share _ => fi.decided env own ++ fo.decided env own ++ share.decided env own
+  | .propagationGain fi fo share part => fi.decided env own ++ fo.decided env own ++
+    if mono && part == "whole" && share.isShare && shareOf env.op env.ctx.assumptions == some Exp.one then []
+    else share.decided env own
 
 def Args.decided (env : Env) (own : Own) : Args → List String
   | .nil => []
   | .cons _ e rest => e.decided env own ++ rest.decided env own
 
-def Parts.decided (env : Env) (own : Own) : Parts → List String
+def Parts.decided (env : Env) (own : Own) (mono : Bool) : Parts → List String
   | .nil => []
-  | .cons e rest => e.decided env own ++ rest.decided env own
+  | .cons e rest => e.decided env own mono ++ rest.decided env own mono
 
-def Cases.decided (env : Env) (own : Own) : Cases → List String
+def Cases.decided (env : Env) (own : Own) (mono : Bool) : Cases → List String
   | .nil => []
-  | .cons _ e rest => e.decided env own ++ rest.decided env own
+  | .cons _ e rest => e.decided env own mono ++ rest.decided env own mono
 
 def Cond.decided (env : Env) (own : Own) : Cond → List String
   | .flag f => (f.decided env).toList

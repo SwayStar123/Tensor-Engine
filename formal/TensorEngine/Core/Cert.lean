@@ -6,8 +6,9 @@
    stated and decided premises. The core reports their SHA-256; that they are the traced model's and the derivation's
    is trusted (the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is
    trusted to be the parameter's transform, only descriptor to structure and rank is verified, `Core/Structure.lean`,
-   `Core/Rank.lean`; the `axis` line's ray rates, which a rank cap is read along, are the solve's; a use the `pr`
-   shares do not list is read at the bound 1, `withShares`), as are
+   `Core/Rank.lean`; the `axis` line's ray rates, which a rank cap is read along, are the solve's; that a propagation
+   share read at its bound 1 is at most 1, and claims.PROPAGATION_SPLIT, conditional on Gaussian entries and its
+   operator-norm event, `Proofs/Core/Share.lean`), as are
    the generated rule sets (`Rules/Gen.lean`) and claim premises (`Generated/Rests.lean`, per-op ones by family).
 
    A row is justified when its justification checks: a term of a named call in the bounded variable's channels (the
@@ -402,7 +403,8 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) : Bool :=
 
 /-- A replayed call: its op, the channel of its terms (`forward` for a forward call), its terms and effects, the
     claims its taken branches read, whether every replay it ran stays in `Expr.substFrag`, whether every claim its
-    results rest on (`usedExpr`) is shown attained (`attainedAt`), and whether it reads a regime. -/
+    results rest on (`usedExpr`) is shown attained (`attainedAt`), whether it reads a regime, and whether it reads a
+    propagation share at its bound 1 (`bound`: its terms over-state, so they bound no lower-bound row, `boundRead`). -/
 structure Replayed where
   op : Nat
   channel : String
@@ -412,8 +414,16 @@ structure Replayed where
   frag : Bool
   attained : Bool
   regimes : Bool
+  bound : Bool
 
 abbrev Replay := Except String Replayed
+
+/-- Why a replay's terms bound no lower-bound row (an attained change, a non-lazy row, an exact scale): they read a
+    propagation share at its bound 1, which `Proofs/Core/Share.lean` covers in upper-bound rows only. -/
+def boundRead (c : Cert) (rp : Replayed) : Option String :=
+  if rp.bound && !c.acceptsDecided "propagation share" then
+    some "reads propagation share (at its bound 1, in a lower-bound row), decided by the engine: no core fact checker"
+  else Option.none
 
 /-- The assumptions with each `xf` line's parameter at the core's structure, read over its `st` entry (`structureOf`:
     the last entry wins). -/
@@ -425,11 +435,6 @@ def Cert.withStructures (c : Cert) (a : Assumptions) : Assumptions :=
 def Cert.withRanks (c : Cert) (a : Assumptions) : Assumptions :=
   { a with updateRanks := a.updateRanks.filter (!c.coreRank ·.1) ++ c.xfs.filterMap fun (n, _) =>
       if c.coreRank n then ((c.xfOf n).bind (·.rank.setting c.weights c.axis)).map (n, ·) else none }
-
-/-- The assumptions with every use the shares do not list read at the bound 1, the whole change built (`Propagation`'s
-    default; the `prd` field is not read, so a given default below 1 or none is read at the bound too). -/
-def withShares (a : Assumptions) : Assumptions :=
-  { a with propagation := { a.propagation with default := some Exp.one } }
 
 /-- Fields `f` with the inputs' forward scales `xs`. -/
 def withInputs (f : Protocol.Fields) (xs : List Exp) : Protocol.Fields :=
@@ -446,7 +451,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   then throw s!"call {k} sets {key} ({how}), decided by the engine: no core fact checker"
   let op ← Protocol.opInfo f
   let ctx ← Protocol.context f
-  let ctx := { ctx with assumptions := withShares (c.withRanks (c.withStructures ctx.assumptions)) }
+  let ctx := { ctx with assumptions := c.withRanks (c.withStructures ctx.assumptions) }
   let xs ← Protocol.list f "xs"
   let p ← Protocol.params f
   let missing := s!"no {call.fn} rule for {op.kind}"
@@ -468,7 +473,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let (taken, chosen, condClaims) ←
     ((runs.mapM fun (r : Env × Expr) => r.2.specialize r.1 own []).run ([], [])).run' {}
   if !taken.all (·.linear []) then throw s!"the {call.fn} rule of {op.kind} compares an unknown (a symbolic branch)"
-  let reads := chosen ++ (runs.zip taken).flatMap fun ((env, _), e) => e.decided env own
+  -- a rule's result is its terms: a monotone position (`Expr.decided`)
+  let reads := chosen ++ (runs.zip taken).flatMap fun ((env, _), e) => e.decided env own true
   if let some item := reads.find? fun item => !c.acceptsDecided (label item) then
     throw s!"the {call.fn} rule of {op.kind} reads {item}, decided by the engine: no core fact checker"
   let claims := taken.flatMap Expr.claims ++ condClaims
@@ -478,7 +484,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     pure { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms := ts,
            effects := eff, claims, frag := runs.all (·.2.substFrag),
            attained := used.any fun cs => (condClaims ++ cs.flatten).all (attainedAt c g call.fn),
-           regimes := taken.any (·.has regime) }
+           regimes := taken.any (·.has regime), bound := taken.any (·.has Expr.isShare) }
   | .error e => throw s!"the rule model refused the call: {e}"
 
 /-! ### Rows -/
@@ -648,7 +654,8 @@ def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Ex
     throw s!"no forward call of {g.out} reads its inputs at their forward scales"
   let some call := c.calls[k]? | throw s!"no call {k}"
   match replay c k call (some xs) with
-  | .ok rp => pure (match rp.terms.eraseDups with
+  | .ok rp => if let some why := boundRead c rp then throw s!"call {k} at its inputs' exact scales {why}" else
+    pure (match rp.terms.eraseDups with
     | [t] => some t
     | _ => Option.none)
   | .error e => throw s!"call {k} at its inputs' exact scales: {e}"
@@ -669,9 +676,14 @@ structure Lazy where
   reruns : List Replayed
 
 /-- Op `j`'s terms in `channels` from its recipe calls in each change channel, each rerun at its inputs' exact scales
-    `xs` (positive reads only: a negative one reads a divisor, refused) where given. -/
-def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : List String) (xs : Option (List Exp)) :
-    Except String (List Exp × List Replayed) := do
+    `xs` (positive reads only: a negative one reads a divisor, refused) where given; with `lower`, refused where a
+    replay putting terms there reads a share at its bound (`boundRead`). -/
+def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : List String) (xs : Option (List Exp))
+    (lower : Bool) : Except String (List Exp × List Replayed) := do
+  let over := fun (k : Nat) (rp : Replayed) => if !lower || (inChannels channels rp).isEmpty then pure () else
+    match boundRead c rp with
+    | some why => throw s!"call {k} {why}"
+    | Option.none => pure ()
   let terms ← (callChannels "D").mapM fun ch => do
     let ks := recipeCalls c ("D" ++ ch) j ch
     if ks.isEmpty && (varOf c ("D" ++ ch) g.out).isSome then
@@ -681,11 +693,12 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
         | .ok rp => pure (inChannels channels rp)
         | .error e => throw s!"call {k}: {e}"
       let raw ← raw
+      if let .ok rp := rs.getD k (.error "") then over k rp
       if let some v := raw.findSome? (negativeF c) then
         throw s!"call {k} reads variable {v} negatively (the engine reads its divisor)"
       match xs, c.calls[k]? with
       | some xs, some call => match replay c k call (some xs) with
-        | .ok rp => pure [(inChannels channels rp, [rp])]
+        | .ok rp => do over k rp; pure [(inChannels channels rp, [rp])]
         | .error e => throw s!"call {k} at its inputs' exact scales: {e}"
       | _, _ => pure [(raw, [])]
   let runs := terms.flatten
@@ -694,7 +707,7 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
 /-- What the non-laziness desideratum reads of op `j` (`ex`: the exact scales). -/
 def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Except String Lazy := do
   let xs := (← inputExacts ex g).mapM id
-  let (own, reruns) ← changeTerms c rs j g ["shared", "local"] xs
+  let (own, reruns) ← changeTerms c rs j g ["shared", "local"] xs true
   -- every call of the op at its inputs' forward variables (those at other points are the reruns' to rebuild)
   let calls := (List.range c.calls.length).filter fun k => (c.calls[k]?).any fun call => call.op == j &&
     match fieldsOf c k call with
@@ -717,7 +730,7 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
         | .error e => throw s!"call {k}: {e}"
   if forward.isEmpty then throw s!"{g.out} has no forward term"
   if own.isEmpty then
-    let (inherited, _) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none
+    let (inherited, _) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none false
     if !inherited.isEmpty || c.ops.any (!·.stream.isEmpty) then
       throw s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried \
         terms): not rebuilt by the checker"
@@ -734,6 +747,9 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option String
     | .error _ => true
   if !g.stream.isEmpty then some s!"{g.out} is in stream {g.stream}, which the desideratum does not cover"
   else if l.own.isEmpty then some s!"{g.out}'s own change is empty"
+  else if let some why := ((l.calls.filterMap fun k => (rs.getD k (.error "")).toOption) ++ l.reruns).findSome?
+      (boundRead c) then
+    some s!"the core does not show the desideratum covers {g.out}: a call of it {why}"
   else if let some k := unread then
     some s!"the core does not show the desideratum covers {g.out}: call {k}'s claim readings are not shown attained"
   else if l.reruns.any (!·.attained) then
@@ -836,7 +852,7 @@ def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except Strin
       let unread := "none of its calls reads its inputs at their attained parts (solve._attained_change)"
       return ← (matching calls (fun _ => Option.none) terms).bind fun _ => .error unread
     matching attained (fun k => if !c.acceptsDecided "update attained" && liveUpdate c k then some attainedUpdate
-      else Option.none) terms
+      else (replays.getD k (.error "")).toOption.bind (boundRead c)) terms
   | .require calls => matching calls (incomplete c) fun rp =>
     rp.effects.requires.map fun (e, b) => termRow c.axis (e.sub b) []
   | .bound var => do
@@ -917,7 +933,8 @@ def callRows (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) :
       [.error s!"call {k} {attainedUpdate}"]
     else match rs.getD k (.error s!"no call {k}") with
       | .error e => [.error s!"call {k}: {e}"]
-      | .ok rp =>
+      | .ok rp => if let some why := (if kind.startsWith "A" then boundRead c rp else Option.none) then
+          [.error s!"call {k} {why}"] else
         let terms := (inChannels (channelsOf kind) rp).map fun t =>
           (s!"a term of call {k} bounding variable {i}", termRow c.axis t [(i, -1)], some i)
         let requires := rp.effects.requires.map fun (e, b) =>

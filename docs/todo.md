@@ -56,15 +56,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
   for the decided reads (init coherence: `coherent_reads` in the core, with `undecided_sums` / `premised_sums` and
   the coherent-or-CLT verdict, no Python twin; floor bound once its floor premise is per op in the table, update
-  attained (needs the broadcast-mean branch, `provenance.broadcast_parameter_means`, `bound_types.typed_run`'s
-  witnesses and the copy sums in the core, and `positivity.ATTAINS`' backward and param_activation rows in
-  `Generated/Readings.lean`), `measurable.independent_where_read`, a listed propagation share below 1: the reason
-  names each decider); a flat row reading
+  attained, `measurable.independent_where_read`, the propagation share outside a whole gain's upper bound (a listed
+  share below 1 or none; at 1: the built and CLT parts, the built guard, a short conv's built input, lower-bound
+  rows): the reason names each decider); a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
   call). → `research/derivation_certificates.md`
+  - Update attained's checker needs in the core: the broadcast-mean branch (`provenance.broadcast_parameter_means`),
+    `bound_types.typed_run`'s witnesses, the copy sums, and `positivity.ATTAINS`' backward and param_activation rows
+    in `Generated/Readings.lean`.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
