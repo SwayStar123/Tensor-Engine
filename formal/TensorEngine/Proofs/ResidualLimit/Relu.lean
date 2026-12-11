@@ -1,4 +1,5 @@
 /- The relu instance of the stream's limit recursion: F(q) = E relu(√q Z)² = q/2, so q_l = s0² (1 + c² σw²/2)^l. -/
+import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.ResidualLimit.Init
@@ -18,7 +19,7 @@ lemma pl1_relu : PL1 Ops.relu 1 0 := by
 
 lemma Fsq_relu {q : ℝ} (hq : 0 ≤ q) : Fsq Ops.relu q = q / 2 := by
   unfold Fsq gaussAvg
-  rw [TensorEngine.gaussian_relu_sq, Real.coe_toNNReal _ hq]
+  rw [TensorEngine.Core.Moment.relu_second, Real.coe_toNNReal _ hq]
   ring
 
 /-- relu: the stream's mean square after l blocks is exactly s0² (1 + c² σw²/2)^l. -/

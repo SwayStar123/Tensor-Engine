@@ -3,6 +3,7 @@
    (claims.RMS_NORM_OUTPUT), ReLU of a Gaussian (claims.ACT_RELU_FORWARD), a learned gain (claims.GAIN_FORWARD), a
    sum of orthogonal parts (claims.ADD_FORWARD), a product of independent factors (claims.MUL_FORWARD), and the
    residual stack (claims.RESIDUAL_FORWARD). -/
+import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
@@ -39,7 +40,7 @@ theorem forward_norm_rms_of_claim (op : OpInfo) (hk : op.kind = "norm") (hfb : o
   forward_norm_rms_sound op hk hfb hl x σ rest μ g ctx s ts s' h _ (fun N => gv N ^ 2) hg (fun N _ => sq_nonneg _) 1
     (fun N _ => by rw [one_mul]; exact (rms_norm_output_identity_holds (n N) (eps N) (gv N) (xv N) (heps N)).2)
 
-/-- ReLU of a Gaussian pre-activation N(0, v), from claims.ACT_RELU_FORWARD: E[relu(z)²] = v/2. -/
+/-- ReLU of a Gaussian pre-activation N(0, v), from the core's decided moment (`Core.Moment.relu_second`): E[relu(z)²] = v/2. -/
 theorem forward_act_relu_of_claim (op : OpInfo) (hk : op.kind = "act") (hf : op.fn = "relu") (x : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s')) (v : ℝ → NNReal)
@@ -47,7 +48,7 @@ theorem forward_act_relu_of_claim (op : OpInfo) (hk : op.kind = "act") (hf : op.
     ∃ m, maxList ts = some m ∧ Upper A r (fun N => ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 (v N))) m :=
   forward_act_relu_sound op hk hf x rest p ctx s ts s' h _ _ hx (fun N _ => (v N).2) 1
     (fun N _ => by
-      rw [act_relu_forward_identity_holds.2 (v N)]
+      rw [Core.Moment.relu_second (v N)]
       have := (v N).2
       nlinarith)
 

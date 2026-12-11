@@ -260,29 +260,6 @@ lemma relu_pow_four_add (z : ℝ) : Ops.relu z ^ 4 + Ops.relu (-z) ^ 4 = z ^ 4 :
   · simp [max_eq_right h, max_eq_left (neg_nonneg.mpr h)]
     ring
 
-theorem gaussian_relu_sq (v : NNReal) : ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * (1 / 2) := by
-  set μ := gaussianReal 0 v with hμ
-  have hsq : Integrable (fun z : ℝ => z ^ 2) μ := (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq
-  have hrel : Integrable (fun z : ℝ => (Ops.relu z) ^ 2) μ := by
-    refine hsq.mono' (measurable_relu.pow_const 2).aestronglyMeasurable (Filter.Eventually.of_forall fun z => ?_)
-    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-    nlinarith [relu_sq_add z, sq_nonneg (Ops.relu (-z))]
-  have hnegint : Integrable (fun z : ℝ => (Ops.relu (-z)) ^ 2) μ := by
-    refine hsq.mono' ((measurable_relu.comp measurable_neg).pow_const 2).aestronglyMeasurable
-      (Filter.Eventually.of_forall fun z => ?_)
-    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-    nlinarith [relu_sq_add z, sq_nonneg (Ops.relu z)]
-  have hneg : ∫ z, (Ops.relu (-z)) ^ 2 ∂μ = ∫ z, (Ops.relu z) ^ 2 ∂μ := by
-    have := integral_map (μ := μ) (φ := fun z : ℝ => -z) (f := fun z : ℝ => (Ops.relu z) ^ 2)
-      measurable_neg.aemeasurable (measurable_relu.pow_const 2).aestronglyMeasurable
-    rw [hμ, gaussianReal_map_neg] at this
-    simpa using this.symm
-  have hsum : ∫ z, ((Ops.relu z) ^ 2 + (Ops.relu (-z)) ^ 2) ∂μ = v := by
-    simp_rw [relu_sq_add]
-    exact integral_sq_gaussianReal_zero v
-  rw [integral_add hrel hnegint, hneg] at hsum
-  linarith
-
 /-! ### Backward maps of the activations -/
 
 /-- Directional derivative of `t ↦ Σ_i dy_i φ(x_i + t v_i)` at 0, for a function with derivative `φ'`. -/

@@ -2,6 +2,7 @@
    proven claims, in the semantics of Link3.lean: the linear init identity (exact, so attained), ReLU of Gaussian
    entries (claims.ACT_RELU_FORWARD: E relu² = v/2), an RMS norm (claims.RMS_NORM_OUTPUT_LOWER), a gain with entries
    bounded below (claims.GAIN_FORWARD), and sums of orthogonal parts (claims.ADD_FORWARD: no cancellation). -/
+import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
@@ -77,7 +78,7 @@ theorem lowHyp_relu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = 
     have := (hlaw N i).integral_comp (f := fun z : ℝ => (Ops.relu z) ^ 2)
       (measurable_relu.pow_const 2).aestronglyMeasurable
     simp only [Function.comp_def] at this
-    rw [this, gaussian_relu_sq]
+    rw [this, Core.Moment.relu_second]
   rw [EQ_eq_sum' n X N iX, EQ_eq_sum' n (fun N ω i => Ops.relu (X N ω i)) N iR]
   simp only [eX, eR, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   apply le_of_eq; ring

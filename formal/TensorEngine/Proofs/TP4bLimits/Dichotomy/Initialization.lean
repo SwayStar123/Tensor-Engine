@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.Analysis.Calculus.Deriv.Slope
 import Mathlib.MeasureTheory.Measure.Portmanteau
 import TensorEngine.Proofs.CLT.HomogeneousRelu
@@ -363,7 +364,7 @@ private theorem probe_difference_ae :
         (show Continuous (fun _ : ℝ => (1 : ℝ)) by fun_prop))
   have hm₂₂ : (∫ r, (max (r 0) 0)^2 * (r 1)^2 ∂(stdPi 2)) = 1 / 2 := by
     have hU : (∫ u : ℝ, (max u 0)^2 ∂(gaussianReal 0 1)) = 1 / 2 := by
-      simpa [Ops.relu] using gaussian_relu_sq 1
+      simpa [Ops.relu] using Core.Moment.relu_second 1
     rw [probe_row_integral (F := fun u => (max u 0)^2) (G := fun v => v^2)
       (by fun_prop) (by fun_prop), hU, integral_sq_gaussianReal_zero]
     norm_num

@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Moment
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
@@ -158,5 +159,8 @@ namespace TensorEngine.Core.Moment
 #print axioms sound
 #print axioms sem_eq
 #print axioms integral_denote
+#print axioms relu_second
+#print axioms abs_second
+#print axioms leaky_second
 
 end TensorEngine.Core.Moment

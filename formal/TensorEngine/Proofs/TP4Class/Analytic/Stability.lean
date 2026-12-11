@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.MeasureTheory.Measure.Portmanteau
 import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Coefficients.SmoothShift
@@ -1187,7 +1188,7 @@ private lemma different_energies (d L : ℕ) [NeZero d] :
       have hright := Limits.integrable_of_growth (hφ.1.continuous.pow 2).measurable
         (Limits.growth_sq (CLT.pseudoLipschitz_scalar_growth hpl)) v
       calc
-        _ = c ^ 2 * ∫ y, Ops.relu y ^ 2 ∂gaussianReal 0 v := by rw [gaussian_relu_sq]; dsimp [κ]; ring
+        _ = c ^ 2 * ∫ y, Ops.relu y ^ 2 ∂gaussianReal 0 v := by rw [Core.Moment.relu_second]; dsimp [κ]; ring
         _ = ∫ y, c ^ 2 * Ops.relu y ^ 2 ∂gaussianReal 0 v := (integral_const_mul _ _).symm
         _ ≤ _ := by
           apply integral_mono (hleft.const_mul _) hright

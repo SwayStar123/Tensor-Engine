@@ -11,7 +11,7 @@ from functools import lru_cache
 
 from . import core
 from .activations import ACTIVATIONS
-from .constants import claimed_second_moment
+from .constants import exact_second_moment
 from .errors import DerivationError
 
 GRID = 11               # finest cells 2^-GRID wide (in z) at unit scale
@@ -161,12 +161,12 @@ def moment_unit(fn: str, input_rms) -> Fraction:
 def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
                      size: float = 0.0) -> tuple[Fraction, Fraction]:
     """A certified enclosure of E fn(x)^p, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational), refined to
-    ``tolerance`` (`expectation`; ``size`` in units of `moment_unit`^p): exact where p = 2 and the activation's second
-    moment is a claim (`Activation.second_moment_claim`). Below input RMS 1 the program of an fn with fn(0) = 0 is
+    ``tolerance`` (`expectation`; ``size`` in units of `moment_unit`^p): exact where p = 2 and the core decides the
+    activation's second moment (`constants.exact_second_moment`). Below input RMS 1 the program of an fn with fn(0) = 0 is
     (fn(rZ) / r)^p and the enclosure is scaled by r^p, so the core's absolute precision stays relative."""
     r = Fraction(abs(input_rms))
-    if p == 2 and ACTIVATIONS[fn].second_moment_claim is not None:
-        second = r * r * claimed_second_moment(fn)
+    if p == 2 and (c := exact_second_moment(fn)) is not None:
+        second = r * r * c
         return second, second
     unit = moment_unit(fn, r)
     if unit < MIN_RMS:
@@ -176,6 +176,20 @@ def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
     out = b.power(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var()))), p)
     low, high = expectation(b, out, float(r), size, tolerance)
     return low * unit ** p, high * unit ** p
+
+
+def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fraction, Fraction]:
+    """A certified enclosure of E |fn(x)|, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational), of
+    |fn| = sqrt(fn^2) refined to ``tolerance`` (`expectation`); scaled like `act_moment_bound` below input RMS 1."""
+    r = Fraction(abs(input_rms))
+    unit = moment_unit(fn, r)
+    if unit < MIN_RMS:
+        raise DerivationError(f"{fn}: no certified mean absolute value at input RMS {float(r):g} < 2^-32: the core's "
+                              "precision is absolute (2^-64)")
+    b = Program()
+    out = b.sqrt(b.sq(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var())))))
+    low, high = expectation(b, out, float(r), 0.0, tolerance)
+    return low * unit, high * unit
 
 
 def hermite_coefficients(fn: str, input_rms, degree: int, energy: float) -> list[tuple[Fraction, Fraction]]:

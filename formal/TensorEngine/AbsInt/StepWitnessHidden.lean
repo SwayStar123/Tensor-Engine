@@ -5,6 +5,7 @@
    discharged: the lower bound holds with no almost-sure condition on `x0`. Also the Gaussian witness step input
    (`gaussStep`), whose change, when it changes, is an independent row of scale N^(-1/2), exact at any order, and a
    step node's certificate on known inputs (`StepNode.certify_of`). -/
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.StepWitness
 import TensorEngine.Proofs.CLT.HomogeneousRelu
@@ -38,7 +39,7 @@ theorem relu_four_le : ∫ z, |Ops.relu z| ^ 4 ∂gaussianReal 0 1 ≤ 3 :=
     fun z => pow_le_pow_left₀ (abs_nonneg _) (abs_relu_le z) 4
 
 theorem relu_sq_mean : ∫ z, |Ops.relu z| ^ 2 ∂gaussianReal 0 1 = 1 / 2 := by
-  simp only [sq_abs, gaussian_relu_sq, NNReal.coe_one, one_mul]
+  simp only [sq_abs, Core.Moment.relu_second, NNReal.coe_one, one_mul]
 
 /-- The hidden input: `relu` of iid standard Gaussians `ω (2⌈N⌉ + l, 1)`, coordinates of the source `input`. -/
 noncomputable def hidX (N : ℝ) (ω : WΩ) (l : ℕ) : ℝ := Ops.relu (ω (2 * ⌈N⌉₊ + l, 1))

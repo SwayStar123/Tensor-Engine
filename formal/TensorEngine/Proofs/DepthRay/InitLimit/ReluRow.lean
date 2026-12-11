@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.DepthRay.InitLimit.Row
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.TrainedDeep.Basic
@@ -78,7 +79,7 @@ lemma measurable_reluA (r : Fin n → ℝ) : Measurable (reluA r) := by
 
 lemma integral_relu_row (r : Fin n → ℝ) (i : Fin n) :
     ∫ Z, Ops.relu (rowg r Z i) ^ 2 ∂γn = ms r / 2 := by
-  rw [integral_rowg r i (φ := fun z => Ops.relu z ^ 2) (measurable_relu.pow_const 2), gaussian_relu_sq]
+  rw [integral_rowg r i (φ := fun z => Ops.relu z ^ 2) (measurable_relu.pow_const 2), Core.Moment.relu_second]
   simp only [coe_msN]
   ring
 
