@@ -21,8 +21,8 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # With the derivation certificate checker and its proofs (`Core/Cert.lean`, `Core/Linear.lean`, `Proofs/Core/Cert.lean`,
 # `Proofs/Core/Replay.lean`; 2026-12-09): 30012, 32599, 33317, 2500, 48915. With the checker's recipe-row proofs, its
 # model-free parts out of `Core/Cert.lean` (`Core/CertData.lean`, `Core/Attained.lean`, `Core/Verdict.lean`) and its
-# axiom checks out of `Proofs/Core/Axioms.lean` (`Proofs/Core/CertAxioms.lean`; 2026-12-11): 30159, 32746, 33464
-# (Rules.Delta, 36 under budget), 2505, 48920; 26222 (Generated.Norm).
+# axiom checks out of `Proofs/Core/Axioms.lean` (`Proofs/Core/CertAxioms.lean`; 2026-12-11): 30182, 32769, 33487
+# (Rules.Delta, 13 under budget), 2505, 48920; 26222 (Generated.Norm).
 BUDGETS = {"TensorEngine.Rules.Model": 31000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33500,
            "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 49000}
 GENERATED_BUDGET = 27000

@@ -27,14 +27,16 @@ STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
 
 @requires_lean
-@pytest.mark.parametrize("name", ["Axioms", "CertAxioms"])
-def test_soundness_rests_on_the_standard_axioms_only(name):
-    module = FORMAL / "TensorEngine" / "Proofs" / "Core" / f"{name}.lean"
-    done = lake("env", "lean", str(module.relative_to(FORMAL)))
-    assert done.returncode == 0, done.stdout + done.stderr
-    printed = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
-    expected = re.findall(r"^#print axioms (\S+)$", module.read_text(encoding="utf-8"), re.M)
-    assert sorted(name.rsplit(".", 1)[-1] for name in printed) == sorted(n.rsplit(".", 1)[-1] for n in expected)
+def test_soundness_rests_on_the_standard_axioms_only():
+    printed = {}
+    for name in ("Axioms", "CertAxioms"):
+        module = FORMAL / "TensorEngine" / "Proofs" / "Core" / f"{name}.lean"
+        done = lake("env", "lean", str(module.relative_to(FORMAL)))
+        assert done.returncode == 0, done.stdout + done.stderr
+        own = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
+        expected = re.findall(r"^#print axioms (\S+)$", module.read_text(encoding="utf-8"), re.M)
+        assert sorted(n.rsplit(".", 1)[-1] for n in own) == sorted(n.rsplit(".", 1)[-1] for n in expected), name
+        printed |= own
     assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
     proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
     assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
