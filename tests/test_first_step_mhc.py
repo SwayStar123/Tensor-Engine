@@ -76,12 +76,10 @@ def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(monkeypatc
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
-    """The mix weights, both embeddings (copy sums keep their common scale) and the Adam readout (its two-point loss
-    signal) match the executed step."""
+    """Every parameter matches the executed step: the mix weights, both embeddings (copy sums keep their common scale)
+    and the readout (under Adam, its two-point loss signal)."""
     predicted = _predict("gated_mix", name)
-    params = ("W_res", "S_res", "E_gate", "embed")
     if name == "adam":
-        params += ("head",)
         law = dataclasses.replace(predicted.params[("head", 0)].law, corr=0.0, coherence=None)
         assert law.loss_hits == (BASE["vocab"], None)
         assert LOSS_HIT_UNIFORM in predicted.stated
@@ -96,7 +94,7 @@ def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
         expected = math.sqrt(2 / math.pi) * root / math.sqrt(n * p * (1 - p))
         ratio = law.grad_l1() / math.sqrt(law.numel * law.grad_f2())
         assert ratio == pytest.approx(expected, abs=1e-8)
-    assert _misses("gated_mix", name, predicted, params) == []
+    assert _misses("gated_mix", name, predicted) == []
 
 
 def _over_one(monkeypatch, mutant=False):

@@ -233,8 +233,9 @@ PIN = 1e-3      # the pins' recorded precision: the hashed seeds make a measurem
 
 
 def quadrature_margin(step, ratio: float) -> float:
-    """A latent-read gain's certified quadrature half-width (`ParamStep.quadrature_error`, relative to the prediction)
-    in units of ``ratio`` = predicted / measured: a deterministic bias bound, added linearly to the statistical band."""
+    """A latent-read gain's quadrature half-width (`ParamStep.quadrature_error`, relative to the prediction; a stated
+    t interval, `LATENT_QUADRATURE`, not certified) in units of ``ratio`` = predicted / measured, added linearly to
+    the measurement's band: the worst case of two errors of unknown correlation."""
     return (step.quadrature_error or 0.0) * abs(ratio)
 
 

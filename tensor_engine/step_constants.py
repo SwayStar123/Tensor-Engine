@@ -106,6 +106,7 @@ def gaussian_factors(x: "Stat") -> int | None:
     """The independent standard Gaussians each entry of ``x`` is a product of (`GaussianProduct`; `GAUSSIAN_ROWS`: 1)."""
     return 1 if x.row == GAUSSIAN_ROWS else x.row.factors if isinstance(x.row, GaussianProduct) else None
 
+
 LOST_DIRECTIONS_DROPPED = Stated(
     "lost directions dropped",
     "where a map does not transport derived lost directions, later reads treat the gradient as uncorrelated with "
@@ -350,6 +351,7 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
                 return (dropped,) * len(projections)
             raise UnsupportedFirstStepError(op.kind, op,
                                             f"lost directions for shared summands are not derived ({reason})")
+        sc.state(POPULATION_FRESH_SUM)
 
     def project(scale2, value, part):
         operand = part[-1] if part else None

@@ -583,6 +583,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     them).
 - **First-step predictions (from the retired R2, 2026-12-01).** Engine-wide first-step reads and refusals.
   - Read at the mean, stated: a stream sum's row law (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
+  - Shared nonlinear summands (`summed_sigmoids`, `_shifted`): master derived them within budget; the verified
+    `draws.fresh` cannot establish their freshness, so the add refuses. Derive the lost directions of a sum of
+    shared summands (the cosine with the sum) without freshness.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout: the step constants over-state the readout 2.7x
     (Adam) / 7x (SGD) measured.
   - Refused: per-use factors that can cancel (`latent`, `noncancelling`: tanh, relu, linear gates; `parallel_block`'s
