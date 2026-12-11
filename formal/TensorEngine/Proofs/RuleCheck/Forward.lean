@@ -70,7 +70,7 @@ theorem forward_linear_coherent_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk 
       = (LINEAR_INIT_COHERENT.exponent [("sigma", σ), ("fan_in", (fans op).1), ("x", x), ("factor", k)]).run s := by
     rcases hwhole with hsel | hle
     · simp [forwardPrim, hk, hf, hcoh, hsel, nth, need, ctxFactor]
-    · cases ht : op.transpose <;> simp_all [forwardPrim, hk, hf, hcoh, nth, need, ctxFactor]
+    · simp [forwardPrim, hk, hf, hcoh, hle, eval_linearUsedFanIn, oneTerm, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_in" then (fun N => n N ^ 2)
     else if nm = "x" then mx else kk
