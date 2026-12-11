@@ -59,6 +59,8 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]
     generated = code.load()
+    if derivation is not None:
+        traced.set_multipliers(derivation.factors, {"width": width, **depths}, factor_branches(derivation))
     traced.apply_multipliers(model, rules, {"width": width, **depths}, factors,
                              branches=derivation and factor_branches(derivation), derivation=derivation)
 
@@ -770,6 +772,7 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     assert all(premise in rules[owner].assumes for owner in owners if owner in rules for premise in injected[owner])
     # init_ renders the parameters' coefficients only (a factor is applied by `apply_multipliers`)
     model = _Kinds(64)
+    traced.set_multipliers(d.factors, {"width": 64}, factor_branches(d))
     traced.apply_multipliers(model, rules, {"width": 64}, d.factors, branches=factor_branches(d))
     told = traced.init_(model, rules, {"width": 64})
     assert {s for s in told if "injected" in s.statement} == {injected[owner][0] for owner in owners if owner in rules}

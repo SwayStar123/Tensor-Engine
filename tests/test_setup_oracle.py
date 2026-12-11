@@ -77,11 +77,11 @@ def _traced_leg(name, optimizer, gauge, decay, stock, order=("apply", "init", "g
              "groups": lambda: traced.param_groups(model, rules, scale, LR, EPS, optimizer if descriptor else None,
                                                    decay, base_betas=BETAS, reference=traced.bases, stock=stock,
                                                    base_steps=base_steps)}
+    traced.set_multipliers(d.factors, scale, factor_branches(d))
     torch.manual_seed(0)
     done = {step: steps[step]() for step in order}
     with pytest.raises(ValueError, match="apply multipliers only once"):
         steps["apply"]()
-    traced.set_multipliers(d.factors, scale, factor_branches(d))
     groups = done["groups"]
     run = (stock_class or getattr(torch.optim, groups[0]["stock"]))(groups) if stock else EngineOptimizer(groups)
     return model, inputs, _run(lambda: unique(parameters(model)), run, lambda: model(*inputs)), groups
@@ -101,11 +101,11 @@ def _generated_leg(name, optimizer, gauge, decay, order=("apply", "init", "group
     plant(runtime)
     steps = {"init": lambda: runtime["init_"](model), "apply": lambda: runtime["apply_multipliers"](model),
              "groups": lambda: runtime["param_groups"](model)}
+    runtime["set_multipliers"]()
     torch.manual_seed(0)
     done = {step: steps[step]() for step in order}
     with pytest.raises(ValueError, match="apply multipliers only once"):
         steps["apply"]()
-    runtime["set_multipliers"]()
     run = getattr(torch.optim, runtime["STOCK_OPTIMIZER"])(done["groups"])
     return _run(lambda: unique(parameters(model)), run, lambda: model(*inputs)), code.source()
 
@@ -190,6 +190,7 @@ def _initialised(name, optimizer, gauge):
     scale = CASES[name][3]
     model, inputs = _model(name)
     torch.manual_seed(0)
+    traced.set_multipliers(d.factors, scale, factor_branches(d))
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), **unit)
     traced.init_(model, rules, scale)
     return model, inputs
