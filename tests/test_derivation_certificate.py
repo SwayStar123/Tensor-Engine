@@ -91,11 +91,11 @@ def test_a_strict_step_reading_no_decided_fact_certifies():
 
 @needs_core
 def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
-    """`redual`: mlp's biases' strict LPs certify as emitted, where the solve's duals (`plants._emitted`) weigh a
-    rejected row."""
+    """`redual`: these strict LPs certify as emitted, where the solve's duals (`plants._emitted`) weigh a rejected
+    row."""
     _, emitted = _emitted()
     strict, solve_duals = certificate.check(emitted), certificate.check(plants._emitted())
-    for name in ("mu[b_in]", plants.CLEAN, "mu[b_out]"):
+    for name in ("mu[b_in]", "mu[W_h1]", "mu[b_out]"):
         v = emitted.variables[plants._index(name)]
         assert strict.verdicts[v] == "certified", strict.verdicts[v]
         assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]

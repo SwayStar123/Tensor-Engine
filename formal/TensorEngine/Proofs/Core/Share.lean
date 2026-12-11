@@ -6,7 +6,6 @@
    over-states nothing (`propagationGain_le_whole`); a lower-bound row reads it at none instead (`lower_share_le`).
    Trusted there: the parsed `pr`/`prd`, `hs`, the positions' monotonicity, PROPAGATION_SPLIT. -/
 import TensorEngine.Proofs.Core.Rank
-import TensorEngine.Proofs.RuleCheck.Exp
 import TensorEngine.Proofs.TrainedRules.Gain
 
 namespace TensorEngine.Core.Cert

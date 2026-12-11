@@ -5,8 +5,8 @@
    A claim reading at an op is attained (`claims.attainment.Unattained`: it reaches its terms as a lower bound) unless the
    claim's unattainment is the op's decision (`Claim.unattained`), or it is an UPPER claim one of whose terms has, among
    `positivity.ATTAINS`' rows of the op's kind, direction, variant and result slot naming only its operands, none, or one
-   neither attained (exact, lower or conditional with no structural gate, on a stated premise) nor of the role (the
-   term's value) of an attained row (`Generated/Readings.lean`). The op's variant (an activation's subgaussian or
+   neither attained (exact, lower or conditional with no structural gate, on a stated premise) nor of the role of an
+   attained row (`Generated/Readings.lean`; trusted: a role, slot included, is its term's value). The op's variant (an activation's subgaussian or
    nonpositive reading) is decided by the engine: every variant of its `fn` must attain the reading. -/
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
@@ -158,9 +158,9 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
         let own := rows.filter (·.term == t)
         !own.isEmpty && own.all fun r => reached.any (·.role == r.role)
 
-/-- `e` gives a value in `env` and every claim it reads there is attained in `direction` at `slot`: the claims of its
-    branches taken as `replay` takes them (`Expr.specialize`), or, where a fact the engine decides picks a branch, of
-    every branch (`usedExpr` of `e`). -/
+/-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
+    it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
+    (`Expr.specialize`), or, where a decided fact picks a branch, of every branch (`usedExpr` of `e`). -/
 def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Option Nat) (env : Env) (e : Expr) :
     Bool :=
   let attained := fun (cs : List String) => cs.all fun claim => attainedAt c g direction claim slot
@@ -178,10 +178,10 @@ def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Op
     where it passes its parameter a gradient outside a bounded copy sum and its `param_activation` rule does. What does
     not evaluate is not attained. -/
 def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
-  let pname := Protocol.str g.fields "pname" "_"
+  let pname := ((Protocol.pctDecode (Protocol.str g.fields "pname" "_")).toOption.getD "_")
   let base : Gradient.Node :=
     { ins := g.ins, out := g.out, loss := g.loss, pass := g.ins.map (fun _ => false), attains := false,
-      param := (Protocol.pctDecode pname).toOption.filter (· != "_") }
+      param := if pname == "_" then Option.none else some pname }
   let built : Except String Gradient.Node := do
     let (_, f, own) ← fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩
     let op ← Protocol.opInfo f

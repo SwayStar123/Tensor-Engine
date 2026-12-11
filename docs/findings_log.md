@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-11 — First strict certifications: 9 of 355 (mlp's six mu, lookup_mlp's three)
+
+The core now decides the propagation share off contractions and in lower-bound rows (`Proofs/Core/Share.lean`),
+parameter-side init coherence (`Core/Coherence.lean`) and update attainment (`Core/Gradient.lean`). Strict first
+blockers (`cert_whatif` models): floor bound 205, frozen 58, pinned 43, decided premise 18, unstated premise 16,
+update attained 3, symbolic branch 2, union piece 1. mlp's sigmas wait on premise scoping (unbuilt change
+independence, attained gate change: lead 6cad247e's E1/E2).
+
 ## 2026-12-10 — A sum's mean is read given the other sources: W^T W h's Z-dot part and two maps over a fixed side along c
 
 Oracle test of the tropical-ket calculus (pro-answers `RESULT.md` §4 F1, F2), derived by hand twice (lead, blind Opus;

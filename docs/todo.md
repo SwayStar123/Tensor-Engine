@@ -54,18 +54,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
   against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
-  for the decided reads (init coherence: `coherent_reads` in the core, with `undecided_sums` / `premised_sums` and
-  the coherent-or-CLT verdict, no Python twin; floor bound once its floor premise is per op in the table, update
-  attained, `measurable.independent_where_read`, the propagation share outside a whole gain's upper bound (below 1,
-  none, lower-bound rows): the reason names each decider); a flat row reading
+  for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
+  update attained are the core's, 9 of 355 strict; next: floor bound (205 first blockers) once its floor premise is
+  per op in the table, the premise bugs E1/E2 holding mlp's sigmas, init coherence beyond parameter-side sums,
+  `measurable.independent_where_read`, a contraction's share in an upper-bound row: the reason names each decider);
+  update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
   call). → `research/derivation_certificates.md`
-  - Update attained's checker needs in the core: the broadcast-mean branch (`provenance.broadcast_parameter_means`),
-    `bound_types.typed_run`'s witnesses, the copy sums, and `positivity.ATTAINS`' backward and param_activation rows
-    in `Generated/Readings.lean`.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". Open in Lean:
   - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs

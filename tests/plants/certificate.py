@@ -319,6 +319,21 @@ def _graph_edited():
 
 
 COHERENT = frozenset({"init coherence"})
+BELOW_ONE = "propagation share (provenance.derive_propagation: a share below 1 or none)"
+
+
+def _contraction(contracts: bool):
+    """Mlp's certificate at a stated share below 1, `W_h1` contracting (fan-out 1) where ``contracts``."""
+    def edit(line: str) -> str:
+        if line.startswith("assume "):
+            return line.replace("prd=1", "prd=width:-1/2")
+        return line.replace(" pout=width:1", " pout=1", 1) if contracts and line.startswith("op 3 ") else line
+    return _checked([edit(line) for line in _lines()], COHERENT, rebound=True)
+
+
+def _share_row() -> int:
+    """The row of `W_h1`'s delta call 17 bounding its shared change."""
+    return [line.split()[:3] for line in _of(_lines(), "why ")].index(["why", "rule", str(_index("Dshared[W_h1]"))])
 
 
 def _assume(old: str, new: str, accept: frozenset = certificate.DECIDED, rebound: bool = True):
@@ -569,8 +584,9 @@ PLANTS = {
         Plant(lambda: _assume("rme=1", "rme=$0:1"), _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
         Plant(lambda: _calls(r"channel=", "exact=$0:1 channel="), _clean,
               fired=_uncertified(CLEAN, "an unknown in exact"), silent=_certified(CLEAN), core=True),
-        # hole 9: a decided read names its decider; a premise stated and decided is rejected where read
-        Plant(lambda: _checked(_lines(), frozenset()), lambda: _assume("ic=-", "ic=_", frozenset()),
+        # hole 9: a decided read names its decider (W_in's init coherence, not a draw the core reads CLT); a premise
+        # stated and decided is rejected where read
+        Plant(lambda: _op("draw", "0", frozenset()), lambda: _op("draw", "1", frozenset()),
               fired=_uncertified("sigma[W_in]", "init coherence"),
               silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
         # lookup input is the core's, from the bound encodings (`Core/Lookup.lean`): rows built on a lookup do not
@@ -634,6 +650,10 @@ PLANTS = {
                                 for line in _lines()], rebound=True),
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
+        # a share below 1 stays the engine's on a contraction (fan-in past fan-out): W_h1 made one reads it
+        Plant(lambda: _contraction(True), lambda: _contraction(False),
+              fired=_rejected(_share_row, BELOW_ONE), silent=lambda r: "share" not in r.rejected.get(_share_row(), ""),
+              core=True),
         Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
               fired=_rejected(_desideratum_row, "W_in is in stream s"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),

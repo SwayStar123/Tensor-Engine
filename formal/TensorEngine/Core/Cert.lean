@@ -420,14 +420,18 @@ def callRows (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) :
         if kind.startsWith "A" then replay c k call Option.none true else rs.getD k (.error "") with
       | .error e => [.error s!"call {k}: {e}"]
       | .ok rp =>
-          let terms := (inChannels (channelsOf kind) rp).map fun t =>
-            (s!"a term of call {k} bounding variable {i}", termRow c.axis t [(i, -1)], some i)
-          let requires := rp.effects.requires.map fun (e, b) =>
-            (s!"a require of call {k}", termRow c.axis (e.sub b) [], (Option.none : Option Nat))
-          (terms ++ requires).map fun (what, row, own) =>
-            row.elim (.error s!"{what} is not along {c.axis}") fun r => match negativeRead c own r with
+          let entry := fun (what : String) (row : Option Row) (own : Option Nat) => (row.elim
+            (.error s!"{what} is not along {c.axis}") fun r => match negativeRead c own r with
               | some v => .error s!"{what} reads variable {v} negatively (the engine reads its exact or held form)"
-              | Option.none => .ok (what, r)
+              | Option.none => .ok (what, r) : Entry)
+          let terms := (inChannels (channelsOf kind) rp).map fun t =>
+            entry s!"a term of call {k} bounding variable {i}" (termRow c.axis t [(i, -1)]) (some i)
+          -- an attained-change row's terms are a lower replay's; its requires, upper bounds, the call's own replay's
+          let requires : List Entry := match if kind.startsWith "A" then rs.getD k (.error "") else .ok rp with
+            | .ok own => own.effects.requires.map fun (e, b) =>
+              entry s!"a require of call {k}" (termRow c.axis (e.sub b) []) Option.none
+            | .error e => [.error s!"call {k}: {e}"]
+          terms ++ requires
   all.filter fun e => match e with
     | .error why => !c.accepts (familyOf why)
     | .ok _ => true

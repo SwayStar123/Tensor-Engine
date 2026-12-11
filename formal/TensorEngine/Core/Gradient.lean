@@ -1,7 +1,8 @@
-/- The update-attainment decision of a certificate's ops (`Core/Attained.lean` builds its nodes, `Proofs/Core/Gradient.lean`
-   proves it sound). A parameter's update is attained (`solve.unattained_gradients`' strong set) where one of its uses
-   lies on a chain of attained gradient edges from a loss input: each edge an input the op sends a gradient to, outside a
-   bounded copy sum, whose backward rule reads only attained claims there. Lean core only. -/
+/- The update-attainment decision of a certificate's ops (`Core/Attained.lean` builds its nodes; `Proofs/Core/Gradient.lean`
+   proves a parameter it shows attained is reached along the nodes' edges). A parameter's update is attained
+   (`solve.unattained_gradients`' strong set) where one of its uses lies on a chain of attained gradient edges from a
+   loss input: each edge an input the op sends a gradient to, outside a bounded copy sum, whose backward rule reads
+   only attained claims there. Trusted: the nodes' fields (`gradNode`). Lean core only. -/
 
 namespace TensorEngine.Core.Gradient
 

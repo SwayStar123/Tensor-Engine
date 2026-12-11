@@ -55,7 +55,7 @@ lowers them (a weaker disjunction, met by `x*` or refused).
 | `why` | checked |
 |---|---|
 | `rule var calls` | `var` is owned by the calls' op (its stream for stream kinds); the row is a replayed term in `var`'s channel minus `var`; a `D` row's calls are complete and read no attained change |
-| `rule A<c> calls` | as above, from calls reading each input at its attained part (`solve._attained_change`), each replayed at share none; a live update the core does not show attained is a decided read (`solve.unattained_gradients`) |
+| `rule A<c> calls` | as above, from calls reading each input at its attained part (`solve._attained_change`), their terms replayed at share none (requires at the call's own replay); a live update the core does not show attained is a decided read (`solve.unattained_gradients`) |
 | `require calls` | the row is a replayed require of complete calls |
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
 | `desideratum non_lazy` | enabled (`assume ds`), on `non-lazy tensors` stated; rebuilt as `1 + f - budget - o` from the op's forward term (its exact term where its inputs are exact) and single own-change term (complete shared and local calls at exact inputs), outside a stream |
@@ -89,7 +89,7 @@ is at least at any share at most 1 or none (`propagationGain_le_whole`), so such
 (`Expr.coversShare`, `whole_share_bound`) and its terms bound no attained, non-lazy or exact-scale row (`boundRead`).
 A gain whose fan-in is at most its fan-out with share at most 1 is free (`propagationGainPart_share_free`: its value is
 the CLT half, whatever the share). A lower-bound row replays at share none, a lower bound on the gain at any share
-(`lower_share_le`). `Proofs/Core/Coherence.lean`: an op the core reads CLT sums only over parameter-paired coordinates
+(`lower_share_le`), read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share). `Proofs/Core/Coherence.lean`: an op the core reads CLT sums only over parameter-paired coordinates
 of a sign-symmetric draw no read tensor depends on (`decide_sound`); `draw` and `psum` are trusted.
 `Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
 each attained (`updateAttained_sound`); an edge or use is attained where its backward or `param_activation` rule
