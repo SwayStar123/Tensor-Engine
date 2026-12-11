@@ -392,7 +392,8 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
     dim_sizes = {d.name: sizes for sizes, d in dims.items()}
     verdicts, disagreements, untyped = Counter(), [], Counter()
     for name, value in values.items():
-        if not isinstance(value, Value) or value.tensor is None or name not in prog.shapes:
+        if not isinstance(value, Value) or value.tensor is None or name not in prog.shapes \
+                or len(value.axes) != len(prog.shapes[name][0]):     # an objective folding its reduced axes
             continue
         slots = typed.get(name)
         for k, axis in enumerate(value.axes):
