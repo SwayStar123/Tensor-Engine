@@ -28,7 +28,7 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.formats import FP16
 from tensor_engine.frontend import ParameterMap, trace
 from tensor_engine.gradient_spectrum import spread_exponent
-from tensor_engine.graph import Count, Dim, Graph, IdMap, Reduction, _unreserved, count_value, parameter_axes
+from tensor_engine.graph import Count, Dim, Graph, IdMap, Reduction, Tensor, _unreserved, count_value, parameter_axes
 from tensor_engine.init_law import InitLaw
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.norm_ball import NormBall
@@ -80,7 +80,7 @@ def _graph_guard(check, clean, faults) -> tuple[Plant, ...]:
 
 
 def _parameter(g, x, name, shared, *out):
-    g._param("W", (g.dims["d"],), (g.dims["d"],))
+    g.params["W"] = g._param("W", (g.dims["d"],), (g.dims["d"],))
     return g._param(name, out or (g.dims["d"],), (g.dims["d"],), shared=shared)
 
 
@@ -129,7 +129,7 @@ GRAPH = {
         lambda g, x, same: g._same(x, g.input("y", g.dims["d"] if same else g.dim("e"))), (True,), [(False,)]),
     "tensor_engine.graph:Graph._suffix": _graph_guard(
         lambda g, x, *names: g._suffix(x, tuple(g.dims[n] for n in names)), ("d",), [()]),
-    "tensor_engine.graph:Graph._tensor": _graph_guard(lambda g, x, name: g._tensor(name, (), None), ("z",),
+    "tensor_engine.graph:Graph._tensor": _graph_guard(lambda g, x, name: g._tensor(Tensor(name, ())), ("z",),
                                                       [("x",)]),
     "tensor_engine.graph:Graph.dim": _graph_guard(lambda g, x, name, size: g.dim(name, base_size=size),
                                                   ("e", 2), [("d", 2), ("#e", 2), ("e", 0)]),

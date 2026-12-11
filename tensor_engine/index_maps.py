@@ -132,26 +132,24 @@ def position_wise(op: Op, rows: int | None = 1) -> IndexMap:
     return IndexMap((Map(passes=of(op).elementwise),) * len(op.inputs), rows)
 
 
-def aligned_key_axes(op: Op) -> dict[int, bool | None]:
-    """Key axes of operands sharing the output's layout and read directly at its query and key."""
+def check_key_layout(op: Op, memo: dict[Tensor, bool | None]) -> tuple[tuple[int, ...], bool]:
+    """Identity reads share the same query/key coordinates. Return the operands to check at execution and whether
+    exact positional extents are required (a known key axis), deferring unknown key roles to the concrete layout."""
     from .primitives import of
     from .primitives.base import key_axis
 
-    primitive = of(op)
-    if len(op.inputs) < 2 or not (primitive.elementwise or primitive.layout_preserving):
-        return {}
-    aligned = [i for i, m in enumerate(primitive.index_map(op).inputs)
-               if m.kind == m.keys == "identity" and not m.through]
-    return {i: key_axis(op.inputs[i]) for i in aligned} if len(aligned) > 1 else {}
-
-
-def check_key_layout(op: Op) -> None:
-    """Identity on the key coordinate cannot read a tensor that lacks that coordinate."""
-    axes = aligned_key_axes(op)
-    if True in axes.values() and False in axes.values():
-        held, lacking = (op.inputs[next(i for i, axis in axes.items() if axis is v)].name for v in (True, False))
+    if len(op.inputs) < 2:
+        return (), False
+    aligned = tuple(i for i, m in enumerate(of(op).index_map(op).inputs)
+                    if m.kind == m.keys == "identity" and not m.through)
+    if len(aligned) < 2:
+        return (), False
+    named = {key_axis(op.inputs[i], memo): op.inputs[i].name for i in aligned}
+    if True in named and False in named:
+        held, lacking = named[True], named[False]
         raise ValueError(f"{op.kind} {op.output.name}: {held} has a key axis {lacking} lacks; "
                          "declare the expansion before combining them")
+    return (aligned, True in named) if True in named or None in named else ((), False)
 
 
 @dataclass(frozen=True)

@@ -31,11 +31,11 @@ import torch.nn.functional as F
 
 from .assumptions import Assumptions
 from .exponents import Mono, moved
-from .graph import DENSE, Graph, Op, Tensor
-from .index_maps import aligned_key_axes
+from .graph import DENSE, Dim, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
+from .physical_layout import factors
 from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
@@ -594,21 +594,24 @@ class GraphModel(torch.nn.Module):
             w = w.detach()
         return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
 
-    @cached_property
-    def _aligned_key_axes(self) -> dict[Op, dict[int, bool | None]]:
-        return {op: axes for op in self.graph.ops if (axes := aligned_key_axes(op))
-                and any(axis is not False for axis in axes.values())}
-
     def _check_key_layout(self, op: Op, xs) -> None:
-        axes = self._aligned_key_axes.get(op)
-        if not axes:
+        operands, exact = op.key_layout
+        if not operands:
             return
-        shapes = {i: tuple(xs[i].shape) for i in axes}
-        if (len(set(axes.values())) != 1 or len({len(shape) for shape in shapes.values()}) != 1
-                or True in axes.values() and len(set(shapes.values())) != 1):
-            operands = ", ".join(f"{op.inputs[i].name} {shape}" for i, shape in shapes.items())
+
+        def positions(i):
+            t, shape = op.inputs[i], xs[i].shape
+            layout = t.physical_layout
+            if layout is None or len(layout) != len(shape):
+                return tuple(shape[:len(shape) - len(t.dims)])
+            return tuple(n for n, axis in zip(shape, layout)
+                         if not all(isinstance(d, Dim) for d in factors(axis)))
+
+        shapes = [positions(i) for i in operands]
+        if len(set(map(len, shapes))) != 1 or exact and len(set(shapes)) != 1:
+            shown = ", ".join(f"{op.inputs[i].name} {tuple(xs[i].shape)}" for i in operands)
             raise UnsupportedMeasurementError(f"{op.kind} {op.output.name}: incompatible key layouts for "
-                                              f"{operands}; declare the expansion before combining them")
+                                              f"{shown}; declare the expansion before combining them")
 
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""

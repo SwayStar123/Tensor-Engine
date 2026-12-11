@@ -7,7 +7,6 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
-
 from .. import measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized

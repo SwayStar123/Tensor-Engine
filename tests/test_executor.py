@@ -933,19 +933,62 @@ def test_an_expand_into_a_dim_growing_slower_than_its_source_is_refused():
         g.expand(g.input("x", d, encoding="dense"), (fixed,), "copies", new=())
 
 
-def _pairwise_join(kind: str, explicit: bool):
+def _pairwise_operands(explicit: bool, mask: bool = False):
     g = Graph()
     d = g.dim("d", base_size=1)
     x = g.input("x", d, encoding="dense")
     bias = g.input("bias", d if explicit else (), encoding="dense")
+    if mask:
+        bias.layout = ("batch", g.seq, g.seq)
     scores = g.contract(x, x, d, "scores")
     if explicit:
         ones = g.offset(g.zero(x), "ones", value=1)
         bias = g.contract(bias, ones, d, "bias_grid")      # bias[batch, query, 0] * 1[batch, key, 0]
+    return g, scores, bias
+
+
+def _pairwise_join(kind: str, explicit: bool, mask: bool = False):
+    g, scores, bias = _pairwise_operands(explicit, mask)
     y = (g.lerp(scores, bias, "joined", "weight") if kind == "lerp"
          else getattr(g, kind)(scores, bias, "joined"))
     g.loss(y, Objective("value", "sum", "mean", "mean"))
     return g, y
+
+
+def _pairwise_mask_run(mask):
+    g, _ = _pairwise_join("add", False, True)
+    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
+    out, _ = model(None, inputs={"x": torch.zeros(1, 2, 1), "bias": mask})
+    return out[0]
+
+
+def test_an_unknown_key_role_accepts_a_concrete_pairwise_mask():
+    mask = torch.tensor([[[0., -1.], [-2., 0.]]])
+    torch.testing.assert_close(_pairwise_mask_run(mask), mask)
+    with pytest.raises(UnsupportedMeasurementError, match="incompatible key layouts"):
+        _pairwise_mask_run(mask[:, 0])
+
+
+def test_a_failed_join_does_not_register_an_op_or_discard_a_declared_parameter():
+    g, scores, bias = _pairwise_operands(False)
+    declared = g._param("declared", ())
+    g.params[declared.name] = declared
+    before = tuple(g.ops), dict(g.tensors), dict(g.params)
+    for name in ("declared", "new"):
+        with pytest.raises(ValueError, match="scores has a key axis bias lacks"):
+            g.lerp(scores, bias, "refused", name)
+        assert before == (tuple(g.ops), g.tensors, g.params)
+        assert declared.init_use is None
+
+
+def test_a_positionwise_feature_concat_checks_keys_without_an_elementwise_flag():
+    g = Graph()
+    f, d = g.dim("f", base_size=1), g.dim("d", base_size=1)
+    a = g.input("a", (f, d), encoding="dense")
+    b = g.input("b", f, encoding="dense")
+    scores = g.contract(a, a, d, "scores")
+    with pytest.raises(ValueError, match="scores has a key axis b lacks"):
+        g.concat([scores, b], (g.dim("joined", base_size=2),), "joined")
 
 
 @pytest.mark.parametrize("kind", ["add", "mul", "lerp"])
@@ -1043,20 +1086,20 @@ def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] =
 
 
 def test_a_residual_write_aligns_axis_by_axis():
-    """Executed, a branch of another layout is refused, also where torch's trailing broadcast runs silently (a
-    per-query branch (2, 2, 5) into a pairwise stream at batch = queries = keys: its batch read as queries, its queries
-    as keys), where one side's key axis is not determined and the other's is (permuted scores; also at equal rank, a
-    position of them, whose axes it cannot tell) or the branch has more axes; one of
-    the stream's layout runs, and where neither has a key axis (past an attention) torch's broadcast is the model's."""
+    """Reject trailing alignment of possibly pairwise inputs; leave ordinary write shape errors to the residual."""
     assert torch.broadcast_shapes((2, 2, 2, 5), (2, 2, 5)) == (2, 2, 2, 5)
-    refused = [((2, 2, 5), (2, 2, 2, 5), "scores", "stream"), ((2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream"),
-               ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores"),
-               ((2, 2, 5), (2, 2, 5), "x", "query of permuted scores")]
+    refused = [((2, 2, 5), (2, 2, 2, 5), "scores", "stream"),
+               ((2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream"),
+               ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")]
     for branch, stream, stream_from, branch_from in refused:
         with pytest.raises(UnsupportedMeasurementError, match="incompatible key layouts"):
             _residual_run(branch, stream, stream_from, branch_from)
+    for branch in ((2, 2, 2, 5), (2, 3, 5)):
+        with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
+            _residual_run(branch, (2, 2, 5), "x")
+    torch.testing.assert_close(_residual_run((2, 2, 5), (2, 2, 5), "x", "query of permuted scores"),
+                               torch.ones(2, 2, 5))
     assert _residual_run((2, 2, 2, 5)).shape == (2, 2, 2, 5)
-    # neither side's key axis determined, alike (as a traced image model's every write): torch's write, unchecked
     assert _residual_run((2, 2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream").shape == (2, 2, 2, 5)
     for stream_from in ("x", "attended"):
         assert key_axis(_residual_layout(stream_from, "stream")[1].producer.inputs[0]) is False

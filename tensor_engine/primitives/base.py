@@ -2763,12 +2763,13 @@ def pairwise_contractions(t) -> tuple:
     return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
 
 
-def key_axis(t) -> bool | None:
-    """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
-    (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
-    whose other inputs may have one: it may keep or drop it; a graph input with several non-batch position axes)."""
+def key_axis(t, memo: dict | None = None) -> bool | None:
+    """A contraction forms a key axis; `key_inputs` carries it, `key_consumed` drops it. An input without a layout
+    uses the default non-pairwise layout. In recorded layouts, count axes other than the batch marker and feature
+    dims (packed features included): at most one cannot hold both query and key; more leave their roles unknown.
+    Undetermined layouts are not distinguished by key role: only their executed positions can be compared."""
     from . import of
-    found: dict = {}
+    found = {} if memo is None else memo
     stack = [t]
     while stack:
         x = stack[-1]
@@ -2786,10 +2787,14 @@ def key_axis(t) -> bool | None:
             stack.extend(pending)
             continue
         else:
-            kept, consumed = of(op).key_inputs(op), of(op).key_consumed(op)
             ins = [found[y] for y in op.inputs]
-            found[x] = (True if any(ins[i] for i in kept) else
-                        None if any(v is not False for i, v in enumerate(ins) if i not in consumed) else False)
+            possible = {i for i, state in enumerate(ins) if state is not False}
+            if not possible:
+                found[x] = False
+            else:
+                primitive = of(op)
+                found[x] = (True if any(ins[i] for i in primitive.key_inputs(op)) else
+                            None if possible - set(primitive.key_consumed(op)) else False)
         stack.pop()
     return found[t]
 

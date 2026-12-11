@@ -328,6 +328,7 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
+    key_layout: tuple[tuple[int, ...], bool] = field(default=((), False), init=False, repr=False)
 
     @property
     def has_copies(self) -> bool:
@@ -438,6 +439,7 @@ class Graph:
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
+        self._key_axes: dict[Tensor, bool | None] = {}       # builder-time key layouts, read once per tensor
         self.loss_inputs: list[Tensor] = []
         self.objectives: dict[Tensor, Objective] = {}  # loss input -> its objective (`loss`)
         self.return_inputs: list[Tensor] = []
@@ -479,7 +481,7 @@ class Graph:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         if origin not in INPUT_ORIGINS:
             raise ValueError(f"unknown input origin {origin!r}; one of {INPUT_ORIGINS}")
-        t = self._tensor(name, as_dims(dims), None)
+        t = self._tensor(Tensor(name, as_dims(dims)))
         t.encoding = encoding
         t.origin = origin
         t.layout = ("batch", self.seq, *t.dims)
@@ -609,21 +611,15 @@ class Graph:
             raise ValueError(f"{dims} is not a suffix of {x.name}'s dims {x.dims}")
         return dims
 
-    def _tensor(self, name: str, dims: tuple[Dim, ...], producer: Op | None) -> Tensor:
-        if name in self.tensors:
-            raise ValueError(f"duplicate tensor {name!r}")
-        t = Tensor(name, dims, producer)
-        if producer is not None:
-            from .index_maps import check_key_layout
-            producer.output = t
-            check_key_layout(producer)
-        self.tensors[name] = t
+    def _tensor(self, t: Tensor) -> Tensor:
+        if t.name in self.tensors:
+            raise ValueError(f"duplicate tensor {t.name!r}")
+        self.tensors[t.name] = t
         return t
 
     def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = (),
                zero_init: bool = False, group_dims: tuple[Dim, ...] = (), shared: bool = False) -> Param:
-        """A new parameter, or with ``shared`` the declared one of that name (a tied use: its group, output and input
-        dims, which fix its stored shape and per-member fans, must all match)."""
+        """Prepare a new parameter for registration by `_op`, or read an existing declaration with matching dims."""
         if shared and name in self.params:
             p = self.params[name]
             declared, used = (p.group_dims, p.out_dims, p.in_dims), (group_dims, out_dims, in_dims)
@@ -634,36 +630,33 @@ class Graph:
             return p
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (share it with linear's shared= or a builder's param_name=)")
-        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name))
-        self.params[name] = p
-        return p
+        return Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name))
 
     def _op(self, kind: str, inputs: tuple[Tensor, ...], dims: tuple[Dim, ...], name: str,
             param: Param | None = None, **attrs) -> Tensor:
+        from .index_maps import check_key_layout
         from .primitives import of
         from .primitives.base import read_by
 
         reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
         if reductions:
-            if not any(op.param is param for op in self.ops):
-                del self.params[param.name]
             reduced = ", ".join(reductions)
             raise DerivationError(
                 f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
                 "downstream parameter-gradient position counts are not represented"
             )
-        op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
-        try:
-            self._tensor(name, dims, op)
-        finally:
-            if self.tensors.get(name) is not op.output and param is not None and param.init_use is None:
-                del self.params[param.name]
+        out = Tensor(name, dims)
+        op = Op(kind, inputs, out, param, attrs)
+        op.key_layout = check_key_layout(op, self._key_axes)
+        out.producer = op
+        out.layout = of(op).output_layout(op)
+        self._tensor(out)
         if param is not None:
+            self.params[param.name] = param
             if param.init_use is None:
                 param.init_use = op
             if any(o.param is param for o in self.ops):
                 param.tied = True
-        op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
         read_by(op)
         return op.output
