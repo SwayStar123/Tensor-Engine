@@ -32,7 +32,7 @@ from tensor_engine.gradient_spectrum import spread_exponent
 from tensor_engine.graph import Count, Dim, Graph, IdMap, Reduction, _unreserved, count_value, parameter_axes
 from tensor_engine.init_law import InitLaw
 from tensor_engine.intervals import I, divide
-from tensor_engine.lag_enclosure import _range
+from tensor_engine.lag_enclosure import _range, _total
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.newton_schulz import newton_schulz_energy
 from tensor_engine.norm_ball import NormBall
@@ -248,6 +248,19 @@ def _gram(inputs, layer, derivatives=None):
                              derivatives=derivatives)
 
 
+def _bracket_endpoint(ambiguous: bool):
+    with mock.patch.object(stagnation, "stall_ratio", lambda *args: 1.0):
+        peak = 1 + 2 ** -52 if ambiguous else 1.0
+        value = 1 - 2 ** -53
+        arc = stagnation.SchedulePiece(0, 1, value, value)
+        return stagnation.schedule_tail(FP16, 1, peak, stagnation.StepLaw.GAUSSIAN, 0.5, (arc,))
+
+
+def _lag_sum(*values):
+    row = np.asarray(values)
+    return _total((row, row))
+
+
 NUMERICS = {
     "tensor_engine.constants:_derivative_corr": guards(_derivative_corr, ("gelu", 1.0),
                                                        [("relu", 0.0), ("gelu", 1.0, 0.5, True)], DerivationError),
@@ -294,6 +307,12 @@ NUMERICS = {
         (1, (_ARC,)), [(0, (_ARC,)), (1, ()), (1, (stagnation.SchedulePiece(0, 0.4, 1, 0), _ARC_AFTER_GAP))]),
     "tensor_engine.precision.stagnation:unchanged_fraction": guards(
         lambda rms: stagnation.unchanged_fraction(E4M3, rms, lambda x: 1.0), (1.0,), [(0.0,), (math.inf,)]),
+    "tensor_engine.lag_enclosure:_total": guards(_lag_sum, (1.0, 2.0),
+                                                [(1e308, 1e308), (math.inf, -math.inf)], DerivationError),
+    "tensor_engine.precision.stagnation:_constant_cutoff": guards(
+        stagnation._constant_cutoff, (FP16, 1, 0.5), [(FP16, 1, 2), (E4M3, 400, 0.99)]),
+    "tensor_engine.precision.stagnation:schedule_tail.<locals>.moves": guards(
+        _bracket_endpoint, (False,), [(True,)], DerivationError),
     "tensor_engine.lag_enclosure:_range": guards(_range, (newton_schulz_energy, 1.0), [(newton_schulz_energy, 4.0)]),
     "tensor_engine.intervals:divide": guards(divide, (I.of(1), I.of(2)), [(I.of(1), I(Decimal(-1), Decimal(1)))]),
     "tensor_engine.precision.stagnation:stays": guards(stagnation.stays, (FP16, 1, 0), [(FP16, Fraction(1, 3), 0)]),

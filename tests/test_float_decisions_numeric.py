@@ -372,6 +372,7 @@ def test_a_filter_has_memory_exactly():
     rng = random.Random(11)
     for _ in range(50):
         first, lag = rng.uniform(0.1, 10), rng.choice([0.0, 10.0 ** rng.uniform(-300, -1)])
+        # Test the filter's structure, not the rounding of its squared lag weights.
         for filt in (Filter((first, lag)), Filter((first,), ((lag, 0.5),))):
             assert LagLift(filt, None).constant == (lag == 0.0)
 

@@ -14,6 +14,7 @@ import functools
 import math
 import struct
 import sys
+from bisect import bisect_left
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -22,6 +23,7 @@ from fractions import Fraction
 from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated
 from ..calculus import Optimizer
 from ..claims import ROUND_NEAREST_STALL
+from ..errors import DerivationError
 from ..exponents import is_mono
 from ..formats import FP32, Format, floor_log2
 from ..sde import TrainingScale, Undetermined, parameter_schedules
@@ -150,6 +152,17 @@ def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> f
     return _largest_ratio(fraction, level)
 
 
+def _constant_cutoff(fmt: Format, weight_rms: float, level: float) -> Fraction:
+    """The first half-spacing where the constant step stalls less than level, excluded by its strict CDF."""
+    at_zero = unchanged_fraction(fmt, weight_rms, lambda x: float(x > 0))
+    if not 0 < level < 1 or at_zero < level:
+        raise ValueError(f"stalled fraction level {level} is not reached for this weight law")
+    points = sorted({x for _, halves in _cells(fmt, weight_rms) for x in halves})
+    index = bisect_left(points, True, key=lambda x: unchanged_fraction(
+        fmt, weight_rms, lambda half: float(half > x)) < level)
+    return points[index] / Fraction(weight_rms)
+
+
 def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale] | None = None
           ) -> dict[str, tuple[Quantity | Undetermined, tuple[Stated, ...]]]:
     """The stored step / weight RMS ratio per trainable parameter (no base value), with the schedule's assumptions. The
@@ -275,30 +288,49 @@ class SchedulePiece:
             raise ValueError("schedule arcs need ordered times in [0, 1] and nonnegative values")
         object.__setattr__(self, "kind", Arc(self.kind))      # an unknown shape is refused by `Arc`
 
-    def tail(self, value: float | Fraction) -> float:
+    def tail(self, value: float | Fraction) -> Fraction:
         """Time remaining after an interior crossing, without subtracting nearby times."""
         u = (Fraction(value) - Fraction(self.last)) / (Fraction(self.first) - Fraction(self.last))
         if self.kind is Arc.COSINE:
             u = 2 * math.atan2(_sqrt(u), _sqrt(1 - u)) / math.pi
-        return (self.end - self.start) * float(u)
+        return (Fraction(self.end) - Fraction(self.start)) * Fraction(u)
 
 
 def schedule_tail(fmt: Format, weight_rms: float, peak_ratio: float, law: StepLaw, level: float,
                   shape: tuple[SchedulePiece, ...]) -> float:
-    """The final stalled fraction of a piecewise monotone schedule (a value may jump where arcs join: step decay),
-    inverted arc by arc past `stall_ratio`'s limit. That limit is evaluated in float (libm erf / erfc, not enclosed),
-    so only the inversion past it is exact; a diagnostic, it enters no derivation verdict or emitted coefficient."""
+    """Invert the last stalled stretch, allowing jumps between arcs. The constant-law cutoff is strict and exact
+    for the computed masses. The Gaussian cutoff is bracketed at binary64 resolution of the libm diagnostic; refuse
+    undecided endpoints. Linear inversion returns one rounded fraction (Gaussian cutoff adds one ulp of input
+    uncertainty); cosine also rounds its square roots, atan2 and division."""
     if not math.isfinite(peak_ratio) or peak_ratio <= 0:
         raise ValueError("peak ratio must be positive and finite")
     if not shape or shape[0].start != 0 or shape[-1].end != 1:
         raise ValueError("schedule arcs must cover [0, 1]")
     if any(a.end != b.start for a, b in zip(shape, shape[1:])):
         raise ValueError("schedule arcs must join without gaps")
-    limit = Fraction(stall_ratio(fmt, weight_rms, law, level)) / Fraction(peak_ratio)
-    # Each arc is monotone, so endpoint comparisons exclude every hidden excursion before analytic inversion.
+    peak = Fraction(peak_ratio)
+    strict = law is StepLaw.CONSTANT
+    if strict:
+        cutoff = _constant_cutoff(fmt, weight_rms, level)
+        upper = cutoff
+    else:
+        near = stall_ratio(fmt, weight_rms, law, level)
+        next_ratio = math.nextafter(near, math.inf)
+        cutoff = Fraction(near)
+        upper = Fraction(next_ratio) if math.isfinite(next_ratio) else math.inf
+
+    def moves(value: float) -> bool:
+        ratio = peak * Fraction(value)
+        if ratio >= upper:
+            return True
+        if ratio < cutoff or not strict and ratio == cutoff:
+            return False
+        raise DerivationError("the schedule endpoint lies inside the diagnostic stall cutoff bracket")
+
     for piece in reversed(shape):
-        if piece.last > limit:
-            return 1 - piece.end
-        if piece.first > limit:
-            return (1 - piece.end) + piece.tail(limit)
+        after = 1 - Fraction(piece.end)
+        if moves(piece.last):
+            return float(after)
+        if moves(piece.first):
+            return float(after + piece.tail(cutoff / peak))
     return 1.0

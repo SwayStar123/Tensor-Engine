@@ -138,7 +138,7 @@ def odd_polynomial_energy(coefficients: tuple[float, ...], steps: int, u):
 @np.errstate(all="ignore")
 def _ranges(energy: Callable):
     """Bin tops t_j = 2^(1 - j / _BINS) and, per j, ranges over (0, t_j] of eta = u A'(u) / A(u) (inf, sup), A' (sup), A
-    (inf, sup) and u A' (inf, sup), from `_SPLIT` boxes per bin."""
+    (inf, sup), u A' (inf, sup), and A' (inf), from `_SPLIT` boxes per bin."""
     edges = 2.0 ** (1 - np.arange(_BINS * (_OCTAVES + 1) * _SPLIT + 1) / (_BINS * _SPLIT))
     u = (np.append(edges[1:], 0.0), np.append(edges[:-1], edges[-1]))         # contiguous boxes, then [0, last]
     a, da = energy(u)
@@ -150,7 +150,7 @@ def _ranges(energy: Callable):
         return pick.accumulate(per_bin[::-1])[::-1][:-1]
     return edges[::_SPLIT][:-1], tuple(below(x, pick) for x, pick in (
         (eta[0], np.minimum), (eta[1], np.maximum), (da[1], np.maximum), (a[0], np.minimum), (a[1], np.maximum),
-        (ua[0], np.minimum), (ua[1], np.maximum)))
+        (ua[0], np.minimum), (ua[1], np.maximum), (da[0], np.minimum)))
 
 
 def _range(energy: Callable, q: float) -> tuple[float, ...]:
@@ -174,6 +174,8 @@ class _Lags(NamedTuple):
     e1: tuple[float, float]
     w: tuple[np.ndarray, np.ndarray]
     eps: tuple[np.ndarray, np.ndarray]
+    power: tuple[float, float]        # sum of squared lag weights
+    tail_power: tuple[float, float]   # sum of squared unit-mass geometric weights
 
 
 def _powers(x, n: int):
@@ -204,8 +206,10 @@ def _lags(filt: Filter) -> _Lags:
     w1 = _mul(e1_i, _sub((1.0, 1.0), rho_i))
     powers = _powers(rho_i, lags)
     rest, eps = _mul(w1, powers), _mul(e1_i, powers)
+    tail_power = (1 - rho) / (1 + rho)
     return _Lags(rho_i, _point(w0), w1, e1_i, (np.append(_point(w0)[0], rest[0][:-1]), np.append(_point(w0)[1],
-                 rest[1][:-1])), (np.append(1.0, eps[0]), np.append(1.0, eps[1])))
+                 rest[1][:-1])), (np.append(1.0, eps[0]), np.append(1.0, eps[1])),
+                 _point(w0 ** 2 + e1 ** 2 * tail_power), _point(tail_power))
 
 
 def _energy(lift: LagLift, u):
@@ -216,7 +220,10 @@ def _energy(lift: LagLift, u):
 
 def _total(x) -> tuple[float, float]:
     """sum x, each end correctly rounded (`math.fsum`) then one ulp outward."""
-    return math.nextafter(math.fsum(x[0].tolist()), -math.inf), math.nextafter(math.fsum(x[1].tolist()), math.inf)
+    try:
+        return math.nextafter(math.fsum(x[0].tolist()), -math.inf), math.nextafter(math.fsum(x[1].tolist()), math.inf)
+    except (OverflowError, ValueError) as error:
+        raise DerivationError("the lag lift interval sum overflowed") from error
 
 
 def _box(x):
@@ -236,7 +243,7 @@ def _sums(lift: LagLift, q, lam, t: int | None, share=(1.0, 1.0)):
         return n, d
     left = lags.eps[0][count], lags.eps[1][count]
     top = float(_mul(_mul(q, lam), _mul(left, _sub((1.0, 1.0), lags.rho)))[1])     # q lam w_K
-    _, _, _, a_lo, a_hi, ua_lo, ua_hi = _range(lift.energy, top)
+    _, _, _, a_lo, a_hi, ua_lo, ua_hi, _ = _range(lift.energy, top)
     mass = _mul(lam, _mul(left, share))
     return _add(n, _mul(mass, (a_lo, a_hi))), _add(d, _mul(mass, (ua_lo, ua_hi)))
 
@@ -253,7 +260,7 @@ class _Means(NamedTuple):
 
 def _b_range(lift: LagLift, y: float) -> tuple[float, float]:
     """B's range over (0, y]."""
-    _, _, _, a_lo, a_hi, ua_lo, ua_hi = _range(lift.energy, y)
+    _, _, _, a_lo, a_hi, ua_lo, ua_hi, _ = _range(lift.energy, y)
     return _add((a_lo, a_hi), (ua_lo, ua_hi))
 
 
@@ -278,8 +285,9 @@ def _means(lift: LagLift) -> _Means:
     b = _add(a, _mul(u, da))
     bins = b[0].reshape(-1, n)[:, 0], b[1].reshape(-1, n)[:, 0]
     b = _mul(b, (np.tile(weights[0], len(lo)), np.tile(weights[1], len(lo))))
-    sums = [np.array([math.fsum(row) for row in x.reshape(-1, n).tolist()]) for x in b]
-    sums = np.nextafter(sums[0], -np.inf), np.nextafter(sums[1], np.inf)
+    rows = zip(b[0].reshape(-1, n), b[1].reshape(-1, n), strict=True)
+    lo_sum, hi_sum = zip(*map(_total, rows), strict=True)
+    sums = np.asarray(lo_sum), np.asarray(hi_sum)
     mean = np.empty(len(lo)), np.empty(len(lo))
     below = _b_range(lift, float(hi[-s]))
     mean[0][-s:], mean[1][-s:] = below
@@ -327,6 +335,22 @@ def _slope(lift: LagLift, q, ta: int, tb: int | None, cut: int) -> tuple[float, 
     return _sub(_add(head, later), _mean(means, _mul(q, _mul(_mul(lam, eps), gap))))
 
 
+def _slope_near_zero(lift: LagLift, q, ta: int, tb: int | None):
+    """Cancel A(0) before subtraction: B(u) - A(0) lies in 2u times the range of A' below u."""
+    lags = _lags(lift.filt)
+    eps = 0.0 if tb is None else lags.eps[0][tb + 1], lags.eps[1][ta]
+    factor = _div(q, _sub((1.0, 1.0), eps))
+    peak = max(lags.w0[1], lags.w1[1])
+    top = float(_mul(factor, (peak, peak))[1])
+    if not top <= 2:
+        return -math.inf, math.inf
+    bounds = _range(lift.energy, top)
+    derivative = _mul((2.0, 2.0), (bounds[-1], bounds[2]))
+    sums = _mul(derivative, lags.power)
+    removed = _mul(derivative, _mul(eps, lags.tail_power))
+    return _mul(factor, _sub(sums, removed))
+
+
 def _trend(lift: LagLift, q, ta: int, tb: int | None) -> int:
     """+1 where N_t = sum_(k<t) v_k A(q v_k) increases with t over steps ta .. tb (None: unbounded), -1 where it
     decreases, 0 undecided. With lam = 1 / (1 - eps_t), N_t = Phi(lam) for Phi(lam) = sum_k lam w_k A(q lam w_k) -
@@ -335,12 +359,12 @@ def _trend(lift: LagLift, q, ta: int, tb: int | None) -> int:
     a trend holds across a range's end and adjacent ranges of one trend merge."""
     lags, means = _lags(lift.filt), _means(lift)
     lam = _div((1.0, 1.0), _sub((1.0, 1.0), (0.0, lags.eps[1][ta])))          # up to lam_ta
-    if _mul(q, _mul(lam, lags.w1))[1] > means.hi[-1]:      # w_1 > w_0: lag one's lam w_1 above 1 at step one
+    # Only the tail can exceed the table: lam_ta * w0 <= 1.
+    if _mul(q, _mul(lam, lags.w1))[1] > means.hi[-1]:
         return 0
-    if lags.w0[0] >= lags.w1[1] and _range(lift.energy, float(_mul(q, _mul(lam, lags.w0))[1]))[2] <= 0:
-        # A nonincreasing below every lag's u from step ta on, and w_k nonincreasing: each new lag's weight is at most
-        # every earlier one's, at an A at least their mean, so N_t is nondecreasing
-        return 1
+    slope = _slope_near_zero(lift, q, ta, tb)
+    if slope[1] < 0 or slope[0] > 0:
+        return 1 if slope[1] < 0 else -1
     for cut in (1, ta) if ta > 1 else (1,):
         slope = _slope(lift, q, ta, tb, cut)
         if slope[1] < 0 or slope[0] > 0:
@@ -402,9 +426,7 @@ class LagLift:
         return len(self.filt.taps) == 1 and not self.filt.tails
 
     def enclose(self, q_lo: float, q_hi: float) -> Lift:
-        """The lift over q in [q_lo, q_hi] (0 <= q_lo <= q_hi <= 1). The budgets count ranges and cells, not time:
-        each range end sums its lags, so one call takes about 1 s up to momentum 0.999, 6 s at 0.9999 and up to a
-        minute at 0.99999."""
+        """The lift and its log slopes over 0 <= q_lo <= q_hi <= 1."""
         return Lift((1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (0.0, 0.0), (1.0, 1.0)) if self.constant else _enclose(
             self, q_lo, q_hi)
 
@@ -435,7 +457,7 @@ def _enclose(lift: LagLift, q_lo: float, q_hi: float) -> Lift:
     rows = {}
 
     def row(t, past=False):     # (L_t, d log L_t / d log q); t None: the stationary L; ``past``: every L_s, s >= t
-        if t == 1:
+        if t == 1 and not past:
             return (1.0, 1.0), (0.0, 0.0)
         if (t, past) not in rows:
             lam = (1.0, 1.0) if t is None else _div((1.0, 1.0), _sub((1.0, 1.0), (lags.eps[0][t], lags.eps[1][t])))
@@ -444,7 +466,7 @@ def _enclose(lift: LagLift, q_lo: float, q_hi: float) -> Lift:
             rows[t, past] = (float(value[0][0]), float(value[1][0])), (float(slope[0][0]), float(slope[1][0]))
         return rows[t, past]
 
-    low, high = [], []
+    low, high = [row(1)], [row(1)]
     for ta, tb, trend in _pieces(lift, q):
         first, last = (row(ta), row(tb)) if trend or tb is not None else (row(ta, True),) * 2
         high.append(first if trend < 0 else last)
@@ -485,16 +507,9 @@ class Meeting(NamedTuple):
 def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, other_base: Fraction,
              other_exponent: Fraction, end: I | None) -> list[Meeting]:
     """Ratio boxes covering every ratio in [1, ``end``] (None: unbounded) where R L = base ratio^exponent L, L the
-    ``high`` (else low) end of ``lift`` at that R, may meet other_base ratio^other_exponent (a different exponent: a
-    term of R's own exponent never changes the min's). Over log ratios s the gap h = log(R L / other) is bisected: a
-    cell is dropped where h at its midpoint exceeds its Lipschitz bound times the half width, or, once narrow, where its
-    own or its mean-value enclosure excludes zero; where h' excludes zero it is narrowed by interval Newton; a narrow
-    cell over which L is one value is decided in closed form (`linear`); a cell still holding zero at relative width
-    `_WIDTH` is kept. A cell holds exactly one meeting where h' excludes zero and its Newton image lies strictly inside
-    it (h then changes sign over it), or where its closed-form meeting does; its kept boxes merge into one isolated
-    box. Any other kept box is unresolved (a double root of h, or a near-tangency the enclosures cannot split), as is
-    a merge of boxes of different cells. Refused past `_CELLS` cells (each a lift enclosure, `LagLift.enclose`'s cost:
-    a near-tie at momentum 0.999 can take a minute)."""
+    ``high`` (else low) lift end, may meet other_base ratio^other_exponent. The log gap is bisected, excluding cells by
+    Lipschitz or interval bounds and narrowing them by interval Newton. A closed-form root inside a cell or a strict
+    Newton inclusion certifies isolation; other retained boxes are unresolved. Refused past `_CELLS` cells."""
     if exponent < 0 and end is None:
         raise ValueError(f"lifted meeting of {base} x^{exponent} L: a shrinking R's ratios end at R = 1 (``end``)")
     sigma = exponent - other_exponent
@@ -585,7 +600,8 @@ def meetings(lift: LagLift, high: bool, base: Fraction, exponent: Fraction, othe
                 found += kept(a, b, home)
                 continue
             h, dh = at(a, b)
-            mean = h_m + dh * I(Decimal(a) - Decimal(m), Decimal(b) - Decimal(m))
+            offset = I.of(Fraction(a) - Fraction(m)).lo, I.of(Fraction(b) - Fraction(m)).hi
+            mean = h_m + dh * I(*offset)
             if h.lo > 0 or h.hi < 0 or mean.lo > 0 or mean.hi < 0:
                 continue
             if dh.lo > 0 or dh.hi < 0:      # one root at most: interval Newton from the midpoint

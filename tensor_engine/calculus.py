@@ -1773,11 +1773,8 @@ LAG_LIFT = Stated(
 
 LAG_LIFT_UNDAMPED = Stated(
     "lag lift undamped",
-    "The lag lift reads its transform's normalisation undamped: the eps it adds (`Transform.damped_quantities`) is "
-    "negligible beside the normalised quantity at step one and over the history, so each lag's singular values are its "
-    "share of the history's. The rules size eps with that quantity, so their ratio is a base constant they leave open. "
-    "Where eps dominates, the step is linear in the history and L tends to the filter's power ratio "
-    "sum_k h_k^2 / h_0^2 instead (Nesterov momentum 0.999 at R = 16: 125.7, against 4176.1 undamped).",
+    "The history lift assumes negligible damping at step one and later. Its undamped enclosure does not bound the "
+    "lift under damping; the damping-to-signal ratio is an undetermined base constant.",
     gradient_rank=True)
 
 INPUT_SET_DRIFT = Stated(
@@ -1799,6 +1796,7 @@ class RankCrossing:
     other: Fraction
     ratio: float | None
     counts: tuple[BaseCount, ...]
+    uses_lift: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -1850,7 +1848,8 @@ class RankReading:
                     return unknown if pair[0].ratio is None else pair[0].ratio
                 one = pick((pair for pair in ones if pair[0].holds == holds), key=ratio, default=None)
                 past = pick((pair for pair in later if pair[0].holds == holds), key=ratio, default=None)
-                out += ([(*one, "any")] if one is not None and one == past else
+                conditional = past is not None and past[0].uses_lift and self.lifted_by.damped_quantities is not None
+                out += ([(*one, "any")] if one is not None and one == past and not conditional else
                         [(*pair, regime) for pair, regime in ((one, "step one"), (past, "past step one"))
                          if pair is not None])
         return tuple(out)
@@ -1882,10 +1881,12 @@ class RankReading:
         `LAG_LIFT`'s enclosures, step one's from `_crossings`."""
         stated = self.stated
         claim = (FULL_RANK_GRADIENT if FULL_RANK_GRADIENT in self.premises else RANK_READING).name
-        return tuple(Crossover(tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
-                               c.counts, c.ratio, 1, None if constant is None else Fraction(constant), (), True, stated,
-                               c.holds, regime)
-                     for c, constant, regime in self.bounds)
+        damped = self.lifted_by is not None and self.lifted_by.damped_quantities is not None
+        return tuple(Crossover(
+            tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
+            c.counts, c.ratio, 1, None if constant is None else Fraction(constant), (), True,
+            stated + ((LAG_LIFT_UNDAMPED,) if damped and c.uses_lift and regime == "past step one" else ()),
+            c.holds, regime) for c, constant, regime in self.bounds)
 
 
 _ONE_TERM = BaseCount("one", "one outer-product term per step", ONE, 1)     # where a shrinking R's reading ends
@@ -1933,17 +1934,8 @@ def _met(a: BaseCount, b: BaseCount, axis: str) -> I:
 @functools.lru_cache(maxsize=1 << 10)
 def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...],
                       transform: Transform, which: int) -> tuple[tuple[RankCrossing, float | None], ...]:
-    """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``,
-    R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_lift`; each with its
-    constant (L at it where R is one of its terms, else 1). Every meeting is isolated in a ratio box (`meetings`,
-    closed form between fixed terms); a box ends a stretch on its safe side. The first stretch of ``derived`` ends in a
-    "below" crossing, the last starts with an "above" one; a shrinking R's stretch ends at R = 1 (`_ONE_TERM`). A
-    crossing's counts are the mins at the middles of the stretches beside it, with its term of R's class (of
-    ``derived`` or not) R where R is that class's only term that may be least over the meeting's box, and not R where
-    R cannot be; else (a term of R's own exponent is no meeting, so it may tie R L there) the constant is undetermined
-    (None) unless L is exactly 1. Refused where the lift is not derived over R's range: R below one direction per lag
-    (the lift's model needs R >= 1) or no lift; where a meeting is unresolved (`Meeting.isolated`); and where a
-    meeting may lie past the float range."""
+    """Safe-side crossings of the min of ``terms`` with R lifted by the selected end of L. Refuse unresolved
+    meetings, unenclosed lifts and out-of-range ratios; leave the constant unknown where R may tie another term."""
     if not all(math.isfinite(term.base) for term in terms):    # boundary: float — a float base count's finiteness
         raise DerivationError(f"lifted crossings along {axis}: a non-finite base count in {terms}")
     uses, lift = terms[0], transform.lag_lift
@@ -2006,7 +1998,8 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
             if mates == [uses] or counts[ours] is uses and mates and uses not in mates:
                 counts[ours] = mates[0]     # R surely is, or is not, the term of its class that meets
         other = Fraction(counts[side == "below"].size.get(axis))
-        c = RankCrossing(axis, side, derived, other, float_bound(point, side == "above"), tuple(counts))
+        c = RankCrossing(axis, side, derived, other, float_bound(point, side == "above"), tuple(counts),
+                         uses_lift=not lift.constant)
         if uses not in mates:
             return c, 1.0  # boundary: float — the crossing's lift constant (R = 1, or R not least there: unlifted)
         value = lifted(I(point, point))
@@ -2018,7 +2011,8 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
         counts = tuple(dict.fromkeys((mins[0], uses)))
         value = lifted(I(DECIMAL_ONE, DECIMAL_ONE))
         base = 1.0  # boundary: float — the base's crossing ratio
-        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), base, counts),
+        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), base, counts,
+                              uses_lift=not lift.constant),
                  float_bound(value.hi, True) if which == 1 else float_bound(value.lo, False)),)
     out = []
     first = holds.index(True)
@@ -2054,15 +2048,8 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
     derived = tuple((axis, size.get(axis)) for axis in axes)
     crossings = tuple(c for axis, term in limits for c in _crossings(axis, term, terms))
     return RankReading(rank, size, min(count.base for count in terms), limits, crossings,
-                       (*premises, *_lift_premises(lifted_by)), lifted_by, tuple(terms), derived,
+                       (*premises, LAG_LIFT), lifted_by, tuple(terms), derived,
                        geometry.input_set is not None and geometry.input_drifts)
-
-
-def _lift_premises(lifted_by: Transform | None) -> tuple[Stated, ...]:
-    """`LAG_LIFT`, with `LAG_LIFT_UNDAMPED` where a derived lift that moves R reads a damped normalisation."""
-    lift = None if lifted_by is None else lifted_by.lag_lift
-    damped = lift is not None and not lift.constant and lifted_by.damped_quantities is not None
-    return (LAG_LIFT, LAG_LIFT_UNDAMPED) if damped else (LAG_LIFT,)
 
 
 def _limit(terms, axis: str | None) -> BaseCount:

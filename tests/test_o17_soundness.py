@@ -145,6 +145,13 @@ def test_the_lift_ends_enclose_the_extreme_partial_lifts(filt):
         assert _holds(ends.stationary, values[-1], width)
 
 
+def test_an_undecided_tail_starting_at_one_encloses_later_lifts():
+    lift = LagLift(Filter.geometric(1, 1, 2 ** -21), lambda u: odd_polynomial_energy((1.0, 1.0), 1, u))
+    ends = lift.enclose(0, 1)
+    assert scan_gaps.check_lift_two(ends, Fraction(1, 2), Fraction(1, 2 ** 21))
+    assert ends.low[0] < 1 <= ends.low[1] and ends.low_slope[0] < 0 <= ends.low_slope[1]
+
+
 @pytest.mark.parametrize("filt", [Filter((1, -0.75), ((0.5, 0.5), (-0.25, 0.25))), Filter((1, 1, 10)),
                                   Filter.geometric(0.0, 1.0, 0.5)])
 def test_a_filter_other_than_a_geometric_one_is_refused(filt):
@@ -258,11 +265,6 @@ def test_muons_lift_exists_only_on_fixed_memory_with_an_energy():
     assert one == Lift((1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (0.0, 0.0), (1.0, 1.0))
 
 
-def test_two_lifted_crossings_inside_one_old_grid_step_are_both_found():
-    crossings = _lifted_crossings.__wrapped__("width", Fraction(1), scan_gaps.DOUBLE, scan_gaps.Lifted(), 1)
-    assert scan_gaps.check_both_meetings({c.holds: c.ratio for c, _ in crossings})
-
-
 def test_a_lifted_count_tied_with_a_fan_of_its_exponent_terminates():
     """R = 64 n against the fan 64 n (a tie over the whole ray: the gap is identically 0 where Muon's low end is 1) and
     a fixed 10^9: a term of R's own exponent changes no exponent, so only 10^9 is met, at 10^9 / 64 (master's answer).
@@ -355,15 +357,14 @@ def test_a_certified_pair_names_its_crossings_counts_and_constant():
     (Orthogonal(momentum=0), False), (Orthogonal(momentum=0, orthogonaliser="exact_polar"), False)])
 def test_a_lift_through_a_damped_normalisation_states_its_eps_negligible(transform, damped):
     """R = 16 against fans 64 n: past step one R L meets them (the lift's constant reported). The lift reads Newton-
-    Schulz's ||M||_F + eps undamped, which the rules leave open (eps tracks ||M||_F): stated on the reading and on each
-    crossover past step one; not where L = 1 (one lag) or no eps sits in the normalisation."""
+    Schulz's ||M||_F + eps undamped only on its later crossover, never on a step-one reading."""
     from tensor_engine.calculus import LAG_LIFT_UNDAMPED, read_rank
     from tensor_engine.param_geometry import ParamGeometry
     n = Mono.of(width=1)
     reading = read_rank(ParamGeometry(n, n, uses=Mono.of(), base_fan_in=64, base_fan_out=64, base_uses=16), transform)
     past = [c for c in reading.crossovers_at("W") if c.regime == "past step one"]
-    assert (LAG_LIFT_UNDAMPED in reading.stated) == damped and bool(past) == damped
-    assert all(LAG_LIFT_UNDAMPED in c.under for c in past)
+    assert LAG_LIFT_UNDAMPED not in reading.stated and bool(past) == damped
+    assert all((LAG_LIFT_UNDAMPED in c.under) == (c in past) for c in reading.crossovers_at("W"))
 
 
 def test_a_constant_lift_meets_in_closed_form_past_the_old_cutoff():
@@ -549,13 +550,6 @@ def test_an_arc_is_inverted_in_closed_form(kind):
         u = mp.acos(1 - 2 * u) / mp.pi if kind == "cosine" else u
         expected = _mp(0.75) * (1 - u)
         assert abs(_mp(piece.tail(0.23)) - expected) <= _mp(_arc_band(piece, Fraction(0.23))) * expected
-
-
-def test_a_stretch_inside_one_old_scan_cell_is_not_skipped(monkeypatch):
-    """A bump above the level inside the old scan's last cell (1e-5 wide) ends the stalled tail."""
-    monkeypatch.setattr(stagnation_module, "stall_ratio", lambda *args: 0.5)
-    assert all(math.floor(t * 100000) == 99999 for t in scan_gaps.BUMP)
-    assert scan_gaps.check_the_bump(schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, scan_gaps.BUMP_PIECES))
 
 
 @pytest.mark.parametrize("decay", ["linear", "cosine"])

@@ -102,3 +102,16 @@ def check_the_bump(tail: float) -> Passed:
     differences exact (Sterbenz) and the halving too, so the one rounding of the sum leaves half an ulp."""
     with mp.workdps(100):
         return abs(mp.mpf(tail) - (1 - (mp.mpf(BUMP[1]) + mp.mpf(BUMP[2])) / 2)) <= mp.mpf(math.ulp(tail)) / 2
+
+
+def check_lift_two(ends: Lift, q: Fraction, ratio: Fraction) -> Passed:
+    """The exact t=2 lift for p(s) = s(1+s²), with the second tap ratio h1/h0."""
+    power = ratio ** 2
+    weights = (1 / (1 + power), power / (1 + power))
+    two = sum(w * (1 + q * w) ** 2 for w in weights) / (1 + q) ** 2
+    return ends.low[0] <= two <= ends.high[1]
+
+
+def check_constant_plateau(tail: float) -> Passed:
+    """Only the final half lies strictly below the constant law's cutoff."""
+    return tail == 0.5
