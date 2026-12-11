@@ -243,4 +243,14 @@ theorem gaussian_conditioning_rank_one_identity_holds : gaussian_conditioning_ra
     exact measurable_id.comp (measurable_sandwich _ _)
   rw [(indepFun_iff_map_prod_eq_prod_map_map hf.aemeasurable hg.aemeasurable).1 hind1, map_linear_law]
 
+theorem adaptive_gaussian_identity_holds : adaptive_gaussian_identity := by
+  intro A X _ _ _ q x m b hb k
+  exact Gaussian.AdaptiveQueries.adaptive_gaussian q x m hb k
+
+theorem adaptive_matrix_gaussian_identity_holds : adaptive_matrix_gaussian_identity := by
+  intro M N X _ _ _ _ _ q x k
+  exact ⟨q.measurable_knownPart x k, q.measurable_inputProjection x k, q.measurable_outputProjection x k,
+    fun h => ⟨q.inputProjection_spec x h, q.outputProjection_spec x h⟩,
+    Gaussian.AdaptiveQueries.adaptive_matrix_gaussian q x k⟩
+
 end TensorEngine
