@@ -2519,3 +2519,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **Frontend axis findings (2026-12-11, axis_calculus §6).** A1 (window mask wider than every traced key count reads
+  causal): reproduced, not silent: `traced_power_law` now names it, setup past the window refuses (plant). A2/A6: one
+  `growing` extent predicate; pooled-grid heads (`flatten(1)`, `view(B, -1)`, `view(B, C*36)`) fold fixed positions;
+  literal lineage canonicalised; fixed grid queries over fixed keys count them. A5: a merged reshape axis takes its
+  growing parts' role. A7: concat lays out a pending permutation. A8: `repeat_interleave` without dim refused (a 1-tuple
+  `Unfold` kernel: torch refuses it). A9: `recorded_index` skips a merged channel x tap entry. A10: `graph.conv_extent`
+  the one formula. A3: `module_conformance` checks the derived extents on execution (`validate.executed_extents`). A4:
+  `check_index_map` probes channels-first grids (pool, crop, roll refuted: findings_log).

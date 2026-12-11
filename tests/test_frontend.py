@@ -6838,6 +6838,16 @@ def test_transposed_convolution_rejects(functional, dimensions):
         trace(Convolution, example, (4, 8), {"x": layout})
 
 
+@pytest.mark.parametrize(("kernel", "stride", "padding", "dilation"), [(3, 2, 1, 2), (4, 3, 2, 1), (2, 1, 0, 3)])
+def test_conv_extent_is_the_executed_output_length(kernel, stride, padding, dilation):
+    """`graph.conv_extent`, the one formula conv and unfold extents read."""
+    from tensor_engine.graph import count_value
+    for length in (9, 16, 23):
+        executed = F.conv1d(torch.randn(1, 1, length), torch.randn(1, 1, kernel), stride=stride, padding=padding,
+                            dilation=dilation).shape[-1]
+        assert count_value(("conv", length, kernel, stride, padding, dilation), None) == executed
+
+
 @pytest.mark.parametrize("functional", [False, True])
 def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
     class Windows(nn.Module):
