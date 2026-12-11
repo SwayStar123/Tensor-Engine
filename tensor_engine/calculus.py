@@ -3951,20 +3951,22 @@ class Assignment(Optimizer):
         # Raw retractions keep the inner step; normalised and tangent steps set their own size.
         return (manifold is None or manifold.step == ManifoldStep.RAW) and optimizer.second_moment_sized(param, geometry)
 
+    @staticmethod
+    def _fixes_memory(manifold) -> bool:
+        """Whether the manifold normalises the step after its filter, which fixes the memory."""
+        return manifold is not None and manifold.normalises_after_filter(False)
+
     def memory_class_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        if manifold is not None and manifold.normalises_after_filter(False):
-            return MemoryClass.FIXED
-        return optimizer.memory_class_for(param, geometry)
+        return MemoryClass.FIXED if self._fixes_memory(manifold) else optimizer.memory_class_for(param, geometry)
 
     def memory_clocks_for(self, param, geometry):
-        optimizer, _ = self._update(param, geometry)
+        optimizer, manifold = self._update(param, geometry)
         clocks = optimizer.memory_clocks_for(param, geometry)
-        memory = self.memory_class_for(param, geometry)
-        if clocks is not None and memory is not optimizer.memory_class_for(param, geometry) \
-                and clocks != MemoryClocks.default(memory):
-            raise ValueError(f"memory_clocks {clocks} declared for {param.name}, whose manifold normalises the step after "
-                             f"its filter: the normalisation fixes the memory ({memory.value}), so no scaling clock applies")
+        if clocks is not None and self._fixes_memory(manifold) and clocks != MemoryClocks.default(MemoryClass.FIXED):
+            raise ValueError(f"memory_clocks {clocks} declared for {param.name}, whose manifold normalises the step "
+                             "after its filter: the normalisation fixes the memory (fixed), so no scaling clock "
+                             "applies")
         return clocks
 
     def gradient_coupled_l2_for(self, param, geometry):
@@ -3979,7 +3981,7 @@ class Assignment(Optimizer):
     def rule_data_for(self, param, geometry):
         data = super().rule_data_for(param, geometry)
         optimizer, manifold = self._update(param, geometry)
-        if manifold is not None and manifold.normalises_after_filter(False):
+        if self._fixes_memory(manifold):
             return dataclasses.replace(data, centred_response=False, entrywise=False,
                                        centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
         return data
