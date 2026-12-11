@@ -49,8 +49,7 @@ def propagation_split_identity : Prop :=
           + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
     volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))
 
-/-- Exponent reading of `propagation_split_identity` (coefficients generated from the engine).
-    Conditional: A matrix whose action on an input change is read split into a part built through its transpose and the rest (claims.PROPAGATION_SPLIT) has i.i.d. Gaussian init entries: the claim's operator-norm tail and its CLT term use the Gaussian law. A uniform or orthogonal init (`init_law`) is outside the proof (restated there). -/
+/-- Exponent reading of `propagation_split_identity` (coefficients generated from the engine). -/
 def propagation_split_scaling : Prop :=
   ∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
     (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ + (1 : ℝ) * ς)) ^ 2
