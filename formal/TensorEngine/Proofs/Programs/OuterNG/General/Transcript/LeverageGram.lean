@@ -122,8 +122,11 @@ lemma momentGram_lower {m : ℕ} {g : Fin m → (Fin K → ℝ) → ℝ}
     have hr2 : r^2 = dotProduct u u := by
       rw [show r = ‖v‖ from rfl,EuclideanSpace.norm_sq_eq]
       simp [dotProduct,v,Real.norm_eq_abs,sq_abs,pow_two]
-    rw [← hr2,← le_div_iff₀ (sq_pos_of_pos hr),div_eq_mul_inv,← inv_pow,mul_comm]
-    exact hmin'
+    rw [← hr2]
+    apply (le_div_iff₀ (sq_pos_of_pos hr)).1
+    calc
+      _ ≤ r⁻¹^2 * dotProduct u (Q.mulVec u) := hmin'
+      _ = _ := by rw [inv_pow, div_eq_mul_inv, mul_comm]
   · refine ⟨1,zero_lt_one,fun u => ?_⟩
     suffices h0 : u = 0 by simp [h0]
     by_contra hu
@@ -173,18 +176,21 @@ lemma restrictedGram_lower (P : PrimitiveProgram M V d) (c : Fin d → ℝ)
     by_contra hf
     exact hk (dif_neg hf)
   have heq (ξ : Fin K → ℝ) :
-      (∑ k, v k * P.encoded.ketIn c ξ k) =
+      (∑ k : Fin K, v k * P.encoded.ketIn c ξ k) =
         ∑ j, u j * P.encoded.ketIn c ξ (e.symm j).val := by
     calc
-      _ = ∑ k ∈ (Finset.univ : Finset (Fin K)).filter (fun k => ∃ s, P.step k = .matMul w t s),
+      _ = ∑ k ∈ (Finset.univ : Finset (Fin K)).filter (fun k : Fin K => ∃ s, P.step k = .matMul w t s),
           v k * P.encoded.ketIn c ξ k := by
         symm
         apply Finset.sum_subset (Finset.filter_subset _ _)
         intro k _ hk
         have hk' : ¬∃ s, P.step k = .matMul w t s := fun hs => hk (Finset.mem_filter.2 ⟨Finset.mem_univ _,hs⟩)
         simp [v,hk']
-      _ = ∑ k : activeIndex P K w t, v k.val * P.encoded.ketIn c ξ k.val :=
-        Finset.sum_subtype _ (fun _ => by simp only [Finset.mem_filter,Finset.mem_univ,true_and]) _
+      _ = ∑ k : activeIndex P K w t, v k.val * P.encoded.ketIn c ξ k.val := by
+        simpa only [Finset.subtype_univ] using
+          (Finset.sum_subtype_eq_sum_filter (s := Finset.univ)
+            (p := fun k : Fin K => ∃ s, P.step k = .matMul w t s)
+            (fun k => v k * P.encoded.ketIn c ξ k)).symm
       _ = ∑ k : activeIndex P K w t, u (e k) * P.encoded.ketIn c ξ k.val := by
         refine Finset.sum_congr rfl fun k _ => ?_
         dsimp [v]
@@ -193,7 +199,8 @@ lemma restrictedGram_lower (P : PrimitiveProgram M V d) (c : Fin d → ℝ)
   have hv0 : v = 0 := hnd w t v hv (by simpa only [heq] using hu)
   funext j
   have hh := congrFun hv0 (e.symm j).val
-  simpa only [v,dif_pos (e.symm j).property,e.apply_symm_apply,Pi.zero_apply] using hh
+  change u j = 0
+  simpa only [v,dite_eq_left (e.symm j).property,e.apply_symm_apply,Pi.zero_apply] using hh
 
 lemma quad_error {m : ℕ} (A B : Matrix (Fin m) (Fin m) ℝ) {c : ℝ}
     (hc : 0 ≤ c) (h : ∀ i j, |A i j-B i j| ≤ c) (u : Fin m → ℝ) :
