@@ -58,8 +58,8 @@ TRANSFORMER_ADAM_EXECUTED = Claim(
                "tests/test_claims_transformer_adam.py only against a hand-written Python transcription of "
                "`Net.lean` / `Cfg.lean` (`_lean_backward`, `_lean_lrN`, `_lean_epsN`), not against the Lean itself "
                "(`Net.lean` is noncomputable over ℝ); not part of this statement. It is the shipped Adam for "
-               "0 ≤ β₁ < 1, 0 ≤ β₂ < 1 (the range torch and `check_betas` accept); outside it Lean's x/0 = 0 gives "
-               "junk values."),
+               "0 ≤ β₁ < 1, 0 ≤ β₂ < 1, ε > 0; outside that range Lean's x/0 = 0 and √ of a negative = 0 give junk "
+               "values where torch gives NaN or rejects the betas."),
     terms=(),
     lean_identity=f"""
 ∀ (c : {X}.Cfg) {{T : ℕ}} (t : ℕ) {{n : ℕ}} (Ws : {_ARRAYS}),
