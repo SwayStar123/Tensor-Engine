@@ -3572,9 +3572,10 @@ def test_spatial_pooling_graph_model_matches_values_and_gradients(module, functi
     assert blind(module_trace) == blind(functional_trace)
 
 
-@pytest.mark.parametrize("head", ["flatten", "view_inferred", "view_product", "flatten_view"])
+@pytest.mark.parametrize("head", ["flatten", "view_inferred", "view_product", "flatten_view", "unfold"])
 def test_pooled_grid_heads_trace(head):
-    """AlexNet / VGG heads: a fixed pooled grid folded into features, however the reshape spells it."""
+    """AlexNet / VGG heads: a fixed pooled grid folded into features, however the reshape spells it (unfold: its 9
+    windows of 4 taps, a literal extent expression)."""
     grid = 1 if head == "flatten_view" else 6
 
     class Head(nn.Module):
@@ -3583,13 +3584,15 @@ def test_pooled_grid_heads_trace(head):
             self.width = width
             self.conv = nn.Conv2d(3, width, 3, padding=1)
             self.pool = nn.AdaptiveAvgPool2d(grid)
+            self.unfold = nn.Unfold(2, stride=2)
             self.fc = nn.Linear(width * grid * grid, 10)
 
         def forward(self, x):
             y = self.pool(self.conv(x))
             return self.fc({"flatten": lambda: y.flatten(1), "view_inferred": lambda: y.view(y.size(0), -1),
                             "view_product": lambda: y.view(y.size(0), self.width * 36),
-                            "flatten_view": lambda: y.flatten(2).view(y.size(0), self.width)}[head]())
+                            "flatten_view": lambda: y.flatten(2).view(y.size(0), self.width),
+                            "unfold": lambda: self.unfold(y).flatten(1)}[head]())
 
     # widths below the 36 pooled positions: a merged axis takes the role of its growing part, not its largest
     traced = trace(Head, lambda m: (torch.randn(2, 3, 12, 12),), (4, 8), {"x": "BCHW"})
@@ -4638,7 +4641,8 @@ def test_written_cross_attention_records_the_traced_pair_counts(grown):
                                                            Mono.of(query=1) if grown == "query" else Mono()), kind
 
 
-def test_fixed_grid_queries_attend_fixed_gathered_keys():
+@pytest.mark.parametrize("spelling", ["flatten", "view"])
+def test_fixed_grid_queries_attend_fixed_gathered_keys(spelling):
     """A pooled 7 x 7 grid's queries over 16 keys gathered by a fixed table: both counts fixed."""
     class Grid(nn.Module):
         def __init__(self, width):
@@ -4648,13 +4652,14 @@ def test_fixed_grid_queries_attend_fixed_gathered_keys():
             self.register_buffer("index", torch.arange(0, 48, 3))
 
         def forward(self, x):
-            grid = self.pool(self.conv(x)).flatten(2).transpose(1, 2)
+            grid = self.pool(self.conv(x))
+            grid = (grid.flatten(2) if spelling == "flatten" else grid.view(*grid.shape[:2], -1)).transpose(1, 2)
             keys = self.k(grid[:, self.index])
             return F.scaled_dot_product_attention(self.q(grid), keys, keys)
 
     traced = trace(Grid, lambda _: (torch.randn(2, 3, 14, 14),), (8, 16), {"x": "BCHW"}, objective=CROSS_ENTROPY)
     softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
-    assert softmax.attrs["keys"] == Mono()
+    assert (softmax.attrs["keys"], softmax.attrs["position_count"]) == (Mono(), 16)
 
 
 def test_attention_masks_reject_missing_rules_precisely():

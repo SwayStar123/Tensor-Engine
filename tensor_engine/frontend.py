@@ -230,9 +230,11 @@ def _combined_terms(terms: list) -> list:
             for base, coefficient in coefficients.values() if coefficient]
 
 
-def growing(extent) -> bool:
-    """Whether a runtime extent expression can grow: an int (or literals folding to one) is a fixed extent."""
-    return isinstance(canonical_extent(extent), tuple)
+def read_at_runtime(extent) -> bool:
+    """Whether a runtime extent expression reads a runtime size: one built from literals alone is fixed."""
+    if isinstance(extent, tuple) and extent[0] != "input":
+        return any(read_at_runtime(operand) for operand in extent[1:])
+    return extent is not None and not isinstance(extent, (int, float))
 
 
 def padded_extent(source, before, after):
@@ -247,7 +249,7 @@ def padded_extent(source, before, after):
 def finite_key_count(query_axis: Axis, key_axis: Axis):
     """The key positions' count expression when it differs from the queries' (cross-attention, appended positions),
     else None."""
-    if key_axis.runtime_position is None and growing(query_axis.runtime_position):
+    if key_axis.runtime_position is None and read_at_runtime(query_axis.runtime_position):
         raise FrontendError("attention over a fixed-size key axis with a runtime-varying query axis: its key count "
                             "is not represented")
     key = canonical_extent(key_axis.runtime_position)
@@ -259,11 +261,11 @@ def finite_key_count(query_axis: Axis, key_axis: Axis):
 def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes):
     """`finite_key_count`, checked against the traced extents: axes without an input lineage carry no count, so
     extents that differ between them would silently read as the queries'."""
-    if key_axis.runtime_position is None and not growing(query_axis.runtime_position) and query_sizes != key_sizes:
+    if key_axis.runtime_position is None and not read_at_runtime(query_axis.runtime_position) and query_sizes != key_sizes:
         if query_axis.runtime_position is None or len(set(key_sizes)) != 1:
             raise FrontendError(f"{n.name}: attention query extents {query_sizes} and key extents {key_sizes} differ "
                                 "but their position axes have no input lineage to count the keys from")
-        return key_sizes[0]     # fixed keys against fixed queries
+        return key_sizes[0]     # fixed keys against fixed queries (None queries may be the sequence)
     return finite_key_count(query_axis, key_axis)
 
 
@@ -9023,7 +9025,7 @@ class _Builder:
         axes, i, j, flattened, folded = [], 0, 0, False, []
         while i < len(ins) or j < len(outs):
             if i < len(ins) and ins[i] == one and (j >= len(outs) or outs[j] != one):
-                if growing(x.axes[i].runtime_position):
+                if read_at_runtime(x.axes[i].runtime_position):
                     raise FrontendError(f"{n.name}: a position axis of traced extent 1 that its runtime extent can "
                                         "grow "
                                         "(e.g. one window at the traced size) is merged away; trace at an input size "
@@ -9067,9 +9069,10 @@ class _Builder:
             grown = {x.axes[k].role for k in group_in if len(set(ins[k])) > 1}
             role = grown.pop() if len(grown) == 1 else x.axes[max(group_in, key=lambda k: order(ins[k]))].role
             positions = [k for k in group_in if x.axes[k].role == "pos" and ins[k] != one]
-            if role == "feat" and positions and not any(growing(x.axes[k].runtime_position) for k in positions):
+            fixed = not any(read_at_runtime(x.axes[k].runtime_position) for k in positions)
+            if role == "feat" and positions and fixed:
                 folded += group_in      # fixed positions folded into features, as `flatten` folds them
-            runtime_inputs = [k for k in group_in if growing(x.axes[k].runtime_position)]
+            runtime_inputs = [k for k in group_in if read_at_runtime(x.axes[k].runtime_position)]
             runtime_outputs = {k: runtime_shape[k] for k in group_out
                                if runtime_inputs and runtime_shape[k] is not None}
             inferred_outputs = [k for k in group_out
@@ -9097,6 +9100,8 @@ class _Builder:
                     "read from the runtime extents (literal sizes, or an expression other than products and floor "
                     "quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an "
                     "unpatchify's grid as x.shape[-2] // patch)")
+            if role == "pos" and fixed and any(x.axes[k].runtime_position is not None for k in positions):
+                runtime_outputs = {k: outs[k][0] for k in group_out if len(set(outs[k])) == 1}  # a fixed lineage
             kept = x.axes[group_in[0]].merged if len(group_in) == len(group_out) == 1 else None   # rows kept whole
             axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None,
                          runtime_position=runtime_outputs.get(k), merged=kept) for k in group_out]
@@ -9284,7 +9289,7 @@ class _Builder:
         """Position axes of fixed extent flattened with features (``group``: the flattened axes; a space-to-depth, e.g.
         Swin's patch merging): an executed regrouping, each output entry one input entry; the positions shrink by a
         fixed factor."""
-        if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or growing(x.axes[k].runtime_position)
+        if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or read_at_runtime(x.axes[k].runtime_position)
                                              or len(set(self.sizes(n.args[0], k))) != 1) for k in group):
             raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
                                 "grows or is read at runtime is not modelled (only a fixed block of positions folds)")
