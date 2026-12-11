@@ -31,9 +31,37 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
                                  "TensorEngine.Proofs.Programs.NoRank.Witness",
                                  "TensorEngine.Proofs.Programs.General.X.MZdotDefs",
                                  "TensorEngine.Proofs.NoRank.Initial.Program",
-                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
+                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs",
+                                 "TensorEngine.Proofs.RankFree.AdmissionDefs",
+                                 "TensorEngine.Proofs.RankFree.LocalPL")
+AXIOM_IMPORTS = (
+    "TensorEngine.Proofs.RankFree.CodedWitness",
+    "TensorEngine.Proofs.RankFree.PivotWitness",
+    "TensorEngine.Proofs.RankFree.Witness",
+)
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Programs.RankFree.linear_rank_free_rate",
+    "Programs.RankFree.answer_moment_bound",
+    "Programs.RankFree.all_degree_reduction",
+    "Programs.RankFree.mixed_growth_rate",
+    "Programs.RankFree.local_joint_pl_rate",
+    "Programs.RankFree.local_joint_lip_rate",
+    "Programs.RankFree.exact_opposite_rate",
+    "Programs.RankFree.answer_moment_bound_instance",
+    "Programs.RankFree.linear_rank_free_rate_instance",
+    "Programs.RankFree.all_degree_reduction_instance",
+    "Programs.RankFree.mixed_growth_rate_instance",
+    "Programs.RankFree.local_joint_pl_rate_instance",
+    "Programs.RankFree.local_joint_lip_rate_instance",
+    "Programs.RankFree.exact_opposite_rate_instance",
+    "Programs.RankFree.spike_linear_hypotheses",
+    "Programs.RankFree.spike_diverges",
+    "Programs.RankFree.extra_bounded_test_fails",
+    "Programs.RankFree.diagonal_witness",
+    "Programs.RankFree.threshold_witness",
+    "Programs.RankFree.coded_witness",
+)
 
 _PROGRAM = ("NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): M square n x n "
             "matrices with iid N(0, 1) entries (`Programs.matsLaw`); g^k = `Ops.linear (1/√n) W_(mat k) x̃^k` or "
@@ -722,6 +750,112 @@ let Q : ∀ n, (Programs.Idx 1 n → ℝ) → Programs.NoRank.Initial.Draw 1 1 n
 """,
 )
 
+
+_RF = "Programs.RankFree"
+_RF_PROGRAM = f"∀ {{M K L : ℕ}} (P : {_RF}.Program M K L)"
+_RF_TEST = f"(f : {_RF}.Kernel K ({_RF}.count L P.stage K))"
+_RF_TAIL = "P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rate.FastRate"
+
+LINEAR_RANK_FREE_RATE = Claim(
+    name="linear_rank_free_rate",
+    used_by="P446 Theorem 4.2 (square); no rule consumes it",
+    statement=("Under joint L¹ continuity, at most linear input growth and at most quadratic moment and test growth, "
+               "scalar and test deviations decay at every polynomial order. The feedback and frozen rows are coupled "
+               "on the same matrices. No rank or orientation assumption."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (_hφ : P.gateCont (fun _ => 1)) (_hψ : P.scalarCont (fun _ => 2))
+    {_RF_TEST} (_hf : {_RF}.HCont 2 f (P.law K) (fun l => P.star K l)),
+  P.transfer Rate.FastRate f
+""",
+)
+
+ANSWER_MOMENT_BOUND = Claim(
+    name="answer_moment_bound",
+    used_by="P449 T2.1; no rule consumes it",
+    statement=("At every even order, the masked answer and its unmasked projected innovation satisfy the explicit "
+               "fixed-ceiling fast tails. A direction of normalized mean square at most one has a deterministic "
+               "finite-width moment ceiling."),
+    terms=(),
+    lean_identity=f"""
+∀ {{M n K : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap)
+    (_hX : Programs.GenX.Meas X) {{s r : ℕ}} (_hs : s < K) (_hr : 0 < r) (_hn : 0 < n) (p : ℕ),
+  Programs.matsLaw M n ({_RF}.answerEvent (K := K) mat tr X s r) ≤
+      Limits.weightLaw n K ({_RF}.unmaskedEvent mat tr X s r) ∧
+  Limits.weightLaw n K ({_RF}.unmaskedEvent mat tr X s r) ≤ {_RF}.answerTail s r p / (n : ENNReal) ^ p ∧
+  ∀ q : {_RF}.Row n, Programs.ip q q ≤ 1 →
+    ‖q‖ ≤ √(n : ℝ) ∧ Programs.StableDeg.mom (2 * r) q ≤ (n : ℝ) ^ (r - 1) ∧
+    (Programs.StableDeg.mom (2 * r) q) ^ ((2 * (r : ℝ))⁻¹) ≤ (n : ℝ) ^ (1 / 2 - 1 / (2 * (r : ℝ))) ∧
+    (Programs.StableDeg.mom (2 * r) q) / (n : ℝ) ^ r ≤ 1 / n
+""",
+)
+
+ALL_DEGREE_REDUCTION = Claim(
+    name="all_degree_reduction",
+    used_by="P449 T2.2 (square); no rule consumes it",
+    statement=("For square (H-cont) feedback, all-degree empirical convergence, G-var moment boundedness and "
+               "moment boundedness of the total opposite-class correction are equivalent, in fast-tail or "
+               "ordinary probability mode. There is no termwise direction bound."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (mode : {_RF}.Mode) (_hφ : ∃ p, P.gateCont p) (_hψ : ∃ p, P.scalarCont p),
+  (P.allDegree mode.rate ↔ P.momBdd mode Set.univ K) ∧
+  (P.momBdd mode Set.univ K ↔ P.zdotSumMom mode)
+""",
+)
+
+MIXED_GROWTH_RATE = Claim(
+    name="mixed_growth_rate",
+    used_by="P449 T2.3 (square, repaired condition iv); no rule consumes it",
+    statement=("Mixed admissibility and one of four opposite-class conditions on every selected column yield "
+               "fixed moment ceilings on those columns and fast frozen, scalar and terminal-test deviations."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (S : Set ℕ) (_h : P.Mixed S) (_ha : ∀ k < K, k ∈ S → P.admits S k)
+    {_RF_TEST} (_hf : {_RF}.Admissible S 1 f (P.law K) (fun l => P.star K l)),
+  P.momBdd .fast S K ∧ P.transfer Rate.FastRate f
+""",
+)
+
+LOCAL_JOINT_PL_RATE = Claim(
+    name="local_joint_pl_rate",
+    used_by="P449 T2.4 (square); no rule consumes it",
+    statement=("Locally jointly PL inputs and moments and locally Lipschitz scalar maps yield the G9 "
+               "stretched-exponential coordinate moment bounds and fast convergence for all (H-cont) tests."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p),
+  (∀ k < K, ∀ r > 0, {_RF}.Stretched (min ({_RF}.beta K p p) ({_RF}.beta K p (2 * r - 1))) fun n =>
+    Programs.matsLaw M n {{W | (∫ u, |Programs.eg u k| ^ (2 * r) ∂P.law K) + 1 <
+      Programs.StableDeg.mom (2 * r) (Programs.GenX.colOf (P.rows K n W) k)}}) ∧ {_RF_TAIL}
+""",
+)
+
+LOCAL_JOINT_LIP_RATE = Claim(
+    name="local_joint_lip_rate",
+    used_by="P449 T2.5 (square); no rule consumes it",
+    statement=("Jointly Lipschitz gates near the scalar limit suffice for fast G-var and correction-sum moment "
+               "ceilings and all-degree (H-cont) convergence. Moment integrands need not be PL."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (_hφ : P.gatePL 0) (_hψ : ∃ p, P.scalarCont p),
+  {_RF_TAIL}
+""",
+)
+
+EXACT_OPPOSITE_RATE = Claim(
+    name="exact_opposite_rate",
+    used_by="P449 T2.6 (square); no rule consumes it",
+    statement=("All-row identities near the scalar limit discharge the fast zero-pivot condition for opposite-class "
+               "uses, under mixed-growth admissibility."),
+    terms=(),
+    lean_identity=f"""
+{_RF_PROGRAM} (S : Set ℕ) (_h : P.Mixed S) (_ha : P.exactOpposite S)
+    {_RF_TEST} (_hf : {_RF}.Admissible S 1 f (P.law K) (fun l => P.star K l)),
+  P.momBdd .fast S K ∧ P.transfer Rate.FastRate f
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_JOINTPL,
                              NETSOR_MOMENT_MASTER_RANK_OPP, NETSOR_MOMENT_MASTER_ZDOT,
                              NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_JOINT_PL_WITNESS,
@@ -729,6 +863,8 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_
                              NETSOR_MOMENT_FACTOR_REWRITE, NETSOR_MLP_SGD_STEP_ALL_DEGREES,
                              NETSOR_MOMENT_RANDOM_SCALARS, MASTER_INITIAL_IN_PROBABILITY, MASTER_INITIAL_AE,
                              MASTER_INITIAL_VECTORS_AE, MASTER_INITIAL_COMPLETE, MASTER_INITIAL_IDENTIFICATION,
-                             MASTER_INITIAL_DEPENDENT_WITNESS)
+                             MASTER_INITIAL_DEPENDENT_WITNESS, LINEAR_RANK_FREE_RATE, ANSWER_MOMENT_BOUND,
+                             ALL_DEGREE_REDUCTION, MIXED_GROWTH_RATE, LOCAL_JOINT_PL_RATE,
+                             LOCAL_JOINT_LIP_RATE, EXACT_OPPOSITE_RATE)
 
 __all__ = claim_exports(globals())

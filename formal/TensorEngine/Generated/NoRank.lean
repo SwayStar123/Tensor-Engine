@@ -6,6 +6,8 @@ import TensorEngine.Proofs.Programs.NoRank.Witness
 import TensorEngine.Proofs.Programs.General.X.MZdotDefs
 import TensorEngine.Proofs.NoRank.Initial.Program
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
+import TensorEngine.Proofs.RankFree.AdmissionDefs
+import TensorEngine.Proofs.RankFree.LocalPL
 open MeasureTheory
 open Filter
 open Topology
@@ -366,5 +368,60 @@ def master_initial_dependent_witness_identity : Prop :=
     (∀ n, (Programs.matsLaw 1 n).map (fun W => (Q n W).1) = Measure.pi fun _ => Programs.IV.ivRow 0 1) ∧
     P.limit 0 1 o Fin.elim0 = 0 ∧
     Programs.CvP (fun n => Programs.matsLaw 1 n) (fun n W => P.eval o Fin.elim0 (Q n W)) 1
+
+/-- Under joint L¹ continuity, at most linear input growth and at most quadratic moment and test growth, scalar and test deviations decay at every polynomial order. The feedback and frozen rows are coupled on the same matrices. No rank or orientation assumption.
+    Used by: P446 Theorem 4.2 (square); no rule consumes it. -/
+def linear_rank_free_rate_identity : Prop :=
+  ∀ {M K L : ℕ} (P : Programs.RankFree.Program M K L) (_hφ : P.gateCont (fun _ => 1)) (_hψ : P.scalarCont (fun _ => 2))
+      (f : Programs.RankFree.Kernel K (Programs.RankFree.count L P.stage K)) (_hf : Programs.RankFree.HCont 2 f (P.law K) (fun l => P.star K l)),
+    P.transfer Rate.FastRate f
+
+/-- At every even order, the masked answer and its unmasked projected innovation satisfy the explicit fixed-ceiling fast tails. A direction of normalized mean square at most one has a deterministic finite-width moment ceiling.
+    Used by: P449 T2.1; no rule consumes it. -/
+def answer_moment_bound_identity : Prop :=
+  ∀ {M n K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : Programs.GenX.InMap)
+      (_hX : Programs.GenX.Meas X) {s r : ℕ} (_hs : s < K) (_hr : 0 < r) (_hn : 0 < n) (p : ℕ),
+    Programs.matsLaw M n (Programs.RankFree.answerEvent (K := K) mat tr X s r) ≤
+        Limits.weightLaw n K (Programs.RankFree.unmaskedEvent mat tr X s r) ∧
+    Limits.weightLaw n K (Programs.RankFree.unmaskedEvent mat tr X s r) ≤ Programs.RankFree.answerTail s r p / (n : ENNReal) ^ p ∧
+    ∀ q : Programs.RankFree.Row n, Programs.ip q q ≤ 1 →
+      ‖q‖ ≤ √(n : ℝ) ∧ Programs.StableDeg.mom (2 * r) q ≤ (n : ℝ) ^ (r - 1) ∧
+      (Programs.StableDeg.mom (2 * r) q) ^ ((2 * (r : ℝ))⁻¹) ≤ (n : ℝ) ^ (1 / 2 - 1 / (2 * (r : ℝ))) ∧
+      (Programs.StableDeg.mom (2 * r) q) / (n : ℝ) ^ r ≤ 1 / n
+
+/-- For square (H-cont) feedback, all-degree empirical convergence, G-var moment boundedness and moment boundedness of the total opposite-class correction are equivalent, in fast-tail or ordinary probability mode. There is no termwise direction bound.
+    Used by: P449 T2.2 (square); no rule consumes it. -/
+def all_degree_reduction_identity : Prop :=
+  ∀ {M K L : ℕ} (P : Programs.RankFree.Program M K L) (mode : Programs.RankFree.Mode) (_hφ : ∃ p, P.gateCont p) (_hψ : ∃ p, P.scalarCont p),
+    (P.allDegree mode.rate ↔ P.momBdd mode Set.univ K) ∧
+    (P.momBdd mode Set.univ K ↔ P.zdotSumMom mode)
+
+/-- Mixed admissibility and one of four opposite-class conditions on every selected column yield fixed moment ceilings on those columns and fast frozen, scalar and terminal-test deviations.
+    Used by: P449 T2.3 (square, repaired condition iv); no rule consumes it. -/
+def mixed_growth_rate_identity : Prop :=
+  ∀ {M K L : ℕ} (P : Programs.RankFree.Program M K L) (S : Set ℕ) (_h : P.Mixed S) (_ha : ∀ k < K, k ∈ S → P.admits S k)
+      (f : Programs.RankFree.Kernel K (Programs.RankFree.count L P.stage K)) (_hf : Programs.RankFree.Admissible S 1 f (P.law K) (fun l => P.star K l)),
+    P.momBdd .fast S K ∧ P.transfer Rate.FastRate f
+
+/-- Locally jointly PL inputs and moments and locally Lipschitz scalar maps yield the G9 stretched-exponential coordinate moment bounds and fast convergence for all (H-cont) tests.
+    Used by: P449 T2.4 (square); no rule consumes it. -/
+def local_joint_pl_rate_identity : Prop :=
+  ∀ {M K L : ℕ} (P : Programs.RankFree.Program M K L) (p : ℕ) (_hφ : P.gatePL p) (_hψ : P.scalarPL p),
+    (∀ k < K, ∀ r > 0, Programs.RankFree.Stretched (min (Programs.RankFree.beta K p p) (Programs.RankFree.beta K p (2 * r - 1))) fun n =>
+      Programs.matsLaw M n {W | (∫ u, |Programs.eg u k| ^ (2 * r) ∂P.law K) + 1 <
+        Programs.StableDeg.mom (2 * r) (Programs.GenX.colOf (P.rows K n W) k)}) ∧ P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rate.FastRate
+
+/-- Jointly Lipschitz gates near the scalar limit suffice for fast G-var and correction-sum moment ceilings and all-degree (H-cont) convergence. Moment integrands need not be PL.
+    Used by: P449 T2.5 (square); no rule consumes it. -/
+def local_joint_lip_rate_identity : Prop :=
+  ∀ {M K L : ℕ} (P : Programs.RankFree.Program M K L) (_hφ : P.gatePL 0) (_hψ : ∃ p, P.scalarCont p),
+    P.momBdd .fast Set.univ K ∧ P.zdotSumMom .fast ∧ P.allDegree Rate.FastRate
+
+/-- All-row identities near the scalar limit discharge the fast zero-pivot condition for opposite-class uses, under mixed-growth admissibility.
+    Used by: P449 T2.6 (square); no rule consumes it. -/
+def exact_opposite_rate_identity : Prop :=
+  ∀ {M K L : ℕ} (P : Programs.RankFree.Program M K L) (S : Set ℕ) (_h : P.Mixed S) (_ha : P.exactOpposite S)
+      (f : Programs.RankFree.Kernel K (Programs.RankFree.count L P.stage K)) (_hf : Programs.RankFree.Admissible S 1 f (P.law K) (fun l => P.star K l)),
+    P.momBdd .fast S K ∧ P.transfer Rate.FastRate f
 
 end TensorEngine

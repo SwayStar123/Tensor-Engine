@@ -3,6 +3,9 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.NoRank
+import TensorEngine.Proofs.RankFree.CodedWitness
+import TensorEngine.Proofs.RankFree.PivotWitness
+import TensorEngine.Proofs.RankFree.Witness
 
 namespace TensorEngine
 
@@ -22,5 +25,32 @@ namespace TensorEngine
 #print axioms master_initial_complete_identity_holds
 #print axioms master_initial_identification_identity_holds
 #print axioms master_initial_dependent_witness_identity_holds
+#print axioms linear_rank_free_rate_identity_holds
+#print axioms answer_moment_bound_identity_holds
+#print axioms all_degree_reduction_identity_holds
+#print axioms mixed_growth_rate_identity_holds
+#print axioms local_joint_pl_rate_identity_holds
+#print axioms local_joint_lip_rate_identity_holds
+#print axioms exact_opposite_rate_identity_holds
+#print axioms Programs.RankFree.linear_rank_free_rate
+#print axioms Programs.RankFree.answer_moment_bound
+#print axioms Programs.RankFree.all_degree_reduction
+#print axioms Programs.RankFree.mixed_growth_rate
+#print axioms Programs.RankFree.local_joint_pl_rate
+#print axioms Programs.RankFree.local_joint_lip_rate
+#print axioms Programs.RankFree.exact_opposite_rate
+#print axioms Programs.RankFree.answer_moment_bound_instance
+#print axioms Programs.RankFree.linear_rank_free_rate_instance
+#print axioms Programs.RankFree.all_degree_reduction_instance
+#print axioms Programs.RankFree.mixed_growth_rate_instance
+#print axioms Programs.RankFree.local_joint_pl_rate_instance
+#print axioms Programs.RankFree.local_joint_lip_rate_instance
+#print axioms Programs.RankFree.exact_opposite_rate_instance
+#print axioms Programs.RankFree.spike_linear_hypotheses
+#print axioms Programs.RankFree.spike_diverges
+#print axioms Programs.RankFree.extra_bounded_test_fails
+#print axioms Programs.RankFree.diagonal_witness
+#print axioms Programs.RankFree.threshold_witness
+#print axioms Programs.RankFree.coded_witness
 
 end TensorEngine
