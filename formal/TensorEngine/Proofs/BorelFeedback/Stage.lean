@@ -1,5 +1,5 @@
 -- owner: S-G5sq
-import TensorEngine.Proofs.BorelFeedback.Pivots
+import TensorEngine.Proofs.BorelFeedback.Population
 import TensorEngine.Proofs.Programs.Measurable.ZeroInnovation
 
 open Finset Filter MeasureTheory ProbabilityTheory
@@ -15,18 +15,6 @@ open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC limLaw)
 
 variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
-
-/-- The empty-prefix and Gaussian extensions give the frozen prefix laws. -/
-lemma pop_eq_frozen (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
-    (P.pop k).law = limLaw P.mat P.tr 1 P.freeze 1 k := by
-  sorry
-
-/-- Reduced row laws have positive densities and push forward by the frozen reconstruction. -/
-lemma population_reduction (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
-    IsProbabilityMeasure (P.reducedLaw k) ∧ PolyMoments (P.reducedLaw k) ∧
-    P.reducedLaw k ≪ volume ∧ volume ≪ P.reducedLaw k ∧
-    (P.reducedLaw k).map (P.frozenEmbed k) = (P.pop k).law := by
-  sorry
 
 /-- Regression uniqueness and local invertibility identify the exact zero-step coefficients at the center. -/
 lemma continuous_exact_coeff (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k < K) (hz : P.pivot k = 0) :
@@ -65,22 +53,28 @@ def StagePolicy.Test (q : StagePolicy L) (P : Program M L) {k : ℕ} (F : Row k 
 def resRate {k : ℕ} (B : ∀ n, Set (Fin n → Row k)) : Prop :=
   TensorEngine.Rate.FastRate fun n => Limits.weightLaw n k (B n)
 
-/-- Prefix control for the reduced row law, independent of the test. -/
-structure ReducedStage (P : Program M L) (q : StagePolicy L) (k : ℕ) where
+/-- A test-independent support event and its restricted absolute continuity. -/
+structure RowSupport (P : Program M L) (q : StagePolicy L) (k : ℕ) where
   good : ∀ n, Set (Fin n → Row k)
   borel : ∀ n, MeasurableSet (good n)
   sub : ∀ n, good n ⊆ P.resampled ⁻¹' (q.event P)
   high : resRate (k := k) fun n => (P.resampled ⁻¹' (q.event P)) \ good n
   ac : ∀ n, RestrictedAC (Limits.weightLaw n k) (P.reducedLaw k) (good n)
     (fun i E => pick (P.pos k) (P.resampled E i))
-  rate : ∀ g : Row (Fintype.card ↑(P.pos k)) → ℝ, Measurable g → PolyBounded g → ∀ ε > 0,
+
+/-- Parameter-free Borel rates on the reduced rows. -/
+def StagePolicy.ReducedRates (q : StagePolicy L) (P : Program M L) (k : ℕ) : Prop :=
+  ∀ g : Row (Fintype.card ↑(P.pos k)) → ℝ, Measurable g → PolyBounded g → ∀ ε > 0,
     resRate (k := k) fun _ => (P.resampled ⁻¹' (q.event P)) ∩
       {E | ε ≤ |avg (fun i => g (pick (P.pos k) (P.resampled E i))) - ∫ u, g u ∂(P.reducedLaw k)|}
-  scalar : ∀ ε > 0, resRate (k := k) fun _ => (P.resampled ⁻¹' (q.event P)) ∩
+
+/-- Scalar rates on the prefix rank event, kept separate from the row step. -/
+def StagePolicy.ResampledScalars (q : StagePolicy L) (P : Program M L) (k : ℕ) : Prop :=
+  ∀ ε > 0, resRate (k := k) fun _ => (P.resampled ⁻¹' (q.event P)) ∩
     {E | ε ≤ ‖P.evalScalars (P.resampled E) - (P.pop k).θ‖}
 
 /-- Restricted-mode witness: a measurable empirical zero-coordinate map approaching the frozen map. -/
-def ReducedStage.Restricted {k : ℕ} (s : ReducedStage P .restricted k) : Prop :=
+def RowSupport.Restricted {k : ℕ} (s : RowSupport P .restricted k) : Prop :=
   ∃ A : ∀ n, (Fin n → Row (k - 1)) →
       (Row (Fintype.card ↑(P.pos k)) →L[ℝ] Row (Fintype.card ↑(P.deadAt Set.univ k))),
     (∀ n, Measurable (A n)) ∧
@@ -91,7 +85,7 @@ def ReducedStage.Restricted {k : ℕ} (s : ReducedStage P .restricted k) : Prop 
       {E | ε ≤ ‖A n (fun j => GenX.restrRow (Nat.sub_le k 1) (E j)) - P.surrogate Set.univ k‖}
 
 /-- Hybrid-mode witness: exact reconstruction is independent of the dead errors, small in every empirical L²q. -/
-def ReducedStage.Hybrid {k : ℕ} {dead : Set ℕ} (s : ReducedStage P (.hybrid dead c) k) : Prop :=
+def RowSupport.Hybrid {k : ℕ} {dead : Set ℕ} (s : RowSupport P (.hybrid dead c) k) : Prop :=
   (∀ n E, E ∈ s.good n →
     let G := P.resampled E
     let t := P.evalScalars G
@@ -103,17 +97,17 @@ def ReducedStage.Hybrid {k : ℕ} {dead : Set ℕ} (s : ReducedStage P (.hybrid 
       let u := P.resampled E i
       ‖pick (P.deadAt dead k) u - P.surrogate dead k (pick (P.pos k) u)‖ ^ (2 * q)}
 
-/-- Policy-specific records supplement the common I1/I3/I4/I5 fields. -/
-def StagePolicy.Invariant (q : StagePolicy L) (P : Program M L) (k : ℕ) : Prop :=
+/-- The policy selects the appropriate reconstruction on the support event. -/
+def StagePolicy.Reconstruction (q : StagePolicy L) (P : Program M L) (k : ℕ) :
+    RowSupport P q k → Prop :=
   match q with
-  | .restricted => ∃ s : ReducedStage P .restricted k, s.Restricted
-  | .hybrid dead c => ∃ s : ReducedStage P (.hybrid dead c) k, s.Hybrid
+  | .restricted => fun s => s.Restricted
+  | .hybrid _ _ => fun s => s.Hybrid
 
-/-- Recover the rates for actual execution using exact, restricted or hybrid terminal transfer. -/
-lemma rates_of_feedback_stage (q : StagePolicy L) (h : q.Valid P K) (hs : q.Invariant P K) :
-    ScalarRate (k := K) P (fun _ => q.event P) ∧
-    ∀ F : Row K × Row L → ℝ, Measurable F → q.Test P F → TestRate P (fun _ => q.event P) F := by
-  sorry
+/-- The shared prefix invariant. -/
+def StagePolicy.Invariant (q : StagePolicy L) (P : Program M L) (k : ℕ) : Prop :=
+  (∃ s : RowSupport P q k, q.Reconstruction P k s) ∧
+    q.ReducedRates P k ∧ q.ResampledScalars P k
 
 /-- Every width coupling has the Gaussian matrix marginals. -/
 def Coupled {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Idx M n → ℝ) : Prop :=
@@ -125,9 +119,5 @@ def ASLimit (P : Program M L) {k : ℕ} (F : Row k × Row L → ℝ) : Prop :=
     ∀ᵐ w ∂μ,
       Tendsto (fun n => P.stat F (P.run n k (W n w))) atTop (𝓝 (P.center F)) ∧
       Tendsto (fun n => P.evalScalars (P.run n k (W n w))) atTop (𝓝 (P.pop k).θ)
-
-lemma as_of_test_and_scalar_rate {F : Row K × Row L → ℝ} (h : Standing P K) (hF : Measurable F)
-    (ht : TestRate P (fun _ => Set.univ) F) (hs : ScalarRate (k := K) P (fun _ => Set.univ)) : ASLimit P F := by
-  sorry
 
 end TensorEngine.BorelFeedback

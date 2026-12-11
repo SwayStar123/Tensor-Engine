@@ -76,11 +76,45 @@ structure TransferReady (S : Sample ι d l) (ν : Measure (Row d)) (θ : Row l) 
     FilterRate f m fun z => S.P z (R z ∩ {w | η ≤ |avg (fun i => g (S.row z i w)) - ∫ u, g u ∂ν|})
   scalar : ∀ δ > 0, FilterRate f m fun z => S.P z (R z ∩ {w | δ < ‖S.param z w - θ‖})
 
+/-- The averaged oscillation envelope controls replacing the random parameter by its center. -/
+lemma envelope_mismatch_rate (h : TransferReady S ν θ f m R good)
+    (hm : PolyMoments ν) {F : Row d × Row l → ℝ} (hF : H1 ν θ F) {ε : ℝ} (hε : 0 < ε) :
+    FilterRate f m fun z => S.P z (R z ∩ {w | ε ≤
+      |avg (fun i => F (S.row z i w, S.param z w)) - avg (fun i => F (S.row z i w, θ))|}) := by
+  sorry
+
+/-- The frozen slice falls within the parameter-free test class. -/
+lemma frozen_average_rate (h : TransferReady S ν θ f m R good)
+    {F : Row d × Row l → ℝ} (hF : H1 ν θ F) {ε : ℝ} (hε : 0 < ε) :
+    FilterRate f m fun z => S.P z (R z ∩ {w | ε ≤
+      |avg (fun i => F (S.row z i w, θ)) - ∫ u, F (u,θ) ∂ν|}) := by
+  sorry
+
 lemma envelope_average_transfer (h : TransferReady S ν θ f m R good)
     (hm : PolyMoments ν) {F : Row d × Row l → ℝ} (hF : H1 ν θ F) {ε : ℝ} (hε : 0 < ε) :
     FilterRate f m fun z => S.P z (R z ∩
       {w | ε ≤ |avg (fun i => F (S.row z i w, S.param z w)) - ∫ u, F (u,θ) ∂ν|}) := by
-  sorry
+  have hhalf : 0 < ε / 2 := by positivity
+  have ha := envelope_mismatch_rate h hm hF hhalf
+  have hb := frozen_average_rate h hF hhalf
+  intro s
+  apply Design.RateAt.mono _ (Design.RateAt.add (ha s) (hb s))
+  intro z
+  refine (measure_mono ?_).trans (measure_union_le _ _)
+  intro w hw
+  have hz := hw.1
+  by_contra hn
+  have ha' : |avg (fun i => F (S.row z i w, S.param z w)) - avg (fun i => F (S.row z i w, θ))| <
+      ε / 2 := lt_of_not_ge (fun he => hn (Or.inl ⟨hz, he⟩))
+  have hb' : |avg (fun i => F (S.row z i w, θ)) - ∫ u, F (u,θ) ∂ν| < ε / 2 :=
+    lt_of_not_ge (fun he => hn (Or.inr ⟨hz, he⟩))
+  have hbig : ε ≤ |avg (fun i => F (S.row z i w, S.param z w)) - ∫ u, F (u,θ) ∂ν| := hw.2
+  refine not_lt_of_ge hbig ?_
+  calc
+    |avg (fun i => F (S.row z i w, S.param z w)) - ∫ u, F (u,θ) ∂ν| ≤
+      |avg (fun i => F (S.row z i w, S.param z w)) - avg (fun i => F (S.row z i w, θ))| +
+      |avg (fun i => F (S.row z i w, θ)) - ∫ u, F (u,θ) ∂ν| := abs_sub_le _ _ _
+    _ < ε := by linarith
 
 /-- Lemma 1.2: filter-local transfer of uniform parameter errors to empirical means. -/
 theorem borel_feedback_transfer (h : TransferReady S ν θ f m R good)
