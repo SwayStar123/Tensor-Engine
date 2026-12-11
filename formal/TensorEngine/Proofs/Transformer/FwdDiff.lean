@@ -111,8 +111,7 @@ lemma momW_ms_nonneg {n : ℕ} (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w 
 
 lemma kinks_fsmul (r : ℝ) {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)} (he : e.Kinks (tfF c) K) :
     (fsmul r e).Kinks (tfF c) K :=
-  ⟨⟨(LipschitzWith.locallyLipschitz (K := ‖r‖₊) (LipschitzWith.of_dist_le_mul fun x y => by
-      simp [Real.dist_eq, ← mul_sub, abs_mul])),
+  ⟨⟨fun _ _ => ⟨|r|, Filter.Eventually.of_forall fun x => by simp [← mul_sub, abs_mul]⟩,
     fun _ _ => by simpa using (hasDerivAt_id _).const_mul r⟩, he⟩
 
 lemma kinks_fgnorm (hε : 0 < c.εN) (γ : Vec c.L c.d c.O) {ms : FTag c.L c.H c.S c.O}
