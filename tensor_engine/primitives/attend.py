@@ -23,11 +23,10 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, P
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from ..defn import term
-from ..index_maps import IndexMap, Map
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
-from .base import ForwardSum, visible_keys
+                   forward_accumulation, rescaled, weights_logits)
+from .base import visible_keys
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -77,19 +76,6 @@ class Attend(Primitive):
                        term.Input((term.B, key, *values), 1), name="values",
                        grads=("probability gradient", "value gradient"))
         return term.Defn(out, lambda xs, w, ctx: attend(*xs))
-
-    def key_consumed(self, op):
-        return (0,)                         # the weights' keys summed against the values
-
-    def index_map(self, op):
-        # at the queries: the weights' keys read whole, the values at the keys a row shows (all, unrestricted)
-        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
-
-    def axis_links(self, op):
-        links = same_axes(op, [1])                       # the output has v's dims; probs prefix them
-        for k in range(len(op.inputs[0].dims)):
-            links[k].append(("in", 0, k))
-        return links
 
     builders = ("attend",)
 
@@ -212,9 +198,6 @@ class Attend(Primitive):
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
-    def forward_sums(self, op):
-        return (ForwardSum("values", semantics.quantity(softmax.VISIBLE, op), False),)
-
     def sum_rule(self, op, d):
         """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
         queries that see it and the weights' gradient over the value dims."""
@@ -275,9 +258,6 @@ class Attend(Primitive):
         p, v = _factors(step)
         reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
         return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
-
-    def run(self, op, xs, w, ctx):
-        return attend(*xs)
 
     def predict(self, op, xs, ctx):
         score_rms, mask = ctx.notes[op.inputs[0]]

@@ -25,12 +25,11 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
 from ..defn import term
-from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
                    rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
-from .base import REFRESHED, ForwardSum, forward_accumulation
+from .base import REFRESHED, forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -234,6 +233,16 @@ def spatial(op, ctx) -> dict:
     return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in attrs.items()}
 
 
+def _matmul(op, x, w, ctx):
+    """A position-wise use's kernel: `torch_ops.embedding` (its recorded options), else `torch_ops.linear`."""
+    from .. import torch_ops
+    transpose = bool(op.attrs.get("execution_transpose", op.attrs.get("transpose")))
+    if "embedding" in op.attrs:
+        return torch_ops.embedding(x, w, ctx.factor(op), transpose=transpose, **op.attrs["embedding"])
+    assert executes_plain_linear(op)
+    return torch_ops.linear(x, w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op), transpose=transpose)
+
+
 class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     sums = Sums.DECLARED
@@ -251,11 +260,6 @@ class MatrixUse(Primitive):
         count = math.inf if any(growing(d.size) for d in fan_in) else orders.numel(fan_in)
         x = orders.of(op.inputs[0], count)
         return None if x is None else min(n, x)
-
-    def index_map(self, op):
-        # a convolution reads windows covering its input; contracted dims are features (positions are not in
-        # `Tensor.dims`)
-        return position_wise(op) if "kernel" not in op.attrs else IndexMap((Map(("window", True), "all"),), None)
 
     def output_layout(self, op):
         x = op.inputs[0]
@@ -276,9 +280,6 @@ class MatrixUse(Primitive):
             return None
         swap = dict(zip(x_dims, y_dims))
         return tuple(swap.get(axis, axis) if isinstance(axis, Dim) else axis for axis in layout)
-
-    def local_along(self, op, dim, index):
-        return dim not in summed_side(op)
 
     def own_stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
@@ -460,10 +461,6 @@ class MatrixUse(Primitive):
 
     def gradient_positions(self, op, graph):
         return semantics.quantity(POSITIONS, op)
-
-    def forward_sums(self, op):
-        # W x over the fan-in a use reads (a grouped use's per member); a one-hot input selects a column: none
-        return () if _selects(op) else (ForwardSum("forward", read_fans(op)[0], False),)
 
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the
@@ -649,18 +646,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         xs_ = term.Input(term.laid_out(x, prefix + read), 0, is_lookup_input(x))
         y = term.ein(term.laid_out(op.output, prefix + other), xs_, w, name="forward",
                      grads=("input gradient", None))
-        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: self.run(op, xs, w_, ctx))
-
-    def axis_links(self, op):
-        x, out = len(op.inputs[0].dims), len(op.output.dims)
-        if "kernel" in op.attrs:                          # a conv: x's dims and a kernel window to the out side
-            return ([[("in", 0, k), ("param", "in_dims", k)] for k in range(x)]
-                    + [[("out", k), ("param", "out_dims", k)] for k in range(out)])
-        read, other = ("out_dims", "in_dims") if op.attrs.get("transpose") else ("in_dims", "out_dims")
-        prefix = x - len(getattr(op.param, read))        # x: (*prefix, *read side); output: (*prefix, *other side)
-        return ([[("out", k), ("in", 0, k)] for k in range(prefix)]
-                + [[("in", 0, prefix + j), ("param", read, j)] for j in range(x - prefix)]
-                + [[("out", prefix + j), ("param", other, j)] for j in range(out - prefix)])
+        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
     builders = ("linear", "conv")
 
@@ -745,20 +731,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
         silent = (step.constants[0] == 0).flatten(-cols).all(-1)       # every input feature an exact zero
         silent = silent.reshape(*silent.shape, *[1] * (len(step.out_shape) - silent.dim()))
         return torch.where(silent, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        transpose = op.attrs.get("execution_transpose", op.attrs.get("transpose"))
-        if op.attrs.get("kernel") is not None:
-            attrs = spatial(op, ctx)
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **attrs)
-        if "embedding" in op.attrs:
-            return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(transpose),
-                                       **op.attrs.get("embedding", {}))
-        assert executes_plain_linear(op)
-        return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
-                                transpose=bool(transpose))
 
     def reads_rows(self, op):
         """A plain, unbatched linear map of a one-hot input over one summed dim: `torch_ops.lookup`'s gather."""

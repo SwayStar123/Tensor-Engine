@@ -158,7 +158,7 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
         with rule_memo.scope(fresh=True):
             verified = index_maps.reads(graph, cut)
             start = index_maps.certified_from(graph, cut)
-        index_maps._ask.cache_clear()
+        index_maps.ask.cache_clear()
         with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
             patch.setattr(core, "_LIB", None)
             fallback = index_maps.reads(graph, cut)
@@ -180,7 +180,7 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
         verified = derive_for(graph, ADAM)
     core.clear_cache()
-    index_maps._ask.cache_clear()
+    index_maps.ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
     with warnings.catch_warnings(record=True) as caught, rule_memo.scope(fresh=True):
         fallback = derive_for(graph, ADAM)

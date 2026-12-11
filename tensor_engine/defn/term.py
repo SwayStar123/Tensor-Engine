@@ -49,16 +49,21 @@ def position(count: Mono | None = None) -> Label:
     return Label("p", POSITION, count=count)
 
 
-def laid_out(t, features: tuple[Label, ...], p: Label = P) -> tuple[Label, ...]:
+def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
-    recorded layout places them otherwise (each non-feature entry after the batch a position)."""
+    recorded layout places them otherwise (a run of position entries one position label, a later run another)."""
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or list(layout[2:]) == list(t.dims) and layout[0] == "batch":
-        return (B, p, *features)
+        return (b, p, *features)
     spare = iter([p, *(Label(f"p{k}", POSITION) for k in range(1, len(layout)))])
     by_dim = dict(zip(t.dims, features))
-    return tuple(B if entry == "batch" else by_dim[entry] if isinstance(entry, Dim) else next(spare)
-                 for entry in layout)
+    labels: list[Label] = []
+    for entry in layout:
+        if entry == "batch" or isinstance(entry, Dim):
+            labels.append(b if entry == "batch" else by_dim[entry])
+        elif not labels or labels[-1].sort != POSITION:
+            labels.append(next(spare))
+    return tuple(labels)
 
 
 @dataclass(frozen=True, eq=False)
@@ -215,7 +220,9 @@ def co(fn: str, *args: Term, attr=None, grads: tuple = ()) -> Co:
 
 
 def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, groups: int = 1) -> Red:
-    return Red(tuple(lab for lab in arg.labels if lab not in over), how, over, arg, name, groups)
+    """Grouped (``groups`` > 1), the first reduced feature label stays: each entry holds its group's statistic."""
+    kept = next(lab for lab in over if lab.dim is not None) if groups != 1 else None
+    return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept), how, over, arg, name, groups)
 
 
 def walk(t: Term):

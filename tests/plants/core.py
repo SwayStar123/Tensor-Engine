@@ -53,12 +53,12 @@ def _answered(reply: str):
 
 def _read_answer(reply: str):
     """Use a stand-in reply without retaining it in the read cache."""
-    index_maps._ask.cache_clear()
+    index_maps.ask.cache_clear()
     try:
         with mock.patch.object(core, "request", return_value=reply):
-            return index_maps._ask("reads.atleast 1 c 1 1")
+            return index_maps.ask("reads.atleast 1 c 1 1")
     finally:
-        index_maps._ask.cache_clear()
+        index_maps.ask.cache_clear()
 
 
 def _tie_answer(reply: str):
@@ -88,7 +88,7 @@ PLANTS = {
                                     lambda: _answered("ok true"), raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
-    "tensor_engine.index_maps:_ask": Plant(lambda: _read_answer("error bad request"),
+    "tensor_engine.index_maps:ask": Plant(lambda: _read_answer("error bad request"),
                                           lambda: _read_answer("ok true"), raises=core.CoreError),
     "tensor_engine.copies:_decided": Plant(lambda: _tie_answer("error trailing input"), lambda: _tie_answer("ok true"),
                                            raises=core.CoreError),

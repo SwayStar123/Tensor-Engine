@@ -77,11 +77,14 @@ from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
+from ..defn.run import run as run_defn
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
 
 if TYPE_CHECKING:
+    from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
     from ..graph import CountExpr, Dim, Graph, Op, Tensor
     from ..provenance import Parity
@@ -492,11 +495,17 @@ class Primitive:
         kept = positions.gathers or positions.keeps
         return layout if kept and all(layout_of(x) == layout for x in op.inputs[1:]) else None
 
+    def defn(self, op: Op) -> "Defn | None":
+        """The op as one term (`defn.term`), from which its execution and reads derive (`run`, `index_map`,
+        `local_along`, `key_consumed`, `axis_links`, `forward_sums`). Top: none, each of those at its own top."""
+        return None
+
     def index_map(self, op: Op) -> IndexMap:
         """How each output entry reads each input's positions and features (`index_maps.IndexMap`), whence each tensor's
         positions (`index_maps.extents`), what the loss reads of it (`index_maps.reads`) and the op's position structure
-        (`index_maps.position_map`). Default: nothing known (the top)."""
-        return unknown(op)
+        (`index_maps.position_map`): its term's (`defn.reads`). Top: nothing known."""
+        defn = self.defn(op)
+        return unknown(op) if defn is None else derived_reads(op, defn).index_map
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
@@ -504,8 +513,12 @@ class Primitive:
         supported on some (position, coordinate) pairs keeps that support (`route.carried_selections`); None: not
         determined. An invariance kind (`invariance`'s): it reaches the other coordinates only through that one kind of
         output change (a softmax over ``dim``: its normaliser, `SCALE`), so it is local exactly where the loss is
-        invariant to that change (its gradient there is the loss's derivative along it)."""
-        return True if self.elementwise else None
+        invariant to that change (its gradient there is the loss's derivative along it). Its term's where it has one
+        (`defn.reads`), else an elementwise op's."""
+        defn = self.defn(op)
+        if defn is None:
+            return True if self.elementwise else None
+        return derived_reads(op, defn).local_along(op, dim, index)
 
     def sign_equivariant(self, op: Op) -> frozenset:
         """The dims of input 0 along which negating any set of its entries (the other coordinates fixed) negates
@@ -959,8 +972,11 @@ class Primitive:
         """Which axes of the op index one coordinate space, as groups of slots: ``("in", i, k)`` input i's feature axis
         k, ``("out", k)`` the output's, ``("param", side, k)`` axis k of a side of its parameter, ``("attr", key, k)``
         entry k of an attribute's dims. Stated positionally, from the op's own definition; a dim name is only a label
-        (`tp.spaces`). Every primitive declares its own."""
-        raise NotImplementedError(f"{self.kind}: axis links not declared")
+        (`tp.spaces`). Every primitive declares its own: its term's labels (`defn.reads.axis_links`), or by hand."""
+        defn = self.defn(op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: axis links not declared")
+        return derived_axis_links(op, defn)
 
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
@@ -1073,7 +1089,12 @@ class Primitive:
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
         lengths (`forward_accumulation`) and of `feature_softmax.joint_growth`'s refusals. Under ``Sums.NONE``, none
-        unless the op's change adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own."""
+        unless the op's change adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own
+        or has them from its term (`defn.counts`)."""
+        defn = self.defn(op)
+        if defn is not None:
+            from ..defn.counts import forward_sums
+            return forward_sums(defn)
         if isinstance(self.sums, str):
             undeclared(self.kind, self.sums)
         if self.sums is Sums.NONE:
@@ -1128,9 +1149,10 @@ class Primitive:
         return self.key_inputs(op)
 
     def key_consumed(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose key axis the op contracts away (`key_axis`).
+        """The inputs whose key axis the op contracts away (`key_axis`): its term's (`defn.reads`).
         Top: none (a key axis the op may drop reads as not determined, never refused at build)."""
-        return ()
+        defn = self.defn(op)
+        return () if defn is None else derived_reads(op, defn).key_consumed
 
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
         """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""
@@ -1403,8 +1425,12 @@ class Primitive:
 
     # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
     def run(self, op: Op, xs: list, w, ctx):
-        """The output from the input values and the parameter as used (multiplier x stored; None without one)."""
-        raise NotImplementedError(self.kind)
+        """The output from the input values and the parameter as used (multiplier x stored; None without one): its
+        term's (`defn.run`)."""
+        defn = self.defn(op)
+        if defn is None:
+            raise NotImplementedError(self.kind)
+        return run_defn(defn, op, xs, w, ctx)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
         """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the

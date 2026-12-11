@@ -1,0 +1,269 @@
+/- Soundness of the read map the verified core composes from a primitive's term (`Core/Term.lean`, `reads.term`).
+
+   The model. A label's coordinates are naturals; a reading relates an output coordinate `o` to the operand
+   coordinates `x` it may read (`Mode.Up`) and those it certainly reads (`Mode.Lo`): `point` its own, `pfx` those up
+   to it, `whole` every one, `window` and `top` some (never certain). A path from the root to an operand composes its
+   instructions' readings (`Mode.then`), several paths join (`Mode.join`).
+
+   The theorems: the readings form a join-semilattice (`le_join_left`, `le_join_right`, `join_le`) whose order is
+   inclusion of `Up` (`up_mono`); composing along a path is sound both ways (`then_up`: whatever the path may read its
+   composed reading allows; `then_lo`: whatever the composed reading says is certain, some intermediate coordinate
+   reads certainly at each step); `reach` joins the paths' readings above each gradient path's (`reach_upper`) and a
+   reading it calls realised is one path's own (`reach_realized`), so a certain read never rests on two paths'
+   joined readings; a recurrence's state reading is a fixpoint of its growth above its seed or every label top
+   (`settle_sound`); `passes` holds only where each dim both name once is one label read at its own coordinate
+   (`passes_shared`, `Map.Shared`'s premise); a `localAlong` verdict of true reads the dim at its own coordinate,
+   one example and one position or window (`localAlong_true`). Not covered: that each instruction's own reading is
+   the one `visit` assigns it (the label rules, checked against execution by `soundness.py` through `index_map`),
+   `visit`'s traversal, and the text protocol. -/
+import TensorEngine.Core.Term
+
+namespace TensorEngine.Core.Term
+
+/-! ### Readings -/
+
+def Mode.le (a b : Mode) : Prop := a.join b = b
+
+/-- Output coordinate `o` may read operand coordinate `x`. -/
+def Mode.Up : Mode → Nat → Nat → Prop
+  | .point, o, x => x = o
+  | .pfx, o, x => x ≤ o
+  | _, _, _ => True
+
+/-- Output coordinate `o` certainly reads operand coordinate `x`. -/
+def Mode.Lo : Mode → Nat → Nat → Prop
+  | .point, o, x => x = o
+  | .pfx, o, x => x ≤ o
+  | .whole, _, _ => True
+  | _, _, _ => False
+
+theorem le_join_left (a b : Mode) : a.le (a.join b) := by
+  unfold Mode.le
+  cases a <;> cases b <;> rfl
+
+theorem le_join_right (a b : Mode) : b.le (a.join b) := by
+  unfold Mode.le
+  cases a <;> cases b <;> rfl
+
+theorem join_le {a b c : Mode} (ha : a.le c) (hb : b.le c) : (a.join b).le c := by
+  unfold Mode.le at *
+  cases a <;> cases b <;> cases c <;> simp_all [Mode.join]
+
+theorem up_mono {a b : Mode} (h : a.le b) {o x : Nat} (hu : a.Up o x) : b.Up o x := by
+  unfold Mode.le at h
+  cases a <;> cases b <;> simp_all [Mode.join, Mode.Up]
+
+/-- A path's reading allows all its instructions' readings allow together. -/
+theorem then_up {a b : Mode} {o y x : Nat} (ha : a.Up o y) (hb : b.Up y x) : (a.then b).Up o x := by
+  cases a <;> cases b <;> simp_all [Mode.then, Mode.Up] <;> omega
+
+/-- What a path's reading calls certain is certain through each instruction. -/
+theorem then_lo {a b : Mode} {o x : Nat} (h : (a.then b).Lo o x) : ∃ y, a.Lo o y ∧ b.Lo y x := by
+  cases a <;> cases b <;> simp_all [Mode.then, Mode.Lo]
+  all_goals first | exact ⟨x, by omega⟩ | exact ⟨o, by omega⟩ | exact ⟨0, by omega⟩ | skip
+
+theorem Mode.le_refl (a : Mode) : a.le a := by
+  unfold Mode.le; cases a <;> rfl
+
+theorem Mode.le_trans {a b c : Mode} (h1 : a.le b) (h2 : b.le c) : a.le c := by
+  unfold Mode.le at *; cases a <;> cases b <;> cases c <;> simp_all [Mode.join]
+
+theorem Mode.beq_iff {a b : Mode} : (a == b) = true ↔ a = b := by
+  cases a <;> cases b <;> decide
+
+theorem Mode.le_top (a : Mode) : a.le .top := by
+  unfold Mode.le; cases a <;> rfl
+
+/-! ### Joining paths -/
+
+theorem get_cons (k : Nat) (m : Mode) (c : Ctx) (l : Nat) :
+    Ctx.get ((k, m) :: c) l = if k = l then m else c.get l := by
+  by_cases h : k = l <;> simp [Ctx.get, h]
+
+theorem get_joinCtx (a b : Ctx) (l : Nat) :
+    (a.get l).le ((joinCtx a b).get l) ∧ (b.get l).le ((joinCtx a b).get l) := by
+  induction a with
+  | nil => exact ⟨Mode.le_top _, Mode.le_top _⟩
+  | cons p a ih =>
+    obtain ⟨k, m⟩ := p
+    have e : joinCtx ((k, m) :: a) b = (k, m.join (b.get k)) :: joinCtx a b := rfl
+    rw [e, get_cons, get_cons]
+    by_cases h : k = l
+    · subst h; simp only [ite_true]; exact ⟨le_join_left _ _, le_join_right _ _⟩
+    · simpa [h] using ih
+
+theorem fold_ge (hs : List Hit) (c : Ctx) (l : Nat) :
+    (c.get l).le ((hs.foldl (fun c h => joinCtx c h.ctx) c).get l) ∧
+      ∀ h ∈ hs, (h.ctx.get l).le ((hs.foldl (fun c h => joinCtx c h.ctx) c).get l) := by
+  induction hs generalizing c with
+  | nil => simp [Mode.le_refl]
+  | cons h hs ih =>
+    obtain ⟨ih1, ih2⟩ := ih (joinCtx c h.ctx)
+    have g := get_joinCtx c h.ctx l
+    simp only [List.foldl_cons]
+    refine ⟨Mode.le_trans g.1 ih1, fun h' hm => ?_⟩
+    rcases List.mem_cons.1 hm with rfl | hm
+    · exact Mode.le_trans g.2 ih1
+    · exact ih2 h' hm
+
+theorem fold_lag (hs : List Hit) (n : Nat) :
+    hs.foldl (fun n h => min n h.lag) n ≤ n ∧ ∀ h ∈ hs, hs.foldl (fun n h => min n h.lag) n ≤ h.lag := by
+  induction hs generalizing n with
+  | nil => simp
+  | cons h hs ih =>
+    obtain ⟨ih1, ih2⟩ := ih (min n h.lag)
+    simp only [List.foldl_cons]
+    refine ⟨by omega, fun h' hm => ?_⟩
+    rcases List.mem_cons.1 hm with rfl | hm
+    · omega
+    · exact ih2 h' hm
+
+/-- `h` reaches op input `i`. -/
+def Reaches (t : Term) (i : Nat) (h : Hit) : Prop := ∃ ls, node t h.node = Node.input i ls
+
+theorem mine_iff (t : Term) (i : Nat) (h : Hit) :
+    (match node t h.node with | .input j _ => j == i | _ => false) = true ↔ Reaches t i h := by
+  unfold Reaches
+  generalize node t h.node = nd
+  cases nd <;> simp
+
+theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reach t hits i = some r) :
+    ∃ h0 hs, (∀ h, h ∈ h0 :: hs ↔ h ∈ hits ∧ Reaches t i h ∧ (r.live = true → h.sel = false)) ∧
+      r.ctx = hs.foldl (fun c h => joinCtx c h.ctx) h0.ctx ∧
+      r.lag = hs.foldl (fun n h => min n h.lag) h0.lag ∧
+      (r.realized = true → ∃ h ∈ h0 :: hs, sameCtx r.ctx h.ctx = true) ∧
+      (r.live = false → ∀ h ∈ hits, Reaches t i h → h.sel = true) := by
+  unfold reach at hr
+  dsimp only at hr
+  generalize hmine : List.filter _ hits = mine at hr
+  generalize hlive : List.filter (fun x => !x.sel) mine = live at hr
+  generalize hL : (if live.isEmpty = true then mine else live) = L at hr
+  have hm : ∀ x, x ∈ mine ↔ x ∈ hits ∧ Reaches t i x := fun x => by
+    rw [← hmine, List.mem_filter]; exact and_congr_right fun _ => mine_iff t i x
+  have hl : ∀ x, x ∈ live ↔ x ∈ hits ∧ Reaches t i x ∧ x.sel = false := fun x => by
+    rw [← hlive, List.mem_filter, hm]; simp [and_assoc]
+  have hmemL : ∀ x, x ∈ L ↔ x ∈ hits ∧ Reaches t i x ∧ ((!live.isEmpty) = true → x.sel = false) := fun x => by
+    by_cases e : live.isEmpty = true
+    · simp [e] at hL ⊢; subst hL; exact hm x
+    · simp [e] at hL ⊢; subst hL; rw [hl]
+  have hnil : live.isEmpty = true → ∀ x ∈ hits, Reaches t i x → x.sel = true := fun e x hx hr' => by
+    cases hx' : x.sel
+    · have := (hl x).2 ⟨hx, hr', hx'⟩
+      simp [List.isEmpty_iff.1 e] at this
+    · rfl
+  cases L with
+  | nil => simp at hr
+  | cons h hs =>
+    simp only [Option.some.injEq] at hr
+    subst hr
+    refine ⟨h, hs, hmemL, rfl, rfl, fun hz => ?_, fun hf => hnil (by simpa using hf)⟩
+    simpa [List.any_eq_true] using hz
+
+
+/-- Every gradient path's reading of each label is below the joined one (every path's, where none is a gradient
+    path). -/
+theorem reach_upper {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reach t hits i = some r)
+    {h : Hit} (hh : h ∈ hits) (hi : Reaches t i h) (hl : r.live = true → h.sel = false) (l : Nat) :
+    (h.ctx.get l).le (r.ctx.get l) := by
+  obtain ⟨h0, hs, hmem, hctx, -, -, -⟩ := reach_spec hr
+  obtain ⟨g1, g2⟩ := fold_ge hs h0.ctx l
+  rw [hctx]
+  rcases List.mem_cons.1 ((hmem h).2 ⟨hh, hi, hl⟩) with e | hm
+  · rw [e]; exact g1
+  · exact g2 h hm
+
+/-- A realised reading is one gradient path's own (one path's, where none is a gradient path), at its lag or later. -/
+theorem reach_realized {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reach t hits i = some r)
+    (hz : r.realized = true) :
+    ∃ h ∈ hits, Reaches t i h ∧ (r.live = true → h.sel = false) ∧ r.lag ≤ h.lag ∧
+      ∀ l m, (l, m) ∈ r.ctx → h.ctx.get l = m := by
+  obtain ⟨h0, hs, hmem, -, hlag, hreal, -⟩ := reach_spec hr
+  obtain ⟨h, hm, hsame⟩ := hreal hz
+  obtain ⟨hh, hi, hl⟩ := (hmem h).1 hm
+  refine ⟨h, hh, hi, hl, ?_, fun l m hlm => ?_⟩
+  · obtain ⟨f1, f2⟩ := fold_lag hs h0.lag
+    rw [hlag]
+    rcases List.mem_cons.1 hm with e | hm
+    · rw [e]; exact f1
+    · exact f2 h hm
+  · exact Mode.beq_iff.1 (List.all_eq_true.1 hsame (l, m) hlm)
+
+/-- No gradient path reaches an input `reach` calls detached, and its lag is every gradient path's least. -/
+theorem reach_live {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reach t hits i = some r) :
+    (r.live = false → ∀ h ∈ hits, Reaches t i h → h.sel = true) ∧
+      ∀ h ∈ hits, Reaches t i h → (r.live = true → h.sel = false) → r.lag ≤ h.lag := by
+  obtain ⟨h0, hs, hmem, -, hlag, -, hdet⟩ := reach_spec hr
+  refine ⟨hdet, fun h hh hi hl => ?_⟩
+  obtain ⟨f1, f2⟩ := fold_lag hs h0.lag
+  rw [hlag]
+  rcases List.mem_cons.1 ((hmem h).2 ⟨hh, hi, hl⟩) with e | hm
+  · rw [e]; exact f1
+  · exact f2 h hm
+
+/-! ### Recurrences -/
+
+/-- The state's reading: where `grow` only raises readings, above the seed and a fixpoint of `grow` on its labels, or
+    every label of `ls` top. -/
+theorem settle_sound (grow : Ctx → Ctx) (seed : Ctx) (ls : List Nat)
+    (inflate : ∀ (s : Ctx) l, (s.get l).le ((grow s).get l)) :
+    let s : Ctx := settle grow seed ls
+    (∀ l, (seed.get l).le (s.get l)) ∧ grow s = s
+      ∨ s = onLabels ls fun _ => .top := by
+  have iter : ∀ (xs : List Nat) (c : Ctx) l,
+      (c.get l).le ((xs.foldl (fun s _ => grow s) c).get l) := by
+    intro xs
+    induction xs with
+    | nil => intro c l; exact Mode.le_refl _
+    | cons _ xs ih => intro c l; exact Mode.le_trans (inflate c l) (ih (grow c) l)
+  unfold settle
+  by_cases h : grow ((List.range (3 * ls.length + 1)).foldl (fun s _ => grow s) seed) =
+      (List.range (3 * ls.length + 1)).foldl (fun s _ => grow s) seed
+  · rw [if_pos h]; exact Or.inl ⟨iter _ seed, h⟩
+  · rw [if_neg h]; exact Or.inr rfl
+
+/-! ### The map -/
+
+/-- `passes` only where every dim named once by both the input and the output is one label, read at its own
+    coordinate (so `Map.Shared`'s coordinatewise read is the term's). -/
+theorem passes_shared {ctx : Ctx} {x y : Dims} (h : passes ctx x y = true) {d : String} {l : Nat}
+    (hx : (d, l) ∈ x) (cx : (names x).count d = 1) (cy : (names y).count d = 1) :
+    (d, l) ∈ y ∧ ctx.get l = .point := by
+  unfold passes at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  have hs : (d, l) ∈ x.filter fun (d, _) => (names x).count d == 1 && (names y).count d == 1 :=
+    List.mem_filter.2 ⟨hx, by simp [cx, cy]⟩
+  obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 h.2 _ hs)
+  obtain ⟨p, hp, hpl⟩ : ∃ p, y.find? (·.1 == d) = some p ∧ p.2 = l := by
+    cases e : y.find? (·.1 == d) <;> simp_all
+  have hd : p.1 = d := by simpa using List.find?_some hp
+  refine ⟨?_, Mode.beq_iff.1 h2⟩
+  have : p = (d, l) := Prod.ext hd hpl
+  exact this ▸ List.mem_of_find?_eq_some hp
+
+/-- A dim the input names once is local only where read at its own coordinate, at its own example and at its own
+    position or a window of them. -/
+theorem localAlong_true {t : Term} {ls : List Nat} {ctx : Ctx} {x : Dims} {d : String}
+    (h : localAlong t ls ctx x (some d) = some true) :
+    (∃ l, x.filter (·.1 == d) = [(d, l)] ∧ ctx.get l = .point) ∧
+      (∀ l ∈ ls, (labelOf t l).sort = .batch → ctx.get l = .point) ∧
+      ∀ p, lead t ls = some p → ctx.get p = .point ∨ ctx.get p = .window := by
+  unfold localAlong at h
+  split at h
+  · cases h
+  · simp only at h
+    split at h
+    · rename_i x1 l hf
+      simp only [Option.some.injEq, Bool.and_eq_true] at h
+      obtain ⟨⟨hb, hp⟩, hl⟩ := h
+      have hmem : (x1, l) ∈ x.filter (·.1 == d) := hf ▸ List.mem_singleton_self _
+      have hx1 : x1 = d := beq_iff_eq.1 (List.mem_filter.1 hmem).2
+      subst hx1
+      refine ⟨⟨l, hf, Mode.beq_iff.1 hl⟩, fun l hl hb' => ?_, fun p hpl => ?_⟩
+      · have := List.all_eq_true.1 hb l hl
+        simp [hb'] at this
+        exact Mode.beq_iff.1 (this.resolve_left (by decide))
+      · simp [hpl] at hp
+        rcases hp with hp | hp <;> simp [Mode.beq_iff.1 hp]
+    · cases h
+
+end TensorEngine.Core.Term

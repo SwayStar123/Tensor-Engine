@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import string
 
-from .term import POSITION, Buf, Co, Const, Defn, Ein, Fac, Input, Opaque, Param, Rec, Red, Sel, Slot, Term, Window
+from .term import POSITION, Buf, Co, Const, Defn, Ein, Fac, Input, Param, Rec, Red, Sel, Term, Window
 
 
 def run(defn: Defn, op, xs: list, w, ctx):
@@ -44,9 +44,9 @@ class _Interpreter:
         if isinstance(t, Param):
             return _spread(self.w, t.labels)
         if isinstance(t, Fac):
-            return _Value(torch.tensor(self.ctx.factor(self.op), dtype=torch.float64), [])
+            return _Value(torch.tensor(self.ctx.factor(self.op), dtype=self.ctx.dtype), [])
         if isinstance(t, Const):
-            return _Value(torch.as_tensor(t.value(self.ctx), dtype=torch.float64), [])
+            return _Value(torch.as_tensor(t.value(self.ctx), dtype=self.ctx.dtype), [])
         if isinstance(t, Buf):
             return _spread(t.value(self.ctx), t.labels)
         if isinstance(t, Ein):
@@ -95,19 +95,18 @@ class _Interpreter:
             return self._grouped(t, x)
         axes = tuple(i for i, lab in enumerate(_flat(x)) if lab in t.over)
         reduce = x.tensor.sum if t.how == "sum" else x.tensor.mean
-        return _Value(reduce(axes), [(lab, n) for lab, n in x.axes if lab not in t.over])
+        return _Value(reduce(axes), [(lab, n) for lab, n in x.axes if lab in t.labels])
 
     def _grouped(self, t: Red, x: _Value) -> _Value:
-        """Each entry of the grouped label holds its group's statistic; the other reduced labels are dropped."""
         flat = _flat(x)
         split = flat.index(next(lab for lab in t.over if lab.dim is not None))
         grouped = x.tensor.unflatten(split, (t.groups, -1))
-        axes = tuple(i + (i > split) for i, lab in enumerate(flat) if lab in t.over)
+        axes = tuple(i + (i >= split) for i, lab in enumerate(flat) if lab in t.over)
         reduce = grouped.sum if t.how == "sum" else grouped.mean
         kept = reduce(axes, keepdim=True).expand_as(grouped).flatten(split, split + 1)
         for i in sorted((i for i, lab in enumerate(flat) if lab in t.over and i != split), reverse=True):
             kept = kept.select(i, 0)
-        return _Value(kept, [(lab, n) for lab, n in x.axes if lab not in t.over or lab is flat[split]])
+        return _Value(kept, [(lab, n) for lab, n in x.axes if lab in t.labels])
 
     def _window(self, t: Window) -> _Value:
         x = self.value(t.arg)
@@ -133,8 +132,7 @@ class _Interpreter:
         args = [self.value(a) for a in t.args]
         axes = {id(a): _axis(v, next(lab for lab in a.labels if lab.sort == POSITION)) for a, v in zip(t.args, args)}
         steps = args[0].tensor.shape[axes[id(t.args[0])]]
-        dtype = torch.float64
-        state = torch.zeros([self._extent(lab, args) for lab in t.state.labels], dtype=dtype)
+        state = torch.zeros([self._extent(lab, args) for lab in t.state.labels], dtype=args[0].tensor.dtype)
         outs = []
         for i in range(steps):
             env = {id(slot): _Value(v.tensor.select(axes[id(a)], i), [(lab, n) for lab, n in v.axes

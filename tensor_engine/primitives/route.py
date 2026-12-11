@@ -64,10 +64,9 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..defn import term
-from ..index_maps import position_wise
 from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
-from .base import ForwardSum, forward_accumulation
+from .base import forward_accumulation
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -428,6 +427,7 @@ class Route(Primitive):
     def defn(self, op):
         """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
         selected scores' sum, normalised) times their value."""
+        from .. import torch_ops
         scores, values = op.inputs
         n = term.feature(scores.dims[0])
         d = tuple(map(term.feature, values.dims[1:]))
@@ -442,11 +442,9 @@ class Route(Primitive):
         out = term.ein(term.laid_out(op.output, d), weights, term.Input(term.laid_out(values, (n, *d)), 1),
                        name="forward", grads=("score gradient", None))
         scale = term.co("mul", term.Const((), lambda ctx: op.attrs["base_scale"]), term.Fac())
-        return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: self.run(op, xs, w, ctx))
-
-    def axis_links(self, op):
-        # scores (over,), values (over, *d), output (*d)
-        return [[("in", 0, 0), ("in", 1, 0)]] + [[("out", k), ("in", 1, k + 1)] for k in range(len(op.output.dims))]
+        return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: torch_ops.route(
+            xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
+            bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"]))
 
     rule_set = rulelang.RuleSet(
         "route",
@@ -459,11 +457,6 @@ class Route(Primitive):
     builders = ("route",)
 
     sums = Sums.DECLARED
-
-    def index_map(self, op):
-        # selects members per position (the balancing bias is fixed within a step); capacity-based token dropping
-        # would not
-        return position_wise(op)
 
     def sum_rule(self, op, d):
         """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and
@@ -629,9 +622,6 @@ class Route(Primitive):
         return ((reference if exact and op.attrs["top"] != ONE and top_base(op) == 1 else ())
                 + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
 
-    def local_along(self, op, dim, index):
-        return dim != op.inputs[0].dims[0]          # sums over its group's members
-
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
             return Law.UNKNOWN
@@ -664,12 +654,6 @@ class Route(Primitive):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
-
-    def forward_sums(self, op):
-        # sum_e w_e v_e and a normalised weight's denominator add the k selected members of ``over``
-        top = semantics.quantity(TOP, op)
-        return (ForwardSum("forward", top, False),) + ((ForwardSum("normaliser", top, False),)
-                                                       if op.attrs["normalize"] else ())
 
     # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
     # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there
@@ -730,11 +714,6 @@ class Route(Primitive):
         return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
-                               bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"])
-
     def predict(self, op, xs, ctx):
         (s, _), (v, rho) = xs
         k = executed_k(op, ctx)

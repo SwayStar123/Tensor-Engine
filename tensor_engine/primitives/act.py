@@ -26,11 +26,10 @@ from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..defn import term
-from ..index_maps import position_wise
 from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
-                   same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
+                   sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -277,12 +276,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         x = op.inputs[0]
         out = term.co(executed(op), term.Input(term.laid_out(x, tuple(map(term.feature, x.dims))), 0))
         return term.Defn(out, lambda xs, w, ctx: torch_ops.act(xs[0], executed(op)))
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
-    def index_map(self, op):
-        return position_wise(op)
 
     @property
     def rule_set(self):
@@ -533,10 +526,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def constants(self, op, step):
         c = step.constants[0]
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.act(xs[0], executed(op))
 
     def predict(self, op, xs, ctx):
         from ..constants import act_corr, act_rms

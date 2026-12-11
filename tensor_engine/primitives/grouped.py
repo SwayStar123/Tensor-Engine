@@ -26,11 +26,12 @@ from .. import rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
+from ..index_maps import IndexMap, Map, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from . import linear
-from .base import first_order, declared_positions
-from .linear import MatrixUse, spatial
+from .base import ForwardSum, first_order, declared_positions
+from .linear import MatrixUse, _selects, read_fans, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -57,6 +58,18 @@ class Grouped(MatrixUse):
     unit_constant = False
     gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
+
+    def index_map(self, op):
+        # a convolution reads windows covering its input; contracted dims are features (positions are not in
+        # `Tensor.dims`)
+        return position_wise(op) if "kernel" not in op.attrs else IndexMap((Map(("window", True), "all"),), None)
+
+    def local_along(self, op, dim, index):
+        return dim not in summed_side(op)
+
+    def forward_sums(self, op):
+        # W x over the fan-in a use reads (a grouped use's per member); a one-hot input selects a column: none
+        return () if _selects(op) else (ForwardSum("forward", read_fans(op)[0], False),)
 
     builders = ("grouped", "grouped_conv")
 

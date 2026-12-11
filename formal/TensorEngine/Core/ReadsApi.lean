@@ -13,13 +13,20 @@
    Ops: `reads.pull <ev> <F> <k> <input>… <span> <k> <dim>… <read>` answers `<k> <read>…` (`pullAt`);
    `reads.pullev <k> <input>… <span> <k> <dim>… <read>` answers the reads and the thresholds `<k> (<k> <id>… <F>)…`
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
-   `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`). -/
-import TensorEngine.Core.Reads
+   `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
+
+   `reads.term <k> <label>… <k> <node>… <root> <k> <dims>… <dims>` (`Term.readings`): a label is its sort (`b`, `p`,
+   `k`, `f`) and what it shows (`-`, `all`, `w0`, `w1`: a window, unsure); a node `in <i> <ls>`, `leaf <ls>`,
+   `slot <ls>`, `ein <ls> <ns>`, `co <ls> <mul> <ns>`, `red <ls> <ls> <n>`, `sel <ls> <l> <n>`, `win <ls> <n>`,
+   `rec <ls> <ns> <n> <ns> <n> <n>` or `op <ls> <ns>`, lists `<k> <nat>…`; dims `<k> (<dim> <label>)…`, the inputs'
+   then the output's. It answers `<k>` readings `<map> <keys> <consumed> <absent> <k> <local>…` (a verdict `0`, `1`
+   or `_`) and the rows (`_` or an int), a map as an input's above. -/
 import TensorEngine.Core.Protocol
+import TensorEngine.Core.Term
 
 namespace TensorEngine.Core.ReadsApi
 
-open TensorEngine.Core.Protocol TensorEngine.Core.Reads
+open TensorEngine.Core.Protocol TensorEngine.Core.Reads TensorEngine.Core.Term
 
 def bit : Parser Bool := do
   match ← token with
@@ -145,6 +152,61 @@ def showThresholds (ts : List Threshold) : String :=
 def showList {α : Type} (show_ : α → String) (xs : List α) : String :=
   " ".intercalate (toString xs.length :: xs.map show_)
 
+def nats : Parser (List Nat) := do repeatP nat (← nat)
+
+def label : Parser Label := do
+  let sort ← match ← token with
+    | "b" => pure Kind.batch | "p" => pure .position | "k" => pure .key | "f" => pure .feature
+    | t => throw s!"expected a label sort, got '{t}'"
+  match ← token with
+  | "-" => pure {sort}
+  | "all" => pure {sort, shows := .all}
+  | "w0" => pure {sort, shows := .window false}
+  | "w1" => pure {sort, shows := .window true}
+  | t => throw s!"expected what a label shows, got '{t}'"
+
+def node : Parser Node := do
+  match ← token with
+  | "in" => do let i ← nat; .input i <$> nats
+  | "leaf" => .leaf <$> nats
+  | "slot" => .slot <$> nats
+  | "ein" => do let ls ← nats; .ein ls <$> nats
+  | "co" => do let ls ← nats; let m ← bit; .co ls m <$> nats
+  | "red" => do let ls ← nats; let o ← nats; .red ls o <$> nat
+  | "sel" => do let ls ← nats; let l ← nat; .sel ls l <$> nat
+  | "win" => do let ls ← nats; .window ls <$> nat
+  | "rec" => do
+      let ls ← nats
+      let args ← nats
+      let s ← nat
+      let at_ ← nats
+      let nx ← nat
+      .recur ls args s at_ nx <$> nat
+  | "op" => do let ls ← nats; .opaque ls <$> nats
+  | t => throw s!"expected a term node, got '{t}'"
+
+def dims : Parser Dims := do repeatP (do let d ← token; pure (d, ← nat)) (← nat)
+
+def showBit (b : Bool) : String := if b then "1" else "0"
+
+def showBound : Bound → String | .none => "_" | .lit n => s!"i {n}" | .other => "?"
+
+/-- A relation as `rel` parses it. -/
+def showRel : Rel → String
+  | .identity => "identity" | .pfx => "pfx" | .across => "across" | .all => "all" | .permute => "permute"
+  | .gather => "gather" | .regroup => "regroup" | .top => "top" | .reduce => "reduce" | .block => "block"
+  | .pick k => s!"pick {k}"
+  | .slice a b c => s!"slice {showBound a} {showBound b} {showBound c}"
+  | .part i => s!"part {i}"
+  | .table ss => showList (showList showInt) ss |> ("table " ++ ·)
+  | .window c => s!"window {showBit c}"
+
+def showVerdict : Option Bool → String | none => "_" | some b => showBit b
+
+def showReading (r : Reading) : String :=
+  " ".intercalate [showRel r.map.rel, "0", showBit r.map.passes, showBit r.map.detached, toString r.map.lag,
+    showBit r.map.unsure, r.keys, showBit r.keyConsumed, showVerdict r.absent, showList showVerdict r.local_]
+
 def op : Parser String := do
   match ← token with
   | "reads.pull" =>
@@ -170,6 +232,13 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
+  | "reads.term" => do
+      let labels ← repeatP label (← nat)
+      let nodes ← repeatP node (← nat)
+      let root ← nat
+      let xs ← repeatP dims (← nat)
+      let (rs, rows) := readings ⟨labels.toArray, nodes.toArray, root⟩ xs (← dims)
+      pure (showList showReading rs ++ " " ++ (rows.map toString).getD "_")
   | t => throw s!"unknown op '{t}'"
 
 def run : Parser String := do
