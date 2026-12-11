@@ -71,6 +71,28 @@ def coefficient_router(projected: bool, free: bool, *, on_weight: bool = False) 
     return graph.along(EMPIRICAL_RAY) if projected else graph
 
 
+def forward_coefficient_router(free: bool) -> Graph:
+    """A multiplier on a clean input, sized by a loss that also reads the router."""
+    graph = Graph()
+    fan, members = graph.dim("fan", width=1), graph.dim("members", experts=1)
+    logits = graph.linear(graph.input("in", fan, encoding="dense"), members, "logits")
+    weights = graph.feature_softmax(logits, members, "p")
+    clean = graph.input("clean", members, encoding="dense")
+    scaled = graph.scale(clean, None if free else Mono.of(experts="-1/4"), name="free")
+    mixed = graph.add(weights, scaled, "both")
+    graph.loss(graph.scale(mixed, Mono.of(experts="1/4"), name="boost"), MSE)
+    return graph
+
+
+def forward_coefficient_probe(free: bool, clean_slope: int = 0):
+    """Plant a constant slope at the free multiplier, with its executed slope as the fixed control."""
+    d = derive_for(forward_coefficient_router(free).along(EMPIRICAL_RAY), ADAM)
+    slope = 0 if free else d.graph.tensors["free"].producer.factor.get("t")
+    data = {r: {("forward", "free"): [float(r ** slope)] * 4, ("forward", "clean"): [float(r ** clean_slope)] * 4}
+            for r in RATIOS}
+    return d, compare(d.graph, d, "t", RATIOS, data)
+
+
 def with_independent_linear(graph: Graph, fan, out, *, name: str = "unrelated", loss=CROSS_ENTROPY) -> Graph:
     """A second loss with no shared tensor or parameter."""
     x = graph.input("other", fan, encoding="dense")

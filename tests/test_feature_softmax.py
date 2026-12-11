@@ -587,7 +587,8 @@ def test_the_derivation_leaves_the_joint_ray_undetermined():
     ray = audit.EMPIRICAL_RAY
     d = derive_for(source, MUON)
     assert isinstance(d.exponent_at("delta", "p", ray), Undetermined)
-    assert ("forward", "embed") not in d.ray_refusals(ray)
+    assert ("forward", "embed") in d.ray_refusals(ray)  # reads its excluded coefficient
+    assert ("forward", "unrelated") not in d.ray_refusals(ray)
     rendered = parameterize(d, MUON)
     table = export_rules(d, rendered, optimizer=MUON, base_sizes={"width": 32, "experts": 32, "depth": 2})
     assert any(s["name"] == "excluded rule directions" for s in table["parameters"]["W_logits"]["rests_on"])
@@ -609,7 +610,7 @@ def test_the_derivation_leaves_the_joint_ray_undetermined():
     assert isinstance(loaded.rules["W_logits"].init_std, Undetermined)
     assert not projected_rules["unrelated"].refused
     ratios = (1, 2, 4)
-    rows = (("forward", "embed"), ("forward", "p"), ("signal", "W_logits"), ("eps", "W_logits"))
+    rows = (("forward", "unrelated"), ("forward", "p"), ("signal", "W_logits"), ("eps", "W_logits"))
     data = {r: {row: [float(r)] * 4 for row in rows} for r in ratios}
     found = {(c.quantity, c.name): c for c in compare(projected.graph, projected, "t", ratios, data)}
     assert all(found[row].undetermined and math.isnan(found[row].engine) for row in rows[1:])
@@ -762,6 +763,34 @@ def test_constant_vjp_carries_only_the_objectives_reads(law):
     else:
         assert isinstance(d.exponent_at("grad", w.name, ray), Undetermined)
         assert not _certificate_applies(d, "grad[W]", ray)
+
+
+@pytest.mark.parametrize("projected", [False, True])
+@pytest.mark.parametrize("free", [False, True], ids=["fixed", "free"])
+def test_forward_reads_the_domain_of_its_multiplier(projected, free):
+    if projected:
+        d, checks = audit.forward_coefficient_probe(free, clean_slope=1)
+        rows = {c.name: c for c in checks}
+        assert rows["clean"].undetermined is None and fired([rows["clean"]], SMALL_SIZES)
+        if free:
+            assert isinstance(factor_branches(d)["free"], Undetermined)
+            assert rows["free"].undetermined and math.isnan(rows["free"].engine)
+        else:
+            assert rows["free"].engine == d.graph.tensors["free"].producer.factor.get("t")
+            assert gate([rows["free"]], SMALL_SIZES) == ([], [])
+    else:
+        d = derive_for(audit.forward_coefficient_router(free), ADAM)
+    ray = {"t": F(1)} if projected else audit.EMPIRICAL_RAY
+    assert (("rule", "free") in d.ray_refusals(ray)) is free
+    assert d.exponent_at("forward", "clean", ray) == 0
+    reading = d.exponent_at("forward", "free", ray)
+    change = d.exponent_at("delta", "free", ray)
+    if free:
+        assert isinstance(reading, Undetermined)
+        assert isinstance(change, Undetermined)
+    else:
+        assert reading == d.graph.tensors["free"].producer.factor.at(ray)
+        assert change is None
 
 
 @pytest.mark.parametrize("projected", [False, True])
