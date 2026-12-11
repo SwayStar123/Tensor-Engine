@@ -13,7 +13,7 @@ from .. import provenance, rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
@@ -339,11 +339,17 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
 
 
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
-    """The pairs a softmax over ``x`` normalises over (`pairs_of` its masked logits; a causal mask keeps them in
-    exponent). A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
+    """The visible pair counts: an implicit causal mask shows at most one key per query index in the longest row."""
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
-    return pairs_of(graph, x, keys, queries, MASKED)
+    shown = pairs_of(graph, x, keys, queries, MASKED)
+    if mask == "causal" and keys is None:
+        # The last query sees min(number of queries, number of keys) keys.
+        visible = mono_min([shown.keys, shown.queries])
+        if not is_mono(visible):
+            raise DerivationError(f"softmax of {x.name}: the causal key count grows differently by direction; give keys")
+        return shown._replace(keys=visible)
+    return shown
 
 
 def causal_softmax(scores):

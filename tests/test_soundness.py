@@ -365,7 +365,7 @@ def keyed_mix_with_unresolved_queries():
 
 def test_window_over_keyed_mix_with_unresolved_broadcast_queries():
     from tensor_engine.errors import DerivationError
-    from tensor_engine.primitives.base import PairCounts, contracted_pairs
+    from tensor_engine.primitives.base import MASKED, PairCounts, contracted_pairs, visible_counts
 
     g, mixed = keyed_mix_with_unresolved_queries()
     assert contracted_pairs(mixed) == PairCounts(ONE, None)
@@ -377,17 +377,44 @@ def test_window_over_keyed_mix_with_unresolved_broadcast_queries():
 
     # The stated query scale lets the window execute without discarding the known fixed key count.
     masked = g.keymask(mixed, "masked", "window", count=window, queries=g.seq)
+    joined = g.concat([mixed, masked], mixed.dims, "joined", along="positions", physical_axis=2)
+    assert visible_counts(joined, MASKED) == PairCounts(ONE, None)
+    with pytest.raises(DerivationError, match="query scale is unresolved"):
+        g.softmax(joined, "p", mask="none")
+    probs = g.softmax(joined, "p", mask="none", queries=g.seq)
     g.loss(masked)
+    g.loss(probs)
     for seq in (4, 8):
         model, xs = liveness.executed(g, seq=seq, sizes={"window_size": seq})
         xs = {n: torch.ones_like(x) for n, x in xs.items()}
         xs["weights"] = xs["weights"][:, :seq // 2, :]
-        (out,), _ = model(None, inputs=xs)
+        (out, p), _ = model(None, inputs=xs)
         assert out.shape[1:3] == (seq // 2, 1)
         assert out.isfinite().all()
+        assert p.shape[1:3] == (seq // 2, 2)
+        torch.testing.assert_close(p.sum(dim=2), torch.ones_like(p[:, :, 0]))
     assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq)
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (ONE, g.seq)
     values = g.tensors["values"]
     assert values.producer.attrs["queries"] == ONE
+
+def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("dot", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    key_extent = ("mul", g.seq, g.seq)
+    k.layout = ("batch", key_extent, d)
+    scores = g.contract(q, k, d, "scores", keys=g.seq + g.seq, key_count=key_extent)
+    probs = g.softmax(scores, "probs", mask="causal")
+    g.loss(probs)
+    for seq in (3, 5):
+        model, xs = liveness.executed(g, seq=seq)
+        xs = {n: torch.ones_like(x) for n, x in xs.items()}
+        xs["k"] = xs["k"].repeat_interleave(seq, dim=1)
+        (out,), _ = model(None, inputs=xs)
+        assert out.shape[1:3] == (seq, seq * seq)
+        assert (out != 0).sum(dim=2).tolist() == [list(range(1, seq + 1))] * 2
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (g.seq, g.seq)
 
 
 def test_key_oracle_skips_rows_before_the_causal_lag():

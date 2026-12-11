@@ -2722,8 +2722,8 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: boo
     unknown = next((r for r in parts if r.pairs is None), None)
     if unknown is not None:
         return unknown
-    union = PairCounts(mono_max([r.keys for r in parts]), mono_max([r.queries for r in parts]))
-    if not is_mono(union.keys) or not is_mono(union.queries):
+    union = _largest_pair_counts([r.pairs for r in parts])
+    if not is_mono(union.keys) or union.queries is not None and not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
     return KeyRestriction(union, hidden, empty=(all if along_keys else any)(r.empty for r in parts))
@@ -2898,6 +2898,9 @@ def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
         return own
     capped = []
     for count, bound, given in zip(shown[:2], own[:2], shown.given):
+        if count is None:
+            capped.append(bound)       # no justified narrowing of this count
+            continue
         least = mono_min([count, bound])
         if not is_mono(least) and not given:
             raise DerivationError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
@@ -2910,9 +2913,10 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     """The pairs both an outer restriction (``shown``) and a mask's ``counts`` show: the fewest."""
     if shown is None:
         return counts
-    tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
+    query_counts = shown.queries, counts.queries
+    tighter = PairCounts(mono_min([shown.keys, counts.keys]), None if None in query_counts else mono_min(query_counts),
                          (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
-    if not is_mono(tighter.keys) or not is_mono(tighter.queries):
+    if not is_mono(tighter.keys) or tighter.queries is not None and not is_mono(tighter.queries):
         raise DerivationError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
                               "by direction")
     return tighter

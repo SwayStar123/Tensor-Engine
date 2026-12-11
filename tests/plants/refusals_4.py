@@ -330,6 +330,14 @@ def _keymasked(**args):
     return g.keymask(pairwise_scores(g, g.dim("feature")), "masked", **args)
 
 
+def _causal_key_count(explicit: bool):
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d")
+    q, k = (g.input(name, d) for name in ("q", "k"))
+    scores = g.contract(q, k, d, "scores", keys=Mono.of(width=1))
+    return softmax_pairs(g, scores, "causal", ONE if explicit else None, None)
+
+
 def _mix_query_count(mask: bool, explicit: bool):
     from tests.test_soundness import keyed_mix_with_unresolved_queries
 
@@ -436,9 +444,11 @@ ATTENTION = {
         lambda: row_visibility(_attention()[2].producer, SimpleNamespace(notes={})), raises=ValueError),
     "tensor_engine.primitives.softmax:softmax": Plant(lambda: softmax(torch.zeros(1, 2, 2), "planted"),
                                                       lambda: softmax(torch.zeros(1, 2, 2), "none"), raises=ValueError),
-    "tensor_engine.primitives.softmax:softmax_pairs": Plant(
-        lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
-        lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
+    "tensor_engine.primitives.softmax:softmax_pairs": (
+        Plant(lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
+              lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
+        Plant(lambda: _causal_key_count(False), lambda: _causal_key_count(True), raises=DerivationError),
+    ),
     "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
                                                            lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),
                                                            raises=DerivationError),
