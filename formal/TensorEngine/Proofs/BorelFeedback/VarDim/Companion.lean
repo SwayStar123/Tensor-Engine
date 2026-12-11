@@ -69,7 +69,9 @@ lemma initial_seed_rate {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fi
   have h : Tendsto (fun n j => (η n j).getD 0) F (𝓝 (fun j => (η₀ j).getD 0 : Row L)) :=
     tendsto_pi_nhds.2 hη.2.2
   have hn : Tendsto (fun n => ‖(fun j => (η n j).getD 0) - (fun j => (η₀ j).getD 0)‖) F (𝓝 0) := by
-    simpa only [sub_self, norm_zero] using (h.sub tendsto_const_nhds).norm
+    have hc : Tendsto (fun _ : PosProfile C => (fun j => (η₀ j).getD 0 : Row L)) F
+        (𝓝 (fun j => (η₀ j).getD 0 : Row L)) := tendsto_const_nhds
+    simpa only [sub_self, norm_zero] using (h.sub hc).norm
   exact hn.eventually (gt_mem_nhds hε)
 
 /-- Deterministic seed insertion in the active-window scalar-block induction. -/
@@ -248,7 +250,33 @@ lemma companion_decode_tails {σ₀ : Fin M → ℝ}
     ∀ ε > (0 : ℝ), Rate (comap (transposeScales P K) (𝓝 σ₀)) fun n =>
       matsLaw M (Width n) {W | ε ≤ |P.average .source n c f W - (companionCenter P c f σ₀).2| ∨
         ε ≤ ‖P.parameters .source n K W - (companionCenter P c f σ₀).1‖} := by
-  sorry
+  classical
+  intro ε hε s
+  obtain ⟨B, hB, hbound⟩ := ht ε hε s
+  refine ⟨B, hB, hbound.mono fun n hn => ?_⟩
+  refine (measure_mono ?_).trans hn
+  intro W hW
+  let Q := (augmentedCompanion P σ₀).seeded (companionSeed (transposeScales P K n))
+  let Q₀ := (augmentedCompanion P σ₀).seeded (companionSeed σ₀)
+  let p := companionScales P σ₀ σ₀
+  let v := companionConvention P (K := K) σ₀
+  let y := Q.parameters v n K W
+  let z := (Q₀.pop p K).θ
+  have havg : Q.average v n c (companionTest P f σ₀) W = P.average .source n c f W := (hw n W).1
+  have hparams : companionDecode y = P.parameters .source n K W := (hw n W).2
+  have hcenter : Q₀.realLimit p c (companionTest P f σ₀) = (companionCenter P c f σ₀).2 :=
+    congrArg Prod.snd hf
+  have hθ : companionDecode z = (companionCenter P c f σ₀).1 := congrArg Prod.fst hf
+  change ε ≤ |Q.average v n c (companionTest P f σ₀) W - Q₀.realLimit p c (companionTest P f σ₀)| ∨
+    ε ≤ ‖y - z‖
+  rcases hW with hW | hW
+  · exact Or.inl (by rwa [havg, hcenter])
+  · refine Or.inr (hW.trans ?_)
+    rw [← hparams, ← hθ]
+    apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2
+    intro j
+    change ‖(y - z) (Fin.natAdd M j)‖ ≤ ‖y - z‖
+    exact norm_le_pi_norm (y - z) (Fin.natAdd M j)
 
 /-- Apply the seed extension at a companion boundary point before comparing centres. -/
 lemma companion_local {R : ℝ} {σ₀ : Fin M → ℝ} (hs : σ₀ ∈ sigmaBox P K R)
@@ -274,7 +302,30 @@ lemma companion_box_cover {R : ℝ}
 /-- At a positive reference the companion is the original unscaled program. -/
 lemma companion_center_positive (σ : Fin M → ℝ) (hσ : ∀ m, 0 < σ m) :
     companionCenter P c f σ = ((P.pop (sourceScales P σ) K).θ, P.realLimit (sourceScales P σ) c f) := by
-  sorry
+  have hd {k : ℕ} (u : Row k) : diagonal P σ σ u = u := by
+    funext j
+    simp [diagonal, (hσ (P.mat j)).ne']
+  have hφ : (fun (k : ℕ) (x : Row k × ({j : Fin L // P.time j ≤ k} → ℝ)) =>
+      P.φ k (diagonal P σ σ x.1, x.2)) = P.φ := by
+    funext k x
+    rw [hd]
+  have hs : (fun j => match P.scalar j with
+      | .map Φ => .map Φ
+      | .moment ψ => .moment fun x => ψ (diagonal P σ σ x.1, x.2)) = P.scalar := by
+    funext j
+    cases P.scalar j <;> simp [hd]
+  have hP : P.companion σ σ = P := by
+    simp only [Program.companion, hφ, hs]
+  have hp : companionScales P σ σ = sourceScales P σ := by
+    unfold companionScales
+    rw [show (fun k => if P.tr k = true ∧ σ (P.mat k) = 0 then 1 else (sourceScales P σ).σ k) =
+        (sourceScales P σ).σ by
+      funext k
+      simp [(hσ (P.mat k)).ne']]
+  have htest : (fun x : Row K × Row L => f (diagonal P σ σ x.1, x.2)) = f := by
+    funext x
+    rw [hd]
+  simp only [companionCenter, hP, hp, htest]
 
 /-- P449 7.3(2): companion hypotheses include the joint scalar/vanishing-coordinate control; all centres agree on the positive locus. -/
 theorem vardim_conventionI_directed {R : ℝ} (h : ∀ σ ∈ sigmaBox P K R, CompanionHyp P c f σ) :
