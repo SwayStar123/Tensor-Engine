@@ -374,7 +374,8 @@ def _sampled_check(check, *, mu: int = 1, grad: int = 1, coupled: str = "weight"
                                               {V: Fraction(1)}, (("grad[weight]",), lambda label, point: point[0]))
         corrupt(certificate, solve._gradient_evaluators.get())
         rule = SimpleNamespace(mu=Mono.of(width=mu), grad=Mono.of(width=grad))
-        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={f"mu[{coupled}]": "sampled"})
+        derivation = solve.Derivation(Graph(), solve.Assumptions(), {"weight": rule}, {}, {}, {}, {})
+        derivation.coupled = {f"mu[{coupled}]": "sampled"}
         return check(derivation, (certificate,))
     finally:
         solve._gradient_evaluators.reset(token)

@@ -4914,12 +4914,21 @@ def _certified_searches(requests):
             _gradient_evaluators.reset(token)
 
 
+def _certificate_applies(d: Derivation, label: str, weights) -> bool:
+    if not d.ray_limits:
+        return True
+    kind, name = label[:-1].split("[", 1)
+    row = ("param", name) if kind == "grad" else _var_domain(d.graph, Var(kind, name))
+    return not check_ray_domain(d.ray_limits.get(row, ()), weights)
+
+
 def _verify_sampled_rules(derivation: Derivation, certificates: tuple) -> None:
     """Authenticate each sampled rule (`Derivation.coupled`) at every certified solve (or search over the stability
     case splits) that maximised its variable: on the samples, not on every ray."""
     for label in derivation.coupled:
         rule = _returned(derivation, label)
-        covering = [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)]
+        covering = [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)
+                    and _certificate_applies(derivation, label, c.weights)]
         if not covering:
             raise CertificateValidationError(f"sampled rule {label}: no certified sample covers the returned rule")
         for c in covering:
@@ -4933,10 +4942,11 @@ def _verify_gradients(derivation: Derivation, certificates: tuple) -> None:
     against that solve's recorded gradient evaluation (itself re-run on the certified point)."""
     evaluators = _gradient_evaluators.get() or {}
     labels_to_check = list(derivation.coupled)
-    required = {id(c): c for label in labels_to_check for c in certificates
-                if label in c.names and c.names.index(label) in _maximised(c)}
+    covering = {label: [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)
+                        and _certificate_applies(derivation, label, c.weights)] for label in labels_to_check}
+    required = {id(c): c for found in covering.values() for c in found}
     for label in labels_to_check:
-        if not any(label in c.names and c.names.index(label) in _maximised(c) for c in required.values()):
+        if not covering[label]:
             raise CertificateValidationError(f"sampled rule {label}: no certified gradient sample covers it")
     for c in required.values():
         if not _reproduces(derivation, c):
@@ -4946,6 +4956,8 @@ def _verify_gradients(derivation: Derivation, certificates: tuple) -> None:
                                              "the full returned rule vector")
         evaluator = evaluators[id(c)][1] if id(c) in evaluators else None
         for label in (f"grad[{name}]" for name in derivation.params):
+            if not _certificate_applies(derivation, label, c.weights):
+                continue
             if evaluator is None or label not in c.samples or label not in c.sample_inputs:
                 raise CertificateValidationError(
                     f"[{c.label}] gradient evaluation {label}: sample or evaluator is missing")
@@ -4971,7 +4983,8 @@ def _maximised(c) -> list[int]:
 def _reproduces(derivation: Derivation, c) -> bool:
     """Whether every returned rule variable takes the certified point's value along its ray."""
     return bool(c.point) and all(_at(_returned(derivation, c.names[i]), c.weights) == c.point[i]
-                                 for i in range(len(c.names)) if c.names[i].startswith(("sigma[", "mu[", "alpha[")))
+                                 for i in range(len(c.names)) if c.names[i].startswith(("sigma[", "mu[", "alpha["))
+                                 and _certificate_applies(derivation, c.names[i], c.weights))
 
 
 def _at(rule, weights) -> Fraction:
@@ -5394,6 +5407,7 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
     scales = {name: _returned_scales(s, d.params[name].sigma, d.params[name].mu) for name, s in d.scales.items()}
     try:
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors), unsettled=True)
+        _admit_violations(returned, d.ray_limits)
         failed = list(returned.unsettled) + [
             i for i in returned.issues if i not in d.issues and i not in returned.unsettled]
     except ScaleTooComplex as error:    # the engine's limit: a failed evaluation, as an unsettled one is
@@ -5524,7 +5538,7 @@ def _adopted_bound(d: Derivation) -> dict[str, dict[str, frozenset[Var]]]:
         # both checks: a fallen-back product can meet an enforced value (`_couplings` drops those), a fit can miss a ray
         for family, moved in found.items():
             kept = frozenset(v for v in moved if (rule := _rule(d, v)) is not None
-                             and rule.at(rates) == solution[v])
+                             and _certificate_applies(d, str(v), rates) and rule.at(rates) == solution[v])
             if kept:
                 by_family = adopted.setdefault(label, {})
                 by_family[family] = by_family.get(family, frozenset()) | kept
@@ -5905,6 +5919,24 @@ def _row_domains(graph: Graph, assumptions: Assumptions, gradient_sized=()) -> d
     return closure
 
 
+def _admit_violations(d: Derivation, domains) -> None:
+    """Discard a numerical violation only if it cannot grow where its row is admitted."""
+    if not domains:
+        return
+    kept, excluded = [], set()
+    for v in d.violations:
+        limits = domains.get((v.quantity, v.tensor), ())
+        if limits and v.excess.le(mono_max((ONE, *(limit.growth for limit in limits)))):
+            excluded.add(v.issue)
+        else:
+            kept.append(v)
+    if excluded:
+        d.violations = tuple(kept)
+        dismissed = excluded - {v.issue for v in kept}
+        d.issues = [issue for issue in d.issues if issue not in dismissed]
+        d.unsound = _unsound(d.graph, [v for v in kept if v.rule], d.assumptions)
+
+
 def _outside_rows(domains, weights):
     return {row: found for row, limits in domains.items() if (found := check_ray_domain(limits, weights))}
 
@@ -6171,6 +6203,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             for v, x in attempt(axis).items():
                 values[v][axis] = x
         derivation = evaluate_at(values, unsettled=True)
+        _admit_violations(derivation, domains)
         if not derivation.settled:      # returned with `unsettled`; no desideratum or stream pin is read off it
             return derivation
         lowered = False
@@ -6325,6 +6358,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
+    derivation.ray_limits = domains
     derivation.pruning = desiderata_build().pruning
     derivation.carried_reads, derivation.met = desiderata_build().carried_reads, desiderata_build().met
     if not couplings:
