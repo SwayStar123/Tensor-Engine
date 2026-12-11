@@ -14,7 +14,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.plants import Plant
-from tests.test_soundness import PLANTED, _corpus, keyed_mix_site
+from tests.test_soundness import PLANTED, _corpus, keyed_mix_site, plain_softmax_site
 
 # fact -> its first planted wrong declaration (kind, `Primitive` attribute, value)
 FAULTS = {}
@@ -115,6 +115,15 @@ def _keyed_mix(plant: bool):
         return soundness.check_index_map(site)
 
 
+def _may_key_support(plant: bool):
+    site = plain_softmax_site(2)
+    if not plant:
+        return soundness.check_index_map(site)
+    with mock.patch.object(type(PRIMITIVES["softmax"]), "index_map",
+                           lambda self, op: IndexMap((Map(keys="prefix", unsure=True),), None)):
+        return soundness.check_index_map(site)
+
+
 PLANTS = {f"tensor_engine.soundness:{check.__name__}": _probe(fact, check) for fact, check in soundness.CHECKS.items()}
 PLANTS["tensor_engine.soundness:unchecked_extent"] = Plant(lambda: _unchecked(False), lambda: _unchecked(True),
                                                            fired=lambda why: why is not None,
@@ -123,5 +132,7 @@ PLANTS["tensor_engine.soundness:check"] = _whole()
 PLANTS["tensor_engine.soundness:check_index_map"] = (
     PLANTS["tensor_engine.soundness:check_index_map"],
     Plant(lambda: _keyed_mix(True), lambda: _keyed_mix(False), fired=_refutes,
+          silent=lambda found: found == []),
+    Plant(lambda: _may_key_support(True), lambda: _may_key_support(False), fired=_refutes,
           silent=lambda found: found == []),
 )

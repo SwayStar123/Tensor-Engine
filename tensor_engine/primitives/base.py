@@ -75,8 +75,8 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, Dim, exact_count
-from ..index_maps import KEY_KEEPS, POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..graph import AVERAGED, DENSE, Dim
+from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
@@ -2839,36 +2839,6 @@ def laid_out_pairwise(t) -> bool:
             maps = of(op).index_map(op).inputs
             stack.extend(op.inputs[i] for i in kept if maps[i].kind in ("identity", "slice", "part"))
     return False
-
-
-def exact_key_extent(t: Tensor) -> int | None:
-    """The physical key-axis size if its declaration or all its extent-preserving sources establish the same size."""
-    from . import of
-
-    extent, seen, stack = None, set(), [t]
-    while stack:
-        x = stack.pop()
-        if x in seen:
-            continue
-        seen.add(x)
-        layout, op = x.physical_layout, x.producer
-        count = exact_count(layout[2]) if layout is not None and len(layout) == len(x.dims) + 3 else None
-        if count is None and op is not None:
-            prim = of(op)
-            if prim.contracts_pairs:
-                count = exact_count(key_position_count(op))
-            elif kept := prim.pairwise_key_inputs(op):
-                maps = prim.index_map(op).inputs
-                if any(maps[i].kind not in ("identity", "slice", "part") or maps[i].keys not in KEY_KEEPS for i in kept):
-                    return None
-                count = exact_count(key_position_count(op))
-                if count is None:
-                    stack.extend(op.inputs[i] for i in kept)
-                    continue
-        if count is None or extent is not None and extent != count:
-            return None
-        extent = count
-    return extent
 
 
 def contracted_pairs(t) -> PairCounts | None:

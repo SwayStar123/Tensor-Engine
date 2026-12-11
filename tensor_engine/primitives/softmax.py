@@ -19,10 +19,10 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
-from ..index_maps import IndexMap, Map
+from ..index_maps import IndexMap, Map, _at_least
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, emptied_rows,
-                   exact_key_extent, finite_keys, forward_accumulation, key_position_count,
+                   finite_keys, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
 from .base import ForwardSum
 from ..softmax_moments import KEY, expect, mobius, set_partitions
@@ -87,13 +87,14 @@ class Softmax(Primitive):
         return (0,)                         # each query's row of keys normalised: the probabilities keep them
 
     def index_map(self, op):
-        extent = key_position_count(op)
-        keys = exact_key_extent(op.inputs[0]) if extent is None else exact_count(extent)
-        if keys == 1 and unmasked(op.inputs[0]):
+        extent = _declared_key_extent(op)
+        keys = exact_count(extent)
+        plain = op.attrs["plain_rows"]
+        if keys == 1 and plain:
             return IndexMap((Map(detached=True),))    # one finite logit per row normalises to 1
-        # over the keys of each query; a causal first query sees one key, its row the constant one-hot
+        many = keys >= 2 if keys is not None else extent is not None and _at_least(extent, 2)
         causal = _mask(op) == "causal"
-        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal)),), None)
+        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), unsure=not (plain and many)),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -113,7 +114,7 @@ class Softmax(Primitive):
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         shown = softmax_pairs(graph, x, mask, keys, queries)
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
-                         **count_attrs(key_count))
+                         plain_rows=mask == "causal" or plain_rows(x), **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def local_along(self, op, dim, index):
@@ -284,6 +285,21 @@ def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
     keys = forward_accumulation(op, "denominator", ONE).length
     sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
     return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
+
+
+def _declared_key_extent(op):
+    """Read the local physical count declaration, without inferring an extent from a growth monomial."""
+    from . import of
+
+    extent = key_position_count(op)
+    scores = op.inputs[0]
+    layout = scores.physical_layout
+    if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
+        extent = layout[2]
+    producer = scores.producer
+    if extent is None and producer is not None and of(producer).contracts_pairs:
+        extent = key_position_count(producer)
+    return extent
 
 
 def plain_rows(scores: Tensor) -> bool:

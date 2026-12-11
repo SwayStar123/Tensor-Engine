@@ -455,22 +455,74 @@ def test_key_oracle_respects_constant_causal_rows(queries, keys, extent_from):
     for query in range(queries):
         grad, = torch.autograd.grad(out[:, query, :].sum(), inp, retain_graph=True)
         assert torch.equal(grad, torch.zeros_like(inp))
-    assert of(site.op).index_map(site.op).inputs[0].detached == (keys == 1)
+    declaration = of(site.op).index_map(site.op).inputs[0]
+    detached = keys == 1 and extent_from not in ("mix", "relu")
+    assert declaration.detached == detached
+    assert declaration.unsure == (keys == 1 and not detached)
     if keys == 1:
-        assert pulled(g, site.op, exactly(None))[0].unread
+        read = pulled(g, site.op, exactly(None))[0]
+        assert read.unread if detached else read.unknown
     assert not soundness.check_index_map(site)
 
 
-def test_joining_singleton_keys_does_not_preserve_their_extent():
-    from tensor_engine.primitives.base import exact_key_extent
+def plain_softmax_site(keys):
+    g = Graph()
+    d = g.dim("dot", base_size=2)
+    q, k = (g.input(n, d, encoding="dense") for n in ("q", "k"))
+    q.layout = k.layout = ("batch", keys, d)
+    scores = g.contract(q, k, d, "scores")
+    probs = g.softmax(scores, "probs", mask="none")
+    g.loss(probs)
+    model, xs = liveness.executed(g, seq=keys)
+    model.tape = []
+    model(None, inputs=xs)
+    site, = [s for s in soundness.sites(model, model.tape) if s.op is probs.producer]
+    return site
 
+
+def test_unmasked_singleton_from_a_contract_operand_is_may_read():
+    site = plain_softmax_site(1)
+    inp = torch.ones_like(site.xs[0]).requires_grad_()
+    out = site.run((inp,))
+    assert out.shape[1:3] == (1, 1)
+    assert torch.equal(out, torch.ones_like(out))
+    grad, = torch.autograd.grad(out.sum(), inp)
+    assert torch.equal(grad, torch.zeros_like(inp))
+    assert pulled(site.model.graph, site.op, exactly(None))[0].unknown
+    assert soundness.check_index_map(site) == []
+
+
+def test_softmax_key_declaration_does_not_visit_ancestor_maps(monkeypatch):
+    from tensor_engine.primitives.softmax import Softmax
+
+    g = Graph()
+    d = g.dim("dot", base_size=2)
+    q, k = (g.input(n, d, encoding="dense") for n in ("q", "k"))
+    t = g.contract(q, k, d, "scores", key_count=2)
+    first = t = g.softmax(t, "p0", mask="none")
+    for i in range(1, 8):
+        t = g.softmax(t, f"p{i}", mask="none")
+
+    visited = []
+    original = Softmax.index_map
+
+    def counted(self, op):
+        visited.append(op.output.name)
+        return original(self, op)
+
+    monkeypatch.setattr(Softmax, "index_map", counted)
+    assert of(t.producer).index_map(t.producer).inputs[0].unsure
+    assert visited == [t.name]
+    assert not of(first.producer).index_map(first.producer).inputs[0].unsure
+
+
+def test_joining_singleton_keys_does_not_declare_constant_rows():
     g = _keyed_mix_graph(key_extent=1)
     scores = g.tensors["mixed"]
     joined = g.concat([scores, scores], scores.dims, "joined", along="positions", physical_axis=2)
-    assert exact_key_extent(scores) == 1
-    assert exact_key_extent(joined) is None
     op = g.softmax(joined, "probs").producer
-    assert not of(op).index_map(op).inputs[0].detached
+    declaration = of(op).index_map(op).inputs[0]
+    assert declaration.unsure and not declaration.detached
 
 
 @functools.cache

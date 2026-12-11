@@ -287,7 +287,7 @@ def check_index_map(site: Site):
 
 
 def _key_reads(site: Site, w, g, out) -> list[str]:
-    """Probe all or causal keys at the first live and last queries, seeding one key where the output keeps keys."""
+    """Probe key support at the first live and last queries; an unsure map only bounds it from above."""
     op, found = site.op, []
     pairwise = lead(op.output, out) == 3 and laid_out_pairwise(op.output)
     for i, m in enumerate(of(op).index_map(op).inputs):
@@ -314,7 +314,7 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
                     selected.copy_(torch.randn(selected.shape, dtype=y.dtype, generator=g))
                     grad, = torch.autograd.grad(y, xs[i], cotangent, allow_unused=True, retain_graph=j < len(probes) - 1)
                     reached = set() if grad is None else _hit(grad[:, q].unsqueeze(1), 2)
-                    if reached != expected:
+                    if not reached <= expected or not m.unsure and reached != expected:
                         where = f"query {q}, output key {at[1]}" if pairwise else f"query {q}"
                         found.append(refute(site, "index_map", f"{where} of input {i} reaches keys {sorted(reached)[:6]}, "
                                                                f"declared {m.keys} ({sorted(expected)[:6]})"))
