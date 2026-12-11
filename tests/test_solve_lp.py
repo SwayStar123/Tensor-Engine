@@ -1565,19 +1565,24 @@ def test_coupled_admitted_faces_survive_an_excluded_enclosing_cone():
     assert any("separate from executable rules" in note.reason for note in unchecked)
 
 
-def test_an_admitted_noncoordinate_ray_is_solved_without_extending_the_face_maps():
+@pytest.mark.parametrize("with_split", [False, True])
+def test_an_admitted_noncoordinate_ray_is_solved_without_extending_the_face_maps(monkeypatch, with_split):
+    from tensor_engine.sde import Undetermined
     from tests.softmax_change_audit import joint_router
 
     graph = joint_router(-1)  # width / experts is fixed at equal growth, so the three-axis ray is admitted.
     axes = ["width", "experts", "z"]
     rates = dict.fromkeys(axes, F(1))
     v = Var("mu", "W_logits")
-    rows = [(Affine.var(v) - bound, "upper") for bound in (Mono.of(width=1, experts=1), Mono.of(z=1))]
+    bounds = (Mono.of(width=1, experts=1), Mono.of(z=1))
+    rows = [(Affine.var(v) - bound, "upper") for bound in bounds]
+    required = ((witnessed("non_lazy", [bound - Affine.var(v) for bound in bounds], "attain one bound"),)
+                if with_split else ())
     limits = solve._growth_limits(graph)
     assert limits and not solve.check_ray_domain(limits, rates)
-    expected = solve._solve_axis(rows, [v], [v], rates, {})[v]
+    expected = solve._solve_axis(rows, [v], [v], rates, {}, required)[v]
     maps, verified, _, _, faces = solve._couplings(
-        graph, rows, (), lambda w: (), [v], [v], axes, {v: dict.fromkeys(axes, F(0))},
+        graph, rows, (), lambda w: required, [v], [v], axes, {v: dict.fromkeys(axes, F(0))},
         lambda w, hold=False: {}, lambda point, w: SimpleNamespace(params={}), limits=limits)
     assert not maps and not verified
     d = solve.Derivation(graph, solve.Assumptions(), {v.owner: SimpleNamespace(mu=Mono(), sigma=None)},
@@ -1586,6 +1591,13 @@ def test_an_admitted_noncoordinate_ray_is_solved_without_extending_the_face_maps
     assert all(d.rules_along(dict.fromkeys(atlas.axes, F(1)))[str(v)] == 1 for atlas in faces.atlases)
     assert d.rules_along(rates)[str(v)] == d.exponent_at("mu", v.owner, rates) == expected == 1
     assert d.params[v.owner].mu == Mono()  # the diagnostic LP does not alter the ordinary coefficient
+
+    # A plausible point without a solve or search certificate is not a reading.
+    monkeypatch.setattr(solve, "_solve_axis", lambda *args, **kwargs: {v: expected})
+    refused = d.rules_along(rates)
+    assert isinstance(refused, Undetermined)
+    assert "no certified joint point" in refused.reason
+    assert d.exponent_at("mu", v.owner, rates) == refused
 
 
 def test_admitted_component_atlases_are_not_composed_across_an_exclusion():
@@ -1631,6 +1643,7 @@ def test_an_excluded_diagonal_does_not_certify_the_product_on_an_admitted_obliqu
     d = solve.Derivation(graph, solve.Assumptions(),
                          {v.owner: SimpleNamespace(mu=maps.get((v.kind, v.owner), Mono()), sigma=None)},
                          {"p": Mono.of(experts=-1)}, {}, {}, {}, ray_limits=limits, face_readings=faces)
+    assert list(faces.skipped_diagonals) == [("experts", "width")]
     refusal = d.rules_along(oblique)
     assert isinstance(refusal, Undetermined)
     assert "skipped the excluded diagonal" in refusal.reason

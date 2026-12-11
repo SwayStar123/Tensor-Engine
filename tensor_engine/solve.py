@@ -412,7 +412,7 @@ class FaceReadings:
             return at[0]
         if (point := self._solve_point(dict(rates))) is not None:
             return point
-        return Undetermined(f"no solved joint point along admitted ray {ray_label(rates)}")
+        return Undetermined(f"no certified joint point along admitted ray {ray_label(rates)}")
 
 
 @dataclass
@@ -6757,7 +6757,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
     def excluded(w):
         if reason := _domain_refusal(limits, w):
-            skipped_diagonals[tuple(w)] = reason
+            skipped_diagonals[tuple(sorted(w))] = reason
             return True
         return False
 
@@ -6955,14 +6955,22 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             if kept := {family: moved - rejected for family, moved in found.items() if moved - rejected}:
                 bound.append(RayBinding(ray, w, solution, kept))
     def read_point(rates):
+        w = {axis: rates[axis] for axis in axes if rates.get(axis)}
         with rule_memo.scope(fresh=True), _certifying():
             try:
-                point = solve({axis: rates[axis] for axis in axes if rates.get(axis)}, record=False)
+                point = solve(w, record=False)
+                if point is None:
+                    return None
+                expected = {i: point[v] for i, v in enumerate(variables) if v in point}
+                names = _names(variables)
+                with _certified_searches(_branch_requests.get()) as searches:
+                    for certificate in (*_solve_certificates.get(), *searches):
+                        if (certificate.weights == w and certificate.names == names and certificate.point
+                                and not (isinstance(certificate, SolveCertificate) and certificate.infeasible)
+                                and all(certificate.point[i] == value for i, value in expected.items())):
+                            return point
             except CaseSplitLimitError:
-                return None
-            if point is not None:
-                with _certified_searches(_branch_requests.get()):
-                    return point
+                pass
         return None
 
     face_readings = None
