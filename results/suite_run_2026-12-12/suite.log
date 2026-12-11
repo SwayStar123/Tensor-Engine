@@ -1,0 +1,257 @@
+START=2026-12-11T19:17:40Z
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/user/Tensor-Engine
+configfile: pyproject.toml
+plugins: anyio-4.16.0, xdist-3.9.0
+created: 14/14 workers
+14 workers [25489 items]
+
+........................................................................ [  0%]
+........................................................................ [  0%]
+........................................................................ [  0%]
+........................................................................ [  1%]
+........................................................................ [  1%]
+........................................................................ [  1%]
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  2%]
+...................................x.................................... [  2%]
+........................................................................ [  3%]
+........................................................................ [  3%]
+........................................................................ [  3%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  4%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  5%]
+........................................................................ [  5%]
+........................................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  6%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+........................................................................ [  7%]
+............................................................F........... [  7%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+........................................................................ [  8%]
+..............................x......................................... [  8%]
+........................................................................ [  9%]
+........................................................................ [  9%]
+........................................................................ [  9%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 10%]
+...............................................F........................ [ 10%]
+........................................................................ [ 11%]
+........................................................................ [ 11%]
+........................................................................ [ 11%]
+........................................................................ [ 11%]
+........................................................................ [ 12%]
+........................................................................ [ 12%]
+........................................................................ [ 12%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+................--record-times: not a run of whole files (exit status 2), tables not written
+
+=================================== FAILURES ===================================
+_______________ test_a_derivation_note_does_not_block_provenance _______________
+[gw5] linux -- Python 3.12.3 /home/user/venv/bin/python
+
+    def test_a_derivation_note_does_not_block_provenance():
+        """An eps crossover (here `attn_norm`'s fixed eps along seq, over values of their own tokens) is no failure of an
+        ablation: none is blocked by it, and the coefficients keep their dependencies."""
+        from tensor_engine.model_zoo.models import attention_block
+        d = derive_for(attention_block(output="norm", unit=True, own_values=True), ADAM)
+>       assert d.eps_crossovers()
+E       AssertionError: assert set()
+E        +  where set() = eps_crossovers()
+E        +    where eps_crossovers = Derivation(graph=<tensor_engine.graph.Graph object at 0x7d2223ad7260>, assumptions=Assumptions(update_alignment='align...=(), proof_forms_capped=(), exchanges=(), exchange_certificates=(), uncertified_exchanges={}, carried_reads={}, met={}).eps_crossovers
+
+tests/test_rules_data.py:767: AssertionError
+_ test_parameterize_refuses_a_derivation_lacking_its_row_block_steps[balanced-adam] _
+[gw3] linux -- Python 3.12.3 /home/user/venv/bin/python
+
+build = <function <lambda> at 0x7221b74dde40>
+inputs = <function example at 0x7221b74ce980>, dims = {'tokens': 'BT'}
+optimizer = Chain(transform=Elementwise(power=1, damped=True, memory_class='slow', moment='entry'), vectors=Elementwise(power=1, d..., memory_class='slow', moment='entry'), name='adam', memory_clocks=None, gradient_coupled_l2=False, coupled_decay=None)
+
+    @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=lambda o: o.name)
+    @pytest.mark.parametrize("build, inputs, dims", [(Pooled, features(), {"x": "BTF"}),
+                                                     (lambda w: Attention(w), example, {"tokens": "BT"})],
+                             ids=["unequal", "balanced"])
+    def test_parameterize_refuses_a_derivation_lacking_its_row_block_steps(build, inputs, dims, optimizer):
+        """A derivation made without the optimizer (or for another) renders only where the optimizer's step over its row
+        slices adds nothing to it (then as the one made with it); otherwise it is refused, naming what the step adds."""
+        graph = trace(build, inputs, (8, 16), dims).graph
+        plain, stepped = solve.derive(graph), solve.derive(graph, optimizer=optimizer)
+        if build is Pooled:
+            hidden, summed = slices(stepped, "fused.weight")
+            assert stepped.grad[hidden] != stepped.grad[summed]
+        if _adds_nothing(stepped.row_steps[1], parts.RowBlockSteps(), plain):
+>           assert parameterize(plain, optimizer) == parameterize(stepped, optimizer)
+E           AssertionError: assert {'emb.weight'...vers=()), ...} == {'emb.weight'...vers=()), ...}
+E             
+E             Omitting 1 identical items, use -vv to show
+E             Differing items:
+E             {'norm1.bias': Rule(param='norm1.bias', shape='n8', multiplier=1, init_std=None, lr=1, eps=n^-1, weight_decay=1, one_m...es=(), misses=(), conformance=())}, refused=(), step_share=1, decay_reading=None, decay_readings=(), lr_crossovers=())} != {'norm1.bias': Rule(param='norm1.bias', shape='n8', multiplier=1, init_std=None, lr=1, eps=n^-1, weight_decay=1, one_m...es=(), misses=(), conformance=())}, refused=(), step_share=1, decay_reading=None, decay_readings=(), lr_crossovers=())}
+E             {'norm2.weight': Rule(param='norm...
+E             
+E             ...Full output truncated, use '-vv' to show
+
+tests/test_fused_slices.py:769: AssertionError
+=============================== warnings summary ===============================
+tests/test_copy_sum.py:585: 14 warnings
+  /home/user/Tensor-Engine/tests/test_copy_sum.py:585: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_copy_sum.py:614: 14 warnings
+  /home/user/Tensor-Engine/tests/test_copy_sum.py:614: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_copy_sum.py:643: 14 warnings
+  /home/user/Tensor-Engine/tests/test_copy_sum.py:643: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_demos_dryrun.py:729: 14 warnings
+  /home/user/Tensor-Engine/tests/test_demos_dryrun.py:729: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_lint_demo.py:216: 14 warnings
+  /home/user/Tensor-Engine/tests/test_lint_demo.py:216: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_lint_demo.py:232: 14 warnings
+  /home/user/Tensor-Engine/tests/test_lint_demo.py:232: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_lint_demo.py:255: 14 warnings
+  /home/user/Tensor-Engine/tests/test_lint_demo.py:255: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_lint_demo.py:307: 14 warnings
+  /home/user/Tensor-Engine/tests/test_lint_demo.py:307: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_lint_demo.py:343: 14 warnings
+  /home/user/Tensor-Engine/tests/test_lint_demo.py:343: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_lint_demo.py:371: 14 warnings
+  /home/user/Tensor-Engine/tests/test_lint_demo.py:371: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_lint_demo.py:392: 14 warnings
+  /home/user/Tensor-Engine/tests/test_lint_demo.py:392: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_tp_limit.py:1208: 14 warnings
+  /home/user/Tensor-Engine/tests/test_tp_limit.py:1208: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_tp_limit.py:1253: 14 warnings
+  /home/user/Tensor-Engine/tests/test_tp_limit.py:1253: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_tp_exact_zeros.py:331: 14 warnings
+  /home/user/Tensor-Engine/tests/test_tp_exact_zeros.py:331: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_tp_grouped.py:15: 14 warnings
+  /home/user/Tensor-Engine/tests/test_tp_grouped.py:15: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.slow
+
+tests/test_tp_primitives.py:37: 14 warnings
+  /home/user/Tensor-Engine/tests/test_tp_primitives.py:37: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.slow
+
+tests/test_tp_primitives.py:1151: 14 warnings
+  /home/user/Tensor-Engine/tests/test_tp_primitives.py:1151: PytestUnknownMarkWarning: Unknown pytest.mark.slow - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.slow
+
+tests/test_module_conformance.py: 195 warnings
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=95387) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_conformance_coverage.py: 188 warnings
+tests/test_delta_mixers.py: 12 warnings
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=95414) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_conformance.py::test_frontend_grouped_softmax_node_map_conformance
+tests/test_conformance.py::test_frontend_grouped_softmax_node_map_conformance
+tests/test_conformance.py::test_frontend_grouped_softmax_node_map_conformance
+tests/test_conformance.py::test_frontend_grouped_softmax_node_map_conformance
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=95383) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_conformance.py: 4 warnings
+tests/test_fused_slices.py: 272 warnings
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=95377) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_conformance_cases.py: 27 warnings
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=95417) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new[gqa_fixed_kv]
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-mixed_biased_written]
+  /home/user/venv/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_conformance.py::test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule
+tests/test_conformance.py::test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule
+tests/test_conformance.py::test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule
+tests/test_conformance.py::test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule
+  /usr/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=95371) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-written_whole]
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[adam-written_two]
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[sgd-written_whole]
+tests/test_first_step_mhc_latent.py::test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent[sgd-written_two]
+  /home/user/Tensor-Engine/tensor_engine/step_constants.py:110: RuntimeWarning: overflow encountered in square
+    inverse_square = 1.0 / np.where(series, s, 1.0) ** 2
+
+tests/test_liveness.py::test_demand_matches_autograd[0-conv1d_same_even_dilated]
+  /home/user/Tensor-Engine/tensor_engine/torch_ops.py:113: UserWarning: Using padding='same' with even kernel lengths and odd dilation may require a zero-padded copy of the input be created (Triggered internally at /__w/pytorch/pytorch/aten/src/ATen/native/Convolution.cpp:1104.)
+    return convolve(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+lean skips: 0
+--memory-budget: collected units without a memory row (counted at the largest rows) = 0
+=========================== short test summary info ============================
+FAILED tests/test_rules_data.py::test_a_derivation_note_does_not_block_provenance
+FAILED tests/test_fused_slices.py::test_parameterize_refuses_a_derivation_lacking_its_row_block_steps[balanced-adam]
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! KeyboardInterrupt !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+/usr/lib/python3.12/threading.py:359: KeyboardInterrupt
+(to show a full traceback on KeyboardInterrupt use --full-trace)
+===== 2 failed, 3396 passed, 2 xfailed, 951 warnings in 3614.81s (1:00:14) =====
+Command exited with non-zero status 2
+	Command being timed: "/home/user/venv/bin/python -m pytest -n 14 --dist loadfile --basetemp=/home/user/bt --record-times /home/user/times.log tests"
+	User time (seconds): 38297.33
+	System time (seconds): 7132.24
+	Percent of CPU this job got: 1249%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:00:36
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 8750700
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 144414
+	Minor (reclaiming a frame) page faults: 543823094
+	Voluntary context switches: 9063766
+	Involuntary context switches: 3897395
+	Swaps: 0
+	File system inputs: 30118408
+	File system outputs: 5925888
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 2
+EXIT=2
+END=2026-12-11T20:18:17Z
