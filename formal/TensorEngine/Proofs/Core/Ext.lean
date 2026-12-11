@@ -233,19 +233,19 @@ theorem arg_top (isMax : Bool) (T : List Ext) (p : Poly) (ρ : String → Int) :
     rw [List.map_singleton, Poly.toExt_eval]
     exact Top.single _ _
 
-/-- The points above the lower bounds `lbv S`. -/
-def Dom (S : List String) (ρ : String → Int) : Prop := ∀ x, isAtom x = false → Ext.lbv S x ≤ ρ x
+/-- The points above the nonnegative lower bounds `lb`. -/
+def Dom (lb ρ : String → Int) : Prop := ∀ x, isAtom x = false → 0 ≤ lb x ∧ lb x ≤ ρ x
 
 /-- A polynomial's value on `Dom` stays the same however the table grows. -/
-def Stable (S : List String) (T : List Ext) (p : Poly) (A : (String → Int) → Int) : Prop :=
-  ∀ U ρ, Dom S ρ → Poly.eval (Ext.env (T ++ U) ρ) p = A ρ
+def Stable (lb : String → Int) (T : List Ext) (p : Poly) (A : (String → Int) → Int) : Prop :=
+  ∀ U ρ, Dom lb ρ → Poly.eval (Ext.env (T ++ U) ρ) p = A ρ
 
-theorem Stable.grow {S : List String} {T V : List Ext} {p : Poly} {A : (String → Int) → Int} (h : Stable S T p A) :
-    Stable S (T ++ V) p A :=
+theorem Stable.grow {lb : String → Int} {T V : List Ext} {p : Poly} {A : (String → Int) → Int}
+    (h : Stable lb T p A) : Stable lb (T ++ V) p A :=
   fun U ρ hd => by rw [List.append_assoc]; exact h (V ++ U) ρ hd
 
-theorem Dom.env {S : List String} {ρ : String → Int} (hd : Dom S ρ) (T : List Ext) :
-    ∀ x, isAtom x = false → Ext.lbv S x ≤ Ext.env T ρ x := fun x hx => by
+theorem Dom.env {lb ρ : String → Int} (hd : Dom lb ρ) (T : List Ext) :
+    ∀ x, isAtom x = false → 0 ≤ lb x ∧ lb x ≤ Ext.env T ρ x := fun x hx => by
   simpa [Ext.env, Ext.atomExt, hx, Ext.eval] using hd x hx
 
 theorem Mono.eval_lb {lb ρ : String → Int} (m : Mono) (h : ∀ x ∈ m, 0 ≤ lb x ∧ lb x ≤ ρ x) :
@@ -273,14 +273,13 @@ theorem Poly.eval_lb {lb ρ : String → Int} (d : Poly)
       · exact Int.mul_le_mul_of_nonneg_left (Mono.eval_lb m hm).2 hc
     omega
 
-theorem nonneg_sound {S : List String} {d : Poly} (h : Ext.nonneg S d = true) {ρ : String → Int}
-    (hd : ∀ x, isAtom x = false → Ext.lbv S x ≤ ρ x) : 0 ≤ Poly.eval ρ d := by
+theorem nonneg_sound {lb : String → Int} {d : Poly} (h : Ext.nonneg lb d = true) {ρ : String → Int}
+    (hd : Dom lb ρ) : 0 ≤ Poly.eval ρ d := by
   simp only [Ext.nonneg, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq,
     Bool.not_eq_true'] at h
   obtain ⟨ha, h0⟩ := h
-  have hlb : ∀ x, 0 ≤ Ext.lbv S x := fun x => by unfold Ext.lbv; split <;> omega
-  have := Poly.eval_lb (lb := Ext.lbv S) (ρ := ρ) d fun t ht =>
-    ⟨fun x hx => ⟨hlb x, hd x (by simpa using (ha t ht).1 x hx)⟩, by simpa using (ha t ht).2⟩
+  have := Poly.eval_lb (lb := lb) (ρ := ρ) d fun t ht =>
+    ⟨fun x hx => hd x (by simpa using (ha t ht).1 x hx), by simpa using (ha t ht).2⟩
   omega
 
 theorem Poly.eval_neg (ρ : String → Int) (q : Poly) : Poly.eval ρ (q.map fun t => (-t.1, t.2)) = - Poly.eval ρ q := by
@@ -289,8 +288,8 @@ theorem Poly.eval_neg (ρ : String → Int) (q : Poly) : Poly.eval ρ (q.map fun
   | cons t q ih => obtain ⟨c, m⟩ := t; simp only [List.map_cons, Poly.eval, ih]; ring
 
 /-- Verifies `geq`: a certified `p ≥ q` holds at every point above the lower bounds. -/
-theorem geq_sound {S : List String} {p q : Poly} (h : Ext.geq S p q = true) {ρ : String → Int}
-    (hd : ∀ x, isAtom x = false → Ext.lbv S x ≤ ρ x) : Poly.eval ρ q ≤ Poly.eval ρ p := by
+theorem geq_sound {lb : String → Int} {p q : Poly} (h : Ext.geq lb p q = true) {ρ : String → Int}
+    (hd : Dom lb ρ) : Poly.eval ρ q ≤ Poly.eval ρ p := by
   have := nonneg_sound h hd
   rw [Poly.canon_eval, Poly.eval_append, Poly.eval_neg] at this
   omega
@@ -301,10 +300,10 @@ theorem env_atom (T U : List Ext) {i : Nat} (hi : i < T.length) (ρ : String →
   have h2 : (atomName i).toList.length - 1 = i := by simp [atomName]
   simp [Poly.eval, Mono.eval, Ext.env, Ext.atomExt, h1, h2, List.getElem?_append_left hi, List.getElem?_eq_getElem hi]
 
-theorem boundPoly_sound {S : List String} {isMax : Bool} {p q r : Poly} {T T' : List Ext}
-    {A B : (String → Int) → Int} (hp : Stable S T p A) (hq : Stable S T q B)
-    (h : Ext.boundPoly S isMax p q T = some (r, T')) :
-    (∃ V, T' = T ++ V) ∧ Stable S T' r fun ρ => opv isMax (A ρ) (B ρ) := by
+theorem boundPoly_sound {lb : String → Int} {isMax : Bool} {p q r : Poly} {T T' : List Ext}
+    {A B : (String → Int) → Int} (hp : Stable lb T p A) (hq : Stable lb T q B)
+    (h : Ext.boundPoly lb isMax p q T = some (r, T')) :
+    (∃ V, T' = T ++ V) ∧ Stable lb T' r fun ρ => opv isMax (A ρ) (B ρ) := by
   unfold Ext.boundPoly at h
   split at h
   · rename_i hg
@@ -324,7 +323,7 @@ theorem boundPoly_sound {S : List String} {isMax : Bool} {p q r : Poly} {T T' : 
     · cases h
     · rename_i x xs hl
       simp only at h
-      have htop : ∀ ρ, Dom S ρ → (Ext.fold isMax x xs).eval ρ = opv isMax (A ρ) (B ρ) := by
+      have htop : ∀ ρ, Dom lb ρ → (Ext.fold isMax x xs).eval ρ = opv isMax (A ρ) (B ρ) := by
         intro ρ hd
         have h1 := hp [] ρ hd
         have h2 := hq [] ρ hd
@@ -351,9 +350,9 @@ theorem boundPoly_sound {S : List String} {isMax : Bool} {p q r : Poly} {T T' : 
         simp [Poly.eval, Mono.eval, Ext.env, Ext.atomExt, atomName, isAtom, List.replicate_succ]
 
 /-- Verifies `norm`: the polynomial is the expression's value however the table grows, and the table only grows. -/
-theorem norm_sound {S : List String} {e : Ext} {T T' : List Ext} {p : Poly} (hv : ∀ x ∈ e.vars, isAtom x = false)
-    (h : Ext.norm S e T = some (p, T')) :
-    (∃ V, T' = T ++ V) ∧ Stable S T' p e.eval := by
+theorem norm_sound {lb : String → Int} {e : Ext} {T T' : List Ext} {p : Poly} (hv : ∀ x ∈ e.vars, isAtom x = false)
+    (h : Ext.norm lb e T = some (p, T')) :
+    (∃ V, T' = T ++ V) ∧ Stable lb T' p e.eval := by
   induction e generalizing T T' p with
   | lit z => cases h; exact ⟨⟨[], by simp⟩, fun U ρ _ => by simp [Poly.eval, Mono.eval, Ext.eval]⟩
   | var x =>
@@ -450,8 +449,8 @@ theorem lookup_assign {L : Nat} {f : String → Int} (vs : List String) (h : ∀
         exact this
 
 /-- A refuted premise fails at every point (its two sides differ by a nonzero constant). -/
-theorem refuted_sound {S : List String} {p : Ext × Ext} (hv : ∀ x ∈ p.1.vars ++ p.2.vars, isAtom x = false)
-    (hr : Ext.refuted S p = true) {ρ : String → Int} (hd : Dom S ρ) : p.1.eval ρ ≠ p.2.eval ρ := by
+theorem refuted_sound {lb : String → Int} {p : Ext × Ext} (hv : ∀ x ∈ p.1.vars ++ p.2.vars, isAtom x = false)
+    (hr : Ext.refuted lb p = true) {ρ : String → Int} (hd : Dom lb ρ) : p.1.eval ρ ≠ p.2.eval ρ := by
   intro heq
   unfold Ext.refuted at hr
   split at hr
@@ -496,12 +495,27 @@ theorem eqv_sound {cap : Nat} {ps : List (Ext × Ext)} {e e' : Ext} (h : Ext.eqv
       subst_eval x fun y _ hy => hr y hy
     have hvs : ∀ x ∈ es, ∀ y ∈ (x.subst L S (Ext.lookup a)).vars, isAtom y = false := fun x hx y hy =>
       hv x hx y (subst_vars x y hy)
-    have hd : Dom S ρy := fun x _ => by
-      simp only [hρy, Ext.lbv]
-      split
-      · rw [fdiv_nat]
-        exact Int.ediv_nonneg (by have := hρ x; omega) (by omega)
-      · exact hρ x
+    have hd : Dom (Ext.lbv S (Ext.lookup a)) ρy := fun x _ => by
+      have hx := hρ x
+      by_cases hS : x ∈ S
+      · have hy : ρy x = Int.fdiv (ρ x) L := by simp [hρy, hS]
+        have hlb : Ext.lbv S (Ext.lookup a) x = if Int.fmod (ρ x) L = 0 then 1 else 0 := by
+          simp [Ext.lbv, hS, hr x hS]
+        have hm := Int.mul_fdiv_add_fmod (ρ x) L
+        have hq : 0 ≤ Int.fdiv (ρ x) L := by rw [fdiv_nat]; exact Int.ediv_nonneg (by omega) (by omega)
+        rw [hy, hlb]
+        by_cases h0 : Int.fmod (ρ x) L = 0
+        · simp only [h0, ite_true]
+          refine ⟨by omega, ?_⟩
+          rw [h0, Int.add_zero] at hm
+          by_contra hlt
+          have hle : Int.fdiv (ρ x) L ≤ 0 := by omega
+          have h1 := Int.mul_nonpos_of_nonneg_of_nonpos hLi.le hle
+          rw [hm] at h1
+          omega
+        · simp [h0, hq]
+      · simp [Ext.lbv, hS, hρy]
+        omega
     have mem_e : e ∈ es := by simp [hes]
     have mem_e' : e' ∈ es := by simp [hes]
     simp only [List.any_eq_true] at key

@@ -129,23 +129,24 @@ def arg (isMax : Bool) (T : List Ext) (p : Poly) : List Ext :=
 
 def byRepr (a b : Ext) : Bool := !decide ((repr b).pretty < (repr a).pretty)
 
-/-- A variable's lower bound: a count is at least 1; a residue-split variable stands for a quotient, at least 0. -/
-def lbv (S : List String) (x : String) : Int := if x ∈ S then 0 else 1
+/-- A variable's lower bound in a residue class `r`: a count is at least 1; a split variable stands for the quotient `q`
+    of `L·q + r`, at least 1 when `r = 0` and at least 0 otherwise. -/
+def lbv (S : List String) (r : String → Int) (x : String) : Int := if x ∈ S then (if r x == 0 then 1 else 0) else 1
 
-/-- `d ≥ 0` is certified: no atoms, every non-constant coefficient is `≥ 0`, and `d` is `≥ 0` at the lower bounds. -/
-def nonneg (S : List String) (d : Poly) : Bool :=
+/-- `d ≥ 0` is certified: no atoms, every non-constant coefficient is `≥ 0`, and `d` is `≥ 0` at the lower bounds `lb`. -/
+def nonneg (lb : String → Int) (d : Poly) : Bool :=
   d.all (fun t => t.2.all (fun x => !isAtom x) && (t.2.isEmpty || decide (0 ≤ t.1))) &&
-    decide (0 ≤ Poly.eval (lbv S) d)
+    decide (0 ≤ Poly.eval lb d)
 
 /-- `p ≥ q` is certified at every point above the lower bounds. -/
-def geq (S : List String) (p q : Poly) : Bool := nonneg S (p ++ q.map fun t => (-t.1, t.2)).canon
+def geq (lb : String → Int) (p q : Poly) : Bool := nonneg lb (p ++ q.map fun t => (-t.1, t.2)).canon
 
 /-- `max` / `min` of two polynomials as a polynomial: the dominating one where `geq` certifies it; else one atom, keyed
     by the sorted, deduplicated operands (so nested same-kind chains and operand order do not matter), added to the
     table. -/
-def boundPoly (S : List String) (isMax : Bool) (p q : Poly) (T : List Ext) : Option (Poly × List Ext) :=
-  if geq S p q then some (if isMax then p else q, T)
-  else if geq S q p then some (if isMax then q else p, T)
+def boundPoly (lb : String → Int) (isMax : Bool) (p q : Poly) (T : List Ext) : Option (Poly × List Ext) :=
+  if geq lb p q then some (if isMax then p else q, T)
+  else if geq lb q p then some (if isMax then q else p, T)
   else
     match ((arg isMax T p ++ arg isMax T q).mergeSort byRepr).eraseDups with
     | [] => none
@@ -156,15 +157,15 @@ def boundPoly (S : List String) (isMax : Bool) (p q : Poly) (T : List Ext) : Opt
 
 /-- The integer polynomial an expression equals, over its variables and the table's atoms; the table grows by the
     atoms met. -/
-def norm (S : List String) : Ext → List Ext → Option (Poly × List Ext)
+def norm (lb : String → Int) : Ext → List Ext → Option (Poly × List Ext)
   | lit z, T => some ([(z, [])], T)
   | var x, T => some ([(1, [x])], T)
-  | add a b, T => (norm S a T).bind fun r => (norm S b r.2).map fun s => (r.1 ++ s.1, s.2)
-  | mul a b, T => (norm S a T).bind fun r => (norm S b r.2).map fun s => (Poly.mul r.1 s.1, s.2)
-  | fdiv a n, T => (norm S a T).bind fun r => (Poly.fdiv r.1 n).map fun q => (q, r.2)
-  | fmod a n, T => (norm S a T).bind fun r => (Poly.fmod r.1 n).map fun q => (q, r.2)
-  | max a b, T => (norm S a T).bind fun r => (norm S b r.2).bind fun s => boundPoly S true r.1 s.1 s.2
-  | min a b, T => (norm S a T).bind fun r => (norm S b r.2).bind fun s => boundPoly S false r.1 s.1 s.2
+  | add a b, T => (norm lb a T).bind fun r => (norm lb b r.2).map fun s => (r.1 ++ s.1, s.2)
+  | mul a b, T => (norm lb a T).bind fun r => (norm lb b r.2).map fun s => (Poly.mul r.1 s.1, s.2)
+  | fdiv a n, T => (norm lb a T).bind fun r => (Poly.fdiv r.1 n).map fun q => (q, r.2)
+  | fmod a n, T => (norm lb a T).bind fun r => (Poly.fmod r.1 n).map fun q => (q, r.2)
+  | max a b, T => (norm lb a T).bind fun r => (norm lb b r.2).bind fun s => boundPoly lb true r.1 s.1 s.2
+  | min a b, T => (norm lb a T).bind fun r => (norm lb b r.2).bind fun s => boundPoly lb false r.1 s.1 s.2
 
 def vars : Ext → List String
   | lit _ => []
@@ -172,11 +173,11 @@ def vars : Ext → List String
   | add a b | mul a b | max a b | min a b => a.vars ++ b.vars
   | fdiv a _ | fmod a _ => a.vars
 
-/-- The variables under a floor or residue. -/
+/-- The variables under a floor or residue (by 1 neither splits anything). -/
 def fvars : Ext → List String
   | lit _ | var _ => []
   | add a b | mul a b | max a b | min a b => a.fvars ++ b.fvars
-  | fdiv a _ | fmod a _ => a.vars
+  | fdiv a n | fmod a n => if n == 1 then a.fvars else a.vars
 
 /-- A residue modulus after which every floor is a polynomial: nested floors multiply, siblings share. -/
 def modulus : Ext → Nat
@@ -203,8 +204,8 @@ def assigns (L : Nat) : List String → List (List (String × Int))
 def lookup (a : List (String × Int)) (x : String) : Int := ((a.find? (·.1 == x)).map (·.2)).getD 0
 
 /-- A premise is refuted in a class when its two sides differ by a nonzero constant there. -/
-def refuted (S : List String) (p : Ext × Ext) : Bool :=
-  match ((norm S (sub p.1 p.2) []).map (·.1.canon)) with
+def refuted (lb : String → Int) (p : Ext × Ext) : Bool :=
+  match ((norm lb (sub p.1 p.2) []).map (·.1.canon)) with
   | some [(c, [])] => c != 0
   | _ => false
 
@@ -219,10 +220,11 @@ def eqv (cap : Nat) (ps : List (Ext × Ext)) (e e' : Ext) : Bool :=
     (es.all (fun x => x.vars.all fun v => !isAtom v) && 0 < L && L ^ S.length ≤ cap &&
       (assigns L S).all fun a =>
         let sub := subst L S (lookup a)
-        ps.any (fun p => refuted S (sub p.1, sub p.2)) ||
-          match norm S (sub e) [] with
+        let lb := lbv S (lookup a)
+        ps.any (fun p => refuted lb (sub p.1, sub p.2)) ||
+          match norm lb (sub e) [] with
           | some (p, T) =>
-            match norm S (sub e') T with
+            match norm lb (sub e') T with
             | some (q, _) => p.canon == q.canon
             | none => false
           | none => false)
