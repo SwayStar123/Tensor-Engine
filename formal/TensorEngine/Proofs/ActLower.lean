@@ -215,8 +215,9 @@ theorem act_sin_lower_scaling_holds : act_sin_lower_scaling := fun _ _ hN hξ =>
 
 /-! ### act_abs_mean -/
 
-theorem act_abs_mean_identity_holds : act_abs_mean_identity := fun v =>
-  ⟨ActLower.gauss_abs_silu v, ActLower.gauss_abs_gelu v⟩
+theorem act_abs_mean_identity_holds : act_abs_mean_identity := fun v => by
+  rw [ActLower.gauss_abs_silu v, ActLower.gauss_abs_gelu v]
+  constructor <;> ring
 
 /-! ### act_homogeneous_mean -/
 
