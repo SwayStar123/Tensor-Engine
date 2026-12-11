@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
+import TensorEngine.Proofs.Core.Structure
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.Vanish
@@ -44,6 +45,9 @@ namespace TensorEngine.Core.Cert
 #print axioms accepts_strict
 #print axioms callFields_selects
 #print axioms fieldsOf_selects
+#print axioms structureOf_withStructures
+#print axioms fieldsOf_xf
+#print axioms decided_structure_xf
 
 end TensorEngine.Core.Cert
 
@@ -52,6 +56,14 @@ namespace TensorEngine.Core.Lookup
 #print axioms selects_iff
 
 end TensorEngine.Core.Lookup
+
+namespace TensorEngine.Core.Structure
+
+#print axioms signOuter_iff
+#print axioms Desc.decide_sound
+#print axioms Spec.deterministic
+
+end TensorEngine.Core.Structure
 
 namespace TensorEngine.Rules
 

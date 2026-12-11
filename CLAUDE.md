@@ -53,6 +53,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   soundness proofs, compiled into the native library the engine calls (`tensor_engine/core.py`, `tools/build_core.py`).
   No Python twin. Without the compiled core the engine takes a conservative path, sound by construction, and states
   that the core was unavailable. The Lean-model-vs-torch boundary stays covered by differential tests.
+- **Proofs replace tests.** Logic compiled from the verified core is tested only at its boundaries: a few
+  Lean-vs-torch differential spot checks per op, release-model conformance and a smoke test. A change that moves
+  logic into the core deletes the tests it makes redundant, each with one line on what now guarantees it.
 - **Certified derivations.** Coefficients are proved by checking each derivation's certificate (its LP, each row's
   rule instance, facts and stated premises, an exact dual), not by porting the Python that found them. The verified
   checker reports each coefficient certified or uncertified with its first rejected row; ported deciders are its fact
@@ -166,8 +169,9 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 ## Experiment protocol
 
 - Every primitive and optimizer transform has a numerical conformance test (`tests/test_conformance.py`).
-- Every check registers a planted fault it fires on and a clean case it passes (`tests/plants/`, enforced by
-  `tests/test_plants.py`); a bool verdict names its polarity (`tensor_engine.checks`).
+- Every check not proved sound in the verified core registers a planted fault it fires on and a clean case it passes
+  (`tests/plants/`, enforced by `tests/test_plants.py`); a bool verdict names its polarity (`tensor_engine.checks`).
+  A check proved in the core needs no plant: its proof replaces it.
 - Every statistic is calibrated against its null at the operating point; detectors must be shown able to fire at
   different times.
 - Constants are selected on held-out data; baselines are tuned per condition; three seeds before a claim enters

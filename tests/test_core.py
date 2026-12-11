@@ -10,8 +10,10 @@ from itertools import product
 import numpy as np
 import pytest
 
-from tensor_engine import (ADAM, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
+from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
                            rule_memo, solve, vanish)
+from tensor_engine.assumptions import Structure
+from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
@@ -65,6 +67,16 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
+    for descriptor in ("spectral", "rotated 1 1 0 0 0", "balanced 2 3", "balanced 1 -1", "spectral width", "sign"):
+        assert core.request(f"structure {descriptor}").startswith("error "), descriptor
+
+
+def test_the_cores_sign_iterations_are_the_claims():
+    """`Core/Structure.lean`'s `signIterations` is `BALANCED_RANK_ONE_SIGN`'s, whose fact statement (generated
+    Lean, `k + _SIGN_PAIRS` pairs) is written from that number."""
+    source = (FORMAL / "TensorEngine/Core/Structure.lean").read_text(encoding="utf-8")
+    assert int(re.search(r"def signIterations : Nat := (\d+)", source).group(1)) == \
+        BALANCED_RANK_ONE_SIGN.value("sign_iterations")
 
 
 def test_count_expressions_outside_the_class_reach_the_core():
@@ -100,11 +112,11 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, read operations make no new certainty claims, a zero set is undecided and a parity
-    unknown."""
+    a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, a parity unknown and
+    an update structure is the largest-gain `ALIGNED`."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "ties",
-        "zero_set", "parities",
+        "zero_set", "parities", "structure",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -132,6 +144,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
+    assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
 
 
 def _certain_positions(read, n):
@@ -176,11 +189,15 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 
 
 def test_a_derivation_without_the_core_only_states_more(monkeypatch):
-    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads."""
+    """The MLP keeps its init, step and gradient scales but loses epsilon sizing on unproven reads; it states all an
+    aligned-update derivation does (the structure fallback reads every update aligned)."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
         verified = derive_for(graph, ADAM)
+    with monkeypatch.context() as m, rule_memo.scope(fresh=True):
+        m.setattr(core, "structure", lambda _: Structure.ALIGNED)
+        aligned = derive_for(graph, ADAM)
     core.clear_cache()
     index_maps._ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
@@ -194,8 +211,8 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
     linted = [w for w in linted if w.category is CoreUnavailableWarning]
     assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
-    assert set(verified.stated) <= set(fallback.stated)
-    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in verified.stated}
+    assert set(aligned.stated) <= set(fallback.stated)
+    assert "eps-damped onset" in {s.name for s in fallback.stated} - {s.name for s in aligned.stated}
     assert fallback.factors == verified.factors
     assert fallback.params.keys() == verified.params.keys()
     lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
@@ -208,6 +225,30 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
             assert not p.unproven and f.unproven, name
         else:
             assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name
+
+
+def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
+    """Without the core Muon's flat matrices read aligned, the largest gain (`rules.update_gains`): an lr moves, only
+    down and only on a flat matrix whose smaller fan grows (the gains' ratio); init and gradient scales stay; the
+    derivation states the aligned reading."""
+    graph = GRAPHS["mlp2_relu"]()
+    with rule_memo.scope(fresh=True):
+        verified = derive_for(graph, MUON)
+    core.clear_cache()
+    index_maps._ask.cache_clear()
+    monkeypatch.setattr(core, "_LIB", None)
+    with warnings.catch_warnings(), rule_memo.scope(fresh=True):
+        warnings.simplefilter("ignore", CoreUnavailableWarning)
+        fallback = derive_for(graph, MUON)
+    assert core.UNAVAILABLE in fallback.stated and "every update structure as aligned" in core.UNAVAILABLE.statement
+    flat = {name for name, how in verified.assumptions.structures if how == Structure.FLAT}
+    moved = {name for name, p in verified.params.items() if p.mu != fallback.params[name].mu}
+    assert moved and moved <= flat
+    for name, p in verified.params.items():
+        f = fallback.params[name]
+        assert (f.sigma, f.grad) == (p.sigma, p.grad), name
+    for name in moved:
+        assert fallback.params[name].mu.get("width") < verified.params[name].mu.get("width"), name
 
 
 def _c2(prog, a, b) -> str:

@@ -3903,10 +3903,12 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     out.param_stated = {name: tuple(s for s in items if s is not EPS_DAMPED_ONSET)
                         for name, items in d.param_stated.items()}
     _size_all_eps(out, optimizer)
+    if added := frozenset(s.name for s in out.stated) - {s.name for s in d.stated}:
+        _decide_product_scales(out, added)
     return out
 
 
-OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads")   # what `_for` sets per parameter
+OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads")   # `_for`'s entries the rules read
 
 
 def structure_mismatch(d: Derivation, optimizer) -> str | None:
@@ -4176,13 +4178,16 @@ def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None
             d.capture[name] = replace(capture, deduplicated=tuple(s for s in capture.stated if s in dropped))
 
 
-def _decide_product_scales(d: Derivation) -> None:
-    """The product scale certificates' records (`backward_scale.decided`), a failure only where its regime is stated."""
+def _decide_product_scales(d: Derivation, added: frozenset[str] | None = None) -> None:
+    """The product scale certificates' records (`backward_scale.decided`), a failure only where its regime is stated;
+    ``added``: the regimes stated since they were recorded (`eps_sized_for`), whose failures alone are added."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     stated = {s.name for s in d.stated}
     with scoped(zero_set(d)):       # the derive's own zero set, as `_gradient_flow` read it
         found = backward_scale.decided(d.graph, d.assumptions)
-    d.decided += tuple(o for o in found if o.outcome is not Decision.FAILED or o.name in stated)
+    failed = [o for o in found if o.outcome is Decision.FAILED]
+    d.decided += (tuple(o for o in failed if o.name in added) if added is not None
+                  else tuple(o for o in found if o.outcome is not Decision.FAILED or o.name in stated))
 
 
 def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
@@ -4714,11 +4719,13 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure, its rescaled steps and its steps reading a weight
-    other than through products, per parameter (by its geometry). If any trained step grows with the gradient (SGD),
-    no stream is read at its start's change (`_grown_starts_off`)."""
+    """The assumptions with ``optimizer``'s matrix-update structure and the transform descriptor it is decided from, its
+    rescaled steps and its steps reading a weight other than through products, per parameter (by its geometry). If
+    any trained step grows with the gradient (SGD), no stream is read at its start's change (`_grown_starts_off`)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
+    transforms = tuple((name, optimizer.transform_for(p, geometry[name]).descriptor)
+                       for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
     fractions = tuple(name for name, p in graph.params.items()
@@ -4728,8 +4735,8 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
-    return replace(assumptions, structures=structures, update_ranks=ranks, fraction_steps=fractions,
-                   grown_starts=starts, weight_reads=reads)
+    return replace(assumptions, structures=structures, transforms=transforms, update_ranks=ranks,
+                   fraction_steps=fractions, grown_starts=starts, weight_reads=reads)
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
@@ -4757,11 +4764,11 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
                                                         for s in reading or ())))
         _decide_grown_operators(d, set())
-        if optimizer is not None:
-            _size_all_eps(d, optimizer)
         # the premises its rows rest on, every step read as sized from its gradient: `parameterize` may take another
         # optimizer (over-inclusive)
         _export_premises(d, frozenset(name for name, p in d.graph.params.items() if p.trainable))
+        if optimizer is not None:       # after the export, as `eps_sized_for` sizes a derivation made without it
+            _size_all_eps(d, optimizer)
         _decide_product_scales(d)
     d.claims_read = frozenset(read)
     return d
@@ -4781,7 +4788,6 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     graph, unreached, invariant = stepped
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     with scoped(dict(init or {})):        # the user's graph, at its zero set
-        _refresh(graph)     # before any memo of the enclosing scope reads the graph (`provenance.refreshing`)
         assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = _stepped_init(full, stepped, init)
     with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
@@ -4975,8 +4981,7 @@ def _refresh(graph: Graph) -> None:
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
             init: dict[str, Mono | str] | None, start: Propagation | None = None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
-    is solved with (`_derived_propagation`, from ``start``)."""
-    _refresh(graph)
+    is solved with (`_derived_propagation`, from ``start``). ``graph`` is refreshed (`unstepped_graph`)."""
     _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
@@ -5191,14 +5196,16 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                                  pretrained["trained_with"])
     pretraining, pinned_factors, trained_with = (pretrained[k] for k in ("pretraining", "factors", "trained_with"))
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
-        structures = {**dict(assumptions.structures), **{name: how for name, (how, _) in trained_with.items()}}
-        ranks = dict(assumptions.update_ranks)
-        for name, (_, rank) in trained_with.items():
-            if rank is None:
-                ranks.pop(name, None)
-            else:
-                ranks[name] = rank
-        assumptions = replace(assumptions, structures=tuple(structures.items()), update_ranks=tuple(ranks.items()))
+        structures = {**dict(assumptions.structures), **{name: how for name, (how, _, _) in trained_with.items()}}
+        transforms, ranks = dict(assumptions.transforms), dict(assumptions.update_ranks)
+        for name, (_, rank, descriptor) in trained_with.items():
+            for table, value in ((ranks, rank), (transforms, descriptor)):
+                if value is None:
+                    table.pop(name, None)
+                else:
+                    table[name] = value
+        assumptions = replace(assumptions, structures=tuple(structures.items()), transforms=tuple(transforms.items()),
+                              update_ranks=tuple(ranks.items()))
     # the pretraining derivation pins them too (same graph, trained), so a disagreement is an engine error
     pretrained_off = sorted(name for name in pinned if pretraining.get(name, (ONE,))[0] not in (None, ONE))
     if pretrained_off:
@@ -5503,7 +5510,8 @@ def unstepped_graph(graph: Graph, init: dict | None
     structure cuts every path (`onset.gradient_cut`: zero in any arithmetic); the loss's invariance and the
     assumptions it rests on (`LOSS_INVARIANT_PARAMETER`, `onset.invariant_reliance`); else a path through a use or
     tensor the loss is invariant to, every other cut (`GRADIENT_CUT_PARAMETER`, and what that invariance rests on). A
-    frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped."""
+    frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped. The graph
+    is refreshed at ``init`` (`_refreshed`)."""
     from .onset import (eps_dominated, gradient_cut, invariances, invariant_reliance, onset, untrained,
                         zero_params)        # cycle: onset imports solve
     reached = graph.reaching()
@@ -5512,7 +5520,7 @@ def unstepped_graph(graph: Graph, init: dict | None
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     ignored = sorted(untrained(graph, zero))
     if not ignored:
-        return graph, unreached, {}
+        return _refreshed(graph, init), unreached, {}
     reliance = invariant_reliance(graph, zero=zero)
     zeros = zero_params(graph, zero)
     g = copy.deepcopy(graph)
@@ -5529,9 +5537,18 @@ def unstepped_graph(graph: Graph, init: dict | None
             _bypass(g, op)
         del g.params[name]
     cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph, zero)).reliance
-    return g, unreached, {name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
-                          if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ()))
-                          for name in ignored}
+    return _refreshed(g, init), unreached, {
+        name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
+        if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ())) for name in ignored}
+
+
+def _refreshed(graph: Graph, init: dict | None) -> Graph:
+    """``graph`` refreshed (`_refresh`) at ``init``, before any memo of the enclosing scope reads it
+    (`provenance.refreshing`)."""
+    from .provenance import scoped      # cycle: provenance imports solve
+    with scoped(dict(init or {})):
+        _refresh(graph)
+    return graph
 
 
 def _bypass(g: Graph, op: Op) -> None:
@@ -5575,7 +5592,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
 
     ``factors``: filled with the derived value of every pretrained free multiplier (``Graph.freeze`` of its output
     tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
-    structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with."""
+    structure, rank cap, transform descriptor) each pretrained parameter was trained under, which is the structure its
+    grown part acts with."""
     groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:
@@ -5594,6 +5612,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if op.output.name in multipliers:
                 del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
+        if how is not True:
+            _refreshed(pre, own)        # `_for` reads it as trained, before `derive` refreshes it
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
             if name in d.unstepped:
@@ -5607,7 +5627,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             result[name] = (r.sigma, r.mu)
             if updates is not None:
                 updates[name] = (dict(d.assumptions.structures).get(name, d.assumptions.update_alignment),
-                                 dict(d.assumptions.update_ranks).get(name))
+                                 dict(d.assumptions.update_ranks).get(name), dict(d.assumptions.transforms).get(name))
         for name in multipliers:
             if not is_mono(d.factors[name]):
                 raise DerivationError(f"pretrained multiplier {name}: its derived value {d.factors[name]} is not a "

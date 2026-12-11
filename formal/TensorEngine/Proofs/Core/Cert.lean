@@ -293,7 +293,7 @@ namespace TensorEngine.Rules
     plant reaches it): a first operand comparing an unknown is refused, an untainted one specialises. -/
 private def orElseRefused (a : Expr) : Bool :=
   let env : Env := { op := { kind := "" }, xs := [], p := Option.none, ctx := {} }
-  match ((Expr.orElse a .unit |>.specialize env false []).run ([], [])).run {} with
+  match ((Expr.orElse a .unit |>.specialize env {} []).run ([], [])).run {} with
   | .error m => m == "an orElse's first operand compares an unknown"
   | .ok _ => false
 
