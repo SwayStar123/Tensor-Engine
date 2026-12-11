@@ -99,7 +99,7 @@ def _deciders(reason: str) -> str:
 
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
-    """The graph IR the certificate binds (`Core/Cert.lean`'s `op` and `var` lines): each op's fields (`op_fields`
+    """The graph IR the certificate binds (`Core/CertData.lean`'s `op` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
     declared encodings (`_`: none), output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
     own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter is mapped
@@ -159,7 +159,7 @@ class Report:
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
-    """One justification per certificate row (`Core/Cert.lean`'s `Why`)."""
+    """One justification per certificate row (`Core/CertData.lean`'s `Why`)."""
     rows, sources, records, _ = build
     by_op: dict[int, list[int]] = {}
     for (op_id, _), made in records.items():
@@ -300,10 +300,7 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
         return Report(accept, None, "", (), {v: UNAVAILABLE for i, v in enumerate(emitted.variables)
                                              if i in emitted.solution})
     request = f"cert-whatif {'|'.join(sorted(accept))}" if accept else "cert"
-    status, _, answer = core.request(request + "\n" + emitted.text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"cert: {answer}")
-    head, assume, *lines = answer.split("\n")
+    head, assume, *lines = core.ask(request + "\n" + emitted.text).split("\n")
     prefix = what_if_head(accept)
     if not head.startswith(prefix) or (not accept and head.startswith("what-if")):
         raise core.CoreError(f"cert: a report of another mode than {prefix or 'strict'}")
