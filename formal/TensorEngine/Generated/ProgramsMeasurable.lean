@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Programs.Initial.ZDefs
 import Mathlib.Probability.Distributions.Gaussian.Basic
 import Mathlib.Analysis.Matrix.Order
+import TensorEngine.Proofs.BorelFeedback.Identification
 open MeasureTheory
 open scoped MatrixOrder
 open scoped Matrix
@@ -215,5 +216,13 @@ def netsor_bplike_gaussian_limit_identity : Prop :=
         (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
         (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ j, ψ (Fin.append ((q n ω).1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n (q n ω).1 K (q n ω).2 j))) / n) Filter.atTop (nhds (∫ ξ, ψ (Z ξ) ∂(Programs.stdPi (d + K))))
+
+/-- For every prefix of the square Borel feedback program the population row law equals the law with input functions frozen at their causal population scalars (P446 Proposition 1.5). The terminal law is the image of a standard Gaussian row under the existing TP3 limit-row map. Each population scalar is its map of earlier scalars or its moment under the corresponding frozen prefix law.
+    Used by: Identification of the population recursion for square Borel programs with moment feedback.. -/
+def borel_feedback_identification_identity : Prop :=
+  ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K),
+    (∀ k ≤ K, (P.pop k).law = Programs.Measurable.limLaw P.mat P.tr 1 P.freeze 1 k) ∧
+    (P.pop K).law = (Programs.stdPi K).map (Programs.Measurable.zRow P.mat P.tr 1 P.freeze 1 K) ∧
+    BorelFeedback.FrozenScalarRecursion P K
 
 end TensorEngine
