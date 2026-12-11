@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.Model
-import TensorEngine.Proofs.BorelFeedback.ModeModel
 
 open Set Finset MeasureTheory Filter
 open scoped ENNReal Topology Classical
@@ -61,10 +60,14 @@ def Program.jointBorel (K : ℕ) : Prop :=
     | .map Φ => Measurable Φ
     | .moment _ => True
 
-/-- One common exceptional set for the exact span identity, uniformly in free dead coordinates. -/
+/-- Each matrix-orientation class uses a common nonzero population multiplier. -/
+def ClassScales : Prop :=
+  ∃ σc : Fin (2*M) → ℝ, (∀ w, σc w ≠ 0) ∧ p.σ = fun k => σc (cls P.mat P.tr k)
+
+/-- One common exceptional set for the exact span identity, uniformly in free dead coordinates, with class-constant scales. -/
 def Program.exact (dead : Set ℕ) (b : Coefficients L) (k : ℕ) : Prop :=
   ∃ r > (0 : ℝ), ∃ N : Set _, MeasurableSet N ∧ P.reducedLaw p k N = 0 ∧
-    ∀ u ∉ N, ∀ v t, ‖t - (P.pop p k).θ‖ ≤ r →
+    ClassScales P p ∧ ∀ u ∉ N, ∀ v t, ‖t - (P.pop p k).θ‖ ≤ r →
       let w := P.embed p dead b k t u v
       P.gate k w t = ∑ a ∈ P.keep p k (cls P.mat P.tr k),
         b k t a * (if h : a ≤ k then P.gate a (GenX.restrRow h w) t else 0)
@@ -127,11 +130,16 @@ def RankFreeHyp (K : ℕ) (c : C) (f : Row K × Row L → ℝ) : Prop :=
 
 /-- Constant coefficients and full-row H1 at all required program instructions. -/
 def ConstantHyp (K : ℕ) : Prop :=
-  P.scalarRegular p K ∧ P.integrands (fun k => H1 (P.pop p k).law (P.pop p k).θ) K ∧
+  ClassScales P p ∧ P.scalarRegular p K ∧ P.integrands (fun k => H1 (P.pop p k).law (P.pop p k).θ) K ∧
     ∀ k < K, P.pivot p k = 0 → ∃ r > (0 : ℝ), ∃ N : Set (Row k), MeasurableSet N ∧
       (P.pop p k).law N = 0 ∧ ∀ u ∉ N, ∀ t, ‖t - (P.pop p k).θ‖ ≤ r →
         P.gate k u t = ∑ a ∈ P.keep p k (cls P.mat P.tr k),
           P.coef p k a * (if h : a ≤ k then P.gate a (GenX.restrRow h u) t else 0)
+
+/-- Joint growth is the existing polynomial predicate on the concatenated row and scalar block. -/
+def GlobalPoly {k l : ℕ} (f : Row k × Row l → ℝ) : Prop :=
+  PolyBounded (fun x : Row (k+l) =>
+    f (fun i => x (Fin.castAdd l i), fun j => x (Fin.natAdd k j)))
 
 /-- Global polynomial bounds, including those on the scalar maps. -/
 def Program.globalPoly (K : ℕ) : Prop :=
