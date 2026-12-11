@@ -11,6 +11,16 @@ and `spatial_transform` (`_window`: "the position axis (1)", the channels; a spa
 physical axis 1, so their pulled read of output position 0 is {0}: an avg or max pool's reaches its whole window
 [0..3], a crop's input position 7, a roll's 19 (`tests/test_soundness.py` `REFUTED`). The conv's map reads windows of
 grid positions, so the two conventions disagree. Open: which consumer of `reads` meets a channels-first tensor.
+## 2026-12-11 — Blind wave P470: 2857 of 2982 compared cells agree; the open losses are ε at coherent sums
+
+14 new cases (SWA, GQA along r, Mamba-2, nGPT stream, DeepSeek MoE, KDA, GDN, CNN, ViT, ResNet, Kimi K3) against
+astra and sol, refereed blind (prompt-defect and n/c cells excluded): 2857 AGREE, 4 engine wins, 49 losses (44 of them
+where the engine's value holds in its own stated regime), 68 unresolved (`results/blind/P470_summary.md`). Re-deriving
+all 118 earlier cases: 93 earlier losses now fixed, 4 cells regressed (LoRA-Muon A ε), two new refusals (grouped conv
+from #714, dynamic HC). The main open class: where the init gradient is a CLT sum (a fixed-width path read by a width-n
+scan, a key shared by r heads) the engine sizes ε at the coherent sum; referees find init CLT and training undetermined.
+P310's and P470's referees disagree on the MoE ε E-exponent.
+
 ## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
 
 The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides

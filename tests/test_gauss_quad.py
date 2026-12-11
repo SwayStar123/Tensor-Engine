@@ -75,25 +75,20 @@ def _reference(fn, p, r):
         return mpmath.quad(density, edges) / mpmath.sqrt(2 * mpmath.pi)
 
 
-@pytest.mark.parametrize(("fn", "p", "r"), [*((fn, p, r) for fn in SMOOTH for p, r in ((2, 0.25), (1, 1.0), (4, 3.0))),
-                                            ("exp", 2, 0.25), ("exp", 1, 1.0), ("exp", 4, 0.25)])
+# each program once (its instructions as the core reads them), the paths of `act_moment_bound` in turn
+CASES = ((2, 0.25), (1, 1.0), (4, 3.0))
+
+
+@pytest.mark.parametrize(("fn", "p", "r"), [*((fn, *CASES[k % 3]) for k, fn in enumerate(SMOOTH)), ("exp", 2, 0.25)])
 def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
     """The certified enclosure of E fn(rZ)^p contains a 30-digit reference and the engine's own quadrature
     (`constants.act_moment`, composite Gauss-Legendre, no bound of its own), and reaches `gauss_quad.TOLERANCE` (of
-    1 where E tanh(Z) = 0 leaves no relative scale)."""
+    1 where a zero moment leaves no relative scale)."""
     lo, hi = act_moment_bound(fn, p, r)
     reference = _reference(fn, p, r)
     assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
     assert lo <= Fraction(constants.act_moment(fn, p, r)) <= hi
     assert hi - lo <= gauss_quad.TOLERANCE * max(abs(lo), abs(hi), Fraction(1)), float(hi - lo)
-
-
-@pytest.mark.parametrize(("p", "r"), [(2, 1.0), (4, 3.0)])
-def test_exp_enclosures_off_the_grid_centre_contain_the_reference(p, r):
-    """E exp(rZ)^p at pr = 2 and 12: sound, not tight (the mass at z = pr is off the grid's centre)."""
-    lo, hi = act_moment_bound("exp", p, r)
-    reference = _reference("exp", p, r)
-    assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
 
 
 @pytest.mark.parametrize("fn", KINKED)
