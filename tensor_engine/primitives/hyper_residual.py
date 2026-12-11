@@ -396,7 +396,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     def forward_sums(self, op):
         # the mixing over the streams, and one write per block over the depth
         streams = semantics.quantity(STREAMS, op)
-        return ForwardSum("streams", streams, False), ForwardSum("depth", op.attrs["depth"], False)
+        return ForwardSum("streams", streams, False, (("in", 1, 0),)), ForwardSum("depth", op.attrs["depth"], False)
 
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and

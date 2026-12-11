@@ -663,8 +663,10 @@ class DeltaRule(Primitive):
         # erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
         key = semantics.quantity(KEY_SIZE, op)
         memory = op.attrs["memory" if _short_memory(op) else "span"]
-        sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False))
-        return sums + ((ForwardSum("erasure", key, False),) if op.attrs["erase"] else ())
+        q = op.attrs["slots"].index("q")
+        axes = (("in", q, len(op.inputs[q].dims) - 1),)
+        sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False, axes))
+        return sums + ((ForwardSum("erasure", key, False, axes),) if op.attrs["erase"] else ())
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds

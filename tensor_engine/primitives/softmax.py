@@ -268,9 +268,9 @@ def score_backward(sc, scores, rows: ScoreRows | None):
     return backward
 
 
-def softmax_forward(keys: Mono) -> tuple[ForwardSum, ...]:
+def softmax_forward(keys: Mono, axes: tuple[tuple, ...] = ()) -> tuple[ForwardSum, ...]:
     """A softmax's normaliser over its ``keys`` entries: convex weights, so bounded (`ForwardSum.bounded`)."""
-    return (ForwardSum("denominator", keys, True),)
+    return (ForwardSum("denominator", keys, True, axes),)
 
 
 def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:

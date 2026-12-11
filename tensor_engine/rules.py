@@ -177,20 +177,15 @@ def coherent_average_names(assumptions: Assumptions) -> tuple[str, ...]:
 
 
 def summed_links(op: Op) -> tuple[tuple, ...]:
-    """Input and parameter slots of each summed coordinate: one axis-link component with no output slot, or an
-    unlinked axis (e.g. a convolution's kernel window)."""
-    from .primitives.base import linked_slots
+    """The input and parameter slots of each coordinate a primitive declares summed in `ForwardSum.axes`."""
     prim = primitives.of(op)
-    linked = linked_slots(op, prim.axis_links(op))
-    summed = []
-    for slot, component in linked.items():
-        if slot == component[0] and not any(end[0] == "out" for end in component):
-            if ends := tuple(end for end in component if end[0] in ("in", "param")):
-                summed.append(ends)
-    slots = [("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
-    if op.param and not prim.elementwise:         # entrywise reads may gather from unlinked storage axes
-        slots += [("param", side, k) for side in ("out_dims", "in_dims") for k in range(len(getattr(op.param, side)))]
-    return tuple(summed) + tuple((slot,) for slot in slots if slot not in linked)
+    axes = tuple(axis for total in prim.forward_sums(op) for axis in total.axes)
+    if not axes:
+        return ()
+    linked = primitives.base.linked_slots(op, prim.axis_links(op))
+    components = dict.fromkeys(tuple(linked.get(axis, (axis,))) for axis in axes)
+    return tuple(ends for component in components
+                 if (ends := tuple(end for end in component if end[0] in ("in", "param"))))
 
 
 def slot_dim(op: Op, end: tuple):

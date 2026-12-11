@@ -173,7 +173,8 @@ class FeatureReduce(Primitive):
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
 
     def forward_sums(self, op):
-        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False),)
+        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
+        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False, axes),)
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)

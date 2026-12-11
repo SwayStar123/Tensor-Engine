@@ -135,7 +135,8 @@ class FeatureSoftmax(Primitive):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
 
     def forward_sums(self, op):
-        return softmax_forward(semantics.quantity(OVER, op))
+        axes = () if "groups" in op.attrs else (("attr", "over", 0),)
+        return softmax_forward(semantics.quantity(OVER, op), axes)
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",

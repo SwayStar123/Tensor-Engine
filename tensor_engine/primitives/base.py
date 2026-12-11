@@ -365,10 +365,12 @@ class Accumulation:
 class ForwardSum:
     """A sum over ``length`` terms that an op's forward adds per output entry (a stream update's: its writes over the
     blocks). ``bounded``: a normaliser whose outputs are convex weights (each in [0, 1]): its count sets their 1/N,
-    never an entry's range (`feature_softmax.joint_growth` exempts it)."""
+    never an entry's range (`feature_softmax.joint_growth` exempts it). ``axes`` names its feature coordinates by
+    slots of `Primitive.axis_links` (which need not link anywhere); anonymous counts are separate."""
     what: str
     length: Mono
     bounded: bool
+    axes: tuple[tuple, ...] = ()
 
 
 class Sums(Enum):

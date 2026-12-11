@@ -5768,16 +5768,16 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
         if output.producer is None:
             raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
         op = output.producer
-        summed_dims = rules.summed_dims(op)
+        allowed = rules.coherence_dims(op)
         own = copies.get(output.name, Counter())
-        named = Counter(d.name for d in rules.coherence_dims(op)) + own
+        named = Counter(d.name for d in allowed) + own
         if Counter(dims) - named:
             raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum or "
                                   f"average over, or more often than it does ({sorted(named.elements())})")
         rule_set = primitives.of(op).rule_set
         uniform = rule_set is None or not any(isinstance(n, rulelang.Var) and n.name == rulelang.COHERENT_SIZE.name
                                               for n in rulelang.walk(rule_set.forward))
-        growing = sorted(d.name for d in summed_dims if grows((d,)))
+        growing = sorted(d.name for d in allowed if d.name != AVERAGED and grows((d,)))
         forward = Counter(name for name in dims if name != AVERAGED) - own    # the dims the op's forward sums over
         if uniform and forward and Counter(growing) - forward:
             raise DerivationError(f"init_coherent {output.name!r}: {op.kind} reads its init coherence along every "

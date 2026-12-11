@@ -210,7 +210,8 @@ class DepthRead(Primitive):
         # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
         # softmax's normaliser (convex weights) and the mixture
         n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
-        return (ForwardSum("key mean square", features, False), ForwardSum("logits", features, False),
+        axes = tuple(("param", "out_dims", k) for k in range(len(op.param.out_dims)))
+        return (ForwardSum("key mean square", features, False, axes), ForwardSum("logits", features, False, axes),
                 ForwardSum("denominator", n, True), ForwardSum("mixture", n, False))
 
     def sum_rule(self, op, d):

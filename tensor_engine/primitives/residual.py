@@ -406,7 +406,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def forward_sums(self, op):
         # one write per block; a normalised stream's renormalisation (unbounded) over its features
         depth = (ForwardSum("depth", op.attrs["depth"], False),)
-        return depth + ((ForwardSum("mean square", op.output.size, False),) if _normalized(op) else ())
+        axes = tuple(("in", 0, k) for k in range(len(op.output.dims)))
+        return depth + ((ForwardSum("mean square", op.output.size, False, axes),) if _normalized(op) else ())
 
     def dependence(self, op):
         # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis

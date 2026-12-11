@@ -279,7 +279,8 @@ class Mix(BaseValue, Primitive):
         return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
 
     def forward_sums(self, op):
-        return (ForwardSum("forward", semantics.quantity(OVER, op), False),)
+        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
+        return (ForwardSum("forward", semantics.quantity(OVER, op), False, axes),)
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them

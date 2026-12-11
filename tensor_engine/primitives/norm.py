@@ -20,7 +20,7 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
-from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, layout_of, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
@@ -29,7 +29,7 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains, Premise,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
-                   constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
+                   constant_start, couples_slots, feature_axis, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
                    suffix_axes, unit_start, unknown_value, use_positions, weight_gradient)
 from .base import ForwardSum, forward_accumulation
@@ -363,8 +363,15 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def forward_sums(self, op):
         # the statistics: normalisers that can raise one entry to the count's root (unbounded)
         size = semantics.quantity(Var("over_size"), op)
-        mean = (ForwardSum("mean", size, False),) if op.attrs["norm_kind"] == "layer" else ()
-        return mean + (ForwardSum("mean square", size, False),)
+        x, over = op.inputs[0], op.attrs["over"]
+        if over.axes is None:
+            reduced = range(len(x.dims) - len(over.extents), len(x.dims))
+        else:
+            layout = layout_of(x) or ("batch", "positions", *x.dims)
+            reduced = (feature_axis(layout, x.dims, a) for a, d in zip(over.axes, over.extents) if isinstance(d, Dim))
+        axes = tuple(("in", 0, k) for k in reduced)
+        mean = (ForwardSum("mean", size, False, axes),) if op.attrs["norm_kind"] == "layer" else ()
+        return mean + (ForwardSum("mean square", size, False, axes),)
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean

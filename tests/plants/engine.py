@@ -198,7 +198,7 @@ def _coherent(build, entry):
     return solve._check_coherent_tensors(graph, Assumptions(init_coherent=(entry(graph, output),)))
 
 
-def _bias_coherence(sliced: bool, fault: bool):
+def _bias_coherence(sliced: bool):
     g = Graph()
     d = g.dim("n", base_size=4)
     x = g.input("x", d, encoding="dense")
@@ -206,8 +206,43 @@ def _bias_coherence(sliced: bool, fault: bool):
         stored = g.dim("stored", base_size=8)
         y = g.bias(x, "b", param_dims=(stored,), param_slice=(Fraction(0), Fraction(1, 2)))
     else:
-        stored, y = d, g.bias(x, "b")
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (stored.name,)),) if fault else ()))
+        y = g.bias(x, "b")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (y.producer.param.out_dims[0].name,)),)))
+
+
+def _depth_coherence():
+    g = Graph()
+    hidden = g.dim("hidden", width=1, base_size=4)
+    x = g.input("x", hidden, encoding="dense")
+    y = g.depth_read(g.depth_stack(x, "stack"), "read", zero_init=False)
+    g.loss(y)
+    dims = provenance.coherent_at_init(g, every=True)[y.name]
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, dims),)))
+
+
+def _conv_coherence(dim: str):
+    g = Graph()
+    n, taps = g.dim("n", base_size=4), g.dim("taps", base_size=2)
+    y = g.shortconv(g.input("x", n, encoding="dense"), taps, "conv")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
+
+
+def _reshape_coherence():
+    g = Graph()
+    a, b = g.dim("a", base_size=2), g.dim("b", base_size=3)
+    x = g.input("x", (a, b), encoding="dense")
+    y = g.reshape(x, (g.dim("flat", base_size=6),), "flat")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (a.name,)),)))
+
+
+def _score_bias_coherence():
+    g = Graph()
+    n, rows = g.dim("n", base_size=2), g.dim("rows", base_size=1)
+    x = g.input("x", n, encoding="dense")
+    y = g.score_bias(g.contract(x, x, over=n, name="scores"), "b", rows, ((0,),))
+    # The builder requires a fixed table. Plant the growing storage axis at the coherence guard's boundary.
+    y.producer.param.out_dims = (g.dim("grown_rows", width=1, base_size=1),)
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, ("grown_rows",)),)))
 
 
 COHERENT_FAULTS = (
@@ -476,10 +511,12 @@ SOLVE = {
     "tensor_engine.solve:_check_coherent_tensors": tuple(
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
-        for fault in COHERENT_FAULTS) + tuple(
-        Plant(lambda sliced=sliced: _bias_coherence(sliced, True),
-              lambda sliced=sliced: _bias_coherence(sliced, False), raises=DerivationError)
-        for sliced in (False, True)) + (
+        for fault in COHERENT_FAULTS) + (
+        Plant(lambda: _bias_coherence(False), lambda: _conv_coherence("taps"), raises=DerivationError),
+        Plant(lambda: _bias_coherence(True), _depth_coherence, raises=DerivationError),
+        Plant(_reshape_coherence, _depth_coherence, raises=DerivationError),
+        Plant(_score_bias_coherence, lambda: _conv_coherence("taps"), raises=DerivationError),
+        Plant(lambda: _conv_coherence("n"), lambda: _conv_coherence("taps"), raises=DerivationError),
         Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError),
         Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),

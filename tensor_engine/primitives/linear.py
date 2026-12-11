@@ -27,7 +27,8 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
+                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, param_axes, passes,
+                   per_entry_support,
                    rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .base import REFRESHED, ForwardSum, forward_accumulation
 from .route import support_stated
@@ -462,7 +463,10 @@ class MatrixUse(Primitive):
 
     def forward_sums(self, op):
         # W x over the fan-in a use reads (a grouped use's per member); a one-hot input selects a column: none
-        return () if _selects(op) else (ForwardSum("forward", read_fans(op)[0], False),)
+        if _selects(op):
+            return ()
+        side = "out_dims" if self.param_transposed(op) else "in_dims"
+        return (ForwardSum("forward", read_fans(op)[0], False, tuple(param_axes(op, side))),)
 
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the

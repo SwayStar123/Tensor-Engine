@@ -711,10 +711,10 @@ def summed_reads(op, ins: list[dict]) -> list[dict]:
     from . import rules
     from .primitives import of
     from .primitives.base import Sums
-    if of(op).sums is Sums.NONE:            # no sum (its axis links may not even be derivable: a reshape's layout)
+    if of(op).sums is Sums.NONE or grows(op.output.dims):
         return ins
     links = [ends for ends in rules.summed_links(op) if grows((rules.slot_dim(op, ends[0]),))]
-    if not links or grows(op.output.dims):
+    if not links:
         return ins
     extent = dilution_extent(rules.slot_dim(op, ends[0]) for ends in links)
     if not extent:
