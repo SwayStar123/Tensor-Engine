@@ -54,7 +54,7 @@ from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
 from tests.test_frozen_reads import _final
 from tests.test_lineage import _weighted_read
-from tests.test_provenance import _copy_bias_graph
+from tests.test_provenance import _copy_bias_graph, _tanh_feature_sum, undecided_reductions
 from tests.test_rank_reading import FEW, _graph as _counted
 from tests.test_routing import _rebased
 
@@ -267,6 +267,15 @@ def _incomparable_span() -> Graph:
     return g
 
 
+def _undecided(resolved: bool):
+    """`_check_undecided` on a feature sum the sweep decides nothing for: its records-only reading (the old CLT
+    default) or the resolved one."""
+    with undecided_reductions():
+        g = _tanh_feature_sum()
+        return solve._check_undecided(g, solve.resolve_assumptions(g, Assumptions()) if resolved
+                                      else Assumptions(init_coherent=()))
+
+
 def _averages(resolved: bool):
     g = _weighted_read("attend")
     return solve._check_averages(g, solve.resolve_assumptions(g, Assumptions()) if resolved
@@ -476,6 +485,8 @@ SOLVE = {
                                                        raises=DerivationError),
     "tensor_engine.solve:_check_averages": Plant(lambda: _averages(False), lambda: _averages(True),
                                                  raises=DerivationError),
+    "tensor_engine.solve:_check_undecided": Plant(lambda: _undecided(False), lambda: _undecided(True),
+                                                  raises=DerivationError),
     "tensor_engine.solve:_check_solved_streams": (
         Plant(lambda: solve._check_solved_streams(LEAST, {"s": {"a": Mono(), "b": Mono()}}, False),
               lambda: solve._check_solved_streams(LEAST, LEAST, False), raises=RuntimeError),
