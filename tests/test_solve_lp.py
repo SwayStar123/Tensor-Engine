@@ -414,33 +414,28 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
     assert list(model.getLp().col_cost_) == [0.0, -1.0]
 
 @pytest.mark.parametrize("infeasible", [True, False])
-def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
+def test_coupled_ray_reports_desiderata_fallback(infeasible):
     from tests.softmax_change_audit import joint_router
 
     graph = joint_router()
     x = graph.input("other", graph.dims["source"], encoding="dense")
     graph.loss(graph.linear(x, graph.dims["vocab"], "unrelated"), CROSS_ENTROPY)
     variable = Var("mu", "unrelated")
+    stability = [(Affine.var(variable), "independent stability")]
+    demand = Mono.of(width=1) if infeasible else Mono()
+    desired = witnessed("non_lazy", [demand - Affine.var(variable)], "independent non-laziness")
     unmet, conflicts = {}, {}
 
-    real_solver = solve._solve_axis
-
-    def axis_solver(rows, variables, order, axis, pinned, desiderata=()):
-        if desiderata and infeasible:
-            impossible = [(Affine(Mono(), ((variable, F(1)),)), "upper"),
-                          (Affine(Mono.of(width=1), ((variable, F(-1)),)), "lower")]
-            return real_solver(impossible, variables, order, axis, pinned)
-        return {variable: Fraction(0)}
-
-    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "experts"],
-                     {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
-                     lambda _: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
+    # The feasible control still fails the exact desideratum check (its LP is only a relaxation).
+    solve._couplings(graph, stability, (), lambda w: (), [variable], [variable], ["width", "experts"],
+                     {variable: {}}, lambda w, hold=False: {}, lambda values, w: SimpleNamespace(params={}),
+                     lambda _: (desired,), lambda d, w: ("non_lazy",), unmet=unmet,
                      conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
     ray = "experts=1, width=1"
-    if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
+    if infeasible:
         assert unmet == {} and set(conflicts) == {ray}
-        assert "HiGHS Infeasible; stability constraints are infeasible" in str(conflicts[ray])
+        named = conflicts[ray].conflict
+        assert named is not None and named.rows == ("independent stability",) and named.desiderata == (desired,)
     else:
         assert conflicts == {} and set(unmet) == {ray}
         assert unmet[ray] == ("order solution kept: the enforced solution still violates non_lazy (the desiderata are "
