@@ -56,7 +56,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
   for the decided reads (init coherence: `coherent_reads` in the core, with `undecided_sums` / `premised_sums` and
   the coherent-or-CLT verdict, no Python twin; floor bound once its floor premise is per op in the table, update
-  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained certificates
+  structure, update attained, `measurable.independent_where_read`: the reason names each decider); a flat row reading
+  the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
+  `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
   call). → `research/derivation_certificates.md`
