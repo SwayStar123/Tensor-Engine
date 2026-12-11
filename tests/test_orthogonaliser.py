@@ -6,7 +6,6 @@ import dataclasses
 import math
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 

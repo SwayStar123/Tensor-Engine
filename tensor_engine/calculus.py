@@ -34,7 +34,6 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-import numpy as np
 
 from ._scalar import full_rank_rms_width
 from . import certified, core
