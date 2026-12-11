@@ -242,11 +242,12 @@ def test_an_independent_objective_seeds_only_its_own_parameters():
 def test_the_seed_follows_the_boundary_through_graph_maps():
     """`Graph.along` remaps the boundary's dims, and so its seed; its axes are the graph's."""
     from tensor_engine.objectives import seed
-    graph = _hand_built(MSE)
-    (t,) = graph.loss_inputs
-    assert seed(graph, t) == -Mono.of(width=1) and "width" in graph.scaling_axes
-    along = graph.along({"width": 2})
-    assert seed(along, along.loss_inputs[0]) == -Mono.of(t=2)
+    for objective, power in ((MSE, -1), (CROSS_ENTROPY, Fraction(-1, 2))):
+        graph = _hand_built(objective)
+        (t,) = graph.loss_inputs
+        assert seed(graph, t) == Mono.of(width=power) and "width" in graph.scaling_axes
+        along = graph.along({"width": 2})
+        assert seed(along, along.loss_inputs[0]) == Mono.of(t=2 * power)
 
 
 def _models(objective, ratio=4.0, zero=False):

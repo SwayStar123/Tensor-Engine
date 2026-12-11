@@ -60,7 +60,7 @@ from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
 from ..exponents import is_envelope
 from ..objectives import law as objective_law
-from ..objectives import batch_scale, seed as objective_seed
+from ..objectives import batch_scale, reduction as objective_reduction
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
 from ..parameterization import rule_for
@@ -1122,8 +1122,8 @@ class LimitModel:
         ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch, queries,
         keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), over its visible
         keys against a uniformly random visible key per row; a squared error against real ``targets`` in its physical
-        layout; its value; or a supplied cotangent law. Each is times its objective's seed (`objectives.seed`); the loss
-        is their sum divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
+        layout; its value; or a supplied cotangent law. Multiply by its objective's reduction
+        (`objectives.reduction`); the loss is their sum divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
         `validate.mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the loss
         is instead the weighted sum of the positions' cross-entropies (renormalised over the positions a loss input
         reads), and ``targets`` may then be target distributions (batch, positions, classes): a batch of repeated
@@ -1158,8 +1158,8 @@ class LimitModel:
                     raise LimitRefusal(f"position weights on {t.name!r} under law {law!r}: they weight cross-entropies")
                 fn = self._law_seed(law, node, base, targets, counts)
             seed = series_smooth(fn, [node.value], [None], like=[base], all_orders=True, name=f"{t.name} loss gradient")
-            # times the objective's seed (`objectives.seed`), r^e in the limit, and its batch reduction's factor
-            seeds.append((node, seed.times(to_scalar(objective_seed(self.graph, t), self.ratios))
+            # times the objective's reduction (`objectives.reduction`), r^e in the limit, and its batch reduction's factor
+            seeds.append((node, seed.times(to_scalar(objective_reduction(self.graph, t), self.ratios))
                           .scale(batch_scale(self.graph, t, self._loss_rows(node)[0]))))
             node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:

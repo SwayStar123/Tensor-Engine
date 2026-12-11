@@ -18,7 +18,7 @@ theory (an experiment), never an input to a derivation.
 Conventions matching the engine's: the step is the mean loss's (over the batch and the loss's positions,
 `torch_model.loss_fn`; on a user's module, `_ModuleRecorder.loss`), the mean over a parameter's uses the rules assume
 (`rules.param_activation`) wherever a parameter is used once per loss position; tensor gradients are reported on the
-loss summed over the batch and positions (`Derivation.grad`, per output entry its objective's seed, `objectives.seed`);
+loss summed over the batch and positions (`Derivation.grad`, per output entry its objective's reduction, `objectives.reduction`);
 base_eps is relative to the position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow),
 so the step runs base_eps / seq; block tensors are averaged over layers.
 A slope and its standard error come from the seeds (`fit`); finite sizes bias slopes from the exponent, which the gate
@@ -75,7 +75,7 @@ from .crossover import FLOORED_DIVISOR, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, moved, search_steps_remaining
 from .graph import Dim, Graph, Op
 from .objectives import law as objective_law
-from .objectives import batch_scale, seed as objective_seed
+from .objectives import batch_scale, reduction as objective_reduction
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -960,8 +960,8 @@ def _loss_positions(t, y, batch: int) -> int:
 
 def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | None) -> torch.Tensor:
     """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
-    so the step averages each parameter's uses (`rules.param_activation`), each times its objective's seed
-    (`objectives.seed`) at axis ``ratios`` and its batch reduction's factor (`objectives.batch_scale`). Loss inputs of
+    so the step averages each parameter's uses (`rules.param_activation`), each times its objective's reduction
+    (`objectives.reduction`) at axis ``ratios`` and its batch reduction's factor (`objectives.batch_scale`). Loss inputs of
     different position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
@@ -973,9 +973,9 @@ def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | No
 
 
 def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
-    """Loss input ``t``'s objective seed (`objectives.seed`) at ``ratios``, one at the base; a growing one needs the
+    """Loss input ``t``'s objective reduction (`objectives.reduction`) at ``ratios``, one at the base; a growing one needs the
     ratios."""
-    seed = objective_seed(graph, t)
+    seed = objective_reduction(graph, t)
     if ratios is None:
         if seed.axes:
             raise ValueError(f"{t.name}'s objective seed {seed} grows: pass the run's axis ratios")

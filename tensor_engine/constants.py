@@ -17,6 +17,7 @@ from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
 from .closed_forms import INV_SQRT_2PI
 from .errors import DerivationError
+from .objectives import CE_ENTRY_POWER
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
 # set of nodes in z. `GL_ORDER` nodes per panel of width `PANEL` (in units of the length scale of f), on [-TAIL, TAIL],
@@ -447,10 +448,11 @@ def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0) -> float:
     from .softmax_moments import row_moments
     if classes == 1:
         return 0.0
+    norm_to_entry = classes ** int(-2 * CE_ENTRY_POWER)
     if logit_rms == 0:
-        return (classes - 1) / classes ** 2
+        return (classes - 1) / (classes * norm_to_entry)
     sum_p2 = classes * row_moments(classes, 0, logit_rms, 2).table[(2,), 0]
-    return (sum_p2 - 2.0 / classes + 1.0) / classes
+    return (sum_p2 - 2.0 / classes + 1.0) / norm_to_entry
 
 
 def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:

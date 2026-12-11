@@ -1,15 +1,15 @@
-"""The objective at a loss boundary (`Graph.loss`): the law of its derivative per entry and its reduction over the
-boundary's feature entries, its positions per example and the batch. Readers bind the law (`law`) and the backward seed
-the reductions give (`seed`); a field a coefficient reads but nobody declared raises, never a default."""
+"""A loss boundary's cotangent law, its seed order, and reductions over features, positions and batch."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from fractions import Fraction
 
 from .exponents import ONE, Mono
 
 LAWS = ("cross_entropy", "mse", "value")
 REDUCTIONS = ("sum", "mean")
+CE_ENTRY_POWER = Fraction(-1, 2)
 
 
 @dataclass(frozen=True)
@@ -44,12 +44,25 @@ def law(graph, t) -> str | Callable:
     return found
 
 
+def stated_entry_rms(graph, t) -> bool:
+    """MSE assumes order-one error; arbitrary and undeclared laws supply no RMS."""
+    kind = graph.objectives[t].law
+    return kind != "value" and not (kind == "cross_entropy" and len(t.dims) == 1)
+
+
+def _entry_rms(graph, t) -> Mono:
+    # For exchangeable logits and an independent class target, E||p - e_y||² is in [1 - 1/L, 2].
+    return (t.dims[0].size * CE_ENTRY_POWER
+            if graph.objectives[t].law == "cross_entropy" and len(t.dims) == 1 else ONE)
+
+
 def seed(graph, t) -> Mono:
-    """Loss input ``t``'s backward seed per entry, one at the base, relative to the solver's convention (a sum over its
-    feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,
-    times the position count under a position sum. Exponents and transfer ratios read it relative to the base (base
-    constants absorb the base counts); first-step constants read absolute counts (`at_shape`). The batch's reduction
-    is read by `sde` and the executors (`batch_scale`), not here (a fixed batch)."""
+    """Per-entry cotangent RMS relative to the base, including the declared reductions."""
+    return reduction(graph, t) + _entry_rms(graph, t)
+
+
+def reduction(graph, t) -> Mono:
+    """The reduction alone: finite executors already evaluate the law's derivative."""
     from .counts import absolute, position_counts
     objective = graph.objectives[t]
     features = _count(objective.features, sum((dim.size for dim in t.dims), ONE), t, "feature entries")
@@ -60,15 +73,23 @@ def seed(graph, t) -> Mono:
 
 
 def at_shape(graph, t, features: int, positions: int, batch: int) -> float:
-    """Loss input ``t``'s seed per entry in absolute counts at a concrete shape (a finite prediction compared with
-    measurement): over its ``features`` entries under a feature mean, times its ``positions`` under a position sum and
-    its ``batch`` under a batch sum. Every reduction it has entries for must be declared."""
+    """The reduction multiplier in absolute counts; the finite law supplies the cotangent's mean square."""
     objective = graph.objectives[t]
     for axis in ("features", "positions", "batch") if t.dims else ("positions", "batch"):
         if getattr(objective, axis) is None:
             raise ValueError(f"{t.name}: its objective's {axis} reduction is undeclared: a count at a shape reads it")
     return ((1 / features if objective.features == "mean" else 1.0) * (positions if objective.positions == "sum" else 1)
             * (batch if objective.batch == "sum" else 1))
+
+
+def trace_over_cotangent(graph, t) -> Mono | None:
+    """Hessian trace / cotangent norm order; feature reductions cancel. None means zero (value)."""
+    kind = law(graph, t)
+    if kind == "value":
+        return None
+    size = sum((dim.size for dim in t.dims), ONE)
+    trace = size if kind == "mse" else ONE
+    return trace - (_entry_rms(graph, t) + size / 2)
 
 
 def batch_scale(graph, t, batch: int) -> int:

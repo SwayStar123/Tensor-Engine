@@ -139,7 +139,7 @@ from typing import TYPE_CHECKING
 
 from ..exponents import Mono
 from ..objectives import law as objective_law
-from ..objectives import seed as objective_seed
+from ..objectives import reduction as objective_reduction
 from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS
 from . import act_lower
@@ -1212,7 +1212,7 @@ def _mixture(r: Reading) -> bool:
 
 def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono, occurrences):
     """The cross-entropy gradient's reading, averaged over the classes, times its objective's seed
-    (`objectives.seed`, one at the base); another law has none. Vanishing logits: exact; Theta(1) logits: mean square
+    (`objectives.reduction`, one at the base); another law has none. Vanishing logits: exact; Theta(1) logits: mean square
     within a factor 2, E|.| exact, and the gradient depends on every forward weight (``occurrences``)."""
     if law != "cross_entropy":
         return Unavailable(f"loss gradient: law {law!r} has no reading")
@@ -1464,7 +1464,7 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
             occurrences += (op.param.name,)
         forward_occurrences[op.output.name] = occurrences
     out: dict[str, Reading | Unavailable] = {
-        t.name: _loss_gradient(t, fwd, cfg, objective_law(graph, t), objective_seed(graph, t),
+        t.name: _loss_gradient(t, fwd, cfg, objective_law(graph, t), objective_reduction(graph, t),
                                forward_occurrences[t.name])
         for t in graph.loss_inputs}
     parts: dict[str, list] = {}

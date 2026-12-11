@@ -74,7 +74,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, kernel_regularity, measurable, parts,
                primitives, rule_memo, rules)
-from .core import UNAVAILABLE, available as core_available
+from .core import UNAVAILABLE, available as core_available, le as core_le
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -96,7 +96,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
+                          USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, BroadcastMean,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
@@ -105,7 +105,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
 from .checks import Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, ScaleTooComplex)
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, _read, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
@@ -113,7 +113,7 @@ from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
-from .objectives import seed as objective_seed
+from .objectives import seed as objective_seed, stated_entry_rms, trace_over_cotangent
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
@@ -531,7 +531,9 @@ class Derivation(DesiderataReport):
     def copy_sites(self) -> tuple[frozenset[str], frozenset[str]]:
         """`provenance.copy_sum_sites` at its graph, assumptions and zero set."""
         from .provenance import copy_sum_sites, zero_set     # cycle: provenance imports solve
-        return copy_sum_sites(self.graph, self.assumptions, zero_set(self))
+        init = replace(self.assumptions, gradient_scale=GradientScale.INIT)
+        means = _stein_means(self.graph, init, {t: self.forward[t.name] for t in self.graph.loss_inputs})
+        return copy_sum_sites(self.graph, means, zero_set(self))
 
     @property
     def trained_uses(self) -> frozenset[str]:
@@ -4114,7 +4116,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
     # the backward's seed (`_backward_sweep`): Theta(1) per entry before the declared reduction, a reading where the
     # loss's input scales
-    for name in upstream_params([t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims)]):
+    stated_seeds = [t for t in graph.loss_inputs if stated_entry_rms(graph, t) and any(dim.size.powers for dim in t.dims)]
+    for name in upstream_params(stated_seeds):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
@@ -4706,15 +4709,21 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
     result: dict[str, tuple[Stated, ...]] = {}
     for op in graph.ops:
         mean = means.get(op.output.name)
-        if (not op.has_copies or mean is None or mean.statistic is None
-                or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
+        if not op.has_copies or mean is None or mean.statistic is None:
             continue
-        built = mean.bound and mean.exponent is not None
-        value = ("exactly zero" if mean.exponent is None else f"at most O({mean.exponent})" if built
-                 else f"Theta({mean.exponent})")
-        stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
-                        f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
-                        f"structure{UPPER_BOUND_MEAN if built else ''}")
+        if mean.training_only and assumptions.gradient_scale == GradientScale.INIT:
+            if mean.stein is None:
+                continue
+            statement = "Gaussian loss readout: the init mean is no larger than the fluctuation, not assumed zero"
+        else:
+            built = mean.bound and mean.exponent is not None
+            value = ("exactly zero" if mean.exponent is None else f"at most O({mean.exponent})" if built
+                     else f"Theta({mean.exponent})")
+            detail = (" (Gaussian Stein bound; nonzero normalized overlap is not derived)"
+                      if mean.stein and assumptions.gradient_scale == GradientScale.INIT else
+                      "; this loss/data statistic is not forced by graph structure")
+            statement = f"{mean.statistic} is {value}{detail}{UPPER_BOUND_MEAN if built else ''}"
+        stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}", statement)
         result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
@@ -5739,11 +5748,13 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     supplied_means = dict(assumptions.broadcast_means or ())
     for name, mean in supplied_means.items():
         inferred = inferred_means[name]
+        if mean.stein is not None and mean.stein == inferred.stein and not mean.carried:
+            continue
         if mean != inferred and not mean.carried:          # (a resolved default, or a ray's carried one, re-enters)
             if mean.statistic is None:
                 default = f"user-supplied broadcast mean at {name}"
                 mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
-            mean = replace(mean, training_only=False, bound=False)
+            mean = replace(mean, training_only=False, bound=False, stein=None)
         inferred_means[name] = mean
     means = tuple(sorted(inferred_means.items()))     # as `Assumptions` keeps them
     if means != assumptions.broadcast_means:          # resolved assumptions come back as the same object (`rule_memo`)
@@ -5815,8 +5826,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                          if (kept := _along_coherent(t.name, dims, *copies)))
     means = assumptions.broadcast_means
     if means is not None:
-        means = tuple((name, replace(m, carried=True, exponent=None if m.exponent is None else along_scale(
-            m.exponent, rates))) for name, m in means)
+        means = tuple((name, _along_broadcast_mean(m, rates)) for name, m in means)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
                                       else along_scale(m, rates)) for name, m in assumptions.update_ranks),
@@ -5824,6 +5834,12 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    across_overlaps=None if assumptions.across_overlaps is None else tuple(
                        (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
                    broadcast_means=means)
+
+
+def _along_broadcast_mean(mean: BroadcastMean, rates: dict[str, Fraction]) -> BroadcastMean:
+    exponent = None if mean.exponent is None else along_scale(mean.exponent, rates)
+    stein = None if mean.stein is None else (mean.stein[0], along_scale(mean.stein[1], rates))
+    return replace(mean, carried=True, exponent=exponent, stein=stein)
 
 
 def _along_coherent(name: str, dims: tuple[str, ...], source: dict, copies: dict) -> tuple[str, ...]:
@@ -7794,6 +7810,27 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
     return fwd
 
 
+def _stein_means(graph: Graph, a: Assumptions, forward: dict) -> Assumptions:
+    """At init the coherent sum divided by its noise is at most logit RMS times the loss trace/norm."""
+    if not any(m.stein for _, m in a.broadcast_means or ()):
+        return a
+    means = []
+    for name, mean in a.broadcast_means:
+        if mean.stein is not None and a.gradient_scale == GradientScale.TRAINING:
+            # A resolved init reading can re-enter at training scale; retain the conservative order-one bound.
+            mean = replace(mean, training_only=False, exponent=ONE)
+        elif mean.stein is not None:
+            head, copies = mean.stein
+            t = graph.tensors[head]
+            ratio = trace_over_cotangent(graph, t)
+            u = forward[t]
+            relative = None if u is None or ratio is None else u + ratio
+            below = relative is None or _read(core_le(relative, ONE) is True, relative, ONE)
+            mean = replace(mean, training_only=below, exponent=ONE if below else relative - copies / 2)
+        means.append((name, mean))
+    return replace(a, broadcast_means=tuple(means))
+
+
 def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
                       factors: dict[str, Mono], unsettled: bool = False, limit: Callable | None = None) -> Derivation:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
@@ -7809,6 +7846,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     """``swept``: the contexts of the sweeps run here (`_swept_contexts`): the main one, the refined attained changes',
     each block's earliest layer's; their regimes are stated."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
+    assumptions = ctx.assumptions = _stein_means(graph, assumptions, fwd)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
@@ -7966,6 +8004,7 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             out.unsettle(f"at the earliest layer of {block.stream.name}: {error}: no reading taken")
             continue
         ctx, at_fwd, at_change, _ = _sweep(graph, scales, a, factors, forward=forward, held=held)
+        ctx.assumptions = _stein_means(graph, a, at_fwd)
         acts = _activations(a, at_fwd, at_change)
         symmetry = _copy_symmetry(graph, ctx, at_fwd, scales, a)
         floor = {t: g for t, g in grad.items() if t.name not in names}
@@ -8112,6 +8151,7 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     forward = d.forward if forward is None else forward
     # open (todo O6): an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
+    ctx.assumptions = _stein_means(d.graph, a, fwd)
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
     seen = read_states(d.graph, DepthScales(a, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
@@ -8419,10 +8459,11 @@ def _check_sign_positions(graph: Graph, assumptions: Assumptions) -> None:
 def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses resolved ``assumptions`` reading below coherent at init a sum over copies derived identical or a
     ``bound`` (`provenance.copy_sums`): an expand's left out of `init_coherent`, a use's broadcast mean below Theta(1)
-    (a structural zero or a ray's carried mean excepted). Members' sums are read from the derivation alone."""
+    (a structural zero, Stein-derived bound, or a ray's carried mean excepted). Members' sums are read from the
+    derivation alone."""
     means = dict(assumptions.broadcast_means or ())
     ignored = {name for name, mean in broadcast_parameter_means(graph) if mean.exponent is None} | {
-        name for name, mean in means.items() if mean.carried}
+        name for name, mean in means.items() if mean.carried or mean.stein is not None}
     if left := [c for c in copy_sums(graph) if (c.bound or c.identical) and not c.members and c.site not in ignored
                 and not (reads_copies_coherent(graph, c, assumptions)
                          and (c.site not in means or ONE.le(means[c.site].exponent)))]:

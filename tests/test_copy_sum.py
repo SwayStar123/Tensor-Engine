@@ -24,7 +24,7 @@ import torch
 from experiments.copy_gradient import CASES, fraction_trajectories
 from tensor_engine import (ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance,
                            solve, validate)
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS,
                                       GradientScale)
 from tensor_engine.errors import CoherentCopySum, DerivationError
@@ -35,7 +35,7 @@ from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.validate import Check, gradient_reading
-from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import ORTHOGONAL_KEYS
 from tests import bands
@@ -66,6 +66,7 @@ def _grads(trainable: bool, optimizer, **assumptions):
 
 
 SEPARATIONS = ("readout", "readout_tanh", "readout_norm")
+SQUARED_SUM = Objective("mse", "sum", "mean", "mean")
 GROWTH_SEEDS = 64       # `bands.ratio_bootstrap`'s least: the t band misses the skewed contrasts' rate at 8
 
 
@@ -88,11 +89,11 @@ def _identical_copies(growing: bool = True, shared: str | None = None, separated
         x = g.linear(x, g.dim("out", base_size=8), "W_out")
         x = {"readout": lambda: x, "readout_tanh": lambda: g.act(x, "tanh"),
              "readout_norm": lambda: g.norm(x, "ln", gain=False)}[separated]()
-    g.loss(x if separated is not None else g.act(x, "tanh"), CROSS_ENTROPY)
+    g.loss(x if separated is not None else g.act(x, "tanh"), SQUARED_SUM)
     return g
 
 
-def _differing_copies(readout: bool, deep: bool = False, mid: bool = False) -> Graph:
+def _differing_copies(readout: bool, deep: bool = False, mid: bool = False, rms: bool = False) -> Graph:
     """tok -> E -> W_c (out: heads growing x n, a per-copy random projection) -> gain w over n -> tanh -> (``mid``:
     W_mid to a dim growing along depth -> tanh ->) (``readout``: W_out, its output growing along depth where ``deep``
     ->) loss: w's gradient sums over copies apart in the forward."""
@@ -100,34 +101,44 @@ def _differing_copies(readout: bool, deep: bool = False, mid: bool = False) -> G
     n = g.dim("n", base_size=16)
     copies = g.dim("copies", width=1, base_size=2)
     x = g.linear(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "W_c")
-    x = g.act(g.gain(x, "w", (n,)), "tanh")
+    x = g.gain(x, "w", (n,))
+    x = g.norm(x, "rms", gain=False, over=(n,), eps=0) if rms else g.act(x, "tanh")
     if mid:
         x = g.act(g.linear(x, g.dim("d_mid", base_size=8, depth=1), "W_mid"), "tanh")
     out = g.dim("out", base_size=8, depth=int(deep))
-    g.loss(g.linear(x, out, "W_out") if readout else x, CROSS_ENTROPY)
+    g.loss(g.linear(x, out, "W_out") if readout else x, CROSS_ENTROPY if readout and not rms else SQUARED_SUM)
     return g
 
 
 def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: bool = True, of: str = "E",
-                     ratios: tuple[int, int] = (4, 64)) -> tuple[float, list[list[float]]]:
-    """The width slope of the gradient RMS of ``of`` and its band (E: at its output; a broadcast parameter: its own;
-    GraphModel float64; loss |y - t|^2 / 2 summed over the loss inputs, t a fixed Gaussian target over y's last dim, alike in
-    every copy, or zero; a dense input "d" standard Gaussian) between ``ratios``, the RMS over GROWTH_SEEDS at each;
-    run at the derivation under ``at``, or with ``rules`` and no derivation; with each ratio's per-seed mean squares."""
+                     ratios: tuple[int, ...] = (4, 64), joint: bool = False) -> tuple[float, list[list[float]]]:
+    """The executed gradient RMS slope and per-seed squares, under each boundary's declared objective."""
     d = None if rules is not None else derive_for(graph, SGD, at)
     rules = rules if rules is not None else parameterize(d, SGD)
-    base = {"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}
+    base = {name: dim.base_size for name, dim in graph.dims.items()}
     rms = []
     for ratio in ratios:
         runs = []
         for seed in range(GROWTH_SEEDS):
             torch.manual_seed(seed)
-            model = GraphModel(graph, d, rules, Shape(base, {"width": ratio}, {})).double()
-            data = {"d": torch.randn(1, 1, *(base[k.name] * ratio ** int(k.size.get("width")) for k in
-                                             graph.tensors["d"].dims), dtype=torch.float64)} if "d" in graph.tensors else {}
+            scales = AxisRatios({"width": ratio, "depth": ratio / 128 if joint else 1})
+            shape = Shape(base, scales, {})
+            model = GraphModel(graph, d, rules, shape).double()
+            data = {"d": torch.randn(1, 1, *(shape.dim_size(graph, k) for k in graph.tensors["d"].dims),
+                                     dtype=torch.float64)} if "d" in graph.tensors else {}
             ys, rec = model.forward(torch.tensor([[3]]), record=True, retain_grad=True, inputs=data)
-            sum((y - torch.randn(y.shape[-1], generator=torch.Generator().manual_seed(seed), dtype=y.dtype) * target)
-                .pow(2).sum() / 2 for y in ys).backward()
+            gen = torch.Generator().manual_seed(seed)
+            targets = {}
+            for t, y in zip(graph.loss_inputs, ys, strict=True):
+                if graph.objectives[t].law == "mse":
+                    label = torch.randn(y.shape[-1], generator=gen, dtype=y.dtype) * target
+                    targets[t] = label.expand_as(y)
+                elif graph.objectives[t].law == "cross_entropy":
+                    targets[t] = torch.randint(y.shape[-1], y.shape[:-1], generator=gen)
+                else:
+                    targets[t] = None
+            validate._mean(graph, ys, 1, lambda t, y: validate._objective(graph, t, y, targets[t], 1),
+                           scales).backward()
             grad = rec[of][0].grad if of == "E" else dict(model.named_parameters())[f"params.{of}__0"].grad
             runs.append(float(grad.pow(2).mean()))
         rms.append(runs)
@@ -262,7 +273,7 @@ def _data_separated(readout: bool) -> Graph:
     n, copies = g.dim("n", base_size=16), g.dim("copies", width=1, base_size=2)
     x = g.expand(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "x_c", new=(0,))
     z = g.act(g.mul(x, g.input("d", (copies, n), encoding="dense")), "tanh")
-    g.loss(g.linear(z, g.dim("out", base_size=8), "W_out") if readout else z, CROSS_ENTROPY)
+    g.loss(g.linear(z, g.dim("out", base_size=8), "W_out") if readout else z, SQUARED_SUM)
     return g
 
 
@@ -291,11 +302,11 @@ def _gated_copies(stopped: bool) -> Graph:
     x = g.expand(g.linear(g.input("tok", vocab), n, "E"), (copies, n), "x_c", new=(0,))
     if stopped:
         h = g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh")
-        g.loss(g.linear(h, out, "W_out"))
-        g.loss(g.act(g.stop_gradient(x, "sg"), "tanh"), CROSS_ENTROPY)
+        g.loss(g.linear(h, out, "W_out"), SQUARED_SUM)
+        g.loss(g.act(g.stop_gradient(x, "sg"), "tanh"), SQUARED_SUM)
     else:
         w = g.act(g.linear(g.input("other", vocab), copies, "W"), "sigmoid", name="w")
-        g.loss(g.linear(g.mix(w, x, copies, "sum"), out, "W_out"))
+        g.loss(g.linear(g.mix(w, x, copies, "sum"), out, "W_out"), SQUARED_SUM)
     return g
 
 
@@ -325,8 +336,8 @@ def test_a_bound_beside_a_lower_order_attained_path_is_not_attained_executed():
     vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
     e = g.linear(g.input("tok", vocab), n, "E")
     x = g.expand(e, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
-    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"), CROSS_ENTROPY)
-    g.loss(g.linear(e, g.dim("out", base_size=8), "W_d"))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"), SQUARED_SUM)
+    g.loss(g.linear(e, g.dim("out", base_size=8), "W_d"), SQUARED_SUM)
     at = Assumptions(gradient_scale="init")
     d = derive_for(g, SGD, at)
     assert "E" in d.unattained_grads[0] and "E" in d.unattained_grads[1] and d.attained_delta.get("E") is None
@@ -754,18 +765,33 @@ def _width_ray(deep: bool, at: Assumptions = Assumptions(), mid: bool = False):
 
 @pytest.mark.parametrize("deep, mid", [(False, False), (True, False), (False, True)])
 def test_a_ray_reruns_its_derivation(deep, mid):
-    """Along width the ray carries the derivation's broadcast mean, kept as it is when resolved there
-    (`BroadcastMean.carried`), so w's init gradient on it is the derivation's own row (`solve._reach` requires it).
-    The derivation's mean is training-time (a CLT sum at init) unless the readout's output grows along depth (then
-    read at init too); a readout through a depth-growing middle dim keeps it training-time, though the ray, where
-    that dim is fixed, infers one at init: carried, not overwritten as an exact override (which read it n^0)."""
+    """A direct Gaussian CE readout adds no dominating init mean, including on the joint ray."""
     d, ray, init = _width_ray(deep, mid=mid)
-    full = solve.evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
-                                   d.evaluated_factors)
-    mean = dict(d.assumptions.broadcast_means)["w"]
+    at = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+    full = solve.evaluate_resolved(d.graph, d.scales, at, d.evaluated_factors)
     assert init.params["w"].grad == Mono.of(t=full.params["w"].grad.at({"width": Fraction(1)}))
-    assert (dict(init.assumptions.broadcast_means)["w"].training_only, mean.training_only) == (not deep, not deep)
+    mean = dict(full.assumptions.broadcast_means)["w"]
+    assert dict(init.assumptions.broadcast_means)["w"].training_only and mean.training_only
     assert dict(init.assumptions.broadcast_means)["w"].bound and mean.bound
+    if deep:
+        joint = {"width": Fraction(1), "depth": Fraction(1)}
+        fixed, coupled = init.params["w"].grad.get("t"), full.params["w"].grad.at(joint)
+        assert (fixed, coupled) == (Fraction(-1, 2), 0)
+        _at_slope(_executed_growth(d.graph, at, of="w"), float(fixed), tests=2)
+        ratios = (64, 512)
+        _at_slope(_executed_growth(d.graph, at, of="w", ratios=ratios, joint=True), float(coupled), ratios, tests=2)
+
+
+def test_a_dominant_stein_bound_does_not_attain_the_rms_normalized_gains_gradient():
+    """Exact RMS norm makes h·v zero, not v; a growing squared-error head still gets an upper-only mean reading."""
+    d = derive_for(_differing_copies(True, deep=True, rms=True), SGD, Assumptions(gradient_scale=GradientScale.INIT))
+    rates = {"width": Fraction(1), "depth": Fraction(1)}
+    ray = provenance.along_ray(d, rates)
+    init = solve.evaluate(ray.graph, ray.scales, ray.assumptions, ray.evaluated_factors)
+    mean = dict(init.assumptions.broadcast_means)["w"]
+    assert mean.bound and not mean.training_only and "w" in init.unattained_grads[0]
+    assert init.params["w"].grad == Mono.of(t=1)
+    assert _executed_growth(d.graph, d.assumptions, of="w", ratios=(64, 512), joint=True)[0] < init.params["w"].grad.get("t")
 
 
 @pytest.mark.parametrize("aux_reads", ["b", "embed"])

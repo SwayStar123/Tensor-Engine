@@ -213,22 +213,12 @@ def test_above_somewhere_is_above_on_some_ray():
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
-def test_a_loss_over_a_scaled_dim_states_its_unit_gradient_per_entry(optimizer):
-    """`Graph.loss` reads its input's derivative as Theta(1) per entry: every rule upstream of a loss over the mix's
-    m ~ width coordinates names that reading; a loss over the fixed vocab does not."""
+def test_the_derived_ce_seed_does_not_state_a_unit_loss_gradient(optimizer):
+    """Neither growing-class CE (derived) nor fixed-class CE (constant order) reads a unit-gradient premise."""
     scaled = parameterize(derive_for(gated_mix(readout=False), optimizer), optimizer, GAUGE)
-    assert UNIT_LOSS_GRADIENT in scaled["W_gate"].assumes
+    assert UNIT_LOSS_GRADIENT not in scaled["W_gate"].assumes
     fixed = parameterize(derive_for(gated_mix(), optimizer), optimizer, GAUGE)
     assert not any(UNIT_LOSS_GRADIENT in rule.assumes for rule in fixed.values())
-
-
-def test_cross_entropy_over_a_scaled_dim_breaks_the_unit_loss_gradient():
-    """Cross-entropy over the m classes of the mix (the validator's loss) has gradient p - onehot, of RMS m^-1/2: the
-    mix's gradient row fires, and its check names the reading it breaks."""
-    checks = conformance(gated_mix(readout=False), SGD, "width", ratios=(1, 2, 4, 8),
-                         base={"vocab": 32, "n": 32, "m": 32}, seeds=8)
-    (row,) = [c for c in checks if (c.quantity, c.name) == ("grad", "mix")]
-    assert fired([row], SMALL_SIZES) and UNIT_LOSS_GRADIENT in row.stated
 
 
 def test_a_falling_step_is_sized_by_the_training_gradient():

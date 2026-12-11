@@ -420,7 +420,7 @@ class BroadcastMean:
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
-    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. ``bound`` marks a
+    mean whose init term is no larger than the fluctuation (`GradientScale.INIT` reads noise alone). ``bound`` marks a
     graph-derived mean read at its largest order (an upper bound); a user-supplied one is exact and applies at every
     gradient scale. ``carried``: its derivation's, carried onto a ray (`solve._along_assumptions`), kept as it is where
     the ray infers another (not compared).
@@ -430,6 +430,8 @@ class BroadcastMean:
     training_only: bool = False
     bound: bool = False
     carried: bool = field(default=False, compare=False)
+    # A direct Gaussian loss readout and copy count; the init bound reads its evaluated logit RMS.
+    stein: tuple[str, Mono] | None = None
 
 
 def attained_divisors(names) -> Stated:
@@ -945,8 +947,7 @@ ONSET_EPS_SCHEDULE = Stated(
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per entry",
-    "the loss's derivative per entry of its growing input, before the reduction `Graph.loss` declares, is Theta(1); "
-    "cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
+    "the loss's derivative per entry of its growing input, before the reduction `Graph.loss` declares, has RMS Theta(1)")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",

@@ -2547,6 +2547,42 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     return paths
 
 
+def _gaussian_loss_readout(graph: Graph, op: Op, copies: CopySum) -> Tensor | None:
+    """A fresh Gaussian matrix contracts these copies straight into their sole loss input."""
+    from . import core
+    from .primitives import of
+    from .primitives.base import sign_symmetric_draw
+    from .primitives.linear import summed_side
+
+    if not core.available():
+        return None
+    reach = _reach(graph, op.output)
+    losses = [t for t in graph.loss_inputs if t.name in reach]
+    if len(losses) != 1:
+        return None
+    (t,) = losses
+    law = graph.objectives[t].law
+    if law not in ("cross_entropy", "mse", "value") or (law == "cross_entropy" and len(t.dims) != 1):
+        return None
+    head = t.producer
+    if (head is None or head.kind != "linear" or head.param.group_dims or head.value_mapped
+            or head.param.name in reread_params(graph) or head.attrs.get("transpose") or "kernel" in head.attrs
+            or zero_at_init(head.param) or not sign_symmetric_draw(head)
+            or not set(copies.over) <= set(summed_side(head))):
+        return None
+    # The copy axes must survive to the independent contraction, not be summed by an earlier readout.
+    ancestors = _ancestors(graph, [head.inputs[0].name])
+    if head.inputs[0].name not in reach:
+        return None
+    for name in (reach & ancestors) - {op.output.name}:
+        part = graph.tensors[name].producer
+        if not set(copies.over) <= set(part.output.dims) or any(
+                of(part).local_along(part, dim, i) is not True
+                for i, t_in in enumerate(part.inputs) if t_in.name in reach for dim in copies.over):
+            return None
+    return t
+
+
 def broadcast_parameter_means(graph: Graph):
     """Each parameter use's broadcast sum's (`copy_sums`; none: no sum) mean: a structural zero, identical copies'
     whole gradient, or a stated Theta(1) loss/data mean, training-built or, where the sum is a bound, at init too."""
@@ -2569,7 +2605,11 @@ def broadcast_parameter_means(graph: Graph):
             mean = BroadcastMean(Mono())
         else:
             over = f"over {', '.join(sorted(d.name for d in c.over))} at {op.output.name}"
-            if c.bound:
+            head = _gaussian_loss_readout(graph, op, c) if c.bound else None
+            if head is not None:
+                mean = BroadcastMean(ONE, f"mean loss-gradient contribution {over}", bound=True,
+                                     stein=(head.name, c.count))
+            elif c.bound:
                 mean = BroadcastMean(Mono(), f"mean loss-gradient contribution {over}, at init too ({c.bound})",
                                      bound=True)
             else:
