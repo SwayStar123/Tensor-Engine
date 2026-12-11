@@ -1,0 +1,6 @@
+aligned_update_action|P1||YES|POINTWISE-RCF|aligned rank-one update acts as k a_i sum x_j^2; sum identity
+independent_update_action|D1||YES|DISTFREE-SOS|E (sum D_ij x_j)^2 = s^2 E|x|^2 by independence and mean zero
+sign_update_coherence|G3|R1|PART|PAIRKERNEL|E[x sign(cx+R)] orthant/Stein coherence mu then second moment; Adam algebra conjunct recursive
+flat_update_action|P1||NO|none|semi-orthogonal update action identities; orthogonality-constrained sums
+newton_schulz_spectral|P1||NO|none|Newton-Schulz acts on singular values by iterated quintic; matrix identity
+newton_schulz_band|N1|P1|NO|none|band of iterated quintic polynomial for all k>=5; constants certified, uniform in k

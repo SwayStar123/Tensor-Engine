@@ -1,0 +1,242 @@
+{
+ "AdamBatch": {
+  "proof_module": "AdamBatch",
+  "files": 38,
+  "proof_lines": 7468,
+  "py": "adam_batch.py",
+  "py_lines": 632,
+  "nclaims_total": 20
+ },
+ "AdamNet": {
+  "proof_module": "AdamNet",
+  "files": 22,
+  "proof_lines": 6741,
+  "py": "adam_net.py",
+  "py_lines": 308,
+  "nclaims_total": 11
+ },
+ "AdamRelu": {
+  "proof_module": "AdamRelu",
+  "files": 9,
+  "proof_lines": 1148,
+  "py": "adam_relu.py",
+  "py_lines": 251,
+  "nclaims_total": 9
+ },
+ "AdamSdeLimit": {
+  "proof_module": "AdamSdeLimit",
+  "files": 13,
+  "proof_lines": 2092,
+  "py": "adam_sde_limit.py",
+  "py_lines": 130,
+  "nclaims_total": 3
+ },
+ "AttentionLimit": {
+  "proof_module": "AttentionLimit",
+  "files": 35,
+  "proof_lines": 5876,
+  "py": "attention_limit.py",
+  "py_lines": 501,
+  "nclaims_total": 11
+ },
+ "BatchLimit": {
+  "proof_module": "BatchLimit",
+  "files": 31,
+  "proof_lines": 6349,
+  "py": "batch_limit.py",
+  "py_lines": 486,
+  "nclaims_total": 16
+ },
+ "Composition": {
+  "proof_module": "Composition",
+  "files": 3,
+  "proof_lines": 1039,
+  "py": "composition.py",
+  "py_lines": 510,
+  "nclaims_total": 7
+ },
+ "Dropout": {
+  "proof_module": "Dropout",
+  "files": 3,
+  "proof_lines": 473,
+  "py": "dropout.py",
+  "py_lines": 182,
+  "nclaims_total": 4
+ },
+ "Elementwise": {
+  "proof_module": "Elementwise",
+  "files": 1,
+  "proof_lines": 1653,
+  "py": "elementwise.py",
+  "py_lines": 1405,
+  "nclaims_total": 45
+ },
+ "FilterStates": {
+  "proof_module": "FilterStates",
+  "files": 1,
+  "proof_lines": 181,
+  "py": "filter_states.py",
+  "py_lines": 52,
+  "nclaims_total": 2
+ },
+ "GrownMap": {
+  "proof_module": "GrownMap",
+  "files": 2,
+  "proof_lines": 301,
+  "py": "grown_map.py",
+  "py_lines": 134,
+  "nclaims_total": 4
+ },
+ "LrTransfer": {
+  "proof_module": "LrTransfer",
+  "files": 1,
+  "proof_lines": 59,
+  "py": "lr_transfer.py",
+  "py_lines": 352,
+  "nclaims_total": 10
+ },
+ "NetLaw": {
+  "proof_module": "NetLaw",
+  "files": 21,
+  "proof_lines": 3062,
+  "py": "net_law.py",
+  "py_lines": 673,
+  "nclaims_total": 23
+ },
+ "Norm": {
+  "proof_module": "Norm",
+  "files": 1,
+  "proof_lines": 575,
+  "py": "norm.py",
+  "py_lines": 377,
+  "nclaims_total": 11
+ },
+ "Outer": {
+  "proof_module": "Outer",
+  "files": 1,
+  "proof_lines": 151,
+  "py": "outer.py",
+  "py_lines": 1211,
+  "nclaims_total": 45
+ },
+ "PositionPairing": {
+  "proof_module": "PositionPairing",
+  "files": 1,
+  "proof_lines": 303,
+  "py": "position_pairing.py",
+  "py_lines": 142,
+  "nclaims_total": 8
+ },
+ "PostFilter": {
+  "proof_module": "PostFilter",
+  "files": 2,
+  "proof_lines": 438,
+  "py": "post_filter.py",
+  "py_lines": 177,
+  "nclaims_total": 9
+ },
+ "Precision": {
+  "proof_module": "Precision",
+  "files": 2,
+  "proof_lines": 553,
+  "py": "precision.py",
+  "py_lines": 84,
+  "nclaims_total": 2
+ },
+ "Recurrence": {
+  "proof_module": "Recurrence",
+  "files": 9,
+  "proof_lines": 2458,
+  "py": "recurrence.py",
+  "py_lines": 863,
+  "nclaims_total": 15
+ },
+ "RouteFlips": {
+  "proof_module": "RouteFlips",
+  "files": 8,
+  "proof_lines": 1591,
+  "py": "route_flips.py",
+  "py_lines": 365,
+  "nclaims_total": 6
+ },
+ "RuleBundles": {
+  "proof_module": "RuleBundles",
+  "files": 25,
+  "proof_lines": 3622,
+  "py": "rule_bundles.py",
+  "py_lines": 546,
+  "nclaims_total": 13
+ },
+ "ShiftExp": {
+  "proof_module": "ShiftExp",
+  "files": 6,
+  "proof_lines": 689,
+  "py": "shift_exp.py",
+  "py_lines": 201,
+  "nclaims_total": 7
+ },
+ "SignLaws": {
+  "proof_module": "SignLaws",
+  "files": 2,
+  "proof_lines": 388,
+  "py": "sign_laws.py",
+  "py_lines": 33,
+  "nclaims_total": 1
+ },
+ "StreamTransport": {
+  "proof_module": "StreamTransport",
+  "files": 8,
+  "proof_lines": 1427,
+  "py": "stream_transport.py",
+  "py_lines": 145,
+  "nclaims_total": 4
+ },
+ "TP4ClassCert": {
+  "proof_module": "TP4ClassCert",
+  "files": 1,
+  "proof_lines": 13,
+  "py": "tp4_class_cert.py",
+  "py_lines": 51,
+  "nclaims_total": 2
+ },
+ "TrainedDeep": {
+  "proof_module": "TrainedDeep",
+  "files": 41,
+  "proof_lines": 9196,
+  "py": "trained_deep.py",
+  "py_lines": 644,
+  "nclaims_total": 12
+ },
+ "TrainedStack": {
+  "proof_module": "TrainedStack",
+  "files": 24,
+  "proof_lines": 5984,
+  "py": "trained_stack.py",
+  "py_lines": 1010,
+  "nclaims_total": 26
+ },
+ "Updates": {
+  "proof_module": "Updates",
+  "files": 1,
+  "proof_lines": 311,
+  "py": "updates.py",
+  "py_lines": 246,
+  "nclaims_total": 6
+ },
+ "VardimModes": {
+  "proof_module": "VardimModes",
+  "files": 1,
+  "proof_lines": 23,
+  "py": "vardim_modes.py",
+  "py_lines": 132,
+  "nclaims_total": 5
+ },
+ "VardimPL": {
+  "proof_module": "VardimPL",
+  "files": 25,
+  "proof_lines": 6280,
+  "py": "vardim_pl.py",
+  "py_lines": 564,
+  "nclaims_total": 18
+ }
+}

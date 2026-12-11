@@ -1,0 +1,4 @@
+stream_transport_doob_intervals|D1|A1|NO|none|Doob maximal inequality over intervals for independent operator products
+stream_transport_frame_change|P1||NO|none|operator-norm equality of frame-changed products
+stream_transport_scalar_mean|G5||NO|none|O(V)-invariant random operator has mean c*identity (Schur)
+stream_transport_moving_frame|G5|R1|NO|none|equivariant block model with O(E)-invariant weight law; frame rotation

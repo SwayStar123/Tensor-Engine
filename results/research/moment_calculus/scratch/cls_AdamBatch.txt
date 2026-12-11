@@ -1,0 +1,20 @@
+adam_batch_gradient|P1||NO|none|exact HasDerivAt gradient of executed batch network at every width
+adam_batch_executed|S1||NO|none|executed Adam batch network equals the TP program exactly at every width
+adam_batch_outer_consistent|S1||NO|none|ideal program kernels pseudo-Lipschitz and consistent; regularity of the limit program
+adam_batch_pw_limit|A1|R1|NO|none|piecewise-act batch Adam limit under kink-free hypothesis
+adam_batch_limit|A1|R1|NO|none|batch Adam network: executed output/averages converge in probability to program limit
+adam_batch_relu_limit|A1|R1|NO|none|batch Adam network: executed output/averages converge in probability to program limit
+adam_batch_relu_null_top|S1||NO|none|relu kink-free hypothesis NullTop discharged from loss/disjointness conditions
+adam_batch_relu_limit_disjoint|A1|R1|NO|none|batch Adam network: executed output/averages converge in probability to program limit
+adam_batch_relu_witness|S1||NO|none|witness config meeting the disjoint relu hypotheses (non-vacuity)
+adam_batch_pivots|X1|A1|NO|none|nonzero limit pivots of ideal program (Cholesky recursion) under hypotheses
+adam_batch_tanh_logistic|S1||NO|none|tanh/logistic config satisfies Reg regularity
+adam_batch_diag_pivots|X1|A1|NO|none|nonzero limit pivots for diagonal inputs
+adam_batch_gram_pivots|X1|A1|NO|none|nonzero limit pivots for nonsingular Gram inputs
+adam_batch_sep_pivots|X1|A1|NO|none|nonzero limit pivots for ridge-separated inputs
+adam_batch_tanh_dependent|X1|A1|NO|none|pivots nonzero for sign-distinct dependent tanh batches
+adam_batch_dedup|S1|R1|NO|none|exact deduplication of signed batch: runs equal; limit transfer
+adam_batch_dedup_quantities|S1||NO|none|dedup preserves the five per-sample quantities exactly
+adam_batch_tanh_weighted|S1||NO|none|signed expanded tanh batch equals weighted aggregate exactly
+adam_batch_tanh_weighted_limit|A1|S1|NO|none|weighted tanh batch limit via dedup
+adam_batch_cancel_pivot_zero|X1|A1|NO|none|pivot zero for cancelling classes; step-0 output zero by oddness plus witnesses

@@ -1,0 +1,16 @@
+batch_mlp_gradient|P1||NO|none|exact HasDerivAt gradient of the executed batch MLP
+batch_mlp_t_steps_executed|S1||NO|none|executed batch SGD network equals TP program exactly at every width
+batch_mlp_t_steps_free|A1|R1|NO|none|batch SGD MLP: program-limit convergence in probability/PL averages
+batch_mlp_t_steps_executed_free|A1|R1|NO|none|batch SGD MLP: program-limit convergence in probability/PL averages
+batch_mlp_trained_averages|A1|R1|NO|none|batch SGD MLP: program-limit convergence in probability/PL averages
+batch_relu_mlp_t_steps|A1|R1|NO|none|batch SGD MLP: program-limit convergence in probability/PL averages
+batch_relu_trained_averages|A1|R1|NO|none|batch SGD MLP: program-limit convergence in probability/PL averages
+batch_relu_kinks_ok|S1||NO|none|discharges the no-atom KinksOK hypothesis under freshness conditions
+batch_relu_mlp_t_steps_fresh|A1|R1|NO|none|batch SGD MLP: program-limit convergence in probability/PL averages
+batch_relu_trained_averages_fresh|A1|R1|NO|none|batch SGD MLP: program-limit convergence in probability/PL averages
+batch_relu_kinks_ok_one_step|S1||NO|none|KinksOK iff nonzero inputs at T=1
+batch_relu_mlp_t_steps_one_step|A1|R1|NO|none|batch SGD MLP: program-limit convergence in probability/PL averages
+batch_relu_trained_averages_one_step|A1|R1|NO|none|batch SGD MLP: program-limit convergence in probability/PL averages
+batch_relu_fresh_witness|S1||NO|none|freshness hypotheses satisfiable (non-vacuity)
+batch_mlp_tanh_logistic|P1|A1|NO|none|logistic loss derivative and Lipschitz facts, then tanh batch limit
+batch_mlp_tanh_weighted|S1|A1|NO|none|expanded weighted batch equals aggregated exactly; limit transfer

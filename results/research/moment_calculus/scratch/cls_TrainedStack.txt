@@ -1,0 +1,26 @@
+muon_step_opbound|R1|P1|NO|none|Muon step operator-norm bound for arbitrary directions; deterministic
+prenorm_muon_trained_alpha_one|A1|R1|NO|none|width-limit exponent bounds for Muon-trained prenorm net, alpha=1
+prenorm_muon_trained_alpha_half|A1|R1|NO|none|same under depth-sum hypothesis, alpha=1/2
+prenorm_muon_trained_alpha_half_sym|A1|R1|NO|none|alpha=1/2 Muon, sign-symmetric history; width-limit bounds
+prenorm_muon_trained_nonvacuous|S1|R1|NO|none|witness network satisfies the trained-rule hypotheses
+prenorm_gain_adam_trained_alpha_one|A1|R1|NO|none|width-limit bounds, Adam-trained norm gains, alpha=1
+prenorm_gain_adam_trained_alpha_half|A1|R1|NO|none|alpha=1/2 Adam-trained gains width-limit bounds
+prenorm_gain_adam_trained_alpha_half_sym|A1|R1|NO|none|alpha=1/2 Adam gains sign-symmetric history
+prenorm_gain_muon_trained|A1|R1|NO|none|mixed Muon matrices plus Adam gains width-limit bounds
+prenorm_gain_trained_nonvacuous|S1|R1|NO|none|witness network with nonzero Adam gain history
+prenorm_hdepth_trained_nonvacuous|S1|R1|NO|none|alpha=1/2 witness with nonzero Muon history
+prenorm_stream_init_part_one|A1|G5|NO|none|alpha=1 stream initialisation bound, Gaussian init, symmetric history
+substack_stream_bound|P1|R1|NO|none|deterministic sublayer-stack recursion bound with exponential factor
+attention_ops_global|P1||NO|none|rmsnorm Lipschitz and causal-softmax L1 sensitivity; deterministic
+attention_score_features|P1||NO|none|identity and qk-norm score feature bounds; deterministic
+attention_sublayer_bounds|P1||NO|none|deterministic attention sublayer change decomposition bounds
+mlp_sublayer_bounds|P1||NO|none|deterministic MLP sublayer change decomposition bounds
+prenorm_transformer_trained_alpha_one|A1|R1|NO|none|AdamW-trained fixed-head transformer width-limit bounds
+prenorm_transformer_hypotheses_satisfiable|S1|P1|NO|none|hypotheses of the transformer theorem hold on a witness family
+substack_nonvacuous|S1|P1|NO|none|norm-only sublayer satisfies the four stack bounds
+prenorm_transformer_alpha_half_reduction|P1||NO|none|deterministic depth reduction of stream displacement with incoherence hypotheses
+alpha_half_certificate_depth|P1||NO|none|deterministic Gram-matrix inequality bounding depth L
+alpha_half_prefix_from_cross|P1||NO|none|deterministic prefix incoherence from cross-term bounds
+prenorm_transformer_alpha_half_sym_prefix|D1|P1|PART|DISTFREE-SOS|measure-preserving sign symmetry kills cross-term expectation; surrounding model large
+prenorm_transformer_alpha_half_trained|A1|R1|NO|none|depth-uniform stream bound at alpha=1/2 for AdamW transformer
+prenorm_transformer_alpha_half_conditional_bound|A1|R1|NO|none|witness transformer alpha=1/2 conditional width-limit bound

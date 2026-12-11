@@ -1,0 +1,45 @@
+nexort_language|G5|A1|NO|none|program G-var law equals Gaussian weight law pushforward (structural)
+nexort_master|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_witness|P1||NO|none|explicit kernel registers of a witness program; pointwise sums
+nexort_deterministic|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_tight_moments|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_in_probability|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_complete|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_ae|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_ae_every_coupling|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_as_init_not_complete|A1||NO|none|witness/counterexample for a width-limit statement of a program
+nexort_copy_product_diverges|A1||NO|none|witness/counterexample for a width-limit statement of a program
+nexort_scalar_rate|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_vector_rate|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_scalar_rate_as|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_vector_rate_as|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_scalar_rate_witness|A1|G5|NO|none|sqrt(n)*avg has law N(0,1) per n, but rate claim and failure of faster order
+nexort_shifted_avg_rate_witness|A1||NO|none|witness/counterexample for a width-limit statement of a program
+nexort_feedback_rate_as|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+gaussian_feedback_rate_witness|A1||NO|none|witness/counterexample for a width-limit statement of a program
+nongaussian_master|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nongaussian_scalar_in_probability|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nongaussian_scalar_complete|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nongaussian_scalar_rate|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+rademacher_feedback_witness|A1||NO|none|witness/counterexample for a width-limit statement of a program
+gaussian_empirical_probability|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+gaussian_empirical_complete|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+gaussian_empirical_ae|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nongaussian_empirical_probability|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nongaussian_empirical_complete|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nongaussian_empirical_ae|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+complete_order_iff_subpower_envelope|A1||NO|none|equivalence of two asymptotic order notions; measure-theoretic envelope
+gaussian_quantization_floor|X1|D1|NO|none|Wasserstein lower bound of empirical law to N(0,I_d); optimal transport
+nexort_master_theorem|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_ket_clauses|G5||NO|none|ket row satisfies Def 2.6.5 clauses: Gaussian hat, covariances, differentiability
+nexort_ket_law|G5||NO|none|ket law clauses on a probability space; Gaussian structure of kets
+nexort_wasserstein_witness|A1||NO|none|witness/counterexample for a width-limit statement of a program
+nexort_scalar_wasserstein|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_pl_wasserstein|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_vector_wasserstein|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_scalar_partials|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_scalar_partials_random|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_vector_partials_random|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_vector_partials|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_vector_wasserstein_nongaussian|A1||NO|none|TP4b program-limit/rate theorem: convergence in a growing width
+nexort_vector_wasserstein_nongaussian_witness|A1||NO|none|witness/counterexample for a width-limit statement of a program

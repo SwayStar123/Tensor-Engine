@@ -1,0 +1,13 @@
+attend_coherent_bound|P1|D1|YES|DISTFREE-SOS|Cauchy-Schwarz bound on attention output; softmax-row ms >= 1/T^2
+attend_random_weights|D1||YES|DISTFREE-SOS|E z^2 = sum E[PP]E[vv] by independence plus bounds
+attend_linear_values|D1||YES|DISTFREE-SOS|second moments of linear map of orthogonal-entry W; independence
+attend_spread_product|P1|D1|PART|DISTFREE-SOS|softmax row is probability row; spread bound transcendental
+attend_claims_real|S1|D1|NO|none|rule-claim bundle for attention semantics (expected ms quantities)
+attend_claims_spread|S1|D1|NO|none|rule-claim bundle for spread attention semantics
+residual_depth_sums|D1|P1|YES|DISTFREE-SOS|E ms of sum of M vectors; cross terms vanish or bounded
+forced_response_exact|R1|P1|NO|none|least forced-response constant of linear recurrence equals Gram norm
+forced_response_near_identity|R1|P1|NO|none|forced-response bound for near-identity maps uniform in L
+residual_branch_orthogonal|D1|G5|YES|DISTFREE-SOS|cross term of stream and random-matrix branch vanishes by independence
+residual_stack_forward_real|D1|S1|YES|DISTFREE-SOS|orthogonal-branch residual stack second-moment identity (Rules.EQ wrapper)
+residual_claims_real|S1|D1|NO|none|rule-claim bundle for residual semantics
+residual_claims_last_matrix|S1|D1|NO|none|rule-claim bundle with last-matrix independence hypotheses

@@ -1,0 +1,7 @@
+mlp_init_forward|D1|G5|YES|DISTFREE-SOS|relu(z)^2+relu(-z)^2=z^2 with symmetric laws; layer-2 second moment factorises
+mlp_init_backward|D1||YES|DISTFREE-SOS|uncorrelated masked terms with symmetric rows; exact second moment of input gradient
+residual_depth_bound|D1|A1|PART|DISTFREE-SOS|orthogonal-sum identity; the divergence-for-alpha<1/2 conjunct is asymptotic
+residual_stream_filtration|D1|R1|PART|DISTFREE-SOS|per-layer second-moment recursion by filtration independence; symbolic depth induction
+deep_mlp_init|D1|R1|PART|DISTFREE-SOS|layerwise second-moment recursion and product bound; filtration independence
+residual_mlp_stream|D1|R1|PART|DISTFREE-SOS|residual MLP stream recursion with orthogonal branch; symbolic depth
+residual_attention_stream|D1|R1|PART|DISTFREE-SOS|residual attention stream recursion; softmax Jensen bound; filtration independence

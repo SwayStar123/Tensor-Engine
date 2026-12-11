@@ -1,0 +1,12 @@
+prenorm_prop_alpha|S1||NO|none|kernel-evaluated exponent rule of the residual delta rule (decide +kernel)
+prenorm_adam_trained_alpha_one|A1|R1|NO|none|width/depth-limit exponent bounds for Adam-trained prenorm net
+prenorm_adam_trained_alpha_half|A1|R1|NO|none|width/depth-limit exponent bounds for Adam-trained prenorm net
+prenorm_stream_uniform_alpha_one|A1|R1|NO|none|residual stream bounded uniformly over depth for Adam-trained net
+prenorm_stream_uniform_alpha_half|A1|R1|NO|none|residual stream bounded uniformly over depth for Adam-trained net
+prenorm_trained_nonvacuous|S1|R1|NO|none|witness network satisfies the trained-rule hypotheses
+prenorm_trained_nonvacuous_history|S1|R1|NO|none|witness network satisfies the trained-rule hypotheses
+prenorm_hdepth_from_symmetry|D1|S1|PART|DISTFREE-SOS|sign-symmetry kills cross terms in expectation; depth-sum conclusion in model
+prenorm_adam_trained_alpha_half_sym|A1|R1|NO|none|width/depth-limit exponent bounds for Adam-trained prenorm net
+prenorm_trained_nonvacuous_history_half|S1|R1|NO|none|witness network satisfies the trained-rule hypotheses
+prenorm_adam_trained_alpha_half_gauss|A1|R1|NO|none|width/depth-limit exponent bounds for Adam-trained prenorm net
+prenorm_trained_nonvacuous_history_half_gauss|S1|R1|NO|none|witness network satisfies the trained-rule hypotheses

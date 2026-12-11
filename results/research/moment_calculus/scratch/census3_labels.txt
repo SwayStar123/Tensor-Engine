@@ -1,0 +1,355 @@
+linear_init_forward|D1|P1|YES|DISTFREE-SOS|second moment of linear form, orthogonal weights independent of input
+linear_init_coherent|D1||YES|DISTFREE-SOS|mean and second moment with 4th-moment hypotheses, polynomial in W
+linear_zero_init_grown|P1||NO|none|finite-sum linearity identities of Ops.linear
+linear_lookup|P1||NO|none|one-hot column selection, sign algebra
+linear_lookup_rows|P1||NO|none|weight VJP counts per token, deterministic bound
+linear_backward_adjoint|P1||NO|none|adjoint identity and HasDerivAt of linear
+linear_backward_random|D1|P1|YES|DISTFREE-SOS|second moment of backward linear form, orthogonal columns
+linear_backward_aligned|P1||NO|none|rank-one backward algebraic identity
+grouped_member_sum|D1||YES|DISTFREE-SOS|variance of sum of pairwise-uncorrelated member gradients
+rope_rotation|P1||NO|none|rotation preserves sum of squares, linear
+attend_mean_plus_noise|D1||YES|DISTFREE-SOS|second moment of weighted sum of uncorrelated noise values
+contract_init_forward|D1|P1|PART|DISTFREE-SOS|score second moment on product space plus integrability and bounds
+contract_self_diagonal|D1|P1|YES|DISTFREE-SOS|coherent sum mean, 4th-moment second moment, Cauchy-Schwarz
+contract_backward_keys|D1||YES|DISTFREE-SOS|second moment of backward contraction plus Cauchy-Schwarz
+contract_backward_queries|D1||YES|DISTFREE-SOS|second moment of backward contraction plus Cauchy-Schwarz
+softmax_uniform_init|P1||NO|none|causal softmax uniform value and exp bounds
+softmax_derivative|P1||NO|none|softmax backward identities, deterministic
+attend_backward_values|D1||YES|DISTFREE-SOS|second moment of value gradient, uncorrelated noise
+attend_backward_probs|D1||YES|DISTFREE-SOS|second moment of prob gradient, uncorrelated noise
+rank_one_frobenius|P1||NO|none|Frobenius norm of rank-one matrix, finite sums
+spectral_entry_scale|P1||NO|none|SVD Frobenius identity and Newton-Schulz polynomial iterate bound
+dual_step|P1||NO|none|operator-norm duality of orthogonalised step, matrix algebra
+max_norm_step|P1||NO|none|column/row norm vs operator norm bounds, matrix algebra
+tangent_duality|P1||NO|none|tangent-space duality for Stiefel, matrix algebra
+flat_singular_value|P1||NO|none|equal singular values from Frobenius norm
+gram_eigenvalue|P1||NO|none|Gram matrix acts on singular vectors, matrix identity
+kronecker_rank_one|P1||NO|none|cfc of rank-one Gram matrices, matrix identity
+kronecker_singular_map|P1||NO|none|Shampoo root map on SVD factors, matrix identity
+adam_step_bound|R1|P1|NO|none|Adam step bound from EMA recurrences
+shampoo_step_bound|R1|P1|NO|none|Shampoo-style step bound from EMA recurrences
+sign_step|P1||NO|POINTWISE-RCF|sign magnitude and degree-0 homogeneity
+sgd_momentum|R1||NO|none|momentum buffer closed form, deterministic recurrence
+adam_damping|R1|P1|NO|none|homogeneity of second-moment EMA, deterministic
+orthogonal_damping|P1||NO|none|Muon normalisation scale invariance
+kronecker_damping|P1||NO|none|rpow homogeneity of damped inverse root
+graft_norm|P1||NO|none|grafted step has Frobenius norm of A
+rotated_rank_one|P1||NO|none|SOAP rotated rank-one gradient matrix algebra
+rotated_damping|P1|R1|NO|none|SOAP first step algebra on rank-one gradient
+lp_certificate|S1||NO|none|weak duality checker soundness
+envelope_certificate|S1||NO|none|envelope rule checker soundness
+uniqueness_certificate|S1||NO|none|uniqueness checker soundness
+fixed_point_certificate|S1||NO|none|fixed-point checker soundness
+act_tanh_lower|N1|D1,G2|PART|QUAD|law-free Jensen-type bound plus all-v Gaussian tanh^2 bounds
+act_silu_lower|D1|P1,N1|PART|POINTWISE-RCF|symmetrised pair bracket (transcendental) plus truncation bound
+act_backward_lower|D1|N1,G2|PART|DISTFREE-SOS|independent-gradient factorisation plus Gaussian bounds of phi'^2
+act_gelu_lower|D1|P1,N1|PART|POINTWISE-RCF|symmetrised pair bracket (transcendental) plus truncation bound
+act_gelu_backward_lower|D1|N1|PART|DISTFREE-SOS|factorisation under independence plus gelu'^2 Gaussian bounds
+act_leaky_relu_backward_lower|P1||NO|POINTWISE-RCF|entrywise vjp magnitude lower bound lifted to meanSquare
+act_leaky_relu_change_lower|P1||NO|POINTWISE-RCF|monotone slopes give entrywise change lower bound
+act_bounded_decay_backward_lower|D1|N1|PART|DISTFREE-SOS|factorisation plus exp-bound lower estimate on E phi'^2
+act_relu6_lower|G2|N1|PART|HALFLINE|truncated Gaussian moment bounds uniform in variance
+act_gelu_tanh_lower|D1|P1|PART|POINTWISE-RCF|symmetrised pair bracket of tanh-gelu (transcendental)
+act_hardswish_lower|D1|P1|YES|POINTWISE-RCF|symmetrised pair z,-z bracket of piecewise-polynomial hardswish^2
+act_sin_lower|G2|N1|PART|QUAD|E sin^2 Gaussian bounds uniform in v, closed form via char. function
+act_abs_mean|G2|D1|YES|HALFLINE|pointwise pair identity plus symmetry plus Gaussian absolute moment
+act_homogeneous_mean|D1|G2|YES|DISTFREE-SOS|homogeneous means, Holder, Jensen sum bound, Gaussian abs moment
+act_gaussian_brackets|N1|S1,G2|YES|QUAD|rational box brackets of Gaussian E phi(z)^2 soundness
+normal_cdf_brackets|N1|S1|YES|QUAD|rational brackets of the standard normal CDF over a box
+act_kernel_pos|G2|R1|NO|none|positivity of kernel recursion for all layers, general phi
+first_step_descent|P1||NO|none|linear op change identities, adjoint, derivative
+sgd_pairing|R1|P1|NO|none|momentum first-step pairing, deterministic recurrence
+gain_sgd_step|D1|P1|YES|DISTFREE-SOS|exact gain change plus E[delta^2 x^4] lower bound by independence
+sign_pairing|P1||NO|none|Lion first-step pairing, finite sums
+adam_first_step_pairing|R1|P1|NO|none|Adam first-step pairing, deterministic
+momentum_late_step_no_pairing|R1|P1|NO|none|existential counterexamples of late-step pairing
+orthogonal_pairing|P1||NO|none|polar-factor pairing from SVD, matrix algebra
+kronecker_pairing|P1||NO|none|positive-definite preconditioner pairing
+rotated_pairing|P1||NO|none|SOAP direction pairing, matrix algebra
+grafted_pairing|P1||NO|none|grafted step pairing, finite sums
+zero_gradient_fixed_point|R1|P1|NO|none|zero-init saddle fixed point of optimizer steps
+batch_gradient_iid|D1||YES|DISTFREE-SOS|second moment of sum of pairwise-independent per-sample gradients
+sphere_step_pairing|P1||NO|none|sphere projection pairing, derivative and algebra
+sphere_step_no_pairing|P1||NO|POINTWISE-RCF|concrete 2x2 counterexample on a sphere
+gaussian_matrix_operator_norm|A1|G5|NO|none|nonasymptotic operator-norm tail of iid Gaussian matrix, net argument
+program_stability|A1|S1|NO|none|NETSOR program perturbation stability, mean-square limits
+program_stability_quantitative|A1|S1|NO|none|quantitative program stability in probability
+program_stability_inputs|A1|S1|NO|none|Lipschitz input-map sufficient conditions for stability
+adam_map_bounded_lipschitz|P1|R1|NO|none|Adam update of finite history bounded and Lipschitz
+adam_mlp_t_steps_executed|S1||NO|none|executed T-step Adam MLP equals program semantics at every width
+adam_outer_consistent|S1||NO|none|outer piecewise-linear and consistency of Adam program
+adam_mlp_pw_limit|A1|R1|NO|none|T-step Adam MLP limit in probability, piecewise act'
+adam_mlp_t_steps_limit|A1|R1|NO|none|T-step Adam MLP width limit in probability
+adam_transposed_pivots|S1|A1|NO|none|nonzero Cholesky pivots of ideal Adam program
+adam_mlp_tanh_logistic|S1|A1|NO|none|tanh/logistic discharge of program regularity hypotheses
+adam_eps0_sign_step|R1|P1|NO|none|eps=0 Adam first step is a sign step at finite width
+adam_eps0_degenerate_no_limit|A1||NO|none|non-existence of limit at eps=0 for a pseudo-Lipschitz observable
+adam_eps0_network_law|A1||NO|none|non-convergence of network law at eps=0
+adam_eps0_one_step_limit|A1|R1|NO|none|one-step eps=0 Adam limit in probability
+norm_mlp_t_steps_limit|A1|R1|NO|none|T-step normed MLP width limit
+norm_mlp_t_steps_executed|S1||NO|none|executed normed MLP equals program semantics
+norm_mlp_gradient_is_derivative|P1||NO|none|HasDerivAt of normed MLP loss gives executed gradients
+norm_mlp_init_scale|S1|G2|NO|none|limit-program moment at init equals Gaussian E act^2
+norm_mlp_executed_limits|A1|R1|NO|none|executed normed MLP moments converge to limit moments
+norm_mlp_init_eps0|A1||NO|none|eps=0 RMSNorm init limit in probability
+norm_mlp_init_backward_attained|A1||NO|none|radial backward term vanishes at init, in probability
+norm_l2_gauge|P1||NO|none|L2-norm gauge equals RMSNorm / sqrt n identities
+norm_mlp_tanh_logistic|S1|A1|NO|none|tanh/logistic discharge of hypotheses, limit convergence
+residual_init_limit|A1|G2|NO|none|residual stream init limit recursion in probability
+residual_init_depth|A1|R1|NO|none|depth-uniform sandwich of init recursion over L
+residual_t_steps_executed|S1||NO|none|executed residual network equals program semantics
+residual_sgd_gradients|P1||NO|none|HasDerivAt gives executed residual gradients
+residual_t_steps_limit|A1|R1|NO|none|T-step residual network limit in probability
+residual_step_depth_uniform|A1|R1|NO|none|one-step change uniform in depth given op-norm bound
+residual_step_alpha1_uniform|A1|R1|NO|none|alpha=1 one-step change uniform in depth
+trained_attention_adam_entries|R1|P1|NO|none|Adam step and history entry bounds for arbitrary gradients
+trained_attention_score_consts|A1|S1|NO|none|existence of scale constants uniform in N given deterministic conditions
+trained_attention_heads_finding|P1||NO|none|deterministic counterexample matrix for head-scale proof technique
+rule_model_attn_hd_adam_trained|A1|S1|NO|none|rule model semantics for trained attention, width ray limit
+rule_model_attn_hd_adam_trained_natural|A1|S1|NO|none|natural-hypothesis rule model for trained attention
+trained_attention_gaussian_event|G5|A1|NO|none|Gaussian init event probability bounds (chi-square, operator norm tails)
+rule_model_attn_plain_adam_trained|A1|S1|NO|none|plain-attention rule model for trained attention
+rule_model_attn_plain_adam_trained_natural|A1|S1|NO|none|plain natural-hypothesis rule model for trained attention
+trained_attention_nonvacuous|S1||NO|none|concrete witness instance of rule-model hypotheses
+trained_attention_chi_lower|G1|A1|PART|QUAD|chi-square lower tail via Gaussian exp-moment plus Markov
+trained_attention_glin|D1|G1|YES|DISTFREE-SOS|second moment of linear form in independent Gaussians with outside coefficients
+trained_attention_gaussian_witness|S1|G5|NO|none|Gaussian witness network satisfies natural theorem hypotheses
+trained_attention_lower_event|A1|G5|NO|none|probability lower bound of event for Gaussian witness
+prenorm_init_depth|A1|R1|NO|none|pre-norm init recursion sandwich uniform in depth
+prenorm_init_limit|A1|S1|NO|none|pre-norm init limit in probability
+prenorm_t_steps_executed|S1||NO|none|executed pre-norm network equals program semantics
+prenorm_sgd_gradients|P1||NO|none|HasDerivAt gives executed pre-norm gradients
+prenorm_t_steps_limit|A1|R1|NO|none|T-step pre-norm network limit in probability
+prenorm_step_depth_uniform|A1|R1|NO|none|pre-norm one-step change uniform in depth
+prenorm_step_alpha1_uniform|A1|R1|NO|none|alpha=1 pre-norm one-step change uniform in depth
+prenorm_step_depth_uniform_scaled|A1|R1|NO|none|scaled pre-norm one-step change uniform in depth
+prenorm_step_alpha1_uniform_scaled|A1|R1|NO|none|scaled alpha=1 pre-norm step uniform in depth
+prenorm_init_depth_theta|A1|R1|NO|none|explicit-constant pre-norm init depth sandwich
+prenorm_t_steps_eps0|A1|R1|NO|none|eps=0 pre-norm T-step limit under non-degeneracy
+prenorm_depth_incoherence|P1|A1|NO|none|per-block decomposition of depth change, bounds
+positions_stein|G4|G5|YES|STEIN|E[X s(G)] for jointly Gaussian linear functionals, sign case
+positions_sign_action|G3|G4|YES|PAIRKERNEL|second moment of sum of x sign(G) over independent coordinates
+positions_step_bound|G4|G3,P1|PART|STEIN|bounded-step second moment via Stein; pointwise adamFirst bounds
+positions_linear_step|G1|G4|YES|WICK|first/second moments of linear response G/eps
+positions_effective|P1||NO|none|Cauchy-Schwarz and identity-matrix algebra of position quantities
+positions_witness|S1|G3|PART|PAIRKERNEL|product Gaussian witness plus concrete sign and linear moments
+weighted_sum_coherent|P1||NO|none|Cauchy-Schwarz of weighted sum, deterministic
+weighted_sum_orthogonal|D1||YES|DISTFREE-SOS|second moment of sum of pairwise-orthogonal terms
+coefficient_gradient|D1||YES|DISTFREE-SOS|second moment of coefficient gradient, uncorrelated noise
+weighted_sum_vjp|P1||NO|none|HasDerivAt of weighted-sum backward
+sinkhorn_step_derivative|P1||NO|none|derivative of one Sinkhorn normalisation step
+sinkhorn_executed|P1||NO|none|executed Sinkhorn positivity and column-sum bounds
+fixed_sum_annihilation|P1||NO|none|exact split of weight change on mean-shifted values
+hyper_stream_deviation|P1||NO|none|contraction of deviation by near-stochastic mixing
+column_substochastic_transport|P1||NO|none|substochastic matrix nonexpansive in max and summed norms
+hyper_depth_bound|A1|P1|NO|none|L^(1-2alpha) bound and divergence below alpha=1/2
+hyper_depth_sum_coherent|P1|R1|NO|none|depth-stack bound of hyper update, deterministic
+depthmix_uniform_weights|P1||NO|none|zero pseudo-query gives uniform softmax weights
+depthmix_spread_weights|P1||NO|none|softmax weight bracket from logit bound
+block_embedding_exact|S1||NO|none|block program equals embedded square program at every width
+block_resample_law|S1|G5|NO|none|law of block variables equals law of embedded program, exact
+block_master_theorem|A1||NO|none|master theorem for block programs, in probability
+block_moments|A1||NO|none|block moments converge in probability
+block_master_free|A1||NO|none|block master theorem for moment-free nonlinearities
+block_square_case|S1||NO|none|square NETSOR program is block program of size 1
+block_zdot_ratio|S1|A1|NO|none|expansion-ratio zdot witness with finite-width identity
+block_attention_heads|A1||NO|none|multi-head attention block program limit
+block_moe_experts|A1||NO|none|mixture-of-experts block program limit
+block_attention_witness|A1||NO|none|per-head attention nondegeneracy witness limit
+block_mqa_conditional_limit|A1||NO|none|multi-query attention conditional limit in probability
+block_attention_backward|A1||NO|none|attention forward-backward block program limit
+block_zdot_stein|G4|A1,S1|NO|none|Stein form of zdot coefficient of embedded limit program
+block_train_exec|S1||NO|none|executed trained attention network equals program moments
+block_train_limit|A1|R1|NO|none|trained attention network limit in probability
+block_train_all_one|A1|R1|NO|none|all-parameter trained attention step limit
+block_train_grad|P1||NO|none|HasDerivAt of executed trained-attention loss
+block_train_witness|A1|R1|NO|none|trained attention nondegeneracy witness
+block_moe_group_softmax|A1||NO|none|softmax-gated MoE block program limit
+block_moe_normalised_gate|A1||NO|none|MoE with mean-normalised gates limit
+block_class_zdot|S1|P1|NO|none|class-level zdot identity at finite width
+block_class_zdot_expansion|G2|A1|NO|none|class zdot coefficient with dimension ratio times Gaussian E[act x]
+block_gqa_witness|A1||NO|none|grouped-query attention witness limit
+block_gqa_groups|A1||NO|none|grouped-query attention any group size, limit
+block_mqa_key_groups|A1||NO|none|multi-query attention with key groups, limit
+block_random_stream|A1||NO|none|random-stream attention statistic limit
+block_random_stream_general|A1||NO|none|random-stream attention limit, any positions
+block_random_kernel|A1|P1|NO|none|PSD kernel realised by random-stream layer, limit
+block_random_out|A1||NO|none|random-stream attention output rows limit
+block_master_piecewise|A1||NO|none|block master theorem for piecewise pseudo-Lipschitz maps
+block_single_use|S1|A1|NO|none|single-use block programs are rank stable
+block_topk_gates|P1||NO|none|top-k selection equals piecewise expression
+block_moe_topk|A1||NO|none|top-k MoE layer limit
+block_moe_topk_witness|A1||NO|none|top-k expert selection fraction converges
+block_moe_shared_router|D1|A1|NO|none|Chebyshev concentration of router average and limit
+block_moe_expert_witness|A1||NO|none|MoE nondegeneracy witness limit
+block_master_stat_piecewise|A1||NO|none|piecewise moment-dependent statistics limit
+block_moe_train_step|A1|R1|NO|none|top-k MoE SGD step limit
+block_moe_train_exec|S1|R1|NO|none|executed MoE SGD step equals program moments
+block_moe_train_grad|P1|R1|NO|none|MoE SGD step is gradient descent on the loss
+block_rect_zdot|A1|G4|NO|none|rectangular class-level zdot of block program limit
+block_rect_zdot_witness|S1||NO|none|witness programs satisfying rect-zdot hypotheses
+block_ray_witness|A1||NO|none|proportional-growth ray witnesses
+block_ray_transfer|A1||NO|none|transfer of block limit to dimension-class programs
+lora_gaussian_projection_law|G5||YES|GAUSSLAW|pushforward of Gaussian matrix by linear map is product Gaussian
+lora_structural_onset|R1|P1|NO|none|two-step fixed-gradient LoRA onset recurrence
+lora_fixed_gradient_history|R1|P1|NO|none|closed form of two-step LoRA recurrence
+netsor_moment_master_moments|A1||NO|none|NETSOR master theorem: moment convergence iff bounded moments
+netsor_moment_master_joint_pl|A1||NO|none|NETSOR master theorem with pseudo-Lipschitz moments, all degrees
+netsor_moment_master_rank_opp|S1|A1|NO|none|rank-stability implications between program conditions
+netsor_moment_master_zdot|A1|S1|NO|none|moment master theorem for zdot-type programs
+netsor_moment_rank_unstable_witness|S1|A1|NO|none|concrete rank-unstable NETSOR program
+netsor_moment_joint_pl_witness|S1|A1|NO|none|concrete program separating rank-stability notions
+netsor_moment_stable_all_degrees|A1||NO|none|stable program moments converge in all degrees
+netsor_moment_factor_rewrite|S1|A1|NO|none|moment rewrite preserving program semantics
+netsor_mlp_sgd_step_all_degrees|A1|R1|NO|none|MLP SGD step program converges in all degrees
+netsor_moment_random_scalars|A1||NO|none|master theorem with random scalar inputs, in probability
+master_initial_in_probability|A1||NO|none|master theorem under Gaussian initial vectors, in probability
+master_initial_ae|A1||NO|none|master theorem almost-sure version
+master_initial_vectors_ae|A1||NO|none|vector outputs converge almost surely
+master_initial_complete|A1||NO|none|complete convergence version of master theorem
+master_initial_identification|A1|G5|NO|none|identification of limit law of master theorem
+master_initial_dependent_witness|S1|A1|NO|none|counterexample when initial vectors depend on matrices
+depth_ray_sgd_exponents|P1||NO|none|depth-invariance of c^2 eta_W L under rpow exponents
+avg_opnorm_event|G5|A1|NO|none|averaged operator-norm event probability via net argument
+prenorm_sgd_t_steps_alpha_one|A1|R1|NO|none|T-step alpha=1 pre-norm bound uniform in L and n
+prenorm_sgd_t_steps_alpha_one_rho|A1|R1|NO|none|T-step alpha=1 bound with stream-scale floor
+prenorm_one_step_lower_alpha_one|P1|A1|NO|none|deterministic alignment core of one-step lower bound
+prenorm_one_step_lower_alpha_one_small|P1|A1|NO|none|alignment constant discharged from op-norm bounds
+depth_coherence_slack|P1|A1|NO|none|prefix slack predicate from stack constants, deterministic
+prefix_l2|D1||YES|DISTFREE-SOS|orthogonal innovations plus drift budget give prefix L2 bound
+prefix_max_slack|D1|A1|NO|none|Doob maximal inequality for submartingale prefix norms
+stream_min_ms|A1|G5|NO|none|stream mean-square lower bound with high probability
+init_backward_alpha_half|A1|G5|NO|none|backward-signal RMS bound in probability at alpha=1/2
+init_stream_ms_joint_ray|A1|R1|NO|none|stream mean square follows ODE along joint ray
+prenorm_mlp_trained_alpha_one|S1|A1|NO|none|rule-table scales conjoined with trained pre-norm network
+ngpt_mlp_transport|P1||NO|none|deterministic transport bound of normalised stream
+ngpt_transport_local|P1||NO|none|local Lipschitz transport of normalised stream
+ngpt_mlp_transport_init|G5|A1|NO|none|init event probability for transport hypotheses
+init_stream_limit_alpha_one|A1|G5|NO|none|init-weight channel vanishes as L grows, uniform in n
+backward_leave_one_out|A1|D1|NO|none|leave-one-block-out backward perturbation C/L
+trained_limit_one_step_alpha_one|A1|R1|NO|none|one SGD step within C/L of limit on op-norm event
+zero_branch_ode_alpha_one|R1|A1|NO|none|zero-branch tracks ODE solution within C/L
+trained_limit_joint_ray_alpha_one|A1|R1|NO|none|one-step output converges in probability along joint ray
+trained_limit_joint_ray_nondegenerate|P1|R1|NO|none|ODE-limit differs from linearised limit for identity act
+prefix_linear_one_step_alpha_half|G1|D1|NO|none|Gaussian-block prefix second moment, symbolic depth and width
+soundness_stage1|S1|A1|NO|none|engine rule soundness at all depths, in probability
+soundness_init_facts|S1|A1|NO|none|init-level facts of executed deep MLP, in probability
+soundness_hyp_witness|S1||NO|none|hypothesis structure satisfiable by arctan and softplus
+soundness_shipped_xstar|S1|A1|NO|none|shipped lr/eps give BigO_P and Theta_P probes at all depths
+adam_sde_mixture_tie|R1|P1|NO|none|AdEMAMix step equals explicit weighted noise formula
+adam_sde_scaled_susceptibility_bounds|G2|D1|NO|none|bounds on E xi^2/(sqrt(weighted chi2)+e), symbolic n and weights
+adam_sde_scaled_linear_response|G2|G4|NO|none|second-order response bound of Adam step in Gaussian noise
+adam_sde_scaled_var_m_lower|P1||NO|none|Cauchy-Schwarz on weight row sums
+adam_sde_mixture_linear_response|R1|G2|NO|none|AdEMAMix linear-response bound under Gaussian noise
+adam_sde_mixture_efree|R1|G2|NO|none|AdEMAMix eps-free susceptibility bounds, Gaussian noise
+adam_sde_mixture_covariance_efree|R1|G2,D1|NO|none|AdEMAMix integrated covariance bound under Gaussian noise
+block_depth_two_separation|A1|R1|NO|none|two-step SGD gap separation in probability
+block_depth_two_half_second_sgd|A1|R1|NO|none|second-step linearisation gap vanishes in probability
+block_depth_two_one_second_sgd|A1|R1|NO|none|nonvanishing second-step gap at alpha=1
+block_depth_two_learned_mean|A1|G1|NO|none|learned mean pairing at most -1/128 eventually in L
+block_depth_two_half_sgd|A1|R1|NO|none|first-step linearisation gap vanishes at alpha=1/2
+block_depth_two_sgd_joint|A1|R1|NO|none|first-step comparison along joint rays
+block_depth_two_init_energy|G1|R1|NO|none|expected stream energy bounds uniform in depth, Gaussian blocks
+block_depth_two_correlation|G1||NO|none|exact pairing second moment (1+c^2)^(L-1) for symbolic depth
+operator_norm_tail_kstar|G5|A1|NO|none|operator-norm tail of Gaussian seeds, class-size balanced
+gaussian_tail_moments|D1||NO|none|sub-Gaussian tail to L^2a norm, symbolic exponent
+operator_norm_moments|G5|D1|NO|none|L^2a moment of operator norm via tail
+complement_moment_bound|D1||NO|none|Holder bound on tail-event complement with symbolic exponents
+complement_moment_opnorm|D1|G5|NO|none|complement moment bound for operator norm event
+energy_polynomial_growth|P1||NO|none|nonneg coefficients and degree bound of energy recursion
+swap_mean_bound|D1|G5|NO|none|equivariance and Lipschitz swap bound for event mean
+gram_swap_bound|D1|G5|NO|none|swap bound instance for Gram statistic
+gram_mean_moment|D1|G5|NO|none|L^p bound of event mean of Gram statistic
+decay_tangent_momentum|R1|P1|NO|none|tangent momentum and decay recurrences, scale-invariant loss
+decay_coherence_certificate|P1||NO|none|one-step norm expansion and balance algebra
+decay_radius_branches|P1||NO|none|radius balance branch algebra
+decay_adam_tangent_orbit|R1|P1|NO|none|stationary-buffer Adam orbit under decay, derivatives
+decay_box|R1|P1|NO|none|coupled-decay box bound and attainment
+adam_negative_susceptibility|R1|N1|PART|POINTWISE-RCF|finite-law Adam step has negative derivative of expected response
+sign_response_cdf|D1|G2|PART|HALFLINE|E sign(xi+r) via CDF for any law, plus concrete laws
+softmax_repeated_key_spread|P1||NO|none|softmax weight and effective-keys bounds, deterministic
+softmax_derivative_noncancellation|P1||NO|none|softmax backward norm bounds from weight brackets
+softmax_score_comparison|P1||NO|none|softmax weight ratio bounds under bounded score change
+softmax_concentration|P1||NO|none|softmax concentration inequalities, deterministic
+attention_score_scale_moment|D1|P1|PART|DISTFREE-SOS|linearised attention output second moment from covariances plus deterministic bounds
+fixpoint_least_candidate|S1||NO|none|least pre-fixed point of max-min-affine map via candidates
+fixpoint_bekic|S1||NO|none|Bekic least fixed point of monotone product map
+tp4_mup_characterization|X1|P1|NO|none|abc-parametrisation exponent classification, linear arithmetic
+tp4_mup_literal_counterexample|X1||NO|none|muP and shifted muP are distinct maximal abc tuples
+tp4_ntp_characterization|X1||NO|none|abc exponent characterisation of NTP orbit
+tp4_uniform_characterization|X1||NO|none|abc exponent characterisation of uniform parametrisations
+tp4_standard_positive_rate|X1||NO|none|pseudostable standard parametrisation exponent consequences
+tp4_standard_one_layer_table|X1||NO|none|one-layer standard parametrisation table exponents
+tp4_single_layer_shift_counterexample|P1|X1|NO|none|concrete tanh MLP step under single-layer abc shift
+tp4_stored_weight_shift|P1|X1|NO|none|shared SGD shift leaves stored-weight step unchanged
+tp4_quotient_chart|X1||NO|none|quotient coordinates identify shift orbits of abc tuples
+tp4_stable_polyhedron|X1||NO|none|stable-exponent polyhedron is convex, full-dimensional, unbounded
+tp4_nontrivial_facets_unbounded|X1||NO|none|readout facets of polyhedron unbounded
+tp4_update_facet_span|X1||NO|none|update facet exposed and spans hyperplane
+tp4_init_facet_span|X1||NO|none|init facets exposed, spans, pairwise distinct
+tp4_nontrivial_facets|X1||NO|none|readout equalities iff coordinate on facets
+tp4_two_layer_init_boundary_counterexample|X1||NO|none|concrete polyhedron points and midpoints, two layers
+tp4_uniform_slice|X1||NO|none|uniform slice of polyhedron bijective to one-layer polyhedron
+tp4_uniform_exposed_edge|X1||NO|none|muP-NTP segment is exposed edge of polyhedron
+tp4_mup_ntp_vertices|X1||NO|none|muP and NTP coordinates are extreme points
+tp4_certified_mup|S1|X1|NO|none|decoded certified LP solution equals muP tuple
+tp4_certified_gauges_vs_tp4|S1|X1|NO|none|certified gauge combinations feasible, init-stable only at origin
+tp4_stable_of_conditions|A1||NO|none|pseudostability inequalities imply stability for smooth activations
+tp4_stability_iff|A1||NO|none|stability iff pseudostable for tanh and small-sigma gelu
+tp4_uniform_stable|A1||NO|none|uniform parametrisations stable for paper activations
+tp4_ntp_kernel|A1||NO|none|NTP stable with positive tangent kernel
+tp4_positive_r_kernel|A1||NO|none|positive r gives kernel dynamics in distribution
+tp4_gram_change_vanishes|A1||NO|none|Gram changes vanish in probability for r>0
+tp4_trivial_of_strict_facets|A1||NO|none|slack readout inequalities give vanishing logit change
+tp4_fixes_of_prefix_pos|A1||NO|none|positive prefix rate fixes feature changes almost surely
+tp4_action_upper|A1||NO|none|local weight action bounded by power of width a.s.
+tp4_deterministic_of_zero_r|A1||NO|none|r=0 gives deterministic almost-sure limit logits
+tp4_nontrivial_of_readout_tight|A1||NO|none|tight readout gives nontrivial dynamics for paper activations
+tp4_maximal_of_rate_zero|A1||NO|none|zero action rate gives maximal update
+tp4_nontriviality_iff|A1||NO|none|nontriviality iff readout tight
+tp4_moves_of_zero_prefix|A1||NO|none|zero prefix rate gives uniform feature movement
+tp4_feature_learning_iff|A1||NO|none|feature movement iff r=0
+tp4_kernel_regime_iff|A1||NO|none|kernel regime iff r>0
+tp4_dynamical_dichotomy|A1||NO|none|feature learning xor kernel regime
+tp4_classification|A1||NO|none|layerwise movement classified by prefix rates
+tp4_maximal_hidden_iff|A1||NO|none|hidden maximality iff layer radius zero
+tp4_maximal_readout_iff|A1||NO|none|readout maximality iff step cost 1
+tp4_maximal_mup_orbit|A1|X1|NO|none|full maximality iff muP orbit
+tp4_deterministic_positive_r_example|A1||NO|none|concrete positive-r network with deterministic limit
+tp4_standard_parametrization|A1||NO|none|standard parametrisation finite-second-limit iff c>=1
+tp4_engine_step|S1|P1|NO|none|abc SGD step equals engine shipStep on matrices
+tp4_certified_matrix_trajectory|S1|A1|NO|none|shipped initializer and SGD give muP trajectory
+tp4_trajectory_mup|S1|P1|NO|none|muP abc trajectory equals Training.traj rescaled
+tp4b_equivalent_iff_scales|X1||NO|none|abcd shift equivalence iff layerwise scales agree
+tp4b_history_shift|P1|X1|NO|none|layerwise abcd shifts preserve physical weight history
+tp4b_sgd_history|P1|X1|NO|none|SGD history invariant under c to c-d reparametrisation
+tp4b_init_scales|A1||NO|none|stable init iff exponent conditions on a+b
+tp4b_init_gradient_scales|A1||NO|none|initial optimizer-input scales iff faithfulness exponents
+tp4b_stable_faithful|A1||NO|none|stability and faithfulness iff exponent conditions and bounds
+tp4b_fixes_before_active|A1||NO|none|layers before first active radius are fixed, a.s.
+tp4b_positive_operator|A1||NO|none|r>0 gives error-history operator regime
+tp4b_nontrivial_iff|A1||NO|none|nontrivial displacement iff active output
+tp4b_feature_output_limit|A1||NO|none|r=0 gives deterministic logit trajectory, a.s.
+tp4b_learns_iff_prefix_zero|A1||NO|none|layer learns iff some prefix radius zero
+tp4b_feature_iff_zero|A1||NO|none|feature learning iff r=0
+tp4b_nonresonant_dichotomy|A1||NO|none|exclusive regimes when not resonant
+tp4b_inactive_layer_power|A1|X1|NO|none|squared-ReLU experiment with ReLU asymptote 2, exponent tests
+tp4b_mup_feature_learning|A1||NO|none|muP table feature learning, no operator regime
+tp4b_ntp_operator|A1||NO|none|NTP table operator regime, fixes hidden layers
+tp4b_endpoint_readout_radius|X1||NO|none|readout radius zero at one-layer muP and NTP tables
+tp4b_uniform_unique|X1||NO|none|uniform parametrisation unique modulo abcd shifts
+tp4b_zero_signal_gradient|P1||NO|none|zero error map gives zero optimizer input
+tp4b_ntp_initial_logits_unbounded|A1|G2|NO|none|NTP initial logit unbounded infinitely often, a.s.
+tp4b_disjoint_positive_phases|D1|P1|YES|POINTWISE-RCF|finite 3-atom law: E[XY]=1/6 but E[relu X relu Y]=0
+tp4b_integral_mul_pos_of_overlap|D1||NO|none|positivity of integral from overlap, abstract measure
+tp4b_resonant_slopes_can_agree|A1|X1|NO|none|concrete resonant-slope witness satisfying exponent tests
+tp4b_jacobian_ket|A1||NO|none|frozen NTP Jacobian layer sum converges to tangent-law integral
+tp4b_baseline_gp|A1|G5|NO|none|decay-only logits converge in law to centred Gaussian
+tp4b_nt_memoryful|A1|R1|NO|none|NTP trajectory converges in law to NT recursion
+tp4b_nt_transport|A1|R1|NO|none|a.s. convergence to NT recursion on couplings
+tp4b_mu_bar_energy|S1|G1|NO|none|ket of update energy equals second moment of response
+tp4b_clipped_mu_limit|A1|R1|NO|none|clipped muP logits deterministic a.s. limit
+tp4b_clipped_nt_limit|A1|R1|NO|none|clipped NTP path converges in law to ntHistory
+tp4b_clipped_nt_transport|A1|R1|NO|none|clipped NTP a.s. transport on couplings
+tp4b_clip_multiplier_limit|A1|R1|NO|none|clip RMS multiplier converges a.s.
+tp4b_silent_decay_increment|A1|G5|NO|none|decay increment converges in law to N(0,9/16)

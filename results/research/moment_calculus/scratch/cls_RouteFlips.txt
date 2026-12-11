@@ -1,0 +1,6 @@
+route_change_split|P1||NO|none|routed output change splits into held-selection and flip parts; finite-sum algebra
+convex_combination_diameter|P1||NO|none|difference of convex combinations bounded by diameter
+route_flip_rms|D1|P1|PART|DISTFREE-SOS|flip RMS bracket from event probability and bounds; Gram/top-k conjuncts combinatorial
+route_flip_probability|P1||NO|none|top-k selection flips iff score gap crossing; combinatorial
+route_flip|P1||NO|none|route change decomposition and flip-part bound; top-k combinatorics
+route_two_scale|P1||NO|none|lexicographic top-k stability under two-scale scores

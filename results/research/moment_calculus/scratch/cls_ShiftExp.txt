@@ -1,0 +1,7 @@
+shift_activation_lipschitz|P1||NO|none|HasDerivAt and Lipschitz of derivatives of tanh/sigmoid/silu/gelu
+shift_gaussian_moments|G2||YES|HALFLINE|E u^2 = tau^2 and E|u|^3 = 2 sqrt(2/pi) tau^3
+shift_sgd_expectation|G4|P1|NO|none|Taylor lower bound with abstract Lipschitz F-prime under product Gaussian
+shift_adam_expectation|G4|P1|NO|none|Adam Taylor lower bound with abstract bounded Lipschitz F-prime
+shift_monotone_pointwise|P1||NO|none|pointwise lower bound for shift of abstract monotone smooth F
+shift_monotone_expectation|G4|P1|NO|none|monotone Adam expectation bound with abstract F-prime under Gaussian
+shift_expectation_nonvacuity|S1||NO|none|existence of identity-activation witness for the three bounds

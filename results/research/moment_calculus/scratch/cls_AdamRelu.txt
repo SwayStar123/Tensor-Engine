@@ -1,0 +1,9 @@
+adam_relu_outer_pair|S1||NO|none|Adam-relu ideal program kernels are pseudo-Lipschitz / consistent
+adam_relu_null_h2|S1|G5|NO|none|kink-free hypothesis for second layer discharged
+adam_relu_t_steps_limit|A1|R1|NO|none|relu MLP trained by Adam converges in probability to program limit
+adam_relu_t_steps_limit_beta0|A1|R1|NO|none|relu MLP trained by Adam converges in probability to program limit
+adam_relu_logistic_beta0|A1|R1|NO|none|relu MLP trained by Adam converges in probability to program limit
+adam_relu_null_h1|S1|G5|NO|none|kink-free hypothesis: limit pre-activation has no atom at 0, discharged
+adam_relu_t_steps_limit_momentum|A1|R1|NO|none|relu MLP trained by Adam converges in probability to program limit
+adam_relu_logistic|A1|R1|NO|none|relu MLP trained by Adam converges in probability to program limit
+adam_relu_squared|A1|R1|NO|none|relu MLP trained by Adam converges in probability to program limit

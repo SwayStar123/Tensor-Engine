@@ -1,0 +1,18 @@
+netsor_master_vardim_real_pl|A1||NO|none|variable-dimension program limit/stability theorem over a growing width
+vardim_pl_law_stability|A1||NO|none|variable-dimension program limit/stability theorem over a growing width
+truncation_l1|A1|D1|NO|none|L1 truncation bound uniform in width profile
+pl_master_witnesses|S1|A1|NO|none|SwiGLU/GEGLU programs satisfy PL hypotheses (witness)
+uniform_moments_feedback|A1||NO|none|width-uniform moments with moment feedback
+feedback_witness_moments|S1|A1|NO|none|RMS feedback program satisfies hypotheses (witness)
+uniform_moments_pl|A1||NO|none|width-uniform moments of PL variable-dimension programs
+pl_witness_moments|S1|A1|NO|none|concrete SwiGLU/relu-Gram programs meet hypotheses (witness)
+lipschitz_program_moments|A1|D1|NO|none|Lipschitz-program moment bounds uniform over balanced widths
+clipping_defect_from_predecessor_moments|D1|A1|NO|none|clipped-execution L2 gap bound from predecessor moments
+adaptive_clipping_closes_moments|D1||NO|none|abstract moment bootstrap from clipped approximants; K-optimisation
+event_poincare_moments|X1|D1|NO|none|Lipschitz statistic of Gaussian entries on an event; Poincare/concentration
+lipschitz_program_estimates|A1|D1|NO|none|Lipschitz-program estimates on operator event
+executed_frozen_gap|A1||NO|none|variable-dimension program limit/stability theorem over a growing width
+vardim_initial_scalars_balanced_rate|A1||NO|none|variable-dimension program limit/stability theorem over a growing width
+vardim_initial_scalars_as_of_summable|A1||NO|none|variable-dimension program limit/stability theorem over a growing width
+vardim_initial_scalars_in_probability|A1||NO|none|variable-dimension program limit/stability theorem over a growing width
+vardim_initial_scalars_as|A1||NO|none|variable-dimension program limit/stability theorem over a growing width

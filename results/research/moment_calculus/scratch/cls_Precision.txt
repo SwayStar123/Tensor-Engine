@@ -1,0 +1,2 @@
+round_nearest_stall|P1||NO|none|round-to-nearest stalls below u|w| on a floating grid
+stochastic_rounding_variance|D1|P1|PART|POINTWISE-RCF|two-point stochastic rounding law: unbiased and variance (b-|x|)(|x|-a); floor/ulp pointwise
