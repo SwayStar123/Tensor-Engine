@@ -340,7 +340,6 @@ def store(path, raised: bool, value, root) -> None:
 def wrap(original):
     module, name = original.__module__, original.__name__
 
-    @functools.wraps(original)
     def call(*args, **kwargs):
         root = disk_cache.ROOT
         if depth[0] or root is None:
@@ -374,9 +373,18 @@ def wrap(original):
         if raised:
             raise value
         return value
-    # filed as the engine's: a forward-state digest (`frontend._library`) reads it by name, not through the cache
-    call.__code__ = call.__code__.replace(co_filename=original.__code__.co_filename)
-    return call
+    # filed as the engine's, by file (a forward-state digest, `frontend._library`, reads it by name, not through the
+    # cache) and by module (a caller walk, `solve._warning_without_core`, passes over it as over the engine's frames)
+    filed = types.FunctionType(call.__code__.replace(co_filename=original.__code__.co_filename),
+                               _Named(__name__=module), name, None, call.__closure__)
+    return functools.update_wrapper(filed, original)
+
+
+class _Named(dict):
+    """A wrapper's globals: this module's, read live, under the wrapped function's module name."""
+
+    def __missing__(self, key):
+        return globals()[key]
 
 
 def noting(original):
