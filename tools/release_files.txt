@@ -3970,6 +3970,7 @@ tests/test_claims_linear.py
 tests/test_claims_lora_onset.py
 tests/test_claims_muon_batch.py
 tests/test_claims_net_law.py
+tests/test_claims_nonsmooth.py
 tests/test_claims_norm.py
 tests/test_claims_norm_adam.py
 tests/test_claims_norm_limit.py
@@ -3980,6 +3981,7 @@ tests/test_claims_post_filter.py
 tests/test_claims_precision.py
 tests/test_claims_prenorm_depth.py
 tests/test_claims_prenorm_limit.py
+tests/test_claims_programs.py
 tests/test_claims_programs_as.py
 tests/test_claims_rates.py
 tests/test_claims_rates_general.py
@@ -4273,7 +4275,13 @@ tests/test_rule_findings_grid.py
 tests/test_rule_memo.py
 tests/test_rulecheck.py
 tests/test_rulecheck_differential_attributes_core.py
+tests/test_rulecheck_differential_attributes_finite_rank.py
+tests/test_rulecheck_differential_attributes_helpers_a.py
+tests/test_rulecheck_differential_attributes_helpers_b.py
+tests/test_rulecheck_differential_attributes_helpers_c.py
 tests/test_rulecheck_differential_attributes_helpers_d.py
+tests/test_rulecheck_differential_attributes_mutation.py
+tests/test_rulecheck_differential_attributes_other_owner.py
 tests/test_rulecheck_differential_branches.py
 tests/test_rulecheck_differential_corpus.py
 tests/test_rulecheck_differential_deltas.py
