@@ -300,9 +300,8 @@ def _ablations(derivation: Derivation):
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections and per-op activation alignments are a measurement's readings (the latter
-        # a first step's, `bounds`); the margin law's beta has no vocabulary; rescaled steps, weight reads and transform
-        # descriptors are the optimizer's executed ones, the steps the run's, the earliest layer an evaluation point: no
-        # choice
+        # a first step's, `bounds`); the margin law's beta has no vocabulary; rescaled steps, weight reads and
+        # descriptors are the optimizer's executed ones, the steps the run's, the earliest layer an evaluation point
         if name in ("desiderata", "held_selection", "activation_alignments", "route_margin_exponent", "fraction_steps",
                     "weight_reads", "transforms", "steps", "earliest"):
             continue
@@ -314,7 +313,7 @@ def _ablations(derivation: Derivation):
             for parameter in parameters:
                 current = selected.get(parameter, assumptions.update_alignment)
                 for alternative in (item for item in _vocabulary("update_alignment") if item != current):
-                    yield f"assumption:structures:{parameter}:{alternative}", replace(   # not the optimizer's
+                    yield f"assumption:structures:{parameter}:{alternative}", replace(   # its descriptor dropped
                         assumptions, structures=_set_entry(value, parameter, alternative),
                         transforms=tuple(entry for entry in assumptions.transforms if entry[0] != parameter))
             continue

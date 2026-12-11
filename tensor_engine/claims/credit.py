@@ -36,8 +36,6 @@ BRIDGES = {
     'attend_backward_values': 'conditional',
     'attend_mean_plus_noise': 'conditional',
     'attention_score_scale_moment': 'conditional',
-    'balanced_diagonal': 'undeclared',
-    'balanced_rank_one_sign': 'undeclared',
     'balanced_unit_rows': 'undeclared',
     'block_softmax_derivative': 'conditional',
     'block_softmax_weights': 'conditional',

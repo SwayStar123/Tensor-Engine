@@ -1,8 +1,8 @@
-/- Soundness of the update-structure decision (`Core/Structure.lean`): `Desc.decide` answers exactly the structure
-   `Spec` relates a descriptor to, whose readings off the defaults rest on the facts proving them (SOAP's unit rank-one
-   step, `rotated_rank_one`; the balanced sign outer product, `balanced_rank_one_sign`; the balanced step's rank bound,
-   `balanced_diagonal`); and a certificate's replay reads that structure for a parameter with an `xf` line whatever its
-   `st` entry, and does not count it decided by the engine. -/
+/- The update-structure decision (`Core/Structure.lean`). Proved: `Desc.decide` agrees with the table `Spec` and is
+   its only reading (`decide_sound`, `Spec.deterministic`); three readings take a fact as premise (`rotatedUnit`,
+   `balancedOuter`, `balancedRank`). The other flat and sign readings carry none: they rest on the stated premises the
+   transforms' `assumes` lists (e.g. `FLAT_SPECTRUM`, `BALANCED_POSITION_SUM`). A certificate's replay reads the
+   decided structure for a parameter with an `xf` line whatever its `st` entry, not as decided by the engine. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Proofs.Calculus
 import TensorEngine.Proofs.UpdateNorms
@@ -11,23 +11,26 @@ namespace TensorEngine.Core.Structure
 
 open TensorEngine.Rules
 
-/-- The structure of each transform (`calculus.Transform.structure`): an orthogonalised step of rank one aligned, of
-    more directions flat; SOAP flat two-sided off rank one, aligned in the gradient's own eigenbases unblocked (its step
-    on a rank-one gradient the unit u vᵀ), else sign-like; the balanced step on a rank-one gradient aligned from
-    2k + 3 normalisations (the sign outer product), else of rank one (flat), on more terms sign-like. -/
+/-- The structure table (`calculus.Transform.structure`): an orthogonalised step of rank one aligned, of more
+    directions flat; SOAP flat two-sided off rank one, aligned unblocked in the gradient's own eigenbases, else
+    sign-like; the balanced step aligned at rank one from 2k + 3 normalisations, else flat at rank one, sign-like on
+    more terms. -/
 inductive Spec : Desc → Kind → Prop
   | plain : Spec .plain .aligned
   | elementwise : Spec .elementwise .sign
   | spectralOne : Spec (.spectral Cap.one) .aligned
   | spectralFlat (cap : Cap) : cap ≠ Cap.one → Spec (.spectral cap) .flat
   | rotatedFlat (sl sr : Rat) (b : Bool) (cap : Cap) : cap ≠ Cap.one → Spec (.rotated true true sl sr b cap) .flat
+  /-- Under the stated rank-one premise: the step on a rank-one gradient is the unit u vᵀ. -/
   | rotatedUnit : rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one →
       Spec (.rotated true true 0 0 false Cap.one) .aligned
   | rotatedSign (l r : Bool) (sl sr : Rat) (b : Bool) (cap : Cap) : ¬(l = true ∧ r = true ∧ cap ≠ Cap.one) →
       ¬(l = true ∧ r = true ∧ sl = 0 ∧ sr = 0 ∧ b = false) → Spec (.rotated l r sl sr b cap) .sign
   | balancedSign (n : Nat) : Spec (.balanced false n) .sign
+  /-- Under the stated rank-one premise: the step is the sign outer product. -/
   | balancedOuter (k : Nat) : balanced_rank_one_sign_rank_one_step_is_sign_outer_product →
       Spec (.balanced true (2 * k + 3)) .aligned
+  /-- Under the stated rank-one premise: the step has rank one. -/
   | balancedRank (n : Nat) : (∀ k, n ≠ 2 * k + 3) → balanced_diagonal_step_rank_at_most_gradient_rank →
       Spec (.balanced true n) .flat
 
@@ -75,14 +78,15 @@ theorem Desc.decide_sound : ∀ d : Desc, Spec d d.decide
       simpa [Desc.decide, h] using
         Spec.balancedRank n (fun k hk => ho ⟨k, hk⟩) balanced_diagonal_step_rank_at_most_gradient_rank_holds
 
-theorem Desc.decide_complete {d : Desc} {k : Kind} (h : Spec d k) : d.decide = k := by
+/-- `Spec` relates a descriptor to one structure only, `decide`'s. -/
+theorem Spec.deterministic {d : Desc} {k : Kind} (h : Spec d k) : d.decide = k := by
   cases h with
   | plain | elementwise | spectralOne | balancedSign => rfl
   | spectralFlat cap hc => simp [Desc.decide, hc]
-  | rotatedFlat sl sr b cap hc => simp [Desc.decide, rotatedFlat, hc]
-  | rotatedUnit => simp [Desc.decide, rotatedFlat, ownEigenbases]
+  | rotatedFlat sl sr b cap hc => simp [Desc.decide, Structure.rotatedFlat, hc]
+  | rotatedUnit => simp [Desc.decide, Structure.rotatedFlat, ownEigenbases]
   | rotatedSign l r sl sr b cap hf ho =>
-    cases l <;> cases r <;> cases b <;> simp_all [Desc.decide, rotatedFlat, ownEigenbases]
+    cases l <;> cases r <;> cases b <;> simp_all [Desc.decide, Structure.rotatedFlat, ownEigenbases]
   | balancedOuter k => simp [Desc.decide, (signOuter_iff _).2 ⟨k, rfl⟩]
   | balancedRank n hn =>
     have h : signOuter n = false := by

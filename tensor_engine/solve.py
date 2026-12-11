@@ -3906,8 +3906,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     return out
 
 
-# what `_for` sets per parameter that the rules read (its transform descriptors bind certificates only)
-OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads")
+OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads")   # `_for`'s entries the rules read
 
 
 def structure_mismatch(d: Derivation, optimizer) -> str | None:

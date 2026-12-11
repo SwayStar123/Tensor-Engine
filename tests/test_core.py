@@ -10,8 +10,8 @@ from itertools import product
 import numpy as np
 import pytest
 
-from tensor_engine import (ADAM, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo, solve,
-                           vanish)
+from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo,
+                           solve, vanish)
 from tensor_engine.assumptions import Structure
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.exponents import Mono, mono_max, mono_min
@@ -72,7 +72,8 @@ def test_malformed_requests_are_refused():
 
 
 def test_the_cores_sign_iterations_are_the_claims():
-    """`Core/Structure.lean`'s `signIterations` is `BALANCED_RANK_ONE_SIGN`'s."""
+    """`Core/Structure.lean`'s `signIterations` is `BALANCED_RANK_ONE_SIGN`'s, whose fact statement (generated
+    Lean, `k + _SIGN_PAIRS` pairs) is written from that number."""
     source = (FORMAL / "TensorEngine/Core/Structure.lean").read_text(encoding="utf-8")
     assert int(re.search(r"def signIterations : Nat := (\d+)", source).group(1)) == \
         BALANCED_RANK_ONE_SIGN.value("sign_iterations")
@@ -223,6 +224,29 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
             assert not p.unproven and f.unproven, name
         else:
             assert (f.eps_gradient, f.unproven) == (p.eps_gradient, p.unproven), name
+
+
+def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
+    """Muon's flat hidden matrix reads aligned without the core, the largest gain (`rules.update_gains`): its lr moves,
+    never up, and only there; init and gradient scales stay; the derivation states the aligned reading."""
+    graph = GRAPHS["mlp2_relu"]()
+    with rule_memo.scope(fresh=True):
+        verified = derive_for(graph, MUON)
+    core.clear_cache()
+    index_maps._ask.cache_clear()
+    monkeypatch.setattr(core, "_LIB", None)
+    with warnings.catch_warnings(), rule_memo.scope(fresh=True):
+        warnings.simplefilter("ignore", CoreUnavailableWarning)
+        fallback = derive_for(graph, MUON)
+    assert core.UNAVAILABLE in fallback.stated and "every update structure as aligned" in core.UNAVAILABLE.statement
+    flat = {name for name, how in verified.assumptions.structures if how == Structure.FLAT}
+    moved = {name for name, p in verified.params.items() if p.mu != fallback.params[name].mu}
+    assert flat and moved == flat
+    for name, p in verified.params.items():
+        f = fallback.params[name]
+        assert (f.sigma, f.grad) == (p.sigma, p.grad), name
+    for name in moved:
+        assert fallback.params[name].mu.get("width") < verified.params[name].mu.get("width"), name
 
 
 def _c2(prog, a, b) -> str:

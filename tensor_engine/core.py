@@ -30,7 +30,9 @@ LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "l
 
 UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
-                     "conservative fallbacks, which prove less (an order between scales reads as unknown)")
+                     "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
+                     "every update structure as aligned, the largest gain (`rules.update_gains`), so a flat or "
+                     "sign-like update's coefficients can differ from the core's")
 
 
 class CoreError(Exception):
@@ -233,7 +235,7 @@ def _aligned(descriptor: str) -> Structure:
 @verified(_aligned)
 def structure(descriptor: str) -> Structure:
     """The update structure of a transform of ``descriptor`` (`calculus.Transform.descriptor`; `Core/Structure.lean`,
-    `Proofs/Core/Structure.lean`: `decide_sound`, `decide_complete`)."""
+    `Proofs/Core/Structure.lean`: `decide_sound`, `Spec.deterministic`)."""
     return Structure(_structure_reply(descriptor))
 
 

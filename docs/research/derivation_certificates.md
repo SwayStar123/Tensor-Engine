@@ -25,9 +25,9 @@ fields come from the graph's op; a call's parameter scales and input changes are
 and a rule or require call leaves out no input change its channel has; what the engine decides (an exact point, a copy
 axis or deviations, an attained update, `Linear.decided` reads) is rejected in the strict
 check, naming the decider; facts the core decides itself are not: lookup input from the bound graph (`Core/Lookup.lean`,
-the op line's `selects` ignored), update structure from the `xf` lines (`Core/Structure.lean`, the same call that gives
-the engine its structure; `st` ignored for those parameters) and desideratum coverage (below); pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
-follow the bound order.
+the op line's `selects` ignored), update structure from the `xf` lines (`Core/Structure.lean`, the engine's own source;
+`st` ignored there) and desideratum coverage (below); pins are uncertified (no chained certificate); `x*` satisfies
+every row; the steps follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
 bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
@@ -73,11 +73,11 @@ coefficient whether its rows' replays stay in the fragment.
 Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`, `propagationGain`
 and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. `Proofs/Core/Lookup.lean`:
 every replayed call reads `selects` as `Lookup.selects` decides it (`fieldsOf_selects`), which holds exactly for a graph
-input of a lookup encoding (`selects_iff`); the declared encoding is trusted. `Proofs/Core/Structure.lean`: the core's
-structure is `Spec`'s (`decide_sound`, `decide_complete`; its aligned and balanced flat readings rest on the claims'
-facts), and a replay reads it for a parameter with an `xf` line whatever `st` says (`structureOf_withStructures`), not
-as decided (`fieldsOf_xf`); the descriptor is trusted. Other decided facts have no core checker yet (init coherence,
-floor bound, update attained, `measurable.independent_where_read`);
+input of a lookup encoding (`selects_iff`); the declared encoding is trusted. `Proofs/Core/Structure.lean`: the
+structure decision is the table `Spec` (`decide_sound`, `Spec.deterministic`), three readings fact-premised, the other
+flat and sign ones resting on stated premises; a replay reads it wherever an `xf` line is (`structureOf_withStructures`,
+`fieldsOf_xf`); the descriptor is trusted. Other decided facts have no core checker yet (init coherence, floor bound,
+update attained, `measurable.independent_where_read`);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed

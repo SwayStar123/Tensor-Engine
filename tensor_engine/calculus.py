@@ -2952,7 +2952,8 @@ class Rotated(Transform):
     @property
     def _flat(self) -> bool:
         """Two-sided at a rank other than one: Adam on the singular values, U V^T while the gradient stays diagonal in
-        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`)."""
+        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`). The
+        entry and eps model's split, not the structure (the core's, which reads the same fields)."""
         return self.left and self.right and self.cap != ONE
 
     @property
@@ -2985,7 +2986,8 @@ class Rotated(Transform):
 
     @property
     def _own_eigenbases(self) -> bool:
-        """Both sides rotated into the gradient's own eigenbases (spread 0)."""
+        """Both sides rotated into the gradient's own eigenbases (spread 0): the eps's one rotated coordinate, blocked
+        or not (the structure is the core's)."""
         return self.left and self.right and self._spreads == (0, 0)
 
     @property

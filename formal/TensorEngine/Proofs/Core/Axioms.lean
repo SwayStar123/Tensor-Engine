@@ -60,7 +60,7 @@ namespace TensorEngine.Core.Structure
 
 #print axioms signOuter_iff
 #print axioms Desc.decide_sound
-#print axioms Desc.decide_complete
+#print axioms Spec.deterministic
 
 end TensorEngine.Core.Structure
 

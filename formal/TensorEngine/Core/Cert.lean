@@ -2,11 +2,11 @@
    `docs/research/derivation_certificates.md`).
 
    A certificate is one lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `var`), the axis,
-   the assumptions (`assume`), each parameter's transform descriptor (`xf`: its update structure is the core's,
-   `Core/Structure.lean`), the lex order (`order`), the pins, the stated and decided premises. The core reports
-   their SHA-256; that they are the traced model's and the derivation's is trusted (the op lines' `reads`, `budget`,
-   `unit`, `mapped` and `split` are Python analyses), as are the generated rule sets (`Rules/Gen.lean`) and claim
-   premises (`Generated/Rests.lean`, per-op ones by family).
+   the assumptions (`assume`), each parameter's transform descriptor (`xf`), the lex order (`order`), the pins, the
+   stated and decided premises. The core reports their SHA-256; that they are the traced model's and the derivation's
+   is trusted (the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is
+   trusted to be the parameter's transform, only descriptor to structure is verified, `Core/Structure.lean`), as are
+   the generated rule sets (`Rules/Gen.lean`) and claim premises (`Generated/Rests.lean`, per-op ones by family).
 
    A row is justified when its justification checks: a term of a named call in the bounded variable's channels (the
    variable its op's; for an attained-change `A` variable, the call reading its inputs' attained parts); a `require_le`
@@ -1131,6 +1131,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
     pure { c with graph := c.graph ++ [l], assume := f }
   | ["stated", n] => pure { c with graph := c.graph ++ [l], stated := c.stated ++ [← Protocol.pctDecode n] }
   | "xf" :: n :: d => do
+    if n == "_" then throw "an xf line of no parameter (_)"
     if c.xfs.any (·.1 == n) then throw s!"two xf lines of {n}"
     pure { c with graph := c.graph ++ [l], xfs := c.xfs ++ [(n, ← Structure.Desc.parse d)] }
   | ["decided", n, how] =>
