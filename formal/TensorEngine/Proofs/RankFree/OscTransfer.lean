@@ -63,7 +63,7 @@ lemma oscillation_envelope_cutoff (S : Set ℕ) {k q d : ℕ} (hq : q = 1 ∨ q 
     have hbd u : D δ u ^ 2 ≤ T * D δ u + B u ^ 3 / T := by
       by_cases hh : D δ u ≤ T
       · nlinarith [mul_le_mul_of_nonneg_right hh (hd0 u),
-          div_nonneg (pow_nonneg ((hd0 u).trans (hdB u)) _) hT.le]
+          div_nonneg (pow_nonneg ((hd0 u).trans (hdB u)) 3) hT.le]
       · have htb : T ≤ B u := (lt_of_not_ge hh).le.trans (hdB u)
         have hp : T * D δ u ^ 2 ≤ B u ^ 3 := by
           calc
@@ -198,7 +198,7 @@ lemma mixed_transfer (mode : Mode) (S : Set ℕ) {k q d : ℕ} (hk : k ≤ K) (h
   exact mixed_transfer_of_cutoff P mode S hk hq hstats hrow hmom θ θ₀ hθ f hf
     (oscillation_envelope_cutoff P S hq hstats f hf)
 
-private lemma frozen_readout_poly {k d : ℕ} (S : Set ℕ) {f : Kernel k d} {θ : Row d}
+lemma frozen_readout_poly {k d : ℕ} (S : Set ℕ) {f : Kernel k d} {θ : Row d}
     (h : MixedGrowth S 1 f θ) : Measurable.PolyBounded (fun u => f (u, θ)) := by
   obtain ⟨ρ, hρ, A, hA, p₁, p₂, α, hα, hα', hf⟩ := h
   refine ⟨3 * A, p₁ + p₂ + 2, fun u => ?_⟩
@@ -220,8 +220,8 @@ private lemma frozen_readout_poly {k d : ℕ} (S : Set ℕ) {f : Kernel k d} {θ
         (pow_nonneg (by linarith) _)
       _ = b ^ (p₂ + 2) := (pow_add _ _ _).symm
       _ ≤ _ := hpow _ (by omega)
-  have h₃ : (1 + ‖mask Sᶜ u‖) ^ (2 / (1 : ℝ)) ≤ b ^ (p₁ + p₂ + 2) := by
-    rw [div_one, Real.rpow_two]
+  have h₃ : (1 + ‖mask Sᶜ u‖) ^ (2 / ((1 : ℕ) : ℝ)) ≤ b ^ (p₁ + p₂ + 2) := by
+    rw [Nat.cast_one, div_one, Real.rpow_two]
     exact (pow_le_pow_left₀ (by positivity) hSc 2).trans (hpow _ (by omega))
   calc
     |f (u, θ)| ≤ _ := hf u θ (by simpa using hρ.le)
