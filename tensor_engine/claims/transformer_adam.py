@@ -13,7 +13,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "TransformerAdam"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Transformer.Limit",
+LEAN_IMPORTS = ("TensorEngine.Proofs.Transformer.Gradient",
+                "TensorEngine.Proofs.Transformer.Limit",
                 "TensorEngine.Proofs.Transformer.QK",
                 "TensorEngine.Proofs.Transformer.InitPos")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.Transformer.witnessCfg_witness",
@@ -32,8 +33,9 @@ _ENGINE = ("`derive_for` + `parameterize` on `deep_transformer(qk_norm=False, sc
 _NETWORK = ("The network (`Transformer/Net.lean`): the executed `Ops` transformer with embedding E x_p, L pre-norm "
             "layers (RMS norms with gains, H heads of causal softmax attention with scores ⟨Q, K⟩_n/n, residual factor "
             "c₀/L, a d_ff = n MLP with activation act), the final norm and the untied readout R with multiplier 1/n, "
-            "trained on S positions by the shipped Adam (`State.step`: one bias-corrected `matrixStep` per group per "
-            "step, ε outside the root) at the Lean-gauge rates `Cfg.lrN`, `Cfg.epsN`")
+            "trained on S positions by the shipped Adam, the run of its generic IR `tfNet` (`netState`: one "
+            "bias-corrected `matrixStep` per group per step, ε outside the root) at the Lean-gauge rates `Cfg.lrN`, "
+            "`Cfg.epsN`")
 _REG = ("`Reg`: every ℓ_p' Lipschitz, act Lipschitz, act' bounded and Lipschitz, ε_norm > 0, 0 < β₂ < 1 "
         "(β₁ any real: where β₁^t = 1 the update is 0, outside the shipped range), every group epsilon positive; "
         "the lrs and c₀ are arbitrary")
@@ -48,16 +50,16 @@ TRANSFORMER_ADAM_EXECUTED = Claim(
     used_by=(_ENGINE + "; the executed network is the generic IR's run (`adam_net_exec_eq`), so the limits of "
              "`adam_net_mom_limit` and `adam_net_avg_limit` apply to it"),
     statement=("Exact, every width n, every L, H, S, d, O, every weight value. " + _NETWORK + ". Started from the "
-               "weights read from the program's arrays (`irW`: embedding columns and readout rows the program's "
-               "Gaussian columns, matrices its blocks, gains 1), after t steps every field of the network "
+               "entries read from the program's arrays (`readOff`: embedding columns and readout rows the program's "
+               "Gaussian columns, matrices its blocks, gains 1), after t steps (`runW`) every field of the network "
                "(`Weights.fld`: forward fields and n times the backward signals) is the generic IR's row expression "
                "of that field (`fldRE`) of the IR's run of the same network (`tfNet`, `Net.exRun`), the outputs and "
                "scores are its moments, the attention weights the causal softmax of the score moments and ms of the "
-               "stream its mean-square moment. The backward is the executed VJP ops. Limitation: that they are the "
-               "loss gradient, and the gauge `Cfg.lrN` / `Cfg.epsN`, are checked in "
-               "tests/test_claims_transformer_adam.py only against a hand-written Python transcription of "
-               "`Net.lean` / `Cfg.lean` (`_lean_backward`, `_lean_lrN`, `_lean_epsN`), not against the Lean itself "
-               "(`Net.lean` is noncomputable over ℝ); not part of this statement. It is the shipped Adam for "
+               "stream its mean-square moment. The backward fields are the IR's backward rows, which are the loss "
+               "gradient (`transformer_adam_gradient`). Limitation: the gauge `Cfg.lrN` / `Cfg.epsN` is checked in "
+               "tests/test_claims_transformer_adam.py only against a hand-written Python transcription of `Cfg.lean` "
+               "(`_lean_lrN`, `_lean_epsN`), not against the Lean itself; not part of this statement. It is the "
+               "shipped Adam for "
                "0 ≤ β₁ < 1, 0 ≤ β₂ < 1, ε > 0; outside that range Lean's x/0 = 0 and √ of a negative = 0 give junk "
                "values where torch gives NaN or rejects the betas."),
     terms=(),
@@ -114,6 +116,35 @@ TRANSFORMER_OWN_EXECUTED = Claim(
   ∀ (p : Fin c.S) (o : Fin c.O), {_OWN} {X}.Group.readout p o =
     (∑ i : Fin n, (S'.w ({X}.Vec.rd o) i - S.w ({X}.Vec.rd o) i) * {_ROW1} ({_RE}.row ({X}.Tag.z p)) i) *
       (1 / (n : ℝ))
+""",
+)
+
+TRANSFORMER_ADAM_GRADIENT = Claim(
+    name="transformer_adam_gradient",
+    used_by=(_ENGINE + "; the gradient the shipped Adam of `transformer_adam_executed` is fed is the loss gradient of "
+             "the executed network (recipe step 5: the optimizer calculus acts on the gradient), so the limits of "
+             "`transformer_adam_limit` are about gradient training"),
+    statement=("Exact, every width n > 0, every L, H, S, d, O, every weight value. " + _NETWORK + ". Under ε_norm > "
+               "0, act' = `dact`, each ℓ_p having gradient `dl` (`Cfg.dl`) and `NormPos` (every RMS-norm mean square "
+               "of the forward pass at the evaluated point is positive: the only point where the RMS scale has a "
+               "kink), the loss Σ_p ℓ_p(f_p) of the executed network with the IR's matrices W and vector parameters w "
+               "(`Weights.ofIR`) along any line (W + s dW, w + s dw) has at s = 0 the derivative Σ gradient · "
+               "direction, with the matrix gradients `mOuterW` / (n√n) and the vector gradients `vOuterW` / n of the "
+               "IR `tfNet`: the gradients its Adam step (`Net.step`) uses. Route: reverse mode generates the "
+               "adjoints of the forward IR `tfF`, whose gradients are the loss gradients (`tfF_hasDerivAt_lossW`) "
+               "and equal `tfNet`'s (`mOuterW_eq`, `vOuterW_eq`). Not covered: points with a zero mean square, "
+               "non-differentiable activations or losses."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : {X}.Cfg), 0 < c.εN → (∀ u, HasDerivAt c.act (c.dact u) u) →
+  (∀ (p : Fin c.S) (f : Fin c.O → ℝ), HasFDerivAt (c.loss p)
+    (∑ o : Fin c.O, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin c.O => ℝ) o) f) →
+  ∀ {{n : ℕ}}, 0 < n → ∀ (W : {X}.Mat c.L c.H → Fin n → Fin n → ℝ) (w : {X}.Vec c.L c.d c.O → Fin n → ℝ)
+    (dW : {X}.Mat c.L c.H → Fin n → Fin n → ℝ) (dw : {X}.Vec c.L c.d c.O → Fin n → ℝ), {X}.NormPos c W w →
+  HasDerivAt (fun s : ℝ => ∑ p : Fin c.S, c.loss p (({X}.Weights.ofIR (W + s • dW) (w + s • dw)).f p))
+    ((∑ k : {X}.Mat c.L c.H, ∑ i : Fin n, ∑ j : Fin n,
+        {_NET}.mOuterW W w k i j / (n * Real.sqrt n) * dW k i j) +
+      ∑ v : {X}.Vec c.L c.d c.O, ∑ i : Fin n, {_NET}.vOuterW W w v i / n * dw v i) 0
 """,
 )
 
@@ -346,6 +377,7 @@ TRANSFORMER_ADAM_QK_STEP1_LAW = Claim(
 CLAIMS: tuple[Claim, ...] = (
     TRANSFORMER_ADAM_EXECUTED,
     TRANSFORMER_OWN_EXECUTED,
+    TRANSFORMER_ADAM_GRADIENT,
     TRANSFORMER_ADAM_SPEC,
     TRANSFORMER_ADAM_LIMIT_PROGRAM,
     TRANSFORMER_ADAM_LIMIT,

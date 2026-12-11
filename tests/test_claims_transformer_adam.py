@@ -3,8 +3,7 @@
 transformer proofs is rescaled from), and a finite-width differential between that Lean gauge (iid N(0, 1) arrays,
 multipliers 1/sqrt(n) and 1/n, its own lr / eps per group, a hand-written bias-corrected Adam with eps outside the root)
 and the engine gauge (rescaled arrays, the engine's init-scale weights, lr / eps / factors read from `parameterize`,
-trained by the shipped `EngineOptimizer`); and a transcription of `Transformer/Net.lean`'s hand-written backward
-(`blockBack`, `gstream`), `State.step` and `Cfg.lrN` / `Cfg.epsN`, checked against autograd and that Lean-gauge run."""
+trained by the shipped `EngineOptimizer`); and a transcription of `Cfg.lrN` / `Cfg.epsN` checked against that table."""
 from __future__ import annotations
 
 import math
@@ -48,7 +47,8 @@ ADAM_NET_CLAIMS = {"adam_net_exec_eq", "adam_net_mom_limit", "adam_net_avg_limit
 TRANSFORMER_CLAIMS = {"transformer_adam_executed", "transformer_own_executed", "transformer_adam_spec",
                       "transformer_adam_limit_program", "transformer_adam_limit", "transformer_adam_qk_step1",
                       "transformer_adam_witness_reg", "transformer_adam_witness_gram_pos",
-                      "transformer_adam_feature_learning", "transformer_adam_qk_step1_law"}
+                      "transformer_adam_feature_learning", "transformer_adam_qk_step1_law",
+                      "transformer_adam_gradient"}
 FIXED_DEPTH_CLAIMS = {"transformer_adam_limit_program", "transformer_adam_limit", "transformer_adam_feature_learning"}
 
 
@@ -98,28 +98,18 @@ def _rms(x):
     return x * torch.rsqrt(x.square().mean(-1, keepdim=True) + EPS_NORM)
 
 
-def _forward(p, mat, rd, res, scores, tokens, parts=None):
-    """The transformer: matrices times ``mat``, readout times ``rd``, residual factor ``res``, scores factor ``scores``.
-    ``parts`` (a dict) receives the streams x_l, the per-layer intermediates and z, f, gradient-retaining."""
+def _forward(p, mat, rd, res, scores, tokens):
+    """The transformer: matrices times ``mat``, readout times ``rd``, residual factor ``res``, scores factor ``scores``."""
     causal = torch.tril(torch.ones(S, S, dtype=torch.bool))
-    keep = (lambda t: t) if parts is None else (lambda t: t.retain_grad() or t if t.requires_grad else t)
-    xs, blocks = [keep(tokens @ p["embed"].T)], []
+    x = tokens @ p["embed"].T
     for l in range(L):
-        x = xs[-1]
-        a = keep(_rms(x) * p["ln_attn"][l])
-        q, k, v = (keep(mat * torch.einsum("hij,sj->hsi", p[w][l], a)) for w in ("W_q", "W_k", "W_v"))
+        a = _rms(x) * p["ln_attn"][l]
+        q, k, v = (mat * torch.einsum("hij,sj->hsi", p[w][l], a) for w in ("W_q", "W_k", "W_v"))
         probs = (scores * q @ k.transpose(1, 2)).masked_fill(~causal, -math.inf).softmax(-1)
-        A = keep(probs @ v)
-        y = keep(x + res * mat * torch.einsum("hij,hsj->si", p["W_o"][l], A))
-        b = keep(_rms(y) * p["ln_mlp"][l])
-        hid = keep(mat * b @ p["W_up"][l].T)
-        xs.append(keep(y + res * mat * torch.nn.functional.gelu(hid) @ p["W_down"][l].T))
-        blocks.append(dict(x=x, a=a, q=q, k=k, v=v, P=probs, A=A, y=y, b=b, hid=hid))
-    z = keep(_rms(xs[-1]) * p["ln_f"])
-    f = z @ p["unembed"].T * rd
-    if parts is not None:
-        parts.update(x=xs, blocks=blocks, z=z, f=f)
-    return f
+        y = x + res * mat * torch.einsum("hij,hsj->si", p["W_o"][l], probs @ v)
+        b = _rms(y) * p["ln_mlp"][l]
+        x = y + res * mat * torch.nn.functional.gelu(mat * b @ p["W_up"][l].T) @ p["W_down"][l].T
+    return _rms(x) * p["ln_f"] @ p["unembed"].T * rd
 
 
 def _bias_corrected_adam(p, lr, eps, state, t):
@@ -163,23 +153,17 @@ def _lean_init(seed=7, gain_noise=0.0):
     return lean, torch.eye(DIM, dtype=D)[:S], torch.randn(S, O, generator=gen, dtype=D)
 
 
-def _lean_forward(p, tokens, parts=None):
-    sq = math.sqrt(N)
-    return _forward(p, 1 / sq, 1 / N, C0 / L, 1 / N, tokens, parts)
+def _lean_forward(p, tokens):
+    return _forward(p, 1 / math.sqrt(N), 1 / N, C0 / L, 1 / N, tokens)
 
 
-def _lean_run(lean, tokens, target, grads=None):
-    """The Lean-gauge run with the table's lr / eps and the hand-written Adam; gradients by autograd, or ``grads(p)``."""
+def _lean_run(lean, tokens, target):
+    """The Lean-gauge run with the table's lr / eps and the hand-written Adam; gradients by autograd."""
     lr, eps = _lean_table()
     p = {k: v.clone().requires_grad_() for k, v in lean.items()}
     state = ({k: torch.zeros_like(v) for k, v in lean.items()}, {k: torch.zeros_like(v) for k, v in lean.items()})
 
-    def step(t):
-        if grads is not None:
-            for k, g in grads(p).items():
-                p[k].grad = g
-        _bias_corrected_adam(p, lr, eps, state, t)
-    return _run(p, _lean_forward, step, tokens, target)
+    return _run(p, _lean_forward, lambda t: _bias_corrected_adam(p, lr, eps, state, t), tokens, target)
 
 
 def test_lean_gauge_is_the_engine_run_but_the_query_and_key_eps():
@@ -224,85 +208,7 @@ def test_lean_gauge_is_the_engine_run_but_the_query_and_key_eps():
     assert (run_lean[T][0] - shipped[T][0]).abs().max() > 1e-6
 
 
-# ---- transcription of Transformer/Net.lean (`blockBack`, `gstream`, `State.step`) and Cfg.lrN / Cfg.epsN ----
-
-def _rms_vjp(u, x):
-    """`Ops.rmsnormVjp`."""
-    r = torch.sqrt(x.square().mean(-1, keepdim=True) + EPS_NORM)
-    return u / r - x * (u * x).sum(-1, keepdim=True) / (x.shape[-1] * r ** 3)
-
-
-def _dgelu(z):
-    """`Ops.geluVjp 1`: Phi(z) + z phi(z)."""
-    return 0.5 * (1 + torch.erf(z / math.sqrt(2))) + z * torch.exp(-z * z / 2) / math.sqrt(2 * math.pi)
-
-
-def _lean_backward(p, parts, dl):
-    """Net.lean's executed backward: the parameter gradients `State.step` feeds Adam and the signals of `Fld` (before
-    the factor n): dx_l (`gstream`), and per layer dy, dA, dv, dq, dk, da, db, dh (`blockBack`), dz (`gz`)."""
-    sq, res = math.sqrt(N), C0 / L
-    xs, z, f = parts["x"], parts["z"], parts["f"]
-    gf = dl(f)
-    dz = gf @ p["unembed"] / N
-    grads = {"unembed": gf.T @ z / N, "ln_f": (dz * _rms(xs[L])).sum(0)}
-    g = _rms_vjp(dz * p["ln_f"], xs[L])
-    sig = {"z": dz, "x": [None] * L + [g]}
-    per = {k: [None] * L for k in ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down", "ln_attn", "ln_mlp",
-                                   "y", "A", "v", "q", "k", "a", "b", "hid")}
-    for l in reversed(range(L)):
-        fw = parts["blocks"][l]
-        gD = res * g
-        dh = gD @ p["W_down"][l] / sq * _dgelu(fw["hid"])
-        db = dh @ p["W_up"][l] / sq
-        dy = g + _rms_vjp(db * p["ln_mlp"][l], fw["y"])
-        gO = res * dy
-        dA = torch.einsum("si,hij->hsj", gO, p["W_o"][l]) / sq
-        dv = fw["P"].transpose(1, 2) @ dA
-        dP = dA @ fw["v"].transpose(1, 2)
-        gS = fw["P"] * (dP - (dP * fw["P"]).sum(-1, keepdim=True))
-        dq, dk = gS @ fw["k"] / N, gS.transpose(1, 2) @ fw["q"] / N
-        da = sum(torch.einsum("hsi,hij->sj", d, p[w][l]) for d, w in ((dq, "W_q"), (dk, "W_k"), (dv, "W_v"))) / sq
-        g = dy + _rms_vjp(da * p["ln_attn"][l], fw["x"])
-        sig["x"][l] = g
-        for key, val in (("W_q", torch.einsum("hsi,sj->hij", dq, fw["a"]) / sq),
-                         ("W_k", torch.einsum("hsi,sj->hij", dk, fw["a"]) / sq),
-                         ("W_v", torch.einsum("hsi,sj->hij", dv, fw["a"]) / sq),
-                         ("W_o", torch.einsum("si,hsj->hij", gO, fw["A"]) / sq),
-                         ("W_up", dh.T @ fw["b"] / sq), ("W_down", gD.T @ torch.nn.functional.gelu(fw["hid"]) / sq),
-                         ("ln_attn", (da * _rms(fw["x"])).sum(0)), ("ln_mlp", (db * _rms(fw["y"])).sum(0)),
-                         ("y", dy), ("A", dA), ("v", dv), ("q", dq), ("k", dk), ("a", da), ("b", db), ("hid", dh)):
-            per[key][l] = val
-    grads.update({k: torch.stack(per[k]) for k in SHAPES if k in per})
-    grads["embed"] = g.T @ parts["tokens"]
-    sig.update({k: per[k] for k in ("y", "A", "v", "q", "k", "a", "b", "hid")})
-    return grads, sig
-
-
-def _lean_grads(p, tokens, target):
-    parts = {"tokens": tokens}
-    with torch.no_grad():
-        _lean_forward(p, tokens, parts)
-    return _lean_backward(p, parts, lambda f: f - target)
-
-
-def test_lean_backward_is_autograd():
-    """`blockBack` / `gstream` and the gradients of `State.step` equal autograd of the squared loss, for every parameter
-    and every backward signal of `Fld` (gains away from 1 so their gradients are exercised)."""
-    lean, tokens, target = _lean_init(seed=3, gain_noise=0.3)
-    p = {k: v.clone().requires_grad_() for k, v in lean.items()}
-    parts = {"tokens": tokens}
-    (0.5 * (_lean_forward(p, tokens, parts) - target).square().sum()).backward()
-    grads, sig = _lean_backward({k: v.detach() for k, v in p.items()}, parts, lambda f: (f - target).detach())
-    for k in SHAPES:
-        torch.testing.assert_close(grads[k], p[k].grad, rtol=0, atol=1e-12)
-    torch.testing.assert_close(sig["z"], parts["z"].grad, rtol=0, atol=1e-12)
-    for l in range(L + 1):
-        torch.testing.assert_close(sig["x"][l], parts["x"][l].grad, rtol=0, atol=1e-12)
-    for l in range(L):
-        for key in ("y", "A", "v", "q", "k", "a", "b", "hid"):
-            torch.testing.assert_close(sig[key][l], parts["blocks"][l][key].grad, rtol=0, atol=1e-12)
-    assert min(g.abs().max() for g in grads.values()) > 1e-6
-
+# ---- transcription of Cfg.lrN / Cfg.epsN (the gradients are `transformer_adam_gradient` in Lean) ----
 
 def _lean_lrN(group, lr):
     """`Cfg.lrN`."""
@@ -315,19 +221,11 @@ def _lean_epsN(group, eps):
     return eps / (L * N * sq) if group == "mat" else eps / (L * N) if group in ("gainA", "gainM") else eps / N
 
 
-def test_lean_step_is_the_lean_gauge_run():
-    """`Cfg.lrN` / `Cfg.epsN` are the table's Lean-gauge column, and `State.step` (transcribed gradients, one
-    bias-corrected Adam step per group) reproduces the autograd Lean-gauge run to 1e-9 at every step."""
+def test_lean_gauge_is_the_engine_table():
+    """`Cfg.lrN` / `Cfg.epsN` are the table's Lean-gauge column (the gradients Adam is fed are the loss gradient by the
+    Lean `transformer_adam_gradient`)."""
     lr, eps = _lean_table()
     assert all(_lean_lrN(LEAN_GROUP[k], ETA) == lr[k] and _lean_epsN(LEAN_GROUP[k], EPS0) == eps[k] for k in SHAPES)
-    lean, tokens, target = _lean_init()
-    auto = _lean_run(lean, tokens, target)
-    lean_step = _lean_run(lean, tokens, target, lambda p: _lean_grads(
-        {k: v.detach() for k, v in p.items()}, tokens, target)[0])
-    for (f_a, w_a), (f_l, w_l) in zip(auto, lean_step):
-        torch.testing.assert_close(f_l, f_a, rtol=0, atol=1e-9)
-        for k in SHAPES:
-            torch.testing.assert_close(w_l[k], w_a[k], rtol=0, atol=1e-9)
 
 
 def test_witness_ce_derivative_is_torch_cross_entropy():

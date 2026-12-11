@@ -62,6 +62,20 @@ structure Agree (V : Weights c n) (W : Mat c.L c.H → Fin n → Fin n → ℝ) 
   gF : V.gF = w .gF
   R : ∀ o, V.R o = w (.rd o)
 
+lemma agree_ofIR (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) :
+    Agree (Weights.ofIR W w) W w :=
+  ⟨fun _ _ => rfl, rfl, fun _ => rfl, fun _ => rfl, rfl, fun _ => rfl⟩
+
+lemma Agree.vec {V : Weights c n} {W : Mat c.L c.H → Fin n → Fin n → ℝ} {w : Vec c.L c.d c.O → Fin n → ℝ}
+    (hV : Agree V W w) : V.vec = w := by
+  funext v i
+  cases v with
+  | emb a => exact hV.E i a
+  | rd o => exact congrFun (hV.R o) i
+  | gA l => exact congrFun (hV.gA l) i
+  | gM l => exact congrFun (hV.gM l) i
+  | gF => exact congrFun hV.gF i
+
 section Fwd
 
 variable (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) (V : Weights c n)

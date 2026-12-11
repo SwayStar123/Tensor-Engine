@@ -106,7 +106,7 @@ def tfIns : Tag c.L c.H c.S c.O → Ins (Tag c.L c.H c.S c.O) (Mat c.L c.H) (Vec
   | .da l p => .row (.sum fun h => .sum ![.row (.bq l h p), .row (.bk l h p), .row (.bv l h p)])
   | .rA l p => .mom (.vmul (.gA l) (.row (.da l p))) (.row (.x l.castSucc p))
 
-/-- The matrix gradients (`Weights.gradW`): Σ_p (n δ_p) ⊗ in_p. -/
+/-- The matrix gradients: Σ_p (n δ_p) ⊗ in_p. -/
 def tfMgrad : Mat c.L c.H → Outer (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)
   | .q l h => ⟨c.S, fun p => .row (.dq l h p), fun p => .row (.a l p)⟩
   | .k l h => ⟨c.S, fun p => .row (.dk l h p), fun p => .row (.a l p)⟩
@@ -115,7 +115,7 @@ def tfMgrad : Mat c.L c.H → Outer (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)
   | .up l => ⟨c.S, fun p => .row (.dh l p), fun p => .row (.b l p)⟩
   | .down l => ⟨c.S, fun p => smul c.res (.row (.dx l.succ p)), fun p => .lip c.act (.row (.hid l p))⟩
 
-/-- The vector gradients (`State.step`): Σ_p (n δ_p) ⊙ in_p. -/
+/-- The vector gradients: Σ_p (n δ_p) ⊙ in_p. -/
 def tfVgrad : Vec c.L c.d c.O → Outer (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)
   | .emb a => ⟨c.S, fun p => .row (.dx 0 p), fun p => .cst (c.x p a)⟩
   | .rd o => ⟨c.S, fun p => .scl (fun u => c.dl p u o) (Tag.f p) (.cst 1), fun p => .row (.z p)⟩

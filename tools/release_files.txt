@@ -3072,11 +3072,11 @@ formal/TensorEngine/Proofs/TrainingNoAtom/SGD.lean
 formal/TensorEngine/Proofs/TrainingNoAtom/Sharp.lean
 formal/TensorEngine/Proofs/TrainingNoAtom/State.lean
 formal/TensorEngine/Proofs/Transformer/Cfg.lean
-formal/TensorEngine/Proofs/Transformer/ExecBwd.lean
 formal/TensorEngine/Proofs/Transformer/ExecEq.lean
 formal/TensorEngine/Proofs/Transformer/ExecFwd.lean
 formal/TensorEngine/Proofs/Transformer/FeatureLearning.lean
 formal/TensorEngine/Proofs/Transformer/FeatureLearningVec.lean
+formal/TensorEngine/Proofs/Transformer/Gradient.lean
 formal/TensorEngine/Proofs/Transformer/Init.lean
 formal/TensorEngine/Proofs/Transformer/InitBwd.lean
 formal/TensorEngine/Proofs/Transformer/InitGram.lean
