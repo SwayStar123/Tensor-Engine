@@ -3132,9 +3132,9 @@ Completed; see `done.md` ("P0.8.5 Rule-model drift").
   `Training.tanh_lip` (`AdamMoveLimit.lean`) vs `GenX.lip_tanh`; `continuous_tanh'` / `ActLower.continuous_tanh` /
   `Univ.continuous_tanh`; `GenX.tanh_sq_le_one` / `ActLower.tanh_sq_le_one` (Mathlib `Real.tanh_sq_lt_one`);
   `UniformInTime.D_interval`.
-- Gaussian second moments: `integral_sq_gaussianReal_zero`, `Rates.integral_sq_gaussian` / `integral_sq_std`,
-  `ActLower.integral_sq_gauss`, `NonSmooth.gauss_sq` (kept: `Rates.Gaussian` is heavy for `MlpInit`);
-  `integrable_one_add_norm_pow` ×4 (RatesGeneral, Stein, RegLLN, `VardimPL.PLCovariance`).
+- Gaussian second moments: `Limits.gaussAvg_sq` is a one-line corollary of `GaussMoments.integral_sq_gaussianReal_zero`;
+  still re-derived in `UniformInTime.gaussian_square_mean`, `AttnBall/Query/Assembly`, `Soundness/Blocks`.
+- `integrable_one_add_norm_pow` ×4 (RatesGeneral, Stein, RegLLN, `VardimPL.PLCovariance`).
 - `Univ/Haar/Witness.isClosed_opNormLe` (per-block `DepthRay.isClosed_opNormLe`).
 - Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`, `CLT.cvp_of_tendsto` vs
   `Blocks.cvp_of_tendsto`.
