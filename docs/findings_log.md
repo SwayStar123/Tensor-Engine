@@ -6,16 +6,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-11 — Certificate premises: helper claims and op-scoped premises were unchecked; the over-statement is in broad export
 
 Verified the assumption-calculus swarm's findings. Real: the core skipped gain helpers' claims (E1:
-`propagation_split`'s Gaussian draw, `equicorrelated_sum`'s init mean went uncited) and matched premises by name
+`propagation_split`'s draw law, `equicorrelated_sum`'s init mean went uncited) and matched premises by name
 across ops (E2: mlp's `W_in` forward premises were covered only by `W_h1`'s); E5, E7, E8 and the backward links of E3
 lacked a Rests link (E7, E8 and E3 latent: the core replays no backward row); review found `propagation_split`'s
 `e` independent of W unlinked too. Not real: `sparse_aligned_sum` (an attainment premise). Removals: `_stated`'s op
-seed held a break-it hunt; tied `FIXED_MIXING` held it but fell to review (noise channels still sum independently);
-the forward/unbuilt independence link, hardsigmoid symmetry and the tested-use pairing failed the hunt (a live row
-needs each). All four stay. Dropping the seed shrinks no grid stated set: `BROAD_PREMISE_EXPORT` re-adds them, so that export
-is where over-statement lives. Dropout's mask-independent gradient link holds but is kept for the backward replay.
+seed is removed (it held a break-it hunt). Kept: tied `FIXED_MIXING` (held the hunt, fell to review: noise channels
+still sum independently), the forward/unbuilt independence link, hardsigmoid symmetry and the tested-use pairing (a
+live row needs each). Dropping the seed shrinks no grid stated set: `BROAD_PREMISE_EXPORT` re-adds them, so that
+export is where over-statement lives. A rule's logged regimes reached no parameter's set (only `Derivation.stated`):
+each row now carries them. Dropout's mask-independent gradient link holds but is kept for the backward replay.
 Zoo what-if against master: mlp 6 -> 7 of 9, gpt 34 -> 41 of 57 (master stopped them at linear_init_forward's unstated
 unbuilt change independence, now stated where `propagation_gain` reads it); strict verdicts unchanged.
+
 ## 2026-12-10 — `EPS_DAMPED_ONSET` is an allowlist: a regression's vanishing seed damps an eps sized at its reading
 
 x (dense, width n) -> R (readout, init n^-1) -> scalar gate alpha -> MSE at target 0, Adam, beta1 = 0, 64 seeds, widths

@@ -2,7 +2,7 @@
 certificate's what-if (the engine's decisions accepted: the strict check certifies none of mlp's exponents, each
 first rejection a decided read) certifies exponents equal to the derivation's, accepting a blocker's family moves it
 on, no what-if accepts a refutation, its report echoes the premises and names what each certified exponent read,
-emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step reading no decided fact is
+an op's own premise is stated for that op only, emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step reading no decided fact is
 held back only by the recipe's rows; the core's desideratum coverage is within the engine's; a certificate leaving rows out is not certified (the core rebuilds the recipe's
 rows); every premise's claims are in the core's table. The planted holes are in `tests/plants/certificate.py`."""
 from __future__ import annotations
@@ -17,7 +17,7 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, MUON, certificate, core, derive_for, param_geometry, rules
+from tensor_engine import ADAM, MUON, certificate, core, derive_for, measurable, param_geometry, rules
 from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import SHAMPOO
 from tensor_engine.claims import rests
@@ -62,6 +62,31 @@ def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
                                                               if verdict == "certified"}
     for claims, premises in report.reads.values():
         assert claims and set(premises) <= stated
+
+
+def test_an_ops_own_premise_is_stated_for_that_op_only():
+    """E2: a premise an op's hooks state is emitted per stating op, never for the whole derivation; one only a
+    parameter's set holds is emitted for that parameter's uses."""
+    derivation, emitted = _emitted()
+    lines = [line.split()[1:] for line in emitted.text.split("\n") if line.startswith("stated ")]
+    scoped = {}
+    for name, *out in lines:
+        scoped.setdefault(name, set()).update(out or [None])
+    facts = measurable.analyse(derivation.graph)
+    own = {}
+    for op in derivation.graph.ops:
+        for s in measurable.stated(op, facts, derivation.assumptions):
+            own.setdefault(certificate._token(s.name), set()).add(certificate.token(op.output.name))
+    assert own
+    for name, outs in own.items():
+        assert scoped[name] == outs, name
+    global_names = {certificate._token(s.name) for s in derivation.stated}
+    for param, held in derivation.param_stated.items():
+        uses = {certificate.token(op.output.name) for op in derivation.graph.ops
+                if op.param is not None and op.param.name == param}
+        for s in held:
+            if (name := certificate._token(s.name)) not in global_names and name not in own:
+                assert uses <= scoped[name] and None not in scoped[name], name
 
 
 @needs_core

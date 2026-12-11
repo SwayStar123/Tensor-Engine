@@ -311,7 +311,7 @@ def _infeasible():
 GATE = "attained gate change"      # the premise `sigma[W_out]`'s first rejected row rests on, unstated
 # premises mlp's rows rest on, unstated (the forward reading's two: for W_in, whose input is data)
 UNSTATED = (GATE, "unbuilt change independence", "random forward independence", "vanishing Z-dot")
-PROPAGATION = "Gaussian propagation draws"      # the premise of the propagation split a gain helper reads
+PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
 
 def _gate(decided: bool):

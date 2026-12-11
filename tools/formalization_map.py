@@ -481,9 +481,9 @@ ASSUMPTION_DISPOSITIONS = {
     "injective selection": ("decided from the op's fixed table (`primitives.reshape.repeats_positions`) — the "
                             "injectivity hypothesis of reshape_backward_scatter; a repeating table is read "
                             "under repeated selection"),
-    "Gaussian propagation draws": ("conditional modelling assumption — propagation_split proves its operator-norm "
-                                   "tail and CLT term for i.i.d. Gaussian init entries; a uniform or orthogonal init "
-                                   "is outside the proof (restated by `init_law`)"),
+    "propagation split's draw law": ("conditional modelling assumption — propagation_split proves its "
+                                     "operator-norm tail and CLT term for i.i.d. Gaussian init entries; a uniform or "
+                                     "orthogonal init is an unproved extension (restated by `init_law`)"),
     "activation gradient independence": ("conditional modelling assumption, not proved — the G, X independence "
                                          "hypothesis of the activation backward lower bounds; a real backward pass "
                                          "computes G through the forward"),

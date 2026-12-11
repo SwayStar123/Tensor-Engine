@@ -675,11 +675,11 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     consequence=("linear_init_forward",),
 )
 
-GAUSSIAN_PROPAGATION_DRAWS = Stated(
-    "Gaussian propagation draws",
+SPLIT_DRAW_LAW = Stated(
+    "propagation split's draw law",
     "A matrix whose action on an input change is read split into a part built through its transpose and the rest "
-    "(claims.PROPAGATION_SPLIT) has i.i.d. Gaussian init entries: the claim's operator-norm tail and its CLT term use "
-    "the Gaussian law. A uniform or orthogonal init (`init_law`) is outside the proof (restated there).",
+    "(claims.PROPAGATION_SPLIT) has the split's operator-norm tail and CLT term under its init law: proved for i.i.d. "
+    "Gaussian entries; for a uniform or orthogonal init (`init_law`, restated there) an unproved extension.",
     consequence=("propagation_split",),
 )
 

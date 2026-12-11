@@ -325,7 +325,7 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
     _, justified, total, _, bound = head.removeprefix(prefix).split()
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
-    stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
+    stated = tuple(dict.fromkeys(unquote(line.split()[1]) for line in lines if line.startswith("stated ")))
     covered = next((_names(line.split()[1]) for line in lines if line.startswith("covered ")), None)
     if covered is None:
         raise core.CoreError("cert: a report without its covered line")

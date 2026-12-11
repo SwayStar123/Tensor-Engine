@@ -2715,7 +2715,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized,
     """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
     superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
     forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
-    is attained; their closure is the other steps', not its own). On the rows: each
+    is attained; their closure is the other steps', not its own). On the rows: the regimes each row's rule logs, each
     charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
@@ -2763,6 +2763,8 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized,
             for row in _entry_rows(d, key, op):
                 if not gated or _matches(reading, logging.get((id(op), row), set())):
                     own[row] = _union(own.get(row, ()), (reading,))
+    for (_, row), regimes in logging.items():
+        own[row] = _union(own.get(row, ()), tuple(r for r in regimes.values() if r.name not in HELD_KINDS))
     for op in d.graph.ops:
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])
@@ -2780,16 +2782,16 @@ def _matches(premise: Stated, logged) -> bool:
     return premise.name in logged or (premise.trained is not None and premise.trained.name in logged)
 
 
-def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int, tuple[str, str]], set[str]]:
-    """By (id(op), row) the names of the regimes op's rule for that row logged (`claims.core.regimes_read`, gated by
+def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int, tuple[str, str]], dict[str, Stated]]:
+    """By (id(op), row) the regimes op's rule for that row logged, by name (`claims.core.regimes_read`, gated by
     the count each sums over): its forward and change rules' in the derivation's passes (`Derivation.row_regimes`),
     its backward's per input gradient and its parameter's own gradient reading's (`provenance._gradient_flow`)."""
     from .provenance import _gradient_flow      # cycle: provenance imports solve
     flows, own_readings, _, _, _ = _gradient_flow(d.graph, assumptions, d.scales)
-    out: dict[tuple[int, tuple[str, str]], set[str]] = {}
+    out: dict[tuple[int, tuple[str, str]], dict[str, Stated]] = {}
 
     def add(op, row, regimes):
-        out.setdefault((id(op), row), set()).update(r.name for r in regimes)
+        out.setdefault((id(op), row), {}).update((r.name, r) for r in regimes)
     for op in d.graph.ops:
         for quantity in ("forward", "delta"):
             add(op, (quantity, op.output.name), d.row_regimes.get((quantity, op.output.name), ()))

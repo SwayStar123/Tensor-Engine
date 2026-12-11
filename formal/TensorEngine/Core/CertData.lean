@@ -473,9 +473,10 @@ def line (c : Cert) (l : String) : Except String Cert := do
       throw s!"the assumptions set {key}, a field of a call or op"
     pure { c with graph := c.graph ++ [l], assume := f }
   | ["stated", n] => pure { c with graph := c.graph ++ [l], stated := c.stated ++ [← Protocol.pctDecode n] }
-  | ["stated", n, out] =>
-    pure { c with graph := c.graph ++ [l],
-                  statedAt := c.statedAt ++ [(← Protocol.pctDecode n, ← Protocol.pctDecode out)] }
+  | ["stated", n, out] => do
+    let out ← Protocol.pctDecode out
+    if !c.ops.any (·.out == out) then throw s!"a stated line for {out}, no op's output"
+    pure { c with graph := c.graph ++ [l], statedAt := c.statedAt ++ [(← Protocol.pctDecode n, out)] }
   | "xf" :: n :: d => do
     if n == "_" then throw "an xf line of no parameter (_)"
     if c.xfs.any (·.1 == n) then throw s!"two xf lines of {n}"
