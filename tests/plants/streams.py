@@ -31,9 +31,10 @@ def _stream_map(value):
     return StreamMap.stream_map(g, h, mapped, "map")
 
 
-def _mapped_once():
+def _mapped_once(zero=False):
     """One residual update, then a LayerNorm's map: the map meets residual updates both ways round the block."""
     g, h, mapped = stack(_one_norm)
+    g.params["ln"].zero_init = zero
     g.loss(g.linear(g.stream_map(h, mapped, "map"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
@@ -51,8 +52,8 @@ def _op(graph, name="map"):
     return graph.tensors[name].producer
 
 
-def _refusal(graph, name="map", zero=frozenset()):
-    return map_refusal(graph, _op(graph, name), zero)
+def _refusal(graph, name="map"):
+    return map_refusal(graph, _op(graph, name))
 
 
 def _composition(graph, name="map"):
@@ -90,7 +91,7 @@ PLANTS = {
         for fault in (_two_norms, lambda g, h, d: g.act(h, "relu", name="rectified"))),
     "tensor_engine.primitives.stream_map:StreamMap.stream_map": guards(_stream_map, (_one_norm,), [(_two_norms,)]),
     "tensor_engine.roles:map_refusal": (
-        Plant(lambda: _refusal(_mapped_once(), zero=frozenset({"ln"})), lambda: _refusal(_mapped_once())),
+        Plant(lambda: _refusal(_mapped_once(zero=True)), lambda: _refusal(_mapped_once())),
         Plant(lambda: _refusal(mapped_twice(lambda g, h: g.bias(h, "b")), "map0"), lambda: _refusal(_mapped_once()))),
     "tensor_engine.roles:unmapped_composition": (
         Plant(lambda: _composition(_map_alone()), lambda: _composition(_mapped_once())),
