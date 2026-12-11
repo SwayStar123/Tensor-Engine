@@ -27,6 +27,7 @@ from tensor_engine.assumptions import (DENSE_GRADIENT_SUPPORT, DENSE_GRADIENT_SU
                                        Assumptions, ExactRank, GradientScale, bounded_data, bounded_input_range,
                                        nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
+from tensor_engine.rules import summed_dims
 from tensor_engine.solve import position_reads
 from tensor_engine.index_maps import extents
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
@@ -3452,6 +3453,8 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
     images = lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),)  # noqa: E731
     traced, derivation, rules = rules_for(build, images, {"x": "BCHW"}, objective=CROSS_ENTROPY)
     param = traced.graph.params["conv.weight"]
+    # Merged channels index group × fan-in; only the member fan-in and kernel are reduced.
+    assert summed_dims(param.init_use) == param.in_dims
     assert derivation.unresolved == [] and derivation.lazy() == {}
     assert (param.fan_in, param.fan_out) == (fan, fan)
     # Give every dimension its own axis to retain fixed factors in the fan properties.
