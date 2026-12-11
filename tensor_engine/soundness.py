@@ -436,8 +436,8 @@ def check_extents(site: Site):
 
 
 def _held_positions(t, x) -> tuple:
-    """``x``'s lead extents (`positions`) without the axes ``t``'s layout (one entry per executed one) fixes at 1
-    (``x[:, None]``'s), which hold no position."""
+    """``x``'s lead extents (`positions`) without the axes ``t``'s layout (one entry per executed one) fixes at 1:
+    an inserted axis (``x[:, None]``'s), but also any position the trace saw at 1 without a lineage, unchecked."""
     layout = t.physical_layout
     unit = {a for a, entry in enumerate(layout) if a and entry == 1} if layout and len(layout) == x.dim() else set()
     return tuple(n for a, n in enumerate(x.shape[:positions(t, x)]) if a not in unit)

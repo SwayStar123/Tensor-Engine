@@ -231,10 +231,13 @@ def _combined_terms(terms: list) -> list:
 
 
 def read_at_runtime(extent) -> bool:
-    """Whether a runtime extent expression reads a runtime size: one built from literals alone is fixed."""
-    if isinstance(extent, tuple) and extent[0] != "input":
-        return any(read_at_runtime(operand) for operand in extent[1:])
-    return extent is not None and not isinstance(extent, (int, float))
+    """Whether a runtime extent expression reads a runtime size: one built from literals alone (or whose runtime terms
+    cancel, `canonical_extent`) is fixed."""
+    def reads(e) -> bool:
+        if isinstance(e, tuple) and e[0] != "input":
+            return any(reads(operand) for operand in e[1:])
+        return e is not None and not isinstance(e, (int, float))
+    return reads(canonical_extent(extent))
 
 
 def padded_extent(source, before, after):
@@ -9069,8 +9072,7 @@ class _Builder:
             grown = {x.axes[k].role for k in group_in if len(set(ins[k])) > 1}
             role = grown.pop() if len(grown) == 1 else x.axes[max(group_in, key=lambda k: order(ins[k]))].role
             positions = [k for k in group_in if x.axes[k].role == "pos" and ins[k] != one]
-            fixed = not any(read_at_runtime(x.axes[k].runtime_position) for k in positions)
-            if role == "feat" and positions and fixed:
+            if role == "feat" and positions and not any(read_at_runtime(x.axes[k].runtime_position) for k in positions):
                 folded += group_in      # fixed positions folded into features, as `flatten` folds them
             runtime_inputs = [k for k in group_in if read_at_runtime(x.axes[k].runtime_position)]
             runtime_outputs = {k: runtime_shape[k] for k in group_out
@@ -9100,8 +9102,9 @@ class _Builder:
                     "read from the runtime extents (literal sizes, or an expression other than products and floor "
                     "quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an "
                     "unpatchify's grid as x.shape[-2] // patch)")
-            if role == "pos" and fixed and any(x.axes[k].runtime_position is not None for k in positions):
-                runtime_outputs = {k: outs[k][0] for k in group_out if len(set(outs[k])) == 1}  # a fixed lineage
+            if role == "pos" and positions and not runtime_inputs and all(
+                    x.axes[k].runtime_position is not None for k in positions):     # every part a fixed lineage
+                runtime_outputs = {k: outs[k][0] for k in group_out if len(set(outs[k])) == 1}
             kept = x.axes[group_in[0]].merged if len(group_in) == len(group_out) == 1 else None   # rows kept whole
             axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None,
                          runtime_position=runtime_outputs.get(k), merged=kept) for k in group_out]
@@ -9599,9 +9602,8 @@ class _Builder:
                                         f"differs between builds {sizes}")
                 extents.append(extent if extent is not None else sizes[0])
             lineage = ("add", *extents)
-            fixed = isinstance(canonical_extent(lineage), int)     # literal extents only: a fixed axis
             axes[dim] = Axis(x.axes[dim].role,
-                             runtime_position=lineage if x.axes[dim].role == "pos" and not fixed else None,
+                             runtime_position=lineage if x.axes[dim].role == "pos" and read_at_runtime(lineage) else None,
                              source_extent=lineage)
             execution_axis = dim if x.physical_axes is not None or dim <= 1 else None
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",

@@ -4641,6 +4641,23 @@ def test_written_cross_attention_records_the_traced_pair_counts(grown):
                                                            Mono.of(query=1) if grown == "query" else Mono()), kind
 
 
+def test_keys_regrouped_through_an_inferred_extent_keep_their_runtime_count():
+    """A pair split off the positions and merged back (the inferred extent's lineage), not the traced length."""
+    class Regrouped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.q = width, nn.Linear(8, width)
+
+        def forward(self, x):
+            h = self.q(x)
+            keys = h.reshape(x.shape[0], x.shape[1] // 2, 2, self.width).reshape(x.shape[0], -1, self.width)
+            return F.scaled_dot_product_attention(h, keys, keys)
+
+    traced = trace(Regrouped, lambda _: (torch.randn(2, 8, 8),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert softmax.attrs["position_count"] == ("mul", ("floordiv", ("input", "x", 1), 2), 2)
+
+
 @pytest.mark.parametrize("spelling", ["flatten", "view"])
 def test_fixed_grid_queries_attend_fixed_gathered_keys(spelling):
     """A pooled 7 x 7 grid's queries over 16 keys gathered by a fixed table: both counts fixed."""

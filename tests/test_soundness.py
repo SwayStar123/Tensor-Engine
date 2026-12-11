@@ -298,7 +298,7 @@ def _moved(op: str, *details: str) -> set[str]:
 
 
 # declared facts the oracle refutes, by (corpus graph, kind, fact), with their refutations: each a finding
-# (docs/findings.md), none silent
+# (docs/findings.md) or a todo, none silent
 REFUTED = {
     # eps added to its Theta(1/n) entries and sums, undeclared
     ("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): {

@@ -177,7 +177,7 @@ LIPSCHITZ = {
     "tensor_engine.lipschitz:projected_norms": guards(_projected, (False,), [(True,)]),
     "tensor_engine.lipschitz:certify.<locals>.entry": guards(_entry, ("dense",), [("bogus",)]),
     "tensor_engine.lipschitz:factor": guards(_factor, (True,), [(False,)]),
-    "tensor_engine.lipschitz:feature_entries": guards(lambda layout: L.feature_entries(_heads(layout)[1]), ("full",),
+    "tensor_engine.lipschitz:feature_entries": guards(lambda layout: L.feature_entries(_heads(layout)[1]), ("packed",),
                                                       [("partial",)]),
     "tensor_engine.lipschitz:feature_axes": guards(lambda layout: L.feature_axes(_heads(layout)[1]), ("full",),
                                                    [("packed",)]),

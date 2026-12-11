@@ -26,6 +26,7 @@ only such a read carries, named by the reads a change of them reaches forward (`
 from __future__ import annotations
 
 import functools
+import math
 from dataclasses import dataclass, replace
 from typing import Mapping
 
@@ -35,7 +36,7 @@ from . import roles, structural
 from .assumptions import Stated
 from .errors import DerivationError
 from .exponents import ONE
-from .graph import Dim
+from .physical_layout import factors, holds_features
 from .parameterization import Rule, Status
 from .primitives import of
 from .primitives.base import ALL, ANY, LOCAL, passes, signed
@@ -555,8 +556,8 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     def extent(t, axis: int, entry) -> int:
         if entry == "batch":
             return batch
-        if isinstance(entry, Dim):
-            return shape.size(graph, entry.name)
+        if holds_features(entry):
+            return math.prod(shape.size(graph, d.name) for d in factors(entry))
         if isinstance(entry, int):
             return entry
         recorded = graph.position_extents.get((t.name, axis))     # (base extent, scale): every ratio here is 1
@@ -565,7 +566,7 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     def axes(t) -> list[int]:
         """The physical layout's axes the executed input holds: every one, or (an executed layout of an axis per
         entry but the positions) all but the positions."""
-        kept = [a for a, e in enumerate(t.physical_layout) if e == "batch" or isinstance(e, Dim)]
+        kept = [a for a, e in enumerate(t.physical_layout) if e == "batch" or holds_features(e)]
         count = len((layouts or {}).get(t.name, t.physical_layout))
         if count not in (len(t.physical_layout), len(kept)):
             raise Unexecuted(f"input {t.name}: an executed layout of {count} axes is neither its physical layout "

@@ -28,7 +28,7 @@ from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
+from tensor_engine.validate import (BASE_EPS, Finding, executed_extents, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
                                     _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
                                     _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
                                     expected_quantities, fired, measured, module_conformance, off, powered_seeds)
@@ -655,6 +655,7 @@ def test_a_packed_feature_axis_is_no_position_axis_of_the_executed_extents():
                                   seeds=1, ratios=(1, 2, 4))
     assert {(q, name) for q in ("forward", "grad", "delta") for name in ("conv.weight", "head.weight")} <= measured(
         result["width"])
+    assert executed_extents(traced) == ([], None)       # compared, not opted out
 
 
 def test_a_batch_norm_reference_path_updates_the_running_statistics_once():
