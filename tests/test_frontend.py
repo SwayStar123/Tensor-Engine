@@ -38,6 +38,7 @@ from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
 from tensor_engine.primitives.rope import rotary
+from tensor_engine.primitives.concat import _joined_axis
 from tensor_engine.primitives.sink_softmax import sink_softmax
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -8202,7 +8203,7 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     example = lambda _: tuple(torch.randn(shape) for shape in base_shapes)  # noqa: E731
     traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
-    assert concat.attrs["physical_axis"] == axis
+    assert _joined_axis(concat, 3) == axis
     # a batch concat keeps the parts' positions (one runtime extent), a positions one adds theirs
     assert extents(traced.graph)[concat.output].axis == (
         ("input", "left", 1) if axis == 0 else ("add", ("input", "left", 1), ("input", "right", 1)))
@@ -8250,6 +8251,21 @@ def test_concat_of_pairwise_scores_joins_the_traced_axis(joined):
             else:
                 y = torch.cat((s, 2 * s), dim=2).softmax(-1) @ v
             return self.o(y.transpose(1, 2).reshape(batch, y.shape[2], -1))
+
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("join", ["stack", "cat"])
+def test_concat_along_an_inserted_trailing_position_interleaves(join):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a, self.b, self.out = nn.Linear(3, width), nn.Linear(3, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            a, b = self.a(x), self.b(x)
+            joined = torch.stack((a, b), 2) if join == "stack" else torch.cat((a.unsqueeze(2), b.unsqueeze(2)), 2)
+            return self.out(joined.flatten(1, 2))
 
     trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
 

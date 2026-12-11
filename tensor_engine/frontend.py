@@ -9576,9 +9576,9 @@ class _Builder:
         dimensions = tuple(dim % rank for dim, rank in zip(dimensions, ranks))
         dim = dimensions[0]
         if x.axes[dim].role in ("batch", "pos"):
-            # the executor joins an unlaid part's last position axis (`_joined_axis`); any other axis is laid out
+            # the executor joins an unlaid part's last stored position axis (`_joined_axis`); any other is laid out
             joined = x.axes[dim].role == "pos" and all(axis.role != "pos" for axis in x.axes[dim + 1:]) \
-                and all(v.physical_axes is None for v in floats)
+                and all(v.physical_axes is None and not v.axes[dim].inserted for v in floats)
             parts = [self.param_tensor(n, v, node, x) if v.kind == "param" else
                      self.position_layout(n, v, node, f"_part{k}") if v.kind == "float" and not joined else v
                      for k, (node, v) in enumerate(pairs)]
