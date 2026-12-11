@@ -28,6 +28,24 @@ theorem pl_average_error : MomentTransfer := by
 /-- Euclidean-to-normalized error conversion used for the nonlinear remainder. -/
 theorem lpAvg_le_euclidean {N : ℕ} (x : Fin N → ℝ) (r : ℕ) (hr : 2 ≤ r) :
     lpAvg r x ≤ (N : ℝ) ^ (-(1 / (r : ℝ))) * ‖(WithLp.toLp 2 x : PiLp 2 (fun _ : Fin N => ℝ))‖ := by
-  sorry
+  let v : PiLp 2 (fun _ : Fin N => ℝ) := WithLp.toLp 2 x
+  have hnorm (i : Fin N) : |x i| ≤ ‖v‖ := by
+    simpa only [Real.norm_eq_abs] using PiLp.norm_apply_le v i
+  have hv : (∑ i, |x i| ^ 2) = ‖v‖ ^ 2 := by
+    simpa only [Real.norm_eq_abs] using (PiLp.norm_sq_eq_of_L2 _ v).symm
+  have hp : (∑ i, |x i| ^ r) ≤ ‖v‖ ^ r := by
+    calc
+      _ = ∑ i, |x i| ^ 2 * |x i| ^ (r-2) := by simp only [← pow_add, Nat.add_sub_of_le hr]
+      _ ≤ ∑ i, |x i| ^ 2 * ‖v‖ ^ (r-2) :=
+        sum_le_sum fun i _ => mul_le_mul_of_nonneg_left
+          (pow_le_pow_left₀ (abs_nonneg _) (hnorm i) _) (by positivity)
+      _ = _ := by rw [← sum_mul, hv, ← pow_add, Nat.add_sub_of_le hr]
+  unfold lpAvg
+  rw [Real.div_rpow (by positivity) (by positivity), Real.rpow_neg (by positivity), div_eq_mul_inv,
+    mul_comm _ (((N : ℝ)^(1/(r : ℝ)))⁻¹)]
+  apply mul_le_mul_of_nonneg_left _ (by positivity)
+  calc
+    _ ≤ (‖v‖ ^ r) ^ (1 / (r : ℝ)) := Real.rpow_le_rpow (by positivity) hp (by positivity)
+    _ = _ := by rw [one_div, Real.pow_rpow_inv_natCast (norm_nonneg _) (by omega)]
 
 end TensorEngine.VardimReal.BetaStar
