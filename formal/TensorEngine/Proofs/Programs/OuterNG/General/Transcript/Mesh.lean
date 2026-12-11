@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshEndpoint
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshBounds
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 
 open MeasureTheory ProbabilityTheory Set
