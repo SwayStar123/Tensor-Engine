@@ -36,7 +36,8 @@ from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus
                   TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
-from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, downstream, eps_mismatch, eps_sized_for,
+from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, downstream, eps_mismatch,
+                    eps_sized_for,
                     steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
@@ -642,8 +643,11 @@ def format_table(rules: dict[str, Rule]) -> str:
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
-    if any(r.qualified_by for r in rules.values()):
+    qualified = {s.name for r in rules.values() for s in r.qualified_by}
+    if qualified - {EXCLUDED_RULE_DIRECTIONS}:
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
+    if EXCLUDED_RULE_DIRECTIONS in qualified:
+        lines.append("* excluded rule directions: coefficients not derived on those rays (Rule.qualified_by)")
     lines += [f"^ {r.param}: {p}" for r in rules.values() for p in r.past_crossover]
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
