@@ -20,7 +20,7 @@ from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Deduplicated,
-                          NotDerived, OutsideRuleDomain, Stated)
+                          NotDerived, Stated)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -223,18 +223,13 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor], inherited:
                     for tail in dict.fromkeys(selections)))
 
 
-def factor_refusals(d: Derivation) -> dict[str, Undetermined]:
-    """Free multipliers refused by the derivation."""
-    return {name: Undetermined(str(issue)) for issue in d.issues if isinstance(issue, NotDerived)
-            for name in issue.params if name in d.factors}
-
-
 def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | Undetermined]:
     """Crossovers or an outright refusal of each derived factor, for `require_factor_branch`."""
+    if d.outside_domain is not None:
+        return dict(d.factors)
     inherited = inherited_premises(d)
-    refused = factor_refusals(d)
-    return {name: refused[name] if name in refused else _past(
-        d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])}, inherited)
+    return {name: _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
+                        inherited)
             for name in d.factors}
 
 
@@ -298,8 +293,8 @@ class Rule:
     lr: Mono | Envelope | Undetermined | None      # None: a frozen parameter, never optimised
     eps: Mono | Envelope | Undetermined | None
     weight_decay: Mono | Envelope | Undetermined | None = ONE
-    one_minus_beta1: Mono | Envelope | None = ONE
-    one_minus_beta2: Mono | Envelope | None = ONE
+    one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
+    one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
@@ -459,29 +454,29 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
+    if refused := d.outside_domain:
+        premises, roles = coefficient_premises(d), parameter_roles(d.graph)
+        rules = {}
+        for name, p in d.graph.params.items():
+            step = (refused,) * 5 if p.trainable else (None,) * 5
+            rules[name] = Rule(name, _shape(p), refused, refused, *step, refused=(refused.reason,),
+                               assumes=premises[name], qualified_by=premises[name], role=roles[name], stock=None,
+                               status=Status.STEPPED if p.trainable else Status.FROZEN)
+        for name, found in statuses(d, rules, ()).items():
+            rules[name].verification = found
+        return rules
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
+    for name, found in statuses(d, rules, read).items():
+        rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
-            if name not in rules and name in d.factors:
-                continue   # reported by factor_branches
             if name not in rules:
                 raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
-            rule = rules[name]
-            rule.refused += (str(issue),)
-            if isinstance(issue, OutsideRuleDomain):
-                for coefficient in PRODUCT_COEFFICIENTS:
-                    if getattr(rule, coefficient) is not None:
-                        setattr(rule, coefficient, Undetermined(str(issue)))
-                rule.lr_crossovers, rule.past_crossover, rule.decay_readings = (), (), ()
-                rule.decay_reading = None
-                if rule.step_share is not None:
-                    rule.step_share = Undetermined(str(issue))
-    for name, found in statuses(d, rules, read).items():
-        rules[name].verification = found
+            rules[name].refused += (str(issue),)
     return rules
 
 

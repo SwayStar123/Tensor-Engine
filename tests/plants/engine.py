@@ -45,7 +45,6 @@ from tensor_engine.sde import (H, Innovations, MemoryClocks, Undetermined, _run_
                                transform_rule_data)
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
-from tests.softmax_change_audit import EMPIRICAL_RAY, coefficient_router
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
@@ -354,7 +353,7 @@ def _assumed_mean():
 
 
 def _sampled_check(check, *, mu: int = 1, grad: int = 1, coupled: str = "weight",
-                   corrupt=lambda certificate, evaluators: None, domain: bool | None = None):
+                   corrupt=lambda certificate, evaluators: None):
     """``check`` (`solve._verify_sampled_rules` or `_verify_gradients`) on the certified search of mu[weight] <= 1 or
     >= 5 under <= 3 (`tests.plants.engine_rest._search`), its gradient sampled as mu, against a returned rule of mu
     width^``mu`` and gradient width^``grad``, ``coupled``'s mu read as sampled (another's: none returned);
@@ -366,30 +365,10 @@ def _sampled_check(check, *, mu: int = 1, grad: int = 1, coupled: str = "weight"
                                               {V: Fraction(1)}, (("grad[weight]",), lambda label, point: point[0]))
         corrupt(certificate, solve._gradient_evaluators.get())
         rule = SimpleNamespace(mu=Mono.of(width=mu), grad=Mono.of(width=grad))
-        derivation = solve.Derivation(Graph(), solve.Assumptions(), {"weight": rule}, {}, {}, {}, {})
-        derivation.coupled = {f"mu[{coupled}]": "sampled"}
-        certificates = (certificate,)
-        if domain is not None:
-            bad = replace(certificate, weights={"width": Fraction(1), "experts": Fraction(1)}, result=[Fraction(2)])
-            certificates += (bad,)
-            if domain:
-                limit = solve.RayLimit("p", Mono.min(Mono.of(width=1), Mono.of(experts=1)), "planted excluded router")
-                derivation.ray_limits["rule", "weight"] = (limit,)
-        return check(derivation, certificates)
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={f"mu[{coupled}]": "sampled"})
+        return check(derivation, (certificate,))
     finally:
         solve._gradient_evaluators.reset(token)
-
-
-def _domain_certificate(rate):
-    d = solve.Derivation(Graph(), Assumptions(), {}, {}, {}, {}, {})
-    limit = solve.RayLimit("p", Mono.min(Mono.of(width=1), Mono.of(experts=1)), "planted excluded router reading")
-    d.ray_limits["rule", "weight"] = (limit,)
-    return solve._certificate_applies(d, "mu[weight]", {"width": Fraction(1), "experts": rate})
-
-
-def _coefficient_certificate(free: bool):
-    d = derive_for(coefficient_router(projected=False, free=free), ADAM)
-    return solve._certificate_applies(d, "grad[W]", EMPIRICAL_RAY)
 
 
 def _reach(build, name: str):
@@ -432,20 +411,12 @@ SOLVE = {
               lambda: solve._accumulation_checked(_writes(False), "stream")),
         Plant(lambda: solve._accumulation_checked(_writes(False, start_trains=True), "stream"),     # a moving start
               lambda: solve._accumulation_checked(_writes(False), "stream"))),
-    "tensor_engine.solve:_certificate_applies": (
-        Plant(lambda: _domain_certificate(Fraction(1)), lambda: _domain_certificate(Fraction(0))),
-        Plant(lambda: _coefficient_certificate(True), lambda: _coefficient_certificate(False))),
     "tensor_engine.solve:_verify_sampled_rules": (
         Plant(lambda: _sampled_check(solve._verify_sampled_rules, coupled="other"),
               lambda: _sampled_check(solve._verify_sampled_rules), raises=CertificateValidationError),
         Plant(lambda: _sampled_check(solve._verify_sampled_rules, mu=2),
-              lambda: _sampled_check(solve._verify_sampled_rules), raises=CertificateValidationError),
-        Plant(lambda: _sampled_check(solve._verify_sampled_rules, domain=False),
-              lambda: _sampled_check(solve._verify_sampled_rules, domain=True), raises=CertificateValidationError)),
-    "tensor_engine.solve:_verify_gradients": (
-        Plant(lambda: _sampled_check(solve._verify_gradients, domain=False),
-              lambda: _sampled_check(solve._verify_gradients, domain=True), raises=CertificateValidationError),
-    ) + tuple(
+              lambda: _sampled_check(solve._verify_sampled_rules), raises=CertificateValidationError)),
+    "tensor_engine.solve:_verify_gradients": tuple(
         Plant(lambda fault=fault: _sampled_check(solve._verify_gradients, **fault),
               lambda: _sampled_check(solve._verify_gradients), raises=CertificateValidationError) for fault in (
             {"coupled": "other"}, {"mu": 2},

@@ -97,7 +97,7 @@ from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
-from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
+from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
                     executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
@@ -1284,8 +1284,7 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
 def _unrefused(rules: Mapping[str, Rule]) -> dict[str, Rule]:
     """Copies of ``rules`` with their refusals (`Rule.refused`) cleared, to execute what a refusal leaves open inside a
     measurement; never returned: what a validation reports keeps its refusals."""
-    return {name: rule if isinstance(rule.multiplier, Undetermined) else replace(rule, refused=())
-            for name, rule in rules.items()}
+    return {name: replace(rule, refused=()) for name, rule in rules.items()}
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
@@ -2088,6 +2087,10 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
     gradients (sums over independent terms, CLT), read off the shipped scales; the default "training" scale assumes
     training has correlated those sums, which a measurement at init cannot confirm."""
+    supplied = kwargs.get("derivation")
+    refusal = None if supplied is None else supplied.ray_refusal({axis: Fraction(1)})
+    if refusal := refusal or excluded_axis(graph):
+        return _domain_checks(expected_quantities(graph, first_step=step == 1), refusal)
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
                                       gradient_scale=gradient_scale, **kwargs)
     checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step,
@@ -2318,32 +2321,9 @@ def gradient_reading(d: Derivation, gradient_scale, first_pass: bool) -> tuple:
 UPPER_ONLY_EPS = "its eps is sized on a gradient the derivation only bounds above"     # a damped row left open
 
 
-# Coefficients a measurement's comparison needs, even when the measured axis itself is supported.
-_COEFFICIENT_READS = {
-    "param": ("multiplier",),
-    "init": ("init_std",),
-    "signal": ("multiplier",),
-    "eps": ("eps", "multiplier"),
-    "damped": ("eps", "multiplier"),
-    "update": ("multiplier", "lr", "eps", "one_minus_beta1"),
-    "own": ("multiplier", "lr"),
-    "step": ("multiplier", "lr"),
-    "decay": ("multiplier", "lr", "weight_decay"),
-}
-
-
-def _row_refusal(outside, rules, quantity: str, name: str) -> str | None:
-    """Why this row has no reading: its ray is excluded, or a coefficient it reads is refused."""
-    fields = _COEFFICIENT_READS.get(quantity)
-    row = ("rule", name) if fields and quantity != "param" else (quantity, name)
-    if limits := outside.get(row):
-        return "; ".join(limit.reason for limit in limits)
-    if fields and rules is not None and (rule := rules.get(name)) is not None:
-        for field in fields:
-            value = getattr(rule, field)
-            if isinstance(value, Undetermined):
-                return value.reason
-    return None
+def _domain_checks(keys, refusal: Undetermined) -> list[Check]:
+    """Report an excluded sweep without fitting any measured or derived rows."""
+    return [Check(*key, math.nan, math.nan, math.nan, 0, undetermined=refusal.reason) for key in sorted(keys)]
 
 
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
@@ -2356,6 +2336,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     first step's at its step-1 updates, `first_updates`, undetermined where its eps damping moves them,
     `first_step_eps_crossed`; the class probes' at step 1 in every run); the gradient and parameter rows read ``d``
     itself (the steps before re-select freely, the gradient pass is the first draw)."""
+    if refusal := d.ray_refusal({axis: Fraction(1)}):
+        return _domain_checks(data[ratios[0]], refusal)
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -2412,18 +2394,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     if optimizer is not None and measured != set(eps_params(d, optimizer)):
         raise ValueError(f"damped statistics measured for {sorted(measured)}, but the parameters whose step has an eps "
                          f"are {sorted(eps_params(d, optimizer))}")
-    outside = derived.ray_refusals(ray)
-    damped = [name for name in damped if not _row_refusal(outside, rules, "damped", name)]
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
     eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held) for name in damped}
-    own_rows = _own_rows([name for quantity, name in data[ratios[0]]
-                          if quantity == "own" and not _row_refusal(outside, rules, "own", name)], derived, grads, rules,
+    own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
                          axis, ratios, step, executed, budget=own_row_budget)
-    # The class probes report only the losses moved by their one active parameter.
-    changed = cache(partial(changed_alone, graph, zero=zero_init_params(derived)))
-    class_outside = readings[True][0].ray_refusals(ray)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -2434,16 +2410,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
-        rows = ([("delta", t.name) for t in graph.loss_inputs if t.name in changed(name)]
-                if quantity in CLASS_QUANTITIES else
-                [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
-        why = _row_refusal(outside, rules, quantity, name)
-        if quantity in CLASS_QUANTITIES and not why:
-            why = "; ".join(dict.fromkeys(limit.reason for row in rows for limit in class_outside.get(row, ())))
         ys = [float(np.mean(v)) for v in seeds]
-        if why and any(y == 0 for v in seeds for y in v):
-            checks.append(Check(*key, math.nan, math.nan, math.nan, len(seeds[0]), undetermined=why))
-            continue
         if any(y == 0 for y in ys):
             # only a zero the engine predicts (`onset`: zero-initialised parameters) is left out, and only if it is
             # exactly zero at every ratio
@@ -2468,9 +2435,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                          crossings: tuple = ()) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
                          unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
-        if why:
-            checks.append(undetermined(why))
-            continue
         if quantity == "forward":
             if not executed.first_pass and _zero_init_use(graph, name):
                 continue        # not expected after a step (`expected_quantities`): no exponent of its own
@@ -2493,7 +2457,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 continue
         elif quantity in CLASS_QUANTITIES:
             probes = readings[True][0]
-            m = mono_max([probes.delta[t] for _, t in rows if probes.delta.get(t) is not None])
+            m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
         elif quantity == "own":
             found = _own_at(name, own_rows, derived, grads, rules, axis, ratios, step, executed)
             if isinstance(found, str):
@@ -2507,6 +2471,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = None if r is None else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
+        # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
+        rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
+                else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
         _, delta_unsound, delta_crossed, change_unread, eps_damped = readings[quantity in STEP_QUANTITIES]
         if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
             checks.append(undetermined(f"its derived exponent rests on rule requirements violated along {axis}, so "
@@ -2920,8 +2887,6 @@ def first_update(d: Derivation, name: str, optimizer: Optimizer, alpha, gradient
     (`Optimizer.lr`: the step it sizes at `Optimizer.step_gradient` to move mu) applied to the first step's entry, at
     the rank that step executes. ``side``: the side of its sign-coherence meeting an executed lr branch sits on
     (`finite_width.Branch`), which picks a derived lr envelope's branch there (`finite_width.sign_branches`)."""
-    if isinstance(alpha, Undetermined):
-        return alpha
     r = d.params[name]
     lr, first = optimizer.lr(r, alpha), optimizer.step_entry(r, alpha, gradient, first=True)
     for entry in (lr, first):
@@ -3971,15 +3936,9 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     emitted eps or gradient fires it, the law itself is not executed. An eps sized at a gradient scaling otherwise
     along the axis (`ParamResult.eps_gradient`) is only bounded by it. Then the eps left unchecked, with why."""
     out, skipped = [], {}
-    outside = d.ray_refusals({axis: Fraction(1)})
     for c in checks:
         rule = rules.get(c.name)
-        if c.quantity != "param":
-            continue
-        if why := _row_refusal(outside, rules, "eps", c.name):
-            skipped["eps", c.name] = why
-            continue
-        if rule.eps is None:
+        if c.quantity != "param" or rule.eps is None or isinstance(rule.eps, Undetermined):
             continue
         if isinstance(c, Finding):      # the gradient row stays a finding; its eps has no slope to be read at
             skipped["eps", c.name] = f"its gradient row is a deterministic finding: {c}"
@@ -4057,17 +4016,9 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     zero = _structural_zeros(d.graph)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # a least-squares slope's weight on each ratio
     out = []
-    outside = d.ray_refusals({axis: Fraction(1)})
     for name in rows:
         key, r, rule = ("update", name), d.params[name], rules[name]
         seeds = [data[ratio][key] for ratio in ratios]
-        if reason := _row_refusal(outside, rules, "update", name):
-            varying = key in executed.varying
-            f = fit(x, seeds, _POWER["update"], varying=varying) if all(y > 0 for v in seeds for y in v) else None
-            out.append(Check(*key, math.nan, math.nan if f is None else f.slope, math.nan if f is None else f.se,
-                             len(seeds[0]), share=1 if f is None else f.share,
-                             undetermined=reason))
-            continue
         if not any(y > 0 for v in seeds for y in v):
             if not zero(*key):
                 out.append(Finding(*key, f"zero displacement {seeds} along {axis}", "onset predicts a first step"))
@@ -4280,6 +4231,11 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         raise ValueError(f"axes {list(measured_axes)}: not a non-empty selection of the trace's axes {axes}")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):
         raise ValueError(f"ratios for unknown axes {sorted(set(ratios) - set(axes))}; the trace's axes: {axes}")
+    if refusal := derivation.outside_domain:
+        result = ModuleConformance()
+        for axis in axes if measured_axes is None else measured_axes:
+            result[axis] = _domain_checks(expected_quantities(derivation.graph, first_step=steps == 1), refusal)
+        return result
     executed_sizes = {}
     for axis in axes:
         axis_ratios = ratios.get(axis, DEFAULT_RATIOS) if isinstance(ratios, Mapping) else ratios
@@ -4336,15 +4292,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                executed, step=steps, own_row_budget=own_row_budget)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
-        result[axis] += eps
-        outside = derivation.ray_refusals({axis: Fraction(1)})
-        for name, (outputs, _) in result.signal[axis].items():
-            if reason := _row_refusal(outside, rules, "signal", name):
-                result[axis].append(Check("signal", name, math.nan, outputs, math.nan, seeds, undetermined=reason))
-            else:
-                result[axis].append(Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
-                    f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
-                    if name in residue else None)))
+        result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
+            f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
+            if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]
         if past and axis not in traced.stacks.values() and (sweep := _past_sweep(
                 result[axis], axis, executed_ratios, base_size, executed.pasts, past_widest)) is not None:
             result.sweeps[axis] = sweep         # planned from the crossings its rows were read across
@@ -4502,6 +4452,8 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     and unmeasured units, its floored divisors' evidence); None: step 1 fitted over log ``ratios``, the gradient rows
     at the layer the reading selects (`earliest_on`), with none of the rest (every floored divisor unread).
     ``own_row_budget``: the seconds a forked worker may take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`)."""
+    if refusal := derivation.ray_refusal({axis: Fraction(1)}):
+        return _domain_checks(data[ratios[0]], refusal)
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")

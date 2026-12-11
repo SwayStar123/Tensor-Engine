@@ -18,7 +18,7 @@ from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
-                               coefficient_premises, factor_refusals, parameterize, unit_rules)
+                               coefficient_premises, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CoherentCopySum, CertificateValidationError, DerivationError
@@ -471,7 +471,8 @@ def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:
 
 def _diagnostics(derivation: Derivation) -> list[str]:
     diagnostics = list(derivation.issues)
-    diagnostics.extend(f"unmet {family}: {bad}" for family, bad in derivation.unmet().items())
+    if derivation.outside_domain is None:
+        diagnostics.extend(f"unmet {family}: {bad}" for family, bad in derivation.unmet().items())
     return diagnostics
 
 
@@ -540,8 +541,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
-    refused_factors = factor_refusals(derivation)
-    used |= {axis for name, factor in derivation.factors.items() if name not in refused_factors for axis in factor.axes}
+    used |= {axis for factor in derivation.factors.values() for axis in _axes(factor)}
     sizes = _validate_base_sizes(base_sizes, used)
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run, base)
@@ -556,12 +556,13 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                               if _update(rule.contract) != _update(rendered[name].contract)):
         raise ValueError(f"rules {uncontracted}: their optimizer contract is not the rendered one (`Rule.contract`'s "
                          "update, compared apart from the rule's value)")
-    if gauge.unit and base_dims is None:
+    unit = gauge.unit and derivation.outside_domain is None
+    if unit and base_dims is None:
         raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
-    gains = base_gains(derivation.source, base_dims) if gauge.unit else {}
+    gains = base_gains(derivation.source, base_dims) if unit else {}
     provenance = {name: {coefficient: () for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
-    if include_provenance:
+    if include_provenance and derivation.outside_domain is None:
         provenance, requires = _provenance(
             derivation, rules, optimizer, gauge, training, decay_radius, run)
     parameters, qualified_by = {}, coefficient_premises(derivation)
@@ -653,9 +654,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "parameters": parameters, "base_gains": gains,
-            "factors": {name: {"expression": _share_data(refused_factors.get(name, factor)),
+            "factors": {name: {"expression": _share_data(factor),
                                "premises": [_stated(item) for item in qualified_by[name]],
-                               "level": (Level.UNDETERMINED if name in refused_factors else factors[name].level).value,
+                               "level": (Level.UNDETERMINED if isinstance(factor, Undetermined) else factors[name].level).value,
                                "verification": _links({name: factors[name]})}
                         for name, factor in sorted(derivation.factors.items())}}
 
@@ -862,7 +863,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                  or coefficient == "init_std" and rule_status is Status.UNREACHED):
                 values[coefficient] = None
             elif status == "undetermined" and (coefficient in ("lr", "eps", "weight_decay")
-                                                or coefficient in PRODUCT_COEFFICIENTS and parameter["refused"]):
+                                                or EXCLUDED_RULE_DIRECTIONS in kinds and parameter["refused"]):
                 reason = entry["reason"]
                 if not isinstance(reason, str) or not reason:
                     raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")

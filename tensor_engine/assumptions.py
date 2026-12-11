@@ -401,10 +401,6 @@ class NotDerived(ParamIssue):
     """Coefficients the theory does not determine."""
 
 
-class OutsideRuleDomain(NotDerived):
-    """The candidate coefficients are not rules on a requested direction."""
-
-
 class NotMaximal(ParamIssue):
     """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule);
     ``fix``: the design change that attains them."""
@@ -549,7 +545,6 @@ class Verdict:
     owners: tuple[str, ...] | None
     reason: str
     rule: Var | None = None
-    axes: tuple[str, ...] = field(default=(), compare=False)   # the cone this rule was checked over
 
     def text(self) -> str:
         return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason

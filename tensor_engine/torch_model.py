@@ -34,7 +34,7 @@ from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
-from .parameterization import Rule, factor_refusals, require_factor_branch, rule_for
+from .parameterization import Rule, rule_for
 from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
@@ -129,6 +129,8 @@ class GraphModel(torch.nn.Module):
         init RMS (`unit_op_scales`), so every tensor starts at unit scale."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
+        if derivation is not None and derivation.outside_domain is not None:
+            raise DerivationError(derivation.outside_domain.reason)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
@@ -164,8 +166,6 @@ class GraphModel(torch.nn.Module):
                     storage = f"_fixed_buffer_{len(self._fixed_buffer_names)}"
                     self.register_buffer(storage, torch.empty(0))
                     self._fixed_buffer_names[key] = storage
-        if derivation is not None and (refused := factor_refusals(derivation)):
-            require_factor_branch(refused, refused, shape.ratios)
         self.factors = {} if derivation is None else {
             name: m.value(shape.ratios) for name, m in derivation.factors.items()
         }

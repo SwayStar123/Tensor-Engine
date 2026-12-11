@@ -18,18 +18,18 @@ from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
-from tensor_engine.parameterization import factor_branches, require_factor_branch
+from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_factor_branch
 from tensor_engine.primitives.delta_rule import _rounds_to_unit
 from tensor_engine.primitives.feature_softmax import (WEIGHTS_CHANGE, FeatureSoftmax, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, seed as objective_seed
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
-from tensor_engine.solve import ExcludedDemand, _certificate_applies, _growth_limits, _row_domains, check_ray_domain
-from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, Executed, _checks, _eps_checks, compare, conformance, expect, fired, gate, measure, off,
-                                    seed_mean)
-from tensor_engine.assumptions import Assumptions, GradientScale
+from tensor_engine.solve import _growth_limits, check_ray_domain
+from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, compare, conformance, expect, fired, gate,
+                                    measure, off, seed_mean)
+from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
 from tests import bands
 from tests import softmax_change_audit as audit
@@ -569,256 +569,76 @@ def test_bounded_key_scores_keep_their_reading_when_both_counts_grow():
     assert d.exponent_at("forward", weights.name, ray) == d.forward[weights.name].at(ray)
 
 
-def test_an_excluded_projected_factor_is_refused_when_applied():
-
-    projected = derive_for(joint_router(free=True).along(audit.EMPIRICAL_RAY), MUON)
-    branches = factor_branches(projected)
-    assert isinstance(branches["free"], Undetermined)
-    with pytest.raises(DerivationError, match="undetermined"):
-        require_factor_branch(branches, ("free",), {"t": 2})
-
-
 def _with_depth(graph):
     return with_independent_linear(graph, graph.dim("other_in", depth=1), graph.dims["vocab"])
 
 
-def test_the_derivation_leaves_the_joint_ray_undetermined():
-    source = _with_depth(joint_router())
-    ray = audit.EMPIRICAL_RAY
+@pytest.mark.parametrize("extra_axis", [False, True])
+def test_the_derivation_leaves_the_whole_joint_ray_undetermined(extra_axis):
+    source = joint_router(free=True)
+    if extra_axis:
+        _with_depth(source)
     d = derive_for(source, MUON)
-    assert isinstance(d.exponent_at("delta", "p", ray), Undetermined)
-    assert ("forward", "embed") in d.ray_refusals(ray)  # reads its excluded coefficient
-    assert ("forward", "unrelated") not in d.ray_refusals(ray)
+    ray = audit.EMPIRICAL_RAY
+    assert isinstance(d.ray_refusal(ray), Undetermined)
+    assert d.exponent_at("forward", "embed", ray) == d.exponent_at("delta", "p", ray) == d.ray_refusal(ray)
+    assert all(not d.ray_refusal(c.weights) for c in d.certificates)
     rendered = parameterize(d, MUON)
     table = export_rules(d, rendered, optimizer=MUON, base_sizes={"width": 32, "experts": 32, "depth": 2})
-    assert any(s["name"] == "excluded rule directions" for s in table["parameters"]["W_logits"]["rests_on"])
-    assert not rendered["W_logits"].refused
-    assert table["parameters"]["W_logits"]["entries"]["lr"]["status"] == "restricted"
-    assert not any(s["name"] == "excluded rule directions" for s in table["parameters"]["unrelated"]["rests_on"])
-    # Graph.along freezes unnamed axes; keep a live independent depth axis beside the projected router.
-    projected = derive_for(_with_depth(joint_router().along(ray)), MUON)
-    assert {"t", "depth"} <= projected.graph.scaling_axes
-    along = {"t": F(1)}
-    assert isinstance(projected.exponent_at("forward", "p", along), Undetermined)
-    assert isinstance(projected.exponent_at("delta", "p", along), Undetermined)
-    projected_rules = parameterize(projected, MUON)
-    refused = projected_rules["W_logits"]
-    assert refused.refused and isinstance(refused.init_std, Undetermined) and isinstance(refused.lr, Undetermined)
-    exported = export_rules(projected, projected_rules, optimizer=MUON, base_sizes={"t": 32, "depth": 2})
-    loaded = load_rules(exported)
-    assert isinstance(loaded.rules["W_logits"].multiplier, Undetermined)
-    assert isinstance(loaded.rules["W_logits"].init_std, Undetermined)
-    assert not projected_rules["unrelated"].refused
+    for name in source.params:
+        assert not rendered[name].refused
+        assert table["parameters"][name]["entries"]["lr"]["status"] == "restricted"
+    assert table["factors"]["free"]["premises"]
+
+    graph = joint_router(free=True).along(ray)
+    if extra_axis:
+        _with_depth(graph)  # Graph.along freezes unnamed axes; keep a live axis beside the projection.
+    projected = derive_for(graph, MUON)
+    assert graph.scaling_axes == ({"t", "depth"} if extra_axis else {"t"})
+    assert not projected.forward and not projected.params and not projected.certificates
+    assert projected.exponent_at("forward", "p", {"t": F(1)}) == projected.outside_domain
+    rendered = parameterize(projected, MUON)
+    assert set(rendered) == set(graph.params)
+    for rule in rendered.values():
+        assert rule.refused and all(isinstance(getattr(rule, field), Undetermined) for field in COEFFICIENTS)
+    table = export_rules(projected, rendered, optimizer=MUON, base_sizes={"t": 32, "depth": 2})
+    loaded = load_rules(table)
+    assert loaded.rules == rendered and loaded.factors == projected.factors
+    branches = factor_branches(projected)
+    assert isinstance(branches["free"], Undetermined)
+    with pytest.raises(DerivationError, match="undetermined"):
+        require_factor_branch(branches, ("free",), {"t": 2})
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        GraphModel(graph, projected, rendered, Shape({}, {}, {}))
+
     ratios = (1, 2, 4)
-    rows = (("forward", "unrelated"), ("forward", "p"), ("signal", "W_logits"), ("eps", "W_logits"))
+    name = "unrelated" if extra_axis else "embed"
+    rows = (("forward", name), ("forward", "p"), ("signal", "W_logits"), ("eps", "W_logits"))
     data = {r: {row: [float(r)] * 4 for row in rows} for r in ratios}
-    found = {(c.quantity, c.name): c for c in compare(projected.graph, projected, "t", ratios, data)}
-    assert all(found[row].undetermined and math.isnan(found[row].engine) for row in rows[1:])
-    assert found[rows[0]].undetermined is None and fired([found[rows[0]]], SMALL_SIZES)
+    for axis in graph.scaling_axes:
+        checks = compare(graph, projected, axis, ratios, data, rendered)
+        assert {(c.quantity, c.name) for c in checks} == set(rows)
+        assert all(c.undetermined == projected.outside_domain.reason and math.isnan(c.engine) for c in checks)
+        assert gate(checks, SMALL_SIZES) == ([], [str(c) for c in checks])
+    checks = conformance(graph, MUON, "t")
+    assert checks and all(c.undetermined == projected.outside_domain.reason for c in checks)
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_refused_coefficients_leave_rows_undetermined_on_the_other_axis(optimizer):
-    g = _with_depth(joint_router().along(audit.EMPIRICAL_RAY))
-    d = derive_for(g, optimizer)
-    rules = parameterize(d, optimizer)
-    axis, ratios = "depth", (1, 2, 4)
-    assert ("rule", "W_logits") not in d.ray_refusals({axis: F(1)})
-    assert isinstance(rules["W_logits"].multiplier, Undetermined)
-    quantities = ("update", "signal", "eps", "param", "init")
-    rows = {(q, "W_logits") for q in quantities} | {("forward", "unrelated")}
-    if optimizer is ADAM:  # Muon's clean first update would also need a declared rank/count reading
-        rows.add(("update", "unrelated"))
-    data = {r: {row: [float(r)] * 4 for row in rows} for r in ratios}
-    found = {(c.quantity, c.name): c for c in compare(
-        d.graph, d, axis, ratios, data, rules, executed=Executed(tuple(map(math.log, ratios)), optimizer, True))}
-    assert all(found[q, "W_logits"].undetermined == rules["W_logits"].multiplier.reason for q in quantities)
-    if optimizer is ADAM:
-        assert found["update", "unrelated"].undetermined is None
-    assert fired([found["forward", "unrelated"]], SMALL_SIZES)
-
-    # The module's eps diagnostic must gate its multiplier even if its gradient comparison was admitted.
-    gradient = Check("param", "W_logits", 0.0, 0.0, 0.0, 4)
-    eps, skipped = _eps_checks(d, rules, optimizer, axis, ratios, (gradient,), d.params)
-    assert not eps and skipped["eps", "W_logits"] == rules["W_logits"].multiplier.reason
-
-
-@pytest.mark.parametrize("scale_scores", [False, True])
-def test_an_imposed_scale_does_not_read_an_excluded_softmax_exponent(scale_scores):
-    g = Graph()
-    fan, members = g.dim("fan", width=1), g.dim("members", experts=1)
-    z = g.linear(g.input("x", fan, encoding="dense"), members, "scores")
-    p = g.feature_softmax(z, members, "p")
-    branch = g.scale(p, Mono.of(experts="1/2"), "branch") if scale_scores else p
-    stream = g.stream(g.input("base", members, encoding="dense"), "stream", depth=Mono())
-    g.loss(g.residual(stream, branch, "write", scale=Mono.of(width=-1)), MSE)
-    with_independent_linear(g, fan, g.dim("out"), name="other_weight", loss=MSE)
-    ray = audit.EMPIRICAL_RAY
-    d = derive_for(g, ADAM)
-    projected = derive_for(g.along(ray), ADAM)
-    for result, rates in ((d, ray), (projected, {"t": F(1)})):
-        assert isinstance(result.exponent_at("forward", p.name, rates), Undetermined)
-        assert not parameterize(result, ADAM)["other_weight"].refused
-        assert any(isinstance(issue, ExcludedDemand) for issue in result.issues)
-        assert not result.desiderata_conflicts
-    assert projected.exponent_at("forward", "other_weight", {"t": F(1)}) == d.exponent_at(
-        "forward", "other_weight", ray)
-
-
-def test_an_independent_imposed_scale_still_conflicts_on_the_projected_ray():
-    g = joint_router().along(audit.EMPIRICAL_RAY)
-    size = g.dim("unrelated_d")
-    u = g.input("other", size, encoding="dense")
-    h = g.stream(g.input("other_base", size, encoding="dense"), "other_stream", depth=Mono())
-    small = g.scale(u, Mono.of(t=-1), "small")
-    g.loss(g.residual(h, small, "unrelated_write", scale=Mono.of(t=-1)), MSE)
-    with pytest.raises(DerivationError, match="unrelated_write.*imposed scale cannot be honoured"):
-        derive_for(g, ADAM)
-
-
-def test_router_domain_follows_change_but_not_gradient_through_detach():
-    g = Graph()
-    fan, hd = g.dim("fan", width=1), g.dim("hidden", width=1)
-    members = g.dim("members", experts=1)
-    h = g.linear(g.input("in", fan, encoding="dense"), hd, "W")
-    g.loss(h, MSE)
-    control = derive_for(g, ADAM).grad[h.name]
-    held = g.stop_gradient(h, "held")
-    scores = g.linear(held, members, "logits")
-    weights = g.feature_softmax(scores, members, "p")
-    g.loss(weights, MSE)
-    d = derive_for(g, ADAM)
-    ray = audit.EMPIRICAL_RAY
-    assert isinstance(d.exponent_at("delta", weights.name, ray), Undetermined)
-    assert d.exponent_at("delta", held.name, ray) == d.exponent_at("delta", h.name, ray)
-    assert d.exponent_at("grad", h.name, ray) == control.at(ray)
-    assert ("param", "W") not in d.ray_refusals(ray)
-    assert _certificate_applies(d, "grad[W]", ray)
-
-
-def test_router_domain_does_not_cross_a_provably_zero_vjp():
-    g = Graph()
-    fan, hd = g.dim("fan", width=1), g.dim("hidden", width=1)
-    members = g.dim("members", experts=1)
-    h = g.linear(g.input("in", fan, encoding="dense"), hd, "W")
-    g.loss(h, MSE)
-    control = derive_for(g, ADAM).grad[h.name]
-    logits = g.linear(h, members, "logits")
-    g.freeze("logits")
-    p = g.feature_softmax(logits, members, "p")
-    zero = g.zero(g.input("dummy", members, encoding="dense"), "zero")
-    g.loss(g.mul(p, zero, "null_use"), MSE)
-    d = derive_for(g, ADAM)
-    ray = audit.EMPIRICAL_RAY
-    assert isinstance(d.exponent_at("forward", p.name, ray), Undetermined)
-    assert d.exponent_at("grad", h.name, ray) == control.at(ray)
-    assert _certificate_applies(d, "grad[W]", ray)
-
-
-def test_class_step_gate_uses_only_the_losses_the_class_moves():
-    _, (reference,) = audit.class_step_probe(Graph(), 0)
-    d, (row,) = audit.class_step_probe(joint_router().along(audit.EMPIRICAL_RAY), 0)
-    ray = {"t": F(1)}
-    assert isinstance(d.exponent_at("delta", "unembed", ray), Undetermined)
-    assert row.engine == reference.engine == d.exponent_at("delta", "clean_out", ray)
-    assert gate([reference], SMALL_SIZES) == ([str(reference)], [])
-    assert gate([row], SMALL_SIZES) == ([str(row)], [])
-
-    # A supplied rule cannot make a loss's excluded reading into an admissible comparison bound.
-    rules = parameterize(d, ADAM)
-    trial = replace(d, ray_limits=d.ray_limits | {("delta", "clean_out"): d.ray_limits["delta", "unembed"]})
+def test_unrelated_coefficients_and_certificates_remain_on_an_admitted_axis():
+    g = joint_router()
+    fan, out = g.dim("other_in", depth=1), g.dim("other_out", width=1)
+    control = Graph()
+    with_independent_linear(control, control.dim("other_in", depth=1), control.dim("other_out", width=1))
+    with_independent_linear(g, fan, out)
+    d, baseline = (derive_for(graph, ADAM) for graph in (g, control))
+    actual, wanted = (parameterize(result, ADAM)["unrelated"] for result in (d, baseline))
+    assert all(getattr(actual, k) == getattr(wanted, k) for k in COEFFICIENTS)
+    ray = {"depth": F(1)}
+    assert d.exponent_at("forward", "unrelated", ray) == baseline.exponent_at("forward", "unrelated", ray)
+    assert any(c.weights == ray and "mu[unrelated]" in c.names for c in d.certificates)
     ratios = (1, 2, 4)
-    data = {r: {("step", "clean"): [1.0] * 4} for r in ratios}
-    refused, = compare(trial.graph, trial, "t", ratios, data, rules)
-    assert refused.undetermined and math.isnan(refused.engine)
-
-
-@pytest.mark.parametrize("law", ["value", "mse"])
-def test_constant_vjp_carries_only_the_objectives_reads(law):
-    def linear():
-        g = Graph()
-        members = g.dim("members", experts=1)
-        w = g.linear(g.input("other", g.dim("h"), encoding="dense"), members, "W")
-        return g, members, w
-
-    objective = Objective(law, "mean", "mean", "mean")
-    control_graph, _, control_w = linear()
-    control_graph.loss(control_w, objective)
-    control = derive_for(control_graph, ADAM).grad[control_w.name]
-
-    g, members, w = linear()
-    fan = g.dim("fan", width=1)
-    z = g.linear(g.input("in", fan, encoding="dense"), members, "logits")
-    p = g.feature_softmax(z, members, "p")
-    out = g.add(p, w, "out")
-    g.loss(out, objective)
-    d = derive_for(g, ADAM)
-    ray = audit.EMPIRICAL_RAY
-    assert isinstance(d.exponent_at("forward", out.name, ray), Undetermined)
-    assert isinstance(d.exponent_at("delta", out.name, ray), Undetermined)
-    assert isinstance(d.exponent_at("grad", z.name, ray), Undetermined)  # its own softmax VJP is outside the domain
-    if law == "value":
-        assert d.exponent_at("grad", w.name, ray) == control.at(ray)
-        assert _certificate_applies(d, "grad[W]", ray)
-    else:
-        assert isinstance(d.exponent_at("grad", w.name, ray), Undetermined)
-        assert not _certificate_applies(d, "grad[W]", ray)
-
-
-@pytest.mark.parametrize("projected", [False, True])
-@pytest.mark.parametrize("free", [False, True], ids=["fixed", "free"])
-def test_forward_reads_the_domain_of_its_multiplier(projected, free):
-    if projected:
-        d, checks = audit.forward_coefficient_probe(free, clean_slope=1)
-        rows = {c.name: c for c in checks}
-        assert rows["clean"].undetermined is None and fired([rows["clean"]], SMALL_SIZES)
-        if free:
-            assert isinstance(factor_branches(d)["free"], Undetermined)
-            assert rows["free"].undetermined and math.isnan(rows["free"].engine)
-        else:
-            assert rows["free"].engine == d.graph.tensors["free"].producer.factor.get("t")
-            assert gate([rows["free"]], SMALL_SIZES) == ([], [])
-    else:
-        d = derive_for(audit.forward_coefficient_router(free), ADAM)
-    ray = {"t": F(1)} if projected else audit.EMPIRICAL_RAY
-    assert (("rule", "free") in d.ray_refusals(ray)) is free
-    assert d.exponent_at("forward", "clean", ray) == 0
-    reading = d.exponent_at("forward", "free", ray)
-    change = d.exponent_at("delta", "free", ray)
-    if free:
-        assert isinstance(reading, Undetermined)
-        assert isinstance(change, Undetermined)
-    else:
-        assert reading == d.graph.tensors["free"].producer.factor.at(ray)
-        assert change is None
-
-
-@pytest.mark.parametrize("projected", [False, True])
-@pytest.mark.parametrize("free", [False, True], ids=["fixed", "free"])
-def test_backward_domain_includes_a_free_coefficient_it_reads(projected, free):
-    d = derive_for(audit.coefficient_router(projected, free), ADAM)
-    ray = {"t": F(1)} if projected else audit.EMPIRICAL_RAY
-    assert isinstance(d.exponent_at("forward", "mixed", ray), Undetermined)
-    if free:
-        assert ("rule", "free") in d.ray_refusals(ray)
-        if projected:
-            assert isinstance(factor_branches(d)["free"], Undetermined)
-        assert isinstance(d.exponent_at("grad", "W", ray), Undetermined)
-        assert not _certificate_applies(d, "grad[W]", ray)
-    else:
-        expected = objective_seed(d.graph, d.graph.tensors["free"]) + d.graph.tensors["small"].producer.factor
-        assert d.exponent_at("grad", "W", ray) == expected.at(ray)
-        assert _certificate_applies(d, "grad[W]", ray)
-
-
-@pytest.mark.parametrize("free", [False, True], ids=["fixed", "free"])
-def test_parameter_activation_reads_its_own_free_coefficient(free):
-    graph = audit.coefficient_router(projected=False, free=free, on_weight=True)
-    domains = _row_domains(graph, Assumptions())
-    ray = audit.EMPIRICAL_RAY
-    # The addition's VJP is admitted, but W's parameter activation multiplies it by the coefficient.
-    assert not check_ray_domain(domains.get(("grad", "W"), ()), ray)
-    assert bool(check_ray_domain(domains.get(("param", "W"), ()), ray)) is free
+    data = {r: {("forward", "unrelated"): [float(r)] * 4} for r in ratios}
+    assert fired(compare(d.graph, d, "depth", ratios, data), SMALL_SIZES)
 
 
 JOINT_RAY_SEEDS = 24

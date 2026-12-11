@@ -25,7 +25,6 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
-from tensor_engine.sde import Undetermined
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
@@ -36,7 +35,6 @@ from tensor_engine.verification import Level, Verification, _follows_one, failed
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
-from tests.softmax_change_audit import EMPIRICAL_RAY, class_step_probe, forward_coefficient_probe, joint_router
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
 from tests.test_own_rows import FORKS, Unrebuilt, failing_fork, held, reading, watchdog
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
@@ -342,18 +340,7 @@ OWN_ROWS = {"tensor_engine.validate:_own_rows": (
                       raises=TimeoutError))}
 
 
-def _independent_class_step(slope: int):
-    return class_step_probe(joint_router().along(EMPIRICAL_RAY), slope)[1]
-
-
-def _update_coefficient(refused: bool):
-    rule = SimpleNamespace(multiplier=Mono(), lr=Undetermined("planted unavailable rate") if refused else Mono(),
-                           eps=Mono(), one_minus_beta1=Mono())
-    return validate._row_refusal({}, {"W": rule}, "update", "W")
-
-
 PLANTS = {
-    "tensor_engine.validate:_row_refusal": Plant(lambda: _update_coefficient(True), lambda: _update_coefficient(False)),
     "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
                                               lambda: _unplaced(lambda sweep: sweep.ratios)),
     "tensor_engine.validate:_decoded": Plant(
@@ -402,12 +389,6 @@ PLANTS = {
     "tensor_engine.validate:conformance": Plant(lambda: _mlp_conformance(True), lambda: _mlp_conformance(False),
                                                 fired=_mlp_fired, silent=MLP_CLEAN),
     "tensor_engine.validate:_checks": (
-        Plant(lambda: forward_coefficient_probe(True)[1], lambda: forward_coefficient_probe(False)[1],
-              fired=lambda rows: any(row.name == "free" and row.undetermined and math.isnan(row.engine) for row in rows),
-              silent=lambda rows: all(row.undetermined is None for row in rows) and gate(rows, MODULE_SIZES) == ([], [])),
-        Plant(lambda: _independent_class_step(0), lambda: _independent_class_step(-1),
-              fired=lambda rows: bool(gate(rows, MODULE_SIZES)[0]),
-              silent=lambda rows: gate(rows, MODULE_SIZES) == ([], [])),
         Plant(lambda: _fitted(STEEPER), _fitted, fired=_mlp_fired, silent=MLP_CLEAN),
         *(Plant(lambda edit=edit: _fitted(edit, _cheap), lambda: _fitted(measured=_cheap), raises=error)
           for edit, error in BROKEN),
@@ -508,6 +489,7 @@ PLANTS = {
 } | (OWN_ROWS if FORKS else {})
 
 NOT_CHECKS = {
+    "tensor_engine.validate:_domain_checks": "formats the refusal already decided by the graph-wide domain",
     "tensor_engine.validate:CheckReading.__deepcopy__": "a read-only reading's copy is itself",
     "tensor_engine.validate:Deviation.bounded": "whether an offset or a cap is set, a label of the deviation",
     "tensor_engine.validate:counted_uses.<locals>.reads_uses": "whether a rank reading has a uses term, a lookup",

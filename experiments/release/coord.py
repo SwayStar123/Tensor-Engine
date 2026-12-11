@@ -1122,11 +1122,10 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations, laws = {}, [], {}, {}
     ray = {"width": Fraction(1)}
-    refused = isinstance(derivation, REFUSALS)
+    refused = str(derivation) if isinstance(derivation, REFUSALS) else derivation.ray_refusal(ray)
     if refused:
         unsound_along_width, reach, past, below = {}, {}, {}, {}
     else:
-        outside = derivation.ray_refusals(ray)
         unsound_along_width = derivation.unsound_along(ray)
         reach = {key: applying for key, found in derivation.crossover_reach("width").items()
                  if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
@@ -1136,10 +1135,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     for quantity, name in keys:
         direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if refused:
-            reasons[quantity, name] = str(derivation)
-            continue
-        if limits := outside.get((quantity, name)):
-            reasons[quantity, name] = "; ".join(limit.reason for limit in limits)
+            reasons[quantity, name] = str(refused)
             continue
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))

@@ -798,12 +798,14 @@ def test_no_multiplier_is_applied_under_the_default_gauge_and_the_records_say_so
     assert records and all(r["multipliers"] == {"parametrized": [], "free_factors": 0} for r in records)
 
 
-def test_prediction_distinguishes_an_excluded_router_from_a_zero_signal():
+def test_prediction_leaves_every_row_undetermined_on_an_excluded_ray():
     d = derive_for(joint_router(), MUON)
-    record = c.predict(d, {"router": "p"}, validate.expected_quantities(d.graph), EMPIRICAL_RAY)
-    assert set(record.undetermined["delta"]) == {"router"}
-    assert record.exponent["delta"]["router"] is None
-    assert "router" not in record.zero["delta"]
+    tensors = {"router": "p", "embedding": "embed"}
+    record = c.predict(d, tensors, validate.expected_quantities(d.graph), EMPIRICAL_RAY)
+    for quantity in ("delta", "init_rms"):
+        assert set(record.undetermined[quantity]) == set(tensors)
+        assert record.exponent[quantity] == dict.fromkeys(tensors)
+        assert not record.zero[quantity]
 
 
 @pytest.mark.slow

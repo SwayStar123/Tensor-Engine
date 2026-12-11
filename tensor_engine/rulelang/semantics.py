@@ -609,57 +609,6 @@ def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
     return evaluate(rs.delta, env)
 
 
-@dataclass(frozen=True)
-class RuleReads:
-    """Value scales and coefficients read by a rule expression."""
-    inputs: frozenset[int] = frozenset()
-    factor: bool = False
-    parameter: bool = False
-
-
-def rule_reads(op, expr, item=None) -> RuleReads:
-    """Reads over all arms of an expression (an absent rule reads nothing)."""
-    if expr is None:
-        return RuleReads()
-    found = set()
-    factor = parameter = False
-    # A nested Each binds its own implicit item; consider every input for those reads.
-    nodes = tuple(walk(expr))
-    if any(isinstance(n, Each) for n in nodes):
-        item = None
-    for node in nodes:
-        if isinstance(node, (Input, Change)):
-            found.add(node.index)
-        elif isinstance(node, Item) and node.what in ("input", "change"):
-            if node.slot is not None:
-                if (index := slot_index(op, node.slot)) is not None:
-                    found.add(index)
-            elif item is None:
-                found.update(range(len(op.inputs)))
-            else:
-                found.add(item)
-        elif isinstance(node, Var):
-            factor |= node.name == "factor"
-            parameter |= node.name in ("sigma", "mu", "grown")
-        elif isinstance(node, Flag):
-            factor |= node.name == "factor_unknown"
-        elif isinstance(node, Regime):
-            if node.input_index is None:
-                parameter = True
-            elif (index := _regime_input(node, op)) is not None:
-                found.add(index)
-    # A non-selected arm may name an optional input this variant does not have.
-    arity = len(op.inputs)
-    return RuleReads(frozenset(i for i in found if -arity <= i < arity), factor, parameter)
-
-
-def backward_reads(rs: RuleSet, op) -> tuple[RuleReads, ...]:
-    """The reads of each VJP, with its implicit input slot bound."""
-    if isinstance(rs.backward, Each):
-        return tuple(rule_reads(op, rs.backward.body, i) for i in range(len(op.inputs)))
-    return tuple(rule_reads(op, expr) for expr in rs.backward)
-
-
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
     each = isinstance(rs.backward, Each)
