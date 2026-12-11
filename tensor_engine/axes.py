@@ -28,6 +28,10 @@ EQV_CAP = 1 << 20    # residue classes `Ext.eqv` may enumerate
 
 NOT_DERIVED = Stated("axis extents not derived",
                      "the verified core is not built here, so AX typed and checked no traced extent")
+# what `Ext.eqv`'s proofs of the shipped extents rest on (`Proofs/Core/Ext.lean`, `eqv_sound`)
+EQV_PREMISES = (Stated("reshapes run", "a reshape runs only where its segments' products agree (each equation is "
+                       "certified at every traced build and is a premise beyond them)"),
+                Stated("counts are positive", "every extent and count a trace reads is at least 1"))
 
 SORTS = {"B": "B", "F": "F", "C": "F", **dict.fromkeys("THWSD", "P")}       # input layout letters
 ROLES = {"batch": "B", "pos": "P", "feat": "F"}
@@ -423,7 +427,7 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
             verdicts["proved" if answer == "equal" else answer] += 1
             if answer != "equal":
                 disagreements.append((where, answer, tokens, shipped))
-    result = {"verdicts": dict(verdicts), "disagreements": disagreements,
+    result = {"verdicts": dict(verdicts), "disagreements": disagreements, "stated": [p.name for p in EQV_PREMISES],
               "opaque": dict(Counter(prog.opaque.values())), "untyped": dict(untyped)}
     if log_path := os.environ.get("TE_AXES_LOG"):      # one JSON line per trace
         with open(log_path, "a", encoding="utf-8") as log:
