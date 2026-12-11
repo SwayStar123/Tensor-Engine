@@ -162,7 +162,7 @@ def test_damping_is_refused_where_p300_10_does_not_hold(transform):
     assert transform.action_law(geometry, p, **SIGN) == fw.SignAction(p)
     if not transform.damped:
         assert transform.action_law(geometry, p) == fw.SignAction(p)
-    with pytest.raises(ValueError, match="P300 \\(10\\)"):
+    with pytest.raises(ValueError, match="its law is the first step of bias-corrected Adam"):
         transform.action_law(geometry, p, damping=0.5)
 
 
