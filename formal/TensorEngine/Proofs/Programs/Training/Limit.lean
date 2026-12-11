@@ -15,7 +15,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Gelu.Gaussian
-import TensorEngine.Proofs.Rates.Gaussian
 import TensorEngine.Proofs.Programs.Training.ParamLLN
 import TensorEngine.Proofs.Programs.Training.Step
 
@@ -77,7 +76,7 @@ lemma integral_vrow_sq_mul (F : (Fin d → ℝ) → ℝ)
   unfold stdPi at hF ⊢
   rw [Limits.integral_pi_snoc (fun _ => gaussianReal 0 1) hF]
   simp only [vrow, Fin.snoc_last, Fin.init_snoc]
-  simp only [integral_mul_const, Rates.integral_sq_std, one_mul]
+  simp only [integral_mul_const, integral_sq_std, one_mul]
 
 /-! ### At init -/
 

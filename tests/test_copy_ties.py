@@ -1,7 +1,6 @@
 """Exact copy ties (`copies.ties`, `Core/Ties.lean`): the core decides the tie from the graph, a tied parameter's update
 is read whole in place of an aligned pairing (a bound, decided BOUNDED under `COPY_TIE_PAIRING`, its calls refused by
 the certificate checker), and one executed SGD step keeps the tied copies exact."""
-import re
 from dataclasses import replace
 from urllib.parse import quote
 
@@ -119,9 +118,15 @@ def test_the_tied_reading_is_a_decided_bound():
     assert [line.split()[2] for line in lines if line.endswith(" tie=1")] == ["delta"]
     assert f"decided {quote(COPY_TIE_PAIRING.name)} copies.trained_terms" in lines
     report = certificate.check(cert, accept=frozenset({"init coherence", "update structure", "update rank",
-                                                       "propagation share"}))
+                                                       "propagation share", "update attained"}))
     (w_tied,) = [verdict for v, verdict in report.verdicts.items() if str(v) == "mu[W_tied]"]
-    assert re.fullmatch(r"uncertified: row \d+: variable \d+ \(T\) bounds no channel's terms", w_tied)
+    names = [str(v) for v in cert.variables]
+    assert w_tied == (f"uncertified: the recipe's rows are not rebuilt: variable {names.index('T[W_out]')} is of kind "
+                      "T, whose rows the checker does not rebuild")
+    t = names.index("T[W_tied]")
+    justified = dict(enumerate(line for line in lines if line.startswith("why ")))     # row id: its justification
+    own = [row for row, why in justified.items() if why.startswith(f"why rule {t} ")]
+    assert own and all(report.rejected[row] == f"variable {t} (T) bounds no channel's terms" for row in own)
     drawn = derive_for(audit.tied_copies("drawn"), SGD)
     assert COPY_TIE_PAIRING not in drawn.stated
     assert all(o.name != COPY_TIE_PAIRING.name for o in drawn.decided)
