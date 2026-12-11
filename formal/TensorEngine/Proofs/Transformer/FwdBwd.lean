@@ -44,7 +44,6 @@ lemma sum_univ_succ {M : Type} [AddCommMonoid M] (g : FTag L H S O → M) : ∑ 
 
 end FTag
 
-
 variable {c : Cfg} {n : ℕ} (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ)
 
 lemma tfF_ins_eq : (tfF c).ins = tfFins c := rfl

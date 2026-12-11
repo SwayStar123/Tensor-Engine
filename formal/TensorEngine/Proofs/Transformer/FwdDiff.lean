@@ -4,8 +4,7 @@
 
    Requirements beyond the structure: the activation has derivative `dact`, each position loss has gradient `dl`,
    εN > 0, and every RMS-norm mean square of the executed network is positive at the evaluated point (the scale sN
-   has a kink at m = 0). The
-   causal softmax row is smooth everywhere (`hasFDerivAt_causalSoftmaxRow`). -/
+   has a kink at m = 0). The causal softmax row is smooth everywhere (`hasFDerivAt_causalSoftmaxRow`). -/
 import TensorEngine.Proofs.AdamNet.FwdGrad
 import TensorEngine.Proofs.Transformer.ExecFwd
 import TensorEngine.Proofs.Transformer.Fwd

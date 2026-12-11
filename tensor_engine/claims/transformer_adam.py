@@ -18,7 +18,8 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Transformer.FwdDiff",
                 "TensorEngine.Proofs.Transformer.QK",
                 "TensorEngine.Proofs.Transformer.InitPos")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.Transformer.witnessCfg_witness",
-                                   "Programs.Transformer.ceWitnessCfg_witness")
+                                   "Programs.Transformer.ceWitnessCfg_witness",
+                                   "Programs.Transformer.witnessCfg_hloss")
 
 X = "Programs.Transformer"
 _NET = f"({X}.tfNet c)"
@@ -126,10 +127,10 @@ TRANSFORMER_ADAM_GRADIENT = Claim(
              "gradient of the executed network (recipe step 5: the optimizer calculus acts on the gradient), so the "
              "limits of `transformer_adam_limit` are about gradient training of Σ_p ℓ_p when dl = ∇ℓ_p, dact = act' "
              "and NormPos holds at every iterate"),
-    statement=("Exact, every width n > 0, every L, H, S, d, O, every weight value with `NormPos`. " + _FORWARD + ", "
-               "and the gradients `Net.step` uses. Under ε_norm > 0, act' = `dact`, each ℓ_p having gradient `dl` "
-               "(`Cfg.dl`) and `NormPos` (every RMS-norm mean square of the executed network `Weights.ofIR W w` is "
-               "positive: the only point where the RMS scale has a kink), the loss Σ_p ℓ_p(f_p) of the executed "
+    statement=("Exact, every width n > 0, every L, H, S, d, O, every weight value with `NormPos`. " + _FORWARD
+               + "; the gradients are those `Net.step` feeds Adam. Under ε_norm > 0, act' = `dact`, each ℓ_p having "
+               "gradient `dl` (`Cfg.dl`) and `NormPos` (every RMS-norm mean square of the executed network "
+               "`Weights.ofIR W w` is positive; the RMS scale has a kink at 0), the loss Σ_p ℓ_p(f_p) of the executed "
                "network with the IR's matrices W and vector parameters w (`Weights.ofIR`) along any line "
                "(W + s dW, w + s dw) has at s = 0 the derivative Σ gradient · direction, with the matrix gradients "
                "`mOuterW` / (n√n) and the vector gradients `vOuterW` / n of the IR `tfNet`. Route: reverse mode "
@@ -138,7 +139,8 @@ TRANSFORMER_ADAM_GRADIENT = Claim(
                "themselves are not claimed to be loss derivatives. At a zero mean square the formula very likely "
                "also holds (the mean square has a minimum there); not proved. `NormPos` fails at every weight if "
                "some input x_p is 0. The removed Ops-backward bridge also covered kinks (relu-type act, zero mean "
-               "squares); this does not."),
+               "squares); this does not. The squared-loss witness satisfies the loss hypothesis (`witnessCfg_hloss`); "
+               "gelu' = `geluVjp 1` and a `NormPos` instance are not proved here."),
     terms=(),
     lean_identity=f"""
 ∀ (c : {X}.Cfg), 0 < c.εN → (∀ u, HasDerivAt c.act (c.dact u) u) →
@@ -158,7 +160,8 @@ TRANSFORMER_ADAM_SPEC = Claim(
     used_by=(_ENGINE + ": the per-group Adam rates of the IR are the Lean gauge of the engine's table (`Cfg.lrN`: "
              "matrix η/√n, others η; `Cfg.epsN`: matrix ε/(L n √n), block gains ε/(L n), embedding, final gain and "
              "readout ε/n), the depth factor 1/L of the block epsilons being data; `test_engine_table` pins the "
-             "table and `test_lean_gauge_is_the_shipped_engine_run` runs the gauge on the shipped `EngineOptimizer`; "
+             "table and `test_lean_gauge_is_the_engine_run_but_the_query_and_key_eps` runs the gauge on the shipped "
+             "`EngineOptimizer`; "
              "`Cfg.lrN` / `Cfg.epsN` themselves are compared to the table only through a Python transcription "
              "(`_lean_lrN`, `_lean_epsN`), not the Lean"),
     statement=("Exact. For every configuration, the IR `tfNet c` of the network of `transformer_adam_executed` is "

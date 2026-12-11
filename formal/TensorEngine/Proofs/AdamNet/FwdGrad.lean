@@ -109,7 +109,6 @@ lemma cots_mom {c : Tag} {e e' : FE Tag Vec} (h : F.ins c = .mom e e') :
 
 end FNet
 
-
 /-! ### The loss along a line, and its forward tangents -/
 
 /-- A line s ↦ (W + s dW, w + s dw) in the parameters at width n. -/
@@ -218,7 +217,6 @@ lemma diffAt {P : Tag → Prop} (hu : ∀ a, P a → ∀ i, DifferentiableAt ℝ
   | .lip g g' e, hd, h => (hasDerivAt_val (hd.1 i)).differentiableAt.comp 0 (diffAt hu hm i e hd.2 h)
   | .vmul v e, hd, h => (hasDerivAt_vpar (F := F) (L := L) v i).differentiableAt.mul (diffAt hu hm i e hd h)
 
-
 section Inst
 
 variable (hwf : F.WF) {a : Tag}
@@ -313,7 +311,6 @@ lemma diffble (hwf : F.WF) (hd : F.DiffAt L.W L.w) : F.Diffble L := by
         (hasDerivAt_mom hwf h (fun j => diffAt hu hm j e hda.1 hw.1)
           fun j => diffAt hu hm j e' hda.2 hw.2).differentiableAt⟩
   exact ⟨fun a i => (key _ a rfl).1 i, fun a => (key _ a rfl).2⟩
-
 
 /-! ### The chain rule with cotangents -/
 
@@ -552,7 +549,6 @@ lemma yV_mom (hwf : F.WF) (hn : 0 < n) {c : Tag} {e e' : FE Tag Vec} (h : F.ins 
   have : (n : ℝ) ≠ 0 := by positivity
   field_simp
 
-
 /-! ### The identity of one instruction -/
 
 variable (F L)
@@ -654,7 +650,6 @@ lemma id1 (hwf : F.WF) (hd : F.DiffAt L.W L.w) (hn : 0 < n) (c : Tag) :
       gV_mom h, hrow, mul_zero, Finset.sum_const_zero, zero_add, add_zero]
     rw [← hsum]
     field_simp
-
 
 /-! ### The pushes of an instruction, summed over its coordinates -/
 
@@ -771,7 +766,6 @@ lemma Mc_eq (hwf : F.WF) (hn : 0 < n) (c : Tag) : ∑ i, F.Mc L c i = n * F.Zc L
         rw [momTerms, sum_flatten_map, List.map_map]
         rfl
 
-
 /-! ### Moments, the matrix and vector gradients -/
 
 omit [Fintype Vec] [Fintype Mat] in
@@ -878,7 +872,6 @@ lemma hasDerivAt_loss (hwf : F.WF) (hd : F.DiffAt L.W L.w) :
   have hm : HasDerivAt (fun s q => F.mval L (F.fw (F.loss q)) s) (fun q => F.momT L (F.loss q)) 0 :=
     hasDerivAt_pi.2 fun q => (hT.2 _).hasDerivAt
   exact ((hasFDerivAt_mval (fun q => F.fw (F.loss q)) hd.2).comp_hasDerivAt (0 : ℝ) hm).congr_deriv (by simp)
-
 
 lemma sum3 {α β γ : Type} [Fintype α] [Fintype β] [Fintype γ] (f : α → β → γ → ℝ) :
     ∑ a, ∑ b, ∑ c, f a b c = ∑ c, ∑ b, ∑ a, f a b c := by
