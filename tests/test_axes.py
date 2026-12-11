@@ -55,3 +55,40 @@ def test_without_the_flag_the_trace_carries_no_shadow(monkeypatch, flag):
     else:
         monkeypatch.setenv("TE_AXES_SHADOW", flag)
     assert trace(Heads, lambda m: (torch.randn(2, 5, m.out.in_features),), (8, 16), {"x": "BTF"}).axes is None
+
+
+def _witnessed(shapes, instructions, ids=()):
+    """`axes.eval`'s index map applied to operands holding 1 + their flat index (operand k offset by 1000k; 0 a fill)."""
+    operands = [1000 * k + 1 + torch.arange(torch.Size(s).numel()) for k, s in enumerate(shapes)]
+    request = " ".join(["axes.eval", str(len(shapes)), *(f"{len(s)} " + " ".join(f"c {e}" for e in s) for s in shapes),
+                        str(len(ids)), *map(str, ids), str(len(instructions)), *instructions])
+    reply = axes.ask(request).split()
+    reads = [(int(k), int(i)) for k, i in (r.split(":") for r in reply[1:] if r != "-1")]
+    assert len(reply) - 1 == int(reply[0])
+    values = iter(operands[k][i] for k, i in reads)
+    return [0 if r == "-1" else int(next(values)) for r in reply[1:]], \
+        [(1000 * k + 1 + torch.arange(torch.Size(s).numel())).reshape(s) for k, s in enumerate(shapes)]
+
+
+WITNESSES = {        # torch op on the operands, its AX instructions, operand shapes, gather ids
+    "permute": (lambda x: x.permute(2, 0, 1), ["perm 3 2 0 1"], [(2, 3, 4)], ()),
+    "view": (lambda x: x.view(3, 4), ["radix 2 c 3 c 4"], [(2, 6)], ()),
+    "expand": (lambda x: x.unsqueeze(1).expand(2, 5, 3), ["bc 1 c 5"], [(2, 3)], ()),
+    "slice": (lambda x: x[:, 1:3], ["aff 1 c -1 c -2 1 1 1", "drop 2"], [(2, 5)], ()),
+    "pad": (lambda x: torch.nn.functional.pad(x, (1, 2)), ["aff 1 c 1 c 2 1 1 1", "drop 2"], [(2, 3)], ()),
+    "unfold": (lambda x: x.unfold(1, 3, 2), ["aff 1 c 0 c 0 2 1 3"], [(2, 7)], ()),
+    "dilated": (lambda x: x[:, torch.arange(3)[:, None] * 2 + torch.arange(2)[None] * 3],
+                ["aff 1 c 0 c 0 2 3 2"], [(1, 8)], ()),
+    "repeat": (lambda x: x.repeat(1, 3), ["mod 1 c 12 0"], [(2, 4)], ()),
+    "roll": (lambda x: torch.roll(x, 2, 1), ["mod 1 c 4 2"], [(2, 4)], ()),
+    "index_select": (lambda x: x.index_select(1, torch.tensor([3, 0, 3])), ["gat 1 c 3"], [(2, 4)], (3, 0, 3)),
+    "cat": (lambda a, b: torch.cat([a, b], 1), ["cat 1"], [(2, 3), (2, 2)], ()),
+}
+
+
+@pytest.mark.parametrize("op", sorted(WITNESSES))
+def test_the_core_index_maps_read_what_torch_reads(op):
+    """Lean-vs-torch boundary of `Ix.eval` (whose reads `typed_reads` proves in bounds): one case per instruction."""
+    run, instructions, shapes, ids = WITNESSES[op]
+    got, operands = _witnessed(shapes, instructions, ids)
+    assert got == run(*operands).flatten().tolist()
