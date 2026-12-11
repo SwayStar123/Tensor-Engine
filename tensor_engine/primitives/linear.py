@@ -284,7 +284,7 @@ class MatrixUse(Primitive):
         update = () if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
             semantics.condition(READS_M, op))
-        rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
+        rows = _row_law(op).stated(lookup_ids(op.inputs[0])) if _selects(op) else ()      # `read_share`'s law
         rows += (COMMON_PART_POSITIONS,) if op.attrs.get("common_part") else ()
         rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
         if provenance.zero_at_init(op.param):
@@ -437,8 +437,11 @@ class MatrixUse(Primitive):
             coherent = grown if shares else ()
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason))
-            return {}                                          # an LLN limit is deterministic
-        y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
+            # its input's parity kept (a sum keeps its terms', `own_mixed`); W's flip, exact but read mixed: parities
+            # see a shared mean, not the diagonal W W^T leaves, so a later read through W^T must not see W odd
+            y = provenance.own_mixed(provenance.par_mul(x, provenance.par_generic(src)))
+        else:
+            y = provenance.par_mul(x, src)                     # columns times fixed-size inputs
         if not after:
             return y
         # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
@@ -925,4 +928,4 @@ def _row_gradient(op, d) -> Accumulation:
             "of the id's positions), which the graph structure does not give")
     law = _row_law(op)
     s = weight_gradient(op, d, use_positions(op, d.graph), law.share(lookup_ids(op.inputs[0]), sequence_uses(op)))
-    return replace(s, what="row gradient", assumes=s.assumes + law.stated)
+    return replace(s, what="row gradient", assumes=s.assumes + law.stated(lookup_ids(op.inputs[0])))

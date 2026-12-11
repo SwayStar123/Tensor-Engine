@@ -27,8 +27,8 @@ def act_gelu_exact_identity : Prop :=
 
 /-- ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). (1) It is positively homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py): E[relu(z)^2] = v / 2, exactly (relu(z)^2 + relu(-z)^2 = z^2 and z is symmetric); so the output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; Gauss-Hermite quadrature on the kink is not.
     Used by: rules.forward (act, relu: output scale = input scale), constants.act_rms (relu).
-    Read by (generated): constants.act_rms, primitives.act.Act.base_value, primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
+    Read by (generated): constants.claimed_second_moment, primitives.act.Act.rule_set.forward.
+    Mentioned, not read, by (generated): constants.act_rms, gauss_quad.act_moment_bound, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.base_value, primitives.act.Act.netsor. -/
 def act_relu_forward_identity : Prop :=
   (∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
     ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 : ℝ) / 2)
@@ -97,8 +97,8 @@ def act_hardsigmoid_forward_scaling : Prop :=
 
 /-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1.
     Used by: rules.forward (act, abs: output scale = input scale), constants.act_rms (abs).
-    Read by (generated): constants.act_rms, primitives.act.Act.base_value, primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.netsor. -/
+    Read by (generated): constants.claimed_second_moment, primitives.act.Act.rule_set.forward.
+    Mentioned, not read, by (generated): constants.act_rms, gauss_quad.act_moment_bound, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.base_value, primitives.act.Act.netsor. -/
 def act_abs_forward_identity : Prop :=
   (∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧
     ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * (1 : ℝ)
@@ -109,12 +109,13 @@ def act_abs_forward_scaling : Prop :=
     (N ^ ξ) ^ 2 * (1 : ℝ) = (N ^ ((1 : ℝ) * ξ)) ^ 2 * (1 : ℝ)
 
 /-- Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) phi(z)^2 + phi(-z)^2 = (1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly (s = 0: relu's 1/2). (3) For 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law).
-    Used by: rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs (activations.Parameter).
-    Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
+    Used by: rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs (activations.Parameter); constants.act_rms (its evaluator at the member's slope).
+    Read by (generated): constants.claimed_second_moment, primitives.act.Act.rule_set.forward.
+    Mentioned, not read, by (generated): constants.act_rms, gauss_quad.act_moment_bound, min_width._approximations, primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.base_value. -/
 def act_leaky_relu_forward_identity : Prop :=
   (∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
-    ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 + s ^ 2) / 2)) ∧
+    ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) =
+      (v : ℝ) * (((1 : ℝ) / 2) + ((1 : ℝ) / 2) * s ^ 2)) ∧
     ∀ s : ℝ, 0 ≤ s → s ≤ 1 → ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Ops.leakyRelu s z ^ 2 ∧ Ops.leakyRelu s z ^ 2 ≤ z ^ 2
 
 /-- Exponent reading of `act_leaky_relu_forward_identity` (coefficients generated from the engine). -/
@@ -298,7 +299,7 @@ def act_sqrt_backward_identity : Prop :=
 def act_sqrt_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v (|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = 1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric law), which lies in [1/4, 1]. These are brackets, not the constants: tanh, silu and gelu have no closed-form E[act^2] (it is a Gaussian integral that constants.py evaluates by quadrature); the brackets make that quadrature checkable (tests/test_claims_elementwise.py). Only relu's constant is exact: `act_relu_forward` (two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent reading.
+/-- For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v (|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = 1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric law), which lies in [1/4, 1]. These are brackets, not the constants: tanh and silu have no closed-form E[act^2] (constants.py evaluates it by quadrature; erf-gelu's is closed form, closed_forms.Gelu); the brackets make those constants checkable (tests/test_claims_elementwise.py). Exact constants are other claims': `act_relu_forward`, `act_leaky_relu_forward`, `act_abs_mean` (two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent reading.
     Used by: tests/test_claims_elementwise.py (provable brackets for the quadrature constants of tanh / silu / sigmoid / gelu that constants.act_rms computes; the engine reads nothing from this claim). -/
 def act_gaussian_moments_identity : Prop :=
   ∀ (v : NNReal),

@@ -72,7 +72,7 @@ import highspy
 import numpy as np
 
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
-               index_maps, measurable, parts,
+               index_maps, kernel_regularity, measurable, parts,
                primitives, rule_memo, rules)
 from .core import UNAVAILABLE, available as core_available
 from .crossover import BaseCount, Crossover, Rise
@@ -89,9 +89,10 @@ from .claims.core import (captured_regimes, claim_reads, claims_computed, claims
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT,
-                          BUILT_READ_COHERENCE, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
-                          EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
-                          GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
+                          BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
+                          DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET,
+                          EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
@@ -684,6 +685,7 @@ class _Channels:
     their copies' symmetric point (`copies`)."""
     channel = Channel.SHARED
     deviation_axis = None          # the copy axis a `Channel.DEVIATION` call propagates along
+    tied = False                   # a tied parameter's update read as its own copy deviation (`copies.trained_terms`)
     requirements_only = False      # a rule call whose terms are discarded (`_forward_with_trained_stream`)
     checking = True                # whether rules' requirements are imposed (`_forward_with_trained_stream`)
     emitted: dict[str, list]
@@ -2707,7 +2709,8 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
     return not token.startswith("dx") or d.delta[rules.operands(op)[names.index(token[2:])].name] is not None
 
 
-def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -> dict[str, tuple[Stated, ...]]:
+def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized,
+                      decided: frozenset = frozenset()) -> dict[str, tuple[Stated, ...]]:
     """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
     superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
     forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
@@ -2715,8 +2718,9 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
     charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
-    `BROAD_PREMISE_EXPORT`). `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
-    own, closure = _row_premises(d, structure, gradient_sized)
+    `BROAD_PREMISE_EXPORT`), except those the derivation decided at that op (``decided``: (id(op), premise) pairs).
+    `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
+    own, closure = _row_premises(d, structure, gradient_sized, decided)
     found = {}
     for name, p in d.graph.params.items():
         uses = [op.output for op in d.graph.ops if op.param is p]
@@ -2745,7 +2749,8 @@ def forward_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
     return tuple(sorted(found, key=lambda s: s.name))
 
 
-def _row_premises(d: Derivation, structure: InitStructure, gradient_sized) -> tuple[dict, dict]:
+def _row_premises(d: Derivation, structure: InitStructure, gradient_sized,
+                  decided: frozenset = frozenset()) -> tuple[dict, dict]:
     """(by row, the premises on it; by row, those under it and the rows it rests on: `rests_on`), as
     `_premises_by_rule` places them."""
     facts, own = measurable.analyse(d.graph), {}
@@ -2761,6 +2766,8 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized) -> tu
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])
         for premise in measurable.stated(op, facts, d.assumptions):
+            if (id(op), premise) in decided:
+                continue
             read = [row for row in rows if _matches(premise, logging.get((id(op), row), set()))]
             for row in read or rows:
                 own[row] = _union(own.get(row, ()), (premise,) if read else (premise, BROAD_PREMISE_EXPORT))
@@ -2805,15 +2812,16 @@ def _count_gated(op: Op) -> set[str]:
     return gated | {c.regime.name for c in read if c.regime is not None and c.over is not None}
 
 
-def _export_premises(d: Derivation, gradient_sized) -> None:
+def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset()) -> None:
     """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and
     `BROAD_PREMISE_EXPORT` to `stated` where some rule reads a premise placed on all its op's rows;
-    ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`)."""
+    ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the op premises
+    the derivation decided (`_premises_by_rule`)."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     with scoped(zero_set(d)):
         zero = {name for name, s in d.scales.items() if s.sigma is None}
         structure = _init_structure(d.graph, zero, d.assumptions)
-        for name, found in _premises_by_rule(d, structure, gradient_sized).items():
+        for name, found in _premises_by_rule(d, structure, gradient_sized, decided).items():
             stated = tuple(s for s in found if s is not BROAD_PREMISE_EXPORT)
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
             d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in found if s.name not in HELD_KINDS)))
@@ -4123,14 +4131,14 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
+    decided = _concat_consumers(d, optimizer, geometry)
     _descriptor_operators(d, optimizer, geometry)
     readings = _use_crossovers(d, optimizer, geometry)
-    _export_premises(d, d.gradient_sized)
+    _export_premises(d, d.gradient_sized, decided)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
     _state_consumer_sums(d)
-    _concat_consumers(d, optimizer, geometry)
     _state_upstream_premises(d, optimizer)
     _state_invariance_premises(d)
     _state_read_premises(d)
@@ -4207,7 +4215,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
                               *_tied_sources_stated(graph, d, optimizer, geometry).items(),
                               *_copy_param_stated(d).items(),
-                              *_coherent_copies_param_stated(graph, d.assumptions).items()):
+                              *_coherent_copies_param_stated(graph, d.assumptions).items(),
+                              *kernel_regularity.stated(graph, d, optimizer, geometry).items()):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
@@ -4220,8 +4229,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + measurable.stated(op, facts, d.assumptions) + support_stated(op)))
     for name, stated in by_param.items():      # an eps sized below the trained gradient: its share falls in training
-        r = d.params.get(name)
-        if r is not None and r.eps_gradient is not None and not r.grad.le(r.eps_gradient):
+        if kernel_regularity.eps_vanishes(d.params.get(name)):
             by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
@@ -4362,6 +4370,27 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
             d.stated += (AUXILIARY_SELECTOR_OBJECTIVE,)
 
 
+def _tied_updates(d: Derivation) -> None:
+    """Each rule run that read a tied update (`copies.trained_terms`, logging `COPY_TIE_PAIRING`): its copies' update
+    difference, an exact zero, read at the whole update. A sound bound: decided BOUNDED, reported `NotMaximal` for the
+    op's parameter, never stated."""
+    tied = dict.fromkeys(op.param.name for op in d.graph.ops
+                         if COPY_TIE_PAIRING in d.row_regimes.get(("delta", op.output.name), ()))
+    d.stated = tuple(s for s in d.stated if s is not COPY_TIE_PAIRING)
+    d.param_stated = {name: tuple(s for s in items if s is not COPY_TIE_PAIRING)
+                      for name, items in d.param_stated.items()}
+    if not tied or any(o.name == COPY_TIE_PAIRING.name for o in d.decided):    # decided where `derive` evaluates
+        return
+    for name in tied:
+        decide(d, COPY_TIE_PAIRING, Decision.BOUNDED, f"{name}: its copies' update difference read at its whole update "
+                                                      "(`copies.trained_terms`, NotMaximal)")
+        d.issues.append(NotMaximal(
+            f"{name}: its copies are an exact tie (`copies.ties`), so its update is identical across them; the copy "
+            "pass reads their difference at the whole update, an upper bound on that zero: a row it tightens holds "
+            "its rule below what it could be", (name,), "a derived pairing of a tied update with its operands' copy "
+            "deviations (`Core/Ties.lean`: not formalised)"))
+
+
 def _post_solve_premises(d: Derivation) -> None:
     readers = defaultdict(list)
     for op in d.graph.ops:
@@ -4458,19 +4487,21 @@ def _state_invariance_premises(d: Derivation) -> None:
                 d.param_stated[name] = tuple(dict.fromkeys((*d.param_stated.get(name, ()), *premises)))
 
 
-def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
+def _concat_consumers(d: Derivation, optimizer, geometry) -> frozenset:
     """Decide each feature concat's training backward reading against the slices its readers build (`_concat_built`):
     a part read above its built slice on some ray is a `NotMaximal` issue on the parameters upstream of it (their
-    gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap."""
+    gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap. Returns the
+    (id(op), premise) pairs decided, for `_export_premises`."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
-    undecided, decisions = False, []
+    undecided, decisions, decided = False, [], set()
     for op in concats:
         g = d.grad[op.output.name]
         built = None if g is None else _concat_built(d, optimizer, geometry, op)
         undecided |= built is None and g is not None
         if built is None:
             continue
+        decided.add((id(op), INPUT_PROPORTIONAL_UPDATE))
         decisions.append((Decision.DERIVED, f"{op.output.name}: each part's slice as its readers build it"))
         xs = [d.trained(t.name) for t in op.inputs]
         for t, read, slice_ in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions), built):
@@ -4489,6 +4520,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
         for outcome, reason in decisions:
             decide(d, INPUT_PROPORTIONAL_UPDATE, outcome, reason)
+    return frozenset(decided)
 
 
 def _gradient_sized(d: Derivation, optimizer, geometry, name: str) -> bool:
@@ -4890,6 +4922,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
         _post_solve_premises(derivation)
+        _tied_updates(derivation)
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -7097,6 +7130,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     _post_solve_premises(derivation)        # what its rows rest on at these scales, as a derivation's
+    _tied_updates(derivation)
     return derivation
 
 

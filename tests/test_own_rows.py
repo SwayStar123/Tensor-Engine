@@ -4,6 +4,7 @@ held (read at its place, with a warning), even one sent and unread; any other en
 worker past the row budget included, fails its row; the first failing row in order raises its own error, with its row,
 and stops the workers holding later rows; the fork lock and the engine's locks are waited for within the budget only;
 workers forked after threaded torch work, while another thread holds the empty-cone lock, run."""
+import ctypes
 import faulthandler
 import multiprocessing
 import os
@@ -106,8 +107,8 @@ def reading(serial: list, workers: int = 2) -> Iterator[Path]:
                 lock.acquire(timeout=600)
             if name == "dies after":        # once its result is sent
                 threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGKILL)).start()
-            if name == "segfaults":
-                os.kill(os.getpid(), signal.SIGSEGV)
+            if name == "segfaults":     # a real fault: the core's runtime handles a sent SIGSEGV and returns
+                ctypes.string_at(0)
             if name == "exits":
                 os._exit(3)
             if name == "raises once undecoded":

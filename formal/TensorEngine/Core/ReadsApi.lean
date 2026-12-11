@@ -32,12 +32,6 @@ def optInt : Parser (Option Int) := do
   | "_" :: ts => set ts; pure none
   | _ => some <$> int
 
-def rat : Parser Rat := do
-  let num ← int
-  let den ← nat
-  if den == 0 then throw "a zero denominator"
-  pure (mkRat num den)
-
 partial def cexpr : Parser CExpr := do
   match ← token with
   | "c" => .const <$> int

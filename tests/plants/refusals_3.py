@@ -904,6 +904,18 @@ def _resolved_assumptions(graph, **fields):
     return solve.resolve_assumptions(graph, tensor_engine.Assumptions(**fields))
 
 
+def _dense_values() -> tensor_engine.Graph:
+    """Attention over values of a dense input of their own: odd under its sign flip, an average not read coherent."""
+    g = tensor_engine.Graph(seq=Mono.of(seq=1))
+    d, hd = g.dim("d", width=1), g.dim("hd")
+    x = g.linear(g.input("tokens", g.dim("vocab")), d, "embed")
+    q, k = (g.linear(x, (hd,), f"W_{c}") for c in "qk")
+    v = g.linear(g.input("y", d, encoding="dense"), (hd,), "W_v")
+    g.loss(g.linear(g.attend(g.softmax(g.contract(q, k, over=hd, name="scores"), "probs"), v, "attn"), g.dim("out"),
+                    "head"))
+    return g
+
+
 def _along(foreign: bool):
     """`_along_assumptions` of mlp onto itself, its sums coherent at init including another graph's tensor if
     ``foreign``."""
@@ -999,7 +1011,7 @@ EVALUATE = {
     "tensor_engine.solve:resolve_assumptions": guards(lambda graph, fields: _resolved_assumptions(graph, **fields), (
         M.mlp(), {}), [(M.mlp(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}),
                        (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}),
-                       (M.attention_block(own_values=True), {"across_overlaps": (("attn", Mono()),)})],
+                       (_dense_values(), {"across_overlaps": (("attn", Mono()),)})],
         DerivationError),
     "tensor_engine.solve:_along_assumptions": guards(_along, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:unstepped_graph": guards(_cut, (False,), [(True,)], DerivationError),

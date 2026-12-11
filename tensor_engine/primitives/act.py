@@ -11,10 +11,11 @@ import numpy as np
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
-from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input, positive_input_floor,
-                           subgaussian_input)
+from ..assumptions import (ACT_ZEROS_IN_RANGE, Stated, bounded_data, bounded_input_range, nonpositive_input,
+                           positive_input_floor, subgaussian_input)
 from ..capture import Law
 from ..claims.core import attributing
+from ..constants import claimed_second_moment
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -23,6 +24,7 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
+from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..index_maps import position_wise
 from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
@@ -238,16 +240,16 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def keeps_entries(self, op):
         return False
     def base_value(self, op, bases, graph):
-        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2 for a symmetric y,
-        ReLU's c = 1/2, which its claim proves for every symmetric law) at an input a fresh sign-symmetric draw makes
-        symmetric; else not derived."""
+        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
+        ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The claims
+        prove c for a Gaussian y; for any symmetric y it is the pairing phi(y)^2 + phi(-y)^2 = 2 c y^2, stated only."""
         a, x = ACTIVATIONS[executed(op)], op.inputs[0].producer
         if a.second_moment_claim is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
             return None
         if not sign_symmetric_draw(x):
             return None
         with attributing(None):         # a base value, no rule term: nothing to attribute it to
-            c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
+            c = claimed_second_moment(executed(op))
         return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
 
     def conditional_mean(self, op, given):
@@ -257,19 +259,17 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
 
     def vanishing_order(self, op, orders, n):
-        """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,
-        f'(0) != 0: as small as its input), infinite where it has none there; else not
-        derived (a zero interval, as ReLU's, puts mass at 0; f ~ x^p divides the order). Beyond 8 sigma the input law's
-        tail, not the function, decides."""
-        import torch
-        from .. import torch_ops
-        grid = torch.arange(-800, 801, dtype=torch.float64) / 100
-        values = torch_ops.act(grid, executed(op))
-        zeros = (values == 0).sum().item() + (values[:-1] * values[1:] < 0).sum().item()
-        if zeros == 0:
-            return math.inf
-        slope = (values[801] - values[799]).item() / 0.02
-        return orders.of(op.inputs[0], n) if zeros == 1 and values[800] == 0 and abs(slope) > 1e-3 else None
+        """Entrywise, from the verified core's zero set of the activation's program on inputs in [-8, 8]
+        (`vanish.act_zero_set`; the program assumed to be the executed function, `tests/test_gauss_quad.py`): infinite
+        where it has no zero there, the input's order where its only zero is a simple one at 0 (|f(x)| >= c|x|); both
+        rest on `ACT_ZEROS_IN_RANGE` (no zero or decay toward 0 beyond 8). Else (undecided, no program, no core)
+        not derived."""
+        verdict = act_zero_set(executed(op))
+        if verdict == UNDECIDED:
+            return None
+        if ACT_ZEROS_IN_RANGE not in orders.stated:
+            orders.stated.append(ACT_ZEROS_IN_RANGE)
+        return math.inf if verdict == NONE else orders.of(op.inputs[0], n)
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -381,6 +381,9 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
+
+    def dead_entries(self, op):
+        return bool(ACTIVATIONS[op.attrs["fn"]].flat)      # phi constant on a piece: phi' = 0 there
 
     def jet(self, op, xs):
         return xs[0].composed(ACTIVATIONS[op.attrs["fn"]].taylor)

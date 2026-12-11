@@ -1,12 +1,12 @@
 import TensorEngine.Proofs.Gelu.Cdf
 
-/-! The derivative of erf over ℝ, erf′ = (2/√π) e^{−t²}, and of erf′ itself. -/
+/-! The derivative of erf over ℝ, erf′ = (2/√π) e^{−t²}, and of erf′ itself; erf is continuous and bounded by 1. -/
 
 open TensorEngine.Ops
 
 noncomputable section
 
-namespace TensorEngine.LearningRateTransfer.Instance.Window.Check
+namespace TensorEngine.Core.Interval
 
 /-- erf′ = (2/√π) e^{−t²}. -/
 def RJ.erf1 (t : ℝ) : ℝ := 2 / Real.sqrt Real.pi * Real.exp (-t ^ 2)
@@ -31,4 +31,11 @@ lemma hasDerivAt_erf1 (t : ℝ) : HasDerivAt RJ.erf1 (2 * -(t * RJ.erf1 t)) t :=
   simp only [RJ.erf1, Pi.neg_apply, Pi.pow_apply, id]
   ring
 
-end TensorEngine.LearningRateTransfer.Instance.Window.Check
+lemma continuous_erf : Continuous fun x : ℝ => (ScalarErf.erf x : ℝ) :=
+  continuous_iff_continuousAt.2 fun x => (hasDerivAt_erf x).continuousAt
+
+lemma abs_erf_le_one (x : ℝ) : |(ScalarErf.erf x : ℝ)| ≤ 1 := by
+  rw [show (ScalarErf.erf x : ℝ) = 2 * normCdf (Real.sqrt 2 * x) - 1 from rfl, abs_le]
+  constructor <;> linarith [Gelu.normCdf_nonneg (Real.sqrt 2 * x), Gelu.normCdf_le_one (Real.sqrt 2 * x)]
+
+end TensorEngine.Core.Interval

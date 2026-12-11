@@ -605,7 +605,8 @@ ACTIVATION_PLANTS = {
         Plant(lambda f=f: replace(ACTIVATIONS["tanh"], **f), lambda: replace(ACTIVATIONS["tanh"], lipschitz=2.0),
               raises=raises)
         for f, raises in (({"scale": "planted"}, ValueError), ({"lipschitz": None}, ValueError),
-                          ({"positive_floor": "always"}, ValueError), ({"torch": _uncertified_cap}, TypeError))),
+                          ({"positive_floor": "always"}, ValueError), ({"program": None}, ValueError),
+                          ({"torch": _uncertified_cap}, TypeError))),
     "tensor_engine.activations:Float32Contraction.__post_init__": tuple(
         Plant(lambda g=g: Float32Contraction(g), lambda: Float32Contraction(0.5), raises=ValueError)
         for g in (2.0, 1e-20)),

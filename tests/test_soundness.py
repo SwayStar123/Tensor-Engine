@@ -276,7 +276,7 @@ SKIPPED = {
 
 # tensors whose extent `check_extents` cannot compare, by (kind, output or input, why): reported, so none is silent
 UNCHECKED_EXTENTS = {
-    *((kind, "output", "not derived") for kind in ("reshape", "spatial_pool", "spatial_transform", "unfold")),
+    *((kind, "output", "not derived") for kind in ("reshape", "spatial_pool", "spatial_transform")),
     ("linear", "output", "not derived"),            # a convolution's (channel-first) positions
     *((kind, "input", "not derived") for kind in ("linear", "position_reduce", "reshape", "spatial_pool",
                                                     "spatial_transform", "unfold")),
@@ -291,6 +291,24 @@ def test_the_extents_not_compared_with_execution_are_the_listed_ones():
             if (why := soundness.unchecked_extent(site, t, x)) is not None:
                 unchecked.add((site.op.kind, "output" if t is site.op.output else "input", why))
     assert unchecked == UNCHECKED_EXTENTS
+
+
+def test_a_channels_first_extent_is_compared_at_its_recorded_axis(monkeypatch):
+    """`check_extents` reads a split-taps unfold's (batch, width, taps, conv grid) output at its grid axis: a recorded
+    grid that drops a spatial axis (3 positions, 9 executed) is refuted; the derived one passes."""
+    from tensor_engine.primitives.unfold import Unfold, conformance_graph
+    case = dict(conformance_cases()["unfold"].kwargs)
+    own = Unfold.output_layout
+
+    def unfolds():
+        return [s for s in _executed(conformance_graph, case["base"], {}, case["seq"]) if s.op.kind == "unfold"]
+    [clean] = unfolds()
+    assert soundness.unchecked_extent(clean, clean.op.output, clean.run()) is None
+    assert soundness.check_extents(clean) == []
+    monkeypatch.setattr(Unfold, "output_layout", lambda self, op: (*own(self, op)[:-1], own(self, op)[-1][1]))
+    [planted] = unfolds()
+    found = soundness.check_extents(planted)
+    assert found and "position axis is 9, derived" in found[0], found
 
 
 def test_the_skipped_probes_are_the_listed_ones():
@@ -359,6 +377,10 @@ PLANTED = [
     ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
+    ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
+    ("projects_backward", "norm", "projects_backward", Primitive.projects_backward),      # the norm's y <y, g> / n
+    ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
+    ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("noncancelling", "linear", "noncancelling", _plant(True)),
     ("entry_floor", "linear", "entry_floor", _plant(POSITIVE)),
     ("entry_ceiling", "linear", "entry_ceiling", _plant(NONPOSITIVE)),

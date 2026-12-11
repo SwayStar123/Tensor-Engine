@@ -38,13 +38,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
   2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond mlp and
   lookup_mlp). Checker order from the per-family what-if (findings 2026-12-10, `tools/cert_whatif.py`): init coherence,
-  desideratum coverage, update attained / rank / structure and propagation share together (9), then floor bound and
-  norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
+  desideratum coverage (in the core), update attained / rank / structure and propagation share together (9), then
+  floor bound and norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
   each a structured family). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads
   unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
   against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
-  `M`/`T` variables, unit tensors, copy deviations, desideratum coverage); core fact checkers for the decided reads
-  (init coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
+  `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
+  for the decided reads (init coherence: `coherent_reads` in the core; floor bound once its floor premise is per op in the table, update
   structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
@@ -191,8 +191,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during
     derivation) is not the way; derive gradient support per slice (O13 phase 3: the query and value slices are
     dense); proofs of cancellations no declared invariance covers (a normalised row's mean: zero at every seed,
-    partial). Data-gated checks (uniform ids,
-    spread attention, use-sum noncancellation) stay unmeasured until the user declares data (`inputs_are_data`).
+    partial). Data-gated checks (spread attention, use-sum noncancellation) stay unmeasured until the user declares
+    data (`inputs_are_data`).
   - **O12 Pool waste.** Push after every commit; ccpool: resume a stalled task from its branch (28 % of tasks stalled
     or stopped). The repository part is done (the map is train-only, the derivation golden per model).
   - **O13 Derive primitive facts from executable definitions.** `primitives/base.py` grew 51 → 137 hooks in a month;
@@ -222,15 +222,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     top-k `Visibility.mask` → hypergeometric weights.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
-    (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
-    for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
+    (c) Scalar constants: the smooth activations without a closed kernel (tanh, silu, sigmoid, softplus, ...) still take
+    a 2-D correlation quadrature (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).
     (d) Soundness gaps: `_lifted_crossings` misses two crossings in one step; `schedule_tail` misses a stretch inside a
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
-    Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`. (h) tanh, sigmoid, silu,
-    gelu_tanh: certified quadrature (rational brackets over monotone pieces checked in `Core/`, Mehler series with a
-    tail bound for the correlation map); `min_width._moment` still assumes its error ≤ 1e-15.
+    Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`. (h) Certified activation
+    moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
+    softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
+    formalised; `act_corr_bound` checks `act_corr` but the engine still reads the float map.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
@@ -645,8 +646,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (`second_moment_statistics`: post-moment Q(G)^2, Shampoo / SOAP Grams), now undetermined in range and compounding;
   a rank-one lift across a damping-regime change (`bounds._damping_change`) is refused, not derived.
   Refused (r5): a nonzero rank-one lift where a parameter's executed uses (depth-tied layers included) are unrecorded;
-  range event rates of block statistics and eps-floored v (`Stored.law`); a lookup's gradient and v along batch
-  (`sde.sparse_batch_law`; position tables included, whose support is full).
+  range event rates of block statistics and eps-floored v (`Stored.law`); a tied table's gradient and v along batch
+  (lookup plus dense readout, no declared support, `sde.entrywise_batch_law`), which parameterize still renders: derive
+  its support or refuse it in `parameter_schedules` too.
   Refused (r6): a first-step rank-one lift on an undeclared constraint, or on a tangent step whose rules do not read
   its LMO (`Transform.rules_read_lmo`); all running second-moment event rates until their temporal law and clock are
   derived (scale exponents remain stated).
@@ -867,12 +869,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   in the tie set itself.
 - **P0.14 Primitive facts as abstract interpretations.** Stage 2: one dataflow driver (`dataflow`), each analysis a
   domain. Done: A1, read sets (`index_maps.reads`); A2, `index_map` the one position hook (extents, counts,
-  `on_sequence` a forward pass). Then B: vanishing order as a `Jet` through forward and the executed pullback,
-  replacing `Act.vanishing_order`'s float grid; z = tanh(u), u = n^-1/2 v, loss (u - z).sum(-1) + n^-1 z.sum(-1)
-  summed, not max-kept. Every rejection a stated premise. Stage 1 done (2026-11-26); open: the constant
+  `on_sequence` a forward pass). Then B: the other primitives' vanishing orders as a `Jet` domain through forward
+  and the executed pullback (`Act`'s reads the core's certified zero set, `vanish`); z = tanh(u), u = n^-1/2 v, loss
+  (u - z).sum(-1) + n^-1 z.sum(-1) summed, not max-kept. Every rejection a stated premise. Stage 1 done (2026-11-26); open: the constant
   defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
   constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
+- Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|
+  (`vanish`); their vanishing order is not derived now.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
   stated (owner decision). Open: the fixed-point arm's loss optimum on a coherent task and c = 40 at enough steps; a
   decay run beside batch / duration schedules (refused: the schedules hold lr wd steps, not (1 - lr wd)^steps); step

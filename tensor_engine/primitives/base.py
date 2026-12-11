@@ -79,6 +79,7 @@ from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
+from ..physical_layout import factors
 
 if TYPE_CHECKING:
     from ..effective_positions import EffectivePositions
@@ -422,6 +423,7 @@ class _DepthReading:
     def __init__(self, op, derivation):
         from ..rules import Channel
         self.assumptions, self.channel, self.deviation_axis = derivation.assumptions, Channel.SHARED, None
+        self.tied = False
         self.fixed = None if not op.has_factor else (
             op.factor if op.factor is not None else derivation.factors[op.output.name])
         self.required: list = []
@@ -1026,6 +1028,25 @@ class Primitive:
         Top: not read as a scalar map."""
         return None
 
+    def kinked(self, op: Op) -> bool:
+        """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Default: a
+        scalar function with a nonsmooth point; a hard selection declares its own.
+        Probed for a scalar function: `soundness.check_kinked`."""
+        return bool(self.scalar_function(op))
+
+    def dead_entries(self, op: Op) -> bool:
+        """Whether its derivative is exactly 0 on an open set of input values (relu's off piece), so an entry there
+        passes no gradient (`kernel_regularity`).
+        Probed: `soundness.check_dead_entries`."""
+        return False
+
+    def projects_backward(self, op: Op) -> bool:
+        """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
+        y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
+        (`kernel_regularity`).
+        Probed: `soundness.check_projects_backward`."""
+        return False
+
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
         ``fn``); `nondegeneracy` matches it against `claims.positivity.ATTAINS`."""
@@ -1178,8 +1199,9 @@ class Primitive:
         return None
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
-    # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
-    # that are identical stay identical: `copy_flow`'s default
+    # whether the op commutes with any permutation of the slices of each axis it does not mix (no axis is rolled,
+    # shifted or split, no fixed table differs between slices), jointly with its parameter's slices along that axis:
+    # identical slices stay identical (`copy_flow`'s default; per axis: `equivariant_at`)
     equivariant: bool = False       # Top: `copy_flow` keeps no copies; no invariance is read off them
     # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
     # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
@@ -1210,9 +1232,16 @@ class Primitive:
         update reads x . x' (`provenance.coherent_readouts`)."""
         return f"{self.kind} has no sign rule"
 
-    def equivariant_at(self, op: Op) -> bool:
-        """`equivariant` for this op (a variant of the kind may not be)."""
+    def equivariant_at(self, op: Op, axis: str) -> bool:
+        """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
         return self.equivariant
+
+    def permutes(self, op: Op, axis: str) -> bool:
+        """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's
+        and parameter's alike, also where it mixes or reduces that axis (`copies.ties`: `Core/Ties.lean`'s trusted
+        `equivariant`). Top: `equivariant_at`, whose mixes (sums, means, softmaxes, norms over a whole axis,
+        contractions with a parameter indexed by it) are order-free; a kind that splits or repeats the axis says not."""
+        return self.equivariant_at(op, axis)
 
     def copy_flow(self, op: Op, copies: list[frozenset[int]], shared: bool) -> frozenset[int]:
         """The output axes (positions) along which its slices are identical, given ``copies`` per input (its axes along
@@ -1221,11 +1250,13 @@ class Primitive:
         (`axis_links`) when every input axis linked to it is a copy and, unless shared, no parameter axis is linked to
         it; an axis no input carries is none (an op creating copies says so itself, e.g. `expand`); another op keeps
         none."""
-        if not (self.carries_copies or self.equivariant_at(op)) or not any(copies):
+        if not any(copies):
             return frozenset()
         linked = linked_slots(op, self.axis_links(op))
         keep = set()
         for k in range(len(op.output.dims)):
+            if not (self.carries_copies or self.equivariant_at(op, op.output.dims[k].name)):
+                continue
             slots = linked.get(("out", k), ())
             ins = [s for s in slots if s[0] == "in"]
             if ins and (shared or not any(s[0] == "param" for s in slots)) and all(s[2] in copies[s[1]] for s in ins):
@@ -2369,6 +2400,26 @@ def weight_std(op: Op, ctx) -> float:
 def every_entry(table, test) -> bool:
     """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
+
+
+def fixed_alike(op: Op, axis: str) -> bool:
+    """Whether ``op``'s fixed table is the same in every slice of each dim named ``axis``: none, one value, or a
+    recorded table (not selected at runtime) broadcast against its input's layout from the trailing axes, constant
+    along each such dim. A named or loaded table records no values."""
+    if {"table", "buffer"} & set(op.attrs):
+        return False
+    if "table_value" not in op.attrs:
+        return True
+    import torch
+    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
+    if table.unique().numel() <= 1:
+        return True
+    layout = op.inputs[0].physical_layout
+    if "table_selection" in op.attrs or layout is None or table.ndim > len(layout):
+        return False
+    along = [k for k, entry in enumerate(layout[len(layout) - table.ndim:])     # a packed axis carries its factors
+             if any(isinstance(d, Dim) and d.name == axis for d in factors(entry))]
+    return all(bool((table == table.narrow(k, 0, 1)).all()) for k in along)
 
 
 def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:

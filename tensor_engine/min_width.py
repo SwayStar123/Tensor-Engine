@@ -19,8 +19,8 @@ from .claims import (FIRST_LAYER_RATE, GAUSS_ITER_WSUM, MLP_INIT_RATE, MLP_INIT_
                      MLP_TRAINING_STEP_RATE, MSE_WINDOW, MSE_WINDOW_INTERVAL, RESIDUAL_INIT_WINDOW,
                      USED_ONCE_INIT_RATE)
 from .claims.coefficient_certificates import claim_enclosure, theta, upper_sqrt
-from .constants import act_moment, act_rms
 from .errors import DerivationError
+from .gauss_quad import act_moment_bound
 from .exponents import ONE
 from .netsor import Combine, Identity, MatMul, Nonlin, Outside, Step, instructions, program
 from .graph import DENSE
@@ -35,7 +35,10 @@ LR_REASON = ("lr: its effect is the change of the op output over the steps of tr
              f"training-rate certificate is tied to this program ({MLP_TRAINING_STEP_RATE.name} is stated for one muP "
              "SGD step of a one-hidden-layer network with a scalar loss)")
 STATE_REASON = "{field}: acts through the optimizer's state over many steps; no finite-width rate theorem covers it"
-MARGIN = Fraction(1, 10 ** 9)            # relative widening of sigma, of every q_l and of every quadrature value
+MARGIN = Fraction(1, 10 ** 9)            # relative widening of the sigma, s0 and phi(0) floats
+CERTIFIED = ("enclosed by the verified core's quadrature checker (gauss_quad.act_moment_bound) for the activation's "
+             "program (Activation.program; equal to the executed function by test, not by proof, up to "
+             "Activation.program_excess, which the enclosure does not include: softplus omits torch's threshold)")
 Z4 = Fraction(13161, 10 ** 4)            # an upper bound of 3^(1/4) = (E Z⁴)^(1/4)
 MIN_KERNEL = 1e-100                      # a smaller non-zero q_l may be float underflow, not a value
 MAX_WIDTH_BITS = 1024                    # no width search beyond 2^MAX_WIDTH_BITS
@@ -156,25 +159,26 @@ def _names(dims) -> str:
 
 
 def _spread(x: float) -> Interval:
-    """The float x as an interval of relative width `MARGIN` (floats are exact rationals; the margin covers the
-    rounding and quadrature error of the prediction)."""
+    """The float x as an interval of relative width `MARGIN` (floats are exact rationals; the margin covers their
+    rounding)."""
     q = Fraction(x)
     return q * (1 - MARGIN), q * (1 + MARGIN)
 
 
 def _moment(phi: Nonlin, p: int, q: Interval) -> Interval:
-    """An enclosure of E phi(√Q Z)^p, Z ~ N(0, 1), for every variance Q in ``q`` (p = 2 or 4): the quadrature value at
-    a float m inside the roots [r1, r2] of ``q``, widened by `MARGIN`, plus a radius. With d = max(r2 - m, m - r1) and L
-    the Lipschitz constant the claim proves, |phi(rZ)^p - phi(mZ)^p| <= p L d |Z| W^(p-1), W = |phi(mZ)| + L d |Z| >=
-    |phi(rZ)|, for every r in [r1, r2]; E |Z| W^(p-1) is at most sqrt(E phi(mZ)²) + L d (p = 2: Cauchy-Schwarz,
-    Minkowski) or 3^(1/4) (E phi(mZ)⁴)^(1/4) + ... (p = 4: Hölder), so nothing is assumed of the monotonicity of the
-    moment in r."""
+    """An enclosure of E phi(√Q Z)^p, Z ~ N(0, 1), for every variance Q in ``q`` (p = 2 or 4): the verified core's
+    certified enclosure at a float m inside the roots [r1, r2] of ``q`` (`gauss_quad.act_moment_bound`), plus a radius.
+    With d = max(r2 - m, m - r1) and L the Lipschitz constant the claim proves, |phi(rZ)^p - phi(mZ)^p| <= p L d |Z|
+    W^(p-1), W = |phi(mZ)| + L d |Z| >= |phi(rZ)|, for every r in [r1, r2]; E |Z| W^(p-1) is at most sqrt(E phi(mZ)²) +
+    L d (p = 2: Cauchy-Schwarz, Minkowski) or 3^(1/4) (E phi(mZ)⁴)^(1/4) + ... (p = 4: Hölder), so nothing is assumed of
+    the monotonicity of the moment in r. At Q = 0 exactly it is |phi(0)|^p (the phi(0) float widened by `MARGIN`)."""
+    if q[1] == 0:
+        low, high = _spread(phi.phi0)
+        return low ** p, high ** p
     r1, r2 = claim_enclosure(("sqrt", theta("x"), None), {"x": q})
-    mid = float((r1 + r2) / 2)
-    m = Fraction(mid)
+    m = Fraction(float((r1 + r2) / 2))
     d = max(r2 - m, m - r1)
-    value = act_rms(phi.fn, mid) ** 2 if p == 2 else act_moment(phi.fn, p, mid)
-    low, high = _spread(value)
+    low, high = act_moment_bound(phi.fn, p, m)
     slack = phi.lipschitz * d
     reach = upper_sqrt(high) + slack if p == 2 else Z4 * (upper_sqrt(upper_sqrt(high)) + Z4 * slack) ** 3
     radius = p * slack * reach
@@ -508,17 +512,15 @@ def _kernels(model, names, silent, x, phi, sigmas, first, stated, predict) -> li
 def _approximations(acts, x, stated, homogeneous: bool) -> tuple[str, ...]:
     out = []
     if acts and ACTIVATIONS[acts[0][1].fn].second_moment_claim is None:
-        out.append(f"q_l: E phi(sqrt(q) Z)^2 of {acts[0][1].fn} by composite Gauss-Legendre quadrature "
-                   "(constants.act_rms), not a closed form")
+        out.append(f"q_l: E phi(sqrt(q) Z)^2 of {acts[0][1].fn} {CERTIFIED}")
     if homogeneous:
-        out.append(f"{MLP_INIT_RATE_HOMOGENEOUS.name}: E phi(Z)^4 of {acts[0][1].fn} by composite Gauss-Legendre "
-                   "quadrature (constants.act_moment)")
+        out.append(f"{MLP_INIT_RATE_HOMOGENEOUS.name}: E phi(Z)^4 of {acts[0][1].fn} {CERTIFIED}")
     if x.name in stated:
         out.append(f"the mean squares of input {x.name!r} are stated (inputs=), not derived")
-    out.append(f"sigma and every q_l (floats; their rounding and quadrature error is assumed at most 1e-15 relative) "
-               f"widened by the relative margin {float(MARGIN):g} in the unfavourable direction, quadrature values "
-               "enclosed over the q_l intervals by `_moment`; the constants, the bound and the comparison are then "
-               "exact rational arithmetic with outward rounding to 15 digits")
+    out.append(f"sigma, s0 and phi(0) (floats; their rounding is assumed at most 1e-15 relative) widened by the relative "
+               f"margin {float(MARGIN):g} in the unfavourable direction, the moments enclosed over the q_l intervals by "
+               "`_moment`; the constants, the bound and the comparison are then exact rational arithmetic with outward "
+               "rounding to 15 digits")
     return tuple(out)
 
 
@@ -699,15 +701,14 @@ def _used_once(model, steps: list[Step], tensor, stated, predict, layer: int = 0
                                 f"{error}")
         classes.append(_Class(Fraction(values.count(v), len(values)), out.read[0][1], out.mean_square[0],
                               rms[tensor.name][layer] ** 2))
-    notes = [f"G_k and the fourth moment of {phi.fn}(√Q Z) over the limit variances Q: composite Gauss-Legendre "
-             "quadrature at the middle of the interval plus a Lipschitz radius "
-             f"({GAUSS_ITER_WSUM.name} makes them the iterated Gaussian integrals)"]
+    notes = [f"G_k and the fourth moment of {phi.fn}(√Q Z) over the limit variances Q: at the middle of the interval "
+             f"{CERTIFIED}, plus a Lipschitz radius ({GAUSS_ITER_WSUM.name} makes them the iterated Gaussian integrals)"]
     if not is_lookup_input(x):
         notes.append(f"the first layer is the executed n x fan_in layer of s = std sqrt(fan_in) on the inputs of the "
                      f"stated mean squares ({RESIDUAL_INIT_WINDOW.name})")
     if x.name in stated:
         notes.append(f"the mean squares of input {x.name!r} are stated (inputs=), not derived")
-    notes.append(f"sigma and the quadrature values (floats, error assumed at most 1e-15 relative) widened by the "
-                 f"relative margin {float(MARGIN):g}; the constants, the window and the comparison are exact rational "
+    notes.append(f"sigma, s0 and phi(0) (floats, rounding assumed at most 1e-15 relative) widened by the relative margin "
+                 f"{float(MARGIN):g}; the constants, the window and the comparison are exact rational "
                  "arithmetic with outward rounding to 15 digits")
     return _UsedOnce(tensor.name, _names(dims), classes, tuple(notes))

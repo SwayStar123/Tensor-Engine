@@ -184,6 +184,12 @@ class SpatialPool(Primitive):
         return graph._op(SpatialPool.kind, (x,), x.dims, name, spatial_pool=dict(config),
                          reduced_dims=reduced, input_shape=tuple(input_shape), input_sizes=tuple(input_sizes or ()))
 
+    def kinked(self, op):
+        return "max" in op.attrs["spatial_pool"]["kind"]       # the maximum jumps where two entries cross
+
+    def dead_entries(self, op):
+        return "max" in op.attrs["spatial_pool"]["kind"]       # an entry below its window's maximum passes none
+
     def keeps_entries(self, op):
         return False
 
