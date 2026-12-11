@@ -3506,7 +3506,7 @@ class Chain(Optimizer):
         """The verified core's decision of the transform's `descriptor`; an exact rank's value is the transform's."""
         transform = self._for(param, geometry)
         rank = core.update_rank(transform.descriptor)
-        return transform.cap if rank is core.EXACT else rank
+        return transform.cap if rank == core.EXACT else rank
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         transform = self._for(param, geometry)

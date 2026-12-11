@@ -1,10 +1,9 @@
-/- The update-rank decision (`Core/Rank.lean`). Proved: `Desc.rank` agrees with the table `RankSpec` and is its only
-   reading (`rank_sound`, `RankSpec.deterministic`). Two readings take a fact as premise: no rank for an update that is
-   not flat, from the rule model's own `updateGainsPart`, which reads none there (`rank_unread`), and rank one for a
-   rank-one gradient's flat balanced step (`balanced_diagonal_step_rank_at_most_gradient_rank`). An orthogonalised or
-   SOAP flat step's rank is its descriptor's cap, which carries no fact: it rests on the stated rank premises the
-   transforms' `assumes` lists (`FULL_RANK_GRADIENT`, `CAPPED_RANK_GRADIENT`, `RANK_READING`). A certificate's replay
-   reads the decided rank for a parameter whose `xf` rank is not exact, whatever its `ur` entries say. -/
+/- The update-rank decision (`Core/Rank.lean`): `Desc.rank` is the table `RankSpec` and its only reading
+   (`Desc.rank_sound`, `RankSpec.deterministic`); a replay reads it on the certificate's ray (`rankOf_withRanks`).
+   Only "none off a flat update" is a fact about the rule model (`rank_unread`). A flat orthogonalised or SOAP step's
+   rank is its declared cap, nothing more: what the cap means for the gradient rests on the stated `FULL_RANK_GRADIENT`
+   / `CAPPED_RANK_GRADIENT` / `RANK_READING`. The balanced step's rank one rests on the trusted rank-one flag
+   (`RANK_ONE_GRADIENT`, stated) and the fact `balanced_diagonal_step_rank_at_most_gradient_rank`. -/
 import TensorEngine.Proofs.Core.Structure
 
 namespace TensorEngine.Core.Structure
@@ -18,18 +17,19 @@ theorem rank_unread (fi fo : Exp) (how : String) (pos : Exp) (r : Option RankSet
   simp only [updateGainsPart, updateGains, hb]
   rfl
 
-/-- The rank table: an update of a structure other than flat has none, the rule model's gain reading none there; a
-    flat orthogonalised or two-sided SOAP step has its cap, the transform's declared or read R (stated premises, no
-    fact); a rank-one gradient's flat balanced step has rank one, under the fact that the step's rank is at most the
-    gradient's. -/
+/-- The rank table: none for a structure other than flat (the rule model's gain reads none there); for a flat
+    orthogonalised or two-sided SOAP step its declared cap (a restatement of the descriptor, no link to the
+    gradient's rank); for a flat balanced step whose descriptor flags a rank-one gradient, one. -/
 inductive RankSpec : Desc → Cap → Prop
   | unread (d : Desc) (k : Kind) : Spec d k → k ≠ .flat →
-      (∀ fi fo pos r part, updateGainsPart fi fo k.str pos r part = updateGainsPart fi fo k.str pos Option.none part) →
+      (∀ fi fo pos r part,
+        updateGainsPart fi fo k.str pos r part = updateGainsPart fi fo k.str pos Option.none part) →
       RankSpec d .none
   | spectral (c : Cap) : Spec (.spectral c) .flat → RankSpec (.spectral c) c
   | rotated (sl sr : Rat) (b : Bool) (c : Cap) : Spec (.rotated true true sl sr b c) .flat →
       RankSpec (.rotated true true sl sr b c) c
-  /-- Under the stated rank-one premise: the step has rank at most the gradient's, one. -/
+  /-- Premises: the gradient has rank one (the descriptor's flag, trusted; `RANK_ONE_GRADIENT` stated), and the step's
+      rank is at most the gradient's (the fact). -/
   | balanced (n : Nat) : Spec (.balanced true n) .flat → balanced_diagonal_step_rank_at_most_gradient_rank →
       RankSpec (.balanced true n) Cap.one
 

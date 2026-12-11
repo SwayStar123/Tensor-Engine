@@ -159,7 +159,7 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
   | .rank => if own.rank then none else
-    some "update rank (Assumptions.update_ranks: the optimizer's rank_for, or an exact rank's value)"
+    some "update rank (Assumptions.update_ranks: without an xf line, or an exact rank's value, calculus.read_rank)"
   | .share => some "propagation share (Assumptions.propagation)"
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>

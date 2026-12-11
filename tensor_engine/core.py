@@ -32,8 +32,8 @@ LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "l
 UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
                      "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
-                     "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no update "
-                     "rank, so a flat or sign-like update's coefficients can differ from the core's")
+                     "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's")
 
 
 class CoreError(Exception):
@@ -250,9 +250,13 @@ def _no_rank(descriptor: str) -> None:
 
 
 def _rank_mono(text: str) -> Mono:
-    """`Exp.toStr`'s monomial (`a:p,b:q`, `1`)."""
-    return Mono.from_dict({} if text == "1" else
-                          {a: Fraction(p) for a, p in (item.split(":") for item in text.split(","))})
+    """`Exp.toStr`'s monomial (`a:p,b:q`, `1`); another reply raises."""
+    if text == "1":
+        return Mono()
+    try:
+        return Mono.from_dict({a: Fraction(p) for a, p in (item.split(":") for item in text.split(","))})
+    except ValueError as error:
+        raise CoreError(f"rank answered {text!r}") from error
 
 
 @verified(_no_rank)

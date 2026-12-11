@@ -15,7 +15,7 @@ from functools import cache
 from unittest import mock
 from urllib.parse import quote
 
-from tensor_engine import ADAM, MUON, certificate, core, derive_for, rulecheck_fields
+from tensor_engine import ADAM, MUON, Assumptions, certificate, core, derive_for, rulecheck_fields
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron
@@ -410,11 +410,11 @@ def _flat(lines: list[str]) -> list[str]:
     return [re.sub("^xf W_h1 .*", "xf W_h1 spectral _", line) for line in lines]
 
 
-def _w_h1_unreplayed(report, of=_emitted) -> bool:
-    """A row a call of W_h1's op justifies is rejected: no replayed term equals it."""
+def _w_h1_unreplayed(report, of=_emitted, params=("W_h1",)) -> bool:
+    """A row a call of ``params``' ops justifies is rejected: no replayed term equals it."""
     lines = of().text.split("\n")
-    op = next(line.split()[1] for line in _of(lines, "op ") if " pname=W_h1 " in f"{line} ")
-    calls = {str(k) for k, line in enumerate(_of(lines, "call ")) if line.split()[1] == op}
+    ops = {line.split()[1] for line in _of(lines, "op ") for p in params if f" pname={p} " in f"{line} "}
+    calls = {str(k) for k, line in enumerate(_of(lines, "call ")) if line.split()[1] in ops}
     rows = {i for i, line in enumerate(_of(lines, "why ")) if line.startswith("why rule ")
             and calls & set(line.split()[3].split(","))}
     return any("no replayed term" in report.rejected.get(i, "") for i in rows)
@@ -441,41 +441,32 @@ def _no_parameter(lines: list[str]) -> list[str]:
     return lines + ["xf _ plain"]
 
 
+RAY_CAP = Mono.of(width="1/2")      # the flat matrices' declared rank cap on the ray certificate
+
+
 @cache
-def _muon_emitted() -> certificate.Emitted:
-    return certificate.emit(lambda: derive_for(M.mlp(), MUON))[1][0]
+def _ray_emitted() -> certificate.Emitted:
+    """deep_transformer's certificate on its depth-width ray under Muon with a rank cap, read along that ray (it
+    certifies nothing, its pins having no chained certificate: its clean case is that the capped rows replay)."""
+    emitted = certificate.emit(lambda: derive_for(M.deep_transformer(), MUON.with_settings(rank=RAY_CAP)))[1]
+    return next(e for e in emitted if any(line.startswith("axis ray ") for line in e.text.split("\n")))
 
 
-def _rank(edit, accept: frozenset = certificate.DECIDED):
-    """Mlp's certificate under Muon (W_h1 flat, no rank cap) with W_h1's descriptor rebound by ``edit``, checked as a
-    derivation whose bound lines these are."""
-    lines = [edit(line) if line.startswith("xf W_h1 ") else line for line in _muon_emitted().text.split("\n")]
-    return _checked(lines, accept, rebound=True, of=_muon_emitted)
+def _ray(rates: str):
+    """The ray certificate with its axis line's rates replaced by ``rates``, checked as rebound."""
+    lines = [f"axis ray {rates}" if line.startswith("axis ray ") else line for line in _ray_emitted().text.split("\n")]
+    return _checked(lines, rebound=True, of=_ray_emitted)
 
 
-def _w_h1_rank_unreplayed(report) -> bool:
-    return _w_h1_unreplayed(report, _muon_emitted)
-
-
-def _names_rank(report) -> bool:
-    """A rejection names the update rank as the engine's decision."""
-    return any("update rank" in why for why in (*report.rejected.values(), *report.verdicts.values()))
-
-
-def _rank_reached(edit):
-    """The check accepting, in turn, every other blocker family it meets, until one names the update rank or none is
-    left."""
-    accept = frozenset()
-    while True:
-        report = _rank(edit, accept)
-        new = {family for family, open_ in report.blockers.values() if open_} - accept - {"update rank"}
-        if _names_rank(report) or not new:
-            return report
-        accept |= new
+def _capped_unreplayed(report) -> bool:
+    """A row a call of a capped flat matrix justifies does not replay."""
+    capped = [line.split()[1] for line in _ray_emitted().text.split("\n")
+              if line.startswith("xf ") and line.endswith(" spectral " + rulecheck_fields.mono(RAY_CAP))]
+    return _w_h1_unreplayed(report, _ray_emitted, capped)
 
 
 def _weighted(rate: str):
-    """Mlp's certificate with its axis line naming its axis's rate ``rate`` (implied 1 where unnamed)."""
+    """Mlp's certificate with its axis line naming its axis's rate ``rate`` (implied 1 where unnamed): only parsed."""
     return _checked([f"{line} {line.split()[1]}:{rate}" if line.startswith("axis ") else line for line in _lines()],
                     rebound=True)
 
@@ -484,7 +475,14 @@ def _reads_unbound(report) -> bool:
     return any("reads its inputs as" in v for v in report.verdicts.values())
 
 
+def _rank_source(rank: Mono):
+    return certificate._rank_source(Assumptions(transforms=(("W", "spectral width:1/2"),), update_ranks=(("W", rank),)))
+
+
 PLANTS = {
+    "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
+                                                    lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
+                                                    core=True),
     "tensor_engine.certificate:check": (
         Plant(lambda: _stand_in("error bad certificate line [row]"), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
@@ -589,13 +587,10 @@ PLANTS = {
               silent=lambda r: not _reads_structure(r), core=True),
         *(Plant(lambda edit=edit: _xf(edit), lambda: _xf(list), raises=core.CoreError, silent=_certified(CLEAN),
                 core=True) for edit in (_twice, _unparsable, _no_parameter)),
-        # the core's rank, from the `xf` lines on the axis line's ray: a cap rebound on a flat W_h1 changes what its
-        # rows replay; an exact rank's value is the `ur` entry's, read as the engine's decision; unparsable rates are
-        # refused
-        Plant(lambda: _rank(lambda line: f"{line.removesuffix(' _')} width:1/2"), lambda: _rank(str),
-              fired=_w_h1_rank_unreplayed, silent=lambda r: not _w_h1_rank_unreplayed(r), core=True),
-        Plant(lambda: _rank_reached(lambda line: f"{line.removesuffix(' _')} exact"), lambda: _rank_reached(str),
-              fired=_names_rank, silent=lambda r: not _names_rank(r), core=True),
+        # the emitted ray rates (the cap read along them is `Core/Rank.lean`'s, proved): other rates under a cap move
+        # what the capped rows replay; unparsable rates are refused
+        Plant(lambda: _ray("depth:1,width:2"), lambda: _ray("depth:1,width:1"), fired=_capped_unreplayed,
+              silent=lambda r: not _capped_unreplayed(r), core=True),
         Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
@@ -638,6 +633,7 @@ PLANTS = {
                                 for line in _lines()], rebound=True),
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
+        # strictly, W_in's non-lazy row is held back by the propagation share (its structure and rank are the core's)
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
               fired=_rejected(_desideratum_row,
                               "(W_in's is not rebuilt: call 1: the delta rule of linear reads propagation share"),

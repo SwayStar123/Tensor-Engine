@@ -98,6 +98,8 @@ PLANTS = {
                                     lambda: _answered("ok true"), raises=core.CoreError),
     "tensor_engine.core:_descriptor_reply": Plant(lambda: _descriptor_answer("error bad transform descriptor [plain]"),
                                                   lambda: _descriptor_answer("ok _"), raises=core.CoreError),
+    "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
+                                         raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
     "tensor_engine.index_maps:_ask": Plant(lambda: _read_answer("error bad request"),

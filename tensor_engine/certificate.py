@@ -24,7 +24,7 @@ from fractions import Fraction
 from urllib.parse import quote, unquote
 
 from . import core, rules, solve
-from .assumptions import Assumptions, Decision
+from .assumptions import Assumptions, Decision, ExactRank
 from .claims import solver_certificates as sc
 from .exponents import Mono
 from .graph import Op
@@ -189,12 +189,24 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     return whys
 
 
+def _rank_source(a: Assumptions) -> None:
+    """Every parameter with a descriptor has its core rank as its `update_ranks` entry (an exact rank: an `ExactRank`):
+    a manually set entry has no descriptor, else the certificate would read the descriptor's in its place."""
+    entries = dict(a.update_ranks)
+    for name, descriptor in a.transforms:
+        rank, entry = core.update_rank(descriptor), entries.get(name)
+        if not (isinstance(entry, ExactRank) if rank == core.EXACT else entry == rank):
+            raise ValueError(f"parameter {name}: update rank {entry} is not its descriptor's ({descriptor}); an entry "
+                             "set by hand has no descriptor")
+
+
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()))
     derivation = box["d"]
+    _rank_source(derivation.assumptions)
     graph = derivation.graph
     stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
     decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]

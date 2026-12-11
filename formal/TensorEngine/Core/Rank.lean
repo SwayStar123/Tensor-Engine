@@ -1,8 +1,7 @@
-/- Update rank (`Assumptions.update_ranks`, the rules' `rank`): the setting of a flat update's counted rank
-   (`rules.update_gains`), decided from its transform's descriptor (`Core/Structure.lean`, trusted as the transform's).
-   The engine's `Optimizer.rank_for` is this decision (`tensor_engine/core.py` `update_rank`), and a certificate's replay
-   reads it from the `xf` lines in place of the `ur` entry (`Core/Cert.lean`), but for an exact rank, whose value the
-   descriptor does not carry. Soundness: `Proofs/Core/Rank.lean`. Lean core only. -/
+/- Update rank (`Assumptions.update_ranks`, the rules' `rank`): a flat step's cap, decided from its transform's
+   descriptor (`Core/Structure.lean`, trusted as the transform's); `Optimizer.rank_for` takes it (`core.update_rank`),
+   and a certificate's replay reads it from the `xf` lines (`Core/Cert.lean`), an exact rank's value aside. Soundness:
+   `Proofs/Core/Rank.lean`. Lean core only. -/
 import TensorEngine.Core.Structure
 
 namespace TensorEngine.Core.Structure
@@ -29,8 +28,8 @@ def Cap.str : Cap → String
 def along (weights : Exp) (axis : String) (e : Exp) : Exp :=
   Exp.build [axis] fun _ => e.foldl (fun s (a, p) => s + p * weights.get a) 0
 
-/-- The rank entry a replay on that ray reads (`Assumptions.updateRanks`; none: no entry, as for an exact rank, whose
-    value the descriptor does not carry). -/
+/-- The rank entry a replay on that ray reads for a mono cap; none: no entry (`withRanks` never asks for an exact
+    rank's). -/
 def Cap.setting (weights : Exp) (axis : String) : Cap → Option RankSetting
   | .mono e => some (.cap (along weights axis e))
   | _ => Option.none

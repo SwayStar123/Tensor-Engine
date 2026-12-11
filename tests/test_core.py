@@ -13,9 +13,11 @@ import pytest
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo,
                            solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -73,18 +75,26 @@ def test_malformed_requests_are_refused():
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
 
 
-def test_the_cores_update_rank_is_a_flat_steps_cap():
-    """Muon's matrices take the core's rank: a declared cap, an exact rank (its value the transform's, which the
-    descriptor does not carry), none at full rank; a step of rank one is aligned and reads none."""
+def test_every_transforms_rank_is_its_cap_when_flat():
+    """The Python-to-core boundary: on mlp2_relu, each descriptor a transform emits (Adam, Muon, SOAP, Shampoo, a
+    balanced chain, each at its default rank, rank one, a width^1/2 cap and an exact width rank, where its constructor
+    takes it) gets back ``rank_for`` = the transform's cap when flat, else none; rotated, balanced and non-flat capped
+    steps occur."""
     graph = GRAPHS["mlp2_relu"]()
     geometry = param_geometry(graph)
-    p = graph.params["W_h1"]
-    for rank, expected in (("full", None), ("one", None), (Mono.of(width="1/2"), Mono.of(width="1/2")),
-                           (ExactRank(Mono.of(width=1)), ExactRank(Mono.of(width=1)))):
-        optimizer = MUON.with_settings(rank=rank)
-        transform = optimizer.transform_for(p, geometry["W_h1"])
-        assert core.update_rank(transform.descriptor) == (core.EXACT if isinstance(rank, ExactRank) else expected)
-        assert optimizer.rank_for(p, geometry["W_h1"]) == expected, rank
+    seen = set()
+    for base, rank in product((ADAM, MUON, SOAP, SHAMPOO, Chain(Balanced(), "balanced")),
+                              (None, "one", Mono.of(width="1/2"), ExactRank(Mono.of(width=1)))):
+        try:
+            optimizer = base if rank is None else base.with_settings(rank=rank)
+        except ValueError:
+            continue
+        for name, p in graph.params.items():
+            transform = optimizer.transform_for(p, geometry[name])
+            flat = optimizer.structure_for(p, geometry[name]) == Structure.FLAT
+            assert optimizer.rank_for(p, geometry[name]) == (transform.cap if flat else None), transform.descriptor
+            seen.add((transform.descriptor.split()[0], flat, transform.cap is not None))
+    assert {("rotated", True, True), ("balanced", False, False), ("spectral", False, True)} <= seen, seen
 
 
 def test_the_cores_sign_iterations_are_the_claims():
