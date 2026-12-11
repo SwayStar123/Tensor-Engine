@@ -14,8 +14,14 @@
    Ops: `axes.check <builds> <k> (<id> <value>…)… <k> <node>…` answers `<k>` then per node `<name> no <reason>` (whitespace as `_`) or
    `<name> ok <r> (<sort> e <checked 0|1>)…` (`?` for a sort the join refuses; an untyped node with a shape stands in
    as fresh counts `fr:<name>:<k>` for its users); `axes.eqv <cap> <builds> <k> (<id>
-   <value>…)… e e` answers `equal` (`Ext.eqv`), `differ` (unequal at a build) or `unproved`. -/
+   <value>…)… e e` answers `equal` (`Ext.eqv`), `differ` (unequal at a build) or `unproved`.
+
+   `axes.eval <k> (<rank> e…)… <n> <id>… <m> <instruction>…` (one concrete build: extents are `c <int>`; the first
+   instruction takes the `k` operands, each later one the previous output; `<id>…` is every `gat`'s index tensor) answers
+   `ok <N>` then, per output coordinate in row-major order of the chain's output box (`Ix.outExts`), `<operand>:<flat
+   row-major index in that operand>` or `-1` (a padding fill); an output box over 1000000 entries is refused. -/
 import TensorEngine.Core.Axes
+import TensorEngine.Core.AxesEval
 import TensorEngine.Core.Protocol
 
 namespace TensorEngine.Core.AxesApi
@@ -235,10 +241,24 @@ def eqv : Parser String := do
   else if env.any fun ρ => e.eval ρ != e'.eval ρ then pure "differ"
   else pure "unproved"
 
+def evalOp : Parser String := do
+  let operands ← repeatP (do repeatP (extP []) (← nat)) (← nat)
+  let ids ← repeatP nat (← nat)
+  let instrs ← repeatP (instrP []) (← nat)
+  let some (stages, out) := chainStages instrs operands | throw "the instructions do not apply"
+  let ρ : String → Int := fun _ => 0
+  let dims := dom ρ out
+  if dims.prod > 1000000 then throw "the output box is too large"
+  let reads := (List.range dims.prod).map fun n => match evalStages ρ ids stages (unflatten dims n) with
+    | some (k, c) => s!"{k}:{flatten (((operands.map (dom ρ))[k]?).getD []) c}"
+    | none => "-1"
+  pure (" ".intercalate (s!"ok {reads.length}" :: reads))
+
 def run : Parser String := do
   let answer ← match ← token with
     | "axes.check" => check
     | "axes.eqv" => eqv
+    | "axes.eval" => evalOp
     | op => throw s!"unknown op '{op}'"
   if !(← get).isEmpty then throw "trailing input"
   pure answer
