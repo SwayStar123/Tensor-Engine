@@ -20,10 +20,9 @@ structure Window where
 
 def Window.wf (w : Window) : Bool := w.stride > 0 && w.dilation > 0 && w.kernel > 0
 
-/-- The window count `max(⌊(v + lo + hi - dilation·(kernel - 1) - 1) / stride⌋ + 1, 0)`: never negative. -/
+/-- The window count `⌊(v + lo + hi - dilation·(kernel - 1) - 1) / stride⌋ + 1`. -/
 def Window.ext (w : Window) (v : Ext) : Ext :=
-  .max (.add (.fdiv (Ext.sub (.add (.add v w.lo) w.hi) (.lit (w.dilation * (w.kernel - 1) + 1 : Nat))) w.stride) (.lit 1))
-    (.lit 0)
+  .add (.fdiv (Ext.sub (.add (.add v w.lo) w.hi) (.lit (w.dilation * (w.kernel - 1) + 1 : Nat))) w.stride) (.lit 1)
 
 /-- `perm π`: output axis `i` is input axis `π[i]`. `bc a e`: a new axis `a` of extent `e`, every coordinate reading
     the same input. `drop a`: axis `a`, of extent 1, removed. `radix outs`: a row-major reshape to `outs` (equal

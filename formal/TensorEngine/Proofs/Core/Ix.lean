@@ -20,8 +20,7 @@ def Box (ext c : List Nat) : Prop := List.Forall₂ (· < ·) c ext
 /-- The window extent's value. -/
 theorem Window.ext_eval (w : Window) (v : Ext) (ρ : String → Int) :
     (w.ext v).eval ρ =
-      Max.max (Int.fdiv (v.eval ρ + w.lo.eval ρ + w.hi.eval ρ - ((w.dilation * (w.kernel - 1) + 1 : Nat) : Int)) w.stride + 1)
-        0 := by
+      Int.fdiv (v.eval ρ + w.lo.eval ρ + w.hi.eval ρ - ((w.dilation * (w.kernel - 1) + 1 : Nat) : Int)) w.stride + 1 := by
   simp only [Window.ext, Ext.sub, Ext.eval]
   rw [Int.neg_mul, Int.one_mul, ← Int.sub_eq_add_neg]
 
@@ -35,10 +34,19 @@ theorem window_count {w : Window} (hw : w.wf = true) (v : Ext) (ρ : String → 
   have hs : (0 : Int) < w.stride := by exact_mod_cast hw.1.1
   generalize v.eval ρ + w.lo.eval ρ + w.hi.eval ρ = M
   generalize w.dilation * (w.kernel - 1) = D
-  rw [show ∀ X : Int, (Max.max X 0).toNat = X.toNat from fun X => by omega]
   rw [Int.lt_toNat, Int.lt_add_one_iff, Int.le_ediv_iff_mul_le hs]
   have : (o : Int) * w.stride = w.stride * o := Int.mul_comm _ _
   push_cast
+  omega
+
+theorem window_ext_nonneg {w : Window} (v : Ext) (ρ : String → Int)
+    (h : ((w.dilation * (w.kernel - 1) + 1 : Nat) : Int) ≤ v.eval ρ + w.lo.eval ρ + w.hi.eval ρ) (hw : w.wf = true) :
+    0 ≤ (w.ext v).eval ρ := by
+  simp only [Window.wf, Bool.and_eq_true, decide_eq_true_eq] at hw
+  rw [Window.ext_eval, fdiv_nat]
+  have hs : (0 : Int) < w.stride := by exact_mod_cast hw.1.1
+  have := Int.ediv_nonneg (a := v.eval ρ + w.lo.eval ρ + w.hi.eval ρ - ((w.dilation * (w.kernel - 1) + 1 : Nat) : Int))
+    (b := w.stride) (by omega) hs.le
   omega
 
 /-- The number of windows that fit is the extent. -/

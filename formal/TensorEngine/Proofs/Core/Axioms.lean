@@ -253,6 +253,10 @@ namespace TensorEngine.Core.Ext
 #print axioms leaves_top
 #print axioms fold_top
 #print axioms arg_top
+#print axioms Mono.eval_lb
+#print axioms Poly.eval_lb
+#print axioms nonneg_sound
+#print axioms geq_sound
 #print axioms boundPoly_sound
 #print axioms norm_sound
 #print axioms subst_vars
@@ -267,6 +271,7 @@ namespace TensorEngine.Core.Ix
 
 #print axioms Window.ext_eval
 #print axioms window_count
+#print axioms window_ext_nonneg
 #print axioms window_ncard
 #print axioms window_tap_in_frame
 #print axioms Box.length_eq

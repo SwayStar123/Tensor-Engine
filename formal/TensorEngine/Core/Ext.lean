@@ -129,10 +129,23 @@ def arg (isMax : Bool) (T : List Ext) (p : Poly) : List Ext :=
 
 def byRepr (a b : Ext) : Bool := !decide ((repr b).pretty < (repr a).pretty)
 
-/-- `max` / `min` of two polynomials as a polynomial: equal polynomials give themselves; else one atom, keyed by the
-    sorted, deduplicated operands (so nested same-kind chains and operand order do not matter), added to the table. -/
-def boundPoly (isMax : Bool) (p q : Poly) (T : List Ext) : Option (Poly × List Ext) :=
-  if p.canon == q.canon then some (p, T)
+/-- A variable's lower bound: a count is at least 1; a residue-split variable stands for a quotient, at least 0. -/
+def lbv (S : List String) (x : String) : Int := if x ∈ S then 0 else 1
+
+/-- `d ≥ 0` is certified: no atoms, every non-constant coefficient is `≥ 0`, and `d` is `≥ 0` at the lower bounds. -/
+def nonneg (S : List String) (d : Poly) : Bool :=
+  d.all (fun t => t.2.all (fun x => !isAtom x) && (t.2.isEmpty || decide (0 ≤ t.1))) &&
+    decide (0 ≤ Poly.eval (lbv S) d)
+
+/-- `p ≥ q` is certified at every point above the lower bounds. -/
+def geq (S : List String) (p q : Poly) : Bool := nonneg S (p ++ q.map fun t => (-t.1, t.2)).canon
+
+/-- `max` / `min` of two polynomials as a polynomial: the dominating one where `geq` certifies it; else one atom, keyed
+    by the sorted, deduplicated operands (so nested same-kind chains and operand order do not matter), added to the
+    table. -/
+def boundPoly (S : List String) (isMax : Bool) (p q : Poly) (T : List Ext) : Option (Poly × List Ext) :=
+  if geq S p q then some (if isMax then p else q, T)
+  else if geq S q p then some (if isMax then q else p, T)
   else
     match ((arg isMax T p ++ arg isMax T q).mergeSort byRepr).eraseDups with
     | [] => none
@@ -143,15 +156,15 @@ def boundPoly (isMax : Bool) (p q : Poly) (T : List Ext) : Option (Poly × List 
 
 /-- The integer polynomial an expression equals, over its variables and the table's atoms; the table grows by the
     atoms met. -/
-def norm : Ext → List Ext → Option (Poly × List Ext)
+def norm (S : List String) : Ext → List Ext → Option (Poly × List Ext)
   | lit z, T => some ([(z, [])], T)
   | var x, T => some ([(1, [x])], T)
-  | add a b, T => (norm a T).bind fun r => (norm b r.2).map fun s => (r.1 ++ s.1, s.2)
-  | mul a b, T => (norm a T).bind fun r => (norm b r.2).map fun s => (Poly.mul r.1 s.1, s.2)
-  | fdiv a n, T => (norm a T).bind fun r => (Poly.fdiv r.1 n).map fun q => (q, r.2)
-  | fmod a n, T => (norm a T).bind fun r => (Poly.fmod r.1 n).map fun q => (q, r.2)
-  | max a b, T => (norm a T).bind fun r => (norm b r.2).bind fun s => boundPoly true r.1 s.1 s.2
-  | min a b, T => (norm a T).bind fun r => (norm b r.2).bind fun s => boundPoly false r.1 s.1 s.2
+  | add a b, T => (norm S a T).bind fun r => (norm S b r.2).map fun s => (r.1 ++ s.1, s.2)
+  | mul a b, T => (norm S a T).bind fun r => (norm S b r.2).map fun s => (Poly.mul r.1 s.1, s.2)
+  | fdiv a n, T => (norm S a T).bind fun r => (Poly.fdiv r.1 n).map fun q => (q, r.2)
+  | fmod a n, T => (norm S a T).bind fun r => (Poly.fmod r.1 n).map fun q => (q, r.2)
+  | max a b, T => (norm S a T).bind fun r => (norm S b r.2).bind fun s => boundPoly S true r.1 s.1 s.2
+  | min a b, T => (norm S a T).bind fun r => (norm S b r.2).bind fun s => boundPoly S false r.1 s.1 s.2
 
 def vars : Ext → List String
   | lit _ => []
@@ -190,12 +203,12 @@ def assigns (L : Nat) : List String → List (List (String × Int))
 def lookup (a : List (String × Int)) (x : String) : Int := ((a.find? (·.1 == x)).map (·.2)).getD 0
 
 /-- A premise is refuted in a class when its two sides differ by a nonzero constant there. -/
-def refuted (p : Ext × Ext) : Bool :=
-  match ((norm (sub p.1 p.2) []).map (·.1.canon)) with
+def refuted (S : List String) (p : Ext × Ext) : Bool :=
+  match ((norm S (sub p.1 p.2) []).map (·.1.canon)) with
   | some [(c, [])] => c != 0
   | _ => false
 
-/-- Equal for every count satisfying the premises (equations `p.1 = p.2`): syntactically, or equal polynomials on every
+/-- Equal for every assignment of counts (each at least 1) satisfying the premises (equations `p.1 = p.2`): syntactically, or equal polynomials on every
     residue class mod `L` (the modulus of all the expressions) that no premise refutes. `max` / `min` are atoms, keyed
     by their normalised operands. Refuses (false) past `cap` classes. -/
 def eqv (cap : Nat) (ps : List (Ext × Ext)) (e e' : Ext) : Bool :=
@@ -206,10 +219,10 @@ def eqv (cap : Nat) (ps : List (Ext × Ext)) (e e' : Ext) : Bool :=
     (es.all (fun x => x.vars.all fun v => !isAtom v) && 0 < L && L ^ S.length ≤ cap &&
       (assigns L S).all fun a =>
         let sub := subst L S (lookup a)
-        ps.any (fun p => refuted (sub p.1, sub p.2)) ||
-          match norm (sub e) [] with
+        ps.any (fun p => refuted S (sub p.1, sub p.2)) ||
+          match norm S (sub e) [] with
           | some (p, T) =>
-            match norm (sub e') T with
+            match norm S (sub e') T with
             | some (q, _) => p.canon == q.canon
             | none => false
           | none => false)
