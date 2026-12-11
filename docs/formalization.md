@@ -885,8 +885,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   sigmoid / gelu (8 of 9 targets each; SGD exact, Adam lower bounds at step 1, Muon matrices exact given the Newton–Schulz
   gain in its band) and deep transformer + Adam (12 of 29; its GELU MLP now certified). Validated on CPU (never an input). Lean proves the formula
   is nonzero over the box; that it is the network's limiting coefficient is composed in Python from the per-op claims
-  under named assumptions (gp_limit, gradient_independence, value_independence, vanishing_logits,
-  elementary_sup_bounds). Not certified (stated reasons): gradients summed over several uses / through
+  under named assumptions (gp_limit, gradient_independence, value_independence, vanishing_logits or
+  exchangeable_logits, elementary_sup_bounds). Not certified (stated reasons): gradients summed over several uses / through
   norm backward, fixed-dim norms (qk-norm over head_dim), assumption-bound rows (depth alignment, requirements),
   steps ≥ 2
 - [x] Round 4, the readout rows (`coefficients.py`: `atom_cdf_enclosure`, `atom_arctan_enclosure`,

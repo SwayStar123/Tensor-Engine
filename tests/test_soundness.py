@@ -265,7 +265,10 @@ SKIPPED = {
 
 # tensors whose extent `check_extents` cannot compare, by (kind, output or input, why): reported, so none is silent
 UNCHECKED_EXTENTS = {
-    *((kind, "output", "not derived") for kind in ("reshape", "spatial_pool", "spatial_transform", "unfold")),
+    *((kind, "output", "not derived") for kind in ("reshape", "spatial_pool", "spatial_transform")),
+    # a split-taps unfold's (batch, width, taps, conv grid) output, read by a reshape: positions after the dims
+    ("unfold", "output", "a feature axis or no batch axis leads"),
+    ("reshape", "input", "a feature axis or no batch axis leads"),
     ("linear", "output", "not derived"),            # a convolution's (channel-first) positions
     *((kind, "input", "not derived") for kind in ("linear", "position_reduce", "reshape", "spatial_pool",
                                                     "spatial_transform", "unfold")),
