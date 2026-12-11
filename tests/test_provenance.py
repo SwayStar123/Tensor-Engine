@@ -2318,6 +2318,7 @@ def test_a_depth_read_records_its_logits_sum_clt():
         reads = [c for c in init_coherence(g) if c.kind == "depth_read"]
         assert reads and all(not c.coherent and c.over for c in reads)
         assert provenance.undecided_sums(g) == {}
+        assert provenance.premised_sums(g) == {}
     d = derive_for(random_query_depth_read_graph(), ADAM)
     assert not any(t.name == "read" for t, _ in d.assumptions.init_coherent)
 

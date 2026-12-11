@@ -150,7 +150,22 @@ def init_gain(size: Mono) -> Mono:
 def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
     """The names of the dims ``Assumptions.init_coherent`` reads this op coherent along at init: summed dims, a
     summed count, and its averaged count (`graph.AVERAGED`, an independent verdict: `average_coherence`)."""
-    return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
+    dims = next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
+    return canonical_coherence_dims(op, dims)
+
+
+def coherence_aliases(op: Op) -> dict[str, str]:
+    """Feature spellings of a declared count over exactly the same coordinate, not additional sums."""
+    return {slot_dim(op, total.axes[0]).name: total.count_alias for total in primitives.of(op).forward_sums(op)
+            if total.count_alias is not None}
+
+
+def canonical_coherence_dims(op: Op, dims: tuple[str, ...]) -> tuple[str, ...]:
+    """Read each spelled coordinate as its count where the primitive declares an alias."""
+    if not any(not name.startswith(COUNT) for name in dims):
+        return dims
+    aliases = coherence_aliases(op)
+    return tuple(aliases.get(name, name) for name in dims)
 
 
 @functools.cache
@@ -179,7 +194,7 @@ def coherent_average_names(assumptions: Assumptions) -> tuple[str, ...]:
 def summed_links(op: Op) -> tuple[tuple, ...]:
     """The input and parameter slots of each coordinate a primitive declares summed in `ForwardSum.axes`."""
     prim = primitives.of(op)
-    axes = tuple(axis for total in prim.forward_sums(op) for axis in total.axes)
+    axes = tuple(axis for total in prim.forward_sums(op) for axis in total.axes or ())
     if not axes:
         return ()
     linked = primitives.base.linked_slots(op, prim.axis_links(op))

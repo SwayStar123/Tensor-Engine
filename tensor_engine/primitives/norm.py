@@ -18,7 +18,7 @@ from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
+from ..graph import SUMMED, Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, layout_of, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
@@ -29,7 +29,7 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains, Premise,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
-                   constant_start, couples_slots, feature_axis, floor_bound, floor_ratio, floor_read, gradient_formed,
+                   constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed, known_feature_axis,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
                    suffix_axes, unit_start, unknown_value, use_positions, weight_gradient)
 from .base import ForwardSum, forward_accumulation
@@ -368,10 +368,16 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             reduced = range(len(x.dims) - len(over.extents), len(x.dims))
         else:
             layout = layout_of(x) or ("batch", "positions", *x.dims)
-            reduced = (feature_axis(layout, x.dims, a) for a, d in zip(over.axes, over.extents) if isinstance(d, Dim))
-        axes = tuple(("in", 0, k) for k in reduced)
+            reduced = (known_feature_axis(layout, x.dims, a)
+                       for a, d in zip(over.axes, over.extents) if isinstance(d, Dim))
+        axes = (tuple(("in", 0, k) for k in reduced if k is not None)
+                if any(isinstance(d, Dim) for d in over.extents) else None)
         mean = (ForwardSum("mean", size, False, axes),) if op.attrs["norm_kind"] == "layer" else ()
         return mean + (ForwardSum("mean square", size, False, axes),)
+
+    def count_dims(self, op):
+        counts = tuple(e.scale for e in op.attrs["over"].extents if isinstance(e, Count))
+        return (Dim(SUMMED, sum(counts, ONE)),) if counts else ()
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean

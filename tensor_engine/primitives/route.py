@@ -55,7 +55,7 @@ from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
-from ..graph import Dim, Graph, Op, Tensor
+from ..graph import AVERAGED, Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
@@ -648,8 +648,9 @@ class Route(Primitive):
     def forward_sums(self, op):
         # sum_e w_e v_e and a normalised weight's denominator add the k selected members of ``over``
         top = semantics.quantity(TOP, op)
-        return (ForwardSum("forward", top, False),) + ((ForwardSum("normaliser", top, False),)
-                                                       if op.attrs["normalize"] else ())
+        axes = (("in", 0, 0),) if op.attrs["selects_all"] else None
+        sums = (ForwardSum("forward", top, False, axes, count_alias=AVERAGED if axes else None),)
+        return sums + ((ForwardSum("normaliser", top, False, axes),) if op.attrs["normalize"] else ())
 
     # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
     # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there

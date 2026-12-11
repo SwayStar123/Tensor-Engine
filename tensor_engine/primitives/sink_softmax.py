@@ -134,6 +134,9 @@ class SinkSoftmax(Primitive):
     def forward_sums(self, op):
         return softmax_forward(semantics.quantity(softmax.VISIBLE, op))
 
+    def count_dims(self, op):
+        return softmax.softmax_counts(op)
+
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
         uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""

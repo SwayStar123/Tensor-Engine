@@ -9,6 +9,7 @@ import torch
 from tensor_engine import Graph, Mono, rules
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.claims.positivity import attains
+from tensor_engine.graph import SUMMED, Dim
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives import of
 from tensor_engine.primitives.scan import PREFIX_PRODUCT_ROWS
@@ -72,6 +73,7 @@ def _entries(n, e=E, seed_set=0):
 def test_fixed_prefix_sum_rules():
     """Over a fixed extent the forward, change and gradient of a prefix sum follow their inputs' exponents."""
     op = _prefix("sum")
+    assert rules.summed_dims(op) == (Dim(SUMMED, Mono()),)
     x = Mono.of(seq=E)
     assert rules.forward(op, [x], None, _Context()) == [x]
     assert rules.delta(op, [Mono()], [x], None, _Context()) == [x]

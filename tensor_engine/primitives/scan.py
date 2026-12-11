@@ -7,11 +7,11 @@ from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
-from ..graph import Dim
+from ..graph import SUMMED, Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..index_maps import IndexMap, Map
-from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples, feature_axis, own_first, passes,
-                   rescaled, restricted, same_axes)
+from .base import (first_order, NORMALISED, Dependence, ForwardSum, Primitive, Sums, bounded, coupled_examples,
+                   feature_axis, known_feature_axis, own_first, passes, rescaled, restricted, same_axes)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -125,6 +125,18 @@ class Scan(Primitive):
 
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises)
+
+    def forward_sums(self, op):
+        if op.attrs["fn"] != "sum":
+            return ()
+        if op.attrs["over"] is None:
+            return (ForwardSum("prefix", ONE, False, None),)
+        x = op.inputs[0]
+        axis = known_feature_axis(x.physical_layout, x.dims, op.attrs["axis"])
+        return (ForwardSum("prefix", ONE, False, () if axis is None else (("in", 0, axis),)),)
+
+    def count_dims(self, op):
+        return (Dim(SUMMED, ONE),) if op.attrs["fn"] == "sum" and op.attrs["over"] is None else ()
 
     def own_gains(self, op):
         return own_first("it mixes the entries along its axis, which hold other rows")

@@ -51,7 +51,7 @@ from tensor_engine.parameterization import Status, UnitInit, factor_branches, pa
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
-from tensor_engine.graph import Count, Reduction
+from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
@@ -79,7 +79,7 @@ from experiments import route_flips
 from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
-from tensor_engine import solve
+from tensor_engine import lineage, solve
 from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
 from tensor_engine.validate import (SMALL_SIZES, UPPER_ONLY_EPS, Check, Executed, _unrefused, compare, conformance,
                                     expected_quantities, gate, held_reading, measure, measured, powered_seeds)
@@ -902,6 +902,16 @@ def test_a_route_selecting_every_member_carries_no_selection():
     eps operand no tail, however the per-step positions move (a batch of 1 and 2 positions); k = N / 2 carries both."""
     for top, carried in ((MOE_BASE["experts"], False), (MOE_BASE["experts"] // 2, True)):
         graph = moe_block("sqrt_softplus", shared_act="softplus", every_member=not carried)
+        along = graph.along({"experts": Fraction(1)}, axis="width")  # experts grow, per-member output features fixed
+        y, experts = along.tensors["routed"], along.dims["experts"]
+        reads = [lineage.source(x.name, x.dims) for x in y.producer.inputs]
+        got = provenance.summed_reads(y.producer, reads)
+        expected = reads if carried else [lineage.diluted(read, read.keys(), experts.size.get("width"))
+                                          for read in reads]
+        assert got == expected
+        if not carried:
+            supplied = Assumptions(init_coherent=((y, (experts.name,)),))
+            assert solve.resolve_assumptions(along, supplied).init_coherent == ((y, (AVERAGED,)),)
         d = derive_for(validate.at_measurement(graph, {**MOE_BASE, "topk": top}, {}, batch=1, seq=2), ADAM)
         routed = [op for op in d.graph.ops if "support_over" in op.attrs]
         assert routed and any(selection_crossovers(op, d.graph) for op in routed) == carried

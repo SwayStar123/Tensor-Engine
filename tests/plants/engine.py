@@ -26,7 +26,7 @@ from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
 from tensor_engine.fixpoint import Unsolved, check_monotone
-from tensor_engine.graph import Reduction
+from tensor_engine.graph import AVERAGED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset
@@ -240,9 +240,31 @@ def _score_bias_coherence():
     n, rows = g.dim("n", base_size=2), g.dim("rows", base_size=1)
     x = g.input("x", n, encoding="dense")
     y = g.score_bias(g.contract(x, x, over=n, name="scores"), "b", rows, ((0,),))
-    # The builder requires a fixed table. Plant the growing storage axis at the coherence guard's boundary.
-    y.producer.param.out_dims = (g.dim("grown_rows", width=1, base_size=1),)
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, ("grown_rows",)),)))
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (rows.name,)),)))
+
+
+def _pool_coherence(dim: str):
+    g = Graph(seq=Mono.of(seq=1))
+    n, block = g.dim("n", base_size=4), g.dim("block", seq=1, base_size=2)
+    x = g.input("x", n, encoding="dense")
+    y = g.pool(x, x, block, "pooled")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
+
+
+def _ambiguous_norm_coherence(dim: str):
+    g = Graph()
+    d, a, n = g.dim("repeated"), g.dim("unique"), g.dim("n", width=1)
+    x = g.input("x", (d, d, a, n), encoding="dense")
+    x.layout = ("batch", g.seq, d, a, d, n)
+    over = Reduction.of(g, (d, a), "norm", executed=((2, 3), 6))
+    y = g.norm(x, "norm", gain=False, over=over)
+    g.feature_softmax(y, n, "softmax")   # joint growth consumes the norm's lengths, not its ambiguous anchor
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
+
+
+def _route_coherence(full: bool, names: tuple[str, ...]):
+    g = moe_block(every_member=full)
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((g.tensors["routed"], names),)))
 
 
 COHERENT_FAULTS = (
@@ -515,7 +537,14 @@ SOLVE = {
         Plant(lambda: _bias_coherence(False), lambda: _conv_coherence("taps"), raises=DerivationError),
         Plant(lambda: _bias_coherence(True), _depth_coherence, raises=DerivationError),
         Plant(_reshape_coherence, _depth_coherence, raises=DerivationError),
-        Plant(_score_bias_coherence, lambda: _conv_coherence("taps"), raises=DerivationError),
+        Plant(_score_bias_coherence, lambda: _pool_coherence(AVERAGED), raises=DerivationError),
+        Plant(lambda: _pool_coherence("block"), lambda: _pool_coherence(AVERAGED), raises=DerivationError),
+        Plant(lambda: _ambiguous_norm_coherence("n"), lambda: _ambiguous_norm_coherence("unique"),
+              raises=DerivationError),
+        Plant(lambda: _route_coherence(False, ("experts",)), lambda: _route_coherence(False, (AVERAGED,)),
+              raises=DerivationError),
+        Plant(lambda: _route_coherence(True, ("experts", AVERAGED)), lambda: _route_coherence(True, ("experts",)),
+              raises=DerivationError),
         Plant(lambda: _conv_coherence("n"), lambda: _conv_coherence("taps"), raises=DerivationError),
         Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError),

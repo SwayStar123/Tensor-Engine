@@ -365,12 +365,15 @@ class Accumulation:
 class ForwardSum:
     """A sum over ``length`` terms that an op's forward adds per output entry (a stream update's: its writes over the
     blocks). ``bounded``: a normaliser whose outputs are convex weights (each in [0, 1]): its count sets their 1/N,
-    never an entry's range (`feature_softmax.joint_growth` exempts it). ``axes`` names its feature coordinates by
-    slots of `Primitive.axis_links` (which need not link anywhere); anonymous counts are separate."""
+    never an entry's range (`feature_softmax.joint_growth` exempts it). ``axes`` anchors its feature coordinates by
+    slots of `Primitive.axis_links` (which need not link anywhere); None means count-only.
+    Count reductions are declared by `Primitive.count_dims`, not by anchors.
+    ``count_alias`` names the count when it is also the single anchored coordinate."""
     what: str
     length: Mono
     bounded: bool
-    axes: tuple[tuple, ...] = ()
+    axes: tuple[tuple, ...] | None
+    count_alias: str | None = None
 
 
 class Sums(Enum):
@@ -2971,10 +2974,17 @@ def feature_axis(layout, dims: tuple, physical: int) -> int:
     """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
     in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
     feature axis it is is not recorded)."""
+    if (axis := known_feature_axis(layout, dims, physical)) is not None:
+        return axis
+    raise DerivationError(f"physical axis {physical % len(layout)} of {layout}: no feature axis of {dims} determined")
+
+
+def known_feature_axis(layout, dims: tuple, physical: int) -> int | None:
+    """`feature_axis`'s positional evidence, or None when an axis cannot be identified."""
     physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if physical in features and list(dims).count(layout[physical]) == 1:
         return dims.index(layout[physical])
     if physical in features and [layout[i] for i in features] == list(dims):
         return features.index(physical)
-    raise DerivationError(f"physical axis {physical} of {layout}: no feature axis of {dims} determined")
+    return None

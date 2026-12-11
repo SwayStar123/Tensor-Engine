@@ -5,7 +5,7 @@ import math
 
 from .. import provenance, rulelang
 from ..exponents import Mono
-from ..graph import Graph, Tensor
+from ..graph import SUMMED, Dim, Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from ..index_maps import position_wise
@@ -83,8 +83,11 @@ class Stream(InitRows, BaseValue, Primitive):
 
     sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
 
+    def count_dims(self, op):
+        return (Dim(SUMMED, op.attrs["depth"]),)
+
     def forward_sums(self, op):
-        return (ForwardSum("depth", op.attrs["depth"], False),)      # the stream at a typical layer: its blocks' writes
+        return (ForwardSum("depth", op.attrs["depth"], False, None),)      # the stream at a typical layer: its blocks' writes
 
     def index_map(self, op):
         return position_wise(op)
