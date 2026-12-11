@@ -1,5 +1,6 @@
 /- The infinite-width (Gaussian-process) limit of an MLP at init: one layer step (conditioning on the
    previous layers through the product structure of the weight law) and the induction over depth. -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.MeasureTheory.Constructions.BorelSpace.Order
@@ -21,12 +22,7 @@ lemma factor_sq_sum (σ : ℝ) {d : ℕ} (a : Fin d → ℝ) :
   ring
 
 /-- E Z² = v for Z ~ N(0, v). -/
-lemma gaussAvg_sq (v : NNReal) : gaussAvg (fun z => z ^ 2) v = v := by
-  have h := variance_eq_sub (memLp_id_gaussianReal' (μ := 0) (v := v) 2 (by simp))
-  simp only [variance_id_gaussianReal, id, integral_id_gaussianReal] at h
-  rw [gaussAvg]
-  have : (∫ z, (id ^ 2 : ℝ → ℝ) z ∂gaussianReal 0 v) = ∫ z, z ^ 2 ∂gaussianReal 0 v := rfl
-  linarith [this]
+lemma gaussAvg_sq (v : NNReal) : gaussAvg (fun z => z ^ 2) v = v := integral_sq_gaussianReal_zero v
 
 /-- **One layer of the width limit.** For each width n, let the previous layers (any probability
     space Ω n) produce a measurable input a : Ω n → ℝ^(d n) whose mean square converges in probability

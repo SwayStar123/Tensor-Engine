@@ -104,7 +104,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
-                     DerivationError, ScaleTooComplex)
+                     DerivationError, EngineBug, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
@@ -861,7 +861,7 @@ class _LPContext(_Channels):
             self.reads.append((self.parameter, what, saturates, gain))
             return
         if not 0 <= input_index < len(self.operands):
-            raise DerivationError(
+            raise EngineBug(
                 f"a rule reads its {what} from input {input_index}, but the op has {len(self.operands)} inputs")
         self.reads.append((self.operands[input_index], what, saturates, gain))
 
@@ -1054,7 +1054,7 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
           for kind in ("sigma", "mu", "grown")))
     terms = _forward(op, [Affine.var(Var("F", t.name)) for t in rules.operands(op)], param, ctx, own, means)
     if len(terms) != count:
-        raise DerivationError(f"{op.output.name}: symbolic forward alternatives do not match the scale rule")
+        raise EngineBug(f"{op.output.name}: symbolic forward alternatives do not match the scale rule")
     return [term if isinstance(term, Affine) else Affine(term) for term in terms]
 
 
@@ -1075,9 +1075,9 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
             source = d.scales[variable.owner] if variable.kind == "grown" else d.params[variable.owner]
             scale = getattr(source, variable.kind)
             if scale is None:     # the symbolic pass only names scales the concrete rule read, so a parameter has them
-                raise DerivationError(f"forward alternative reads absent {variable}")
+                raise EngineBug(f"forward alternative reads absent {variable}")
             return scale
-        raise DerivationError(f"forward alternative reads unsupported {variable}")
+        raise EngineBug(f"forward alternative reads unsupported {variable}")
 
     for op in d.graph.ops:
         if op.output not in alternatives:
@@ -1093,7 +1093,7 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
                 attained_terms.append(substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
         full = mono_max(all_terms)
         if full != d.forward[op.output.name]:
-            raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
+            raise EngineBug(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
         if attained_terms:
             attained[op.output.name] = mono_max(attained_terms)
     d.attained_forward = attained
@@ -1196,7 +1196,7 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str, kind: st
         return None
     v = Affine.var(var)
     if var in ctx.terms:      # a second term list would leave the first's rows unsplit
-        raise DerivationError(f"{var} is bound twice")
+        raise EngineBug(f"{var} is bound twice")
     ctx.terms[var] = terms
     if ctx.frozen:
         ctx.frozen_terms.add(var)
@@ -1221,7 +1221,7 @@ def _forward_paths(op: Op, terms: list[Affine], paths_of: dict[Tensor, list[Affi
             if var.kind != "F":
                 continue
             if var.owner not in by_name:
-                raise DerivationError(
+                raise EngineBug(
                     f"{op.kind} op {op.output.name!r} has forward term referring to unknown tensor {var.owner!r}")
             # a negative read is a min of its alternatives: its upper-bound variable is the lower bound kept
             reads = by_name[var.owner] if coefficient > 0 else [Affine.var(var)]
@@ -2096,7 +2096,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     binding = _binding_reads(ctx)
     termless = [v for v in binding if v not in ctx.terms]
     if termless:
-        raise DerivationError(f"{termless[0]} is read negatively but has no terms to hold it at")
+        raise EngineBug(f"{termless[0]} is read negatively but has no terms to hold it at")
     held, holding = _held_at_terms(binding, ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
     for split in held:            # a split with one term is a row
         if len(split.alternatives) == 1:
@@ -6246,13 +6246,14 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         before = {v: dict(values[v]) for v in order}
         derivation = resolved(choices.exchanges, f"fixing the exchanges at their midpoint ({choices.moved})")
         if not _is_exchange(graph, {v: values[v] for v in before}, before):
-            raise DerivationError(f"the exchanges' midpoint {choices.moved} is no exact rescaling of the order's point")
+            # the midpoint is the mean of orders' maxima that `_order_choices` showed to be exact exchanges
+            raise EngineBug(f"the exchanges' midpoint {choices.moved} is no exact rescaling of the order's point")
         moved = {v.owner: Mono.from_dict({axis: m.get(axis) - before[v][axis] for axis in axes})
                  for v, m in choices.moved.items()}
         if rescalings(graph).moves_stream(moved):
             # unreachable: a stream's block parameters have absolute targets, so two orders' maxima differ by no stream
             # factor; the stream order and grown starts were decided at the order's point
-            raise DerivationError(f"the exchanges' midpoint {choices.moved} rescales a residual stream")
+            raise EngineBug(f"the exchanges' midpoint {choices.moved} rescales a residual stream")
     if choices.symmetric and choices.exchanges:     # the groups' ranges over the orders, at the exchanges' point
         fresh = _order_choices(graph, segments, order, axes, values, probe, respects, levels)
         choices.symmetric, choices.symmetric_groups = fresh.symmetric, fresh.symmetric_groups
@@ -6361,7 +6362,7 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, 
     unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested.
     Its axis solves are logged (`_solve_axis`) as a running solve's, so none may be running."""
     if (log := _logged_solve()) is not None and log.running is not None:
-        raise DerivationError("maxima_alone ran inside a logged coupled solve")
+        raise EngineBug("maxima_alone ran inside a logged coupled solve")
     origin = {c: name for name, cs in copies.params.items() for c in cs}
     init_independent_of, _ = d.derived_with
     known = _known(d.graph, d)
@@ -6835,7 +6836,7 @@ def _cone_family(variables: list[Var], order: list[Var], rows, branches, comp: l
         if is_mono(bound):
             bound = Fraction(0), tuple(bound.get(axis) for axis in comp)
         if not isinstance(bound, (Mono, Envelope, tuple)):
-            raise DerivationError(f"parametric row has non-symbolic bound {bound!r}")
+            raise EngineBug(f"parametric row has non-symbolic bound {bound!r}")
         return ParametricRow({index[v]: Fraction(c) for v, c in expr.coeffs}, bound)
 
     interior = pins({axis: Fraction(1) for axis in comp})
