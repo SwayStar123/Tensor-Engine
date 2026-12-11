@@ -1,14 +1,18 @@
-/- The generated network of a forward network is well formed (`FNet.net_wf`): the backward reads only lower
-   ranks (a pushed cotangent reads nothing of an expression that does not contain the row). -/
+/- The generated network of a forward network is well formed and regular (`FNet.net_wf`, `FNet.net_reg`): the
+   backward reads only lower ranks (a pushed cotangent reads nothing of an expression that does not contain the row),
+   and every map it uses is a regular forward map, its recorded derivative, or built from them and the loss partials. -/
 import TensorEngine.Proofs.AdamNet.Fwd
 
 open Finset
 
 noncomputable section
 
+set_option linter.unusedSectionVars false
+
 namespace TensorEngine.Programs.AdamNet
 
 open GenX
+open Limits (PseudoLipschitz)
 
 variable {Tag Mat Vec G H : Type}
 
@@ -23,6 +27,16 @@ def Reads (P : Tag → Prop) : FE Tag Vec → Prop
   | scl _ _ ms e => (∀ j, P (ms j)) ∧ e.Reads P
   | lip _ _ e => e.Reads P
   | vmul _ e => e.Reads P
+
+/-- The maps are regular: σ and its partials pseudo-Lipschitz, g Lipschitz with bounded Lipschitz derivative g'. -/
+def Reg (bdd : Vec → Prop) : FE Tag Vec → Prop
+  | row _ => True
+  | vpar _ => True
+  | cst _ => True
+  | sum es => ∀ i, (es i).Reg bdd
+  | scl σ dσ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ (∀ j, ∃ L p, PseudoLipschitz (dσ j) L p) ∧ e.Reg bdd
+  | lip g g' e => Lip g ∧ (∃ B, ∀ x, |g' x| ≤ B) ∧ Lip g' ∧ e.Reg bdd
+  | vmul v e => bdd v ∧ e.Reg bdd
 
 lemma reads_mono {P Q : Tag → Prop} (hP : ∀ b, P b → Q b) : ∀ e : FE Tag Vec, e.Reads P → e.Reads Q
   | row a, h => hP a h
@@ -45,6 +59,16 @@ lemma toRE_reads {P : Tag → Prop} {Q : G → Prop} (hf : ∀ b, P b → Q (f b
   | scl _ _ _ e, h => ⟨fun j => hf _ (h.1 j), toRE_reads hf e h.2⟩
   | lip _ _ e, h => toRE_reads hf e h
   | vmul _ e, h => toRE_reads hf e h
+
+lemma toRE_reg {bdd : Vec → Prop} : ∀ e : FE Tag Vec, e.Reg bdd → (e.toRE f).Reg bdd
+  | row _, _ => trivial
+  | vpar _, _ => trivial
+  | cst _, _ => trivial
+  | sum es, h => fun i => toRE_reg (es i) (h i)
+  | scl _ _ _ e, h => ⟨h.1, toRE_reg e h.2.2⟩
+  | lip _ _ e, h => ⟨h.1, toRE_reg e h.2.2.2⟩
+  | vmul _ e, h => ⟨h.1, toRE_reg e h.2⟩
+
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- The tags read by e, all of which are rows or moments of any rank, satisfy `fun _ => True`. -/
@@ -92,6 +116,47 @@ lemma vjpRow_reads {Q : G → Prop} (hf : ∀ b, Q (f b)) (a : Tag) :
   | lip _ g' e, ē, h => vjpRow_reads hf a e (.bmul g' (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩
   | vmul v e, ē, h => vjpRow_reads hf a e (.vmul v ē) h
 
+lemma vjpRow_reg {bdd : Vec → Prop} (a : Tag) :
+    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reg bdd → ē.Reg bdd → (e.vjpRow f a ē).Reg bdd
+  | row b, ē, _, h => by
+      unfold vjpRow
+      split_ifs
+      exacts [h, trivial]
+  | vpar _, _, _, _ => trivial
+  | cst _, _, _, _ => trivial
+  | sum es, ē, h, hē => fun i => vjpRow_reg a (es i) ē (h i) hē
+  | scl σ _ ms e, ē, h, hē => vjpRow_reg a e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩
+  | lip _ g' e, ē, h, hē => vjpRow_reg a e (.bmul g' (e.toRE f) ē) h.2.2.2
+      ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩
+  | vmul v e, ē, h, hē => vjpRow_reg a e (.vmul v ē) h.2 ⟨h.1, hē⟩
+
+lemma vjpVec_reg {bdd : Vec → Prop} (v : Vec) :
+    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reg bdd → ē.Reg bdd →
+      ∀ q ∈ e.vjpVec f v ē, q.1.Reg bdd ∧ q.2.Reg bdd
+  | row _, _, _, _, q, hq => by simp [vjpVec] at hq
+  | vpar v', ē, _, hē, q, hq => by
+      unfold vjpVec at hq
+      split_ifs at hq
+      · obtain rfl := List.mem_singleton.1 hq
+        exact ⟨hē, trivial⟩
+      · simp at hq
+  | cst _, _, _, _, q, hq => by simp [vjpVec] at hq
+  | sum es, ē, h, hē, q, hq => by
+      obtain ⟨l, hl, hq⟩ := List.mem_flatten.1 hq
+      obtain ⟨i, rfl⟩ := List.mem_ofFn.1 hl
+      exact vjpVec_reg v (es i) ē (h i) hē q hq
+  | scl σ _ ms e, ē, h, hē, q, hq => vjpVec_reg v e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩ q hq
+  | lip _ g' e, ē, h, hē, q, hq => vjpVec_reg v e (.bmul g' (e.toRE f) ē) h.2.2.2
+      ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩ q hq
+  | vmul v' e, ē, h, hē, q, hq => by
+      rcases List.mem_append.1 hq with hq | hq
+      · split_ifs at hq
+        · obtain rfl := List.mem_singleton.1 hq
+          exact ⟨hē, toRE_reg f e h.2⟩
+        · simp at hq
+      · exact vjpVec_reg v e (.vmul v' ē) h.2 ⟨h.1, hē⟩ q hq
+
+
 omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- The terms of a push read the forward rows and what ē reads, and their tags are read by e. -/
 lemma vjpMom_reads {Q : G → Prop} (hf : ∀ b, Q (f b)) :
@@ -129,6 +194,25 @@ lemma vjpMom_tag {P : Tag → Prop} :
   | lip _ g' e, ē, h, t, ht => vjpMom_tag e (.bmul g' (e.toRE f) ē) h t ht
   | vmul v e, ē, h, t, ht => vjpMom_tag e (.vmul v ē) h t ht
 
+lemma vjpMom_reg {bdd : Vec → Prop} :
+    ∀ (e : FE Tag Vec) (ē : RE G Vec), e.Reg bdd → ē.Reg bdd →
+      ∀ t ∈ e.vjpMom f ē, (∃ L p, PseudoLipschitz t.c L p) ∧ t.l.Reg bdd ∧ t.r.Reg bdd
+  | row _, _, _, _, t, ht => by simp [vjpMom] at ht
+  | vpar _, _, _, _, t, ht => by simp [vjpMom] at ht
+  | cst _, _, _, _, t, ht => by simp [vjpMom] at ht
+  | sum es, ē, h, hē, t, ht => by
+      obtain ⟨l, hl, ht⟩ := List.mem_flatten.1 ht
+      obtain ⟨i, rfl⟩ := List.mem_ofFn.1 hl
+      exact vjpMom_reg (es i) ē (h i) hē t ht
+  | scl σ dσ ms e, ē, h, hē, t, ht => by
+      rcases List.mem_append.1 ht with ht | ht
+      · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 ht
+        exact ⟨h.2.1 j, toRE_reg f e h.2.2, hē⟩
+      · exact vjpMom_reg e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩ t ht
+  | lip _ g' e, ē, h, hē, t, ht => vjpMom_reg e (.bmul g' (e.toRE f) ē) h.2.2.2
+      ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩ t ht
+  | vmul v e, ē, h, hē, t, ht => vjpMom_reg e (.vmul v ē) h.2 ⟨h.1, hē⟩ t ht
+
 end FE
 
 namespace RE
@@ -144,6 +228,16 @@ lemma reads_map {P : G → Prop} {Q : H → Prop} (f : G → H) (hf : ∀ b, P b
   | .bmul _ e e', h => ⟨reads_map f hf e h.1, reads_map f hf e' h.2⟩
   | .vmul _ e, h => reads_map f hf e h
 
+lemma reg_map {bdd : Vec → Prop} (f : G → H) : ∀ e : RE G Vec, e.Reg bdd → (e.map f).Reg bdd
+  | .row _, _ => trivial
+  | .vpar _, _ => trivial
+  | .cst _, _ => trivial
+  | .sum es, h => fun i => reg_map f (es i) (h i)
+  | .scl _ _ e, h => ⟨h.1, reg_map f e h.2⟩
+  | .lip _ e, h => ⟨h.1, reg_map f e h.2⟩
+  | .bmul _ e e', h => ⟨h.1, h.2.1, reg_map f e h.2.2.1, reg_map f e' h.2.2.2⟩
+  | .vmul _ e, h => ⟨h.1, reg_map f e h.2⟩
+
 end RE
 
 namespace FIns
@@ -154,6 +248,12 @@ def Reads (P : Tag → Prop) : FIns Tag Mat Vec → Prop
   | row e => e.Reads P
   | mom e e' => e.Reads P ∧ e'.Reads P
 
+/-- Both expressions are regular. -/
+def Reg (bdd : Vec → Prop) : FIns Tag Mat Vec → Prop
+  | fwd _ e => e.Reg bdd
+  | row e => e.Reg bdd
+  | mom e e' => e.Reg bdd ∧ e'.Reg bdd
+
 end FIns
 
 namespace FNet
@@ -162,6 +262,18 @@ variable [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] (F : FNet Tag Mat Vec
 
 /-- Every instruction reads forward tags of strictly smaller rank only. -/
 def WF : Prop := ∀ a, (F.ins a).Reads fun b => F.N.rk b < F.N.rk a
+
+/-- The vector parameters with a constant init. -/
+def Bdd (v : Vec) : Prop := (F.vinit v).isSome
+
+/-- The regularity hypotheses of `Net.Reg`, on the forward network and the loss partials. -/
+structure Reg : Prop where
+  β₂pos : 0 < F.β₂
+  β₂lt : F.β₂ < 1
+  meps : ∀ k, 0 < F.meps k
+  veps : ∀ v, 0 < F.veps v
+  ins : ∀ a, (F.ins a).Reg F.Bdd
+  dℓ : ∀ i, ∃ L p, PseudoLipschitz (F.dℓ i) L p
 
 variable {F}
 
@@ -182,6 +294,21 @@ lemma cots_reads {c : Tag} {P Q : Tag → Prop} (hP : ∀ b, P b → Q b) (h : (
     · exact FE.reads_mono hP e h.1
     · obtain rfl := List.mem_singleton.1 hp
       exact FE.reads_mono hP e' h.2
+
+lemma cots_reg {c : Tag} (h : (F.ins c).Reg F.Bdd) : ∀ p ∈ F.cots c, p.1.Reg F.Bdd ∧ p.2.Reg F.Bdd := by
+  have hu : ∃ L p, PseudoLipschitz (fun u : Fin 1 → ℝ => u 0) L p := (plx_coord (m := 1) 0).pl
+  intro p hp
+  unfold cots at hp
+  rcases hi : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [hi] at h hp <;> simp only [FIns.Reg] at h
+  · obtain rfl := List.mem_singleton.1 hp
+    exact ⟨h, trivial⟩
+  · obtain rfl := List.mem_singleton.1 hp
+    exact ⟨h, trivial⟩
+  · rcases List.mem_cons.1 hp with rfl | hp
+    · exact ⟨h.1, hu, FE.toRE_reg _ e' h.2⟩
+    · obtain rfl := List.mem_singleton.1 hp
+      exact ⟨h.2, hu, FE.toRE_reg _ e h.1⟩
+
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- The cotangents pushed by c read only the backward tags below rank n, once n is above c's transposed use. -/
@@ -223,6 +350,13 @@ lemma momTerms_reads {c : Tag} {n : ℕ} (hn : F.R + 3 * (F.R - F.N.rk c) + 1 < 
   obtain ⟨p, hp, ht⟩ := mem_momTerms h
   exact FE.vjpMom_reads (fun b => show F.N.rk b < n by have := rk_lt_R (F := F) b; omega) p.1 p.2
     (cots_cot hn p hp) t ht
+
+lemma momTerms_reg (hF : F.Reg) {c : Tag} {t : MomTerm (BTag Tag) Tag Vec} (h : t ∈ F.momTerms c) :
+    (∃ L p, PseudoLipschitz t.c L p) ∧ t.l.Reg F.Bdd ∧ t.r.Reg F.Bdd := by
+  obtain ⟨p, hp, ht⟩ := mem_momTerms h
+  have := cots_reg (hF.ins c) p hp
+  exact FE.vjpMom_reg p.1 p.2 this.1 this.2 t ht
+
 
 omit [DecidableEq Vec] in
 /-- The push of a cotangent of c to the row a reads only backward tags of rank below a's adjoint. -/
@@ -285,6 +419,82 @@ theorem net_wf (hF : F.WF) : F.net.WF := by
   · show (F.gins (.inr ⟨c, j⟩)).Reads fun g => F.grk g < F.R + 3 * (F.R - F.N.rk c) + 2
     have := momTerms_reads (n := F.R + 3 * (F.R - F.N.rk c) + 2) (by omega) (List.get_mem (F.momTerms c) j)
     exact ⟨RE.reads_map Sum.inl (fun b hb => hb) _ this.1, RE.reads_map Sum.inl (fun b hb => hb) _ this.2⟩
+
+/-- The product of a pseudo-Lipschitz function of the first k coordinates with the last coordinate. -/
+lemma pl_mulLast {k : ℕ} {c : (Fin k → ℝ) → ℝ} (h : ∃ L p, PseudoLipschitz c L p) :
+    ∃ L p, PseudoLipschitz (fun u : Fin (k + 1) → ℝ => c (fun i => u i.castSucc) * u (Fin.last k)) L p := by
+  obtain ⟨L, p, hc⟩ := h
+  have h : Plx fun u : Fin (k + 1) → ℝ => c fun i => u i.castSucc :=
+    LocPL.comp_pl hc (F := fun j (_ : ℝ) (u : Fin (k + 1) → ℝ) => u j.castSucc) fun j => plx_coord j.castSucc
+  exact (h.mul (plx_coord (Fin.last k))).pl
+
+lemma pl_loss (hF : F.Reg) (b : Tag) :
+    ∃ L p, PseudoLipschitz (fun u : Fin F.K → ℝ => ∑ i, if F.loss i = b then F.dℓ i u else 0) L p := by
+  have h : Plx fun u : Fin F.K → ℝ => ∑ i, if F.loss i = b then F.dℓ i u else 0 :=
+    LocPL.finset_sum univ
+      (F := fun i (_ : ℝ) (u : Fin F.K → ℝ) => if F.loss i = b then F.dℓ i u else 0) fun i _ => by
+      obtain ⟨L, p, h⟩ := hF.dℓ i
+      exact LocPL.ite_const _ (LocPL.of_pl h)
+  exact h.pl
+
+lemma adRow_reg (hF : F.Reg) (a : Tag) : (F.adRow a).Reg F.Bdd := by
+  simp only [adRow, RE.Reg]
+  intro c i
+  have h := cots_reg (hF.ins _) _ (List.get_mem (F.cots ((Fintype.equivFin Tag).symm c)) i)
+  exact FE.vjpRow_reg a _ _ h.1 (RE.reg_map _ _ h.2)
+
+lemma adMom_reg (hF : F.Reg) (b : Tag) : (F.adMom b).Reg F.Bdd := by
+  simp only [adMom, RE.Reg]
+  refine Fin.forall_fin_two.2 ⟨?_, ?_⟩
+  · simpa only [Matrix.cons_val_zero, RE.Reg, and_true] using pl_loss hF b
+  · simp only [Matrix.cons_val_one]
+    intro c j
+    dsimp only
+    split_ifs
+    · exact ⟨pl_mulLast (momTerms_reg hF (List.get_mem (F.momTerms ((Fintype.equivFin Tag).symm c)) j)).1, trivial⟩
+    · trivial
+
+lemma vpairs_reg (hF : F.Reg) (v : Vec) : ∀ q ∈ F.vpairs v, q.1.Reg F.Bdd ∧ q.2.Reg F.Bdd := by
+  intro q hq
+  obtain ⟨l₁, hl₁, hq⟩ := List.mem_flatten.1 hq
+  obtain ⟨c, -, rfl⟩ := List.mem_map.1 hl₁
+  obtain ⟨l₂, hl₂, hq⟩ := List.mem_flatten.1 hq
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hl₂
+  have h := cots_reg (hF.ins _) p hp
+  exact FE.vjpVec_reg v p.1 _ h.1 (RE.reg_map _ _ h.2) q hq
+
+theorem net_reg (hF : F.Reg) : F.net.Reg where
+  β₂pos := hF.β₂pos
+  β₂lt := hF.β₂lt
+  meps := hF.meps
+  veps := hF.veps
+  ins g := by
+    rcases g with (a | a | a) | ⟨c, j⟩
+    · have ha := hF.ins a
+      show (F.gins (.inl (.fw a))).Reg F.Bdd
+      rcases hi : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [hi] at ha <;>
+        simp only [gins, hi, Ins.Reg, FIns.Reg] at ha ⊢
+      · exact FE.toRE_reg F.fw e ha
+      · exact FE.toRE_reg F.fw e ha
+      · exact ⟨FE.toRE_reg F.fw e ha.1, FE.toRE_reg F.fw e' ha.2⟩
+    · show (F.gins (.inl (.ad a))).Reg F.Bdd
+      rcases hi : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> simp only [gins, hi, Ins.Reg]
+      · exact adRow_reg hF a
+      · exact adRow_reg hF a
+      · exact ⟨trivial, adMom_reg hF a⟩
+    · show (F.gins (.inl (.tu a))).Reg F.Bdd
+      rcases hi : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> simp only [gins, hi, Ins.Reg, RE.Reg]
+    · show (F.gins (.inr ⟨c, j⟩)).Reg F.Bdd
+      have h := momTerms_reg hF (List.get_mem (F.momTerms c) j)
+      exact ⟨RE.reg_map _ _ h.2.1, RE.reg_map _ _ h.2.2⟩
+  mgrad k p := by
+    have h := hF.ins ((Fintype.equivFin Tag).symm p)
+    change RE.Reg F.Bdd ((F.gmgrad k).l p) ∧ RE.Reg F.Bdd ((F.gmgrad k).r p)
+    simp only [gmgrad]
+    rcases hi : F.ins ((Fintype.equivFin Tag).symm p) with ⟨k', e⟩ | e | ⟨e, e'⟩ <;> rw [hi] at h <;> simp only
+    · exact ⟨by split_ifs <;> trivial, FE.toRE_reg F.fw e h⟩
+    all_goals exact ⟨trivial, trivial⟩
+  vgrad v p := vpairs_reg hF v _ (List.get_mem _ _)
 
 end FNet
 
