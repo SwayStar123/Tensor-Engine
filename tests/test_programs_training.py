@@ -800,10 +800,9 @@ def _assert_moving_dichotomy(before, after, predicted, act, what):
         assert torch.equal(after, before), what
 
 
-@pytest.mark.parametrize("act, betas", [
-    *[(a, b) for a in ("relu", "silu", "gelu") for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0)]],
-    *[(a, b) for a in ("tanh", "sigmoid", "relu6", "hardsigmoid")
-      for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0), (0.9, 0.0)]]])
+@pytest.mark.parametrize("act, betas", [   # b2 = 0 < b1 is refused by the shipped optimizer (`adam_step_bound`)
+    (a, b) for a in ("relu", "silu", "gelu", "tanh", "sigmoid", "relu6", "hardsigmoid")
+    for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0)]])
 @pytest.mark.torch_threads(2)
 def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
     """`adam_moving_event_iff` (`_slow` for tanh/sigmoid): step t+1 moves φ(h) iff θ_t ≠ 0 or (β₁ > 0 and an earlier
