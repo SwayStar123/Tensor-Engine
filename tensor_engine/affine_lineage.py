@@ -1,49 +1,90 @@
-"""Exact scalar affine lineage, stopping at opaque tensors and at stream boundaries."""
+"""Exact init affine lineage. These witnesses can only add refusals, never admit a coefficient."""
 from __future__ import annotations
 
 from collections import defaultdict
-from functools import cache
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
-from .exponents import Mono, ONE
+from . import coordinates, provenance
+from .exponents import Mono, ONE, mono_max, ray_label, witness
 from .graph import Tensor
 from .jets import Jet
 
 
-def terms(t: Tensor, *, stop: Tensor | None = None) -> dict[Tensor | None, Fraction]:
-    """Same-coordinate terms of t, with None the scalar constant. No expansion through unknown maps or factors."""
-    from .primitives import of
-    @cache
-    def read(t):
+@dataclass(frozen=True)
+class Term:
+    source: Tensor | None              # None: scalar constant
+    power: Mono = ONE
+    coordinates: tuple = ()
+
+
+def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction]:
+    """Scalar affine terms at init; coordinate maps stay attached to nonconstant terms."""
+    return _Lineage(zero, stop).read(t)
+
+
+class _Lineage:
+    def __init__(self, zero, stop):
+        self.zero, self.stop = zero, stop
+        self.memo = {}
+
+    def read(self, t):
+        if t not in self.memo:
+            self.memo[t] = self.expand(t)
+        return self.memo[t]
+
+    def expand(self, t):
+        from .entrywise_cones import scalar_cone_op
+        from .primitives import of
         op = t.producer
-        leaf = {t: Fraction(1)}
-        if t is stop or op is None or op.param is not None:
+        leaf = {Term(t, coordinates=coordinates.source(t.name, t.dims)): Fraction(1)}
+        if self.zero(t):
+            return {}
+        if t is self.stop or op is None:
             return leaf
         p = of(op)
-        if p.stream_role is not None or not p.affine or p.scalar_function(op) != () or (op.has_factor and op.attrs.get("factor") != ONE):
+        if p.stream_role is not None:
             return leaf
+        if p.adds_param and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
+            return self.read(op.inputs[0])
+        if multiplier := p.scalar_multiplier(op):
+            coef, power = multiplier
+            return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[0]).items()}
+        if scalar_cone_op(op) and p.affine and p.scalar_function(op) == () and not op.has_factor:
+            affine = self.affine(op, p)
+            return leaf if affine is None else affine
+        if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
+            x = op.inputs[0]
+            if p.held_coordinates(op, coordinates.source(x.name, x.dims)) is None:
+                return leaf
+            out = defaultdict(Fraction)
+            for term, coef in self.read(x).items():
+                mapped = () if term.source is None else p.held_coordinates(op, term.coordinates)
+                if mapped is None:
+                    return leaf
+                out[replace(term, coordinates=mapped)] += coef
+            return {term: coef for term, coef in out.items() if coef}
+        return leaf
+
+    def affine(self, op, primitive):
         zeros = [Jet.constant(0) for _ in op.inputs]
         try:
-            origin = p.jet(op, zeros)
-            slots = [p.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
+            origin = primitive.jet(op, zeros)
+            slots = [primitive.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
         except (OverflowError, ValueError):  # nonfinite recorded scalar
-            return leaf
+            return None
         if origin is None or any(slot is None for slot in slots):
-            return leaf
-        out = defaultdict(Fraction, {None: origin.value[0]})
+            return None
+        out = defaultdict(Fraction, {Term(None): origin.value[0]})
         for x, slot in zip(op.inputs, slots):
             if slot.value[1]:
-                for source, coeff in read(x).items():
-                    out[source] += slot.value[1] * coeff
-        return {source: coeff for source, coeff in out.items() if coeff}
-
-    return read(t)
+                for source, coef in self.read(x).items():
+                    out[source] += slot.value[1] * coef
+        return {source: coef for source, coef in out.items() if coef}
 
 
-def smaller_ray(parts, forward: dict, scale: Mono) -> str:
-    """A single-axis limit where every remaining term is smaller, under the init scales being read; '' if none."""
-    sizes = [ONE if t is None else forward[t.name] for t in parts]
-    if not isinstance(scale, Mono) or any(not isinstance(size, Mono) for size in sizes):
-        return ""
-    axes = scale.axes.union(*(size.axes for size in sizes))
-    return next((axis for axis in sorted(axes) if all(size.get(axis) < scale.get(axis) for size in sizes)), "")
+def smaller_ray(parts, forward, lower) -> str | None:
+    """An exact ray where the remainder's upper envelope vanishes relative to an attained term."""
+    upper = mono_max(term.power + (ONE if term.source is None else forward[term.source.name]) for term in parts)
+    ray = None if upper is None else witness(ONE, upper - lower)
+    return None if ray is None else ray_label(ray)

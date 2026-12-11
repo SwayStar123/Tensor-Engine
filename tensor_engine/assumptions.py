@@ -356,15 +356,16 @@ class Decision(Choice):
 @dataclass(frozen=True)
 class Decided:
     """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
-    derivation, bound or failure)."""
+    derivation, bound or failure). A failed reading with a ``ray`` is refuted only on that witnessed ray."""
     name: str
     outcome: Decision
     reason: str
+    ray: str | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
-        if not self.name or not self.reason:
-            raise ValueError(f"decided obligation {self.name!r}: a name and a reason")
+        if not self.name or not self.reason or (self.ray is not None and not isinstance(self.ray, str)):
+            raise ValueError(f"decided obligation {self.name!r}: a name and a reason, with an optional ray label")
 
 
 EXCHANGE_EXECUTION_ARITHMETIC = Stated(
@@ -2270,13 +2271,9 @@ BOUNDED_RADIAL_SHARE = Stated(
 
 BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",
-    "the centred input's mean square remains a nonvanishing share of its uncentred mean square, so the input RMS "
-    "gives the centred divisor's order. Separately, the output gradient u (gain times dy) keeps its share in "
-    "span{1, y} below a constant c < 1 (1 the "
-    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
-    "shrinks the second by eps / (ms + eps)), so the input gradient is u over the centred input's divisor (exact in "
-    "exponent); a consumer summing or averaging the output over the "
-    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
+    "The centred input keeps a nonvanishing share of its RMS, so its RMS gives the divisor's order. "
+    "The gain-weighted cotangent keeps a nonvanishing share outside the constant and radial directions "
+    "(centring removes the first; eps / (ms + eps) attenuates the second).")
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",

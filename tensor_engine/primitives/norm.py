@@ -7,7 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
-from .. import affine_lineage, lineage, provenance, rulelang, rules
+from .. import affine_lineage, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
                            FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, FLOOR_ROWS_CHECK, LAYER_NORM_UNCORRELATED,
                            NORM_EPS_NEGLIGIBLE,
@@ -109,18 +109,29 @@ def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
 
 
 def _centred_share_failure(op, d) -> Record:
-    """A leading uniform constant is annihilated while centring contracts the RMS of every remaining term."""
+    """Centring removes a leading uniform term and contracts the remainder's upper RMS."""
     if op.attrs["norm_kind"] != "layer":
-        return ""
+        return None
     x = op.inputs[0]
-    terms = affine_lineage.terms(x)
-    if not terms.pop(None, 0):
-        return ""
-    ray = affine_lineage.smaller_ray(terms, d.forward, ONE)
-    if terms and not ray:
-        return ""
-    where = f" along {ray}" if ray else ""
-    return f"{x.name}: centring removes its nonzero constant and leaves only a smaller RMS{where}"
+    rows = measurable.rows(d)
+    with provenance.scoped(rows.init):
+        terms = affine_lineage.terms(x, lambda t: rows.zeros[t.name])
+    for term in (t for t in terms if t.source is None):
+        rest = terms.keys() - {term}
+        why = f"{x.name}: centring removes its nonzero constant"
+        if not rest:
+            return why, None
+        if ray := affine_lineage.smaller_ray(rest, d.forward, term.power):
+            return why + " and leaves only a smaller RMS", ray
+    over = op.attrs["over"]
+    if over.axes is None and all(isinstance(e, Dim) for e in over.extents) and rows.exact(x):
+        from ..onset import copies_at_init
+        axes = set(range(len(x.dims) - len(over.extents), len(x.dims)))
+        zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
+        if axes and any(not zeros[x.name] and axes <= copies[x.name]
+                        for zeros, copies in copies_at_init(d.graph, zero)):
+            return f"{x.name}: every entry in each statistic is an exact copy at init in a block", None
+    return None
 
 
 def _centred_single(op, shape=None) -> bool:
@@ -263,12 +274,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
 
     def post_solve_premises(self, op, d, readers):
-        from ..solve import refute_premises
+        from ..solve import refute_premise
         if reason := _centred_share_failure(op, d):
-            over = op.attrs["over"]
-            multiple = (_fixed_entries(op, d.graph) or 0) > 1 or any(p > 0 for _, p in over.size.powers)
-            also = (LAYER_NORM_UNCORRELATED,) if multiple else ()
-            return refute_premises(op, d, reason, BOUNDED_CENTRED_SHARE, *also)
+            return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
         return floor_read(op, d, readers) if self.floored(op) else ()
 
     def row_multiple(self, op, over):
@@ -395,7 +403,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence` (its aligned reading bounds any
         sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
         if reason := _centred_share_failure(op, d):
-            undeclared(self.kind, f"{BOUNDED_CENTRED_SHARE.name}: {reason}")
+            why, ray = reason
+            where = f" on ray {ray}" if ray else ""
+            undeclared(self.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
         size, layer = semantics.quantity(Var("over_size"), op), op.attrs["norm_kind"] == "layer"
         aligned = rules.aligned_gain(size, Coherence.ALIGNED)
         sums = ((forward_accumulation(op, "mean", aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else

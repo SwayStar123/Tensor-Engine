@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import weakref
 
-from .. import affine_lineage, measurable, provenance, rulelang, rules
+from .. import affine_lineage, coordinates, measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
@@ -127,19 +127,47 @@ def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
 
-def _write_correlation_failure(op, d) -> Record:
-    """A nonzero stream multiple plus vanishing relative RMS has limiting cosine equal to its sign."""
-    if not _normalized(op):
-        return ""
+def _copy_term(op, zero):
     x, b = op.inputs
-    terms = affine_lineage.terms(b, stop=x)
-    if not (multiple := terms.pop(x, 0)):
-        return ""
-    ray = affine_lineage.smaller_ray(terms, d.forward, d.forward[x.name])
-    if terms and not ray:
-        return ""
-    where = f" along {ray}" if ray else ""
-    return f"{b.name} has leading term {multiple} * {x.name}{where}, not an uncorrelated write"
+    terms = affine_lineage.terms(b, zero, stop=x)
+    coords = coordinates.source(x.name, x.dims)
+    copies = [term for term in terms if term.source is x and term.coordinates == coords]
+    if len(copies) != 1:
+        return None
+    copy = copies[0]
+    return copy, terms.pop(copy), terms
+
+
+def _initial_stream(x):
+    """The first block's stream input; a later update has no such identity."""
+    from . import of
+    op = x.producer
+    return op.inputs[0] if op is not None and of(op).stream_role == "start" else x
+
+
+def _write_correlation_failure(op, d) -> Record:
+    """Compare only with an attained copy scale; fresh centred remainders have zero cross term."""
+    if not _normalized(op):
+        return None
+    x, b = op.inputs
+    rows = measurable.rows(d)
+    with provenance.scoped(rows.init):
+        read = _copy_term(op, lambda t: rows.zeros[t.name])
+    if not read:
+        return None
+    copy, coef, rest = read
+    first = _initial_stream(x)
+    lower = d.attained_forward.get(x.name)
+    if lower is None or lower != d.forward[x.name] or rows.zeros[x.name]:
+        return None
+    where = " in the first block" if first is not x else ""
+    reason = f"{b.name} has term {coef} * {copy.power} * {x.name}{where}"
+    if not rest:
+        return reason + "; no remainder", None
+    if all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest):
+        return reason + "; the other terms have zero cross moment with the stream", None
+    ray = affine_lineage.smaller_ray(rest, d.forward, copy.power + lower)
+    return (reason + "; the remainder is smaller", ray) if ray else None
 
 
 class _DerivedScales(dict):
@@ -205,7 +233,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         if not _normalized(op):
             return stream_depth_sums(op, d, op.inputs[1].name)
         if reason := _write_correlation_failure(op, d):
-            undeclared(self.kind, f"{UNCORRELATED_WRITES.name}: {reason}")
+            why, ray = reason
+            where = f" on ray {ray}" if ray else ""
+            undeclared(self.kind, f"{UNCORRELATED_WRITES.name}{where}: {why}")
         depth, size = op.attrs["depth"], op.output.size
         x, branch = (d.trained(t.name) for t in op.inputs)
         inverse = -(derived_factor(op, d) + d.scales[op.param.name].trained)       # 1 / c
@@ -302,10 +332,13 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
+    def premise_scale_inputs(self, op, zero):
+        return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) and _copy_term(op, zero) else ()
+
     def post_solve_premises(self, op, d, readers):
-        from ..solve import refute_premises
+        from ..solve import refute_premise
         if reason := _write_correlation_failure(op, d):
-            return refute_premises(op, d, reason, UNCORRELATED_WRITES)
+            return refute_premise(op, d, UNCORRELATED_WRITES, reason)
         return floor_read(op, d, readers) if _normalized(op) else ()
 
     def init_rows(self, op, over, rows):

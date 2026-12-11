@@ -227,6 +227,13 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
             {t: frozenset().union(*(copies[t] for _, copies in blocks)) for t in blocks[0][1]})
 
 
+def copies_at_init(graph: Graph, zero: frozenset[str]):
+    """Per-block exact copies, without combining axes witnessed in different blocks."""
+    from . import rule_memo
+    return rule_memo.once(("init copies", graph, zero), graph,
+                          lambda: _blocks(graph, {p: p in zero for p in graph.params}))
+
+
 def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                      zero: Iterable[str] = (), finite: bool = False, every: bool = False,
                      exact: bool = False) -> frozenset[str]:

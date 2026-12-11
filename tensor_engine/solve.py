@@ -2047,6 +2047,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 ctx.frozen = ctx.used_known = False
             ctx.noise_rows.update(range(first, len(ctx.rows)))
     relevant = set(ctx.divided)
+    relevant.update(t.name for op in graph.ops
+                    for t in primitives.of(op).premise_scale_inputs(op, init_zero.__getitem__))
     role_terms_of = {}
     for out in reversed(tuple(forward_metadata)):
         if out.name in relevant:
@@ -4250,9 +4252,10 @@ def _decide_grown_operators(d: Derivation, bounded: set[str]) -> None:
 
 def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reason: str) -> None:
     """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`), joining the reasons of one outcome."""
-    same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome]
+    ray = obligation.ray if isinstance(obligation, Decided) else None
+    same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome and o.ray == ray]
     rest = tuple(o for o in d.decided if o not in same)
-    d.decided = rest + (Decided(obligation.name, outcome, "; ".join([o.reason for o in same] + [reason])),)
+    d.decided = rest + (Decided(obligation.name, outcome, "; ".join([o.reason for o in same] + [reason]), ray),)
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
@@ -4299,21 +4302,24 @@ def _tied_updates(d: Derivation) -> None:
             "deviations (`Core/Ties.lean`: not formalised)"))
 
 
-def refute_premises(op: Op, d: Derivation, reason: str, *premises: Stated) -> tuple[Decided | NotDerived, ...]:
-    """Record refutations and refuse the coefficients whose forward, change or gradient reads cross them."""
+def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, str | None]):
+    """Withhold product coefficients reading a premise with a counterexample on its recorded ray."""
     name = op.output.name
-    own = {(row, name): premises for row in ("forward", "delta")}
-    own.update({("grad", t.name): premises for t in op.inputs})
+    own = {(row, name): (premise,) for row in ("forward", "delta")}
+    own.update({("grad", t.name): (premise,) for t in op.inputs})
     if op.param is not None:
-        own["param", op.param.name] = premises
+        own["param", op.param.name] = (premise,)
     trainable = {p for p, r in d.params.items() if r.param.trainable}
-    closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable)
-    downstream_uses = {t.producer.param.name for t in downstream(d.graph, [op.output]) if t.producer.param is not None}
-    params = tuple(sorted(p for p in trainable if ("param", p) in closure or p in downstream_uses))
-    reason = f"{name}: {reason}"
-    names = ", ".join(p.name for p in premises)
-    return (*[Decided(p.name, Decision.FAILED, reason) for p in premises],
-            NotDerived(f"{reason} (refuted premise: {names})", params))
+    inert = frozenset(o.output.name for o in d.graph.ops if o is not op and o.param is None
+                      and primitives.of(o).forward_zero(o, [False] * len(o.inputs), False))
+    closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
+                       inert=inert)
+    params = tuple(sorted(p for p in trainable if ("param", p) in closure))
+    why, ray = failure
+    where = f" on ray {ray}" if ray else ""
+    reason = f"{name}: {why}{where}"
+    return (Decided(premise.name, Decision.FAILED, reason, ray),
+            NotDerived(f"{reason} (refuted premise: {premise.name})", params))
 
 
 def _post_solve_premises(d: Derivation) -> None:
@@ -9091,7 +9097,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
-             gradient_sized: Collection[str] = ()) -> dict:
+             gradient_sized: Collection[str] = (), *, inert: frozenset[str] = frozenset()) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
@@ -9099,15 +9105,16 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     scales (the trained scales under `GradientScale.TRAINING`), a change of an op whose parameter is among
     ``gradient_sized`` (its step reads its gradient's scale) that parameter's row. `evaluate_lax_sound_upto`
     (Violated.lean) proves only the input and stream closure for changes; the other reads are read off the code, not
-    proved."""
+    proved. For refusal reach, ``inert`` cuts ops proved constant zero even on arbitrary operands."""
     if not own:
         return {}
     items = list(dict.fromkeys(item for found in own.values() for item in found))
     index = {item: i for i, item in enumerate(items)}
     mask = {key: sum(1 << index[item] for item in found) for key, found in own.items()}   # the items as bit sets
-    members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if _in_stream(op)]
+    members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if op.output.name not in inert and _in_stream(op)]
     trained = assumptions.gradient_scale == GradientScale.TRAINING
-    reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops]
+    reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops
+             if op.output.name not in inert]
     fwd, change, grad, param = {}, {}, {}, {}
     while True:
         before = tuple(dict(rests) for rests in (fwd, change, grad, param))
@@ -9121,7 +9128,7 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                 change[out] |= param.get(op.param.name, 0)
             for t in op.inputs:
                 change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
-        for op in graph.ops:
+        for op, _ in reads:
             out = op.output.name
             acts = 0
             for t in op.inputs:

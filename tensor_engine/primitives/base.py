@@ -1016,6 +1016,14 @@ class Primitive:
         Probed: `soundness.check_added_table` refutes the default's claim wherever it is false."""
         return None
 
+    def scalar_multiplier(self, op: Op):
+        """The exact nonzero scalar coefficient and fixed power multiplying input 0, or None."""
+        return None
+
+    def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
+        """Additional inputs whose attained scales a post-solve premise check may read."""
+        return ()
+
     def jet(self, op: Op, xs: list):
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
         executed pullback included); None where no exact expansion is stated.

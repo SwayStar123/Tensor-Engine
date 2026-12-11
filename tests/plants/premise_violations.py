@@ -7,7 +7,7 @@ from tensor_engine.primitives.residual import _write_correlation_failure
 from tests.plants import Plant
 
 
-def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, residue=True):
+def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, residue=True, wrapper=None):
     g = Graph()
     d_in = g.dim("in", base_size=8)
     d = g.dim("hidden", width=1, base_size=64)
@@ -16,27 +16,43 @@ def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, resid
     if written:
         x = g.stream(g.norm(x, "start", gain=False), "stream", depth=ONE)
         branch = g.linear(g.input("noise", d_in, encoding="dense"), d, "W_write") if residue or not fault else None
+        if wrapper == "opaque":
+            branch = g.act(branch, "relu", name="opaque")
         if fault:
-            echo = g.scale(g.stop_gradient(x, "detached"), ONE, "echo", base_factor=-1.0)
+            echo = g.scale(g.stop_gradient(x, "detached"), shrink if wrapper == "scale" else ONE, "echo", base_factor=-1.0)
             branch = g.add(g.scale(branch, shrink, "small"), echo, "write") if residue else echo
+            if wrapper == "bias":
+                branch = g.bias(branch, "zero_bias")
+            if wrapper == "zero":
+                branch = g.add(branch, g.zero(x, "zero"), "zero_write")
+            if wrapper == "reshape":
+                alias = g.dim("alias", width=1, base_size=64)
+                branch = g.reshape(g.reshape(branch, (alias,), "rename"), (d,), "restore")
         y = g.residual(x, branch, "y", normalized="step")
     else:
         if fault:
             x = g.offset(g.scale(x, shrink, "small"), "translated", value=1.0)
-            x = g.scale(x, ONE, "reflected", base_factor=-2.0)
+            x = g.scale(x, shrink if wrapper == "scale" else ONE, "reflected", base_factor=-2.0)
+            if wrapper == "bias":
+                x = g.bias(x, "zero_bias")
+            if wrapper == "zero":
+                x = g.add(x, g.zero(x, "zero"), "zero_plus_shift")
+            if wrapper == "reshape":
+                x = g.reshape(x, (g.dim("alias", width=1, base_size=64),), "regroup")
         y = g.norm(x, "y", gain=True, kind="layer", eps=eps)
     g.loss(g.linear(y, d_out, "W_out"), CROSS_ENTROPY)
     return g
 
 
-def _plant(written, reading):
-    def run(fault):
-        d = derive_for(model(written=written, fault=fault), ADAM)
+def _plant(written, reading, **clean):
+    def run(**kwargs):
+        d = derive_for(model(written=written, **kwargs), ADAM)
         return reading(d.graph.tensors["y"].producer, d)
-    return Plant(lambda: run(True), lambda: run(False), fired=bool, silent=lambda reason: not reason)
+    return Plant(run, lambda: run(**clean), fired=bool, silent=lambda reason: not reason)
 
 
 PLANTS = {
-    "tensor_engine.primitives.norm:_centred_share_failure": _plant(False, _centred_share_failure),
-    "tensor_engine.primitives.residual:_write_correlation_failure": _plant(True, _write_correlation_failure),
+    "tensor_engine.primitives.norm:_centred_share_failure": (_plant(False, _centred_share_failure, fault=False),
+                                                       _plant(False, _centred_share_failure, shrink=ONE)),
+    "tensor_engine.primitives.residual:_write_correlation_failure": _plant(True, _write_correlation_failure, fault=False),
 }
