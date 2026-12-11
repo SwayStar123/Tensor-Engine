@@ -113,19 +113,19 @@ theorem eval_slotExt (ρ : String → Int) (σ : Slot) : (slotExt σ).eval ρ = 
 
 theorem slotExt_single (a : Atom) : slotExt [a] = a.ext := rfl
 
-theorem freshSlots_sort (site : Nat) (s : AxSort) (as : List Atom) (os : List Out) :
-    ∀ (l : List Out) (k : Nat) (res : List Slot), freshSlots site s as os k l = some res →
+theorem freshSlots_sort (s : AxSort) (as : List Atom) (os : List Out) :
+    ∀ (l : List Out) (res : List Slot), freshSlots s as os l = some res →
       ∀ σ ∈ res, ∀ o ∈ σ, o.sort = s := by
   intro l
   induction l with
-  | nil => intro k res h; simp [freshSlots] at h; subst h; simp
+  | nil => intro res h; simp [freshSlots] at h; subst h; simp
   | cons o r ih =>
-    intro k res h
+    intro res h
     simp only [freshSlots] at h
     cases he : outExt as os o.ext with
     | none => simp [he] at h
     | some e =>
-      cases hr : freshSlots site s as os (k + 1) r with
+      cases hr : freshSlots s as os r with
       | none => simp [he, hr] at h
       | some rest =>
         simp [he, hr] at h
@@ -133,24 +133,24 @@ theorem freshSlots_sort (site : Nat) (s : AxSort) (as : List Atom) (os : List Ou
         intro σ hσ a ha
         rcases List.mem_cons.mp hσ with rfl | hσ
         · simp at ha; subst ha; rfl
-        · exact ih _ _ hr σ hσ a ha
+        · exact ih _ hr σ hσ a ha
 
-theorem freshSlots_ext (site : Nat) (s : AxSort) (as : List Atom) (os : List Out) :
-    ∀ (l : List Out) (k : Nat) (res : List Slot), freshSlots site s as os k l = some res →
+theorem freshSlots_ext (s : AxSort) (as : List Atom) (os : List Out) :
+    ∀ (l : List Out) (res : List Slot), freshSlots s as os l = some res →
       (∀ o ∈ l, o.ext ≠ .lit (-1)) → res.map slotExt = l.map (·.ext) := by
   intro l
   induction l with
-  | nil => intro k res h; simp [freshSlots] at h; subst h; simp
+  | nil => intro res h; simp [freshSlots] at h; subst h; simp
   | cons o r ih =>
-    intro k res h hne
+    intro res h hne
     simp only [freshSlots] at h
     have ho : o.ext ≠ .lit (-1) := hne o (by simp)
-    cases hr : freshSlots site s as os (k + 1) r with
+    cases hr : freshSlots s as os r with
     | none => simp [outExt, ho, hr] at h
     | some rest =>
       simp [outExt, ho, hr] at h
       subst h
-      simp [slotExt_single, ih _ _ hr (fun o' ho' => hne o' (by simp [ho']))]
+      simp [slotExt_single, ih _ hr (fun o' ho' => hne o' (by simp [ho']))]
 
 theorem eqP_at {builds : List (String → Int)} {as : List Atom} {os : List Out} (h : eqP builds as os = true)
     {ρ : String → Int} (hρ : ρ ∈ builds) : prodA ρ as = prodO ρ os := by
@@ -159,8 +159,8 @@ theorem eqP_at {builds : List (String → Int)} {as : List Atom} {os : List Out}
 
 /-- No sort is invented by a segment: every atom's sort is the join of some of the segment's input atoms (one for a
     merge or split, the segment's for a carry, none for a fresh unit). -/
-theorem segSlots_sorts {site k : Nat} {as : List Atom} {os : List Out} {s : List Slot}
-    (h : segSlots site k as os = some s) :
+theorem segSlots_sorts {as : List Atom} {os : List Out} {s : List Slot}
+    (h : segSlots as os = some s) :
     ∀ σ ∈ s, ∀ o ∈ σ, ∃ S, S.Sublist as ∧ joinSort S = some o.sort := by
   unfold segSlots at h
   split at h
@@ -185,10 +185,10 @@ theorem segSlots_sorts {site k : Nat} {as : List Atom} {os : List Out} {s : List
     | some s0 =>
       simp only [hj, Option.bind_some] at h
       intro σ hσ o ho
-      exact ⟨as, List.Sublist.refl _, by rw [hj, freshSlots_sort _ _ _ _ _ _ _ h σ hσ o ho]⟩
+      exact ⟨as, List.Sublist.refl _, by rw [hj, freshSlots_sort _ _ _ _ _ h σ hσ o ho]⟩
 
-theorem segSlots_ext {builds : List (String → Int)} {site k : Nat} {as : List Atom} {os : List Out} {s : List Slot}
-    (h : segSlots site k as os = some s) (hos : ∀ o ∈ os, o.ext ≠ .lit (-1) ∧ o.val = o.ext.eval)
+theorem segSlots_ext {builds : List (String → Int)} {as : List Atom} {os : List Out} {s : List Slot}
+    (h : segSlots as os = some s) (hos : ∀ o ∈ os, o.ext ≠ .lit (-1) ∧ o.val = o.ext.eval)
     (he : eqP builds as os = true) :
     ∀ ρ ∈ builds, (s.map slotExt).map (·.eval ρ) = os.map (·.ext.eval ρ) := by
   intro ρ hρ
@@ -212,23 +212,23 @@ theorem segSlots_ext {builds : List (String → Int)} {site k : Nat} {as : List 
     | none => simp [hj] at h
     | some s0 =>
       simp only [hj, Option.bind_some] at h
-      rw [freshSlots_ext _ _ _ _ _ _ _ h (fun o ho => (hos o ho).1)]
+      rw [freshSlots_ext _ _ _ _ _ h (fun o ho => (hos o ho).1)]
       simp
 
-theorem segTys_sorts {site : Nat} : ∀ (segs : List (List Atom × List Out)) (k : Nat) (τ : Ty),
-    segTys site k segs = some τ →
+theorem segTys_sorts : ∀ (segs : List (List Atom × List Out)) (τ : Ty),
+    segTys segs = some τ →
     ∀ σ ∈ τ, ∀ o ∈ σ, ∃ S, S.Sublist (segs.flatMap (·.1)) ∧ joinSort S = some o.sort := by
   intro segs
   induction segs with
-  | nil => intro k τ h; simp [segTys] at h; subst h; simp
+  | nil => intro τ h; simp [segTys] at h; subst h; simp
   | cons seg rest ih =>
-    intro k τ h
+    intro τ h
     obtain ⟨as, os⟩ := seg
     simp only [segTys] at h
-    cases hs : segSlots site k as os with
+    cases hs : segSlots as os with
     | none => simp [hs] at h
     | some sl =>
-      cases hr : segTys site (k + os.length) rest with
+      cases hr : segTys rest with
       | none => simp [hs, hr] at h
       | some rs =>
         simp [hs, hr] at h
@@ -237,31 +237,31 @@ theorem segTys_sorts {site : Nat} : ∀ (segs : List (List Atom × List Out)) (k
         rcases List.mem_append.mp hσ with hσ | hσ
         · obtain ⟨S, hS, hj⟩ := segSlots_sorts hs σ hσ o ho
           exact ⟨S, by simpa using hS.trans (List.sublist_append_left _ _), hj⟩
-        · obtain ⟨S, hS, hj⟩ := ih _ _ hr σ hσ o ho
+        · obtain ⟨S, hS, hj⟩ := ih _ hr σ hσ o ho
           exact ⟨S, by simpa using hS.trans (List.sublist_append_right _ _), hj⟩
 
-theorem segTys_ext {builds : List (String → Int)} {site : Nat} :
-    ∀ (segs : List (List Atom × List Out)) (k : Nat) (τ : Ty), segTys site k segs = some τ →
+theorem segTys_ext {builds : List (String → Int)} :
+    ∀ (segs : List (List Atom × List Out)) (τ : Ty), segTys segs = some τ →
     (∀ seg ∈ segs, (∀ o ∈ seg.2, o.ext ≠ .lit (-1) ∧ o.val = o.ext.eval) ∧ eqP builds seg.1 seg.2 = true) →
     ∀ ρ ∈ builds, (τ.map slotExt).map (·.eval ρ) = (segs.flatMap (·.2)).map (·.ext.eval ρ) := by
   intro segs
   induction segs with
-  | nil => intro k τ h; simp [segTys] at h; subst h; simp
+  | nil => intro τ h; simp [segTys] at h; subst h; simp
   | cons seg rest ih =>
-    intro k τ h hseg ρ hρ
+    intro τ h hseg ρ hρ
     obtain ⟨as, os⟩ := seg
     simp only [segTys] at h
-    cases hs : segSlots site k as os with
+    cases hs : segSlots as os with
     | none => simp [hs] at h
     | some sl =>
-      cases hr : segTys site (k + os.length) rest with
+      cases hr : segTys rest with
       | none => simp [hs, hr] at h
       | some rs =>
         simp [hs, hr] at h
         subst h
         have h1 := hseg (as, os) (by simp)
         have := segSlots_ext hs h1.1 h1.2 ρ hρ
-        have h2 := ih _ _ hr (fun seg hs' => hseg seg (by simp [hs'])) ρ hρ
+        have h2 := ih _ hr (fun seg hs' => hseg seg (by simp [hs'])) ρ hρ
         simp only [List.map_append, List.flatMap_cons] at *
         rw [this, h2]
 
@@ -291,8 +291,8 @@ theorem mkOuts_exts {builds : List (String → Int)} {ins : List Atom} {outs : L
   · cases h
 
 /-- A reshape invents no sort: each output atom's sort is the join of some of the input atoms' sorts. -/
-theorem reshape_sorts {site : Nat} {builds : List (String → Int)} {σs : List Slot} {outs : List Ext} {τ : Ty}
-    (h : reshape site builds σs outs = some τ) :
+theorem reshape_sorts {builds : List (String → Int)} {σs : List Slot} {outs : List Ext} {τ : Ty}
+    (h : reshape builds σs outs = some τ) :
     ∀ σ ∈ τ, ∀ o ∈ σ, ∃ S, S.Sublist σs.flatten ∧ joinSort S = some o.sort := by
   cases hm : mkOuts builds σs.flatten outs with
   | none => simp [reshape, hm] at h
@@ -303,12 +303,12 @@ theorem reshape_sorts {site : Nat} {builds : List (String → Int)} {σs : List 
       simp only [reshape, hm, hg, Option.bind_some] at h
       have := (segments_spec _ _ _ _ _ _ _ hg).1
       intro σ hσ o ho
-      obtain ⟨S, hS, hj⟩ := segTys_sorts segs 0 τ h σ hσ o ho
+      obtain ⟨S, hS, hj⟩ := segTys_sorts segs τ h σ hσ o ho
       exact ⟨S, by simpa [this] using hS, hj⟩
 
 /-- A reshape's output slots have the requested extents at every build (an inferred `.lit (-1)` excluded). -/
-theorem reshape_ext {site : Nat} {builds : List (String → Int)} {σs : List Slot} {outs : List Ext} {τ : Ty}
-    (h : reshape site builds σs outs = some τ) (hn : Ext.lit (-1) ∉ outs) :
+theorem reshape_ext {builds : List (String → Int)} {σs : List Slot} {outs : List Ext} {τ : Ty}
+    (h : reshape builds σs outs = some τ) (hn : Ext.lit (-1) ∉ outs) :
     ∀ ρ ∈ builds, (τ.map slotExt).map (·.eval ρ) = outs.map (·.eval ρ) := by
   cases hm : mkOuts builds σs.flatten outs with
   | none => simp [reshape, hm] at h
@@ -320,7 +320,7 @@ theorem reshape_ext {site : Nat} {builds : List (String → Int)} {σs : List Sl
       obtain ⟨-, h2, h3⟩ := segments_spec _ _ _ _ _ _ _ hg
       obtain ⟨he, hw⟩ := mkOuts_exts hm hn
       intro ρ hρ
-      rw [segTys_ext segs 0 τ h ?_ ρ hρ, h2, ← he]
+      rw [segTys_ext segs τ h ?_ ρ hρ, h2, ← he]
       · simp
       · intro seg hseg
         refine ⟨fun o ho => hw o ?_, h3 seg hseg⟩
@@ -524,7 +524,7 @@ theorem map_slotExt_getD (τ : Ty) (i : Nat) : (τ.map slotExt).getD i (.lit 1) 
   simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
   cases τ[i]? <;> rfl
 
-theorem type_perm {site builds π} {x τ : Ty} (h : Ix.type site builds (.perm π) [x] = some τ) :
+theorem type_perm {builds π} {x τ : Ty} (h : Ix.type builds (.perm π) [x] = some τ) :
     Ix.outExts (.perm π) [x.map slotExt] = some (τ.map slotExt) := by
   simp only [Ix.type] at h
   split at h
@@ -534,7 +534,7 @@ theorem type_perm {site builds π} {x τ : Ty} (h : Ix.type site builds (.perm �
     cases x[a]? <;> rfl
   · cases h
 
-theorem type_bc {site builds a e} {x τ : Ty} (h : Ix.type site builds (.bc a e) [x] = some τ) :
+theorem type_bc {builds a e} {x τ : Ty} (h : Ix.type builds (.bc a e) [x] = some τ) :
     Ix.outExts (.bc a e) [x.map slotExt] = some (τ.map slotExt) := by
   simp only [Ix.type] at h
   split at h
@@ -542,7 +542,7 @@ theorem type_bc {site builds a e} {x τ : Ty} (h : Ix.type site builds (.bc a e)
     simp_all [Ix.outExts, map_insertIdx, slotExt_single]
   · cases h
 
-theorem type_drop {site builds a} {x τ : Ty} (h : Ix.type site builds (.drop a) [x] = some τ) :
+theorem type_drop {builds a} {x τ : Ty} (h : Ix.type builds (.drop a) [x] = some τ) :
     Ix.outExts (.drop a) [x.map slotExt] = some (τ.map slotExt) := by
   simp only [Ix.type] at h
   cases hx : x[a]? with
@@ -618,7 +618,7 @@ theorem unifyTys_ext : ∀ (ts : List Ty) (s u : Ty), unifyTys s ts = some u →
       · exact h1
       · rw [h3 t' ht', h2]
 
-theorem type_aff {site builds a w} {x τ : Ty} (h : Ix.type site builds (.aff a w) [x] = some τ) :
+theorem type_aff {builds a w} {x τ : Ty} (h : Ix.type builds (.aff a w) [x] = some τ) :
     Ix.outExts (.aff a w) [x.map slotExt] = some (τ.map slotExt) := by
   simp only [Ix.type] at h
   cases hx : x[a]? with
@@ -651,12 +651,12 @@ theorem set_case {a n} {x τ : Ty}
       subst h
       exact ⟨(List.getElem?_eq_some_iff.mp hx).1, by simp [slotExt_single]⟩
 
-theorem type_mod {site builds a n sh} {x τ : Ty} (h : Ix.type site builds (.mod a n sh) [x] = some τ) :
+theorem type_mod {builds a n sh} {x τ : Ty} (h : Ix.type builds (.mod a n sh) [x] = some τ) :
     Ix.outExts (.mod a n sh) [x.map slotExt] = some (τ.map slotExt) := by
   obtain ⟨ha, he⟩ := set_case h
   simp [Ix.outExts, ha, he]
 
-theorem type_gat {site builds a n} {x τ : Ty} (h : Ix.type site builds (.gat a n) [x] = some τ) :
+theorem type_gat {builds a n} {x τ : Ty} (h : Ix.type builds (.gat a n) [x] = some τ) :
     Ix.outExts (.gat a n) [x.map slotExt] = some (τ.map slotExt) := by
   obtain ⟨ha, he⟩ := set_case h
   simp [Ix.outExts, ha, he]
@@ -741,8 +741,8 @@ theorem unifyLabel_sound {env : Env} {slots : List Slot} {σ : Slot} (h : unifyL
         rw [hext]
         exact hall τ ((hmem τ).mpr ⟨hτ, hu⟩) ρ hρ
 
-theorem type_cat {site builds a} {x : Ty} {xs : List Ty} {τ : Ty}
-    (h : Ix.type site builds (.cat a) (x :: xs) = some τ) :
+theorem type_cat {builds a} {x : Ty} {xs : List Ty} {τ : Ty}
+    (h : Ix.type builds (.cat a) (x :: xs) = some τ) :
     Ix.outExts (.cat a) ((x :: xs).map (·.map slotExt)) = some (τ.map slotExt) := by
   simp only [Ix.type] at h
   split at h
@@ -794,8 +794,8 @@ theorem type_cat {site builds a} {x : Ty} {xs : List Ty} {τ : Ty}
 
 /-- Every instruction's typing agrees with `Ix.outExts` on the slot extents: syntactically except a reshape, which
     agrees at every build by its certificate (an inferred `.lit (-1)` output excluded). -/
-theorem type_outExts {site : Nat} {builds : List (String → Int)} {i : Ix} {τs : List Ty} {τ : Ty}
-    (h : Ix.type site builds i τs = some τ) (hn : ∀ outs, i = .radix outs → Ext.lit (-1) ∉ outs) :
+theorem type_outExts {builds : List (String → Int)} {i : Ix} {τs : List Ty} {τ : Ty}
+    (h : Ix.type builds i τs = some τ) (hn : ∀ outs, i = .radix outs → Ext.lit (-1) ∉ outs) :
     ∃ es, Ix.outExts i (τs.map (·.map slotExt)) = some es ∧
       ∀ ρ ∈ builds, (τ.map slotExt).map (·.eval ρ) = es.map (·.eval ρ) := by
   have syn : ∀ {es : List Ext}, Ix.outExts i (τs.map (·.map slotExt)) = some es → es = τ.map slotExt →
@@ -837,8 +837,8 @@ theorem type_outExts {site : Nat} {builds : List (String → Int)} {i : Ix} {τs
     exact syn (type_gat h) rfl
 
 /-- Reshape typing invents no sort. -/
-theorem radix_sorts {site : Nat} {builds : List (String → Int)} {outs : List Ext} {x τ : Ty}
-    (h : Ix.type site builds (.radix outs) [x] = some τ) :
+theorem radix_sorts {builds : List (String → Int)} {outs : List Ext} {x τ : Ty}
+    (h : Ix.type builds (.radix outs) [x] = some τ) :
     ∀ σ ∈ τ, ∀ o ∈ σ, ∃ S, S.Sublist x.flatten ∧ joinSort S = some o.sort :=
   reshape_sorts h
 
