@@ -13,6 +13,12 @@ attainment premise). Removals: `_stated`'s op seed and tied `FIXED_MIXING` held 
 independence link, hardsigmoid symmetry and the tested-use pairing did not (a live row needs each), so they stay.
 Dropping the seed shrinks no grid stated set: `BROAD_PREMISE_EXPORT` re-adds them, so that export is where
 over-statement lives. What-if certification unchanged on the zoo; strict blockers now name the real premise.
+## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
+
+The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides
+(`provenance.undecided_sums`) is read coherent, stated as `UNDECIDED_SUMS`; a supplied `ic` reading it CLT refuses.
+Not `TRAINED_CLT`: unshipped, and D0 uses it only for trained sums (R2-B, AdamW). Each CLT route states its premise
+(`INDEPENDENT_DATA`, `ORTHOGONAL_TERMS`, `PRETRAINED_SOURCES`). Goldens: stated lists only, no coefficient moved.
 
 ## 2026-12-11 — A shared position mean reaches attend's init moment only through an input law's rho
 

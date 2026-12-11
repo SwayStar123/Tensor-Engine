@@ -725,9 +725,13 @@ PRODUCT_SCALE_COEFFICIENT = Stated(
     "on paper, not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source "
     "tall on the whole family (any g, any training), else read only through causal products with Q queries per "
     "orientation fixed along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within "
-    "`backward_scale.band`. In training that Q counts the stated run length (`Assumptions.steps`): the premise is that "
-    "the run length is fixed, the certificate does not hold across a duration or batch transfer, which the engine does "
-    "not check. "
+    "`backward_scale.band`, or at init per token for a source used once whose downstream is token-separable into "
+    "per-entry loss laws, ln(3Q / delta) / fan nonincreasing along every family axis and eps < 1 from the base "
+    "build up, within band(1, aspect) (claims.PER_TOKEN_STEP0_BACKWARD, in Lean; the trained budget's Q is "
+    "unchanged): Q is the base build's per-step count, a batch transfer at fixed width is not checked (eps grows "
+    "like sqrt(log B / d*)). In training that Q counts the "
+    "stated run length (`Assumptions.steps`): the premise is that the run length is fixed, the certificate does not "
+    "hold across a duration or batch transfer, which the engine does not check. "
     "The skip-branch cross moment is not covered (`attained change not cancelled`).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
@@ -2501,8 +2505,9 @@ class Assumptions:
         its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
         MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
         random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
-    transforms: each such parameter's transform descriptor (`calculus.Transform.descriptor`), whose structure the
-        verified core decides; only certificates read it (their `xf` lines). A structure set otherwise has none.
+    transforms: each such parameter's transform descriptor (`calculus.Transform.descriptor`), whose structure and
+        rank the verified core decides; only certificates read it (their `xf` lines). A structure or rank set
+        otherwise has none.
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built
@@ -2584,10 +2589,11 @@ class Assumptions:
         bound, `provenance.CopySum.bound`). An averaged count (`graph.AVERAGED`: attention's keys, a pool's block, a
         delta rule's memory, a route's top k): the average over a growing count is read as a
         coherent (LLN) sum, its Cauchy-Schwarz bound (`provenance.COHERENT_AVERAGE`). None (default): derived from the
-        graph's structure by `derive` (`provenance.coherent_reads`); a tuple overrides it, naming dims of
+        graph's structure by `derive` (`provenance.coherent_reads`; an undecided sum coherent,
+        `provenance.UNDECIDED_SUMS`); a tuple overrides it, naming dims of
         `rules.coherence_dims` (`provenance.CopySum.over` for a sum over copies) and, for a linear use or a delta rule's
-        keys (one verdict), every growing summed one; one leaving out a bounded copy sum or the averaged count of a
-        meeting average refuses.
+        keys (one verdict), every growing summed one; one leaving out a bounded copy sum, the averaged count of a
+        meeting average or an undecided sum refuses.
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
