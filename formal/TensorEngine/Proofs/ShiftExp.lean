@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Generated.ShiftExp
 import TensorEngine.Proofs.Coefficients
 import TensorEngine.Proofs.ShiftExp.MonotoneExpectation

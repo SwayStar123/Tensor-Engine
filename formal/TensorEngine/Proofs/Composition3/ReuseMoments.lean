@@ -2,7 +2,6 @@
    moved here from `Proofs/Steps.lean` unchanged so that the round-3 Steps claims (`ReuseRound3.lean`) can use them
    and `Proofs/Steps.lean` can import both. -/
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.SumsBasic
 import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory

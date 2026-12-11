@@ -14,7 +14,6 @@ import TensorEngine.AbsInt.Pre.Linear
 import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Linear
 import TensorEngine.Proofs.RuleCheck.LangSound
-import TensorEngine.Proofs.Gram
 
 namespace TensorEngine.AbsInt
 

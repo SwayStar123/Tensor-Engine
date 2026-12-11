@@ -19,7 +19,6 @@ import TensorEngine.Generated.StreamMix
 import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.SumsBasic
 import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory

@@ -1,6 +1,5 @@
 /- The executed SiLU activation is polynomially smooth, genuinely nonlinear, and has
    Gaussian input-output covariance 1/2. These discharge the nonlinear CDC witness. -/
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Blocks.UniversalRegularity
 import TensorEngine.Proofs.ElementwiseBasic

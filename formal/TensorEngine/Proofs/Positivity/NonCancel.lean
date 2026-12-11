@@ -12,7 +12,6 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.L2Basics
-import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 

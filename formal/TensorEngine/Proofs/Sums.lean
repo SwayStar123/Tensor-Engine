@@ -21,7 +21,6 @@ import TensorEngine.Generated.Sums
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
-import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 

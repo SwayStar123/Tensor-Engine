@@ -6,7 +6,6 @@
    diagonal with the explicit ℓ (`mlpEll`): ℓ_k² = (σw²/2) ℓ_(k-1)², the factor 1/2 being E relu(Z)² / E Z² forward
    and E relu'(Z)² backward. The pivots are ℓ_k > 0, so `NonDegenerateG` holds and every kink relu'(h^l) has no atom
    (h^l = ℓ ξ in the limit): the piecewise master theorem applies with every hypothesis discharged. -/
-import TensorEngine.Proofs.GaussMoments
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ElementwiseBasic

@@ -1,7 +1,6 @@
 /- Tools for conditioning layer by layer on a product space (the past ω ~ μ n times a fresh ζ ~ N(0, I_n)):
    `lln_paramProd` (the law of large numbers with random parameters that depend on the past), `cvP_chi2_weighted`
    (conditional Chebyshev for Σ D_i² (ζ_i² − 1)), the quadratic minimum, and the unit-vector fourth moment. -/
-import TensorEngine.Proofs.GaussMoments
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Programs.Training.LocPoly
 import TensorEngine.Soundness.Rates

@@ -8,7 +8,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Composition3.ReuseRound3
-import TensorEngine.Proofs.Gram
+import TensorEngine.Proofs.LinearAdjoint
 
 open MeasureTheory ProbabilityTheory
 

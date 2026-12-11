@@ -4,13 +4,11 @@
    `netsor_general_master_univ_lip_deg` (`ms_relu_two_uniform_lip`) and by `netsor_layered_univ`
    (`ms_relu_two_uniform_layered`; the program is layered), and under Haar-orthogonal matrices by
    `netsor_layered_haar` (`ms_relu_two_haar`). -/
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Univ.Haar.Master
 import TensorEngine.Proofs.Programs.Univ.Layered.Master
 import TensorEngine.Proofs.Programs.Univ.LipschitzDeg
 import TensorEngine.Proofs.Programs.Univ.TwoMatrix
 import TensorEngine.Proofs.Programs.Univ.Witnesses
-import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

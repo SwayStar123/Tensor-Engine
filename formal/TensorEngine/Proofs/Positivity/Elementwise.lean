@@ -15,7 +15,6 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.L2Basics
-import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 

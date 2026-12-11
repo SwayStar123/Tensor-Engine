@@ -1,7 +1,6 @@
 /- The RMS of a standard Gaussian vector and conditional Chebyshev for ⟨a, Z⟩. -/
-import TensorEngine.Proofs.GaussMoments
 import Mathlib.MeasureTheory.Order.Group.Lattice
-import TensorEngine.Proofs.ActLower.Gaussian
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Soundness.Defs
