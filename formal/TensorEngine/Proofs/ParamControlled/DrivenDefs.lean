@@ -35,7 +35,23 @@ lemma empty_admissible {A : Type*} [NormedAddCommGroup A] [MeasurableSpace A] {k
     {f : A → (Fin k → ℝ) → ℝ} {a₀ : A} {z : (Fin k → ℝ) → Fin k → ℝ}
     (hr : LocalRegAt f a₀ z) (hg : DegreeAtMost d f a₀) (hq : q = 1 ∨ q = 2) (hd : q*d = 2) :
     Admissible ∅ q f a₀ z := by
-  sorry
+  obtain ⟨δ, hδ, C, hC, hb⟩ := hg
+  have hexp : (d : ℝ) = 2 / (q : ℝ) := by
+    have hq0 : (q : ℝ) ≠ 0 := by rcases hq with rfl | rfl <;> norm_num
+    apply (eq_div_iff hq0).2
+    rw [mul_comm, ← Nat.cast_mul, hd]
+    norm_num
+  refine ⟨hr, δ, hδ, C, 0, 0, 0, hC, le_rfl, ?_, ?_⟩
+  · rcases hq with rfl | rfl <;> norm_num
+  intro a u ha
+  apply (hb a u ha).trans
+  have hu : maskedNorm (∅ : Set ℕ)ᶜ u = ‖u‖ := by simp [maskedNorm]
+  have hcrit : Real.rpow (1 + ‖u‖) (2 / (q : ℝ)) = (1 + ‖u‖)^d := by
+    rw [← hexp]
+    exact Real.rpow_natCast _ _
+  have hzero : Real.rpow (1 + ‖u‖) 0 = 1 := Real.rpow_zero _
+  simp only [hu, pow_zero, hzero, hcrit, mul_one]
+  exact mul_le_mul_of_nonneg_left (by linarith) hC
 
 /-- Executed and frozen row discrepancies plus tightness on the selected prefix coordinates. -/
 def DrivenStage (S : Set ℕ) (a : ℕ) : Prop :=
