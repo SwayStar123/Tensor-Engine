@@ -453,6 +453,32 @@ def kept_inputs(op: Op) -> tuple[int, ...]:
     return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
 
 
+_FACT_READS: contextvars.ContextVar = contextvars.ContextVar("fact_reads", default=None)
+
+
+def read_through(ops) -> None:
+    """Record the producers a rule read a value fact through (`Primitive.fact_producers`)."""
+    reads = _FACT_READS.get()
+    if reads is not None:
+        reads.update(ops)
+
+
+def upstream_fact(tensor, fact):
+    """Follow held values (`kept_inputs`) to the first producer whose ``fact(primitive, op)`` is not None, recording
+    the producers up to it (`read_through`)."""
+    from . import of
+    producer = tensor.producer
+    if producer is None:
+        return None
+    found = fact(of(producer), producer)
+    if found is None:
+        found = next((found for index in kept_inputs(producer)
+                      if (found := upstream_fact(producer.inputs[index], fact)) is not None), None)
+    if found is not None:
+        read_through((producer,))
+    return found
+
+
 def first_order(self, op: Op, i: int | None) -> int:
     """`Primitive.gradient_order` of an op whose output depends on every input and its parameter to first order."""
     return 1
@@ -726,12 +752,17 @@ class Primitive:
         Top: no input's values are read through the op."""
         return ()
 
-    def fact_producers(self, op: Op) -> tuple[Op, ...]:
-        """The producers whose executed values this op's rules read through their facts (`value_bounds`,
-        `contraction_certificate`, `unit_l2_over`): unit scaling leaves them unscaled.
-        Probed: `soundness.check_fact_producers` refutes the default's claim where the facts reach the op's forward
-        sums or issues (a read elsewhere is not probed)."""
-        return ()
+    def fact_producers(self, op: Op, assumptions: Assumptions) -> tuple[Op, ...]:
+        """The producers whose executed values the op's forward sums and issues read through value facts, as those
+        rules record them (`read_through`): unit scaling leaves them unscaled. Probed:
+        `soundness.check_fact_producers` refutes a fact read the rules do not record."""
+        token = _FACT_READS.set(set())
+        try:
+            self.forward_sums(op)
+            self.issues(op, assumptions)
+            return tuple(_FACT_READS.get())
+        finally:
+            _FACT_READS.reset(token)
 
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule

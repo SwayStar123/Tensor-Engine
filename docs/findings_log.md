@@ -10,10 +10,10 @@ K3's KDA head-norm input read 1e24 to 1e34 (predicted 0.93) under the unit gauge
 coefficient is at stake. Cause: `act` has a unit constant, so the unit gauge divided sigmoid's β (RMS 0.54) and the
 bounded decay (RMS 0.27, range (0, 1]) to RMS 1: the decay reached ~3.7 and the scan grew geometrically, while the
 delta rule's facts (β in [0, 1], the decay's contraction certificate) read the unscaled values and `predict`'s
-second-moment recursion (i.i.d. gates) stayed below 1. Now `Primitive.fact_producers` names the producers whose values a
-rule's facts read (up to the one establishing each), and unit scaling leaves them unscaled; its default () is probed
-(`soundness.check_fact_producers`: blanking an unlisted producer's facts must leave the rules; planted on the delta
-rule at the default). After: 0.141 / 0.154 / 0.150 against 0.140 (3 seeds). Unit constants change for the delta rule's
+second-moment recursion (i.i.d. gates) stayed below 1. Now a rule records the producers it reads a value fact through
+(`base.upstream_fact`, `read_through`); `Primitive.fact_producers` collects them from the op's forward sums and issues
+and unit scaling leaves them unscaled. Probed (`soundness.check_fact_producers`: blanking an unrecorded producer's facts
+must leave the rules; planted on the delta rule). After: 0.141 / 0.154 / 0.150 against 0.140 (3 seeds). Unit constants change for the delta rule's
 gates under the unit gauge only.
 
 Rope and contract predicted rho 0 (findings 2026-12-11 below). A copy two positions share keeps each plane's energy

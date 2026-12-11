@@ -242,14 +242,15 @@ def test_read_scale_with_a_growing_head_dim():
 @pytest.mark.parametrize("width", [1.0, 2.0])
 def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width):
     """The unit gauge divides activations by their init RMS, but not the gates the scan's short memory reads by value
-    (`DeltaRule.fact_producers`; a reshape on the way is followed): a unit decay would exceed 1 and its scan grow
-    geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges at three seeds."""
+    (`Primitive.fact_producers`; an identity on the way, which has a unit constant, is followed): a unit decay would
+    exceed 1 and its scan grow geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges
+    and the scan stays O(1) at three seeds."""
     from tensor_engine.parameterization import UnitInit
-    graph = _kda_graph(head_dim_grows=False, decay_transforms=("reshape",))
+    graph = _kda_graph(head_dim_grows=False, decay_transforms=("identity",))
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
     base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 4}
-    gates = {"beta", "decay", "decay_reshape", "k_l2"}
+    gates = {"beta", "decay", "decay_identity"}
     for seed in range(3):
         torch.manual_seed(seed)
         model = GraphModel(graph, d, rules, Shape(base, {"width": width}, {}), unit=True, seq_len=32).double()
@@ -258,7 +259,22 @@ def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(wi
         inputs = validate.draw_inputs(model, 4, 32)
         with torch.no_grad():
             _, record = model(None, record=True, inputs=inputs)
-        assert float(record["decay_reshape"][0].max()) <= 1 and float(record["beta"][0].max()) <= 1
+        assert float(record["decay_identity"][0].max()) <= 1 and float(record["beta"][0].max()) <= 1
+        assert float(record["o"][0].pow(2).mean().sqrt()) < 10
+
+
+def test_the_fact_producers_hold_the_path_of_a_unit_key_read_as_its_query():
+    """Erasing, no write strength or decay, no short memory: the self-read issue still reads k's unit norm
+    (claims.DELTA_RULE_SELF_READ) through an identity, which has a unit constant; the rule records that path, so unit
+    scaling would leave it (`Primitive.fact_producers`; this graph's unit model is refused: q is k)."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.act(g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2"), "identity", "k_id")
+    o = g.delta_rule(k, k, g.linear(h, (heads, dv), "W_v"), None, None, "o", erase=True)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    assert {p.output.name for p in of(o.producer).fact_producers(o.producer, d.assumptions)} == {"k", "k_id"}
 
 
 def test_heads_scaling_gives_the_attention_projection_rules():

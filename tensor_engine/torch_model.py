@@ -383,7 +383,8 @@ class GraphModel(torch.nn.Module):
     @cached_property
     def _fact_producers(self) -> frozenset[Op]:
         """The ops a rule reads by value (`Primitive.fact_producers`): unit scaling gives them no constant."""
-        return frozenset(producer for op in self.graph.ops for producer in of(op).fact_producers(op))
+        assumptions = self.derivation.assumptions
+        return frozenset(producer for op in self.graph.ops for producer in of(op).fact_producers(op, assumptions))
 
     def _own(self, op: Op, xs: list, y: Moments, own: dict, ctx) -> dict[Op, float]:
         """``op``'s output's coefficients on the own-row sources' outputs (`own_rows`) from its inputs' (``own``). An op
@@ -401,7 +402,8 @@ class GraphModel(torch.nn.Module):
 
     def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
         """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer) by its
-        predicted init RMS, correlations across positions included, so it starts at unit scale. A derived own-row use
+        predicted init RMS, correlations across positions included, so it starts at unit scale; a producer a rule reads
+        by value (`Primitive.fact_producers`) keeps its range instead. A derived own-row use
         (`own_rows`), whose base gain reads a CLT sum, is divided by its predicted RMS with the axes its derived
         multiplier carries held at the base: its constant does not repeat what that multiplier already scales (the
         width; not a depth the multiplier does not carry, which the constant then absorbs)."""

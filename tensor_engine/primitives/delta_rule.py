@@ -37,7 +37,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
-from ..graph import DENSE, Graph, Op, Tensor
+from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -46,7 +46,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
 from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive, Sums, backward_coherence,
-                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, kept_inputs, rescaled)
+                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through,
+                   rescaled, upstream_fact)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -394,26 +395,13 @@ def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _upstream(tensor: Tensor, fact):
-    """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
-    traced = _trace(tensor, fact)
-    return None if traced is None else traced[0]
-
-
-def _trace(tensor: Tensor, fact) -> tuple[object, tuple[Op, ...]] | None:
-    """`_upstream`'s fact and the producers from ``tensor`` up to the one establishing it."""
-    from . import of
-    producer = tensor.producer
-    if producer is None:
-        return None
-    found = fact(of(producer), producer)
-    if found is not None:
-        return found, (producer,)
-    for index in kept_inputs(producer):
-        traced = _trace(producer.inputs[index], fact)
-        if traced is not None:
-            return traced[0], (producer,) + traced[1]
-    return None
+def _kept_path(tensor: Tensor) -> list[tuple]:
+    """The (producer, held input) pairs from ``tensor`` up its first held inputs (`kept_inputs`)."""
+    path = []
+    while tensor.producer is not None and (kept := kept_inputs(tensor.producer)):
+        path.append((tensor.producer, kept[0]))
+        tensor = tensor.producer.inputs[kept[0]]
+    return path
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
@@ -422,10 +410,8 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
     on the path has no exact map (not guessed)."""
     from . import of
-    path = []
-    while tensor.producer is not None and (kept := kept_inputs(tensor.producer)):
-        path.append((tensor.producer, kept[0]))
-        tensor = tensor.producer.inputs[kept[0]]
+    path = _kept_path(tensor)
+    tensor = path[-1][0].inputs[path[-1][1]] if path else tensor
     held, passes = coordinates.source(tensor.name, tensor.dims), True
     for op, index in reversed(path):
         if (held := of(op).held_coordinates(op, held)) is None:
@@ -447,7 +433,10 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
     if unit is None:
         return None
     axes = range(len(root.dims) - len(unit[0]), len(root.dims))
-    return unit[1] if coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)) else None
+    if not coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+        return None
+    read_through((*(producer for producer, _ in _kept_path(k)), root.producer))
+    return unit[1]
 
 
 def _erasure_contracts(op) -> bool:
@@ -459,24 +448,8 @@ def _erasure_contracts(op) -> bool:
         return False
     if "beta" not in slots:
         return True
-    bounds = _upstream(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
+    bounds = upstream_fact(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
     return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
-
-
-def _value_facts(op) -> dict[str, tuple[object, tuple[Op, ...]]]:
-    """The facts on gate and key values the rules read, by slot, each with the producers up to the one establishing
-    it (`_trace`): the decay's contraction certificate, and, for a contracting erasure, the write strength's bounds
-    and the keys' unit norm. A constant on those producers (unit scaling) would move the values off the facts."""
-    slots = op.attrs["slots"]
-    facts = {"decay": lambda primitive, producer: primitive.contraction_certificate(producer)}
-    if op.attrs["erase"] and _short_memory(op):
-        facts |= {"beta": lambda primitive, producer: primitive.value_bounds(producer),
-                  "k": lambda primitive, producer: primitive.unit_l2_over(producer)}
-    found = {}
-    for slot, fact in facts.items():
-        if slot in slots and (traced := _trace(op.inputs[slots.index(slot)], fact)) is not None:
-            found[slot] = traced
-    return found
 
 
 def _short_memory(op) -> bool:
@@ -499,7 +472,7 @@ def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
 
 def _contraction_certificate(tensor: Tensor):
     """A rule upstream that establishes a uniform executed gap."""
-    return _upstream(tensor, lambda primitive, op: primitive.contraction_certificate(op))
+    return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
 def _state(op, step):
@@ -696,6 +669,7 @@ class DeltaRule(Primitive):
         stated = _unit_key(k)
         if stated is None:
             return ()
+        read_through(producer for producer, _ in _kept_path(op.inputs[0]))       # q holds k's values
         rests = "".join(f" under `{s.name}`" for s in stated)
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
                 f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "
@@ -726,9 +700,6 @@ class DeltaRule(Primitive):
         free = ("q", "v") if op.attrs["erase"] and not tied else ("q", "v", "k", "beta")
         ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
         return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
-
-    def fact_producers(self, op):
-        return tuple(producer for _, path in _value_facts(op).values() for producer in path)
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions

@@ -452,7 +452,7 @@ PLANTED = [
     ("entry_floor", "linear", "entry_floor", _plant(POSITIVE)),
     ("entry_ceiling", "linear", "entry_ceiling", _plant(NONPOSITIVE)),
     ("unit_l2_over", "act", "unit_l2_over", _plant(lambda op: (op.output.dims, ()))),
-    ("fact_producers", "delta_rule", "fact_producers", Primitive.fact_producers),       # the decay's gap read
+    ("fact_producers", "delta_rule", "fact_producers", _plant(())),                    # the decay's gap read
     ("fixed_sums", "act", "fixed_sums", _plant(frozenset({0}))),
     ("order_preserving", "linear", "order_preserving", _plant(True)),
     ("order_preserving", "act", "order_preserving", _plant(True)),                             # relu's ties at 0

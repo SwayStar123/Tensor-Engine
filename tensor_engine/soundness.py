@@ -878,10 +878,10 @@ VALUE_FACTS = ("value_bounds", "contraction_certificate", "unit_l2_over")      #
 
 def check_fact_producers(site: Site):
     """`Primitive.fact_producers`: blanking the value facts of a producer upstream along held values (`kept_inputs`)
-    that the op does not list leaves its forward sums and issues unchanged (neither is cached); a fact read only by
-    another rule is not probed."""
+    that the rules do not record leaves the op's forward sums and issues unchanged (neither is cached)."""
     op, primitive = site.op, of(site.op)
-    listed, reached, stack = set(primitive.fact_producers(op)), set(), list(op.inputs)
+    assumptions = site.model.derivation.assumptions
+    listed, reached, stack = set(primitive.fact_producers(op, assumptions)), set(), list(op.inputs)
     while stack:
         producer = stack.pop().producer
         if producer is not None and producer not in reached:
@@ -891,7 +891,6 @@ def check_fact_producers(site: Site):
                  if any(getattr(of(producer), f)(producer) is not None for f in VALUE_FACTS)]
     if not declaring:
         return None
-    assumptions = site.model.derivation.assumptions
 
     def rules():
         return primitive.forward_sums(op), primitive.issues(op, assumptions)
