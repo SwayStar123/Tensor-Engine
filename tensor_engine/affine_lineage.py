@@ -1,6 +1,7 @@
 """Exact init affine lineage. These witnesses can only add refusals, never admit a coefficient."""
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -71,12 +72,11 @@ class _Lineage:
         return leaf
 
     def affine(self, op, primitive):
+        if any(isinstance(value, float) and not math.isfinite(value) for value in op.attrs.values()):
+            return None                    # the exact real jet cannot represent a nonfinite scalar
         zeros = [Jet.constant(0) for _ in op.inputs]
-        try:
-            origin = primitive.jet(op, zeros)
-            slots = [primitive.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
-        except (OverflowError, ValueError):  # nonfinite recorded scalar
-            return None
+        origin = primitive.jet(op, zeros)
+        slots = [primitive.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
         if origin is None or any(slot is None for slot in slots):
             return None
         out = defaultdict(Fraction, {Term(None): origin.value[0]})

@@ -1017,11 +1017,13 @@ class Primitive:
         return None
 
     def scalar_multiplier(self, op: Op):
-        """The exact nonzero scalar coefficient and fixed power multiplying input 0, or None."""
+        """The exact nonzero scalar coefficient and fixed power multiplying input 0.
+        Top: no exact scalar multiple is known."""
         return None
 
     def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
-        """Additional inputs whose attained scales a post-solve premise check may read."""
+        """Additional inputs whose attained scales a post-solve premise check may read.
+        Top: no extra attainment is requested."""
         return ()
 
     def jet(self, op: Op, xs: list):
