@@ -1,3 +1,4 @@
+-- owner: S-G5b
 /- The executed program under `PhiReg` alone. `PhiReg` constrains φ_a, ψ_a only at moments within Θ + 1 of the
    origin, so the executed program (φ_a, ψ_a arbitrary elsewhere) need not be measurable. `clampF` reads f at the
    clamped moments (a continuous, hence measurable, function that is again `PhiReg` with the same constants); the
@@ -169,6 +170,29 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 
 include hΘ0
 
+omit hΘ0 in
+/-- Agreement at the realised moments gives the same rows and moments, including the terminal readout. -/
+theorem exec_agree_at {φ' ψ' : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
+    (h : ∀ k ≤ K, ∀ u : Fin k → ℝ,
+      let m : Fin k → ℝ := fun b => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
+      φ k m u = φ' k m u ∧ ψ k m u = ψ' k m u) :
+    gvarsT mat tr (xM σ φ' ψ') n K Ws = gvarsT mat tr (xM σ φ ψ) n K Ws ∧
+      ∀ b ≤ K, momF ψ' (gvarsT mat tr (xM σ φ' ψ') n K Ws) b =
+        momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b := by
+  obtain ⟨hr, hm⟩ := gvarsT_moment_congr mat tr σ φ ψ φ' ψ' K Ws fun k hk u => h k hk.le u
+  refine ⟨hr, fun b hb => ?_⟩
+  rcases hb.lt_or_eq with hb | hbK
+  · exact hm b hb
+  · rw [hbK, hr, momF_eq, momF_eq]
+    simp only [le_refl, ↓reduceDIte]
+    congr 1
+    refine Finset.sum_congr rfl fun i _ => ?_
+    have hn : (fun c : Fin K => momF ψ' (gvarsT mat tr (xM σ φ ψ) n K Ws) c) =
+        fun c : Fin K => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c :=
+      funext fun c => by simpa only [hr] using hm (c : ℕ) c.isLt
+    rw [hn]
+    exact (h K le_rfl _).2.symm
+
 /-- **The executed program agrees with the clamped one on the good event** (same G-vars, same moments b ≤ K). -/
 theorem exec_agree
     (hgood : ¬ Bad Θ K (clampF Θ K ψ) (gvarsT mat tr (xM σ (clampF Θ K φ) (clampF Θ K ψ)) n K Ws)) :
@@ -181,22 +205,8 @@ theorem exec_agree
       rw [Real.norm_eq_abs]
       by_contra hc
       exact hgood ⟨b, b.isLt.trans_le hk, not_le.1 hc⟩
-  obtain ⟨hK, hmom⟩ := gvarsT_moment_congr mat tr σ (clampF Θ K φ) (clampF Θ K ψ) φ ψ K Ws fun k hk u =>
-    ⟨clampF_eq φ hk.le (hnorm k hk.le) u, clampF_eq ψ hk.le (hnorm k hk.le) u⟩
-  refine ⟨hK, fun b hb => ?_⟩
-  rw [hK]
-  rcases hb.lt_or_eq with hb | hbK
-  · rw [← hG] at hmom
-    exact hK ▸ hmom b hb
-  · rw [hbK, momF_eq, momF_eq]
-    simp only [le_refl, ↓reduceDIte]
-    congr 1
-    refine Finset.sum_congr rfl fun i _ => ?_
-    have hm : (fun c : Fin K => momF ψ G c) = fun c : Fin K => momF (clampF Θ K ψ) G c := funext fun c => by
-      have := hmom c c.isLt
-      rwa [hK] at this
-    rw [hm]
-    exact (clampF_eq ψ le_rfl (hnorm K le_rfl) _).symm
+  exact exec_agree_at mat tr σ Ws fun k hk u =>
+    ⟨clampF_eq φ hk (hnorm k hk) u, clampF_eq ψ hk (hnorm k hk) u⟩
 
 end Exec
 

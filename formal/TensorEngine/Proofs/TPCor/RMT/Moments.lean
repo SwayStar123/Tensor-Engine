@@ -1,3 +1,4 @@
+-- owner: S-G5b
 import Mathlib.Analysis.Matrix.Spectrum
 import Mathlib.MeasureTheory.Function.LocallyIntegrable
 import Mathlib.MeasureTheory.Measure.WithDensity
@@ -26,7 +27,7 @@ def CompactLaw (ν : Measure ℝ) : Prop :=
 
 variable {Ω : Type*} [MeasurableSpace Ω]
 
-def ASLimit (P : Measure Ω) (X : ℕ → Ω → ℝ) (c : ℝ) : Prop :=
+def ASLimit {A : Type*} [TopologicalSpace A] (P : Measure Ω) (X : ℕ → Ω → A) (c : A) : Prop :=
   ∀ᵐ ω ∂P, Tendsto (fun n => X n ω) atTop (𝓝 c)
 
 /-- Almost surely all compactly supported continuous tests converge simultaneously, strengthening TP3 [R:11–15]. -/

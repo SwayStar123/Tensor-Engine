@@ -1,3 +1,4 @@
+-- owner: S-G5b
 /- Yang's rank stability (`YangRankStable`) gives the rank hypotheses of the NETSOR⊤+ theorems: a zero limit pivot
    makes the limit Gram matrix of the class keep its rank when the use is added (`rank_insert_of_rel`), so a.s. for
    large n the executed input is in the span of the earlier ones and its empirical pivot is 0
@@ -76,6 +77,24 @@ lemma sum_earlier {u : ℕ} (F : ℕ → ℝ) :
     (∑ s : Fin u, if cls mat tr s = cls mat tr u then F s else 0) = ∑ s ∈ earlier mat tr u, F s := by
   rw [earlier, sum_filter, Finset.sum_range (fun s => if cls mat tr s = cls mat tr u then F s else 0)]
 
+/-- If the executed input preserves rank, its empirical pivot vanishes. -/
+lemma pivot_zero_of_executed_rank_eq {n u : ℕ} (Ws : Idx M n → ℝ)
+    (h : (Matrix.of fun (j : Fin n) (t : (insert u (earlier mat tr u) : Finset ℕ)) =>
+        xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws) t j).rank =
+      (Matrix.of fun (j : Fin n) (t : earlier mat tr u) =>
+        xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws) t j).rank) :
+    empPivot mat tr σ φ ψ n u Ws = 0 := by
+  set x := xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws)
+  obtain ⟨c, hc⟩ := mem_span_of_rank_eq x (earlier mat tr u) u
+    h
+  classical
+  refine empPivot_eq_zero_of_rel mat tr σ φ ψ Ws
+    (fun s => if h : s ∈ earlier mat tr u then c ⟨s, h⟩ else 0) fun j => ?_
+  show x u j = _
+  rw [sum_earlier mat tr (fun s => (if h : s ∈ earlier mat tr u then c ⟨s, h⟩ else 0) * x s j), ← hc,
+    Finset.sum_apply, ← Finset.sum_coe_sort (earlier mat tr u)]
+  exact sum_congr rfl fun s _ => by simp
+
 /-- **A zero limit pivot keeps the rank of the limit Gram matrix** of the earlier inputs of its class. -/
 lemma limit_rank_eq (hφ : JointPL φ) {K u : ℕ} (hu : u < K)
     (h0 : cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) u u = 0) :
@@ -128,17 +147,9 @@ lemma pivot_zero_of_ranks (hφ : JointPL φ) {K u : ℕ} (hu : u < K)
     (e2 : (Matrix.of fun (j : Fin n) (t : earlier mat tr u) =>
         xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws) t j).rank
       = (Matrix.of fun a b : earlier mat tr u => gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) a b).rank) :
-    empPivot mat tr σ φ ψ n u Ws = 0 := by
-  set x := xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws)
-  obtain ⟨c, hc⟩ := mem_span_of_rank_eq x (earlier mat tr u) u
+    empPivot mat tr σ φ ψ n u Ws = 0 :=
+  pivot_zero_of_executed_rank_eq mat tr σ Ws
     (e1.trans ((limit_rank_eq mat tr σ hφ hu h0).trans e2.symm))
-  classical
-  refine empPivot_eq_zero_of_rel mat tr σ φ ψ Ws
-    (fun s => if h : s ∈ earlier mat tr u then c ⟨s, h⟩ else 0) fun j => ?_
-  show x u j = _
-  rw [sum_earlier mat tr (fun s => (if h : s ∈ earlier mat tr u then c ⟨s, h⟩ else 0) * x s j), ← hc,
-    Finset.sum_apply, ← Finset.sum_coe_sort (earlier mat tr u)]
-  exact sum_congr rfl fun s _ => by simp
 
 /-- **Yang's rank stability makes the empirical pivot of a zero-limit-pivot use vanish, a.s. for large n.** -/
 theorem ae_eventually_pivot_zero (hφ : JointPL φ) {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
