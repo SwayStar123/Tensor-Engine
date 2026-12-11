@@ -2,6 +2,7 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshEndpoint
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshBounds
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshPredictable
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshGrid
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshSum
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 
 open MeasureTheory ProbabilityTheory Set

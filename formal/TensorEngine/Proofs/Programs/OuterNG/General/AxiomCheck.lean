@@ -14,6 +14,13 @@ namespace TensorEngine.Programs.OuterNG
 #print axioms nexort_rows_scalar_lp_rate
 #print axioms frozen_g10_no_matMul
 
+#print axioms Transcript.resamplingLaw_adjacent
+#print axioms Transcript.resamplingLaw_transition
+#print axioms Transcript.resamplingPlan_cost
+#print axioms Transcript.resamplingLaw_predict_norm
+#print axioms Transcript.mesh_left_sum_le
+#print axioms Transcript.centred_sum_bound
+
 #print axioms Transcript.theorem_B
 
 #print axioms theorem_T_cond
