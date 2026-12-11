@@ -5265,7 +5265,7 @@ class _Builder:
                 self.observe(name)
         self.current_stack = None
         if self.ax is not None:
-            self.traced.axes = compare_axes(self.ax, self.values, self.dims)
+            self.traced.axes = compare_axes(self.ax, self.values, self.dims, self.traced.integer_inputs)
         streams = {stack_stream(prefix) for prefix in self.stacks}      # measured at the stack (`validate`)
         observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys()
                     | self.traced.internal_nodes.keys() | streams)

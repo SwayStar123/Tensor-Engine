@@ -130,11 +130,11 @@ def prodO (ρ : String → Int) (os : List Out) : Int := (os.map fun o => o.val 
 def eqP (builds : List (String → Int)) (as : List Atom) (os : List Out) : Bool :=
   builds.all fun ρ => prodA ρ as == prodO ρ os
 
-def ltP (builds : List (String → Int)) (as : List Atom) (os : List Out) : Bool :=
-  builds.all fun ρ => decide (prodA ρ as < prodO ρ os)
+def leP (builds : List (String → Int)) (as : List Atom) (os : List Out) : Bool :=
+  builds.all fun ρ => decide (prodA ρ as ≤ prodO ρ os)
 
-def gtP (builds : List (String → Int)) (as : List Atom) (os : List Out) : Bool :=
-  builds.all fun ρ => decide (prodO ρ os < prodA ρ as)
+def geP (builds : List (String → Int)) (as : List Atom) (os : List Out) : Bool :=
+  builds.all fun ρ => decide (prodO ρ os ≤ prodA ρ as)
 
 /-- The outputs with their values; at most one `.lit (-1)`, inferred. Needs a build, all values positive, and the
     inferred one an exact quotient. -/
@@ -146,10 +146,12 @@ def mkOuts (builds : List (String → Int)) (ins : List Atom) (outs : List Ext) 
     some os
   else none
 
+/-- Which sides take their next atom / output: the side whose product is at most the other's at every build (a crossing
+    is no chain: `none`); at a cut, size-1 heads first. -/
 def pick (builds : List (String → Int)) (cur : Bool) (ca : List Atom) (co : List Out) (ins : List Atom)
     (outs : List Out) : Option (Bool × Bool) :=
   if cur then
-    if ltP builds ca co then some (true, false) else if gtP builds ca co then some (false, true) else none
+    if leP builds ca co then some (true, false) else if geP builds ca co then some (false, true) else none
   else
     let ui := ins.head?.any fun a => builds.all (a.ext.eval · == 1)
     let uo := outs.head?.any fun o => builds.all (o.val · == 1)

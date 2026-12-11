@@ -5,6 +5,7 @@ here. Without the core every extent is `NOT_DERIVED`. `TE_AXES_SHADOW=1` runs it
 `compare` sets its verdicts beside the shipped axis facts (`Traced.axes`)."""
 from __future__ import annotations
 
+import json
 import os
 from collections import Counter
 from dataclasses import dataclass, field
@@ -18,6 +19,7 @@ from .fx_ops import op_key
 from .graph import Dim
 
 SHADOW = os.environ.get("TE_AXES_SHADOW") == "1"
+LOG = os.environ.get("TE_AXES_LOG")     # a file each shadow verdict is appended to (one JSON line per trace)
 EQV_CAP = 4096      # residue classes `Ext.eqv` may enumerate
 
 NOT_DERIVED = Stated("axis extents not derived",
@@ -54,6 +56,14 @@ def ext(tree) -> str:
     if kind in "/%":
         return f"{kind} {ext(args[0])} {args[1]}"
     return " ".join([kind, *map(ext, args)])
+
+
+def ask(text: str) -> str:
+    """The core's answer to an `axes.*` request."""
+    reply = core.request(text)
+    if not reply.startswith("ok "):
+        raise core.CoreError(reply)
+    return reply[3:]
 
 
 def sub(a, b):
@@ -127,7 +137,7 @@ class AxisProg:
         if n.op == "get_attr":
             if not isinstance(v0, torch.Tensor):
                 raise Unbound("a non-tensor attribute")
-            return self.declared(n.name, values, f"pr:{n.target}")
+            return self.declared(n.name, values, f"pr:{n.target}", "F" if n.target in self.params[0] else "U")
         if type(v0) is int:
             self.scalars[n.name] = self.count(n, values)
             return
@@ -153,9 +163,9 @@ class AxisProg:
                  for k, letter in enumerate(layout)]
         self.node(n.name, f"in {len(atoms)} {' '.join(atoms)}", values)
 
-    def declared(self, name: str, values, stem: str) -> None:
-        """A parameter or buffer: a parameter-slot leaf per axis, sort F."""
-        atoms = [f"F {self.var(f'{stem}:{k}', [v.shape[k] for v in values])}" for k in range(values[0].dim())]
+    def declared(self, name: str, values, stem: str, sort: str = "F") -> None:
+        """A parameter (sort F) or buffer (no declared sort: U): a leaf per axis."""
+        atoms = [f"{sort} {self.var(f'{stem}:{k}', [v.shape[k] for v in values])}" for k in range(values[0].dim())]
         self.node(name, f"in {len(atoms)} {' '.join(atoms)}", values)
 
     def param(self, name: str) -> str:
@@ -299,13 +309,13 @@ class AxisProg:
             shapes = self.shapes.get(name)
             executed = "_" if shapes is None else f"{len(shapes[0])} " + " ".join(
                 str(s) for shape in shapes for s in shape)
-            nodes.append(f"{name} {body} {executed}")
+            nodes.append(f"{name} {executed} {len(body.split())} {body}")
         return f"axes.check {builds} {len(self.vars)} {vars_} {len(nodes)} {' '.join(nodes)}"
 
     def check(self) -> dict[str, list | str]:
         """Per program node: its typed slots (sort, extent tokens, checked at every build) or the reason it is not
         typed."""
-        tokens = core.request(self.program()).split()
+        tokens = ask(self.program()).split()
         out, k = {}, 1
         for _ in range(int(tokens[0])):
             name, verdict = tokens[k], tokens[k + 1]
@@ -324,53 +334,63 @@ class AxisProg:
         return out
 
 
-def compare(prog: AxisProg, values: dict, dims: dict) -> dict:
-    """AX's verdict on every traced extent of a shipped `Value` beside the shipped axis facts: proved (typed,
-    checked at every build, and `Ext.eqv`-equal to the shipped expression where there is one), unproved (opaque, a
-    probed leaf, or not proved equal), or a disagreement (with execution or with the shipped expression or role)."""
+def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
+    """AX's verdict on every traced extent of a shipped `Value` beside the shipped axis facts: proved (typed, checked
+    at every build, `Ext.eqv`-equal to the shipped expression where there is one), leaf (a per-build literal or split
+    size, checked), unproved (opaque, read through an opaque node, untyped, or not proved equal) or a disagreement
+    (with execution or with the shipped expression). ``inputs``: `Traced.integer_inputs`."""
     from .frontend import Value
     if not core.available():
         return {"stated": NOT_DERIVED}
     typed = prog.check()
     dim_sizes = {d.name: sizes for sizes, d in dims.items()}
-    verdicts, disagreements = Counter(), []
+    verdicts, disagreements, untyped = Counter(), [], Counter()
     for name, value in values.items():
         if not isinstance(value, Value) or value.tensor is None or name not in prog.shapes:
             continue
         slots = typed.get(name)
         for k, axis in enumerate(value.axes):
             where = f"{name}[{k}]"
-            if not isinstance(slots, list) or k >= len(slots):
-                verdicts["opaque" if name in prog.opaque else "untyped"] += 1
+            if name in prog.opaque:
+                verdicts["opaque"] += 1
+                continue
+            if not isinstance(slots, list):
+                verdicts["untyped"] += 1
+                untyped[slots] += 1
                 continue
             sort, tree, checked = slots[k]
+            tokens = ext(tree)
             if not checked:
                 verdicts["disagree"] += 1
-                disagreements.append((where, "extent", ext(tree), "executed shape"))
+                disagreements.append((where, "execution", tokens))
                 continue
             role = "K" if axis.keys else ROLES[axis.role]
             if sort not in (role, "U") and not (sort == "P" and role == "K"):
                 disagreements.append((where, "sort", sort, role))
-            if "fr:" in ext(tree) or "lt:" in ext(tree) or "pc:" in ext(tree):
-                verdicts["leaf-probed"] += 1
+            if "fr:" in tokens:
+                verdicts["through-opaque"] += 1
                 continue
-            shipped = _lowered(axis.runtime_position, prog, dim_sizes)
+            if "lt:" in tokens or "pc:" in tokens:
+                verdicts["leaf"] += 1
+                continue
+            shipped = _lowered(axis.runtime_position, prog, dim_sizes, inputs)
             if shipped is None:
                 verdicts["proved"] += 1
                 continue
-            answer = core.request(f"axes.eqv {EQV_CAP} {len(prog.records)} {_vars(prog)} {ext(tree)} {shipped}")
-            if answer == "equal":
-                verdicts["proved"] += 1
-            elif answer == "unproved":
-                verdicts["unproved"] += 1
-                disagreements.append((where, "unproved", ext(tree), shipped))
-            else:
-                verdicts["disagree"] += 1
-                disagreements.append((where, "shipped", ext(tree), shipped))
-    return {"verdicts": dict(verdicts), "disagreements": disagreements, "opaque": dict(Counter(prog.opaque.values()))}
+            answer = "unproved" if shipped == "?" else ask(
+                f"axes.eqv {EQV_CAP} {len(prog.records)} {_vars(prog)} {tokens} {shipped}")
+            verdicts["proved" if answer == "equal" else answer] += 1
+            if answer != "equal":
+                disagreements.append((where, answer, tokens, shipped))
+    result = {"verdicts": dict(verdicts), "disagreements": disagreements,
+              "opaque": dict(Counter(prog.opaque.values())), "untyped": dict(untyped)}
+    if LOG:
+        with open(LOG, "a", encoding="utf-8") as log:
+            log.write(json.dumps(result) + "\n")
+    return result
 
 
-def _lowered(expr, prog: AxisProg, dim_sizes: dict) -> str | None:
+def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
     """A shipped extent expression (`graph.count_value`'s) as extent tokens (None: none; its leaves become count
     leaves)."""
     if expr is None:
@@ -383,7 +403,7 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict) -> str | None:
             return prog.var(f"dim:{e.name}", dim_sizes.get(e.name, (e.base_size,) * len(prog.records)))
         kind, *args = e
         if kind == "input":
-            return f"v in:{args[0]}:{args[1]}"
+            return f"v in:{inputs.get(args[0], args[0])}:{args[1]}"
         if kind in ("add", "mul"):
             out = low(args[0])
             for a in args[1:]:
@@ -522,6 +542,22 @@ def _expand(prog: AxisProg, n, values):
     prog.ix(n.name, source.name, instructions or [f"perm {rank} {' '.join(map(str, range(rank)))}"], values)
 
 
+def _repeat_interleave(prog: AxisProg, n, values):
+    """Each entry repeated r times in place: a broadcast digit after the axis, merged into it (kv-major)."""
+    source = n.args[0]
+    rank = prog.rank(source)
+    repeats, dim = (n.args[1] if len(n.args) > 1 else n.kwargs.get("repeats"),
+                    n.args[2] if len(n.args) > 2 else n.kwargs.get("dim"))
+    if type(dim) is not int or isinstance(repeats, torch.Tensor):
+        raise Unbound("a repeat_interleave without a dim or with tensor repeats")
+    dim %= rank
+    repeats = prog.scalar(n, 1, repeats) if isinstance(repeats, fx.Node) else prog.literal(
+        f"lt:{n.name}:repeats", [m.args[1] if len(m.args) > 1 else m.kwargs["repeats"] for m in prog.groups[n.name]])
+    outs = [*(("s", source.name, k) for k in range(dim)), "?", *(("s", source.name, k) for k in range(dim + 1, rank))]
+    prog.ix(n.name, source.name, [f"bc {dim + 1} {ext(repeats)}",
+                                  f"radix {rank} {' '.join('?' if o == '?' else ext(o) for o in outs)}"], values)
+
+
 def _cat(prog: AxisProg, n, values):
     tensors = n.args[0] if n.args else n.kwargs["tensors"]
     dim = (n.args[1] if len(n.args) > 1 else n.kwargs.get("dim", 0)) % values[0].dim()
@@ -576,7 +612,7 @@ def _reduce(prog: AxisProg, n, values):
 BINDINGS = {
     **dict.fromkeys(("transpose", "swapaxes", "permute", "t"), _perm),
     **dict.fromkeys(("view", "reshape", "flatten", "unflatten"), _reshape),
-    "unsqueeze": _unsqueeze, "squeeze": _squeeze, "expand": _expand,
+    "unsqueeze": _unsqueeze, "squeeze": _squeeze, "expand": _expand, "repeat_interleave": _repeat_interleave,
     **dict.fromkeys(("cat", "concat", "concatenate"), _cat),
     "linear": _linear, **dict.fromkeys(("matmul", "bmm"), _matmul),
     "scaled_dot_product_attention": _attention,
