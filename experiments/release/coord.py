@@ -1121,11 +1121,13 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations, laws = {}, [], {}, {}
+    ray = {"width": Fraction(1)}
     refused = isinstance(derivation, REFUSALS)
     if refused:
         unsound_along_width, reach, past, below = {}, {}, {}, {}
     else:
-        unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
+        outside = derivation.ray_refusals(ray)
+        unsound_along_width = derivation.unsound_along(ray)
         reach = {key: applying for key, found in derivation.crossover_reach("width").items()
                  if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
         past = derivation.crossed_along("width", ratios, step=steps)
@@ -1135,6 +1137,9 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         direction, power, gaps, undetermined, _ = laws[quantity, name] = row_law(reach.get((quantity, name), ()))
         if refused:
             reasons[quantity, name] = str(derivation)
+            continue
+        if limits := outside.get((quantity, name)):
+            reasons[quantity, name] = "; ".join(limit.reason for limit in limits)
             continue
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
@@ -1163,7 +1168,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         if reason is None and check is None:
             reason = "no slope measured"
         if reason is None and not math.isfinite(check.engine):
-            reason = f"the derived exponent's slope is {check.engine}"
+            reason = check.undetermined or f"the derived exponent's slope is {check.engine}"
         seed_limited = False
         if reason is None and not math.isfinite(check.se):
             reason, seed_limited = "fewer than two seeds give its slope no standard error", True
@@ -1178,7 +1183,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
         fits, bound = [], None
         if reason is None:
-            engine = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]].at({"width": Fraction(1)})
+            engine = derivation.exponent_at(*key, ray)
             end = None
             if direction is not None:
                 reason, fits, seed_limited = law_fit(reached, engine, ratios, seeds)

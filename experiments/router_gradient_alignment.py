@@ -21,6 +21,7 @@ from tensor_engine import ADAM, MUON, Assumptions, EngineOptimizer, derive_for, 
 from tensor_engine.assumptions import TAIL_CHANCE, TAIL_SHORTFALL
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import Route, route
+from tensor_engine.sde import Undetermined
 
 OPTIMIZERS = tuple(o.with_settings(momentum=0.0) for o in (ADAM, MUON))     # momentum-free steps, derived for as run
 SEQ = 8             # tokens per sequence; the batch sets the per-step count P = batch x SEQ (`tail_batch`)
@@ -188,8 +189,13 @@ def derived_alignment_gap(optimizer):
     over the independent (init) one, which the coordinate shuffle realises: a fully aligned sum's excess slope."""
     (op,) = [op for op in _traced().graph.ops if op.kind == Route.kind]
     scores = op.inputs[0].name
-    gap = derivation(optimizer, "training").grad[scores] - derivation(optimizer, "init").grad[scores]
-    return gap.at({"width": 1, "experts": 1})
+    ray = dict.fromkeys(RAY, Fraction(1))
+    aligned, independent = (derivation(optimizer, scale).exponent_at("grad", scores, ray)
+                            for scale in ("training", "init"))
+    for value in (aligned, independent):
+        if isinstance(value, Undetermined):
+            return value
+    return aligned - independent
 
 
 def measure(width: int, seed: int, optimizer, backward_steps: int, batch: int) -> Measurement:
@@ -265,7 +271,9 @@ def run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch: int | 
         calibration = calibrate_null_contrast(measured)
         control_calibration = calibrate_null_contrast(measured, control=True)
         interval = calibration.interval
-        print(f"{optimizer.name}: derived aligned gap {float(derived_alignment_gap(optimizer)):+.3f}, "
+        gap = derived_alignment_gap(optimizer)
+        prediction = str(gap) if isinstance(gap, Undetermined) else f"{float(gap):+.3f}"
+        print(f"{optimizer.name}: aligned gap {prediction}, "
               f"score {slope(measured, 'score_rms'):+.3f}, "
               f"shuffle {slope(measured, 'shuffled_rms'):+.3f}, excess {slope(measured, 'excess'):+.3f}, "
               f"null 95% [{interval[0]:+.3f}, {interval[1]:+.3f}] "
