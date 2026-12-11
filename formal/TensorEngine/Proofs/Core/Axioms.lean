@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Core.Axes
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Ext
+import TensorEngine.Proofs.Core.Ix
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
@@ -224,3 +225,59 @@ namespace TensorEngine.Core.Ext
 #print axioms eqv_sound
 
 end TensorEngine.Core.Ext
+
+namespace TensorEngine.Core.Ix
+
+#print axioms Window.ext_eval
+#print axioms window_count
+#print axioms window_ext_nonneg
+#print axioms window_ncard
+#print axioms window_tap_in_frame
+#print axioms Box.length_eq
+#print axioms Box.append
+#print axioms Box.split
+#print axioms box_cons
+#print axioms flatten_lt
+#print axioms unflatten_box
+#print axioms flatten_unflatten
+#print axioms unflatten_flatten
+#print axioms radix_bijective
+#print axioms catPick_spec
+#print axioms catPick_of_lt
+#print axioms take_sum_add_lt
+#print axioms catPick_total
+#print axioms set_at
+#print axioms getD_at
+#print axioms eval_cat
+#print axioms cat_bijective
+#print axioms eval_aff
+#print axioms aff_reads
+#print axioms gat_reads
+#print axioms eval_mod
+#print axioms mod_reads
+#print axioms mod_inj
+#print axioms mod_onto
+#print axioms roll_bijective
+#print axioms erase_at
+#print axioms insert_at
+#print axioms bc_reads
+#print axioms drop_bijective
+#print axioms box_iff
+#print axioms getD_map_lt
+#print axioms isPerm_perm
+#print axioms perm_bijective
+#print axioms dom_getD
+#print axioms split_axis
+#print axioms dom_set
+#print axioms outExts_perm
+#print axioms outExts_set
+#print axioms outExts_aff
+#print axioms outExts_bc
+#print axioms outExts_drop
+#print axioms sum_eval
+#print axioms sum_nonneg'
+#print axioms toNat_sum
+#print axioms set_eq_split
+#print axioms outExts_cat
+
+end TensorEngine.Core.Ix
