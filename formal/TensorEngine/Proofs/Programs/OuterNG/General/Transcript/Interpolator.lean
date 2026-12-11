@@ -96,7 +96,8 @@ lemma moments_mixEntry (E : EntryLaws M) :
   rw [integral_map hp.aemeasurable hφ.aestronglyMeasurable]
   refine (integral_mono hIT hI habs).trans ?_
   rw [integral_const_mul,integral_add (((hm n e).mom k).1.comp_fst γ) (hk.comp_snd ν),
-    integral_fun_fst,integral_fun_snd,probReal_univ,probReal_univ,one_smul,one_smul]
+    integral_fun_fst (fun x : ℝ => |x|^k), integral_fun_snd (fun x : ℝ => |x|^k),
+    probReal_univ,probReal_univ,one_smul,one_smul]
   exact mul_le_mul_of_nonneg_left (add_le_add ((hm n e).mom k).2 le_rfl) (by positivity)
 
 /-- The angle may be chosen independently at each width. -/
@@ -168,7 +169,7 @@ lemma eventually_uniform_of_diagonal {α : Type*} [Nonempty α] (P : ℝ → ℕ
   have hle : C ≤ ((bad n).max' hne : ℝ) := hk.trans (by exact_mod_cast Finset.le_max' _ _ hmem)
   have hno : ¬ P ((bad n).max' hne : ℝ) n (f n) := by
     dsimp [f]
-    rw [dif_pos hne]
+    rw [dite_eq_left hne]
     exact Classical.choose_spec (hmax n hne)
   exact hno (hmono hle hCn)
 
@@ -193,10 +194,10 @@ private lemma input_norm_rate (E : EntryLaws M) (V : ℕ) :
     change eLpNorm (fun x : PrimitiveDraw M V n => ‖f x‖) _ _ = _ at ht
     change eLpNorm (fun x : PrimitiveDraw M V n => ‖f x‖) _ _ ≤ _
     rw [ht,eLpNorm_norm _ aestronglyMeasurable_id]
-    rw [← ENNReal.ofReal_toReal hLp.eLpNorm_ne_top]
+    conv_lhs => rw [← ENNReal.ofReal_toReal hLp.eLpNorm_ne_top]
     have hn' : (1 : ℝ) ≤ n := by exact_mod_cast hn
     exact ENNReal.ofReal_le_ofReal (le_mul_of_one_le_right ENNReal.toReal_nonneg
-      (Real.one_le_rpow hn' (by positivity)))
+      (Real.one_le_rpow hn' (show 0 ≤ (0 : ℝ) + ε by linarith)))
   refine hY.mono (fun _ => measurable_fst.norm.aestronglyMeasurable) fun n x => ?_
   rw [abs_of_nonneg (norm_nonneg _)]
   exact (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => by
@@ -233,7 +234,7 @@ lemma uniform_frameSize (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encode
     have h := OTilde.comp (fun n => mixDraw_law E θ V n)
       (fun n => (((measurable_Lambda P K c n).add measurable_fst.norm).pow_const D).aestronglyMeasurable)
       (frame_size_rate P hs c (interpolated E θ) D)
-    simpa only [zero_add,P₀] using h p hp ε hε
+    simpa only [zero_add, P₀, frameSize, Pi.add_apply] using h p hp ε hε
   · intro C D n θ hCD h
     exact h.trans (ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_right hCD (by positivity)))
 
