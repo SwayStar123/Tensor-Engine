@@ -23,7 +23,6 @@ AREA = "Gaussian"
 # the matrix law and the complement projection the statements are about
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.FiniteMeasurePi",
                                  "Mathlib.Analysis.Matrix.MeasurableSpace", "Mathlib.Probability.Independence.Basic",
-                                 "TensorEngine.Proofs.Gaussian.Defs",
                                  "TensorEngine.Proofs.Gaussian.AdaptiveQueries.Matrix")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 

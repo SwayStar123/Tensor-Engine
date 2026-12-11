@@ -3,7 +3,6 @@
 import Mathlib.MeasureTheory.Measure.FiniteMeasurePi
 import Mathlib.Analysis.Matrix.MeasurableSpace
 import Mathlib.Probability.Independence.Basic
-import TensorEngine.Proofs.Gaussian.Defs
 import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Matrix
 open MeasureTheory
 open ProbabilityTheory

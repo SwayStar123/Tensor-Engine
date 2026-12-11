@@ -1,8 +1,5 @@
 import Mathlib.LinearAlgebra.Matrix.DotProduct
-import Mathlib.LinearAlgebra.Matrix.Symmetric
-import Mathlib.LinearAlgebra.Matrix.ToLin
 import Mathlib.Analysis.Matrix.MeasurableSpace
-import Mathlib.Algebra.Ring.Idempotent
 
 open MeasureTheory
 open scoped Matrix
