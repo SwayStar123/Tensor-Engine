@@ -84,6 +84,8 @@ structure Sound (R : α → β → Prop) (o : Ops α) (O : Ops β) : Prop where
   exp : ∀ {a A}, R a A → R (o.exp a) (O.exp A)
   tanh : ∀ {a A}, R a A → R (o.tanh a) (O.tanh A)
   erf : ∀ {a A}, R a A → R (o.erf a) (O.erf A)
+  sin : ∀ {a A B}, R a A → O.sin A = some B → ∃ b, o.sin a = some b ∧ R b B
+  softplus : ∀ {a A B}, R a A → O.softplus A = some B → ∃ b, o.softplus a = some b ∧ R b B
 
 lemma step_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) {st : Slots α} {St : Slots β}
     (hs : Slots.Rel R st St) (n : ℕ) {ins : Instr} {B : β} (hB : O.step St n ins = some B) :
@@ -104,6 +106,8 @@ lemma step_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o
   | exp i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.exp (hl i)⟩
   | tanh i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.tanh (hl i)⟩
   | erf i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.erf (hl i)⟩
+  | sin i => exact h.sin (hl i) hB
+  | softplus i => exact h.softplus (hl i) hB
 
 lemma run_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o O) :
     ∀ (p : List Instr) {st : Slots α} {St St' : Slots β} (n : ℕ), Slots.Rel R st St →
@@ -142,6 +146,8 @@ def valOps (ρ : ℕ → ℝ) (x : ℝ) : Ops ℝ where
   exp := Real.exp
   tanh := Real.tanh
   erf := ScalarErf.erf
+  sin a := some (Real.sin a)
+  softplus a := some (softplusR a)
 
 /-- The real function slot k of a program computes. -/
 def denote (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : ℝ :=
@@ -189,6 +195,8 @@ def jetOps (ρ : ℕ → ℝ) : Ops (ℝ → RJ) where
   exp a x := (a x).comp Real.exp Real.exp (fun t => Real.exp t * (1 / 2))
   tanh a x := (a x).comp Real.tanh (fun t => 1 - Real.tanh t ^ 2) (fun t => -(Real.tanh t * (1 - Real.tanh t ^ 2)))
   erf a x := (a x).comp ScalarErf.erf RJ.erf1 (fun t => -(t * RJ.erf1 t))
+  sin a := some fun x => (a x).comp Real.sin Real.cos (fun t => -(Real.sin t * (1 / 2)))
+  softplus a := some fun x => (a x).comp softplusR sigmoidR (fun t => sigmoidR t * (1 - sigmoidR t) * (1 / 2))
 
 /-- The jet of slot k of a program at x. -/
 def realJet (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : RJ :=
@@ -215,6 +223,8 @@ lemma jet_val (ρ : ℕ → ℝ) (x : ℝ) : Ops.Sound (fun F a => (F x).v = a) 
   exp ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
   tanh ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
   erf ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
+  sin ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
+  softplus ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
 
 lemma valOps_run (ρ : ℕ → ℝ) (x : ℝ) :
     ∀ (p : List Instr) (st : Slots ℝ) (n : ℕ), ∃ st', (valOps ρ x).run p st n = some st'
@@ -231,6 +241,21 @@ theorem realJet_v (p : List Instr) (k : ℕ) (ρ : ℕ → ℝ) (x : ℝ) : (rea
   exact Slots.get_rel (R := fun (F : ℝ → RJ) a => (F x).v = a) rfl h2 _
 
 /-! ### Real derivative facts -/
+
+lemma hasDerivAt_softplusR (t : ℝ) : HasDerivAt softplusR (sigmoidR t) t := by
+  refine (((Real.hasDerivAt_exp t).const_add 1).log (by positivity)).congr_deriv ?_
+  rw [sigmoidR, Real.exp_neg]
+  field_simp
+  ring
+
+lemma hasDerivAt_sigmoidR (t : ℝ) :
+    HasDerivAt sigmoidR (2 * (sigmoidR t * (1 - sigmoidR t) * (1 / 2))) t := by
+  have h := (((Real.hasDerivAt_exp (-t)).comp t (hasDerivAt_neg t)).const_add 1).inv
+    (by positivity : 1 + Real.exp (-t) ≠ 0)
+  refine h.congr_deriv ?_
+  simp only [sigmoidR, Function.comp]
+  field_simp
+  ring
 
 lemma hasDerivAt_tanh1 (t : ℝ) :
     HasDerivAt (fun t => 1 - Real.tanh t ^ 2) (2 * -(Real.tanh t * (1 - Real.tanh t ^ 2))) t := by
@@ -291,6 +316,8 @@ lemma ival_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {x : ℝ} (hρ 
   exp := Ival.mem_exp
   tanh := Ival.mem_tanh
   erf := Ival.mem_erf
+  sin ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_sin ha⟩
+  softplus ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_softplus ha⟩
 
 /-- Interval evaluation encloses the value of every output slot at every x in `X` and every ρ in the box. -/
 theorem ival_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr} {ks : List ℕ} {Is : List Ival}
@@ -428,6 +455,16 @@ lemma jet_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox box
     have hE1 : (Ival.erfC.mul A.v.sq.neg.exp).Mem (RJ.erf1 t) :=
       Ival.mem_mul Ival.mem_erfC (Ival.mem_exp (Ival.memAt_neg (Ival.mem_sq ht)))
     exact ⟨Ival.mem_erf ht, hE1, Ival.memAt_neg (Ival.mem_mul ht hE1), hasDerivAt_erf t, hasDerivAt_erf1 t⟩
+  sin ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ jetRel_comp ha fun t ht =>
+    ⟨Ival.mem_sin ht, Ival.mem_cos ht, Ival.memAt_neg (Ival.mem_mul (Ival.mem_sin ht) IJ.mem_half),
+      Real.hasDerivAt_sin t, (Real.hasDerivAt_cos t).congr_deriv (by ring)⟩⟩
+  softplus {a A B} ha hB := by
+    refine ⟨_, rfl, Option.some_inj.mp hB ▸ jetRel_comp ha fun t ht => ?_⟩
+    have hS : (IJ.half.mul (Ival.one.add (IJ.half.mul A.v).tanh)).Mem (sigmoidR t) := by
+      rw [Ival.sigmoidR_eq]
+      exact Ival.mem_mul IJ.mem_half (Ival.memAt_add Ival.mem_one (Ival.mem_tanh (Ival.mem_mul IJ.mem_half ht)))
+    exact ⟨Ival.mem_softplus ht, hS, Ival.mem_mul (Ival.mem_mul hS (Ival.memAt_sub Ival.mem_one hS)) IJ.mem_half,
+      hasDerivAt_softplusR t, hasDerivAt_sigmoidR t⟩
 
 /-- What a jet A says about slot k over `X`: it encloses the value, first derivative and half second derivative
 at every x in `X` (every ρ in the box), and these are derivatives there. -/

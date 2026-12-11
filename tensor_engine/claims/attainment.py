@@ -434,8 +434,9 @@ class _Log:
 
 
 class _SymbolicContext:
-    def __init__(self, op, a, channel, deviation_axis, deviating, log):
+    def __init__(self, op, a, channel, deviation_axis, deviating, log, tied=False):
         self.assumptions, self.channel, self.deviation_axis, self.emitted = a, channel, deviation_axis, []
+        self.tied = tied
         self.op, self.deviating, self.log = op, deviating, log
 
     def deviation(self, t, axis):
@@ -546,12 +547,12 @@ class Symbolic:
 
     def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1,
             deviation_axis: str | None = None, deviating: dict | None = None,
-            copy: bool = False) -> list[Attributed] | None:
+            copy: bool = False, tied: bool = False) -> list[Attributed] | None:
         """The attributed terms of one rule call (None: a configuration the rule refuses). ``params``: symbolic
         `rules.ParamScales` (`sym`) or None; ``present``: which input changes are live; ``sign``: the changes' power;
         ``deviation_axis``: the copy axis of a deviation call (`copies`); ``deviating``: (input index, axis) -> whether
         that input is an exact copy along the axis, for the inputs on a copy flow; ``copy``: a backward call runs the
-        copy rule (`_copy`)."""
+        copy rule (`_copy`); ``tied``: a tied parameter's update read as its own copy deviation (`copies`)."""
         if self.running:
             raise DerivationError("Symbolic.run is not reentrant")
         self.log, self.running = _Log(), True
@@ -559,7 +560,7 @@ class Symbolic:
         operand_xs, g = [sym(f"x{name}") for name in operands], sym("g")
         xs = operand_xs[:len(names)]
         dxs = [sym(f"dx{name}", sign) if on else None for name, on in zip(operands, present)]
-        ctx = _SymbolicContext(op, a, channel, deviation_axis, deviating or {}, self.log)
+        ctx = _SymbolicContext(op, a, channel, deviation_axis, deviating or {}, self.log, tied)
         try:
             with attributing(self), maxes_reported(self.max), unlogged():
                 if direction == "forward":

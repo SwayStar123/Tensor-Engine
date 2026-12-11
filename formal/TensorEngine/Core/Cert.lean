@@ -118,11 +118,12 @@ def familyOf (why : String) : String :=
 /-- The keys a call sets (its inputs and context); `dollar`: those whose values may hold an unknown (the guard's
     tainted reads). The assumptions are the certificate's (`assume`). -/
 def dollar : List String := ["xs", "dxs", "sigma", "mu", "grown", "deviations"]
-def callKeys : List String := dollar ++ ["p", "channel", "deviation_axis", "exact"]
+def callKeys : List String := dollar ++ ["p", "channel", "deviation_axis", "exact", "tie"]
 
 /-- The call fields whose values the engine's Python decides (`-` or absent: unset), and the decider. -/
 def decidedFields : List (String × String) :=
-  [("exact", "an exact point: solve's desiderata and attained runs"), ("deviation_axis", "a copy axis: solve's flows"),
+  [("tie", "an exact tie, its update read whole: copies.ties"),
+   ("exact", "an exact point: solve's desiderata and attained runs"), ("deviation_axis", "a copy axis: solve's flows"),
    ("deviations", "copy deviations: solve's flows")]
 
 /-- The noise channels (`rules.NOISE_CHANNELS`): their calls run under `rules.noise_assumptions`, which the checker

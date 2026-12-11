@@ -2486,9 +2486,25 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
   member moments and `cross_entropy_gradient_ms`; score RMS no longer rounded to 3 decimals. Largest move: E c^4 at
   8+1 keys, sigma 3, 1.2107e-4 -> 1.5924e-4 (sampling error 24%). Derivation goldens unchanged.
+- **Exact copy ties (2026-12-10, many_tokens_limit change 4).** The verified core decides when a copy axis is an exact
+  tie (`Core/Ties.lean`: every op touching it equivariant with no per-copy draw, no input or loss on it; soundness
+  `Proofs/Core/Ties.lean`: `tie_invariant`, `fixed_gradient`, `pairing_zero`, `swap_witness`). A tied parameter's
+  update is read in its own deviation run under `COPY_TIE_PAIRING` (undetermined) instead of
+  `UPDATE_INPUT_ALIGNMENT`; its operands' deviations as for a shared parameter. No grid or zoo graph has a tie:
+  goldens unchanged.
+- **Copy ties, review fixes (2026-12-10).** The tie is a call field (`Context.tied`, `tie=1`, rule memo keys; the
+  checker refuses it, `Cert.lean` `decidedFields`) and decided BOUNDED per tied parameter; only the aligned pairing is
+  replaced. `tied_trajectory` proves end to end from the decider's input condition (written-before-read ops, tied
+  init, equivariant optimizer step with state); `gain_witness` is nondegenerate. Scale / Offset with a table of
+  several values are not equivariant (`fixed_alike`; plant `tie_refuted`). `pairing_zero` is now
+  `no_copy_difference_component`. Goldens unchanged.
 - **Certified activation moments (2026-12-10, O17(h)).** `Core/Gauss.lean` `expect` encloses E g(Z) for a
   straight-line program g (midpoint rule with interval jets met with the flat rule per cell, Chernoff tails from a
   growth bound; `expect_sound`), served as the core's `quad` op; the dyadic / elementary / program machinery moved from
   Window/Check into `Core/` (single source). `gauss_quad` targets relative 1e-7 for activation moments (1e-6 with a
   kink) and gives Mehler's series with its Parseval tail; `min_width._moment` reads them in place of its assumed 1e-15
   error. Activations without a program (sin, bounded_decay, softplus, sqrt, exp) are now Undetermined in min_width.
+- **Copy ties, round 2 (2026-12-10).** `equivariant_at(op, axis)` is per axis (a fixed table breaks only the axes it
+  varies along); `ties` reads the new `Primitive.permutes` (mixed axes order-free; GroupNorm's grouped dim, repeats and
+  sliced biases refused). A tied read is decided BOUNDED with a `NotMaximal` report, never stated, from the rows
+  that logged it. `gain_trajectory`: `tied_trajectory`'s hypotheses hold together under SGD.
