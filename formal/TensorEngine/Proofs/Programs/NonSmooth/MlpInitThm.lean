@@ -1,5 +1,6 @@
 /- Deep relu MLP at initialisation, forward and backward: the master theorem with every hypothesis discharged
    (`mlp_relu_init`). -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.Diag
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
@@ -132,7 +133,7 @@ theorem mlp_relu_init_ms (hs0 : s0 ≠ 0) (hσ : σw ≠ 0) (c : Fin (mlpK D)) :
     simp_rw [e]
     have h2 := integral_stdPi_coord c (f := fun x => x ^ 2) (measurable_id.pow_const 2)
     beta_reduce at h2
-    rw [integral_const_mul, h2, gauss_sq, mul_one]
+    rw [integral_const_mul, h2, integral_sq_std, mul_one]
   rw [hint] at h
   simpa [f, PExpr.eval] using h
 

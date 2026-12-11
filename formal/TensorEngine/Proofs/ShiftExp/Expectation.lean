@@ -1,4 +1,5 @@
 /- Expectation of the pointwise SGD shift inequality under the product Gaussian law. -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Calculus.MeanValue
 import TensorEngine.Proofs.Coefficients.SmoothShift
 import TensorEngine.Proofs.ShiftExp.Gaussian
@@ -96,7 +97,7 @@ theorem sgd_shift_expectation (hF : ∀ x, HasDerivAt F (F' x) x)
     integral_const_mul, integral_const_mul,
     integral_prod_mul (f := fun s => F' s ^ 2) (g := fun u => u ^ 2),
     integral_prod_mul (f := fun s => F' s ^ 2) (g := fun u => |u| ^ 3),
-    integral_sq_gaussianReal_scale τ, integral_abs_cube_gaussianReal τ hτ] at hmono
+    (by simpa using integral_sq_gaussianReal_zero (τ ^ 2) : ∫ u, u ^ 2 ∂(gaussianReal 0 (τ ^ 2)) = (τ : ℝ) ^ 2), integral_abs_cube_gaussianReal τ hτ] at hmono
   rw [← integral_neg]
   have hrhs : (∫ z : ℝ × ℝ, -(z.2 * (F (z.1 - c * F' z.1 * z.2) - F z.1))
       ∂((gaussianReal 0 v).prod (gaussianReal 0 (τ ^ 2)))) =

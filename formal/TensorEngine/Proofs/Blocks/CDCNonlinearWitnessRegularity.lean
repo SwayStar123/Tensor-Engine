@@ -1,5 +1,6 @@
 /- The executed SiLU activation is polynomially smooth, genuinely nonlinear, and has
    Gaussian input-output covariance 1/2. These discharge the nonlinear CDC witness. -/
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Blocks.UniversalRegularity
 import TensorEngine.Proofs.ElementwiseBasic
@@ -43,7 +44,7 @@ theorem integral_silu_mul_gaussian :
     funext x
     simp only [Ops.silu_real, Real.sigmoid_neg]
     ring
-  rw [he, ActLower.integral_sq_gauss]
+  rw [he, integral_sq_gaussianReal_zero]
   norm_num
 
 /-- The activation is not an affine map, so the universality witness is genuinely nonlinear. -/

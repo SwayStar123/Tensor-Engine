@@ -6,6 +6,7 @@
    diagonal with the explicit ℓ (`mlpEll`): ℓ_k² = (σw²/2) ℓ_(k-1)², the factor 1/2 being E relu(Z)² / E Z² forward
    and E relu'(Z)² backward. The pivots are ℓ_k > 0, so `NonDegenerateG` holds and every kink relu'(h^l) has no atom
    (h^l = ℓ ξ in the limit): the piecewise master theorem applies with every hypothesis discharged. -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ElementwiseBasic
@@ -48,9 +49,6 @@ lemma heav_mul_pos {ℓ : ℝ} (hℓ : 0 < ℓ) (x : ℝ) : heav (ℓ * x) = hea
 lemma heav_sq (x : ℝ) : heav x ^ 2 = heav x := by
   unfold heav
   split_ifs <;> norm_num
-
-lemma gauss_sq : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by
-  simpa using ActLower.integral_sq_gauss 1
 
 lemma gauss_relu_sq : ∫ x, Ops.relu x ^ 2 ∂(gaussianReal 0 1) = 1 / 2 := by
   simpa using gaussian_relu_sq 1
@@ -260,7 +258,7 @@ lemma mlp_hℓ (hs0 : s0 ≠ 0) (hσ : σw ≠ 0) {c : ℕ} (hc : c < mlpK D) :
         simp_rw [e]
         have h2 := integral_stdPi_two hne (fun x => x ^ 2) (fun x => heav x ^ 2)
         beta_reduce at h2
-        rw [integral_const_mul, h2, gauss_sq, gauss_heav_sq, if_pos hD]
+        rw [integral_const_mul, h2, integral_sq_std, gauss_heav_sq, if_pos hD]
         ring
       · simp only [dif_neg hD]
         have hne : (⟨k + 2 - 1, by omega⟩ : Fin (k + 2)) ≠ ⟨2 * D + 3 - (k + 2), by omega⟩ := by
@@ -276,7 +274,7 @@ lemma mlp_hℓ (hs0 : s0 ≠ 0) (hσ : σw ≠ 0) {c : ℕ} (hc : c < mlpK D) :
         simp_rw [e]
         have h2 := integral_stdPi_two hne (fun x => x ^ 2) (fun x => heav x ^ 2)
         beta_reduce at h2
-        rw [integral_const_mul, h2, gauss_sq, gauss_heav_sq, show k + 2 - 1 = k + 1 by omega, if_neg hD]
+        rw [integral_const_mul, h2, integral_sq_std, gauss_heav_sq, show k + 2 - 1 = k + 1 by omega, if_neg hD]
         ring
 
 /-- Gradient independence: the Ż coefficients vanish. -/

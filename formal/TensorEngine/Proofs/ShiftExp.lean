@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Generated.ShiftExp
 import TensorEngine.Proofs.Coefficients
 import TensorEngine.Proofs.ShiftExp.MonotoneExpectation
@@ -11,7 +12,7 @@ theorem shift_activation_lipschitz_identity_holds : shift_activation_lipschitz_i
 
 theorem shift_gaussian_moments_identity_holds : shift_gaussian_moments_identity := by
   intro τ hτ
-  exact ⟨ShiftExp.integral_sq_gaussianReal_scale τ,
+  exact ⟨by simpa using integral_sq_gaussianReal_zero (τ ^ 2),
     ShiftExp.integral_abs_cube_gaussianReal τ hτ⟩
 
 theorem shift_sgd_expectation_identity_holds : shift_sgd_expectation_identity := by

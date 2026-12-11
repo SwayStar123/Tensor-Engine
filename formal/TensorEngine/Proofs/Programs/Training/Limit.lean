@@ -10,6 +10,7 @@
    Hypotheses: φ Lipschitz, φ' measurable and bounded (tanh, sigmoid, relu with any value of relu'(0),
    gelu, silu: φ' need not be continuous, since one step of this network needs only an iid law of large
    numbers over rows, no Gaussian conditioning), ℓ' continuous at 0. -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -77,7 +78,7 @@ lemma integral_vrow_sq_mul (F : (Fin d → ℝ) → ℝ)
   unfold stdPi at hF ⊢
   rw [Limits.integral_pi_snoc (fun _ => gaussianReal 0 1) hF]
   simp only [vrow, Fin.snoc_last, Fin.init_snoc]
-  simp only [integral_mul_const, Rates.integral_sq_std, one_mul]
+  simp only [integral_mul_const, integral_sq_std, one_mul]
 
 /-! ### At init -/
 

@@ -1,6 +1,7 @@
 /- Explicit finite-n bounds for the SP tanh network at its Gaussian initialisation `init Ws`, by Chebyshev and
    conditioning (Fubini over the product law of `SP.gaussianArrays_law`): the kernel LLN, the readout's second
    and fourth moments, the hidden operator norm, the readout's tail and its atoms. -/
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Gaussian
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Net
 import TensorEngine.Proofs.LearningRateTransferSPGaussian
@@ -14,7 +15,6 @@ namespace TensorEngine.LearningRateTransfer.SPTanh
 
 open Programs
 open Instance (d q q_pos integrable_bounded)
-open Rates (integral_sq_std)
 
 variable {n : ℕ}
 

@@ -104,7 +104,7 @@ lemma integrable_abs_pow_coord (p : ℕ) (c : Fin K) :
 lemma integral_abs_sq_coord (c : Fin K) : ∫ z, |z c| ^ 2 ∂(stdK K) = 1 := by
   rw [integral_coord_comp (fun x => |x| ^ 2) (by fun_prop) c]
   simp only [sq_abs]
-  rw [Rates.integral_sq_gaussian]
+  rw [integral_sq_gaussianReal_zero]
   simp
 
 lemma integral_abs_four_coord (c : Fin K) : ∫ z, |z c| ^ 4 ∂(stdK K) = 3 := by

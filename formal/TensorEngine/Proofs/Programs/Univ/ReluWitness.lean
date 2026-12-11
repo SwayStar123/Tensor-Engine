@@ -4,6 +4,7 @@
    `netsor_general_master_univ_lip_deg` (`ms_relu_two_uniform_lip`) and by `netsor_layered_univ`
    (`ms_relu_two_uniform_layered`; the program is layered), and under Haar-orthogonal matrices by
    `netsor_layered_haar` (`ms_relu_two_haar`). -/
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Univ.Haar.Master
 import TensorEngine.Proofs.Programs.Univ.Layered.Master
 import TensorEngine.Proofs.Programs.Univ.LipschitzDeg
@@ -67,7 +68,7 @@ lemma integral_relu_sq : ∫ x, max x 0 ^ 2 ∂gaussianReal 0 1 = 1 / 2 := by
   simp only [one_mul, neg_one_mul] at h1 h2
   have := integral_add h1 h2
   simp_rw [hsum] at this
-  rw [Rates.integral_sq_std, hneg] at this
+  rw [integral_sq_std, hneg] at this
   linarith
 
 lemma integral_relu_scaled_sq (c : ℝ) :

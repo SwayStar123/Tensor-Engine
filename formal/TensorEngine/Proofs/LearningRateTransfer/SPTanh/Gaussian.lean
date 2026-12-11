@@ -1,6 +1,7 @@
 /- Gaussian facts for the SP tanh network at initialisation: the kernel constants q, χ, β, K and their
    variance comparison (coupling χ(s) = E tanh²(√s Z)), the moments E Z⁸ = 105 and E|Z| ≤ 1, Chebyshev for
    iid averages on `Measure.pi`, and the joint law of (A a, g) for a fixed vector a. -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
 import TensorEngine.Proofs.LearningRateTransfer.Instance.OneStep.Coupling
 import TensorEngine.Proofs.LearningRateTransfer.SPTanh.Tanh
@@ -13,7 +14,7 @@ noncomputable section
 namespace TensorEngine.LearningRateTransfer.SPTanh
 
 open Instance (d d_bounds q q_pos integrable_bounded integrable_tanh_sq integrable_d_sq)
-open Rates (integral_sq_std integrable_sq_std abs_sqrt_sub_le)
+open Rates (integrable_sq_std abs_sqrt_sub_le)
 
 /-! ### The constants -/
 

@@ -1,4 +1,5 @@
 /- The part of `Proofs/Elementwise.lean` with the lemmas that use neither the proven claims nor the rule model. -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
@@ -235,11 +236,6 @@ lemma abs_hardswish_facts (z : ℝ) : |Ops.hardswish z| ≤ |z| ∧ |z| * (1 / 2
   exact ⟨mul_le_of_le_one_right (abs_nonneg z) h1, mul_le_mul_of_nonneg_left hlo (abs_nonneg z)⟩
 
 /-! ### ReLU -/
-
-theorem integral_sq_gaussianReal_zero (v : NNReal) : ∫ z, z ^ 2 ∂(gaussianReal 0 v) = v := by
-  have h := variance_eq_integral (μ := gaussianReal 0 v) (X := fun x : ℝ => x) measurable_id.aemeasurable
-  rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at h
-  simpa using h.symm
 
 lemma measurable_relu : Measurable (Ops.relu : ℝ → ℝ) := by
   simp only [funext relu_real]
