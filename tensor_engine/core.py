@@ -4,10 +4,10 @@ requests, are `proved`'s (the certificate checker's LP layer is proved too, its 
 parser and the decoding here (through `exponents.normal`) are not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
-platform. A request is text (`Core/Api.lean` gives the protocol); replies are cached per process, by the scales as
-written (equal scales written differently are separate entries), and read at every call. With
-``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated line;
-``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
+platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
+cached per process, by the scales as written (equal scales written differently are separate entries), and read at every
+call. With ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated
+line; ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
 Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
 at import): it proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
