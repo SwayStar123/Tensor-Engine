@@ -2,17 +2,15 @@
    from `tensor_engine/claims/linear.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Linear.lean` checks they use no
    `sorry`. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Add
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Analysis.Calculus.Deriv.Pow
 import TensorEngine.Proofs.AttnCalc2.Grown
 import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.LinearAdjoint
 import TensorEngine.Proofs.LinearRows
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -20,38 +18,19 @@ namespace TensorEngine
 
 open Ops
 
-/-- Vector independence gives the pairwise product independence `second_moment_random_weights` uses: if the
-    vector (W_j)_j is independent of the vector (x_j)_j, then W_j W_j' is independent of x_j x_j'. -/
-theorem indepFun_pair_products {Ω : Type*} [MeasureSpace Ω] {n : ℕ} (W x : Fin n → Ω → ℝ)
-    (h : IndepFun (fun ω j => W j ω) (fun ω j => x j ω)) (j j' : Fin n) :
-    IndepFun (fun ω => W j ω * W j' ω) (fun ω => x j ω * x j' ω) :=
-  h.comp (φ := fun y : Fin n → ℝ => y j * y j') (ψ := fun y : Fin n → ℝ => y j * y j') (by fun_prop)
-    (by fun_prop)
-
 theorem linear_init_forward_scaling_holds : linear_init_forward_scaling := by
   intro N f σ ξ κ hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
-/-- The same second moment under the weaker pairwise hypothesis (each product W_ij W_ij' independent of
-    x_j x_j'), which is all the proof uses; `linear_init_forward` states the vector form. -/
-theorem linear_init_forward_pairwise {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m)
-    (hW : ∀ j, MemLp (W i j) 2) (hx : ∀ j, MemLp (x j) 2)
-    (horth : ∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) (hvar : ∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2)
-    (hind : ∀ j j', IndepFun (fun ω => W i j ω * W i j' ω) (fun ω => x j ω * x j' ω)) :
-    ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
-      = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2) := by
-  simp only [linear_apply]
-  have h := second_moment_random_weights s (W i) x hW hx horth hvar hind
-  calc ∫ ω, ((∑ j, W i j ω * x j ω) * k) ^ 2
-      = ∫ ω, k ^ 2 * (∑ j, W i j ω * x j ω) ^ 2 := by
-        congr 1; ext ω; ring
-    _ = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2) := by rw [integral_const_mul, h]
-
 theorem linear_init_forward_identity_holds : linear_init_forward_identity := by
   intro Ω _ _ m n k s W x i hW hx horth hvar hind
-  exact linear_init_forward_pairwise m n k s W x i hW hx horth hvar (indepFun_pair_products (W i) x hind)
+  have e : ∀ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
+      = (∑ j, k * (W i j ω * x j ω)) ^ 2 := fun ω => by
+    rw [linear_apply, Finset.sum_mul]
+    congr 1; exact Finset.sum_congr rfl fun j _ => by ring
+  simp_rw [e]
+  exact Gram.expand_rows (W i) x k s hind hW hx horth hvar
 
 /-- The round-1 statement (fixed input, independent mean-zero entries) as a corollary. -/
 theorem linear_init_forward_independent {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -91,7 +70,7 @@ theorem linear_init_coherent_identity_holds : linear_init_coherent_identity := b
   have hind3 : ∀ j j', IndepFun (fun ω => W i j ω ^ 2 * W i j' ω) (fun ω => z j' ω) := fun j j' =>
     hind.comp (φ := fun y : Fin n → ℝ => y j ^ 2 * y j') (ψ := fun y : Fin n → ℝ => y j') (by fun_prop)
       (by fun_prop)
-  have hpair := indepFun_pair_products (W i) z hind
+  have hpair := fun j j' => Gram.indepFun_pair hind j j'
   -- E[W_j z_j'] = 0 and E[W_j² W_j' z_j'] = 0: the remainder has mean zero and is independent of the row
   have hWz : ∀ j, ∫ ω, W i j ω * z j ω = 0 := fun j => by
     rw [(hind1 j).integral_fun_mul_eq_mul_integral (hW2 j).aestronglyMeasurable (hz j).aestronglyMeasurable,
@@ -165,7 +144,7 @@ theorem linear_init_coherent_identity_holds : linear_init_coherent_identity := b
       exact ((i1.add i2).add i3).add (hprod_int j j')
     have hsum : ∫ ω, (∑ j, Y j ω) ^ 2
         = c ^ 2 * ((n : ℝ) * m4 + (n : ℝ) * ((n : ℝ) - 1) * s ^ 4) + s ^ 2 * ∑ j, ∫ ω, (z j ω) ^ 2 := by
-      rw [integral_sq_sum Y hYY]
+      rw [Gram.expand_sum Y hYY]
       have hsplit : ∀ j j', ∫ ω, Y j ω * Y j' ω
           = (if j = j' then 0 else c ^ 2 * s ^ 4) + (if j = j' then ∫ ω, Y j ω * Y j ω else 0) := by
         intro j j'
@@ -246,16 +225,12 @@ theorem linear_backward_random_scaling_holds : linear_backward_random_scaling :=
 
 theorem linear_backward_random_identity_holds : linear_backward_random_identity := by
   intro Ω _ _ m n k s W g j hW hg horth hvar hind
-  simp only [linearT_apply]
-  have h := second_moment_random_weights s (fun i => W i j) g hW hg horth hvar
-    (indepFun_pair_products (fun i => W i j) g hind)
-  calc ∫ ω, ((∑ i, g i ω * W i j ω) * k) ^ 2
-      = ∫ ω, k ^ 2 * (∑ i, W i j ω * g i ω) ^ 2 := by
-        congr 1; ext ω
-        rw [show (∑ i, g i ω * W i j ω) = ∑ i, W i j ω * g i ω from
-          Finset.sum_congr rfl fun i _ => mul_comm _ _]
-        ring
-    _ = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2) := by rw [integral_const_mul, h]
+  have e : ∀ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
+      = (∑ i, k * (W i j ω * g i ω)) ^ 2 := fun ω => by
+    rw [linearT_apply, Finset.sum_mul]
+    congr 1; exact Finset.sum_congr rfl fun i _ => by ring
+  simp_rw [e]
+  exact Gram.expand_rows (fun i => W i j) g k s hind hW hg horth hvar
 
 /-- The round-1 statement (fixed incoming gradient, independent mean-zero entries) as a corollary. -/
 theorem linear_backward_random_independent {Ω : Type*} [MeasureSpace Ω]
@@ -330,13 +305,17 @@ theorem grouped_member_sum_scaling_holds : grouped_member_sum_scaling := by
   simp only [← Real.rpow_add hN, rpow_sq_eq hN]
   congr 2 <;> ring
 
-/-- The members' terms `μ + ξ_c` (ξ_c = t_c - μ) summed with unit weights: `Elementwise.mean_plus_noise_weighted_orth`. -/
+/-- The members' terms `μ + ξ_c` (ξ_c = t_c - μ) summed with unit weights (`Gram.expand_mean_noise`). -/
 theorem grouped_member_sum_identity_holds : grouped_member_sum_identity := by
   intro Ω _ _ G m n k μ W g j hL2 horth hmean
-  have h := Elementwise.mean_plus_noise_weighted_orth G (fun _ => (1 : ℝ)) μ
-    (fun c ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) hL2 horth hmean
-  simp only [one_mul, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one,
-    add_sub_cancel] at h
-  exact h
+  let Y : Fin G → Ω → ℝ := fun c ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ
+  have e : ∀ ω, ∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j
+      = (G : ℝ) * μ + ∑ c, 1 * Y c ω := fun ω => by
+    simp only [Y, one_mul, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      nsmul_eq_mul]
+    ring
+  simp_rw [e]
+  rw [Gram.expand_affine_orth Y (fun _ => 1) _ hL2 horth hmean]
+  simp [mul_pow, Y]
 
 end TensorEngine
