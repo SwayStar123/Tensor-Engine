@@ -40,4 +40,7 @@ theorem per_token_step0_backward_identity_holds : per_token_step0_backward_ident
   · intro n_out hn Θ _ ν _ h hh F hF
     exact TransposeBounds.per_token_release hn ν h hh F hF
 
+theorem per_token_step0_backward_any_token_count_holds : per_token_step0_backward_any_token_count :=
+  per_token_step0_backward_identity_holds.1
+
 end TensorEngine
