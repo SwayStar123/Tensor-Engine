@@ -1,5 +1,6 @@
 """Plants of the verified core binding's refusals (`tensor_engine.core`), on stand-ins for the library's replies, so
-they run where the core is not built; and of the suite's session check that it is built."""
+they run where the core is not built; of the suite's session check that it is built; and of the separability decider
+(`separable.separable`)."""
 from __future__ import annotations
 
 import tempfile
@@ -9,7 +10,8 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import core, index_maps
+from tensor_engine import core, index_maps, separable
+from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tests.conftest import check_core_built
 from tests.plants import Plant
 
@@ -61,8 +63,18 @@ PLANTS = {
     "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
                                     raises=core.CoreError),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
+    "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
+                                         raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
+    # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
+    # `own` flags passes the first
+    "tensor_engine.separable:separable": (
+        Plant(lambda: separable.separable(transformer(), "W_q1"), lambda: separable.separable(transformer(), "W_up1"),
+              core=True),
+        # a compact stream's block feeds the next layer's attention: fires only through the feedback edges
+        Plant(lambda: separable.separable(deep_transformer(), "W_up"),
+              lambda: separable.separable(deep_transformer(), "unembed"), core=True)),
     "tensor_engine.index_maps:_Encoder.flat": Plant(
         lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
         lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),
