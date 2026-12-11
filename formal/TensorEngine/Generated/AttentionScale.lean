@@ -43,7 +43,7 @@ def attention_score_scale_moment_identity : Prop :=
       DeltaMemory.gramQuad h w - AttentionScale.secondOrder h w ≤ 4 * AttentionScale.meanSq h w
 
 /-- Exponent reading of `attention_score_scale_moment_identity` (coefficients generated from the engine).
-    Conditional: Attention's exact output has mean square at most a constant times its linearised bound sigma_v^2 (m + lambda P) (an upper bound), proved for scores within M <= M_0 on the attended keys for every draw with M^4 P^1/2 <= K (m + lambda P), and for Gaussian maps only under the Gaussian score moment regime. -/
+    Conditional: Attention's exact output has mean square at most a constant times the bound sigma_v^2 (m + lambda P) on its linearised moment (upper bound). Regime: scores within M <= M_0 on the attended keys for every draw, with M^4 P^1/2 <= K (m + lambda P). Proved there: `AttentionScale.attention_exact_moment_dominated`, and for one fixed input the rule model's forward overlap hypothesis (`Rules.fwdHyp_attend_overlap_of_claim`). Cited otherwise for Gaussian maps only under `Gaussian score moment regime`; the bounded-score theorem does not prove that case. -/
 def attention_score_scale_moment_scaling : Prop :=
   ∀ (N μ ℓ ρ : ℝ), 0 < N →
     (N ^ μ) ^ 2 + (N ^ ℓ) ^ 2 * (N ^ ρ) ^ 2

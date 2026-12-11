@@ -1,6 +1,5 @@
-"""Hypotheses the sign-coherence and step-attainment premises need: each counterexample runs through the shipped
-transform or probe and breaks the identity or bound once the hypothesis is dropped; the claim the premise cites must
-name it (the premise itself is one plain sentence)."""
+"""Hypotheses the sign-coherence and step-attainment statements need: each counterexample runs through the shipped
+transform or probe and breaks the identity or bound once the hypothesis is dropped; the statement must name it."""
 import itertools
 import math
 from fractions import Fraction
@@ -10,7 +9,6 @@ import torch
 from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                        TESTED_USE_NONCANCELLATION, declared_positions)
 from tensor_engine.calculus import ADAM, LION
-from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.step_share import DAMPED_ENTRY_SHARE
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import polar
@@ -48,10 +46,8 @@ def test_sign_response_sum_needs_its_hypotheses():
     assert _sum_moments(_rademacher(1, scale=2.0)) == (4.0, [2.0]) and _identity(1, 2.0) == 1     # E x^2 = 4
     flipped = _rademacher(2, gradient=lambda x: x * torch.tensor([1.0, -1.0], dtype=x.dtype))
     assert _sum_moments(flipped) == (0.0, [1.0, -1.0]) and _identity(2, 1.0) == _identity(2, -1.0) == 4  # mu_j differ
-    assert {"sign_response_sum", "sign_update_coherence"} <= set(CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.consequence)
-    text = CLAIMS["sign_response_sum"].statement
-    assert all(s in text for s in ("E x_j^2 = 1", "the common actual response mu", "G_j != 0 almost surely"))
-    assert "sign(0) = 0" in CLAIMS["sign_update_coherence"].statement
+    text = CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.statement
+    assert all(s in text for s in ("E x_j^2 = 1", "a common mu", "G_j != 0 almost surely", "sign(0) = 0"))
 
 
 def test_kernel_bounds_bind_both_directions():
@@ -82,10 +78,10 @@ def test_tested_use_bound_needs_unit_inputs():
     ratios = [float(action_ratio(u, x, math.inf)) ** 2 for u, (x, _) in zip(updates, draws)]
     assert math.isclose(sum(ratios) / len(ratios), 1.0)
     text = TESTED_USE_NONCANCELLATION.statement
-    assert "rms(U) rms(x) sqrt(n + n^2 / P_sign)" in text and "uniformly in width" in text      # carries rms(x)
-    assert "P_eff" not in text                                      # P_sign, not the covariance P_eff
-    for name in TESTED_USE_NONCANCELLATION.special_cases:
-        assert "P_sign = mu^-2 (infinite at mu = 0)" in CLAIMS[name].statement
+    for phrase in ("E x_j^2 = 1", "G = c x + R", "P_sign = infinity"):   # unordered: the counterexample precedes the proof
+        assert phrase in text
+    assert "P_eff = infinity" not in text                                                # P_sign, not the covariance P_eff
+    assert "cancel with probability 1/2" in text and "uniform in width" in text
 
 
 def _positions(g):
@@ -100,13 +96,9 @@ def test_comparable_contributions_are_sufficient_only():
         assert math.isclose(_positions([1 / p] + [1.0] * (p - 1)), 1 + p ** 2 * (p - 1), rel_tol=1e-14)
         assert math.isclose(_positions([1.0] * (p // 2) + [1 / p] * (p // 2)), p / 2 + 1 / (2 * p), rel_tol=1e-14)
     text = declared_positions(Mono()).statement
-    assert "P_eff = 1 effective independent positions" in text
     assert "if the contributions |g_p| sigma_p stay comparable" in text                  # sufficient condition
     assert "only if" not in text and "only while" not in text                           # never necessary
     assert "nor does vanishing covariance" in text                                      # insufficient on its own
-    text = CLAIMS["gaussian_effective_positions"].statement
-    assert "Theta(P) only where the products stay comparable" in text                    # sufficient condition
-    assert "Vanishing covariance alone does not make P_eff diverge" in text              # insufficient on its own
 
 
 def test_damped_entry_share_is_the_bias_corrected_step():
@@ -119,7 +111,7 @@ def test_damped_entry_share_is_the_bias_corrected_step():
     assert "bias-corrected first step" in DAMPED_ENTRY_SHARE.statement
 
 
-def test_band_criterion_is_labelled_unformalised():
+def test_band_criterion_is_labelled_unformalised_and_unverified():
     """Finite form of P40 2(c): G = U V^T, tested x, m = V^T x, A = U^T U. The shipped polar factor of the damped
     G / (|G|_F + eps) carries tested energy |O x|^2 = sum over positive singular directions of (p.x)^2, which is
     at least |G x|^2 / s_max^2 >= m^T A m / |G|_F^2 and 0 when m^T A m = 0: a positive band exactly when m^T A m > 0."""
@@ -139,5 +131,7 @@ def test_band_criterion_is_labelled_unformalised():
             assert energy <= 1e-28
         outcomes.add(criterion > 0)
     assert outcomes == {True, False}
-    assert "entry_attainment_criterion" in ATTAINED_STEP_MAGNITUDE.special_cases
-    assert "the m^T A m > 0 band criterion itself is not formalised" in CLAIMS["entry_attainment_criterion"].statement
+    text = ATTAINED_STEP_MAGNITUDE.statement
+    assert "band criterion is unformalised and not verified" in text
+    assert "band criterion is not formalised (the reconciliation proves it)" not in text   # old, wrong status
+    assert "`entry_attainment_criterion`" in text

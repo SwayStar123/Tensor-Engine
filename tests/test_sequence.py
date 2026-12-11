@@ -44,6 +44,8 @@ def test_fixed_head_gaussian_overlap_explicitly_assumes_the_missing_moment_regim
     assert GAUSSIAN_SCORE_MOMENT_REGIME.rung == Rung.STATED
     text = GAUSSIAN_SCORE_MOMENT_REGIME.statement
     assert "head_dim > 32 s_0 eventually" in text and "lambda <= s_0" in text
+    assert "not checked from exponents or base constants" in text
+    assert "bounded-score theorem does not prove that case" in SCORE_REMAINDER.statement
     independent = derive(attention_block(seq=N(1), vocab=N(3), own_values=True))
     assert GAUSSIAN_SCORE_MOMENT_REGIME not in independent.stated
 

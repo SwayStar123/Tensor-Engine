@@ -32,7 +32,7 @@ def _coherence(graph, optimizer):
     """{stated name: (the readouts it is stated at, why each is generic)} of the readout coherence a derivation
     states."""
     found = [s for s in derive_for(graph, optimizer).stated if s.name in (READOUT_COHERENCE, READOUT_COHERENCE_GENERIC)]
-    assert all("(1/n) sum_j W_j dx_j stays bounded away from zero" in s.statement for s in found)
+    assert all("(1/n) sum_j Z_W,j dx_j stays bounded away from zero" in s.statement for s in found)
     return {s.name: (s.at, s.reasons) for s in found}
 
 
