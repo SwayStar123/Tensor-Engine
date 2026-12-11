@@ -288,6 +288,7 @@ class Build:
     # the tensors whose non-lazy row reads their identity stream's start change (`_carry`) -> the streams
     carried_reads: dict = field(compare=False)
     met: dict = field(compare=False)    # the tensors whose row meets two copies of one source's change -> the sources
+    refusal_only_attainment: frozenset[str] = frozenset()
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -436,6 +437,7 @@ class Derivation(DesiderataReport):
     # by tensor in a divisor's cone, the largest of its forward scale's attained alternatives (`_unattained_divisors`);
     # equal to ``forward``: its scale is attained at init. Empty for an evaluation
     attained_forward: dict[str, Mono] = field(default_factory=dict)
+    refusal_only_attainment: frozenset[str] = frozenset()     # extra attained rows unavailable to ordinary floor reads
     row_floors: object | None = field(default=None, repr=False, compare=False)     # `measurable.rows`' memo
     # the stepped parameters a coefficient of whose step is read from the gradient's scale (`_use_crossovers`)
     gradient_sized: frozenset[str] = frozenset()
@@ -2047,16 +2049,20 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 ctx.frozen = ctx.used_known = False
             ctx.noise_rows.update(range(first, len(ctx.rows)))
     relevant = set(ctx.divided)
-    relevant.update(t.name for op in graph.ops
-                    for t in primitives.of(op).premise_scale_inputs(op, init_zero.__getitem__))
+    diagnostic = {t.name for op in graph.ops
+                  for t in primitives.of(op).premise_scale_inputs(op, init_zero.__getitem__)}
     role_terms_of = {}
     for out in reversed(tuple(forward_metadata)):
-        if out.name in relevant:
+        if out.name in relevant or out.name in diagnostic:
             op = forward_metadata[out][0]
             role_terms_of[out] = _role_terms(op, live.get(op.param.name if op.param else None), a, known,
                                              len(forward_metadata[out][1]), own_of.get(out), means_of.get(out))
-            relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
-                            if var.kind == "F" and coefficient)
+            inputs = {var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
+                      if var.kind == "F" and coefficient}
+            if out.name in relevant:
+                relevant.update(inputs)
+            if out.name in diagnostic:
+                diagnostic.update(inputs)
     positivity, structure = attains_table(), readings.structure()
     forward_attainment = {}
     for out, roles in role_terms_of.items():
@@ -2091,7 +2097,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
                  capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads,
-                 met=met)
+                 met=met, refusal_only_attainment=frozenset(out.name for out in role_terms_of if out.name not in relevant))
 
 
 def _reads_upper(terms: list[Affine], op: Op, forward_typed: dict[Tensor, list]) -> bool:
@@ -6187,6 +6193,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
     derivation.reads, derivation.exempt = reads, exempt
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
+    derivation.refusal_only_attainment = built.refusal_only_attainment
     if unattained_divided:
         from .findings import nearest_params
         statement = attained_divisors([t for t in graph.tensors if t in unattained_divided])     # in graph order

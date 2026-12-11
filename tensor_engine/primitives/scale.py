@@ -209,8 +209,8 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return None
 
     def jet(self, op, xs):
-        multiplier = self.scalar_multiplier(op)
-        return xs[0].scaled(multiplier[0]) if multiplier is not None and multiplier[1] == Mono() else None
+        # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
+        return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
 
     def run(self, op, xs, w, ctx):
         if "buffer" in op.attrs or "table_value" in op.attrs:

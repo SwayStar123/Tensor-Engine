@@ -7,6 +7,7 @@ from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, LAYER_NORM_UNCORRELATED, Decision
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
+from tensor_engine.measurable import rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import of
@@ -54,6 +55,7 @@ def test_equal_scale_fresh_write_refutes_correlation_but_not_with_an_unattained_
     assert any(p.name == UNCORRELATED_WRITES.name and p.outcome is Decision.FAILED and p.ray is None
                for p in d.decided)
     assert d.attained_forward[stream] == d.forward[stream]
+    assert not rows(d).exact(op.inputs[0])  # the extra fact cannot admit a floor reading
     smaller = d.attained_forward[stream] + Mono.of(width=-1)
     bounded = replace(d, attained_forward={**d.attained_forward, stream: smaller})
     assert _write_correlation_failure(op, bounded) is None
