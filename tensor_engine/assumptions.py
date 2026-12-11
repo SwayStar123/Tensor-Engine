@@ -2559,10 +2559,11 @@ class Assumptions:
         bound, `provenance.CopySum.bound`). An averaged count (`graph.AVERAGED`: attention's keys, a pool's block, a
         delta rule's memory, a route's top k): the average over a growing count is read as a
         coherent (LLN) sum, its Cauchy-Schwarz bound (`provenance.COHERENT_AVERAGE`). None (default): derived from the
-        graph's structure by `derive` (`provenance.coherent_reads`); a tuple overrides it, naming dims of
+        graph's structure by `derive` (`provenance.coherent_reads`; an undecided sum coherent,
+        `provenance.UNDECIDED_SUMS`); a tuple overrides it, naming dims of
         `rules.coherence_dims` (`provenance.CopySum.over` for a sum over copies) and, for a linear use or a delta rule's
-        keys (one verdict), every growing summed one; one leaving out a bounded copy sum or the averaged count of a
-        meeting average refuses.
+        keys (one verdict), every growing summed one; one leaving out a bounded copy sum, the averaged count of a
+        meeting average or an undecided sum refuses.
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
