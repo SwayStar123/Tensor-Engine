@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-11 — Channels-first index maps read the channel axis as positions; probed over the grid, pool, crop and roll are refuted
+
+`soundness.check_index_map` now probes a channels-first tensor's positions over its grid, row-major (`grid_axes`), as
+`counts.layout_lead` counts them. `spatial_pool` (each slot pools its own spatial axes: positions identity, keys TOP)
+and `spatial_transform` (`_window`: "the position axis (1)", the channels; a spatial roll's keys permute) relate
+physical axis 1, so their pulled read of output position 0 is {0}: an avg or max pool's reaches its whole window
+[0..3], a crop's input position 7, a roll's 19 (`tests/test_soundness.py` `REFUTED`). The conv's map reads windows of
+grid positions, so the two conventions disagree. Open: which consumer of `reads` meets a channels-first tensor.
+
 ## 2026-12-11 — A shared position mean reaches attend's init moment only through an input law's rho
 
 #696's position-mean record (an average over an undecided mean read coherent) made the moment pass refuse attend on

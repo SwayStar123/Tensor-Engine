@@ -294,7 +294,11 @@ def _skipped(found) -> bool:
 
 
 # declared facts the oracle refutes, by (corpus graph, kind, fact): each a finding (docs/findings.md), none silent
-REFUTED = {("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): "eps added to its Theta(1/n) entries and sums, undeclared"}
+REFUTED = {("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): "eps added to its Theta(1/n) entries and sums, undeclared",
+           ("conformance spatial_pool", "spatial_pool", "index_map"): "a grid position reads its whole window, declared "
+                                                                       "its own (identity of axis 1, the channels)",
+           ("conformance spatial_transform", "spatial_transform", "index_map"): "a crop and a roll of the grid move "
+                                                                                 "positions, declared identity"}
 
 
 def test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings():
@@ -469,6 +473,8 @@ PLANTED = [
     ("index_map", "reshape", "index_map", _plant(lambda op: IndexMap((Map(features=(
         ("take", op.output.dims[0], op.inputs[0].dims[0], Fraction(1, 2), Fraction(1)),)),)))),
     ("index_map", "shortconv", "index_map", _plant(lambda op: IndexMap((Map(),), None))),     # a causal window
+    ("index_map", "unfold", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0), "top"),), None))),  # a grid's
+                                                                                          # windows read at its first
     ("index_map", "delta_rule", "index_map", _plant(lambda op: IndexMap((Map("prefix"),) * len(op.inputs), None))),
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) + (Map(detached=True),) * (
         len(op.inputs) - 1), None))),       # a blocks or top-k row read certain: it may show no key
