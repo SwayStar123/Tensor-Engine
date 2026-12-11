@@ -1,7 +1,8 @@
 import Mathlib.LinearAlgebra.Matrix.DotProduct
 import Mathlib.LinearAlgebra.Matrix.Symmetric
 import Mathlib.LinearAlgebra.Matrix.ToLin
-import Mathlib.MeasureTheory.Constructions.BorelSpace.Basic
+import Mathlib.Analysis.Matrix.MeasurableSpace
+import Mathlib.Algebra.Ring.Idempotent
 
 open MeasureTheory
 open scoped Matrix
@@ -14,17 +15,17 @@ variable {A : Type*} [Fintype A]
 
 lemma measurable_dot {S I : Type*} [MeasurableSpace S] [Fintype I]
     {u v : S → I → ℝ} (hu : Measurable u) (hv : Measurable v) :
-    Measurable fun z => dotProduct (u z) (v z) := by
-  unfold dotProduct
-  exact Finset.measurable_sum _ fun i _ =>
-    ((measurable_pi_apply i).comp hu).mul ((measurable_pi_apply i).comp hv)
+    Measurable fun z => dotProduct (u z) (v z) :=
+  (show Continuous (fun p : (I → ℝ) × (I → ℝ) => dotProduct p.1 p.2) from
+    continuous_fst.dotProduct continuous_snd).measurable.comp (hu.prodMk hv)
 
 lemma measurable_mv {S : Type*} [MeasurableSpace S]
     {P : S → Matrix A A ℝ} {v : S → A → ℝ}
     (hP : ∀ i j, Measurable fun z => P z i j) (hv : Measurable v) :
-    Measurable fun z => (P z).mulVec (v z) := by
-  refine measurable_pi_iff.2 fun i => ?_
-  exact measurable_dot (measurable_pi_iff.2 (hP i)) hv
+    Measurable fun z => (P z).mulVec (v z) :=
+  (show Continuous (fun p : Matrix A A ℝ × (A → ℝ) => p.1.mulVec p.2) from
+    continuous_fst.matrix_mulVec continuous_snd).measurable.comp
+      ((Matrix.measurable_iff.mpr hP).prodMk hv)
 
 lemma innovation_mulVec (d H : A → ℝ) :
     ((dotProduct d d)⁻¹ • Matrix.vecMulVec d d).mulVec H =
