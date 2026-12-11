@@ -1,7 +1,7 @@
-"""Bit-exact mirror of formal/TensorEngine/Core/Program.lean and .../Window/Check/Integrands.lean: straight-line
-programs read at output slots, their interval and interval-jet evaluation, and the integrand programs (built here
-with common-subexpression sharing across all outputs of a program; `lean_def` prints them as the Lean definitions of
-Integrands.lean, which tests/test_order_one_cert.py compares)."""
+"""Bit-exact mirror of formal/TensorEngine/Core/Program.lean (less its sin and softplus, which no integrand reads)
+and .../Window/Check/Integrands.lean: straight-line programs read at output slots, their interval and interval-jet
+evaluation, and the integrand programs (built here with common-subexpression sharing across all outputs of a program;
+`lean_def` prints them as the Lean definitions of Integrands.lean, which tests/test_order_one_cert.py compares)."""
 from fractions import Fraction
 from typing import NamedTuple, Optional
 

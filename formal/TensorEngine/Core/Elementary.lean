@@ -1,6 +1,6 @@
-/- Enclosures of exp, tanh and erf on dyadic intervals, computed at the guard precision `W` and rounded to `P`.
-   The inner loops run on nonnegative magnitudes in `Nat`, which the kernel reduces several times faster than
-   `Int`. Soundness: `Proofs/Core/Elementary.lean`. Lean core only. -/
+/- Enclosures of exp, tanh, sin, cos, softplus and erf on dyadic intervals, computed at the guard precision `W`
+   and rounded to `P`. The inner loops run on nonnegative magnitudes in `Nat`, which the kernel reduces several
+   times faster than `Int`. Soundness: `Proofs/Core/Elementary.lean`. Lean core only. -/
 import TensorEngine.Core.Dyadic
 
 namespace TensorEngine.Core.Interval
@@ -45,6 +45,57 @@ def exp (I : Ival) : Ival := roundDown (W - P) (expW P I)
 /-- tanh x = 2/(1 + e^{−2x}) − 1 (tanh is increasing, so the interval formula is tight). -/
 def tanh (I : Ival) : Ival :=
   roundDown (W - P) (sub (mulNat (invAt W (add (ofIntAt W 1) (expW P ⟨-2 * I.hi, -2 * I.lo⟩))) 2) (ofIntAt W 1))
+
+/-- 5040·2^{7e}·(y − y³/3! + y⁵/5! − y⁷/7!) at y = a·2^−e. -/
+def sinPoly (a : Int) (e : Nat) : Int :=
+  5040 * a * pow2 (6 * e) - 840 * (a * a * a) * pow2 (4 * e) + 42 * (a * a * a * a * a) * pow2 (2 * e) -
+    a * a * a * a * a * a * a
+
+/-- 720·2^{6e}·(1 − y²/2! + y⁴/4! − y⁶/6!) at y = a·2^−e. -/
+def cosPoly (a : Int) (e : Nat) : Int :=
+  720 * pow2 (6 * e) - 360 * (a * a) * pow2 (4 * e) + 30 * (a * a * a * a) * pow2 (2 * e) - a * a * a * a * a * a
+
+/-- n/d at precision W, widened by r. -/
+def ratW (n : Int) (d r : Nat) : Ival := ⟨n * pow2 W / d - r, cdiv (n * pow2 W) d + r⟩
+
+/-- s doublings at precision q of [S] ∋ sin y, [C] ∋ cos y: sin 2y = 2 sin y cos y, cos 2y = 1 − 2 sin² y. -/
+def dblIter (q : Nat) : Nat → Ival → Ival → Ival × Ival
+  | 0, S, C => (S, C)
+  | s + 1, S, C => dblIter q s (mulNat (mulAt q S C) 2) (sub (ofIntAt q 1) (mulNat (sqAt q S) 2))
+
+/-- (sin, cos)(a·2^−p) at precision W: the degree-7 Taylor sums at y = a·2^−(p+s) ± the remainder bound
+    |y|^8·9/(8!·8) (`Complex.exp_bound` at iy), doubled s times. -/
+def sinCosPt (a : Int) (p : Nat) : Ival × Ival :=
+  let m := a.natAbs
+  let e := p + expShift m p
+  let r := ceDivN (m * m * m * m * m * m * m * m * 9 * Nat.pow 2 W) (322560 * Nat.pow 2 (8 * e))
+  dblIter W (expShift m p) (ratW (sinPoly a e) (5040 * Nat.pow 2 (7 * e)) r)
+    (ratW (cosPoly a e) (720 * Nat.pow 2 (6 * e)) r)
+
+/-- f on I from C ∋ f at its midpoint (precision W), f 1-Lipschitz: C ± the half-width. -/
+def lipMid (I C : Ival) : Ival :=
+  roundDown (W - P) ⟨C.lo - (I.hi - I.lo) * pow2 (W - P - 1), C.hi + (I.hi - I.lo) * pow2 (W - P - 1)⟩
+
+def sin (I : Ival) : Ival := lipMid I (sinCosPt (I.lo + I.hi) (P + 1)).1
+
+def cos (I : Ival) : Ival := lipMid I (sinCosPt (I.lo + I.hi) (P + 1)).2
+
+/-- Newton's iteration l ← l + y·e^{−l} − 1 toward log(y·2^−W), l at precision P (a guess, checked by its user). -/
+def logNewton (y : Int) : Nat → Int → Int
+  | 0, l => l
+  | k + 1, l => logNewton y k (l + ((expPt (-l) P).lo * y) >>> (2 * W - P) - pow2 P)
+
+/-- softplus(a·2^−P) = max(a, 0) + log y, y = 1 + e^{−|a|} ∈ [1, 2]: the log's Newton guess ± 2 ulps where exp
+    certifies it, else 0 ≤ log y ≤ y − 1. -/
+def softplusPt (a : Int) : Ival :=
+  let Y := add (ofIntAt W 1) (expPt (-(a.natAbs : Int)) P)
+  let l := logNewton Y.lo 7 0
+  let lo := if leB (expPt (l - 2) P).hi Y.lo then l - 2 else 0
+  let hi := if leB Y.hi (expPt (l + 2) P).lo then l + 2 else ce (W - P) Y.hi - pow2 P
+  ⟨max a 0 + lo, max a 0 + hi⟩
+
+/-- softplus x = log(1 + e^x) (increasing). -/
+def softplus (I : Ival) : Ival := ⟨(softplusPt I.lo).lo, (softplusPt I.hi).hi⟩
 
 /-- 2/√π at precision W (checked against `pi_gt_d20`, `pi_lt_d20`). -/
 def twoDivSqrtPi : Ival := ⟨383967533763538142976709002171614043722, 383967533763538142977320105481466756863⟩
