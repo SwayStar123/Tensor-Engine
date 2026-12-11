@@ -16,7 +16,11 @@ A depth stack's zero-query read is its state over n: zero-query Block AttnRes an
 factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
 asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
 drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2) for ρ_0 > 0, g ≥ 0, ½ at ρ_0 = 0; g < 0 while ρ_T ≤ 1), each unit's write norm over the trained embedding
-norm depth-free. It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
+norm depth-free. Once a parameter's own change over own init differs
+between the law's two ends (a graph-fixed branch multiplier), every ρ-dependent factor is undetermined: there ρ_T falls with depth
+while the learned writes' ρ_V stays Θ(1)
+([log](findings_log.md#2026-12-10--f1-at-a-graph-fixed-branch-multiplier-the-depth-laws-one-whole-write-ratio-misreads-the-learned-change)).
+It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
 (solvable models, pre-norm stacks under Adam included); without
 it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2, which fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20 (makeup ×1.3 at 4L_0, from 1 + (L − 1)ρ; ρ_1 compared with Theorem A's recursion at finite width) ([log](findings_log.md#2026-11-21--the-depth-laws-ρ--0-end-fails-for-a-pre-norm-relu-mlp-stack-under-adam-at-t--1-5-20)). The horizon floor ρ_t ≥ ρ_1 is proved only at branch strength a ≤ 2·10⁻⁵ (engine builds: 1.26); executed ρ_T rose with T in every cell, unproved ([log](findings_log.md#2026-11-23--ρs-horizon-floor-ρ_t--ρ_1-is-vacuous-on-engine-builds-executed-ρ_t-rose-with-t-in-every-cell)). The push's per-step summed
 change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
@@ -727,12 +731,15 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72](findings_log.md#2026-12-10--constantsact_moment-misses-exps-high-moments-e-exp3z4-reads-42e29-not-e72)
+- [Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent](findings_log.md#2026-12-10--audit-e1e3-a-sum-read-clt-keeps-its-terms-parity-an-average-over-an-undecided-position-mean-is-read-coherent)
+- [F1: at a graph-fixed branch multiplier the depth law's one whole-write ratio misreads the learned change](findings_log.md#2026-12-10--f1-at-a-graph-fixed-branch-multiplier-the-depth-laws-one-whole-write-ratio-misreads-the-learned-change)
 - [A skewed token law moves no exponent at a fixed vocabulary; uniform ids were never needed there](findings_log.md#2026-12-10--a-skewed-token-law-moves-no-exponent-at-a-fixed-vocabulary-uniform-ids-were-never-needed-there)
 - [A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2](findings_log.md#2026-12-10--a-bare-relu-write-into-the-stream-needs-l-1-its-mean-compounds-as-coshsqrtl2pi-at-l-12)
 - [A copy sum's dropped Stein terms stay CLT-sized at any count; #641's reader control was slack](findings_log.md#2026-12-10--a-copy-sums-dropped-stein-terms-stay-clt-sized-at-any-count-641s-reader-control-was-slack)
 - [Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53](findings_log.md#2026-12-10--per-family-what-if-coherence-desideratum-coverage-and-four-updatepropagation-reads-gate-every-coefficient-8-families-reach-53)
 - [Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes](findings_log.md#2026-12-10--adams-step-bound-holds-for-b2--0-unless-b1--0-soaps-holds-before-its-first-basis-refresh-and-at-b1--0-across-refreshes)
 - [C2 certifies a sum flip-odd at every size; the limit step stays P450's](findings_log.md#2026-12-10--c2-certifies-a-sum-flip-odd-at-every-size-the-limit-step-stays-p450s)
+- [Beyond Tier 1 a non-PL kernel refutes bounded moments; a norm then relu puts sign-type steps in law](findings_log.md#2026-12-09--beyond-tier-1-a-non-pl-kernel-refutes-bounded-moments-a-norm-then-relu-puts-sign-type-steps-in-law)
 - [Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if](findings_log.md#2026-12-09--op-lines-bind-the-operands-past-the-inputs-norms-saturated-change-now-blocks-every-attention-what-if)
 - [The core decides lookup input; init coherence absent from `ic` is still a decision](findings_log.md#2026-12-09--the-core-decides-lookup-input-init-coherence-absent-from-ic-is-still-a-decision)
 - [Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355](findings_log.md#2026-12-09--duals-over-the-rows-the-strict-check-accepts-check-18-lps-the-recipe-gate-keeps-0-of-355)
