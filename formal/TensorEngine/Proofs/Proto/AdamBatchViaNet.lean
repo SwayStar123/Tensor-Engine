@@ -1,5 +1,6 @@
 /- Prototype: the batch MLP of `AdamBatch` as an `AdamNet.Net` (Net encoding, WF / Reg discharge, moment limit). -/
 import TensorEngine.Proofs.AdamNet.Limit
+import TensorEngine.Proofs.AdamNet.Meas
 import TensorEngine.Proofs.AdamBatch.Limit
 import TensorEngine.Proofs.AttentionLimit.Classes
 
@@ -501,14 +502,13 @@ variable {T : ℕ}
 /-- **The executed output of the batch MLP after t ≤ T Adam steps converges in probability**, derived from
     `AdamNet.Net.mom_limit` applied to the encoding `net c`, to the IR's limit moment of the output instruction.
     Same executed sequence as `Programs.AdamBatch.Reg.adam_out_limit`. -/
-theorem adam_out_limit_via_net (hc : Reg c) (hβ₁ : 0 ≤ c.β₁ ∧ c.β₁ < 1) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B)
-    (hmeas : ∀ n, Measurable fun Ws : Idx ((net c).nMat T) n → ℝ =>
-      (net c).momW ((net c).exRun T Ws t).W ((net c).exRun T Ws t).w (.o ⟨b, hb⟩)) :
+theorem adam_out_limit_via_net (hc : Reg c) (hβ₁ : 0 ≤ c.β₁ ∧ c.β₁ < 1) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
     InProb.ToConst (M := K c.B d T + 1) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
         (run c (init c T Ws) t).U (run c (init c T Ws) t).v (c.xs b))
       ((net c).momR ((net c).mStar T ((net c).Ostar T)) t (.o ⟨b, hb⟩)) := by
   obtain ⟨Ext, hExt, hre⟩ := exists_ext (ι T (c := c)) (ι_injective T)
-  refine toConst_transport (ι T (c := c)) (ι_injective T) Ext hExt hre (fun n Ws => ?_) hmeas
+  refine toConst_transport (ι T (c := c)) (ι_injective T) Ext hExt hre (fun n Ws => ?_)
+    (fun n => AdamNet.Net.measurable_exMom (net_reg hc hβ₁) T t (.o ⟨b, hb⟩))
     (AdamNet.Net.mom_limit (net_reg hc hβ₁) net_wf ht (.o ⟨b, hb⟩))
   show BatchLimit.netOut c.act (run c (init c T (res T Ws)) t).W (run c (init c T (res T Ws)) t).U
     (run c (init c T (res T Ws)) t).v (c.xs b) = _

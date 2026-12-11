@@ -66,3 +66,30 @@ statement; the proof uses none of its theorems. So: ~11.5k bespoke lines (specif
   explicit equivalence; `Fintype` deriving gives no card.
 * Not done: equality of the limit constants (IR `momR mStar` vs bespoke integral); the piecewise-act' (`adam_pw_out_limit`) and
   `avg` versions.
+
+## Finisher
+
+1. `hmeas` removed: discharged by `AdamNet.Net.measurable_exMom (net_reg hc hβ₁) T t (.o ⟨b, hb⟩)` (Meas.lean:221), with
+   `import TensorEngine.Proofs.AdamNet.Meas`. File is now 520 lines; `lake env lean` clean. `#print axioms`
+   (temporary copy in the scratchpad): `propext, Classical.choice, Quot.sound` only.
+2. Final theorem (unchanged except `hmeas` gone):
+   `adam_out_limit_via_net (hc : Reg c) (hβ₁ : 0 ≤ c.β₁ ∧ c.β₁ < 1) (ht : t ≤ T) (hb : b < c.B) :
+   ToConst (M := K c.B d T + 1) (fun _ Ws => netOut act (run c (init c T Ws) t).W .U .v (c.xs b))
+   ((net c).momR ((net c).mStar T ((net c).Ostar T)) t (.o ⟨b, hb⟩))`.
+   Hypotheses vs `Reg.adam_out_limit`: `Reg c`, `t ≤ T`, `b < B` identical; one extra, `0 ≤ β₁ < 1`.
+3. `0 ≤ β₁ < 1` cannot be dropped here: `AdamNet.Net.Reg` carries it and uses it only through `stepReg_acfg`
+   (Zero.lean:66, the static/zero-gradient stage `run_static`, via `AdamMlp.StepReg`). The bespoke Adam bounds (`adS_bound`,
+   `adS_lip`) do not need it (bias correction `1/(1-β₁^t)` is just a constant). Removing it means weakening `StepReg`
+   users in AdamNet/Zero (or proving static rows without it): not an edit to this file.
+4. Limit-value identification (bespoke `∫ vv* act(h2*)` = `momR (mStar (Ostar))`): NOT done. Findings:
+   - No uniqueness lemma for consistent outer pairs exists in AdamNet/, AdamBatch/ or Programs/Adam/ (only `*_congr` /
+     `star_fam` agreement of two families on a common prefix, within ONE program).
+   - The two sides live on different programs: Gaussian dimension `K c.B d T` (bespoke) vs `net.K T = (d+1)+(T+1)*5B`
+     (IR), different array layouts, different outer-function domains (`Fin (t*B)` vs `Fin (t*oP k)` via `pad`), and different
+     limit-row indexing (`aA` columns vs `freshIdx`/`slot`).
+   - Direct proof needs (a) a transport lemma for `GenX.thetaStarG` / `zG` / `idealZ` along an injective G-var/matrix
+     re-indexing (covariance recursion equal; ξ pushed forward by a coordinate projection), est. 800-1500 lines in
+     Programs/General; (b) uniqueness of consistent pairs by induction over `evIdx` (mirrors `star_fam`), est. 300 lines;
+     (c) per-net matching of `Form`/`Fform`/`Gform` with `oQ`/`Form` of the IR (the limit-side analogue of the run
+     bridge's `reW_*`/`gradW_eq`), est. 300-500 lines. Total ~1.5-2.5k lines, above the 75 min budget; (a) is the
+     generic piece a calculus would provide.
