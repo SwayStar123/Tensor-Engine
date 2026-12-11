@@ -293,19 +293,36 @@ def _skipped(found) -> bool:
     return isinstance(found, soundness.Skipped)
 
 
-# declared facts the oracle refutes, by (corpus graph, kind, fact): each a finding (docs/findings.md), none silent
-REFUTED = {("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): "eps added to its Theta(1/n) entries and sums, undeclared",
-           ("conformance spatial_pool", "spatial_pool", "index_map"): "a grid position reads its whole window, declared "
-                                                                       "its own (identity of axis 1, the channels)",
-           ("conformance spatial_transform", "spatial_transform", "index_map"): "a crop and a roll of the grid move "
-                                                                                 "positions, declared identity"}
+def _moved(op: str, *details: str) -> set[str]:
+    return {f"index_map: spatial_transform {op!r}: output position {detail}" for detail in details}
+
+
+# declared facts the oracle refutes, by (corpus graph, kind, fact), with their refutations: each a finding
+# (docs/findings.md), none silent
+REFUTED = {
+    # eps added to its Theta(1/n) entries and sums, undeclared
+    ("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): {
+        "eps_moment: sinkhorn 'B': its output moves as its eps 1e-06 moves, undeclared"},
+    # pool, crop and roll maps relate axis 1 (the channels), not the grid positions (todo P0.14)
+    ("conformance spatial_pool", "spatial_pool", "index_map"): {
+        f"index_map: spatial_pool '{pool}_pool': output position {k} reaches input 0 at [0, 1, 2, 3], outside "
+        f"frozenset({{{k}}})" for pool in ("avg", "max") for k in (0, -1)},
+    ("conformance spatial_transform", "spatial_transform", "index_map"): _moved(
+        "crop_pad", "0 reaches input 0 at [7], outside frozenset({0})", "0 misses input 0's frozenset({0})",
+        "-1 misses input 0's frozenset({-1})", "-1 reaches no position of input 0",
+        "every misses input 0 at [0, 1, 2, 3, 4, 5, 6, 12, 18], read at every position but set()") | _moved(
+        "roll", "0 reaches input 0 at [19], outside frozenset({0})", "0 misses input 0's frozenset({0})",
+        "-1 reaches input 0 at [12], outside frozenset({-1})", "-1 misses input 0's frozenset({-1})")}
 
 
 def test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings():
     graph = {id(site): name for name, group in sites().items() for site in group}
-    refuted = {(graph[id(site)], site.op.kind, fact): facts for site, found in results()
-               for fact, facts in found.items() if not _skipped(facts) and facts}
-    assert set(refuted) == set(REFUTED), "\n".join(r for facts in refuted.values() for r in facts)
+    refuted: dict[tuple, set[str]] = {}
+    for site, found in results():
+        for fact, facts in found.items():
+            if not _skipped(facts) and facts:
+                refuted.setdefault((graph[id(site)], site.op.kind, fact), set()).update(facts)
+    assert refuted == REFUTED, "\n".join(sorted(set().union(*refuted.values()) ^ set().union(*REFUTED.values())))
 
 
 def test_a_unit_norm_declared_under_its_eps_premise_passes_the_oracle():

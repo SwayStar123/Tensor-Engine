@@ -19,7 +19,8 @@ from . import kinks
 from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
-from .lipschitz import feature_axes
+from .lipschitz import feature_axes, feature_entries
+from .physical_layout import holds_features
 from .primitives import of
 from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, entry_ceiling, entry_floor,
                               laid_out_pairwise, visible_keys)
@@ -119,7 +120,7 @@ def feature_axis(t, x, k: int) -> int:
 
 def lead(t, x) -> int | None:
     """The number of leading non-feature axes (batch, positions), None where a feature axis precedes one."""
-    features = {x.dim() + a for a in feature_axes(t)}
+    features = {x.dim() + a for a in feature_entries(t)}
     count = x.dim() - len(features)
     return count if features == set(range(count, x.dim())) else None
 
@@ -133,14 +134,14 @@ def positions(t, x) -> int | None:
 
 def position_axis(t, x) -> int | None:
     """The executed axis `check_extents` compares with ``t``'s extent (0: none past the batch): a layout's (one axis per
-    executed one) one count expression, else 1 after the batch, else a channels-first layout's recorded entry
-    (`index_maps.recorded_index`); None: neither."""
+    executed one) one count expression besides its features, else 1 after the batch, else a channels-first layout's
+    recorded entry (`index_maps.recorded_index`); None: neither."""
     from .index_maps import recorded_index
     layout = t.physical_layout
     if layout is not None and layout[0] != "batch":
         return None
-    if layout is not None and len(layout) == x.dim() and len(counted := [a for a, entry in enumerate(layout)
-                                                                         if isinstance(entry, tuple)]) == 1:
+    if layout is not None and len(layout) == x.dim() and len(counted := [
+            a for a, entry in enumerate(layout) if isinstance(entry, tuple) and not holds_features(entry)]) == 1:
         return counted[0]       # past a singleton axis (``x[:, None]``) too
     count = positions(t, x)
     if count is not None:
@@ -151,13 +152,13 @@ def position_axis(t, x) -> int | None:
 def grid_axes(t, x) -> tuple[int, ...] | None:
     """The executed axes of ``t``'s positions past the batch, read as one row-major axis (`counts.layout_lead`'s
     entries): 1 after the batch, else a layout's (one axis per executed one, the batch first) entries besides the batch
-    and its dims; None: neither."""
+    and its features (`physical_layout.holds_features`); None: neither."""
     if positions(t, x) == 2:
         return (1,)
     layout = t.physical_layout
     if layout is None or len(layout) != x.dim() or layout[0] != "batch":
         return None
-    return tuple(a for a, entry in enumerate(layout) if a and not isinstance(entry, Dim)) or None
+    return tuple(a for a, entry in enumerate(layout) if a and not holds_features(entry)) or None
 
 
 def flat(x, axes: tuple[int, ...]):
@@ -231,12 +232,11 @@ def _within(index: int, extent: int, read) -> bool:
 
 
 def check_index_map(site: Site):
-    """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first, its last, of
-    its positions in row-major order, `grid_axes`; either half of its last feature dim at the first and at the last)
-    or every one, the executed backward (autograd of `run`, at finite inputs: an
-    upstream mask's -inf is a value no rule sees) reaches each input only at positions the pulled read ``may`` hold, at
-    every one it ``must`` (every one but its ``missing``, where it reads every one), and only within the feature parts
-    it reads."""
+    """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first or last in
+    row-major order over `grid_axes`; either half of its last feature dim there) or every one, the executed backward
+    (autograd of `run`, at finite inputs: an upstream mask's -inf is a value no rule sees) reaches each input only at
+    positions the pulled read ``may`` hold, at every one it ``must`` (every one but its ``missing``, where it reads
+    every one), and only within the feature parts it reads."""
     from . import core
     from .index_maps import Reads, exactly, pulled
     if not core.available():        # without the core every read is TOP: nothing to refute
@@ -393,10 +393,9 @@ def check_extents(site: Site):
         return Skipped("a feature axis precedes a position axis")
     if any((op.inputs[i].physical_layout or ("batch",))[0] != "batch" for i in site.free):
         return Skipped("an input without a batch axis broadcasts over it")
-    ours = _unit_free(out.shape[:out_positions])
+    ours = _held_positions(op.output, out)
     for i in site.free:
-        x = site.xs[i]
-        theirs = _unit_free(x.shape[:positions(op.inputs[i], x)])
+        theirs = _held_positions(op.inputs[i], site.xs[i])
         claimed = pm.keeps or pm.rows is not None or pm.of == i
         if claimed and (len(theirs) > len(ours) or any(n not in (1, m) for n, m in zip(theirs, ours))):
             fact = "rows" if pm.rows is not None else "keeps" if pm.keeps else "of"
@@ -436,9 +435,12 @@ def check_extents(site: Site):
     return found
 
 
-def _unit_free(lead: tuple) -> tuple:
-    """Lead extents without the singleton axes past the batch (``x[:, None]``'s), which hold no position."""
-    return (*lead[:1], *(n for n in lead[1:] if n != 1))
+def _held_positions(t, x) -> tuple:
+    """``x``'s lead extents (`positions`) without the axes ``t``'s layout (one entry per executed one) fixes at 1
+    (``x[:, None]``'s), which hold no position."""
+    layout = t.physical_layout
+    unit = {a for a, entry in enumerate(layout) if a and entry == 1} if layout and len(layout) == x.dim() else set()
+    return tuple(n for a, n in enumerate(x.shape[:positions(t, x)]) if a not in unit)
 
 
 def check_local_along(site: Site):
