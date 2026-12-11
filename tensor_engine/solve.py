@@ -289,6 +289,7 @@ class Build:
     # the tensors whose non-lazy row reads their identity stream's start change (`_carry`) -> the streams
     carried_reads: dict = field(compare=False)
     met: dict = field(compare=False)    # the tensors whose row meets two copies of one source's change -> the sources
+    refusal_only_attainment: frozenset[str] = frozenset()
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -433,9 +434,11 @@ class Derivation(DesiderataReport):
     # premises of the rows its rule reads (`_export_premises`), and the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
+    refuted_premises: frozenset[tuple[str, str]] = frozenset()  # (use output, premise name), withheld from export
     # by tensor in a divisor's cone, the largest of its forward scale's attained alternatives (`_unattained_divisors`);
     # equal to ``forward``: its scale is attained at init. Empty for an evaluation
     attained_forward: dict[str, Mono] = field(default_factory=dict)
+    refusal_only_attainment: frozenset[str] = frozenset()     # extra attained rows unavailable to ordinary floor reads
     row_floors: object | None = field(default=None, repr=False, compare=False)     # `measurable.rows`' memo
     # the stepped parameters a coefficient of whose step is read from the gradient's scale (`_use_crossovers`)
     gradient_sized: frozenset[str] = frozenset()
@@ -2056,14 +2059,20 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 ctx.frozen = ctx.used_known = False
             ctx.noise_rows.update(range(first, len(ctx.rows)))
     relevant = set(ctx.divided)
+    diagnostic = {t.name for op in graph.ops
+                  for t in primitives.of(op).premise_scale_inputs(op, init_zero.__getitem__)}
     role_terms_of = {}
     for out in reversed(tuple(forward_metadata)):
-        if out.name in relevant:
+        if out.name in relevant or out.name in diagnostic:
             op = forward_metadata[out][0]
             role_terms_of[out] = _role_terms(op, live.get(op.param.name if op.param else None), a, known,
                                              len(forward_metadata[out][1]), own_of.get(out), means_of.get(out))
-            relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
-                            if var.kind == "F" and coefficient)
+            inputs = {var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
+                      if var.kind == "F" and coefficient}
+            if out.name in relevant:
+                relevant.update(inputs)
+            if out.name in diagnostic:
+                diagnostic.update(inputs)
     positivity, structure = attains_table(), readings.structure()
     forward_attainment = {}
     for out, roles in role_terms_of.items():
@@ -2098,7 +2107,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
                  capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads,
-                 met=met)
+                 met=met, refusal_only_attainment=frozenset(out.name for out in role_terms_of if out.name not in relevant))
 
 
 def _reads_upper(terms: list[Affine], op: Op, forward_typed: dict[Tensor, list]) -> bool:
@@ -2774,7 +2783,7 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized,
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])
         for premise in measurable.stated(op, facts, d.assumptions):
-            if (id(op), premise) in decided:
+            if (id(op), premise) in decided or (op.output.name, premise.name) in d.refuted_premises:
                 continue
             read = [row for row in rows if _matches(premise, logging.get((id(op), row), set()))]
             for row in read or rows:
@@ -4237,7 +4246,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
-                by_param[op.param.name] + measurable.stated(op, facts, d.assumptions) + support_stated(op)))
+                by_param[op.param.name] + tuple(s for s in measurable.stated(op, facts, d.assumptions)
+                                               if (op.output.name, s.name) not in d.refuted_premises)
+                + support_stated(op)))
     for name, stated in by_param.items():      # an eps sized below the trained gradient: its share falls in training
         if kernel_regularity.eps_vanishes(d.params.get(name)):
             by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
@@ -4355,9 +4366,10 @@ def _decide_grown_operators(d: Derivation, bounded: set[str]) -> None:
 
 def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reason: str) -> None:
     """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`), joining the reasons of one outcome."""
-    same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome]
+    ray = obligation.ray if isinstance(obligation, Decided) else None
+    same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome and o.ray == ray]
     rest = tuple(o for o in d.decided if o not in same)
-    d.decided = rest + (Decided(obligation.name, outcome, "; ".join([o.reason for o in same] + [reason])),)
+    d.decided = rest + (Decided(obligation.name, outcome, "; ".join([o.reason for o in same] + [reason]), ray),)
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
@@ -4404,17 +4416,53 @@ def _tied_updates(d: Derivation) -> None:
             "deviations (`Core/Ties.lean`: not formalised)"))
 
 
+def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, str | None]):
+    """Withhold product coefficients reading a premise with a counterexample on its recorded ray."""
+    name = op.output.name
+    own = {(row, name): (premise,) for row in ("forward", "delta")}
+    cuts, param_cut = backward_cuts(op)
+    own.update({("grad", t.name): (premise,) for t, cut in zip(op.inputs, cuts) if not cut})
+    if op.param is not None and not param_cut:
+        own["param", op.param.name] = (premise,)
+    trainable = {p for p, r in d.params.items() if r.param.trainable}
+    inert = frozenset(o.output.name for o in d.graph.ops if o is not op and o.param is None
+                      and primitives.of(o).forward_zero(o, [False] * len(o.inputs), False))
+    closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
+                       inert=inert, structural_vjp=True)
+    params = tuple(sorted(p for p in trainable if ("param", p) in closure))
+    why, ray = failure
+    where = f" on ray {ray}" if ray else ""
+    reason = f"{name}: {why}{where}"
+    return (Decided(premise.name, Decision.FAILED, reason, ray),
+            NotDerived(f"{reason} (refuted premise: {premise.name})", params))
+
+
 def _post_solve_premises(d: Derivation) -> None:
     readers = defaultdict(list)
     for op in d.graph.ops:
         for t in dict.fromkeys(op.inputs):
             readers[t].append(op)
+    refuted = set()
     for op in d.graph.ops:
-        for premise in primitives.of(op).post_solve_premises(op, d, readers):
-            if isinstance(premise, Decided):
+        found = primitives.of(op).post_solve_premises(op, d, readers)
+        refused = any(isinstance(item, NotDerived) for item in found)
+        for premise in found:
+            if isinstance(premise, NotDerived):
+                d.issues.append(premise)
+            elif isinstance(premise, Decided):
                 decide(d, premise, premise.outcome, premise.reason)
+                if refused and premise.outcome is Decision.FAILED:
+                    refuted.add((op.output.name, premise.name))
             elif premise not in d.stated:
                 d.stated += (premise,)
+    if refuted:
+        d.refuted_premises = frozenset(refuted)
+        still_open = {s.name for op in d.graph.ops for s in primitives.of(op).stated(op, d.assumptions)
+                      if (op.output.name, s.name) not in refuted}
+        withheld = {name for _, name in refuted} - still_open
+        d.stated = tuple(s for s in d.stated if s.name not in withheld)
+        d.param_stated = {p: tuple(s for s in stated if s.name not in withheld)
+                          for p, stated in d.param_stated.items()}
 
 
 def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
@@ -6253,6 +6301,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
     derivation.reads, derivation.exempt = reads, exempt
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
+    derivation.refusal_only_attainment = built.refusal_only_attainment
     if unattained_divided:
         from .findings import nearest_params
         statement = attained_divisors([t for t in graph.tensors if t in unattained_divided])     # in graph order
@@ -9223,7 +9272,8 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
-             gradient_sized: Collection[str] = ()) -> dict:
+             gradient_sized: Collection[str] = (), *, inert: frozenset[str] = frozenset(),
+             structural_vjp: bool = False) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
@@ -9231,15 +9281,24 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     scales (the trained scales under `GradientScale.TRAINING`), a change of an op whose parameter is among
     ``gradient_sized`` (its step reads its gradient's scale) that parameter's row. `evaluate_lax_sound_upto`
     (Violated.lean) proves only the input and stream closure for changes; the other reads are read off the code, not
-    proved."""
+    proved. Refusal reach cuts constant-zero ops via ``inert`` and follows only structurally live backward edges when
+    ``structural_vjp`` is set. Those cuts do not remove forward value dependencies."""
     if not own:
         return {}
     items = list(dict.fromkeys(item for found in own.values() for item in found))
     index = {item: i for i, item in enumerate(items)}
     mask = {key: sum(1 << index[item] for item in found) for key, found in own.items()}   # the items as bit sets
-    members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if _in_stream(op)]
+    members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if op.output.name not in inert and _in_stream(op)]
     trained = assumptions.gradient_scale == GradientScale.TRAINING
-    reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops]
+    reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops
+             if op.output.name not in inert]
+    if structural_vjp:
+        from .onset import gradient_reach
+        gradients, uses = gradient_reach(graph)
+        backward = [(op, backward_cuts(op)[0], op.output.name in uses)
+                    for op, _ in reads if op.output.name in gradients]
+    else:
+        backward = [(op, (False,) * len(op.inputs), op.param is not None) for op, _ in reads]
     fwd, change, grad, param = {}, {}, {}, {}
     while True:
         before = tuple(dict(rests) for rests in (fwd, change, grad, param))
@@ -9253,17 +9312,18 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                 change[out] |= param.get(op.param.name, 0)
             for t in op.inputs:
                 change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
-        for op in graph.ops:
+        for op, cuts, param_live in backward:
             out = op.output.name
             acts = 0
             for t in op.inputs:
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
-            if op.param is not None:
+            if param_live:
                 param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
                                         | grad.get(out, 0) | acts)
-            for t in op.inputs:
-                grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
-                                | fwd.get(out, 0) | acts)
+            for t, cut in zip(op.inputs, cuts):
+                if not cut:
+                    grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
+                                    | fwd.get(out, 0) | acts)
         for rests in (fwd, change, grad):
             streams: dict[str, int] = {}
             for out, stream in members:
