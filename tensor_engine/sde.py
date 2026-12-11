@@ -20,9 +20,9 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from . import certified
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
-from .param_geometry import UNRECORDED, op_share
 from .exponents import Mono, is_mono
 from .grades import MARK
+from .param_geometry import UNRECORDED, op_share
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import ONE_HOT, Graph
 from .param_geometry import is_lookup_input
