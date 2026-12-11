@@ -6,7 +6,8 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Limits.MLP
+import TensorEngine.Proofs.GaussMoments
+import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Rates.Defs
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -59,10 +60,6 @@ lemma integrable_sq_std : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 1) :
   integrable_of_growth (f := fun z : ℝ => z ^ 2) (by fun_prop) (C := 1) (p := 2)
     (fun y => by rw [abs_pow, one_mul]; linarith [sq_nonneg |y|]) 1
 
-lemma integral_sq_gaussian (v : NNReal) : ∫ z, z ^ 2 ∂(gaussianReal 0 v) = v := gaussAvg_sq v
-
-lemma integral_sq_std : ∫ z, z ^ 2 ∂(gaussianReal 0 1) = 1 := by simpa using integral_sq_gaussian 1
-
 lemma integrable_sq_gaussian (v : NNReal) : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 v) :=
   integrable_of_growth (f := fun z : ℝ => z ^ 2) (by fun_prop) (C := 1) (p := 2)
     (fun y => by rw [abs_pow, one_mul]; linarith [sq_nonneg |y|]) v
@@ -75,7 +72,7 @@ lemma integral_affine_sq_std (α β : ℝ) :
     ring
   rw [h, integral_add (f := fun z : ℝ => (α + β) * z ^ 2) (g := fun _ => β)
     (integrable_sq_std.const_mul _) (integrable_const _), integral_const_mul, integral_const,
-    integral_sq_gaussian]
+    integral_sq_gaussianReal_zero]
   simp only [probReal_univ, smul_eq_mul, one_mul, NNReal.coe_one]
   ring
 
@@ -265,7 +262,7 @@ lemma var_lip_le {ψ : ℝ → ℝ} {L : ℝ} (hψ : ∀ y y', |ψ y - ψ y'| �
         rw [sub_zero] at h
         rw [← sq_abs, ← sq_abs y, ← mul_pow]
         exact pow_le_pow_left₀ (abs_nonneg _) h 2
-    _ = L ^ 2 * v := by rw [integral_const_mul, integral_sq_gaussian]
+    _ = L ^ 2 * v := by rw [integral_const_mul, integral_sq_gaussianReal_zero]
 
 /-- (E ψ(√v Z) − E ψ(√w Z))² ≤ Lψ² (v − w)² / w for w > 0, ψ Lψ-Lipschitz. -/
 lemma gauss_lip_sq {ψ : ℝ → ℝ} {L : ℝ} (hψ : ∀ y y', |ψ y - ψ y'| ≤ L * |y - y'|) (v w : NNReal)

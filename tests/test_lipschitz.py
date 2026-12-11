@@ -577,10 +577,14 @@ def traced_case(module, example, layouts, axes, seq: int, prepare=None, evaluati
 
 def corpus():
     """name -> `Made` builder of the models every primitive's rule is checked on: each primitive's conformance graph
-    (at its own positions where fewer: physical shapes fix them), the model zoo, and the variants only an extra graph or
-    a traced module builds."""
+    (at its own positions where fewer, or where it records a physical shape: that may fix them), the model zoo, and
+    the variants only an extra graph or a traced module builds."""
+    def positions(case, kwargs):
+        seq = kwargs.get("seq", SEQ)
+        return seq if any("physical_shape" in op.attrs for op in case.graph().ops) else min(seq, SEQ)
+
     cases = {f"conformance:{kind}": graph_case(case.graph, (kwargs := dict(case.kwargs)).get("base"),
-                                               min(kwargs.get("seq", SEQ), SEQ))
+                                               positions(case, kwargs))
              for kind, p in PRIMITIVES.items() if (case := p.conformance_case())}
     zoo = [("mlp", models.mlp, None), ("transformer", models.transformer, HEADS),
            ("deep_transformer", models.deep_transformer, HEADS),

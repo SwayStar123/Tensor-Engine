@@ -1071,6 +1071,16 @@ def test_a_split_on_frozen_terms_is_ordered_last():
     assert solve._term_splits((wanted,), terms, frozenset({u}), {}, frozenset({u})) == splits[:1]   # held: skipped
 
 
+def test_a_rule_reading_an_input_the_op_lacks_is_an_engine_bug_not_a_refusal():
+    from tensor_engine.errors import REFUSALS, EngineBug
+    graph, ctx = Graph(), solve._LPContext(Assumptions(), {})
+    ctx.operands = (graph.input("x", graph.dim("n")),)
+    ctx.regime(0, "gain", False, ONE)
+    with pytest.raises(EngineBug, match="but the op has 1 inputs") as error:
+        ctx.regime(1, "gain", False, ONE)
+    assert not isinstance(error.value, REFUSALS)
+
+
 @pytest.mark.parametrize("arity", [1, 2])
 def test_a_held_split_on_frozen_term_rows_stays_frozen(arity):
     """A forward scale read negatively without an exact affine form is held at one of its terms: where those term rows

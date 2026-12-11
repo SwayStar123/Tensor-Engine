@@ -25,7 +25,7 @@ from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
-from .errors import DerivationError
+from .errors import DerivationError, EngineBug
 from .graph import Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .contract import Contract, mismatch
@@ -232,6 +232,39 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
             for name in d.factors}
 
 
+def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: Mapping[str, float],
+                   kwarg: str = "confirmed") -> str:
+    """What to pass as the ``kwarg`` evidence of the build refused so that every crossover of ``off`` admits it: the
+    premised ops (`validate.premise_readings`) and the divisor rows at the build (`validate.divisor_rows`) it needs.
+    Where one is not placed by any (a selection's tail, or no derived location), none is offered and it is named."""
+    ops, rows, unplaced = set(), set(), []
+    for p in off:
+        row = at_build(p.tensor, ratios)
+        if p.tail is not None:
+            unplaced.append(p.tensor)
+        elif p.at is not None and not p.excludes(ratios, confirmed | set(p.premise)):
+            ops |= set(p.premise) - confirmed
+        elif p.branch == "eps-dominated" and not p.excludes(ratios, confirmed | {row}):
+            rows.add(row)
+        else:
+            unplaced.append(p.tensor)
+    together = confirmed | ops | rows       # `excludes` is not monotone: a confirmed premise hands the call to its `at`
+    unplaced += [p.tensor for p in off if p.excludes(ratios, together) and p.tensor not in unplaced]
+    if unplaced:
+        return f"; no confirmation places {', '.join(sorted(set(unplaced)))}"
+    ways = []
+    if ops:
+        ways.append(f"the ops {', '.join(sorted(ops))}, once their premises are shown met "
+                        "(`validate.premise_readings`)")
+    if rows:
+        ways.append(f"{', '.join(sorted(rows))}, once the divisor's rows are shown above eps at this build "
+                    "(`validate.divisor_rows`)")
+    if not ways:
+        return ""
+    build = " (the reference build's)" if kwarg == "reference_confirmed" else ""
+    return f"; to place them pass `{kwarg}=`{build} " + " and ".join(ways)
+
+
 def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],
                           confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse applying derived factors ``names`` at ``ratios`` where a build there may lie off the branch of a floored
@@ -239,9 +272,11 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
     `require_branch`)."""
     if unknown := [name for name in names if name not in branches]:
         raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
-    off = [f"{name}: {p}" for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
-    if off:
-        raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
+    found = [(name, p) for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
+    if found:
+        off = "; ".join(f"{name}: {p}" for name, p in found)
+        remedy = premise_remedy([p for _, p in found], confirmed, ratios)
+        raise DerivationError(f"derived factors at ratios {dict(ratios)}: {off}{remedy}")
 
 
 def at_build(name: str, ratios: Mapping[str, float]) -> str:
@@ -252,7 +287,7 @@ def at_build(name: str, ratios: Mapping[str, float]) -> str:
 
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
-                   steps: Steps = None) -> None:
+                   steps: Steps = None, kwarg: str = "confirmed") -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: each premise
     read at the build at ``ratios`` (a reading of another build confirms nothing here), a base value's (Sinkhorns,
@@ -260,12 +295,14 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     confirm a premised location (`PastCrossover.premise`); and divisors named `at_build` the ratios their rows were read at
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
-    (`PastCrossover.excludes`)."""
-    off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
-           for p in rule.past_crossover
-           if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
-    if off:
-        raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
+    (`PastCrossover.excludes`). ``kwarg``: the caller's name for ``confirmed``, which a refusal's remedy names."""
+    found = [p for p in rule.past_crossover
+             if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
+    if found:
+        off = "; ".join(str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
+                        for p in found)
+        remedy = premise_remedy(found, confirmed, ratios, kwarg)
+        raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {off}{remedy}")
 
 
 class Status(Enum):
@@ -463,7 +500,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                 raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
             rules[name].refused += (str(issue),)
     if misfiled := {s.name for s in d.stated + tuple(s for r in rules.values() for s in r.assumes) if s.convention}:
-        raise AssertionError(f"conventions filed as premises: {sorted(misfiled)}")
+        raise EngineBug(f"conventions filed as premises: {sorted(misfiled)}")
     return rules
 
 

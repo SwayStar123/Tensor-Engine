@@ -2189,10 +2189,10 @@ def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_a
     groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99), reference=traced.bases,
                                  stock=True)
     assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
+    traced.apply_multipliers(model, rules, scale)
     kept = traced.init_(model, rules, scale)
     assert UNREACHED_PARAMETER in kept
     assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
-    traced.apply_multipliers(model, rules, scale)
     assert not any(parametrize.is_parametrized(m) for m in (model.aux, model.norm))
     assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
 
@@ -6503,8 +6503,8 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
     ops = [op for op in traced.graph.ops if op.kind == consumer and "buffer" in op.attrs]
     assert ops and all(op.attrs["buffer_family"] is family for op in ops)
     rules, model, scale = parameterize(derive_for(traced.graph, ADAM), ADAM), Tabled(64), {"width": 64}
-    traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale)
+    traced.init_(model, rules, scale)
     assert traced.param_groups(model, rules, scale, 1e-3, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99),
                                reference=traced.bases)
 
