@@ -386,7 +386,7 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
               "opaque": dict(Counter(prog.opaque.values())), "untyped": dict(untyped)}
     if LOG:
         with open(LOG, "a", encoding="utf-8") as log:
-            log.write(json.dumps(result) + "\n")
+            log.write(json.dumps({"trace": os.environ.get("PYTEST_CURRENT_TEST"), **result}) + "\n")
     return result
 
 
