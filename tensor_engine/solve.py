@@ -5059,9 +5059,12 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
     if check is None or check.floated is None:
         return
 
+    def owner(label):
+        return _rule_param(graph, Var(*label[:-1].split("[", 1)))
+
     def moved(rules: dict[str, Envelope | Mono]) -> dict[str, Envelope | Mono]:
-        return {label: rule for label, rule in rules.items()
-                if (returned := _returned(d, label)) is None or not same(rule, returned)}
+        return {label: rule for label, rule in rules.items() if not d.ray_limits.get(("rule", owner(label)))
+                and ((returned := _returned(d, label)) is None or not same(rule, returned))}
 
     if (check.unchecked or (check.reads and not check.reads_certified)
             or not all(f"sigma[{name}]" in check.floated for name in check.inits)):
@@ -5072,7 +5075,7 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
         d.held_maximal = tuple(name for name in d.held_inits if (name not in d.pretraining or name in given)
                                and not d.ray_limits.get(("rule", name)))
     elif check.held is not None and not check.reads and not moved(check.held):
-        owners = {_rule_param(graph, Var(*label[:-1].split("[", 1))) for label in gap}
+        owners = {owner(label) for label in gap}
         d.issues.append(NotMaximal(
             f"the inits {', '.join(check.inits)} held on the joint rays of ({', '.join(check.axes)}): floated in the "
             "joint-ray rows (pins and constants as there, no enforced desiderata), their certified lexicographic "
@@ -6546,8 +6549,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
 
     The LP runs on the conditional formulas; the returned coefficients and their certificates apply only in the
-    per-rule domain (`_ray_limits`). Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
-    sampling boundary that was checked before they are returned. ``bound`` receives the joint rays' binding records
+    per-rule domain (`_ray_limits`). Fixed-support component atlases are exact. Fallback and composed rules say on
+    which sampling boundary they were checked. ``bound`` receives the joint rays' binding records
     (`Derivation.ray_binding`) of the solves the returned rules come from: a component kept at the per-axis product,
     or re-solved with its inits held, drops those its solves made, a variable kept at its product its own."""
     envelopes, sampled, unchecked = {}, {}, []
