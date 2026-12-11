@@ -130,9 +130,9 @@ class Keymask(Primitive):
 
     def index_map(self, op):
         # masks keys of each query by a position table, a row it may empty read unsure (`shows_every_row`); a selector
-        # sends no gradient (`backward_zero`)
+        # reads every candidate key to rank the row, and sends no gradient (`backward_zero`).
         scores = Map(unsure=not shows_every_row(op))
-        return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
+        return IndexMap((scores,) + (Map(keys="all", detached=True),) * (len(op.inputs) - 1), None)
 
     def axis_links(self, op):
         links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'
