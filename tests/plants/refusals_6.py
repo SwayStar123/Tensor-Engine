@@ -631,12 +631,16 @@ def _feature_reduce(fault=None):
                             arguments["axes"], False)
 
 
-def reordered_feature_reduce(ambiguous: bool, both: bool = False):
+def reordered_feature_reduce(ambiguous: bool, both: bool = False, retain_repeated: bool = False):
     g = Graph()
-    d, a = g.dim("repeated", base_size=3), g.dim("retained", base_size=2)
+    d = g.dim("repeated", base_size=3)
+    a = g.dim("unique", base_size=4, **({"width": 1} if retain_repeated else {}))
     x = g.input("x", (d, d, a) if ambiguous else (d, a, d), encoding="dense")
     x.layout = ("batch", g.seq, d, a, d)
-    over, out, axes = ((d, d), (a,), (2, 4)) if both else ((d,), (a, d), (2,))
+    if retain_repeated:
+        over, out, axes = (a,), (d, d), (3,)
+    else:
+        over, out, axes = ((d, d), (a,), (2, 4)) if both else ((d,), (a, d), (2,))
     y = g.feature_reduce(x, over, out, "reduce", "sum", axes, False)
     g.loss(y)
     return g, y

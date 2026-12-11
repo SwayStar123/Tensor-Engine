@@ -977,6 +977,10 @@ class Primitive:
         (`tp.spaces`). Every primitive declares its own."""
         raise NotImplementedError(f"{self.kind}: axis links not declared")
 
+    def reduction_links(self, op: Op) -> tuple[tuple, ...]:
+        """Coordinate links for `ForwardSum.axes`, even where no complete retained-axis map is known."""
+        return self.axis_links(op)
+
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.

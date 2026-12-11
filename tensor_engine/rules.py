@@ -197,7 +197,7 @@ def summed_links(op: Op) -> tuple[tuple, ...]:
     axes = tuple(axis for total in prim.forward_sums(op) for axis in total.axes or () if isinstance(axis, tuple))
     if not axes:
         return ()
-    linked = primitives.base.linked_slots(op, prim.axis_links(op))
+    linked = primitives.base.linked_slots(op, prim.reduction_links(op))
     components = dict.fromkeys(tuple(linked.get(axis, (axis,))) for axis in axes)
     return tuple(ends for component in components
                  if (ends := tuple(end for end in component if end[0] in ("in", "param"))))

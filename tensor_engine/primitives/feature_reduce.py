@@ -86,8 +86,12 @@ class FeatureReduce(Primitive):
         reduced = op.attrs["reduce_axes"]
         kept = ([(i, axis) for i, axis in enumerate(slots) if axis not in reduced] if op.attrs["keepdim"]
                 else list(enumerate(axis for axis in slots if axis not in reduced)))
-        return ([[("out", i), slots[axis]] for i, axis in kept]
-                + [[slots[axis], ("attr", "over", i)] for i, axis in enumerate(reduced)])
+        return [[("out", i), slots[axis]] for i, axis in kept] + list(self.reduction_links(op))
+
+    def reduction_links(self, op):
+        slots = self._layout_slots(op)
+        return tuple((slot, ("attr", "over", i)) for i, axis in enumerate(op.attrs["reduce_axes"])
+                     if isinstance(slot := slots.get(axis), tuple))
 
     sums = Sums.DECLARED
 
@@ -179,9 +183,7 @@ class FeatureReduce(Primitive):
 
     def forward_sums(self, op):
         slots, reduced = self._layout_slots(op), op.attrs["reduce_axes"]
-        # Consumers of a name do not need a complete logical map (axis_links does).
-        axes = (tuple(slots[a] for a in reduced) if slots and all(isinstance(s, tuple) for s in slots.values())
-                else tuple(PhysicalSumAxis(0, a, d) for a, d in zip(reduced, op.attrs["over"])))
+        axes = tuple(slots.get(a, PhysicalSumAxis(0, a, d)) for a, d in zip(reduced, op.attrs["over"]))
         return (ForwardSum("reduction", semantics.quantity(SIZE, op), False, axes),)
 
     def sum_rule(self, op, d):

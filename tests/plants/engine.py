@@ -4,6 +4,7 @@ corrupted input the refusal exists to catch."""
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -226,16 +227,23 @@ def _reshape_coherence():
     return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (a.name,)),)))
 
 
-def _ambiguous_reduce_coherence(both: bool, names: tuple[str, ...]):
+def _ambiguous_reduce_coherence(both: bool, names: tuple[str, ...], retain_repeated: bool = False):
     from tests.plants.refusals_6 import reordered_feature_reduce
     from tensor_engine.rules import summed_dims, summed_links
 
-    g, y = reordered_feature_reduce(True, both)
+    g, y = reordered_feature_reduce(True, both, retain_repeated)
     op = y.producer
-    v = torch.arange(1., 19.).reshape(1, 1, 3, 2, 3)
-    ctx = SimpleNamespace(numel=lambda dims: 3 ** len(dims), factor=lambda op: 1., ratios={})
-    torch.testing.assert_close(of(op).run(op, [v], None, ctx), v.sum(dim=(2, 4) if both else (2,)))
-    assert summed_dims(op) == op.attrs["over"] and not summed_links(op)
+    v = torch.arange(36.).reshape(1, 1, 3, 4, 3)
+    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims),
+                          factor=lambda op: 1., ratios={"width": 1})
+    torch.testing.assert_close(of(op).run(op, [v], None, ctx), v.sum(dim=op.attrs["reduce_axes"]))
+    assert summed_dims(op) == op.attrs["over"]
+    if retain_repeated:
+        assert summed_links(op) == ((("in", 0, 2),),)
+        read = provenance.init_provenance(g).lineage[y.name]["x"]
+        assert read and all(piece.diluted == g.dims["unique"].size.get("width") for piece in read)
+    else:
+        assert not summed_links(op)
     solve.resolve_assumptions(g, Assumptions())
     return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, names),)))
 
@@ -558,6 +566,8 @@ SOLVE = {
         Plant(_reshape_coherence, _depth_coherence, raises=DerivationError),
         Plant(lambda: _ambiguous_reduce_coherence(False, ("repeated", "repeated")),
               lambda: _ambiguous_reduce_coherence(True, ("repeated", "repeated")), raises=DerivationError),
+        Plant(lambda: _ambiguous_reduce_coherence(False, ("repeated",), retain_repeated=True),
+              lambda: _ambiguous_reduce_coherence(False, ("unique",), retain_repeated=True), raises=DerivationError),
         Plant(_score_bias_coherence, lambda: _pool_coherence(AVERAGED), raises=DerivationError),
         Plant(lambda: _pool_coherence("block"), lambda: _pool_coherence(AVERAGED), raises=DerivationError),
         Plant(lambda: _ambiguous_norm_coherence(("n",)),
