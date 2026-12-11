@@ -3,7 +3,8 @@ import Mathlib.Analysis.SpecialFunctions.Log.Base
 import Mathlib.Probability.Distributions.Gaussian.Basic
 import Mathlib.MeasureTheory.Function.Floor
 import Mathlib.Analysis.Normed.Group.FunctionSeries
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.ArctanDeriv
+import Mathlib.Analysis.Calculus.MeanValue
 import TensorEngine.Proofs.BorelFeedback.Envelope
 
 open Filter MeasureTheory ProbabilityTheory
@@ -158,11 +159,126 @@ lemma code_continuous_off_dyadics : ∀ u, squash u ∉ dyadics → ContinuousAt
   linarith [dist_triangle_right (independentMoment v) (independentMoment u)
     (∑ i ∈ Finset.range N, f i u)]
 
-lemma code_envelope_pointwise (r : ℝ) (hr : 0 < r) (hr₁ : r ≤ 1) :
+private lemma squash_sub_le (u v : ℝ) : |squash v - squash u| ≤ |v-u|/Real.pi := by
+  have h := norm_image_sub_le_of_norm_hasDerivWithin_le
+    (f := Real.arctan) (f' := fun x => 1/(1+x^2)) (s := Set.univ) (C := 1)
+    (fun x _ => (Real.hasDerivAt_arctan x).hasDerivWithinAt)
+    (fun x _ => by
+      rw [Real.norm_of_nonneg (by positivity)]
+      exact (div_le_iff₀ (by positivity)).2 (by nlinarith [sq_nonneg x]))
+    (convex_univ : Convex ℝ (Set.univ : Set ℝ)) (Set.mem_univ u) (Set.mem_univ v)
+  dsimp [squash]
+  rw [show (1/2+Real.arctan v/Real.pi) - (1/2+Real.arctan u/Real.pi) =
+    (Real.arctan v-Real.arctan u)/Real.pi by ring, abs_div, abs_of_pos Real.pi_pos]
+  exact div_le_div_of_nonneg_right (by simpa only [Real.norm_eq_abs, one_mul] using h) Real.pi_pos.le
+
+private lemma dyadic_floor_stable {x y e : ℝ} (hy : 0 ≤ y) (hx : 0 ≤ x) (hxy : |y-x| ≤ e)
+    {k i : ℕ} (hik : i < k) (hgrid : ∀ j : ℤ, e < |x-(j:ℝ)/(2:ℝ)^k|) :
+    ⌊(2:ℝ)^(i+1)*y⌋₊ = ⌊(2:ℝ)^(i+1)*x⌋₊ := by
+  let a := (2:ℝ)^(i+1)
+  let c : ℕ := 2^(k-(i+1))
+  let n := ⌊a*x⌋₊
+  have ha : 0 < a := by dsimp [a]; positivity
+  have hc : 0 < (c:ℝ) := by dsimp [c]; positivity
+  have hpow : (2:ℝ)^k = a*(c:ℝ) := by
+    dsimp [a,c]
+    push_cast
+    rw [← pow_add, Nat.add_sub_of_le hik]
+  have hnₗ : (n:ℝ)/a ≤ x := (div_le_iff₀ ha).2 (by
+    simpa only [mul_comm x a] using Nat.floor_le (show 0 ≤ a*x by positivity))
+  have hnᵣ : x < (n+1:ℝ)/a := (lt_div_iff₀ ha).2 (by
+    simpa only [mul_comm x a] using Nat.lt_floor_add_one (a*x))
+  have hₗ := hgrid ((n*c : ℕ) : ℤ)
+  have hᵣ := hgrid (((n+1)*c : ℕ) : ℤ)
+  push_cast at hₗ hᵣ
+  rw [hpow, mul_div_mul_right _ _ hc.ne', abs_of_nonneg (sub_nonneg.2 hnₗ)] at hₗ
+  rw [hpow, mul_div_mul_right _ _ hc.ne', abs_of_neg (sub_neg.2 hnᵣ)] at hᵣ
+  change ⌊a*y⌋₊ = n
+  apply (Nat.floor_eq_iff (by positivity)).2
+  rw [mul_comm a y, ← div_le_iff₀ ha, ← lt_div_iff₀ ha]
+  exact ⟨by linarith [(abs_le.1 hxy).1], by linarith [(abs_le.1 hxy).2]⟩
+
+private lemma dyadicTail_le (k : ℕ) (x : ℝ) :
+    (∑' i : ℕ, dyadicTerm (i+k) x) ≤
+      2*(2:ℝ)^(-(Nat.factorial (binIndex (k+1) 0) : ℤ)) := by
+  let b := binIndex (k+1) 0
+  let B := (2:ℝ)^(-(Nat.factorial b:ℤ))
+  have hsum : Summable (fun i : ℕ => B*(1/2:ℝ)^i) :=
+    (summable_geometric_of_lt_one (by norm_num) (by norm_num)).mul_left B
+  have hbound (i : ℕ) : dyadicTerm (i+k) x ≤ B*(1/2:ℝ)^i := by
+    have hpow : i + 2^(k+1) ≤ (2:ℕ)^(i+k+1) := by
+      induction i with
+      | zero => simp
+      | succ i ih =>
+        rw [show i+1+k+1=i+k+1+1 by omega, pow_succ]
+        have hp : 0 < (2:ℕ)^(i+k+1) := by positivity
+        omega
+    have hidx : i+b ≤ binIndex (i+k+1) ⌊(2:ℝ)^(i+k+1)*x⌋₊ := by
+      unfold b binIndex
+      simpa only [add_zero] using hpow.trans (Nat.le_add_right _ _)
+    have hfact := (Nat.add_factorial_le_factorial_add i (by positivity : 1 ≤ b)).trans
+      (Nat.factorial_le hidx)
+    have he : B*(1/2:ℝ)^i = (2:ℝ)^(-(i+Nat.factorial b:ℕ):ℤ) := by
+      dsimp [B]
+      rw [show (1/2:ℝ)^i = (2:ℝ)^(-(i:ℤ)) by simp [one_div, zpow_neg, inv_pow],
+        ← zpow_add₀ (by norm_num : (2:ℝ) ≠ 0)]
+      congr 1
+      push_cast
+      ring
+    rw [he]
+    unfold dyadicTerm
+    exact zpow_le_zpow_right₀ (by norm_num) (neg_le_neg (by exact_mod_cast hfact))
+  have h := ((summable_nat_add_iff k).2 (summable_dyadicTerm x)).tsum_le_tsum hbound hsum
+  rw [tsum_mul_left, tsum_geometric_of_lt_one (by norm_num) (by norm_num)] at h
+  simpa [B, b, mul_comm] using h
+
+lemma code_envelope_pointwise (r : ℝ) (_hr : 0 < r) (_hr₁ : r ≤ 1) :
     Measurable (codeEnvelope r) ∧
     ∀ u, codeEnvelope r u ∈ Set.Icc 0 1 ∧
       ∀ v, |v-u| ≤ r → |independentMoment v - independentMoment u| ≤ codeEnvelope r u := by
-  sorry
+  let k := oscLevel r
+  let B := 2*(2:ℝ)^(-(Nat.factorial (binIndex (k+1) 0):ℤ))
+  let S : Set ℝ := {u | ∀ j : ℤ, r/Real.pi < |squash u-(j:ℝ)/(2:ℝ)^k|}
+  have hS : MeasurableSet S := by
+    change MeasurableSet {u | ∀ j : ℤ, r/Real.pi < |squash u-(j:ℝ)/(2:ℝ)^k|}
+    have he : {u | ∀ j : ℤ, r/Real.pi < |squash u-(j:ℝ)/(2:ℝ)^k|} =
+      ⋂ j : ℤ, {u | r/Real.pi < |squash u-(j:ℝ)/(2:ℝ)^k|} := by ext u; simp
+    rw [he]
+    exact MeasurableSet.iInter fun j => measurableSet_lt measurable_const
+      (continuous_squash.measurable.sub_const _).abs
+  have hB : B ∈ Set.Icc 0 1 := by
+    refine ⟨by dsimp [B]; positivity, ?_⟩
+    have hf := Nat.factorial_pos (binIndex (k+1) 0)
+    have hf' : (1:ℤ) ≤ (Nat.factorial (binIndex (k+1) 0):ℤ) := by exact_mod_cast hf
+    have hpow : (2:ℝ)^(-(Nat.factorial (binIndex (k+1) 0):ℤ)) ≤ (2:ℝ)^(-1:ℤ) :=
+      zpow_le_zpow_right₀ (by norm_num) (neg_le_neg hf')
+    dsimp [B]
+    exact (mul_le_mul_of_nonneg_left hpow (by norm_num)).trans (by norm_num)
+  have he : codeEnvelope r = S.piecewise (fun _ => B) (fun _ => 1) := rfl
+  rw [he]
+  refine ⟨measurable_const.piecewise hS measurable_const, fun u => ?_⟩
+  by_cases hu : u ∈ S
+  · rw [Set.piecewise_eq_of_mem S _ _ hu]
+    refine ⟨hB, fun v hv => ?_⟩
+    have hclose := (squash_sub_le u v).trans (div_le_div_of_nonneg_right hv Real.pi_pos.le)
+    have hf : (∑ i ∈ Finset.range k, dyadicTerm i (squash v)) =
+        ∑ i ∈ Finset.range k, dyadicTerm i (squash u) := by
+      apply Finset.sum_congr rfl
+      intro i hi
+      unfold dyadicTerm
+      rw [dyadic_floor_stable (squash_open v).1.le (squash_open u).1.le hclose (Finset.mem_range.1 hi) hu]
+    unfold independentMoment dyadicCode
+    rw [← (summable_dyadicTerm (squash u)).sum_add_tsum_nat_add k,
+      ← (summable_dyadicTerm (squash v)).sum_add_tsum_nat_add k, hf]
+    have h₁ := dyadicTail_le k (squash u)
+    have h₂ := dyadicTail_le k (squash v)
+    have hn₁ : 0 ≤ ∑' i : ℕ, dyadicTerm (i+k) (squash u) := tsum_nonneg fun _ => dyadicTerm_nonneg _ _
+    have hn₂ : 0 ≤ ∑' i : ℕ, dyadicTerm (i+k) (squash v) := tsum_nonneg fun _ => dyadicTerm_nonneg _ _
+    exact abs_le.2 ⟨by linarith [show _ ≤ B from h₁], by linarith [show _ ≤ B from h₂]⟩
+  · rw [Set.piecewise_eq_of_notMem S _ _ hu]
+    refine ⟨⟨zero_le_one,le_rfl⟩, fun v _ => abs_le.2 ⟨?_, ?_⟩⟩
+    · linarith [(code_bounded v).1, (code_bounded u).2]
+    · linarith [(code_bounded v).2, (code_bounded u).1]
 
 lemma code_envelope_gaussian (r : ℝ) (hr : 0 < r) (hr₁ : r ≤ 1) (q : ℝ) (hq : 1 ≤ q) :
     (∫ u, (codeEnvelope r u) ^ q ∂gaussianReal 0 1) ≤

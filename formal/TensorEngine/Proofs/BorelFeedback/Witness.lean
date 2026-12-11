@@ -1,4 +1,5 @@
 -- owner: S-G5sq
+import Mathlib.Data.Rat.Denumerable
 import TensorEngine.Proofs.BorelFeedback.Modes
 import TensorEngine.Proofs.BorelFeedback.Rank
 import TensorEngine.Proofs.BorelFeedback.Transfer
@@ -10,7 +11,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback
 
-open TensorEngine.Programs.Measurable (PolyMoments)
+open TensorEngine.Programs.Measurable (PolyMoments PolyBounded measurable_eg polyBounded_eg)
 
 open TensorEngine.Programs
 
@@ -120,22 +121,76 @@ lemma witness_24 :
     KernelLifts g4 g4Coef witnessGram witnessLift := by
   sorry
 
+private lemma standing_exactWitness : Standing exactWitness 3 := by
+  refine ⟨?_, ?_, fun _ => by decide, ?_⟩
+  · intro k _
+    simp only [exactWitness]
+    split_ifs
+    · exact (measurable_const.add ((measurable_pi_apply _).comp measurable_snd)).mul
+        ((measurable_eg k 0).comp measurable_fst)
+    · exact measurable_const
+  · intro k _
+    unfold Program.freeze Program.input
+    simp only [exactWitness]
+    split_ifs
+    · exact (PolyBounded.const _).mul (polyBounded_eg 0)
+    · exact PolyBounded.const 1
+  · intro j
+    have hm : Measurable (fun x : Row 1 × Row j.val => x.1 0) :=
+      (measurable_pi_apply _).comp measurable_fst
+    refine ⟨hm, 1, 1, fun u => ?_⟩
+    simpa only [pow_one, one_mul, Real.norm_eq_abs] using
+      (norm_le_pi_norm u 0).trans (le_add_of_nonneg_left (by norm_num : 0 ≤ (1:ℝ)))
+
 lemma witness_interp : PolyMoments (exactWitness.pop 3).law ∧
     H1 (exactWitness.pop 3).law (exactWitness.pop 3).θ witnessTest := by
-  sorry
+  refine ⟨(probability_moments_pop standing_exactWitness 3 le_rfl).2,
+    h1_parameterFree (measurable_pi_apply (2 : Fin 3)) ⟨1, 1, fun u => ?_⟩ _ _⟩
+  simp only [pow_one, one_mul]
+  exact (norm_le_pi_norm u 2).trans (le_add_of_nonneg_left (by norm_num))
 
 lemma witness_cutoff :
     H2b (exactWitness.pop 1).law (0 : Row 1 →L[ℝ] Row 1)
       (0 : Row 1) (fun x => x.1.2 0 + x.2 0) := by
-  sorry
+  let ν := (exactWitness.pop 1).law
+  letI : IsProbabilityMeasure ν := (probability_moments_pop standing_exactWitness 1 (by decide)).1
+  let D : ℝ → Row 1 → ℝ := fun r _ => 2*r
+  have hEnv : Envelope ν 1 D := by
+    refine ⟨one_pos, ⟨2, 0, fun r hr hr₁ => ⟨measurable_const, fun u => ?_⟩⟩,
+      fun r _ _ => integrable_const _, ?_⟩
+    · simp only [D,pow_zero,mul_one]
+      constructor <;> linarith
+    · have h : Tendsto (fun r : ℝ => 2*r) (𝓝[Set.Ioi 0] 0) (𝓝 0) := by
+        simpa using ((continuous_const.mul continuous_id).tendsto (0:ℝ)).mono_left nhdsWithin_le_nhds
+      simpa [D,ν,integral_const] using h
+  have hMe : Measurable (fun x : (Row 1 × Row 1) × Row 1 => x.1.2 0 + x.2 0) :=
+    ((measurable_pi_apply _).comp (measurable_snd.comp measurable_fst)).add
+      ((measurable_pi_apply _).comp measurable_snd)
+  refine ⟨1, 1, 1, ∅, D, hMe, hEnv, MeasurableSet.empty, measure_empty, ?_, ?_⟩
+  · intro u v t ht
+    have h₁ := norm_le_pi_norm v 0
+    have h₂ := norm_le_pi_norm t 0
+    have ht' : ‖t‖ ≤ 1 := by simpa using ht
+    rw [pow_one, one_mul]
+    exact (abs_add_le _ _).trans (by rw [← Real.norm_eq_abs, ← Real.norm_eq_abs]; linarith [norm_nonneg u])
+  · intro r hr hr₁ u hu v t hv ht
+    have hv' : ‖v‖ ≤ r := by simpa using hv
+    have ht' : ‖t‖ ≤ r := by simpa using ht
+    have h₁ := (norm_le_pi_norm v 0).trans hv'
+    have h₂ := (norm_le_pi_norm t 0).trans ht'
+    simp only [ContinuousLinearMap.zero_apply, Pi.zero_apply, add_zero, sub_zero]
+    exact (abs_add_le _ _).trans (by rw [← Real.norm_eq_abs, ← Real.norm_eq_abs]; dsimp [D]; linarith)
 
 lemma witness_smoothing :
     Measurable (fun x : Row 1 × ℝ => if 0 < x.2 then (1 : ℝ) else 0) ∧
     ∀ (u : Row 1) (y : ℝ), |(if 0 < y then (1 : ℝ) else 0)| ≤ 1 * (1 + ‖u‖ + |y|) ^ (0 : ℕ) := by
-  sorry
+  refine ⟨measurable_const.ite (measurableSet_lt measurable_const measurable_snd) measurable_const, ?_⟩
+  intro u y
+  split_ifs <;> norm_num
 
 lemma witness_selector : ∃ q : ℕ ≃ ℚ, selectorTarget q ≠ ∅ := by
-  sorry
+  let q : ℕ ≃ ℚ := (Denumerable.eqv ℚ).symm
+  exact ⟨q, (baire_target_regular q).2.2.1.nonempty_iff.2 inferInstance |>.ne_empty⟩
 
 /-- The square samples of the positive initial Gaussian coordinate and its empirical mean. -/
 def transferWitness : Sample ℕ 1 1 where
