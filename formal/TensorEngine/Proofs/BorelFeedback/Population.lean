@@ -123,22 +123,4 @@ lemma reduced_probability_moments (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
   rw [Function.comp_apply, Real.norm_eq_abs, abs_of_nonneg (by positivity)]
   exact pow_le_pow_left₀ (by positivity) (add_le_add_right (norm_pick_le _ u) 1) p
 
-/-- Each positive pivot contributes a nondegenerate conditional Gaussian. -/
-lemma reduced_law_equiv_volume (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
-    P.reducedLaw k ≪ volume ∧ volume ≪ P.reducedLaw k := by
-  sorry
-
-/-- The zero-pivot recursion reconstructs the full law from its positive coordinates. -/
-lemma reduced_frozen_pushforward (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
-    (P.reducedLaw k).map (P.frozenEmbed k) = (P.pop k).law := by
-  sorry
-
-lemma population_reduction (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
-    IsProbabilityMeasure (P.reducedLaw k) ∧ PolyMoments (P.reducedLaw k) ∧
-    P.reducedLaw k ≪ volume ∧ volume ≪ P.reducedLaw k ∧
-    (P.reducedLaw k).map (P.frozenEmbed k) = (P.pop k).law :=
-  ⟨(reduced_probability_moments h k hk).1, (reduced_probability_moments h k hk).2,
-    (reduced_law_equiv_volume h k hk).1, (reduced_law_equiv_volume h k hk).2,
-    reduced_frozen_pushforward h k hk⟩
-
 end TensorEngine.BorelFeedback

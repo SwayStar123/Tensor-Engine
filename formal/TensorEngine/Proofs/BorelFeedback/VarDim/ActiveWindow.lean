@@ -73,72 +73,153 @@ def classPosLaw (k : ℕ) (c : C) := (P.pop p k).law.map (pick (classPos P p k c
 def resRate {k : ℕ} (A : ∀ n : PosProfile C, Set (Fin (Width n) → Row k)) : Prop :=
   Rate F (fun n => Limits.weightLaw (Width n) k (A n))
 
-/-- Good prefix support and Borel window-wise null-set avoidance. -/
-structure WindowSupport (q : StagePolicy L) (k : ℕ) where
-  good : ∀ n : PosProfile C, Set (Fin (Width n) → Row k)
-  measurable : ∀ n, MeasurableSet (good n)
-  subset : ∀ n, good n ⊆ restrict P v p q n k
-  rare : resRate (C := C) F (fun n => restrict P v p q n k \ good n)
-  ac : ∀ n c, RestrictedAC (Limits.weightLaw (Width n) k) (classPosLaw P p k c) (good n)
-    (fun i : {i : Fin (Width n) // i.val < n.1 c} => fun E =>
-      pick (classPos P p k c) (P.resampled v n E i.val))
+/-- Index the empirical side independently of the frozen program and population. -/
+structure WindowFamily (C : Type) (L : ℕ) [Fintype C] [Nonempty C] where
+  Index : Type
+  profile : Index → PosProfile C
+  seed : Index → Fin L → Option ℝ
+  rate : (Index → ℝ≥0∞) → Prop
 
-/-- A restricted reconstruction uses a Borel linear map converging on the rank event. -/
-def RestrictedReconstruction {k : ℕ} (S : WindowSupport P v p F .restricted k) : Prop :=
-  ∃ A : ∀ n : PosProfile C, (Fin (Width n) → Row (k - 1)) →
+/-- Events in either rate calculus may be dominated and combined without changing the order. -/
+structure WindowRateAlgebra (D : WindowFamily C L) : Prop where
+  mono : ∀ {a b : D.Index → ℝ≥0∞}, (∀ z, a z ≤ b z) → D.rate b → D.rate a
+  add : ∀ {a b : D.Index → ℝ≥0∞}, D.rate a → D.rate b → D.rate (fun z => a z + b z)
+  zero : D.rate (fun _ => 0)
+
+/-- Fixed-program execution is the family with no injected seeds. -/
+def WindowFamily.fixed : WindowFamily C L :=
+  ⟨PosProfile C, id, fun _ _ => none, Rate F⟩
+
+/-- The same constant works for every seed in the compact set within the tolerance radius. -/
+def UniformSeedRate (F : Filter (PosProfile C)) (B : Set (Row L)) (x₀ : Row L)
+    (b : PosProfile C × Row L → ℝ≥0∞) : Prop :=
+  ∀ s : ℕ, ∃ r > (0 : ℝ), ∃ A : ℝ≥0∞, A ≠ ⊤ ∧ ∀ᶠ n in F,
+    ∀ x ∈ B, ‖x - x₀‖ ≤ r → b (n,x) ≤ A / (minDim n.1 : ℝ≥0∞) ^ s
+
+/-- The varying seed runs the same instruction stream; the population always uses the reference program. -/
+def WindowFamily.seeded (F : Filter (PosProfile C)) (J : Finset (Fin L))
+    (B : Set (Row L)) (x₀ : Row L) : WindowFamily C L :=
+  ⟨PosProfile C × Row L, Prod.fst, fun z j => if j ∈ J then some (z.2 j) else none,
+    UniformSeedRate F B x₀⟩
+
+/-- Seeded slots override only designated stage-zero constants of the reference program. -/
+def InitialSeedSlots (J : Finset (Fin L)) (x₀ : Row L) : Prop :=
+  ∀ j ∈ J, P.time j = 0 ∧ P.scalar j = .map (fun _ => x₀ j)
+
+/-- Programs in the empirical family can override initial slots, never newly computed scalars. -/
+def OnlyInitialSeeds (D : WindowFamily C L) : Prop :=
+  ∀ z : D.Index, ∀ j : Fin L, (D.seed z j).isSome → P.time j = 0
+
+variable {P v p F}
+variable (D : WindowFamily C L)
+
+/-- The only empirical change in a family is which active profile and seed is used. -/
+def familyResampled (z : D.Index) {k : ℕ} (E : Fin (Width (D.profile z)) → Row k) :=
+  GenX.resGen P.mat P.tr (P.paddedWith v (D.profile z) (D.seed z)) k E
+
+def familyRun (z : D.Index) (k : ℕ) :=
+  GenX.gvarsT P.mat P.tr (P.paddedWith v (D.profile z) (D.seed z)) (Width (D.profile z)) k
+
+def familyRankRows (z : D.Index) {k : ℕ} (G : Fin (Width (D.profile z)) → Row k) : Prop :=
+  ∀ j < k, P.pivot p j = 0 → ∃ b : ℕ → ℝ,
+    GenX.xin (P.paddedWith v (D.profile z) (D.seed z)) G j =
+      ∑ a ∈ P.keep p j (cls P.mat P.tr j), b a • GenX.xin (P.paddedWith v (D.profile z) (D.seed z)) G a
+
+def familyRestrict (q : StagePolicy L) (z : D.Index) (k : ℕ) : Set (Fin (Width (D.profile z)) → Row k) :=
+  match q with
+  | .restricted => {E | familyRankRows (P := P) (p := p) (v := v) D z (familyResampled (P := P) (v := v) D z E)}
+  | .hybrid _ _ => Set.univ
+
+def familyResRate {k : ℕ} (A : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k)) : Prop :=
+  D.rate fun z => Limits.weightLaw (Width (D.profile z)) k (A z)
+
+variable (P v p)
+
+/-- Good prefix support and class-wise Borel null-set avoidance for one empirical family. -/
+structure WindowSupportFor (q : StagePolicy L) (k : ℕ) where
+  good : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k)
+  measurable : ∀ z, MeasurableSet (good z)
+  subset : ∀ z, good z ⊆ familyRestrict (P := P) (v := v) (p := p) D q z k
+  rare : familyResRate D (fun z => familyRestrict (P := P) (v := v) (p := p) D q z k \ good z)
+  ac : ∀ z c, RestrictedAC (Limits.weightLaw (Width (D.profile z)) k) (classPosLaw P p k c) (good z)
+    (fun i : {i : Fin (Width (D.profile z)) // i.val < (D.profile z).1 c} => fun E =>
+      pick (classPos P p k c) (familyResampled (P := P) (v := v) D z E i.val))
+
+/-- A retained-to-singular map acts independently on each pair of class blocks. -/
+def BlockDiagonal {k : ℕ} (J D : Finset (Fin k))
+    (A : Row (Fintype.card ↑J) →L[ℝ] Row (Fintype.card ↑D)) : Prop :=
+  ∀ c (u u' : Row (Fintype.card ↑J)),
+    (∀ j : ↑J, P.outputClass j.val = c →
+      u (Fintype.equivFin ↑J j) = u' (Fintype.equivFin ↑J j)) →
+    ∀ i : ↑D, P.outputClass i.val = c →
+      A u (Fintype.equivFin ↑D i) = A u' (Fintype.equivFin ↑D i)
+
+/-- The restricted map is class-diagonal, Borel, and close to the frozen reference. -/
+def RestrictedReconstructionFor {k : ℕ} (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) .restricted k) : Prop :=
+  ∃ A : ∀ z : D.Index, (Fin (Width (D.profile z)) → Row (k - 1)) →
       (Row (Fintype.card ↑(P.pos p k)) →L[ℝ] Row (Fintype.card ↑(P.deadAt p Set.univ k))),
-    (∀ n, Measurable (A n)) ∧
-    (∀ n E, E ∈ S.good n → ∀ i,
-      let u := pick (P.pos p k) (P.resampled v n E i)
-      P.resampled v n E i = P.embed p Set.univ (fun _ _ _ => 0) k 0 u (A n (fun j => GenX.restrRow (Nat.sub_le k 1) (E j)) u)) ∧
-    ∀ ε > (0 : ℝ), resRate F fun n => restrict P v p .restricted n k ∩
-      {E | ε ≤ ‖A n (fun j => GenX.restrRow (Nat.sub_le k 1) (E j)) - P.surrogate p Set.univ k‖}
+    (∀ z, Measurable (A z)) ∧
+    (∀ z input, BlockDiagonal P (P.pos p k) (P.deadAt p Set.univ k) (A z input)) ∧
+    (∀ z E, E ∈ S.good z → ∀ i,
+      let G := familyResampled (P := P) (v := v) D z E
+      let u := pick (P.pos p k) (G i)
+      G i = P.embed p Set.univ (fun _ _ _ => 0) k 0 u (A z (fun j => GenX.restrRow (Nat.sub_le k 1) (E j)) u)) ∧
+    ∀ ε > (0 : ℝ), familyResRate D (fun z => familyRestrict (P := P) (v := v) (p := p) D .restricted z k ∩
+      {E | ε ≤ ‖A z (fun j => GenX.restrRow (Nat.sub_le k 1) (E j)) - P.surrogate p Set.univ k‖})
 
-/-- A hybrid reconstruction is exact off the marked dead coordinates, whose empirical errors vanish. -/
-def HybridReconstruction {k : ℕ} {dead : Set ℕ} {b : Coefficients L}
-    (S : WindowSupport P v p F (.hybrid dead b) k) : Prop :=
-  (∀ n E, E ∈ S.good n →
-    let G := P.resampled v n E
-    let t := P.scalars n G
-    let X : GenX.InMap := P.paddedWith v n (fun _ => none)
+/-- Exact reconstruction, with residual moments on only the designated dead coordinates. -/
+def HybridReconstructionFor {k : ℕ} {dead : Set ℕ} {b : Coefficients L}
+    (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) (.hybrid dead b) k) : Prop :=
+  (∀ z E, E ∈ S.good z →
+    let G := familyResampled (P := P) (v := v) D z E
+    let t := P.scalarsWith (D.profile z) (D.seed z) G
+    let X : GenX.InMap := P.paddedWith v (D.profile z) (D.seed z)
     (∀ i, G i = P.embed p dead b k t (pick (P.pos p k) (G i)) (pick (P.deadAt p dead k) (G i))) ∧
     ∀ j < k, P.pivot p j = 0 → j ∉ dead →
       GenX.xin X G j = ∑ a ∈ P.keep p j (cls P.mat P.tr j), b j t a • GenX.xin X G a) ∧
-  ∀ c : C, ∀ q : ℕ, 0 < q → ∀ ε > (0 : ℝ), resRate F fun n =>
-    {E | ε ≤ winAvg (n.1 c) fun i =>
-      let u := P.resampled v n E i
+  ∀ c : C, ∀ q : ℕ, 0 < q → ∀ ε > (0 : ℝ), familyResRate D (fun z =>
+    {E | ε ≤ winAvg ((D.profile z).1 c) fun i =>
+      let u := familyResampled (P := P) (v := v) D z E i
       let v₀ := P.surrogate p dead k (pick (P.pos p k) u)
       (∑ j ∈ P.deadAt p dead k, if P.outputClass j = c then
-        |u j - picked (P.deadAt p dead k) v₀ j| ^ (2*q) else 0)}
+        |u j - picked (P.deadAt p dead k) v₀ j| ^ (2*q) else 0)})
 
-/-- The same stage assertion for all three analytic branches. -/
-def Reconstruction (q : StagePolicy L) {k : ℕ} :
-    WindowSupport P v p F q k → Prop :=
+/-- Both policies share the same empirical-family abstraction. -/
+def ReconstructionFor (q : StagePolicy L) {k : ℕ} : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k → Prop :=
   match q with
-  | .restricted => RestrictedReconstruction P v p F
-  | .hybrid _ _ => HybridReconstruction P v p F
+  | .restricted => RestrictedReconstructionFor (D := D) (P := P) (v := v) (p := p)
+  | .hybrid _ _ => HybridReconstructionFor (D := D) (P := P) (v := v) (p := p)
 
-/-- Parameter-free test induction on the retained rows. -/
-def ReducedRatesFor (T : (j : ℕ) → (Row j → ℝ) → Prop) (q : StagePolicy L) (k : ℕ) : Prop :=
+def FamilyReducedRates (T : (j : ℕ) → (Row j → ℝ) → Prop) (q : StagePolicy L) (k : ℕ) : Prop :=
   ∀ c : C, ∀ g : Row (Fintype.card ↑(classPos P p k c)) → ℝ, Measurable g → T _ g →
-    ∀ ε > (0 : ℝ), resRate F fun n => restrict P v p q n k ∩
-      {E | ε ≤ |winAvg (n.1 c) (fun i => g (pick (classPos P p k c) (P.resampled v n E i))) -
-        ∫ u, g u ∂classPosLaw P p k c|}
+    ∀ ε > (0 : ℝ), familyResRate D (fun z => familyRestrict (P := P) (v := v) (p := p) D q z k ∩
+      {E | ε ≤ |winAvg ((D.profile z).1 c) (fun i =>
+          g (pick (classPos P p k c) (familyResampled (P := P) (v := v) D z E i))) -
+        ∫ u, g u ∂classPosLaw P p k c|})
 
-/-- Polynomial tests instantiate the shared reduced-row interface. -/
-abbrev ReducedRates := ReducedRatesFor P v p F (fun _ => PolyBounded)
+def FamilyScalarRates (q : StagePolicy L) (k : ℕ) : Prop :=
+  ∀ ε > (0 : ℝ), familyResRate D (fun z => familyRestrict (P := P) (v := v) (p := p) D q z k ∩
+    {E | ε ≤ ‖P.scalarsWith (D.profile z) (D.seed z) (familyResampled (P := P) (v := v) D z E) -
+      (P.pop p k).θ‖})
 
-/-- Scalar induction at the end of a prefix's scalar block. -/
-def ScalarRates (q : StagePolicy L) (k : ℕ) : Prop :=
-  ∀ ε > (0 : ℝ), resRate F fun n => restrict P v p q n k ∩
-    {E | ε ≤ ‖P.scalars n (P.resampled v n E) - (P.pop p k).θ‖}
+/-- The sole prefix invariant: empirical rows may vary; population, null laws and tolerance centers do not. -/
+def FamilyInvariant (T : (j : ℕ) → (Row j → ℝ) → Prop) (q : StagePolicy L) (k : ℕ) : Prop :=
+  (∃ S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k, ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S) ∧
+    FamilyReducedRates (D := D) (P := P) (v := v) (p := p) T q k ∧ FamilyScalarRates (D := D) (P := P) (v := v) (p := p) q k
 
-/-- Active-window version of the square feedback invariant. -/
-def InvariantFor (T : (j : ℕ) → (Row j → ℝ) → Prop) (q : StagePolicy L) (k : ℕ) : Prop :=
-  (∃ S : WindowSupport P v p F q k, Reconstruction P v p F q S) ∧
-    ReducedRatesFor P v p F T q k ∧ ScalarRates P v p F q k
-
-/-- The original hybrid and rank-restricted modes use polynomial test growth. -/
-abbrev Invariant := InvariantFor P v p F (fun _ => PolyBounded)
+/-- The original fixed-program interfaces are the constant-family instance. -/
+abbrev WindowSupport (F : Filter (PosProfile C)) := WindowSupportFor (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
+abbrev RestrictedReconstruction (F : Filter (PosProfile C)) {k : ℕ} (S : WindowSupport P v p F .restricted k) :=
+  RestrictedReconstructionFor (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p) S
+abbrev HybridReconstruction (F : Filter (PosProfile C)) {k : ℕ} {dead : Set ℕ} {b : Coefficients L}
+    (S : WindowSupport P v p F (.hybrid dead b) k) :=
+  HybridReconstructionFor (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p) S
+abbrev Reconstruction (F : Filter (PosProfile C)) :=
+  ReconstructionFor (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
+abbrev ReducedRatesFor (F : Filter (PosProfile C)) := FamilyReducedRates (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
+abbrev ReducedRates (F : Filter (PosProfile C)) := ReducedRatesFor P v p F (fun _ => PolyBounded)
+abbrev ScalarRates (F : Filter (PosProfile C)) := FamilyScalarRates (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
+abbrev InvariantFor (F : Filter (PosProfile C)) := FamilyInvariant (D := WindowFamily.fixed (L := L) F) (P := P) (v := v) (p := p)
+abbrev Invariant (F : Filter (PosProfile C)) := InvariantFor P v p F (fun _ => PolyBounded)
 
 end TensorEngine.BorelFeedback.VarDim
