@@ -11,6 +11,18 @@ and `spatial_transform` (`_window`: "the position axis (1)", the channels; a spa
 physical axis 1, so their pulled read of output position 0 is {0}: an avg or max pool's reaches its whole window
 [0..3], a crop's input position 7, a roll's 19 (`tests/test_soundness.py` `REFUTED`). The conv's map reads windows of
 grid positions, so the two conventions disagree. Open: which consumer of `reads` meets a channels-first tensor.
+## 2026-12-10 — A sum's mean is read given the other sources: W^T W h's Z-dot part and two maps over a fixed side along c
+
+Oracle test of the tropical-ket calculus (pro-answers `RESULT.md` §4 F1, F2), derived by hand twice (lead, blind Opus;
+agreeing), executed through `GraphModel` (float64), 3 disjoint blocks of 256 draws, bootstrap bands:
+- Tied W^T W h, f ~ fx, d ~ width, slope along fx: master -1/2; calculus 0 (exact ms = s^4 f (f + d + 1): -0.062
+  at these sizes); executed -0.059, -0.064, -0.062. Untied U W h: -0.502, -0.502, -0.499 (both -1/2).
+- W x_c . U x_c over a fixed h, contracted over (c, b), growth along width: master 0; calculus 1/2 (0.481 at these
+  sizes); executed 0.465, 0.449, 0.424. Over an independent x'_c: +0.016, -0.019, +0.017 (both 0).
+A linear use's sum is coherent where its input is odd neither in the weight nor in the sources each term reads apart
+(the rest conditioned on): W h's odd upstream source no longer hides the mean f s^2 h; (W h)(V h) stays CLT. The own row
+an upstream use carries is one term s k x. A weight stays copies along a carried axis unless its summed side h grows
+at least as fast; h between fixed and c is over-stated (1/2 against 1/2 - h/2, listed). Derivation goldens unchanged.
 ## 2026-12-11 — Blind wave P470: 2857 of 2982 compared cells agree; the open losses are ε at coherent sums
 
 14 new cases (SWA, GQA along r, Mamba-2, nGPT stream, DeepSeek MoE, KDA, GDN, CNN, ViT, ResNet, Kimi K3) against

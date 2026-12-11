@@ -372,6 +372,13 @@ def _grouped(features: bool):
     return g.grouped(x, g.dim("g", base_size=2), g.dim("out", width=1), "W")
 
 
+def _grouped_conv(split: bool):
+    g = Graph()
+    group, out, inp, kernel = g.dim("g", base_size=2), g.dim("out", width=1), g.dim("inp", width=1), g.dim("k")
+    x = g.input("x", (group, inp) if split else (g.dim("channels", width=1),), encoding="dense")
+    return g.grouped_conv(x, group, out, inp, kernel, "W")
+
+
 SCORE_BIAS = {
     "tensor_engine.primitives.score_bias:ScoreBias.score_bias": guards(lambda o: _score_bias(**o), ({},), [
         ({"growing": True},), ({"layout": True},), ({"rows_width": 1},), ({"index": []},), ({"index": [[0, 1], [0]]},)],
@@ -380,6 +387,7 @@ SCORE_BIAS = {
     "tensor_engine.primitives.score_bias:ScoreBias.limit": guards(_score_bias_limit, (True,), [(False,)],
                                                                   LimitRefusal),
     "tensor_engine.primitives.grouped:Grouped.grouped": guards(_grouped, (True,), [(False,)]),
+    "tensor_engine.primitives.grouped:Grouped.grouped_conv": guards(_grouped_conv, (True,), [(False,)]),
 }
 
 
