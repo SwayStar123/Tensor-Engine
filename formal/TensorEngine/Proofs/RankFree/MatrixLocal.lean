@@ -92,7 +92,7 @@ lemma newCoord_matrix_congr (a b : ℕ → (Fin n → ℝ))
       rw [ha t (t.isLt.le.trans hsk) hmk, qd_eq_of_matrix_inputs mat tr X G H hsk hm hx,
         qd_eq_of_matrix_inputs mat tr X G H (t.isLt.le.trans hsk) hmk hx]
     · rfl
-  · have hlt : (s : ℕ) < k := lt_of_le_of_ne hsk (fun h => hclass (h ▸ rfl))
+  · have hlt : (s : ℕ) < k := lt_of_le_of_ne hsk (fun h => hclass (congrArg c h))
     rw [cholRec_lt_ne _ _ hlt hclass, cholRec_lt_ne _ _ hlt hclass, zero_smul, zero_smul]
 
 end TensorEngine.Programs.RankFree
