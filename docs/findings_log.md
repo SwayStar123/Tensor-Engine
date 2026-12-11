@@ -15,6 +15,30 @@ A linear use's sum is coherent where its input is odd neither in the weight nor 
 (the rest conditioned on): W h's odd upstream source no longer hides the mean f s^2 h; (W h)(V h) stays CLT. The own row
 an upstream use carries is one term s k x. A weight stays copies along a carried axis unless its summed side h grows
 at least as fast; h between fixed and c is over-stated (1/2 against 1/2 - h/2, listed). Derivation goldens unchanged.
+## 2026-12-10 — constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72
+
+E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr; `constants.act_moment`'s Gauss-Legendre range is set by r alone
+and misses it at pr = 12: 4.2e29 against e^72 = 1.86e31. The core's certified enclosure (`gauss_quad.act_moment_bound`)
+contains the 30-digit value there, wide but sound (`test_exp_enclosures_off_the_grid_centre_contain_the_reference`).
+#692 since reads exp's moments in closed form (`closed_forms.Exp`, lognormal): the engine no longer integrates them.
+
+## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
+
+E1: `contract`, a fixed-side `linear` over its growing side and the delta rule's scores returned an even parity after
+a sum read CLT ("an LLN limit is deterministic"). A source flip maps a sum to plus or minus itself exactly, so a CLT
+limit is a fluctuation of the terms' parity: `contract(a, b)` times `sum(a * b)` (mean E[(a.b)^2] > 0) was read
+zero-mean. Every such sum (`provenance.own_mixed`, with mix and feature_reduce) now keeps the terms' exact keys and
+mixes their own-values keys; a coherent sum of mixed terms stays mixed (conservative). The linear readout reads its own
+weight's flip mixed, not odd: the shares test reads a nonzero mean, not W W^T u's coherent diagonal, so an odd key
+there made a tied W_r's read of its own transpose writes CLT (conservative; a stream does not carry its layers'
+transpose history). E3: attend, pool and the
+delta rule read an UNDECIDED position mean (ids, position indices, fixed maps) through the `value_independence` setting
+(default 1, independent); values of ids over a fixed vocab averaged over T keys were derived T^-1/2 against Theta(1)
+(collisions). The derived coherent record now overrides that setting, as `position_reduce` reads it, skipping operands
+exactly zero at init: an upper bound below the vocab crossover (zero queries over values of 64 ids: executed T^-0.32;
+linear attention over values of their own ids: T^-0.5 at 64 ids, T^-0.19 at 4). Three tests that pinned the
+independent reading (zero queries, values of their own ids in attention and in a growing memory) now pin the coherent
+one. No derivation-grid golden moved.
 
 ## 2026-12-09 — Beyond Tier 1 a non-PL kernel refutes bounded moments; a norm then relu puts sign-type steps in law
 

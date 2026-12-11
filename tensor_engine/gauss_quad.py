@@ -1,14 +1,17 @@
 """Certified Gaussian expectations: E g(Z), Z ~ N(0, 1), enclosed by the verified core's quadrature checker
 (`Core/Gauss.lean`, soundness `expect_sound`) for g a straight-line `Program`. Python only chooses the cells; the
-core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound)."""
+core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound). An
+activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
+threshold), which the enclosures of its moments do not include."""
 from __future__ import annotations
 
 import math
 from fractions import Fraction
 from functools import lru_cache
 
-from . import claims, core
+from . import core
 from .activations import ACTIVATIONS
+from .constants import claimed_second_moment
 from .errors import DerivationError
 
 GRID = 11               # finest cells 2^-GRID wide (in z) at unit scale
@@ -70,6 +73,12 @@ class Program:
     def erf(self, i: int) -> int:
         return self._push("erf", i)
 
+    def sin(self, i: int) -> int:
+        return self._push("sin", i)
+
+    def softplus(self, i: int) -> int:
+        return self._push("softplus", i)
+
     def scaled(self, q, i: int) -> int:
         return self.mul(self.rat(q), i)
 
@@ -112,10 +121,12 @@ def _request(instructions: tuple[str, ...], slot: int, level: int, shift: int, w
     return Fraction(lo_num, lo_den), Fraction(hi_num, hi_den)
 
 
-def expectation(program: Program, slot: int, scale: float = 1.0, size: float = 0.0) -> tuple[Fraction, Fraction]:
+def expectation(program: Program, slot: int, scale: float = 1.0, size: float = 0.0,
+                tolerance: float = TOLERANCE) -> tuple[Fraction, Fraction]:
     """A certified enclosure of E g(Z), g = ``slot`` of ``program`` at var = Z, its features ~1/``scale`` wide in z:
-    refined until its width is at most `TOLERANCE` times the larger of its endpoints' magnitudes and ``size`` (or
-    `REFINEMENTS` run out: the last enclosure, still certified). Refused without the compiled core (its conservative
+    refined until its width is at most ``tolerance`` times the larger of its endpoints' magnitudes and ``size`` (or
+    the finest grid, `GRID` + `REFINEMENTS` - 1, is reached: the last enclosure, still certified). A looser tolerance
+    starts on a coarser grid (the width falls 4-fold per level). Refused without the compiled core (its conservative
     path has no enclosure to give), beyond `MAX_SHIFT`, and where the core refuses the program (no growth bound, a cell
     without an enclosure)."""
     if not core.available():
@@ -125,12 +136,12 @@ def expectation(program: Program, slot: int, scale: float = 1.0, size: float = 0
         raise DerivationError(f"no certified Gaussian expectation at feature scale {scale:g}: beyond 2^{MAX_SHIFT} the "
                               "core's exact elementary functions are too costly")
     instructions = tuple(program.instructions)
-    for refinement in range(REFINEMENTS):
+    for level in range(max(0, GRID - max(0, int(math.log(tolerance / TOLERANCE, 4)))), GRID + REFINEMENTS):
         try:
-            lo, hi = _request(instructions, slot, GRID + refinement, shift, 12.0 + 4 * refinement)
+            lo, hi = _request(instructions, slot, level, shift, 12.0 + 4 * max(0, level - GRID))
         except core.CoreError as error:
             raise DerivationError(f"no certified Gaussian expectation: {error}") from error
-        if hi - lo <= TOLERANCE * max(abs(lo), abs(hi), size):
+        if hi - lo <= tolerance * max(abs(lo), abs(hi), size):
             break
     return lo, hi
 
@@ -139,27 +150,34 @@ def _activation(fn: str, b: Program, x: int) -> int:
     """The slot of registry activation ``fn`` (a family member's key too) applied to slot x (`Activation.program`)."""
     program = ACTIVATIONS[fn].program
     if program is None:
-        raise DerivationError(f"{fn}: no program the verified core's quadrature reads (`Activation.program`): its "
-                              "Gaussian expectations have no certified enclosure")
+        raise DerivationError(f"{fn}: floored (`Activation.floored`), it is NaN on a Gaussian input's negative half: "
+                              "its Gaussian expectations do not exist")
     return program(b, x)
 
 
-def act_moment_bound(fn: str, p: int, input_rms) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E fn(x)^p, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational): exact where
-    p = 2 and the activation's second moment is a claim (`Activation.second_moment_claim`). Below input RMS 1 the
-    program is (fn(rZ) / r)^p and the enclosure is scaled by r^p, so the core's absolute precision stays relative."""
+def moment_unit(fn: str, input_rms) -> Fraction:
+    """The scale `act_moment_bound` normalises fn(x) by: the input RMS r below 1 where fn(0) = 0, else 1."""
     r = Fraction(abs(input_rms))
-    claim = ACTIVATIONS[fn].second_moment_claim
-    if p == 2 and claim is not None:
-        second = r * r * Fraction(getattr(claims, claim).value("second_moment"))
+    return r if 0 < r < 1 and ACTIVATIONS[fn].zero_at_zero else Fraction(1)
+
+
+def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
+                     size: float = 0.0) -> tuple[Fraction, Fraction]:
+    """A certified enclosure of E fn(x)^p, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational), refined to
+    ``tolerance`` (`expectation`; ``size`` in units of `moment_unit`^p): exact where p = 2 and the activation's second
+    moment is a claim (`Activation.second_moment_claim`). Below input RMS 1 the program of an fn with fn(0) = 0 is
+    (fn(rZ) / r)^p and the enclosure is scaled by r^p, so the core's absolute precision stays relative."""
+    r = Fraction(abs(input_rms))
+    if p == 2 and ACTIVATIONS[fn].second_moment_claim is not None:
+        second = r * r * claimed_second_moment(fn)
         return second, second
-    if 0 < r < MIN_RMS:
+    unit = moment_unit(fn, r)
+    if unit < MIN_RMS:
         raise DerivationError(f"{fn}: no certified moment at input RMS {float(r):g} < 2^-32: the core's precision is "
                               "absolute (2^-64)")
-    unit = r if 0 < r < 1 else Fraction(1)
     b = Program()
     out = b.power(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var()))), p)
-    low, high = expectation(b, out, float(r))
+    low, high = expectation(b, out, float(r), size, tolerance)
     return low * unit ** p, high * unit ** p
 
 
