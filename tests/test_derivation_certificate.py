@@ -83,13 +83,32 @@ def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refuta
 def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows():
     """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
     decided fact, so its rows and LP check strictly; the recipe's rows keep it uncertified: `W_in`'s non-lazy row
-    rebuilds its own change from a delta call reading the decided propagation share (the core decides its structure
-    and rank)."""
+    reruns its forward call, which reads the decided init coherence, at its inputs' exact scales."""
     report = plants._strict_clean()
     assert not report.accepted
     assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == (
-        "uncertified: the recipe's rows are not rebuilt: W_in's non-lazy row: call 1: the delta rule of linear reads "
-        "propagation share (Assumptions.propagation), decided by the engine: no core fact checker")
+        "uncertified: the recipe's rows are not rebuilt: W_in's non-lazy row: call 0 at its inputs' exact scales: the "
+        "forward rule of linear reads init coherence (Assumptions.init_coherent), decided by the engine: no core fact "
+        "checker")
+
+
+@needs_core
+def test_a_strict_step_weighing_an_upper_bound_at_share_one_checks_its_rows():
+    """`mu[W_in]`'s step weighs its change bound's rule term, from a delta call reading the propagation share at its
+    bound 1 in an upper-bound row: with no share accepted (init coherence is), its rows and LP check and only the
+    recipe's rows hold it back; at a stated share below 1 the same row is the engine's decision."""
+    def checked(prd: str):
+        return plants._assume("prd=1", f"prd={prd}", plants.COHERENT)
+    row = [line.split()[:3] for line in plants._of(plants._lines(), "why ")].index(
+        ["why", "rule", str(plants._index("Dshared[W_in]"))])
+    target = plants._emitted().variables[plants._index("mu[W_in]")]
+    at_bound, below = checked("1"), checked("width:-1/2")
+    assert row not in at_bound.rejected
+    assert at_bound.verdicts[target] == ("uncertified: the recipe's rows are not rebuilt: W_in's non-lazy row: call 1 "
+                                         f"reads {plants.AT_BOUND}, decided by the engine: no core fact checker")
+    assert below.rejected[row] == (f"call 1: the delta rule of linear reads {plants.BELOW_ONE}, decided by the engine: "
+                                   "no core fact checker")
+    assert below.verdicts[target] == f"uncertified: row {row}: {below.rejected[row]}"
 
 
 @needs_core

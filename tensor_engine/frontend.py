@@ -113,12 +113,13 @@ from .primitives import PRIMITIVES, of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.route import Run
+from .primitives.stream import stream_updates
 from .primitives.stop_gradient import StopGradient
 from .roles import maps_stream
 from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
-from .setup_plan import Groups, Multipliers, setup_plan
+from .setup_plan import Groups, Multipliers, SetAt, setup_plan
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
@@ -165,12 +166,12 @@ def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
     FX tracing, however the caller references it, and under Dynamo export."""
     if isinstance(x, fx.Proxy):
         return x.tracer.create_proxy("call_function", multiplier, (x, name), {})
-    return x * _MULTIPLIERS.get(name, 1.0)
+    return x * float(_MULTIPLIERS.get(name, 1.0))
 
 
-def set_multiplier_values(values: Mapping[str, float]) -> None:
-    """Set values read by public :func:`multiplier` markers."""
-    _MULTIPLIERS.update(values)
+def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, Fraction]) -> None:
+    """Set values read by public :func:`multiplier` markers, derived at ``ratios`` (`SetAt`)."""
+    _MULTIPLIERS.update({name: SetAt(value, ratios) for name, value in values.items()})
 
 
 @dataclass
@@ -1107,10 +1108,10 @@ class Traced:
         base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
-        `parameterization.require_branch`)."""
+        `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
-            stock, moving))
+            stock, moving), markers=_MULTIPLIERS)
         return setup_runtime.param_groups(model, plan.groups)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
@@ -1125,7 +1126,7 @@ class Traced:
                              f"tuned at); reference names every axis of scale, {sorted(scale)}")
         tuned = self.ratios(reference, set())
         for rule in rules.values():
-            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
+            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned, kwarg="reference_confirmed")
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
@@ -1189,9 +1190,11 @@ class Traced:
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
         unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised. ``confirmed``: as
-        `torch_bridge.param_groups` takes it.
+        `torch_bridge.param_groups` takes it. Refused on a model whose plan has multipliers, factors or numeric
+        writes that `apply_multipliers` has not set: call it first.
         """
-        plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True)
+        plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True,
+                          markers=_MULTIPLIERS)
         setup_runtime.init_(model, plan.init)
         return plan.stated
 
@@ -1347,13 +1350,15 @@ class Traced:
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
-        It may be called before or after :meth:`init_` and :meth:`param_groups`, but only once. Parametrization
+        Call it before :meth:`init_` and :meth:`param_groups` (they refuse a model without it where the plan has
+        multipliers, factors or numeric writes), and only once. Parametrization
         changes state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``; save and load
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
         module factors (parameterizations live with ``model``). ``confirmed``: as `torch_bridge.param_groups`.
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed,
-                          multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len))
+                          multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len),
+                          markers=_MULTIPLIERS)
         return setup_runtime.apply_multipliers(model, plan.parameter_multipliers, plan.factors, plan.writes)
 
     def numeric_writes(self, model: nn.Module, values: Mapping[tuple[str, str], float]) -> tuple[tuple, ...]:
@@ -1420,7 +1425,7 @@ class Traced:
                         confirmed: frozenset[str] = frozenset()) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``branches``:
         their derivation's `parameterization.factor_branches`, checked (`require_factor_branch`, with
-        ``confirmed``)."""
+        ``confirmed``). `init_` and `param_groups` refuse markers not set at their scale."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
@@ -1428,7 +1433,7 @@ class Traced:
         names = [name for name in self.multiplier_names if name in factors]
         ratios = self.ratios(scale, set())
         require_factor_branch(branches, names, ratios, confirmed)
-        set_multiplier_values({name: moved(factors[name], ratios, name) for name in names})
+        set_multiplier_values({name: moved(factors[name], ratios, name) for name in names}, ratios)
 
 
 def _manual_seed(seed: int) -> None:
@@ -5097,8 +5102,8 @@ class _Builder:
     def stream_head(self, prefix: str) -> Tensor:
         """The stack's stream after its last update so far."""
         start = self.streams[prefix].tensor
-        return next((op.output for op in reversed(self.g.ops)
-                     if of(op).stream_role == "update" and Graph.stream_of(op.output) is start), start)
+        updates = stream_updates(start, self.g)
+        return updates[-1].output if updates else start
 
     def continuation(self, m, prefix: str) -> Value | None:
         """The value of node ``m`` if it is the stack's stream mapped: its head in its own coordinates
@@ -5129,7 +5134,7 @@ class _Builder:
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""
-        return any(of(op).stream_role == "update" and Graph.stream_of(op.output) is start for op in self.g.ops)
+        return bool(stream_updates(start, self.g))
 
     def is_stream(self, v, prefix: str) -> bool:
         if not isinstance(v, Value) or v.tensor is None or prefix not in self.streams:
@@ -6352,7 +6357,10 @@ class _Builder:
             groups = self.dim(*(m[n.target].groups for m in self.modules))
             inp = self.dim(*(m[n.target].in_channels // m[n.target].groups for m in self.modules))
             out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
-            grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, self.use_name(name, n.name),
+            # its merged channels are (group, member channel): each member reads its own group's channels
+            members = self.g.reshape(x.tensor, (groups, inp), n.name + "_split_groups")
+            members.producer.attrs["physical_identity"] = True
+            grouped = self.g.grouped_conv(members, groups, out_per_group, inp, kernel, self.use_name(name, n.name),
                                           zero_init=self.is_zero(name), uses=self.factor(*counts),
                                           base_uses=counts[0], param_name=name)
             self.traced.storage_member_dims[name] = (groups, out_per_group)

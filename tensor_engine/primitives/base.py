@@ -1213,10 +1213,10 @@ class Primitive:
         not known one). Default: zero where `forward_zero` holds."""
         return ZERO_VALUE if self.forward_zero(op, [v is not None and v.zero for v in values], pz) else None
 
-    def flat_at(self, op: Op, values: list) -> list[bool]:
-        """Per input, whether the output's Jacobian in it is exactly zero at the inputs' one values (`forward_value`'s;
-        None: not known one), beyond `backward_zero`. Default: nowhere."""
-        return [False] * len(op.inputs)
+    def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
+        """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
+        one values (`forward_value`'s; None: not known one), beyond `backward_zero`. Default: nowhere."""
+        return [False] * len(op.inputs), False
 
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):

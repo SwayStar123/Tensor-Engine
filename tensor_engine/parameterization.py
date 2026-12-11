@@ -243,23 +243,58 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | Fact
     return result
 
 
+def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: Mapping[str, float],
+                   kwarg: str = "confirmed") -> str:
+    """What to pass as the ``kwarg`` evidence of the build refused so that every crossover of ``off`` admits it: the
+    premised ops (`validate.premise_readings`) and the divisor rows at the build (`validate.divisor_rows`) it needs.
+    Where one is not placed by any (a selection's tail, or no derived location), none is offered and it is named."""
+    ops, rows, unplaced = set(), set(), []
+    for p in off:
+        row = at_build(p.tensor, ratios)
+        if p.tail is not None:
+            unplaced.append(p.tensor)
+        elif p.at is not None and not p.excludes(ratios, confirmed | set(p.premise)):
+            ops |= set(p.premise) - confirmed
+        elif p.branch == "eps-dominated" and not p.excludes(ratios, confirmed | {row}):
+            rows.add(row)
+        else:
+            unplaced.append(p.tensor)
+    together = confirmed | ops | rows       # `excludes` is not monotone: a confirmed premise hands the call to its `at`
+    unplaced += [p.tensor for p in off if p.excludes(ratios, together) and p.tensor not in unplaced]
+    if unplaced:
+        return f"; no confirmation places {', '.join(sorted(set(unplaced)))}"
+    ways = []
+    if ops:
+        ways.append(f"the ops {', '.join(sorted(ops))}, once their premises are shown met "
+                        "(`validate.premise_readings`)")
+    if rows:
+        ways.append(f"{', '.join(sorted(rows))}, once the divisor's rows are shown above eps at this build "
+                    "(`validate.divisor_rows`)")
+    if not ways:
+        return ""
+    build = " (the reference build's)" if kwarg == "reference_confirmed" else ""
+    return f"; to place them pass `{kwarg}=`{build} " + " and ".join(ways)
+
+
 def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined], names,
                           ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse a factor whose coefficient or branch does not cover the build."""
     if unknown := [name for name in names if name not in branches]:
         raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
-    off = []
+    refused, found = [], []
     for name in names:
         branch = branches[name]
         if isinstance(branch, Undetermined):
-            off.append(f"{name}: {branch}")
+            refused.append(f"{name}: {branch}")
             continue
         if isinstance(branch, FactorBranch):
             require_ray_domain(branch.limits, ratios)
             branch = branch.past
-        off.extend(f"{name}: {p}" for p in branch if p.excludes(ratios, confirmed))
-    if off:
-        raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
+        found.extend((name, p) for p in branch if p.excludes(ratios, confirmed))
+    if refused or found:
+        off = "; ".join([*refused, *(f"{name}: {p}" for name, p in found)])
+        remedy = premise_remedy([p for _, p in found], confirmed, ratios)
+        raise DerivationError(f"derived factors at ratios {dict(ratios)}: {off}{remedy}")
 
 
 def at_build(name: str, ratios: Mapping[str, float]) -> str:
@@ -270,7 +305,7 @@ def at_build(name: str, ratios: Mapping[str, float]) -> str:
 
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
-                   steps: Steps = None) -> None:
+                   steps: Steps = None, kwarg: str = "confirmed") -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: each premise
     read at the build at ``ratios`` (a reading of another build confirms nothing here), a base value's (Sinkhorns,
@@ -278,15 +313,17 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     confirm a premised location (`PastCrossover.premise`); and divisors named `at_build` the ratios their rows were read at
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
-    (`PastCrossover.excludes`)."""
+    (`PastCrossover.excludes`). ``kwarg``: the caller's name for ``confirmed``, which a refusal's remedy names."""
     require_ray_domain(rule.ray_limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
     if reference is not None:
         require_ray_domain(rule.ray_limits, reference)
-    off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
-           for p in rule.past_crossover
-           if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
-    if off:
-        raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {'; '.join(off)}")
+    found = [p for p in rule.past_crossover
+             if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
+    if found:
+        off = "; ".join(str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
+                        for p in found)
+        remedy = premise_remedy(found, confirmed, ratios, kwarg)
+        raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {off}{remedy}")
 
 
 class Status(Enum):

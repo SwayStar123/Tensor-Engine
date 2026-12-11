@@ -163,11 +163,11 @@ def build_arm(engine, arm, scale, seed, lr=LR):
     model = build_hdit(**scale)
     free_factors = 0
     if arm == "engine":
+        free_factors = len(traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
+                                                     branches=factor_branches(derivation), derivation=derivation))
         traced.init_(model, rules, scale)
         groups = traced.param_groups(model, rules, scale, lr, base_eps=EPS, base_betas=BETAS,
                                      reference=traced.bases, stock=True)
-        free_factors = len(traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
-                                                     branches=factor_branches(derivation), derivation=derivation))
         optimizer = torch.optim.Adam(groups, betas=BETAS)
     elif arm == "standard":
         optimizer = torch.optim.Adam(model.parameters(), lr=lr, betas=BETAS, eps=EPS)
