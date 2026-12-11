@@ -25,7 +25,7 @@ from .rulelang.vocabulary import fixes_sums
 @dataclass(frozen=True)
 class Along:
     """One solve's ray, the encoder a certificate writes values with: a value is its exponent along ``weights`` under
-    the key ``axis`` and, for an affine form, each unknown's coefficient under `$<index>` (`Core/Cert.lean` reads the
+    the key ``axis`` and, for an affine form, each unknown's coefficient under `$<index>` (`Core/CertData.lean` reads the
     unknowns as LP variables)."""
     axis: str
     weights: Mapping[str, Fraction]

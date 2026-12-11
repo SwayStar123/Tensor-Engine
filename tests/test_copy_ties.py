@@ -128,7 +128,7 @@ def test_the_tied_reading_is_a_decided_bound():
 
 
 def test_the_checker_refuses_a_tied_call():
-    """A row reading a call that sets the tie is refused naming it (`Core/Cert.lean`'s `decidedFields`)."""
+    """A row reading a call that sets the tie is refused naming it (`Core/CertData.lean`'s `decidedFields`)."""
     _, (cert,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
     lines = cert.text.split("\n")
     first = next(i for i, line in enumerate(lines) if line.startswith("call 0 "))
