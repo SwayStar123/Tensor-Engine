@@ -9,7 +9,8 @@ from numbers import Integral
 
 import numpy as np
 
-from .. import coordinates, lineage, rulelang
+from .. import coordinates, lineage, measurable, rulelang
+from ..assumptions import INJECTIVE_SELECTION
 from ..capture import Law
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -315,6 +316,14 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()
+
+    def own_stated(self, op, assumptions=None):
+        """Its scatter's injectivity, where the table names no position twice (decided: `certificates`); a repeating
+        table's backward is read under `repeated selection` (`claims.positivity.SCATTER_KEY`)."""
+        return super().own_stated(op, assumptions) + ((INJECTIVE_SELECTION,) * (not repeats_positions(op)))
+
+    def certificates(self, op):
+        return {INJECTIVE_SELECTION: measurable.selects_once}
 
     def init_rows(self, op, over, rows):
         x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries

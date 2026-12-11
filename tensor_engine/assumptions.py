@@ -675,6 +675,14 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     consequence=("linear_init_forward",),
 )
 
+GAUSSIAN_PROPAGATION_DRAWS = Stated(
+    "Gaussian propagation draws",
+    "A matrix whose action on an input change is read split into a part built through its transpose and the rest "
+    "(claims.PROPAGATION_SPLIT) has i.i.d. Gaussian init entries: the claim's operator-norm tail and its CLT term use "
+    "the Gaussian law. A uniform or orthogonal init (`init_law`) is outside the proof (restated there).",
+    consequence=("propagation_split",),
+)
+
 UNBUILT_CHANGE_INDEPENDENCE = Stated(
     "unbuilt change independence",
     "A change no part of which is built through W^T (a `Propagation` share of None, declared or derived; a dropout "
@@ -757,6 +765,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "(`product scale coefficient`). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich_limit", "transpose_event_program"),
+    consequence=("linear_backward_random",),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
@@ -782,6 +791,14 @@ REPEATED_SELECTION = Stated(
     "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
     "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
     "as not cancelling.",
+)
+
+INJECTIVE_SELECTION = Stated(
+    "injective selection",
+    "A reshape's backward scatters the output gradient into the input entries its selection reads, each at most once "
+    "(claims.RESHAPE_BACKWARD_SCATTER: `Function.Injective`): a plain regroup, a slice or a position table naming no "
+    "position twice. Decided from the op's fixed table (`primitives.reshape.repeats_positions`); a repeating table is "
+    "outside the claim and read under `repeated selection`.",
     consequence=("reshape_backward_scatter",),
 )
 
@@ -818,6 +835,7 @@ BACKWARD_ALIGNMENT = Stated(
     "A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it "
     "acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output "
     "side does not relate to g as its input side relates to the tested input.",
+    consequence=("linear_backward_aligned",),
 )
 
 MULTIPLIER_SCALE_BOUNDS = Stated(
@@ -2173,6 +2191,14 @@ SYMMETRIC_ACT_INPUT = Stated(
     "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
     "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)",
     consequence=("act_hardsigmoid_forward",))
+
+ACT_GRADIENT_INDEPENDENCE = Stated(
+    "activation gradient independence",
+    "An activation's incoming gradient G is read as independent of its pre-activation X at init, so its backward "
+    "dy * phi'(x) has E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] (the `IndepFun G X` hypothesis of the backward lower "
+    "bounds): a real backward pass computes G through the forward, so this is a premise, not a fact.",
+    consequence=("act_backward_lower", "act_gelu_backward_lower"),
+)
 
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",

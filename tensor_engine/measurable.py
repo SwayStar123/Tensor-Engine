@@ -335,6 +335,13 @@ def symmetric_input(facts: Facts, op: Op) -> Passed:
     return op.inputs[0].name not in facts.grown and facts.symmetric(op.inputs[0])
 
 
+def selects_once(facts: Facts, op: Op) -> bool:
+    """A reshape's fixed table names no input position twice (`primitives.reshape.repeats_positions`): its selection is
+    injective."""
+    from .primitives.reshape import repeats_positions   # cycle: primitives import measurable
+    return not repeats_positions(op)
+
+
 # ----- row floors at init (`primitives.base.floor_certificate`) -------------------------------------------------------
 EVERY, SOME = "every row", "a share of rows"
 

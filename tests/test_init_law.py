@@ -15,7 +15,9 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
 from tensor_engine.init_law import InitLaw, plan_stated, stated, vector_like
 from tensor_engine.setup_runtime import orthogonal_, uniform_
-from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
+from tensor_engine.assumptions import (
+    GAUSSIAN_PROPAGATION_DRAWS, RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -347,8 +349,9 @@ def test_stated_names_what_each_law_covers_and_the_vector_like_set():
     assert stated(InitLaw.GAUSSIAN, graph) == ()
     uniform, *regimes = stated("uniform", graph)
     orthogonal, *again = stated(InitLaw.ORTHOGONAL, graph)
-    # `backward_scale` certifies Gaussian draws only: the backward regimes it replaces are stated again
-    assert regimes == again == [RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE]
+    # `backward_scale` and `propagation_split` certify Gaussian draws only: the regimes they replace are stated again
+    assert regimes == again == [RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+                                GAUSSIAN_PROPAGATION_DRAWS]
     assert "netsor_general_master_univ" in uniform.statement and "netsor_layered_haar" in orthogonal.statement
     for claim in ("square hidden matrices", "not covered: rectangular", "formalised for tanh only",
                   "netsor_layered_univ", "`uniform_` draws them uniform: not covered"):

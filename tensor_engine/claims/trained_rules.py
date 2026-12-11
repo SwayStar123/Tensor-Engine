@@ -17,7 +17,7 @@ are the trained network's changes truncated to E (equivalently P(E) times the co
 from __future__ import annotations
 
 from . import linear as _linear
-from ..assumptions import Stated
+from ..assumptions import GAUSSIAN_PROPAGATION_DRAWS, Stated
 from .core import Bounds, Claim, F, History, PROBABILITY  # noqa: F401
 
 AREA = "TrainedRules"
@@ -176,6 +176,7 @@ PROPAGATION_SPLIT = Claim(
            tuple(("dx" if n == "x" else n, c) for n, c in _linear.LINEAR_INIT_FORWARD.terms[0])),
     counts=("fan_in", "fan_out"),
     terms_kind="identity",
+    regime=GAUSSIAN_PROPAGATION_DRAWS,
     identity_under=CANONICAL_BUILT_PART,
     # `transpose_reuse_mixed`: k^2 s^2 ((m^2 / p) ms(b) + m ms(e)), the built part b of relative size share (read at 1)
     term_constants=(F(1), F(1)),

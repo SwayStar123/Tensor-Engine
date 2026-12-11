@@ -2519,3 +2519,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **Certificate premise bugs (2026-12-11, assumption-calculus §6/§7 stage 0).** The core reads gain helpers' claims
+  (refusing a helper that does not evaluate) and scopes premises an op's own hooks state to that op (`stated <p>
+  <op>`; a parameter's set to its uses). New links: `propagation_split` → `GAUSSIAN_PROPAGATION_DRAWS` (restated for
+  non-Gaussian laws), act backward lowers → `ACT_GRADIENT_INDEPENDENCE`, `reshape_backward_scatter` →
+  `INJECTIVE_SELECTION` (decided), backward random/aligned → their regimes. Dropped: `_stated`'s seed of every op's
+  declared premises (rows export their own), `FIXED_MIXING` where the stream is depth-tied. No exponent moved.

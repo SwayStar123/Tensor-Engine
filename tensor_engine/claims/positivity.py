@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
+from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_SCORE_SCALE, COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_GRADIENT_INDEPENDENCE,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, REPEATED_SELECTION,
                            SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SYMMETRIC_ACT_INPUT,
                            VALUES_GRADIENT_INDEPENDENCE)
@@ -1463,15 +1463,23 @@ def tie_readings(entries: dict) -> dict:
     return {key: NONCANCELLING_CHANGE_TERMS for key, how in entries.items() if how == TIES_CONDITIONAL}
 
 
+def premises(reading) -> tuple:
+    """A READINGS entry's premises: one, or several an attained row rests on together."""
+    return reading if isinstance(reading, tuple) else (reading,)
+
+
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
             **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, SCATTER_KEY: REPEATED_SELECTION}
+# an attained activation backward lower row also rests on its gradient's independence of the input (`IndepFun G X`)
+READINGS |= {key: (*(premises(READINGS[key]) if key in READINGS else ()), ACT_GRADIENT_INDEPENDENCE)
+             for key, how in ATTAINS.items() if how.removeprefix('lower: ') in ACT_GRADIENT_INDEPENDENCE.consequence}
 # the pairings proved for every symmetric law: their reading is discharged at a use whose input is odd under a certified
 # flip (`attainment.InitStructure.charged`, `measurable.symmetric_input`); relu6's forward (E z^4 = 3 v^2) and the
 # backward pairings (relu's P(z > 0) = 1/2: no atom at 0) are proved for gaussianReal 0 v only, so stay stated
 _GAUSSIAN_ONLY = frozenset(f'lower: {claim.name}' for claim in (ACT_RELU6_LOWER, ACT_BACKWARD_LOWER,
                                                                 ACT_GELU_BACKWARD_LOWER))
-SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
+SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if SYMMETRIC_ACT_INPUT in premises(reading)
                             and ATTAINS[key] not in _GAUSSIAN_ONLY)
 
 # conditional: "<lower-bound claim> given <stated premises, joined by '; '>", attained only under that premise (unchecked)

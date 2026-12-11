@@ -23,7 +23,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from urllib.parse import quote, unquote
 
-from . import core, rules, solve
+from . import core, measurable, rules, solve
 from .assumptions import Assumptions, Decision
 from .claims import solver_certificates as sc
 from .graph import Op
@@ -188,6 +188,24 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     return whys
 
 
+def _premise_lines(d) -> list[str]:
+    """The `stated` lines: a premise an op's own hooks state (`measurable.stated`) is stated for those ops, one only a
+    parameter's set holds (`Derivation.param_stated`) for that parameter's uses, any other for the whole derivation."""
+    facts = measurable.analyse(d.graph)
+    scopes: dict = {}
+    for op in d.graph.ops:
+        for s in measurable.stated(op, facts, d.assumptions):
+            scopes.setdefault(s, []).append(op.output.name)
+    for name, held in d.param_stated.items():
+        uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
+        for s in held:
+            if s not in d.stated:
+                scopes.setdefault(s, []).extend(uses)
+    every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
+    return list(dict.fromkeys(f"stated {_token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
+                              for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
+
+
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
     box = {}
@@ -195,7 +213,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         lexes = sc.capture(lambda: box.setdefault("d", run()))
     derivation = box["d"]
     graph = derivation.graph
-    stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
+    stated = _premise_lines(derivation)
     decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]
     ops = {id(op): i for i, op in enumerate(graph.ops)}
     out = []
@@ -214,7 +232,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
                   *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
                   "order " + (",".join(map(str, cert.order)) or "-")]
         pins = [f"pin {i}" for i in cert.pins]
-        premises = [f"stated {_token(s.name)}" for s in stated]
+        premises = list(stated)
         premises += [f"decided {_token(d.name)} {_token(_deciders(d.reason))}" for d in decided]
         bound = digest(lines + pins + premises)
         lines += [f"row {b} {_form(form)}" for form, b in cert.rows]

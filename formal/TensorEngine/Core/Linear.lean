@@ -95,7 +95,8 @@ def Cond.linear (bound : List String) : Cond → Bool
 end
 
 mutual
-/-- The claims `e` reads (any branch): the readings whose stated premises a replay of it rests on. -/
+/-- The claims `e` reads (any branch) past its gain helpers' own, which depend on the environment (`Cert.helperClaims`):
+    the readings whose stated premises a replay of it rests on. -/
 def Expr.claims : Expr → List String
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => []
   | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b

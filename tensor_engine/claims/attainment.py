@@ -8,14 +8,14 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
-from ..assumptions import Assumptions
+from ..assumptions import SYMMETRIC_ACT_INPUT, Assumptions
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
-from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
+from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS, premises
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -335,10 +335,11 @@ class InitStructure:
         found: dict = {}
         for key, reading in READINGS.items():
             for o in self.graph.ops:
-                if (o.kind == key[0] and key[4].startswith(role_prefix(o))
-                        and set(STRUCTURAL.get(key, {})) <= self.met(o)
-                        and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o))):
-                    found.setdefault(reading, []).append((key, o))
+                if o.kind == key[0] and key[4].startswith(role_prefix(o)) and set(STRUCTURAL.get(key, {})) <= self.met(o):
+                    discharged = key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)
+                    for premise in premises(reading):
+                        if not (discharged and premise is SYMMETRIC_ACT_INPUT):
+                            found.setdefault(premise, []).append((key, o))
         return found
 
 
@@ -707,6 +708,8 @@ def readings_lean() -> str:
         names = [slot] * (slot is not None) + [m[1] for m in map(_SYMBOL.fullmatch, re.split(r"[+-]",
                                                                  rest.rpartition(": ")[2])) if m is not None]
         attained = how in ("exact", "lower", "conditional") and key not in STRUCTURAL
+        if len(premises(READINGS.get(key, ()))) > 1:
+            raise ValueError(f"{key}: the core's attainment row holds one premise, not {READINGS[key]}")
         premise = READINGS[key].name if key in READINGS else detail.rpartition(" given ")[2] * (how == "conditional")
         rows.append(f'  ⟨{_string(kind)}, {_string(direction)}, {_string(claim)}, {_string(variant)}, {index}, '
                     f'[{", ".join(map(_string, dict.fromkeys(names)))}], {str(attained).lower()}, {_string(premise)}⟩')

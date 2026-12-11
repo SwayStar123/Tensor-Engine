@@ -8524,13 +8524,13 @@ def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple:
-    """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
-    order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
-    ``required``: the requirements each rule applied and met (`_EvalContext.required`)."""
+    """The stated assumptions of the graph (`Graph.stated`), each once, then those the ops reading correlated operands
+    as independent rest on (`provenance.correlated_operands`); an op's own (`Primitive.stated`) are stated where its
+    rows read them (`_export_premises`). ``required``: the requirements each rule applied and met
+    (`_EvalContext.required`)."""
     copied = (copies.COPY_DEVIATION, copies.CENTERED_BUILT) if copies.flows(graph) else ()
-    facts = measurable.analyse(graph)
-    stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
-              *correlated_operands(graph)[1], *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
+    stated = [*graph.stated, *copied, *correlated_operands(graph)[1],
+              *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
               *((stated_for(COHERENT_AVERAGE, read),) if (read := rules.coherent_average_names(assumptions)) else ()),
               *_diluted_reads(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]

@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-11 — Certificate premises: helper claims and op-scoped premises were unchecked; the over-statement is in broad export
+
+Verified the assumption-calculus swarm's findings. Real: the core skipped gain helpers' claims (E1:
+`propagation_split`'s Gaussian draw, `equicorrelated_sum`'s init mean went uncited) and matched premises by name
+across ops (E2: mlp's `W_in` forward premises were covered only by `W_h1`'s); E5, E7, E8 and the backward links of E3
+lacked a Rests link (E7, E8 and E3 latent: the core replays no backward row). Not real: `sparse_aligned_sum` (an
+attainment premise). Removals: `_stated`'s op seed and tied `FIXED_MIXING` held a break-it hunt; the forward/unbuilt
+independence link, hardsigmoid symmetry and the tested-use pairing did not (a live row needs each), so they stay.
+Dropping the seed shrinks no grid stated set: `BROAD_PREMISE_EXPORT` re-adds them, so that export is where
+over-statement lives. What-if certification unchanged on the zoo; strict blockers now name the real premise.
+
 ## 2026-12-11 — A shared position mean reaches attend's init moment only through an input law's rho
 
 #696's position-mean record (an average over an undecided mean read coherent) made the moment pass refuse attend on

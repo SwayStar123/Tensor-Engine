@@ -3,7 +3,7 @@
 
    A certificate is one lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `var`), the axis,
    the assumptions (`assume`), each parameter's transform descriptor (`xf`), the lex order (`order`), the pins, the
-   stated and decided premises. The core reports their SHA-256; that they are the traced model's and the derivation's
+   stated premises (for the whole derivation, or for one op: `stated <premise> <op output>`) and decided ones. The core reports their SHA-256; that they are the traced model's and the derivation's
    is trusted (the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is
    trusted to be the parameter's transform, only descriptor to structure is verified, `Core/Structure.lean`), as are
    the generated rule sets (`Rules/Gen.lean`) and claim premises (`Generated/Rests.lean`, per-op ones by family).
@@ -15,7 +15,7 @@
    input's change in its channel); a replay (`Rules/Model.lean` on the branches the call takes, `Linear.specialize`,
    under `Core/Linear.lean`'s guard) is refused where it reads what the engine's Python decided (`Linear.decided`, an
    exact point, a copy deviation, an attained update, the desiderata's coverage) or a claim resting on a premise not
-   stated. The rows the recipe imposes on the bound graph are rebuilt (`required`), so a row the certificate leaves
+   stated for the reading op. The rows the recipe imposes on the bound graph are rebuilt (`required`), so a row the certificate leaves
    out is not trusted away: `x*` must satisfy every one (a rebuilt row's premises and fragment are not reported).
 
    Coefficient `k` is certified when `x*` satisfies every row and every rebuilt recipe row, and `check` accepts the
@@ -72,7 +72,8 @@ structure Cert where
   calls : List Call
   whys : List Why
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
-  stated : List String
+  stated : List String                    -- premises stated for the whole derivation
+  statedAt : List (String × String) := [] -- (premise, op output): stated for that op only
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
@@ -379,9 +380,12 @@ def readingRows (g : GOp) (direction claim variant : String) (t : Nat) : List Ge
   Generated.readings.filter fun r => r.kind == Protocol.str g.fields "kind" "_" && r.direction == direction &&
     r.claim == claim && r.variant == variant && r.term == t && r.operands.all (operandNames g).contains
 
+/-- Premise `p` is stated where op output `out` reads it: for the whole derivation or for that op. -/
+def Cert.statedFor (c : Cert) (out p : String) : Bool := c.stated.contains p || c.statedAt.contains (p, out)
+
 /-- `claim`'s reading by op `g` in `direction` is attained under every variant the op may take, on stated premises. -/
 def attainedAt (c : Cert) (g : GOp) (direction claim : String) : Bool :=
-  let stated := fun (p : String) => p.isEmpty || c.stated.contains p && (c.decided.lookup p).isNone
+  let stated := fun (p : String) => p.isEmpty || c.statedFor g.out p && (c.decided.lookup p).isNone
   !Generated.unattainedClaims.contains claim && match Generated.upperClaims.lookup claim with
   | Option.none => true
   | some n => !(variants g).isEmpty && (variants g).all fun v => (List.range n).all fun t =>
@@ -448,13 +452,16 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let reads := chosen ++ (runs.zip taken).flatMap fun ((env, _), e) => e.decided env own
   if let some item := reads.find? fun item => !c.acceptsDecided (label item) then
     throw s!"the {call.fn} rule of {op.kind} reads {item}, decided by the engine: no core fact checker"
-  let claims := taken.flatMap Expr.claims ++ condClaims
-  let used := (runs.zip taken).mapM fun ((env, _), e) => (usedExpr env [] e).all
+  -- the gain helpers' claims (`helperClaims`) are read in the call's environment: a helper whose arguments do not
+  -- evaluate leaves its claims unknown, so the replay is refused
+  let some used := (runs.zip taken).mapM fun ((env, _), e) => (usedExpr env [] e).all
+    | throw s!"the {call.fn} rule of {op.kind} reads a gain helper whose arguments do not evaluate"
+  let claims := (taken.flatMap Expr.claims ++ condClaims ++ used.flatten).eraseDups
   match run.run {} with
   | .ok (ts, eff) =>
     pure { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms := ts,
            effects := eff, claims, frag := runs.all (·.2.substFrag),
-           attained := used.any fun cs => (condClaims ++ cs.flatten).all (attainedAt c g call.fn),
+           attained := (condClaims ++ used.flatten).all (attainedAt c g call.fn),
            regimes := taken.any (·.has regime) }
   | .error e => throw s!"the rule model refused the call: {e}"
 
@@ -479,16 +486,20 @@ def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × Strin
     Generated.restsAt.filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
-/-- Why the (claim, premise) pairs a replay rests on are not all stated (`none`: they are). A premise the engine's
-    Python decided is not stated, even if also listed stated: the core has no checker for that decision yet. -/
-def unstated (c : Cert) (rests : List (String × String)) : Option String :=
-  let missing := rests.find? fun (_, premise) => !c.stated.contains premise || (c.decided.lookup premise).isSome
+/-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
+    premise the engine's Python decided is not stated, even if also listed stated: the core has no checker for that
+    decision yet. -/
+def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option String :=
+  let out := ((c.ops[op]?).map (·.out)).getD ""
+  let missing := rests.find? fun (_, premise) => !c.statedFor out premise || (c.decided.lookup premise).isSome
   missing.map fun (claim, premise) =>
     match c.decided.lookup premise with
     | some how =>
-      let also := if c.stated.contains premise then ", and listed stated" else ""
+      let also := if c.statedFor out premise then ", and listed stated" else ""
       s!"{claim} rests on {premise}, decided by the engine ({how}){also}: no core fact checker"
-    | Option.none => s!"{claim} rests on {premise}, not stated"
+    | Option.none =>
+      let elsewhere := if c.statedAt.any (·.1 == premise) then s!" for {out} (only for other ops)" else ""
+      s!"{claim} rests on {premise}, not stated{elsewhere}"
 
 /-- The channels whose terms a variable of this kind bounds: `F` a forward scale, `D<c>` / `A<c>` a change in `c`, a
     stream's `Sprop` its init-map change, `S` its grown-map and own changes (`solve`'s stream rows). -/
@@ -838,7 +849,7 @@ def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except Strin
     if let some why := uncovered c replays g l then throw why
     let read := l.calls.filterMap (fun k => (replays.getD k (.error "")).toOption) ++ l.reruns
     let claims := (read.flatMap (·.claims)).eraseDups
-    if let some e := unstated c (restsOn c j claims) then throw e
+    if let some e := unstated c j (restsOn c j claims) then throw e
     pure (claims, (restsOn c j claims).map (·.2), read.all (·.frag))
   | .none reason => throw reason
 where
@@ -851,7 +862,7 @@ where
     match tried.find? fun (_, out) => match out with
         | .ok v => (rows v).any fun row => row.any (sameRow r)
         | .error _ => false with
-    | some (k, .ok rp) => match unstated c (restsOn c rp.op rp.claims) with
+    | some (k, .ok rp) => match unstated c rp.op (restsOn c rp.op rp.claims) with
       | some e => .error s!"call {k}: {e}"
       | Option.none => .ok (rp.claims, (restsOn c rp.op rp.claims).map (·.2), rp.frag)
     | _ => .error (match tried.findSome? fun (k, out) => match out with
@@ -1047,6 +1058,7 @@ def report (c : Cert) : List String :=
   let steps := List.range c.lp.steps.length
   let rejected := (List.range errs.length).filterMap fun i => (errs.getD i none).map (s!"rejected {i} {·}")
   head :: s!"assume {assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
+    c.statedAt.map (fun (p, out) => s!"stated {Protocol.pctEncode p} {out}") ++
     s!"covered {encode (covered c rs)}" :: rejected ++ (steps.flatMap fun k =>
     let target := (c.lp.steps[k]?.map (·.target)).getD 0
     match verdict c errs recipe k with
@@ -1130,6 +1142,8 @@ def line (c : Cert) (l : String) : Except String Cert := do
       throw s!"the assumptions set {key}, a field of a call or op"
     pure { c with graph := c.graph ++ [l], assume := f }
   | ["stated", n] => pure { c with graph := c.graph ++ [l], stated := c.stated ++ [← Protocol.pctDecode n] }
+  | ["stated", n, out] =>
+    pure { c with graph := c.graph ++ [l], statedAt := c.statedAt ++ [(← Protocol.pctDecode n, out)] }
   | "xf" :: n :: d => do
     if n == "_" then throw "an xf line of no parameter (_)"
     if c.xfs.any (·.1 == n) then throw s!"two xf lines of {n}"

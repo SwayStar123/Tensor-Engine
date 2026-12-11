@@ -274,7 +274,11 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return share.kept if covered else None
 
     def own_stated(self, op, assumptions=None):
-        return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
+        """Its assumptions without `FIXED_MIXING` where the depth is tied: the depth sum then reads
+        claims.HYPER_DEPTH_SUM_COHERENT, which assumes no independence (`sum_rule`)."""
+        tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
+        return (tuple(s for s in self.assumes if not (tied and s is FIXED_MIXING)) + (STREAM_CONSENSUS,)
+                + op.attrs["mixing_bound"])
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's
@@ -400,7 +404,8 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
 
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and
-        # the writes across blocks, not a branch reading this block's stream through no fresh weight)
+        # the writes across blocks where the depth is not tied, not a branch reading this block's stream through no
+        # fresh weight: lineage reads that pair, `provenance.correlated_operands`)
         return Dependence(((0, 3),), sum=True)
 
     def deferred_inputs(self, op):

@@ -308,13 +308,22 @@ def _infeasible():
 
 
 GATE = "attained gate change"      # the premise `sigma[W_out]`'s first rejected row rests on, unstated
-UNSTATED = (GATE, "unbuilt change independence")     # premises mlp's rows rest on, unstated
+# premises mlp's rows rest on, unstated (the forward reading's two: for W_in, whose input is data)
+UNSTATED = (GATE, "unbuilt change independence", "random forward independence", "vanishing Z-dot")
+PROPAGATION = "Gaussian propagation draws"      # the premise of the propagation split a gain helper reads
 
 
 def _gate(decided: bool):
     """The certificate with `GATE` stated, and also listed decided when ``decided``."""
     token = quote(GATE, safe="")
     return _checked(_lines() + [f"stated {token}"] + [f"decided {token} planted"] * decided, rebound=True)
+
+
+def _premises(drop: str = "", add: str = ""):
+    """The certificate with the `stated` line of premise ``drop`` left out and the line ``add`` added."""
+    token = quote(drop, safe="")
+    return _checked([line for line in _lines() if not (drop and line == f"stated {token}")] + [add] * bool(add),
+                    rebound=True)
 
 
 def _graph_edited():
@@ -554,6 +563,15 @@ PLANTS = {
         Plant(lambda: _gate(True), lambda: _gate(False),
               fired=_uncertified("sigma[W_out]", f"{GATE}, decided by the engine"),
               silent=lambda r: GATE not in _verdict(r, "sigma[W_out]"), core=True),
+        # E2: a premise stated for one op is not stated for another op's rows (`h1` reads the gate change)
+        Plant(lambda: _premises(add=f"stated {quote(GATE, safe='')} h0"),
+              lambda: _premises(add=f"stated {quote(GATE, safe='')} h1"),
+              fired=_uncertified("sigma[W_out]", f"{GATE}, not stated for h1 (only for other ops)"),
+              silent=lambda r: GATE not in _verdict(r, "sigma[W_out]"), core=True),
+        # E1: a gain helper's claims rest on their premises (`W_out`'s change reads the propagation split)
+        Plant(lambda: _premises(drop=PROPAGATION), _premises,
+              fired=_uncertified("mu[W_out]", f"propagation_split rests on {PROPAGATION}, not stated"),
+              silent=lambda r: "propagation_split" not in _verdict(r, "mu[W_out]"), core=True),
         # hole 10: x* satisfies every row, masked ones included
         Plant(_infeasible, _clean, fired=_uncertified(CLEAN, "x* violates"), silent=_certified(CLEAN), core=True),
         # M2: a call leaves out no change its input has; what the engine decides is no call field in the strict check
