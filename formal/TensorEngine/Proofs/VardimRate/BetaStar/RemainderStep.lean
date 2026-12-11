@@ -1,4 +1,5 @@
 -- owner: S-G9
+import TensorEngine.Proofs.VardimRate.BetaStar.InverseIdentity
 import TensorEngine.Proofs.VardimRate.BetaStar.RemainderFit
 
 open MeasureTheory Finset
