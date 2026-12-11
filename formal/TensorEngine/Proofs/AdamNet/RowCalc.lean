@@ -71,7 +71,7 @@ abbrev scaleLr (η : ℝ) : Net Tag Mat Vec :=
   { net with mlr := fun k => η * net.mlr k, vlr := fun v => η * net.vlr v }
 
 lemma scaleLr_reg (hreg : net.Reg) (η : ℝ) : (net.scaleLr η).Reg :=
-  ⟨hreg.β₁nonneg, hreg.β₁lt, hreg.β₂pos, hreg.β₂lt, hreg.meps, hreg.veps, hreg.ins, hreg.mgrad, hreg.vgrad⟩
+  ⟨hreg.β₂pos, hreg.β₂lt, hreg.meps, hreg.veps, hreg.ins, hreg.mgrad, hreg.vgrad⟩
 
 lemma scaleLr_wf (hwf : net.WF) (η : ℝ) : (net.scaleLr η).WF := hwf
 
