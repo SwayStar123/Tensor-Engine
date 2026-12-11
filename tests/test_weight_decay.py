@@ -31,6 +31,7 @@ from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.relative import Relative
+from experiments.step_correlation import measure
 from tests import bands
 from tests.patching import patch_claim
 from tests.slope_null import LEVEL
@@ -39,12 +40,15 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 F = Fraction
+n = Mono.of(width=1)
+MAP_ERROR = 5e-4
 
 
 def decay_factor(opt, betas, a, rows, cols):
     transform = opt.param_groups[0]["transform"]
-    return decay_correlation_factor(transform.momentum_filter(betas), transform.correlation_map(rows, cols), a)
-n = Mono.of(width=1)
+    correlation = (transform.correlation_map(rows, cols) if transform.stateless_step() is None
+                   else measure(transform, rows, cols, MAP_ERROR))
+    return decay_correlation_factor(transform.momentum_filter(betas), correlation, a)
 
 
 def _rules(opt, graph=None, **kw):

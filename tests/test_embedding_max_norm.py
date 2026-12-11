@@ -271,7 +271,7 @@ def test_tracing_does_not_renormalise_the_callers_module():
         snapshot.append(model.embed.weight.detach().clone())
         return (TOKENS,)
 
-    trace(build, example, (4, 8), {"tokens": "BT"})
+    trace(build, example, (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY)
     assert all(torch.equal(model.embed.weight.detach(), table) for model, table in zip(built, snapshot))
     assert len(snapshot) == 3          # the base build, its pair and its third (`frontend._third_value`)
 
