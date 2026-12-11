@@ -489,6 +489,7 @@ formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Program.lean
 formal/TensorEngine/Core/Protocol.lean
+formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
@@ -1235,6 +1236,7 @@ formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Program.lean
+formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
 formal/TensorEngine/Proofs/Core/ReadsJoin.lean
@@ -3934,7 +3936,6 @@ tests/plants/streams.py
 tests/plants/tp_bands.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
-tests/plants/vanish.py
 tests/prebuild.py
 tests/prebuild_watchdog.py
 tests/prenorm_scaffolding.py
