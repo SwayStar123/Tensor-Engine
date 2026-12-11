@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -15,7 +16,7 @@ from torch import fx, nn
 
 from . import core
 from .assumptions import Stated
-from .fx_ops import op_key
+from .fx_ops import IDENTITY_METHODS, REDUCTIONS as FX_REDUCTIONS, node_argument, op_key
 from .graph import Dim
 
 SHADOW = os.environ.get("TE_AXES_SHADOW") == "1"
@@ -28,17 +29,19 @@ NOT_DERIVED = Stated("axis extents not derived",
 SORTS = {"B": "B", "F": "F", "C": "F", **dict.fromkeys("THWSD", "P")}       # input layout letters
 ROLES = {"batch": "B", "pos": "P", "feat": "F"}
 # ops whose output is the broadcast of their tensor operands (labels equal from the right)
-ENTRYWISE = {"add", "sub", "mul", "truediv", "div", "neg", "pow", "abs", "exp", "log", "sqrt", "rsqrt", "sin", "cos",
-             "tanh", "sigmoid", "silu", "relu", "gelu", "softplus", "erf", "where", "masked_fill", "clamp", "square",
-             "softmax", "log_softmax", "normalize", "rms_norm", "layer_norm", "dropout", "contiguous", "detach",
-             "float", "to", "type_as", "clone", "reciprocal", "maximum", "minimum", "iadd", "imul", "radd", "rmul",
-             "relu6", "leaky_relu", "elu", "hardtanh", "lerp", "ge", "gt", "le", "lt", "eq", "ne", "type",
-             "batch_norm", "group_norm", "instance_norm", "floor", "ceil", "round", "mish", "hardswish"}
+ENTRYWISE = {"add", "sub", "mul", "truediv", "div", "pow", "where", "masked_fill", "maximum", "minimum", "iadd",
+             "imul", "radd", "rmul", "lerp", "ge", "gt", "le", "lt", "eq", "ne", "clamp"}
+# ops whose output has their first operand's type (other tensor operands are per-channel tables or dtype sources)
+SAME_AS_FIRST = IDENTITY_METHODS | {"neg", "abs", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "tanh", "sigmoid",
+                                    "silu", "relu", "gelu", "softplus", "erf", "square", "softmax", "log_softmax",
+                                    "normalize", "rms_norm", "layer_norm", "dropout", "detach", "reciprocal", "relu6",
+                                    "leaky_relu", "elu", "hardtanh", "batch_norm", "group_norm", "instance_norm",
+                                    "floor", "ceil", "round", "mish", "hardswish"}
 ENTRYWISE_MODULES = (nn.RMSNorm, nn.LayerNorm, nn.Dropout, nn.Identity, nn.ReLU, nn.GELU, nn.SiLU, nn.Tanh,
                      nn.Sigmoid, nn.Softmax, nn.ReLU6, nn.LeakyReLU, nn.ELU, nn.Hardtanh, nn.Mish, nn.Hardswish,
                      nn.modules.batchnorm._BatchNorm, nn.GroupNorm, nn.modules.instancenorm._InstanceNorm)
-POOL_MODULES = (nn.MaxPool1d, nn.MaxPool2d, nn.MaxPool3d, nn.AvgPool1d, nn.AvgPool2d, nn.AvgPool3d)
-REDUCTIONS = {"sum", "mean", "amax", "amin", "logsumexp"}
+POOL_MODULES = {nn.MaxPool1d: 1, nn.MaxPool2d: 2, nn.MaxPool3d: 3, nn.AvgPool1d: 1, nn.AvgPool2d: 2, nn.AvgPool3d: 3}
+REDUCTIONS = FX_REDUCTIONS - {"max", "min"} | {"logsumexp"}     # max/min with a dim return (values, indices)
 
 
 class Unbound(Exception):
@@ -95,10 +98,7 @@ class AxisProg:
         """Bind fx node ``n`` to its program node, else make it opaque."""
         values = [record.get(n.name) for record in self.records]
         try:
-            try:
-                self.bind(n, values)
-            except (IndexError, KeyError, TypeError, ValueError) as error:   # an argument spelling a row does not parse
-                raise Unbound(f"{op_key(n)}: its binding row cannot read its arguments ({type(error).__name__})")
+            self.bind(n, values)
         except Unbound as reason:
             if isinstance(values[0], torch.Tensor):
                 self.opaque[n.name] = str(reason)
@@ -124,16 +124,16 @@ class AxisProg:
         """An int the same in every build as a literal, else a per-build count leaf."""
         return int(values[0]) if len(set(values)) == 1 else self.var(name, values)
 
-    def scalar(self, n, k, arg) -> object:
-        """Argument ``arg`` (position ``k`` of ``n``) as an extent tree."""
+    def scalar(self, n, path: tuple, arg) -> object:
+        """Argument ``arg`` of ``n`` as an extent tree; ``path`` indexes it in each build's node (`_at`)."""
         if isinstance(arg, fx.Node):
             if arg.name not in self.scalars:
                 raise Unbound(f"{arg.name} is no count AX derives")
             return self.scalars[arg.name]
-        values = [_positional(m, n)[k] for m in self.groups[n.name]]
+        values = [_at(m, path) for m in self.groups[n.name]]
         if not all(type(v) is int for v in values):
-            raise Unbound(f"argument {k} is not an int")
-        return self.literal(f"lt:{n.name}:{k}", values)
+            raise Unbound(f"argument {path} is not an int")
+        return self.literal(f"lt:{n.name}:{'.'.join(map(str, path))}", values)
 
     def bind(self, n: fx.Node, values) -> None:
         v0, key = values[0], op_key(n)
@@ -156,6 +156,8 @@ class AxisProg:
             return self.module(n, values, self.modules[n.target])
         if key in ENTRYWISE:
             return self.entrywise(n, values, [a for a in _inputs(n) if a.name in self.bodies])
+        if key in SAME_AS_FIRST:
+            return self.entrywise(n, values, [n.args[0]])
         handler = BINDINGS.get(key)
         if handler is None:
             raise Unbound(f"{key or n.target} has no binding row")
@@ -190,15 +192,15 @@ class AxisProg:
         arithmetic = {"add": "+", "mul": "*", "sub": "-", "floordiv": "/", "mod": "%"}.get(key)
         if arithmetic is not None and len(n.args) == 2:
             try:
-                a, b = (self.scalar(n, k, arg) for k, arg in enumerate(n.args))
+                a, b = (self.scalar(n, (k,), arg) for k, arg in enumerate(n.args))
             except Unbound:
-                return self.literal(f"lt:{n.name}", values)
+                return self.var(f"lt:{n.name}", values)
             if arithmetic == "-":
                 return sub(a, b)
             if arithmetic in "/%":
-                return (arithmetic, a, b) if type(b) is int and b > 0 else self.literal(f"lt:{n.name}", values)
+                return (arithmetic, a, b) if type(b) is int and b > 0 else self.var(f"lt:{n.name}", values)
             return (arithmetic, a, b)
-        return self.literal(f"lt:{n.name}", values)
+        return self.var(f"lt:{n.name}", values)
 
     # ----- bindings ---------------------------------------------------------------------------------------------
     def ix(self, name: str, source: str, instructions: list[str], values=None) -> None:
@@ -237,7 +239,7 @@ class AxisProg:
                             values)
         if isinstance(module, (nn.Conv1d, nn.Conv2d, nn.Conv3d)):
             return self.conv(n, values, x, module)
-        if isinstance(module, POOL_MODULES):
+        if type(module) in POOL_MODULES:
             return self.pool(n, values, x, module)
         raise Unbound(f"module {type(module).__name__} has no binding row")
 
@@ -258,7 +260,7 @@ class AxisProg:
 
     def pool(self, n, values, x, module) -> None:
         """Windows along each trailing spatial axis (`aff`), their taps reduced."""
-        spatial = {"1d": 1, "2d": 2, "3d": 3}[type(module).__name__[-2:]]
+        spatial = POOL_MODULES[type(module)]
         each = lambda v: tuple(v) if isinstance(v, (tuple, list)) else (v,) * spatial     # noqa: E731
         kernel, stride, padding = each(module.kernel_size), each(module.stride or module.kernel_size), \
             each(module.padding)
@@ -313,14 +315,14 @@ class AxisProg:
     def bound(self, n, p: int, part: str, b) -> object:
         """Slice bound ``part`` of index item ``p`` of getitem ``n`` as an extent tree."""
         if isinstance(b, fx.Node):
-            return self.scalar(n, 0, b)
+            return self.scalar(n, (), b)
         index = [m.args[1] if isinstance(m.args[1], tuple) else (m.args[1],) for m in self.groups[n.name]]
         return self.literal(f"lt:{n.name}:{p}:{part}", [getattr(i[p], part) for i in index])
 
     def split(self, n, values) -> None:
-        source = n.args[0]
+        source = _inputs(n)[0]
         rank = self.rank(source)
-        dim = (n.kwargs.get("dim", n.args[2] if len(n.args) > 2 else 0)) % rank
+        dim = node_argument(n, "dim", 2, 0) % rank
         offset, pieces = 0, []
         for k, sizes in enumerate(zip(*([piece.shape[dim] for piece in v] for v in values))):
             size = self.literal(f"pc:{n.name}:{k}", sizes)
@@ -364,8 +366,8 @@ class AxisProg:
 
 def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
     """AX's verdict on every traced extent of a shipped `Value` beside the shipped axis facts: proved (typed, checked
-    at every build, `Ext.eqv`-equal to the shipped expression where there is one), leaf (a per-build literal or split
-    size, checked), unproved (opaque, read through an opaque node, untyped, or not proved equal) or a disagreement
+    at every build, `Ext.eqv`-equal to the shipped expression), checked (typed and checked, no shipped expression to
+    compare), leaf (a per-build literal or split size, checked), unproved (opaque, read through an opaque node, untyped, or not proved equal) or a disagreement
     (with execution or with the shipped expression). ``inputs``: `Traced.integer_inputs`."""
     from .frontend import Value
     if not core.available():
@@ -395,15 +397,16 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
             role = "K" if axis.keys else ROLES[axis.role]
             if sort not in (role, "U") and not (sort == "P" and role == "K"):
                 disagreements.append((where, "sort", sort, role))
-            if "fr:" in tokens:
+            leaves = {name.split(":")[0] for name in re.findall(r"(?:^| )v (\S+)", tokens)}
+            if "fr" in leaves:
                 verdicts["through-opaque"] += 1
                 continue
-            if "lt:" in tokens or "pc:" in tokens:
+            if leaves & {"lt", "pc"}:
                 verdicts["leaf"] += 1
                 continue
             shipped = _lowered(axis.runtime_position, prog, dim_sizes, inputs)
             if shipped is None:
-                verdicts["proved"] += 1
+                verdicts["checked"] += 1
                 continue
             answer = "unproved" if shipped == "?" else ask(
                 f"axes.eqv {EQV_CAP} {len(prog.records)} {_vars(prog)} {tokens} {shipped}")
@@ -428,7 +431,9 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
         if type(e) is int:
             return e
         if isinstance(e, Dim):
-            return prog.var(f"dim:{e.name}", dim_sizes.get(e.name, (e.base_size,) * len(prog.records)))
+            if e.name not in dim_sizes:
+                raise Unbound(f"a dim {e.name} with no per-build sizes")
+            return prog.var(f"dim:{e.name}", dim_sizes[e.name])
         kind, *args = e
         if kind == "input":
             return f"v in:{inputs.get(args[0], args[0])}:{args[1]}"
@@ -477,9 +482,18 @@ def _unescape(token: str) -> str:
     return core._unname(token)
 
 
-def _positional(node, n) -> list:
-    """``node``'s arguments as ``n``'s binding reads them: positional, then keyword."""
-    return [*node.args, *node.kwargs.values()]
+def _at(node, path: tuple):
+    """The argument of ``node`` at ``path``: a position or keyword, then indices into tuples."""
+    head, *rest = path or (0,)
+    out = node.kwargs[head] if isinstance(head, str) else node.args[head]
+    for i in rest:
+        out = out[i]
+    return out
+
+
+def _dim_path(n, k: int) -> tuple:
+    """`_at` path of `_dims(n)`'s ``k``-th entry."""
+    return (1, k) if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else (1 + k,)
 
 
 def _inputs(n) -> list:
@@ -506,14 +520,15 @@ def _perm(prog: AxisProg, n, values):
     rank, key = values[0].dim(), op_key(n)
     order = list(range(rank))
     if key in ("transpose", "swapaxes"):
-        a, b = (d % rank for d in n.args[1:3])
+        a, b = (node_argument(n, name, k) % rank for k, name in ((1, "dim0"), (2, "dim1")))
         order[a], order[b] = order[b], order[a]
     elif key == "t":
         order.reverse()
     else:
-        order = [d % rank for d in _dims(n)]
-    prog.rank(n.args[0])
-    prog.ix(n.name, n.args[0].name, [f"perm {rank} {' '.join(map(str, order))}"], values)
+        order = [d % rank for d in _dims(n) or n.kwargs["dims"]]
+    source = _inputs(n)[0]
+    prog.rank(source)
+    prog.ix(n.name, source.name, [f"perm {rank} {' '.join(map(str, order))}"], values)
 
 
 def _reshape(prog: AxisProg, n, values):
@@ -526,7 +541,7 @@ def _reshape(prog: AxisProg, n, values):
         outs = [*kept(range(start)), "?", *kept(range(end + 1, rank))]
     elif key == "unflatten":
         dim = n.args[1] % rank
-        sizes = ["?" if s == -1 else prog.scalar(n, 2, s) for s in n.args[2]]
+        sizes = ["?" if s == -1 else prog.scalar(n, (2, j), s) for j, s in enumerate(n.args[2])]
         outs = [*kept(range(dim)), *sizes, *kept(range(dim + 1, rank))]
     elif len(n.args) == 2 and _shape_of(n.args[1]) is not None:
         like = _shape_of(n.args[1])
@@ -536,10 +551,8 @@ def _reshape(prog: AxisProg, n, values):
         for k, a in enumerate(_dims(n)):
             if type(a) is int and a == -1:
                 outs.append("?")
-            elif isinstance(a, fx.Node):
-                outs.append(prog.scalar(n, k, a))
             else:
-                outs.append(prog.literal(f"lt:{n.name}:{k}", [_dims(m)[k] for m in prog.groups[n.name]]))
+                outs.append(prog.scalar(n, _dim_path(n, k), a))
     prog.ix(n.name, source.name, [f"radix {len(outs)} {' '.join('?' if o == '?' else ext(o) for o in outs)}"],
             values)
 
@@ -562,11 +575,12 @@ def _expand(prog: AxisProg, n, values):
     source, sizes = n.args[0], _dims(n)
     rank = prog.rank(source)
     new = len(sizes) - rank
-    instructions = [f"bc 0 {ext(prog.scalar(n, 1 + k, s))}" for k, s in reversed(list(enumerate(sizes[:new])))]
+    instructions = [f"bc 0 {ext(prog.scalar(n, _dim_path(n, k), s))}"
+                    for k, s in reversed(list(enumerate(sizes[:new])))]
     for k, s in enumerate(sizes[new:]):
         if not (type(s) is int and s == -1) and any(v.shape[new + k] != r[source.name].shape[k]
                                                     for v, r in zip(values, prog.records)):
-            instructions += [f"drop {new + k}", f"bc {new + k} {ext(prog.scalar(n, 1 + new + k, s))}"]
+            instructions += [f"drop {new + k}", f"bc {new + k} {ext(prog.scalar(n, _dim_path(n, new + k), s))}"]
     prog.ix(n.name, source.name, instructions or [f"perm {rank} {' '.join(map(str, range(rank)))}"], values)
 
 
@@ -579,8 +593,7 @@ def _repeat_interleave(prog: AxisProg, n, values):
     if type(dim) is not int or isinstance(repeats, torch.Tensor):
         raise Unbound("a repeat_interleave without a dim or with tensor repeats")
     dim %= rank
-    repeats = prog.scalar(n, 1, repeats) if isinstance(repeats, fx.Node) else prog.literal(
-        f"lt:{n.name}:repeats", [m.args[1] if len(m.args) > 1 else m.kwargs["repeats"] for m in prog.groups[n.name]])
+    repeats = prog.scalar(n, (1,) if len(n.args) > 1 else ("repeats",), repeats)
     outs = [*(("s", source.name, k) for k in range(dim)), "?", *(("s", source.name, k) for k in range(dim + 1, rank))]
     prog.ix(n.name, source.name, [f"bc {dim + 1} {ext(repeats)}",
                                   f"radix {rank} {' '.join('?' if o == '?' else ext(o) for o in outs)}"], values)
@@ -606,7 +619,8 @@ def _pad(prog: AxisProg, n, values):
     instructions = []
     for j in range(len(pads) // 2):
         axis = rank - 1 - j
-        before, after = (prog.scalar(n, -1, b) if isinstance(b, fx.Node) else b for b in pads[2 * j:2 * j + 2])
+        before, after = (prog.scalar(n, (1, i) if len(n.args) > 1 else ("pad", i), pads[i])
+                         for i in (2 * j, 2 * j + 1))
         instructions += [f"aff {axis} {ext(before)} {ext(after)} 1 1 1", f"drop {axis + 1}"]
     prog.ix(n.name, source.name, instructions, values)
 
@@ -617,7 +631,7 @@ def _repeat(prog: AxisProg, n, values):
     rank = prog.rank(source)
     if len(repeats) != rank:
         raise Unbound("a repeat that adds leading axes")
-    instructions = [f"mod {k} {ext(('*', prog.scalar(n, 1 + k, r), ('s', source.name, k)))} 0"
+    instructions = [f"mod {k} {ext(('*', prog.scalar(n, _dim_path(n, k), r), ('s', source.name, k)))} 0"
                     for k, r in enumerate(repeats) if not (type(r) is int and r == 1)]
     prog.ix(n.name, source.name, instructions or [f"perm {rank} {' '.join(map(str, range(rank)))}"], values)
 
@@ -634,7 +648,7 @@ def _arange(prog: AxisProg, n, values):
     args = n.args
     if len(args) != 1 or n.kwargs.get("step", 1) != 1 or "start" in n.kwargs:
         raise Unbound("an arange other than arange(end)")
-    prog.node(n.name, f"in 1 U {ext(prog.scalar(n, 0, args[0]))}", values)
+    prog.node(n.name, f"in 1 U {ext(prog.scalar(n, (0,), args[0]))}", values)
 
 
 def _cat(prog: AxisProg, n, values):

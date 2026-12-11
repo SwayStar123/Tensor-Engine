@@ -135,7 +135,11 @@ def einP (env : Env) (types : Types) : Parser Ty := do
     pure (labels.zip τ)) (← nat)
   let out ← repeatP nat (← nat)
   let named := operands.flatten
-  out.mapM fun l => StateT.lift (unifyLabel env ((named.filter (·.1 == l)).map (·.2)))
+  let unified ← (named.map (·.1)).eraseDups.mapM fun l => do
+    pure (l, ← StateT.lift (unifyLabel env ((named.filter (·.1 == l)).map (·.2))))
+  out.mapM fun l => match unified.lookup l with
+    | some σ => pure σ
+    | none => throw "an output label no operand names"
 
 def body (site : Nat) (env : Env) (types : Types) : Parser Ty := do
   match ← token with
@@ -199,8 +203,9 @@ def check : Parser String := do
     let tokens ← get
     set (tokens.drop size)
     if tokens.length < size then throw "a truncated node"
-    match (body site env types).run' (tokens.take size) with
-    | .ok τ =>
+    match (body site env types).run (tokens.take size) with
+    | .ok (_, t :: _) => throw s!"node {name}: a body token '{t}' left unread"
+    | .ok (τ, []) =>
       if rankOk τ shapes then
         types := types ++ [(name, some τ)]
         lines := lines ++ [s!"{name} {verdict env τ shapes}"]
