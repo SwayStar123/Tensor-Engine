@@ -56,7 +56,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
   for the decided reads (init coherence: `coherent_reads` in the core, with `undecided_sums` / `premised_sums` and
   the coherent-or-CLT verdict, no Python twin; floor bound once its floor premise is per op in the table, update
-  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained certificates
+  structure, update attained, `measurable.independent_where_read`: the reason names each decider); a flat row reading
+  the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
+  `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
   call). → `research/derivation_certificates.md`
@@ -754,6 +756,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Blind wave P470 (2026-12-11, e602eaabb): engine-loses classes left open.** Evidence: `results/blind/P470_summary.md`,
+  `P470_scoreboard.md`, `P470_<case>_verdicts.md` (backed up with the pro answers).
+  - ε at the coherent sum where the init gradient is a CLT sum: Mamba-2 `in_bc`, `conv_bc` (L^-1 vs n^-1/2 L^-1;
+    taps n^-1 L^-1), GQA `wk` / `wv` shared by r heads (r vs r^1/2). Referees: init CLT (high, probes), training undetermined. One fixed
+    ε cannot track both regimes: derive the crossover or state the choice per parameter.
+  - MoE routed / router ε along E: P180 / P310 referees chose E^0 over the engine's E^-1/2; P470's chose E^-1/2 over
+    the engine's (now) E^0, with probes (E slope routed −0.52 ± 0.02, router −0.67). Settle which statistic √v̂ tracks under
+    count-concentrated routing, then fix once.
+  - GQA `attn_norm` ε lacks the r^-1/2 the engine's own thin `wv` init puts on the attention branch (`wo`'s ε has it).
+  - Kimi K3: terminal-projection σ / η / λ, router σ / η, `f_down` / `wkv_a` σ, `f_up` / `wkv_a` ε lose to the local
+    order-one init reading; the engine's hold in its coherent small-branch regime (referee: joint rates undetermined).
+  - Regression since P310: `wE-lora-muon` A-row ε r^-1/2 → r^-1, outside the referee's band [r^-1/2, 1] (medium).
+  - Reach: real Mamba-2 code is refused (fused mixed-growth `in_proj`, `-inf` mask then `exp`); dynamic HC newly refused.
 - **An unrecorded routed share refuses all of `parameterize`.** `sde.parameter_exposures` refuses a member whose share
   k / N is unrecorded (a declared support no route carries), and every `Rule` records its exposure, so width-only
   coefficients are refused too: report that parameter's exposure undetermined and keep the rest.
