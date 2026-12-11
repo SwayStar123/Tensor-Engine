@@ -1,4 +1,5 @@
 -- owner: S-G9
+import TensorEngine.Proofs.VardimRate.BetaStar.SampleTail
 import TensorEngine.Proofs.VardimRate.BetaStar.Anchor
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessLinear
 import TensorEngine.Proofs.VardimRate.BetaStar.WitnessSpike
@@ -47,13 +48,6 @@ omit [Fintype C] [Nonempty C] in
 theorem approx_mono (P : Program C) {ρ : C → ℝ} {θ : P.Params} {a b : ℝ}
     (h : P.ApproxEquations ρ θ a) (hab : a ≤ b) : P.ApproxEquations ρ θ b :=
   ⟨fun t r hr s hs => (h.1 t r hr s hs).trans hab, fun j hj => (h.2 j hj).trans hab⟩
-
-/-- Projection to the product's weight marginal preserves the tail event. -/
-theorem tail_le_enlarged (P : Program C) (p q : ℕ) (hp : P.Valid p q)
-    (n : C → ℕ) (ε : ℝ) (A : Set (P.Sample n))
-    (hA : ∀ x, ε ≤ |P.deviation n x.1| → x ∈ A) :
-    P.tail ε n ≤ P.sampleLaw n A := by
-  sorry
 
 /-- P445b T2(1), using zero-vector slots for extra moments and the repo's moving center. -/
 theorem vardim_beta_star_rate (P : Program C) {p q : ℕ} (hp : P.Valid p q)

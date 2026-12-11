@@ -266,13 +266,5 @@ variable {P} in
 def Params.gap (θ θ' : P.Params) : ℝ :=
   max ‖θ.a - θ'.a‖ (max ‖θ.gamma - θ'.gamma‖ ‖θ.mu - θ'.mu‖)
 
-/-- Uniform parameter Lipschitz bounds with the very same row envelopes. -/
-theorem row_parameter_lip (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) :
-    ∃ B > (0 : ℝ), ∀ (θ θ' : P.Params), θ.Bounded K → θ'.Bounded K → ∀ z (t : Fin P.T),
-      t.val ∈ P.steps →
-      |P.rowG θ z t - P.rowG θ' z t| ≤ B * θ.gap θ' * (1 + ‖z‖ ^ ((p+1) ^ (P.rank t / 2))) ∧
-      |P.rowH θ z t - P.rowH θ' z t| ≤ B * θ.gap θ' * (1 + ‖z‖ ^ ((p+1) ^ ((P.rank t + 1) / 2))) := by
-  sorry
-
 end Program
 end TensorEngine.VardimReal.BetaStar
