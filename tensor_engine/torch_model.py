@@ -283,10 +283,12 @@ class GraphModel(torch.nn.Module):
 
     def _dependent(self, op: Op) -> list:
         """The records of `correlated` that ``op``'s init moment reads (a sum needs only E[a b] = 0; a meeting only
-        across positions is carried by an `across_moment` rule's position correlation)."""
+        across positions is carried by an `across_moment` rule's position correlation, as is a shared mean of terms
+        its inputs' law gives, `Correlated.law_mean`)."""
         found = self.correlated.get(op.output.name, ())
         dependence = of(op).dependence(op)
-        return [c for c in found if not (c.uncorrelated and dependence.sum or c.across and dependence.across_moment)]
+        return [c for c in found if not (c.uncorrelated and dependence.sum or c.across and dependence.across_moment
+                                         or c.law_mean)]
 
     @cached_property
     def own_rows(self) -> dict[str, OwnRow]:
