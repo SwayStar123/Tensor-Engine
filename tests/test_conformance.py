@@ -32,6 +32,8 @@ from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from tensor_engine import primitives
+from tensor_engine.activations import ACTIVATIONS, resolve
+from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
@@ -44,7 +46,7 @@ from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
-from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, UNIFORM_IDS, GradientScale, bounded_input_range,
+from tensor_engine.assumptions import (FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, GradientScale, bounded_input_range,
                                        nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
@@ -84,7 +86,7 @@ from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 from tests.test_exchange import points
 from tests.test_lineage import _coherent, _correlated, _mla
 from tests.test_lipschitz import TOL as LIPSCHITZ_TOL, made, survey
-from tests.test_recurrence import _kda_graph
+from tests.test_recurrence import _ids_graph, _kda_graph
 from tests.tp_models import attention_graph, unit
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -715,6 +717,25 @@ def test_mlp_width_leaky_relu(slope):
     assert off(checks, MLP_SIZES) == []
 
 
+_KINK_ACTIVATIONS = [*ACTIVATIONS, "leaky_relu@0.3", "leaky_relu@0.7"]
+
+
+@pytest.mark.parametrize("activation", _KINK_ACTIVATIONS)
+def test_each_activation_declares_exactly_the_kinks_it_executes(activation):
+    """The executed torch function jumps (phi or phi') at every declared breakpoint (`Act.kinked`) and nowhere else
+    that `kinks.check_kinks` sees."""
+    a = ACTIVATIONS[activation]
+    assert check_kinks(resolve(a.torch), a.breakpoints) == []
+
+
+@pytest.mark.parametrize("activation", _KINK_ACTIVATIONS)
+def test_the_kink_band_sits_far_above_each_activations_smooth_null(activation):
+    """Off its kinks, over one bisection width, every activation moves `kinks`' jump readings by at most 1e-3 of the
+    band."""
+    a = ACTIVATIONS[activation]
+    assert null_residual(resolve(a.torch), a.breakpoints) < 1e-3 * BAND
+
+
 def _floored_sqrt() -> Graph:
     """An MLP whose hidden layers are sqrt(h * h + 1): sqrt's input floored at 1
     (`assumptions.positive_input_floor`)."""
@@ -1300,7 +1321,7 @@ def test_a_position_rows_gradient_is_its_share_of_the_mean_loss(opt):
     """Fuzzer A2: under the mean loss over the B T uses of a step, row t of a position table gets
     (1 / (B T)) sum_b g_{b,t}: only the B uses at position t read it, a share B / (B T) of one use's gradient (the
     output gradient times the one-hot entry and the factor). The engine read one use's. Adam's eps tracks that
-    gradient; the token rows' share rests on `UNIFORM_IDS`."""
+    gradient; the token rows' share, at a fixed vocabulary, on `FIXED_ID_LAW`."""
     g = learned_positions()
     d = derive_for(g, opt)
     batch = Mono.of(batch=1)
@@ -1310,7 +1331,7 @@ def test_a_position_rows_gradient_is_its_share_of_the_mean_loss(opt):
     rules = parameterize(d, opt)
     if opt is ADAM:
         assert rules["pos_embed"].eps.get("seq") == share.get("seq")
-    assert UNIFORM_IDS in rules["embed"].assumes and UNIFORM_IDS in d.stated
+    assert FIXED_ID_LAW in rules["embed"].assumes and FIXED_ID_LAW in d.stated
 
 
 def position_mean_loss() -> Graph:
@@ -2894,6 +2915,25 @@ def test_mla_with_a_fixed_size_latent_reads_a_growing_sequence_coherently():
     for graph, engine in ((_mla(), 0), (_mla(own_values=True), -0.5)):
         check = _read_conformance(graph, "seq", base, "o", seq=16, positions=Mono.of(seq=1))
         assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
+
+
+def test_uniform_weights_over_values_of_ids_are_read_coherent():
+    """Zero queries (the muP recipe: uniform weights reading no source) average values of a fixed vocabulary's ids, whose
+    mean no sign flip cancels: read coherent, as executed past the crossover (4 ids; at 64, T^-0.3 lies below it)."""
+    (found,) = correlated_operands(_mla("W_q"))[0]
+    assert (found.op, found.growing) == ("o", ("seq",)) and "averaged terms (W_vb)" in found.reason
+    base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 4, "out": 3}
+    check = _read_conformance(_mla("W_q"), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
+    assert check.engine == 0 and validate.off([check], READ_SIZES) == []
+
+
+@pytest.mark.parametrize("own_values", [False, True])
+def test_a_growing_memory_over_a_fixed_vocabularys_ids_reads_coherent_as_executed(own_values):
+    """`test_recurrence`'s ids memory (P52): the read over values of the same ids or of ids of their own grows as seq,
+    as executed past the crossover (4 ids; at 64, T^-1/2 lies below it)."""
+    base = {"vocab": 4, "d": 16, "heads": 1, "dk": 8, "dv": 8, "hv": 8, "out": 3}
+    check = _read_conformance(_ids_graph(own_values), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
+    assert validate.off([check], READ_SIZES) == []
 
 
 # Primitive Lipschitz bounds (`lipschitz`, `Primitive.bound`) hold at random points and at the worst points a gradient

@@ -541,7 +541,7 @@ def test_examples_are_the_weight_gradients_hard_addends():
 
 def test_a_lookups_examples_count_one_entrys_addends():
     """A table read at position ids gives each entry one use per sequence: B addends, not B seq; a token table's row
-    the uses holding its id (`LookupLaw`, under `UNIFORM_IDS`). The forward selects a column: no fan-in sum."""
+    the uses holding its id (`LookupLaw`, under `FIXED_ID_LAW`). The forward selects a column: no fan-in sum."""
     seq = Mono.of(seq=1)
     for encoding, ids in ((POSITION_INDEX, Mono.of(seq=1)), (ONE_HOT, Mono.of(vocab=1))):
         g = Graph(seq=seq, uses=seq)

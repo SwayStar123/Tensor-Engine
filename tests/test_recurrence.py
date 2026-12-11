@@ -1533,16 +1533,17 @@ def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
         f"o: {GRAM_ACROSS_POSITIONS.statement}"]
 
 
-def _ids_graph(own_values: bool) -> Graph:
+def _ids_graph(own_values: bool, zero: tuple = ()) -> Graph:
     """Linear attention (memory = seq) over embedded one-hot ids of a fixed vocabulary; values of the same ids or of
-    ids of their own."""
+    ids of their own; the maps named in ``zero`` zero-initialised."""
     g = Graph(seq=Mono.of(seq=1))
     vocab, d, heads, dk, dv = (g.dim(s) for s in ("vocab", "d", "heads", "dk", "dv"))
 
     def embedded(name):
         return g.norm(g.linear(g.input(name, vocab, encoding="one_hot"), d, f"E_{name}"), f"h_{name}")
     h = embedded("x")
-    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}", zero_init=f"W_{c}" in zero), c, gain=False, over=(dk,),
+                   kind="l2") for c in "qk")
     o = g.delta_rule(q, k, g.linear(embedded("x_v") if own_values else h, (heads, dv), "W_v"), None, None, "o",
                      erase=False)
     g.loss(g.linear(g.reshape(o, (g.dim("hv"),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
@@ -1553,26 +1554,31 @@ def _ids_graph(own_values: bool) -> Graph:
 def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_values):
     """P52: ids of a fixed vocabulary have direction overlap f = pi + (1 - pi) / d >= pi, so the memory's mean square
     grows as its count's square (coherent), not the CLT count; values of ids of their own are independent of the
-    scores (CLT, exact). The read over the values grows as seq (coherent) or seq^1/2."""
+    scores but share their vocabulary's mean (no flip cancels it): coherent too, as executed past the crossover
+    (`test_conformance`). The read over the values grows as seq."""
     graph = _ids_graph(own_values)
     d = derive_for(graph, ADAM)
     memory = effective_memory(graph.seq, Mono.of(), False, False)
-    assert coherent_average_names(d.assumptions) == (() if own_values else ("o",))
-    assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "independent" if own_values else "aligned")
+    assert coherent_average_names(d.assumptions) == ("o",)
+    assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "aligned")
+
+
+def test_a_memory_of_zero_keys_shares_no_mean():
+    """Zero keys make the memory read exactly zero at init: no coherent average is read, though the values' ids would."""
+    d = derive_for(_ids_graph(True, ("W_k",)), ADAM)
+    assert coherent_average_names(d.assumptions) == ()
 
 
 @pytest.mark.parametrize("own_values", [False, True])
 def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_values):
     """`TRAINED_MEMORY` (P53: no universal trained alignment): stated where the memory grows, not over a fixed one,
     where its aligned and CLT readings agree in exponent. Stating it leaves the exponents: the read's one-step change
-    gains the memory's whole derived count over the value's (the aligned reading), also for values of their own ids,
-    whose init read is the CLT one."""
+    gains the memory's whole derived count over the value's (the aligned reading), as does the init read."""
     growing = _ids_graph(own_values)
     derived = derive_for(growing, ADAM)
     memory = effective_memory(growing.seq, Mono.of(), False, False)
     assert TRAINED_MEMORY in derived.stated
-    assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(
-        memory, "independent" if own_values else "aligned")
+    assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(memory, "aligned")
     assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")
     assert TRAINED_MEMORY not in derive_for(conformance_graph(), ADAM).stated
 

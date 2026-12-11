@@ -24,6 +24,6 @@ def _unreachable_tolerance():
 PLANTS = {
     "tensor_engine.softmax_moments:row_moments": (
         *guards(_fresh, (3, 1, 1.0, 2), [(3, 1, 49.0, 2), (3, 1, 1.0, 2, 31.0)], raises=DerivationError),
-        Plant(_unreachable_tolerance, lambda: _fresh(3, 1, 1.0, 2), raises=DerivationError, slow=True)),
+        Plant(_unreachable_tolerance, lambda: _fresh(3, 1, 1.0, 2), raises=DerivationError)),
     "tensor_engine.softmax_moments:expect": guards(expect, ((KEY ** 2).sum(), 3, 1, 1.0), [(KEY ** 2, 3, 1, 1.0)]),
 }

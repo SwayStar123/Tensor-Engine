@@ -39,7 +39,7 @@ from tensor_engine.param_geometry import both_fans_grow
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tests.conftest import torch_threads
-from .test_claims_norm_limit import _fns
+from .tp_programs import _lib_fns as _fns
 from .tp_helpers import _cls_g, _limit_m, _moment
 
 

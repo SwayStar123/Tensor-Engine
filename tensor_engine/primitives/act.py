@@ -15,6 +15,7 @@ from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositiv
                            subgaussian_input)
 from ..capture import Law
 from ..claims.core import attributing
+from ..constants import claimed_second_moment
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -238,16 +239,16 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def keeps_entries(self, op):
         return False
     def base_value(self, op, bases, graph):
-        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2 for a symmetric y,
-        ReLU's c = 1/2, which its claim proves for every symmetric law) at an input a fresh sign-symmetric draw makes
-        symmetric; else not derived."""
+        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
+        ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The claims
+        prove c for a Gaussian y; for any symmetric y it is the pairing phi(y)^2 + phi(-y)^2 = 2 c y^2, stated only."""
         a, x = ACTIVATIONS[executed(op)], op.inputs[0].producer
         if a.second_moment_claim is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
             return None
         if not sign_symmetric_draw(x):
             return None
         with attributing(None):         # a base value, no rule term: nothing to attribute it to
-            c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
+            c = claimed_second_moment(executed(op))
         return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
 
     def conditional_mean(self, op, given):
@@ -320,16 +321,25 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def output_layout(self, op):
         return op.inputs[0].physical_layout
 
+    def centred_mean(self, op):
+        """A homogeneous phi has mean (phi(1) + phi(-1)) E|z| / 2 on any centred law, a share of its energy bounded
+        below by the input's kurtosis (claims.ACT_HOMOGENEOUS_MEAN; ReLU on a Gaussian: 1 / pi)."""
+        a = ACTIVATIONS[executed(op)]
+        homogeneous = a.scale == "homogeneous" and a.numpy(1.0) + a.numpy(-1.0) != 0
+        return "claims.ACT_HOMOGENEOUS_MEAN" if homogeneous else None
+
     def capture_law(self, op, laws, scales):
-        """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, and a phi with
-        a nonzero Gaussian mean share (E phi)^2 / E phi^2 at its Theta(1) input gives every coordinate that mean (ReLU:
-        1 / pi)."""
+        """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, a homogeneous
+        one with a mean (`centred_mean`) gives every coordinate that mean at any input scale, and any other phi with a
+        nonzero Gaussian mean share (E phi)^2 / E phi^2 at its Theta(1) input does at that input."""
         if laws[0] is not Law.DIFFUSE:
             return laws[0]
         a = ACTIVATIONS[op.attrs["fn"]]
         if a.odd:
             return Law.DIFFUSE
-        if a.scale != "homogeneous" and scales[op.inputs[0].name] != ONE:
+        if a.scale == "homogeneous":
+            return Law.MEAN if self.centred_mean(op) else Law.DIFFUSE
+        if scales[op.inputs[0].name] != ONE:
             return Law.UNKNOWN
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
@@ -372,6 +382,9 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
+
+    def dead_entries(self, op):
+        return bool(ACTIVATIONS[op.attrs["fn"]].flat)      # phi constant on a piece: phi' = 0 there
 
     def jet(self, op, xs):
         return xs[0].composed(ACTIVATIONS[op.attrs["fn"]].taylor)

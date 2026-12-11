@@ -5,21 +5,22 @@ from __future__ import annotations
 import functools
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import torch
 
-from tensor_engine import ADAM, SGD, derive_for, lint, lp, parameterize, provenance, solve
+from tensor_engine import ADAM, SGD, MultiplierFree, derive_for, lint, lp, parameterize, provenance, solve
 from tensor_engine import exchange, linting, min_width, own_rows
 from tensor_engine.calculus import ADAM_MINI, MUON, SHAMPOO, Chain, Identity
 from tensor_engine.claims import coefficient_certificates as cc, solver_certificates as sc
-from tensor_engine.claims.coefficient_certificates import _unsupported_norm
+from tensor_engine.claims.coefficient_certificates import _exchangeable_producer, _unsupported_norm
 from tensor_engine.claims.solver_certificates import NEGATIVE_DELTA, Gauge, envelope_rules, perturbed
 from tensor_engine.compounding import entry_root_law
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.exponents import Affine, Envelope, Mono, Var
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.lp import SearchNode
-from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack, readout_into_stack, two_heads
+from tensor_engine.model_zoo.models import deep_transformer, mlp, prenorm_mlp_stack, readout_into_stack, two_heads
 from tensor_engine.parametric import (AtlasEmpty, AtlasLeaf, AtlasSplit, DisjunctiveCertificate, InfeasibleCertificate,
                                       ParameterRegion, ParametricBranch, ParametricFamily, ParametricPin, ParametricRow,
                                       RegionalCertificate)
@@ -280,6 +281,27 @@ def _lints(check: str, fault: str, clean: str, kind: str) -> Plant:
                  fired=lambda found: any(f.kind == kind for f in found), silent=lambda found: found == [])
 
 
+@functools.cache
+def _logits(tied=False):
+    """The loss input and certificate configuration of an untied MLP, or of a transformer reading its logits through
+    the tied embedding."""
+    graph = deep_transformer(tied=True) if tied else mlp()
+    d = derive_for(graph, SGD)
+    (t,) = d.graph.loss_inputs
+    return t, cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
+
+
+def _producer(fault=None):
+    """`_exchangeable_producer` on the untied MLP's logits; ``fault`` "act": a hidden activation in their place,
+    "bias": the class bias used twice."""
+    t, cfg = _logits()
+    if fault == "act":
+        t = next(op.output for op in cfg.graph.ops if op.kind == "act")
+    if fault == "bias":
+        cfg = SimpleNamespace(graph=SimpleNamespace(ops=(*cfg.graph.ops, t.producer)), d=cfg.d)
+    return _exchangeable_producer(t, cfg)
+
+
 PLANTS = {
     "tensor_engine.tp.compare:check_robust": (
         Plant(fault=lambda: check_robust(1), clean=lambda: check_robust(2, {"virtual": FEWER, "sample": 2 * FEWER}),
@@ -322,6 +344,9 @@ PLANTS = {
         Plant(fault=lambda optimizer=optimizer: entry_root_law(optimizer.transform),
               clean=lambda: entry_root_law(ADAM.transform))
         for optimizer in (SHAMPOO, MUON, ADAM_MINI, ADAFACTOR)),
+    "tensor_engine.claims.coefficient_certificates:_exchangeable_producer": tuple(
+        Plant(fault=fault, clean=_producer) for fault in (lambda: _exchangeable_producer(*_logits(tied=True)),
+                                                          lambda: _producer("act"), lambda: _producer("bias"))),
     "tensor_engine.claims.coefficient_certificates:_unsupported_norm": tuple(
         Plant(fault=fault, clean=_norm) for fault in (lambda: _norm("layer"), lambda: _norm("l2"),
                                                       lambda: _norm(executed=True))),

@@ -177,7 +177,7 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
 
 
 def _context(assumptions: Assumptions, channel: str):
-    return SimpleNamespace(assumptions=assumptions, channel=channel, deviation_axis=None, feeds=[],
+    return SimpleNamespace(assumptions=assumptions, channel=channel, deviation_axis=None, tied=False, feeds=[],
                            deviation=lambda t, axis: None)
 
 

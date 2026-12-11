@@ -172,7 +172,8 @@ class Rung(Choice):
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
 CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
-          "bounded_radial_share": ("bounded radial share",), "uniform_ids": ("uniform ids", "spread ids"),
+          "bounded_radial_share": ("bounded radial share",), "fixed_id_law": ("fixed id law",),
+          "row_memory": ("row memory",), "row_step_hits": ("row step hits",),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "upstream_floor_rows": ("upstream floored rows above eps",),
           "sinkhorn_logit_range": ("sinkhorn logits within the retention bound",),
@@ -801,9 +802,13 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "uncorrelated copy gradients",
     "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
     "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2: each is odd in its own draw "
-    "only up to the r^-1/2 Stein term of the readout it moves, which is dropped. Identical copies are derived "
-    "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no readout reads "
-    "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
+    "only up to the r^-1/2 Stein term of the readout it moves, which is dropped. Those terms are coherent over the "
+    "copies; copy c's is its gradient's response to H z_c, z_c its part of the fixed loss inputs z. They sum to at most "
+    "the CLT size at any count K where z is first order in each copy's draw (the parts uncorrelated, sum |z_c|^2 <= "
+    "|z|^2), O(1) at init, and |H| |z| = O(|grad L|) (cross-entropy or MSE against targets independent of the init "
+    "outputs), which this premise takes to hold. Identical copies are derived coherent, K^2 s^2 (the Cauchy-Schwarz "
+    "bound, attained), and do not rest on it; separated ones no readout reads are read coherent, a stated upper bound "
+    "(an expand's), or with their mean (a broadcast parameter's).",
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise",
                  "grouped_member_sum"),
 )
@@ -917,6 +922,22 @@ EPS_BELOW_TRAINED_GRADIENT = Stated(
     "against the gradient (above the arithmetic's roundoff, below a cancellation residue) holds only up to a width "
     "ratio, which is not derived")
 
+RANK_STABLE_LIMIT = Stated(
+    "rank-stable limit",
+    "the program reads a kernel that is not pseudo-Lipschitz (a kink's derivative below a trained parameter, or a "
+    "sign-type step; `kernel_regularity`), where the Master Theorem's moment bound is not implied beyond Tier 1 "
+    "(linear-growth kernels, degree-2 moments; P450 Prop R). Readings beyond Tier 1 rest on (RS_lim) at this two-sided "
+    "hidden matrix: the limit Grams of the Gram-Schmidt residuals of its forward and backward query families are "
+    "nonsingular after structural zeros. Not checked")
+
+KINKED_NORM_STEP = Stated(
+    "sign-type step through a norm and a kink",
+    "this parameter feeds a normalisation, then a kink with dead entries, under a sign-type step (`kernel_regularity`; "
+    "eps compared with the live gradient, not the dead entries' smaller one): a dead entry gets only the norm's "
+    "CLT-scale projection y_i <y, dy> / n, which the step moves a full entry with one global sign. Its step-1 update "
+    "and the readings through it are in law (P450 Example K at batch 1; larger batches not analysed), not the "
+    "deterministic values the first-step rules read")
+
 ONSET_EPS_SCHEDULE = Stated(
     "onset eps under the batch law",
     "an eps sized at an onset reading below the trained gradient takes the training noise's batch / duration factor "
@@ -976,13 +997,15 @@ DEPTH_COHERENCE = Stated(
 
 TRAINED_DEPTH_COHERENCE = Stated(
     "trained depth coherence",
-    "For each residual stream, at the tuning horizon T, the blocks' accumulated writes U_l (each depth unit's whole "
-    "write, init writes included, in the stream metric before the final norm) have a Gram ratio rho_T (Q_T = "
-    "sum_l ||U_l||^2 (1 + (L - 1) rho_T)) bounded below uniformly in L. Then L of them add as L and alpha + gamma = 1 "
-    "(alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the coherent sum is also a "
-    "proven upper bound whatever rho_T (claims.RESIDUAL_DEPTH_SUMS (2)). This is the L >> L* asymptote, "
-    "L* = (1 - rho_T) / rho_T, which init, graph and optimizer do not determine; at a run-asserted rho_T the "
-    "finite-depth factor is `depth_law`'s. A per-step coherence of the updates is a different quantity.")
+    "For each residual stream, at the tuning horizon T, the changes the blocks' own updates build (each depth unit's "
+    "write minus its init write, V_l, in the stream metric before the final norm) have a Gram ratio rho_V "
+    "(sum_{l != l'} <V_l, V_l'> = (L - 1) rho_V sum_l ||V_l||^2) bounded below uniformly in L. Then L of them add as L "
+    "and alpha + gamma = 1 (alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the "
+    "coherent sum is also a proven upper bound whatever rho_V (claims.RESIDUAL_DEPTH_SUMS (2)). The whole writes' "
+    "ratio rho_T is smaller by the learned share e_V / (e_I + e_V) (e_I, e_V the init and learned writes' energies; "
+    "init writes uncorrelated across blocks and with the learned ones) and tends to 0 at alpha < 1; `depth_law`'s "
+    "finite-depth factor reads rho_T only where every write carries the depth factor. A per-step coherence of the "
+    "updates is a different quantity.")
 
 ASSERTED_DEPTH_COHERENCE = Stated(
     "asserted depth coherence",
@@ -1084,8 +1107,9 @@ ZERO_PRODUCTS = Stated(
     "A gradient that is identically zero because a zero-initialised parameter multiplies it (`onset`: the exact "
     "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
-    "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
-    "the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
+    "eps vanishes in the dtype it is added in, an optimizer state's or a normaliser's input (0 / 0 = NaN, "
+    "`compounding.vanishes`; the dtype-free zero analysis reads every eps > 0 as a floor); otherwise the executed "
+    "state is NaN, not the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
     "suppress. With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
     "vanish in the state dtype.")
@@ -1484,8 +1508,20 @@ UPDATE_INPUT_ALIGNMENT = Stated(
     "An update of aligned structure (`Structure.ALIGNED`: rank one, built from past inputs) acts on its tested input "
     "coherently, as on the inputs it was built from: its action sums over fan-in like a law of large numbers (gain "
     "fan_in, claims.ALIGNED_UPDATE_ACTION). It fails if the tested input is unrelated to the update's input side (then "
-    "fan_in/2, CLT), and the maximal-update coefficients read from it overstate the update's effect.",
+    "fan_in/2, CLT), and the maximal-update coefficients read from it overstate the update's effect. At many tokens "
+    "per step this needs the update's population pairing with the mass-weighted tested input (the data-law average, "
+    "given the weights, that the batch average approaches) to have a nonzero width-free limit; where that limit is "
+    "zero the exponent depends on how the batch grows with width, and the coefficient is undetermined.",
     consequence=("aligned_update_action", "aligned_readout_exponent"),
+)
+
+# decided, never stated (`Derivation.decided`): a tied update's copy difference read whole (`solve._tied_updates`)
+COPY_TIE_PAIRING = Stated(
+    "tied update read whole",
+    "The update of a parameter whose copies are an exact tie (`copies.ties`) is identical across them in exact "
+    "arithmetic, under `Core/Ties.lean`'s trusted hypotheses (`tied_trajectory`). Its pairing with an operand's copy "
+    "deviation is then zero but not formalised: the copy pass reads it at the whole update, an upper bound (BOUNDED, "
+    "`NotMaximal`).",
 )
 
 TESTED_USE_NONCANCELLATION = Stated(
@@ -2273,14 +2309,34 @@ TRAINED_GAIN_READING = Stated(
     "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) "
     "is early there")
 
-UNIFORM_IDS = Stated(
-    "uniform ids",
-    "a lookup's ids follow the one-hot encoding's law (`param_geometry.LOOKUP_ENCODINGS`: uniform, two uses share an "
-    "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
-    "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
-    "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
-    "bounds the safe size from above only for a K that is attained",
-    check="uniform_ids")
+FIXED_ID_LAW = Stated(
+    "fixed id law",
+    "Every size in the sweep trains on the same tokenizer and data mix, so each lookup row's token frequency is the "
+    "same at every size. Check: declare each size's token frequencies and confirm they are one law.",
+    check="fixed_id_law")
+
+ROW_MEMORY = Stated(
+    "row memory",
+    "Every lookup row the data reads is hit many times within the memory of the statistic normalising its step "
+    "and within the run: batch x sequence length x p / (1 - beta) >> 1 (beta: Adam's beta2, Lion's or Muon's "
+    "momentum; plain SGD has no such term) and training tokens x p >> 1, p the least-read row's frequency, at every "
+    "swept batch. Check: compute both from the declared token frequencies; below one hit a row's drift grows "
+    "linearly with the batch.",
+    check="row_memory")
+
+ROW_STEP_HITS = Stated(
+    "row step hits",
+    "Every lookup row the data reads is hit many times in each step: batch x sequence length x p >> 1, p the "
+    "least-read row's frequency, at every swept batch, so a read row's stored gradient is a mean over its hits. Check: "
+    "compute it from the declared token frequencies; below one hit a read entry falls like 1 / batch, not "
+    "1 / sqrt(batch).",
+    check="row_step_hits")
+
+UNIFORM_GROWTH = Stated(
+    "uniform id growth",
+    "Where the vocabulary grows along the sweep, token ids stay uniform over it, so a row's share of them falls as "
+    "1 / vocabulary (Zipf ids with s >= 1 keep the top row's share fixed).")
+
 
 WINDOW_IDS = Stated(
     "window ids",
@@ -2293,8 +2349,7 @@ SPREAD_IDS = Stated(
     "spread ids",
     "computed ids not enumerated (several positions, e.g. an n-gram hash; a map reading other values; tokens no table "
     "reads) spread over Theta(table) rows; refused where a map of the tokens alone reaches rows growing slower than "
-    "its table",
-    check="uniform_ids")
+    "its table")
 
 
 INDEPENDENT_TOKENS = Stated(
@@ -2429,8 +2484,9 @@ class Assumptions:
         stability needs.
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
-        smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
-        then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
+        smaller = correlated (repeated tokens, shared context). Values whose position mean no declared sign flip
+        cancels (ids, fixed maps) are read coherent by derivation (`provenance.position_mean`), whatever beta. At init
+        (uniform attention) the output is then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
     depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
         per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio

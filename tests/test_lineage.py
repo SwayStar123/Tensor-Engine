@@ -2456,10 +2456,10 @@ def _mla(*zero: str, own_values: bool = False):
     return g
 
 
-@pytest.mark.parametrize("zero", [("W_q",), ("W_vb",), ("W_q", "W_vb")])
-def test_attention_with_a_zero_init_operand_meets_nothing_at_init(zero):
-    """Zero queries (the muP recipe: zero scores, uniform weights reading no source), zero values, or both: a
-    deterministic operand meets nothing at init, so the attention derives over the growing sequence."""
+@pytest.mark.parametrize("zero", [("W_vb",), ("W_q", "W_vb")])
+def test_attention_with_zero_init_values_meets_nothing_at_init(zero):
+    """Zero values, with zero queries or not: a zero operand meets nothing and shares no mean at init, so the attention
+    derives over the growing sequence."""
     assert correlated_operands(_mla(*zero)) == ([], ())
     assert derive_for(_mla(*zero), ADAM).issues == []
 

@@ -3,13 +3,16 @@ token eps, 7 concat part sizes (the numeric checks of sections 1-3 are in docs/f
 derivation grid is `test_rule_findings_grid.py`)."""
 from fractions import Fraction
 
+import numpy as np
 import pytest
+import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, TrainingScale, derive_for, parameterize
-from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
-                                       GradientScale, NotMaximal)
+from tensor_engine.assumptions import (BROAD_PREMISE_EXPORT, CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE,
+                                       PER_TOKEN_POSITIONS, Assumptions, GradientScale, NotMaximal)
 from tensor_engine import rules as R
+from tensor_engine import validate
 from tensor_engine.claims import GAIN_DELTA, LERP_DELTA
 from tensor_engine.errors import DerivationError
 from tensor_engine.calculus import Elementwise
@@ -19,7 +22,11 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.gain import Gain
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.sde import schedule
+from tensor_engine.torch_model import GraphModel, Shape
+from tests import bands
 from tests.cached import copied
+from tests.plants.engine import read_mean_zero
+from tests.slope_null import SETS, log_slope
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -146,8 +153,9 @@ def _consumer_response(optimizer):
 def test_concat_training_backward_states_the_input_proportional_update_only_where_undecided():
     """The training backward's term reads an input-proportional consumer update: a consumer with a declared column
     response (`Optimizer.column_response`: SGD 1, attained; Adam 0, below it) decides it, and nothing is stated; one
-    with none (Muon, whose whitening depends on its rank) leaves `INPUT_PROPORTIONAL_UPDATE` stated. The init reading
-    and a positions concat (no column normalisation over the parts) state nothing."""
+    with none (Muon, whose whitening depends on its rank) leaves `INPUT_PROPORTIONAL_UPDATE` stated: on the derivation,
+    on the parameters its rows reach (`param_stated`) and as a broad export (the concat logs it on no row). The init
+    reading and a positions concat (no column normalisation over the parts) state nothing."""
     graph = _concat_graph({}, None)
     g = Graph(positions=Mono.of(positions=1))
     x = g.input("x", g.dim("in"), encoding="dense")
@@ -156,7 +164,10 @@ def test_concat_training_backward_states_the_input_proportional_update_only_wher
     g.loss(g.linear(g.concat(parts, (n,), "y", along="positions"), g.dim("out"), "W_out"))
     for optimizer in (SGD, ADAM, MUON):
         d = derive_for(graph, optimizer)
-        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == (_consumer_response(optimizer) is None)
+        undecided = _consumer_response(optimizer) is None
+        carried = {name for name, stated in d.param_stated.items() if INPUT_PROPORTIONAL_UPDATE in stated}
+        assert carried == ({"W_h", "W_c", "W_out"} if undecided else set())
+        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == (BROAD_PREMISE_EXPORT in d.stated) == undecided
         init = derive_for(graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
         assert INPUT_PROPORTIONAL_UPDATE not in init.stated
         assert INPUT_PROPORTIONAL_UPDATE not in derive_for(g, optimizer).stated
@@ -240,3 +251,72 @@ def test_concat_dim_must_carry_the_parts_leading_order():
     with pytest.raises(DerivationError, match=r"no part dominates the size \(n, heads\)"):
         g.concat([h, c], (g.dim("cat2", width=1),), "z")
     assert g.concat([h, k], (g.dim("cat3", width=1),), "w").producer.attrs["axis"].name == "cat3"
+
+
+# A reader over rows apart by data only: its bounded init gradient is attained on rows with a common mean.
+CONCAT_BASE = {"in": 16, "out": 16, "h": 32}
+CONCAT_RATIOS = (4, 16, 128)                                   # n = 128..4096
+
+
+class _SumShape(Shape):
+    """The concatenated dim "cat" at the sum of its parts' extents (one power law cannot state n + k)."""
+
+    def size(self, graph, dim_name):
+        size = super().size                     # zero-argument super() is not available inside the generator
+        return sum(size(graph, part) for part in ("h", "c")) if dim_name == "cat" else size(graph, dim_name)
+
+
+def _concat_shape(ratio: float) -> _SumShape:
+    return _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+
+
+def _concat_inputs(graph, shape, shifted: tuple[str, ...]) -> dict:
+    """`validate._inputs` (batch 4, 8 positions), the inputs ``shifted`` given a common mean 1."""
+    inputs = validate._inputs(graph, shape, 4, 8)
+    return {name: x + 1 if name in shifted else x for name, x in inputs.items()}
+
+
+def _row_weighted_reader() -> Graph:
+    """y = cat(x, W_c t) along rows (cat, out), read by W over its other axis (out), then summed over the rows with
+    detached weights cat(n^-1/2 u, v): the c rows' output gradients sit n^1/2 above the h rows', and W, contracting
+    out, carries that to y's slices (W^T delta_r per row) instead of making them alike."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    n, k, cat = g.dim("h", width=1), g.dim("c"), g.dim("cat", width=1)
+    c = g.linear(g.input("t", (k, d_in), encoding="dense"), d_out, "W_c", over=(d_in,))
+    y = g.concat([g.input("x", (n, d_out), encoding="dense"), c], (cat, d_out), "y")
+    weights = g.concat([g.scale(g.input("u", n, encoding="dense"), Mono.of(width=Fraction(-1, 2)), name="uu"),
+                        g.input("v", k, encoding="dense")], (cat,), "s")
+    g.loss(g.mix(g.stop_gradient(weights, name="sd"), g.linear(y, d_in, "W", over=(d_out,)), cat, "red"), CROSS_ENTROPY)
+    return g
+
+
+ROW_MEANS = ("u", "x")      # the rows' data, given a common mean: W's bounded gradient is attained there
+
+
+def _init_grad_slopes(graph, d, name: str, shifted: tuple[str, ...]) -> list[float]:
+    """The width slope of parameter ``name``'s init gradient rms (one backward, the inputs ``shifted`` at mean 1), one
+    per seed set."""
+    def rms(ratio: float, seed: int) -> float:
+        shape = _concat_shape(ratio)
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, parameterize(d, SGD), shape)
+        logits, _ = model(None, inputs=_concat_inputs(graph, shape, shifted))
+        validate.mean_loss(graph, logits, torch.randint(0, shape.size(graph, "out"), (4, 8)), 4).backward()
+        return model.params[f"{name}__0"].grad.pow(2).mean().sqrt().item()
+    return [log_slope(CONCAT_RATIOS, [rms(ratio, seed) for ratio in CONCAT_RATIOS]) for seed in range(SETS)]
+
+
+@pytest.mark.parametrize("planted", [False, True], ids=["bound", "planted-mean-zero"])
+def test_a_reader_over_rows_apart_by_data_attains_its_bounded_gradient(planted, monkeypatch):
+    """W's init gradient sums the joined rows, apart by data only: the engine reads it coherent, n^1/2 (a bound), and
+    on rows with a common mean (`ROW_MEANS`) it is attained: measured, W's init gradient slope is the engine's. Planted:
+    the sum read mean zero (`read_mean_zero`), the engine reads 1 and the measured slope sits n^1/2 above it."""
+    graph = _row_weighted_reader()
+    if planted:
+        read_mean_zero(monkeypatch, lambda graph, c: graph.tensors[c.site].producer.param is graph.params["W"])
+    d = derive_for(graph, SGD, Assumptions(gradient_scale="init"), init_independent_of=("depth",), init={"W": "zero"})
+    engine = float(d.params["W"].grad.get("width"))
+    assert engine == (0 if planted else 0.5)
+    slopes = _init_grad_slopes(graph, d, "W", ROW_MEANS)
+    assert bool(abs(np.mean(slopes) - engine) > bands.mean(slopes)) is planted, (np.mean(slopes), engine)

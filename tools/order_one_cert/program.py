@@ -1,7 +1,7 @@
-"""Bit-exact mirror of formal/.../Window/Check/{Program,Integrands}.lean: straight-line programs read at output slots,
-their interval and interval-jet evaluation, and the integrand programs (built here with common-subexpression sharing
-across all outputs of a program; `lean_def` prints them as the Lean definitions of Integrands.lean, which
-tests/test_order_one_cert.py compares)."""
+"""Bit-exact mirror of formal/TensorEngine/Core/Program.lean (less its sin and softplus, which no integrand reads)
+and .../Window/Check/Integrands.lean: straight-line programs read at output slots, their interval and interval-jet
+evaluation, and the integrand programs (built here with common-subexpression sharing across all outputs of a program;
+`lean_def` prints them as the Lean definitions of Integrands.lean, which tests/test_order_one_cert.py compares)."""
 from fractions import Fraction
 from typing import NamedTuple, Optional
 
@@ -426,7 +426,7 @@ def _ival_op(ins: tuple, a: list, box: list[Ival], x: Ival) -> Optional[Ival]:
     if op == "inv":
         return dy.inv(a[0]) if dy.inv_ok(a[0]) else None
     if op == "sqrt":
-        return dy.sqrt(a[0]) if dy.pos(a[0]) else None
+        return dy.sqrt(a[0]) if a[0].lo >= 0 else None
     return {"neg": dy.neg, "sq": dy.sq, "exp": dy.exp, "tanh": dy.tanh, "erf": dy.erf}[op](a[0])
 
 

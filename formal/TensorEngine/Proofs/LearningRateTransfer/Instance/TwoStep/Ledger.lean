@@ -233,7 +233,7 @@ lemma kS_gap {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (μ : ℝ) {v :
   exact smooth_gap continuous_d continuous_dT (fun x => by linarith [abs_d_le x, hA.nonneg.2])
     (abs_dT_le' hA) (fun x => (hA x).2) μ v
 
-attribute [local fun_prop] continuous_erf
+attribute [local fun_prop] Core.Interval.continuous_erf
 
 /-! ### The erf-mixture second column (`colXProg`; params s, p, bb, c, qq, f, rho, s11, tau, eps; D is unused) -/
 

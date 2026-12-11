@@ -1,5 +1,5 @@
-"""Differential test: the order-one certificate checker's Lean computations (Window/Check/{Dyadic,Elementary,Program,
-Integrands}.lean and Quad's cell enclosures `cellBound`, run by `#eval`) against their Python mirror
+"""Differential test: the order-one certificate checker's Lean computations (Core/{Dyadic,Elementary,Program}.lean,
+Window/Check/Integrands.lean and Quad's cell enclosures `cellBound`, run by `#eval`) against their Python mirror
 `tools/order_one_cert/{dyadic,program,generate}.py`, which generates the certificate. Bit-exact: every interval endpoint
 is an integer and must agree exactly, refusals included. Chunk and channel sums are not compared: `decide +kernel` on
 Window/Cert is their authority. One Lean elaboration runs every case (fixed seeds)."""
@@ -20,7 +20,8 @@ pytestmark = requires_lean
 
 MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Integrands"
 HEADER = f"""import {MODULE}
-open TensorEngine.LearningRateTransfer.Instance.Window.Check Ival
+open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval TensorEngine.Core.Interval.Ival
 
 def fmt (I : Ival) : String := s!"{{I.lo}} {{I.hi}}"
 

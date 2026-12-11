@@ -10,7 +10,7 @@ import torch
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
-                                       TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions)
+                                       FIXED_ID_LAW, TRAINED_GAIN_READING, UNIFORM_GROWTH, Assumptions)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
@@ -872,7 +872,7 @@ def _per_sequence_lookups():
 
 def test_incomparable_weight_gradient_counts():
     """A token table read by `copies` broadcast uses per example, its vocab growing: id t's row sums K = B copies /
-    vocab terms (`UNIFORM_IDS`), independent in training over batch x P_eff = B (P_eff = 1): K and B are incomparable
+    vocab terms (`UNIFORM_GROWTH`), independent in training over batch x P_eff = B (P_eff = 1): K and B are incomparable
     (copies raise K, vocab lowers it), so the independent count is min(K, B) ray by ray, and the gain
     max(K - min(K, B) / 2, K / 2) = max(K / 2, K - B / 2) = max(B^1/2 copies^1/2 vocab^-1/2, B^1/2 copies vocab^-1), a
     trained reading. At init every term is independent: K / 2."""
@@ -883,16 +883,17 @@ def test_incomparable_weight_gradient_counts():
     count = Mono.of(batch=1, copies=1, vocab=-1)
     trained = Mono.of(batch=half, copies=half, vocab=-half).max(Mono.of(batch=half, copies=1, vocab=-1))
     (row,) = of(op).accumulations(op, derive(g))
-    assert (row.length, row.gain, row.assumes) == (count, trained, (TRAINED_GAIN_READING, UNIFORM_IDS))
+    assert (row.length, row.gain, row.assumes) == (count, trained, (TRAINED_GAIN_READING, UNIFORM_GROWTH))
     (row,) = of(op).accumulations(op, derive_for(g, ADAM, Assumptions(gradient_scale="init")))
-    assert (row.length, row.gain, row.assumes) == (count, count * half, (UNIFORM_IDS,))
+    assert (row.length, row.gain, row.assumes) == (count, count * half, (UNIFORM_GROWTH,))
 
 
 def test_declared_lengths_and_gains():
     """Hand derivations (n: width, B: batch, G: groups, c: compression; gains at the training gradient scale):
 
     - lookup, id t's row: the output gradients at the positions holding t. A token id holds 1 / vocab of the B x uses
-      positions (`UNIFORM_IDS`): K = B (uses, vocab fixed), B seq (uses seq), B / n (vocab n); terms independent
+      positions: K = B (uses, vocab fixed: any law held fixed, `FIXED_ID_LAW`), B seq (uses seq), B / n (vocab n:
+      `UNIFORM_GROWTH`); terms independent
       over batch x P_eff >= K: gain K / 2. A position index: once per sequence, K = B whatever seq, independent
       examples: B^1/2, nothing stated.
     - position_reduce over the seq positions of a graph input (no change): K = seq, independent at init
@@ -932,13 +933,13 @@ def test_declared_lengths_and_gains():
     def derived(graph):
         return graph, derive(graph)
 
-    assert sums("lookup", "embed") == {"row gradient": (b, b * half, (UNIFORM_IDS,))}
+    assert sums("lookup", "embed") == {"row gradient": (b, b * half, (FIXED_ID_LAW,))}
     assert sums("lookup", "pos_embed") == {"row gradient": (b, b * half, ())}
     per_sequence = derived(_per_sequence_lookups())
-    assert sums(None, "embed", per_sequence) == {"row gradient": (b + seq, (b + seq) * half, (UNIFORM_IDS,))}
+    assert sums(None, "embed", per_sequence) == {"row gradient": (b + seq, (b + seq) * half, (FIXED_ID_LAW,))}
     assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, ())}
     growing_vocab = derived(lookup_mlp())
-    assert sums(None, "embed", growing_vocab)["row gradient"][:2] == (b - n, (b - n) * half)
+    assert sums(None, "embed", growing_vocab)["row gradient"] == (b - n, (b - n) * half, (UNIFORM_GROWTH,))
     routed_graph = derived(topk_moe(True))
     assert sums(None, "expert_up", routed_graph)["input gradient"] == (n, n * half, (trained, ALIGNED_MEMBERS) + routed)
     assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)

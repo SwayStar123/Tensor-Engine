@@ -4,6 +4,7 @@ import operator
 import weakref
 from copy import deepcopy
 from dataclasses import replace
+from fractions import Fraction
 from functools import partial
 from types import MethodType, SimpleNamespace
 
@@ -39,7 +40,11 @@ from tensor_engine.primitives.keymask import keymask, objective
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
-# Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
+# The ReluStack's depth sweep, calibrated on held-out seeds (first_seed=1000): the derived rules' largest |error| is
+# 0.09 and the damped row's margin 0.19; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.12 at L <= 16, which 0.4
+# passed): 0.2 is the least allowance the damped row's margin is powered at, below the fault's 0.35 - its margin
+DEPTH_RATIOS, DEPTH_SIZES = (8, 32, 128), 0.2
+# Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule; DEPTH_SIZES: the sweep).
 MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
 # Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
@@ -1444,16 +1449,18 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
                    objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
-                                ratios=(4, 8, 16), seeds=MODULE_SEEDS)
+    run = partial(module_conformance, ReluStack, example, traced, derivation, ratios=DEPTH_RATIOS, seeds=MODULE_SEEDS)
+    checks = run(rules, ADAM)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
-    assert off(checks["depth"], MODULE_SIZES) == []
-    # an extra L^-1 per branch moves the stream's delta exponent by 1, clear of the 0.4 allowance
+    assert off(checks["depth"], DEPTH_SIZES) == []
+    # an extra L^-1 per branch moves the stream's delta exponent by 1
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-1))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
-    wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
-                                      ratios=(4, 8, 16), seeds=MODULE_SEEDS)
-    assert any(f.startswith("delta ") for f in fired(wrong_checks["depth"], MODULE_SIZES))
+    assert any(f.startswith("delta ") for f in fired(run(wrong, ADAM)["depth"], DEPTH_SIZES))
+    # an L^-1/2 init lets each relu write's positive mean add coherently: the stream itself grows
+    sqrt_init = {name: replace(rule, init_std=rule.init_std + Mono.of(depth=Fraction(1, 2)))
+                 if name.endswith("proj.weight") else rule for name, rule in rules.items()}
+    assert any(f.startswith("forward blocks.stream") for f in fired(run(sqrt_init, ADAM)["depth"], DEPTH_SIZES))
 
 
 def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():

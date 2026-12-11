@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Core.Program
 import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Jet4
 
 /-! Soundness of the interval 4-jets: over an input interval, the jet of every slot encloses the value and the Taylor
@@ -10,7 +11,7 @@ noncomputable section
 
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
-open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 /-- Componentwise membership. -/
 abbrev J4.Mem (A : J4) (a₀ a₁ a₂ a₃ a₄ : ℝ) : Prop :=
@@ -269,6 +270,8 @@ def ptOps {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) : Ops (σ → �
   exp a s := Real.exp (a s)
   tanh a s := Real.tanh (a s)
   erf a s := ScalarErf.erf (a s)
+  sin a := some fun s => Real.sin (a s)
+  softplus a := some fun s => softplusR (a s)
 
 lemma pt_val {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) (s : σ) :
     Ops.Sound (fun F a => F s = a) (ptOps ρ x) (valOps (ρ s) (x s)) where
@@ -286,6 +289,8 @@ lemma pt_val {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) (s : σ) :
   exp ha := by simp only [ptOps, valOps, ← ha]
   tanh ha := by simp only [ptOps, valOps, ← ha]
   erf ha := by simp only [ptOps, valOps, ← ha]
+  sin ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
+  softplus ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
 
 /-- An algebra related to `ptOps` relates each output slot's real function to its output. -/
 theorem pt_outs {σ β : Type} {ρ : σ → ℕ → ℝ} {x : σ → ℝ} {R : (σ → ℝ) → β → Prop} {O : Ops β}
@@ -329,6 +334,8 @@ lemma jet4_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox bo
   exp ha := ha.comp ha.val (Jet4Rel.exp_rule _)
   tanh ha := ha.comp ha.val (Jet4Rel.tanh_rule _)
   erf ha := ha.comp (fun t ht => ⟨ha.val t ht, ha.val t ht⟩) (Jet4Rel.erf_rule _ _)
+  sin _ hB := absurd hB (by simp [jet4Ops])
+  softplus _ hB := absurd hB (by simp [jet4Ops])
 
 /-- Jet evaluation over X encloses the jet of every output slot's function of x, for every ρ in the box. -/
 theorem jet4_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr} {ks : List ℕ} {As : List J4}
@@ -378,6 +385,8 @@ lemma jxy_sound {B : List Ival} {ρ : ℕ → ℝ} {X Y : Ival} (hρ : ∀ i, i 
   erf ha := ⟨fun y hy => (ha.1 y hy).comp (fun t ht => ⟨(ha.1 y hy).val t ht, (ha.1 y hy).val t ht⟩)
       (Jet4Rel.erf_rule _ _),
     fun x hx => (ha.2 x hx).comp (fun t ht => ⟨(ha.1 t ht).val x hx, (ha.2 x hx).val t ht⟩) (Jet4Rel.erf_rule _ _)⟩
+  sin _ hC := absurd hC (by simp [jxyOps])
+  softplus _ hC := absurd hC (by simp [jxyOps])
 
 /-- Jet evaluation over X × Y encloses the x- and y-jets of every output slot's function of (x, y), y the parameter
 `B.length`. -/

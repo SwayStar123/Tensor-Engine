@@ -212,6 +212,22 @@ def test_executed_reads_the_graph_as_it_is_now():
     assert _rules(derive_for(late, ADAM, flat)) == _rules(derive_for(_stream_loss(True), ADAM, flat))
 
 
+# the bands one grown-operand control asserts: its planted reading leaves the null 1 at each of two widths and grows
+# between them (two log ratios), its fresh-draw control holds the null at both
+GROWN_BANDS = 6
+# planted seeds: enough to catch a doubling (log 2) past the null and between widths at a per-seed log scatter of 0.35
+# (pilot); the theory's growth is ~n / 8
+PLANTED_SEEDS = bands.seeds(math.log(2), 0.35, GROWN_BANDS)
+
+
+def _grows_past_the_null(planted):
+    """The planted reading, per-seed (num, den) at two widths, leaves the null band at each and grows with width."""
+    for num, den in planted:
+        assert num.mean() / den.mean() - 1 > bands.ratio(num, den, 1.0, tests=GROWN_BANDS), num.mean() / den.mean()
+    small, large = (bands.log_ratio(num, den, tests=GROWN_BANDS) for num, den in planted)
+    assert bands.grows(small, large), (small, large)
+
+
 def _read_past_bias(biased: bool, n: int, seeds: range):
     """x -> W1 (+ b, zero-init, if ``biased``) -> W2, its derivation and per seed the executed ms(W2 h) and the CLT
     reading k^2 s^2 n ms(h), after the bias steps once along its gradient (W2^T g summed over the batch) to
@@ -256,11 +272,11 @@ def test_a_zero_init_bias_keeps_the_next_weights_forward_premises_stated():
         d, *_ = _read_past_bias(biased, 32, range(1))
         assert (premises <= {s.name for s in d.stated}) is biased, biased
         assert (premises <= {x.name for x in d.decided if "W2" in x.reason}) is not biased, biased
-    small, large = (num.mean() / den.mean() for _, num, den in (_read_past_bias(True, n, range(5)) for n in (32, 256)))
-    assert small > 2 and large > 4 * small, (small, large)
+    _grows_past_the_null([_read_past_bias(True, n, range(PLANTED_SEEDS))[1:] for n in (32, 256)])
     for n in (32, 256):
         _, num, den = _read_past_bias(False, n, range(20))
-        assert abs(num.mean() / den.mean() - 1) < bands.ratio(num, den, 1.0, tests=2), (n, num.mean() / den.mean())
+        ratio = num.mean() / den.mean()
+        assert abs(ratio - 1) < bands.ratio(num, den, 1.0, tests=GROWN_BANDS), (n, ratio)
 
 
 def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
@@ -352,11 +368,11 @@ def test_a_grown_operand_keeps_the_contraction_product_law_stated():
     product-law CLT sum: after one step ms(scores) / k^2 n ms(q) ms(k) grows ~n / 8. The premise stays stated there
     (`contract._distinct_sources` refuses a grown operand). Control: with Wq a fresh draw it is decided and reads 1."""
     from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW as LAW
-    (d, *small), (_, *large) = (_score_ratio(True, n, range(5)) for n in (32, 256))
+    (d, *small), (_, *large) = (_score_ratio(True, n, range(PLANTED_SEEDS)) for n in (32, 256))
     assert LAW.name in {s.name for s in d.stated} and LAW.name not in {x.name for x in d.decided}
-    small, large = (num.mean() / den.mean() for num, den in (small, large))
-    assert small > 2 and large > 4 * small, (small, large)
+    _grows_past_the_null([small, large])
     for n in (32, 256):
         d, num, den = _score_ratio(False, n, range(20))
         assert LAW.name in {x.name for x in d.decided} and LAW.name not in {s.name for s in d.stated}
-        assert abs(num.mean() / den.mean() - 1) < bands.ratio(num, den, 1.0, tests=2), (n, num.mean() / den.mean())
+        ratio = num.mean() / den.mean()
+        assert abs(ratio - 1) < bands.ratio(num, den, 1.0, tests=GROWN_BANDS), (n, ratio)

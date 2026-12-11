@@ -62,6 +62,9 @@ class Dual(Transform):
     normalises_after_filter = True
     covariant = True            # its max-norm rescale and solve compare grade-0 quantities only (`max_norm.step`)
 
+    def sign_type(self, eps_vanishing):
+        return True         # some kinds' steps are unit-RMS rows or columns or Sign(G): not split by kind
+
     def __post_init__(self):
         if self.kind not in KINDS:
             raise ValueError(f"Dual kind {self.kind!r}: one of {KINDS}")

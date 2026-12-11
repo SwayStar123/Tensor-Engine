@@ -54,7 +54,7 @@ theorem window_of_gates (hG : WindowGates) (hC : CriterionStatement) :
 
 /-- Every analytic input of the checker follows from the node checks. -/
 theorem analytic_inputs (h : NodeBounds) : AnalyticInputs :=
-  ⟨midpoint_rule, gaussian_tail, integrand_regular, ledger_value (approx_bound h) conv_identities,
+  ⟨Core.Interval.midpoint_rule, gaussian_tail, integrand_regular, ledger_value (approx_bound h) conv_identities,
     ledger_deriv (approx_bound h) conv_identities, outer_bound (approx_bound h) conv_identities⟩
 
 /-- The order-one window from the node checks and the gates the checker derives from the analytic inputs. -/

@@ -22,7 +22,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.provenance import FINITE_PRODUCT_MOMENTS, UNCORRELATED_COORDINATES, correlated_operands
 from tensor_engine.solve import derive_for
-from tests.test_measurable import Experiment, build
+from tests.measurable_cases import Experiment, build
 
 DRAWS, LEVEL = 200, 1e-3
 SIZES = {"vocab": 8, "d_model": 8, "heads": 2, "head_dim": 4, "kv_heads": 1, "d_ff": 8, "r": 4, "a": 2}
