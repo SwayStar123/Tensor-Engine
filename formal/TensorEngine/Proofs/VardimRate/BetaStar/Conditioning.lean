@@ -186,11 +186,6 @@ def InverseEq (A : M → Matrix I I ℝ) (h ξ : ℕ → Vec I) (t : ℕ) : Prop
         ((∑ r ∈ (Q.prev t false).filter (s < ·), a t r * ⟪u s, G r⟫_ℝ) +
           diagLen * ⟪u s, G t⟫_ℝ) • u s
 
-/-- Pointwise inverse-free identity (2.1); zero padding does not change it. -/
-theorem inverse_free (A : M → Matrix I I ℝ) (h ξ : ℕ → Vec I) (t : ℕ)
-    (hn : 0 < Q.width (Q.key t)) : Q.InverseEq A h ξ t := by
-  sorry
-
 end Queries
 
 namespace Program
