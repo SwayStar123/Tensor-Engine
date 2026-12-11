@@ -227,8 +227,9 @@ def test_a_derivation_without_the_core_only_states_more(monkeypatch):
 
 
 def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
-    """Muon's flat hidden matrix reads aligned without the core, the largest gain (`rules.update_gains`): its lr moves,
-    never up, and only there; init and gradient scales stay; the derivation states the aligned reading."""
+    """Without the core Muon's flat matrices read aligned, the largest gain (`rules.update_gains`): an lr moves, only
+    down and only on a flat matrix whose smaller fan grows (the gains' ratio); init and gradient scales stay; the
+    derivation states the aligned reading."""
     graph = GRAPHS["mlp2_relu"]()
     with rule_memo.scope(fresh=True):
         verified = derive_for(graph, MUON)
@@ -241,7 +242,7 @@ def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
     assert core.UNAVAILABLE in fallback.stated and "every update structure as aligned" in core.UNAVAILABLE.statement
     flat = {name for name, how in verified.assumptions.structures if how == Structure.FLAT}
     moved = {name for name, p in verified.params.items() if p.mu != fallback.params[name].mu}
-    assert flat and moved == flat
+    assert moved and moved <= flat
     for name, p in verified.params.items():
         f = fallback.params[name]
         assert (f.sigma, f.grad) == (p.sigma, p.grad), name

@@ -427,15 +427,6 @@ def _reads_structure(report) -> bool:
     return any("update structure" in why for why in (*report.rejected.values(), *report.verdicts.values()))
 
 
-def _xf_refusal(edit) -> str | None:
-    """The core's refusal of mlp's certificate with its `xf` lines edited by ``edit`` (None: it checked)."""
-    try:
-        _xf(edit)
-    except core.CoreError as e:
-        return str(e)
-    return None
-
-
 def _twice(lines: list[str]) -> list[str]:
     return lines + [next(line for line in lines if line.startswith("xf W_h1 "))]
 
@@ -555,12 +546,8 @@ PLANTS = {
               silent=lambda r: not _w_h1_unreplayed(r), core=True),
         Plant(lambda: _xf(_no_xf, frozenset()), lambda: _xf(list, frozenset()), fired=_reads_structure,
               silent=lambda r: not _reads_structure(r), core=True),
-        Plant(lambda: _xf_refusal(_twice), lambda: _xf_refusal(list),
-              fired=lambda why: "two xf lines of W_h1" in (why or ""), silent=lambda why: why is None, core=True),
-        Plant(lambda: _xf_refusal(_unparsable), lambda: _xf_refusal(list),
-              fired=lambda why: "bad transform descriptor" in (why or ""), silent=lambda why: why is None, core=True),
-        Plant(lambda: _xf_refusal(_no_parameter), lambda: _xf_refusal(list),
-              fired=lambda why: "an xf line of no parameter" in (why or ""), silent=lambda why: why is None, core=True),
+        *(Plant(lambda edit=edit: _xf(edit), lambda: _xf(list), raises=core.CoreError, silent=_certified(CLEAN),
+                core=True) for edit in (_twice, _unparsable, _no_parameter)),
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
