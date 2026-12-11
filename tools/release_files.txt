@@ -1250,6 +1250,7 @@ formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
 formal/TensorEngine/Proofs/Core/Separable.lean
+formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
@@ -3661,6 +3662,7 @@ tensor_engine/intervals.py
 tensor_engine/jets.py
 tensor_engine/kernel_regularity.py
 tensor_engine/kinks.py
+tensor_engine/lag_enclosure.py
 tensor_engine/latent.py
 tensor_engine/lineage.py
 tensor_engine/linear_filter.py
@@ -3937,6 +3939,7 @@ tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
 tests/plants/route_gradient.py
+tests/plants/scan_gaps.py
 tests/plants/scripts.py
 tests/plants/setup.py
 tests/plants/softmax_change.py
@@ -3962,6 +3965,7 @@ tests/relu_sign_recursion.py
 tests/requirements-corpus.txt
 tests/rule_quantities.py
 tests/rulecheck_differential_shared.py
+tests/scan_gaps.py
 tests/setup_cases.py
 tests/slope_checks.py
 tests/slope_null.py
@@ -4377,6 +4381,7 @@ tests/test_normalized_stream_depth.py
 tests/test_normalized_stream_transport.py
 tests/test_null_blocks.py
 tests/test_numeric_constants.py
+tests/test_o17_soundness.py
 tests/test_objectives.py
 tests/test_observed.py
 tests/test_onset_step_breakit.py
