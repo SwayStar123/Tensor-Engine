@@ -6116,7 +6116,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         outside = _outside_rows(domains, weights)
         if not outside:
             return found.desiderata + found.splits
-        supported = _pruned(d for d in found.pruning.before if not outside.keys() & set(d.domain_rows)).after
+        supported = _pruned([d for d in found.pruning.before if not outside.keys() & set(d.domain_rows)]).after
         return supported + _term_splits(supported, found.terms, found.frozen_terms, found.pieces, found.held)
 
     def conflict(error: Infeasible, axis) -> DesiderataConflict:
