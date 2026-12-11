@@ -57,8 +57,8 @@ lemma evalR_trim : ∀ (p : Poly) (x : ℝ), evalR p.trim x = evalR p x
       by_cases ha : a = 0
       · simp [Poly.trim, hq, ha, evalR, ← ih]
       · simp [Poly.trim, hq, ha, evalR, ← ih]
-    · simp only [Poly.trim, hq, evalR]
-      rw [hq] at ih
+    · rw [hq] at ih
+      simp only [Poly.trim, hq, evalR] at ih ⊢
       rw [ih]
 
 lemma evalR_continuous : ∀ p : Poly, Continuous (evalR p)
@@ -108,9 +108,15 @@ noncomputable def sem : Term → ℝ → ℝ
 theorem sem_eq (t : Term) (z : ℝ) : sem t z = denote t.norm z := by
   induction t with
   | var | const q | relu | abs | leaky s | reluD | sign =>
-    rcases lt_trichotomy z 0 with h | rfl | h <;>
-      simp [sem, Term.norm, PW.const, denote, evalR, h, h.not_gt, abs_of_neg, abs_of_pos,
-        Real.sign_of_neg, Real.sign_of_pos, le_of_lt]
+    rcases lt_trichotomy z 0 with h | h | h
+    · have h' : ¬ 0 < z := h.not_gt
+      simp [sem, Term.norm, PW.const, denote, evalR, h, h', abs_of_neg h, Real.sign_of_neg h,
+        max_eq_right h.le]
+    · subst h
+      simp [sem, Term.norm, PW.const, denote, evalR]
+    · have h' : ¬ z < 0 := h.not_gt
+      simp [sem, Term.norm, PW.const, denote, evalR, h, h', abs_of_pos h, Real.sign_of_pos h,
+        max_eq_left h.le]
   | add a b iha ihb => simp only [sem, Term.norm, denote_add, iha, ihb]
   | mul a b iha ihb => simp only [sem, Term.norm, denote_mul, iha, ihb]
   | neg a ih => simp only [sem, Term.norm, denote_neg, ih]
@@ -175,7 +181,7 @@ lemma J_zero (b : ℝ) (hb : 0 < b) :
   rw [gamma_int b hb]
   have e : -(((0 : ℕ) : ℝ) + 1) / 2 = -(1 / 2) := by norm_num
   have e2 : (((0 : ℕ) : ℝ) + 1) / 2 = 1 / 2 := by norm_num
-  rw [e, e2, Real.Gamma_one_half_eq, Real.rpow_neg hb.le, Real.sqrt_eq_rpow]
+  rw [e, e2, Real.Gamma_one_half_eq, Real.rpow_neg hb.le, Real.sqrt_eq_rpow b]
 
 lemma J_one (b : ℝ) (hb : 0 < b) :
     ∫ x in Set.Ioi (0 : ℝ), x ^ 1 * Real.exp (-b * x ^ 2) = (1 / 2) * b⁻¹ := by
@@ -197,7 +203,8 @@ lemma hmono_integral (v : NNReal) (hv : v ≠ 0) (k : ℕ) :
     funext x
     by_cases hx : 0 < x
     · have e : -(x - 0) ^ 2 / (2 * (v : ℝ)) = -(1 / (2 * (v : ℝ))) * x ^ 2 := by ring
-      simp [gaussianPDFReal, hmono, hx, Set.indicator, e, mul_assoc]
+      simp only [gaussianPDFReal, hmono, hx, ite_true, Set.indicator, Set.mem_Ioi, smul_eq_mul, e]
+      ring
     · simp [hmono, hx, Set.indicator]
   rw [hf, integral_indicator measurableSet_Ioi, integral_const_mul]
 
@@ -220,7 +227,7 @@ theorem hmono_moment (v : NNReal) (hv : v ≠ 0) :
   | zero =>
     rw [hmono_integral v hv 0]
     have := J_zero _ hb
-    simp only [hmono, pow_zero] at this ⊢
+    simp only [pow_zero] at this ⊢
     rw [this]
     have e : Real.sqrt (1 / (2 * (v : ℝ))) = 1 / Real.sqrt (2 * v) := by
       rw [Real.sqrt_div' _ (by positivity), Real.sqrt_one]
@@ -235,12 +242,9 @@ theorem hmono_moment (v : NNReal) (hv : v ≠ 0) :
   | one =>
     rw [hmono_integral v hv 1]
     have := J_one _ hb
-    simp only [hmono] at this ⊢
     rw [this, hsq]
     simp [dd]
     field_simp
-    rw [hvv]
-    ring
   | more k ih0 ih1 =>
     have hrec : ∫ z, hmono (k + 2) z ∂(gaussianReal 0 v) =
         ((k : ℝ) + 1) * v * ∫ z, hmono k z ∂(gaussianReal 0 v) := by
@@ -250,7 +254,161 @@ theorem hmono_moment (v : NNReal) (hv : v ≠ 0) :
     have hm : (k + 2) % 2 = k % 2 := by omega
     rw [hm]
     have hd : (dd (k + 2) : ℝ) = (k + 1) * dd k := by simp [dd]
-    rw [hd, pow_add, hvv]
+    rw [hd, pow_add]
+    generalize (if k % 2 = 0 then (1 / 2 : ℝ) else (Real.sqrt (2 * Real.pi))⁻¹) = w
+    linear_combination (((k : ℝ) + 1) * Real.sqrt v ^ k * dd k * w) * hvv
+
+/-! ### Polynomial moments and the soundness theorem -/
+
+/-- z^k p(z) 1{z > 0}. -/
+noncomputable def hpoly (k : ℕ) (q : Poly) (z : ℝ) : ℝ := if 0 < z then z ^ k * evalR q z else 0
+
+lemma hpoly_cons (k : ℕ) (a : ℚ) (q : Poly) (z : ℝ) :
+    hpoly k (a :: q) z = a * hmono k z + hpoly (k + 1) q z := by
+  by_cases hz : 0 < z
+  · simp only [hpoly, hmono, hz, ite_true, evalR]
     ring
+  · simp [hpoly, hmono, hz]
+
+lemma hpoly_add (k : ℕ) (p q : Poly) (z : ℝ) : hpoly k (p.add q) z = hpoly k p z + hpoly k q z := by
+  by_cases hz : 0 < z
+  · simp only [hpoly, hz, ite_true, evalR_add]
+    ring
+  · simp [hpoly, hz]
+
+lemma hpoly_trim (k : ℕ) (q : Poly) (z : ℝ) : hpoly k q.trim z = hpoly k q z := by
+  simp only [hpoly, evalR_trim]
+
+lemma measurable_hpoly (k : ℕ) (q : Poly) : Measurable (hpoly k q) :=
+  Measurable.ite measurableSet_Ioi ((measurable_id.pow_const k).mul (evalR_continuous q).measurable)
+    measurable_const
+
+lemma half (v : NNReal) (hv : v ≠ 0) : ∀ (q : Poly) (k : ℕ),
+    Integrable (hpoly k q) (gaussianReal 0 v) ∧
+      ∫ z, hpoly k q z ∂(gaussianReal 0 v) = momVal (Real.sqrt v) k (momList k q)
+  | [], k => by
+    have : hpoly k [] = fun _ => 0 := funext fun z => by simp [hpoly, evalR]
+    rw [this]
+    simp [momList, momVal]
+  | a :: q, k => by
+    obtain ⟨hi, he⟩ := half v hv q (k + 1)
+    have hf : hpoly k (a :: q) = fun z => a * hmono k z + hpoly (k + 1) q z :=
+      funext (hpoly_cons k a q)
+    rw [hf]
+    refine ⟨((integrable_hmono v k).const_mul _).add hi, ?_⟩
+    rw [integral_add ((integrable_hmono v k).const_mul _) hi, integral_const_mul, he, hmono_moment v hv k]
+    simp only [momList, momVal]
+    rcases Nat.mod_two_eq_zero_or_one k with h | h <;> simp [h, κ] <;> push_cast <;> ring
+
+lemma gauss_neg (v : NNReal) : (gaussianReal 0 v).map (fun x : ℝ => -x) = gaussianReal 0 v := by
+  simpa using gaussianReal_map_neg (μ := 0) (v := v)
+
+lemma integrable_comp_neg (v : NNReal) {f : ℝ → ℝ} (hm : Measurable f)
+    (hf : Integrable f (gaussianReal 0 v)) : Integrable (fun z => f (-z)) (gaussianReal 0 v) := by
+  have := (integrable_map_measure (μ := gaussianReal 0 v) (g := f) (f := fun x : ℝ => -x)
+    hm.aestronglyMeasurable measurable_neg.aemeasurable).1 (by rw [gauss_neg v]; exact hf)
+  exact this
+
+lemma integral_comp_neg (v : NNReal) {f : ℝ → ℝ} (hm : Measurable f) :
+    ∫ z, f (-z) ∂(gaussianReal 0 v) = ∫ z, f z ∂(gaussianReal 0 v) := by
+  have := integral_map (μ := gaussianReal 0 v) (φ := fun x : ℝ => -x) (f := f)
+    measurable_neg.aemeasurable hm.aestronglyMeasurable
+  rw [gauss_neg v] at this
+  exact this.symm
+
+lemma ae_ne_zero (v : NNReal) (hv : v ≠ 0) : ∀ᵐ z ∂(gaussianReal 0 v), z ≠ 0 :=
+  (gaussianReal_absolutelyContinuous 0 hv).ae_le
+    (show ∀ᵐ z ∂(volume : Measure ℝ), z ≠ 0 by rw [ae_iff]; simp)
+
+theorem integral_denote (v : NNReal) (hv : v ≠ 0) (w : PW) :
+    ∫ z, denote w z ∂(gaussianReal 0 v) = momVal (Real.sqrt v) 0 w.moments := by
+  have h1 := (half v hv w.pos 0).1
+  have h2 := (half v hv w.minus.flip 0).1
+  have h2' := integrable_comp_neg v (measurable_hpoly 0 w.minus.flip) h2
+  have hae : (fun z => denote w z) =ᵐ[gaussianReal 0 v]
+      fun z => hpoly 0 w.pos z + hpoly 0 w.minus.flip (-z) := by
+    filter_upwards [ae_ne_zero v hv] with z hz
+    rcases lt_or_gt_of_ne hz with h | h
+    · simp [denote, hpoly, h, h.not_gt, evalR_flip]
+    · simp [denote, hpoly, h, h.not_gt]
+  rw [integral_congr_ae hae, integral_add h1 h2', integral_comp_neg v (measurable_hpoly 0 _),
+    ← integral_add h1 h2]
+  have : (fun z => hpoly 0 w.pos z + hpoly 0 w.minus.flip z) =
+      hpoly 0 (Poly.trim (w.pos.add w.minus.flip)) := by
+    funext z
+    rw [hpoly_trim, hpoly_add]
+  rw [this]
+  exact (half v hv _ 0).2
+
+theorem integrable_denote (v : NNReal) (hv : v ≠ 0) (w : PW) : Integrable (denote w) (gaussianReal 0 v) := by
+  have h1 := (half v hv w.pos 0).1
+  have h2 := (half v hv w.minus.flip 0).1
+  have h2' := integrable_comp_neg v (measurable_hpoly 0 w.minus.flip) h2
+  refine (h1.add h2').congr ?_
+  filter_upwards [ae_ne_zero v hv] with z hz
+  rcases lt_or_gt_of_ne hz with h | h
+  · simp [denote, hpoly, h, h.not_gt, evalR_flip]
+  · simp [denote, hpoly, h, h.not_gt]
+
+theorem integrable_sem (t : Term) (v : NNReal) (hv : v ≠ 0) : Integrable (sem t) (gaussianReal 0 v) := by
+  have e : sem t = denote t.norm := funext (sem_eq t)
+  rw [e]
+  exact integrable_denote v hv _
+
+lemma headD_trim : ∀ q : Poly, (Poly.trim q).headD 0 = q.headD 0
+  | [] => rfl
+  | a :: p => by
+    rcases hq : Poly.trim p with _ | ⟨r, rs⟩
+    · by_cases ha : a = 0 <;> simp [Poly.trim, hq, ha]
+    · simp [Poly.trim, hq]
+
+lemma headD_add : ∀ p q : Poly, (p.add q).headD 0 = p.headD 0 + q.headD 0
+  | [], q => by simp [Poly.add]
+  | a :: p, [] => by simp [Poly.add]
+  | a :: p, b :: q => by simp [Poly.add]
+
+lemma headD_flip : ∀ q : Poly, q.flip.headD 0 = q.headD 0
+  | [] => rfl
+  | a :: p => rfl
+
+lemma momVal_zero_succ (j : ℕ) : ∀ L : List ℚ, momVal 0 (j + 1) L = 0
+  | [] => rfl
+  | m :: ms => by simp [momVal, momVal_zero_succ (j + 1) ms]
+
+lemma momVal_zero : ∀ L : List ℚ, momVal 0 0 L = (L.headD 0 : ℚ)
+  | [] => by simp [momVal]
+  | m :: ms => by simp [momVal, momVal_zero_succ, κ]
+
+lemma moments_head (w : PW) : w.moments.headD 0 = (w.pos.headD 0 + w.minus.headD 0) / 2 := by
+  unfold PW.moments
+  generalize hr : Poly.trim (w.pos.add w.minus.flip) = r
+  have : r.headD 0 = w.pos.headD 0 + w.minus.headD 0 := by
+    rw [← hr, headD_trim, headD_add, headD_flip]
+  rcases r with _ | ⟨a, r⟩
+  · rw [List.headD_nil] at this
+    simp only [momList, List.headD_nil]
+    linarith
+  · have e : (momList 0 (a :: r)).headD 0 = a / 2 := by simp [momList, dd, div_eq_mul_inv]
+    rw [e]
+    simp only [List.headD_cons] at this
+    rw [this]
+
+/-- Soundness: the decider's normal form is the Gaussian expectation of the term, for every variance
+    (at variance 0 when the term's value at 0 is its limit value). -/
+theorem sound (t : Term) (v : NNReal) (h : v ≠ 0 ∨ t.norm.mid = true) :
+    ∫ z, sem t z ∂(gaussianReal 0 v) = momVal (Real.sqrt v) 0 (moments t) := by
+  have e : sem t = denote t.norm := funext (sem_eq t)
+  rw [e]
+  rcases eq_or_ne v 0 with rfl | hv
+  · have hm : t.norm.mid = true := h.resolve_left (by simp)
+    rw [gaussianReal_zero_var, integral_dirac]
+    simp only [NNReal.coe_zero, Real.sqrt_zero]
+    unfold moments
+    rw [momVal_zero, moments_head]
+    have hq : t.norm.at0 * 2 = t.norm.pos.headD 0 + t.norm.minus.headD 0 := by
+      simpa [PW.mid] using hm
+    have : t.norm.at0 = (t.norm.pos.headD 0 + t.norm.minus.headD 0) / 2 := by linarith
+    simp [denote, this]
+  · exact integral_denote v hv _
 
 end TensorEngine.MomentProto
