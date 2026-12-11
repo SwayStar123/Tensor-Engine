@@ -382,7 +382,6 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
     if not core.available():
         return {"stated": NOT_DERIVED}
     typed, premises = prog.check()
-    premises = f"{len(premises)} {' '.join(premises)}"
     dim_sizes = {d.name: sizes for sizes, d in dims.items()}
     verdicts, disagreements, untyped = Counter(), [], Counter()
     for name, value in values.items():
@@ -405,7 +404,7 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
                 disagreements.append((where, "execution", tokens))
                 continue
             role = "K" if axis.keys else ROLES[axis.role]
-            if sort not in (role, "U") and not (sort == "P" and role == "K"):
+            if sort not in (role, "U") and {sort, role} != {"P", "K"}:        # K is a P atom read as keys
                 disagreements.append((where, "sort", sort, role))
             leaves = {name.split(":")[0] for name in re.findall(r"(?:^| )v (\S+)", tokens)}
             if "fr" in leaves:
@@ -418,8 +417,9 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
             if shipped is None:
                 verdicts["checked"] += 1
                 continue
+            premised = _about(premises, tokens, shipped)
             answer = "unproved" if shipped == "?" else ask(      # extents are read clamped at 0 (`Ix.dom`)
-                f"axes.eqv {EQV_CAP} {len(prog.records)} {_vars(prog)} {premises} M {tokens} c 0 M {shipped} c 0")
+                f"axes.eqv {EQV_CAP} {len(prog.records)} {_vars(prog)} {premised} M {tokens} c 0 M {shipped} c 0")
             verdicts["proved" if answer == "equal" else answer] += 1
             if answer != "equal":
                 disagreements.append((where, answer, tokens, shipped))
@@ -467,6 +467,13 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
         return ext(low(expr))
     except (Unbound, TypeError, ValueError):
         return "?"
+
+
+def _about(premises: list[str], *extents: str) -> str:
+    """The premises whose counts all occur in ``extents`` (others only widen `Ext.eqv`'s residue split)."""
+    named = set(re.findall(r"(?:^| )v (\S+)", " ".join(extents)))
+    kept = [p for p in premises if set(re.findall(r"(?:^| )v (\S+)", p)) <= named]
+    return f"{len(kept)} {' '.join(kept)}"
 
 
 def _vars(prog: AxisProg) -> str:

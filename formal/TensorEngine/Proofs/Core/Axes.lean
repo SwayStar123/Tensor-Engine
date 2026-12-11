@@ -28,9 +28,9 @@ theorem tag_labelJoin_self (s : AxSort) (f f' : Bool) :
     Tag.labelJoin (s, f) (s, f') = some (s, f && f') := by
   cases s <;> simp [Tag.labelJoin]
 
-theorem tag_labelJoin_pk (f f' : Bool) :
-    Tag.labelJoin (.P, f) (.K, f') = some (.K, f && f') ∧ Tag.labelJoin (.K, f) (.P, f') = some (.K, f && f') := by
-  simp [Tag.labelJoin]
+theorem tag_labelJoin_k {s : AxSort} (hs : s = .P ∨ s = .F) (f f' : Bool) :
+    Tag.labelJoin (s, f) (.K, f') = some (.K, f && f') ∧ Tag.labelJoin (.K, f) (s, f') = some (.K, f && f') := by
+  rcases hs with rfl | rfl <;> simp [Tag.labelJoin]
 
 theorem joinTags_u (j : Tag → Tag → Option Tag) (hj : ∀ t, j t (AxSort.U, true) = some t) (acc : Tag) (l₁ l₂ : List Tag) :
     joinTags j acc (l₁ ++ (AxSort.U, true) :: l₂) = joinTags j acc (l₁ ++ l₂) := by

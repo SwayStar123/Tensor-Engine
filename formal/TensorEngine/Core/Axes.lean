@@ -47,14 +47,15 @@ def slotExt (σ : Slot) : Ext := extProd (σ.map (·.ext))
 abbrev Tag := AxSort × Bool
 
 /-- The merge-join policy (the carry segments of a reshape, folded major digit first) on non-`U` sorts: `B·B = B`,
-    `B·P = P·B = B`, `P·P = P`, `F·F = F`; a fixed minor digit takes the major's sort among `P` / `F` (`P·F = P`,
+    `B·P = P·B = B`, `P·P = P`, `K·K = K`, `F·F = F`; a fixed minor digit takes the major's sort among `P` / `F` (`P·F = P`,
     `F·P = F`: depth-to-space, space-to-depth), and a fixed major `P` with a non-fixed minor `F` is `F`. `B·F`, `K` with
-    anything and a non-fixed `P` under an `F` are refused. The flags say whether the extent has no variable. -/
+    another sort and a non-fixed `P` under an `F` are refused. The flags say whether the extent has no variable. -/
 def AxSort.join : AxSort → Bool → AxSort → Bool → Option AxSort
   | .B, _, .B, _ => some .B
   | .B, _, .P, _ => some .B
   | .P, _, .B, _ => some .B
   | .P, _, .P, _ => some .P
+  | .K, _, .K, _ => some .K
   | .F, _, .F, _ => some .F
   | .P, _, .F, true => some .P
   | .F, _, .P, true => some .F
@@ -69,14 +70,14 @@ def Tag.join : Tag → Tag → Option Tag
   | (s, f), (s', f') => (AxSort.join s f s' f').map (·, f && f')
 
 /-- The join of the sorts one label (or a `cat`'s other axis) names: equal sorts join to themselves, `U` is neutral,
-    `P` with `K` is `K`, anything else is the merge join. -/
+    `K` with `P` or `F` is `K` (a key axis read by a mask or a bias table), anything else is the merge join. -/
 def Tag.labelJoin : Tag → Tag → Option Tag
   | (.U, f), (.U, f') => some (.U, f && f')
   | (.U, _), t => some t
   | t, (.U, _) => some t
   | (s, f), (s', f') =>
     if s = s' then some (s, f && f')
-    else if (s = .P && s' = .K) || (s = .K && s' = .P) then some (.K, f && f')
+    else if s = .K && s' ∈ [.P, .F] || s' = .K && s ∈ [.P, .F] then some (.K, f && f')
     else Tag.join (s, f) (s', f')
 
 /-- `U` atoms are tagged fixed (the identity of the join, whatever their extent). -/
