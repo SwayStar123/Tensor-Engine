@@ -9,11 +9,13 @@ import torch
 
 from tensor_engine import parameterize, soundness
 from tensor_engine.calculus import ADAM
+from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives.base import shown_values
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.plants import Plant
-from tests.test_soundness import PLANTED, _corpus
+from tests.test_soundness import PLANTED, _corpus, keyed_mix_site
 
 # fact -> its first planted wrong declaration (kind, `Primitive` attribute, value)
 FAULTS = {}
@@ -105,8 +107,22 @@ def _unchecked(comparable: bool):
     raise AssertionError(f"no corpus output {'with' if comparable else 'without'} a comparable extent")
 
 
+def _keyed_mix(plant: bool):
+    site = keyed_mix_site()
+    if not plant:
+        return soundness.check_index_map(site)
+    with mock.patch.object(type(PRIMITIVES["mix"]), "index_map",
+                           lambda self, op: IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)):
+        return soundness.check_index_map(site)
+
+
 PLANTS = {f"tensor_engine.soundness:{check.__name__}": _probe(fact, check) for fact, check in soundness.CHECKS.items()}
 PLANTS["tensor_engine.soundness:unchecked_extent"] = Plant(lambda: _unchecked(False), lambda: _unchecked(True),
                                                            fired=lambda why: why is not None,
                                                            silent=lambda why: why is None)
 PLANTS["tensor_engine.soundness:check"] = _whole()
+PLANTS["tensor_engine.soundness:check_index_map"] = (
+    PLANTS["tensor_engine.soundness:check_index_map"],
+    Plant(lambda: _keyed_mix(True), lambda: _keyed_mix(False), fired=_refutes,
+          silent=lambda found: found == [], core=True),
+)

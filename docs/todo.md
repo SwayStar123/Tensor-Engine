@@ -126,9 +126,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`GraphModel` aligns them by trailing axes); `rules.summed_links` reads overlapping axis links apart, so
     `init_coherent` may name a bias's or gain's own dims. A readout whose output grows along depth makes a broadcast
     gain's copy-sum mean init-time (`broadcast_parameter_means`): w's init gradient reads min(L^1/2 n^1/2, L), O(1)
-    along width, where the same graph at fixed depth reads n^-1/2 (#516 review): settle in theory. `Mix.index_map`
-    with ``keys`` is attention's (weights read over keys, values at the shown keys), not a head sum over per-pair
-    values: its liveness and pair reads follow the wrong map.
+    along width, where the same graph at fixed depth reads n^-1/2 (#516 review): settle in theory.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
     guards non-termination until O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP

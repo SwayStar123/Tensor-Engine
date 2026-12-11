@@ -10,7 +10,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, parameterize, soundness
+from tensor_engine import Graph, liveness, parameterize, soundness
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono
 from tensor_engine.index_maps import IndexMap, Map
@@ -271,6 +271,34 @@ def _executed(make, base, depth, seq) -> list:
     drawn = _inputs(d.graph, model.shape, 2, seq)
     model(None, inputs={k: v.double() if v.is_floating_point() else v for k, v in drawn.items()})
     return soundness.sites(model, model.tape)
+
+
+def keyed_mix_site():
+    g = Graph(seq=Mono.of(seq=1))
+    heads, rest, over = (g.dim(name, base_size=2) for name in ("heads", "rest", "over"))
+    w = g.input("weights", heads, encoding="dense")
+    q, k = (g.input(name, (heads, rest, over), encoding="dense") for name in ("q", "k"))
+    values = g.contract(q, k, over, "values")
+    g.loss(g.mix(w, values, heads, "mixed", keys=g.seq))
+    model, xs = liveness.executed(g, seq=4)
+    model.tape = []
+    model(None, inputs=xs)
+    (site,) = [site for site in soundness.sites(model, model.tape) if site.op.kind == "mix"]
+    return site
+
+
+def test_keyed_mix_reads_only_the_selected_pair_and_retained_feature():
+    site = keyed_mix_site()
+    w, v = (torch.ones_like(x).requires_grad_() for x in site.xs)
+    weights, values = of(site.op).index_map(site.op).inputs
+    assert w.ndim == 3 and weights.kind == weights.keys == "identity"
+    assert values.kind == values.keys == "identity" and values.passes
+
+    dw, dv = torch.autograd.grad(site.run((w, v))[0, 1, 2, 0], (w, v))
+    want_w, want_v = torch.zeros_like(w, dtype=torch.bool), torch.zeros_like(v, dtype=torch.bool)
+    want_w[0, 1, :], want_v[0, 1, 2, :, 0] = True, True
+    assert torch.equal(dw != 0, want_w)
+    assert torch.equal(dv != 0, want_v)
 
 
 @functools.cache

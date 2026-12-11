@@ -224,7 +224,7 @@ def test_an_uncounted_table_makes_scale_not_position_wise(attribute):
 
 
 def test_pair_values_of_mix_are_not_position_wise():
-    """Keyed pair values come from other positions' keys; slot permutation of given tensors cannot show that."""
+    """The per-query weights are shared across keys, not independent pair slots."""
     g = Graph()
     n = g.dim("n", base_size=2)
     mixed = g.mix(_dense(g, "w", n), _dense(g, "v", n), n, "mixed", keys=Mono.of(keys=1))

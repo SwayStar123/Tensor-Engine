@@ -40,7 +40,7 @@ from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled, conditional_mean, shown_values, weights_logits)
+                   passes, product_sum, rescaled, conditional_mean, weights_logits)
 from .base import ForwardSum, coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
@@ -273,10 +273,10 @@ class Mix(BaseValue, Primitive):
         return super().key_inputs(op) if op.attrs.get("keys") is None else (1,)
 
     def index_map(self, op):
-        # with `keys`, the values at the key positions a weights' row shows are read (all, unrestricted)
         if op.attrs.get("keys") is None:
             return position_wise(op)
-        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
+        # Weights broadcast over keys; values keep their query, key and unsummed feature coordinates.
+        return IndexMap((Map(), Map(passes=True)), None)
 
     def forward_sums(self, op):
         return (ForwardSum("forward", semantics.quantity(OVER, op), False),)
