@@ -223,14 +223,15 @@ def test_an_attained_theta_1_change_makes_a_vanishing_forward_nondegenerate():
 
 
 def test_an_unattained_theta_1_change_makes_a_vanishing_forward_unknown():
-    """An O(1) change upper bound prevents proving vanishing but cannot establish a nonvanishing trained read: a tanh
-    between W_in and the norm passes W_in's Theta(1) change through its Lipschitz bound, upper_only in ATTAINS."""
+    """An O(1) change upper bound prevents proving vanishing but cannot establish a nonvanishing trained read: a
+    gelu_tanh between W_in and the norm passes W_in's Theta(1) change through its Lipschitz bound, upper_only in
+    ATTAINS."""
     g = Graph()
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
     x = g.linear(g.input("x", fixed), width, "W_in")
-    g.loss(g.linear(g.norm(g.act(x, "tanh", "act"), "ln"), fixed, "W_out"))
+    g.loss(g.linear(g.norm(g.act(x, "gelu_tanh", "act"), "ln"), fixed, "W_out"))
     late = evaluate(g, {"W_in": ParamScales(-N, ONE), "ln": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)})
-    assert attains_table()[("act", "delta", "act_lipschitz", 0, "tanh: dx0")][0] == "upper_only"
+    assert attains_table()[("act", "delta", "act_lipschitz", 0, "gelu_tanh: dx0")][0] == "upper_only"
     (read,) = [r for r in late.reads if r.op == "ln"]
     assert late.forward["act"] == -N and late.delta["act"] == ONE and late.attained_delta.get("act") is None
     assert (read.forward is not None, read.change is not None) == (True, False)

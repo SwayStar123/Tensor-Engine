@@ -22,6 +22,7 @@ from tensor_engine.model_zoo import models as M
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified in the emitted certificate's what-if
+ATTAINED = "Ashared[b_h1]"      # the attained change whose rule term and bound `CLEAN`'s step weighs
 
 
 def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
@@ -45,9 +46,21 @@ def _head(accept: frozenset) -> str:
 @cache
 def _emitted() -> certificate.Emitted:
     """mlp's certificate with each step weighing the rows the solve's duals weigh (not `redual`'s), so that
-    the planted holes sit in rows a step reads."""
+    the planted holes sit in rows a step reads; `CLEAN`'s step weighs `ATTAINED`'s (the LP's tie picks a masked
+    union piece)."""
     with mock.patch.object(certificate, "redual", lambda emitted, rejected: emitted):
-        return certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
+        emitted = certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]
+    names = [str(v) for v in emitted.variables]
+    lines = _pin(emitted.text.split("\n"), names.index(CLEAN), names.index(ATTAINED))
+    return replace(emitted, text="\n".join(lines))
+
+
+def _pin(lines: list[str], t: int, a: int) -> list[str]:
+    """``lines`` with ``t``'s step weighing the rule term `x_t <= x_a` and ``a``'s recipe bound."""
+    term = [certificate.entries(line.split()[2]) for line in _of(lines, "row ")].index(
+        {a: Fraction(-1), t: Fraction(1)})
+    dual = f"{term}:1,{_of(lines, 'why ').index(f'why bound {a}')}:1"
+    return [f"step {t} {dual}" if line.startswith(f"step {t} ") else line for line in lines]
 
 
 @cache
@@ -136,11 +149,7 @@ def _clean():
 def _strict_clean_lines() -> list[str]:
     """The emitted certificate with `CLEAN`'s step weighing the row `CLEAN <= Dshared[b_h1]` (a rule term of `b_h1`'s
     complete shared call) and that variable's recipe bound: no decided read."""
-    t, lines = _index(CLEAN), _lines()
-    bound = f"why bound {_v('Dshared[b_h1]')}"
-    term = [line.split()[2] for line in _of(lines, "row ")].index(f"{_v('Dshared[b_h1]')}:-1,{t}:1")
-    dual = f"{term}:1,{_of(lines, 'why ').index(bound)}:1"
-    return [f"step {t} {dual}" if line.startswith(f"step {t} ") else line for line in lines]
+    return _pin(_lines(), _index(CLEAN), _v("Dshared[b_h1]"))
 
 
 def _strict_clean():
@@ -160,15 +169,19 @@ def _rows_checked(report) -> bool:
 
 def _without_rows(drop: set[int]) -> certificate.Emitted:
     """The emitted certificate with rows ``drop`` left out and x* the lex maximum of the rest, as an engine whose LP
-    lacked them would emit it (its solution that maximum)."""
+    lacked them would emit it (its solution that maximum; `CLEAN`'s dual over the masked rows relaxed to `0 <= 1`)."""
     emitted, lines = _emitted(), _lines()
     rows = [(certificate.entries(line.split()[2]), Fraction(line.split()[1])) for line in _of(lines, "row ")]
-    kept = [r for k, r in enumerate(rows) if k not in drop]
+    masked = {k for k, why in enumerate(_of(lines, "why ")) if why.startswith("why none ")}
+    kept_at = [k for k in range(len(rows)) if k not in drop]
+    kept = [rows[k] for k in kept_at]
+    unmasked = [({}, Fraction(1)) if k in masked else rows[k] for k in kept_at]
     order = [int(line.split()[1]) for line in _of(lines, "step ")]
     n, fixed, steps = len(emitted.variables), {}, {}
-    poly = Polyhedron(kept, n)
+    poly, clean = Polyhedron(kept, n), _index(CLEAN)
     for t in order:
-        steps[t] = sc.exact_dual(poly, fixed, {t: Fraction(1)})
+        steps[t] = sc.exact_dual(Polyhedron(unmasked, n) if t == clean else poly, fixed, {t: Fraction(1)})
+        assert t != clean or not {kept_at[r] for r in steps[t]} & masked, "the clean dual weighs a relaxed row"
         fixed[t] = sc.dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
     point = sc._complete_point(kept, n, fixed)
     rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
@@ -196,7 +209,7 @@ def rule_rows(*variables: str) -> set[int]:
 
 
 def missing() -> set[int]:
-    """Mlp's two `act_lipschitz` terms, the rule rows of `Dshared[h1]` and `Dlocal[h1]`."""
+    """Mlp's two relu change terms (`act_relu_change`), the rule rows of `Dshared[h1]` and `Dlocal[h1]`."""
     return rule_rows("Dshared[h1]", "Dlocal[h1]")
 
 

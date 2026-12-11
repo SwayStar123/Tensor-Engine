@@ -16,8 +16,8 @@ from scipy import stats
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, solve, torch_ops, validate)
-from tensor_engine.assumptions import (BROAD_PREMISE_EXPORT, CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE,
-                                       PER_TOKEN_POSITIONS, Assumptions, GradientScale, NotMaximal)
+from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS,
+                                       REPRESENTATIVE_SELECTION, Assumptions, GradientScale, NotMaximal)
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import orders
 from tensor_engine.calculus import Elementwise, transform_rule_data
@@ -1249,8 +1249,9 @@ def test_concat_training_backward_states_the_input_proportional_update_only_wher
     """The training backward's term reads an input-proportional consumer update: a consumer with a declared column
     response (`Optimizer.column_response`: SGD 1, attained; Adam 0, below it) decides it, and nothing is stated; one
     with none (Muon, whose whitening depends on its rank) leaves `INPUT_PROPORTIONAL_UPDATE` stated: on the derivation,
-    on the parameters its rows reach (`param_stated`) and as a broad export (the concat logs it on no row). The init
-    reading and a positions concat (no column normalisation over the parts) state nothing."""
+    on the parameters its rows reach (`param_stated`); `REPRESENTATIVE_SELECTION` (its slices of g read
+    `select_forward`) whatever the optimizer. The init reading and a positions concat (no column normalisation over
+    the parts) state nothing."""
     graph = _concat_graph({}, None)
     g = Graph(positions=Mono.of(positions=1))
     x = g.input("x", g.dim("in"), encoding="dense")
@@ -1262,7 +1263,8 @@ def test_concat_training_backward_states_the_input_proportional_update_only_wher
         undecided = _consumer_response(optimizer) is None
         carried = {name for name, stated in d.param_stated.items() if INPUT_PROPORTIONAL_UPDATE in stated}
         assert carried == ({"W_h", "W_c", "W_out"} if undecided else set())
-        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == (BROAD_PREMISE_EXPORT in d.stated) == undecided
+        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == undecided
+        assert REPRESENTATIVE_SELECTION in d.stated
         init = derive_for(graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
         assert INPUT_PROPORTIONAL_UPDATE not in init.stated
         assert INPUT_PROPORTIONAL_UPDATE not in derive_for(g, optimizer).stated
