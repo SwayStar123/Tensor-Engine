@@ -117,7 +117,7 @@ def payload(name: str, builder: str, args: tuple = (), sources=None, env=None, w
     and the ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It
     runs in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory.
     ``env``: variables set in that interpreter over the caller's, None unsetting one (a numerical configuration),
-    which then builds even without a root (every call rebuilds without one). ``wait`` False: None while another process
+    which then builds even without a root (every call rebuilds without one). ``wait`` False: None while another caller
     builds the entry, instead of waiting for it."""
     module, function = builder.split(":")
     if ROOT is None and env is None:
@@ -151,12 +151,16 @@ def _entry(root: Path, name: str, key: str, builder: str, args: tuple, sources: 
     body = _read(path)
     if body is not None:
         return body
+    lock = filelock.FileLock(f"{path}.lock")
     try:
-        with filelock.FileLock(f"{path}.lock", timeout=-1 if wait else 0):
-            body = _read(path)              # another worker may have built it while this one waited
-            return _built(path, name, root, builder, args, sources, env) if body is None else body
+        lock.acquire(timeout=-1 if wait else 0)
     except filelock.Timeout:
         return None
+    try:
+        body = _read(path)              # another worker may have built it while this one waited
+        return _built(path, name, root, builder, args, sources, env) if body is None else body
+    finally:
+        lock.release()
 
 
 def _built(path: Path, name: str, root: Path, builder: str, args: tuple, sources: list, env: dict) -> memoryview:

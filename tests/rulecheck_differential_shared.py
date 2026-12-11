@@ -3106,9 +3106,10 @@ def corpus_shard(shard: int):
 
 @cached.cache
 def corpus() -> list:
-    """Every shard's (`corpus_shard`). The shards no process builds yet build first, at most this worker's share of the
-    cores at once (`child_process.share`), each in an interpreter of its own; then the others are read as they are
-    built. The workers needing the corpus thus build it together, each shard once, a builder at a time per core."""
+    """Every shard's summary and call chunks (as `corpus_shard`), the same objects on every call. The shards no process
+    builds yet build first, at most this worker's share of the cores at once (`child_process.share`), each in an
+    interpreter of its own; then the others are read as they are built. The workers needing the corpus thus build it
+    together, each shard once, a builder at a time per core."""
     with concurrent.futures.ThreadPoolExecutor(min(SHARDS, child_process.share())) as pool:
         found = list(pool.map(lambda shard: _corpus_entry(shard, wait=False), range(SHARDS)))
     return [_split_corpus_payloads(_corpus_entry(shard) if body is None else body) for shard, body in enumerate(found)]

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from functools import cache
 from pathlib import Path
 
@@ -76,28 +77,32 @@ def test_concurrent_callers_build_once(root, sources):
     assert len(results) == 4 and len(set(results)) == 1
 
 
-def _slow(path: str) -> bytes:
-    """Built once ``path`` exists: the build holds the entry's lock until the test lets it finish."""
+def _slow(started: str, release: str) -> bytes:
+    """Marks ``started`` (its caller holds the entry's lock), then holds it until ``release`` exists."""
     import time
-    while not os.path.exists(path):
+    Path(started).touch()
+    while not os.path.exists(release):
         time.sleep(0.01)
     return b"built"
 
 
 def test_a_caller_not_waiting_gets_none_while_another_builds(root, tmp_path):
-    """``wait=False`` while another caller builds the entry: None, at once; afterwards the built bytes."""
-    builder, keyed, release = f"{__name__}:_slow", [*disk_cache.default_sources(), Path(__file__)], tmp_path / "go"
+    """``wait=False`` while another caller builds the entry: None; afterwards the built bytes."""
+    builder, keyed = f"{__name__}:_slow", [*disk_cache.default_sources(), Path(__file__)]
+    started, release = tmp_path / "started", tmp_path / "go"
+    args = (str(started), str(release))
     results = []
-    building = threading.Thread(target=lambda: results.append(bytes(disk_cache.payload("n", builder, (str(release),),
-                                                                                      keyed))))
+    building = threading.Thread(target=lambda: results.append(bytes(disk_cache.payload("n", builder, args, keyed))))
     building.start()
-    while not list((root / "disk_cache").glob("n-*.bin.lock")):
+    deadline = time.monotonic() + 300
+    while not started.exists():
+        assert building.is_alive() and time.monotonic() < deadline, "the build never started"
         building.join(0.01)
-    assert disk_cache.payload("n", builder, (str(release),), keyed, wait=False) is None
+    assert disk_cache.payload("n", builder, args, keyed, wait=False) is None
     release.touch()
     building.join()
     assert results == [b"built"]
-    assert bytes(disk_cache.payload("n", builder, (str(release),), keyed, wait=False)) == b"built"
+    assert bytes(disk_cache.payload("n", builder, args, keyed, wait=False)) == b"built"
 
 
 def test_a_failing_builder_leaves_no_entry(root, sources):
