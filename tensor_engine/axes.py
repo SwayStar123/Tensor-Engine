@@ -19,8 +19,11 @@ from .assumptions import Stated
 from .fx_ops import IDENTITY_METHODS, REDUCTIONS as FX_REDUCTIONS, node_argument, op_key
 from .graph import Dim
 
-SHADOW = os.environ.get("TE_AXES_SHADOW") == "1"
-LOG = os.environ.get("TE_AXES_LOG")     # a file each shadow verdict is appended to (one JSON line per trace)
+
+
+def shadow() -> bool:
+    return os.environ.get("TE_AXES_SHADOW") == "1"
+
 EQV_CAP = 1 << 20    # residue classes `Ext.eqv` may enumerate
 
 NOT_DERIVED = Stated("axis extents not derived",
@@ -302,7 +305,8 @@ class AxisProg:
                 if type(step) is not int or step < 1 or type(start) is int and start < 0 \
                         or type(i.stop) is int and i.stop < 0:
                     raise Unbound("a slice with a negative step or a bound from the end")
-                hi = 0 if i.stop is None else sub(self.bound(n, p, "stop", i.stop), ("s", source.name, read))
+                frame = ("s", source.name, read)          # a stop past the axis clamps to it, as torch's
+                hi = 0 if i.stop is None else sub(("m", self.bound(n, p, "stop", i.stop), frame), frame)
                 instructions += [f"aff {axis} {ext(('*', -1, start))} {ext(hi)} {step} 1 1", f"drop {axis + 1}"]
                 axis, read = axis + 1, read + 1
             elif type(i) is int and i >= 0:
@@ -408,15 +412,15 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
             if shipped is None:
                 verdicts["checked"] += 1
                 continue
-            answer = "unproved" if shipped == "?" else ask(
-                f"axes.eqv {EQV_CAP} {len(prog.records)} {_vars(prog)} {tokens} {shipped}")
+            answer = "unproved" if shipped == "?" else ask(      # extents are read clamped at 0 (`Ix.dom`)
+                f"axes.eqv {EQV_CAP} {len(prog.records)} {_vars(prog)} M {tokens} c 0 M {shipped} c 0")
             verdicts["proved" if answer == "equal" else answer] += 1
             if answer != "equal":
                 disagreements.append((where, answer, tokens, shipped))
     result = {"verdicts": dict(verdicts), "disagreements": disagreements,
               "opaque": dict(Counter(prog.opaque.values())), "untyped": dict(untyped)}
-    if LOG:
-        with open(LOG, "a", encoding="utf-8") as log:
+    if log_path := os.environ.get("TE_AXES_LOG"):      # one JSON line per trace
+        with open(log_path, "a", encoding="utf-8") as log:
             log.write(json.dumps({"trace": os.environ.get("PYTEST_CURRENT_TEST"), **result}) + "\n")
     return result
 
@@ -444,8 +448,8 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
             return out
         if kind in ("floordiv", "mod") and type(args[1]) is int:
             return ("/" if kind == "floordiv" else "%", low(args[0]), args[1])
-        if kind == "conv":
-            source, k, s, p, d = args
+        if kind == "conv" or kind == "pool" and args[5] is False:
+            source, k, s, p, d = args[:5]
             return ("+", ("/", sub(("+", low(source), 2 * p), d * (k - 1) + 1), s), 1)
         if kind == "slice" and (args[3] is None or args[3] == 1) and all(type(b) is int and b >= 0 or b is None
                                                                           for b in args[1:3]):

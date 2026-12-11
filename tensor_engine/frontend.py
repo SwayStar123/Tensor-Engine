@@ -81,7 +81,7 @@ class ProbedEffectivePositions:
     cross_use_gradient_energy: tuple[float, ...]
 
 from . import certified
-from .axes import SHADOW as AXES_SHADOW, AxisProg, compare as compare_axes
+from .axes import AxisProg, compare as compare_axes, shadow as axes_shadow
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -4591,7 +4591,7 @@ class _Builder:
         self.modules = [{path: self.read_log.view(module, k, path) for path, module in raw.items()}
                         for k, raw in enumerate(self.raw_modules)]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
-        self.ax = AxisProg(records, self.groups, layouts, self.raw_modules[0], self.params) if AXES_SHADOW else None
+        self.ax = AxisProg(records, self.groups, layouts, self.raw_modules[0], self.params) if axes_shadow() else None
 
     @property
     def result(self) -> Traced:
