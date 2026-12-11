@@ -169,9 +169,117 @@ lemma h1_linear {F G : Row d × Row l → ℝ} (hf : H1 ν θ F) (hg : H1 ν θ 
       (hoF r hr (hle.trans (min_le_left _ _)) u (fun hn => hu (Or.inl hn)) t ht)
       (hoG r hr (hle.trans (min_le_right _ _)) u (fun hn => hu (Or.inr hn)) t ht) a b
 
+lemma Envelope.shrink {r₀ r₁ : ℝ} {D : ℝ → Row d → ℝ}
+    (h : Envelope ν r₀ D) (h₁ : 0 < r₁) (h₁₀ : r₁ ≤ r₀) : Envelope ν r₁ D := by
+  obtain ⟨C, p, hb⟩ := h.bound
+  exact ⟨h₁, ⟨C, p, fun r hr hrr => hb r hr (hrr.trans h₁₀)⟩,
+    fun r hr hrr => h.integrable r hr (hrr.trans h₁₀), h.vanishes⟩
+
+private lemma radial_memLp_two (hm : PolyMoments ν) (C : ℝ) (p : ℕ) :
+    MemLp (fun u => C * (1 + ‖u‖)^p) 2 ν := by
+  have hm₀ : Measurable (fun u : Row d => C * (1 + ‖u‖)^p) := by fun_prop
+  refine (memLp_two_iff_integrable_sq hm₀.aestronglyMeasurable).2 ?_
+  simpa only [mul_pow, ← pow_mul] using (hm (p*2)).const_mul (C^2)
+
+/-- Multiplication by a fixed polynomial weight preserves the envelope calculus. -/
+lemma envelope_radial_mul (hm : PolyMoments ν) {r₀ : ℝ} {D : ℝ → Row d → ℝ}
+    (h : Envelope ν r₀ D) {A : ℝ} (hA : 0 ≤ A) (m : ℕ) :
+    Envelope ν r₀ (fun r u => A * (1 + ‖u‖)^m * D r u) := by
+  obtain ⟨C, p, hb⟩ := h.bound
+  let W : Row d → ℝ := fun u => A * (1 + ‖u‖)^m
+  have hW (u : Row d) : 0 ≤ W u := by dsimp [W]; positivity
+  have hWm : Measurable W := by
+    dsimp [W]
+    fun_prop
+  have hWlp : MemLp W 2 ν := radial_memLp_two hm A m
+  have hDLp (r : ℝ) (hr : 0 < r) (hrr : r ≤ r₀) : MemLp (D r) 2 ν := by
+    obtain ⟨hDm, hDb⟩ := hb r hr hrr
+    have hRad : Integrable (fun u : Row d => (C * (1 + ‖u‖)^p)^2) ν :=
+      (radial_memLp_two hm C p).integrable_sq
+    refine (memLp_two_iff_integrable_sq hDm.aestronglyMeasurable).2
+      (hRad.mono' (hDm.pow_const 2).aestronglyMeasurable ?_)
+    exact ae_of_all _ (fun u => by
+      rw [Real.norm_of_nonneg (sq_nonneg _)]
+      exact pow_le_pow_left₀ (hDb u).1 (hDb u).2 2)
+  refine ⟨h.positive, ⟨A*C, m+p, ?_⟩, ?_, ?_⟩
+  · intro r hr hrr
+    obtain ⟨hDm,hDb⟩ := hb r hr hrr
+    refine ⟨hWm.mul hDm, fun u => ⟨mul_nonneg (hW u) (hDb u).1, ?_⟩⟩
+    calc
+      W u * D r u ≤ W u * (C * (1 + ‖u‖)^p) := mul_le_mul_of_nonneg_left (hDb u).2 (hW u)
+      _ = (A*C) * (1 + ‖u‖)^(m+p) := by
+        dsimp [W]
+        rw [pow_add]
+        ring
+  · exact fun r hr hrr => hWlp.integrable_mul (hDLp r hr hrr)
+  · have hd2 : Tendsto (fun r => ∫ u, D r u ^ 2 ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0) := by
+      simpa only [Real.rpow_two] using envelope_rpow hm h 2 one_le_two
+    have hs := (Real.continuous_sqrt.tendsto 0).comp hd2
+    have hl : Tendsto (fun r => Real.sqrt (∫ u, W u ^ 2 ∂ν) * Real.sqrt (∫ u, D r u ^ 2 ∂ν))
+        (𝓝[Set.Ioi 0] 0) (𝓝 0) := by
+      simpa using (tendsto_const_nhds (x := Real.sqrt (∫ u, W u ^ 2 ∂ν))).mul hs
+    have hpos : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, 0 < r := self_mem_nhdsWithin
+    have hle : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, r ≤ r₀ := nhdsWithin_le_nhds (Iic_mem_nhds h.positive)
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hl ?_ ?_
+    · filter_upwards [hpos, hle] with r hr hrr
+      exact integral_nonneg fun u => mul_nonneg (hW u) ((hb r hr hrr).2 u).1
+    · filter_upwards [hpos, hle] with r hr hrr
+      exact DepthRay.integral_mul_le_sqrt hWlp (hDLp r hr hrr)
+
+private lemma radial_dom {x C D w : ℝ} {p q : ℕ} (hw : 1 ≤ w) (hx : |x| ≤ C*w^p) :
+    |x| ≤ (1+|C|+|D|)*w^(p+q) := by
+  have h₀ : 0 < w := zero_lt_one.trans_le hw
+  have hC := nonneg_of_mul_nonneg_left ((abs_nonneg _).trans hx) (pow_pos h₀ _)
+  exact hx.trans ((mul_le_mul_of_nonneg_left (pow_le_pow_right₀ hw (Nat.le_add_right p q)) hC).trans
+    (mul_le_mul_of_nonneg_right (by linarith [le_abs_self C, abs_nonneg D]) (by positivity)))
+
+private lemma product_difference {x x₀ y y₀ Df Dg W : ℝ}
+    (hx : |x-x₀| ≤ Df) (hy : |y-y₀| ≤ Dg) (hW₁ : |x| ≤ W) (hW₂ : |y₀| ≤ W) :
+    |x*y - x₀*y₀| ≤ W*Df + W*Dg := by
+  rw [show x*y - x₀*y₀ = y₀*(x-x₀) + x*(y-y₀) by ring]
+  calc
+    |y₀*(x-x₀) + x*(y-y₀)| ≤ |y₀| * |x-x₀| + |x| * |y-y₀| := by
+      simpa only [abs_mul] using abs_add_le (y₀*(x-x₀)) (x*(y-y₀))
+    _ ≤ _ := add_le_add (mul_le_mul hW₂ hx (abs_nonneg _) ((abs_nonneg _).trans hW₂))
+      (mul_le_mul hW₁ hy (abs_nonneg _) ((abs_nonneg _).trans hW₁))
+
 lemma h1_product (hm : PolyMoments ν) {F G : Row d × Row l → ℝ} (hf : H1 ν θ F) (hg : H1 ν θ G) :
     H1 ν θ (fun x => F x * G x) := by
-  sorry
+  obtain ⟨⟨hmF, rF, hFpos, C, p, hbF⟩, r₁, Df, heF, NF, hmNF, hNF, hoF⟩ := hf
+  obtain ⟨⟨hmG, rG, hGpos, D, q, hbG⟩, r₂, Dg, heG, NG, hmNG, hNG, hoG⟩ := hg
+  let lR := min rF rG
+  let eR := min (min r₁ r₂) lR
+  let W : Row d → ℝ := fun u => (1+|C|+|D|)*(1+‖u‖)^(p+q)
+  have hRp : 0 < lR := lt_min hFpos hGpos
+  have hEp : 0 < eR := lt_min (lt_min heF.positive heG.positive) hRp
+  have he : Envelope ν eR (fun r u => W u * Df r u + W u * Dg r u) := by
+    have h := envelope_linear
+      (envelope_radial_mul hm heF (A := 1+|C|+|D|) (by positivity) (p+q))
+      (envelope_radial_mul hm heG (A := 1+|C|+|D|) (by positivity) (p+q)) 1 1
+    simpa only [W, abs_one, one_mul] using h.shrink hEp (min_le_left _ _)
+  refine ⟨⟨hmF.mul hmG, lR, hRp, C*D, p+q, ?_⟩,
+    eR, _, he, NF ∪ NG, hmNF.union hmNG, measure_union_null hNF hNG, ?_⟩
+  · intro u t ht
+    have hb₁ := hbF u t (ht.trans (min_le_left _ _))
+    have hb₂ := hbG u t (ht.trans (min_le_right _ _))
+    calc
+      |F (u,t) * G (u,t)| ≤ (C*(1+‖u‖)^p) * (D*(1+‖u‖)^q) := by
+        rw [abs_mul]
+        exact mul_le_mul hb₁ hb₂ (abs_nonneg _) ((abs_nonneg _).trans hb₁)
+      _ = (C*D)*(1+‖u‖)^(p+q) := by
+        rw [pow_add]
+        ring
+  · intro r hr hrr u hu t ht
+    have hfr : r ≤ r₁ := (hrr.trans (min_le_left _ _)).trans (min_le_left _ _)
+    have hgr : r ≤ r₂ := (hrr.trans (min_le_left _ _)).trans (min_le_right _ _)
+    have hfr' : ‖t - θ‖ ≤ rF := (ht.trans hrr).trans ((min_le_right _ _).trans (min_le_left _ _))
+    have hwo : 1 ≤ 1+‖u‖ := le_add_of_nonneg_right (norm_nonneg _)
+    have hWF : |F (u,t)| ≤ W u := radial_dom (D := D) (q := q) hwo (hbF u t hfr')
+    have hWG : |G (u,θ)| ≤ W u := by
+      simpa only [W, add_assoc, add_comm, add_left_comm] using
+        (radial_dom (D := C) (q := p) hwo (hbG u θ (by simpa using hGpos.le)))
+    exact product_difference (hoF r hr hfr u (fun hn => hu (Or.inl hn)) t ht)
+      (hoG r hr hgr u (fun hn => hu (Or.inr hn)) t ht) hWF hWG
 
 lemma h1_algebra (hm : PolyMoments ν) : ObservableAlgebra (H1 ν θ) :=
   ⟨h1_const ν θ, fun _ _ hf hg => ⟨h1_linear hf hg, h1_product hm hf hg⟩⟩
@@ -204,7 +312,65 @@ lemma oscillation_linear {A : Row d →L[ℝ] Row e} {F G : (Row d × Row e) × 
 lemma oscillation_product (hm : PolyMoments ν) {A : Row d →L[ℝ] Row e}
     {F G : (Row d × Row e) × Row l → ℝ} (hf : H2b ν A θ F) (hg : H2b ν A θ G) :
     H2b ν A θ (fun x => F x * G x) := by
-  sorry
+  obtain ⟨rF, C, p, NF, DF, hF⟩ := hf
+  obtain ⟨rG, D, q, NG, DG, hG⟩ := hg
+  let r := min (min rF rG) 1
+  have hr : 0 < r := lt_min (lt_min hF.envelope.positive hG.envelope.positive) zero_lt_one
+  have hrF : r ≤ rF := (min_le_left _ _).trans (min_le_left _ _)
+  have hrG : r ≤ rG := (min_le_left _ _).trans (min_le_right _ _)
+  let CF := C*(2+‖A‖)^p
+  let CG := D*(2+‖A‖)^q
+  let W : Row d → ℝ := fun u => (1+|CF|+|CG|)*(1+‖u‖)^(p+q)
+  have he : Envelope ν r (fun t u => W u * DF t u + W u * DG t u) := by
+    have h := envelope_linear
+      (envelope_radial_mul hm hF.envelope (A := 1+|CF|+|CG|) (by positivity) (p+q))
+      (envelope_radial_mul hm hG.envelope (A := 1+|CF|+|CG|) (by positivity) (p+q)) 1 1
+    simpa only [W, abs_one, one_mul] using h.shrink hr (min_le_left _ _)
+  have radial_growth (x : Row d) (v : Row e) (hv : ‖v - A x‖ ≤ 1) :
+      1+‖x‖+‖v‖ ≤ (2+‖A‖)*(1+‖x‖) := by
+    have hv' : ‖v‖ ≤ 1 + ‖A‖*‖x‖ := by
+      calc
+        ‖v‖ = ‖(v-A x)+A x‖ := by rw [sub_add_cancel]
+        _ ≤ ‖v-A x‖+‖A x‖ := norm_add_le _ _
+        _ ≤ _ := add_le_add hv (A.le_opNorm x)
+    nlinarith [norm_nonneg A, norm_nonneg x]
+  refine ⟨r, C*D, p+q, NF ∪ NG, _, ⟨hF.measurable.mul hG.measurable, he,
+    hF.nullMeas.union hG.nullMeas, measure_union_null hF.null hG.null, ?_, ?_⟩⟩
+  · intro u v t ht
+    have hb₁ := hF.growth u v t (ht.trans hrF)
+    have hb₂ := hG.growth u v t (ht.trans hrG)
+    calc
+      |F ((u,v),t) * G ((u,v),t)| ≤ (C*(1+‖u‖+‖v‖)^p)*(D*(1+‖u‖+‖v‖)^q) := by
+        rw [abs_mul]
+        exact mul_le_mul hb₁ hb₂ (abs_nonneg _) ((abs_nonneg _).trans hb₁)
+      _ = _ := by
+        rw [pow_add]
+        ring
+  · intro s hs hsr u hu v t hv ht
+    have hC : 0 ≤ C := nonneg_of_mul_nonneg_left
+      ((abs_nonneg _).trans (hF.growth 0 0 θ (by simpa using hF.envelope.positive.le))) (by positivity)
+    have hD : 0 ≤ D := nonneg_of_mul_nonneg_left
+      ((abs_nonneg _).trans (hG.growth 0 0 θ (by simpa using hG.envelope.positive.le))) (by positivity)
+    have hb₁ : |F ((u,v),t)| ≤ CF*(1+‖u‖)^p := by
+      refine (hF.growth u v t (ht.trans (hsr.trans hrF))).trans ?_
+      dsimp [CF]
+      rw [mul_assoc, ← mul_pow]
+      exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
+        (radial_growth u v (hv.trans (hsr.trans (min_le_right _ _)))) p) hC
+    have hb₂ : |G ((u,A u),θ)| ≤ CG*(1+‖u‖)^q := by
+      refine (hG.growth u (A u) θ (by simpa using hG.envelope.positive.le)).trans ?_
+      dsimp [CG]
+      rw [mul_assoc, ← mul_pow]
+      exact mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity)
+        (radial_growth u (A u) (by simp)) q) hD
+    have hbW : 1 ≤ 1+‖u‖ := le_add_of_nonneg_right (norm_nonneg _)
+    have hWF : |F ((u,v),t)| ≤ W u := radial_dom (D := CG) (q := q) hbW hb₁
+    have hWG : |G ((u,A u),θ)| ≤ W u := by
+      simpa only [W, add_assoc, add_comm, add_left_comm] using (radial_dom (D := CF) (q := p) hbW hb₂)
+    exact product_difference
+      (hF.osc s hs (hsr.trans hrF) u (fun hn => hu (Or.inl hn)) v t hv ht)
+      (hG.osc s hs (hsr.trans hrG) u (fun hn => hu (Or.inr hn)) v t hv ht) hWF hWG
+
 
 lemma oscillation_algebra (hm : PolyMoments ν) (A : Row d →L[ℝ] Row e) :
     ObservableAlgebra (H2b ν A θ) :=
