@@ -726,6 +726,18 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
         assert SYMMETRIC_ACT_INPUT in derive_for(shifted, ADAM).stated
 
 
+
+def test_the_core_reads_a_row_per_premise_of_an_attained_entry(monkeypatch):
+    """`attainment.readings_lean` gives the verified core one row per premise of an entry resting on several
+    (`positivity.READINGS`), so `Cert.lean`'s `attainedAt` needs every premise stated."""
+    from tensor_engine.assumptions import GAUSSIAN_ACT_INPUT, SYMMETRIC_ACT_INPUT
+    monkeypatch.setitem(positivity.READINGS, ("act", "forward", "act_bounded_forward", 0, "gelu: x0"),
+                        (SYMMETRIC_ACT_INPUT, GAUSSIAN_ACT_INPUT))
+    head = '⟨"act", "forward", "act_bounded_forward", "gelu", 0, ["0"], true, '
+    rows = [line for line in attainment.readings_lean().split("\n") if line.strip().startswith(head)]
+    premises = [row.strip()[len(head):] for row in rows]
+    assert premises == [f'"{SYMMETRIC_ACT_INPUT.name}"⟩,', f'"{GAUSSIAN_ACT_INPUT.name}"⟩,']
+
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in {*REFUSED, *INFEASIBLE}]
 
 
