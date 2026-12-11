@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.NonSmooth
+import TensorEngine.Proofs.ParamControlled.Witness
 
 namespace TensorEngine
 
@@ -14,5 +15,36 @@ namespace TensorEngine
 #print axioms netsor_relu_mlp_init_identity_holds
 #print axioms netsor_relu_mlp_t_steps_identity_holds
 #print axioms netsor_param_controlled_master_identity_holds
+#print axioms netsor_pc_global_stage_prob_identity_holds
+#print axioms netsor_pc_global_stage_rate_identity_holds
+#print axioms netsor_pc_clamp_reduction_identity_holds
+#print axioms netsor_pc_local_master_prob_identity_holds
+#print axioms netsor_pc_local_master_rate_identity_holds
+#print axioms netsor_pc_frozen_star_bridge_identity_holds
+#print axioms netsor_pc_zg_eq_zrow_ae_identity_holds
+#print axioms netsor_pc_limlaw_frozen_eq_map_zg_identity_holds
+#print axioms netsor_pc_uniform_off_rank_identity_holds
+#print axioms netsor_pc_independent_off_rank_identity_holds
+#print axioms netsor_pc_external_test_transfer_identity_holds
+#print axioms netsor_pc_internal_independent_rate_identity_holds
+#print axioms netsor_pc_internal_moments_rate_identity_holds
+#print axioms netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity_holds
+#print axioms netsor_pc_internal_independent_as_identity_holds
+#print axioms netsor_pc_external_readout_as_identity_holds
+#print axioms netsor_pc_pivot_zero_of_ranks_a_identity_holds
+#print axioms netsor_pc_yang_probability_identity_holds
+#print axioms netsor_pc_yang_product_modes_identity_holds
+#print axioms netsor_pc_goodbad_split_mixed_identity_holds
+#print axioms netsor_pc_mombdd_characterization_identity_holds
+#print axioms netsor_pc_opposite_master_identity_holds
+#print axioms netsor_pc_mixed_master_identity_holds
+#print axioms netsor_pc_linquad_master_identity_holds
+#print axioms netsor_pc_driven_mixed_master_identity_holds
+#print axioms Programs.GenX.ParamControlled.transpose_hypotheses
+#print axioms Programs.GenX.ParamControlled.normalization_hypotheses
+#print axioms Programs.GenX.ParamControlled.yang_hypotheses
+#print axioms Programs.GenX.ParamControlled.external_hypotheses
+#print axioms Programs.GenX.ParamControlled.example_readout_hypotheses
+#print axioms Programs.GenX.ParamControlled.example_feedback_hypotheses
 
 end TensorEngine

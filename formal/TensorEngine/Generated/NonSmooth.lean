@@ -5,7 +5,18 @@ import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs
 import TensorEngine.Proofs.Programs.NonSmooth.TrainDefs
 import TensorEngine.Proofs.Programs.NonSmooth.ClassADefs
+import TensorEngine.Proofs.ParamControlled.Modes
+import TensorEngine.Proofs.ParamControlled.Anticipative
 open MeasureTheory
+open ProbabilityTheory
+open TensorEngine.Programs
+open TensorEngine.Programs.GenX
+open TensorEngine.Programs.GenX.NonSmooth
+open TensorEngine.Programs.GenX.ParamControlled
+open TensorEngine.Programs.NoRank
+open TensorEngine.ProgramsAS
+open TensorEngine.Rate
+open Filter
 
 namespace TensorEngine
 
@@ -203,5 +214,253 @@ def netsor_param_controlled_master_identity : Prop :=
   (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → Programs.GenX.NonSmooth.PExpr (a + a)),
     Programs.GenX.NonSmooth.PWF eφ → Programs.GenX.NonSmooth.PWF eψ → ∀ (K : ℕ), Programs.GenX.NonSmooth.KinksOK mat tr σ eφ eψ K →
     Programs.GenX.NonSmooth.ClassA mat tr σ (Programs.GenX.NonSmooth.pwFun eφ) (Programs.GenX.NonSmooth.pwFun eψ) K)
+
+/-- P447b 1.4: global stage prob.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_global_stage_prob_identity : Prop :=
+  GlobalStage ProbRate ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots ProbRate k →
+        ∀ k' ≤ k, ∀ s t q, CvI ProbRate (fun n => Limits.weightLaw n k')
+          (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
+
+/-- P447b 2.2a: global stage rate.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_global_stage_rate_identity : Prop :=
+  ∀ {I : (ℕ → ENNReal) → Prop}
+  (_hI : RateIdeal I 2),
+    GlobalStage I ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots I k →
+        ∀ k' ≤ k, ∀ s t q, CvI I (fun n => Limits.weightLaw n k')
+          (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
+
+/-- P447b 1.7: clamp reduction.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_clamp_reduction_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
+  (_hI : RateIdeal I 2) (_hG : GlobalStage I)
+      (_h : ClassALoc p) (_hR : p.rank I),
+    (∃ δ > 0, CommonRadius p δ ∧ (p.clamped δ).Global ∧ (p.clamped δ).rank I ∧
+        (∀ k ≤ p.K, (p.clamped δ).star k = p.star k ∧ (p.clamped δ).row k = p.row k) ∧
+        I (fun n => matsLaw M n (escape p (p.clamped δ) p.K p.K δ n)) ∧
+        ∀ n W, W ∉ escape p (p.clamped δ) p.K p.K δ n →
+          (p.clamped δ).rows p.K n W = p.rows p.K n W ∧
+          ∀ b ≤ p.K, (p.clamped δ).moment p.K b n W = p.moment p.K b n W) ∧
+      LocalConclusion p I
+
+/-- P447b 1.7b: local master prob.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_local_master_prob_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  (_h : ClassALoc p) (_hR : RankStableG p.mat p.tr p.σ p.φ p.ψ p.K),
+    LocalConclusion p ProbRate
+
+/-- P447b 2.2b: local master rate.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_local_master_rate_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
+  (_hI : RateIdeal I 2) (_h : ClassALoc p) (_hR : p.rank I),
+    LocalConclusion p I
+
+/-- P447b 3.3a(1): frozen star bridge.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_frozen_star_bridge_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  {k : ℕ} (_hk : k ≤ p.K),
+    RelP (Programs.thetaStarG p.mat p.tr p.σ p.frozen p.K k) (p.star k) ∧
+      p.frozenRow k = p.row k
+
+/-- P447b 3.3a(2): zG eq zRow ae.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_zg_eq_zrow_ae_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+      (_hT : Programs.Measurable.TestClass p.mat p.tr p.σ p.frozen 1 T) (_hφ : ∀ a, Measurable (p.frozen a))
+      (_hφT : ∀ a, T a (p.frozen a)),
+    ∀ k ≤ p.K,
+      p.frozenRow k =ᵐ[stdPi k] Programs.Measurable.zRow p.mat p.tr p.σ p.frozen 1 k
+
+/-- P447b 3.3a(2): limLaw frozen eq map zG.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_limlaw_frozen_eq_map_zg_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+      (_hT : Programs.Measurable.TestClass p.mat p.tr p.σ p.frozen 1 T) (_hφ : ∀ a, Measurable (p.frozen a))
+      (_hφT : ∀ a, T a (p.frozen a)) {k : ℕ} (_hk : k ≤ p.K),
+    Programs.Measurable.limLaw p.mat p.tr p.σ p.frozen 1 k = (stdPi k).map (p.row k)
+
+/-- P447b 2.3: uniform off rank.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_uniform_off_rank_identity : Prop :=
+  ∀ {M l : ℕ} (e : ExtSpec M l)
+  (_he : ExtLocal e) (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (_hε : 0 < ε),
+    ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ θ, ‖θ - e.center‖ < δ → ∀ n ≥ 1,
+        matsLaw M n ({W | ε ≤ |e.average f θ n W - e.expect f|} \ e.badRank θ e.K n)
+          ≤ C / (n : ENNReal)^2
+
+/-- P447b 2.3: independent off rank.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_independent_off_rank_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  (_he : ExtLocal e) (_hΘ : ∀ n, Measurable (Θ n))
+      (_hInd : ∀ n, IndepFun (Θ n) (W.weights n) P)
+      (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (_hε : 0 < ε),
+    ∃ δ > 0, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n ≥ 1,
+        P ({ω | ε ≤ |e.average f (Θ n ω) n (W.weights n ω) - e.expect f|} \
+          ({ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n} ∪ {ω | δ ≤ ‖Θ n ω - e.center‖}))
+          ≤ C / (n : ENNReal)^2
+
+/-- P447b 1.8: external test transfer.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_external_test_transfer_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
+  (_hI : RateIdeal I 2) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
+      (_hMom : ∀ q : ℕ, Integrable (fun ξ => (1 + ‖d.limit ξ‖)^q) (stdPi k))
+      (_hf : (ParamControl f d.center ∧ Measurable (f d.center) ∧ RegAt (f d.center) d.limit) ∨
+        LocalRegAt f d.center d.limit),
+    ((∀ h, Measurable h → RegAt h d.limit → CvI I (fun _ => P) (d.read h)
+          (∫ ξ, h (d.limit ξ) ∂(stdPi k))) →
+        ParamCvI I P d.Θ d.center → CvI I (fun _ => P) (d.readExt f)
+          (∫ ξ, f d.center (d.limit ξ) ∂(stdPi k))) ∧
+      ((∀ h, Measurable h → RegAt h d.limit → ConvergesAS P (d.read h)
+          (∫ ξ, h (d.limit ξ) ∂(stdPi k))) →
+        ConvergesAS P d.Θ d.center → ConvergesAS P (d.readExt f)
+          (∫ ξ, f d.center (d.limit ξ) ∂(stdPi k)))
+
+/-- P447b 1.9(1): internal independent rate.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_internal_independent_rate_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
+  (_he : ExtLocal e) (_hI : RateIdeal I 2)
+      (_hm : ∀ n, Measurable (Θ n)) (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P)
+      (_hΘ : ParamCvI I P Θ e.center)
+      (_hR : I fun n => P {ω | W.weights n ω ∈ e.badRank (Θ n ω) e.K n}),
+    ExtConclusion e I W Θ
+
+/-- P447b 1.9(2): internal moments rate.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_internal_moments_rate_identity : Prop :=
+  ∀ {M l : ℕ} (e : ExtSpec M l) {I : (ℕ → ENNReal) → Prop}
+  (_he : ExtLocal e) (_hI : RateIdeal I 2)
+      (H : (k : ℕ) → (Fin k → ℝ) → Fin l → ℝ) (_hm : ∀ a, Measurable (H a))
+      (_hH : ∀ a ≤ e.K, ContinuousAt (H a) (fun b => e.limit.mstar b) ∧
+        H a (fun b => e.limit.mstar b) = e.center)
+      (_hR : (e.internalize H).rank I),
+    LocalConclusion (e.internalize H) I
+
+/-- P447b 3.1: rankStableI invSq of degMomentFree A.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  (_hA : ClassALoc p)
+      (_hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K),
+    p.rank InvSqRate
+
+/-- P447b 1.9(1), 2.5(1): internal independent as.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_internal_independent_as_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  (_he : ExtLocal e) (_hm : ∀ n, Measurable (Θ n))
+      (_hi : ∀ n, IndepFun (Θ n) (W.weights n) P) (_hΘ : ConvergesAS P Θ e.center)
+      (_hR : EventualRank e W Θ),
+    ExtConclusionAS e W Θ
+
+/-- P447b 2.5(1): external readout as.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_external_readout_as_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (p : Spec M) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  (θ₀ : Fin l → ℝ) (_hA : ClassALoc p) (_hΘ : ConvergesAS P Θ θ₀)
+      (_hR : EventualRank (p.withReadoutParam (0 : Fin 0 → ℝ)) W (fun _ _ => 0)),
+    ExtConclusionAS (p.withReadoutParam θ₀) W Θ
+
+/-- P447b 2.4(1): pivot zero of ranks A.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_pivot_zero_of_ranks_a_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  (_hA : ClassALoc p) {u n : ℕ} (_hu : u < p.K) (_h0 : p.pivotStar u = 0)
+      (X : Idx M n → ℝ)
+      (_h₁ : (Matrix.of fun (i : Fin n) (t : (insert u (earlier p.mat p.tr u) : Finset ℕ)) =>
+        p.input u t n X i).rank =
+        (Matrix.of fun a b : (insert u (earlier p.mat p.tr u) : Finset ℕ) =>
+          gramG p.mat p.tr p.σ p.φ u (p.star u) a b).rank)
+      (_h₂ : (Matrix.of fun (i : Fin n) (t : earlier p.mat p.tr u) => p.input u t n X i).rank =
+        (Matrix.of fun a b : earlier p.mat p.tr u => gramG p.mat p.tr p.σ p.φ u (p.star u) a b).rank),
+    p.pivot n u X = 0
+
+/-- P447b 2.4(2): yang probability.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_yang_probability_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M : ℕ} (p : Spec M) (W : Coupling M Ω P)
+  (_hA : ClassALoc p)
+      (_hY : YangRankStable p.mat p.tr p.σ p.φ p.ψ P W.weights p.K),
+    p.rank ProbRate ∧ LocalConclusion p ProbRate
+
+/-- P447b 2.4(2)–(3): yang product modes.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_yang_product_modes_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  (_hA : ClassALoc p)
+      (_hY : YangRankStable p.mat p.tr p.σ p.φ p.ψ (productLaw M) (fun n ω => ω n) p.K ∨
+        YangRankStableCond p.mat p.tr p.σ p.φ p.ψ (productLaw M) (fun n ω => ω n) p.K),
+    p.rank SummableRate ∧ LocalConclusion p SummableRate ∧ LocalConclusionAS p (productCoupling M)
+
+/-- P447b 3.3 split: goodBad split mixed.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_goodbad_split_mixed_identity : Prop :=
+  ∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
+      {A : Type*} [NormedAddCommGroup A] [MeasurableSpace A] {k : ℕ}
+      {S : Set ℕ} {q : ℕ} {f : A → (Fin k → ℝ) → ℝ} {m₀ : A}
+      {m : ∀ n, Ω n → A} {G F : ∀ n, Ω n → Fin n → Fin k → ℝ} {z : (Fin k → ℝ) → Fin k → ℝ}
+  (_hq : q = 1 ∨ q = 2) (_hf : Admissible S q f m₀ z)
+      (_hF : FrozenReadout μ F z) (_hMom : ∀ s : ℕ, Integrable (fun ξ => (1 + ‖z ξ‖)^s) (stdPi k))
+      (_hm : ParamClose μ m m₀) (_hGF : RowsClose μ G F) (_hS : MaskedMomBdd μ S G),
+    CvI ProbRate μ (fun n ω => (∑ i, readError q f m m₀ G F n ω i) / n) 0
+
+/-- P447b 3.3 R1: momBdd characterization.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_mombdd_characterization_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  (_hA : ClassALoc p),
+    ((LocalConclusion p ProbRate ∧ ∀ a ≤ p.K, RowsClose (matsLaw M) (p.rows a) (p.frozenRows a)) ↔
+        MomBdd (p.rows p.K)) ∧ (ZdotMom p.mat p.tr (xM p.σ p.φ p.ψ) p.K → MomBdd (p.rows p.K))
+
+/-- P447b 3.3 R2: opposite master.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_opposite_master_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  (_hA : ClassALoc p) (_hO : RankStableOpp p.mat p.tr p.σ p.φ p.ψ p.K),
+    MomBdd (p.rows p.K) ∧ LocalConclusion p ProbRate
+
+/-- P447b 3.3 R3: mixed master.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_mixed_master_identity : Prop :=
+  ∀ {M : ℕ} (p : Spec M)
+  (_hA : ClassALoc p) (S : Set ℕ) (_hS : OppCondition p S)
+      (_hi : ∀ a < p.K, Admissible S 2 (p.φ a) (fun b => p.mstar b) (p.row a))
+      (_hm : ∀ b ≤ p.K, Admissible S 1 (p.ψ b) (fun c => p.mstar c) (p.row b)),
+    MixedStage p S p.K ∧ ∀ f : p.Test, Admissible S 1 f (fun b => p.mstar b) (p.row p.K) →
+        CvI ProbRate (matsLaw M) (p.average f) (p.expect f)
+
+/-- P447b 3.3 empty-S R3, 1.9(3): linQuad master.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_linquad_master_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  (_he : ExtLocal e) (_hΘm : ∀ n, Measurable (Θ n))
+      (_hΘ : ParamCvI ProbRate P Θ e.center)
+      (_hi : ∀ a < e.K, DegreeAtMost 1 (e.φ a) ((fun b => e.limit.mstar b), e.center))
+      (_hm : ∀ b ≤ e.K, DegreeAtMost 2 (e.ψ b) ((fun c => e.limit.mstar c), e.center)),
+    DrivenStage e W Θ ∅ e.K ∧ ∀ f : e.Test, e.LocalTest f →
+        DegreeAtMost 2 f ((fun b => e.limit.mstar b), e.center) →
+        CvI ProbRate (fun _ => P) (fun n ω => e.average f (Θ n ω) n (W.weights n ω)) (e.expect f)
+
+/-- P447b 3.3 R3, F7: driven mixed master.
+    Used by: Parameter-controlled NETSOR⊤⁺ skeleton, unproved leaf lemmas. -/
+def netsor_pc_driven_mixed_master_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
+  (_he : ExtLocal e) (_hΘm : ∀ n, Measurable (Θ n))
+      (_hΘ : ParamCvI ProbRate P Θ e.center) (S : Set ℕ) (_hS : DrivenOpp e W Θ S)
+      (_hf : PrefixFree e S ∨ ∀ n, IndepFun (Θ n) (W.weights n) P)
+      (_hi : ∀ a < e.K, Admissible S 2 (e.φ a) ((fun b => e.limit.mstar b), e.center) (e.limit.row a))
+      (_hm : ∀ b ≤ e.K, Admissible S 1 (e.ψ b) ((fun c => e.limit.mstar c), e.center) (e.limit.row b)),
+    DrivenStage e W Θ S e.K ∧ ∀ f : e.Test,
+        Admissible S 1 f ((fun b => e.limit.mstar b), e.center) (e.limit.row e.K) →
+        CvI ProbRate (fun _ => P) (fun n ω => e.average f (Θ n ω) n (W.weights n ω)) (e.expect f)
 
 end TensorEngine
