@@ -63,12 +63,13 @@ def test_an_attention_block_derives_in_every_gauge_and_optimizer(block_derivatio
 def test_the_shared_input_meeting_is_detected_and_stated(own_values):
     """What the grid's derivations rest on: the attend over one token input keeps an across-only record
     (`Correlated.across`) and states `GRAM_ACROSS_POSITIONS` with its init-moment clause; values of tokens of their
-    own are independent of the weights across positions, but ids share a mean: their average is read coherent."""
+    own are independent of the weights across positions, but ids share a mean: their average is read coherent, and its
+    init moment carries that mean through the ids' rho, so it states the same clause."""
     graph = M.attention_block("norm", unit=True, own_values=own_values)
     found = [c for c in correlated_operands(graph)[0] if c.op == "attn"]
     assert [(c.across, bool(c.growing)) for c in found] == [(not own_values, True)]
     stated = [s.statement for s in derive_for(graph, ADAM).stated if s.name == GRAM_ACROSS_POSITIONS.name]
-    assert stated == ([] if own_values else [f"attn: {GRAM_ACROSS_POSITIONS.statement}"])
+    assert stated == [f"attn: {GRAM_ACROSS_POSITIONS.statement}"]
 
 
 def _pool_over_tokens() -> Graph:

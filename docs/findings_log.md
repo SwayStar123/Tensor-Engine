@@ -15,6 +15,36 @@ A linear use's sum is coherent where its input is odd neither in the weight nor 
 (the rest conditioned on): W h's odd upstream source no longer hides the mean f s^2 h; (W h)(V h) stays CLT. The own row
 an upstream use carries is one term s k x. A weight stays copies along a carried axis unless its summed side h grows
 at least as fast; h between fixed and c is over-stated (1/2 against 1/2 - h/2, listed). Derivation goldens unchanged.
+## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
+
+The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides
+(`provenance.undecided_sums`) is read coherent, stated as `UNDECIDED_SUMS`; a supplied `ic` reading it CLT refuses.
+Not `TRAINED_CLT`: unshipped, and D0 uses it only for trained sums (R2-B, AdamW). Each CLT route states its premise
+(`INDEPENDENT_DATA`, `ORTHOGONAL_TERMS`, `PRETRAINED_SOURCES`). Goldens: stated lists only, no coefficient moved.
+
+## 2026-12-11 — A shared position mean reaches attend's init moment only through an input law's rho
+
+#696's position-mean record (an average over an undecided mean read coherent) made the moment pass refuse attend on
+values of ids, failing two certificate tests. Attend's moment reads the values' rho, which for ids (and position
+indices) is their law's (1 / vocab for uniform ids; measured 0.257 +- 0.019 against 0.25 at vocab 4), so those predict
+again, stating `GRAM_ACROSS_POSITIONS`. A dense input's rho is assumed 0: a fixed map's mean is dropped (attn predicted
+0.64 against 0.86 measured), so it stays refused. Open: an op dropping rho on the way (rope, contract) still predicts
+rho 0, for these and for `across` meetings alike.
+
+## 2026-12-10 — Audit E14/E15: a key restriction's empty rows were claimed shown through an earlier mask, a queries join or a zeroing op; probes now check them
+
+`KeyRestriction.empty` (read by attend's and mix's `unsure` maps, `emptied_rows` and the keymask index map) said every row shows a
+key for a window over scores an earlier mask restricted (`shows_every_row` walked through it: a blocks mask's empty
+first block), for a concat along queries unless every part's rows could be empty (`union_restrictions` read all, right
+only along keys), for weights summed with others of another sign (a differential attention's p1 - p2 cancels), and for weights
+through dropout, mul, gain, relu or a zero scale (`hidden_after` KEPT though a 0
+multiplier joins visible weights to the held ones). Now those rows are empty (a new `NARROWED` state); a window over
+another own-pairs window is read empty too (sound; a precision loss), as is an empty window (count 0, before read
+to show every row), and attention dropout now leaves attend's index map unsure. A score table with -1 pairs released
+zero weights though they stay 0 there: now underived, so attend refuses such weights (tables on logits, the
+masked case, are unaffected). `unmasked` still ignores `empty` (its pool and feature_softmax users read other axes).
+Probes `hidden_after` (kept, narrowed and released states executed) and `visible_keys` (a not-empty restriction shows
+every row a finite logit or a nonzero weight) refute each old derivation executed; corpus clean. No derivation-grid golden moved.
 ## 2026-12-10 — constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72
 
 E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr; `constants.act_moment`'s Gauss-Legendre range is set by r alone

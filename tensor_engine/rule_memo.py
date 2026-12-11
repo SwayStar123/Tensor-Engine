@@ -1,6 +1,6 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
 `solve.derive_for`, `solve._derive` or `solve._derived_propagation` (`scope`: no op, claim or rule set changes
-inside; the routed-support refresh precedes every rule evaluation). `delta_terms` and `typed_delta` serve the sweeps,
+inside; the graph is refreshed before the scope reads it: `solve.unstepped_graph`). `delta_terms` and `typed_delta` serve the sweeps,
 `recorded` also `provenance.built_parts`, `forward_terms` the forward rules, `once` other rule evaluations that read
 only their key (and the graph and claims, which nothing changes inside a scope). Assumptions are keyed by
 representation (`token`)."""
