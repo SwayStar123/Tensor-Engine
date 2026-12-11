@@ -17,8 +17,8 @@ from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
-from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
-                               coefficient_premises, parameterize, unit_rules)
+from .parameterization import (PRODUCT_COEFFICIENTS, FactorBranch, Gauge, MultiplierFree, PastCrossover, Rule, Status,
+                               coefficient_premises, factor_branches, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CoherentCopySum, CertificateValidationError, DerivationError
@@ -27,7 +27,8 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
-from .solve import EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
+from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayLimit, Violation, derive,
+                    gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
 SCHEMA_VERSION = 36
@@ -55,6 +56,8 @@ class LoadedRules:
     premises: dict[str, tuple[Stated, ...]]     # by parameter and factor (`coefficient_premises`)
     factor_verification: dict[str, Verification]    # `verification.verified`, by factor
     base_gains: dict[str, float]            # a unit gauge's: each parameter use's base gain, by op (`base_gains`)
+    ray_limits: tuple[RayLimit, ...]
+    factor_branches: dict[str, FactorBranch | Undetermined]
 
 
 def _mono_data(value: Mono) -> dict:
@@ -469,6 +472,29 @@ def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:
             for entry in data}
 
 
+def _past_data(c: PastCrossover) -> dict:
+    return {"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
+            "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
+            "limit": None if c.limit is None else str(c.limit),
+            "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
+            "tail": None if c.tail is None else _tail(c.tail), "text": str(c)}
+
+
+def _load_past(c: Mapping) -> PastCrossover:
+    return PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
+                         math.inf if c["at"] == "inf" else c["at"], c["branch"],
+                         None if c["limit"] is None else Fraction(c["limit"]),
+                         tuple((axis, Fraction(order)) for axis, order in c["orders"].items()),
+                         tuple(c["premise"]), None if c["tail"] is None else _load_tail(c["tail"]))
+
+
+def _load_ray_limit(entry: Mapping) -> RayLimit:
+    if (not isinstance(entry, Mapping)
+            or not all(isinstance(entry.get(k), str) and entry[k] for k in ("output", "reason"))):
+        raise ValueError("ray_limits: expected nonempty output and reason")
+    return RayLimit(entry["output"], _decode_expression(entry["growth"], "ray_limits.growth"), entry["reason"])
+
+
 def _diagnostics(derivation: Derivation) -> list[str]:
     diagnostics = list(derivation.issues)
     if derivation.outside_domain is None:
@@ -542,6 +568,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
     used |= {axis for factor in derivation.factors.values() for axis in _axes(factor)}
+    used |= {axis for limit in derivation.ray_limits for axis in limit.growth.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run, base)
@@ -620,12 +647,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
-            "past_crossover": [{"fields": list(c.fields), "tensor": c.tensor, "axis": c.axis, "side": c.side,
-                                "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
-                                "limit": None if c.limit is None else str(c.limit),
-                                "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
-                                "tail": None if c.tail is None else _tail(c.tail), "text": str(c)}
-                               for c in rule.past_crossover],
+            "past_crossover": [_past_data(c) for c in rule.past_crossover],
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
@@ -645,7 +667,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if len(shared) != 1:
         raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
     factors = dict.fromkeys(derivation.factors, shared.pop())
-    return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
+    domains = {}
+    if derivation.ray_limits:
+        domains = {"ray_limits": [{"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
+                                  for limit in derivation.ray_limits]}
+    branches = factor_branches(derivation) if domains else {}
+    return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
@@ -656,8 +683,11 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "numeric_scales": numeric_scales, "parameters": parameters, "base_gains": gains,
             "factors": {name: {"expression": _share_data(factor),
                                "premises": [_stated(item) for item in qualified_by[name]],
-                               "level": (Level.UNDETERMINED if isinstance(factor, Undetermined) else factors[name].level).value,
-                               "verification": _links({name: factors[name]})}
+                               "level": (Level.UNDETERMINED if isinstance(factor, Undetermined)
+                                         else factors[name].level).value,
+                               "verification": _links({name: factors[name]}),
+                               **({"past_crossover": [_past_data(c) for c in branches[name].past]}
+                                  if isinstance(branches.get(name), FactorBranch) else {})}
                         for name, factor in sorted(derivation.factors.items())}}
 
 
@@ -823,6 +853,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}
     provenance = {}
+    limits = tuple(_load_ray_limit(entry) for entry in data.get("ray_limits", ()))
     for name, parameter in data["parameters"].items():
         unit = parameter.get("unit")
         if type(unit) is not bool:
@@ -837,6 +868,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         if not set(kept) <= set(assumes):
             raise ValueError(f"{name}.premises: not among its rests_on")
         kinds = [item.name for item in kept]
+        if bool(limits) != (EXCLUDED_RULE_DIRECTIONS in kinds):
+            raise ValueError(f"{name}: the restricted rule and its ray_limits must accompany each other")
         update = _load_update(parameter["update"], name)
         try:
             rule_status = Status(parameter["status"])
@@ -925,14 +958,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             contract=_load_contract(parameter["contract"], name),
                             capture=_load_capture(parameter["capture"], name, tuple(r.child for r in deduplicated)),
                             deduplicated=deduplicated,
-                            past_crossover=tuple(PastCrossover(tuple(c["fields"]), c["tensor"], c["axis"], c["side"],
-                                                               math.inf if c["at"] == "inf" else c["at"], c["branch"],
-                                                               None if c["limit"] is None else Fraction(c["limit"]),
-                                                               tuple((axis, Fraction(order))
-                                                                     for axis, order in c["orders"].items()),
-                                                               tuple(c["premise"]),
-                                                               None if c["tail"] is None else _load_tail(c["tail"]))
-                                                 for c in parameter["past_crossover"]),
+                            past_crossover=tuple(map(_load_past, parameter["past_crossover"])), ray_limits=limits,
                             exposure=exposure,
                             role=role,
                             stock=_load_stock(parameter["stock"], name, parameter["gradient_coupled_l2"],
@@ -966,6 +992,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                       and "undetermined" in expr else _decode_expression(expr, f"factors.{name}.expression"))
                for name, entry in data["factors"].items() for expr in (entry["expression"],)}
     used |= {axis for factor in factors.values() for axis in _axes(factor)}
+    used |= {axis for limit in limits for axis in limit.growth.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
     if not isinstance(data["derivation_decided"], list):
@@ -981,6 +1008,12 @@ def load_rules(data: Mapping) -> LoadedRules:
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
     premises = {name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
+    if mismatch := [name for name, items in premises.items()
+                    if bool(limits) != any(item.name == EXCLUDED_RULE_DIRECTIONS for item in items)]:
+        raise ValueError(f"factors {mismatch}: a restricted factor and its ray_limits must accompany each other")
+    branches = {name: factor if isinstance(factor, Undetermined) else
+                FactorBranch(limits, tuple(map(_load_past, data["factors"][name]["past_crossover"])))
+                for name, factor in factors.items() if limits}
     if differ := sorted(name for name in premises.keys() & result.keys()
                         if premises[name] != result[name].qualified_by):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
@@ -995,7 +1028,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         raise ValueError("base_gains: expected positive floats by op, present exactly for a unit gauge's rules")
     return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
-                       metadata["computed"], requires, numeric_scales, factors, premises, factor_verification, dict(gains))
+                       metadata["computed"], requires, numeric_scales, factors, premises, factor_verification,
+                       dict(gains), limits, branches)
 
 
 def _load_premises(data: Mapping, where: str) -> tuple[Stated, ...]:

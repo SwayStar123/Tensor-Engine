@@ -2361,25 +2361,41 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
 
-    def read(optimizer, through: int) -> tuple:
+    if refusal := first.ray_refusal(ray) or grads.ray_refusal(ray) or derived.ray_refusal(ray):
+        return _domain_checks(keys, refusal)
+
+    def read(optimizer, through: int) -> tuple | Undetermined:
         """(change rows, their delta-kind unsoundness and crossings, why unread, the rows its eps damping crosses:
         `first_step_eps_crossed`): step 1's under ``optimizer``, else ``d``'s, measured through step ``through``."""
         reading, why, eps_damped = d, None, {}
         if optimizer is not None:
             try:
                 reading = _evidenced(first_step_reading(derived, optimizer)[1], executed)    # re-derived
+                if refusal := reading.ray_refusal(ray):
+                    return refusal
                 eps_damped = first_step_eps_crossed(derived, optimizer, axis, ratios)
             except UNSOLVED as error:
                 why = f"its first step's change does not evaluate: {type(error).__name__}: {error}"
-        return (reading, {k: v for k, v in reading.unsound_along(ray).items() if k[0] == "delta"},
+        unsound = reading.unsound_along(ray)
+        if isinstance(unsound, Undetermined):
+            return unsound
+        return (reading, {k: v for k, v in unsound.items() if k[0] == "delta"},
                 {k: c for k, c in reading.crossed_along(axis, ratios, step=through, tolerance=SMALL_SIZES).items()
                  if k[0] == "delta"}, why, eps_damped)
 
     # the change rows measured through ``step``, and the class probes' (step 1 in every run)
     readings = {False: read(executed.stepped, step), True: read(executed.probed, 1)}
+    for reading in readings.values():
+        if isinstance(reading, Undetermined):
+            return _domain_checks(keys, reading)
     changes = readings[False][0]
     sources = ((first, ("forward",)), (grads, ("grad", "param")))
-    unsound = {k: v for source, kinds in sources for k, v in source.unsound_along(ray).items() if k[0] in kinds}
+    unsound = {}
+    for source, kinds in sources:
+        violations = source.unsound_along(ray)
+        if isinstance(violations, Undetermined):
+            return _domain_checks(keys, violations)
+        unsound.update({k: v for k, v in violations.items() if k[0] in kinds})
     crossed = {key: found for source, kinds in ((first, ("forward",)), (grads, ("grad", "param")))
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}

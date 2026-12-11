@@ -83,8 +83,10 @@ def _trial(graph, optimizer, axis, *, base, batch, seq):
     def product(scale):
         return Mono.from_dict({a: scale.get(a) for a in scale.axes}) if is_envelope(scale) else scale
 
+    # These are imposed trial scales, not the derivation's restricted rules.
     return replace(d, factors={name: product(f) for name, f in d.factors.items()}), {
-        name: replace(rule, **{c: product(getattr(rule, c)) for c in COEFFICIENTS}) for name, rule in rules.items()}
+        name: replace(rule, ray_limits=(), **{c: product(getattr(rule, c)) for c in COEFFICIENTS})
+        for name, rule in rules.items()}
 
 
 def tied_router() -> Graph:
@@ -114,7 +116,7 @@ def measured(optimizer, axis: str = "width") -> Mean:
         shape = Shape(JOINT_BASE, _rates(axis, ratio), {})
         for seed in range(SEEDS):
             torch.manual_seed(seed)
-            model = GraphModel(graph, d, rules, shape)
+            model = GraphModel(graph, d, rules, shape, product_trial=axis == "ray")
             groups = _measuring_param_groups(model, BASE_LR, BASE_EPS / seq, optimizer=optimizer,
                                              base_betas=DEFAULT_BETAS)
             inputs = _inputs(graph, shape, batch, seq)
@@ -142,7 +144,7 @@ def _built(graph, optimizer, axis: str, *, base: dict, ratios, batch: int, seq: 
     d, rules = _trial(graph, optimizer, axis, base=base, batch=batch, seq=seq)
     models = []
     for r in ratios:
-        model = GraphModel(d.graph, d, rules, Shape(base, _rates(axis, r), {}))
+        model = GraphModel(d.graph, d, rules, Shape(base, _rates(axis, r), {}), product_trial=axis == "ray")
         if rounded := [dim.name for dim in d.graph.dims.values()
                        if model.ctx.size(dim) != base[dim.name] * dim.size.value(_rates(axis, r))]:
             raise DerivationError(f"change_factor: ratio {r} along {axis} rounds the counts of {rounded}")

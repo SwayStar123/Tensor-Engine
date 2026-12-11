@@ -1538,3 +1538,28 @@ def test_the_coupling_certificate_requires_the_whole_cone_to_be_admitted(admitte
         assert certificates[str(var)].kind is Checked.CERTIFIED
     else:
         assert not envelopes and not certificates
+
+
+def test_coupled_admitted_faces_survive_an_excluded_enclosing_cone():
+    from tests.softmax_change_audit import joint_router
+
+    limits = solve._growth_limits(joint_router())
+    var = Var("mu", "independent")
+    axes = ["width", "experts", "z"]
+    bounds = [Mono.of(**{x: 1}) + Mono.of(**{y: 1}) for x in ("width", "z") for y in ("experts", "z")]
+    rows = [(Affine.var(var) - bound, "upper") for bound in bounds]
+    maps, verified, unchecked, _ = solve._couplings(
+        joint_router(), rows, (), lambda w: (), [var], [var], axes, {var: dict.fromkeys(axes, F(0))},
+        lambda w, hold=False: {}, lambda point, w: SimpleNamespace(params={}), limits=limits)
+    coefficient = maps["mu", "independent"]
+    verdict = verified[str(var)]
+    assert verdict.kind is Checked.CERTIFIED
+    assert {frozenset(face) for face in verdict.faces} == {frozenset(("width", "z")), frozenset(("experts", "z"))}
+    assert all(not solve._excluded_cone(limits, face) for face in verdict.faces)
+    assert [coefficient.at(dict.fromkeys(face, F(1))) for face in verdict.faces] == [1, 1]
+    assert all(coefficient.get(axis) == 0 for axis in axes)
+    derivation = SimpleNamespace(coupled=verified)
+    for face in verdict.faces:
+        assert solve._sample_covers(derivation, str(var), SimpleNamespace(weights=dict.fromkeys(face, F(1))))
+    assert not solve._sample_covers(derivation, str(var), SimpleNamespace(weights=dict.fromkeys(axes, F(1))))
+    assert any("unchecked" in note.reason for note in unchecked)

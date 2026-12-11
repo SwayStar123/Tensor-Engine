@@ -53,7 +53,7 @@ from __future__ import annotations
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from collections import ChainMap, Counter, defaultdict
-from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import NamedTuple
@@ -80,7 +80,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
-from .primitives.base import UndeclaredSums, refresh_use_attrs
+from .primitives.base import ForwardSum, UndeclaredSums, refresh_use_attrs
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
@@ -371,7 +371,8 @@ class RayLimit:
 @dataclass
 class Derivation(DesiderataReport):
     """What `derive` / `derive_for` return: each parameter's and tensor's exponents, the derived multipliers
-    (``factors``), the assumptions read (``stated``) and the unresolved ``issues``; `parameterize` renders it."""
+    (``factors``), the assumptions read (``stated``) and the unresolved ``issues``; `parameterize` renders it.
+    Use `exponent_at`, never raw projection of ``forward``, ``delta``, ``grad`` or ``params``, to read exponents along a ray."""
     graph: Graph
     assumptions: Assumptions
     params: dict[str, ParamResult]
@@ -564,16 +565,32 @@ class Derivation(DesiderataReport):
         return self.outside_domain or _domain_refusal(self.ray_limits, rates)
 
     def exponent_at(self, quantity: str, name: str, rates: Mapping[str, Fraction]) -> Fraction | None | Undetermined:
-        """Read a tensor exponent on an admitted ray; None is an absent signal."""
+        """Read a tensor exponent or a parameter's sigma, mu or param (gradient) on an admitted ray."""
         if refusal := self.ray_refusal(rates):
             return refusal
-        scale = getattr(self, quantity)[name]
+        if quantity in ("sigma", "mu", "param"):
+            scale = getattr(self.params[name], "grad" if quantity == "param" else quantity)
+        elif quantity == "alpha":
+            scale = self.factors[name]
+        else:
+            scale = getattr(self, quantity)[name]
         return None if scale is None else scale.at(rates)
 
-    def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
+    def rules_along(self, rates: Mapping[str, Fraction]) -> dict[str, Fraction | None] | Undetermined:
+        """The solved rule variables on an admitted ray, not their rendered optimizer coefficients."""
+        if refusal := self.ray_refusal(rates):
+            return refusal
+        return {**{f"{part}[{name}]": self.exponent_at(part, name, rates)
+                   for name in self.params for part in ("sigma", "mu")},
+                **{f"alpha[{name}]": self.exponent_at("alpha", name, rates) for name in self.factors}}
+
+    def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]] | Undetermined:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there. A stream member's row is every
         layer's, so its violation also counts where the stream's depth grows (an over-approximation: the layers may then
         differ in scale, and a reading over them mixes the first block's with the others')."""
+        if refusal := self.ray_refusal(rates):
+            return refusal
+
         def failing(v: Violation) -> bool:
             if v.excess.at(rates) > 0:
                 return True
@@ -4904,12 +4921,20 @@ def _certified_searches(requests):
             _gradient_evaluators.reset(token)
 
 
+def _sample_covers(derivation: Derivation, label: str, certificate) -> bool:
+    verdict = derivation.coupled[label]
+    faces = verdict.faces if isinstance(verdict, Verdict) else ()  # synthetic certificate controls
+    support = frozenset(axis for axis, rate in certificate.weights.items() if rate)
+    return len(support) <= 1 or not faces or any(support <= set(face) for face in faces)
+
+
 def _verify_sampled_rules(derivation: Derivation, certificates: tuple) -> None:
     """Authenticate each sampled rule (`Derivation.coupled`) at every certified solve (or search over the stability
     case splits) that maximised its variable: on the samples, not on every ray."""
     for label in derivation.coupled:
         rule = _returned(derivation, label)
-        covering = [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)]
+        covering = [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)
+                    and _sample_covers(derivation, label, c)]
         if not covering:
             raise CertificateValidationError(f"sampled rule {label}: no certified sample covers the returned rule")
         for c in covering:
@@ -4923,12 +4948,12 @@ def _verify_gradients(derivation: Derivation, certificates: tuple) -> None:
     against that solve's recorded gradient evaluation (itself re-run on the certified point)."""
     evaluators = _gradient_evaluators.get() or {}
     labels_to_check = list(derivation.coupled)
-    required = {id(c): c for label in labels_to_check for c in certificates
-                if label in c.names and c.names.index(label) in _maximised(c)}
+    covering = {label: [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)
+                        and _sample_covers(derivation, label, c)] for label in labels_to_check}
     for label in labels_to_check:
-        if not any(label in c.names and c.names.index(label) in _maximised(c) for c in required.values()):
+        if not covering[label]:
             raise CertificateValidationError(f"sampled rule {label}: no certified gradient sample covers it")
-    for c in required.values():
+    for c in {id(c): c for found in covering.values() for c in found}.values():
         if not _reproduces(derivation, c):
             labels = ", ".join(label for label in labels_to_check if label in c.names
                                and c.names.index(label) in _maximised(c))
@@ -5314,7 +5339,9 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                       f"{assumptions.grown_starts} -> {_grown_starts(graph, derivation)}")
             if certifying:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
-                derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
+                derivation.certificates = tuple(c for c in made if all(
+                    _sample_covers(derivation, label, c) for label in derivation.coupled if label in c.names)
+                    and (len(c.weights) == 1 or _reproduces(derivation, c)))
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
@@ -5816,9 +5843,24 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
     return rule_memo.once(("along", graph, tuple(sorted(rates.items()))), graph, lambda: graph.along(rates))
 
 
+def _sum_ray_limits(x: Tensor, length: Mono, out: str, what: str, kind: str, *,
+                    builder: bool = False) -> Iterator[tuple[RayLimit, Op, ForwardSum | None]]:
+    """The limit for each upstream sum; construction also checks along shrinking count axes."""
+    if length.le(ONE):
+        return
+    if builder:
+        length = Mono(tuple((axis, abs(rate)) for axis, rate in length.powers))
+    for op, source, growth in sum_growth_limits(x, length):
+        if growth.le(ONE):
+            continue
+        why = (f"{op.kind} {op.output.name} computes {x.name} without declared forward sums" if source is None
+               else f"so does a sum computing {x.name} ({op.kind} {op.output.name}'s {source.what})")
+        yield RayLimit(out, growth, f"{kind} {out}: its {what} count grows and {why}"), op, source
+
+
 def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
     """Graph-wide ray restrictions from the primitives that require fixed upstream sums."""
-    def limits():
+    def limits() -> tuple[RayLimit, ...]:
         found = []
         for op in graph.ops:
             try:
@@ -5826,27 +5868,39 @@ def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
             except UndeclaredSums:
                 continue
             for count in sums:
-                x = count.fixed_sums_of
-                if x is None or count.length.le(ONE):
-                    continue
-                out = op.output.name
-                why = f"{op.kind} {out}: its {count.what} count grows and "
-                for producer, source, growth in sum_growth_limits(x, count.length):
-                    if source is None:
-                        found.append(RayLimit(out, count.length, why + f"{producer.kind} {producer.output.name} "
-                                              f"computes {x.name} without declared forward sums"))
-                    elif not growth.le(ONE):
-                        found.append(RayLimit(out, growth,
-                                              why + f"so does a sum computing {x.name} "
-                                              f"({producer.kind} {producer.output.name}'s {source.what})"))
-        unique = {(limit.output, limit.growth): limit for limit in reversed(found) if not limit.growth.le(ONE)}
+                if count.fixed_sums_of is not None:
+                    found.extend(limit for limit, _, _ in _sum_ray_limits(
+                        count.fixed_sums_of, count.length, op.output.name, count.what, op.kind))
+        unique = {(limit.output, limit.growth): limit for limit in reversed(found)}
         return tuple(reversed(unique.values()))
     return rule_memo.once(("growth limits", graph), graph, limits)
 
 
-def check_ray_domain(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction]) -> tuple[RayLimit, ...]:
-    """The restrictions violated along this direction, independently of LP feasibility."""
-    return tuple(limit for limit in limits if limit.growth.at(rates) > 0)
+def _monomial_groups(scale: Scale) -> tuple[tuple[Mono, ...], ...]:
+    return scale.groups if is_envelope(scale) else ((scale,),)
+
+
+def check_ray_domain(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction], *,
+                     build: bool = False) -> tuple[RayLimit, ...]:
+    """The restrictions violated along a direction; for a build, rates are ratios read in log coordinates."""
+    if not build:
+        return tuple(limit for limit in limits if limit.growth.at(rates) > 0)
+
+    def grows(m: Mono) -> bool:
+        terms = [(Fraction(rates[a]), power) for a, power in m.powers if a in rates and rates[a] != 1]
+        return bool(terms) and certified.sign_of_log(terms) > 0
+
+    return tuple(limit for limit in limits if any(all(grows(m) for m in g) for g in _monomial_groups(limit.growth)))
+
+
+def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float],
+                       refused: Undetermined | None = None) -> None:
+    """Refuse applying the engine's rules at a build outside their joint-ray domain."""
+    if refused is not None:
+        raise DerivationError(str(refused))
+    if outside := check_ray_domain(limits, ratios, build=True):
+        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: "
+                              + "; ".join(limit.reason for limit in outside))
 
 
 EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
@@ -6528,16 +6582,49 @@ def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: 
     return FROZEN_CONFLICT if any(item in frozen for item in conflict.desiderata) else ""
 
 
-def _limit_on_cone(limit: RayLimit, axes) -> bool:
-    if limit.growth.axes <= set(axes):
-        return True
-    groups = limit.growth.groups if is_envelope(limit.growth) else ((limit.growth,),)
-    restricted = normal([tuple(Mono(tuple((a, p) for a, p in m.powers if a in axes)) for m in g) for g in groups])
-    return witness(restricted, ONE) is not None
+def _on_face(scale: Scale, axes: Collection[str]) -> Scale:
+    return normal(tuple(tuple(Mono(tuple((a, p) for a, p in m.powers if a in axes)) for m in g)
+                        for g in _monomial_groups(scale)))
+
+
+def _cone_exclusion(limits: tuple[RayLimit, ...], axes: Collection[str]) -> dict[str, Fraction] | None:
+    for limit in limits:
+        growth = limit.growth if limit.growth.axes <= set(axes) else _on_face(limit.growth, axes)
+        if ray := witness(growth, ONE):
+            return ray
+    return None
 
 
 def _excluded_cone(limits: tuple[RayLimit, ...], axes: Collection[str]) -> Fired:
-    return any(_limit_on_cone(limit, axes) for limit in limits)
+    return _cone_exclusion(limits, axes) is not None
+
+
+def _admitted_faces(limits: tuple[RayLimit, ...], axes: list[str]) -> list[list[str]]:
+    """Maximal coordinate faces avoiding every excluded ray; any such face omits a coordinate of each witness."""
+    pending, seen, faces = [frozenset(axes)], set(), []
+    while pending:
+        face = pending.pop()
+        if len(face) < 2 or face in seen or any(face <= other for other in faces):
+            continue
+        seen.add(face)
+        if ray := _cone_exclusion(limits, face):
+            pending.extend(face - {a} for a in axes if a in face and ray.get(a, 0) > 0)
+        else:
+            faces = [other for other in faces if not other < face] + [face]
+    return [[a for a in axes if a in face] for face in sorted(faces, key=lambda x: tuple(sorted(x)))]
+
+
+def _join_faces(base: Mono, faces) -> Scale | None:
+    """Extend face maps by adding residuals; differing overlap values have no common extension."""
+    envelope = base
+    try:
+        for face, rule, *_ in faces:
+            envelope += rule - _on_face(envelope, face)
+        if all(same(_on_face(envelope, face), rule) for face, rule, *_ in faces):
+            return envelope
+    except ScaleTooComplex:
+        pass
+    return None
 
 
 def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
@@ -6630,10 +6717,16 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     # by variable, its maps per component: (axes, map, from a certified atlas, the checks made)
     component_maps: dict[Var, list[tuple[list[str], Envelope | Mono, bool, str]]] = {}
     pending = [(c, held) for c in components if len(c) > 1]    # (axes, every init held)
+    split_faces: set[frozenset[str]] = set()
     while pending:
         comp, hold = pending.pop(0)
         if _excluded_cone(limits, comp):
-            discarded.append((frozenset(comp), hold))
+            faces = _admitted_faces(limits, comp)
+            split_faces.update(map(frozenset, faces))
+            pending[:0] = [(face, hold) for face in faces]
+            unchecked.append(Verdict(Checked.KEPT, None,
+                                     f"({', '.join(comp)}): outside the rule domain on part of the cone; "
+                                     "joint rules off its admitted coordinate faces are unchecked"))
             continue
         interior = pins({axis: Fraction(1) for axis in comp}, hold)
         floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
@@ -6682,7 +6775,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                       + (", crossed inits floated (twice the atlas work)" if floated else "") + held_note)
             for v in candidates:
                 component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
-                if not (rendered_maps[v].le(component_product) and component_product.le(rendered_maps[v])):
+                if frozenset(comp) in split_faces or not same(rendered_maps[v], component_product):
                     component_maps.setdefault(v, []).append((comp, rendered_maps[v], True, checks))
             continue
         pieces = {v: set() for v in candidates}
@@ -6747,10 +6840,25 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     # a multiplier's rule along one group of axes and an update's width x positions rule): if the groups add
     # up, its rule is the min (or max) over every combination of their pieces. Checked on rays that
     # grow all the groups' axes together.
+    unrendered_faces: set[str] = set()
     for v, found in component_maps.items():
-        comp = [axis for component, *_ in found for axis in component]
-        if _excluded_cone(limits, comp):
-            rejected.add(v)
+        comp = list(dict.fromkeys(axis for component, *_ in found for axis in component))
+        faces = tuple(tuple(face) for face, *_ in found)
+        if any(frozenset(face) in split_faces for face in faces) or _excluded_cone(limits, comp):
+            baseline = Mono.from_dict(values[v])
+            # Faces can overlap. Their extension is a representation, not a certificate for the enclosing cone.
+            joined = _join_faces(baseline, found)
+            if joined is None:
+                unrendered_faces.update(comp)
+                rejected.add(v)
+                unchecked.append(Verdict(Checked.KEPT, _rule_owners(graph, v),
+                                         f"{v}: could not render a common rule on the admitted coordinate faces {faces}"))
+            elif not same(joined, baseline):
+                envelopes[(v.kind, v.owner)] = joined
+                exact = all(atlas for _, _, atlas, _ in found)
+                sampled[str(v)] = Verdict(Checked.CERTIFIED if exact else Checked.SAMPLED, _rule_owners(graph, v),
+                                          f"{v}: {'certified' if exact else 'checked by samples'} only on "
+                                          f"coordinate faces {faces}: {joined}", v, faces)
             continue
         rest = Mono.from_dict({axis: value for axis, value in values[v].items() if axis not in comp})
         envelope = rest
@@ -6779,6 +6887,16 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             sampled[str(v)] = Verdict(Checked.SAMPLED, _rule_owners(graph, v),
                                       f"{v}: composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
                                       f"{envelope}; {provenance}", v)
+    if unrendered_faces:
+        # A face certificate checks the full rule vector. Do not retain neighbouring extensions of a failed one.
+        affected = {v for v, found in component_maps.items()
+                    if any(unrendered_faces.intersection(face) for face, *_ in found)}
+        for v in affected:
+            if envelopes.pop((v.kind, v.owner), None) is not None:
+                sampled.pop(str(v))
+                unchecked.append(Verdict(Checked.KEPT, _rule_owners(graph, v),
+                                         f"{v}: shares faces with an unrenderable rule vector"))
+        rejected.update(affected)
     for along, hold, (ray, w, solution, found) in records:
         if bound is not None and not any(along <= comp and hold == h for comp, h in discarded):
             if kept := {family: moved - rejected for family, moved in found.items() if moved - rejected}:
@@ -9058,8 +9176,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     if not settled:
         return unprobed(f"the derivation's sweep re-run on the ray does not settle within {MAX_STREAM_ITERATIONS} "
                         "sweeps")
-    derived = {(q, name): None if v is None else v.at(ray)
-               for q, by in (("forward", d.forward), ("delta", d.delta)) for name, v in by.items()}
+    derived = {(q, name): d.exponent_at(q, name, ray)
+               for q in ("forward", "delta") for name in getattr(d, q)}
     if any(derived.get(key) != slope for key, slope in base.items()):
         raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
     out, start = {}, None

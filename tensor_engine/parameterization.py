@@ -36,8 +36,8 @@ from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus
                   TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
-from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, downstream, eps_mismatch,
-                    eps_sized_for, steps_grow_with_gradient, structure_mismatch)
+from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
+                    eps_sized_for, require_ray_domain, steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 from .verification import Verification, statuses
@@ -223,17 +223,27 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor], inherited:
                     for tail in dict.fromkeys(selections)))
 
 
-def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | Undetermined]:
-    """Crossovers or an outright refusal of each derived factor, for `require_factor_branch`."""
+@dataclass(frozen=True)
+class FactorBranch:
+    """A factor's joint-ray domain, and any local crossovers that narrow it further."""
+    limits: tuple[RayLimit, ...]
+    past: tuple[PastCrossover, ...]
+
+
+def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined]:
+    """Crossovers, joint-ray domains, or an outright refusal, for `require_factor_branch`."""
     if d.outside_domain is not None:
         return dict(d.factors)
     inherited = inherited_premises(d)
-    return {name: _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
-                        inherited)
-            for name in d.factors}
+    result = {}
+    for name in d.factors:
+        past = _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
+                     inherited)
+        result[name] = FactorBranch(d.ray_limits, past) if d.ray_limits else past
+    return result
 
 
-def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | Undetermined], names,
+def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined], names,
                           ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse a factor whose coefficient or branch does not cover the build."""
     if unknown := [name for name in names if name not in branches]:
@@ -243,8 +253,11 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | Und
         branch = branches[name]
         if isinstance(branch, Undetermined):
             off.append(f"{name}: {branch}")
-        else:
-            off.extend(f"{name}: {p}" for p in branch if p.excludes(ratios, confirmed))
+            continue
+        if isinstance(branch, FactorBranch):
+            require_ray_domain(branch.limits, ratios)
+            branch = branch.past
+        off.extend(f"{name}: {p}" for p in branch if p.excludes(ratios, confirmed))
     if off:
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {'; '.join(off)}")
 
@@ -266,6 +279,9 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`)."""
+    require_ray_domain(rule.ray_limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
+    if reference is not None:
+        require_ray_domain(rule.ray_limits, reference)
     off = [str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
            for p in rule.past_crossover
            if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
@@ -309,6 +325,7 @@ class Rule:
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
     # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
     qualified_by: tuple[Stated, ...] = field(default=(), kw_only=True)
+    ray_limits: tuple[RayLimit, ...] = field(default=(), kw_only=True)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # the `torch.optim` class that executes its step from its group's scalars (`Transform.stock` of a plain step: no
     # manifold or coupled L2); None: `EngineOptimizer` only
@@ -460,7 +477,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         for name, p in d.graph.params.items():
             step = (refused,) * 5 if p.trainable else (None,) * 5
             rules[name] = Rule(name, _shape(p), refused, refused, *step, refused=(refused.reason,),
-                               assumes=premises[name], qualified_by=premises[name], role=roles[name], stock=None,
+                               assumes=premises[name], qualified_by=premises[name], ray_limits=d.ray_limits,
+                               role=roles[name], stock=None,
                                status=Status.STEPPED if p.trainable else Status.FROZEN)
         for name, found in statuses(d, rules, ()).items():
             rules[name].verification = found
@@ -470,6 +488,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
+        rule.ray_limits = d.ray_limits
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:

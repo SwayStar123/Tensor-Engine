@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from functools import cache, lru_cache
 
 import numpy as np
@@ -24,15 +25,14 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import Mono, is_mono
+from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, sum_growth_limits,
-                   unmasked)
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from ..softmax_moments import KEY, expect
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
 
@@ -305,13 +305,10 @@ def joint_growth(x: Tensor, over: Dim) -> str | None:
     """Why a softmax over ``over`` of the logits ``x`` is not validated, or None: an op computing them declares no
     forward sums, or adds one (`Primitive.forward_sums`, a bounded normaliser aside) growing on an axis ``over``'s
     size changes on, given it grows on one. A dim merely carried is not a sum."""
-    if not any(p > 0 for _, p in over.size.powers):
-        return None
-    # The builder also refuses growth on a shrinking member axis. For that check use the magnitude of the count rate.
-    count = Mono(tuple((axis, abs(rate)) for axis, rate in over.size.powers))
-    for op, source, growth in sum_growth_limits(x, count):
-        for axis, _ in count.powers:
-            if growth.get(axis) > 0:
+    from ..solve import _sum_ray_limits, check_ray_domain
+    for limit, op, source in _sum_ray_limits(x, over.size, x.name, "denominator", "feature_softmax", builder=True):
+        for axis, _ in over.size.powers:
+            if check_ray_domain((limit,), {axis: Fraction(1)}):
                 if source is None:
                     return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
                 return (f"a sum of {source.length} terms computing its logits "

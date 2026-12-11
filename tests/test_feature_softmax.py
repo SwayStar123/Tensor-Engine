@@ -15,10 +15,11 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize, rules, torch_ops
 from tensor_engine.claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS
+from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
-from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_factor_branch
+from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.delta_rule import _rounds_to_unit
 from tensor_engine.primitives.feature_softmax import (WEIGHTS_CHANGE, FeatureSoftmax, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
@@ -622,6 +623,49 @@ def test_the_derivation_leaves_the_whole_joint_ray_undetermined(extra_axis):
         assert gate(checks, SMALL_SIZES) == ([], [str(c) for c in checks])
     checks = conformance(graph, MUON, "t")
     assert checks and all(c.undetermined == projected.outside_domain.reason for c in checks)
+
+
+def test_concrete_graph_model_and_loaded_rules_refuse_the_mixed_ray():
+    d = derive_for(joint_router(free=True), ADAM)
+    rules = parameterize(d, ADAM)
+    loaded = load_rules(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32, "experts": 32}))
+    assert loaded.ray_limits == d.ray_limits and loaded.rules == rules
+    admitted, excluded = {"width": 2, "experts": 1}, {"width": 2, "experts": 2}
+    GraphModel(d.graph, d, rules, Shape(SETTINGS["base"], admitted, {}))
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        GraphModel(d.graph, d, rules, Shape(SETTINGS["base"], excluded, {}))
+    for branch in (factor_branches(d), loaded.factor_branches):
+        require_factor_branch(branch, ("free",), admitted)
+        with pytest.raises(DerivationError, match="outside the rule domain"):
+            require_factor_branch(branch, ("free",), excluded)
+    require_branch(loaded.rules["W_logits"], admitted, ("lr",))
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        require_branch(loaded.rules["W_logits"], excluded, ("lr",))
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        require_branch(loaded.rules["W_logits"], admitted, ("lr",), reference=excluded)
+    ray = audit.EMPIRICAL_RAY
+    assert d.unsound_along(ray) == d.rules_along(ray) == d.ray_refusal(ray)
+    assert d.rules_along({"width": F(1)})["mu[W_logits]"] == d.exponent_at("mu", "W_logits", {"width": F(1)})
+
+
+def test_frontend_and_codegen_guard_the_build_with_loaded_rules():
+    traced = trace(_Router, lambda m: (torch.randn(2, 3, m.router.in_features),), None, {"x": "BTF"},
+                   axes={"width": (8, 16), "experts": (4, 8)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    loaded = load_rules(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))
+    admitted, excluded = {"width": 16, "experts": 4}, {"width": 16, "experts": 8}
+    traced.engine_model(admitted, loaded.rules)
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        traced.engine_model(excluded, loaded.rules)
+
+    def generated(scale):
+        return generate(traced, _Router(**scale), loaded.rules, scale, 0.001, 1e-8, base_betas=(0.9, 0.999),
+                        reference=traced.bases, premises=loaded.premises, optimizer=ADAM)
+    assert generated(admitted).groups
+    with pytest.raises(DerivationError, match="outside the rule domain"):
+        generated(excluded)
+
 
 
 def test_unrelated_coefficients_and_certificates_remain_on_an_admitted_axis():

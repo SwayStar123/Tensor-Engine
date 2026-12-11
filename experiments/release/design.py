@@ -191,6 +191,10 @@ def certificate(derived, widths, steps):
     cache = {}
     for arm, derivation, positions in _derivations(derived):
         unsound = derivation.unsound_along({"width": Fraction(1)})
+        if isinstance(unsound, Undetermined):
+            records.append({"arm": arm, "quantity": "-", "tensor": "-", "derived": False,
+                            "reasons": [str(unsound)]})
+            continue
         for name in positions:
             for quantity in coord.QUANTITIES:
                 key = (quantity, name)

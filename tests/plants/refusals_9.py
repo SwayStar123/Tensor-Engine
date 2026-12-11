@@ -45,7 +45,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
-from tensor_engine.solve import _excluded_cone, _growth_limits, check_ray_domain
+from tensor_engine.solve import _excluded_cone, _growth_limits, check_ray_domain, excluded_axis, require_ray_domain
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
@@ -724,7 +724,6 @@ def _run_scan(dtype, entries: int):
     return of(op).run(op, [x.to(dtype) for x in xs], None, SimpleNamespace(dtype=dtype))
 
 
-
 def _router_ray(excluded: bool):
     from tensor_engine.provenance import along_ray
     d = derive_for(joint_router(), ADAM)
@@ -732,15 +731,13 @@ def _router_ray(excluded: bool):
     return along_ray(d, ray)
 
 
-def _router_model(excluded: bool):
-    from tensor_engine.parameterization import parameterize
-    from tensor_engine.torch_model import GraphModel, Shape
-    graph = joint_router()
-    if excluded:
-        graph = graph.along(audit.EMPIRICAL_RAY)
-    d = derive_for(graph, ADAM)
-    shape = Shape(audit.JOINT_BASE, dict.fromkeys(graph.scaling_axes, 1), {})
-    return GraphModel(d.graph, d, parameterize(d, ADAM), shape)
+def _router_build(width: int, experts: int, projected: bool = False):
+    g = joint_router(-1)
+    if projected:
+        g = g.along({"width": Fraction(2), "experts": Fraction(1)})
+    limits = _growth_limits(g)
+    return require_ray_domain(limits, {"width": width, "experts": experts}, excluded_axis(g, limits))
+
 
 FEATURE_SOFTMAX = {
     "tensor_engine.primitives.delta_rule:DeltaRule.run": Plant(lambda: _run_scan(torch.float16, 128),
@@ -770,8 +767,9 @@ FEATURE_SOFTMAX = {
         Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
     "tensor_engine.provenance:along_ray": Plant(lambda: _router_ray(True), lambda: _router_ray(False),
                                                 raises=DerivationError),
-    "tensor_engine.torch_model:GraphModel.__init__": Plant(lambda: _router_model(True), lambda: _router_model(False),
-                                                          raises=DerivationError),
+    "tensor_engine.solve:require_ray_domain": (
+        Plant(lambda: _router_build(4, 2), lambda: _router_build(2, 2), raises=DerivationError),
+        Plant(lambda: _router_build(2, 2, projected=True), lambda: _router_build(2, 2), raises=DerivationError)),
     "tensor_engine.solve:_excluded_cone": Plant(
         lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "experts")),
         lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "depth")), fired=bool),
