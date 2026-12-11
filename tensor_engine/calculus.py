@@ -2242,8 +2242,8 @@ def _rank_cap(rank) -> Mono | ExactRank | None:
 
 
 def descriptor_cap(cap: Mono | ExactRank | None) -> str:
-    """A rank cap as a descriptor token (`Core/Structure.lean`'s `Cap`): `_` none, `exact` an `ExactRank` (no structure
-    reads its value), else the cap's mono (`Fields.parseMono`'s syntax)."""
+    """A rank cap as a descriptor token (`Core/Structure.lean`'s `Cap`): `_` none, `exact` an `ExactRank` (whose value
+    the core does not read), else the cap's mono (`Fields.parseMono`'s syntax)."""
     from .rulecheck_fields import mono         # (imports the primitives, which import this module)
     return "_" if cap is None else "exact" if isinstance(cap, ExactRank) else mono(cap)
 
@@ -3519,8 +3519,10 @@ class Chain(Optimizer):
         return self._for(param, geometry).structure
 
     def rank_for(self, param, geometry: ParamGeometry) -> Mono | None:
+        """The verified core's decision of the transform's `descriptor`; an exact rank's value is the transform's."""
         transform = self._for(param, geometry)
-        return transform.cap if transform.structure == Structure.FLAT else None
+        rank = core.update_rank(transform.descriptor)
+        return transform.cap if rank == core.EXACT else rank
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         transform = self._for(param, geometry)

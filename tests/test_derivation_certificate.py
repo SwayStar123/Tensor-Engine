@@ -17,8 +17,9 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, certificate, core, derive_for, param_geometry, rules
-from tensor_engine.assumptions import Assumptions
+from tensor_engine import ADAM, MUON, certificate, core, derive_for, param_geometry, rules
+from tensor_engine.assumptions import Assumptions, Structure
+from tensor_engine.calculus import SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.model_zoo import models as M
@@ -82,12 +83,13 @@ def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refuta
 def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows():
     """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
     decided fact, so its rows and LP check strictly; the recipe's rows keep it uncertified: `W_in`'s non-lazy row
-    rebuilds its own change from a delta call reading the decided update rank (the core decides its structure)."""
+    rebuilds its own change from a delta call reading the decided propagation share (the core decides its structure
+    and rank)."""
     report = plants._strict_clean()
     assert not report.accepted
     assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == (
         "uncertified: the recipe's rows are not rebuilt: W_in's non-lazy row: call 1: the delta rule of linear reads "
-        "update rank (Assumptions.update_ranks, param_geometry.is_lookup_input), decided by the engine: no core fact checker")
+        "propagation share (Assumptions.propagation), decided by the engine: no core fact checker")
 
 
 @needs_core
@@ -197,6 +199,27 @@ def test_the_core_decides_update_structure_whatever_st_says():
     report = certificate.check(e)
     assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
     assert not any("update structure" in why for why in [*report.rejected.values(), *report.verdicts.values()])
+
+
+@needs_core
+@pytest.mark.parametrize("optimizer", [MUON, SHAMPOO], ids=["muon", "shampoo"])
+def test_a_flat_steps_rank_premises_reach_the_stated_lines(optimizer):
+    """The core's flat rank is the declared cap (`RankSpec`), whose reading rests on its transform's counted-rank
+    premises: on mlp each flat parameter states its own (Shampoo's full_rank_gradient; polar Muon, rank-free, none),
+    the certificate carries them as `stated` lines, and W_h1's rows replay. The checker does not tie them to the
+    rows: they are echoed, not checked."""
+    graph = M.mlp()
+    geometry = param_geometry.param_geometry(graph)
+    derivation, (emitted,) = certificate.emit(lambda: derive_for(graph, optimizer))
+    report = certificate.check(emitted, accept=certificate.DECIDED)
+    reached = set()
+    for name, p in graph.params.items():
+        if optimizer.structure_for(p, geometry[name]) == Structure.FLAT:
+            premises = {s.name for s in optimizer.transform_for(p, geometry[name]).assumes if s.counted_rank}
+            assert premises <= {s.name for s in derivation.param_stated[name]} & set(report.stated), name
+            reached |= premises
+    assert bool(reached) == (optimizer is SHAMPOO), reached
+    assert not plants._w_h1_unreplayed(report, lambda: emitted)
 
 
 @needs_core
