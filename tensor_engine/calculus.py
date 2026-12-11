@@ -1948,9 +1948,6 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     r_one = _met(uses, _ONE_TERM, axis) if e_r < 0 else None         # where R = 1
     found = [meeting for other, e in zip(terms[1:], exponents[1:]) if e != e_r  # a tie in exponent changes no exponent
              for meeting in meetings(lift, which == 1, uses.base, e_r, other.base, e, r_one)]
-    if unresolved := [meeting.box for meeting in found if not meeting.isolated]:
-        raise DerivationError(f"lifted crossings along {axis} of {terms}: R L may meet a term zero, one or several "
-                              f"times in the ratio box {unresolved[0]} (a double root or an unsplit near-tangency)")
     boxes = [meeting.box for meeting in found]
     for i, (a, e_a) in enumerate(zip(terms[1:], exponents[1:])):
         for b, e_b in zip(terms[i + 2:], exponents[i + 2:]):
@@ -1960,6 +1957,9 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
                     boxes.append(box)
     if any(box.hi > Decimal(sys.float_info.max) for box in boxes):     # boundary: float — no float ratio holds it
         raise DerivationError(f"lifted crossings along {axis} of {terms}: a meeting may lie past the float range")
+    if unresolved := [meeting.box for meeting in found if not meeting.isolated]:
+        raise DerivationError(f"lifted crossings along {axis} of {terms}: R L may meet a term zero, one or several "
+                              f"times in the ratio box {unresolved[0]} (a double root or an unsplit near-tangency)")
     top = r_one.lo if r_one is not None else INF
     points = sorted({DECIMAL_ONE, *(p for box in boxes for p in box if DECIMAL_ONE <= p < top)}
                     | ({top} if r_one is not None else set()))
