@@ -131,6 +131,9 @@ class GraphModel(torch.nn.Module):
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         if isinstance(derivation, Derivation):
             derivation.require_graph(graph)
+        if unreached := sorted(name for name, rule in rules.items()
+                               if name in graph.params and rule.status is Status.UNREACHED):
+            raise ValueError(f"{unreached}: no derived init for unreached parameters; use the reached graph")
         require_rule_init(graph, rules)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
@@ -260,7 +263,7 @@ class GraphModel(torch.nn.Module):
         if p.name not in self.rules and not p.trainable:
             return None if p.zero_init else 1.0
         rule = rule_for(self.rules, p.name, p.trainable)
-        return None if p.zero_init or rule.status is Status.UNREACHED else rule.init_std.value(self.shape.ratios)
+        return None if p.zero_init else rule.init_std.value(self.shape.ratios)
 
     def _base_residuals(self, op: Op) -> int:
         stream = self.in_block[op]

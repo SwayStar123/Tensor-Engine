@@ -1172,6 +1172,8 @@ class Traced:
         from . import roles
         from .torch_model import GraphModel, Shape
         graph = setup_graph(self.graph, rules, derivation)
+        if any(rule.status is Status.UNREACHED for rule in rules.values()):
+            graph = graph.reaching() if derivation is None else derivation.graph
         base = {name: size for name, size in self.base_sizes.items() if name in graph.dims}
         blocks = {stream: 1 for stream in roles.blocks(graph)}
         unit = unit_rules(rules)

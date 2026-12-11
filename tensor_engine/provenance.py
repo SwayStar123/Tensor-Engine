@@ -458,7 +458,7 @@ def zero_at_init(p: Param) -> bool:
 
 
 def memoized_state() -> dict | None:
-    """The enclosing `memoized`'s state (its ``init``: a zero set the rules read without an argument), or None."""
+    """The enclosing `memoized`'s state (its ``zero``: a zero set the rules read without an argument), or None."""
     return _memo.get()
 
 

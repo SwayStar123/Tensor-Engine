@@ -460,9 +460,11 @@ class Derivation(DesiderataReport):
     # by tensor whose stream block's layers read it differently, its representative layer's gradient then its earliest
     # one's (`earliest_layer`): ``grad`` holds their largest (a parameter's are `ParamResult.layer_grads`)
     tensor_layers: dict[str, tuple] = field(default_factory=dict)
-    # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
+    # axes with pinned init and numeric init pins; zero starts are already recorded on the graph
     derived_with: tuple = ()
     source: Graph | None = None     # effective graph before execution rewrites and pruning
+    _graph_records: tuple = field(default=(), repr=False, compare=False)
+    _before_override: tuple | None = field(default=None, repr=False, compare=False)
     unstepped: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     unreached: frozenset[str] = frozenset()     # the unstepped parameters no loss reaches
     # the init scales it was given, per parameter (pretrained, ``init``, a fixed constant): `_derive_with`'s ``fixed``
@@ -524,15 +526,19 @@ class Derivation(DesiderataReport):
         """The parameters with a step (mu is not None): neither frozen nor unstepped."""
         return frozenset(name for name, r in self.params.items() if r.mu is not None)
 
+    def _record_graphs(self) -> None:
+        self._graph_records = tuple(g.declarations() for g in dict.fromkeys((self.source, self.graph)) if g is not None)
+
     def require_graph(self, graph: Graph, *, init: bool = True) -> None:
-        """Refuse a different graph, allowing structural copies of the full or analyzed graph."""
-        candidates = [g for g in (self.source, self.graph) if g is not None
-                      and (g is graph or g.execution_key() == graph.execution_key())]
-        if not candidates:
-            raise ValueError("the derivation is of another graph")
-        if init and not any(all((p.zero_init, p.init_law) == (g.params[name].zero_init, g.params[name].init_law)
-                                for name, p in graph.params.items()) for g in candidates):
+        """Refuse declarations other than those recorded by the derivation."""
+        record = graph.declarations()
+        if record in self._graph_records:
+            return
+        if record == self._before_override:
+            if not init:
+                return
             raise ValueError("graph and derivation disagree on zero init; use the derivation's effective graph")
+        raise ValueError("the derivation is of another graph or its declarations have changed")
 
     @property
     def copy_sites(self) -> tuple[frozenset[str], frozenset[str]]:
@@ -3600,6 +3606,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         raise TypeError(f"derive_for takes an engine optimizer descriptor (e.g. tensor_engine.ADAM, SGD, MUON), not "
                         f"{optimizer!r}")
     from .provenance import memoized     # cycle: provenance imports solve
+    original = graph
     graph, init = _at_init(graph, init)
     with claims_computed() as read, memoized(), rule_memo.scope():
         d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
@@ -3607,6 +3614,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
     d.claims_read = frozenset(read)
+    if graph is not original:
+        d._before_override = original.declarations()
     return d
 
 
@@ -4162,6 +4171,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _decide_product_scales(d)
     d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
                   if r.mu is not None}
+    d._record_graphs()
     return d
 
 
@@ -4760,6 +4770,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
     from .provenance import memoized     # cycle: provenance imports solve
+    original = graph
     graph, init = _at_init(graph, init)
     with claims_computed() as read, memoized():
         stepped = unstepped_graph(graph)
@@ -4775,6 +4786,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
     d.claims_read = frozenset(read)
+    d._record_graphs()
+    if graph is not original:
+        d._before_override = original.declarations()
     return d
 
 

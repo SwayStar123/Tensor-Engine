@@ -38,6 +38,7 @@ TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup():
     from tensor_engine.primitives.base import declared_base, sign_symmetric_draw
     from tensor_engine.torch_model import GraphModel
+    from tensor_engine.validate import at_measurement
 
     class Readout(nn.Module):
         def __init__(self, width, zero=False):
@@ -93,6 +94,33 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup():
     assert generated.stated[:1] != stated("uniform", traced.graph)[:1]
     generated.load()["init_"](model)
     assert torch.equal(model(x.squeeze(1).to(model.readout.weight.dtype)), actual.squeeze(1).to(model.readout.weight.dtype))
+
+
+    base = engine.shape.base
+    batch_one, batch_four = (at_measurement(traced.graph, base, {}, batch=b, seq=1) for b in (1, 4))
+    by_uses = Assignment([(lambda _, geometry: geometry.base_uses == 4, SGD, None),
+                          (lambda *_: True, ADAM, None)], "SGD for four base uses")
+    measured = derive_for(batch_four, by_uses)
+    measured_rules = parameterize(measured, by_uses)
+    assert measured_rules[name].stock == "SGD"
+    GraphModel(batch_four, measured, measured_rules, engine.shape)
+    with pytest.raises(ValueError, match="another graph"):
+        GraphModel(batch_one, measured, measured_rules, engine.shape)
+    batch_four.base_uses[name] = batch_one.base_uses[name]
+    with pytest.raises(ValueError, match="declarations have changed"):
+        GraphModel(batch_four, measured, measured_rules, engine.shape)
+
+    full = copy.deepcopy(traced.graph)
+    x_name = full.ops[0].inputs[0].name
+    dead = full.linear(full.tensors[x_name], full.loss_inputs[0].dims, "dead")
+    with_dead = derive_for(full, optimizer, init={name: "zero"})
+    dead_rules = parameterize(with_dead, optimizer)
+    assert sign_symmetric_draw(dead.producer) and dead.name in with_dead.unreached
+    with pytest.raises(ValueError, match="no derived init for unreached"):
+        GraphModel(with_dead.source, with_dead, dead_rules, engine.shape)
+    live = GraphModel(with_dead.graph, with_dead, dead_rules, engine.shape).double()
+    _, recording = live(None, record=True, inputs={x_name: x})
+    assert dead.name not in recording and "dead__0" not in live.params
 
 
 class MarkerGPT(GPT):
