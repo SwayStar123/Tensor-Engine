@@ -18,7 +18,13 @@ def RatioBox (R : ℝ) (ρ : C → ℝ) : Prop :=
 /-- The balanced profile supplies a point of the normalized ratio box. -/
 theorem profile_ratios (n : C → ℕ) (R : ℝ) (hn : Balanced n R (minDim n)) :
     RatioBox R (VardimRate.minimumRatios n) := by
-  sorry
+  have hν : 0 < (minDim n : ℝ) := zero_lt_one.trans_le hn.one_le
+  refine ⟨fun c => ?_, ?_⟩
+  · exact ⟨(le_div_iff₀ hν).2 (by simpa using hn.lower c),
+      (div_le_iff₀ hν).2 (hn.upper c)⟩
+  · obtain ⟨c, _, hc⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty n
+    change minDim n = n c at hc
+    exact ⟨c, by rw [VardimRate.minimumRatios, ← hc, div_self hν.ne']⟩
 
 /-- The row correction term in the paper's opposite-orientation basis. -/
 def zdot (θ : P.Params) (t : Fin P.T) (z : Fin P.T → ℝ) : ℝ :=
