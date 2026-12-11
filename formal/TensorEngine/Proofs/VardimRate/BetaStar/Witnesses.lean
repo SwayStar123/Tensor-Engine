@@ -1,5 +1,5 @@
 -- owner: S-G9
-import TensorEngine.Proofs.VardimRate.BetaStar.Conditioning
+import TensorEngine.Proofs.VardimRate.BetaStar.Model
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal NNReal
