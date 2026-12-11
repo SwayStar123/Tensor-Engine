@@ -732,6 +732,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A sum's mean is read given the other sources: W^T W h's Z-dot part and two maps over a fixed side along c](findings_log.md#2026-12-10--a-sums-mean-is-read-given-the-other-sources-wt-w-hs-z-dot-part-and-two-maps-over-a-fixed-side-along-c)
 - [Init coherence: a sum no decision covers is read coherent, never CLT by default](findings_log.md#2026-12-11--init-coherence-a-sum-no-decision-covers-is-read-coherent-never-clt-by-default)
 - [A shared position mean reaches attend's init moment only through an input law's rho](findings_log.md#2026-12-11--a-shared-position-mean-reaches-attends-init-moment-only-through-an-input-laws-rho)
 - [Audit E14/E15: a key restriction's empty rows were claimed shown through an earlier mask, a queries join or a zeroing op; probes now check them](findings_log.md#2026-12-10--audit-e14e15-a-key-restrictions-empty-rows-were-claimed-shown-through-an-earlier-mask-a-queries-join-or-a-zeroing-op-probes-now-check-them)
