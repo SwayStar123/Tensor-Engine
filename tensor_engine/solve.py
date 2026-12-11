@@ -77,7 +77,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
 from .core import UNAVAILABLE, available as core_available
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
-                              premised_base, backward_cuts, grows_on_ray, loss_key_count, pairwise_contractions,
+                              premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
 from .primitives.base import UndeclaredSums, refresh_use_attrs
@@ -4924,7 +4924,7 @@ def _certificate_limits(d: Derivation, label: str) -> tuple[RayLimit, ...]:
 
 
 def _certificate_applies(d: Derivation, label: str, weights) -> Passed:
-    """Whether a certificate's direction admits this rule or gradient reading."""
+    """Pass if the certificate is in the domain of the rule or gradient it would cover."""
     if check_ray_domain(_certificate_limits(d, label), weights):
         return False
     if label.startswith("grad[") or not d.ray_limits:
@@ -5909,7 +5909,7 @@ def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
 
 def check_ray_domain(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction]) -> tuple[RayLimit, ...]:
     """The restrictions violated along this direction, independently of LP feasibility."""
-    return tuple(limit for limit in limits if grows_on_ray(limit.growth, rates))
+    return tuple(limit for limit in limits if limit.growth.at(rates) > 0)
 
 
 def _ray_limits(d: Derivation) -> None:
@@ -6133,6 +6133,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
         return _evaluated(g, solved, a, factors, unsettled)
 
+    # Solve-time scope is deliberately narrower: gradient-sized coefficients are decided after the solve.
     domains = _row_domains(graph, assumptions)
 
     def stability_at(axis):
@@ -6697,7 +6698,7 @@ def _admit_stability(graph, rows, branches, sources, outside):
 
 
 def _unread_pins(graph, rows, branches, order, outside, product=lambda v: Fraction(0)):
-    """A placeholder only for excluded objectives no admitted clause reads."""
+    """Candidates for excluded objectives, not coefficients; public reads go through `exponent_at` / `ray_refusals`."""
     if not outside:
         return {}
     used = {v for expr, _ in rows for v, _ in expr.coeffs} | _clause_vars(branches)
@@ -9400,8 +9401,12 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if _in_stream(op)]
     trained = assumptions.gradient_scale == GradientScale.TRAINING
     reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops]
-    backward = [(op, *backward_cuts(op)) if respect_backward_cuts else (op, (False,) * len(op.inputs), False)
-                for op in graph.ops]
+    if respect_backward_cuts:
+        from .onset import structural_backward_edges
+        edges = structural_backward_edges(graph)
+        backward = [(op, *edges[op]) for op in graph.ops if op in edges]
+    else:
+        backward = [(op, (False,) * len(op.inputs), False) for op in graph.ops]
     # Own gradient readings still belong to their tensor even if a particular consumer cuts its backward.
     fwd, change, grad, param = {}, {}, {}, {}
     if respect_backward_cuts:

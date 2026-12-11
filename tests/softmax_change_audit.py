@@ -54,6 +54,13 @@ def joint_router(fan_experts: int = 0, free: bool = False) -> Graph:
     return g
 
 
+def with_independent_linear(graph: Graph, fan, out, *, name: str = "unrelated", loss=CROSS_ENTROPY) -> Graph:
+    """A second loss with no shared tensor or parameter."""
+    x = graph.input("other", fan, encoding="dense")
+    graph.loss(graph.linear(x, out, name), loss)
+    return graph
+
+
 def frozen_input_router() -> Graph:
     """`joint_router` with its logits' input frozen (embedding and norm gain): its logits' own step is its whole
     step."""

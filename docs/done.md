@@ -2520,8 +2520,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
 
-- **Feature softmax mixed rays (O29).** A sampled direction growing both the member count and an unbounded sum
-  computing the logits is undetermined. The per-axis coefficients are kept.
+- **Feature softmax ray domain (O29).** Mixed-only exclusions export restricted rules, retaining per-axis coefficients.
+  A rule with an excluded individual axis is refused, including count growth against a producer with undeclared sums.
 - **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
   `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
   downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).

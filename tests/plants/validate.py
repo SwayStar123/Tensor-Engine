@@ -25,6 +25,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
+from tensor_engine.sde import Undetermined
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
@@ -340,7 +341,14 @@ OWN_ROWS = {"tensor_engine.validate:_own_rows": (
                       raises=TimeoutError))}
 
 
+def _update_coefficient(refused: bool):
+    rule = SimpleNamespace(multiplier=Mono(), lr=Undetermined("planted unavailable rate") if refused else Mono(),
+                           eps=Mono(), one_minus_beta1=Mono())
+    return validate._row_refusal({}, {"W": rule}, "update", "W")
+
+
 PLANTS = {
+    "tensor_engine.validate:_row_refusal": Plant(lambda: _update_coefficient(True), lambda: _update_coefficient(False)),
     "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
                                               lambda: _unplaced(lambda sweep: sweep.ratios)),
     "tensor_engine.validate:_decoded": Plant(

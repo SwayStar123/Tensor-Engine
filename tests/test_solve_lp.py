@@ -415,11 +415,10 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
 
 @pytest.mark.parametrize("infeasible", [True, False])
 def test_coupled_ray_reports_desiderata_fallback(infeasible):
-    from tests.softmax_change_audit import joint_router
+    from tests.softmax_change_audit import joint_router, with_independent_linear
 
     graph = joint_router()
-    x = graph.input("other", graph.dims["source"], encoding="dense")
-    graph.loss(graph.linear(x, graph.dims["vocab"], "unrelated"), CROSS_ENTROPY)
+    with_independent_linear(graph, graph.dims["source"], graph.dims["vocab"])
     variable = Var("mu", "unrelated")
     stability = [(Affine.var(variable), "independent stability")]
     demand = Mono.of(width=1) if infeasible else Mono()
@@ -477,11 +476,10 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
 
 
 def test_an_excluded_infeasible_router_block_does_not_veto_an_independent_atlas():
-    from tests.softmax_change_audit import joint_router
+    from tests.softmax_change_audit import joint_router, with_independent_linear
 
     graph = joint_router()
-    x = graph.input("other", graph.dims["source"], encoding="dense")
-    graph.loss(graph.linear(x, graph.dims["vocab"], "unrelated"), CROSS_ENTROPY)
+    with_independent_linear(graph, graph.dims["source"], graph.dims["vocab"])
     a, b = Var("mu", "W_logits"), Var("mu", "unrelated")
     width, experts = Mono.of(width=1), Mono.of(experts=1)
     target = Mono.min(width, experts)
@@ -500,6 +498,26 @@ def test_an_excluded_infeasible_router_block_does_not_veto_an_independent_atlas(
     assert maps["mu", "unrelated"] == solve_rows(unrelated, [b])[0]["mu", "unrelated"] == target
     assert certificates[str(b)].kind is Checked.CERTIFIED
     assert all(v.owners == ("W_logits",) for v in notes)
+
+
+def test_domain_admission_keeps_a_sourceless_mixed_row_but_drops_an_excluded_source():
+    g = Graph()
+    a, b, c, free = (Var("mu", name) for name in ("router", "shared", "sourced", "independent"))
+    width, experts = Mono.of(width=1), Mono.of(experts=1)
+    limit = solve.RayLimit("p", Mono.min(width, experts), "unsupported logits")
+    domains = {("rule", "router"): (limit,), ("forward", "p"): (limit,)}
+    mixed = (Affine(Mono(), ((a, F(1)), (b, F(1)))), "sourceless mixed")
+    excluded = (Affine.var(c), "excluded-source row")
+    independent = (Affine.var(free), "independent row")
+    rows = [mixed, excluded, independent]
+    sources = {id(excluded): ("forward", "p")}
+    axes = ["width", "experts"]
+    admits, _ = solve._admit_stability(g, rows, (), sources, solve._outside_rows(domains, dict.fromkeys(axes, F(1))))
+    assert admits == [mixed, independent]
+    variables = [a, b, c, free]
+    atlas_rows, _, atlas_vars, order = solve._independent_atlas(g, rows, (), sources, domains, axes,
+                                                               variables, variables)
+    assert atlas_rows == [independent] and atlas_vars == order == [free]
 
 
 def test_all_maximising_samples_outside_the_domain_do_not_supply_a_rule():

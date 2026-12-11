@@ -31,7 +31,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, 
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, grows_on_ray, own_first, passes, same_axes, sum_growth_limits,
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, sum_growth_limits,
                    unmasked)
 from ..softmax_moments import KEY, expect
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
@@ -311,7 +311,7 @@ def joint_growth(x: Tensor, over: Dim) -> str | None:
     count = Mono(tuple((axis, abs(rate)) for axis, rate in over.size.powers))
     for op, source, growth in sum_growth_limits(x, count):
         for axis, _ in count.powers:
-            if grows_on_ray(growth, {axis: 1}):
+            if growth.get(axis) > 0:
                 if source is None:
                     return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
                 return (f"a sum of {source.length} terms computing its logits "

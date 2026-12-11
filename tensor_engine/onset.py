@@ -570,8 +570,19 @@ def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
     return out
 
 
+def structural_backward_edges(graph: Graph) -> dict[Op, tuple[list[bool], bool | None]]:
+    """Cuts on live backward edges, using structural values, not an initialization's zeros."""
+    def read():
+        pzero = dict.fromkeys(graph.params, False)
+        edges = {}
+        _live_gradients(graph, _values(graph, pzero), pzero, edges=edges)
+        return edges
+    return rule_memo.once(("structural backward edges", graph), graph, read)
+
+
 def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: frozenset[str] = frozenset(),
-                    ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+                    ignored: frozenset[str] = frozenset(), *, edges: dict | None = None
+                    ) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use but a ``null`` one, a use
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
@@ -589,6 +600,8 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
         flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
                                                  pzero[op.param.name] if op.param else None)
         flags = [f or flat for f, flat in zip(flags, of(op).flat_at(op, [values[t.name] for t in op.inputs]))]
+        if edges is not None:
+            edges[op] = flags, param_zero
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
         if gets_gradient(op, param_zero) and op.output.name not in null:
