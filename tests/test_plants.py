@@ -5,11 +5,12 @@ or a lambda named check / checked / verify...; a def whose return annotation nam
 verdict names its polarity and a record is `Record`, `tensor_engine.checks`) or that takes `validate.Check`s to
 judge; in `LAYER`, where every def states its return type, every def returning ``bool``; in `RENDERERS`, every
 public function that raises; in `tensor_engine`, every def whose own body raises a refusal (`Found.refuses`); and
-every def nested in a check whose own body raises or asserts. A case passes only through the watched call: its
-verdict is what the check's outermost call returned, read from a copy taken as it returned, and its exception what
-unwound from that call; a raise or assert is credited only to the call whose own frame raised it there. A clean
-reading must be silent (a `CheckReading` confirmed) and a fired reading a real bool; a verdict check needs a fault
-that fires by its verdict, and its faults together must leave it from every raise and assert of its own body."""
+every def nested in a check whose own body raises or asserts; but not a check the verified core decides (`proved`). A
+case passes only through the watched call: its verdict is what the check's outermost call returned, read from a copy
+taken as it returned, and its exception what unwound from that call; a raise or assert is credited only to the call
+whose own frame raised it there. A clean reading must be silent (a `CheckReading` confirmed) and a fired reading a
+real bool; a verdict check needs a fault that fires by its verdict, and its faults together must leave it from every
+raise and assert of its own body."""
 from __future__ import annotations
 
 import ast
@@ -177,6 +178,40 @@ def discovered() -> dict[str, Found]:
     return checks | {found.key: found for found in defs() if found.sites() and any(
         found.module == check.module and found.qualname.startswith(f"{check.qualname}.<locals>.")
         for check in checks.values())}
+
+
+def _leading(text: ast.AST) -> str | None:
+    """The literal a request's text starts with (a string, an f-string's first part, a ``" ".join``'s first item)."""
+    match text:
+        case ast.Constant(value=str() as value):
+            return value
+        case ast.JoinedStr(values=[ast.Constant(value=str() as value), *_]):
+            return value
+        case ast.Call(func=ast.Attribute(value=ast.Constant(value=" "), attr="join"), args=[ast.List(elts=[first, *_])]):
+            return _leading(first)
+        case ast.BinOp(op=ast.Add(), left=left):
+            return _leading(left)
+    return None
+
+
+def requested(found: Found) -> frozenset[str] | None:
+    """The ops of the core requests its own body makes (`core.ask`); None where a request's op is not a literal."""
+    nodes = list(found.own())
+    named = {target.id: node.value for node in nodes if isinstance(node, ast.Assign) for target in node.targets
+             if isinstance(target, ast.Name)}
+    texts = [node.args[0] for node in nodes if isinstance(node, ast.Call) and node.args and (
+        isinstance(node.func, ast.Attribute) and node.func.attr == "ask" and getattr(node.func.value, "id", "") ==
+        "core" or found.module == "tensor_engine.core" and getattr(node.func, "id", "") == "ask")]
+    texts = [named.get(text.id, text) if isinstance(text, ast.Name) else text for text in texts]
+    ops = [(_leading(text) or "").split(maxsplit=1)[:1] for text in texts]
+    return None if [] in ops else frozenset(op for op, in ops)
+
+
+def proved(found: Found) -> bool:
+    """Whether the verified core decides ``found``: its verdict is the reply to requests for ops the compiled core
+    proves sound (`core.proved`), and it judges nothing itself (no raise or assert of its own)."""
+    ops = requested(found)
+    return bool(ops) and ops <= core.proved().keys() and not found.sites()
 
 
 def _codes(obj, seen: set) -> Iterator:
@@ -394,7 +429,7 @@ def check_problems(found: Found, plants: tuple[Plant, ...]) -> list[str]:
 
 
 def test_every_check_has_a_plant_and_every_plant_a_check():
-    checks = discovered().keys() - NOT_CHECKS.keys()
+    checks = {key for key, found in discovered().items() if not proved(found)} - NOT_CHECKS.keys()
     assert not (missing := sorted(checks - PLANTS.keys())), f"{len(missing)} checks without a plant: {missing}"
     assert not (stale := sorted(PLANTS.keys() - checks)), f"plants of no check: {stale}"
 

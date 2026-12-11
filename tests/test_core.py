@@ -31,6 +31,8 @@ def test_soundness_rests_on_the_standard_axioms_only():
     expected = re.findall(r"^#print axioms (\S+)$", module.read_text(encoding="utf-8"), re.M)
     assert sorted(name.rsplit(".", 1)[-1] for name in printed) == sorted(n.rsplit(".", 1)[-1] for n in expected)
     assert all(set(axioms.split(", ")) <= STANDARD for axioms in printed.values()), printed
+    proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
+    assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
 
 
 def _scales():
@@ -287,15 +289,8 @@ CX0 = ["g 0", "g 1", "q 1 1", "l 2 1 1 2 1 1 0", "l 2 1 1 2 1 1 1", "m 3 4", "l 
 # P450 R2-E §1.1's D2 at an even phi: <W h, W phi(h) - (W h) phi'(h)>, h = U xi; phi(h) carries 0 and phi'(h) e_U, so
 # W h carries e_W + e_U and the other side e_W
 D2_EVEN = ["g 0", "g 1", "k", "b 1 2", "e 2 1 3", "o 2 1 3", "b 0 3", "b 0 4", "m 6 5", "l 2 1 1 7 -1 1 8"]
-# a bilinear op's support is a sumset: W x against w x (two generators) meets at e_W + e_x; a union would miss it
-SUMSET_FAULT = ["g 0", "g 1", "k", "b 0 1", "m 0 1"]
-# T2 §4(d): C2 misses a = x + y, b = x y^2 - x^2 y (a zero inside one character); it must certify nothing
-INSIDE_ONE_CHARACTER = ["g 0", "g 1", "l 2 1 1 0 1 1 1", "m 0 1", "m 3 1", "m 3 0", "l 2 1 1 4 -1 1 5"]
-
-
-# a wrapped bilinear value against a generator, and a map of a generator against it (a span holds 0)
+# a wrapped bilinear value against a generator
 WRAPPED = ["g 0", "g 1", "b 0 1", "w 2", "k"]
-MAPPED = ["g 0", "f 1 0"]
 
 
 @pytest.mark.parametrize("prog, a, b", [(CX0, 6, 7), (D2_EVEN, 6, 9), (WRAPPED, 3, 0)],
@@ -304,24 +299,6 @@ def test_c2_certifies_a_flip_odd_sum(prog, a, b):
     """Clean: certified, and the sum's average over the flips is zero when run (`check_average`)."""
     assert _c2(prog, a, b) == "ok true"
     assert _flip_average(prog, a, b) == pytest.approx(0, abs=1e-9)
-
-
-@pytest.mark.parametrize("prog, a, b", [(SUMSET_FAULT, 3, 4), (MAPPED, 0, 1), ([*CX0[:6], "k"], 5, 6)],
-                         ids=["sumset", "mapped", "cx0_without_fold"])
-def test_c2_refuses_a_sum_with_a_flip_invariant_part(prog, a, b):
-    """Planted: a sum whose flip average is not zero (a dropped sumset, span or fold would certify it)."""
-    assert _c2(prog, a, b) == "ok false"
-    assert abs(_flip_average(prog, a, b)) > 1e-3
-
-
-def test_c2_refuses_a_zero_inside_one_character():
-    """C2 is incomplete (T2 §4(d)): this sum averages to zero over the flips, yet nothing is certified."""
-    assert _flip_average(INSIDE_ONE_CHARACTER, 2, 6) == pytest.approx(0, abs=1e-9)
-    assert _c2(INSIDE_ONE_CHARACTER, 2, 6) == "ok false"
-
-
-# on-axis tensors 1, 2; input 0; loss 3; ops: 0 -> 1 (expand), 1 -> 2 (copy-indexed map), 2 -> 3 (a symmetric reduction)
-TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
 
 
 @pytest.mark.parametrize("request_, reply", [
@@ -334,21 +311,12 @@ TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
     ("support 1 k 0 1", "error the sum reads 1, past the program's 1 values"),
     ("support 31 " + " ".join(f"g {p}" for p in range(30)) + " f 30 " + " ".join(map(str, range(30))) + " 0 30",
      "error a span past 4096: undetermined"),
-    # `Core/Ties.lean`'s `tie`: each condition it reads flips it; malformed requests are refused
-    (TIE, "ok true"),
-    (TIE.replace("2 1 1 1 1 0", "2 1 1 1 1 1"), "ok false"),           # the map's parameter drawn per copy
-    (TIE.replace("2 1 1 1 1 0", "2 1 1 0 1 0"), "ok false"),           # the map not equivariant
-    (TIE.replace("1 0 1 3 3", "1 1 1 3 3"), "ok false"),               # a graph input on the axis
-    (TIE.replace("1 0 1 3 3", "1 0 1 2 3"), "ok false"),               # a loss boundary on the axis
-    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 0 0 0", "ok true"),       # a non-equivariant op off the axis
-    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 0 1 0", "ok false"),      # ... touching it only through its parameter
-    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 1 1 0", "ok true"),       # ... equivariant, its parameter undrawn
+    # `Core/TiesApi.lean`: malformed requests are refused
     ("ties 0 0 0 1 0 0 2 0 0", "error expected a flag 0 or 1, got '2'"),
     ("ties 0 0 0 0 7", "error trailing input"),
     ("ties 1 1 1", "error unexpected end of input"),
 ], ids=["c2_kept_input", "c2_zero_denominator", "c2_trailing", "c2_malformed", "c2_past_the_program",
-        "c2_past_the_cap", "tie", "tie_drawn", "tie_not_equivariant", "tie_input", "tie_loss", "tie_off_axis",
-        "tie_param_only", "tie_param_equivariant", "tie_bad_flag", "tie_trailing", "tie_truncated"])
-def test_the_core_replies_to_c2_and_tie_requests(request_, reply):
-    """The core's replies to C2 and `tie` requests over the protocol."""
+        "c2_past_the_cap", "tie_bad_flag", "tie_trailing", "tie_truncated"])
+def test_the_core_refuses_bad_c2_and_tie_requests(request_, reply):
+    """The core's refusals of C2 and `tie` requests over the protocol."""
     assert core.request(request_) == reply

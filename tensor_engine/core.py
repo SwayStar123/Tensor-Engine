@@ -103,6 +103,22 @@ def request(text: str) -> str:
     return reply
 
 
+def ask(text: str) -> str:
+    """The core's answer to ``text``; its refusal raises, named by the request's op."""
+    status, _, answer = request(text).partition(" ")
+    if status != "ok":
+        raise CoreError(f"{text.split(maxsplit=1)[0]}: {answer}")
+    return answer
+
+
+@lru_cache(maxsize=None)
+def proved() -> dict[str, tuple[str, ...]]:
+    """Each op the core proves sound, its soundness theorems (`Core/Api.lean`'s `proved`); none without the core."""
+    if _LIB is None:
+        return {}
+    return {op: tuple(theorems) for op, *theorems in (line.split() for line in ask("proved").split("\n"))}
+
+
 def _name(axis: str) -> str:
     if not axis:
         raise CoreError("an empty axis name has no token")
@@ -161,10 +177,7 @@ _READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 @lru_cache(maxsize=1 << 16)
 def _reply(op: str, fx, fy) -> str:
     """The core's answer text to ``op`` on two scales' groups; a refusal raises and is not cached."""
-    status, _, answer = request(f"{op} {encode(fx)} {encode(fy)}").partition(" ")
-    if status != "ok":
-        raise CoreError(f"{op}: {answer}")
-    return answer
+    return ask(f"{op} {encode(fx)} {encode(fy)}")
 
 
 _cached = _exact(_reply)        # representations hashed as raw values, also inside swept blocks
@@ -221,10 +234,7 @@ def scale_add(x: Scale, y: Scale) -> Scale:
 @lru_cache(maxsize=None)
 def _structure_reply(descriptor: str) -> str:
     """The core's structure of a transform descriptor; a refusal raises and is not cached."""
-    status, _, answer = request(f"structure {descriptor}").partition(" ")
-    if status != "ok":
-        raise CoreError(f"structure {descriptor}: {answer}")
-    return answer
+    return ask(f"structure {descriptor}")
 
 
 def _aligned(descriptor: str) -> Structure:

@@ -7,9 +7,10 @@
    scale. Read ops (`reads.*`): `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian
    expectation (`quad`): `Core/GaussApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the tie decider
    (`ties`): `Core/TiesApi.lean`; `structure <descriptor>` answers the update structure (`Core/Structure.lean`:
-   `aligned`, `flat` or `sign`). A request whose first line is `cert` is a derivation certificate (`Core/Cert.lean`):
-   the reply is its report; `cert-whatif <family>|...` reports what it would be with those blocker families accepted
-   (`Cert.accepts`; `decided`: the engine's decisions), a what-if, never a verdict. -/
+   `aligned`, `flat` or `sign`); `proved` answers the table `proved`. A request whose first line is `cert` is a
+   derivation certificate (`Core/Cert.lean`): the reply is its report; `cert-whatif <family>|...` reports what it
+   would be with those blocker families accepted (`Cert.accepts`; `decided`: the engine's decisions), a what-if,
+   never a verdict. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.Scale
 import TensorEngine.Core.ReadsApi
@@ -79,6 +80,24 @@ def run : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   pure answer
 
+/-- Each op whose replies are proved sound, with its soundness theorems (`Proofs/Core`, each axiom-checked in
+    `Proofs/Core/Axioms.lean`); `proved` answers one line per op. Not `cert`: a checked rule replay is not proved the
+    rule model's term (`Proofs/Core/Replay.lean`). -/
+def proved : List (String × List String) :=
+  let scale := fun (ts : List String) => ts.map ("TensorEngine.Core.Scale." ++ ·)
+  let reads := fun (t : String) => ["TensorEngine.Core.Reads." ++ t]
+  let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
+  [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
+   ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
+   ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
+   ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
+   ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
+   ("reads.atleast", reads "atLeastAt_sound"),
+   ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
+   ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
+   ("quad", interval ["expect_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"])]
+
 @[export te_core_call]
 def call (request : String) : String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
@@ -87,6 +106,9 @@ def call (request : String) : String :=
     | some "ties" => TiesApi.run.run' tokens
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "quad" => GaussApi.run.run' tokens
+    | some "proved" => if tokens.length == 1
+      then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
+      else .error "trailing input"
     | some "vanish" => VanishApi.run.run' tokens
     | some t => if t.startsWith "reads." then ReadsApi.run.run' tokens else run.run' tokens
     | none => run.run' tokens
