@@ -8,6 +8,7 @@ set, a max's winner, a top-k), one point only bounds the prediction; the union o
 points must then equal it."""
 import copy
 import itertools
+import math
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -807,3 +808,16 @@ def test_an_input_executed_layout_is_its_physical_layout_with_or_without_its_pos
     assert shapes == {(0, 1, 2): (2, 3, 4), (0, 1): (2, 4)}
     with pytest.raises(Unexecuted, match=r"input x: an executed layout of 4 axes is neither its physical layout"):
         executed(g, layouts={"x": (0, 1, 2, 3)})
+
+
+def test_a_packed_feature_input_executes_at_its_features_product():
+    """An input laid (batch, positions, head_dim x heads) in one axis executes as one laid in two, its axes merged."""
+    def executed_query(packed: bool):
+        g = Graph()
+        heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+        q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
+        g.contract(q, k, over=head_dim, name="scores")
+        features = (("mul", head_dim, heads),) if packed else (head_dim, heads)
+        q.layout = k.layout = ("batch", g.seq, *features)
+        return tuple(executed(g)[1]["q"].shape)
+    assert executed_query(True) == (*executed_query(False)[:2], math.prod(executed_query(False)[2:]))

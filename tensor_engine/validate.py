@@ -157,7 +157,8 @@ class HeldSelection:
 
 class ModuleConformance(dict):
     """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed, the quantities it
-    measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}), each stepped class's gradient
+    measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}; ("extents", "graph"): no
+    derived extent compared on execution, `executed_extents`), each stepped class's gradient
     over its float rounding (``signal``: {axis: {name: (outputs, loss)}}, `_gradient_signal`: the largest over the
     seeds, the smallest over the sizes), the parameters it checked unchanged (``unstepped``), the loss it read
     (``loss``) and per axis `FIRST_STEP_ALIGNMENT` as its first steps read it (``alignment``, `aligned_rows`)."""
@@ -4167,27 +4168,30 @@ def _past_ratios(ratios: Sequence[float], base: float, at: float) -> tuple[float
     return past if all(math.isclose(base * r, round(base * r), rel_tol=1e-12) for r in past) else None
 
 
-def executed_extents(traced) -> tuple[list[str], str | None]:
+def executed_extents(traced) -> tuple[list[str], frozenset[str], str | None]:
     """The refutations of `soundness.check_extents` at every op the traced graph's executor runs at the trace's base
-    sizes only (one shape; `liveness.executed`, where the frontend's graph check holds it to the module), tensors it
-    does not compare aside (`soundness.unchecked_extent`), and why none were compared: the graph loads module buffers
-    the trace does not hold, or the executor cannot build it (`Unexecuted`)."""
+    sizes only (one shape; `liveness.executed`, where the frontend's graph check holds it to the module), the tensors
+    whose extents it compared (not `soundness.unchecked_extent`), and why it compared none: the graph loads module
+    buffers the trace does not hold, the executor cannot build it (`Unexecuted`), or no extent is derived."""
     from . import soundness
     graph = traced.graph
     loaded = {op.attrs["buffer"] for op in graph.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
     if unheld := loaded - set(traced.buffers):
-        return [], f"it loads module buffers {sorted(unheld)} the trace does not hold"
+        return [], frozenset(), f"it loads module buffers {sorted(unheld)} the trace does not hold"
     try:
         model, inputs = executed(graph, traced.base_sizes, buffers=traced.buffers, layouts=traced.executed_layouts)
     except Unexecuted as error:
-        return [], str(error)
-    model.tape, found = [], []
+        return [], frozenset(), str(error)
+    model.tape, found, compared = [], [], set()
     with torch.no_grad():
         model(None, inputs=inputs)
         for site in soundness.sites(model, model.tape):
+            out = site.run()
+            compared |= {t.name for t, x in [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]
+                         if soundness.unchecked_extent(site, t, x) is None}
             result = soundness.check_extents(site)
             found += [] if isinstance(result, soundness.Skipped) else result
-    return found, None
+    return found, frozenset(compared), None if compared else "no tensor's extent is derived at the executed sizes"
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
@@ -4264,7 +4268,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                              f"update upstream of its first block; measure stacks from 2 blocks (ratios of the base "
                              f"size {base_size}, the smallest at least {2 / base_size:g})")
         executed_sizes[axis] = rounded
-    refuted, unexecuted = executed_extents(traced)
+    refuted, _, unexecuted = executed_extents(traced)
     if refuted:
         raise DerivationError("the derived position extents are refuted on execution: " + "; ".join(refuted))
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}

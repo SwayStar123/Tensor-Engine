@@ -9081,9 +9081,10 @@ class _Builder:
                                 if isinstance(shape_args[k], int) and shape_args[k] == -1]
             if runtime_inputs and not runtime_outputs and len(inferred_outputs) == 1:
                 # the inferred extent: the merged inputs' over the other outputs'
-                fixed = [ins[k] for k in group_in if k not in runtime_inputs]
+                fixed_sizes = [ins[k] for k in group_in if k not in runtime_inputs]
                 divisors = [outs[k] for k in group_out if k != inferred_outputs[0]]
-                if len({Fraction(math.prod(sizes[b] for sizes in fixed), math.prod(sizes[b] for sizes in divisors))
+                if len({Fraction(math.prod(sizes[b] for sizes in fixed_sizes),
+                                 math.prod(sizes[b] for sizes in divisors))
                         for b in range(len(self.records))}) != 1:
                     raise FrontendError(f"{n.name}: reshape infers an extent merged with a runtime position axis, "
                                         "times the merged fixed axes over the other outputs, a ratio that differs "
@@ -9602,8 +9603,8 @@ class _Builder:
                                         f"differs between builds {sizes}")
                 extents.append(extent if extent is not None else sizes[0])
             lineage = ("add", *extents)
-            axes[dim] = Axis(x.axes[dim].role,
-                             runtime_position=lineage if x.axes[dim].role == "pos" and read_at_runtime(lineage) else None,
+            runtime = x.axes[dim].role == "pos" and read_at_runtime(lineage)
+            axes[dim] = Axis(x.axes[dim].role, runtime_position=lineage if runtime else None,
                              source_extent=lineage)
             execution_axis = dim if x.physical_axes is not None or dim <= 1 else None
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",
