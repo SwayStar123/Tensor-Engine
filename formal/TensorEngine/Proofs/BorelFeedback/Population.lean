@@ -15,7 +15,7 @@ open TensorEngine.Programs.Measurable (PolyBounded PolyMoments limLaw stepRow po
 variable {M L K : ℕ} {P : Program M L}
 
 /-- The Gaussian regression kernel reads only the frozen input functions through its own step. -/
-private lemma stepRow_congr_prefix {k : ℕ} (ν : Measure (Row k)) (mat : ℕ → Fin M) (tr : ℕ → Bool)
+lemma stepRow_congr_prefix {k : ℕ} (ν : Measure (Row k)) (mat : ℕ → Fin M) (tr : ℕ → Bool)
     {f g : (a : ℕ) → Row a → ℝ} (hf : ∀ a ≤ k, f a = g a) :
     stepRow mat tr 1 f 1 ν = stepRow mat tr 1 g 1 ν := by
   have hi (a : ℕ) : inp 1 f k a = inp 1 g k a := by
@@ -58,22 +58,22 @@ lemma pop_eq_frozen (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
   | succ k ih =>
     exact pop_eq_frozen_succ h k hk (ih (Nat.le_of_lt hk))
 
-private def clipFrozen (P : Program M L) (K : ℕ) (a : ℕ) : Row a → ℝ :=
+def clipFrozen (P : Program M L) (K : ℕ) (a : ℕ) : Row a → ℝ :=
   if a < K then P.freeze a else fun _ => 0
 
-private lemma measurable_clipFrozen (h : Standing P K) (a : ℕ) : Measurable (clipFrozen P K a) := by
+lemma measurable_clipFrozen (h : Standing P K) (a : ℕ) : Measurable (clipFrozen P K a) := by
   unfold clipFrozen
   split_ifs with ha
   · exact (h.input a ha).comp (measurable_id.prodMk measurable_const)
   · exact measurable_const
 
-private lemma polyBounded_clipFrozen (h : Standing P K) (a : ℕ) : PolyBounded (clipFrozen P K a) := by
+lemma polyBounded_clipFrozen (h : Standing P K) (a : ℕ) : PolyBounded (clipFrozen P K a) := by
   unfold clipFrozen
   split_ifs with ha
   · exact h.inputGrowth a ha
   · exact PolyBounded.const 0
 
-private lemma limLaw_clipFrozen (P : Program M L) (K k : ℕ) (hk : k ≤ K) :
+lemma limLaw_clipFrozen (P : Program M L) (K k : ℕ) (hk : k ≤ K) :
     limLaw P.mat P.tr 1 (clipFrozen P K) 1 k = limLaw P.mat P.tr 1 P.freeze 1 k := by
   induction k with
   | zero => rfl
