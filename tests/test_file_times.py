@@ -13,7 +13,7 @@ from _pytest.reports import TestReport
 from tests import schedule
 from tests.child_process import cores
 from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, REFERENCE_GIB, ROOT, SUITE_SECONDS, WORKERS,
-                            file_of, projected_run, read, unit_of, weights)
+                            projected_run, read, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
 # a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
@@ -341,33 +341,3 @@ def test_a_unit_building_an_entry_others_read_is_handed_out_before_longer_units(
     memory = {"fresh": 0.5, "units": {unit: [0.1, 0.0] for unit in times["seconds"]}}
     _, decisions = projected_run(times, memory, 1, 10.0)
     assert [unit for _, _, unit in decisions if unit] == [shard, "tests/test_longer.py", "tests/test_long.py"]
-
-
-@pytest.mark.parametrize("units, workers, budget", [
-    ({0: (4.0, 2.0), 1: (3.0, 2.0), "small": (1.0, 0.1)}, 2, 3.5),     # the budget refuses shard 1 beside shard 0
-    ({0: (1.0, 0.5), 1: (4.0, 0.5), "u0": (2.0, 1.0), "u1": (8.0, 1.0), "u2": (3.0, 2.0), "u3": (1.0, 2.0)}, 4, 4.0),
-], ids=["refused", "alone_on_a_refused_worker"])
-def test_a_unit_started_before_a_unit_building_an_entry_others_read_is_charged_its_build(units, workers, budget,
-                                                                                         monkeypatch):
-    """`FIRST`: a unit assigned while a shard has not started (queued, refused, or alone on its worker, whose last item
-    waits for another) holds the shard's increase too, which a reader would add by building it."""
-    name = {key: f"{next(iter(FIRST))}::test_shard[{key}]" if isinstance(key, int) else f"tests/test_{key}.py"
-            for key in units}
-    times = {"seconds": {name[key]: [seconds, 1] for key, (seconds, _) in units.items()}}
-    memory = {"fresh": 0.5, "units": {name[key]: [increase, 0.0] for key, (_, increase) in units.items()}}
-    charged, assign = {}, schedule.Budgeted._assign_work_unit
-
-    def recorded(self, node):
-        before = set(self.assigned_work[node])
-        assigned = assign(self, node)
-        charged.update(dict.fromkeys(set(self.assigned_work[node]) - before, self.waiting))
-        return assigned
-
-    monkeypatch.setattr(schedule.Budgeted, "_assign_work_unit", recorded)
-    _, decisions = projected_run(times, memory, workers, budget)
-    starts = {unit: time for time, _, unit in decisions if unit}
-    shards = [unit for unit in starts if file_of(unit) in FIRST]
-    assert set(starts) == set(name.values())
-    for unit in set(starts) - set(shards):
-        assert charged[unit] >= max((memory["units"][shard][0] for shard in shards if starts[shard] > starts[unit]),
-                                    default=0.0)

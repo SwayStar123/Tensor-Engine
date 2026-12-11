@@ -9,7 +9,6 @@ mapped `.olean`s, disk cache entries) are page cache the tree's readers share: `
 unused hold them.
 """
 import heapq
-import itertools
 import json
 import math
 import os
@@ -58,7 +57,8 @@ PER_TEST = frozenset({
 # parameter id (up to its first "-"), and one for the tests without parameters
 BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py"})
 # files whose units each build a run's shared entry (`tests.disk_cache`) that other units read: handed out first, so
-# the entries build in parallel, each charged to its own unit, and their readers only read (the rulecheck corpus)
+# the entries build in parallel, each charged to its own unit (one the budget defers is built, uncharged, by a reader
+# started before it; holding or charging the others for it stalls the shards, whose last item waits for another)
 FIRST = frozenset({"tests/test_rulecheck_differential_corpus.py"})
 
 
@@ -119,7 +119,7 @@ class Budgeted(LoadFileScheduling):
     def __init__(self, config, log=None, *, budget, times, memory):
         super().__init__(config, log)
         self.budget, self.times, self.memory = budget, times, memory
-        self.row, self.weights, self.increases, self.waiting = rows(memory), None, [], 0.0
+        self.row, self.weights, self.increases = rows(memory), None, []
         self.live, self.refused = {}, set()
 
     def pytest_runtest_logreport(self, report):
@@ -144,25 +144,7 @@ class Budgeted(LoadFileScheduling):
         return unit_of(nodeid)
 
     def _held(self, node):
-        return held(self.live.get(node, self.memory["fresh"]), list(self.assigned_work[node]), self._row)
-
-    def _unstarted_first(self):
-        """`FIRST` units not yet started: queued (`_order` puts them first), behind another unit, or alone on a worker
-        with none of their items run (xdist runs a worker's last item only once another item or its shutdown comes)."""
-        yield from itertools.takewhile(lambda unit: file_of(unit) in FIRST, self.workqueue)
-        for node, work in self.assigned_work.items():
-            units = list(work.items())
-            for position, (unit, items) in enumerate(units):
-                alone = len(units) == 1 and not node.shutting_down and not any(items.values())
-                if file_of(unit) in FIRST and (position or alone):
-                    yield unit
-
-    def _row(self, unit):
-        """A unit's row, conservatively over-counted while `FIRST` units have not started: every other unit assigned
-        then (a reader would build them, up to its core share at once) also holds that many of their largest
-        increases (judged at assignment: once all have started, none waits again)."""
-        increase, retained = self.row(unit)
-        return increase + (self.waiting if file_of(unit) not in FIRST else 0.0), retained
+        return held(self.live.get(node, self.memory["fresh"]), list(self.assigned_work[node]), self.row)
 
     def _load(self, node):
         return self._held(node)[0]
@@ -172,19 +154,17 @@ class Budgeted(LoadFileScheduling):
         if not self.workqueue:
             return False
         self._plan()
-        self.waiting = math.fsum(heapq.nlargest(max(1, cores() // self.numnodes),
-                                                (self.row(unit)[0] for unit in self._unstarted_first())))
         others = [self._load(other) for other in self.assigned_work if other is not node]
         peak, base = self._held(node)
         room = self.budget - math.fsum(others)
         limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
-        scope = next((unit for unit in self.workqueue if self._row(unit)[0] <= limit), None)
+        scope = next((unit for unit in self.workqueue if self.row(unit)[0] <= limit), None)
         if scope is None:
             self.refused.add(node)
-            serving = [other for other in self.assigned_work if not other.shutting_down]
+            waiting = [other for other in self.assigned_work if not other.shutting_down]
             draining = any(other.shutting_down for other in self.assigned_work)    # its removal re-offers the rest
-            if not draining and self.refused.issuperset(serving):
-                max(serving, key=lambda other: self.live.get(other, self.memory["fresh"])).shutdown()
+            if not draining and self.refused.issuperset(waiting):
+                max(waiting, key=lambda other: self.live.get(other, self.memory["fresh"])).shutdown()
             return False
         self.refused.discard(node)
         self.workqueue.move_to_end(scope, last=False)
