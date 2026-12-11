@@ -96,7 +96,7 @@ def test_kinked_and_other_programs_enclose_their_reference(fn):
     """Programs with a kink (|x| = sqrt(x^2)) enclose the reference within 1e-6 relative, not `TOLERANCE`: the cell
     holding a kink takes the flat rule (sqrt has no jet at 0), and kinks away from 0 (relu6, hardswish) sit where f is
     not small."""
-    for p in (2, 4) if ACTIVATIONS[fn].second_moment_claim is None else (4,):
+    for p in (2, 4) if constants.exact_second_moment(fn) is None else (4,):
         lo, hi = act_moment_bound(fn, p, 1.0)
         reference = _reference(fn, p, 1.0)
         assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
@@ -104,7 +104,7 @@ def test_kinked_and_other_programs_enclose_their_reference(fn):
 
 
 def test_a_claimed_second_moment_is_exact():
-    """relu's 1/2 and a leaky member's (1 + s^2)/2 at its slope s, from their claims."""
+    """relu's 1/2 and a leaky member's (1 + s^2)/2 at its slope s, as the core decides them."""
     assert act_moment_bound("relu", 2, 3.0) == (Fraction(9, 2), Fraction(9, 2))
     leaky = 4 * (1 + Fraction(0.2) ** 2) / 2
     assert act_moment_bound("leaky_relu@0.2", 2, 2.0) == (leaky, leaky)

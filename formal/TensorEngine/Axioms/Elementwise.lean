@@ -91,7 +91,6 @@ namespace TensorEngine
 #print axioms concat_forward_scaling_holds
 #print axioms expand_forward_identity_holds
 #print axioms expand_forward_scaling_holds
-#print axioms Core.Moment.relu_second
 #print axioms integral_odd_gaussian
 #print axioms Ops.residualStack_eq
 #print axioms Ops.lerpMix_real

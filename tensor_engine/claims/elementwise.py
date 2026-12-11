@@ -1370,7 +1370,7 @@ CLAIMS: tuple[Claim, ...] = (
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ("Core.Moment.relu_second", "integral_odd_gaussian", "Ops.residualStack_eq",
+EXTRA_THEOREMS: tuple[str, ...] = ("integral_odd_gaussian", "Ops.residualStack_eq",
                                    "Ops.lerpMix_real", "Ops.gelu_real", "Ops.geluVjp_real",
                                    "Gelu.hasDerivAt_normCdf", "Gelu.normCdf_add_neg", "Gelu.normCdf_eq_integral",
                                    # the earlier independence versions of the weakened (pairwise-uncorrelated)
