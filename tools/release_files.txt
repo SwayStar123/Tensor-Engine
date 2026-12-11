@@ -3936,7 +3936,6 @@ tests/plants/streams.py
 tests/plants/tp_bands.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
-tests/plants/vanish.py
 tests/prebuild.py
 tests/prebuild_watchdog.py
 tests/prenorm_scaffolding.py
