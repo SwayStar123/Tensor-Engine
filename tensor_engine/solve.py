@@ -5924,7 +5924,7 @@ def _row_domains(graph: Graph, assumptions: Assumptions, gradient_sized=()) -> d
     for limit in limits:
         key = ("forward", limit.output)
         own[key] = (*own.get(key, ()), limit)
-    closure = rests_on(graph, own, assumptions, gradient_sized, respect_backward_cuts=True)
+    closure = rests_on(graph, own, assumptions, gradient_sized, domain=True)
     # A rule also reads the change targets its update must reach, not only its own use and the weight gradient.
     uses = {}
     factors = {op.output.name for op in graph.free_scales}
@@ -9384,7 +9384,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
-             gradient_sized: Collection[str] = (), *, respect_backward_cuts: bool = False) -> dict:
+             gradient_sized: Collection[str] = (), *, domain: bool = False) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
@@ -9392,7 +9392,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     scales (the trained scales under `GradientScale.TRAINING`), a change of an op whose parameter is among
     ``gradient_sized`` (its step reads its gradient's scale) that parameter's row. `evaluate_lax_sound_upto`
     (Violated.lean) proves only the input and stream closure for changes; the other reads are read off the code, not
-    proved."""
+    proved. For the rule domain, backward sources are the structural VJPs' rule-language reads and the loss's seed;
+    a primitive's own exclusions still apply to its backward, even if it reads no input scale."""
     if not own:
         return {}
     items = list(dict.fromkeys(item for found in own.values() for item in found))
@@ -9401,15 +9402,24 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if _in_stream(op)]
     trained = assumptions.gradient_scale == GradientScale.TRAINING
     reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops]
-    if respect_backward_cuts:
+    if domain:
         from .onset import structural_backward_edges
+        from .rulelang.semantics import backward_input_reads
         edges = structural_backward_edges(graph)
-        backward = [(op, *edges[op]) for op in graph.ops if op in edges]
+        backward = []
+        for op, (cut, param_cut) in edges.items():
+            primitive = primitives.of(op)
+            # Opaque rules may read any of their inputs; declared rules name the reads of each result.
+            all_inputs = frozenset(range(len(op.inputs)))
+            rs = primitive.rule_set
+            vjps, activation = backward_input_reads(rs, op) if rs is not None else (
+                (all_inputs,) * len(op.inputs), all_inputs)
+            backward.append((op, cut, param_cut, vjps, activation))
     else:
-        backward = [(op, (False,) * len(op.inputs), False) for op in graph.ops]
-    # Own gradient readings still belong to their tensor even if a particular consumer cuts its backward.
+        backward = [(op, (False,) * len(op.inputs), False, (range(len(op.inputs)),) * len(op.inputs),
+                     range(len(op.inputs))) for op in graph.ops]
     fwd, change, grad, param = {}, {}, {}, {}
-    if respect_backward_cuts:
+    if domain:
         grad = {name: bits for (q, name), bits in mask.items() if q == "grad"}
     while True:
         before = tuple(dict(rests) for rests in (fwd, change, grad, param))
@@ -9423,18 +9433,32 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                 change[out] |= param.get(op.param.name, 0)
             for t in op.inputs:
                 change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
-        for op, cut, param_cut in backward:
+        def activation_read(name):
+            return fwd.get(name, 0) | (change.get(name, 0) if trained else 0)
+
+        if domain:
+            for t in graph.loss_inputs:
+                if graph.objectives[t].seed_reads_value:
+                    grad[t.name] = grad.get(t.name, 0) | activation_read(t.name)
+        for op, cut, param_cut, vjps, activation in backward:
             out = op.output.name
-            acts = 0
-            for t in op.inputs:
-                acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
+            ins = [activation_read(t.name) for t in op.inputs]
+
+            def read(indices):
+                bits = 0
+                for index in indices:
+                    bits |= ins[index]
+                return bits
+
+            intrinsic = mask.get(("forward", out), 0) if domain else 0
+            upstream = grad.get(out, 0) | intrinsic
             if op.param is not None and not param_cut:
                 param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
-                                        | grad.get(out, 0) | acts)
-            for t, stopped in zip(op.inputs, cut, strict=True):
-                if not stopped:
-                    grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
-                                    | fwd.get(out, 0) | acts)
+                                        | upstream | read(activation))
+            for i, (t, inputs) in enumerate(zip(op.inputs, vjps)):
+                if not cut[i]:
+                    grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | upstream | read(inputs)
+                                    | (0 if domain else fwd.get(out, 0)))
         for rests in (fwd, change, grad):
             streams: dict[str, int] = {}
             for out, stream in members:

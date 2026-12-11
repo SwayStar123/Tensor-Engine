@@ -23,7 +23,7 @@ from tensor_engine.primitives.delta_rule import _rounds_to_unit
 from tensor_engine.primitives.feature_softmax import (WEIGHTS_CHANGE, FeatureSoftmax, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.objectives import CROSS_ENTROPY, MSE
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import ExcludedDemand, _certificate_applies, _growth_limits, check_ray_domain
@@ -712,6 +712,48 @@ def test_router_domain_does_not_cross_a_provably_zero_vjp():
     assert isinstance(d.exponent_at("forward", p.name, ray), Undetermined)
     assert d.exponent_at("grad", h.name, ray) == control.at(ray)
     assert _certificate_applies(d, "grad[W]", ray)
+
+
+def test_class_step_gate_uses_only_the_losses_the_class_moves():
+    _, reference = audit.class_step_probe(Graph(), 0)
+    d, row = audit.class_step_probe(joint_router().along(audit.EMPIRICAL_RAY), 0)
+    ray = {"t": F(1)}
+    assert isinstance(d.exponent_at("delta", "unembed", ray), Undetermined)
+    assert row.engine == reference.engine == d.exponent_at("delta", "clean_out", ray)
+    assert gate([reference], SMALL_SIZES) == ([str(reference)], [])
+    assert gate([row], SMALL_SIZES) == ([str(row)], [])
+
+
+@pytest.mark.parametrize("law", ["value", "mse"])
+def test_constant_vjp_carries_only_the_objectives_reads(law):
+    def linear():
+        g = Graph()
+        members = g.dim("members", experts=1)
+        w = g.linear(g.input("other", g.dim("h"), encoding="dense"), members, "W")
+        return g, members, w
+
+    objective = Objective(law, "mean", "mean", "mean")
+    control_graph, _, control_w = linear()
+    control_graph.loss(control_w, objective)
+    control = derive_for(control_graph, ADAM).grad[control_w.name]
+
+    g, members, w = linear()
+    fan = g.dim("fan", width=1)
+    z = g.linear(g.input("in", fan, encoding="dense"), members, "logits")
+    p = g.feature_softmax(z, members, "p")
+    out = g.add(p, w, "out")
+    g.loss(out, objective)
+    d = derive_for(g, ADAM)
+    ray = audit.EMPIRICAL_RAY
+    assert isinstance(d.exponent_at("forward", out.name, ray), Undetermined)
+    assert isinstance(d.exponent_at("delta", out.name, ray), Undetermined)
+    assert isinstance(d.exponent_at("grad", z.name, ray), Undetermined)  # its own softmax VJP is outside the domain
+    if law == "value":
+        assert d.exponent_at("grad", w.name, ray) == control.at(ray)
+        assert _certificate_applies(d, "grad[W]", ray)
+    else:
+        assert isinstance(d.exponent_at("grad", w.name, ray), Undetermined)
+        assert not _certificate_applies(d, "grad[W]", ray)
 
 
 JOINT_RAY_SEEDS = 24

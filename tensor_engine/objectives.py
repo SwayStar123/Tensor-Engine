@@ -31,6 +31,12 @@ class Objective:
                 raise ValueError(f"objective {axis} reduction {getattr(self, axis)!r} is not 'sum' or 'mean'")
 
 
+    @property
+    def seed_reads_value(self) -> bool:
+        """A reduced value objective has a count-only cotangent; other objectives read the loss input."""
+        return not (isinstance(self.law, str) and self.law == "value")
+
+
 CROSS_ENTROPY = Objective("cross_entropy", "sum", "mean", "mean")     # torch's F.cross_entropy
 MSE = Objective("mse", "mean", "mean", "mean")                        # torch's MSELoss()
 

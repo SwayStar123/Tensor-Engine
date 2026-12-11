@@ -19,7 +19,7 @@ import numpy as np
 import torch
 from scipy.special import softmax as weights
 
-from tensor_engine import CROSS_ENTROPY, DerivationError, EngineOptimizer, Graph, derive_for, parameterize
+from tensor_engine import ADAM, CROSS_ENTROPY, DerivationError, EngineOptimizer, Graph, MSE, derive_for, parameterize
 from tensor_engine.checks import Fired
 from tensor_engine.effective_positions import _lookup
 from tensor_engine.exponents import Mono, is_envelope, is_mono
@@ -29,7 +29,7 @@ from tensor_engine.provenance import init_provenance, zero_params
 from tensor_engine.step_constants import _executed_first
 from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.validate import (BASE_EPS, _classes, _inputs, _ratios, _unrefused, at_measurement, mean_loss,
+from tensor_engine.validate import (BASE_EPS, _classes, _inputs, _ratios, _unrefused, at_measurement, compare, mean_loss,
                                     param_uses)
 from tests.slope_null import Mean, log_slope
 
@@ -59,6 +59,19 @@ def with_independent_linear(graph: Graph, fan, out, *, name: str = "unrelated", 
     x = graph.input("other", fan, encoding="dense")
     graph.loss(graph.linear(x, out, name), loss)
     return graph
+
+
+def class_step_probe(graph: Graph, slope: int):
+    """The measured step against a reading of its independent, scaled loss."""
+    width = graph.dim("clean_d")
+    clean = graph.linear(graph.input("clean_in", width, encoding="dense"), width, "clean")
+    out = graph.scale(clean, Mono.of(t=-1), "clean_out")
+    graph.loss(out, MSE)
+    d = derive_for(graph, ADAM)
+    ratios = (1, 2, 4)
+    data = {r: {("step", clean.name): [float(r ** slope)] * 4} for r in ratios}
+    row, = compare(d.graph, d, "t", ratios, data, parameterize(d, ADAM))
+    return d, row
 
 
 def frozen_input_router() -> Graph:

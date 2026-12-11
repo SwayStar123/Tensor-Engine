@@ -2421,6 +2421,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     own_rows = _own_rows([name for quantity, name in data[ratios[0]]
                           if quantity == "own" and not _row_refusal(outside, rules, "own", name)], derived, grads, rules,
                          axis, ratios, step, executed, budget=own_row_budget)
+    # The class probes report only the losses moved by their one active parameter.
+    changed = cache(partial(changed_alone, graph, zero=zero_init_params(derived)))
+    class_outside = readings[True][0].ray_refusals(ray)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -2431,7 +2434,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
+        rows = ([("delta", t.name) for t in graph.loss_inputs if t.name in changed(name)]
+                if quantity in CLASS_QUANTITIES else
+                [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
         why = _row_refusal(outside, rules, quantity, name)
+        if quantity in CLASS_QUANTITIES and not why:
+            why = "; ".join(dict.fromkeys(limit.reason for row in rows for limit in class_outside.get(row, ())))
         ys = [float(np.mean(v)) for v in seeds]
         if why and any(y == 0 for v in seeds for y in v):
             checks.append(Check(*key, math.nan, math.nan, math.nan, len(seeds[0]), undetermined=why))
@@ -2485,7 +2493,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 continue
         elif quantity in CLASS_QUANTITIES:
             probes = readings[True][0]
-            m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
+            m = mono_max([probes.delta[t] for _, t in rows if probes.delta.get(t) is not None])
         elif quantity == "own":
             found = _own_at(name, own_rows, derived, grads, rules, axis, ratios, step, executed)
             if isinstance(found, str):
@@ -2499,9 +2507,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = None if r is None else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
-        # a class quantity is compared with the loss inputs' change: their rows decide its soundness and crossovers
-        rows = ([("delta", t.name) for t in graph.loss_inputs] if quantity in CLASS_QUANTITIES
-                else [("delta", op.output.name) for op in param_uses(graph, name)] if quantity == "own" else [key])
         _, delta_unsound, delta_crossed, change_unread, eps_damped = readings[quantity in STEP_QUANTITIES]
         if violated := [v.issue for k in rows for v in (unsound | delta_unsound).get(k, ())]:
             checks.append(undetermined(f"its derived exponent rests on rule requirements violated along {axis}, so "

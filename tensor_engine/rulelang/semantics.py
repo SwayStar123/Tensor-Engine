@@ -609,6 +609,34 @@ def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
     return evaluate(rs.delta, env)
 
 
+def backward_input_reads(rs: RuleSet, op) -> tuple[tuple[frozenset[int], ...], frozenset[int]]:
+    """Each VJP's and the parameter activation's input-scale reads, over all arms of the rule."""
+    def inputs(expr, item=None):
+        found = set()
+        # A nested Each binds its own implicit item; consider every input for those reads.
+        nodes = tuple(walk(expr))
+        if any(isinstance(n, Each) for n in nodes):
+            item = None
+        for node in nodes:
+            if isinstance(node, (Input, Change)):
+                found.add(node.index)
+            elif isinstance(node, Item) and node.what in ("input", "change"):
+                if node.slot is not None:
+                    if (index := slot_index(op, node.slot)) is not None:
+                        found.add(index)
+                elif item is None:
+                    found.update(range(len(op.inputs)))
+                else:
+                    found.add(item)
+            elif isinstance(node, Regime) and (index := _regime_input(node, op)) is not None:
+                found.add(index)
+        return frozenset(found)
+
+    backward = (tuple(inputs(rs.backward.body, i) for i in range(len(op.inputs))) if isinstance(rs.backward, Each)
+                else tuple(inputs(expr) for expr in rs.backward))
+    return backward, frozenset() if rs.param_activation is None else inputs(rs.param_activation)
+
+
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
     each = isinstance(rs.backward, Each)
