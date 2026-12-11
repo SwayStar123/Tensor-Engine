@@ -1,6 +1,7 @@
 """Graphs carrying each kind with a term (`Primitive.defn`) beyond the derivation grid: the zoo's, attribute variants
 (delta rule decays, routing bias and eps, masked attention, traced statistics) and the conformance graphs."""
 import torch
+from torch import nn
 
 from tensor_engine import trace
 from tensor_engine.graph import DENSE, Graph
@@ -10,6 +11,7 @@ from tensor_engine.primitives import conformance_cases
 from tensor_engine.validate import draw_inputs
 from tests.frontend_cases_layout import AXES, MaskedAttention, attention_example
 from tests.test_batch_norm_statistics import CASES as STATISTICS
+from tests.test_batch_norm_statistics import _images
 
 ZOO = {"mlp": models.mlp, "transformer": lambda: models.transformer(qk_norm=True, glu=True),
        "attention": models.attention_block, "deep": models.deep_transformer,
@@ -48,6 +50,16 @@ def route(selection_bias, eps):
     return g
 
 
+class Strided(nn.Module):
+    """A stride-2 convolution whose windows need not cover its input, pooled to a readout."""
+    def __init__(self, width):
+        super().__init__()
+        self.conv, self.fc = nn.Conv2d(3, width, 3, stride=2, bias=False), nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.fc(torch.relu(self.conv(x)).mean((2, 3)))
+
+
 def drawn(seq):
     return lambda model: draw_inputs(model, 2, seq)
 
@@ -75,7 +87,8 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,
                                        "BTF", MSE),
             **{f"traced_{name}": traced(*STATISTICS[name][:2], (16, 32), STATISTICS[name][2], CROSS_ENTROPY)
-               for name in ("batch_norm_1d", "batch_norm_2d", "l2_over_batch", "layer_norm", "group_norm")}}
+               for name in ("batch_norm_1d", "batch_norm_2d", "l2_over_batch", "layer_norm", "group_norm")},
+            "traced_strided_conv": traced(Strided, _images(2), (16, 32), "BCHW", CROSS_ENTROPY)}
 """name -> (graph, base sizes (None: the graph's own), its inputs for the model)."""
 
 

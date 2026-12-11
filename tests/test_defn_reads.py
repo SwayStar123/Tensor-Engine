@@ -21,13 +21,19 @@ KINDS = ("act", "attend", "delta_rule", "linear", "norm", "route")
 CORPUS = {f"grid/{name}": make for name, make in GRAPHS.items()} | {
     name: lambda make=make: graph(make) for name, (make, _, _) in corpus(KINDS).items()}
 # Where the shipped hook said less: a shared dim read at its own coordinate (`Map.passes`) that it did not claim, a
-# locality it left undetermined (None). Each derived value is the term's reading (`Core/Term.lean`).
-REFINED = {"attend": {"passes", "local"}, "route": {"passes"}, "delta_rule": {"passes", "local"},
-           "norm": {"passes", "local"}}
+# locality it left undetermined (None); each field lists the values the derivation may supply. Each derived value is
+# the term's reading (`Core/Term.lean`). A norm's statistic is dense along what it reduces, so it may only be non-local.
+REFINED = {"attend": {"passes": {True}, "local": {True, False}}, "route": {"passes": {True}},
+           "delta_rule": {"passes": {True}, "local": {True, False}}, "norm": {"passes": {True}, "local": {False}}}
 # Where the shipped hook claimed a read the op does not make: a convolution's windows read some of an image's further
-# position axes (`Map.keys`), not certainly all.
-CORRECTED = {("linear", "maps"): lambda shipped, derived: [m[:1] + ("top" if m[0] == "('window', True)" and m[1] == "all"
-                                                                   else m[1],) + m[2:] for m in shipped] == derived}
+# position axes (`Map.keys`), not certainly all; a strided one's windows need not cover its input (`linear.covers`).
+CORRECTED = {("linear", "maps"): lambda op, shipped, derived: [
+    (("top",) if "stride" in op.attrs.get("spatial", {}) else m[:1]) + ("top",) + m[2:]
+    if m[0] == "('window', True)" and m[1] == "all" else m for m in shipped] == derived,
+             # Design gap, sound but coarser: the mode lattice has no uncovered window, so a strided one reads top and
+             # leaves every dim's locality undetermined.
+             ("linear", "local"): lambda op, shipped, derived: "stride" in op.attrs.get("spatial", {}) and derived == [
+                 [(d, None) for d, _ in dims] for dims in shipped]}
 
 
 def _links(op) -> list:
@@ -73,11 +79,12 @@ def _shipped() -> dict:
 
 
 def _refines(kind: str, field: str, shipped, derived) -> bool:
-    if field not in REFINED.get(kind, ()):
+    allowed = REFINED.get(kind, {}).get(field)
+    if allowed is None:
         return False
     if field == "passes":
-        return all(d or not s for s, d in zip(shipped, derived, strict=True))
-    return all(sd == dd and (s is None or s == d) for si, di in zip(shipped, derived, strict=True)
+        return all(s == d or (not s and d in allowed) for s, d in zip(shipped, derived, strict=True))
+    return all(sd == dd and (s == d or (s is None and d in allowed)) for si, di in zip(shipped, derived, strict=True)
                for (sd, s), (dd, d) in zip(si, di, strict=True))
 
 
@@ -93,7 +100,7 @@ def test_derived_hooks_equal_shipped(name):
         for field, value in derived.items():
             corrected = CORRECTED.get((kind, field))
             assert (value == frozen[field] or _refines(kind, field, frozen[field], value)
-                    or corrected is not None and corrected(frozen[field], value)), (
+                    or corrected is not None and corrected(op, frozen[field], value)), (
                 f"{name} {op.output.name} ({kind}) {field}: shipped {frozen[field]}, derived {value}")
 
 
