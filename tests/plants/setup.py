@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, Mono, derive_for, frontend, parameterize, trace
+from tensor_engine import ADAM, Mono, derive_for, frontend, parameterize, setup_plan, trace
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
@@ -69,13 +69,14 @@ def _applied(case: str):
                              [("", "eps", 2.0 if case == "stale" else 1.0, 0.5)])
 
 
-def _marked_init(values: bool):
-    """`Traced.init_` of the marker GPT, its marker values written (`Traced.set_multipliers`) or not."""
+def _marked_init(set_at: int | None):
+    """`Traced.init_` of the marker GPT at width 128, its marker values set (`Traced.set_multipliers`) at ``set_at``
+    (None: not set)."""
     scale = CASES["marker"][3]
     traced, d = traced_case("marker"), derived_case("marker")
-    with mock.patch.object(frontend, "_MULTIPLIERS", {}):
-        if values:
-            traced.set_multipliers(d.factors, scale, factor_branches(d))
+    with mock.patch.object(frontend, "_MULTIPLIERS", {}), mock.patch.object(setup_plan, "_MARKERS_SET_AT", {}):
+        if set_at is not None:
+            traced.set_multipliers(d.factors, {"width": set_at}, factor_branches(d))
         return traced.init_(CASES["marker"][0](scale), parameterize(d, ADAM), scale)
 
 
@@ -249,7 +250,8 @@ PLANTS = {
     "tensor_engine.setup_plan:setup_plan": (
         *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
         Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError),
-        Plant(lambda: _marked_init(False), lambda: _marked_init(True), raises=ValueError)),
+        Plant(lambda: _marked_init(None), lambda: _marked_init(128), raises=ValueError),
+        Plant(lambda: _marked_init(64), lambda: _marked_init(128), raises=ValueError)),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
     + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching), (None, _Normed), (None, _Shifted)],
              raises=FrontendError),

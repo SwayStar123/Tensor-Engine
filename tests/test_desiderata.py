@@ -1080,57 +1080,6 @@ def test_a_rule_reading_an_input_the_op_lacks_is_an_engine_bug_not_a_refusal():
     assert not isinstance(error.value, REFUSALS)
 
 
-def _forward_paths_of_unknown_tensor():
-    from tests.plants.refusals_3 import M
-    return solve._forward_paths(M.mlp().ops[0], [Affine.var(Var("F", "nowhere"))],
-                                {M.mlp().tensors["x"]: [Affine(Mono())]})
-
-
-def _role_terms_of_nine():
-    from tests.plants.refusals_3 import _derived
-    d = _derived("mlp")
-    op = d.graph.ops[0]
-    return solve._role_terms(op, d.scales[op.param.name], d.assumptions, {}, 9, None, None)
-
-
-def _unattained_reading(kind):
-    from tests.plants.refusals_3 import _unattained, _zero_sigma
-    return _unattained(_zero_sigma if kind == "sigma" else lambda d, out: Affine.var(Var("Q", out.name)))
-
-
-def _termless_read():
-    from tests.plants.refusals_3 import _derive
-    return _derive("mlp", [("_binding_reads", lambda ctx: [Var("F", "planted")])])
-
-
-def _parametric_row_of_a_fraction():
-    from tests.plants.refusals_3 import _cone
-    return _cone(Fraction(1))
-
-
-def _bound_twice():
-    from tests.plants.refusals_3 import _bound_twice
-    return _bound_twice(2)
-
-
-def _maxima_in_a_running_solve():
-    from tests.plants.refusals_19 import _maxima
-    return _maxima(True)
-
-
-@pytest.mark.parametrize("invariant", [
-    _forward_paths_of_unknown_tensor, _role_terms_of_nine, lambda: _unattained_reading("sigma"),
-    lambda: _unattained_reading("kind"), _termless_read, _parametric_row_of_a_fraction, _maxima_in_a_running_solve,
-    _bound_twice],
-    ids=["unknown-tensor", "role-terms", "absent-scale", "unsupported-read", "termless", "parametric-row",
-         "maxima-in-solve", "bound-twice"])
-def test_an_engine_invariant_failing_is_an_engine_bug_not_a_refusal(invariant):
-    from tensor_engine.errors import REFUSALS, EngineBug
-    with pytest.raises(EngineBug) as error:
-        invariant()
-    assert not isinstance(error.value, REFUSALS)
-
-
 @pytest.mark.parametrize("arity", [1, 2])
 def test_a_held_split_on_frozen_term_rows_stays_frozen(arity):
     """A forward scale read negatively without an exact affine form is held at one of its terms: where those term rows

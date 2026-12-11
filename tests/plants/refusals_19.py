@@ -12,7 +12,7 @@ from torch import nn
 from tensor_engine import ADAM, Graph, derive_for, parameterize, parts, solve, trace
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.calculus import Rotated
-from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, EngineBug, FrontendError, UnsupportedMeasurementError
 from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
@@ -221,4 +221,5 @@ PLANTS = {
     "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
         ("why", "W"), ([""], "W"), ([1], "W")]),
     "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),
+    "tensor_engine.solve:maxima_alone": guards(_maxima, (False,), [(True,)], EngineBug),
 }

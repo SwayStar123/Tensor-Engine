@@ -690,10 +690,20 @@ def _feasible_piece(piece):
 LP = {
     "tensor_engine.solve:_LPContext.read_values": guards(
         lambda kind: _context_lp().read_values(-Affine.var(Var(kind, "x"))), ("F",), [("S",)], DerivationError),
+    "tensor_engine.solve:_LPContext.regime": guards(
+        lambda index: _context_lp(operands=(None,)).regime(index, "scale", False, Mono()), (0,), [(1,)], EngineBug),
     "tensor_engine.solve:_bound": guards(solve._bound, (Var("F", "x"),), [(Var("Q", "x"),)]),
+    "tensor_engine.solve:_bound_var": guards(_bound_twice, (1,), [(2,)], EngineBug),
+    "tensor_engine.solve:_forward_paths": guards(
+        lambda owner: solve._forward_paths(M.mlp().ops[0], [Affine.var(Var("F", owner))], {M.mlp().tensors["x"]: [
+            Affine(Mono())]}), ("x",), [("nowhere",)], EngineBug),
     "tensor_engine.solve:_require_result_coordinates": guards(
         lambda result: solve._require_result_coordinates(result, [A], {B: 0}, "width"), ({A: 0, B: 0},), [({A: 0},)],
         solve.CertificateValidationError),
+    "tensor_engine.solve:_unattained_divisors": guards(_unattained, (_forward_term,), [
+        (lambda d, out: Affine(Mono.of(width=7)),)], EngineBug),
+    "tensor_engine.solve:_unattained_divisors.<locals>.value": guards(_unattained, (_forward_term,), [
+        (_zero_sigma,), (lambda d, out: Affine.var(Var("Q", out.name)),)], EngineBug),
     "tensor_engine.solve:_certify_branches": guards(_branches, (BOX, [A, B], {}, (_EITHER,), {A: 1, B: 0}), [
         (BOX, [A], {B: 0}, (_EITHER,), {A: 1, B: 1}),
         (BOX, [A, B], {}, (_EITHER,), {A: 0, B: 0}),
@@ -717,6 +727,7 @@ LP = {
         ((_EITHER,), [("desiderata.MAX_CASES", 0)]), ((_either(({A: 1}, -1), ({A: -1}, -2)),),),
         ((), [("_lexicographic_max", _lexmax_off)])],
         (solve.CaseSplitLimitError, solve.Infeasible, solve.CertificateValidationError)),
+    "tensor_engine.solve:_cone_family.<locals>.parametric_row": guards(_cone, (Mono(),), [(Fraction(1),)], EngineBug),
     "tensor_engine.solve:_minimal_conflict": guards(_conflict, (_CONFLICT,), [
         (_POINT,), (_POINT, [("_refute", _witnessing(solve._refute))])]),
     "tensor_engine.solve:_minimal_conflict.<locals>.needed": guards(_conflict, (_CONFLICT,), [
@@ -893,6 +904,12 @@ def _cut(zero: bool):
     return solve.unstepped_graph(g, None)
 
 
+def _role_terms(count: int):
+    d = _derived("mlp")
+    op = d.graph.ops[0]
+    return solve._role_terms(op, d.scales[op.param.name], d.assumptions, {}, count, None, None)
+
+
 def _settled(unsettled: tuple):
     d = copy.copy(_derived("mlp"))
     d.unsettled = unsettled
@@ -969,6 +986,7 @@ EVALUATE = {
         DerivationError),
     "tensor_engine.solve:_along_assumptions": guards(_along, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:unstepped_graph": guards(_cut, (False,), [(True,)], DerivationError),
+    "tensor_engine.solve:_role_terms": guards(_role_terms, (1,), [(9,)], EngineBug),
     "tensor_engine.solve:_settled": guards(_settled, ((),), [(("planted",),)], solve.Unsettled),
     "tensor_engine.solve:_evaluation": guards(_evaluation, (True,), [(False,)], DerivationError),
     "tensor_engine.solve:_evaluate": guards(_evaluate, (), [([("_grown_starts", _alternating("stream"))],)],

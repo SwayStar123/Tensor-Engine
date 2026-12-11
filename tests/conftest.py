@@ -1373,3 +1373,16 @@ def release_freed_memory():
     grows over its files: after a module the live objects are the same, but the heap keeps ~3x as many pages."""
     if sys.platform == "linux" and platform.libc_ver()[0] == "glibc":
         ctypes.CDLL("libc.so.6").malloc_trim(0)
+
+
+@pytest.fixture
+def isolated_markers():
+    """The `multiplier` markers' process-global values (`Traced.set_multipliers`) empty for a test, restored after."""
+    from tensor_engine import frontend, setup_plan
+    saved = dict(frontend._MULTIPLIERS), dict(setup_plan._MARKERS_SET_AT)
+    frontend._MULTIPLIERS.clear()
+    setup_plan._MARKERS_SET_AT.clear()
+    yield
+    for table, kept in zip((frontend._MULTIPLIERS, setup_plan._MARKERS_SET_AT), saved):
+        table.clear()
+        table.update(kept)

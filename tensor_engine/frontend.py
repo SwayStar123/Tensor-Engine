@@ -118,7 +118,7 @@ from .roles import maps_stream
 from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
-from .setup_plan import Groups, Multipliers, setup_plan
+from .setup_plan import Groups, Multipliers, record_markers, setup_plan
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
@@ -1125,7 +1125,7 @@ class Traced:
                              f"tuned at); reference names every axis of scale, {sorted(scale)}")
         tuned = self.ratios(reference, set())
         for rule in rules.values():
-            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
+            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned, kwarg="reference_confirmed")
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
@@ -1422,7 +1422,8 @@ class Traced:
                         confirmed: frozenset[str] = frozenset()) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``branches``:
         their derivation's `parameterization.factor_branches`, checked (`require_factor_branch`, with
-        ``confirmed``)."""
+        ``confirmed``). `init_` and `param_groups` refuse markers not set at their scale; the generated runtime
+        cannot guard this (it holds no markers' table)."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
@@ -1431,6 +1432,7 @@ class Traced:
         ratios = self.ratios(scale, set())
         require_factor_branch(branches, names, ratios, confirmed)
         set_multiplier_values({name: moved(factors[name], ratios, name) for name in names})
+        record_markers(names, ratios)
 
 
 def _manual_seed(seed: int) -> None:

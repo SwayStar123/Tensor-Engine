@@ -48,10 +48,10 @@ RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engi
 VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Recovery|Finding|Verdict|"
                      r"RegretWalk|Verification)\b"
                      r"|^((str|Exception) \| None|None \| (str|Exception)|Optional\[(str|Exception)\])$")
-# raises that signal a programming error (builtins, `EngineBug`), not a refusal; every other raised value refuses
+# builtins a raise of which signals a programming error, not a refusal; every other raised value refuses
 NOT_REFUSALS = frozenset({"NotImplementedError", "TypeError", "KeyError", "AttributeError", "IndexError",
                           "StopIteration", "AssertionError", "NameError", "ImportError", "ModuleNotFoundError",
-                          "OSError", "FileNotFoundError", "RecursionError", "LookupError", "EngineBug"})
+                          "OSError", "FileNotFoundError", "RecursionError", "LookupError"})
 NAMED = re.compile(r"(^|_)(checks?|checked|verify\w*)(_|$)")
 GUARDS = (ast.Raise, ast.Assert)
 

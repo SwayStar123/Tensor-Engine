@@ -19,6 +19,7 @@ from tensor_engine.parameterization import UnitInit, factor_branches
 
 # (outer, inner) = merge's (fan-in, fan-out): A a first trace, B the tuning proxy, C the target
 A, B, C = {"outer": 16, "inner": 16}, {"outer": 16, "inner": 256}, {"outer": 256, "inner": 256}
+pytestmark = pytest.mark.usefixtures("isolated_markers")
 BETAS = (0.9, 0.99)
 
 

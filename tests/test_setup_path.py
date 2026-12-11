@@ -89,14 +89,14 @@ def test_a_second_apply_multipliers_is_refused_without_parameter_multipliers(gen
 def test_a_parent_weight_tied_to_a_child_keeps_its_name_and_init_draws_in_every_order():
     """Bug 3: after `apply_multipliers` parametrized the parent's ``weight``, `named_parameters` yielded the child's
     ``b.weight`` and dropped ``weight``: the generated init_ and param_groups raised KeyError, Traced named the group
-    and drew the init in another order. Both run only the orders applying first (they refuse the rest)."""
+    and drew the init in another order. The orders applying first agree; the others are refused."""
     name, scale = "tied", CASES["tied"][3]
     d = derived_case(name)
     rules = parameterize(d, ADAM, gauge=UnitInit())
     traced, build = traced_case(name), CASES[name][0]
     runtime = _generated(name, rules, d, scale).load()
     outcomes = []
-    for order in (o for o in itertools.permutations(("init", "apply", "groups")) if o[0] == "apply"):
+    for order in itertools.permutations(("init", "apply", "groups")):
         engine = {"init": lambda m: traced.init_(m, rules, scale),
                   "apply": lambda m: traced.apply_multipliers(m, rules, scale, derivation=d, seq_len=1),
                   "groups": lambda m: traced.param_groups(m, rules, scale, 1e-3, 1e-8, base_betas=BETAS,
@@ -106,6 +106,10 @@ def test_a_parent_weight_tied_to_a_child_keeps_its_name_and_init_draws_in_every_
         for steps in (engine, generated):
             model = build(scale)
             torch.manual_seed(0)
+            if order[0] != "apply":     # init_ and param_groups refuse a model without its multipliers applied
+                with pytest.raises(ValueError, match="call apply_multipliers first"):
+                    steps[order[0]](model)
+                continue
             groups = [steps[step](model) for step in order][order.index("groups")]
             outcomes.append(([g["name"] for g in groups], [p.detach().clone() for p in model.parameters()]))
     assert all(names == ["weight"] for names, _ in outcomes)
@@ -120,9 +124,10 @@ def _setup_steps(name, rules, d, model, scale, traced):
                                                       derivation=d, seq_len=1)}
 
 
-@pytest.mark.parametrize("name, gauge", [("mlp", UnitInit()), ("free", MultiplierFree()), ("held", MultiplierFree())],
-                         ids=["multipliers", "factors", "writes"])
-def test_init_and_param_groups_refuse_a_model_whose_multipliers_were_not_applied(name, gauge):
+@pytest.mark.parametrize("name, gauge, category", [
+    ("mlp", UnitInit(), "unit-gauge multipliers"), ("free", MultiplierFree(), r"factors \['lm_head'\]"),
+    ("held", MultiplierFree(), "numeric constants")], ids=["multipliers", "factors", "writes"])
+def test_init_and_param_groups_refuse_a_model_whose_multipliers_were_not_applied(name, gauge, category):
     """Without `apply_multipliers` the derived multipliers, free factors and numeric writes were silently dropped: both
     refuse, leaving the model as it was, and run on it once applied (init_ names a parametrized model's tensors by
     their original names)."""
@@ -133,7 +138,7 @@ def test_init_and_param_groups_refuse_a_model_whose_multipliers_were_not_applied
     steps = _setup_steps(name, rules, d, model, scale, traced)
     before = {key: value.clone() for key, value in model.state_dict().items()}
     for step in ("init_", "param_groups"):
-        with pytest.raises(ValueError, match="call apply_multipliers first"):
+        with pytest.raises(ValueError, match=f"the plan has {category}.*call apply_multipliers first"):
             steps[step]()
     assert all(torch.equal(model.state_dict()[key], value) for key, value in before.items())
     steps["apply"]()
@@ -160,18 +165,20 @@ def test_the_generated_runtime_refuses_init_groups_and_optimizer_before_apply_mu
     assert runtime["optimizer"](model)
 
 
-def test_init_and_param_groups_refuse_a_model_whose_markers_have_no_values_and_run_once_set(monkeypatch):
+def test_init_and_param_groups_refuse_markers_unset_or_set_at_another_scale_and_run_once_set(isolated_markers):
     """A `multiplier` marker reads a table only `Traced.set_multipliers` fills (`apply_multipliers` never does): both
-    steps refuse naming it while a reached marker has no value."""
-    from tensor_engine import frontend
-    monkeypatch.setattr(frontend, "_MULTIPLIERS", {})
+    steps refuse naming it while a reached marker has no value or one set at another scale (a width sweep forgetting
+    it)."""
     name, scale = "marker", CASES["marker"][3]
     d = derived_case(name)
     rules, traced = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name)
     steps = _setup_steps(name, rules, d, CASES[name][0](scale), scale, traced)
-    for step in ("init_", "param_groups"):
-        with pytest.raises(ValueError, match="markers .* are unset: call `Traced.set_multipliers`"):
-            steps[step]()
+    for set_at in (None, {"width": 64}):
+        if set_at:
+            traced.set_multipliers(d.factors, set_at, factor_branches(d))
+        for step in ("init_", "param_groups"):
+            with pytest.raises(ValueError, match="markers .* unset or were set at other ratios: call `Traced.set_mult"):
+                steps[step]()
     traced.set_multipliers(d.factors, scale, factor_branches(d))
     steps["init_"]()
     assert steps["param_groups"]()

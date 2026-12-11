@@ -15,8 +15,8 @@ from .calculus import Optimizer
 from .errors import FrontendError
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import (Rule, qualified_stated, require_factor_branch, rule_for, unit_rules, unit_stated,
-                               unreached_stated)
+from .parameterization import (Rule, qualified_stated, require_branch, require_factor_branch, rule_for, unit_rules,
+                               unit_stated, unreached_stated)
 from .primitives import of
 from .primitives.route import Run
 from .setup_runtime import is_applied, parameters
@@ -103,11 +103,12 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     plan = {"numeric_constants": MappingProxyType(constants),
             "writes": traced.numeric_writes(model, written) if written else ()}
     if multipliers is None and (init or groups is not None):
-        if not is_applied(model) and (pending := _unapplied(traced, rules, ratios, plan["writes"])):
+        if not is_applied(model) and (pending := _unapplied(traced, rules, ratios, plan["writes"], confirmed)):
             raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` sets and this model has none "
                              "applied: call apply_multipliers first, then init_ and param_groups")
-        if unset := _unset_markers(traced):
-            raise ValueError(f"the model's multiplier markers {unset} are unset: call `Traced.set_multipliers` first")
+        if unset := _unset_markers(traced, ratios):
+            raise ValueError(f"the model's multiplier markers {unset} are unset or were set at other ratios: call "
+                             "`Traced.set_multipliers` at this scale first")
     told = ()
     if init:
         plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
@@ -127,10 +128,11 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))
 
 
-def _unapplied(traced, rules, ratios, writes) -> list[str]:
+def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
     """What `apply_multipliers` would set that a model without it lacks: numeric writes, free modules' factors (their
-    values are the derivation's: not read here) and each parameter's non-unit multiplier (a unit gauge's always carry
-    its base gain); a rule the derivation refused is not applied, so it is not read."""
+    values are the derivation's: not read here) and each parameter's non-unit multiplier. A unit gauge's are taken to
+    be non-unit (their factors need the derivation and seq_len, which a plan lacks: conservative); a rule the
+    derivation refused is not applied, so it is not read."""
     found = []
     if writes:
         found.append(f"numeric constants {sorted(path for path, *_ in writes)}")
@@ -138,18 +140,28 @@ def _unapplied(traced, rules, ratios, writes) -> list[str]:
         found.append(f"factors {factored}")
     if unit_rules(rules):
         found.append("unit-gauge multipliers")
-    elif multiplied := [name for name, rule in rules.items()
-                        if name in traced.graph.params and not rule.refused
-                        and moved(rule.multiplier, ratios, f"{name}.multiplier") != 1]:
-        found.append(f"multipliers {sorted(multiplied)}")
+    else:
+        applied = [(name, rule) for name, rule in rules.items() if name in traced.graph.params and not rule.refused]
+        for _, rule in applied:
+            require_branch(rule, ratios, ("multiplier",), confirmed)
+        if multiplied := [name for name, rule in applied if moved(rule.multiplier, ratios, f"{name}.multiplier") != 1]:
+            found.append(f"multipliers {sorted(multiplied)}")
     return found
 
 
-def _unset_markers(traced) -> list[str]:
-    """The reached `multiplier` markers whose value `Traced.set_multipliers` has not written."""
-    from . import frontend
-    return [name for name in traced.multiplier_names
-            if name in traced.reached.tensors and name not in frontend._MULTIPLIERS]
+_MARKERS_SET_AT: dict[str, dict[str, float]] = {}      # marker name -> the ratios `Traced.set_multipliers` set it at
+
+
+def record_markers(names, ratios: Mapping[str, float]) -> None:
+    """Note that the markers ``names`` were set at ``ratios`` (`Traced.set_multipliers`)."""
+    _MARKERS_SET_AT.update({name: dict(ratios) for name in names})
+
+
+def _unset_markers(traced, ratios) -> list[str]:
+    """The reached `multiplier` markers `Traced.set_multipliers` has not set at ``ratios``: a value set at another scale
+    is stale."""
+    return [name for name in traced.multiplier_names if name in traced.reached.tensors
+            and (name not in _MARKERS_SET_AT or any(ratios.get(axis) != r for axis, r in _MARKERS_SET_AT[name].items()))]
 
 
 def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> dict:

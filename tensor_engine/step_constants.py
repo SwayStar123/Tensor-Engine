@@ -1571,7 +1571,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     graph = model.graph
     if graph.depth_tied:
         raise FirstStepRefused("first-step constants for depth-tied parameters require aggregation of shared-use "
-                               "gradient laws (not composed: do not use first-step coefficients of a depth-tied graph)")
+                               "gradient laws, which is not composed: none exists for a depth-tied graph")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
@@ -1592,7 +1592,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
     if len(graph.loss_inputs) != 1:
         raise FirstStepRefused("first-step coefficients of a graph with several loss inputs (only one is composed: "
-                               "do not use first-step coefficients of this graph)")
+                               "no other loss input has one)")
     (t,) = graph.loss_inputs
     law = objective_law(graph, t)
     if law not in ("cross_entropy", "mse"):
@@ -1819,7 +1819,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
         if op.output in ctx.notes:
             raise FirstStepRefused(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "
                                    "prediction metadata; its consumers reconstruct unscaled moments (use output "
-                                   "scale 1 here, or do not use first-step coefficients of this graph)")
+                                   "scale 1 here, or none exists for this graph)")
         original = rule
         rule = replace(rule,
                        backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),

@@ -233,22 +233,19 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
 
 
 def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: Mapping[str, float],
-                   reference: bool) -> str:
-    """What would place the locations of ``off`` that no evidence places (empty where none would): ``confirmed`` holding
-    the ops whose premises are shown met (`validate.premise_readings`), and for an eps-dominated divisor the name of its
-    rows read at this build (`validate.divisor_rows`, `at_build`); ``reference``: the call also takes
-    ``reference_confirmed``."""
+                   kwarg: str = "confirmed") -> str:
+    """What would place the locations of ``off`` (empty where nothing would), as the ``kwarg`` evidence of the build
+    refused: premised ops (`validate.premise_readings`; only where a location is derived to place) or an eps-dominated
+    divisor's rows at the build (`validate.divisor_rows`)."""
     open_ = [p for p in off if p.tail is None]
-    ops = sorted({op for p in open_ for op in set(p.premise) - confirmed})
+    ops = sorted({op for p in open_ if p.at is not None for op in set(p.premise) - confirmed})
     rows = sorted({at_build(p.tensor, ratios) for p in open_
                    if p.branch == "eps-dominated" and (p.at is None or set(p.premise) - confirmed)})
-    if not (ops or rows):
-        return ""
-    both = "`confirmed=` (and `reference_confirmed=` for the reference build)" if reference else "`confirmed=`"
     ways = [f"the ops {', '.join(ops)}, once their premises are shown met (`validate.premise_readings`)"] * bool(ops)
     ways += [f"{', '.join(rows)}, once the divisor's rows are shown above eps at this build "
              "(`validate.divisor_rows`)"] * bool(rows)
-    return f"; to place them pass {both} " + " or ".join(ways)
+    of = " (the reference build's)" * (kwarg == "reference_confirmed")
+    return f"; to place them pass `{kwarg}=`{of} " + " or ".join(ways) if ways else ""
 
 
 def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],
@@ -261,7 +258,7 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], nam
     found = [(name, p) for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
     if found:
         off = "; ".join(f"{name}: {p}" for name, p in found)
-        remedy = premise_remedy([p for _, p in found], confirmed, ratios, False)
+        remedy = premise_remedy([p for _, p in found], confirmed, ratios)
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {off}{remedy}")
 
 
@@ -273,7 +270,7 @@ def at_build(name: str, ratios: Mapping[str, float]) -> str:
 
 def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, ...],
                    confirmed: frozenset[str] = frozenset(), reference: Mapping[str, float] | None = None,
-                   steps: Steps = None) -> None:
+                   steps: Steps = None, kwarg: str = "confirmed") -> None:
     """Refuse applying ``rule``'s ``fields`` at ``ratios`` where a build there may lie off the branch they rest on.
     ``confirmed``: the ops whose premises were shown met (`CheckReading.held`), the caller's obligation: each premise
     read at the build at ``ratios`` (a reading of another build confirms nothing here), a base value's (Sinkhorns,
@@ -281,13 +278,13 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     confirm a premised location (`PastCrossover.premise`); and divisors named `at_build` the ratios their rows were read at
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
-    (`PastCrossover.excludes`)."""
+    (`PastCrossover.excludes`). ``kwarg``: the caller's name for ``confirmed``, which a refusal's remedy names."""
     found = [p for p in rule.past_crossover
              if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
     if found:
         off = "; ".join(str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
                         for p in found)
-        remedy = premise_remedy(found, confirmed, ratios, reference is not None)
+        remedy = premise_remedy(found, confirmed, ratios, kwarg)
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {off}{remedy}")
 
 

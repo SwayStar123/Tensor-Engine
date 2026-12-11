@@ -24,6 +24,7 @@ from tensor_engine.torch_model import param_groups as engine_groups
 from tests.test_batch_duration import ranged
 from tests.setup_cases import CASES, MHC, SEQ, HeldBlock, derived_case, traced_case
 
+pytestmark = pytest.mark.usefixtures("isolated_markers")
 BETAS, LR, EPS = (0.9, 0.99), 1e-2, 1e-8
 GAUGES = {"mup": MultiplierFree(), "unit": UnitInit()}
 # (case, gauge) every setup consumer refuses alike: unit scaling's op constants have no rule for the mHC streams'

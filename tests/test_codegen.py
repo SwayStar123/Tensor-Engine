@@ -28,6 +28,8 @@ from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
 from tensor_engine.solve import QUALIFYING_KINDS
 
+pytestmark = pytest.mark.usefixtures("isolated_markers")
+
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 from tests.cached import cache
 from tests.test_frontend import GroupedCNN
