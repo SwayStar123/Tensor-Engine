@@ -51,7 +51,6 @@ namespace TensorEngine
 #print axioms attend_noise_lower_independent
 #print axioms mul_lower_glu_gaussian
 #print axioms Positivity.correlated_lower
-#print axioms Positivity.sum_lower
 #print axioms Positivity.dominance_lower
 #print axioms Positivity.dominance_lower_vec
 #print axioms L2.sq_integral_le
