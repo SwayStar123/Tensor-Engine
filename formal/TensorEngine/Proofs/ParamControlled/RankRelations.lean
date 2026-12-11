@@ -1,5 +1,6 @@
 -- owner: S-G5b
-import TensorEngine.Proofs.ParamControlled.DrivenSplit
+import TensorEngine.Proofs.ParamControlled.Clamp
+import TensorEngine.Proofs.ParamControlled.Regularity
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import TensorEngine.Proofs.Programs.NonSmooth.PB
 import TensorEngine.Proofs.ProgramsAS.Yang
@@ -23,6 +24,22 @@ abbrev Spec.starInput (u a : ℕ) (ξ : Fin u → ℝ) := inpM p.σ p.φ (p.star
 /-- Executed input map, including the input at stage u itself. -/
 abbrev Spec.input (u a n : ℕ) (W : Idx M n → ℝ) := xin (xM p.σ p.φ p.ψ) (p.rows u n W) a
 
+/-- Each coordinate of the globally regular starred row is polynomially bounded. -/
+lemma pb_global_row {p : Spec M} (hA : p.Global) {u : ℕ} (hu : u ≤ p.K) (i : Fin u) :
+    PB (fun ξ => p.row u ξ i) := by
+  have hloc := locReg_stGA p.mat p.tr p.σ hA.1 u (p.star u)
+    (contAt_star p.mat p.tr p.σ hA hu) i 0
+  obtain ⟨hmeas, C, d, _, hC, hb, _⟩ := hloc
+  exact ⟨hmeas, C, d, hC, fun ξ => hb (p.star u) ξ (by simp)⟩
+
+/-- Moment clamping leaves the starred row unchanged, giving the same bound in the local class. -/
+lemma pb_local_row {p : Spec M} (hA : ClassALoc p) {u : ℕ} (hu : u ≤ p.K) (i : Fin u) :
+    PB (fun ξ => p.row u ξ i) := by
+  obtain ⟨δ, hδ, hR⟩ := exists_commonRadius p hA
+  have h := pb_global_row (classA_clamp p hA hδ hR) hu i
+  rw [((thetaStarG_clamp p hδ).1 u hu).2] at h
+  exact h
+
 lemma pb_starInput (hA : ClassALoc p) {u a : ℕ} (hu : u ≤ p.K) (ha : a ≤ u) (haK : a < p.K) :
     PB (p.starInput u a) := by
   let m (b : Fin a) := p.mstar b
@@ -30,7 +47,7 @@ lemma pb_starInput (hA : ClassALoc p) {u a : ℕ} (hu : u ≤ p.K) (ha : a ≤ u
   have hφ : PB (p.φ a m) := by
     obtain ⟨δ, hδ, C, q, hC, hb⟩ := hA'.growth
     exact ⟨hA'.measurable.comp (measurable_const.prodMk measurable_id), C, q, hC,
-      fun v => hb m v (by simpa only [sub_self, norm_zero] using hδ.le)⟩
+      fun v => hb m v (show ‖m - m‖ ≤ δ by simpa only [sub_self, norm_zero] using hδ.le)⟩
   have hstar : (fun b : Fin a => pg (p.star u) 4 b b) = m :=
     funext fun b => pg_star4_eq p.mat p.tr p.σ p.φ p.ψ (b.isLt.trans_le ha)
   have heq : p.starInput u a = fun ξ => p.σ a * p.φ a m (fun b => p.row u ξ (Fin.castLE ha b)) := by
@@ -56,11 +73,11 @@ lemma limit_span_of_pb {u : ℕ} (hu : u < p.K) (h0 : p.pivotStar u = 0)
   let X (a : ℕ) := (hL a).toLp (p.starInput u a)
   have hG : gramB (innerₗ _) X = gramG p.mat p.tr p.σ p.φ u (p.star u) := by
     funext a b
-    change ⟪X a, X b⟫_ℝ = _
+    change ⟪X a, X b⟫ = _
     rw [L2.inner_def]
     apply integral_congr_ae
     filter_upwards [(hL a).coeFn_toLp, (hL b).coeFn_toLp] with ξ h1 h2
-    change ⟪X a ξ, X b ξ⟫_ℝ = p.starInput u a ξ * p.starInput u b ξ
+    change ⟪X a ξ, X b ξ⟫ = p.starInput u a ξ * p.starInput u b ξ
     rw [show X a ξ = p.starInput u a ξ from h1, show X b ξ = p.starInput u b ξ from h2,
       real_inner_eq_re_inner, RCLike.inner_apply, conj_trivial, RCLike.re_to_real, mul_comm]
   have hmem := Programs.Measurable.mem_span_retSet_of_pivot_zero
@@ -125,12 +142,12 @@ lemma limit_grel_A (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < p.K)
       · apply Or.inl
         have hinput (i : Fin n) : p.input u u n W i =
             ∑ s : Fin u, if cls p.mat p.tr s = cls p.mat p.tr u then β s * p.input u s n W i else 0 := by
-          rw [ProgramsAS.sum_earlier p.mat p.tr]
-          exact hgood i
+          exact (hgood i).trans ((ProgramsAS.sum_earlier p.mat p.tr
+            (u := u) (fun s => β s * p.input u s n W i)).symm)
         have hrow (i : Fin n) : L (p.rows (u+1) n W i) = 0 := by
           have hrel := gvar_rel_of_input_rel p.mat p.tr (xM p.σ p.φ p.ψ) (Nat.lt_succ_self u) W β hinput i
-          rw [ProgramsAS.sum_earlier p.mat p.tr] at hrel
-          exact sub_eq_zero.mpr hrel
+          exact sub_eq_zero.mpr (hrel.trans (ProgramsAS.sum_earlier p.mat p.tr
+            (u := u) (fun s => β s * eg (p.rows (u+1) n W i) s)))
         simp [f, hrow]
       · exact Or.inr hgood
     obtain ⟨n, hn⟩ := (ENNReal.tendsto_nhds_zero.1 hs (1/2) (by norm_num)).exists
@@ -144,9 +161,14 @@ lemma limit_grel_A (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < p.K)
 
 lemma exactInI_implies_pivot {u : ℕ} {β : ℕ → ℝ} (hI : RateIdeal I 2)
     (h : ExactInI p I u β) : I (fun n => matsLaw M n {W | p.pivot n u W ≠ 0}) := by
-  refine hI.mono (fun n => measure_mono fun W hW hrel => hW ?_) h
-  refine empPivot_eq_zero_of_rel p.mat p.tr p.σ p.φ p.ψ W β fun i => ?_
-  rw [ProgramsAS.sum_earlier p.mat p.tr]
-  exact hrel i
+  refine hI.mono (b := fun n => matsLaw M n {W | ¬ ∀ i, p.input u u n W i =
+    ∑ s ∈ ProgramsAS.earlier p.mat p.tr u, β s * p.input u s n W i}) ?_ h
+  intro n
+  apply measure_mono
+  intro W hW hrel
+  apply hW
+  exact empPivot_eq_zero_of_rel p.mat p.tr p.σ p.φ p.ψ W β fun i =>
+    (hrel i).trans ((ProgramsAS.sum_earlier p.mat p.tr
+      (u := u) (fun s => β s * p.input u s n W i)).symm)
 
 end TensorEngine.Programs.GenX.ParamControlled
