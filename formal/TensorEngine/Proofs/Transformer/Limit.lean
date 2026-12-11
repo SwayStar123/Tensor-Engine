@@ -10,7 +10,6 @@
    o). -/
 import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AdamNet.Meas
-import TensorEngine.Proofs.Transformer.ExecEq
 import TensorEngine.Proofs.Transformer.Law
 
 open Finset
@@ -286,12 +285,12 @@ theorem measurable_own (g : Group c.L c.H) (p : Fin c.S) (n : ℕ) :
 end Program
 
 /-- **The executed transformer read from the program's arrays converges to the IR's Tensor Programs limit.** For the
-    network of `Net.lean` trained by the shipped Adam from `irW c T Ws` (embedding columns and readout rows the IR's
-    Gaussian columns, matrices its blocks, gains 1), under `Reg` only: at every step t ≤ T the outputs, scores and
-    ms of the stream converge in probability to the IR's limit moments (`momR` of `mStar`), the attention weights to
-    the causal softmax of the limit scores, every degree-1 pseudo-Lipschitz average of the fields at steps ≤ T to its
-    expectation over the limit rows (the integral over `stdPi` of the rows `uStar`, `zStar`), and, for t + 1 ≤ T, ms of
-    every group's own update at step t + 1 to `ownLim` (`ownStar`, `vownStar`, `vownMean`). -/
+    network of `Net.lean` trained by the shipped Adam from the entries `readOff c T n Ws` (embedding columns and
+    readout rows the IR's Gaussian columns, matrices its blocks, gains 1), under `Reg` only: at every step t ≤ T the
+    outputs, scores and ms of the stream converge in probability to the IR's limit moments (`momR` of `mStar`), the
+    attention weights to the causal softmax of the limit scores, every degree-1 pseudo-Lipschitz average of the fields
+    at steps ≤ T to its expectation over the limit rows (the integral over `stdPi` of the rows `uStar`, `zStar`), and,
+    for t + 1 ≤ T, ms of every group's own update at step t + 1 to `ownLim` (`ownStar`, `vownStar`, `vownMean`). -/
 theorem transformer_adam_limit_program (hc : Reg c) (T : ℕ) :
     (∀ t ≤ T,
       (∀ p o, ToConst (M := (tfNet c).nMat T) (fun _ Ws => (runW c T Ws t).f p o) (momLim c T t (.f p o))) ∧
