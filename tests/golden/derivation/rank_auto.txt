@@ -9,7 +9,7 @@ param  shape    multiplier  init std  lr        eps       wd        1-beta1  1-b
 W_in+  d x in   1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
 W+     d x d    1           n^(-1/2)  1         1         1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=16 (fixed) / shampoo
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=16 limits={'width': 'uses'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
@@ -21,7 +21,7 @@ param  shape    multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 W_in+  d x in   1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
 W+     d x d    1           n^(-1/2)  1         1     1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=256 (fixed) / muon
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=64 limits={'width': 'uses'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
@@ -34,7 +34,7 @@ param  shape    multiplier  init std  lr        eps       wd        1-beta1  1-b
 W_in+  d x in   1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
 W+     d x d    1           n^(-1/2)  1         1         1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=256 (fixed) / shampoo
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=64 limits={'width': 'uses'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
@@ -47,7 +47,7 @@ param  shape    multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 W_in+  d x in   1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
 W+     d x d    1           n^(-1/2)  1         1     1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=8 (width^2) / muon
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=full base=8 limits={'width': 'fan_in'} derived=n mu=n^(-1/2) stated=['rank reading', 'lag lift']
@@ -59,7 +59,7 @@ param  shape    multiplier  init std  lr        eps       wd        1-beta1  1-b
 W_in+  d x in   1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
 W+     d x d    1           n^(-1/2)  1         1         1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=8 (width^2) / shampoo
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=full base=8 limits={'width': 'fan_in'} derived=n mu=n^(-1/2) stated=['rank reading', 'lag lift']
@@ -74,7 +74,7 @@ param  shape    multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 W_in+  d x in   1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
 W+     d x d    1           n^(-1/2)  1         n^-1  1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=8 (seq) / muon
   read W_in: rank=full base=8 limits={'seq': 'fan_in', 'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=exactly min(seq, n) base=8 limits={'seq': 'fan_in', 'width': 'uses'} derived=1 mu=min(seq^(1/2) n^-1, n^(-1/2)) stated=['rank reading', 'lag lift']
@@ -87,7 +87,7 @@ param  shape    multiplier  init std  lr        eps       wd        1-beta1  1-b
 W_in+  d x in   1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
 W+     d x d    1           n^(-1/2)  1         1         1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=8 (seq) / shampoo
   read W_in: rank=full base=8 limits={'seq': 'fan_in', 'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=exactly min(seq, n) base=8 limits={'seq': 'fan_in', 'width': 'uses'} derived=1 mu=min(seq^(1/2) n^-1, n^(-1/2)) stated=['rank reading', 'lag lift']
@@ -103,7 +103,7 @@ param  shape    multiplier  init std  lr        eps                wd        1-b
 W_in+  d x in   1           1         n^(1/2)   n^-1               n^(-1/2)  1        1
 W+     d x d    1           n^(-1/2)  1         max(seq^-1, n^-1)  1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n                  n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto vocab16 R=1024 (batch) / muon
   read W_in: rank=fixed base=16 limits={'batch': 'input_set', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=16 limits={'batch': 'input_set', 'width': 'input_set'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
@@ -116,7 +116,7 @@ param  shape      multiplier  init std  lr        eps       wd        1-beta1  1
 W_in+  d x vocab  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
 W+     d x d      1           n^(-1/2)  1         1         1         1        1
 head+  out x d    1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto vocab16 R=1024 (batch) / shampoo
   read W_in: rank=fixed base=16 limits={'batch': 'input_set', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=16 limits={'batch': 'input_set', 'width': 'input_set'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
@@ -131,7 +131,7 @@ param  shape      multiplier  init std  lr        eps   wd        1-beta1  1-bet
 W_in+  d x vocab  1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
 W+     d x d      1           n^(-1/2)  1         1     1         1        1
 head+  out x d    1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto vocab256 R=1024 (batch) / muon
   read W_in: rank=fixed base=64 limits={'batch': 'fan_out', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=64 limits={'batch': 'fan_in', 'width': 'input_set'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
@@ -145,7 +145,7 @@ param  shape      multiplier  init std  lr        eps       wd        1-beta1  1
 W_in+  d x vocab  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
 W+     d x d      1           n^(-1/2)  1         1         1         1        1
 head+  out x d    1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto vocab256 R=1024 (batch) / shampoo
   read W_in: rank=fixed base=64 limits={'batch': 'fan_out', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
   read W: rank=fixed base=64 limits={'batch': 'fan_in', 'width': 'input_set'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift', 'input set drift']
@@ -162,4 +162,4 @@ param  shape      multiplier  init std  lr        eps   wd        1-beta1  1-bet
 W_in+  d x vocab  1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
 W+     d x d      1           n^(-1/2)  1         1     1         1        1
 head+  out x d    1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
-+ unit loss gradient per entry: the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2) (Rule.assumes)
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
