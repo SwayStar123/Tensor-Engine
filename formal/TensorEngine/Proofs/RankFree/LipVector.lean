@@ -27,7 +27,7 @@ lemma act_vn_sub_le {W : Draw M n} {k : ℕ} {D : ℝ} (hD : 0 ≤ D) (hn : 0 < 
     ClipMom.vn (ClipMom.act mat tr W k x - ClipMom.act mat tr W k y) ≤ D * ClipMom.vn (x - y) := by
   have h := Stab.ms_op_sub_le (tr k) (blk W (mat k)) x y hw
   change Stab.ms (ClipMom.act mat tr W k x - ClipMom.act mat tr W k y) ≤ D ^ 2 * Stab.ms (x - y) at h
-  apply le_of_pow_le_pow_left₀ (by decide : (2 : ℕ) ≠ 0) (by positivity)
+  apply le_of_pow_le_pow_left₀ (by decide : (2 : ℕ) ≠ 0) (mul_nonneg hD (ClipMom.vn_nonneg _))
   rw [mul_pow, ← euclid_eq_vn, ← euclid_eq_vn, euclid_eq_sqrt_ms, euclid_eq_sqrt_ms]
   nlinarith only [mul_le_mul_of_nonneg_left h (Nat.cast_nonneg n : (0 : ℝ) ≤ n)]
 
@@ -58,8 +58,9 @@ lemma act_seed_gap (W V : Draw M n) {k : ℕ} (hn : 0 < n) (x : Row n) :
     apply div_le_div_of_nonneg_right _ (sq_nonneg _)
     unfold blk
     rw [Fintype.sum_prod_type]
-    simp_rw [Fintype.sum_prod_type (α := Fin n) (β := Fin n)]
-    exact single_le_sum (fun m _ => sum_nonneg fun _ _ => sum_nonneg fun _ _ => sq_nonneg _) (mem_univ (mat k))
+    simp_rw [Fintype.sum_prod_type (α₁ := Fin n) (α₂ := Fin n)]
+    exact single_le_sum (f := fun m : Fin M => ∑ i : Fin n, ∑ j : Fin n, (W - V) (m, i, j) ^ 2)
+      (fun _ _ => sum_nonneg fun _ _ => sum_nonneg fun _ _ => sq_nonneg _) (mem_univ (mat k))
   rw [act_sub_weights]
   exact act_vn_le mat tr (by unfold euclid; positivity) hn (Stab.opNormLe_of_sum_sq_le hb) x
 
@@ -77,12 +78,15 @@ lemma vn_le_mul_row_sum {k : ℕ} {x : Row n} (G H : Fin n → Row k) {A B : ℝ
       apply ClipMom.vn_le_of_abs_le_vn
       intro i
       refine (h i).trans ?_
-      simp only [Pi.smul_apply, Pi.add_apply, smul_eq_mul, sum_apply]
-      exact mul_le_mul_of_nonneg_left (add_le_add_right (hrow i) _) hA
+      simp only [Pi.smul_apply, Pi.add_apply, smul_eq_mul, Finset.sum_apply]
+      exact mul_le_mul_of_nonneg_left (add_le_add (hrow i) le_rfl) hA
     _ ≤ _ := by
       rw [ClipMom.vn_smul, abs_of_nonneg hA]
       apply mul_le_mul_of_nonneg_left _ hA
-      refine (ClipMom.vn_add_le _ _).trans (add_le_add (ClipMom.vn_sum_le _ _) (le_of_eq ?_))
-      simp only [v, ClipMom.vn_abs, ClipMom.vn_const, abs_of_nonneg hB]
+      have hs := ClipMom.vn_sum_le Finset.univ v
+      simp only [v, ClipMom.vn_abs] at hs
+      have hc : ClipMom.vn (fun _ : Fin n => B) = B * √(n : ℝ) := by
+        rw [ClipMom.vn_const, abs_of_nonneg hB]
+      exact (ClipMom.vn_add_le _ _).trans (add_le_add hs hc.le)
 
 end TensorEngine.Programs.RankFree
