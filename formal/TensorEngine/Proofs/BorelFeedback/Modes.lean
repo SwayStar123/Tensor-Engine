@@ -20,11 +20,6 @@ lemma constant_setwise (h : ConstantHyp P K) (he : AugmentedExchangeable P K)
       TestRate P (fun _ => Set.univ) (fun x => g x.1)) : SetwiseRows P K := by
   sorry
 
-lemma constant_modes_restrict (h : ConstantHyp P K) (hp : IsProbabilityMeasure (P.pop K).law)
-    (b : Bool) (hm : (P.modeModel K hp).Modes.{u} (ModeTests P (fun j _ => P.coef j) K b)) :
-    (P.modeModel K hp).Modes.{u} (ConstantModeTests P K b) := by
-  sorry
-
 /-- Thm 1.4: apply the existing modes calculus to the augmented rows; the limit repeats the deterministic scalar. -/
 theorem borel_feedback_modes (h : HybridHyp P K ∅ c) :
     AugmentedExchangeable P K ∧
