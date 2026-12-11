@@ -47,7 +47,7 @@ class StopGradient(BaseValue, Primitive):
     sums = Sums.NONE  # the identity forward, no backward
 
     def index_map(self, op):
-        return IndexMap((Map(passes=True, detached=True),))        # no gradient reads its input
+        return IndexMap((Map(passes=True, detached=True, key_injective=True),))        # no gradient reads its input
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

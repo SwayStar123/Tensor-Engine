@@ -1162,18 +1162,24 @@ class Primitive:
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
         the one restricted input's through an op that keeps its hidden entries (one that narrows them: its rows may be
-        empty), dropped when the op releases them; an op that does none of these (`hidden_after`), or several kept
-        restrictions: underived."""
-        found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
-        lost = [r for r, state in found if state is None]
+        empty), dropped when the op releases them. A cap also needs an injective key map. Unknown support
+        (`hidden_after`) or several kept restrictions: underived."""
+        found = [(i, r, self.hidden_after(op, r.hidden)) for i, t in enumerate(op.inputs)
+                 if (r := visible_keys(t)) is not None]
+        lost = [r for _, r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
             r = min(lost, key=lambda r: r.hidden != MASKED)
             return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
-        kept = [replace(r, empty=True) if state == NARROWED else r for r, state in found if state != RELEASED]
+        kept = [(i, r, state) for i, r, state in found if state != RELEASED]
         if len(kept) > 1:
-            return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
-                                                        "restrictions: the keys it leaves visible are not derived")
-        return kept[0] if kept else None
+            return KeyRestriction(None, kept[0][1].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
+                                                           "restrictions: the keys it leaves visible are not derived")
+        if not kept:
+            return None
+        [(i, r, state)] = kept
+        if r.key_cap is not None and not self.index_map(op).inputs[i].key_injective:
+            r = replace(r, key_cap=None)
+        return replace(r, empty=True) if state == NARROWED else r
 
     def own_gains(self, op: Op) -> OwnGains | None:
         """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says

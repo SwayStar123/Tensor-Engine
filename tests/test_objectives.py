@@ -295,6 +295,31 @@ def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(keys_case):
         assert measured[1] / measured[0] == pytest.approx(seed(graph, scores).value(ratios) ** 2)
 
 
+def test_broadcast_scores_do_not_inherit_the_singleton_key_cap():
+    """Broadcasting the masked one-key row gives it eight finite keys and a nonzero CE cotangent."""
+    from tensor_engine.objectives import seed
+    from tensor_engine.primitives.base import loss_key_count
+
+    graph = Graph(seq=Mono.of(tokens=1))
+    features = graph.dim("features", base_size=2)
+    q, k = (graph.input(name, features, encoding="dense") for name in ("q", "k"))
+    cross = graph.contract(q, k, features, "cross", keys=Mono(), key_count=1)
+    window = graph.keymask(cross, "window", "window", count=1)
+    logits = graph.add(window, graph.contract(q, q, features, "full"), "broadcast")
+    graph.loss(logits, CROSS_ENTROPY)
+    ratios = AxisRatios({"tokens": 2})
+    model = GraphModel(graph, None, {}, Shape({"features": 2}, ratios, {})).double()
+    x = torch.zeros(1, 8, 2, dtype=torch.float64, requires_grad=True)
+    (y,), _ = model(None, inputs={"q": x, "k": x[:, :1]})
+    assert y.shape == (1, 8, 8)
+    assert torch.isfinite(y).sum(dim=2).tolist() == [[8, 0, 0, 0, 0, 0, 0, 0]]
+    y.retain_grad()
+    loss = validate.mean_loss(graph, [y], None, 1, ratios)
+    loss.backward()
+    assert loss.item() > 0 and torch.count_nonzero(y.grad)
+    assert loss_key_count(logits)[0] is None and seed(graph, logits) == Mono()
+
+
 @pytest.mark.parametrize("grow_classes", [False, True])
 def test_cross_entropy_refuses_a_transposed_class_layout(grow_classes):
     """The last physical axis is positions, not classes; do not silently run CE over it."""
