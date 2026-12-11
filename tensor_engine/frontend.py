@@ -81,6 +81,7 @@ class ProbedEffectivePositions:
     cross_use_gradient_energy: tuple[float, ...]
 
 from . import certified
+from .axes import SHADOW as AXES_SHADOW, AxisProg, compare as compare_axes
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -730,6 +731,7 @@ class Traced:
     stream_carried: dict[str, tuple] = field(default_factory=dict)
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
+    axes: dict | None = None          # AX's shadow verdicts on the traced extents (`axes.compare`, TE_AXES_SHADOW)
     # dim name -> the open interval its unrounded base size lies in, read from its rounded size at every build
     base_bounds: dict[str, tuple[float, float]] = field(default_factory=dict)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
@@ -4589,6 +4591,7 @@ class _Builder:
         self.modules = [{path: self.read_log.view(module, k, path) for path, module in raw.items()}
                         for k, raw in enumerate(self.raw_modules)]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
+        self.ax = AxisProg(records, self.groups, layouts, self.raw_modules[0], self.params) if AXES_SHADOW else None
 
     @property
     def result(self) -> Traced:
@@ -5246,6 +5249,8 @@ class _Builder:
                 self.start_stream(self.current_stack, n1)
             value = self.visit(n1)
             self.values[n1.name] = value
+            if self.ax is not None:
+                self.ax.record(n1)
             if not n1.users:
                 self.hand_on(None, n1)
             for op in self.g.ops[first_op:]:
@@ -5259,6 +5264,8 @@ class _Builder:
                 self.record_layout(value)
                 self.observe(name)
         self.current_stack = None
+        if self.ax is not None:
+            self.traced.axes = compare_axes(self.ax, self.values, self.dims)
         streams = {stack_stream(prefix) for prefix in self.stacks}      # measured at the stack (`validate`)
         observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys()
                     | self.traced.internal_nodes.keys() | streams)
