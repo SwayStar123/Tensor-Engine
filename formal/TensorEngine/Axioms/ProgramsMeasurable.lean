@@ -18,6 +18,36 @@ namespace TensorEngine
 #print axioms zdot_ae_derivative_counterexample_identity_holds
 #print axioms netsor_controlled_gaussian_limit_identity_holds
 #print axioms netsor_bplike_gaussian_limit_identity_holds
+#print axioms borel_feedback_interpolation_identity_holds
+#print axioms borel_feedback_transfer_identity_holds
+#print axioms borel_feedback_cutoff_identity_holds
+#print axioms borel_feedback_smoothing_identity_holds
+#print axioms borel_feedback_selector_identity_holds
+#print axioms borel_feedback_master_identity_holds
+#print axioms borel_feedback_constant_identity_holds
+#print axioms borel_feedback_relation_identity_holds
+#print axioms borel_feedback_prefix_rank_identity_holds
+#print axioms borel_feedback_hybrid_identity_holds
+#print axioms borel_feedback_modes_identity_holds
+#print axioms borel_feedback_modes_constant_identity_holds
+#print axioms borel_feedback_identification_identity_holds
+#print axioms borel_feedback_rank_stability_identity_holds
 #print axioms Programs.IV.zdot_witness
+#print axioms BorelFeedback.borel_feedback_interpolation
+#print axioms BorelFeedback.borel_feedback_transfer
+#print axioms BorelFeedback.borel_feedback_cutoff
+#print axioms BorelFeedback.borel_feedback_smoothing
+#print axioms BorelFeedback.borel_feedback_selector
+#print axioms BorelFeedback.borel_feedback_master
+#print axioms BorelFeedback.borel_feedback_constant
+#print axioms BorelFeedback.borel_feedback_relation
+#print axioms BorelFeedback.borel_feedback_prefix_rank
+#print axioms BorelFeedback.borel_feedback_hybrid
+#print axioms BorelFeedback.borel_feedback_modes
+#print axioms BorelFeedback.borel_feedback_modes_constant
+#print axioms BorelFeedback.borel_feedback_identification
+#print axioms BorelFeedback.borel_feedback_rank_stability
+#print axioms BorelFeedback.witness_11b
+#print axioms BorelFeedback.witness_12
 
 end TensorEngine

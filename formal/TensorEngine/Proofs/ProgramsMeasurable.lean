@@ -98,4 +98,46 @@ theorem netsor_bplike_gaussian_limit_identity_holds : netsor_bplike_gaussian_lim
   rw [← P.regressionMean_eq hψm (P.backprop_row_law hφ ⟨hμ, hro, hBP⟩)]
   exact P.polynomial_test_rate hφ hψm hψ
 
+theorem borel_feedback_interpolation_identity_holds : borel_feedback_interpolation_identity :=
+  @BorelFeedback.borel_feedback_interpolation
+
+theorem borel_feedback_transfer_identity_holds : borel_feedback_transfer_identity :=
+  @BorelFeedback.borel_feedback_transfer
+
+theorem borel_feedback_cutoff_identity_holds : borel_feedback_cutoff_identity :=
+  @BorelFeedback.borel_feedback_cutoff
+
+theorem borel_feedback_smoothing_identity_holds : borel_feedback_smoothing_identity :=
+  @BorelFeedback.borel_feedback_smoothing
+
+theorem borel_feedback_selector_identity_holds : borel_feedback_selector_identity :=
+  @BorelFeedback.borel_feedback_selector
+
+theorem borel_feedback_master_identity_holds : borel_feedback_master_identity :=
+  @BorelFeedback.borel_feedback_master
+
+theorem borel_feedback_constant_identity_holds : borel_feedback_constant_identity :=
+  @BorelFeedback.borel_feedback_constant
+
+theorem borel_feedback_relation_identity_holds : borel_feedback_relation_identity :=
+  @BorelFeedback.borel_feedback_relation
+
+theorem borel_feedback_prefix_rank_identity_holds : borel_feedback_prefix_rank_identity :=
+  @BorelFeedback.borel_feedback_prefix_rank
+
+theorem borel_feedback_hybrid_identity_holds : borel_feedback_hybrid_identity :=
+  @BorelFeedback.borel_feedback_hybrid
+
+theorem borel_feedback_modes_identity_holds : borel_feedback_modes_identity :=
+  @BorelFeedback.borel_feedback_modes
+
+theorem borel_feedback_modes_constant_identity_holds : borel_feedback_modes_constant_identity :=
+  @BorelFeedback.borel_feedback_modes_constant
+
+theorem borel_feedback_identification_identity_holds : borel_feedback_identification_identity :=
+  @BorelFeedback.borel_feedback_identification
+
+theorem borel_feedback_rank_stability_identity_holds : borel_feedback_rank_stability_identity :=
+  @BorelFeedback.borel_feedback_rank_stability
+
 end TensorEngine

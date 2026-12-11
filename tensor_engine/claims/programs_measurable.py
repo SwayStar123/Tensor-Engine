@@ -19,9 +19,29 @@ from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
-                                 "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order")
+                                 "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order",
+                                 "TensorEngine.Proofs.BorelFeedback.Witness")
 LEAN_OPENS = ("MeasureTheory", "scoped MatrixOrder", "scoped Matrix")
-EXTRA_THEOREMS: tuple[str, ...] = ("Programs.IV.zdot_witness",)
+LEAN_UNIVERSES = ("u v",)
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Programs.IV.zdot_witness",
+    "BorelFeedback.borel_feedback_interpolation",
+    "BorelFeedback.borel_feedback_transfer",
+    "BorelFeedback.borel_feedback_cutoff",
+    "BorelFeedback.borel_feedback_smoothing",
+    "BorelFeedback.borel_feedback_selector",
+    "BorelFeedback.borel_feedback_master",
+    "BorelFeedback.borel_feedback_constant",
+    "BorelFeedback.borel_feedback_relation",
+    "BorelFeedback.borel_feedback_prefix_rank",
+    "BorelFeedback.borel_feedback_hybrid",
+    "BorelFeedback.borel_feedback_modes",
+    "BorelFeedback.borel_feedback_modes_constant",
+    "BorelFeedback.borel_feedback_identification",
+    "BorelFeedback.borel_feedback_rank_stability",
+    "BorelFeedback.witness_11b",
+    "BorelFeedback.witness_12",
+)
 
 
 def _poly(f: str) -> str:
@@ -446,10 +466,138 @@ NETSOR_BPLIKE_GAUSSIAN_LIMIT = Claim(
 """,
 )
 
+
+BOREL_FEEDBACK_INTERPOLATION = Claim(
+    name="borel_feedback_interpolation",
+    used_by="P446/P446b 1.1; square NETSOR⊤⁺ research skeleton",
+    statement="Interpolation in every finite Lᵠ and closure of (H1) and (H2)(b) under sums and products.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_interpolation)",
+)
+
+BOREL_FEEDBACK_TRANSFER = Claim(
+    name="borel_feedback_transfer",
+    used_by="P446/P446b 1.2; square NETSOR⊤⁺ research skeleton",
+    statement="Restricted absolute continuity and envelope control transfer frozen rates to empirical tests with feedback.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_transfer.{u,v})",
+)
+
+BOREL_FEEDBACK_CUTOFF = Claim(
+    name="borel_feedback_cutoff",
+    used_by="P446/P446b 1.3; square NETSOR⊤⁺ research skeleton",
+    statement="The corrected square-root cutoff transfers (H2)(b) to (H1) under a Borel linear embedding.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_cutoff)",
+)
+
+BOREL_FEEDBACK_SMOOTHING = Claim(
+    name="borel_feedback_smoothing",
+    used_by="P446/P446b 1.4; square NETSOR⊤⁺ research skeleton",
+    statement="An explicit global polynomial bound for differences of Gaussian averages under shifts and scales.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_smoothing)",
+)
+
+BOREL_FEEDBACK_SELECTOR = Claim(
+    name="borel_feedback_selector",
+    used_by="P446/P446b 1.5; square NETSOR⊤⁺ research skeleton",
+    statement="Factorial-spaced Borel coding, multiset decoding and Borel selection into a dense null set.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_selector)",
+)
+
+BOREL_FEEDBACK_MASTER = Claim(
+    name="borel_feedback_master",
+    used_by="P446/P446b 1.1B; square NETSOR⊤⁺ research skeleton",
+    statement="Every admitted composed Borel test and scalar has every-order square feedback rates and a.s. limits.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_master.{u})",
+)
+
+BOREL_FEEDBACK_CONSTANT = Claim(
+    name="borel_feedback_constant",
+    used_by="P446/P446b 1.1A; square NETSOR⊤⁺ research skeleton",
+    statement="Constant uniform zero-pivot relations admit all parameter-free Borel polynomial tests.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_constant.{u})",
+)
+
+BOREL_FEEDBACK_RELATION = Claim(
+    name="borel_feedback_relation",
+    used_by="P446/P446b 1.1B-rel; square NETSOR⊤⁺ research skeleton",
+    statement="Comparison of constant exactness, reduced exactness, and composed oscillation envelopes.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_relation)",
+)
+
+BOREL_FEEDBACK_PREFIX_RANK = Claim(
+    name="borel_feedback_prefix_rank",
+    used_by="P446/P446b 1.3; square NETSOR⊤⁺ research skeleton",
+    statement="Oscillation envelopes admit every-order rates on the cumulative prefix rank event.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_prefix_rank.{u})",
+)
+
+BOREL_FEEDBACK_HYBRID = Claim(
+    name="borel_feedback_hybrid",
+    used_by="P446/P446b 1.2; square NETSOR⊤⁺ research skeleton",
+    statement="Dead matrices are never reused; exact identities persist for arbitrary dead coordinates.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_hybrid)",
+)
+
+BOREL_FEEDBACK_MODES = Claim(
+    name="borel_feedback_modes",
+    used_by="P446/P446b 1.4; square NETSOR⊤⁺ research skeleton",
+    statement="The composed-test branch has exchangeability, distinct-row limits and the bounded and polynomial modes.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_modes.{u})",
+)
+
+BOREL_FEEDBACK_MODES_CONSTANT = Claim(
+    name="borel_feedback_modes_constant",
+    used_by="P446/P446b 1.4 (constant branch); square NETSOR⊤⁺ research skeleton",
+    statement="The constant-coefficient branch also has setwise single-row convergence.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_modes_constant.{u})",
+)
+
+BOREL_FEEDBACK_IDENTIFICATION = Claim(
+    name="borel_feedback_identification",
+    used_by="P446/P446b 1.5; square NETSOR⊤⁺ research skeleton",
+    statement="The feedback population law is the frozen law and the TP3 expected-partial row law.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_identification)",
+)
+
+BOREL_FEEDBACK_RANK_STABILITY = Claim(
+    name="borel_feedback_rank_stability",
+    used_by="P446/P446b 2.4; square NETSOR⊤⁺ research skeleton",
+    statement="Prefix rank stability, exact assumed relations and stability of lifted Gram kernels.",
+    terms=(),
+    lean_identity="type_of% (@BorelFeedback.borel_feedback_rank_stability.{u})",
+)
+
+
 CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
           NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
           NETSOR_MEASURABLE_MASTER_TP3, ZDOT_AE_DERIVATIVE_COUNTEREXAMPLE, NETSOR_CONTROLLED_GAUSSIAN_LIMIT,
-          NETSOR_BPLIKE_GAUSSIAN_LIMIT)
+          NETSOR_BPLIKE_GAUSSIAN_LIMIT,
+          BOREL_FEEDBACK_INTERPOLATION,
+          BOREL_FEEDBACK_TRANSFER,
+          BOREL_FEEDBACK_CUTOFF,
+          BOREL_FEEDBACK_SMOOTHING,
+          BOREL_FEEDBACK_SELECTOR,
+          BOREL_FEEDBACK_MASTER,
+          BOREL_FEEDBACK_CONSTANT,
+          BOREL_FEEDBACK_RELATION,
+          BOREL_FEEDBACK_PREFIX_RANK,
+          BOREL_FEEDBACK_HYBRID,
+          BOREL_FEEDBACK_MODES,
+          BOREL_FEEDBACK_MODES_CONSTANT,
+          BOREL_FEEDBACK_IDENTIFICATION,
+          BOREL_FEEDBACK_RANK_STABILITY)
 
 __all__ = claim_exports(globals())
