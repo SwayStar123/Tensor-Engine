@@ -132,11 +132,11 @@ lemma FE.vjpMom_b {P : Tag → Prop} :
   | .vpar _, _, _, t, ht => by simp [vjpMom] at ht
   | .cst _, _, _, t, ht => by simp [vjpMom] at ht
   | .sum es, ē, h, t, ht => by
-      simp only [vjpMom, List.mem_flatten, List.mem_ofFn, Set.mem_range] at ht
+      simp only [vjpMom, List.mem_flatten, List.mem_ofFn] at ht
       obtain ⟨_, ⟨i, rfl⟩, ht⟩ := ht
       exact vjpMom_b (es i) ē (h i) t ht
   | .scl σ dσ ms e, ē, h, t, ht => by
-      simp only [vjpMom, List.mem_append, List.mem_ofFn, Set.mem_range] at ht
+      simp only [vjpMom, List.mem_append, List.mem_ofFn] at ht
       rcases ht with ⟨j, rfl⟩ | ht
       · exact h.1 j
       · exact vjpMom_b e _ h.2 t ht
@@ -150,11 +150,11 @@ lemma FE.vjpMom_reads (hf : ∀ b, Q (f b)) :
   | .vpar _, _, _, t, ht => by simp [vjpMom] at ht
   | .cst _, _, _, t, ht => by simp [vjpMom] at ht
   | .sum es, ē, h, t, ht => by
-      simp only [vjpMom, List.mem_flatten, List.mem_ofFn, Set.mem_range] at ht
+      simp only [vjpMom, List.mem_flatten, List.mem_ofFn] at ht
       obtain ⟨_, ⟨i, rfl⟩, ht⟩ := ht
       exact vjpMom_reads hf (es i) ē h t ht
   | .scl σ dσ ms e, ē, h, t, ht => by
-      simp only [vjpMom, List.mem_append, List.mem_ofFn, Set.mem_range] at ht
+      simp only [vjpMom, List.mem_append, List.mem_ofFn] at ht
       rcases ht with ⟨j, rfl⟩ | ht
       · exact ⟨toRE_reads_all hf e, h⟩
       · exact vjpMom_reads hf e (.scl σ (f ∘ ms) ē) ⟨fun j => hf _, h⟩ t ht
@@ -281,7 +281,7 @@ lemma adRow_reads (hwf : F.WF) (a : Tag) : (F.adRow a).Reads fun g => F.grk g < 
     List.get_mem _ _
   refine FE.vjpRow_reads (fun b => ?_) a _ _ (cots_fe_reads hwf _ _ hp) fun hlt => ?_
   · have := F.rk_lt_R b
-    simp only [grk, fw]
+    simp only [grk]
     omega
   · have := F.rk_lt_R ((Fintype.equivFin Tag).symm c)
     refine RE.map_reads _ (cots_reads _ (B := F.grk (.inl (.ad a))) ?_ _ hp)
@@ -292,7 +292,7 @@ lemma adMom_reads (hwf : F.WF) (b : Tag) : (F.adMom b).Reads fun g => F.grk g < 
   have hb := F.rk_lt_R b
   have hf : ∀ x, F.grk (F.fw x) < F.grk (.inl (.ad b)) := fun x => by
     have := F.rk_lt_R x
-    simp only [grk, fw]
+    simp only [grk]
     omega
   refine Fin.forall_fin_two.2 ⟨⟨fun j => hf _, trivial⟩, fun c j => ?_⟩
   dsimp only
@@ -370,7 +370,7 @@ structure Line (Mat Vec : Type) (n : ℕ) where
 lemma sum_get (l : List G) (f : G → ℝ) : ∑ i : Fin l.length, f (l.get i) = (l.map f).sum := by
   induction l with
   | nil => simp
-  | cons a l ih => simp [Fin.sum_univ_succ, ih]
+  | cons a l ih => simp [Fin.sum_univ_succ]
 
 namespace FNet
 
@@ -447,10 +447,7 @@ lemma diffAt {P : Tag → Prop} (hu : ∀ a, P a → ∀ i, DifferentiableAt ℝ
       exact ((hd.1 (fun j => F.mval L (F.fw (ms j)) 0)).differentiableAt.comp 0 hmm).mul
         (diffAt hu hm i e hd.2 h.2)
   | .lip g g' e, hd, h => (hd.1 _).differentiableAt.comp 0 (diffAt hu hm i e hd.2 h)
-  | .vmul v e, hd, h => by
-      have h1 : DifferentiableAt ℝ (fun s => L.w v i + s * L.dw v i) 0 := by
-        simpa [val_vpar] using (hasDerivAt_vpar (F := F) (L := L) v i).differentiableAt
-      exact h1.mul (diffAt hu hm i e hd h)
+  | .vmul v e, hd, h => (hasDerivAt_vpar (F := F) (L := L) v i).differentiableAt.mul (diffAt hu hm i e hd h)
 
 
 section Inst
@@ -564,7 +561,7 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
   | .vpar v', _, ē => by
       have h1 := (hasDerivAt_vpar (F := F) (L := L) v' i).deriv
       simp only [FE.toRE, h1]
-      simp [FE.vjpRow, FE.vjpVec, FE.vjpMom, val_cst, sum_ite_list, ite_mul, val_vpar, mul_comm]
+      simp [FE.vjpRow, FE.vjpVec, FE.vjpMom, val_cst, sum_ite_list, ite_mul, mul_comm]
   | .cst c, _, ē => by
       have : F.val L (.cst c) i = fun _ => c := rfl
       simp [FE.toRE, this, FE.vjpRow, FE.vjpVec, FE.vjpMom, val_cst]
@@ -622,7 +619,7 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
       rw [val_vmul] at ih
       simp only [FE.vjpRow, FE.vjpVec, FE.vjpMom]
       simp only [List.map_append, List.sum_append, sum_ite_list, add_mul, Finset.sum_add_distrib, ite_mul, zero_mul,
-        Finset.sum_ite_eq, Finset.mem_univ, if_true, val_vpar]
+        Finset.sum_ite_eq, Finset.mem_univ, ite_true, val_vpar]
       linear_combination ih
 
 end FNet
@@ -847,7 +844,7 @@ lemma id1 (hwf : F.WF) (hd : F.Diff) (hn : 0 < n) (c : Tag) :
       unfold rowT eT
       rw [show F.val L (.row (F.fw c)) i = F.val L (e.toRE F.fw) i from funext (val_row_row hwf h i)]
     simp only [S, pair, cots_row h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, RE.map, hy, hm,
-      gV_row h, hrow, mul_zero, add_zero, zero_mul, zero_add, adV]
+      gV_row h, hrow, mul_zero, add_zero, zero_add, adV]
     exact Finset.sum_congr rfl fun i _ => mul_comm _ _
   · have hx := fun j => diffAt_all hT j e hdc.1
     have hx' := fun j => diffAt_all hT j e' hdc.2
@@ -989,6 +986,158 @@ lemma Mc_eq (hwf : F.WF) (hn : 0 < n) (c : Tag) : ∑ i, F.Mc L c i = n * F.Zc L
         refine Eq.trans ?_ (sum_get (F.momTerms c) (fun t0 => ∑ i, F.mt L (t0.map Sum.inl) i)).symm
         rw [momTerms, sum_flatten_map, List.map_map]
         rfl
+
+
+/-! ### Moments, the matrix and vector gradients -/
+
+lemma momT_of_ne_mom (hwf : F.WF) {c : Tag} (h : ∀ e e', F.ins c ≠ .mom e e') : F.momT L c = 0 := by
+  rcases h' : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩
+  · simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_fwd hwf h')]
+  · simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_row hwf h')]
+  · exact absurd h' (h e e')
+
+lemma yV_momT (hwf : F.WF) (hn : 0 < n) (c : Tag) :
+    F.yV L c * F.momT L c = F.adMomV L c 0 * F.momT L c := by
+  rcases h : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩
+  · rw [momT_of_ne_mom hwf (by simp [h]), mul_zero, mul_zero]
+  · rw [momT_of_ne_mom hwf (by simp [h]), mul_zero, mul_zero]
+  · rw [yV_mom hwf hn h]
+
+lemma adMomV_sum : ∑ c, F.adMomV L c 0 * F.momT L c =
+    ∑ q, F.dℓ q (fun r => F.mval L (F.fw (F.loss r)) 0) * F.momT L (F.loss q) + ∑ c, F.Zc L c := by
+  unfold adMomV Zc
+  simp only [add_mul, Finset.sum_add_distrib, Finset.sum_mul]
+  congr 1
+  · rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun q _ => ?_
+    simp [ite_mul]
+  · rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun c _ => ?_
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    simp [ite_mul]
+
+variable (F L)
+
+/-- The part of n√n ∂L/∂W_k coming from the forward use c. -/
+def mterm (k : Mat) (c : Tag) (i j : Fin n) : ℝ :=
+  match F.ins c with
+  | .fwd k' e => if k' = k then F.adV L c i * F.val L (e.toRE F.fw) j 0 else 0
+  | _ => 0
+
+variable {F L}
+
+lemma mOuter_eq (k : Mat) (i j : Fin n) : F.net.mOuterW L.W L.w k i j = ∑ c, F.mterm L k c i j := by
+  show ∑ p : Fin (Fintype.card Tag), F.net.reW L.W L.w ((F.gmgrad k).l p) i * F.net.reW L.W L.w ((F.gmgrad k).r p) j = _
+  refine Eq.trans ((Fintype.equivFin Tag).symm.sum_comp (fun c =>
+    F.net.reW L.W L.w (match F.ins c with
+      | .fwd k' _ => (if k' = k then .row (.inl (.ad c)) else .cst 0)
+      | _ => .cst 0) i *
+    F.net.reW L.W L.w (match F.ins c with
+      | .fwd _ e => e.toRE F.fw
+      | _ => .cst 0) j)) ?_
+  refine Finset.sum_congr rfl fun c _ => ?_
+  rcases h : F.ins c with ⟨k', e⟩ | e | ⟨e, e'⟩
+  · by_cases hk : k' = k
+    · simp [mterm, h, hk, adV, ← val_zero]
+    · simp [mterm, h, hk, Net.reW_cst]
+  · simp [mterm, h, Net.reW_cst]
+  · simp [mterm, h, Net.reW_cst]
+
+lemma mterm_sum (hn : 0 < n) (c : Tag) :
+    ∑ k, ∑ i, ∑ j, F.mterm L k c i j / (n * Real.sqrt n) * L.dW k i j = F.gV L c / n := by
+  rcases h : F.ins c with ⟨k', e⟩ | e | ⟨e, e'⟩
+  · have h1 : ∑ k, ∑ i, ∑ j, F.mterm L k c i j / (n * Real.sqrt n) * L.dW k i j =
+        ∑ i, ∑ j, F.mterm L k' c i j / (n * Real.sqrt n) * L.dW k' i j :=
+      Finset.sum_eq_single k' (fun k _ hk => by simp [mterm, h, Ne.symm hk]) (fun hh => absurd (mem_univ _) hh)
+    rw [h1, gV_fwd h]
+    simp only [Finset.sum_div]
+    refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
+    have : (n : ℝ) ≠ 0 := by positivity
+    have : Real.sqrt n ≠ 0 := by positivity
+    simp only [mterm, h, ite_true]
+    field_simp
+  · simp [mterm, h, gV_row h]
+  · simp [mterm, h, gV_mom h]
+
+lemma mOuter_sum (hn : 0 < n) :
+    ∑ k, ∑ i, ∑ j, F.net.mOuterW L.W L.w k i j / (n * Real.sqrt n) * L.dW k i j = (∑ c, F.gV L c) / n := by
+  simp only [mOuter_eq, Finset.sum_div, Finset.sum_mul]
+  have sum4 : ∀ (f : Mat → Fin n → Fin n → Tag → ℝ),
+      ∑ a, ∑ b, ∑ c, ∑ d, f a b c d = ∑ d, ∑ a, ∑ b, ∑ c, f a b c d := fun f => by
+    rw [Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => Finset.sum_comm,
+      Finset.sum_congr rfl fun a _ => Finset.sum_comm, Finset.sum_comm]
+  rw [sum4]
+  exact Finset.sum_congr rfl fun c _ => mterm_sum hn c
+
+lemma adRow_rowT (hwf : F.WF) (a : Tag) (i : Fin n) :
+    F.val L (F.adRow a) i 0 * F.rowT L a i = F.adV L a i * F.rowT L a i := by
+  rcases h : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩
+  · rw [adV, val_ad_fwd hwf h]
+  · rw [adV, val_ad_row hwf h]
+  · rw [rowT, show F.val L (.row (F.fw a)) i = fun _ => 0 from funext (val_row_mom hwf h i)]
+    simp
+
+/-- The tangent of the loss along the line. -/
+lemma hasDerivAt_loss (hwf : F.WF) (hd : F.Diff) :
+    HasDerivAt (fun s : ℝ => F.lossW (L.W + s • L.dW) (L.w + s • L.dw))
+      (∑ q, F.dℓ q (fun r => F.mval L (F.fw (F.loss r)) 0) * F.momT L (F.loss q)) 0 := by
+  have hT := diffble (L := L) hwf hd
+  have hm : HasDerivAt (fun s q => F.mval L (F.fw (F.loss q)) s) (fun q => F.momT L (F.loss q)) 0 :=
+    hasDerivAt_pi.2 fun q => (hT.2 _).hasDerivAt
+  exact ((hd.2 (fun q => F.mval L (F.fw (F.loss q)) 0)).comp_hasDerivAt (0 : ℝ) hm).congr_deriv (by simp)
+
+
+lemma sum3 {α β γ : Type} [Fintype α] [Fintype β] [Fintype γ] (f : α → β → γ → ℝ) :
+    ∑ a, ∑ b, ∑ c, f a b c = ∑ c, ∑ b, ∑ a, f a b c := by
+  rw [Finset.sum_congr rfl fun a _ => Finset.sum_comm, Finset.sum_comm]
+  exact Finset.sum_congr rfl fun c _ => Finset.sum_comm
+
+lemma final_alg {n Q G B R Z : ℝ} (hn : n ≠ 0) (h : R + n * (Q + Z) = G + (R + B + n * Z)) : Q = G / n + B / n := by
+  rw [← add_div, eq_div_iff hn]
+  linarith
+
+/-- The generated gradients are the gradient of the loss at every width: along any line of parameters, the loss
+    changes at the rate Σ gradient · direction, the matrix gradient n√n ∂L/∂W_k being `mOuterW` and the vector one
+    n ∂L/∂w_v being `vOuterW`. -/
+theorem hasDerivAt_lossW (hwf : F.WF) (hd : F.Diff) {n : ℕ} (hn : 0 < n)
+    (W dW : Mat → Fin n → Fin n → ℝ) (w dw : Vec → Fin n → ℝ) :
+    HasDerivAt (fun s : ℝ => F.lossW (W + s • dW) (w + s • dw))
+      ((∑ k, ∑ i, ∑ j, F.net.mOuterW W w k i j / (n * Real.sqrt n) * dW k i j) +
+        ∑ v, ∑ i, F.net.vOuterW W w v i / n * dw v i) 0 := by
+  let L : Line Mat Vec n := ⟨W, dW, w, dw⟩
+  refine (hasDerivAt_loss (L := L) hwf hd).congr_deriv ?_
+  have hn' : (n : ℝ) ≠ 0 := by positivity
+  have hid : ∑ c, ((∑ i, F.adV L c i * F.rowT L c i) + n * (F.yV L c * F.momT L c)) =
+      ∑ c, (F.gV L c + F.S L c) := Finset.sum_congr rfl fun c _ => id1 hwf hd hn c
+  have hS : ∑ c, F.S L c = ∑ a, ∑ i, F.adV L a i * F.rowT L a i +
+      ∑ v, ∑ i, F.net.vOuterW W w v i * dw v i + n * ∑ c, F.Zc L c := by
+    simp only [S_eq hwf hd, Finset.sum_add_distrib]
+    congr 1
+    congr 1
+    · rw [sum3]
+      refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun i _ => ?_
+      rw [← Finset.sum_mul, ← adRow_rowT hwf a i, val_adRow]
+      rfl
+    · rw [sum3]
+      refine Finset.sum_congr rfl fun v _ => Finset.sum_congr rfl fun i _ => ?_
+      rw [← Finset.sum_mul]
+      exact congrArg (· * dw v i) (vOuter_eq (L := L) v i).symm
+    · rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun c _ => Mc_eq hwf hn c
+  have hyz : ∑ c, F.yV L c * F.momT L c = ∑ q, F.dℓ q (fun r => F.mval L (F.fw (F.loss r)) 0) * F.momT L (F.loss q) +
+      ∑ c, F.Zc L c := by
+    rw [← adMomV_sum]
+    exact Finset.sum_congr rfl fun c _ => yV_momT hwf hn c
+  have hV : ∑ v, ∑ i, F.net.vOuterW W w v i / n * dw v i = (∑ v, ∑ i, F.net.vOuterW W w v i * dw v i) / n := by
+    simp only [Finset.sum_div]
+    exact Finset.sum_congr rfl fun v _ => Finset.sum_congr rfl fun i _ => by ring
+  have hM : ∑ k, ∑ i, ∑ j, F.net.mOuterW W w k i j / (n * Real.sqrt n) * dW k i j = (∑ c, F.gV L c) / n :=
+    mOuter_sum (L := L) hn
+  rw [hM, hV]
+  simp only [Finset.sum_add_distrib, ← Finset.mul_sum] at hid
+  rw [hS, hyz] at hid
+  exact final_alg hn' hid
 
 end FNet
 
