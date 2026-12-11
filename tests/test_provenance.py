@@ -2277,3 +2277,33 @@ def test_a_clt_sum_times_a_sum_of_its_own_terms_is_not_read_zero_mean():
     out = init_provenance(_sums_of_one_product())
     assert not provenance.zero_mean("same", out)
     assert provenance.zero_mean("apart", out)
+
+
+def _tanh_feature_sum() -> Graph:
+    """s = sum_n tanh(W x)_n, x a dense input of fixed size."""
+    g = Graph()
+    n = g.dim("n", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("one", base_size=1), encoding="dense"), n, "W"), "tanh", name="h")
+    g.loss(g.feature_reduce(h, (n,), (), "s", "sum", (2,), False))
+    return g
+
+
+def undecided_reductions():
+    """Feature reductions recording no init-coherence decision (an op the sweep decides nothing for), while held."""
+    from unittest import mock
+    from tensor_engine.primitives.feature_reduce import FeatureReduce
+    return mock.patch.object(FeatureReduce, "init_parity", lambda self, op, xs, sweep: xs[0])
+
+
+def test_an_undecided_sum_is_read_coherent_and_stated():
+    """A sum no init-coherence decision covers is read coherent (the larger reading), stated as `UNDECIDED_SUMS`; with
+    its decision recorded (CLT: odd under W's rows) it is neither."""
+    decided = derive_for(_tanh_feature_sum(), ADAM)
+    with undecided_reductions():
+        g = _tanh_feature_sum()
+        undecided = derive_for(g, ADAM)
+        assert provenance.undecided_sums(g) == {"s": ("n",)}
+    assert [s.statement.split(":")[0] for s in undecided.stated if s.name == provenance.UNDECIDED_SUMS.name] == [
+        "s along n"]
+    assert not any(s.name == provenance.UNDECIDED_SUMS.name for s in decided.stated)
+    assert (decided.scales["W"].sigma, undecided.scales["W"].sigma) == (Mono.of(width="-1/2"), Mono.of(width=-1))

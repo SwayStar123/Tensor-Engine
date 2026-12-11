@@ -353,6 +353,15 @@ class DepthRead(Primitive):
             for x in xs[1:]:
                 out = provenance.par_merge(out, x)
             return out
+        # the logits w . u_s over the growing features: w's entries are independent, so the terms correlate only where
+        # the keys read w (as a linear use's moment with its input)
+        grown = tuple(d for d in op.param.shape if provenance.grows((d,)))
+        if grown:
+            keys = provenance.without_fixed(functools.reduce(provenance.par_merge, xs), sweep.out)
+            shares = not provenance.odd_product(provenance.source(op.param.name), keys)
+            reason = f"keys share source {op.param.name}" if shares else f"keys independent of {op.param.name}"
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, grown * shares,
+                                                                 grown * shares, reason, of_output=False))
         return provenance.par_generic(*xs)
 
     def constants(self, op, step):

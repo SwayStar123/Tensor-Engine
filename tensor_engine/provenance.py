@@ -16,7 +16,8 @@ From that the module derives what the engine otherwise configures:
   averages' counts, `coherent_reads`, filled in by `solve.resolve_assumptions` as output tensors): the CLT case
   unless weight reuse makes a contraction coherent, as when a tied head acts on a stream that contains its own
   columns, or shared query/key projections
-  give E[q k] = E[a a'] != 0 (``contract(a, a)`` is read as coherent whatever this says). Operands that read one
+  give E[q k] = E[a a'] != 0 (``contract(a, a)`` is read as coherent whatever this says); a sum no record decides
+  is read coherent (`undecided_sums`). Operands that read one
   source only at distinct coordinates (the rows of a packed projection, `lineage`) are odd under flipping the
   entries one of them reads (`apart`).
 * `correlated_operands`: the ops whose rules read two operands as independent that read one source entry at one
@@ -1163,6 +1164,40 @@ def coherent_averages(graph: Graph) -> tuple[str, ...]:
     return tuple(dict.fromkeys(c.op for c in correlated_operands(graph)[0] if c.growing))
 
 
+UNDECIDED_SUMS = Stated(
+    "undecided init sums",
+    "a sum over a growing dim whose init coherence an op's rules read and the init sweep decides nothing for (no "
+    "`Contraction` of it, no Gaussian matrix's side, no factor exactly zero at init) is read coherent (LLN) along it: "
+    "the Cauchy-Schwarz upper bound, on the stable side. The CLT reading would need its terms pairwise orthogonal, "
+    "which nothing derived; a trained CLT premise reads a trained sum at its init coherence, so it cannot supply it. "
+    "Attained only while its terms share a mean of their own size")
+
+
+def undecided_sums(graph: Graph) -> dict[str, tuple[str, ...]]:
+    """Per op whose rules read its init coherence (`rules.reads_init_coherence`), not exactly zero at init, the growing
+    dims it sums over that no init-coherence decision covers (`UNDECIDED_SUMS`): no `Contraction` of it names them,
+    and they are no growing side of a random matrix whose sides both grow (a Gaussian product, CLT by its law) or of a
+    parameter zero at init."""
+    from .primitives import of
+    from .rules import reads_init_coherence, slot_dim, summed_links
+    prov = init_provenance(graph)
+    decided: dict[str, set[str]] = {}
+    for c in prov.contractions:
+        decided.setdefault(c.op, set()).update(d.name for d in c.over)
+    out = {}
+    for op in graph.ops:
+        if op.output.name in prov.zeros or not reads_init_coherence(op):
+            continue
+        settled = decided.get(op.output.name, set())
+        by_param = op.param is not None and (op.param.name in prov.zero or kind_of(op.param) == "nn")
+        summed = [slot_dim(op, ends[0]) for ends in summed_links(op)
+                  if not (by_param and any(end[0] == "param" for end in ends))]
+        counts = [d for d in of(op).count_dims(op) if d.name != AVERAGED]
+        if dims := tuple(d.name for d in summed + counts if grows((d,)) and d.name not in settled):
+            out[op.output.name] = dims
+    return out
+
+
 def coherent_reads(graph: Graph) -> tuple[tuple[Tensor, tuple[str, ...]], ...]:
     """`Assumptions.init_coherent` derived from structure: per op, the dims its sums are read coherent along at init
     (`coherent_at_init`) and its averaged count where its average is coherent (`coherent_averages`, `graph.AVERAGED`)."""
@@ -2166,10 +2201,12 @@ def coherent_at_init(graph: Graph, every: bool = False) -> dict[str, tuple[str, 
     (`Assumptions.init_coherent` None; a given tuple replaces it, but must keep the bounded ones,
     `solve._check_copy_sums`): the growing contractions coherent at init (`init_coherence`), the expands' sums over
     identical copies and those bounded so (`CopySum.bound`; a parameter use's are read through its mean,
-    `broadcast_parameter_means`). ``every``: each such sum along every dim it sums over, coherent or not (the members
-    `rules_data` ablates)."""
+    `broadcast_parameter_means`), and the sums no decision covers along those dims (`undecided_sums`). ``every``: each
+    such sum along every dim it sums over, coherent or not (the members `rules_data` ablates)."""
     out = {c.op: tuple(d.name for d in (c.over if every else c.coherent)) for c in init_coherence(graph)
            if every or c.coherent}
+    for name, dims in undecided_sums(graph).items():
+        out[name] = out.get(name, ()) + dims
     for c in copy_sums(graph):
         if (every or c.identical or c.bound) and sum_kind(graph, c) == "expand":
             out[c.site] = out.get(c.site, ()) + tuple(d.name for d in c.over)

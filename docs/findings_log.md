@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
+
+The audit of 2026-12-09: an op absent from `ic` got the CLT reading, the smaller, unsafe one, whether or not the
+init sweep decided it. Now `provenance.undecided_sums` lists, per op whose rules read `ic`, the growing summed dims
+no decision covers (no `Contraction`, no side of a matrix whose sides both grow, no factor zero at init), and
+`coherent_reads` reads them coherent, stated as `UNDECIDED_SUMS`. `solve._check_undecided` refuses a supplied `ic`
+reading one CLT. Coherent, not CLT under `TRAINED_CLT`: that premise is not shipped, and in D0
+(`pro-answers:results/specs/p450_followups_v2.md`) it reads a *trained* sum at its *init* coherence (row-wise class
+R2-B, AdamW (C1)–(C5)); it presupposes the init reading and cannot supply it. A depth read's random query now records
+its logits' decision (CLT unless its keys read the query), as a fixed-side linear does. No grid or model-zoo graph has
+an undecided sum: no derivation golden moved. The CLT verdicts the sweep records (`feature_reduce`, `mix`,
+`position_reduce`, `contract`) stay Python decisions until the core's `coherent_reads`.
+
 ## 2026-12-10 — constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72
 
 E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr; `constants.act_moment`'s Gauss-Legendre range is set by r alone

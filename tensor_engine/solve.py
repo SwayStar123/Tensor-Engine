@@ -128,13 +128,15 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
-from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
-                         across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
+from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, UNDECIDED_SUMS, WHOLE_CHANGE_READ,
+                         ReadRegimes, across_overlaps, along_ray, gradient_premises, backward_regimes,
+                         backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
                          derive_propagation, extrapolate_propagation, grows, init_coherence, nonlinear_gradients,
-                         own_reading, reads_copies_coherent, score_readers, share_owners, stated_for, sum_kind)
+                         own_reading, reads_copies_coherent, score_readers, share_owners, stated_for, sum_kind,
+                         undecided_sums)
 from .rules import Assumptions, Channel, ParamScales
 from .rulelang.vocabulary import earliest as at_earliest
 
@@ -5181,6 +5183,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         raise DerivationError(f"init given for parameters whose init is a fixed constant: {rescaled}")
     _check_frozen(graph, zero)
     _check_averages(graph, assumptions)
+    _check_undecided(graph, assumptions)
     _check_copy_sums(graph, assumptions)
     from .copies import exact_copies
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
@@ -6993,6 +6996,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)
+    _check_undecided(graph, assumptions)
     _check_copy_sums(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors, unsettled)
     if assumptions.grown_starts is None:            # read at the starts' changes until the set of starts settles
@@ -8421,6 +8425,17 @@ def _check_averages(graph: Graph, assumptions: Assumptions) -> None:
                               "(leave init_coherent None to derive the coherent one)")
 
 
+def _check_undecided(graph: Graph, assumptions: Assumptions) -> None:
+    """Refuses resolved ``assumptions`` whose `init_coherent` reads a sum no init-coherence decision covers
+    (`provenance.undecided_sums`) CLT along those dims: nothing derived or stated licenses it (`UNDECIDED_SUMS`)."""
+    entries = {output.source: Counter(dims) for output, dims in assumptions.init_coherent}
+    left_out = sorted(f"{name} along {', '.join(dims)}" for name, dims in undecided_sums(graph).items()
+                      if Counter(dims) - entries.get(graph.tensors[name].source, Counter()))
+    if left_out:
+        raise DerivationError(f"init_coherent reads {left_out} CLT, sums no init-coherence decision covers: no premise "
+                              "licenses it (leave init_coherent None to read them coherent)")
+
+
 def _grown_starts_stated(a: Assumptions) -> tuple:
     """What the derivation reads for the streams whose start outgrows its init (`Assumptions.grown_starts`), stated."""
     if not a.grown_starts:
@@ -8503,6 +8518,13 @@ def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]
     return (stated_for(DILUTED_READS, labels),) if labels else ()
 
 
+def _undecided_reads(graph: Graph) -> tuple[Stated, ...]:
+    """`UNDECIDED_SUMS` for the sums no init-coherence decision covers (`provenance.undecided_sums`), read coherent
+    along those dims (`_check_undecided`)."""
+    labels = [f"{name} along {', '.join(dims)}" for name, dims in undecided_sums(graph).items()]
+    return (stated_for(UNDECIDED_SUMS, labels),) if labels else ()
+
+
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
@@ -8513,6 +8535,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
               *correlated_operands(graph)[1], *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
               *((stated_for(COHERENT_AVERAGE, read),) if (read := rules.coherent_average_names(assumptions)) else ()),
               *_diluted_reads(graph, assumptions),
+              *_undecided_reads(graph),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):
