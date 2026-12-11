@@ -124,6 +124,7 @@ BRIDGES = {
     'normalized_update_operator': 'rule',
     'orthogonal_damping': 'undeclared',
     'orthogonal_full_rank_rms': 'rule',
+    'per_token_step0_backward': 'rule',
     'propagation_split': 'conditional',
     'qk_clip': 'undeclared',
     'quintic_divided_difference': 'rule',
