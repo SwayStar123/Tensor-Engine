@@ -24,6 +24,7 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
+from ..defn import term
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
@@ -623,6 +624,32 @@ class Linear(BaseValue, InitRows, MatrixUse):
 
     def gradient_outer_product(self, op):
         return self.gradient_support(op) in ("full", "columns")
+
+    def defn(self, op):
+        """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
+        position's window; a routed member's group label counts its selected members."""
+        from .. import torch_ops
+        p, x = op.param, op.inputs[0]
+        over = op.attrs.get("support_over")
+        sides = {side: tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if d == over else None)
+                             for j, d in enumerate(getattr(p, side))) for side in ("group_dims", "out_dims", "in_dims")}
+        w = term.Param(sum(sides.values(), ()), tuple((side, j) for side, labels in sides.items()
+                                                      for j in range(len(labels))))
+        transpose = bool(op.attrs.get("transpose"))
+        read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
+        kernel = op.attrs.get("kernel")
+        if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
+            patches = term.Window((term.B, *read[:-1], term.P, read[-1]),
+                                  term.Input((term.B, *read[:-1], term.P), 0), read[-1], lambda ctx: spatial(op, ctx))
+            y = term.ein((term.B, *other, term.P), patches, w, name="forward",
+                         grads=("input gradient", None))
+            return term.Defn(term.co("mul", y, term.Fac()),
+                             lambda xs, w_, ctx: torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx)))
+        prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(read)]))
+        xs_ = term.Input(term.laid_out(x, prefix + read), 0, is_lookup_input(x))
+        y = term.ein(term.laid_out(op.output, prefix + other), xs_, w, name="forward",
+                     grads=("input gradient", None))
+        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: self.run(op, xs, w_, ctx))
 
     def axis_links(self, op):
         x, out = len(op.inputs[0].dims), len(op.output.dims)

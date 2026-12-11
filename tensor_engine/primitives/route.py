@@ -63,6 +63,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
+from ..defn import term
 from ..index_maps import position_wise
 from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
@@ -423,6 +424,25 @@ class Route(Primitive):
 
     def dead_entries(self, op):
         return not op.attrs["selects_all"]      # an unselected member passes no gradient
+
+    def defn(self, op):
+        """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
+        selected scores' sum, normalised) times their value."""
+        scores, values = op.inputs
+        n = term.feature(scores.dims[0])
+        d = tuple(map(term.feature, values.dims[1:]))
+        s = term.Input(term.laid_out(scores, (n,)), 0)
+        biased = s if not op.attrs["selection_bias"] else term.co(
+            "add", s, term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer)))
+        weights = term.co("mul", s, term.Sel(s.labels, biased, n, op.attrs["top"], lambda ctx: executed_k(op, ctx)))
+        if op.attrs["normalize"]:
+            total = term.red("sum", (n,), weights, "normaliser")
+            weights = term.co("div", weights, term.co("add", total, term.Const((), lambda ctx: op.attrs["eps"])),
+                              grads=(None, "normaliser gradient"))
+        out = term.ein(term.laid_out(op.output, d), weights, term.Input(term.laid_out(values, (n, *d)), 1),
+                       name="forward", grads=("score gradient", None))
+        scale = term.co("mul", term.Const((), lambda ctx: op.attrs["base_scale"]), term.Fac())
+        return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: self.run(op, xs, w, ctx))
 
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)

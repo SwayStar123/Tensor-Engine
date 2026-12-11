@@ -44,6 +44,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
+from ..defn import term
 from ..index_maps import IndexMap, Map
 from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive, Sums, backward_coherence,
                    backward_cuts, backward_sum, forward_accumulation, gradient_formed, rescaled)
@@ -537,6 +538,36 @@ class DeltaRule(Primitive):
         if "decay" in slots and len(op.inputs[slots.index("decay")].dims) == lead:
             radial.add("decay")
         return tuple(i for i, s in enumerate(slots) if s in radial)
+
+    def defn(self, op):
+        """A recurrence along the positions from a zero state S (lead x dk x dv): S <- decay S (per channel or head),
+        minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
+        slots = op.attrs["slots"]
+        ins = dict(zip(slots, op.inputs))
+        lead = tuple(map(term.feature, ins["q"].dims[:-1]))
+        dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
+        shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead,
+                  "decay": lead + (dk,) * (len(ins.get("decay", ins["q"]).dims) > len(lead))}
+        args = tuple(term.Input((term.B, term.P, *shapes[slot]), i) for i, slot in enumerate(slots))
+        state = (term.B, *lead, dk, dv)
+        memory = op.attrs["memory" if _short_memory(op) else "span"]
+
+        def step(s, *at):
+            a = dict(zip(slots, at))
+            if "decay" in a:
+                per_head = len(a["decay"].labels) == 1 + len(lead)
+                s = term.co("mul", a["decay"], s, grads=("decay gradient" if per_head else "value-channel gradient",
+                                                         None))
+            write = term.co("mul", a["beta"], a["k"], grads=("key-channel gradient", None)) if "beta" in a else a["k"]
+            if op.attrs["erase"]:
+                erased = term.ein((term.B, *lead, dv), a["k"], s, name="erasure",
+                                  grads=("value-channel gradient", None))
+                s = term.co("sub", s, term.co("mul", write, erased,
+                                              grads=("value-channel gradient", "key-channel gradient")))
+            s = term.co("add", s, term.co("mul", write, a["v"], grads=("value-channel gradient", "key-channel gradient")))
+            return s, term.ein((term.B, *lead, dv), a["q"], s, name="read", grads=("value-channel gradient", None))
+        out = term.recurrence(args, state, (term.B, term.P, *lead, dv), memory, step, "memory", "state gradient")
+        return term.Defn(out, lambda xs, w, ctx: self.run(op, xs, w, ctx))
 
     def axis_links(self, op):
         # q, k: (*lead, dk); v and the output: (*lead, dv); beta: lead; decay: (*lead, dk) or lead

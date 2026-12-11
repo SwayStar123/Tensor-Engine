@@ -25,6 +25,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
+from ..defn import term
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains, Premise,
@@ -171,6 +172,30 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         sqrt(eps) near 0) or over fewer entries, scaled by a bounded factor: the input's order there."""
         whole = n >= reduction_count(op, orders.ctx) and _against(op, _eps(op, orders.ctx)) == 0
         return math.inf if whole else orders.of(op.inputs[0], n)
+
+    def defn(self, op):
+        """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
+        or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
+        x, reduction, kind = op.inputs[0], op.attrs["over"], op.attrs["norm_kind"]
+        labels = term.laid_out(x, tuple(map(term.feature, x.dims)))
+        over = tuple(labels[k] for k in reduction.executed(len(labels)))
+        y = xs = term.Input(labels, 0)
+        if kind == "layer":
+            y = term.co("sub", xs, term.red("mean", over, xs, "mean", reduction.groups), grads=(None, "mean gradient"))
+        eps = term.Const((), lambda ctx: _eps(op, ctx))
+        square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y), "mean square", reduction.groups)
+        if op.attrs.get("clamp"):
+            y = term.co("div", y, term.co("clamp", term.co("sqrt", square), attr=_eps(op)),
+                        grads=(None, "radial gradient"))
+        else:
+            y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)), grads=(None, "radial gradient"))
+        if op.param is not None:
+            channel = op.attrs.get("channel_axis")
+            gain = (labels[channel % len(labels)],) if channel is not None else labels[len(labels) - len(op.param.out_dims):]
+            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))))
+        if "constant_gain" in op.attrs:
+            y = term.co("mul", y, term.Const((), lambda ctx: op.attrs["constant_gain"]))
+        return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 
     def axis_links(self, op):
         links = same_axes(op, [0])

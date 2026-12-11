@@ -25,6 +25,7 @@ from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..vanish import NONE, UNDECIDED, act_zero_set
+from ..defn import term
 from ..index_maps import position_wise
 from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
@@ -270,6 +271,12 @@ class Act(BaseValue, ConditionalMean, Primitive):
         if ACT_ZEROS_IN_RANGE not in orders.stated:
             orders.stated.append(ACT_ZEROS_IN_RANGE)
         return math.inf if verdict == NONE else orders.of(op.inputs[0], n)
+
+    def defn(self, op):
+        from .. import torch_ops
+        x = op.inputs[0]
+        out = term.co(executed(op), term.Input(term.laid_out(x, tuple(map(term.feature, x.dims))), 0))
+        return term.Defn(out, lambda xs, w, ctx: torch_ops.act(xs[0], executed(op)))
 
     def axis_links(self, op):
         return same_axes(op, [0])

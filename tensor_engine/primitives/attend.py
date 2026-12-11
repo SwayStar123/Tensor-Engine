@@ -22,11 +22,12 @@ from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
+from ..defn import term
 from ..index_maps import IndexMap, Map
 from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
                    forward_accumulation, rescaled, same_axes, shown_values, weights_logits)
-from .base import ForwardSum
+from .base import ForwardSum, visible_keys
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -61,6 +62,21 @@ class Attend(Primitive):
 
     def keeps_entries(self, op):
         return False
+
+    def defn(self, op):
+        """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
+        trailing dims)."""
+        probs, v = op.inputs
+        shown = visible_keys(probs)
+        key = term.Label("k", term.KEY, count=op.attrs["keys"],
+                         shows=("all",) if shown is None else ("window", shown.empty or shown.pairs is None))
+        query = term.position(op.attrs["queries"])
+        heads = tuple(map(term.feature, probs.dims))
+        values = heads + tuple(map(term.feature, v.dims[len(probs.dims):]))
+        out = term.ein((term.B, query, *values), term.Input((term.B, query, key, *heads), 0),
+                       term.Input((term.B, key, *values), 1), name="values",
+                       grads=("probability gradient", "value gradient"))
+        return term.Defn(out, lambda xs, w, ctx: attend(*xs))
 
     def key_consumed(self, op):
         return (0,)                         # the weights' keys summed against the values
