@@ -49,7 +49,7 @@ lemma raw_gaussian_tail {F : Eucl ι → ℝ} {D : ℝ≥0} (hF : LipschitzWith 
   let e := MeasurableEquiv.toLp 2 (ι → ℝ)
   have he : (RawGaussian ι).map e = stdGaussian (Eucl ι) := map_pi_eq_stdGaussian
   have hh := Poincare.lipschitzWith_tail hF hD hu
-  rw [← he, MeasurableEquiv.map_apply] at hh
+  rw [← he, MeasurableEquiv.map_apply, he] at hh
   exact hh
 
 lemma raw_mean_le_of_typical {F : Eucl ι → ℝ} {D : ℝ≥0} (hF : LipschitzWith D F)
@@ -75,11 +75,13 @@ lemma raw_mean_le_of_typical {F : Eucl ι → ℝ} {D : ℝ≥0} (hF : Lipschitz
     simpa [ENNReal.ofReal_div_of_pos (by norm_num : (0 : ℝ) < 4)] using
       (ENNReal.ofReal_lt_ofReal_iff (by norm_num : (0 : ℝ) < 1 / 4)).2 hh
   by_contra! hb
+  change U + a < |m| at hb
   have hsb : A ⊆ {W | a ≤ |F (WithLp.toLp 2 W) - m|} := by
     intro W hW
     have he' : (F (WithLp.toLp 2 W) - m) + (-F (WithLp.toLp 2 W)) = -m := by ring
     have htri := abs_add_le (F (WithLp.toLp 2 W) - m) (-F (WithLp.toLp 2 W))
     simp only [he', abs_neg] at htri
+    change a ≤ |F (WithLp.toLp 2 W) - m|
     exact le_of_lt (by linarith only [hb, htri, hU W hW])
   exact (not_lt_of_ge (hA.trans ((measure_mono hsb).trans ht))) hex
 
@@ -96,7 +98,10 @@ lemma raw_even_moment_of_typical {F : Eucl ι → ℝ} {D : ℝ≥0} (hF : Lipsc
   have he : (RawGaussian ι).map e = μ := map_pi_eq_stdGaussian
   have ha : |a| ≤ C := raw_mean_le_of_typical hF hD hA hU
   have hD' : (0 : ℝ) < D := NNReal.coe_pos.mpr hD
-  rw [← show (∫ x, |F x| ^ (2 * r) ∂μ) = _ by rw [← he, integral_map_equiv]]
+  have hm : (∫ W, |F (WithLp.toLp 2 W)| ^ (2 * r) ∂RawGaussian ι) =
+      ∫ x, |F x| ^ (2 * r) ∂μ := by
+    rw [← he, integral_map_equiv] <;> rfl
+  rw [hm]
   have hb := Poincare.integral_le_add_pow (μ := μ) (Y := fun x => F x - a) (A := (r : ℝ) * D)
     (c := C) (by dsimp [C]; positivity) (fun _ => by positivity) r hr
     (Poincare.integrable_abs_pow hF a _) (by
@@ -105,7 +110,7 @@ lemma raw_even_moment_of_typical {F : Eucl ι → ℝ} {D : ℝ≥0} (hF : Lipsc
       apply pow_le_pow_left₀ (abs_nonneg _)
       have hh := abs_add_le (F x - a) a
       rw [sub_add_cancel] at hh
-      exact hh.trans (add_le_add_left ha _))
+      exact hh.trans (add_le_add le_rfl ha))
   simpa only [C, add_assoc] using hb
 
 /-- Markov's inequality leaves mass 1/4 of a half-mass event below four times an integral bound. -/
@@ -122,8 +127,9 @@ lemma typical_of_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [I
       ((ofReal_integral_eq_lintegral_ofReal hi (Filter.Eventually.of_forall h0)).ge.trans
         (ENNReal.ofReal_le_ofReal hb))
     have hpos : ENNReal.ofReal (4 * C) ≠ 0 := (ENNReal.ofReal_pos.2 (by positivity)).ne'
-    have hh := (ENNReal.le_div_iff_mul_le (Or.inl hpos) (Or.inl ENNReal.ofReal_ne_top)).2
-      (by simpa only [mul_comm] using he)
+    have hh : μ A ≤ ENNReal.ofReal C / ENNReal.ofReal (4 * C) :=
+      (ENNReal.le_div_iff_mul_le (Or.inl hpos) (Or.inl ENNReal.ofReal_ne_top)).2
+        ((mul_comm _ _).trans_le he)
     have heq : ENNReal.ofReal C / ENNReal.ofReal (4 * C) = (1 : ℝ≥0∞) / 4 := by
       rw [← ENNReal.ofReal_div_of_pos (by positivity : 0 < 4 * C)]
       rw [show C / (4 * C) = 1 / 4 by field_simp, ENNReal.ofReal_div_of_pos (by norm_num)]
@@ -134,7 +140,7 @@ lemma typical_of_integral {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [I
     by_cases h : g x ≤ 4 * C
     · exact Or.inr ⟨hx, h⟩
     · exact Or.inl (ENNReal.ofReal_le_ofReal (le_of_not_ge h))
-  have hs := hS.trans (((measure_mono hsub).trans (measure_union_le _ _)).trans (add_le_add_right hAc _))
+  have hs := hS.trans (((measure_mono hsub).trans (measure_union_le _ _)).trans (add_le_add hAc le_rfl))
   have hs' := ENNReal.toReal_mono (by finiteness : (1 : ℝ≥0∞) / 4 + μ E ≠ ∞) hs
   rw [ENNReal.toReal_add (by finiteness) (measure_ne_top μ E)] at hs'
   have hh : (1 / 4 : ℝ) ≤ (μ E).toReal := by norm_num at hs' ⊢; linarith

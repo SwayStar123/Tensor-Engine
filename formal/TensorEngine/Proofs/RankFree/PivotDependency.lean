@@ -41,12 +41,16 @@ lemma substituted_input_omits {S : Set ℕ} {k t : ℕ} (hk : k < K)
     (GenX.measurable_colOf_of hG t).sub
       ((measurable_pivot_from_rows P hX t hG).smul hA)
   refine ⟨?_, ?_⟩
-  · simp only [substituted_gate_reads]
+  · change Measurable (fun E : Fin n → Row k => P.checkInput ht E)
+    simp only [substituted_gate_reads]
     apply measurable_pi_iff.2
     intro i
+    let j : Fin k := ⟨t, ht⟩
     have hu : Measurable (fun E : Fin n → Row k =>
-        Function.update (P.resRows k n E i) ⟨t, ht⟩ (P.checkColumn t E i)) :=
-      measurable_update'.comp (((measurable_pi_apply i).comp hG).prodMk
+        Function.update (P.resRows k n E i) j (P.checkColumn t E i)) := by
+      change Measurable ((fun p : Row k × ℝ => Function.update p.1 j p.2) ∘
+        fun E : Fin n → Row k => (P.resRows k n E i, P.checkColumn t E i))
+      exact measurable_update'.comp (((measurable_pi_apply i).comp hG).prodMk
         ((measurable_pi_apply i).comp hc))
     have he : Measurable (fun E : Fin n → Row k => fun l : Fin (count L P.stage k) =>
         P.emp (P.resRows k n E) l) :=
@@ -74,6 +78,7 @@ private lemma res_input_eq_of_prefix {k n t j : ℕ} (hjt : j ≤ t) (ht : t < k
     (E E' : Fin n → Row k)
     (hE : ∀ (i : Fin n) (a : Fin k), a.val < t → E i a = E' i a) :
     GenX.xin P.input (P.resRows k n E) j = GenX.xin P.input (P.resRows k n E') j := by
+  unfold Program.resRows
   induction k generalizing t j with
   | zero => omega
   | succ k ih =>
