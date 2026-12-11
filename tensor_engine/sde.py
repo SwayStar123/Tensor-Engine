@@ -22,6 +22,7 @@ from . import certified
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .grades import MARK
+from .param_geometry import UNRECORDED, op_share
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import ONE_HOT, Graph
 from .param_geometry import is_lookup_input
@@ -61,6 +62,9 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
         over = op.attrs.get("support_over")
         exposure = Exposure()
         if over is not None:
+            if op_share(op) == UNRECORDED:
+                raise DerivationError(f"{op.output.name}: a routed share k / N is not recorded (no route exposure): "
+                                      "its data exposure is not derived")
             exposure = Exposure(op.attrs["exposure_scale"], op.attrs["exposure_constant"])
         found.setdefault(op.param.name, []).append((op.output.name, exposure))
     result = {}

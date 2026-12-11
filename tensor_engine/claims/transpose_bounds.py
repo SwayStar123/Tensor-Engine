@@ -9,13 +9,13 @@ to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on GenX pro
 core's band arithmetic, not its split; with probability >= 1 - delta, only at d_w >= 64 ln 9 (1 + rho) cap / eps^2,
 no realistic width), research toward task 129's sum lemma (P51 Theorem 1B).
 `PER_TOKEN_STEP0_BACKWARD` (`PerToken.lean`) is the per-token step-0 backward band of a Gaussian source used once, for
-any token count (its eps grows like sqrt(log Q / min(n_in, n_out)))."""
+any token count (its eps grows like sqrt(log Q / min(n_in, n_out))), read by `backward_scale` at init."""
 from __future__ import annotations
 
 import math
 from fractions import Fraction
 
-from .core import Claim, claim_exports
+from .core import Bounds, Claim, claim_exports
 
 AREA = "TransposeBounds"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit",
@@ -315,9 +315,22 @@ _PER_TOKEN_SET = """{p | ∃ q, ¬ ((1 - EPS) * N_IN * ∑ i, F q (fun i => ∑ 
     ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2
       ≤ (1 + EPS + (1 + EPS) * (n_out / N_IN)) * N_IN * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2)}"""
 
+_PER_TOKEN_BAND = """(∀ {n_out n_in Q : ℕ} {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
+  (h : Fin Q → Θ → Fin n_in → ℝ), (∀ q, Measurable (h q)) → ∀ (F : Fin Q → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
+  (∀ q, Measurable (Function.uncurry (F q))) → ∀ {u ε : ℝ}, 0 ≤ u →
+  (1 - ε) * n_in ≤ ((n_in : ℝ) - 1) - 2 * √(((n_in : ℝ) - 1) * u) →
+  ((n_in : ℝ) - 1) + 2 * √(((n_in : ℝ) - 1) * u) + 2 * u ≤ (1 + ε) * n_in →
+  (n_out : ℝ) + 2 * √(n_out * u) + 2 * u ≤ (1 + ε) * n_out →
+  ((Limits.weightLaw n_out n_in).prod ν) """ + _PER_TOKEN_SET.replace("EPS", "ε").replace("N_IN", "n_in") + """
+    ≤ ENNReal.ofReal (3 * Q * Real.exp (-u)))"""
+
 PER_TOKEN_STEP0_BACKWARD = Claim(
     name="per_token_step0_backward",
-    used_by="read by no rule yet",
+    used_by=("backward_scale._per_token: a Gaussian source used once whose downstream `separable.separable` finds "
+             "token-separable reads at the CLT exponent at init per token, eps = `evaluate` at the base build's n_in, "
+             "n_out, per-step Q and delta, bounded from the base build up while ln(3Q / delta) / fan does not grow "
+             "along any family axis (refused at eps >= 1), band(1, aspect) in the width limit, "
+             "PRODUCT_SCALE_COEFFICIENT"),
     statement=("The per-token step-0 backward band of a Gaussian weight used once (Lean "
                "`TransposeBounds.per_token_band`): W0 an n_out x n_in table of iid N(0, 1) entries "
                "(`Limits.weightLaw`), theta of any probability law independent of W0 (a product measure), Q tokens "
@@ -336,19 +349,19 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
                "2^18 inputs h_q(theta) = (1 + q / 4096 + theta^2) e_{q mod 4096} spanning R^4096 and reading the theta "
                "~ N(0, 1) that g_q = (z_i^3 + q theta)_i also reads (nonconstant in z and theta), failure <= 10^-6 < "
                "1. Not formalised: that the engine's traced graph meets the hypotheses (a Gaussian source used once, "
-               "every h_q independent of it, a token-separable downstream), and floating-point rounding."),
+               "every h_q independent of it, decided by `backward_scale._per_token`; a token-separable downstream, "
+               "decided in the verified core, `Core/Separable.lean`, from the primitives' index maps; each loss term "
+               "a function of its own token's boundary entry, premised from the declared per-entry laws "
+               "`objectives.LAWS`, a supplied cotangent law refused); that the family eps from the base build "
+               "(`backward_scale._family_eps`) bounds `evaluate` at every larger build while ln(3Q / delta) / n is "
+               "nonincreasing and n_in does not shrink (a hand argument, tested numerically); and floating-point "
+               "rounding."),
     terms=(),
     constants=(("eps", Fraction(177, 1000)), ("delta", Fraction(1, 1000000))),
     evaluator=_per_token_eps,
-    lean_identity="""
-(∀ {n_out n_in Q : ℕ} {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
-  (h : Fin Q → Θ → Fin n_in → ℝ), (∀ q, Measurable (h q)) → ∀ (F : Fin Q → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
-  (∀ q, Measurable (Function.uncurry (F q))) → ∀ {u ε : ℝ}, 0 ≤ u →
-  (1 - ε) * n_in ≤ ((n_in : ℝ) - 1) - 2 * √(((n_in : ℝ) - 1) * u) →
-  ((n_in : ℝ) - 1) + 2 * √(((n_in : ℝ) - 1) * u) + 2 * u ≤ (1 + ε) * n_in →
-  (n_out : ℝ) + 2 * √(n_out * u) + 2 * u ≤ (1 + ε) * n_out →
-  ((Limits.weightLaw n_out n_in).prod ν) """ + _PER_TOKEN_SET.replace("EPS", "ε").replace("N_IN", "n_in") + """
-    ≤ ENNReal.ofReal (3 * Q * Real.exp (-u))) ∧
+    facts={"any_token_count": _PER_TOKEN_BAND},
+    bounds=Bounds.EXACT,
+    lean_identity="\n" + _PER_TOKEN_BAND + """ ∧
 ∀ {n_out : ℕ}, 4096 ≤ n_out → ∀ {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
   (h : Fin (2 ^ 18) → Θ → Fin 4096 → ℝ), (∀ q, Measurable (h q)) →
   ∀ (F : Fin (2 ^ 18) → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),

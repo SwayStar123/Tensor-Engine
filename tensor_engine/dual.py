@@ -20,11 +20,10 @@ import functools
 from dataclasses import dataclass
 
 from . import max_norm
-from .assumptions import Structure
 from .newton_schulz import Orthogonaliser
 from .calculus import (LINE_MONOTONICITY, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise, MemoryClass, Orthogonal,
                        Transform, _frobenius, _linear_map,
-                       _spectral_entry, counted_rank)
+                       _spectral_entry, counted_rank, descriptor_cap)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .damped import consumed
 from .errors import DerivationError
@@ -146,10 +145,8 @@ class Dual(Transform):
         return self._orthogonal.cap if self._matrix else ONE     # a vector block has rank one
 
     @property
-    def structure(self):
-        if self.kind == "sign":
-            return Structure.SIGN
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+    def descriptor(self):
+        return "elementwise" if self.kind == "sign" else f"spectral {descriptor_cap(self.cap)}"
 
     @property
     def assumes(self):

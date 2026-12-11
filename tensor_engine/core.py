@@ -1,7 +1,8 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
 into a shared library (`tools/build_core.py`) and called through ctypes. `Proofs/Core` proves `le`, `witness`, `max`
-and `add` on parsed scales and the certificate checker's LP layer (`certificate`); the text protocol, its parser and
-the decoding below (through `exponents.normal`) are not.
+and `add` on parsed scales, the update structure and rank (`structure`, `update_rank`) and the certificate checker's LP
+layer (`certificate`);
+the text protocol, its parser and the decoding below (through `exponents.normal`) are not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
 platform. A request is text (`Core/Api.lean` gives the protocol); replies are cached per process, by the scales as
@@ -10,7 +11,8 @@ written (equal scales written differently are separate entries), and read at eve
 ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
 Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
-at import): it proves less (an order is `UNKNOWN`), and every derivation run without the core states `UNAVAILABLE`."""
+at import): it proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
+rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
@@ -21,7 +23,7 @@ from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
 
-from .assumptions import Stated
+from .assumptions import Stated, Structure
 from .exponents import Mono, Scale, _exact, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
@@ -29,7 +31,9 @@ LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "l
 
 UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
-                     "conservative fallbacks, which prove less (an order between scales reads as unknown)")
+                     "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
+                     "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's")
 
 
 class CoreError(Exception):
@@ -175,6 +179,7 @@ def _answer(op: str, fx, fy):
 
 def clear_cache() -> None:
     _reply.cache_clear()
+    _descriptor_reply.cache_clear()
 
 
 def _unknown(x: Scale, y: Scale) -> Unknown:
@@ -214,6 +219,55 @@ def scale_add(x: Scale, y: Scale) -> Scale:
     return _answer("add", representation(x), representation(y))
 
 
+@lru_cache(maxsize=None)
+def _descriptor_reply(op: str, descriptor: str) -> str:
+    """The core's answer to ``op`` (`structure`, `rank`) on a transform descriptor; a refusal raises and is not
+    cached."""
+    status, _, answer = request(f"{op} {descriptor}").partition(" ")
+    if status != "ok":
+        raise CoreError(f"{op} {descriptor}: {answer}")
+    return answer
+
+
+def _aligned(descriptor: str) -> Structure:
+    """The largest-gain reading (`rules.update_gains`: an aligned update's gain bounds every other structure's)."""
+    return Structure.ALIGNED
+
+
+@verified(_aligned)
+def structure(descriptor: str) -> Structure:
+    """The update structure of a transform of ``descriptor`` (`calculus.Transform.descriptor`; `Core/Structure.lean`,
+    `Proofs/Core/Structure.lean`: `decide_sound`, `Spec.deterministic`)."""
+    return Structure(_descriptor_reply("structure", descriptor))
+
+
+EXACT = "exact"     # `update_rank`'s answer for the transform's exact rank (`ExactRank`), whose value it does not carry
+
+
+def _no_rank(descriptor: str) -> None:
+    """The fallback structure's (`_aligned`): an aligned update's gain reads no rank."""
+    return None
+
+
+def _rank_mono(text: str) -> Mono:
+    """`Exp.toStr`'s monomial (`a:p,b:q`, `1`); another reply raises."""
+    if text == "1":
+        return Mono()
+    try:
+        return Mono.from_dict({a: Fraction(p) for a, p in (item.split(":") for item in text.split(","))})
+    except ValueError as error:
+        raise CoreError(f"rank answered {text!r}") from error
+
+
+@verified(_no_rank)
+def update_rank(descriptor: str) -> Mono | str | None:
+    """The update rank of a transform of ``descriptor`` (`Optimizer.rank_for`): a flat step's cap, `EXACT` for its
+    exact rank, None for no cap or no flat step (`Core/Rank.lean`, `Proofs/Core/Rank.lean`: `rank_sound`,
+    `RankSpec.deterministic`)."""
+    answer = _descriptor_reply("rank", descriptor)
+    return None if answer == "_" else EXACT if answer == EXACT else _rank_mono(answer)
+
+
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
     op, *rest = text.split()
     tokens = iter(rest)
@@ -236,7 +290,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith("reads."):       # a read request: its reply as logged (`index_maps`)
+        if text.startswith(("reads.", "structure ", "rank ")):     # its reply as logged (`index_maps`, descriptors)
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

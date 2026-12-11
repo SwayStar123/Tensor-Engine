@@ -17,7 +17,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, M
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
-from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
+from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
@@ -54,7 +54,7 @@ from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
 from tests.test_frozen_reads import _final
 from tests.test_lineage import _weighted_read
-from tests.test_provenance import _copy_bias_graph
+from tests.test_provenance import _copy_bias_graph, _tanh_feature_sum, undecided_reductions
 from tests.test_rank_reading import FEW, _graph as _counted
 from tests.test_routing import _rebased
 
@@ -267,6 +267,15 @@ def _incomparable_span() -> Graph:
     return g
 
 
+def _undecided(resolved: bool):
+    """`_check_undecided` on a feature sum the sweep decides nothing for: its records-only reading (the old CLT
+    default) or the resolved one."""
+    with undecided_reductions():
+        g = _tanh_feature_sum()
+        return solve._check_undecided(g, solve.resolve_assumptions(g, Assumptions()) if resolved
+                                      else Assumptions(init_coherent=()))
+
+
 def _averages(resolved: bool):
     g = _weighted_read("attend")
     return solve._check_averages(g, solve.resolve_assumptions(g, Assumptions()) if resolved
@@ -476,6 +485,8 @@ SOLVE = {
                                                        raises=DerivationError),
     "tensor_engine.solve:_check_averages": Plant(lambda: _averages(False), lambda: _averages(True),
                                                  raises=DerivationError),
+    "tensor_engine.solve:_check_undecided": Plant(lambda: _undecided(False), lambda: _undecided(True),
+                                                  raises=DerivationError),
     "tensor_engine.solve:_check_solved_streams": (
         Plant(lambda: solve._check_solved_streams(LEAST, {"s": {"a": Mono(), "b": Mono()}}, False),
               lambda: solve._check_solved_streams(LEAST, LEAST, False), raises=RuntimeError),
@@ -873,6 +884,13 @@ def _counted_uses(tied: bool = False, detached: bool = False):
     return _uncounted(_uses_of(graph, "W"), tied)
 
 
+def _outgrowing(tokens: Mono, fan: Mono = Mono.of(width=1)):
+    """`_outgrown` at u = 2 for ``tokens`` per example against fans ``fan``."""
+    op = _use(chain(), "W")
+    op.attrs["uses"] = tokens
+    return _outgrown(op, 2.0, fan, fan)
+
+
 CERTIFICATES = {
     "tensor_engine.sde:_memory_error": (
         Plant(lambda: _memory_refusal(_probe, MemoryClocks(OFF_PATH, OFF_PATH), (0.5, 0.9)),
@@ -902,6 +920,10 @@ CERTIFICATES = {
             lambda graph, op: graph.freeze("W", pretrained=True),
             lambda graph, op: op.attrs.update(parameter_map="a map"),
             lambda graph, op: op.attrs.update(kernel=(3,)))),
+    # fault: tokens outgrowing u times the fans' exponent, or a shrinking fan; clean: within it
+    "tensor_engine.backward_scale:_outgrown": (
+        Plant(lambda: _outgrowing(Mono.of(width=3)), lambda: _outgrowing(Mono.of(width=2))),
+        Plant(lambda: _outgrowing(ONE, Mono.of(width=-1)), lambda: _outgrowing(ONE))),
     "tensor_engine.backward_scale:_uncounted": (
         Plant(lambda: _counted_uses(tied=True), _counted_uses),
         Plant(lambda: _counted_uses(detached=True), _counted_uses)),

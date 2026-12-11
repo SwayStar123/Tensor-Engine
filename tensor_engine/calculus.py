@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 from ._scalar import full_rank_rms_width
-from . import certified
+from . import certified, core
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
                           Monotonicity, Stated, Structure)
@@ -50,7 +50,7 @@ from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, SHAMPOO_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
-                     ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
+                     ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .claims.core import BetaEither, BetaRange, Claim, claims_used
 from .damped import consumed, reused
@@ -564,7 +564,7 @@ class MomentStatistic:
 
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
-    structure = Structure.ALIGNED
+    descriptor = "plain"    # the fields its update structure reads (`Core/Structure.lean`'s `Desc`): the core decides it
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
@@ -624,6 +624,11 @@ class Transform:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         _TRANSFORMS.append(cls)
+
+    @property
+    def structure(self) -> Structure:
+        """How Q(G) acts on inputs (`rules.update_gains`): the verified core's decision of its `descriptor`."""
+        return core.structure(self.descriptor)
 
     @property
     def keeps_sign(self) -> bool:
@@ -949,7 +954,7 @@ class Wrapper(Transform):
     damped_quantities = _inner("damped_quantities")
     shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
-    structure = _inner("structure")
+    descriptor = _inner("descriptor")
     cap = _inner("cap")
     clip_premise = _inner("clip_premise")
     unresolved_rank = _inner("unresolved_rank")
@@ -1349,7 +1354,7 @@ class Elementwise(Transform):
     damped: bool = True
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
-    structure = Structure.SIGN
+    descriptor = "elementwise"
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     covariant = True
@@ -2222,6 +2227,13 @@ def _rank_cap(rank) -> Mono | ExactRank | None:
     return None if rank == "full" else ONE if rank == "one" else rank
 
 
+def descriptor_cap(cap: Mono | ExactRank | None) -> str:
+    """A rank cap as a descriptor token (`Core/Structure.lean`'s `Cap`): `_` none, `exact` an `ExactRank` (whose value
+    the core does not read), else the cap's mono (`Fields.parseMono`'s syntax)."""
+    from .rulecheck_fields import mono         # (imports the primitives, which import this module)
+    return "_" if cap is None else "exact" if isinstance(cap, ExactRank) else mono(cap)
+
+
 def counted_rank(cap: Mono | ExactRank | None, b_in: Mono, b_out: Mono) -> Scale:
     """r = min(R, b_in, b_out) as an exponent (``cap``: R; None: R >= every fan); an `ExactRank` is r itself."""
     if isinstance(cap, ExactRank):
@@ -2432,8 +2444,8 @@ class Orthogonal(Transform):
         return _rank_cap(self.rank)
 
     @property
-    def structure(self):
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+    def descriptor(self):
+        return f"spectral {descriptor_cap(self.cap)}"
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE over r directions; polar: unit singular values; linear: a^K times those of
@@ -2692,8 +2704,8 @@ class Kronecker(Transform):
         return _rank_cap(self.rank)
 
     @property
-    def structure(self):
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+    def descriptor(self):
+        return f"spectral {descriptor_cap(self.cap)}"
 
     def _lam(self, g, fi, fo):
         """Eigenvalue of L and R: the squared singular value (claims.GRAM_EIGENVALUE); a rank-one block's
@@ -2940,7 +2952,8 @@ class Rotated(Transform):
     @property
     def _flat(self) -> bool:
         """Two-sided at a rank other than one: Adam on the singular values, U V^T while the gradient stays diagonal in
-        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`)."""
+        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`). The
+        entry and eps model's split, not the structure (the core's, which reads the same fields)."""
         return self.left and self.right and self.cap != ONE
 
     @property
@@ -2973,17 +2986,15 @@ class Rotated(Transform):
 
     @property
     def _own_eigenbases(self) -> bool:
-        """Both sides rotated into the gradient's own eigenbases (spread 0)."""
+        """Both sides rotated into the gradient's own eigenbases (spread 0): the eps's one rotated coordinate, blocked
+        or not (the structure is the core's)."""
         return self.left and self.right and self._spreads == (0, 0)
 
     @property
-    def structure(self):
-        if self._flat:
-            return Structure.FLAT
-        # rank one: Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE, unblocked: a blocked step is not proved unit)
-        unit_rank_one = (self._own_eigenbases and self.block is None
-                         and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts)
-        return Structure.ALIGNED if unit_rank_one else Structure.SIGN
+    def descriptor(self):
+        sides = " ".join(str(int(side)) for side in (self.left, self.right))
+        return (f"rotated {sides} {' '.join(map(str, self._spreads))} {int(self.block is not None)} "
+                f"{descriptor_cap(self.cap)}")
 
     def _sides(self, fi, fo) -> dict:
         """Fans each rotated side collects into one coordinate (spread s: fan^(1-s), an assumption; unrotated: 1)."""
@@ -3213,8 +3224,8 @@ class Grafted(Transform):
                                                      self.direction.assumes)))
 
     @property
-    def structure(self):
-        return self.direction.structure
+    def descriptor(self):
+        return self.direction.descriptor
 
     @property
     def keeps_sign(self):
@@ -3492,8 +3503,10 @@ class Chain(Optimizer):
         return self._for(param, geometry).structure
 
     def rank_for(self, param, geometry: ParamGeometry) -> Mono | None:
+        """The verified core's decision of the transform's `descriptor`; an exact rank's value is the transform's."""
         transform = self._for(param, geometry)
-        return transform.cap if transform.structure == Structure.FLAT else None
+        rank = core.update_rank(transform.descriptor)
+        return transform.cap if rank == core.EXACT else rank
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         transform = self._for(param, geometry)
