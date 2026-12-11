@@ -8,6 +8,7 @@
    instruction c is pushed into it (`FE.vjpRow`, `vjpVec`, `vjpMom`); a row's adjoint sums them over the instructions
    that read it, a moment's adjoint is its loss partial plus its terms' coefficients times their pair moments. -/
 import TensorEngine.Proofs.AdamNet.Defs
+import TensorEngine.Proofs.AttentionLimit.Classes
 
 open Finset
 
@@ -185,8 +186,9 @@ def gins : F.GTag → Ins F.GTag Mat Vec
     | _ => .row (.cst 0)
   | .inr ⟨c, j⟩ => .mom (F.term c j).l (F.term c j).r
 
+variable [DecidableEq Mat] in
 /-- n√n times matrix k's gradient: Σ over k's forward uses a of ad_a ⊗ input_a. -/
-def gmgrad (k : Mat) [DecidableEq Mat] : Outer F.GTag Vec :=
+def gmgrad (k : Mat) : Outer F.GTag Vec :=
   ⟨Fintype.card Tag, fun c => match F.ins ((Fintype.equivFin Tag).symm c) with
     | .fwd k' _ => if k' = k then .row (.inl (.ad ((Fintype.equivFin Tag).symm c))) else .cst 0
     | _ => .cst 0,
@@ -202,6 +204,40 @@ def vpairs (v : Vec) : List (RE F.GTag Vec × RE F.GTag Vec) :=
 /-- n times vector parameter v's gradient. -/
 def gvgrad (v : Vec) : Outer F.GTag Vec :=
   ⟨(F.vpairs v).length, fun i => ((F.vpairs v).get i).1, fun i => ((F.vpairs v).get i).2⟩
+
+/-- The backward ranks start above every forward rank. -/
+def R : ℕ := univ.sup F.N.rk + 1
+
+/-- Rank: forward a at its rank; the adjoint, transposed use and pair moments of c after those of every later c. -/
+def grk : F.GTag → ℕ
+  | .inl (.fw a) => F.N.rk a
+  | .inl (.ad a) => F.R + 3 * (F.R - F.N.rk a)
+  | .inl (.tu a) => F.R + 3 * (F.R - F.N.rk a) + 1
+  | .inr ⟨c, _⟩ => F.R + 3 * (F.R - F.N.rk c) + 2
+
+omit [DecidableEq Tag] [DecidableEq Vec] in
+lemma genc_inj : Function.Injective fun a : F.GTag => (Fintype.equivFin F.GTag a : ℕ) :=
+  Fin.val_injective.comp (Fintype.equivFin _).injective
+
+variable [DecidableEq Mat]
+
+/-- The generated network. -/
+def net : Net F.GTag Mat Vec where
+  N := AttnNet.Numbering.ofKey F.grk F.genc_inj
+  ins := F.gins
+  mgrad := F.gmgrad
+  vgrad := F.gvgrad
+  vinit := F.vinit
+  β₁ := F.β₁
+  β₂ := F.β₂
+  mlr := F.mlr
+  meps := F.meps
+  vlr := F.vlr
+  veps := F.veps
+
+/-- The loss at width n. -/
+def lossW {n : ℕ} (W : Mat → Fin n → Fin n → ℝ) (w : Vec → Fin n → ℝ) : ℝ :=
+  F.ℓ fun i => F.net.momW W w (F.fw (F.loss i))
 
 end FNet
 
