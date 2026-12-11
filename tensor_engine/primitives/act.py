@@ -274,7 +274,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def defn(self, op):
         from .. import torch_ops
         x = op.inputs[0]
-        out = term.co(executed(op), term.Input(term.laid_out(x, tuple(map(term.feature, x.dims))), 0))
+        out = term.co(executed(op), term.Input(term.laid_out(x, term.features(x.dims)), 0))
         return term.Defn(out, lambda xs, w, ctx: torch_ops.act(xs[0], executed(op)))
 
     @property

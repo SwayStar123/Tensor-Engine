@@ -1,24 +1,33 @@
 """The stage-1 gate: the read hooks and forward sums a primitive's term derives (`defn.reads`, `defn.counts`) against
-the hand-written hooks they replaced, frozen in tests/golden/shipped_hooks.txt, on every derivation-grid op of the
-six kinds. Equal, except where the term reads finer than the conservative hook did (`REFINED`). And the sums its
-term names are its `sum_rule`'s."""
+the hand-written hooks they replaced, frozen in tests/golden/shipped_hooks.txt, on every op of the six kinds in the
+derivation grid and `defn_corpus`. Equal, except where the term reads finer than the conservative hook did
+(`REFINED`) or the hook claimed a read the op does not make (`CORRECTED`). And the sums its term names are its
+`sum_rule`'s."""
 import ast
 from pathlib import Path
 
 import pytest
 
 from tensor_engine import derive
+from tensor_engine.defn import counts, term
 from tensor_engine.exponents import ONE
-from tensor_engine.defn.counts import sum_names
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import gradient_formed
+from tests.defn_corpus import corpus, graph
 from tests.derivation_grid import GRAPHS
 
 SHIPPED = Path(__file__).parent / "golden" / "shipped_hooks.txt"
 KINDS = ("act", "attend", "delta_rule", "linear", "norm", "route")
+CORPUS = {f"grid/{name}": make for name, make in GRAPHS.items()} | {
+    name: lambda make=make: graph(make) for name, (make, _, _) in corpus(KINDS).items()}
 # Where the shipped hook said less: a shared dim read at its own coordinate (`Map.passes`) that it did not claim, a
 # locality it left undetermined (None). Each derived value is the term's reading (`Core/Term.lean`).
-REFINED = {"attend": {"passes", "local"}, "route": {"passes"}}
+REFINED = {"attend": {"passes", "local"}, "route": {"passes"}, "delta_rule": {"passes", "local"},
+           "norm": {"passes", "local"}}
+# Where the shipped hook claimed a read the op does not make: a convolution's windows read some of an image's further
+# position axes (`Map.keys`), not certainly all.
+CORRECTED = {("linear", "maps"): lambda shipped, derived: [m[:1] + ("top" if m[0] == "('window', True)" and m[1] == "all"
+                                                                   else m[1],) + m[2:] for m in shipped] == derived}
 
 
 def _links(op) -> list:
@@ -55,7 +64,7 @@ def hooks(op) -> dict:
 
 def dump() -> str:
     return "".join(f"{name}\t{op.output.name}\t{op.kind}\t{hooks(op)!r}\n"
-                   for name, make in GRAPHS.items() for op in make().ops if op.kind in KINDS)
+                   for name, make in CORPUS.items() for op in make().ops if op.kind in KINDS)
 
 
 def _shipped() -> dict:
@@ -72,18 +81,48 @@ def _refines(kind: str, field: str, shipped, derived) -> bool:
                for (sd, s), (dd, d) in zip(si, di, strict=True))
 
 
-@pytest.mark.parametrize("graph", sorted(GRAPHS))
-def test_derived_hooks_equal_shipped(graph):
-    shipped = {out: v for (g, out), v in _shipped().items() if g == graph}
-    ops = [op for op in GRAPHS[graph]().ops if op.kind in KINDS]
+@pytest.mark.parametrize("name", sorted(CORPUS))
+def test_derived_hooks_equal_shipped(name):
+    shipped = {out: v for (g, out), v in _shipped().items() if g == name}
+    ops = [op for op in CORPUS[name]().ops if op.kind in KINDS]
     assert sorted(op.output.name for op in ops) == sorted(shipped)
     for op in ops:
         kind, frozen = shipped[op.output.name]
         assert kind == op.kind
         derived = hooks(op)
         for field, value in derived.items():
-            assert value == frozen[field] or _refines(kind, field, frozen[field], value), (
-                f"{graph} {op.output.name} ({kind}) {field}: shipped {frozen[field]}, derived {value}")
+            corrected = CORRECTED.get((kind, field))
+            assert (value == frozen[field] or _refines(kind, field, frozen[field], value)
+                    or corrected is not None and corrected(frozen[field], value)), (
+                f"{name} {op.output.name} ({kind}) {field}: shipped {frozen[field]}, derived {value}")
+
+
+def sum_names(defn: term.Defn, formed, trained: bool) -> frozenset[tuple[str, bool]]:
+    """`Primitive.sum_rule`'s structure: the sums its term names, each with whether it is a forward one; a gradient's
+    only where it reaches an input whose gradient is formed (``formed(index)``) or a trained parameter."""
+    nodes = term.walk(defn.out)
+    live = {}
+    reaches = _live(live, formed, trained)
+    for t in nodes:         # a recurrence's slots: its operands', its state any operand's
+        if isinstance(t, term.Rec):
+            live |= {id(s): reaches(a) for s, a in zip(t.at, t.args)}
+            live[id(t.state)] = any(map(reaches, t.args))
+    names = {(s.what, True) for s in counts.forward_sums(defn)}
+    for t in nodes:
+        if isinstance(t, term.Rec):
+            names |= {(t.grad, False)} if t.grad and any(map(reaches, t.args)) else set()
+        else:
+            names |= {(g, False) for a, g in zip(t.operands, getattr(t, "grads", ())) if g and reaches(a)}
+    return frozenset(names)
+
+
+def _live(live: dict, formed, trained: bool):
+    def reaches(t: term.Term) -> bool:
+        if id(t) not in live:
+            live[id(t)] = (formed(t.index) if isinstance(t, term.Input) else trained if isinstance(t, term.Param)
+                           else any(map(reaches, t.operands)))
+        return live[id(t)]
+    return reaches
 
 
 # Its accumulations refuse it: P_eff exceeds the graph's declared uses (`weight_gradient`).
@@ -115,7 +154,7 @@ def _probe(out, *inputs):
     dims = lambda t: tuple(lab.dim for lab in t.labels if lab.dim is not None)
     op = SimpleNamespace(kind="probe", inputs=[SimpleNamespace(dims=dims(x)) for x in inputs],
                          output=SimpleNamespace(dims=dims(out)))
-    return reads(op, Defn(out))
+    return reads(op, Defn(out, None))
 
 
 def _labels():

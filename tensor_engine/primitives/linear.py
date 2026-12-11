@@ -225,6 +225,11 @@ def executes_plain_linear(op) -> bool:
     return op.kind == Linear.kind and op.attrs.get("kernel") is None and "embedding" not in op.attrs
 
 
+def covers(op) -> bool:
+    """Whether a convolution's windows cover its input (stride 1: every position lies in some window)."""
+    return "spatial" in op.attrs and "stride" not in op.attrs["spatial"]
+
+
 def spatial(op, ctx) -> dict:
     """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
     attrs = op.attrs.get("spatial")
@@ -638,7 +643,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
             patches = term.Window((term.B, *read[:-1], term.P, read[-1]),
                                   term.Input((term.B, *read[:-1], term.P), 0), read[-1], lambda ctx: spatial(op, ctx),
-                                  "spatial" in op.attrs and "stride" not in op.attrs["spatial"])
+                                  covers(op))
             y = term.ein((term.B, *other, term.P), patches, w, name="forward",
                          grads=("input gradient", "weight gradient"))
             return term.Defn(term.co("mul", y, term.Fac()),

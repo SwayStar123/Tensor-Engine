@@ -10,6 +10,9 @@ from unittest import mock
 import pytest
 
 from tensor_engine import copies, core, index_maps
+from tensor_engine.defn import reads
+from tensor_engine.graph import DENSE, Graph
+from tensor_engine.primitives import of
 from tensor_engine.exponents import ONE
 from tests.conftest import check_core_built
 from tests.plants import Plant
@@ -61,6 +64,14 @@ def _read_answer(reply: str):
         index_maps.ask.cache_clear()
 
 
+def _term_reads(features: str):
+    """`defn.reads.reads` of an act op on a stand-in reply whose map relates ``features`` features."""
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
+    with mock.patch.object(reads, "ask", return_value=f"1 identity {features} 1 0 0 0 identity 0 1 1 1 1"):
+        return reads.reads(op, of(op).defn(op))
+
+
 def _tie_answer(reply: str):
     """`copies._decided` on a stand-in reply, kept out of its cache before and after."""
     copies._decided.cache_clear()
@@ -90,6 +101,8 @@ PLANTS = {
                                       raises=core.CoreError),
     "tensor_engine.index_maps:ask": Plant(lambda: _read_answer("error bad request"),
                                           lambda: _read_answer("ok true"), raises=core.CoreError),
+    "tensor_engine.defn.reads:reads": Plant(lambda: _term_reads("1"), lambda: _term_reads("0"),
+                                            raises=core.CoreError),
     "tensor_engine.copies:_decided": Plant(lambda: _tie_answer("error trailing input"), lambda: _tie_answer("ok true"),
                                            raises=core.CoreError),
     "tensor_engine.index_maps:_Encoder.flat": Plant(

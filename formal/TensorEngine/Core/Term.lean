@@ -222,14 +222,17 @@ def relation (t : Term) (ls : List Nat) (ctx : Ctx) : Rel × Bool :=
     | .whole, .position, _ => (.across, false)
     | _, _, _ => (.top, false)
 
-/-- The key axis beside the position (a pairwise input's): read at the query's own key, every key, or not known. -/
+/-- The other lead axes (`Map.keys`): a pairwise input's key beside its position, else the position label's own
+    further axes (a position label may span several executed axes, an image's; a recurrence's prefix runs along one):
+    read at the query's own, every one, or not known. -/
 def key (t : Term) (ls : List Nat) : Option Nat :=
   ls.find? fun l => (labelOf t l).sort == .key && some l != lead t ls
 
 def keys (t : Term) (ls : List Nat) (ctx : Ctx) : String :=
-  match key t ls with
-  | none => "identity"
-  | some k => match ctx.get k with | .point => "identity" | .whole => "all" | _ => "top"
+  match key t ls, (lead t ls).filter fun l => (labelOf t l).sort == .position with
+  | some k, _ => match ctx.get k with | .point => "identity" | .whole => "all" | _ => "top"
+  | none, some p => match ctx.get p with | .point | .pfx => "identity" | .whole => "all" | _ => "top"
+  | none, none => "identity"
 
 /-- An input's feature dims and the output's, each a dim name and its label. -/
 abbrev Dims := List (String × Nat)
@@ -242,16 +245,16 @@ def passes (ctx : Ctx) (x y : Dims) : Bool :=
   !shared.isEmpty && shared.all fun (d, l) => (y.find? (·.1 == d)).map (·.2) == some l && ctx.get l == .point
 
 /-- `local_along` (`Primitive.local_along`): an entry reaches one example and one position (or a window), and, on a
-    dim of the input, only its own coordinate; none where a reading is not known or the dim is named twice. -/
+    dim of the input, only its own coordinate (on each of the dim's axes); none where a reading is not known. -/
 def localAlong (t : Term) (ls : List Nat) (ctx : Ctx) (x : Dims) (d : Option String) : Option Bool :=
   if ctx.any (·.2 == .top) then none else
   let leadLocal := (ls.all fun l => (labelOf t l).sort != .batch || ctx.get l == .point) && others t ls ctx &&
     (lead t ls).all fun p => ctx.get p == .point || ctx.get p == .window
   match d with
   | none => some leadLocal
-  | some d => match x.filter (·.1 == d) with
-    | [(_, l)] => some (leadLocal && ctx.get l == .point)
-    | _ => none
+  | some d =>
+    let axes := x.filter (·.1 == d)
+    if axes.isEmpty then none else some (leadLocal && axes.all fun (_, l) => ctx.get l == .point)
 
 /-- Op input `i`'s reading: its map, key reading, whether its key axis is summed away, and per dim (then on a dim it
     lacks) whether it stays local. -/
@@ -273,7 +276,7 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     let (rel, unsure) := relation t ls r.ctx
     let ks := keys t ls r.ctx
     {map := {rel, passes := passes r.ctx x y, detached := !r.live, lag := r.lag, unsure := unsure || !r.realized},
-     keys := ks, keyConsumed := ks == "all" && !(node t t.root).labels.any (key t ls == some ·),
+     keys := ks, keyConsumed := ks == "all" && (key t ls).any fun k => !(node t t.root).labels.contains k,
      local_ := x.map fun (d, _) => localAlong t ls r.ctx x (some d), absent := localAlong t ls r.ctx x none}
 
 /-- Every input's reading, and the rows `IndexMap.rows` counts: 1 where each input is reached and read at its own

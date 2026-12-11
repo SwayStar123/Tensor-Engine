@@ -74,8 +74,6 @@ def _encode(op: Op, defn: term.Defn) -> str:
             return f"win {own} {int(t.covers)} {ids[id(t.arg)]}"
         if isinstance(t, term.Rec):
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
-        if isinstance(t, term.Opaque):
-            return f"op {own} {ns(t.args)}"
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
     body = [node(t) for t in nodes]

@@ -42,32 +42,3 @@ def forward_sums(defn: term.Defn) -> tuple[ForwardSum, ...]:
         else:
             sums.append(ForwardSum(t.name, t.memory, False))
     return tuple(sums)
-
-
-
-def sum_names(defn: term.Defn, formed, trained: bool) -> frozenset[tuple[str, bool]]:
-    """`Primitive.sum_rule`'s structure: the sums its term names, each with whether it is a forward one; a gradient's
-    only where it reaches an input whose gradient is formed (``formed(index)``) or a trained parameter."""
-    nodes = term.walk(defn.out)
-    live = {}
-    reaches = _live(live, formed, trained)
-    for t in nodes:         # a recurrence's slots: its operands', its state any operand's
-        if isinstance(t, term.Rec):
-            live |= {id(s): reaches(a) for s, a in zip(t.at, t.args)}
-            live[id(t.state)] = any(map(reaches, t.args))
-    names = {(s.what, True) for s in forward_sums(defn)}
-    for t in nodes:
-        if isinstance(t, term.Rec):
-            names |= {(t.grad, False)} if t.grad and any(map(reaches, t.args)) else set()
-        else:
-            names |= {(g, False) for a, g in zip(t.operands, getattr(t, "grads", ())) if g and reaches(a)}
-    return frozenset(names)
-
-
-def _live(live: dict, formed, trained: bool):
-    def reaches(t: term.Term) -> bool:
-        if id(t) not in live:
-            live[id(t)] = (formed(t.index) if isinstance(t, term.Input) else trained if isinstance(t, term.Param)
-                           else any(map(reaches, t.operands)))
-        return live[id(t)]
-    return reaches

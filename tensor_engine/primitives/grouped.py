@@ -31,7 +31,7 @@ from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from . import linear
 from .base import ForwardSum, first_order, declared_positions
-from .linear import MatrixUse, _selects, read_fans, spatial, summed_side
+from .linear import MatrixUse, _selects, covers, read_fans, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -60,9 +60,9 @@ class Grouped(MatrixUse):
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
     def index_map(self, op):
-        # a convolution reads windows covering its input; contracted dims are features (positions are not in
-        # `Tensor.dims`)
-        return position_wise(op) if "kernel" not in op.attrs else IndexMap((Map(("window", True), "all"),), None)
+        # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;
+        # contracted dims are features (positions are not in `Tensor.dims`)
+        return position_wise(op) if "kernel" not in op.attrs else IndexMap((Map(("window", covers(op)), "top"),), None)
 
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)

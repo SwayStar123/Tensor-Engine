@@ -1,5 +1,5 @@
-"""A primitive's single definition (`Primitive.defn`): a term over labelled values from which its execution, reads and
-sums are derived (`defn.run`, `defn.reads`, `defn.counts`).
+"""A primitive's single definition (`Primitive.defn`): a term over labelled values from which its reads and sums are
+derived (`defn.reads`, `defn.counts`), with the kernel it executes as.
 
 A label names one coordinate space; equal labels in one term are the same coordinates. Its sort: `BATCH` (the
 examples), `POSITION` (the op's own position axis), `KEY` (a pairwise tensor's key axis), `FEATURE` (a graph `Dim`).
@@ -9,10 +9,10 @@ recurrence's memory, a routed group's selected members). A value's labels are it
 Instructions: `Ein` (product of its operands over the union of their labels, summed over those not in its own),
 `Co` (a coordinatewise function, operands broadcast over the union), `Red` (a sum or mean over some labels), `Sel`
 (a detached top-k indicator along a label), `Window` (a convolution's patches), `Rec` (a recurrence along the
-position), `Opaque` (anything else: the top of every analysis). Leaves: `Input` (an op input; ``one_hot``: a lookup's
+position). Leaves: `Input` (an op input; ``one_hot``: a lookup's
 ids), `Param` (the op's parameter, each axis its slot), `Fac` (the engine's multiplier), `Const`, `Buf`, and inside a
-`Rec` its `Slot`s. ``name``: what a sum is called (`counts`). ``executes_as``: the kernel `run` calls instead of
-interpreting the term; a differential test ties the two (`tests/test_defn.py`)."""
+`Rec` its `Slot`s. ``name``: what a sum is called (`counts`). ``executes_as``: the kernel `Primitive.run` calls; the term
+interpreted (`defn.run`) gives the same output (`tests/test_defn.py`)."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -41,6 +41,11 @@ def feature(dim: Dim, tag: str = "", count: Mono | None = None) -> Label:
     return Label(dim.name + tag, FEATURE, dim, count)
 
 
+def features(dims) -> tuple[Label, ...]:
+    """A label per dim, a repeated dim's later occurrences each their own."""
+    return tuple(feature(d, f"#{dims[:k].count(d)}" if d in dims[:k] else "") for k, d in enumerate(dims))
+
+
 B = Label("b", BATCH)
 P = Label("p", POSITION)
 
@@ -56,11 +61,13 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P) -> tupl
     if layout is None or len(layout) < 2 or list(layout[2:]) == list(t.dims) and layout[0] == "batch":
         return (b, p, *features)
     spare = iter([p, *(Label(f"p{k}", POSITION) for k in range(1, len(layout)))])
-    by_dim = dict(zip(t.dims, features))
+    by_dim: dict[Dim, list[Label]] = {}
+    for d, lab in zip(t.dims, features):
+        by_dim.setdefault(d, []).append(lab)
     labels: list[Label] = []
     for entry in layout:
         if entry == "batch" or isinstance(entry, Dim):
-            labels.append(b if entry == "batch" else by_dim[entry])
+            labels.append(b if entry == "batch" else by_dim[entry].pop(0))
         elif not labels or labels[-1].sort != POSITION:
             labels.append(next(spare))
     return tuple(labels)
@@ -187,19 +194,10 @@ class Rec(Term):
         return self.args
 
 
-@dataclass(frozen=True, eq=False)
-class Opaque(Term):
-    args: tuple[Term, ...] = ()
-
-    @property
-    def operands(self):
-        return self.args
-
-
 @dataclass(frozen=True)
 class Defn:
     out: Term
-    executes_as: Callable | None = None     # (xs, w, ctx) -> the output
+    executes_as: Callable       # (xs, w, ctx) -> the output
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

@@ -724,7 +724,7 @@ def _run_scan(dtype, entries: int):
 
 
 FEATURE_SOFTMAX = {
-    "tensor_engine.primitives.delta_rule:DeltaRule.run": Plant(lambda: _run_scan(torch.float16, 128),
+    "tensor_engine.primitives.delta_rule:_scan": Plant(lambda: _run_scan(torch.float16, 128),
                                                                lambda: _run_scan(torch.float32, 128),
                                                                raises=DerivationError),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.feature_softmax": _against(

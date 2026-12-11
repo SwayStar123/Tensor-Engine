@@ -233,11 +233,11 @@ theorem passes_shared {ctx : Ctx} {x y : Dims} (h : passes ctx x y = true) {d : 
   have : p = (d, l) := Prod.ext hd hpl
   exact this ▸ List.mem_of_find?_eq_some hp
 
-/-- A dim the input names once is local only where read at its own coordinate, at its own example, at its own
-    other positions and at its own lead position or a window of them. -/
+/-- A dim of the input is local only where each of its axes is read at its own coordinate, at its own example, at
+    its own other positions and at its own lead position or a window of them. -/
 theorem localAlong_true {t : Term} {ls : List Nat} {ctx : Ctx} {x : Dims} {d : String}
     (h : localAlong t ls ctx x (some d) = some true) :
-    (∃ l, x.filter (·.1 == d) = [(d, l)] ∧ ctx.get l = .point) ∧
+    (∃ e ∈ x, e.1 = d) ∧ (∀ e ∈ x, e.1 = d → ctx.get e.2 = .point) ∧
       (∀ l ∈ ls, (labelOf t l).sort = .batch → ctx.get l = .point) ∧
       (∀ l ∈ ls, (labelOf t l).sort = .position → lead t ls ≠ some l → ctx.get l = .point) ∧
       ∀ p, lead t ls = some p → ctx.get p = .point ∨ ctx.get p = .window := by
@@ -245,14 +245,14 @@ theorem localAlong_true {t : Term} {ls : List Nat} {ctx : Ctx} {x : Dims} {d : S
   split at h
   · cases h
   · simp only at h
-    split at h
-    · rename_i x1 l hf
-      simp only [Option.some.injEq, Bool.and_eq_true] at h
-      obtain ⟨⟨⟨hb, ho⟩, hp⟩, hl⟩ := h
-      have hmem : (x1, l) ∈ x.filter (·.1 == d) := hf ▸ List.mem_singleton_self _
-      have hx1 : x1 = d := beq_iff_eq.1 (List.mem_filter.1 hmem).2
-      subst hx1
-      refine ⟨⟨l, hf, Mode.beq_iff.1 hl⟩, fun l hl hb' => ?_, fun l hl hs hne => ?_, fun p hpl => ?_⟩
+    by_cases he : (x.filter (·.1 == d)).isEmpty = true
+    · simp [he] at h
+    · simp only [he, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Bool.and_eq_true] at h
+      obtain ⟨⟨⟨hb, ho⟩, hp⟩, hall⟩ := h
+      refine ⟨?_, fun e he' hd => ?_, fun l hl hb' => ?_, fun l hl hs hne => ?_, fun p hpl => ?_⟩
+      · obtain ⟨l, hl⟩ : ∃ l, (d, l) ∈ x := by simpa using he
+        exact ⟨(d, l), hl, rfl⟩
+      · exact Mode.beq_iff.1 (List.all_eq_true.1 hall e (List.mem_filter.2 ⟨he', by simp [hd]⟩))
       · have := List.all_eq_true.1 hb l hl
         simp [hb'] at this
         exact Mode.beq_iff.1 (this.resolve_left (by decide))
@@ -264,6 +264,5 @@ theorem localAlong_true {t : Term} {ls : List Nat} {ctx : Ctx} {x : Dims} {d : S
         · exact Mode.beq_iff.1 e
       · simp [hpl] at hp
         rcases hp with hp | hp <;> simp [Mode.beq_iff.1 hp]
-    · cases h
 
 end TensorEngine.Core.Term

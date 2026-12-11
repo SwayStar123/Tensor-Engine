@@ -154,30 +154,38 @@ KINDS = get_args(Kind)
 def _labels(op) -> tuple[tuple, tuple]:
     """A norm's input labels in executed axis order and those its statistic reduces: a reduced batch or position
     count's label counts it (positions one label); the order is the recorded layout's, else, where the reduction
-    names executed axes, theirs with the unreduced dims on the others in order, else (batch, positions, *dims)."""
+    names executed axes, theirs with the unreduced dims on the others in order (raises where they leave one unplaced),
+    else (batch, positions, *dims)."""
     x, reduction = op.inputs[0], op.attrs["over"]
-    features = {d: term.feature(d) for d in x.dims}
+    labels = term.features(x.dims)
     counts = {}
     for e in reduction.extents:
         if isinstance(e, Count):
             name = "b" if "batch" in e.scale.axes else "p"
             counts[name] = counts.get(name, ONE) + e.scale
     b, p = term.Label("b", term.BATCH, count=counts.get("b")), term.Label("p", term.POSITION, count=counts.get("p"))
-    reduced = [features[e] if isinstance(e, Dim) else b if "batch" in e.scale.axes else p for e in reduction.extents]
+    reduced = [_occurrence(labels, e, k, reduction.extents) if isinstance(e, Dim) else
+               b if "batch" in e.scale.axes else p for k, e in enumerate(reduction.extents)]
     over = tuple(dict.fromkeys(reduced))
-    default = term.laid_out(x, tuple(features.values()), b, p)
+    default = term.laid_out(x, labels, b, p)
     if x.physical_layout is not None or reduction.axes is None:
         return default, over
     at = dict(zip(reduction.axes, reduced))
-    unreduced = [d for d in features.values() if d not in over]
+    unreduced = [lab for lab in labels if lab not in over]
     if b not in over:
         at.setdefault(0, b)
     if op.attrs.get("channel_axis") is not None and len(unreduced) == 1:
         at[op.attrs["channel_axis"]] = unreduced[0]
-    if set(at) != set(range(len(at))) or not {b, *features.values()} <= set(at.values()):
-        return default, over
-    labels = [at[k] for k in range(len(at))]
-    return tuple(lab for k, lab in enumerate(labels) if k == 0 or lab != labels[k - 1]), over
+    if set(at) != set(range(len(at))) or not {b, *labels} <= set(at.values()):
+        raise ValueError(f"norm {op.output.name}: its reduction's executed axes {reduction.axes} do not place its "
+                         "batch and dims")
+    order = [at[k] for k in range(len(at))]
+    return tuple(lab for k, lab in enumerate(order) if k == 0 or lab != order[k - 1]), over
+
+
+def _occurrence(labels, d, k: int, dims) -> "term.Label":
+    """The label of ``dims[k]`` (a dim), by its occurrence among ``dims``."""
+    return [lab for lab in labels if lab.dim == d][dims[:k].count(d)]
 
 
 class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
@@ -217,7 +225,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         else:
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)), grads=(None, "radial gradient"))
         if op.param is not None:
-            gain = tuple(next(lab for lab in labels if lab.dim == d) for d in op.param.out_dims)
+            gain = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
             y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))),
                         grads=(None, "weight gradient"))
         if "constant_gain" in op.attrs:

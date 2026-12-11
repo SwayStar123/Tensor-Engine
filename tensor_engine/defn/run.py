@@ -1,15 +1,11 @@
-"""Execution of a definition (`term`): its declared kernel (``executes_as``), else the term interpreted. A value's
-tensor holds its labels' axes in order; a position label may hold several (a convolution's spatial axes), as many as
-its input has left after its other labels."""
+"""A definition's term interpreted (`term`): what its kernel (``executes_as``) must compute. A value's tensor holds
+its labels' axes in order; a position label may hold several (a convolution's spatial axes), as many as its input
+has left after its other labels."""
 from __future__ import annotations
 
 import string
 
 from .term import POSITION, Buf, Co, Const, Defn, Ein, Fac, Input, Param, Rec, Red, Sel, Term, Window
-
-
-def run(defn: Defn, op, xs: list, w, ctx):
-    return interpret(defn, op, xs, w, ctx) if defn.executes_as is None else defn.executes_as(xs, w, ctx)
 
 
 class _Value:

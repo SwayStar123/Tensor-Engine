@@ -554,8 +554,9 @@ class DeltaRule(Primitive):
         ins = dict(zip(slots, op.inputs))
         lead = tuple(map(term.feature, ins["q"].dims[:-1]))
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
-        shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead,
-                  "decay": lead + (dk,) * (len(ins.get("decay", ins["q"]).dims) > len(lead))}
+        shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
+        if "decay" in ins:      # per channel or per head
+            shapes["decay"] = lead + (dk,) * (len(ins["decay"].dims) > len(lead))
         args = tuple(term.Input((term.B, term.P, *shapes[slot]), i) for i, slot in enumerate(slots))
         state = (term.B, *lead, dk, dv)
         memory = op.attrs["memory" if _short_memory(op) else "span"]

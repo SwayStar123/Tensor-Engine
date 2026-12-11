@@ -78,7 +78,6 @@ from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
-from ..defn.run import run as run_defn
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
@@ -1426,11 +1425,11 @@ class Primitive:
     # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
     def run(self, op: Op, xs: list, w, ctx):
         """The output from the input values and the parameter as used (multiplier x stored; None without one): its
-        term's (`defn.run`)."""
+        term's kernel (`Defn.executes_as`)."""
         defn = self.defn(op)
         if defn is None:
             raise NotImplementedError(self.kind)
-        return run_defn(defn, op, xs, w, ctx)
+        return defn.executes_as(xs, w, ctx)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
         """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the

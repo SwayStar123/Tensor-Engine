@@ -12,7 +12,10 @@ import pytest
 
 from tensor_engine import (ADAM, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo, solve,
                            vanish)
+from tensor_engine.defn import reads as defn_reads
 from tensor_engine.exponents import Mono, mono_max, mono_min
+from tensor_engine.graph import DENSE, Graph
+from tensor_engine.primitives import of
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -103,7 +106,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     a max or sum is exact, read operations make no new certainty claims and a zero set is undecided."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "ties",
-        "zero_set",
+        "zero_set", "reads",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -130,6 +133,11 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im._combined(im.TOP, im.ALL) == im.TOP
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
+    term_reads = defn_reads.reads(op, of(op).defn(op))
+    assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
+    assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None
 
 
 def _certain_positions(read, n):

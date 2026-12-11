@@ -17,8 +17,8 @@
 
    `reads.term <k> <label>… <k> <node>… <root> <k> <dims>… <dims>` (`Term.readings`): a label is its sort (`b`, `p`,
    `k`, `f`) and what it shows (`-`, `all`, `w0`, `w1`: a window, unsure); a node `in <i> <ls>`, `leaf <ls>`,
-   `slot <ls>`, `ein <ls> <ns>`, `co <ls> <mul> <ns>`, `red <ls> <ls> <n>`, `sel <ls> <l> <n>`, `win <ls> <covers> <n>`,
-   `rec <ls> <ns> <n> <ns> <n> <n>` or `op <ls> <ns>`, lists `<k> <nat>…`; dims `<k> (<dim> <label>)…`, the inputs'
+   `slot <ls>`, `ein <ls> <ns>`, `co <ls> <mul> <ns>`, `red <ls> <ls> <n>`, `sel <ls> <l> <n>`, `win <ls> <covers> <n>`
+   or `rec <ls> <ns> <n> <ns> <n> <n>`, lists `<k> <nat>…`; dims `<k> (<dim> <label>)…`, the inputs'
    then the output's. It answers `<k>` readings `<map> <keys> <consumed> <absent> <k> <local>…` (a verdict `0`, `1`
    or `_`) and the rows (`_` or an int), a map as an input's above. -/
 import TensorEngine.Core.Protocol
@@ -182,7 +182,6 @@ def node : Parser Node := do
       let at_ ← nats
       let nx ← nat
       .recur ls args s at_ nx <$> nat
-  | "op" => do let ls ← nats; .opaque ls <$> nats
   | t => throw s!"expected a term node, got '{t}'"
 
 def dims : Parser Dims := do repeatP (do let d ← token; pure (d, ← nat)) (← nat)
