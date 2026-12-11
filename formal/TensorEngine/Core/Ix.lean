@@ -11,8 +11,8 @@ open TensorEngine.Core.Ext
     a slice from `start` pads `-start`): window `o`, tap `t < kernel` reads `stride·o + dilation·t - lo`, a fill outside
     `[0, v)`. A window is an output iff it fits the frame. -/
 structure Window where
-  lo : Int
-  hi : Int
+  lo : Ext
+  hi : Ext
   stride : Nat
   dilation : Nat
   kernel : Nat
@@ -22,7 +22,7 @@ def Window.wf (w : Window) : Bool := w.stride > 0 && w.dilation > 0 && w.kernel 
 
 /-- The window count `⌊(v + lo + hi - dilation·(kernel - 1) - 1) / stride⌋ + 1`. -/
 def Window.ext (w : Window) (v : Ext) : Ext :=
-  .add (.fdiv (Ext.sub (.add v (.lit (w.lo + w.hi))) (.lit (w.dilation * (w.kernel - 1) + 1 : Nat))) w.stride) (.lit 1)
+  .add (.fdiv (Ext.sub (.add (.add v w.lo) w.hi) (.lit (w.dilation * (w.kernel - 1) + 1 : Nat))) w.stride) (.lit 1)
 
 /-- `perm π`: output axis `i` is input axis `π[i]`. `bc a e`: a new axis `a` of extent `e`, every coordinate reading
     the same input. `drop a`: axis `a`, of extent 1, removed. `radix outs`: a row-major reshape to `outs` (equal
