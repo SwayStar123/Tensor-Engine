@@ -1,6 +1,8 @@
 """Certified Gaussian expectations: E g(Z), Z ~ N(0, 1), enclosed by the verified core's quadrature checker
 (`Core/Gauss.lean`, soundness `expect_sound`) for g a straight-line `Program`. Python only chooses the cells; the
-core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound)."""
+core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound). An
+activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
+threshold), which the enclosures of its moments do not include."""
 from __future__ import annotations
 
 import math

@@ -96,6 +96,7 @@ def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
   add := .lift2 Ival.add (fun a b => (a.1 + b.1, max a.2 b.2)) fun a b => some (a.1 + b.1, a.2 + b.2)
   sub := .lift2 Ival.sub (fun a b => (a.1 + b.1, max a.2 b.2)) fun a b => some (a.1 + b.1, a.2 + b.2)
   mul := .lift2 Ival.mul (fun a b => (mulUp a.1 b.1, a.2 + b.2)) affMul
+  -- not lift1: |−a| = |a| keeps the affine bound
   neg A := match A.cst with
     | some I => .ofIval I.neg
     | none => A
@@ -110,8 +111,10 @@ def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
   tanh := .lift1 Ival.tanh fun _ => some (Nat.pow 2 P, 0)
   erf := .lift1 Ival.erf fun _ => some (Nat.pow 2 P, 0)
   sin A := some (A.lift1 Ival.sin fun _ => some (Nat.pow 2 P, 0))
-  -- 0 ≤ softplus a ≤ |a| + 1
-  softplus A := some (A.lift1 Ival.softplus fun B => B.bound.map fun a => (a.1 + Nat.pow 2 P, a.2))
+  -- not lift1: |softplus a| ≤ |a| + 1 keeps the affine bound
+  softplus A := some <| match A.cst with
+    | some I => .ofIval I.softplus
+    | none => ⟨A.bound.map fun a => (a.1 + Nat.pow 2 P, a.2), A.aff.map fun a => (a.1 + Nat.pow 2 P, a.2), none⟩
 
 /-- The bound |z| ≤ c e^{|z|/c − 1} at c = n·2^−G > 0: (c/e, 1/c), rounded up. -/
 def varGrow (G n : Nat) : Nat × Nat :=

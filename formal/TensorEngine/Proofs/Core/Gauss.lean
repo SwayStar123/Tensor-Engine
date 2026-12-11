@@ -466,13 +466,26 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
     exact Real.abs_sin_le_one _
   softplus {a A B} ha hB := by
     simp only [growOps, Option.some_inj] at hB
-    refine ⟨_, rfl, hB ▸ lift1_rel ha (fun _ _ => Ival.mem_softplus) (fun m u h z => ?_) fun _ => rfl⟩
-    obtain ⟨⟨m', u'⟩, h', he⟩ := Option.map_eq_some_iff.mp h
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-    have h1 : gb (Nat.pow 2 P) 0 z = 1 := by simp [gb, (Ival.two_pow_pos P).ne']
-    have h2 := gb_add m' u' (Nat.pow 2 P) 0 z
-    rw [h1, max_eq_left (Nat.zero_le u')] at h2
-    exact (Ival.abs_softplusR_le _).trans (by linarith [ha.2.1 m' u' h' z])
+    subst hB
+    refine ⟨_, rfl, ?_⟩
+    split
+    · rename_i I hI
+      exact ofIval_rel fun z => Ival.mem_softplus (ha.1 I hI z)
+    · refine ⟨fun I h => absurd h (by simp), fun m u h z => ?_, fun c r h z => ?_⟩
+      · obtain ⟨⟨m', u'⟩, h', he⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+        have h1 : gb (Nat.pow 2 P) 0 z = 1 := by simp [gb, (Ival.two_pow_pos P).ne']
+        have h2 := gb_add m' u' (Nat.pow 2 P) 0 z
+        rw [h1, max_eq_left (Nat.zero_le u')] at h2
+        exact (Ival.abs_softplusR_le (a z).v).trans (by linarith [ha.2.1 m' u' h' z])
+      · obtain ⟨⟨c', r'⟩, h', he⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+        have h2 : ab (c' + Nat.pow 2 P) r' z = ab c' r' z + 1 := by
+          simp only [ab, Nat.pow_eq]
+          push_cast
+          rw [add_div, div_self (Ival.two_pow_pos P).ne']
+          ring
+        exact (Ival.abs_softplusR_le (a z).v).trans (by linarith [ha.2.2 c' r' h' z])
 
 /-- |z| ≤ c e^{|z|/c − 1} at c = n·2^−G, rounded up (`varGrow`). -/
 lemma varGrow_bound {G n : ℕ} (hG : G ≤ P) (hn : 0 < n) (z : ℝ) : |z| ≤ gb (varGrow G n).1 (varGrow G n).2 z := by

@@ -751,8 +751,9 @@ class DeltaRule(Primitive):
         # odd in q and v (linear) and in k (the state is odd in k: writes are linear in k, the erasure even)
         gates = provenance.par_generic(*(s[slot] for slot in ("beta", "decay") if slot in s))
         q, k = op.inputs[0], op.inputs[1]
+        out = provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
         if not provenance.grows(q.dims[-1:]):
-            return provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
+            return out
         pq, pk = (provenance.summed_parity(s[slot], sweep.out) for slot in ("q", "k"))
         coherent = q is k or not provenance.odd_product(pq, pk)
         if q is k:
@@ -764,7 +765,7 @@ class DeltaRule(Primitive):
         over = q.dims[-1:]
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, over, over * coherent,
                                                              over * coherent, reason, q is k, of_output=False))
-        return provenance.par_mul(s["v"], gates)           # the scores' LLN limit is deterministic
+        return provenance.own_mixed(out)
 
     def change_coherence(self, op, trained, assumptions, zero):
         q, k = op.inputs[0], op.inputs[1]

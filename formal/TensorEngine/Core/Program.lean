@@ -24,8 +24,8 @@ inductive Instr
   | sin (i : Nat)
   | softplus (i : Nat)
 
-/-- An evaluation algebra; `inv`, `sqrt`, `sin` and `softplus` refuse (`none`) where their enclosure is not proved
-    sound (or the algebra has no rule for them). -/
+/-- An evaluation algebra; `inv` and `sqrt` refuse (`none`) where their enclosure is not proved sound, `sin` and
+    `softplus` where the algebra has no rule for them (the LRT 4-jets `jet4Ops`, `jxyOps`). -/
 structure Ops (α : Type) where
   rat : Rat → α
   pi : α
