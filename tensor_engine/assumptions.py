@@ -1508,8 +1508,20 @@ UPDATE_INPUT_ALIGNMENT = Stated(
     "An update of aligned structure (`Structure.ALIGNED`: rank one, built from past inputs) acts on its tested input "
     "coherently, as on the inputs it was built from: its action sums over fan-in like a law of large numbers (gain "
     "fan_in, claims.ALIGNED_UPDATE_ACTION). It fails if the tested input is unrelated to the update's input side (then "
-    "fan_in/2, CLT), and the maximal-update coefficients read from it overstate the update's effect.",
+    "fan_in/2, CLT), and the maximal-update coefficients read from it overstate the update's effect. At many tokens "
+    "per step this needs the update's population pairing with the mass-weighted tested input (the data-law average, "
+    "given the weights, that the batch average approaches) to have a nonzero width-free limit; where that limit is "
+    "zero the exponent depends on how the batch grows with width, and the coefficient is undetermined.",
     consequence=("aligned_update_action", "aligned_readout_exponent"),
+)
+
+# decided, never stated (`Derivation.decided`): a tied update's copy difference read whole (`solve._tied_updates`)
+COPY_TIE_PAIRING = Stated(
+    "tied update read whole",
+    "The update of a parameter whose copies are an exact tie (`copies.ties`) is identical across them in exact "
+    "arithmetic, under `Core/Ties.lean`'s trusted hypotheses (`tied_trajectory`). Its pairing with an operand's copy "
+    "deviation is then zero but not formalised: the copy pass reads it at the whole update, an upper bound (BOUNDED, "
+    "`NotMaximal`).",
 )
 
 TESTED_USE_NONCANCELLATION = Stated(
@@ -2072,6 +2084,13 @@ NORMALISER_TAIL = Stated(
     "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
     "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
     "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+# `Act.vanishing_order`: its certified zero set covers inputs in [-8, 8] only
+ACT_ZEROS_IN_RANGE = Stated(
+    "activation zeros in range",
+    "an activation's vanishing order is read from its certified zero set on inputs in [-8, 8] (`vanish`): none there "
+    "reads as infinite, one simple zero at 0 as its input's order. A zero or a decay toward 0 beyond 8 (in the "
+    "activation's input units; sigmoid, exp and softplus below -8) would add the input law's mass there to the "
+    "small-ball probability; that mass is assumed negligible, unchecked.")
 # `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the threshold
 FIXED_EPS_PARTICLES = Stated(
     "fixed-eps particles",

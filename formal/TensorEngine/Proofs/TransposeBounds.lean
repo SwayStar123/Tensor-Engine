@@ -1,8 +1,9 @@
 /- Proofs of the TransposeBounds claims (`tensor_engine/claims/transpose_bounds.py`), from
-   `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program}.lean`. -/
+   `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program,PerToken}.lean`. -/
 import TensorEngine.Generated.TransposeBounds
 import TensorEngine.Proofs.TransposeBounds.LimitWitness
 import TensorEngine.Proofs.TransposeBounds.Width
+import TensorEngine.Proofs.TransposeBounds.PerToken
 
 namespace TensorEngine
 
@@ -31,5 +32,12 @@ theorem transpose_unordered_identity_holds : transpose_unordered_identity :=
 
 theorem radial_share_bound_identity_holds : radial_share_bound_identity :=
   ⟨TransposeBounds.radial_step, TransposeBounds.radial_product, TransposeBounds.radial_separated⟩
+
+theorem per_token_step0_backward_identity_holds : per_token_step0_backward_identity := by
+  refine ⟨?_, ?_⟩
+  · intro n_out n_in Q Θ _ ν _ h hh F hF u ε hu hlo hhi hout
+    exact TransposeBounds.per_token_band ν h hh F hF hu hlo hhi hout
+  · intro n_out hn Θ _ ν _ h hh F hF
+    exact TransposeBounds.per_token_release hn ν h hh F hF
 
 end TensorEngine

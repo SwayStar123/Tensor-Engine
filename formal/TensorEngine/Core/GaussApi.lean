@@ -3,8 +3,8 @@
    `quad <ninstr> <instr>… <k> <G> <npts> <n_0> … <n_(npts-1)>` answers `<lo_num> <lo_den> <hi_num> <hi_den>`: an
    enclosure of E g(Z), Z ~ N(0, 1), g = slot k at var = Z, over the cells [n_i, n_(i+1)]·2^−G and the tails beyond.
    An instruction is `r <num> <den>`, `pi`, `x`, `+ <i> <j>`, `- <i> <j>`, `* <i> <j>`, `neg <i>`, `sq <i>`, `inv <i>`,
-   `sqrt <i>`, `exp <i>`, `tanh <i>` or `erf <i>` (`Instr`'s constructors in order, less `param`), its slots earlier
-   ones. -/
+   `sqrt <i>`, `exp <i>`, `tanh <i>`, `erf <i>`, `sin <i>` or `softplus <i>` (`Instr`'s constructors in order, less
+   `param`), its slots earlier ones. -/
 import TensorEngine.Core.Gauss
 import TensorEngine.Core.Protocol
 
@@ -27,12 +27,14 @@ def instr : Parser Instr := do
   | "exp" => .exp <$> nat
   | "tanh" => .tanh <$> nat
   | "erf" => .erf <$> nat
+  | "sin" => .sin <$> nat
+  | "softplus" => .softplus <$> nat
   | t => throw s!"expected an instruction, got '{t}'"
 
 /-- The slots an instruction reads. -/
 def reads : Instr → List Nat
   | .add i j | .sub i j | .mul i j => [i, j]
-  | .neg i | .sq i | .inv i | .sqrt i | .exp i | .tanh i | .erf i => [i]
+  | .neg i | .sq i | .inv i | .sqrt i | .exp i | .tanh i | .erf i | .sin i | .softplus i => [i]
   | _ => []
 
 /-- Every instruction reads earlier slots only. -/
@@ -54,9 +56,9 @@ def showEnd (n : Int) : String :=
   let q := mkRat n (Nat.pow 2 P)
   s!"{q.num} {q.den}"
 
-def run : Parser String := do
-  let op ← token
-  if op != "quad" then throw s!"unknown op '{op}'"
+/-- `<ninstr> <instr>… <k> <G> <npts> <n_0> …` to the end: a program, its slot, the grid exponent and points (also
+    `vanish`'s, `Core/VanishApi.lean`). -/
+def program : Parser (List Instr × Nat × Nat × List Int) := do
   let prog ← repeatP instr (← nat)
   if !backward 0 prog then throw "an instruction reads a later slot"
   let k ← nat
@@ -64,6 +66,12 @@ def run : Parser String := do
   let G ← nat
   let pts ← ints (← nat)
   if !(← get).isEmpty then throw "trailing input"
+  pure (prog, k, G, pts)
+
+def run : Parser String := do
+  let op ← token
+  if op != "quad" then throw s!"unknown op '{op}'"
+  let (prog, k, G, pts) ← program
   let I ← StateT.lift (expect prog k [] G pts)
   pure s!"{showEnd I.lo} {showEnd I.hi}"
 
