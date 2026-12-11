@@ -4,7 +4,7 @@
    along any line (W + s dW, w + s dw) has at s the derivative Σ (matrix gradient) · dW + Σ (vector gradient) · dw
    with the gradients the IR's `mOuterW` / `vOuterW` at that point, except at the times s where some pre-activation
    is in K (countably many when K is). Proof: the loss of `tfF c` is the executed loss (forward agreement `ExecFwd`),
-   its generated gradients are the loss gradients (`FNet.hasDerivAt_lossW_ae`, kinks `tfF_kinks`) and `tfNet`'s
+   its generated gradients are the loss gradients (`FNet.badTimes_subset_hit`, kinks `tfF_kinks`) and `tfNet`'s
    (`mOuterW_eq`, `vOuterW_eq`). The backward signals themselves are not claimed to be loss derivatives. -/
 import TensorEngine.Proofs.Transformer.FwdBwd
 import TensorEngine.Proofs.Transformer.FwdDiff
@@ -32,7 +32,7 @@ lemma lossW_eq (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.
     Lipschitz with act' = `dact` off K, ℓ_p' = `dl` and n > 0, the loss Σ_p ℓ_p(f_p) of `Weights.ofIR` along any
     line (W + s dW, w + s dw) has at s the derivative Σ mOuterW/(n√n) · dW + Σ vOuterW/n · dw (at the point of the
     line) unless some pre-activation of the executed network is in K at s; those s are countable when K is. -/
-theorem transformer_adam_gradient {K : Set ℝ} (hε : 0 < c.εN) (hlip : LocallyLipschitz c.act)
+theorem transformer_adam_gradient {K : Set ℝ} (hε : 0 < c.εN) (hlip : ∀ u ∈ K, LipAt c.act u)
     (hact : ∀ u ∉ K, HasDerivAt c.act (c.dact u) u)
     (hloss : ∀ p f, HasFDerivAt (c.loss p)
       (∑ o, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) o) f)
@@ -45,7 +45,7 @@ theorem transformer_adam_gradient {K : Set ℝ} (hε : 0 < c.εN) (hlip : Locall
       (fun s : ℝ => ∑ p, c.loss p ((Weights.ofIR (W + s • dW) (w + s • dw)).f p))
       ((∑ k, ∑ i, ∑ j, (tfNet c).mOuterW (W + s • dW) (w + s • dw) k i j / (n * Real.sqrt n) * dW k i j) +
         ∑ v, ∑ i, (tfNet c).vOuterW (W + s • dW) (w + s • dw) v i / n * dw v i) s}.Countable) := by
-  have h := (tfF c).hasDerivAt_lossW_ae tfF_wf hn (tfF_kinks hε hlip hact hloss) W dW w dw
+  have h := (tfF c).badTimes_subset_hit tfF_wf hn (tfF_kinks hε hlip hact hloss) W dW w dw
   simp only [FNet.badTimes, ← lossW_eq, mOuterW_eq, vOuterW_eq] at h ⊢
   exact ⟨fun s hs => tfF_hit (h.1 hs), h.2⟩
 

@@ -1,5 +1,5 @@
 /- The transformer's forward network `tfF` meets the kink hypothesis `FNet.Kinks` of the reverse-mode theorem
-   `FNet.hasDerivAt_lossW_ae` (`tfF_kinks`), hence its generated gradients are the loss gradients off the kinks of the
+   `FNet.badTimes_subset_hit` (`tfF_kinks`), hence its generated gradients are the loss gradients off the kinks of the
    activation.
 
    Requirements beyond the structure: the activation is locally Lipschitz with derivative `dact` off K, each position
@@ -126,7 +126,7 @@ lemma kinks_fgnorm (hε : 0 < c.εN) (γ : Vec c.L c.d c.O) {ms : FTag c.L c.H c
   rw [Fin.sum_univ_one]
   exact h
 
-lemma kinks_ins (hε : 0 < c.εN) (hlip : LocallyLipschitz c.act) (hact : ∀ u ∉ K, HasDerivAt c.act (c.dact u) u)
+lemma kinks_ins (hε : 0 < c.εN) (hlip : ∀ u ∈ K, LipAt c.act u) (hact : ∀ u ∉ K, HasDerivAt c.act (c.dact u) u)
     (a : FTag c.L c.H c.S c.O) : ∀ e ∈ (tfF c).exprs a, e.Kinks (tfF c) K := by
   have hn := fun {n} W w => momW_ms_nonneg (c := c) (n := n) W w
   cases a
@@ -208,7 +208,7 @@ lemma tfF_hit {n : ℕ} {W : Mat c.L c.H → Fin n → Fin n → ℝ} {w : Vec c
     all_goals simp [FE.Hit, hit_fsmul, fgnorm, fnrm] at hh
 
 /-- `tfF` meets the kink hypothesis. -/
-theorem tfF_kinks (hε : 0 < c.εN) (hlip : LocallyLipschitz c.act) (hact : ∀ u ∉ K, HasDerivAt c.act (c.dact u) u)
+theorem tfF_kinks (hε : 0 < c.εN) (hlip : ∀ u ∈ K, LipAt c.act u) (hact : ∀ u ∉ K, HasDerivAt c.act (c.dact u) u)
     (hloss : ∀ p f, HasFDerivAt (c.loss p)
       (∑ o, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) o) f) : (tfF c).Kinks K :=
   ⟨kinks_ins hε hlip hact, hasFDerivAt_tfLoss hloss⟩

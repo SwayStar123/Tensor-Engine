@@ -46,7 +46,6 @@ def momT (a : Tag) : ℝ := deriv (F.mval L (F.fw a)) 0
 def Diffble : Prop :=
   (∀ a i, DifferentiableAt ℝ (F.val L (.row (F.fw a)) i) 0) ∧ ∀ a, DifferentiableAt ℝ (F.mval L (F.fw a)) 0
 
-
 end FNet
 
 /-! ### Differentiability of a forward network along a line -/
