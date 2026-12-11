@@ -374,6 +374,8 @@ def generated_files() -> dict[Path, str]:
         files.update(getattr(AREAS[area], "extra_generated_files", lambda: {})())
     files[GENERATED_DIR / "CoefficientReadoutBrackets.lean"] = coefficients.readout_bracket_instances_lean()
     files[GENERATED_DIR / "Rests.lean"] = rests.lean()
+    from .attainment import readings_lean       # (it reads the primitives, which import the claims)
+    files[GENERATED_DIR / "Readings.lean"] = readings_lean()
     return files
 
 

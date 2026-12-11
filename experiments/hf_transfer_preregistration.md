@@ -105,7 +105,7 @@ The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, 
 - If Engine fails a W gate and μP also has range > 0.75 or |slope| > 0.25, the failure is read as finite-size
   first; if μP passes and Engine fails, it is an engine finding.
 - A failing gate is an engine finding to diagnose (coordinate check at the failing condition,
-  `validate.module_conformance`), recorded in `docs/findings_log.md`; nothing is re-tuned to pass.
+  `validate.module_conformance`), recorded as a finding; nothing is re-tuned to pass.
 
 ## Known limits, stated now
 
@@ -159,19 +159,19 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
   - Weight decay differs by arm, as specified: SP and μP decay every ≥2-D tensor (including `pos_embed` and
     `cls_token`) and no 1-D one; the engine decays per its rules, which include norm gains and biases. A stated
     confound, not changed.
-- After the sweeps: every run was made by the code at commit 7de09e0 (11:21-15:40 UTC). Review fixes made on a
+- After the sweeps: every run was made by one frozen version of the code (11:21-15:40 UTC). Review fixes made on a
   separate branch meanwhile were merged after the last run: provenance records (so these runs have none), refusal of
   non-executable rules, separate val / test divergence, undetermined centring when no seed-1 loss is finite, the
   aggregate in the noise-limited check, reporting. None alters a record (no run diverged) or a verdict.
 - Follow-up: designed after the d 512 results above were seen (post hoc against them), registered before its own
   runs. It matches clipping and 1-D decay only; ≥2-D decay remains each arm's coefficient (the engine's rules keep
   lr·wd fixed in width, μP's falls as 1/ñ). Its runs (02:21-05:09 UTC, 2026-10-31) were interrupted by a container
-  restart at 03:28 and resumed from the saved runs; `experiments/hf_transfer.py` is identical across the restart
-  (4668d1d, 834fecb). Afterwards, 1055bfa changed reporting only (no gate for two-condition sweeps; tuned rows carry
+  restart at 03:28 and resumed from the saved runs; `experiments/hf_transfer.py` is identical across the restart.
+  Afterwards, a later version changed reporting only (no gate for two-condition sweeps; tuned rows carry
   the fit's reason); no record or verdict changes.
-- Diagnostic: run 2026-10-31 at commit 129bb81 (clean; it differs from the code commit 21e5c4b only in
-  `docs/findings_log.md`), recorded in each run's `code` field.
-- 2026-11-06 (task 84): the range rules (gate range ≤ 0.75 and |slope| ≤ 0.25 with the noise-limited rule; "matches"
+- Diagnostic: run 2026-10-31 on a clean checkout whose code equals the frozen version's, recorded in each run's `code`
+  field.
+- 2026-11-06: the range rules (gate range ≤ 0.75 and |slope| ≤ 0.25 with the noise-limited rule; "matches"
   within the larger 3-seed range) are replaced by `experiments/verdicts.py`'s calibrated tests, shared with HDiT. Gate:
   optimum determined and `drift_fixed` within τ = h/(2D) (D = 2 for both sweeps: τ = 0.125 octave per doubling); SP's
   criterion `drift_negative`. Claims: paired by seed (a seed sets init and data order), TOST / non-inferiority at
@@ -185,7 +185,7 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
 - 2026-11-08, after the sweeps, analysis only (no run or selection changes): the engine verdict's residual-SE drift
   test (`verdicts.drift_fixed` / `drift_negative` on the seed-mean vertices) is removed; the verdict fails on an
   undetermined optimum and is otherwise undecided (never passes), and the drift slopes are reported as descriptive.
-  Reason (task 96 re-review): per-seed tilts shared across conditions move every vertex along a line, leaving ~0
+  Reason (a re-review): per-seed tilts shared across conditions move every vertex along a line, leaving ~0
   residual and an uncertain slope; at a true drift τ = 0.125 the shipped planner → fits → verdict declared fixed in
   229/500 draws (W sweep, tilt sd 0.2 octave per doubling, run and shift noise 0.002 nat, κ = 1; the reviewer's
   228/500). Gate 2.1's calibrated test (`verdicts.optimum_drift`) needs compared seeds on seed 1's whole window; here

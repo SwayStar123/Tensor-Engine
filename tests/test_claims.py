@@ -32,20 +32,27 @@ GENERATED = claims.generated_files()
 REPO = Path(__file__).parents[1]
 
 
+REMOVED_VOCABULARY = tuple("".join(parts) for parts in (
+    ("Domi", "nance"), ("fixed", "_dominant_"), ("SDE", "_NORMALISER"), ("SDE", "_LEARNING_RATE")))
+
+
+def removed_vocabulary_in(root: Path, skip: Path | None = None) -> list[str]:
+    """`root`'s text files (but `skip` and the goldens) holding removed vocabulary, with the word."""
+    found = []
+    for path in root.rglob("*"):
+        if not path.is_file() or "tests/golden" in path.as_posix() or path == skip:
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        found += [f"{path.relative_to(root.parent)}: {word}" for word in REMOVED_VOCABULARY if word in content]
+    return found
+
+
 def test_removed_schedule_vocabulary_is_absent():
-    removed = tuple("".join(parts) for parts in (
-        ("Domi", "nance"), ("fixed", "_dominant_"), ("SDE", "_NORMALISER"), ("SDE", "_LEARNING_RATE")))
-    roots = ("tensor_engine", "tests", "tools", "experiments", "docs")
-    for root in roots:
-        for path in (REPO / root).rglob("*"):
-            if not path.is_file() or "tests/golden" in path.as_posix() or path == REPO / "docs/findings_log.md":
-                continue
-            try:
-                content = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                continue
-            for word in removed:
-                assert word not in content, f"removed vocabulary {word!r} remains in {path.relative_to(REPO)}"
+    assert not [hit for root in ("tensor_engine", "tests", "tools", "experiments")
+                for hit in removed_vocabulary_in(REPO / root)]
 
 
 @pytest.mark.parametrize("path", sorted(GENERATED), ids=lambda p: p.relative_to(FORMAL).as_posix())

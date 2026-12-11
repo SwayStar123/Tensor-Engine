@@ -5,11 +5,6 @@ LICENSE
 MANIFEST.in
 NOTICE
 README.md
-docs/findings.md
-docs/findings_log.md
-docs/formalization.md
-docs/formalization_map.md
-docs/probes.md
 experiments/__init__.py
 experiments/_context.py
 experiments/activation_readout_bracket.py
@@ -500,6 +495,10 @@ formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/Sha256.lean
 formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
+formal/TensorEngine/Core/Ties.lean
+formal/TensorEngine/Core/TiesApi.lean
+formal/TensorEngine/Core/Vanish.lean
+formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
@@ -572,6 +571,7 @@ formal/TensorEngine/Generated/ProgramsModes.lean
 formal/TensorEngine/Generated/Rates.lean
 formal/TensorEngine/Generated/RatesGeneral.lean
 formal/TensorEngine/Generated/RatesPair.lean
+formal/TensorEngine/Generated/Readings.lean
 formal/TensorEngine/Generated/Readouts.lean
 formal/TensorEngine/Generated/Recurrence.lean
 formal/TensorEngine/Generated/ResidualLimit.lean
@@ -1244,6 +1244,8 @@ formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
 formal/TensorEngine/Proofs/Core/Support.lean
+formal/TensorEngine/Proofs/Core/Ties.lean
+formal/TensorEngine/Proofs/Core/Vanish.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
@@ -3090,6 +3092,7 @@ formal/TensorEngine/Proofs/TransposeBounds/GramNet.lean
 formal/TensorEngine/Proofs/TransposeBounds/Limit.lean
 formal/TensorEngine/Proofs/TransposeBounds/LimitWitness.lean
 formal/TensorEngine/Proofs/TransposeBounds/Link.lean
+formal/TensorEngine/Proofs/TransposeBounds/PerToken.lean
 formal/TensorEngine/Proofs/TransposeBounds/Program.lean
 formal/TensorEngine/Proofs/TransposeBounds/ProgramBound.lean
 formal/TensorEngine/Proofs/TransposeBounds/ProgramEvent.lean
@@ -3800,6 +3803,7 @@ tensor_engine/unit_ball.py
 tensor_engine/update_norms.py
 tensor_engine/use_kernels.py
 tensor_engine/validate.py
+tensor_engine/vanish.py
 tensor_engine/verification.py
 tensor_engine/working_precision.py
 tests/__init__.py
@@ -3935,6 +3939,7 @@ tests/plants/streams.py
 tests/plants/tp_bands.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
+tests/plants/vanish.py
 tests/prebuild.py
 tests/prebuild_watchdog.py
 tests/prenorm_scaffolding.py
@@ -4115,6 +4120,7 @@ tests/test_contract_execution.py
 tests/test_coord_check_axes.py
 tests/test_copies.py
 tests/test_copy_sum.py
+tests/test_copy_ties.py
 tests/test_core.py
 tests/test_corpus_marker.py
 tests/test_coupled_analysis.py
@@ -4582,6 +4588,7 @@ tests/test_upper_attainment_control.py
 tests/test_use_count_reach.py
 tests/test_use_sum_noncancellation.py
 tests/test_validate_dropout.py
+tests/test_vanish.py
 tests/test_vanishing_order.py
 tests/test_verification.py
 tests/test_verify_power_lines_decay.py
