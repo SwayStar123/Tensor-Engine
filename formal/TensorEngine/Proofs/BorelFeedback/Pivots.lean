@@ -1,3 +1,4 @@
+-- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Program
 import TensorEngine.Proofs.Programs.Rate.Fast
 
@@ -109,14 +110,6 @@ def Program.integrands (P : Program M L) (K : ℕ) (C : (k : ℕ) → (Row k × 
     | .map _ => True
     | .moment ψ => C (P.time j) (momentTest j ψ)
 
-/-- Hyp(K): continuity and matching coefficient values are consequences, not assumptions. -/
-structure Hyp (P : Program M L) (K : ℕ) (c : Coefficients L) : Prop where
-  standing : Standing P K
-  causal : P.Causal c K
-  borel : ∀ k < K, ∀ a, Measurable fun t => c k t a
-  exact : ∀ k < K, P.pivot k = 0 → P.exact ∅ c k
-  integrands : P.integrands K fun k F => H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F)
-
 /-- Constant-c* uniform hypotheses of 1.1A on the full population law. -/
 structure ConstantHyp (P : Program M L) (K : ℕ) : Prop where
   standing : Standing P K
@@ -135,6 +128,11 @@ structure HybridHyp (P : Program M L) (K : ℕ) (dead : Set ℕ) (c : Coefficien
   noReuse : ∀ k ∈ dead, ∀ j < K, k < j → P.mat k ≠ P.mat j
   exact : ∀ k < K, P.pivot k = 0 → k ∉ dead → P.exact dead c k
   integrands : P.integrands K (fun _ F => P.deadOsc dead c F)
+
+/-- With no dead coordinates, joint oscillation is exactly composed parameter control. -/
+lemma deadOsc_empty_iff (P : Program M L) (c : Coefficients L) {k : ℕ} (F : Row k × Row L → ℝ) :
+    P.deadOsc ∅ c F ↔ H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F) := by
+  sorry
 
 /-- Same-orientation actual input vectors read from an executed prefix. -/
 def Program.inSpan (P : Program M L) {n k : ℕ} (G : Fin n → Row k) (j : ℕ) : Prop :=

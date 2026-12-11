@@ -1,3 +1,4 @@
+-- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Modes
 import TensorEngine.Proofs.BorelFeedback.Rank
 import TensorEngine.Proofs.BorelFeedback.Transfer
@@ -8,6 +9,8 @@ open scoped Topology ENNReal
 noncomputable section
 
 namespace TensorEngine.BorelFeedback
+
+open TensorEngine.Programs.Measurable (PolyMoments)
 
 open TensorEngine.Programs
 
@@ -39,19 +42,50 @@ lemma witness_11a :
     0 < exactWitness.pivot 0 ∧ exactWitness.pivot 1 = 0 ∧ 0 < exactWitness.pivot 2 := by
   sorry
 
+/-- G4's second output genuinely reads the parameter-dependent exact reconstruction. -/
+def g4Test : Row 2 × Row 1 → ℝ := fun x => x.1 1
+
 lemma witness_11b :
-    Hyp exactWitness 3 (fun k _ => exactWitness.coef k) ∧
-      (StagePolicy.exact (fun k _ => exactWitness.coef k)).Test exactWitness witnessTest :=
-  ⟨constant_hyp_to_hyp witness_11a.1, fixed_h1_comp witness_11a.1.standing le_rfl witness_11a.2.1⟩
+    HybridHyp g4 2 ∅ g4Coef ∧ ¬ ConstantHyp g4 2 ∧
+      Measurable g4Test ∧ H1 (g4.reducedLaw 2) (g4.pop 2).θ (g4.comp g4Coef g4Test) := by
+  sorry
 
 lemma witness_11b_rel : exactWitness.osc witnessTest ∧ ConstantHyp exactWitness 3 := by
   sorry
 
-lemma witness_13 :
-    Standing exactWitness 3 ∧ exactWitness.integrands 3 (fun _ F => exactWitness.osc F) ∧
-    Measurable witnessTest ∧ exactWitness.osc witnessTest ∧
-    ∀ n, (matsLaw 1 n) (exactWitness.run n 3 ⁻¹' exactWitness.rankEventᶜ) = 0 := by
+/-- One-sided perturbation of a population-zero pivot, followed by a third use of A. -/
+def prefixWitness : Program 1 1 where
+  mat := fun _ => 0
+  tr := fun _ => false
+  time := fun _ => 1
+  ordered := fun _ _ _ => le_rfl
+  scalar := fun _ => .moment (fun x => x.1 0)
+  φ := fun k x => if h : 1 ≤ k then
+    let m := x.2 ⟨0,h⟩
+    if k = 1 then 1 + (if 0 < m then m else 0) * eg x.1 0
+    else (1 + m) * eg x.1 1
+    else 1
+
+/-- The restricted test reads the zero-pivot column rather than only the reduced row. -/
+def prefixTest : Row 3 × Row 1 → ℝ := fun x => x.1 1
+
+lemma prefix_witness_hypotheses :
+    Standing prefixWitness 3 ∧ prefixWitness.integrands 3 (fun _ F => prefixWitness.osc F) ∧
+    Measurable prefixTest ∧ prefixWitness.osc prefixTest ∧
+    ¬ ∃ c : Coefficients 1, HybridHyp prefixWitness 3 ∅ c := by
   sorry
+
+lemma prefix_witness_rank_probability :
+    ∀ n ≥ 2, (matsLaw 1 n) (prefixWitness.run n 3 ⁻¹' prefixWitness.rankEvent) = 1/2 := by
+  sorry
+
+lemma witness_13 :
+    Standing prefixWitness 3 ∧ prefixWitness.integrands 3 (fun _ F => prefixWitness.osc F) ∧
+    Measurable prefixTest ∧ prefixWitness.osc prefixTest ∧
+    (¬ ∃ c : Coefficients 1, HybridHyp prefixWitness 3 ∅ c) ∧
+    ∀ n ≥ 2, (matsLaw 1 n) (prefixWitness.run n 3 ⁻¹' prefixWitness.rankEvent) = 1/2 :=
+  ⟨prefix_witness_hypotheses.1, prefix_witness_hypotheses.2.1, prefix_witness_hypotheses.2.2.1,
+    prefix_witness_hypotheses.2.2.2.1, prefix_witness_hypotheses.2.2.2.2, prefix_witness_rank_probability⟩
 
 lemma witness_12 :
     HybridHyp deadWitness 3 {1} (fun k _ => deadWitness.coef k) ∧
@@ -65,28 +99,28 @@ def witnessIndicator : Row 3 × Row 1 → ℝ := fun x => if 0 < x.1 0 then 1 el
 
 lemma witness_14 : GlobalProgram exactWitness 3 ∧ BoundedTest witnessIndicator ∧
     Measurable witnessIndicator ∧
-    (StagePolicy.exact (fun k _ => exactWitness.coef k)).Test exactWitness witnessIndicator := by
+    (StagePolicy.hybrid ∅ (fun k _ => exactWitness.coef k)).Test exactWitness witnessIndicator := by
   sorry
 
 lemma witness_15 : Standing exactWitness 3 ∧ 0 < exactWitness.pivot 2 :=
   ⟨witness_11a.1.standing, witness_11a.2.2.2.2⟩
 
-/-- Two exactly equal output coordinates give a one-dimensional kernel. -/
-def witnessGram : Row 3 × Row 1 → Row 2 := fun x j => x.1 (Fin.castAdd 1 j)
+/-- G4's Gram features are the two proportional output coordinates. -/
+def witnessGram : Row 2 × Row 1 → Row 2 := Prod.fst
 
-/-- The constant (1,-1) kernel lift. -/
-def witnessLift : Fin 1 → Row 1 → Row 2 := fun _ _ j => if j = 0 then 1 else -1
+/-- Its kernel rotates with the feedback mean. -/
+def witnessLift : Fin 1 → Row 1 → Row 2 := fun _ t j => if j = 0 then 1 + t 0 else -1
 
 lemma witness_24 :
-    Hyp exactWitness 3 (fun k _ => exactWitness.coef k) ∧
-    UniformRelation exactWitness (fun k _ => exactWitness.coef k) (fun x : Row 3 × Row 1 => x.1 1)
-      (fun x : Row 3 × Row 1 => fun _ : Fin 1 => x.1 0) (fun _ _ => 1) ∧
+    HybridHyp g4 2 ∅ g4Coef ∧
+    UniformRelation g4 g4Coef g4Test
+      (fun x : Row 2 × Row 1 => fun _ : Fin 1 => x.1 0) (fun t _ => 1 + t 0) ∧
     Measurable witnessGram ∧
-    (∀ j, (StagePolicy.exact (fun k _ => exactWitness.coef k)).Test exactWitness (fun x => witnessGram x j)) ∧
-    KernelLifts exactWitness (fun k _ => exactWitness.coef k) witnessGram witnessLift := by
+    (∀ j, (StagePolicy.hybrid ∅ g4Coef).Test g4 (fun x => witnessGram x j)) ∧
+    KernelLifts g4 g4Coef witnessGram witnessLift := by
   sorry
 
-lemma witness_interp : AllMoments (exactWitness.pop 3).law ∧
+lemma witness_interp : PolyMoments (exactWitness.pop 3).law ∧
     H1 (exactWitness.pop 3).law (exactWitness.pop 3).θ witnessTest := by
   sorry
 
@@ -115,7 +149,7 @@ def transferWitness : Sample ℕ 1 1 where
 lemma witness_transfer :
     TransferReady transferWitness (exactWitness.pop 1).law (exactWitness.pop 1).θ
       atTop (fun n => n+1) (fun _ => Set.univ) (fun _ => Set.univ) ∧
-    AllMoments (exactWitness.pop 1).law ∧
+    PolyMoments (exactWitness.pop 1).law ∧
     H1 (exactWitness.pop 1).law (exactWitness.pop 1).θ (fun x => x.1 0 + x.2 0) := by
   sorry
 

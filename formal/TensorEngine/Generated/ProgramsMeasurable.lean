@@ -3,17 +3,11 @@
 import TensorEngine.Proofs.Programs.Initial.ZDefs
 import Mathlib.Probability.Distributions.Gaussian.Basic
 import Mathlib.Analysis.Matrix.Order
-import TensorEngine.Proofs.BorelFeedback.Gaussian
-import TensorEngine.Proofs.BorelFeedback.Modes
-import TensorEngine.Proofs.BorelFeedback.Rank
-import TensorEngine.Proofs.BorelFeedback.Transfer
 open MeasureTheory
 open scoped MatrixOrder
 open scoped Matrix
 
 namespace TensorEngine
-
-universe u v
 
 /-- NETSOR⊤ with Gaussian n x n matrices, each used any number of times in either orientation (transposes in any order), no nondegeneracy; every nonlinearity φ_k Borel with |φ_k(u)| <= A(1 + ‖u‖)^p (P76 Theorem A, TP3 [N:186-200]'s hypotheses: Borel measurability and polynomial bounds, no continuity). For every Borel polynomially bounded test ψ, ψ is μ_K-integrable and for every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every n >= 1 (P76 states s = 2; the proof runs at moment order 4s + 4), Z ~ μ_K the limit row law: μ_(k+1) is the law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1) independent, with c_*, d_* the population regression of the new input on the retained same-class inputs, applied to their G-vars Y, and on the retained opposite-class inputs U (the Stein correction), q_* its residual variance; μ_K is the law of Z = `zRow K`(ξ), ξ ~ N(0, I_K), the same recursion run on the innovations: Z_k = m_*(Z_<k) + √q_* ξ_k. Hence a.s. convergence under any coupling of the widths (any probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. Tests of non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is again Borel and polynomially bounded. C is not explicit. Initial vectors 𝒱 are not a separate instruction: they are G-vars of fresh matrices on the input 1, and TP3's Z with them is read from this Z of that encoding (`netsor_measurable_zdot_identification`, `netsor_measurable_master_tp3`); for pseudo-Lipschitz φ μ_K is also the law of the PL theory's Z (`netsor_measurable_pl_limit`).
     Used by: No rule reads it: research on discontinuous nonlinearities (relu's derivative 𝟏{x > 0}, sign) and tests (indicators) beyond the pseudo-Lipschitz class of `netsor_general_master_as`. -/
@@ -221,75 +215,5 @@ def netsor_bplike_gaussian_limit_identity : Prop :=
         (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
         (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ j, ψ (Fin.append ((q n ω).1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n (q n ω).1 K (q n ω).2 j))) / n) Filter.atTop (nhds (∫ ξ, ψ (Z ξ) ∂(Programs.stdPi (d + K))))
-
-/-- Interpolation in every finite Lᵠ and closure of (H1) and (H2)(b) under sums and products.
-    Used by: P446/P446b 1.1; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_interpolation_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_interpolation)
-
-/-- Restricted absolute continuity and envelope control transfer frozen rates to empirical tests with feedback.
-    Used by: P446/P446b 1.2; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_transfer_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_transfer.{u,v})
-
-/-- The corrected square-root cutoff transfers (H2)(b) to (H1) under a Borel linear embedding.
-    Used by: P446/P446b 1.3; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_cutoff_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_cutoff)
-
-/-- An explicit global polynomial bound for differences of Gaussian averages under shifts and scales.
-    Used by: P446/P446b 1.4; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_smoothing_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_smoothing)
-
-/-- Factorial-spaced Borel coding, multiset decoding and Borel selection into a dense null set.
-    Used by: P446/P446b 1.5; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_selector_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_selector)
-
-/-- Every admitted composed Borel test and scalar has every-order square feedback rates and a.s. limits.
-    Used by: P446/P446b 1.1B; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_master_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_master.{u})
-
-/-- Constant uniform zero-pivot relations admit all parameter-free Borel polynomial tests.
-    Used by: P446/P446b 1.1A; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_constant_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_constant.{u})
-
-/-- Comparison of constant exactness, reduced exactness, and composed oscillation envelopes.
-    Used by: P446/P446b 1.1B-rel; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_relation_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_relation)
-
-/-- Oscillation envelopes admit every-order rates on the cumulative prefix rank event.
-    Used by: P446/P446b 1.3; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_prefix_rank_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_prefix_rank.{u})
-
-/-- Dead matrices are never reused; exact identities persist for arbitrary dead coordinates.
-    Used by: P446/P446b 1.2; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_hybrid_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_hybrid)
-
-/-- The composed-test branch has exchangeability, distinct-row limits and the bounded and polynomial modes.
-    Used by: P446/P446b 1.4; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_modes_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_modes.{u})
-
-/-- The constant-coefficient branch also has setwise single-row convergence.
-    Used by: P446/P446b 1.4 (constant branch); square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_modes_constant_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_modes_constant.{u})
-
-/-- The feedback population law is the frozen law and the TP3 expected-partial row law.
-    Used by: P446/P446b 1.5; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_identification_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_identification)
-
-/-- Prefix rank stability, exact assumed relations and stability of lifted Gram kernels.
-    Used by: P446/P446b 2.4; square NETSOR⊤⁺ research skeleton. -/
-def borel_feedback_rank_stability_identity : Prop :=
-  type_of% (@BorelFeedback.borel_feedback_rank_stability.{u})
 
 end TensorEngine

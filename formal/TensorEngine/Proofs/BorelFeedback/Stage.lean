@@ -1,3 +1,4 @@
+-- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Pivots
 import TensorEngine.Proofs.Programs.Measurable.ZeroInnovation
 
@@ -7,6 +8,8 @@ open scoped Topology ENNReal
 noncomputable section
 
 namespace TensorEngine.BorelFeedback
+
+open TensorEngine.Programs.Measurable (PolyMoments)
 
 open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC limLaw)
@@ -20,13 +23,13 @@ lemma pop_eq_frozen (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
 
 /-- Reduced row laws have positive densities and push forward by the frozen reconstruction. -/
 lemma population_reduction (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
-    IsProbabilityMeasure (P.reducedLaw k) ∧ AllMoments (P.reducedLaw k) ∧
+    IsProbabilityMeasure (P.reducedLaw k) ∧ PolyMoments (P.reducedLaw k) ∧
     P.reducedLaw k ≪ volume ∧ volume ≪ P.reducedLaw k ∧
     (P.reducedLaw k).map (P.frozenEmbed k) = (P.pop k).law := by
   sorry
 
 /-- Regression uniqueness and local invertibility identify the exact zero-step coefficients at the center. -/
-lemma continuous_exact_coeff (h : Hyp P K c) (k : ℕ) (hk : k < K) (hz : P.pivot k = 0) :
+lemma continuous_exact_coeff (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k < K) (hz : P.pivot k = 0) :
     ∀ a ∈ P.same k, c k (P.pop k).θ a = P.coef k a ∧
       ContinuousAt (fun t => c k t a) (P.pop k).θ := by
   sorry
@@ -37,14 +40,12 @@ def Program.resampled (P : Program M L) {n k : ℕ} (E : Fin n → Row k) : Fin 
 
 /-- Unconditional exact, event-restricted, and hybrid induction policies. -/
 inductive StagePolicy (L : ℕ) where
-  | exact (c : Coefficients L)
   | restricted
   | hybrid (dead : Set ℕ) (c : Coefficients L)
 
 /-- The analytic assumptions for each mode of the shared resampling interface. -/
 def StagePolicy.Valid (q : StagePolicy L) (P : Program M L) (K : ℕ) : Prop :=
   match q with
-  | .exact c => Hyp P K c
   | .restricted => Standing P K ∧ P.integrands K (fun _ F => P.osc F)
   | .hybrid dead c => HybridHyp P K dead c
 
@@ -57,7 +58,6 @@ def StagePolicy.event (q : StagePolicy L) (P : Program M L) {n k : ℕ} : Set (F
 /-- The public terminal observable condition in each mode. -/
 def StagePolicy.Test (q : StagePolicy L) (P : Program M L) {k : ℕ} (F : Row k × Row L → ℝ) : Prop :=
   match q with
-  | .exact c => H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F)
   | .restricted => P.osc F
   | .hybrid dead c => P.deadOsc dead c F
 
@@ -78,15 +78,6 @@ structure ReducedStage (P : Program M L) (q : StagePolicy L) (k : ℕ) where
       {E | ε ≤ |avg (fun i => g (pick (P.pos k) (P.resampled E i))) - ∫ u, g u ∂(P.reducedLaw k)|}
   scalar : ∀ ε > 0, resRate (k := k) fun _ => (P.resampled ⁻¹' (q.event P)) ∩
     {E | ε ≤ ‖P.evalScalars (P.resampled E) - (P.pop k).θ‖}
-
-/-- Exact-mode stage witness: on the common good event all zero inputs and rows are exact. -/
-def ReducedStage.Exact {k : ℕ} (s : ReducedStage P (.exact c) k) : Prop :=
-  ∀ n E, E ∈ s.good n →
-    let G := P.resampled E
-    let t := P.evalScalars G
-    (∀ i, G i = P.embed ∅ c k t (pick (P.pos k) (G i)) 0) ∧
-    ∀ j < k, P.pivot j = 0 →
-      GenX.xin P.X G j = ∑ a ∈ P.same j, c j t a • GenX.xin P.X G a
 
 /-- Restricted-mode witness: a measurable empirical zero-coordinate map approaching the frozen map. -/
 def ReducedStage.Restricted {k : ℕ} (s : ReducedStage P .restricted k) : Prop :=
@@ -115,7 +106,6 @@ def ReducedStage.Hybrid {k : ℕ} {dead : Set ℕ} (s : ReducedStage P (.hybrid 
 /-- Policy-specific records supplement the common I1/I3/I4/I5 fields. -/
 def StagePolicy.Invariant (q : StagePolicy L) (P : Program M L) (k : ℕ) : Prop :=
   match q with
-  | .exact c => ∃ s : ReducedStage P (.exact c) k, s.Exact
   | .restricted => ∃ s : ReducedStage P .restricted k, s.Restricted
   | .hybrid dead c => ∃ s : ReducedStage P (.hybrid dead c) k, s.Hybrid
 

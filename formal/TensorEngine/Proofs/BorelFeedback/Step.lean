@@ -1,3 +1,4 @@
+-- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Stage
 
 open Finset MeasureTheory
@@ -31,9 +32,8 @@ def SeedRates (P : Program M L) (q : StagePolicy L) (k : ℕ) : Prop :=
 lemma smoothing_cross_terms (p : ℕ) {α D ψ W Δ τ : ℝ} (hα : α ∈ Set.Icc 0 2)
     (hD : 0 ≤ D) (hψ : 0 ≤ ψ) (hW : 0 ≤ W) (hΔ : Δ ∈ Set.Icc 0 (α * ψ + D))
     (hτ : τ ∈ Set.Icc 0 (α * ψ + D)) :
-    ∃ C : ℝ, C = 2 ^ (2*p + 4) ∧
-      (Δ + τ) * (W + Δ ^ p) ≤
-        C * (α * (1 + ψ + W) ^ (p+2) + (1 + ψ + W) ^ (p+2) * (D + D ^ (p+1))) := by
+    (Δ + τ) * (W + Δ ^ p) ≤
+        2 ^ (2*p + 4) * (α * (1 + ψ + W) ^ (p+2) + (1 + ψ + W) ^ (p+2) * (D + D ^ (p+1))) := by
   sorry
 
 /-- From the previous common stage, apply the appropriate envelope transfer to seed integrands. -/
@@ -52,12 +52,7 @@ lemma feedback_zero_succ (h : q.Valid P K) (hk : k < K) (hz : P.pivot k = 0)
 
 /-- Positive-pivot propagation: old-event seed rates, structural leverage and conditional Borel fluctuation. -/
 lemma feedback_positive_succ (h : q.Valid P K) (hk : k < K) (hp : 0 < P.pivot k)
-    (hs : q.Invariant P k) (hseed : SeedRates P q k)
-    (hsmooth : ∀ (p : ℕ) (α D ψ W Δ τ : ℝ), α ∈ Set.Icc 0 2 →
-      0 ≤ D → 0 ≤ ψ → 0 ≤ W → Δ ∈ Set.Icc 0 (α * ψ + D) → τ ∈ Set.Icc 0 (α * ψ + D) →
-      ∃ C : ℝ, C = 2 ^ (2*p + 4) ∧
-        (Δ + τ) * (W + Δ ^ p) ≤
-          C * (α * (1 + ψ + W) ^ (p+2) + (1 + ψ + W) ^ (p+2) * (D + D ^ (p+1)))) :
+    (hs : q.Invariant P k) (hseed : SeedRates P q k) :
     q.Invariant P (k+1) := by
   sorry
 
@@ -68,7 +63,6 @@ lemma feedback_stage_succ (h : q.Valid P K) (hk : k < K) (hs : q.Invariant P k)
   rcases hq.eq_or_lt with hz | hp
   · exact feedback_zero_succ h hk hz.symm hs hseed
   · exact feedback_positive_succ h hk hp hs hseed
-      (fun p _ _ _ _ _ _ => smoothing_cross_terms p)
 
 /-- Shared induction interface: the feedback envelopes are not a JointPL or row-weighted instantiation. -/
 lemma feedback_prefix_induction (q : StagePolicy L) (h : q.Valid P K) :

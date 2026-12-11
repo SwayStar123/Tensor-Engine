@@ -1,3 +1,4 @@
+-- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Counterexamples
 import TensorEngine.Proofs.BorelFeedback.Step
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
@@ -28,15 +29,16 @@ lemma fixed_h1_comp {k : ℕ} (h : Standing P K) (hk : k ≤ K) {F : Row k × Ro
   sorry
 
 /-- Full-row exactness with constant coefficients pulls back under the frozen reconstruction. -/
-lemma constant_hyp_to_hyp (h : ConstantHyp P K) : Hyp P K (fun j _ => P.coef j) := by
+lemma constant_hyp_to_hyp (h : ConstantHyp P K) : HybridHyp P K ∅ (fun j _ => P.coef j) := by
   sorry
 
 /-- Thm 1.1B: full-vector scalar rates encode the finitely many scalar rates. -/
-theorem borel_feedback_master (h : Hyp P K c) {F : Row K × Row L → ℝ} (hFm : Measurable F)
+theorem borel_feedback_master (h : HybridHyp P K ∅ c) {F : Row K × Row L → ℝ} (hFm : Measurable F)
     (hF : H1 (P.reducedLaw K) (P.pop K).θ (P.comp c F)) :
     TestRate P (fun _ => Set.univ) F ∧ ScalarRate (k := K) P (fun _ => Set.univ) ∧ ASLimit.{u} P F := by
-  have hs := rates_of_feedback_stage (.exact c) h (feedback_prefix_induction (.exact c) h K le_rfl)
-  exact ⟨hs.2 F hFm hF, hs.1, as_of_test_and_scalar_rate h.standing hFm (hs.2 F hFm hF) hs.1⟩
+  have hs := rates_of_feedback_stage (.hybrid ∅ c) h (feedback_prefix_induction (.hybrid ∅ c) h K le_rfl)
+  have ht := hs.2 F hFm ((deadOsc_empty_iff P c F).2 hF)
+  exact ⟨ht, hs.1, as_of_test_and_scalar_rate h.standing hFm ht hs.1⟩
 
 /-- Cor. 1.1A: arbitrary parameter-free Borel polynomial tests are included. -/
 theorem borel_feedback_constant (h : ConstantHyp P K) :
@@ -50,7 +52,7 @@ theorem borel_feedback_constant (h : ConstantHyp P K) :
   exact ⟨main, fun g hg hp => main _ (h1_parameterFree hg hp _ _)⟩
 
 /-- The frozen-part linear map for an exact coefficient family is Borel by its finite Borel coefficients. -/
-lemma borel_exact_zero_map (h : Hyp P K c) (k : ℕ) (hk : k ≤ K)
+lemma borel_exact_zero_map (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k ≤ K)
     (hc : ∀ j < k, P.pivot j = 0 → ∀ a ∈ P.same j,
       c j (P.pop j).θ a = P.coef j a ∧ ContinuousAt (fun t => c j t a) (P.pop j).θ) :
     ∃ A : Row L → (Row (Fintype.card ↑(P.pos k)) →L[ℝ] Row (Fintype.card ↑(P.deadAt Set.univ k))),
@@ -60,7 +62,7 @@ lemma borel_exact_zero_map (h : Hyp P K c) (k : ℕ) (hk : k ≤ K)
   sorry
 
 /-- Apply the corrected cutoff to the Borel, continuous-at-center exact zero-coordinate map. -/
-lemma exact_osc_comp (h : Hyp P K c) {k : ℕ} (hk : k ≤ K) {F : Row k × Row L → ℝ}
+lemma exact_osc_comp (h : HybridHyp P K ∅ c) {k : ℕ} (hk : k ≤ K) {F : Row k × Row L → ℝ}
     (hF : P.osc F) : H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F) := by
   obtain ⟨A, hmA, heA, hcA, hvA⟩ := borel_exact_zero_map h k hk
     (fun j hj => continuous_exact_coeff h j (lt_of_lt_of_le hj hk))
@@ -74,12 +76,12 @@ lemma exact_osc_comp (h : Hyp P K c) {k : ℕ} (hk : k ≤ K) {F : Row k × Row 
 
 /-- Prop. 1.1B-rel: coefficient Borel measurability supplies the corrected Lemma 1.3(2) premise. -/
 theorem borel_feedback_relation :
-    (ConstantHyp P K → Hyp P K (fun j _ => P.coef j)) ∧
-    (∀ c, Hyp P K c → ∀ k ≤ K, ∀ F : Row k × Row L → ℝ, P.osc F →
+    (ConstantHyp P K → HybridHyp P K ∅ (fun j _ => P.coef j)) ∧
+    (∀ c, HybridHyp P K ∅ c → ∀ k ≤ K, ∀ F : Row k × Row L → ℝ, P.osc F →
       H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F)) ∧
-    (∃ (Q : Program 1 1) (c : Coefficients 1), Hyp Q 2 c ∧ ¬ ConstantHyp Q 2) ∧
+    (∃ (Q : Program 1 1) (c : Coefficients 1), HybridHyp Q 2 ∅ c ∧ ¬ ConstantHyp Q 2) ∧
     (∃ Q : Program 1 4, Standing Q 3 ∧ Q.integrands 3 (fun _ F => Q.osc F) ∧
-      ¬ ∃ c : Coefficients 4, Hyp Q 3 c) :=
+      ¬ ∃ c : Coefficients 4, HybridHyp Q 3 ∅ c) :=
   ⟨constant_hyp_to_hyp, fun _ h _ hk _ => exact_osc_comp h hk, oscillation_relation_witnesses⟩
 
 /-- Tail, probability, and almost-sure upgrades from a rate restricted to a prefix event. -/
@@ -100,18 +102,19 @@ lemma prefix_rank_upgrades (h : Standing P K) {F : Row K × Row L → ℝ} (hmF 
 /-- Thm 1.3: all estimates are restricted to the cumulative prefix rank event, which can be null. -/
 theorem borel_feedback_prefix_rank (h : Standing P K) (hi : P.integrands K (fun _ F => P.osc F))
     {F : Row K × Row L → ℝ} (hmF : Measurable F) (hF : P.osc F) :
-    TestRate P (fun _ => P.rankEvent) F ∧ RankUpgrades.{u} P F := by
+    TestRate P (fun _ => P.rankEvent) F ∧ ScalarRate (k := K) P (fun _ => P.rankEvent) ∧
+      RankUpgrades.{u} P F := by
   have hs := rates_of_feedback_stage .restricted ⟨h, hi⟩
     (feedback_prefix_induction .restricted ⟨h, hi⟩ K le_rfl)
-  exact ⟨hs.2 F hmF hF, prefix_rank_upgrades h hmF (hs.2 F hmF hF) hs.1⟩
+  exact ⟨hs.2 F hmF hF, hs.1, prefix_rank_upgrades h hmF (hs.2 F hmF hF) hs.1⟩
 
 /-- Repaired Thm 1.2: exact relations must hold for every dead-coordinate vector. -/
 theorem borel_feedback_hybrid {dead : Set ℕ} (h : HybridHyp P K dead c)
     {F : Row K × Row L → ℝ} (hFm : Measurable F) (hF : P.deadOsc dead c F) :
-    TestRate P (fun _ => Set.univ) F ∧ ScalarRate (k := K) P (fun _ => Set.univ) := by
+    TestRate P (fun _ => Set.univ) F ∧ ScalarRate (k := K) P (fun _ => Set.univ) ∧ ASLimit.{u} P F := by
   have hs := rates_of_feedback_stage (.hybrid dead c) h
     (feedback_prefix_induction (.hybrid dead c) h K le_rfl)
-  exact ⟨hs.2 F hFm hF, hs.1⟩
+  exact ⟨hs.2 F hFm hF, hs.1, as_of_test_and_scalar_rate h.standing hFm (hs.2 F hFm hF) hs.1⟩
 
 /-- The two kinds of scalar instruction in the frozen law's recursion. -/
 def FrozenScalarRecursion (P : Program M L) (K : ℕ) : Prop :=
@@ -128,7 +131,8 @@ lemma frozen_tp3_law (h : Standing P K) :
       (stdPi K).map (zRow P.mat P.tr 1 P.freeze 1 K) := by
   sorry
 
-/-- Prop. 1.5: square law identification with the existing TP3 expected-partial (normal-equations) Z. -/
+/-- Prop. 1.5: square law identification with the existing TP3 expected-partial (normal-equations) Z.
+    The scalar continuity and Borel hypotheses on unfrozen code are unused in this identification. -/
 theorem borel_feedback_identification (h : Standing P K) :
     (∀ k ≤ K, (P.pop k).law = limLaw P.mat P.tr 1 P.freeze 1 k) ∧
     (P.pop K).law = (stdPi K).map (zRow P.mat P.tr 1 P.freeze 1 K) ∧

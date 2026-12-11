@@ -1,6 +1,8 @@
+-- owner: S-G5sq
 import Mathlib.Analysis.InnerProductSpace.Basic
 import Mathlib.MeasureTheory.Constructions.BorelSpace.ContinuousLinearMap
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import TensorEngine.Proofs.Programs.Measurable.Moments
 
 open Filter MeasureTheory
 open scoped Topology ENNReal
@@ -9,12 +11,10 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback
 
+open TensorEngine.Programs.Measurable (PolyMoments)
+
 /-- A row of length k with the maximum norm. -/
 abbrev Row (k : ℕ) := Fin k → ℝ
-
-/-- Integrability of every polynomial radial weight. -/
-def AllMoments {d : ℕ} (ν : Measure (Row d)) : Prop :=
-  ∀ p : ℕ, Integrable (fun u => (1 + ‖u‖) ^ p) ν
 
 /-- Jointly Borel observables with local uniform polynomial growth in their row argument. -/
 def LocalPoly {d l : ℕ} (F : Row d × Row l → ℝ) (θ : Row l) : Prop :=
@@ -26,6 +26,7 @@ structure Envelope {d : ℕ} (ν : Measure (Row d)) (r₀ : ℝ) (D : ℝ → Ro
   positive : 0 < r₀
   bound : ∃ C : ℝ, ∃ p : ℕ, ∀ r, 0 < r → r ≤ r₀ →
     Measurable (D r) ∧ ∀ u, 0 ≤ D r u ∧ D r u ≤ C * (1 + ‖u‖) ^ p
+  integrable : ∀ r, 0 < r → r ≤ r₀ → Integrable (D r) ν
   vanishes : Tendsto (fun r => ∫ u, D r u ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0)
 
 /-- (H1): one exceptional null set for all nearby parameters. -/
@@ -57,20 +58,20 @@ def ObservableAlgebra {α : Type*} (P : (α → ℝ) → Prop) : Prop :=
 
 variable {d e l : ℕ} {ν : Measure (Row d)} {θ : Row l}
 
-lemma envelope_rpow (hm : AllMoments ν) {r₀ : ℝ} {D : ℝ → Row d → ℝ} (hD : Envelope ν r₀ D)
+lemma envelope_rpow (hm : PolyMoments ν) {r₀ : ℝ} {D : ℝ → Row d → ℝ} (hD : Envelope ν r₀ D)
     (q : ℝ) (hq : 1 ≤ q) :
     Tendsto (fun r => ∫ u, (D r u) ^ q ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0) := by
   sorry
 
-lemma h1_algebra (hm : AllMoments ν) : ObservableAlgebra (H1 ν θ) := by
+lemma h1_algebra (hm : PolyMoments ν) : ObservableAlgebra (H1 ν θ) := by
   sorry
 
-lemma oscillation_algebra (hm : AllMoments ν) (A : Row d →L[ℝ] Row e) :
+lemma oscillation_algebra (hm : PolyMoments ν) (A : Row d →L[ℝ] Row e) :
     ObservableAlgebra (H2b ν A θ) := by
   sorry
 
 /-- Lemma 1.1: interpolation at real exponents and algebra closure for both envelopes. -/
-theorem borel_feedback_interpolation (hm : AllMoments ν) (A : Row d →L[ℝ] Row e) :
+theorem borel_feedback_interpolation (hm : PolyMoments ν) (A : Row d →L[ℝ] Row e) :
     (∀ r₀ D, Envelope ν r₀ D → ∀ q : ℝ, 1 ≤ q →
       Tendsto (fun r => ∫ u, (D r u) ^ q ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0)) ∧
     ObservableAlgebra (H1 ν θ) ∧ ObservableAlgebra (H2b ν A θ) :=
@@ -84,7 +85,7 @@ def cutoff {d e : ℕ} (A : Row d →L[ℝ] Row e) (C : ℝ) (p : ℕ) (D : ℝ 
 
 lemma cutoff_bound {A : Row d →L[ℝ] Row e} {F : (Row d × Row e) × Row l → ℝ}
     {r₀ C : ℝ} {p : ℕ} {N : Set (Row d)} {D : ℝ → Row d → ℝ}
-    (hm : AllMoments ν) (h : Oscillation ν A θ F r₀ C p N D) :
+    (hm : PolyMoments ν) (h : Oscillation ν A θ F r₀ C p N D) :
     Envelope ν (min (r₀ ^ 2) 1) (cutoff A C p D) ∧
     ∀ δ, 0 < δ → δ ≤ min (r₀ ^ 2) 1 → ∀ u ∉ N, ∀ B : Row d →L[ℝ] Row e,
       ‖B - A‖ ≤ δ → ∀ t, ‖t - θ‖ ≤ δ → |F ((u,B u),t) - F ((u,A u),θ)| ≤ cutoff A C p D δ u := by
@@ -93,9 +94,7 @@ lemma cutoff_bound {A : Row d →L[ℝ] Row e} {F : (Row d × Row e) × Row l �
 lemma h1_of_cutoff {A : Row d →L[ℝ] Row e} {F : (Row d × Row e) × Row l → ℝ}
     {r₀ C : ℝ} {p : ℕ} {N : Set (Row d)} {D : ℝ → Row d → ℝ}
     (h : Oscillation ν A θ F r₀ C p N D)
-    (hc : Envelope ν (min (r₀ ^ 2) 1) (cutoff A C p D) ∧
-      ∀ δ, 0 < δ → δ ≤ min (r₀ ^ 2) 1 → ∀ u ∉ N, ∀ B : Row d →L[ℝ] Row e,
-        ‖B - A‖ ≤ δ → ∀ t, ‖t - θ‖ ≤ δ → |F ((u,B u),t) - F ((u,A u),θ)| ≤ cutoff A C p D δ u)
+    (hm : PolyMoments ν)
     (B : Row l → (Row d →L[ℝ] Row e)) (hB : Measurable B) (hcont : ContinuousAt B θ) (heq : B θ = A) :
     H1 ν θ (fun x => F ((x.1,B x.2 x.1),x.2)) := by
   sorry
@@ -103,12 +102,12 @@ lemma h1_of_cutoff {A : Row d →L[ℝ] Row e} {F : (Row d × Row e) × Row l �
 /-- Lemma 1.3: corrected cutoff radius; part (2) also requires Borel dependence of the linear map. -/
 theorem borel_feedback_cutoff {A : Row d →L[ℝ] Row e} {F : (Row d × Row e) × Row l → ℝ}
     {r₀ C : ℝ} {p : ℕ} {N : Set (Row d)} {D : ℝ → Row d → ℝ}
-    (hm : AllMoments ν) (h : Oscillation ν A θ F r₀ C p N D) :
+    (hm : PolyMoments ν) (h : Oscillation ν A θ F r₀ C p N D) :
     (Envelope ν (min (r₀ ^ 2) 1) (cutoff A C p D) ∧
     ∀ δ, 0 < δ → δ ≤ min (r₀ ^ 2) 1 → ∀ u ∉ N, ∀ B : Row d →L[ℝ] Row e,
       ‖B - A‖ ≤ δ → ∀ t, ‖t - θ‖ ≤ δ → |F ((u,B u),t) - F ((u,A u),θ)| ≤ cutoff A C p D δ u) ∧
     ∀ B : Row l → (Row d →L[ℝ] Row e), Measurable B → ContinuousAt B θ → B θ = A →
       H1 ν θ (fun x => F ((x.1,B x.2 x.1),x.2)) :=
-  ⟨cutoff_bound hm h, h1_of_cutoff h (cutoff_bound hm h)⟩
+  ⟨cutoff_bound hm h, h1_of_cutoff h hm⟩
 
 end TensorEngine.BorelFeedback

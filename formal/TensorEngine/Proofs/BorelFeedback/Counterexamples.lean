@@ -1,3 +1,4 @@
+-- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Pivots
 import TensorEngine.Proofs.BorelFeedback.Selector
 
@@ -19,7 +20,10 @@ def g4 : Program 1 1 where
   scalar := fun _ => .moment (fun x => x.1 0)
   φ := fun k x => if h : 1 ≤ k then 1 + x.2 ⟨0,h⟩ else 1
 
-lemma g4_strict : Hyp g4 2 (fun k t _ => if k = 1 then 1 + t 0 else 0) ∧ ¬ ConstantHyp g4 2 := by
+/-- G4's exact but parameter-dependent coefficient. -/
+def g4Coef : Coefficients 1 := fun k t _ => if k = 1 then 1 + t 0 else 0
+
+lemma g4_strict : HybridHyp g4 2 ∅ g4Coef ∧ ¬ ConstantHyp g4 2 := by
   sorry
 
 /-- C1: one initial Gaussian column and its empirical mean. -/
@@ -100,7 +104,7 @@ theorem counterexample_c3 :
       let F := fun x : Row 3 × Row 4 => if x.1 2 ∈ selectorTarget q then 1 else 0
       Measurable Φ ∧ (∀ t, |Φ t| ≤ min (|t 0|) (1/2)) ∧ Standing P 3 ∧
       P.integrands 3 (fun _ F => P.osc F) ∧ P.osc F ∧
-      ¬ (∃ c : Coefficients 4, Hyp P 3 c) ∧
+      ¬ (∃ c : Coefficients 4, HybridHyp P 3 ∅ c) ∧
       (∀ n ≥ 2, ∀ᵐ W ∂matsLaw 1 n, Module.finrank ℝ
         (Submodule.span ℝ {x | ∃ j < 3, x = GenX.xin P.X (P.run n 3 W) j}) = 2) ∧
       P.center F = 0 ∧ ∀ n > 0, ∀ᵐ W ∂matsLaw 1 n, P.stat F (P.run n 3 W) = 1 := by
@@ -109,9 +113,9 @@ theorem counterexample_c3 :
 
 /-- G4 is strict inclusion; C3 witnesses that oscillation alone does not imply reduced exactness. -/
 lemma oscillation_relation_witnesses :
-    (∃ (Q : Program 1 1) (c : Coefficients 1), Hyp Q 2 c ∧ ¬ ConstantHyp Q 2) ∧
+    (∃ (Q : Program 1 1) (c : Coefficients 1), HybridHyp Q 2 ∅ c ∧ ¬ ConstantHyp Q 2) ∧
     (∃ Q : Program 1 4, Standing Q 3 ∧ Q.integrands 3 (fun _ F => Q.osc F) ∧
-      ¬ ∃ c : Coefficients 4, Hyp Q 3 c) := by
+      ¬ ∃ c : Coefficients 4, HybridHyp Q 3 ∅ c) := by
   obtain ⟨q, Φ, _, _, h, hi, _, hn, _, _, _⟩ := counterexample_c3
   exact ⟨⟨g4, _, g4_strict⟩, ⟨c3 Φ, h, hi, hn⟩⟩
 

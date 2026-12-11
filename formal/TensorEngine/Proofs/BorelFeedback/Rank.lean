@@ -1,3 +1,4 @@
+-- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Master
 
 open Finset Filter MeasureTheory
@@ -82,22 +83,22 @@ def LiftedGramRate (P : Program M L) {k d r : ℕ} (Y : Row k × Row L → Row d
 def borelKernel (P : Program M L) {k d : ℕ} (Y : Row k → Row d) : Submodule ℝ (Row d) :=
   Submodule.span ℝ {v | ∀ᵐ u ∂(P.pop k).law, ∑ j, v j * Y u j = 0}
 
-lemma rank_from_feedback (h : Hyp P K c) (hs : ∀ k ≤ K, (StagePolicy.exact c).Invariant P k) :
+lemma rank_from_feedback (h : HybridHyp P K ∅ c) (hs : ∀ k ≤ K, (StagePolicy.hybrid ∅ c).Invariant P k) :
     PrefixRankStable P K := by
   sorry
 
-lemma relation_from_feedback (h : Hyp P K c) (hs : (StagePolicy.exact c).Invariant P K)
+lemma relation_from_feedback (h : HybridHyp P K ∅ c) (hs : (StagePolicy.hybrid ∅ c).Invariant P K)
     {y : Row K × Row L → ℝ} {Y : Row K × Row L → Row d} {b : Row L → Row d}
     (hr : UniformRelation P c y Y b) : RelationRate P y Y b := by
   sorry
 
-lemma lifted_gram_stability (h : Hyp P K c) (hs : (StagePolicy.exact c).Invariant P K)
+lemma lifted_gram_stability (h : HybridHyp P K ∅ c) (hs : (StagePolicy.hybrid ∅ c).Invariant P K)
     {Y : Row K × Row L → Row d} (hm : Measurable Y)
-    (hg : ∀ j, (StagePolicy.exact c).Test P (fun x => Y x j)) {r : ℕ}
+    (hg : ∀ j, (StagePolicy.hybrid ∅ c).Test P (fun x => Y x j)) {r : ℕ}
     {v : Fin r → Row L → Row d} (hv : KernelLifts P c Y v) : LiftedGramRate P Y v := by
   sorry
 
-lemma truncated_borel_gram (h : ConstantHyp P K) (hs : (StagePolicy.exact (fun j _ => P.coef j)).Invariant P K)
+lemma truncated_borel_gram (h : ConstantHyp P K) (hs : (StagePolicy.hybrid ∅ (fun j _ => P.coef j)).Invariant P K)
     {Y : Row K → Row d} (hY : Measurable Y) :
     P.badRate K fun _ => {G |
       matrixKer (empiricalGram P (fun x => Y x.1) G) ≠ borelKernel P Y ∨
@@ -106,21 +107,21 @@ lemma truncated_borel_gram (h : ConstantHyp P K) (hs : (StagePolicy.exact (fun j
 
 /-- Thm 2.4: the reconstruction uses prefix-projected scalars, lifts are extended Borel, and (2) only transfers
     assumed relations; arbitrary Borel Gram tests in the constant branch use a truncated population kernel. -/
-theorem borel_feedback_rank_stability (h : Hyp P K c) :
+theorem borel_feedback_rank_stability (h : HybridHyp P K ∅ c) :
     PrefixRankStable P K ∧
     (∀ (d : ℕ) (y : Row K × Row L → ℝ) (Y : Row K × Row L → Row d) (b : Row L → Row d),
       UniformRelation P c y Y b → RelationRate P y Y b) ∧
     (∀ (d r : ℕ) (Y : Row K × Row L → Row d), Measurable Y →
-      (∀ j, (StagePolicy.exact c).Test P (fun x => Y x j)) → ∀ v : Fin r → Row L → Row d,
+      (∀ j, (StagePolicy.hybrid ∅ c).Test P (fun x => Y x j)) → ∀ v : Fin r → Row L → Row d,
       KernelLifts P c Y v → LiftedGramRate P Y v) ∧
     (ConstantHyp P K → ∀ (d : ℕ) (Y : Row K → Row d), Measurable Y →
       P.badRate K fun _ => {G |
         matrixKer (empiricalGram P (fun x => Y x.1) G) ≠ borelKernel P Y ∨
         (empiricalGram P (fun x => Y x.1) G).rank ≠ d - Module.finrank ℝ (borelKernel P Y)}) := by
-  have hs := feedback_prefix_induction (.exact c) h
+  have hs := feedback_prefix_induction (.hybrid ∅ c) h
   exact ⟨rank_from_feedback h hs, fun _ _ _ _ => relation_from_feedback h (hs K le_rfl),
     fun _ _ _ hm hg _ => lifted_gram_stability h (hs K le_rfl) hm hg,
     fun hc _ _ hm => truncated_borel_gram hc
-      (feedback_prefix_induction (.exact (fun j _ => P.coef j)) (constant_hyp_to_hyp hc) K le_rfl) hm⟩
+      (feedback_prefix_induction (.hybrid ∅ (fun j _ => P.coef j)) (constant_hyp_to_hyp hc) K le_rfl) hm⟩
 
 end TensorEngine.BorelFeedback
