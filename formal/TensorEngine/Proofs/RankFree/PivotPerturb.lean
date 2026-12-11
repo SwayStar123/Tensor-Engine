@@ -16,7 +16,7 @@ variable {M K L : ℕ} (P : Program M K L)
 /-- The perturbation part uses the full scalar cube only through its fast complement bound. -/
 lemma perturb_part_bdd {S : Set ℕ} {k t r : ℕ} (hk : k < K) (hr : 0 < r)
     (h : P.Mixed S) (hp : P.prefix .fast S k) (hs : P.SinglePivot S t k)
-    (hsub : ∀ n (E : Fin n → Row k), P.checkInput hs.opposite.1 E = fun i =>
+    (_hsub : ∀ n (E : Fin n → Row k), P.checkInput hs.opposite.1 E = fun i =>
       P.φ k (Function.update (P.resRows k n E i) ⟨t, hs.opposite.1⟩ (P.checkColumn t E i),
         fun l => P.emp (P.resRows k n E) l)) :
     ResBdd fun n (E : Fin n → Row k) => mom (2 * r)
@@ -114,12 +114,12 @@ lemma perturb_part_bdd {S : Set ℕ} {k t r : ℕ} (hk : k < K) (hr : 0 < r)
       linarith only [h1, h2, h3, h4]
     have hnorm : |ip u v| ≤ (A * b) * Y n W := by
       unfold ip
-      rw [abs_div, abs_of_nonneg (Nat.cast_nonneg n)]
+      rw [abs_div, abs_of_nonneg (show (0 : ℝ) ≤ n from Nat.cast_nonneg n)]
       refine (div_le_div_of_nonneg_right (Finset.abs_sum_le_sum_abs _ _) (Nat.cast_nonneg n)).trans ?_
       change avg (fun i => |u i * v i|) ≤ _
-      rw [← avg_mul_const]
-      unfold Y
-      rw [← avg_mul_const, ← avg_mul_const, ← avg_add, ← avg_add]
+      let z (i : Fin n) := |u i| ^ 4 + (18 * U n W i ^ (2 * p) + 2 * V n W i ^ (2 * p))
+      have hz : avg z = Y n W := by simp only [z, Y, u, avg_add, avg_mul_const]
+      rw [← hz, ← avg_mul_const]
       apply avg_le_avg
       intro i
       have hmul := mul_le_mul_of_nonneg_left (hv i) (abs_nonneg (u i))
@@ -127,9 +127,10 @@ lemma perturb_part_bdd {S : Set ℕ} {k t r : ℕ} (hk : k < K) (hr : 0 < r)
       refine hmul.trans ?_
       have hsum : (3 * U n W i ^ p + V n W i ^ p) ^ 2 ≤
           18 * U n W i ^ (2 * p) + 2 * V n W i ^ (2 * p) := by
-        have htri := quad_triangle (x := 3 * U n W i ^ p) (y := V n W i ^ p)
-          (by dsimp [U]; positivity) (by dsimp [V]; positivity)
-        simpa only [two_mul, pow_add] using (htri.trans_eq (by ring))
+        calc
+          _ ≤ 2 * ((3 * U n W i ^ p) ^ 2 + (V n W i ^ p) ^ 2) :=
+            quad_triangle (by dsimp [U]; positivity) (by dsimp [V]; positivity)
+          _ = _ := by simp only [two_mul, pow_add]; ring
       have hlocal :
           |u i| ^ 2 * (3 * U n W i ^ p + V n W i ^ p) ≤
             |u i| ^ 4 + (18 * U n W i ^ (2 * p) + 2 * V n W i ^ (2 * p)) := by
@@ -141,17 +142,20 @@ lemma perturb_part_bdd {S : Set ℕ} {k t r : ℕ} (hk : k < K) (hr : 0 < r)
     have hr' (W : Draw M n) := (GenX.gvarsT_eq_Fprog P.mat P.tr P.input W k).1
     simp only [F, ← hr']
     change mom (2 * r) (ip u v • d) ≤ (A * Y n W) ^ (2 * r) * mom (2 * r) (gsRes c x t)
-    rw [gsRes_eq, StableDeg.mom_smul, StableDeg.mom_smul, abs_of_nonneg hb0, ← mul_assoc, ← mul_pow]
+    rw [gsRes_eq, StableDeg.mom_smul, StableDeg.mom_smul,
+      abs_of_nonneg (show 0 ≤ gsNrm c x t from hb0), ← mul_assoc, ← mul_pow]
     apply mul_le_mul_of_nonneg_right _ (StableDeg.mom_nonneg _ _)
     apply pow_le_pow_left₀ (abs_nonneg _)
-    exact hnorm.trans_eq (by ring)
+    exact hnorm.trans_eq (by change A * b * Y n W = A * Y n W * b; ring)
   have hLaw := res_bdd_of_answers P hX F hF hb
   have he (n : ℕ) (E : Fin n → Row k) :
-      P.checkInput ht E = P.substitutedOn ht (P.resRows k n E) (GenX.ansS P.mat P.tr P.input k E) := by
-    rw [hsub n E]
-    funext i
-    rfl
-  simpa only [he, F, GenX.resGen] using hLaw
+      F n (GenX.ansS P.mat P.tr P.input k E) = mom (2 * r)
+        (ip (P.resAnswer E t) (GenX.xin P.input (P.resRows k n E) k - P.checkInput ht E) • P.resDir E t) := by
+    change mom (2 * r)
+      (ip (P.resAnswer E t) (GenX.xin P.input (P.resRows k n E) k -
+        P.substitutedOn ht (P.resRows k n E) (GenX.ansS P.mat P.tr P.input k E)) • P.resDir E t) = _
+    rw [← substituted_gate_on_answers P ht E]
+  simpa only [he] using hLaw
 
 lemma zdot_of_resampled_parts {k t r : ℕ} (hk : k < K) (ht : t < k) (hr : 0 < r)
     (hX : GenX.Meas P.input)
@@ -168,7 +172,8 @@ lemma zdot_of_resampled_parts {k t r : ℕ} (hk : k < K) (ht : t < k) (hr : 0 < 
       gsDir (cls P.mat P.tr) (GenX.xin P.input G) t)
   have hFM (n : ℕ) : Measurable (F n) := by
     have hG := GenX.measurable_Fprog P.mat P.tr P.input hX (n := n) k
-    have hA := GenX.measurable_colOf_of (n := n) measurable_id t
+    have hA : Measurable (fun A : Fin n → Row k => GenX.colOf A t) :=
+      GenX.measurable_colOf_of measurable_id t
     have hx (j : ℕ) := GenX.measurable_xin_of hX hG j
     exact StableDeg.measurable_mom _ ((measurable_ip hA (hx k)).smul
       (measurable_gsDir (cls P.mat P.tr) hx t))
@@ -203,7 +208,10 @@ lemma zdot_of_resampled_parts {k t r : ℕ} (hk : k < K) (ht : t < k) (hr : 0 < 
   let y := GenX.xin P.input (P.resRows k n E) k
   let x := P.checkInput ht E
   have he : ip a y • d = ip a x • d + ip a (y - x) • d := by
-    rw [← add_smul, ← ip_sub_right, add_sub_cancel_left]
+    have h' : ip a (y - x) = ip a y - ip a x := (ip_sub_right a y x).symm
+    rw [← add_smul, h']
+    congr 1
+    ring
   change (2 : ℝ) ^ (2 * r) * (B + C) < F n (GenX.ansS P.mat P.tr P.input k E) at hE
   rw [hS] at hE
   change (2 : ℝ) ^ (2 * r) * (B + C) < mom (2 * r) (ip a y • d) at hE
