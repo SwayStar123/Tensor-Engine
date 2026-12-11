@@ -681,8 +681,8 @@ units building a run's shared entry first (`FIRST`: the rulecheck corpus' shards
 `tests/disk_cache.py`), then longest first by `tests/file_times.json`, each only while every worker's live memory
 (`tree_gib`) plus its units' recorded increases (`tests/file_memory.json`) fit the memory budget. A shard the budget
 defers can still be built by a reader started meanwhile, outside the reader's row (not seen in the replay: readers start
-after every shard). Time rows are seconds in the suite command's run on the reference box (an xlarge, 16 vCPU, at `-n
-14`): `--record-times` writes them only from that run, and memory rows from any Linux run. `tests/test_file_times.py`
+after every shard). Time rows are seconds in the suite command's run on the reference box (an xlarge, 16 vCPU, at
+`-n 14`): `--record-times` writes them only from that run, and memory rows from any Linux run. `tests/test_file_times.py`
 replays the scheduler on the tables and fails a unit above 1,200 s or a run above 1 h. Each worker's intra-op threads
 default to its share of the cores (`OMP_NUM_THREADS`). A Lean test aborts the run without `lake` on PATH
 (`TE_REQUIRE_LEAN=0` skips it; the summary prints `lean skips: N`).
