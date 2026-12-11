@@ -252,6 +252,10 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
                                            "Newton-Schulz branch's Stated), not of this identity",
     ("transformer_adam_limit_program", "used_by"): "eps > 0 is a hypothesis: the claim holds for every eps > 0 a "
                                                    "config sets; eps = 0 is outside it",
+    ("per_token_step0_backward", "product scale coefficient"): "'assumed' is the coefficient and delocalisation read "
+                                                               "on a certified whole-vector scale, outside this band",
+    ("projected_form", "Gaussian gate seeds"): "a deterministic identity for the statistic the Stated names; the "
+                                               "Gaussian law is its consequences' hypothesis (two_cone_level, ...)",
 }
 
 

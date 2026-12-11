@@ -1004,13 +1004,13 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 
 DRAWN_STEP = Stated(
     "drawn first step",
-    "a first step without a closed form over its gradient's law (a spectral map's singular values and Stein ratio, "
+    "A first step without a closed form over its gradient's law (a spectral map's singular values and Stein ratio, "
     "unless the gradient is a single rank-one pair; a row, column or factored normalisation, Newton-Schulz of Sign(G), "
     "a post-step second moment, a Sinkhorn balance not reduced to a sign step) is read on one fixed-seed draw of the "
-    "law's Gaussian ensemble: within O(1 / sqrt(rows cols)) of the ensemble's expectation by random "
-    "matrix theory (not proved); its i.i.d. Gaussian entries miss non-Gaussian signals and inputs and a scale a row or "
-    "column shares across uses: on K << rows, cols uses the factored gain goes as rho = E||a|| / sqrt(E||a||^2) of a "
-    "row's (column's) K-use vector, which the draw reads as a Gaussian's (docs/findings_log.md, 2026-11-04)")
+    "law's Gaussian ensemble: within O(1 / sqrt(rows cols)) of the ensemble's expectation by random matrix theory (not "
+    "proved); its i.i.d. Gaussian entries miss non-Gaussian signals and inputs and a scale a row or column shares "
+    "across uses: on K << rows, cols uses the factored gain goes as rho = E||a|| / sqrt(E||a||^2) of a row's "
+    "(column's) K-use vector, which the draw reads as a Gaussian's (docs/findings_log.md, 2026-11-04).")
 
 
 def _row_scale(law: GradientLaw) -> np.ndarray:

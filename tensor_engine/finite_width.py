@@ -33,10 +33,10 @@ FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
     "A conditional prediction of step one: a sign or first-step Adam update's action on its own input is its "
     "conditionally Gaussian law at init (`finite_width.SignAction`) at the declared input law's certified P_eff (or "
-    "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. "
-    "Advisory past step one (P_eff not derived past init); no error bound for non-Gaussian inputs. P_eff and "
-    "the meeting fan do not determine the width drift of the loss-optimal lr: they fix step one's action, not the "
-    "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).")
+    "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. Advisory "
+    "past step one (P_eff not derived past init); no error bound for non-Gaussian inputs. P_eff and the meeting fan do "
+    "not determine the width drift of the loss-optimal lr: they fix step one's action, not the optimum (a referee's "
+    "counterexample: a two-group toy on its plateau whose optimum drifts).")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for the read (`declare`): its step-one "

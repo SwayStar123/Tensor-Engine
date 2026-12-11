@@ -148,11 +148,11 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
     "noise can be indefinite (findings 2026-10-31).".format(*_witness_values())))
 POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "exact polar factor monotone",
-    "P(A) = U V^T over A's nonzero singular values is a subgradient of the nuclear norm (||P(A)||_op <= 1, "
-    "<P(A), A> = ||A||_*), so adding its subgradient inequalities at A and B gives <P(A) - P(B), A - B>_F >= 0; its "
-    "mean response under nondegenerate Gaussian noise is assumed positive definite. The "
-    "executed rank cut (`polar`), a subgradient of sum_i max(s_i - tau, 0) at its input's own tau, violates it by at "
-    "most 2 min(m, n) |tau_A - tau_B|, besides the SVD's rounding."),
+    "P(A) = U V^T over A's nonzero singular values is a subgradient of the nuclear norm (||P(A)||_op <= 1, <P(A), A> = "
+    "||A||_*), so adding its subgradient inequalities at A and B gives <P(A) - P(B), A - B>_F >= 0 (a positive "
+    "definite mean response under nondegenerate Gaussian noise: not verified). The executed rank cut (`polar`), a "
+    "subgradient of sum_i max(s_i - tau, 0) at its input's own tau, violates it by at most 2 min(m, n) |tau_A - "
+    "tau_B|, besides the SVD's rounding."),
     violation=_rank_cut_violation)
 
 

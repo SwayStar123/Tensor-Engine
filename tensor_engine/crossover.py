@@ -25,16 +25,19 @@ from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bound
 # a crossover's terms with no fixed constants (no `Claim.term_constants`), or differing in a non-count argument (a
 # scale, a built share), are taken equal where their exponent readings are; a floored divisor's location decides which
 # sizes a rule is emitted at (`parameterization.past_crossovers`), so there it is a premise
+_UNIT_READING = ("where a claim does not fix its terms' constants (no `Claim.term_constants`), or its leading and "
+                 "dropped terms differ in an argument that is not a count (a scale, a built share), that part of the "
+                 "crossover is read at 1: the terms are taken equal where their exponent readings are, with every "
+                 "count at its base value and every other argument at 1")
 UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
-    "Each floored divisor whose crossover's term constants are not derived changes branch where it would with those "
-    "constants at 1 and its counts at their base values, the location that decides at which sizes the coefficients "
+    "For a floored divisor's crossover, " + _UNIT_READING + ". That location decides at which sizes the coefficients "
     "its rows feed are emitted. It is stated derivation-wide, not on the rules whose fields it gates.")
 # elsewhere the location only places diagnostics (where a derived exponent becomes measurable)
 DIAGNOSTIC_CROSSOVER_CONSTANT = Stated(
     "diagnostic crossover constant",
-    "A crossover whose terms' constants are not derived is located with those constants at 1 (counts at their base "
-    "values): it places where a derived exponent becomes measurable, not the exponent.", convention=True)
+    "For any other crossover, " + _UNIT_READING + ": it locates where a derived exponent is measurable, not the "
+    "exponent.", convention=True)
 
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
 FLOORED_DIVISOR = "floored divisor"     # `Crossover.claim` of a divisor's branch change (`solve._eps_crossovers`)
