@@ -358,7 +358,7 @@ def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """By coefficient owner, every parameter (stepped, frozen or not stepped) and every derived factor (a free module's
     or a marker's multiplier), the premises under which its sigma / mu / alpha are not checked maximal (a per-axis
-    product kept, a built share bounded: `solve.QUALIFYING_KINDS`); empty: none. The one source of `Rule.qualified_by`,
+    product kept, a built share bounded, or an excluded part of the ray domain: `solve.QUALIFYING_KINDS`); empty: none. The one source of `Rule.qualified_by`,
     `rules_data`'s premises and `codegen.generate`'s. A factor named as a parameter (its op's output) shares its
     premises."""
     return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in QUALIFYING_KINDS)

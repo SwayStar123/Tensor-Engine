@@ -5882,6 +5882,9 @@ def _ray_limits(d: Derivation) -> None:
             d.ray_limits["rule", name] = read
 
 
+EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
+
+
 def _state_ray_limits(d: Derivation) -> None:
     """Expose the conditional domain on the rule, and refuse a rule with no supported direction on a one-axis solve."""
     axes = d.graph.scaling_axes
@@ -5891,7 +5894,7 @@ def _state_ray_limits(d: Derivation) -> None:
     for name in dict.fromkeys((*d.params, *d.factors)):
         if not (limits := d.ray_limits.get(("rule", name))):
             continue
-        stated = tuple(Stated("excluded rule directions", f"undetermined wherever {limit.growth} grows: {limit.reason}")
+        stated = tuple(Stated(EXCLUDED_RULE_DIRECTIONS, f"undetermined wherever {limit.growth} grows: {limit.reason}")
                        for limit in limits)
         d.param_stated[name] = _union(d.param_stated.get(name, ()), stated)
         d.stated = _union(d.stated, stated)
@@ -6867,7 +6870,7 @@ HELD_INITS = "inits held on joint rays"
 HELD_KINDS = (Checked.SAMPLED.value, Checked.KEPT.value, Checked.BOUNDED.value, HELD_INITS)
 # those of them qualifying a coefficient: a per-axis product kept, or read at a bounded built share (its maximality is
 # not checked either way)
-QUALIFYING_KINDS = (Checked.KEPT.value, Checked.BOUNDED.value)
+QUALIFYING_KINDS = (Checked.KEPT.value, Checked.BOUNDED.value, EXCLUDED_RULE_DIRECTIONS)
 ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
 
 
