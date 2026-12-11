@@ -10,6 +10,15 @@ namespace TensorEngine
 #print axioms gaussian_conditioning_two_sided_identity_holds
 #print axioms gaussian_conditioning_projections_identity_holds
 #print axioms gaussian_conditioning_rank_one_identity_holds
+#print axioms adaptive_gaussian_identity_holds
+#print axioms adaptive_matrix_gaussian_identity_holds
+#print axioms Gaussian.AdaptiveQueries.adaptive_gaussian
+#print axioms Gaussian.AdaptiveQueries.adaptive_matrix_gaussian
+#print axioms Gaussian.AdaptiveQueries.gaussian_orthogonal_split
+#print axioms Gaussian.AdaptiveQueries.affine_gaussian_step
+#print axioms Gaussian.AdaptiveQueries.hasCondDistrib_adaptive
+#print axioms Gaussian.AdaptiveQueries.MatrixQueries.transcript_apply
+#print axioms Gaussian.AdaptiveQueries.MatrixQueries.knownPart_add_residual
 #print axioms GaussianCond.isGaussian_pi
 #print axioms GaussianCond.covariance_entry
 #print axioms GaussianCond.covariance_form
