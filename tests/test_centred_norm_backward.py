@@ -214,13 +214,14 @@ def test_the_conditional_reading_needs_three_centred_entries(entries):
         assert (h.grad.norm(dim=-1) / (u.norm(dim=-1) / centred_ms(h.detach()).sqrt())).max() < 1e-3
 
 
-def fixed_norm_graph(kind, entries, groups=1, gain=False, bypass=False):
+def fixed_norm_graph(kind, entries, groups=1, gain=False, bypass=False, objective=None):
     g = Graph()
     d = g.dim("d", base_size=entries * groups)
     h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed.weight")
     over = Reduction.of(g, (d,), "norm", groups=groups)
     y = g.norm(h, f"{kind}_norm", gain=gain, kind=kind, over=over, eps=EPS)
-    g.loss(g.linear(g.add(h, y, "bypass") if bypass else y, g.dim("one", base_size=1), "head.weight"))
+    head = g.dim("one", base_size=1) if objective is None else g.dim("classes", base_size=2)
+    g.loss(g.linear(g.add(h, y, "bypass") if bypass else y, head, "head.weight"), objective)
     return g
 
 
