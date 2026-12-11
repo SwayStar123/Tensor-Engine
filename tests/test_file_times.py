@@ -103,8 +103,40 @@ print(peak.stop() - tree_gib())
 
 @pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
 def test_a_units_peak_counts_a_child_that_lived_between_two_samples():
-    run = subprocess.run([sys.executable, "-c", SHORT_LIVED], cwd=ROOT, capture_output=True, text=True, check=True)
+    run = subprocess.run([sys.executable, "-c", SHORT_LIVED], cwd=ROOT, capture_output=True, text=True, check=True,
+                         timeout=120)
     assert 1.0 <= float(run.stdout) < 1.1, run.stdout
+
+
+EARLIER = """
+import subprocess
+import sys
+
+from tests.conftest import TreePeak, tree_gib
+
+TreePeak.INTERVAL = 3600
+if sys.argv[1] == "reaped":
+    subprocess.run([sys.executable, "-c", "held = b'x' * 2**30"], check=True)
+    peak = TreePeak()
+else:
+    held = bytearray(2**30)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
+    del held
+    peak = TreePeak()
+    child.wait()
+assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
+print(peak.stop() - tree_gib())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
+@pytest.mark.parametrize("earlier", ["reaped", "alive"])
+def test_a_units_peak_leaves_out_an_earlier_units_children(earlier):
+    """A 1 GiB child reaped before the unit, or a child started before it that copied a 1 GiB peak of this process
+    (now freed) and ends in it, adds nothing to the unit's peak (`RUSAGE_CHILDREN` keeps both peaks)."""
+    run = subprocess.run([sys.executable, "-c", EARLIER, earlier], cwd=ROOT, capture_output=True, text=True,
+                         check=True, timeout=120)
+    assert float(run.stdout) < 0.1, run.stdout
 
 
 FORKS = """
@@ -112,8 +144,9 @@ import mmap
 import os
 import sys
 
-from tests.conftest import TreePeak, tree_gib
+from tests.conftest import TreePeak, reset_peak, tree_gib
 
+assert reset_peak(), "VmHWM did not reset (/proc/self/clear_refs)"
 TreePeak.INTERVAL = 3600     # one sample, taken below while the forks wait
 held = bytearray(2**29)     # this process's pages, which the forks share until one writes its own
 written = int(sys.argv[1]) * 2**20
@@ -122,7 +155,9 @@ before = written // 2 if sys.argv[2] == "half" else written     # what each fork
 pids = []
 for fork in range(3):       # before `TreePeak` starts its thread
     pid = os.fork()
-    if pid == 0:
+    if pid == 0:            # each pipe end held by its reader or its writer alone: a dead peer reads as EOF
+        for end in (start, ready, restart):
+            os.close(end)
         os.read(go, 1)
         own = mmap.mmap(-1, max(written, mmap.PAGESIZE))     # untouched pages: a bytearray zeroes them all
         for page in range(0, before, 4096):
@@ -133,11 +168,11 @@ for fork in range(3):       # before `TreePeak` starts its thread
             own[page] = 1
         os._exit(0)
     pids.append(pid)
+for end in (go, wrote, resume):
+    os.close(end)
 peak = TreePeak()
-assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
 os.write(start, b"xxx")
-for fork in pids:
-    os.read(ready, 1)
+assert len(b"".join(os.read(ready, 1) for fork in pids)) == len(pids), "a fork ended early"
 peak._sample()
 os.write(restart, b"xxx")
 for pid in pids:
@@ -192,7 +227,8 @@ with tempfile.NamedTemporaryFile() as file:
 def test_a_units_peak_leaves_out_the_file_pages_its_tree_reads():
     """This process and a child (living across samples) each map and read a 1 GiB file: page cache that readers share
     and the kernel reclaims (the `.olean` files a Lean process maps, a disk cache entry), not memory the unit adds."""
-    run = subprocess.run([sys.executable, "-c", MAPPED], cwd=ROOT, capture_output=True, text=True, check=True)
+    run = subprocess.run([sys.executable, "-c", MAPPED], cwd=ROOT, capture_output=True, text=True, check=True,
+                         timeout=120)
     assert float(run.stdout) < 0.25, run.stdout
 
 

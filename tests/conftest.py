@@ -12,9 +12,9 @@ aborts the run without `lake`; ``TE_REQUIRE_LEAN=0`` skips it instead.
 
 Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the tests of each first parameter of a
 `BY_FIRST_PARAMETER` file) go out longest first (`tests/schedule.py`: `file_times.json`), each only while every worker's
-live RSS (its process tree's) plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux
+live memory (`tree_gib`) plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux
 default: MemTotal, or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere).
-`--record-times LOG` appends each report's unit, seconds and RSS readings (the peak on Linux only) to LOG as the run
+`--record-times LOG` appends each report's unit, seconds and memory readings (the peak on Linux only) to LOG as the run
 goes, so a killed run keeps them; at the end of a run of whole files it rewrites the rows of each unit that ran
 without a failure (`--record-only` limits that to one table).
 """
@@ -79,7 +79,7 @@ def primcheck_replays():
 
 def pytest_addoption(parser):
     parser.addoption("--record-times", metavar="LOG",
-                     help="append each report's seconds and RSS readings to LOG as the run goes; at its end, "
+                     help="append each report's seconds and memory readings to LOG as the run goes; at its end, "
                           "rewrite the file_times.json and file_memory.json rows of the units it ran without a failure")
     parser.addoption("--record-only", choices=("times", "memory"),
                      help="with --record-times, rewrite only this table")
@@ -173,15 +173,19 @@ class TreePeak:
     sampled `OWN` pages, or its VmHWM, reset at the start, less the most file pages sampled), plus the largest sum of
     its live descendants' own pages, plus a reaped descendant's peak RSS (`RUSAGE_CHILDREN`) above the largest sampled
     descendant's VmHWM (one that peaked after its last sample, or lived between two) when it rose above this process's
-    VmHWM (a fork's RSS before its exec copies this process's) and the earlier units' reaped peak. Over-counts: peaks
-    that did not coincide, file pages this process maps and drops between samples, an unsampled descendant's file
-    pages and an unsampled fork's copy of this process. Under-counts: unsampled descendants beyond the largest or below
-    those VmHWMs; pages no process maps (tmpfs files); descendants' shared memory. None when VmHWM did not reset."""
+    VmHWM (a fork's RSS before its exec copies this process's), the earlier units' reaped peak and, once a descendant
+    alive at the start ended, this process's VmHWM before the start (which a fork's peak carries). Over-counts: peaks
+    that did not coincide, file pages this process maps and drops between samples, an unsampled descendant's file pages
+    and an unsampled fork's copy of this process. Under-counts: an own peak while fewer file pages were mapped than the
+    most sampled, unsampled descendants beyond the largest or below those peaks, descendants not reaped in the unit;
+    pages no process maps (tmpfs files); descendants' shared memory. None when VmHWM did not reset."""
     INTERVAL = 0.2      # smaps_rollup walks a child's page tables: ~75 ms for a Lean process's 7.5 GiB
 
     def __init__(self):
         import resource     # POSIX only: Linux reports this
         self.resource = resource
+        self.before = status_gib("self")["VmHWM"]
+        self.alive = {child.pid for child in psutil.Process().children(recursive=True)}
         self.reset = reset_peak()
         self.ended = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2**20     # ru_maxrss is in KiB
         self.own = self.files = self.held = self.sampled = 0.0
@@ -214,7 +218,9 @@ class TreePeak:
         self._sample()
         ended = self.resource.getrusage(self.resource.RUSAGE_CHILDREN).ru_maxrss / 2**20
         hwm = status_gib("self")["VmHWM"]
-        reaped = ended - self.sampled if ended > max(self.ended, self.sampled, hwm) else 0.0
+        ended_since = self.alive - {child.pid for child in psutil.Process().children(recursive=True)}
+        floor = max(self.ended, self.sampled, hwm, self.before if ended_since else 0.0)
+        reaped = ended - self.sampled if ended > floor else 0.0
         return max(self.own, hwm - self.files) + self.held + reaped if self.reset else None
 
 
