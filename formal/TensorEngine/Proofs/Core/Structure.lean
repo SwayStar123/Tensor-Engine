@@ -3,7 +3,7 @@
    `balancedOuter`, `balancedRank`). The other flat and sign readings carry none: they rest on the stated premises the
    transforms' `assumes` lists (e.g. `FLAT_SPECTRUM`, `BALANCED_POSITION_SUM`). A certificate's replay reads the
    decided structure for a parameter with an `xf` line whatever its `st` entry, not as decided by the engine. -/
-import TensorEngine.Core.Cert
+import TensorEngine.Core.CertData
 import TensorEngine.Proofs.Calculus
 import TensorEngine.Proofs.UpdateNorms
 
