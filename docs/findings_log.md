@@ -3,6 +3,56 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
+
+E1: `contract`, a fixed-side `linear` over its growing side and the delta rule's scores returned an even parity after
+a sum read CLT ("an LLN limit is deterministic"). A source flip maps a sum to plus or minus itself exactly, so a CLT
+limit is a fluctuation of the terms' parity: `contract(a, b)` times `sum(a * b)` (mean E[(a.b)^2] > 0) was read
+zero-mean. Every such sum (`provenance.own_mixed`, with mix and feature_reduce) now keeps the terms' exact keys and
+mixes their own-values keys; a coherent sum of mixed terms stays mixed (conservative). The linear readout reads its own
+weight's flip mixed, not odd: the shares test reads a nonzero mean, not W W^T u's coherent diagonal, so an odd key
+there made a tied W_r's read of its own transpose writes CLT (conservative; a stream does not carry its layers'
+transpose history). E3: attend, pool and the
+delta rule read an UNDECIDED position mean (ids, position indices, fixed maps) through the `value_independence` setting
+(default 1, independent); values of ids over a fixed vocab averaged over T keys were derived T^-1/2 against Theta(1)
+(collisions). The derived coherent record now overrides that setting, as `position_reduce` reads it, skipping operands
+exactly zero at init: an upper bound below the vocab crossover (zero queries over values of 64 ids: executed T^-0.32;
+linear attention over values of their own ids: T^-0.5 at 64 ids, T^-0.19 at 4). Three tests that pinned the
+independent reading (zero queries, values of their own ids in attention and in a growing memory) now pin the coherent
+one. No derivation-grid golden moved.
+
+## 2026-12-09 — Beyond Tier 1 a non-PL kernel refutes bounded moments; a norm then relu puts sign-type steps in law
+
+P450 round 2 (refereed, `results/pro_answers/P450.md` on `pro-answers`) answers the 2026-10-31 gap. All-PL programs
+need no moment assumption; with a non-PL kernel (relu' anywhere, Lion, sign / Adam at vanishing relative eps) bounded
+moments are refuted beyond Tier 1 (Prop R: a vanishing-support vector read by a non-PL consumer) and the limit holds
+under (RS_lim) on each two-sided hidden matrix. Separately, W -> norm -> relu under a sign-type step at batch 1 moves
+the dead rows by the norm's CLT-scale projection with one global random sign (Example K): step 1 is in law, NA0(ii)
+not automatic. Both are now stated from the graph (`RANK_STABLE_LIMIT`, `KINKED_NORM_STEP`), not checked.
+## 2026-12-10 — F1: at a graph-fixed branch multiplier the depth law's one whole-write ratio misreads the learned change
+
+`depth_factors` read every coefficient through the whole writes' Gram ratio rho_T. With the branch multiplier fixed in
+the graph at L^-1/2 under Adam the ends give the block parameters different step shares (1 at rho = 0, L^-1/2
+coherent), so the init writes carry no depth factor and the learned writes do: rho_T = rho_V beta / (1 + beta) falls
+with beta ~ L^(2 e_s) while rho_V stays Theta(1) (refereed, `results/audits/decay_coherence_referee.md` on
+`pro-answers`). Shipped path (`prenorm_mlp_stack(branch_scale=L^-1/2)`, `GraphModel` + `EngineOptimizer`, frozen
+embedding and readout, batch 1, width 512, L = 4/16/64, 10 seeds, two independent random-sign null samples, Z = 5;
+I_l = block l's write through its own init weights at the trained stream, V_l = U_l - I_l):
+- (i) `depth_factors(.., RunCoherence(rho_0, 1))`: init (0, 0) and hidden lr (0, -1/2) at the (rho = 0, coherent)
+  ends, so the lr ratio tends to a constant: TP VI's unstable (1/2, 0).
+- (ii) aligned coefficients, T = 20: rho_T 0.35 / 0.27 / 0.12 (L = 64 minus L = 4: -0.225 [-0.274, -0.177], z -17.8 vs
+  null; null replicate vs null |z| <= 2.3); rho_V 0.42 / 0.45 / 0.41 (log-log slope -0.003 [-0.049, +0.044]); beta
+  ~ L^-1.15 [-1.20, -1.10]; rho_T = rho_V beta / (1 + beta) to within 10%.
+- (iii) the law's lr at (ii)'s fit (rho_0, g) = (7/20, 19/50): the learned makeup ||sum V|| / ||h_0|| grows, log L = 64
+  minus L = 4 +0.199 [+0.149, +0.250] (aligned: -0.350 [-0.412, -0.288]); paired against aligned at L = 64 +0.550
+  [+0.533, +0.566]. At g = 1: +0.822 [+0.779, +0.865].
+F1 stands. Once a parameter's own change over own init (`decay_reading.step_shares`, uncapped) differs between the ends
+or is underived, `depth_factors` leaves undetermined every coefficient whose ends differ: that parameter's
+(`SPLIT_SHARE`) and, since its writes skew the stream's rho_T, every other one (`SKEWED`); `TRAINED_DEPTH_COHERENCE`
+puts its premise on rho_V, `RUN_DEPTH_COHERENCE` says rho_T follows rho_V along the law, and `DECAY_FIXED_POINT` reads
+"mean-dominated with a size-invariant mean share". No release coefficient moves (the release never calls
+`depth_factors`); with derived multipliers none splits on the tested stacks.
+Open: derive the rho_V split (RESULT P4).
 ## 2026-12-10 — A copy sum's dropped Stein terms stay CLT-sized at any count; #641's reader control was slack
 
 PR #656's theory calls held that `UNCORRELATED_COPY_GRADIENTS` under-reads by (G d_out / fan_in)^1/2 along an axis

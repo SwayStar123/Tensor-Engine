@@ -2446,6 +2446,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
+- **P450 kernel regularity stated (2026-12-09).** `kernel_regularity`: (RS_lim) on two-sided hidden matrices of non-PL
+  programs (`Primitive.kinked`, `Transform.sign_type`) and the in-law step-1 update of a sign-type step through a norm
+  and a kink (`Primitive.projects_backward`, `dead_entries`); `netsor_moment_master_zdot` cites Prop R.
 - **Certificates bind the operands past the inputs (2026-12-09).** Op lines carry `reads=` (`rules.operands`);
   the checker now matches attend's recipe calls. Plant: attend's scores unbound. What-ifs unchanged: norm's
   saturate blocks next.
@@ -2457,6 +2460,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
   by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
+- **Exact activation constants and the Theta(1)-logit loss gradient (O17 c, 2026-12-10).** `closed_forms.py`: exact
+  Gaussian moments, E|.| and correlation kernels of the piecewise-polynomial activations (relu, leaky, abs, relu6,
+  hardsigmoid, hardswish: truncated moments, Owen's T), exp, sin and erf-GELU; analytic derivatives replace central
+  differences; `act_abs` and leaky's second moment compute from their claims; the remaining 2-D quadrature aligns its
+  panels with the kink line. Largest error removed: exp's kurtosis at r = 2.5 was half its value (truncation).
+  `cross_entropy_exchangeable_gradient` (Lean): under exchangeable logits, averaged over the classes, E|p - onehot| is
+  2 (V - 1)/V^2 and its mean square lies in [(V - 1)/V^2, 2 (V - 1)/V^2] at any logit scale; Theta(1) logits now
+  certify the readout's own targets (+5 on standard-parameterisation gelu MLPs; shipped certificates
+  unchanged).
+- **Kink probe (2026-12-09).** `kinks.check_kinks` reads where an executed scalar function jumps (phi or phi', float64
+  autograd, bisected) against its declared breakpoints. Every activation (`test_conformance`) and every elementwise site
+  of the soundness corpus (`soundness.check_kinked`) passes; none was misdeclared.
 - **Token-id premises (2026-12-10).** `UNIFORM_IDS` replaced by `FIXED_ID_LAW` (one id law at every size; at a fixed
   vocabulary no exponent reads the law) and `UNIFORM_GROWTH` (a growing one); `ROW_MEMORY` states where a token table's
   batch and duration factors and statistics hold, `ROW_STEP_HITS` where its per-step gradient does; parameterize,
