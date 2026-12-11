@@ -35,7 +35,8 @@ _NETWORK = ("The network (`Transformer/Net.lean`): the executed `Ops` transforme
             "trained on S positions by the shipped Adam (`State.step`: one bias-corrected `matrixStep` per group per "
             "step, ε outside the root) at the Lean-gauge rates `Cfg.lrN`, `Cfg.epsN`")
 _REG = ("`Reg`: every ℓ_p' Lipschitz, act Lipschitz, act' bounded and Lipschitz, ε_norm > 0, 0 < β₂ < 1 "
-        "(β₁ any real), every group epsilon positive; the lrs and c₀ are arbitrary")
+        "(β₁ any real: where β₁^t = 1 the update is 0, outside the shipped range), every group epsilon positive; "
+        "the lrs and c₀ are arbitrary")
 _DEPTH = ("L, H, S, d, O and T are fixed: the width limit does not verify the depth exponents (the L^-1 of the "
           "residual and of the block epsilons are constants here)")
 _UPPER = ("Verifies the upper side for the init, lr, residual and score factors (finite limits, which too-small "
@@ -56,8 +57,9 @@ TRANSFORMER_ADAM_EXECUTED = Claim(
                "loss gradient, and the gauge `Cfg.lrN` / `Cfg.epsN`, are checked in "
                "tests/test_claims_transformer_adam.py only against a hand-written Python transcription of "
                "`Net.lean` / `Cfg.lean` (`_lean_backward`, `_lean_lrN`, `_lean_epsN`), not against the Lean itself "
-               "(`Net.lean` is noncomputable over ℝ); not part of this statement. It is the shipped Adam where "
-               "1 − β₁^t, 1 − β₂^t ≠ 0 and the second moment is nonnegative, e.g. 0 ≤ β₁, β₂ < 1 (`check_betas`)."),
+               "(`Net.lean` is noncomputable over ℝ); not part of this statement. It is the shipped Adam for "
+               "0 ≤ β₁ < 1, 0 ≤ β₂ < 1 (the range torch and `check_betas` accept); outside it Lean's x/0 = 0 gives "
+               "junk values."),
     terms=(),
     lean_identity=f"""
 ∀ (c : {X}.Cfg) {{T : ℕ}} (t : ℕ) {{n : ℕ}} (Ws : {_ARRAYS}),

@@ -48,8 +48,8 @@ ADAM_NET_EXEC_EQ = Claim(
                "coordinate i, the outputs of the matrix uses, every moment and every vector parameter are the "
                "program's rows `fbR`, events `momR` and `vparR` (rows `aA`, events `aZ`). The program's arrays are "
                "the weights; the network's own iid N(0, 1) initialization is the instance's network-law claim. It is "
-               "the shipped Adam where 1 − β₁^t, 1 − β₂^t ≠ 0 and the second moment is nonnegative (Lean's x/0 = 0, "
-               "√ of a negative = 0), e.g. 0 ≤ β₁, β₂ < 1, the range `check_betas` enforces."),
+               "the shipped Adam for 0 ≤ β₁ < 1, 0 ≤ β₂ < 1 (the range torch and `check_betas` accept); outside it "
+               "Lean's x/0 = 0 and √ of a negative = 0 give junk values."),
     terms=(),
     lean_identity=f"""
 ∀ {{Tag Mat Vec : Type}} [Fintype Tag] [Fintype Vec] [Fintype Mat] {{net : {N}.Net Tag Mat Vec}},
@@ -192,7 +192,8 @@ ADAM_NET_ZERO_LR_STATIC = Claim(
                "limit holds (`AvgLimit`: the conclusion of `adam_net_avg_limit` for Of) and every group lr 0 "
                "(`ZeroLr`), under " + _REG + ". The limit moments are the same at every step t ≤ T. If also "
                "0 ≤ β₁ < 1 (`StepReg`, for `adam_net_const_history`) and Of is consistent (`Net.Consistent`: each is "
-               "the limit of its use's outer average), the limit event of a forward or transposed use at step t is, ξ-almost everywhere, t times the step-1 direction "
+               "the limit of its use's outer average), the limit event of a forward or transposed use at step t is, "
+               "ξ-almost everywhere, t times the step-1 direction "
                "`Net.dir` (Adam's step-1 update of the step-0 gradient entry, averaged against the step-0 input). "
                "`AvgLimit` and consistency hold for `Ostar`; the statement is about the lr-0 net, not a bound at "
                "lr > 0."),
@@ -271,7 +272,8 @@ ADAM_NET_SMALL_LR_POSITIVITY = Claim(
              "learning`"),
     statement=("Probabilistic limits, positivity below a threshold η₁ that depends on T and the whole net. For a "
                "well-formed net under " + _REG + " and t + 1 ≤ T: (matrix, if 0 ≤ β₁ < 1) for a forward use of "
-               "matrix k with lr_k ≠ 0 on e whose step-1 direction `Net.dir` at η = 0 has positive second moment, the limit own update "
+               "matrix k with lr_k ≠ 0 on e whose step-1 direction `Net.dir` at η = 0 has positive second moment, "
+               "the limit own update "
                "`ownStar` of the scaled net is positive for every η ∈ (0, η₁); (vector) for vector parameters v_d "
                "and regular rows r_d with `vownDir` > 0 at η = 0, `vownStar` is positive for every η ∈ (0, η₁); "
                "(mean) with `vownDirMean` ≠ 0 at η = 0, `vownMean` is nonzero for all small η > 0. By "
