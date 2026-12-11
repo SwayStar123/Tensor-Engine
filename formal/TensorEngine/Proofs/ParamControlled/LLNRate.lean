@@ -160,11 +160,11 @@ lemma memLp_four_regular {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Measurabl
   rw [Real.norm_eq_abs, show (4 : ℝ≥0∞).toReal = ((4 : ℕ) : ℝ) by norm_num, Real.rpow_natCast]
 
 /-- P447b Lemma 2.1: the regular LLN with a common exceptional event removed. -/
-lemma lln_param_reg_off_rank {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ}
+lemma lln_param_reg_off_rank_uniform {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ}
     {F : Θ → (Fin k → ℝ) → ℝ} {θ₀ : Θ} (hF : LocReg F θ₀)
-    (θ : ∀ n, (Fin n → Fin k → ℝ) → Θ) (R : ∀ n, Set (Fin n → Fin k → ℝ))
     (ε : ℝ) (hε : 0 < ε) :
-    ∃ δ > 0, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n ≥ 1,
+    ∃ δ > 0, ∃ C : ℝ≥0∞, C ≠ ∞ ∧
+      ∀ (θ : ∀ n, (Fin n → Fin k → ℝ) → Θ) (R : ∀ n, Set (Fin n → Fin k → ℝ)), ∀ n ≥ 1,
       Limits.weightLaw n k ({E | ε ≤ |(∑ i, F (θ n E) (E i)) / n -
         ∫ ξ, F θ₀ ξ ∂(stdPi k)|} \ R n) ≤
       Limits.weightLaw n k ({E | δ ≤ ‖θ n E - θ₀‖} \ R n) + C / (n : ℝ≥0∞)^2 := by
@@ -181,12 +181,24 @@ lemma lln_param_reg_off_rank {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ}
   have h4 := memLp_four_regular (hDm j) (hDb j)
   let A := (1539 * (∫ e, (F θ₀ e)^4 ∂(stdPi k)) + 405 * (∫ e, (D j e)^4 ∂(stdPi k))) / ε^4
   refine ⟨1 / ((j : ℝ)+1), by positivity, ENNReal.ofReal A, ENNReal.ofReal_ne_top, ?_⟩
-  intro n hn
+  intro θ R n hn
   have hn' : 0 ≤ (n : ℝ)^2 := by positivity
   have hh := lln_param_reg_rate hm (D j) (hDm j) h0 h4 j (hD j) ε hε hj.le θ R n hn
   rw [← div_div, ENNReal.ofReal_div_of_pos (by positivity : 0 < (n : ℝ)^2), ENNReal.ofReal_pow (by positivity),
     ENNReal.ofReal_natCast] at hh
   exact hh
+
+/-- P447b Lemma 2.1: the regular LLN with a common exceptional event removed. -/
+lemma lln_param_reg_off_rank {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ}
+    {F : Θ → (Fin k → ℝ) → ℝ} {θ₀ : Θ} (hF : LocReg F θ₀)
+    (θ : ∀ n, (Fin n → Fin k → ℝ) → Θ) (R : ∀ n, Set (Fin n → Fin k → ℝ))
+    (ε : ℝ) (hε : 0 < ε) :
+    ∃ δ > 0, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n ≥ 1,
+      Limits.weightLaw n k ({E | ε ≤ |(∑ i, F (θ n E) (E i)) / n -
+        ∫ ξ, F θ₀ ξ ∂(stdPi k)|} \ R n) ≤
+      Limits.weightLaw n k ({E | δ ≤ ‖θ n E - θ₀‖} \ R n) + C / (n : ℝ≥0∞)^2 := by
+  obtain ⟨δ, hδ, C, hC, hb⟩ := lln_param_reg_off_rank_uniform hF ε hε
+  exact ⟨δ, hδ, C, hC, hb θ R⟩
 
 /-- The fourth-moment regular LLN in a rate ideal. -/
 lemma lln_param_reg_I {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ} (hI : RateIdeal I 2)
