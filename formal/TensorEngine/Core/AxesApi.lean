@@ -22,7 +22,7 @@
 
    `axes.eval <k> (<rank> e…)… <n> <id>… <m> <instruction>…` (one concrete build: extents are `c <int>`; the first
    instruction takes the `k` operands, each later one the previous output; `<id>…` is every `gat`'s index tensor) answers
-   `ok <N>` then, per output coordinate in row-major order of the chain's output box (`Ix.outExts`), `<operand>:<flat
+   `<N>` then, per output coordinate in row-major order of the chain's output box (`Ix.outExts`), `<operand>:<flat
    row-major index in that operand>` or `-1` (a padding fill); an output box over 1000000 entries is refused. -/
 import TensorEngine.Core.Axes
 import TensorEngine.Core.AxesEval
@@ -235,7 +235,7 @@ def evalOp : Parser String := do
   let reads := (List.range dims.prod).map fun n => match evalStages ρ ids stages (unflatten dims n) with
     | some (k, c) => s!"{k}:{flatten (((operands.map (dom ρ))[k]?).getD []) c}"
     | none => "-1"
-  pure (" ".intercalate (s!"ok {reads.length}" :: reads))
+  pure (" ".intercalate (toString reads.length :: reads))
 
 def run : Parser String := do
   let answer ← match ← token with
