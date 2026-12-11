@@ -440,6 +440,11 @@ ASSUMPTION_DISPOSITIONS = {
         "attainment requires the coordinate mean's RMS comparable to an entry's RMS; neither a shared source nor "
         "absence of odd sign parity establishes it (EQUICORRELATED_SUM proves only the consequence given the "
         "covariance reading)"),
+    "undecided init sums": (
+        "conditional modelling assumption, not proved — a growing sum no record and no parameter law decides "
+        "(`provenance.undecided_sums`, a Python decision not yet in the verified core) is read coherent, the "
+        "Cauchy-Schwarz upper bound on its size; a supplied CLT reading of it is refused (`solve._check_undecided`). "
+        "Attained only while its terms share a mean of their own size, which nothing checks"),
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
