@@ -19,7 +19,7 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
-from ..index_maps import IndexMap, Map, _at_least
+from ..index_maps import IndexMap, Map, at_least
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, emptied_rows,
                    finite_keys, forward_accumulation, key_position_count,
@@ -95,11 +95,11 @@ class Softmax(Primitive):
         extent = _declared_key_extent(op)
         keys = exact_count(extent)
         plain = op.attrs["plain_rows"]
-        if keys == 1 and plain:
-            return IndexMap((Map(detached=True),))    # one finite logit per row normalises to 1
+        if keys == 1 and op.attrs["nonempty_rows"]:
+            return IndexMap((Map(detached=True),), rows=1)    # every row is the same constant 1
         # Along growth rays from the base, a nonshrinking count Dim never falls below its declared base.
         nonshrinking = isinstance(extent, Dim) and (extent.base_size or 0) >= 2 and ONE.le(extent.size)
-        many = nonshrinking or (keys >= 2 if keys is not None else extent is not None and _at_least(extent, 2))
+        many = nonshrinking or (keys >= 2 if keys is not None else extent is not None and at_least(extent, 2))
         causal = _mask(op) == "causal"
         support = None if plain and many else (2, TWO_VISIBLE_KEYS)
         return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), key_support=support),), None)
@@ -121,8 +121,11 @@ class Softmax(Primitive):
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         shown = softmax_pairs(graph, x, mask, keys, queries)
+        restriction = None if mask == "causal" else visible_keys(x)
+        plain = restriction is None or restriction.hidden != MASKED
+        nonempty = plain or restriction.pairs is not None and not restriction.empty
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
-                         plain_rows=mask == "causal" or plain_rows(x), **count_attrs(key_count))
+                         plain_rows=plain, nonempty_rows=nonempty, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def local_along(self, op, dim, index):

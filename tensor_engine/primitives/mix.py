@@ -37,7 +37,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from ..index_maps import FREE, IndexMap, Map, _at_least, broadcast_extent, extents, position_wise
+from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
                    passes, product_sum, rescaled, conditional_mean, weights_logits)
@@ -333,12 +333,13 @@ class Mix(BaseValue, Primitive):
         pair_map = {}
         if keys is not None:
             from ..counts import absolute
+            # preserves_value_pairs and pair_query_scale use extents(building=True) at build time.
             spans = extents(graph, building=True)
             leading = [spans[weights], spans[values]]
             wq, vq = (s.axis for s in leading)
             # The weight's key axis is inserted at size 1; only its query extent can expand the value's pairs.
             pair_map["preserves_value_pairs"] = vq not in (None, FREE) and (
-                vq == wq or wq not in (None, FREE) and exact_count(wq) == 1 or _at_least(vq, 2))
+                vq == wq or wq not in (None, FREE) and exact_count(wq) == 1 or at_least(vq, 2))
             if not pair_map["preserves_value_pairs"]:
                 out = absolute(broadcast_extent(leading).count)
                 pair_map["pair_query_scale"] = out.scale if out is not None and out.source is None else None

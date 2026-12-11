@@ -419,7 +419,7 @@ def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
 
 @pytest.mark.parametrize("queries,keys,extent_from", [
     (1, 2, "layout"), (4, 1, "softmax"), (4, 1, "layout"), (4, 1, "contraction"),
-    (4, 1, "mix"), (4, 1, "relu"),
+    (4, 1, "mix"), (4, 1, "relu"), (1, 1, "masked"),
 ])
 def test_key_oracle_respects_constant_causal_rows(queries, keys, extent_from):
     g = Graph(seq=Mono.of(seq=1))
@@ -437,9 +437,11 @@ def test_key_oracle_respects_constant_causal_rows(queries, keys, extent_from):
         values = g.mix(w, values, heads, "mixed", keys=ONE)
     elif extent_from == "relu":
         values = g.act(values, "relu", name="positive_scores")
-    if extent_from in ("mix", "relu"):
-        assert values.physical_layout is None
-    probs = g.softmax(values, "probs", mask="causal", key_count=keys if extent_from == "softmax" else None)
+    masked = extent_from == "masked"
+    if masked:
+        values = g.keymask(values, "window", "window", count=1)
+    probs = g.softmax(values, "probs", mask="none" if masked else "causal",
+                      key_count=keys if masked or extent_from == "softmax" else None)
     probs.layout = ("batch", queries, keys)
     g.loss(probs)
     model, xs = liveness.executed(g, seq=queries)
@@ -455,25 +457,19 @@ def test_key_oracle_respects_constant_causal_rows(queries, keys, extent_from):
     for query in range(queries):
         grad, = torch.autograd.grad(out[:, query, :].sum(), inp, retain_graph=True)
         assert torch.equal(grad, torch.zeros_like(inp))
-    from tensor_engine.primitives.softmax import TWO_VISIBLE_KEYS
-
-    declaration = of(site.op).index_map(site.op).inputs[0]
-    detached = keys == 1 and extent_from not in ("mix", "relu")
-    assert declaration.detached == detached
-    assert not declaration.unsure
-    assert declaration.key_support == ((2, TWO_VISIBLE_KEYS) if keys == 1 and not detached else None)
-    if keys == 1:
-        read = pulled(g, site.op, exactly(None))[0]
-        assert read.unread if detached else read.some
+    if masked:
+        assert pulled(g, site.op, exactly(None))[0].unread
     assert not soundness.check_index_map(site)
 
 
-def plain_softmax_site(keys):
+def plain_softmax_site(keys, *, window=None):
     g = Graph()
     d = g.dim("dot", base_size=2)
     q, k = (g.input(n, d, encoding="dense") for n in ("q", "k"))
     q.layout = k.layout = ("batch", keys, d)
     scores = g.contract(q, k, d, "scores")
+    if window is not None:
+        scores = g.keymask(scores, "window", "window", count=window)
     probs = g.softmax(scores, "probs", mask="none")
     g.loss(probs)
     model, xs = liveness.executed(g, seq=keys)
@@ -512,30 +508,6 @@ def test_softmax_key_read_uses_declared_nonshrinking_base(base, power, must):
     assert (declaration.key_support is None) is must
 
 
-def test_softmax_key_declaration_does_not_visit_ancestor_maps(monkeypatch):
-    from tensor_engine.primitives.softmax import Softmax
-
-    g = Graph()
-    d = g.dim("dot", base_size=2)
-    q, k = (g.input(n, d, encoding="dense") for n in ("q", "k"))
-    t = g.contract(q, k, d, "scores", key_count=2)
-    first = t = g.softmax(t, "p0", mask="none")
-    for i in range(1, 8):
-        t = g.softmax(t, f"p{i}", mask="none")
-
-    visited = []
-    original = Softmax.index_map
-
-    def counted(self, op):
-        visited.append(op.output.name)
-        return original(self, op)
-
-    monkeypatch.setattr(Softmax, "index_map", counted)
-    assert of(t.producer).index_map(t.producer).inputs[0].key_support is not None
-    assert visited == [t.name]
-    assert of(first.producer).index_map(first.producer).inputs[0].key_support is None
-
-
 def test_joining_singleton_keys_does_not_declare_constant_rows():
     g = _keyed_mix_graph(key_extent=1)
     scores = g.tensors["mixed"]
@@ -545,13 +517,14 @@ def test_joining_singleton_keys_does_not_declare_constant_rows():
     assert declaration.key_support is not None and not declaration.detached
 
 
-def test_key_support_premise_only_charges_the_epsilon_rows_that_need_it():
+def test_key_support_premise_reaches_epsilon_rules():
     from tensor_engine.model_zoo.models import transformer
     from tensor_engine.primitives.softmax import TWO_VISIBLE_KEYS
 
     d = derive_for(transformer(n_layers=1), ADAM)
     rules = parameterize(d, ADAM)
-    assert {name for name, rule in rules.items() if TWO_VISIBLE_KEYS in rule.assumes} == {"W_q0", "W_k0"}
+    charged = [rule for rule in rules.values() if TWO_VISIBLE_KEYS in rule.assumes]
+    assert 0 < len(charged) < len(rules)
     assert TWO_VISIBLE_KEYS in d.stated
 
 

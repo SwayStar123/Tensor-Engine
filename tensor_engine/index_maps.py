@@ -328,7 +328,7 @@ def _broadcast(axes: list):
     placed = [a for a in axes if a is not FREE]
     if not placed:
         return FREE
-    if wide := [a for a in placed if a is not None and _at_least(a, 2)]:
+    if wide := [a for a in placed if a is not None and at_least(a, 2)]:
         return wide[0]
     found = {a for a in placed if not _one(a)} or set(placed)
     return found.pop() if len(found) == 1 and None not in found else None
@@ -553,7 +553,7 @@ def _never(extent, c: int) -> bool:
 
 
 @core.verified(_never)
-def _at_least(extent, c: int) -> bool:
+def at_least(extent, c: int) -> bool:
     """Whether ``extent`` is at least ``c`` at every shape (`atLeastAt_sound`)."""
     return _ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
 

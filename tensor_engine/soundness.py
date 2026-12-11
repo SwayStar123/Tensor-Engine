@@ -277,13 +277,17 @@ def check_index_map(site: Site):
                 found.append(refute(site, "index_map", f"output position {where} reaches input {i} at {sorted(hit)}, "
                                                        f"outside {read.may}"))
             supported = _supported_key_rows(x, m)
+            rows = range(extent) if supported is None else sorted(supported)
+            if read.must is None:
+                missed = [j for j in rows if j not in hit and not _within(j, extent, read.missing)]
+            else:
+                missed = [k for k in sorted(read.must)
+                          if (supported is None or any(_within(j, extent, {k}) for j in supported))
+                          and not any(_within(j, extent, {k}) for j in hit)]
+            if missed:
+                found.append(refute(site, "index_map", f"output position {where} misses input {i} at {missed}"))
+            # A `some` witness has no pinned row, unlike the individually required rows above.
             must = supported is None or all(j in supported for j in range(extent) if _within(j, extent, read.may))
-            if must and read.must is not None and any(not any(_within(j, extent, {m}) for j in hit) for m in read.must):
-                found.append(refute(site, "index_map", f"output position {where} misses input {i}'s {read.must}"))
-            if must and read.must is None and (missed := [j for j in range(extent) if j not in hit and
-                                                 not _within(j, extent, read.missing)]):
-                found.append(refute(site, "index_map", f"output position {where} misses input {i} at {missed}, read at "
-                                                       f"every position but {set(read.missing)}"))
             if must and read.some and not hit:
                 found.append(refute(site, "index_map", f"output position {where} reaches no position of input {i}"))
             features = lead(op.inputs[i], x)

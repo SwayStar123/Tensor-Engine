@@ -116,11 +116,18 @@ def _keyed_mix(plant: bool):
 
 
 def _premised_key_support(plant: bool):
-    site = plain_softmax_site(2)
+    site = plain_softmax_site(4, window=2)
     if not plant:
         return soundness.check_index_map(site)
-    with mock.patch.object(type(PRIMITIVES["softmax"]), "run",
-                           lambda self, op, xs, w, ctx: xs[0] * 0 + 1):
+    owner = type(PRIMITIVES["softmax"])
+    run = owner.run
+
+    def drop_supported_row(self, op, xs, w, ctx):
+        # Row 0 has one visible key; it must not excuse a dropped read at row 1.
+        y = run(self, op, xs, w, ctx)
+        return torch.cat([y[:, :1], y[:, 1:2].detach(), y[:, 2:]], dim=1)
+
+    with mock.patch.object(owner, "run", drop_supported_row):
         return soundness.check_index_map(site)
 
 
