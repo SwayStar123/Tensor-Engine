@@ -168,8 +168,8 @@ def test_every_premise_with_a_consequence_is_in_the_cores_table():
 
 
 def test_the_cores_noise_channels_are_the_engines():
-    """`Core/Cert.lean`'s `noiseChannels` (calls it does not rebuild) are `rules.NOISE_CHANNELS`."""
-    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Cert.lean").read_text(encoding="utf-8")
+    """`Core/CertData.lean`'s `noiseChannels` (calls it does not rebuild) are `rules.NOISE_CHANNELS`."""
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
     listed = re.search(r"def noiseChannels : List String := \[(.*?)\]", source).group(1)
     assert re.findall(r'"([^"]+)"', listed) == [str(c) for c in rules.NOISE_CHANNELS]
 

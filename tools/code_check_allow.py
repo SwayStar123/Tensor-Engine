@@ -96,8 +96,6 @@ BENIGN: tuple[Site, ...] = (
          OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/reshape.py', '_kept', "op.attrs.get('select', {})", 1,
          OPTIONAL_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/scale.py', 'Scale.hidden_after', "op.attrs.get('table_value', 1.0)",
-         1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/rulelang/vocabulary.py', 'slot_index', "op.attrs.get('slots', ())", 1,
          OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/torch_model.py', 'GraphModel.__init__', "op.attrs.get('physical_shape', ())",
