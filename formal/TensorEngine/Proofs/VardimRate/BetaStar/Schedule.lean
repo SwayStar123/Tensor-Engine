@@ -30,15 +30,6 @@ theorem box_tail_summable {β : ℝ} (hβ : 0 < β) {ρ : C → ℝ} (hρ : ∀ 
     (∑' m, bad (n m)) ≠ ∞ := by
   sorry
 
-/-- Finite-width PL execution and the centered readout are measurable. -/
-theorem deviation_measurable (P : Program C) {p q : ℕ} (hp : P.Valid p q) (n : C → ℕ) :
-    Measurable (P.deviation n) := by
-  obtain ⟨L, hL⟩ := hp.regularity
-  obtain ⟨Lψ, _, hψ⟩ := hp.test_regularity
-  exact (ProgramsModes.continuous_classAverage P.testClass
-    (fun _ h => hL.continuous_input h) (fun _ h => hL.continuous_moment h) n
-      hψ.continuous).measurable.sub measurable_const
-
 /-- Normalize a local lower bound to the unit-prefactor interface of the existing converse. -/
 theorem normalize_lower (P : Program C) {ε β a : ℝ} (n : ℕ → C → ℕ)
     (h : LocalLower P β a ε) (hf : (∑' m, P.tail ε (n m)) ≠ ∞) :
