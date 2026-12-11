@@ -96,3 +96,10 @@ def neg_log1m_bounds(q: Decimal) -> I:
     low_gap, high_gap = DOWN.subtract(ONE, q), UP.subtract(ONE, q)
     return I(ln_bounds(high_gap).hi.copy_negate() if high_gap > 0 else INF,
              ln_bounds(low_gap).lo.copy_negate() if low_gap > 0 else INF)
+
+
+def divide(a: I, b: I) -> I:
+    """a / b for b away from zero."""
+    if b.lo <= 0 <= b.hi:
+        raise ValueError("interval denominator contains zero")
+    return a * I(DOWN.divide(ONE, b.hi), UP.divide(ONE, b.lo))

@@ -880,6 +880,49 @@ SGD_PEAK = Stated(
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
     "where the readings rest on a premise (`provenance.gradient_premises`): if it fails, another step may set the peak")
 
+NORMALISER_INIT_ATTAINED = Stated(
+    "normaliser input init order attained",
+    "the interval recurrence (`onset.Orders.interval_inputs`, P448 Theorem 1) reads a rule that falls in an input (a "
+    "normaliser dividing by it) at the input's init order too, taking the largest result: a lower bound on the input "
+    "only where that order is attained at init. Stated where the init attainment rows (`Derivation.attained_forward`) "
+    "do not show it")
+
+NORMALISER_INIT_ROWS = Stated(
+    "normaliser input init order attained by its rows",
+    "the interval read's lower bound at an input's init order (P448 Cor 3b (N1)): the init attainment rows "
+    "(`Derivation.attained_forward`) show that order attained, and training's change is strictly below it. Rests on "
+    "those rows' own premises (`Derivation.stated`: e.g. that correlated operands do not cancel), which an exactly "
+    "cancelling sum such as h - h breaks")
+
+INIT_KINK_DENSITY = Stated(
+    "init kinks at bounded density",
+    "the interval recurrence reads a kink's response to its input's step-1 change as for a bounded input density at "
+    "the kink; where the input is not an affine function of one Gaussian tensor (`scalar_maps.scalar_map_of`; a sum of "
+    "two is flagged too, its density bounded), its density there may be singular (a product unit's, log-singular; a "
+    "power's, kappa > 0) and a shift with a zero limit moves the kink's mean response by a log or an exponent more "
+    "(P452 Prop 5)")
+
+BOX_CORNER_PEAK = Stated(
+    "boxed rule peaks at a corner",
+    "the interval recurrence reads a rule over an input's [init order, upper order] box at the box's corners: the "
+    "largest value over the box for a max-plus rule (P448 Lemma 0), not shown for a rule with a min envelope or "
+    "damping min, which may peak inside (P448 section 3, candidate a); the centre probe (`solve._boxed`) checks one "
+    "point")
+
+NORMALISER_NO_CANCELLATION = Stated(
+    "normaliser input not cancelled, generic constants",
+    "where training's change of an input a rule falls in is not shown strictly below its init order (a tie, above it "
+    "or not comparable), the change cancels the init part only at isolated constants, as a critical lr multiplier "
+    "does (P448 Model D): the interval read's lower bound holds for generic constants. Below it strictly, with the "
+    "init order attained, Cor 3b (N1) certifies the bound")
+
+NORMALISER_ATTAINED = Stated(
+    "normaliser input attained",
+    "a rule falls in an input training has changed that nothing bounds below (exactly zero at init, a block's own "
+    "tensor at its earliest layer, or a box through which a stream's fixed point diverges): the recurrence reads it at "
+    "its upper order, an upper bound on the result only if the change is attained at that order (P448 Cor 3b (N3), "
+    "`onset.Orders.interval_inputs`)")
+
 # decided, never stated (`Derivation.decided`): the steps before a peak-sized step is attained (`solve._peak_onset`)
 PEAK_STEP_ONSET = Stated(
     "gradient-linear step onset",
@@ -911,11 +954,14 @@ EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
     "a step's eps is sized at the smallest gradient of its run (both gradient scales; where eps is per entry its row "
     "slices', also at each step of the split graph; each step of the onset recurrence: `solve.size_eps`), so it damps "
-    "no step; stated where it may still damp one: a reading is refused, not settled or exactly zero, a falling step "
-    "keeps eps at its sizing gradient (`calculus.FALLING_STEP`), a concat's column blocks it reads are not read, or a "
-    "step still damped lowers another's gradient below its eps. There the derived update is reached only once the "
-    "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
-    "Tensor Programs limit)")
+    "no step where those readings are the exact scales (P452 T5 Thm 1: the exact scale decides); stated wherever that "
+    "is not certified: a reading not attained (`solve.EpsReading.upper`: a parameter's at either scale, a slice's in "
+    "the split evaluation, the seed by its law, an earliest layer's or a placed reads' lower bound not refined; a "
+    "regression's seed vanishes at a target meeting the init output's limit, Ex Z), refused, not settled, "
+    "exactly zero, a falling step's below its size (`calculus.FALLING_STEP`), a concat's column "
+    "blocks it reads are not read, or a step still damped lowers another's gradient below its eps. There the derived "
+    "update is reached only once the gradient grows back, which is not derived (a closed loop of damped steps stays "
+    "damped at every fixed step in the Tensor Programs limit)")
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
@@ -949,8 +995,10 @@ ONSET_EPS_SCHEDULE = Stated(
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per entry",
-    "the loss's derivative per entry of its growing input, before the reduction `Graph.loss` declares, is Theta(1); "
-    "cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
+    "the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for "
+    "a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), "
+    "whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero "
+    "limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",

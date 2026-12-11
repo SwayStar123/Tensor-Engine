@@ -439,6 +439,11 @@ ASSUMPTION_DISPOSITIONS = {
         "attainment requires the coordinate mean's RMS comparable to an entry's RMS; neither a shared source nor "
         "absence of odd sign parity establishes it (EQUICORRELATED_SUM proves only the consequence given the "
         "covariance reading)"),
+    "undecided init sums": (
+        "conditional modelling assumption, not proved — a growing sum no record and no parameter law decides "
+        "(`provenance.undecided_sums`, a Python decision not yet in the verified core) is read coherent, the "
+        "Cauchy-Schwarz upper bound on its size; a supplied CLT reading of it is refused (`solve._check_undecided`). "
+        "Attained only while its terms share a mean of their own size, which nothing checks"),
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
@@ -779,6 +784,9 @@ ASSUMPTION_DISPOSITIONS = {
     "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R "
                  "below the fan it meets); shared directions lift less; checked against execution "
                  "(tests/test_lag_count.py)"),
+    "lag lift undamped": ("conditional modelling assumption — the lift reads the transform's damping eps as "
+                          "negligible beside what it damps; their ratio is a base constant the rules leave open "
+                          "(where eps dominates L is the filter's power ratio)"),
     "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
                                              "constant: the coherence coefficient is assumed nonzero for generic base "
                                              "constants only; where it vanishes a larger init is stable"),
@@ -840,7 +848,14 @@ ASSUMPTION_DISPOSITIONS = {
     "eps below the trained gradient": "conditional numerical regime — an eps sized below the trained gradient (`solve.size_eps`) falls relative to it along width: a premise reading eps against the gradient (roundoff, cancellation) holds only up to a width ratio",
     "rank-stable limit": "conditional limit hypothesis — (RS_lim) on a two-sided hidden matrix where the program reads a kernel that is not pseudo-Lipschitz (`kernel_regularity`): beyond Tier 1 the moment bound is refuted there (P450 Prop R) and the limit is proved under (RS_lim) (P450 R2-A Theorem C'), which the engine does not check; Tier 1 and all-PL programs need nothing",
     "sign-type step through a norm and a kink": "conditional limit in law — a sign-type step on a parameter feeding a normalisation and then a kink with dead entries (`kernel_regularity`): the dead rows' step-1 update has a global random sign (P450 Example K), so the first-step readings hold per branch, not deterministically",
-    "eps-damped onset": "conditional modelling assumption — stated where a step's eps cannot be sized at its run's smallest gradient reading (`solve.size_eps`: a reading refused, unsettled or exactly zero; a falling step's below its sizing gradient; a concat's column blocks unread; one lowered by a step still damped): the derived update is reached only where the gradient grows back, which is not derived",
+    "eps-damped onset": "conditional modelling assumption — an allowlist: stated wherever a step's eps is not certified sized at its run's exact smallest gradient (`solve.size_eps`: a reading not attained, `solve.EpsReading.upper`, decided per reading by `solve.reading_attained`; refused, unsettled or exactly zero; a falling step's below its sizing gradient; a concat's column blocks unread; one lowered by a step still damped): the derived update is reached only where the gradient grows back, which is not derived",
+    "boxed rule peaks at a corner": "conditional modelling assumption — the interval recurrence reads a boxed rule at its box's corners, the box's largest value for a max-plus rule (P448 Lemma 0) but not shown for a min envelope or damping min; one centre probe (`solve._boxed`) checks it",
+    "init kinks at bounded density": "conditional modelling assumption — a kink's step-1 response is read as at a bounded input density; derived for an affine map of one Gaussian tensor (`scalar_maps.scalar_map_of`), stated elsewhere, where a singular density moves it by a log or an exponent (P452 Prop 5)",
+    "normaliser input attained": "conditional modelling assumption — a rule falling in an input nothing bounds below (zero at init, an earliest layer, a dropped box) is read at the input's upper order, an upper bound only if that order is attained (P448 Cor 3b (N3), `onset.Orders.interval_inputs`)",
+    "normaliser input init order attained": "conditional modelling assumption — the interval read's lower bound at an input's init order, stated where the init attainment rows (`Derivation.attained_forward`) do not show that order attained (P448 Theorem 1)",
+    "normaliser input init order attained by its rows": "derived from the init attainment rows (`Derivation.attained_forward`) with training's change strictly below (P448 Cor 3b (N1)); stated because it rests on those rows' own premises, which an exactly cancelling sum breaks",
+    "normaliser input not cancelled, generic constants": "conditional modelling assumption — where training's change is not shown strictly below the init order, it cancels the init part only at isolated constants (P448 Model D): the interval read's lower bound holds for generic constants",
+    "falling step's memory constant under hybrid memory": "conditional modelling assumption — under hybrid memory `calculus.FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2), attained by a spike after a quiet stretch: the horizon exponents hold up to that factor (onset referee B, O10 (c))",
     "onset eps under the batch law": "conditional modelling assumption — an eps sized at an onset reading takes the training noise's batch / duration factor; a mean-dominated first gradient's batch law differs, not derived",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
