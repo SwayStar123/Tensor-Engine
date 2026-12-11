@@ -1,7 +1,7 @@
 /- Soundness of the verified core's scales (`TensorEngine/Core/Scale.lean`): the value of a scale on a ray of growth
-   rates (`sval`), and what `le`, `violation`, `max` and `add` compute about it. Where `le` answers it is exact both
-   ways: `true` means at most on every nonnegative ray, `false` exhibits one where it fails. It can fail to answer
-   (`propose` is untrusted), on well-formed scales only through its search (`le_error`). -/
+   rates (`sval`), and what `le`, `violation`, `max`, `min`, `add`, `neg`, `smul` and `sub` compute about it. Where
+   `le` answers it is exact both ways: `true` means at most on every nonnegative ray, `false` exhibits one where it
+   fails. It can fail to answer (`propose` is untrusted), on well-formed scales only through its search (`le_error`). -/
 import Mathlib.Data.Rat.BigOperators
 import TensorEngine.Core.Scale
 import TensorEngine.Proofs.RuleCheck.Exp
@@ -517,5 +517,208 @@ theorem wf_add {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) : (add f g).w
   · intro K hK
     obtain ⟨F, hF, H, hH, rfl⟩ := mem_add_iff.mp hK
     exact group_add_ne_nil (hf' F hF) (hg' H hH)
+
+private theorem mem_min_iff {f g : Scale} {K : List Exp} :
+    K ∈ min f g ↔ ∃ F ∈ f, ∃ G ∈ g, F ++ G = K := by
+  simp only [min, List.mem_flatMap, List.mem_map]
+
+private theorem gval_append {F G : List Exp} (hF : F ≠ []) (hG : G ≠ []) :
+    gval A r (F ++ G) = Min.min (gval A r F) (gval A r G) := by
+  induction F with
+  | nil => exact (hF rfl).elim
+  | cons m F ih =>
+    cases F with
+    | nil =>
+      cases G with
+      | nil => exact (hG rfl).elim
+      | cons n G => simp [gval]
+    | cons n F =>
+      have := ih (by simp)
+      simp only [List.cons_append] at this ⊢
+      rw [gval, this, gval, min_assoc]
+
+theorem sval_min {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) :
+    sval A r (min f g) = Min.min (sval A r f) (sval A r g) := by
+  obtain ⟨hf, hf'⟩ := wf_iff.mp hf
+  obtain ⟨hg, hg'⟩ := wf_iff.mp hg
+  obtain ⟨F, hF, hFv⟩ := exists_sval_eq (A := A) (r := r) hf
+  obtain ⟨G, hG, hGv⟩ := exists_sval_eq (A := A) (r := r) hg
+  have hmem : F ++ G ∈ min f g := mem_min_iff.mpr ⟨F, hF, G, hG, rfl⟩
+  apply le_antisymm
+  · obtain ⟨K, hK, hKv⟩ := exists_sval_eq (A := A) (r := r) (List.ne_nil_of_mem hmem)
+    obtain ⟨F', hF', G', hG', rfl⟩ := mem_min_iff.mp hK
+    rw [hKv, gval_append (hf' F' hF') (hg' G' hG')]
+    exact min_le_min (le_sval hF') (le_sval hG')
+  · rw [hFv, hGv, ← gval_append (hf' F hF) (hg' G hG)]
+    exact le_sval hmem
+
+theorem wf_min {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) : (min f g).wf = true := by
+  obtain ⟨hf, hf'⟩ := wf_iff.mp hf
+  obtain ⟨hg, hg'⟩ := wf_iff.mp hg
+  refine wf_iff.mpr ⟨?_, ?_⟩
+  · obtain ⟨F, hF⟩ := List.exists_mem_of_ne_nil f hf
+    obtain ⟨G, hG⟩ := List.exists_mem_of_ne_nil g hg
+    exact List.ne_nil_of_mem (mem_min_iff.mpr ⟨F, hF, G, hG, rfl⟩)
+  · intro K hK
+    obtain ⟨F, hF, G, hG, rfl⟩ := mem_min_iff.mp hK
+    simp [hf' F hF]
+
+private theorem sval_neg_group {G : List Exp} (hG : G ≠ []) :
+    sval A r (G.map fun m => [Exp.neg m]) = - gval A r G := by
+  induction G with
+  | nil => exact (hG rfl).elim
+  | cons m G ih =>
+    cases G with
+    | nil => simp [sval, gval]
+    | cons n G =>
+      have := ih (by simp)
+      simp only [List.map_cons] at this ⊢
+      rw [sval, this, gval]
+      simp [gval, max_neg_neg]
+
+private theorem wf_neg_group {G : List Exp} (hG : G ≠ []) : wf (G.map fun m => [Exp.neg m]) = true := by
+  refine wf_iff.mpr ⟨by simpa using hG, ?_⟩
+  intro K hK
+  obtain ⟨m, _, rfl⟩ := List.mem_map.mp hK
+  simp
+
+private theorem tail_wf {G : List Exp} {s : Scale} (h : wf (G :: s) = true) (hs : s ≠ []) : wf s = true := by
+  obtain ⟨_, h'⟩ := wf_iff.mp h
+  exact wf_iff.mpr ⟨hs, fun H hH => h' H (List.mem_cons_of_mem _ hH)⟩
+
+theorem wf_neg {f : Scale} (hf : f.wf = true) : (neg f).wf = true := by
+  induction f with
+  | nil => exact hf
+  | cons G s ih =>
+    have hG := (wf_iff.mp hf).2 G (by simp)
+    cases s with
+    | nil => exact wf_neg_group hG
+    | cons H s =>
+      exact wf_min (wf_neg_group hG) (ih (tail_wf hf (by simp)))
+
+theorem sval_neg {f : Scale} (hf : f.wf = true) : sval A r (neg f) = - sval A r f := by
+  induction f with
+  | nil => simp [neg, sval]
+  | cons G s ih =>
+    have hG := (wf_iff.mp hf).2 G (by simp)
+    cases s with
+    | nil => rw [neg, sval, sval_neg_group hG]
+    | cons H s =>
+      have ht := tail_wf hf (by simp)
+      rw [neg, sval_min (wf_neg_group hG) (wf_neg ht), sval_neg_group hG, ih ht, sval]
+      simp [min_neg_neg]
+
+private theorem gval_scaleBy {k : Rat} (hk : 0 < k) (G : List Exp) :
+    gval A r (G.map (Exp.smul k)) = k * gval A r G := by
+  induction G with
+  | nil => simp [gval]
+  | cons m G ih =>
+    cases G with
+    | nil => simp [gval]
+    | cons n G =>
+      simp only [List.map_cons] at ih ⊢
+      rw [gval, ih, gval, val_smul, mul_min_of_nonneg _ _ (by exact_mod_cast hk.le)]
+
+private theorem sval_scaleBy {k : Rat} (hk : 0 < k) (f : Scale) :
+    sval A r (scaleBy k f) = k * sval A r f := by
+  induction f with
+  | nil => simp [scaleBy, sval]
+  | cons G s ih =>
+    cases s with
+    | nil => simp [scaleBy, sval, gval_scaleBy hk]
+    | cons H s =>
+      unfold scaleBy at ih ⊢
+      simp only [List.map_cons] at ih ⊢
+      rw [sval, ih, sval, gval_scaleBy hk, mul_max_of_nonneg _ _ (by exact_mod_cast hk.le)]
+
+theorem sval_smul (k : Rat) {f : Scale} (hf : f.wf = true) : sval A r (smul k f) = k * sval A r f := by
+  unfold smul
+  split_ifs with h0 hp
+  · subst h0
+    simp [sval, gval]
+  · exact sval_scaleBy hp f
+  · have hk : 0 < -k := by linarith [lt_of_le_of_ne (not_lt.mp hp) h0]
+    rw [sval_scaleBy hk, sval_neg hf]
+    push_cast
+    ring
+
+private theorem wf_scaleBy (k : Rat) {f : Scale} (hf : f.wf = true) : (scaleBy k f).wf = true := by
+  obtain ⟨hne, hf'⟩ := wf_iff.mp hf
+  refine wf_iff.mpr ⟨by simpa [scaleBy] using hne, ?_⟩
+  intro K hK
+  obtain ⟨G, hG, rfl⟩ := List.mem_map.mp hK
+  simpa using hf' G hG
+
+theorem wf_smul (k : Rat) {f : Scale} (hf : f.wf = true) : (smul k f).wf = true := by
+  unfold smul
+  split_ifs
+  · rfl
+  · exact wf_scaleBy k hf
+  · exact wf_scaleBy _ (wf_neg hf)
+
+theorem sval_sub {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) :
+    sval A r (sub f g) = sval A r f - sval A r g := by
+  rw [sub, sval_add hf (wf_neg hg), sval_neg hg, sub_eq_add_neg]
+
+theorem wf_sub {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) : (sub f g).wf = true :=
+  wf_add hf (wf_neg hg)
+
+private theorem filterMap_build (f : String → Rat) (l : List String) :
+    (l.filterMap fun a => if f a == 0 then none else some (a, f a)) =
+      (l.filter fun a => f a != 0).map fun a => (a, f a) := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    by_cases h : f a = 0
+    · simp only [List.filterMap_cons, List.filter_cons, h, beq_self_eq_true, bne_self_eq_false, ite_true,
+        Bool.false_eq_true, ite_false, ih]
+    · have h1 : (f a == 0) = false := by simpa using h
+      have h2 : (f a != 0) = true := by simpa using h
+      simp only [List.filterMap_cons, List.filter_cons, h1, h2, Bool.false_eq_true, ite_false, ite_true,
+        List.map_cons, ih]
+
+private theorem build_eq (L : List String) (f : String → Rat) :
+    Exp.build L f = ((Exp.sortAxes L).filter fun a => f a != 0).map fun a => (a, f a) :=
+  filterMap_build f _
+
+private theorem add_one_build (L : List String) (f : String → Rat) :
+    Exp.add (Exp.build L f) Exp.one = Exp.build L f := by
+  set S := (Exp.sortAxes L).filter fun a => f a != 0 with hSdef
+  have hnd : S.Nodup := (nodup_sortAxes L).filter _
+  have hS : Exp.sortAxes S = S :=
+    List.Perm.eq_of_pairwise' (sorted_isort _) ((sorted_isort _ : (Exp.sortAxes L).Pairwise (· ≤ ·)).filter _)
+      ((List.perm_ext_iff_of_nodup (nodup_sortAxes _) hnd).mpr (mem_sortAxes _))
+  have hax : (Exp.build L f).axes ++ Exp.one.axes = S := by
+    rw [build_eq]
+    simp [Exp.axes, Exp.one, Function.comp_def, hSdef]
+  have hg : ∀ a ∈ S, Exp.get (Exp.build L f) a + Exp.get Exp.one a = f a := by
+    intro a ha
+    have hL : a ∈ L := (mem_sortAxes _ _).mp (List.mem_filter.mp ha).1
+    simp [get_build, hL]
+  have hne : ∀ a ∈ S, (f a != 0) = true := fun a ha => (List.mem_filter.mp ha).2
+  have key : ∀ g : String → Rat, (∀ a ∈ S, g a = f a) → Exp.build S g = S.map fun a => (a, f a) := by
+    intro g hgf
+    rw [build_eq, hS, List.filter_eq_self.mpr (fun a ha => by rw [hgf a ha]; exact hne a ha)]
+    exact List.map_congr_left (fun a ha => by rw [hgf a ha])
+  unfold Exp.add Exp.combine
+  rw [hax, key _ hg, build_eq L f]
+
+private theorem flatMap_singleton_eq_map {α β : Type} (g : α → β) (l : List α) :
+    l.flatMap (fun a => [g a]) = l.map g := by
+  induction l <;> simp_all
+
+/-- Adding `ONE = [[Exp.one]]` returns a scale of canonical monomials unchanged (`Exp.add m Exp.one = m`). The
+    protocol parser (`Api.mono`) builds every monomial as `Exp.normalize pairs`, which is canonical. -/
+theorem add_one_of_canonical {s : Scale} (hc : ∀ G ∈ s, ∀ m ∈ G, ∃ pairs, Exp.normalize pairs = m) :
+    add s [[Exp.one]] = s := by
+  have hmono : ∀ m, (∃ pairs, Exp.normalize pairs = m) → Exp.add m Exp.one = m := by
+    rintro m ⟨pairs, rfl⟩
+    exact add_one_build _ _
+  have hadd : add s [[Exp.one]] = s.map (fun F => F.map fun m => Exp.add m Exp.one) := by
+    simp [add, flatMap_singleton_eq_map]
+  calc add s [[Exp.one]] = s.map (fun F => F.map fun m => Exp.add m Exp.one) := hadd
+    _ = s.map id := List.map_congr_left fun F hF =>
+        (List.map_congr_left fun m hm => hmono m (hc F hF m hm)).trans (List.map_id _)
+    _ = s := List.map_id _
 
 end TensorEngine.Core.Scale

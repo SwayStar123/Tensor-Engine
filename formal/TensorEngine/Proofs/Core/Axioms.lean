@@ -21,8 +21,17 @@ namespace TensorEngine.Core.Scale
 #print axioms le_wf
 #print axioms sval_max
 #print axioms sval_add
+#print axioms sval_min
+#print axioms sval_neg
+#print axioms sval_smul
+#print axioms sval_sub
 #print axioms wf_max
 #print axioms wf_add
+#print axioms wf_min
+#print axioms wf_neg
+#print axioms wf_smul
+#print axioms wf_sub
+#print axioms add_one_of_canonical
 #print axioms AtMost.of_le
 #print axioms AtLeast.of_le
 #print axioms exceeds_of_le_false

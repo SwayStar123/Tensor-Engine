@@ -42,6 +42,10 @@ def test_soundness_rests_on_the_standard_axioms_only():
     assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
 
 
+RAYS = [{"width": 1, "depth": 2}, {"width": 3, "depth": 1}, {"width": 0, "depth": 1}, {"width": 2, "depth": 0},
+        {"width": 1, "depth": 1, ":free x%": 3, "ä": 1}]
+
+
 def _scales():
     n, L, odd = Mono.of(width=1), Mono.of(depth=1), Mono.of(**{":free x%": Fraction(1, 3), "ä": -2})
     monos = [Mono(), n, L, odd, n * Fraction(1, 2) - L, L * 2 - n]
@@ -52,7 +56,7 @@ def _scales():
 @pytest.mark.parametrize("x, y", list(product(_scales(), repeat=2)), ids=lambda s: str(s))
 def test_answers_agree_with_exponents(x, y):
     """`le` as `exponents` decides it; a witness ray exactly where it fails, on which x exceeds y; max and sum equal to
-    `exponents`' by meaning."""
+    `exponents`' by meaning, a min the pointwise min on every ray of `RAYS`."""
     assert core.le(x, y) == x.le(y)
     ray = core.witness(x, y)
     assert (ray is None) == x.le(y)
@@ -61,6 +65,10 @@ def test_answers_agree_with_exponents(x, y):
     assert core.scale_max(x, y) == x.max(y) or core.scale_max(x, y).le(x.max(y)) and x.max(y).le(core.scale_max(x, y))
     total = core.scale_add(x, y)
     assert total.le(x + y) and (x + y).le(total)
+    low = core.scale_min(x, y)
+    assert low.le(core._exact_min(x, y)) and core._exact_min(x, y).le(low)
+    for ray in RAYS:
+        assert low.at(ray) == min(x.at(ray), y.at(ray))
 
 
 def test_axis_names_round_trip():
@@ -133,6 +141,7 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.le(x, y)
         core.witness(y, x)
         core.scale_max(x, y)
+        core.scale_min(x, y)
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()
@@ -144,14 +153,14 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, no use is
+    a max, min or sum is exact, read operations make no new certainty claims, a zero set is undecided, no use is
     token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "ties",
-        "zero_set", "separable", "structure", "update_rank",
+        "le", "witness", "scale_max", "scale_min", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined",
+        "ties", "zero_set", "separable", "structure", "update_rank",
     }
     pairs = list(product(_scales()[4:], repeat=2))
-    built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
+    built = [(core.scale_max(x, y), core.scale_min(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
     for x, y in pairs:
@@ -159,8 +168,9 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         with pytest.raises(TypeError):
             bool(core.le(x, y))
     for (x, y), answers in zip(pairs, built):
-        fell = core.scale_max(x, y), core.scale_add(x, y)
-        assert fell[0].le(x.max(y)) and x.max(y).le(fell[0]) and fell[1].le(x + y) and (x + y).le(fell[1])
+        fell = core.scale_max(x, y), core.scale_min(x, y), core.scale_add(x, y)
+        assert fell[0].le(x.max(y)) and x.max(y).le(fell[0]) and fell[2].le(x + y) and (x + y).le(fell[2])
+        assert all(fell[1].at(ray) == min(x.at(ray), y.at(ray)) for ray in RAYS)
         assert all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
 
     im = index_maps

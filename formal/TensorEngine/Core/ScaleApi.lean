@@ -1,8 +1,8 @@
-/- The scale ops' protocol (`Core/Api.lean` dispatches `le`, `witness`, `max` and `add` here; `Core/Scale.lean`
+/- The scale ops' protocol (`Core/Api.lean` dispatches `le`, `witness`, `max`, `min` and `add` here; `Core/Scale.lean`
    decides and computes). A scale is `<groups>`, then per group `<monomials>`, then per monomial `<axes>`, then per axis
    `<name> <num> <den>`; a name is UTF-8 with `%`, whitespace and control bytes written `%XX`. `le f g` answers
-   `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
-   scale. -/
+   `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g`, `min f g` and `add f g`
+   answer a scale. -/
 import TensorEngine.Core.Scale
 import TensorEngine.Core.Protocol
 
@@ -63,6 +63,7 @@ def run : Parser String := do
     | "le" => StateT.lift ((Scale.le f g).map toString)
     | "witness" => StateT.lift ((Scale.violation f g).map fun w => w.elim "none" showMono)
     | "max" => if f.wf && g.wf then pure (showScale (Scale.max f g)) else throw "a malformed scale"
+    | "min" => if f.wf && g.wf then pure (showScale (Scale.min f g)) else throw "a malformed scale"
     | "add" => if f.wf && g.wf then pure (showScale (Scale.add f g)) else throw "a malformed scale"
     | _ => throw s!"unknown op '{op}'"
   if !(← get).isEmpty then throw "trailing input"

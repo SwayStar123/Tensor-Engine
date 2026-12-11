@@ -1,7 +1,7 @@
 /- The verified core's one entry point (`te_core_call`, exported to C for `tensor_engine/core.py`).
 
    Protocol: a request is whitespace-separated tokens, the op name first; the reply is `ok <answer>` or
-   `error <message>`. Scale ops (`le`, `witness`, `max`, `add`): `Core/ScaleApi.lean`; read ops (`reads.*`):
+   `error <message>`. Scale ops (`le`, `witness`, `max`, `min`, `add`): `Core/ScaleApi.lean`; read ops (`reads.*`):
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
    `Core/GaussApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the tie decider (`ties`):
    `Core/TiesApi.lean`; the separability decider (`separable`): `Core/SeparableApi.lean`; `structure <descriptor>`

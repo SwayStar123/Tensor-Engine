@@ -171,7 +171,7 @@ def _ray(answer: str) -> tuple | None:
     return None if answer == "none" else read_mono(iter(answer.split()))._powers
 
 
-_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
+_READ = {"le": _truth, "witness": _ray, "max": decode, "min": decode, "add": decode}
 
 
 @lru_cache(maxsize=1 << 16)
@@ -216,6 +216,11 @@ def _exact_max(x: Scale, y: Scale) -> Scale:
     return normal(representation(x) + representation(y))
 
 
+def _exact_min(x: Scale, y: Scale) -> Scale:
+    """`Scale.min`'s construction (a group per pair of groups, of their union), in normal form."""
+    return normal([[*f, *g] for f in representation(x) for g in representation(y)])
+
+
 def _exact_sum(x: Scale, y: Scale) -> Scale:
     """`Scale.add`'s construction (a group per pair of groups, of the pairwise sums), in normal form."""
     return normal([[m + n for m in f for n in g] for f in representation(x) for g in representation(y)])
@@ -224,6 +229,11 @@ def _exact_sum(x: Scale, y: Scale) -> Scale:
 @verified(_exact_max)
 def scale_max(x: Scale, y: Scale) -> Scale:
     return _answer("max", representation(x), representation(y))
+
+
+@verified(_exact_min)
+def scale_min(x: Scale, y: Scale) -> Scale:
+    return _answer("min", representation(x), representation(y))
 
 
 @verified(_exact_sum)
@@ -286,9 +296,10 @@ def _parse_request(text: str) -> tuple[str, Scale, Scale]:
 
 # each op's answer, compared by meaning (a witness by whether there is one: rays can differ), from a reply and from
 # `exponents`
-_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "add": decode}
+_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "min": decode,
+            "add": decode}
 _EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y),
-              "add": lambda x, y: x + y}
+              "min": lambda x, y: x.min(y), "add": lambda x, y: x + y}
 
 
 def replay(log: Path) -> int:
