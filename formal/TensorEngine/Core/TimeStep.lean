@@ -1,4 +1,4 @@
-/- The onset recurrence's step (`onset._step_order` and the per-step state update of `onset._recurrence`), executable
+/- The onset recurrence's step (the step order and per-step state update of `onset._recurrence`), executable
    and compiled into the verified core (`Core/Api.lean`: `time.round`, `time.class`). The Python loop keeps the rule
    evaluator F (`solve.state`) and calls `round` once per step with that step's readings, so the trajectory the engine
    computes is `run` with the readings F gave. A key is a parameter's copy: 0 the representative, 1 the earliest layer.
@@ -11,7 +11,7 @@ namespace TensorEngine.Core.Time
 
 open TensorEngine.Rules TensorEngine.Core TensorEngine.Core.ScaleCodec
 
-/-- One trained parameter copy's step (`_step_order`'s inputs other than the gradient and history). -/
+/-- One trained parameter copy's step (the inputs of the step order other than the gradient and history). -/
 structure StepDesc where
   degree : Rat            -- `Optimizer.noise_powers(...)[0]`: the step is homogeneous of this degree in g
   damped : Option Rat     -- `below_damping_degree`: its degree below eps (none: no damping)
@@ -28,7 +28,7 @@ def leMax (e g : Scale) (h : Option Scale) : Except String Bool := do
   | none => return false
   | some h => Scale.le e (Scale.max g h)
 
-/-- `onset._step_order`: the update order at gradient `g` (none: no gradient read) given `h`, the largest earlier
+/-- The step order: the update order at gradient `g` (none: no gradient read) given `h`, the largest earlier
     gradient of this copy. -/
 def stepOrder (d : StepDesc) (g h : Option Scale) : Except String (Option Scale) := do
   let some g := g | return none
@@ -86,7 +86,7 @@ def holds (e : Except String Bool) : Bool := e matches .ok true
 /-- The same order: equal, or each at most the other. -/
 def same (a b : Scale) : Bool := a == b || holds (Scale.le a b) && holds (Scale.le b a)
 
-/-- `onset._step_attained` for a gradient `g` at its history: a falling step's reading is attained only at the cap its
+/-- Whether a reading is attained, for a gradient `g` at its history: a falling step's reading is attained only at the cap its
     gradient sits at (matched memory, `g` at eps's size), any other is. -/
 def stepAttained (d : StepDesc) (g : Scale) : Bool :=
   d.degree ≥ 0 || (match d.eps with
@@ -149,6 +149,11 @@ def absorb (x : State) (s : Step) (y : State) (q : Key) : State :=
     attained := put y.attained q (join (x.attained q) (if s.attained then s.update else none)),
     bounded := put y.bounded q !s.attained }
 
+/-- The keys whose grown order is above every attained one (`le`, an undecided one counting as above): grown by an
+    upper reading only. -/
+def inflatedKeys (names : List String) (y : State) : List Key :=
+  (copies names).filter fun q => (y.grown q).any fun g => !((y.attained q).any fun a => holds (Scale.le g a))
+
 /-- Step `k` of `_recurrence` at the readings `r` (F's, at the state before the step; `up` the parameters the graph
     analysis marks upper). An update above `mu` is refused, naming each such key's. -/
 def round (ps : String → Param) (names : List String) (k : Nat) (r : Key → Option Scale) (up : String → Bool)
@@ -199,22 +204,21 @@ def undamped (d : StepDesc) : StepDesc := if d.degree < 0 then d else { d with e
 
 def undampedPs (ps : String → Param) : String → Param := fun n => { ps n with desc := undamped (ps n).desc }
 
-/-- The trajectory with the rule evaluator in the loop: `F k` reads off the grown states before step `k`, newest first;
-    `U k` marks upper readings off the states before it. -/
-def runF (ps : String → Param) (names : List String)
-    (F : Nat → List (Key → Option Scale) → Key → Option Scale) (U : Nat → List State → String → Bool) :
-    Nat → Except String (List State)
+/-- The trajectory with the rule evaluator in the loop: `F k` reads off the states before step `k`, newest first,
+    `U k` marks upper readings off them; `N` is what the engine's decode of a state between rounds does to it. -/
+def runF (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
+    (U : Nat → List State → String → Bool) (N : State → State) : Nat → Except String (List State)
   | 0 => pure [State.zero]
   | k + 1 => do
-    let xs ← runF ps names F U k
-    let x ← round ps names (k + 1) (F (k + 1) (xs.map (·.grown))) (U (k + 1) xs) (xs.headD State.zero)
-    return x :: xs
+    let xs ← runF ps names F U N k
+    let x ← round ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero)
+    return N x :: xs
 
 /-- The readings `runF` feeds step `k` (none where an earlier step failed). -/
-def fed (ps : String → Param) (names : List String) (F : Nat → List (Key → Option Scale) → Key → Option Scale)
-    (U : Nat → List State → String → Bool) (k : Nat) : Key → Option Scale :=
-  match runF ps names F U (k - 1) with
-  | .ok xs => F k (xs.map (·.grown))
+def fed (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
+    (U : Nat → List State → String → Bool) (N : State → State) (k : Nat) : Key → Option Scale :=
+  match runF ps names F U N (k - 1) with
+  | .ok xs => F k xs
   | .error _ => fun _ => none
 
 end TensorEngine.Core.Time

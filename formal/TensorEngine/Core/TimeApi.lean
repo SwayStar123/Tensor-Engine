@@ -9,7 +9,7 @@
    Ops: `time.class <K> <parameters> <readings>…` (the readings of steps 1 … K+1) answers `true` / `false`
    (`staircaseClass`); `time.round <k> <parameters> <readings> <upper> <grown> <history> <historyUpper> <attained>`
    (`upper`: `<n> <name>…`) answers the state after step `k` (`round`): its grown, history, update and attained
-   orders, its historyUpper and bounded keys, a key with no order left out; an update above `mu` answers `error
+   orders, its historyUpper, bounded and inflated (`inflatedKeys`) keys, a key with no order left out; an update above `mu` answers `error
    overstep` and the overstepping keys' updates in the encoding of orders. -/
 import TensorEngine.Core.ScaleCodec
 import TensorEngine.Core.TimeStep
@@ -76,7 +76,8 @@ def showFlags (names : List String) (f : Key → Bool) : String :=
 
 def showState (names : List String) (x : State) : String :=
   " ".intercalate [showOrders names x.grown, showOrders names x.history, showOrders names x.update,
-    showOrders names x.attained, showFlags names x.historyUpper, showFlags names x.bounded]
+    showOrders names x.attained, showFlags names x.historyUpper, showFlags names x.bounded,
+    showFlags names ((inflatedKeys names x).contains ·)]
 
 def run : Parser String := do
   let op ← token

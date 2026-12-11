@@ -471,14 +471,17 @@ def _start(unsettled: bool):
         return onset._start(d, d.assumptions)
 
 
-def _undamped(model: str, sized: bool, unstepped: bool = False):
+def _undamped(model: str, sized: bool, core_fault: str | None = None):
     """The undamped orders of an SGD derivation, sized at the peak the search starts from if ``sized``, the core not
-    stepping its recurrence if ``unstepped``."""
+    stepping its recurrence (``core_fault`` "unbuilt") or refusing it ("refused")."""
     d = _derived(model, "SGD")
     d.orders_memo.clear()       # the shared derivation's memo would skip the recurrence
     sgd = tensor_engine.SGD
     peak = {p: r.grad for p, r in d.params.items() if r.mu is not None and sgd.sized_by_peak(r.param, r.geometry)}
-    with mock.patch.object(core, "time_round", lambda *_: core.UNKNOWN) if unstepped else contextlib.nullcontext():
+    def refusing(*_):
+        raise core.CoreError("planted refusal")
+    stepped = {None: None, "unbuilt": lambda *_: core.UNKNOWN, "refused": refusing}[core_fault]
+    with mock.patch.object(core, "time_round", stepped) if stepped else contextlib.nullcontext():
         return onset.orders(d, sgd, damping=False, **({"peak": peak} if sized else {}))
 
 
@@ -536,8 +539,8 @@ ONSET = {
         ("prenorm_mlp_stack", 3), ("keys_joined",)], (onset.InvalidState, onset.NoLimit)),
     "tensor_engine.onset:_start": guards(_start, (False,), [(True,)], onset.Unsettled),
     "tensor_engine.onset:_recurrence": guards(_undamped, ("mlp", False),
-                                              [("two_stage_stack", True), ("mlp", False, True)],
-                                              (onset.Overstep, DerivationError)),
+                                              [("two_stage_stack", True), ("mlp", False, "unbuilt"), ("mlp", False, "refused")],
+                                              (onset.Overstep, DerivationError, DerivationError)),
     "tensor_engine.onset:peak_gradients": guards(_peak, (None,), [("no gradient",), ("refused",), ("every round",)],
                                                  DerivationError),
 }

@@ -4081,7 +4081,7 @@ def _peak_onset(run, name: str, peak: Scale, degree: Fraction) -> tuple[Decision
 
 def _steps_hold(d: Derivation, optimizer) -> None:
     """Unsettled where a step over-steps its steady update in the executed (damped) recurrence: no stable lr (a
-    peak-sized step's peak is read off the undamped one, a falling step's cap off its eps, `onset._step_order`); another
+    peak-sized step's peak is read off the undamped one, a falling step's cap off its eps, `TimeStep.lean` `stepOrder`); another
     refusal of it is stated (`onset.alignment_params`)."""
     from .onset import Overstep, orders     # cycle: onset imports solve
     try:

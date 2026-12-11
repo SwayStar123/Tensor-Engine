@@ -971,7 +971,7 @@ def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
     """Whether the damped recurrence is ``free``, the undamped one (both brackets): no step reads an eps ``free`` does
     not, or the damped steps stay in the staircase class on ``free``'s own readings, where every update is `mu`
     whatever the damping (`core.time_class`, `staircase_feedback`). Its ``steady["grad"]`` is `_start`'s training
-    reading, the one `_recurrence` sizes its eps by. Undecided without the core: not."""
+    reading, the one `_recurrence` sizes its eps by. Undecided without the core, or refused by it: not."""
     if not free.bracketed:
         return False
     geometry = param_geometry(derivation.graph)
@@ -980,9 +980,13 @@ def _damps_nothing(derivation, optimizer, free: Orders) -> bool:
         return {p: replace(t, desc=replace(t.desc, eps=_eps_at(derivation, optimizer, p, geometry[p],
                                                                 run.steady["grad"][p], True)))
                 for p, t in run.time.items()}
-    return all(damped(run) == run.time or core.time_class(
-        damped(run), len(run.grad) - 1, [_copy_readings(g, l) for g, l in zip(run.grad, run.layer_grad)]) is True
-        for run in (free, free.lower))
+    def in_class(run: Orders) -> bool:
+        try:
+            return core.time_class(damped(run), len(run.grad) - 1,
+                                   [_copy_readings(g, l) for g, l in zip(run.grad, run.layer_grad)]) is True
+        except core.CoreError:      # a refused class is not in the class: the damped recurrence runs
+            return False
+    return all(damped(run) == run.time or in_class(run) for run in (free, free.lower))
 
 
 def _overstep(updates: core.Orders, grads: dict[str, Scale | None], steady: dict[str, Scale]) -> Overstep:
@@ -1391,11 +1395,6 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     def copy(orders: core.Orders, c: int) -> dict[str, Scale | None]:
         return {p: orders.get((p, c)) for p in trained}
 
-    def inflated(after: core.TimeState) -> set[str]:
-        """The parameters whose grown order, in some copy, is above its attained ones."""
-        return {p for p in trained for c in (0, 1) if (g := after.grown.get((p, c))) is not None
-                and ((a := after.attained.get((p, c))) is None or not g.le(a))}
-
     while True:
         grown, early = copy(prev.grown, 0), copy(prev.grown, 1)
         now, now_early = at(grown), at(early)
@@ -1414,15 +1413,17 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                                                     forward_at=None if plain and early == grown else forward_at)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
-        upper = _upper_reads(graph, inflated(prev), trained)
+        upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)
         try:
             after = core.time_round(time, k, _copy_readings(grads, layers), upper["grad"], prev)
         except core.TimeOverstep as error:      # before the state it would step to, which the rules may refuse
             raise _overstep(error.updates, grads, steady["update"]) from None
+        except core.CoreError as error:
+            raise DerivationError(f"orders: the verified core refused the onset recurrence at step {k}: {error}") from None
         if after is core.UNKNOWN:
             raise DerivationError("orders: the onset recurrence is stepped in the verified core, which is not built")
         update, update_early = copy(after.update, 0), copy(after.update, 1)
-        moved_upper = _upper_reads(graph, inflated(after), trained)
+        moved_upper = _upper_reads(graph, {p for p, _ in after.inflated}, trained)
         out.upper.append({"grad": upper["grad"], "tensor_grad": upper["tensor_grad"], "delta": moved_upper["delta"],
                           "update": frozenset(p for p, _ in after.bounded)})
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}

@@ -14,12 +14,17 @@ namespace TensorEngine.Core.Time
 
 open TensorEngine.Rules TensorEngine.Core
 
-/-- Canonical monomials: what the protocol parser builds (`Exp.normalize`). -/
+/-- Canonical monomials: each is a normalisation, which is what the protocol parser builds (`Exp.normalize`). -/
+def Canonical (s : Scale) : Prop := ∀ G ∈ s, ∀ m ∈ G, ∃ pairs, Exp.normalize pairs = m
+
+/-- Monomials already normal (decidable; `Canonical` for a concrete scale). -/
 def Normal (s : Scale) : Prop := ∀ G ∈ s, ∀ m ∈ G, Exp.normalize m = m
 
 instance (s : Scale) : Decidable (Normal s) := by
   unfold Normal
   infer_instance
+
+theorem Normal.canonical {s : Scale} (h : Normal s) : Canonical s := fun G hG m hm => ⟨m, h G hG m hm⟩
 
 theorem mem_copies {names : List String} {q : Key} : q ∈ copies names ↔ q.1 ∈ names := by
   unfold copies
@@ -55,13 +60,13 @@ theorem foldlM_ok {α β : Type} (f : β → α → Except String β) (G : β �
 
 
 /-- A zero multiple adds nothing to a canonical scale. -/
-theorem add_smul_zero {mu : Scale} (hmu : Normal mu) (s : Scale) : Scale.add mu (Scale.smul 0 s) = mu := by
+theorem add_smul_zero {mu : Scale} (hmu : Canonical mu) (s : Scale) : Scale.add mu (Scale.smul 0 s) = mu := by
   simp only [Scale.smul, ite_true]
-  exact Scale.add_one_of_canonical fun G hG m hm => ⟨m, hmu G hG m hm⟩
+  exact Scale.add_one_of_canonical hmu
 
 /-- In the class a step reads exactly `mu`, whatever the gradient, history and sizing. -/
 theorem stepOrder_mu {d : StepDesc} {g : Scale} (h : Option Scale) (hdeg : d.degree = 0)
-    (hdamp : d.damped.all (0 ≤ ·) = true) (hmu : Normal d.mu)
+    (hdamp : d.damped.all (0 ≤ ·) = true) (hmu : Canonical d.mu)
     (heps : ∀ e, d.eps = some e → Scale.le e g = .ok true) :
     stepOrder d (some g) h = .ok (some d.mu) := by
   have h0 : ¬ d.degree < 0 := by rw [hdeg]; decide
@@ -86,7 +91,7 @@ theorem same_self (a : Scale) : same a a = true := by
 
 /-- One key's step in the class: the staircase's update and the gradient it read, attained unless an upper reading. -/
 theorem stepKey_staircase (p : Param) (k : Nat) (r : Key → Option Scale) (x : State) (up : Bool) (q : Key)
-    (hdeg : p.desc.degree = 0) (hdamp : p.desc.damped.all (0 ≤ ·) = true) (hmu : Normal p.desc.mu)
+    (hdeg : p.desc.degree = 0) (hdamp : p.desc.damped.all (0 ≤ ·) = true) (hmu : Canonical p.desc.mu)
     (hr : reads p k = true → (∃ a, r (q.1, 0) = some a) ∧
       ∃ g, r q = some g ∧ ∀ e, p.desc.eps = some e → Scale.le e g = .ok true) :
     stepKey p k r x up q = .ok ⟨if (reads p k || p.stepping && p.moved.any (· ≤ k)) = true then some p.desc.mu else none,
@@ -188,7 +193,7 @@ theorem class_facts {ps : String → Param} {names : List String} {K : Nat} {rs 
 
 /-- Every step is the steady order: degree 0, damping degree at least 0 or none, `mu` canonical. -/
 def Good (ps : String → Param) (names : List String) : Prop :=
-  ∀ n ∈ names, (ps n).desc.degree = 0 ∧ (ps n).desc.damped.all (0 ≤ ·) = true ∧ Normal (ps n).desc.mu
+  ∀ n ∈ names, (ps n).desc.degree = 0 ∧ (ps n).desc.damped.all (0 ≤ ·) = true ∧ Canonical (ps n).desc.mu
 
 /-- The state step `k` leaves: grown and update the staircase, history joined with the gradients read, the marks of
     the readings that were upper. -/
@@ -389,7 +394,7 @@ theorem run_succ {ps : String → Param} {names : List String} {rs : Nat → Key
     and the run with every eps dropped is the same state. From K+1 on, readings that stay fixed leave grown, history
     and update closed. -/
 theorem staircase_collapse (ps : String → Param) (names : List String)
-    (rs : Nat → Key → Option Scale) (ups : Nat → String → Bool) (K : Nat) (hmu : ∀ n ∈ names, Normal (ps n).desc.mu)
+    (rs : Nat → Key → Option Scale) (ups : Nat → String → Bool) (K : Nat) (hmu : ∀ n ∈ names, Canonical (ps n).desc.mu)
     (hclass : staircaseClass ps names K rs = .ok true) :
     (∀ k ≤ K + 1, ∃ x, run ps names rs ups k = .ok x ∧ x.grown = staircase ps names k ∧
         (1 ≤ k → x.update = staircase ps names k) ∧ run (undampedPs ps) names rs ups k = .ok x) ∧
@@ -464,29 +469,34 @@ theorem staircase_collapse (ps : String → Param) (names : List String)
   exact ⟨y, _, h1, hy, h2, h3, h4⟩
 
 theorem runF_succ {ps : String → Param} {names : List String}
-    {F : Nat → List (Key → Option Scale) → Key → Option Scale} {U : Nat → List State → String → Bool} {k : Nat}
-    {xs : List State} {y : State} (hxs : runF ps names F U k = .ok xs)
-    (hr : round ps names (k + 1) (F (k + 1) (xs.map (·.grown))) (U (k + 1) xs) (xs.headD State.zero) = .ok y) :
-    runF ps names F U (k + 1) = .ok (y :: xs) := by
+    {F : Nat → List State → Key → Option Scale} {U : Nat → List State → String → Bool} {N : State → State}
+    {k : Nat} {xs : List State} {y : State} (hxs : runF ps names F U N k = .ok xs)
+    (hr : round ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero) = .ok y) :
+    runF ps names F U N (k + 1) = .ok (N y :: xs) := by
   simp only [runF, hxs, bind, Except.bind]
   rw [hr]
   rfl
 
-/-- Staircase collapse with the rule evaluator in the loop (`F k` reads off the grown states before step `k`,
-    newest first), the class checked at the readings the undamped run is fed: the damped and undamped runs coincide
-    through step K+1, and the grown state after step `j` is the staircase. -/
+/-- Staircase collapse with the rule evaluator in the loop (`F k` and `U k` read off the whole states before step
+    `k`, newest first, so a reading may depend on any earlier update), the class checked at the readings the undamped
+    run is fed: the damped and undamped runs coincide through step K+1, and the grown state after step `j` is the
+    staircase. `N` is the engine's decode and re-encode of a state between rounds (`hN`: it leaves each state the
+    recurrence produces unchanged; the engine's parser normalises, and the recurrence's states are built from
+    normalised scales). -/
 theorem staircase_feedback (ps : String → Param) (names : List String)
-    (F : Nat → List (Key → Option Scale) → Key → Option Scale) (U : Nat → List State → String → Bool) (K : Nat)
-    (hmu : ∀ n ∈ names, Normal (ps n).desc.mu)
-    (hclass : staircaseClass ps names K (fed (undampedPs ps) names F U) = .ok true) :
-    ∀ k ≤ K + 1, runF ps names F U k = runF (undampedPs ps) names F U k ∧
-      ∃ xs, runF ps names F U k = .ok xs ∧
+    (F : Nat → List State → Key → Option Scale) (U : Nat → List State → String → Bool) (N : State → State) (K : Nat)
+    (hmu : ∀ n ∈ names, Canonical (ps n).desc.mu)
+    (hN : ∀ k xs, N (stepState ps names k (F k xs) (U k xs) (xs.headD State.zero)) =
+      stepState ps names k (F k xs) (U k xs) (xs.headD State.zero))
+    (hclass : staircaseClass ps names K (fed (undampedPs ps) names F U N) = .ok true) :
+    ∀ k ≤ K + 1, runF ps names F U N k = runF (undampedPs ps) names F U N k ∧
+      ∃ xs, runF ps names F U N k = .ok xs ∧
         ∀ j ≤ k, (xs.getD (k - j) State.zero).grown = staircase ps names j := by
   obtain ⟨hd, honset, hmoved, h2⟩ := class_facts hclass
   have hK : InK ps names K := fun n hn => ⟨honset n hn, hmoved n hn⟩
   have hgood : Good ps names := fun n hn => ⟨(hd n hn).1, (hd n hn).2, hmu n hn⟩
   have hgoodU := good_undamped hgood
-  have main : ∀ k ≤ K + 1, ∃ xs, runF ps names F U k = .ok xs ∧ runF (undampedPs ps) names F U k = .ok xs ∧
+  have main : ∀ k ≤ K + 1, ∃ xs, runF ps names F U N k = .ok xs ∧ runF (undampedPs ps) names F U N k = .ok xs ∧
       ∀ j ≤ k, (xs.getD (k - j) State.zero).grown = staircase ps names j := by
     intro k
     induction k with
@@ -501,22 +511,26 @@ theorem staircase_feedback (ps : String → Param) (names : List String)
       have hx : (xs.headD State.zero).grown = staircase ps names k := by
         have := hgr k le_rfl
         cases xs <;> simpa using this
-      have hfed : fed (undampedPs ps) names F U (k + 1) = F (k + 1) (xs.map (·.grown)) := by
+      have hfed : fed (undampedPs ps) names F U N (k + 1) = F (k + 1) xs := by
         simp [fed, hxsU]
-      have hH : H2 ps names (k + 1) (F (k + 1) (xs.map (·.grown))) := by
+      have hH : H2 ps names (k + 1) (F (k + 1) xs) := by
         rw [← hfed]
         exact h2At_H2 (h2 (k + 1) (by omega) hk)
-      refine ⟨stepState ps names (k + 1) (F (k + 1) (xs.map (·.grown))) (U (k + 1) xs) (xs.headD State.zero) :: xs,
-        runF_succ hxs (round_eq hgood hH hx (by omega)), runF_succ hxsU ?_, fun j hj => ?_⟩
-      · rw [← stepState_undamped]
-        exact round_eq hgoodU (H2_undamped hgood hH) (by simpa [staircase_undamped] using hx) (by omega)
-      · by_cases hjk : j = k + 1
-        · subst hjk
-          rw [Nat.sub_self]
-          rfl
-        · have : k + 1 - j = (k - j) + 1 := by omega
-          rw [this]
-          simpa using hgr j (by omega)
+      have hNy := hN (k + 1) xs
+      have h1 := runF_succ (N := N) hxs (round_eq hgood hH hx (by omega))
+      have h2 := runF_succ (N := N) (y := stepState ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero)) hxsU (by
+        rw [← stepState_undamped]
+        exact round_eq hgoodU (H2_undamped hgood hH) (by simpa [staircase_undamped] using hx) (by omega))
+      rw [hNy] at h2
+      rw [hNy] at h1
+      refine ⟨_, h1, h2, fun j hj => ?_⟩
+      by_cases hjk : j = k + 1
+      · subst hjk
+        rw [Nat.sub_self]
+        rfl
+      · have : k + 1 - j = (k - j) + 1 := by omega
+        rw [this]
+        simpa using hgr j (by omega)
   intro k hk
   obtain ⟨xs, h1, h2', h3⟩ := main k hk
   exact ⟨h1.trans h2'.symm, xs, h1, h3⟩
@@ -549,7 +563,7 @@ theorem inClass : staircaseClass ps ["a", "b"] 2 readings = .ok true := by decid
 /-- The run is the staircase, with the history the max of the two different readings. -/
 theorem collapses : ∃ x, run ps ["a", "b"] readings (fun _ _ => false) 3 = .ok x ∧ x.grown = staircase ps ["a", "b"] 3 ∧
     x.history ("a", 0) = some (g2 ++ g3) := by
-  have hmu : ∀ n ∈ ["a", "b"], Normal (ps n).desc.mu := by decide +kernel
+  have hmu : ∀ n ∈ ["a", "b"], Canonical (ps n).desc.mu := fun n hn => (by revert n; decide +kernel : ∀ n ∈ ["a", "b"], Normal (ps n).desc.mu) n hn |>.canonical
   obtain ⟨x, hx, hg, _⟩ := (staircase_collapse ps ["a", "b"] readings (fun _ _ => false) 2 hmu inClass).1 3 (by omega)
   have h : (run ps ["a", "b"] readings (fun _ _ => false) 3).map (·.history ("a", 0)) = .ok (some (g2 ++ g3)) := by decide +kernel
   rw [hx] at h

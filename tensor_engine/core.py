@@ -172,7 +172,7 @@ def _ray(answer: str) -> tuple | None:
     return None if answer == "none" else read_mono(iter(answer.split()))._powers
 
 
-_READ = {"le": _truth, "witness": _ray, "max": decode, "min": decode, "add": decode}
+_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 
 
 @lru_cache(maxsize=1 << 16)
@@ -217,11 +217,6 @@ def _exact_max(x: Scale, y: Scale) -> Scale:
     return normal(representation(x) + representation(y))
 
 
-def _exact_min(x: Scale, y: Scale) -> Scale:
-    """`Scale.min`'s construction (a group per pair of groups, of their union), in normal form."""
-    return normal([[*f, *g] for f in representation(x) for g in representation(y)])
-
-
 def _exact_sum(x: Scale, y: Scale) -> Scale:
     """`Scale.add`'s construction (a group per pair of groups, of the pairwise sums), in normal form."""
     return normal([[m + n for m in f for n in g] for f in representation(x) for g in representation(y)])
@@ -230,11 +225,6 @@ def _exact_sum(x: Scale, y: Scale) -> Scale:
 @verified(_exact_max)
 def scale_max(x: Scale, y: Scale) -> Scale:
     return _answer("max", representation(x), representation(y))
-
-
-@verified(_exact_min)
-def scale_min(x: Scale, y: Scale) -> Scale:
-    return _answer("min", representation(x), representation(y))
 
 
 @verified(_exact_sum)
@@ -290,7 +280,7 @@ def update_rank(descriptor: str) -> Mono | str | None:
 
 @dataclass(frozen=True)
 class TimeStep:
-    """One trained copy's step (`Core/TimeStep.lean` `StepDesc`): `onset._step_order`'s inputs other than the gradient
+    """One trained copy's step (`Core/TimeStep.lean` `StepDesc`): the inputs of one step's order other than the gradient
     and history."""
     degree: Fraction
     damped: Fraction | None
@@ -324,6 +314,7 @@ class TimeState:
     attained: Orders = field(default_factory=dict)
     history_upper: Keys = frozenset()       # keys whose history rests on an upper reading
     bounded: Keys = frozenset()             # keys whose update this step is an upper reading only
+    inflated: Keys = frozenset()            # keys with a grown order above every attained one (`inflatedKeys`)
 
 
 class TimeOverstep(CoreError):
@@ -394,7 +385,10 @@ def time_round(params: Mapping[str, TimeParam], k: int, readings: Orders, upper:
         if next(tokens, None) == "overstep":
             raise TimeOverstep(_read_orders(tokens))
         raise CoreError(f"time.round: {answer}")
-    return TimeState(*(_read_orders(tokens) for _ in range(4)), *(_read_keys(tokens) for _ in range(2)))
+    state = TimeState(*(_read_orders(tokens) for _ in range(4)), *(_read_keys(tokens) for _ in range(3)))
+    if next(tokens, None) is not None:
+        raise CoreError(f"time.round: trailing reply {answer!r}")
+    return state
 
 
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
@@ -406,10 +400,8 @@ def _parse_request(text: str) -> tuple[str, Scale, Scale]:
 
 # each op's answer, compared by meaning (a witness by whether there is one: rays can differ), from a reply and from
 # `exponents`
-_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "min": decode,
-            "add": decode}
-_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y),
-              "min": lambda x, y: x.min(y), "add": lambda x, y: x + y}
+_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "add": decode}
+_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y), "add": lambda x, y: x + y}
 
 
 def replay(log: Path) -> int:
