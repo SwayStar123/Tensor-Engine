@@ -19,10 +19,10 @@ from tensor_engine import calculus
 from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
 from tensor_engine.along import Along, summand_cosines
-from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold, Orthogonal,
-                                    Rotated, _composed_memory_class, _outer_products, _rank_cap, _rank_terms,
-                                    falling_step_cap, full_rank_reading, gap_order, group_transform, lag_count,
-                                    transform_named)
+from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, Identity, Kronecker, Manifold,
+                                    MemoryClocks, Orthogonal, Rotated, _composed_memory_class, _outer_products,
+                                    _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
+                                    full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
@@ -31,6 +31,8 @@ from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.fixpoint import Diverges, Jumps, Unsolved, _by_cells, _eliminated, _least, _Parametric, bounded
 from tensor_engine.formats import E4M3, MXFP8_E4M3
 from tensor_engine.frontend import trace
+from tensor_engine import lag_enclosure
+from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import UNRECORDED, ParamGeometry, Share, param_geometry
 from tensor_engine.precision.quantity import Open, Quantity
@@ -98,6 +100,13 @@ def _assigned(applies, optimizer=SGD, manifold=None, settings=False):
             else assignment._update(param, geometry))
 
 
+def _normalised_clocks(clocks):
+    """Declared ``clocks`` on a normalising manifold's step (fixed memory)."""
+    param, geometry, _ = hidden()
+    return Assignment([(lambda p, g: True, Chain(Elementwise(), memory_clocks=clocks), Manifold())],
+                      "planted").memory_clocks_for(param, geometry)
+
+
 @cache
 def _user_transforms() -> tuple[type, type]:
     """A user's transform whose rule needs a shared-mean input law, and a user's Shampoo without damping (its step
@@ -140,6 +149,14 @@ SKEWED = ParamGeometry(W, Mono.of(heads=1), base_fan_in=64, base_fan_out=64,
                        input_sets=((Mono.of(width=Fraction(1, 3), heads=Fraction(1, 3)), 64),))
 
 HALF = Fraction(1, 2)
+
+
+def _pieces(nodes: int):
+    """Muon's trend pieces at momentum 0.99, R = 16, within a budget of ``nodes`` step ranges."""
+    with mock.patch.object(lag_enclosure, "_NODES", nodes):
+        return lag_enclosure._pieces(Orthogonal(momentum=0.99).lag_lift, (1 / 16, 1 / 16))
+
+
 CALCULUS = {
     "tensor_engine.calculus:Assignment._update": (
         Plant(lambda: _assigned(True, manifold=Manifold(step="tangent")), lambda: _assigned(True),
@@ -156,8 +173,7 @@ CALCULUS = {
     "tensor_engine.calculus:Elementwise.__post_init__": tuple(
         Plant(lambda f=f: Elementwise(**f), lambda: Elementwise(memory_class="fixed", moment="factored", power=2),
               raises=ValueError)
-        for f in ({"memory_class": "planted"}, {"damped": False, "memory_class": "hybrid"}, {"moment": "planted"},
-                  {"power": 3}, {"damped": False, "power": 2})),
+        for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2})),
     "tensor_engine.calculus:Elementwise._resolved": Plant(lambda: Elementwise(moment="block").transposed(),
                                                           lambda: Elementwise().transposed(), raises=ValueError),
     "tensor_engine.calculus:Elementwise.limit_rule": Plant(lambda: Elementwise(damped=False).limit_rule(),
@@ -170,12 +186,6 @@ CALCULUS = {
     "tensor_engine.calculus:Grafted.input_law": Plant(
         lambda: Grafted(Orthogonal(branch="linear"), _user_transforms()[0]()).input_law,
         lambda: Grafted(Orthogonal(branch="linear"), Identity()).input_law, raises=DerivationError),
-    "tensor_engine.calculus:Identity.__post_init__": tuple(
-        Plant(lambda m=m: Identity(memory_class=m), lambda: Identity(memory_class="fixed"), raises=ValueError)
-        for m in ("planted", "hybrid")),
-    "tensor_engine.calculus:Kronecker.__post_init__": (
-        Plant(lambda: Kronecker(memory_class="planted"), lambda: Kronecker(memory_class="fixed"), raises=ValueError),
-        Plant(lambda: Kronecker(e_left=0.25), lambda: Kronecker(e_left="1/4"), raises=TypeError)),
     "tensor_engine.calculus:Kronecker.first_step": Plant(lambda: _first_step(Kronecker(block=(W, W))),
                                                          lambda: _first_step(Kronecker()), raises=FirstStepRefused),
     "tensor_engine.calculus:Manifold.__post_init__": Plant(lambda: Manifold(per="planted"),
@@ -188,16 +198,14 @@ CALCULUS = {
         raises=DerivationError),
     "tensor_engine.calculus:Orthogonal.__post_init__": tuple(
         Plant(lambda f=f: Orthogonal(**f), lambda: Orthogonal(branch="linear", memory_class="slow"), raises=ValueError)
-        for f in ({"memory_class": "planted"}, {"memory_class": "hybrid"},
-                  {"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
+        for f in ({"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
                   {"branch": "planted"}, {"branch": "linear", "orthogonaliser": "exact_polar"},
                   {"branch": "linear", "rank": "one"})),
     "tensor_engine.calculus:Orthogonal.first_step": Plant(lambda: _first_step(Orthogonal(), matrix=False),
                                                           lambda: _first_step(Orthogonal()), raises=FirstStepRefused),
     "tensor_engine.calculus:Rotated.__post_init__": tuple(
         Plant(lambda f=f: Rotated(**f), lambda: Rotated(rank="one", spread=Fraction(1, 2)), raises=raises)
-        for f, raises in (({"memory_class": "planted"}, ValueError),
-                          ({"decay": Fraction(1), "spread": Fraction(1, 2)}, ValueError),
+        for f, raises in (({"decay": Fraction(1), "spread": Fraction(1, 2)}, ValueError),
                           ({"spread": Fraction(2)}, ValueError),
                           ({"spread": Fraction(1, 2)}, DerivationError),
                           ({"right": False}, DerivationError))),
@@ -208,6 +216,11 @@ CALCULUS = {
                                                      raises=DerivationError),
     "tensor_engine.calculus:Transform._executed": Plant(lambda: _blocked_shampoo(False), lambda: _blocked_shampoo(True),
                                                         raises=UnsupportedMeasurementError),
+    "tensor_engine.calculus:Assignment.memory_clocks_for": Plant(
+        lambda: _normalised_clocks(MemoryClocks(H, H)), lambda: _normalised_clocks(MemoryClocks(ONE, ONE)),
+        raises=ValueError),
+    "tensor_engine.calculus:checked_memory_class": guards(
+        checked_memory_class, ("planted", "fixed"), (("planted", "planted"), ("planted", "hybrid", False))),
     "tensor_engine.calculus:_composed_memory_class": guards(
         _composed_memory_class, ("planted", Identity(), Kronecker()),
         (("planted",), ("planted", Identity(), Kronecker(memory_class="fixed")))),
@@ -218,6 +231,9 @@ CALCULUS = {
     "tensor_engine.calculus:_rank_cap": Plant(lambda: _rank_cap("auto"), lambda: _rank_cap("one"), raises=ValueError),
     "tensor_engine.calculus:_rank_terms": Plant(lambda: _rank_terms(_geometry(base_uses=None)),
                                                 lambda: _rank_terms(_geometry()), raises=DerivationError),
+    "tensor_engine.calculus:Kronecker.matched_memory": (
+        Plant(lambda: Kronecker(Fraction(1, 2), Fraction(1, 2)).matched_memory(),       # a root reused for 10 steps
+              lambda: Kronecker(Fraction(1, 2), Fraction(1, 2), every=1).matched_memory()),),
     "tensor_engine.calculus:falling_step_cap": Plant(lambda: falling_step_cap(0, 2, 0.5),
                                                      lambda: falling_step_cap(-1, 2, 0.5), raises=ValueError),
     "tensor_engine.calculus:full_rank_reading": guards(
@@ -227,9 +243,12 @@ CALCULUS = {
                                               lambda: gap_order(Mono.of(batch=1, tokens=-1)), raises=ValueError),
     "tensor_engine.calculus:group_transform": guards(
         group_transform, ({"direction": "sgd"},), (({"transform": Identity(), "direction": "adam"},), ({},))),
-    "tensor_engine.calculus:lag_count": Plant(lambda: lag_count.__wrapped__(Orthogonal(momentum=1 - 1e-9), 1.0),
-                                              lambda: lag_count.__wrapped__(Orthogonal(), 1.0),
-                                              raises=DerivationError),
+    "tensor_engine.lag_enclosure:_lags": guards(lag_enclosure._lags.__wrapped__, (Filter.ema(0.95),),
+                                                [(Filter((0.0, 1.0)),), (Filter.ema(1 - 1e-9),)], DerivationError),
+    "tensor_engine.lag_enclosure:_pieces": guards(_pieces, (1 << 12,), [(1,)], DerivationError),
+    "tensor_engine.lag_enclosure:_mean": guards(
+        lambda y: lag_enclosure._mean(lag_enclosure._means(Orthogonal().lag_lift), (y, y)),
+        (0.5,), [(4.0,)], DerivationError),
     "tensor_engine.calculus:transform_named": Plant(lambda: transform_named("planted"), lambda: transform_named("sgd"),
                                                     raises=ValueError),
 }
