@@ -1,6 +1,9 @@
-"""AX's shadow path (`tensor_engine.axes`): the frontend's trace beside AX's typed program, on a clean model and on a
-planted wrong binding row it must catch."""
+"""AX's shadow path (`tensor_engine.axes`): the frontend's trace beside AX's typed program on a clean model (its planted
+wrong binding row: `tests/plants/axes.py`), and the core's index maps against torch's."""
 from __future__ import annotations
+
+import os
+from unittest import mock
 
 import pytest
 import torch
@@ -27,25 +30,24 @@ class Heads(nn.Module):
         return self.out((scores @ k).transpose(1, 2).reshape(b, t, d))
 
 
-def _traced(monkeypatch):
-    monkeypatch.setenv("TE_AXES_SHADOW", "1")
-    monkeypatch.delenv("TE_AXES_LOG", raising=False)
-    return trace(Heads, lambda m: (torch.randn(2, 5, m.out.in_features),), (8, 16), {"x": "BTF"})
+def _identity_transpose(prog, n, values):
+    """A transpose bound as the identity: the planted wrong binding row (`tests/plants/axes.py`)."""
+    rank = values[0].dim()
+    prog.ix(n.name, n.args[0].name, [f"perm {rank} {' '.join(map(str, range(rank)))}"], values)
 
 
-def test_the_shadow_types_every_extent_of_a_clean_model_and_agrees_with_execution(monkeypatch):
-    verdict = _traced(monkeypatch).axes
+def _shadowed(planted: bool = False) -> dict:
+    """AX's verdicts on `Heads`' trace, its transpose row wrong if ``planted``."""
+    rows = {"transpose": _identity_transpose} if planted else {}
+    with mock.patch.dict(os.environ, {"TE_AXES_SHADOW": "1"}), mock.patch.dict(axes.BINDINGS, rows):
+        os.environ.pop("TE_AXES_LOG", None)
+        return trace(Heads, lambda m: (torch.randn(2, 5, m.out.in_features),), (8, 16), {"x": "BTF"}).axes
+
+
+def test_the_shadow_types_every_extent_of_a_clean_model_and_agrees_with_execution():
+    verdict = _shadowed()
     assert verdict["disagreements"] == [] and verdict["opaque"] == {} and verdict["untyped"] == {}
     assert set(verdict["verdicts"]) <= {"proved", "checked", "leaf"} and verdict["verdicts"]["proved"] > 0
-
-
-def test_the_shadow_catches_a_wrong_binding_row(monkeypatch):
-    def swapped_back(prog, n, values):      # a transpose bound as the identity: the planted fault
-        rank = values[0].dim()
-        prog.ix(n.name, n.args[0].name, [f"perm {rank} {' '.join(map(str, range(rank)))}"], values)
-    monkeypatch.setitem(axes.BINDINGS, "transpose", swapped_back)
-    verdict = _traced(monkeypatch).axes
-    assert {d[0].split("[")[0] for d in verdict["disagreements"] if d[1] == "execution"} >= {"transpose"}, verdict
 
 
 @pytest.mark.parametrize("flag", ["0", None])
