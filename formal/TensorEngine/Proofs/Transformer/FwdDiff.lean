@@ -2,9 +2,10 @@
    `FNet.badTimes_subset_hit` (`tfF_kinks`), hence its generated gradients are the loss gradients off the kinks of the
    activation.
 
-   Requirements beyond the structure: the activation is locally Lipschitz with derivative `dact` off K, each position
-   loss has gradient `dl`, εN > 0. The RMS scale sN is smooth on the half-line m ≥ 0 the mean squares live in (also at
-   the right derivative at 0), and the causal softmax row is smooth everywhere (`hasFDerivAt_causalSoftmaxRow`). -/
+   Requirements beyond the structure: the activation is Lipschitz at the points of K (`LipAt`) with derivative `dact`
+   off K, each position loss has gradient `dl`, εN > 0. The RMS scale sN is smooth on the half-line m ≥ 0 the mean
+   squares live in (also at the right derivative at 0), and the causal softmax row is smooth everywhere
+   (`hasFDerivAt_causalSoftmaxRow`). -/
 import TensorEngine.Proofs.AdamNet.FwdKink
 import TensorEngine.Proofs.Transformer.ExecFwd
 import TensorEngine.Proofs.Transformer.Fwd
