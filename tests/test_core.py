@@ -369,9 +369,19 @@ def test_c2_refuses_a_mapped_generator_against_itself():
     ("separable 0 1 1 1 0 2", "error expected a flag 0 or 1, got '2'"),
     ("separable 0 0 7", "error trailing input"),
     ("separable 0 1 1 1", "error unexpected end of input"),
+    # `Core/DrawsApi.lean`
+    ("draws.apart 0 1 2 1", "error unexpected end of input"),
+    ("draws.apart 0 0 7", "error trailing input"),
+    ("draws.private 1 0 0 0 x 0 0", "error expected an op, got 'x'"),
+    ("draws.fresh 0 1 1 1 u 0", "error expected a term, got 'u'"),
+    ("draws.fresh 1 0 0 0 o 1 1 0 0 0 0 0 0 0 _ 1 0", "error a zero denominator"),
+    ("draws.other", "error unknown op 'draws.other'"),
 ], ids=["c2_kept_input", "c2_zero_denominator", "c2_trailing", "c2_malformed", "c2_past_the_program",
         "c2_past_the_cap", "tie_bad_flag", "tie_trailing", "tie_truncated", "separable_feedback_own",
-        "separable_bad_flag", "separable_trailing", "separable_truncated"])
+        "separable_bad_flag", "separable_trailing", "separable_truncated", "draws_apart_truncated",
+        "draws_apart_trailing", "draws_private_bad_op", "draws_fresh_bad_term", "draws_fresh_zero_denominator",
+        "draws_unknown_op"])
 def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
-    """The core's refusals of malformed C2, `tie` and `separable` requests, and `separable`'s fixed point."""
+    """The core's refusals of malformed C2, `tie`, `separable` and `draws.*` requests, and `separable`'s fixed
+    point."""
     assert core.request(request_) == reply

@@ -81,18 +81,6 @@ def test_summands_of_shared_data_are_not_apart():
     assert not draws.summands_apart(((t["x"],), (t["gated"],)), prov)
 
 
-@pytest.mark.parametrize("request_, reply", [
-    ("draws.apart 0 1 2 1", "error unexpected end of input"),
-    ("draws.apart 0 0 7", "error trailing input"),
-    ("draws.private 1 0 0 0 x 0 0", "error expected an op, got 'x'"),
-    ("draws.fresh 0 1 1 1 u 0", "error expected a term, got 'u'"),
-    ("draws.fresh 1 0 0 0 o 1 1 0 0 0 0 0 0 0 _ 1 0", "error a zero denominator"),
-    ("draws.other", "error unknown op 'draws.other'"),
-])
-def test_malformed_draw_requests_are_refused(request_, reply):
-    assert core.request(request_) == reply
-
-
 def test_a_refused_request_raises():
     with pytest.raises(core.CoreError, match="draws.apart"):
         draws._ask("draws.apart 0 1 2 1")

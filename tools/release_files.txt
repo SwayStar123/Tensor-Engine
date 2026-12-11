@@ -482,6 +482,8 @@ formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
+formal/TensorEngine/Core/Draws.lean
+formal/TensorEngine/Core/DrawsApi.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
 formal/TensorEngine/Core/Gauss.lean
@@ -1234,6 +1236,7 @@ formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
+formal/TensorEngine/Proofs/Core/Draws.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
 formal/TensorEngine/Proofs/Core/Elementary.lean
 formal/TensorEngine/Proofs/Core/Erf.lean
@@ -2449,6 +2452,7 @@ formal/TensorEngine/Proofs/RuleCheck/Forward3.lean
 formal/TensorEngine/Proofs/RuleCheck/Forward3Basic.lean
 formal/TensorEngine/Proofs/RuleCheck/Forward3Rule.lean
 formal/TensorEngine/Proofs/RuleCheck/ForwardBasic.lean
+formal/TensorEngine/Proofs/RuleCheck/ForwardDirection.lean
 formal/TensorEngine/Proofs/RuleCheck/ForwardTied.lean
 formal/TensorEngine/Proofs/RuleCheck/GenRules.lean
 formal/TensorEngine/Proofs/RuleCheck/GenRulesDelta.lean
@@ -3630,6 +3634,7 @@ tensor_engine/dataflow.py
 tensor_engine/decay_reading.py
 tensor_engine/depth_law.py
 tensor_engine/desiderata.py
+tensor_engine/draws.py
 tensor_engine/dual.py
 tensor_engine/effective_positions.py
 tensor_engine/entrywise_cones.py
@@ -3668,6 +3673,7 @@ tensor_engine/linting.py
 tensor_engine/lipschitz.py
 tensor_engine/lipschitz_growth.py
 tensor_engine/liveness.py
+tensor_engine/lost.py
 tensor_engine/lp.py
 tensor_engine/max_norm.py
 tensor_engine/measurable.py
@@ -3903,6 +3909,7 @@ tests/plants/coverage.py
 tests/plants/damped.py
 tests/plants/engine.py
 tests/plants/engine_rest.py
+tests/plants/entry_laws.py
 tests/plants/experiments.py
 tests/plants/first_step.py
 tests/plants/floors.py
@@ -3912,6 +3919,7 @@ tests/plants/gauss_quad.py
 tests/plants/grown.py
 tests/plants/kernel_regularity.py
 tests/plants/kinks.py
+tests/plants/lost_directions.py
 tests/plants/memo.py
 tests/plants/objectives.py
 tests/plants/observed.py
@@ -4168,6 +4176,7 @@ tests/test_desiderata.py
 tests/test_desiderata_scan.py
 tests/test_disk_cache.py
 tests/test_divisor_zeros.py
+tests/test_draws.py
 tests/test_dropout.py
 tests/test_dropout_transfer_analysis.py
 tests/test_dropout_transfer_cli.py
@@ -4198,6 +4207,7 @@ tests/test_finite_width_executed.py
 tests/test_first_step_alignment.py
 tests/test_first_step_changes.py
 tests/test_first_step_concat_slice.py
+tests/test_first_step_l2_norm.py
 tests/test_first_step_mhc.py
 tests/test_first_step_mhc_at_mean.py
 tests/test_first_step_mhc_latent.py
