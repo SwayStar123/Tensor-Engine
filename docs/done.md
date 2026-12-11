@@ -2523,7 +2523,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   label-typed term (`Primitive.defn`, `tensor_engine/defn/`) with the kernel `run` executes; the term interpreted
   matches it (`tests/test_defn.py`). `Core/Term.lean` reads `index_map`, `local_along` and `key_consumed` off the term
   (its lattice and path lemmas in `Proofs/Core/Term.lean`; the traversal and recurrence rules have regression tests,
-  not proofs), `axis_links` and `forward_sums` come from its labels. The hand-written hooks are deleted. Gate
-  (`tests/test_defn_reads.py`): equal to the frozen shipped hooks on every op of the six kinds in the grid and
-  `tests/defn_corpus.py`, finer in `passes` / `local_along`, and without the conv's claimed read of every further
-  position axis; the sums the term names are `sum_rule`'s.
+  not proofs), `axis_links` and `forward_sums` come from its labels. The hand-written hooks are deleted, and with
+  them the gate that held the derived hooks equal to them on every op of the six kinds in the grid and
+  `tests/defn_corpus.py` (finer in `passes` / `local_along`, coarser for a strided conv, without the conv's claimed
+  read of every further position axis), and the hand-written locality expectations for norm and linear.

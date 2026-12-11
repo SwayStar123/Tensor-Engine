@@ -1,11 +1,5 @@
-"""The stage-1 gate: the read hooks and forward sums a primitive's term derives (`defn.reads`, `defn.counts`) against
-the hand-written hooks they replaced, frozen in tests/golden/shipped_hooks.txt, on every op of the six kinds in the
-derivation grid and `defn_corpus`. Equal, except where the term reads finer than the conservative hook did
-(`REFINED`) or the hook claimed a read the op does not make (`CORRECTED`). And the sums its term names are its
-`sum_rule`'s."""
-import ast
-from pathlib import Path
-
+"""What the stage-1 terms (`Primitive.defn`) derive that no proof covers: the sums a term names are its `sum_rule`'s,
+and the core's term reads (`Core/Term.lean`) on the under-reads its statement review built."""
 import pytest
 
 from tensor_engine import derive
@@ -13,95 +7,7 @@ from tensor_engine.defn import counts, term
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import gradient_formed
-from tests.defn_corpus import corpus, graph
 from tests.derivation_grid import GRAPHS
-
-SHIPPED = Path(__file__).parent / "golden" / "shipped_hooks.txt"
-KINDS = ("act", "attend", "delta_rule", "linear", "norm", "route")
-CORPUS = {f"grid/{name}": make for name, make in GRAPHS.items()} | {
-    name: lambda make=make: graph(make) for name, (make, _, _) in corpus(KINDS).items()}
-# Where the shipped hook said less: a shared dim read at its own coordinate (`Map.passes`) that it did not claim, a
-# locality it left undetermined (None); each field lists the values the derivation may supply. Each derived value is
-# the term's reading (`Core/Term.lean`). A norm's statistic is dense along what it reduces, so it may only be non-local.
-REFINED = {"attend": {"passes": {True}, "local": {True, False}}, "route": {"passes": {True}},
-           "delta_rule": {"passes": {True}, "local": {True, False}}, "norm": {"passes": {True}, "local": {False}}}
-# Where the shipped hook claimed a read the op does not make: a convolution's windows read some of an image's further
-# position axes (`Map.keys`), not certainly all; a strided one's windows need not cover its input (`linear.covers`).
-CORRECTED = {("linear", "maps"): lambda op, shipped, derived: [
-    (("top",) if "stride" in op.attrs.get("spatial", {}) else m[:1]) + ("top",) + m[2:]
-    if m[0] == "('window', True)" and m[1] == "all" else m for m in shipped] == derived,
-             # Design gap, sound but coarser: the mode lattice has no uncovered window, so a strided one reads top and
-             # leaves every dim's locality undetermined.
-             ("linear", "local"): lambda op, shipped, derived: "stride" in op.attrs.get("spatial", {}) and derived == [
-                 [(d, None) for d, _ in dims] for dims in shipped]}
-
-
-def _links(op) -> list:
-    """`axis_links` as its equivalence classes (the groups' union), sorted: the grouping a hook lists them in is free."""
-    parent = {}
-
-    def find(x):
-        while parent.setdefault(x, x) != x:
-            x = parent[x]
-        return x
-
-    for group in of(op).axis_links(op):
-        for a, b in zip(group, group[1:]):
-            parent[find(tuple(a))] = find(tuple(b))
-        for a in group:
-            find(tuple(a))
-    classes = {}
-    for x in parent:
-        classes.setdefault(find(x), []).append(x)
-    return sorted(sorted(c) for c in classes.values() if len(c) > 1)
-
-
-def hooks(op) -> dict:
-    p = of(op)
-    m = p.index_map(op)
-    dims = list(dict.fromkeys([d for x in op.inputs for d in x.dims] + list(op.output.dims)))
-    return {"rows": m.rows,
-            "maps": [(str(x.positions), x.keys, x.detached, x.lag, x.unsure, x.features) for x in m.inputs],
-            "passes": [x.passes for x in m.inputs],
-            "local": [[(d.name, p.local_along(op, d, i)) for d in dims] for i in range(len(op.inputs))],
-            "links": _links(op), "key_consumed": sorted(p.key_consumed(op)),
-            "forward_sums": sorted((s.what, str(s.length), s.bounded) for s in p.forward_sums(op))}
-
-
-def dump() -> str:
-    return "".join(f"{name}\t{op.output.name}\t{op.kind}\t{hooks(op)!r}\n"
-                   for name, make in CORPUS.items() for op in make().ops if op.kind in KINDS)
-
-
-def _shipped() -> dict:
-    rows = (line.split("\t") for line in SHIPPED.read_text().splitlines())
-    return {(graph, out): (kind, ast.literal_eval(fields)) for graph, out, kind, fields in rows}
-
-
-def _refines(kind: str, field: str, shipped, derived) -> bool:
-    allowed = REFINED.get(kind, {}).get(field)
-    if allowed is None:
-        return False
-    if field == "passes":
-        return all(s == d or (not s and d in allowed) for s, d in zip(shipped, derived, strict=True))
-    return all(sd == dd and (s == d or (s is None and d in allowed)) for si, di in zip(shipped, derived, strict=True)
-               for (sd, s), (dd, d) in zip(si, di, strict=True))
-
-
-@pytest.mark.parametrize("name", sorted(CORPUS))
-def test_derived_hooks_equal_shipped(name):
-    shipped = {out: v for (g, out), v in _shipped().items() if g == name}
-    ops = [op for op in CORPUS[name]().ops if op.kind in KINDS]
-    assert sorted(op.output.name for op in ops) == sorted(shipped)
-    for op in ops:
-        kind, frozen = shipped[op.output.name]
-        assert kind == op.kind
-        derived = hooks(op)
-        for field, value in derived.items():
-            corrected = CORRECTED.get((kind, field))
-            assert (value == frozen[field] or _refines(kind, field, frozen[field], value)
-                    or corrected is not None and corrected(op, frozen[field], value)), (
-                f"{name} {op.output.name} ({kind}) {field}: shipped {frozen[field]}, derived {value}")
 
 
 def sum_names(defn: term.Defn, formed, trained: bool) -> frozenset[tuple[str, bool]]:

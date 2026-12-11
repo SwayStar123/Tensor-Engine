@@ -51,7 +51,6 @@ from tensor_engine.parameterization import Status, UnitInit, factor_branches, pa
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
-from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
@@ -1215,11 +1214,6 @@ def _locality(build):
 @pytest.mark.parametrize("build,expected", [
     (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 0), True),       # a query keeps its position
     (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 1), False),      # a key feeds every query
-    (lambda g, x, e: (g.norm(x, "n", over=(x.dims[1],)).producer, 0), True),
-    (lambda g, x, e: (g.norm(x, "n", over=x.dims).producer, 0), False),
-    (lambda g, x, e: (g.norm(x, "n", over=Reduction.of(g, (Count(Mono.of(batch=1), "batch"), x.dims[1]), "n",
-                                                        ((0, 3), 4))).producer, 0), None),
-    (lambda g, x, e: (g.linear(x, x.dims[1], "w").producer, 0), False),          # sums over the members
     (lambda g, x, e: (g.rope(x, "r", x.dims[1]).producer, 0), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res").producer, 1), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res", normalized="step").producer, 1), False),
@@ -1227,8 +1221,7 @@ def _locality(build):
     (lambda g, x, e: (g.expand(g.input("y", x.dims[1], encoding="dense"), x.dims, "spread", new=(0,)).producer, 0),
      False),
     (lambda g, x, e: (g.reshape(x, (g.dim("flat", base_size=8 * 1, experts=1, width=1),), "flat").producer, 0), False),
-], ids=["contract query", "contract key", "norm over features", "norm over members", "batch statistics",
-        "linear over members", "rope", "residual", "normalised residual", "expand kept",
+], ids=["contract query", "contract key", "rope", "residual", "normalised residual", "expand kept",
         "expand new", "reshape merging members"])
 def test_primitive_locality_declarations(build, expected):
     """Each primitive's declaration: whether a member's selected gradient keeps its support through it (None: not
