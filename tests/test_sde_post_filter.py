@@ -18,7 +18,7 @@ def test_paired_log_effect_uses_within_seed_ratios():
 
 @pytest.mark.slow
 def test_fixed_beta_transfer_prediction_and_measurements():
-    """Pins are the Windows CPU float64 reference values (abs 1e-4)."""
+    """Pin the float64 measurements and the diagnostic prediction, including interpolation uncertainty."""
     report = validate()
     keys = [label(condition) for condition in TRANSFER_CONDITIONS]
     predictions = report["predictions"]
@@ -30,7 +30,8 @@ def test_fixed_beta_transfer_prediction_and_measurements():
     assert ratios == pytest.approx([0.685800511, 1.090563941, 1.113142031], abs=1e-4)
     bands = [predictions[key]["band"] for key in keys]
     flat_bands = [value for band in bands for value in band]
-    assert flat_bands == pytest.approx([0.667539, 0.704803, 0.991272, 1.193888, 0.779388, 1.460448], abs=1e-4)
+    # The sampler now interpolates the residual against the cubic closure, not the sampled table.
+    assert flat_bands == pytest.approx([0.664110, 0.708581, 0.972529, 1.214326, 0.716403, 1.529162], abs=1e-4)
 
     expected_measurements = (
         (0.680160706, 1.054249283, 1.032879904),
@@ -48,7 +49,7 @@ def test_fixed_beta_transfer_prediction_and_measurements():
             assert measured == pytest.approx(expected_measurement, abs=1e-4)
             assert math.log(measured / ratio) == pytest.approx(expected_residual, abs=1e-4)
 
-    # The batch band (+-2.7%) is the one band narrow enough to check against the measurements.
+    # The batch band is the one narrow enough to check against the measurements.
     batch_low, batch_high = bands[0]
     assert all(batch_low < block["measured"][keys[0]] < batch_high for block in report["blocks"])
 

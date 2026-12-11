@@ -10827,7 +10827,6 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_permutation_order.<locals>.argument]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_permutation_order.<locals>.axis]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_permutation_order]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_probe_effective_positions]": 2.2,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_refuse_hooks]": 0.2,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_rotary_candidates]": 0.2,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.frontend:_run_check_graph]": 0.1,
@@ -11227,8 +11226,6 @@
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:attention_effective_keys]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:effective_positions]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:gradient_noise_scale]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:linear_effective_positions]": 0.1,
-   "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:linear_lookup_use]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:muon_effective_rank]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:optimizer_response_fraction]": 0.1,
    "test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.probes:position_correlation_beta]": 0.1,
@@ -12110,9 +12107,6 @@
  },
  "tests/test_primitives.py": {
   "fast": 217.0
- },
- "tests/test_probes.py": {
-  "fast": 1.7
  },
  "tests/test_programs_stein_k4.py": {
   "fast": 29.5
