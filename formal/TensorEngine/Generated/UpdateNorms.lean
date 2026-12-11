@@ -52,7 +52,7 @@ def balanced_unit_rows_scaling : Prop :=
       = N ^ ((0 : ℝ) * γ) * (U i j / Real.sqrt (∑ j', U i j' ^ 2))
 
 /-- The balanced step before its sqrt(n) factor, U^(K) = (rowN o colN)^k (rowN (D_keep G)) with K = 2k + 1 normalisations (rowN / colN: l2 normalisation of every row / column, a zero one staying zero) and D_keep the diagonal zero-row mask, is a diagonal rescaling D_r G D_c of the gradient G for some vectors d_r, d_c (exact, any G, any mask, any k), hence rank U^(K) <= rank G: a rank-one gradient's step is rank one (`balanced_rank_one_sign`: the sign outer product). On more terms the engine reads it as Adafactor's factored D_r G D_c (`update_norms.BALANCED_POSITION_SUM`). About the mathematical normalisations (Mathlib `Matrix.rank`).
-    Used by: Core/Structure.lean and update_norms.Balanced.cap (a rank-one gradient's balanced step has rank one; on more terms the step D_r G D_c is read as a normalised sum over positions, `update_norms.BALANCED_POSITION_SUM`). -/
+    Used by: Core/Structure.lean, Core/Rank.lean and update_norms.Balanced.cap (a rank-one gradient's balanced step has rank one; on more terms the step D_r G D_c is read as a normalised sum over positions, `update_norms.BALANCED_POSITION_SUM`). -/
 def balanced_diagonal_identity : Prop :=
   ∀ (m n : ℕ),
     let rowN : Matrix (Fin m) (Fin n) ℝ → Matrix (Fin m) (Fin n) ℝ :=

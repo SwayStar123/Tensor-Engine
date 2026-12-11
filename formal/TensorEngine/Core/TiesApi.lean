@@ -10,14 +10,6 @@ namespace TensorEngine.Core.TiesApi
 
 open TensorEngine.Core.Protocol TensorEngine.Core.Ties
 
-def flag : Parser Bool := do
-  match ← token with
-  | "0" => pure false
-  | "1" => pure true
-  | t => throw s!"expected a flag 0 or 1, got '{t}'"
-
-def ids : Parser (List Nat) := do repeatP nat (← nat)
-
 def op : Parser Op := do
   let out ← nat
   let ins ← ids

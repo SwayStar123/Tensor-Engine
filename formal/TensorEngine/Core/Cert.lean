@@ -5,7 +5,8 @@
    the assumptions (`assume`), each parameter's transform descriptor (`xf`), the lex order (`order`), the pins, the
    stated and decided premises. The core reports their SHA-256; that they are the traced model's and the derivation's
    is trusted (the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is
-   trusted to be the parameter's transform, only descriptor to structure is verified, `Core/Structure.lean`), as are
+   trusted to be the parameter's transform, only descriptor to structure and rank is verified, `Core/Structure.lean`,
+   `Core/Rank.lean`; the `axis` line's ray rates, which a rank cap is read along, are the solve's), as are
    the generated rule sets (`Rules/Gen.lean`) and claim premises (`Generated/Rests.lean`, per-op ones by family).
 
    A row is justified when its justification checks: a term of a named call in the bounded variable's channels (the
@@ -27,7 +28,7 @@ import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
 import TensorEngine.Core.Sha256
-import TensorEngine.Core.Structure
+import TensorEngine.Core.Rank
 import TensorEngine.Generated.Readings
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Model
@@ -67,6 +68,7 @@ structure Cert where
   ops : List GOp
   vars : List (String × String)           -- each variable's (kind, owner), by index
   axis : String
+  weights : Exp := []                     -- the ray's rate per scaling axis (`axis`; a named axis: itself at rate 1)
   order : List Nat                        -- the lex order of the unpinned solved variables (bound)
   lp : Certificate
   calls : List Call
@@ -214,8 +216,16 @@ def callFields (c : Cert) (g : GOp) (call : Call) (factor aa : String) : Protoco
   ("selects", if Lookup.selects (produced c) g.ins g.encs then "1" else "0") ::
     g.fields ++ c.assume.filter (·.1 != "aa") ++ call.fields ++ [("factor", factor), ("aa", aa)]
 
+/-- Parameter `n`'s transform descriptor: its last `xf` line's. -/
+def Cert.xfOf (c : Cert) (n : String) : Option Structure.Desc := (c.xfs.reverse.find? (·.1 == n)).map (·.2)
+
+/-- Whether the core decides parameter `n`'s update rank: it has an `xf` line whose rank is not exact (an exact rank's
+    value is the `ur` entry's). -/
+def Cert.coreRank (c : Cert) (n : String) : Bool := (c.xfOf n).any (·.rank != .exact)
+
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
-    the global setting); and whether the op has an own entry and its parameter an `xf` line. -/
+    the global setting); and whether the op has an own entry, and its parameter an `xf` line and a rank the core
+    decides. -/
 def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol.Fields × Own) := do
   let g ← (c.ops[call.op]?).elim (throw s!"no op {call.op}") pure
   if let some (key, _) := call.fields.find? fun (key, _) => !callKeys.contains key then
@@ -237,7 +247,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol
     | _ => Option.none
   let some global := c.assume.lookup "aa" | throw "the assumptions name no activation alignment (aa)"
   let f := callFields c g call factor (own.getD global)
-  pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == Protocol.str f "pname" "_") })
+  let n := Protocol.str f "pname" "_"
+  pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n })
 
 /-- The claims gain helper `e` (`rules.gain_helper`) reads in `env` (`Rules/Gains.lean`; `none`: its arguments do not
     evaluate). -/
@@ -408,6 +419,12 @@ abbrev Replay := Except String Replayed
 def Cert.withStructures (c : Cert) (a : Assumptions) : Assumptions :=
   { a with structures := a.structures ++ c.xfs.map fun (n, d) => (n, d.decide.str) }
 
+/-- The assumptions with each parameter whose rank the core decides at the core's rank on the certificate's ray, in
+    place of its `ur` entries (`rankOf`: the last entry wins; none: no entry). -/
+def Cert.withRanks (c : Cert) (a : Assumptions) : Assumptions :=
+  { a with updateRanks := a.updateRanks.filter (!c.coreRank ·.1) ++ c.xfs.filterMap fun (n, _) =>
+      if c.coreRank n then ((c.xfOf n).bind (·.rank.setting c.weights c.axis)).map (n, ·) else none }
+
 /-- Fields `f` with the inputs' forward scales `xs`. -/
 def withInputs (f : Protocol.Fields) (xs : List Exp) : Protocol.Fields :=
   let text := if xs.isEmpty then "-" else ";".intercalate (xs.map Exp.toStr)
@@ -423,7 +440,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   then throw s!"call {k} sets {key} ({how}), decided by the engine: no core fact checker"
   let op ← Protocol.opInfo f
   let ctx ← Protocol.context f
-  let ctx := { ctx with assumptions := c.withStructures ctx.assumptions }
+  let ctx := { ctx with assumptions := c.withRanks (c.withStructures ctx.assumptions) }
   let xs ← Protocol.list f "xs"
   let p ← Protocol.params f
   let missing := s!"no {call.fn} rule for {op.kind}"
@@ -1115,7 +1132,8 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["var", i, k, o] => do
     if (← nat i) != c.vars.length then throw s!"variable {i} out of order"
     pure { c with graph := c.graph ++ [l], vars := c.vars ++ [(k, ← Protocol.pctDecode o)] }
-  | ["axis", a] => pure { c with graph := c.graph ++ [l], axis := a }
+  | ["axis", a] => pure { c with graph := c.graph ++ [l], axis := a, weights := [(a, 1)] }
+  | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := a, weights := ← Protocol.parseMono w }
   | ["order", ts] => pure { c with graph := c.graph ++ [l], order := ← nats ts }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }
