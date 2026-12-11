@@ -180,18 +180,27 @@ def discovered() -> dict[str, Found]:
         for check in checks.values())}
 
 
-def _leading(text: ast.AST) -> str | None:
-    """The literal a request's text starts with (a string, an f-string's first part, a ``" ".join``'s first item)."""
+def _op(text: ast.AST) -> str | None:
+    """The op a request's text names by a literal: a whole ``" ".join`` item, else a literal's first word that
+    whitespace ends (a string, an f-string's first part, a sum's left side)."""
     match text:
-        case ast.Constant(value=str() as value):
-            return value
-        case ast.JoinedStr(values=[ast.Constant(value=str() as value), *_]):
-            return value
-        case ast.Call(func=ast.Attribute(value=ast.Constant(value=" "), attr="join"), args=[ast.List(elts=[first, *_])]):
-            return _leading(first)
+        case ast.Call(func=ast.Attribute(value=ast.Constant(value=" "), attr="join"),
+                      args=[ast.List(elts=[first, *_])]):
+            return first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else _op(first)
+        case ast.Constant(value=str() as value) | ast.JoinedStr(values=[ast.Constant(value=str() as value), *_]):
+            op, *rest = value.split(maxsplit=1) or [""]
+            ended = isinstance(text, ast.Constant) and not rest or value[len(op):len(op) + 1].isspace()
+            return op if op and ended else None
         case ast.BinOp(op=ast.Add(), left=left):
-            return _leading(left)
+            return _op(left)
     return None
+
+
+def _asks(node: ast.AST, module: str) -> bool:
+    """Whether ``node`` is a call of `core.ask` (``core.ask(...)``; in `tensor_engine.core`, ``ask(...)``)."""
+    return isinstance(node, ast.Call) and bool(node.args) and (
+        isinstance(node.func, ast.Attribute) and node.func.attr == "ask" and getattr(node.func.value, "id", "") ==
+        "core" or getattr(node.func, "id", "") == "ask" and module == "tensor_engine.core")
 
 
 def requested(found: Found) -> frozenset[str] | None:
@@ -199,19 +208,24 @@ def requested(found: Found) -> frozenset[str] | None:
     nodes = list(found.own())
     named = {target.id: node.value for node in nodes if isinstance(node, ast.Assign) for target in node.targets
              if isinstance(target, ast.Name)}
-    texts = [node.args[0] for node in nodes if isinstance(node, ast.Call) and node.args and (
-        isinstance(node.func, ast.Attribute) and node.func.attr == "ask" and getattr(node.func.value, "id", "") ==
-        "core" or found.module == "tensor_engine.core" and getattr(node.func, "id", "") == "ask")]
-    texts = [named.get(text.id, text) if isinstance(text, ast.Name) else text for text in texts]
-    ops = [(_leading(text) or "").split(maxsplit=1)[:1] for text in texts]
-    return None if [] in ops else frozenset(op for op, in ops)
+    texts = [node.args[0] for node in nodes if _asks(node, found.module)]
+    ops = [_op(named.get(text.id, text) if isinstance(text, ast.Name) else text) for text in texts]
+    return None if None in ops else frozenset(ops)
+
+
+def _the_reply(value: ast.AST | None, module: str) -> bool:
+    """Whether a returned value is a core reply as it came: the request itself or a `core` decoder of it alone."""
+    decoded = isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and getattr(
+        value.func.value, "id", "") == "core" and len(value.args) == 1 and not value.keywords
+    return _asks(value, module) or decoded and _asks(value.args[0], module)
 
 
 def proved(found: Found) -> bool:
-    """Whether the verified core decides ``found``: its verdict is the reply to requests for ops the compiled core
-    proves sound (`core.proved`), and it judges nothing itself (no raise or assert of its own)."""
-    ops = requested(found)
-    return bool(ops) and ops <= core.proved().keys() and not found.sites()
+    """Whether the verified core decides ``found``: it judges nothing itself (no raise or assert of its own) and every
+    return is the reply, as it came, to a request for an op the compiled core proves sound (`core.proved`)."""
+    ops, returns = requested(found), [node for node in found.own() if isinstance(node, ast.Return)]
+    return bool(ops) and ops <= core.proved().keys() and not found.sites() and bool(returns) and all(
+        _the_reply(node.value, found.module) for node in returns)
 
 
 def _codes(obj, seen: set) -> Iterator:

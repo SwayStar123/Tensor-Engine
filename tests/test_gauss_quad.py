@@ -1,6 +1,6 @@
 """The verified core's certified Gaussian expectations (`gauss_quad`): the activation programs compute the executed
-functions (up to their stated excess), spot checks of enclosures against independent 30-digit references and the
-engine's own quadrature, and Mehler's series encloses the correlation map."""
+functions (up to their stated excess), the enclosures contain independent 30-digit references and the engine's own
+quadrature, and Mehler's series encloses the correlation map."""
 from __future__ import annotations
 
 import math
@@ -16,6 +16,9 @@ from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound
 
 PROGRAMS = sorted(name for name, entry in ACTIVATIONS.items() if entry.program is not None)
+# exp grows like e^x: E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr, off the grid's centre (tight to pr = 1)
+SMOOTH = [name for name in PROGRAMS if not ACTIVATIONS[name].breakpoints and name != "exp"]
+KINKED = [*(name for name in PROGRAMS if ACTIVATIONS[name].breakpoints), "leaky_relu@0.2"]
 
 
 def _run(instructions, x, ops):
@@ -72,16 +75,32 @@ def _reference(fn, p, r):
         return mpmath.quad(density, edges) / mpmath.sqrt(2 * mpmath.pi)
 
 
-# a case per path of `act_moment_bound`: rescaled below RMS 1, p odd, a large argument, a growing function
-@pytest.mark.parametrize(("fn", "p", "r"), [("tanh", 2, 0.25), ("silu", 1, 1.0), ("gelu", 4, 3.0), ("exp", 2, 0.25)])
+# each program once (its instructions as the core reads them), the paths of `act_moment_bound` in turn
+CASES = ((2, 0.25), (1, 1.0), (4, 3.0))
+
+
+@pytest.mark.parametrize(("fn", "p", "r"), [*((fn, *CASES[k % 3]) for k, fn in enumerate(SMOOTH)), ("exp", 2, 0.25)])
 def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
     """The certified enclosure of E fn(rZ)^p contains a 30-digit reference and the engine's own quadrature
-    (`constants.act_moment`, composite Gauss-Legendre, no bound of its own), and reaches `gauss_quad.TOLERANCE`."""
+    (`constants.act_moment`, composite Gauss-Legendre, no bound of its own), and reaches `gauss_quad.TOLERANCE` (of
+    1 where a zero moment leaves no relative scale)."""
     lo, hi = act_moment_bound(fn, p, r)
     reference = _reference(fn, p, r)
     assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
     assert lo <= Fraction(constants.act_moment(fn, p, r)) <= hi
     assert hi - lo <= gauss_quad.TOLERANCE * max(abs(lo), abs(hi), Fraction(1)), float(hi - lo)
+
+
+@pytest.mark.parametrize("fn", KINKED)
+def test_kinked_and_other_programs_enclose_their_reference(fn):
+    """Programs with a kink (|x| = sqrt(x^2)) enclose the reference within 1e-6 relative, not `TOLERANCE`: the cell
+    holding a kink takes the flat rule (sqrt has no jet at 0), and kinks away from 0 (relu6, hardswish) sit where f is
+    not small."""
+    for p in (2, 4) if ACTIVATIONS[fn].second_moment_claim is None else (4,):
+        lo, hi = act_moment_bound(fn, p, 1.0)
+        reference = _reference(fn, p, 1.0)
+        assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
+        assert hi - lo <= Fraction(1, 10 ** 6) * hi, (fn, p, float(hi - lo))
 
 
 def test_a_claimed_second_moment_is_exact():

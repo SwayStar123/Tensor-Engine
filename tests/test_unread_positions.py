@@ -17,7 +17,7 @@ from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve, tr
 from tensor_engine.assumptions import BLOCKS_FIT
 from tensor_engine.graph import count_value
 from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, SOME, TOP, Input, Map, Reads, _Bound, _Count,
-                                      _eventually, _reads_at, certified_from, exactly, join, pulled, reads,
+                                      _eventually, _reads_at, _seed, certified_from, exactly, join, pulled, reads,
                                       transfer)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.rope import rotary
@@ -145,10 +145,15 @@ def _concat_inputs(parts):
     return [_input(Map(("part", i)), span) for i, span in enumerate(parts)]
 
 
+def _through_broadcast(kind, out, span, out_span):
+    inputs = [_input(Map(kind), span), _input(Map(), out_span)]
+    return transfer(inputs, out_span, (), out, 1)[0][0]
+
+
 # a bool bound is not an index: the encoder's only non-int bound (`_bound_token`)
 @pytest.mark.parametrize("index", [slice(True, None), slice(1, None, True)])
 def test_a_bool_slice_bound_reads_some_position(index):
-    """The input floor clears `some` when an inexact extent may stop at the slice start."""
+    """A bool bound places no position: some one is read, not determined which."""
     assert _through(Map(("slice", index)), ALL, None) == SOME
 
 
@@ -241,6 +246,14 @@ def test_the_certified_length_is_the_least_floor_the_certain_reads_stay_at(graph
 
 LEAF, OTHER = ("input", "x", 1), ("input", "y", 1)
 MOD = ("add", 4, ("mul", -1, ("mod", LEAF, 4)))     # 4 - T % 4: outside the class certainty is derived over
+
+
+@pytest.mark.parametrize("index", [slice(None, -1), slice(2, -1), slice(1, None, 2)])
+def test_a_slice_without_a_fixed_end_grows_without_bound(index):
+    """x[:-1], x[2:-1] and x[1::2] reach 100 positions exactly when dropping their first 99 leaves any."""
+    expr = ("slice", LEAF, index.start, index.stop, index.step)
+    start = min(n for n in range(1, 400) if len(range(n)[index]) >= 100)
+    assert _seed(_Bound(("slice", expr, 99, None, None)), EVENTUALLY) == (ALL, (((LEAF,), start),))
 
 
 def test_a_join_of_different_positions_at_different_features_keeps_its_blocks():
@@ -414,6 +427,19 @@ def test_a_feature_part_a_slice_drops_sends_none_and_eps_reads_the_live_gradient
     eps, measured = rules["q.weight"].eps, sum(slopes) / len(slopes)
     assert eps is not None, rules["q.weight"]
     assert abs(float(eps.get("width")) - measured) <= SMALL_SIZES + bands.mean(slopes), (eps, slopes)
+
+
+def test_a_repeated_dim_is_read_whole_not_by_one_axis():
+    """A select of axis 0 of an (n, n) tensor names n on both axes: its kept part is no part of n, so the input reads n
+    whole (a part keyed by the dim would narrow the other axis too)."""
+    from tensor_engine import Graph
+    g = Graph()
+    n, quarter = g.dim("n", width=1), g.dim("quarter", width=1)
+    x = g.input("x", (n, n), encoding="dense")
+    y = g.slice(x, (quarter, n), "taken", select={0: (0, 0.25)})
+    take = Map(features=(("take", quarter, n, 0, 0.25),))
+    out = Reads(None, None, True, ((quarter, ((0, 0.5),)),))
+    assert transfer([_input(take, FREE, x.dims)], FREE, y.dims, out, 1) == ([ALL], ())
 
 
 def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
@@ -635,6 +661,31 @@ def test_a_positions_concat_read_is_sound_at_every_extent(parts, floor):
                 offset = sum(sizes[:i])
                 _check(found[i], out, sum(sizes), lambda ps: {p - offset for p in ps if offset <= p < offset + size},
                        size)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+@pytest.mark.parametrize("lag", [1, 2])
+def test_a_lagged_read_is_sound_at_every_extent(lag, floor):
+    for extent, ns in EXTENTS:
+        for out in _outputs():
+            found = _through(Map(lag=lag), out, extent, at=floor)
+            for n in (n for n in ns if extent != LEAF or n >= floor):
+                _check(found, out, n, lambda ps: {p for p in ps if p >= lag}, n)
+
+
+@pytest.mark.parametrize("kind", ["identity", "prefix"])
+@pytest.mark.parametrize("same", [False, True])
+def test_a_read_through_a_possible_broadcast_is_sound_at_every_extent(kind, same):
+    """An input of the output's positions (``same``), or of one or those (not known which): one broadcasts to every
+    output position; "prefix" reads each at or before one read."""
+    def pre(ps, n_in):
+        ps = {0} if ps and n_in == 1 else ps
+        return set(range(max(ps) + 1)) if ps and kind == "prefix" else set(ps)
+    for out in _outputs():
+        found = _through_broadcast(kind, out, LEAF if same else OTHER, LEAF)
+        for n in range(1, 6):
+            for n_in in {n} if same else {1, n}:
+                _check(found, out, n, lambda ps: pre(ps, n_in), n_in)
 
 
 EXACT_BLOCK = 4

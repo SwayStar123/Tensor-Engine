@@ -1,7 +1,7 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
-into a shared library (`tools/build_core.py`) and called through ctypes. `Proofs/Core` proves `le`, `witness`, `max`
-and `add` on parsed scales, the update structure (`structure`) and the certificate checker's LP layer (`certificate`);
-the text protocol, its parser and the decoding below (through `exponents.normal`) are not.
+into a shared library (`tools/build_core.py`) and called through ctypes. The ops `Proofs/Core` proves sound, on parsed
+requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not); the text protocol, its
+parser and the decoding here (through `exponents.normal`) are not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
 platform. A request is text (`Core/Api.lean` gives the protocol); replies are cached per process, by the scales as

@@ -1,5 +1,5 @@
-"""The verified core's certified zero sets (`vanish`): spot checks of certified verdicts against the executed
-functions' values, and `Act.vanishing_order` reading them."""
+"""The verified core's certified zero sets (`vanish`): each activation program's verdict, checked against the executed
+function's values, and `Act.vanishing_order` reading it."""
 from __future__ import annotations
 
 import math
@@ -9,14 +9,24 @@ import pytest
 import torch
 
 from tensor_engine import Graph, core, torch_ops
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.assumptions import ACT_ZEROS_IN_RANGE
 from tensor_engine.primitives.norm import Orders
 from tensor_engine.vanish import NONE, SIMPLE, UNDECIDED, act_zero_set
 
 pytestmark = pytest.mark.skipif(not core.available(), reason="needs the verified core (tools/build_core.py)")
 
-# by their real zeros on [-8, 8]
-EXPECTED = {"tanh": SIMPLE, "gelu": SIMPLE, "sigmoid": NONE, "softplus": NONE}
+# by their real zeros on [-8, 8]; undecided: a zero interval (relu, relu6, hardsigmoid, hardswish), a kink at the zero
+# (abs, leaky_relu: no derivative there for the jet), 1 + tanh below the core's 2^-64 near -8 (gelu_tanh), zeros
+# besides 0 (sin)
+EXPECTED = {"identity": SIMPLE, "tanh": SIMPLE, "gelu": SIMPLE, "silu": SIMPLE, "sigmoid": NONE,
+            "relu": UNDECIDED, "relu6": UNDECIDED, "hardsigmoid": UNDECIDED, "hardswish": UNDECIDED,
+            "abs": UNDECIDED, "leaky_relu": UNDECIDED, "leaky_relu@0.2": UNDECIDED, "gelu_tanh": UNDECIDED,
+            "exp": NONE, "softplus": NONE, "sqrt_softplus": NONE, "bounded_decay": NONE, "sin": UNDECIDED}
+
+
+def test_every_program_has_an_expected_verdict():
+    assert {name for name, entry in ACTIVATIONS.items() if entry.program is not None} <= EXPECTED.keys()
 
 
 @pytest.mark.parametrize("fn", sorted(EXPECTED))
