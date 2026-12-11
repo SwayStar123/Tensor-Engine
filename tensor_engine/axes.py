@@ -16,7 +16,7 @@ from torch import fx, nn
 
 from . import core
 from .assumptions import Stated
-from .fx_ops import IDENTITY_METHODS, REDUCTIONS as FX_REDUCTIONS, node_argument, op_key
+from .fx_ops import IDENTITY_METHODS, REDUCTIONS as FX_REDUCTIONS, node_argument, op_key, trailing_args
 from .graph import Dim
 
 
@@ -453,6 +453,8 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
             if e.name not in dim_sizes:
                 raise Unbound(f"a dim {e.name} with no per-build sizes")
             return prog.var(f"dim:{e.name}", dim_sizes[e.name])
+        if not isinstance(e, tuple):
+            raise Unbound(f"a shipped extent leaf {e!r}")
         kind, *args = e
         if kind == "input":
             return f"v in:{inputs.get(args[0], args[0])}:{args[1]}"
@@ -463,7 +465,7 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
             return out
         if kind in ("floordiv", "mod") and type(args[1]) is int:
             return ("/" if kind == "floordiv" else "%", low(args[0]), args[1])
-        if kind == "conv" or kind == "pool" and args[5] is False:
+        if (kind == "conv" or kind == "pool" and args[5] is False) and all(type(a) is int for a in args[1:5]):
             source, k, s, p, d = args[:5]
             return ("+", ("/", sub(("+", low(source), 2 * p), d * (k - 1) + 1), s), 1)
         if kind == "slice" and (args[3] is None or args[3] == 1) and all(type(b) is int and b >= 0 or b is None
@@ -474,7 +476,7 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
 
     try:
         return ext(low(expr))
-    except (Unbound, TypeError, ValueError):
+    except Unbound:
         return "?"
 
 
@@ -518,7 +520,7 @@ def _at(node, path: tuple):
 
 
 def _dim_path(n, k: int) -> tuple:
-    """`_at` path of `_dims(n)`'s ``k``-th entry."""
+    """`_at` path of `trailing_args(n)`'s ``k``-th entry."""
     return (1, k) if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else (1 + k,)
 
 
@@ -536,12 +538,6 @@ def _shape_of(arg):
     return None
 
 
-def _dims(n) -> list:
-    """The int arguments after the tensor (a tuple or varargs)."""
-    args = n.args[1:]
-    return list(args[0]) if len(args) == 1 and isinstance(args[0], (tuple, list)) else list(args)
-
-
 def _perm(prog: AxisProg, n, values):
     rank, key = values[0].dim(), op_key(n)
     order = list(range(rank))
@@ -551,7 +547,7 @@ def _perm(prog: AxisProg, n, values):
     elif key == "t":
         order.reverse()
     else:
-        order = [d % rank for d in _dims(n) or n.kwargs["dims"]]
+        order = [d % rank for d in trailing_args(n) or n.kwargs["dims"]]
     source = _inputs(n)[0]
     prog.rank(source)
     prog.ix(n.name, source.name, [f"perm {rank} {' '.join(map(str, order))}"], values)
@@ -574,7 +570,7 @@ def _reshape(prog: AxisProg, n, values):
         outs = [("s", like.name, k) for k in range(prog.rank(like))]
     else:
         outs = []
-        for k, a in enumerate(_dims(n)):
+        for k, a in enumerate(trailing_args(n)):
             if type(a) is int and a == -1:
                 outs.append("?")
             else:
@@ -591,14 +587,14 @@ def _unsqueeze(prog: AxisProg, n, values):
 def _squeeze(prog: AxisProg, n, values):
     source = n.args[0]
     rank = prog.rank(source)
-    dims = _dims(n) or [k for k in range(rank) if all(r[source.name].shape[k] == 1 for r in prog.records)]
+    dims = trailing_args(n) or [k for k in range(rank) if all(r[source.name].shape[k] == 1 for r in prog.records)]
     if not all(type(d) is int for d in dims):
         raise Unbound("a squeeze of non-literal dims")
     prog.ix(n.name, source.name, [f"drop {d}" for d in sorted({d % rank for d in dims}, reverse=True)], values)
 
 
 def _expand(prog: AxisProg, n, values):
-    source, sizes = n.args[0], _dims(n)
+    source, sizes = n.args[0], trailing_args(n)
     rank = prog.rank(source)
     new = len(sizes) - rank
     instructions = [f"bc 0 {ext(prog.scalar(n, _dim_path(n, k), s))}"
@@ -653,7 +649,7 @@ def _pad(prog: AxisProg, n, values):
 
 def _repeat(prog: AxisProg, n, values):
     """A tile: per axis repeated r times, extent r·v, coordinate c reading c mod v (`mod`)."""
-    source, repeats = n.args[0], _dims(n)
+    source, repeats = n.args[0], trailing_args(n)
     rank = prog.rank(source)
     if len(repeats) != rank:
         raise Unbound("a repeat that adds leading axes")

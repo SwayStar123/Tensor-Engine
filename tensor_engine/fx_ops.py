@@ -45,6 +45,12 @@ def node_argument(n, name: str, index: int, default=None):
     return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
 
+def trailing_args(node) -> list:
+    """A call's arguments after its first, spelled as one tuple or as varargs (``x.view(2, 3)``, ``x.view((2, 3))``)."""
+    rest = node.args[1:]
+    return list(rest[0]) if len(rest) == 1 and isinstance(rest[0], (tuple, list)) else list(rest)
+
+
 def size_read(node) -> bool:
     """Whether ``node`` reads only a tensor's metadata (shape, dtype, device)."""
     key = op_key(node)

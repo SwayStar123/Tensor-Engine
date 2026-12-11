@@ -21,7 +21,7 @@ import torch.nn.functional as F
 from .activations import ACTIVATIONS, resolve, traced_formulas
 from .errors import FrontendError
 from .fx_ops import (ARITHMETIC, IN_PLACE_OPERATORS, extent_term, fixed_extent, node_argument, op_key, overwritten,
-                     storages)
+                     storages, trailing_args)
 
 
 class AugmentedProxy(fx.Proxy):
@@ -485,10 +485,6 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
         created.append(gm.graph.call_method("expand", (x, *sizes)))
         return created[-1]
 
-    def operands_of(node):
-        operands = node.args[1:]
-        return list(operands[0]) if len(operands) == 1 and isinstance(operands[0], (tuple, list)) else list(operands)
-
     plans, steps = {}, {}
     for node in list(gm.graph.nodes):
         if node.op != "call_function" or node.target is not torch.einsum:
@@ -496,25 +492,25 @@ def einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
         if node.kwargs or not isinstance(node.args[0], str):
             raise FrontendError(f"{node.name}: einsum needs a literal equation and no keyword arguments")
         if "." in node.args[0] or "->" not in node.args[0]:
-            if inputs and any(shape(operand) is None for operand in operands_of(node)):
+            if inputs and any(shape(operand) is None for operand in trailing_args(node)):
                 _fake_shapes(gm, inputs)
-            if all(shape(operand) is not None for operand in operands_of(node)):
-                node.args = (explicit_equation(node.args[0], [len(shape(op)) for op in operands_of(node)]),
+            if all(shape(operand) is not None for operand in trailing_args(node)):
+                node.args = (explicit_equation(node.args[0], [len(shape(op)) for op in trailing_args(node)]),
                              *node.args[1:])
-        steps |= _pairwise_einsums(gm, node, operands_of(node))
+        steps |= _pairwise_einsums(gm, node, trailing_args(node))
     for node in list(gm.graph.nodes):
         if node.op != "call_function" or node.target is not torch.einsum:
             continue
-        plan = einsum_plan(steps.get(node, node.name), node.args[0], len(operands_of(node)))
+        plan = einsum_plan(steps.get(node, node.name), node.args[0], len(trailing_args(node)))
         if plan is not None:
             plans[node] = plan
     if not plans:
         return gm
-    if inputs and any(shape(operand) is None for node in plans if len(operands_of(node)) == 2
-                      for operand in operands_of(node)):
+    if inputs and any(shape(operand) is None for node in plans if len(trailing_args(node)) == 2
+                      for operand in trailing_args(node)):
         _fake_shapes(gm, inputs)
     for node, (sequence, (orders, output)) in plans.items():
-        operands = [operands_of(node)[k] for k in sequence]
+        operands = [trailing_args(node)[k] for k in sequence]
         created = []
         with gm.graph.inserting_before(node):
             parts = [permuted(operand, order, created) for operand, order in zip(operands, orders)]
