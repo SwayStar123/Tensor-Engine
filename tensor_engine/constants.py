@@ -174,11 +174,33 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 
+MOMENT_TOLERANCE = 1e-4     # relative width of the certified activation moments the engine reads (`act_moment_range`)
+
+
+def act_moment_range(fn: str, p: int, input_rms: float = 1.0) -> tuple[float, float]:
+    """An enclosure of E fn(x)^p, x ~ N(0, input_rms^2), of the activation's program (`gauss_quad.act_moment_bound`;
+    not of its `program_excess`) rounded outward to floats: at most `MOMENT_TOLERANCE` of max(|E fn(x)^p|,
+    `gauss_quad.moment_unit`^p) wide, else refused, as is input RMS beyond the core's range (above 2^12, or below 2^-32
+    where fn(0) = 0); fn(0)^p at input RMS 0."""
+    from .gauss_quad import act_moment_bound, moment_unit
+    _gaussian(fn)
+    if input_rms == 0:
+        value = float(_numpy(fn)(np.array(0.0))) ** p
+        return value, value
+    low, high = act_moment_bound(fn, p, input_rms, MOMENT_TOLERANCE, size=1.0)
+    scale = max(abs(low), abs(high), moment_unit(fn, input_rms) ** p)
+    if high - low > MOMENT_TOLERANCE * scale:
+        raise DerivationError(f"{fn}: E fn(x)^{p} at input RMS {input_rms:g} is certified only to "
+                              f"[{float(low):.9g}, {float(high):.9g}], wider than {MOMENT_TOLERANCE:g} relative")
+    return math.nextafter(float(low), -math.inf), math.nextafter(float(high), math.inf)
+
+
 def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     """E[fn(x)^p] for x ~ N(0, input_rms^2): exactly fn(0)^p at input RMS 0; the second moment from the activation's
     claim where it states one (relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1/2); else the closed form
-    (`Activation.gaussian`); else composite Gauss-Legendre quadrature at the activation's own length scale
-    (`gaussian_mean`, accurate at every input scale, with no certified error bound)."""
+    (`Activation.gaussian`); else the float of composite Gauss-Legendre quadrature at the activation's own length scale
+    (`gaussian_mean`), which the verified core certifies only to lie in its enclosure (`act_moment_range`, refused
+    outside it)."""
     r = abs(input_rms)
     f = _numpy(fn)
     if r == 0:
@@ -188,7 +210,12 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     forms = _forms(fn)
     if forms is not None and (value := forms.moment(p, r * r)) is not None:
         return value
-    return _quadrature(lambda x: f(x) ** p, r, _gaussian(fn).breakpoints)
+    value = _quadrature(lambda x: f(x) ** p, r, _gaussian(fn).breakpoints)
+    low, high = act_moment_range(fn, p, r)
+    if not low <= value <= high:
+        raise DerivationError(f"{fn}: the quadrature's E fn(x)^{p} = {value!r} at input RMS {r:g} is outside its "
+                              f"certified enclosure [{low!r}, {high!r}]")
+    return value
 
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
