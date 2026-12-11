@@ -34,8 +34,8 @@ def _stream_map(value):
 def _mapped_once(zero=False):
     """One residual update, then a LayerNorm's map: the map meets residual updates both ways round the block."""
     g, h, mapped = stack(_one_norm)
-    g.params["ln"].zero_init = zero
     g.loss(g.linear(g.stream_map(h, mapped, "map"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    g.params["ln"].zero_init = zero
     return g
 
 
