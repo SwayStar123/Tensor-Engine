@@ -21,10 +21,11 @@ variable {c : Cfg} {n : ℕ}
 /-- The loss of `tfF c` is the executed network's loss Σ_p ℓ_p(f_p). -/
 lemma lossW_eq (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) :
     (tfF c).lossW W w = ∑ p, c.loss p ((Weights.ofIR W w).f p) := by
+  show ∑ p, c.loss p (fun o => (tfF c).net.momW W w ((tfF c).fw (FTag.f ((lossIdx c).symm (lossIdx c (p, o))).1
+    ((lossIdx c).symm (lossIdx c (p, o))).2))) = _
+  simp only [Equiv.symm_apply_apply]
   refine Finset.sum_congr rfl fun p _ => congrArg (c.loss p) (funext fun o => ?_)
-  show (tfF c).net.momW W w ((tfF c).fw ((tfF c).loss (lossIdx c (p, o)))) = _
-  rw [tfF_loss, Equiv.symm_apply_apply]
-  exact (tfF_momW W w _).trans ((fwd (agree_ofIR W w)).f p o)
+  exact (tfF_momW W w (.f p o)).trans ((fwd (agree_ofIR W w)).f p o)
 
 /-- **The gradient Adam is fed is the loss gradient of the executed network.** Under ε_norm > 0, act' = `dact`,
     ℓ_p' = `dl`, n > 0 and `NormPos` (every RMS-norm mean square at (W, w) positive: the one kink of the RMS scale),
