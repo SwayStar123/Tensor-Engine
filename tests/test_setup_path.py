@@ -165,6 +165,36 @@ def test_the_generated_runtime_refuses_init_groups_and_optimizer_before_apply_mu
     assert runtime["optimizer"](model)
 
 
+def test_the_generated_runtime_refuses_init_before_set_multipliers_where_the_model_has_markers():
+    """Its `init_` (and so `param_groups`' companion step) needs the marker values written by its `set_multipliers`
+    (a dict a model reads, or the engine's table), or the markers run at 1.0."""
+    name, scale = "marker", CASES["marker"][3]
+    d = derived_case(name)
+    rules = parameterize(d, ADAM, gauge=MultiplierFree())
+    runtime = _generated(name, rules, d, scale).load()
+    model = CASES[name][0](scale)
+    with pytest.raises(ValueError, match="set_multipliers has not written them: call set_multipliers first"):
+        runtime["init_"](model)
+    runtime["set_multipliers"]({})
+    runtime["init_"](model)
+
+
+def test_a_validate_run_neither_supplies_nor_removes_the_markers_values(isolated_markers):
+    """`validate.UserModule` sets markers at its own build and restores the table: `init_` at another scale is refused
+    after it where the caller never set them (they would run at 1.0), and runs after it where the caller did."""
+    from tensor_engine import validate
+    name, scale = "marker", CASES["marker"][3]
+    d = derived_case(name)
+    rules, traced, build = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name), CASES[name][0]
+    module = validate.UserModule(lambda width: build({"width": width}), CASES[name][1], traced, d, rules)
+    assert not isinstance(module._recorded(0, False), str)
+    with pytest.raises(ValueError, match="markers .* are unset"):
+        traced.init_(build(scale), rules, scale)
+    traced.set_multipliers(d.factors, scale, factor_branches(d))
+    assert not isinstance(module._recorded(0, False), str)
+    traced.init_(build(scale), rules, scale)
+
+
 def test_init_and_param_groups_refuse_markers_unset_or_set_at_another_scale_and_run_once_set(isolated_markers):
     """A `multiplier` marker reads a table only `Traced.set_multipliers` fills (`apply_multipliers` never does): both
     steps refuse naming it while a reached marker has no value or one set at another scale (a width sweep forgetting
@@ -177,7 +207,7 @@ def test_init_and_param_groups_refuse_markers_unset_or_set_at_another_scale_and_
         if set_at:
             traced.set_multipliers(d.factors, set_at, factor_branches(d))
         for step in ("init_", "param_groups"):
-            with pytest.raises(ValueError, match="markers .* unset or were set at other ratios: call `Traced.set_mult"):
+            with pytest.raises(ValueError, match="markers .*(unset|set at ratios).*call `Traced.set_multipliers`"):
                 steps[step]()
     traced.set_multipliers(d.factors, scale, factor_branches(d))
     steps["init_"]()

@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, Mono, derive_for, frontend, parameterize, setup_plan, trace
+from tensor_engine import ADAM, Mono, derive_for, frontend, parameterize, trace
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
@@ -74,7 +74,7 @@ def _marked_init(set_at: int | None):
     (None: not set)."""
     scale = CASES["marker"][3]
     traced, d = traced_case("marker"), derived_case("marker")
-    with mock.patch.object(frontend, "_MULTIPLIERS", {}), mock.patch.object(setup_plan, "_MARKERS_SET_AT", {}):
+    with mock.patch.object(frontend, "_MULTIPLIERS", {}):
         if set_at is not None:
             traced.set_multipliers(d.factors, {"width": set_at}, factor_branches(d))
         return traced.init_(CASES["marker"][0](scale), parameterize(d, ADAM), scale)

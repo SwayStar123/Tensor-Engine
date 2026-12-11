@@ -73,6 +73,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     factored = tuple(s for s in dict.fromkeys(s for name in (*code.multipliers, *code.factors) for s in premises[name])
                      if s not in told)
     assert code.stated == tuple(told) + factored        # what init_ returns, then the rendered factors' premises
+    generated["set_multipliers"]({})        # the markers' values, which the generated init_ requires written
     ours = _states_after(generated["init_"], model, 0)
     assert engine.keys() == ours.keys()
     for k in engine:

@@ -76,11 +76,12 @@ class SetupPlan:
 def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], *,
                init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(), init: bool = False,
                multipliers: Multipliers | None = None, groups: Groups | None = None,
-               premises: Mapping[str, tuple[Stated, ...]] | None = None) -> SetupPlan:
+               premises: Mapping[str, tuple[Stated, ...]] | None = None, markers: Mapping[str, float] | None = None) -> SetupPlan:
     """The plan of ``model`` (a `Traced`'s module built at ``scale``, checked first) under ``rules``: the init
     (``init``), the multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants.
     ``premises``: the derivation's `parameterization.coefficient_premises`, checked against the rules and read for
-    ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them."""
+    ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them. ``markers``: the marker values
+    `init` and ``groups`` read (`frontend.multiplier`'s table, of `SetAt` values); required without ``multipliers``."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
     reached = traced.reached
     constants, written = {}, {}
@@ -104,11 +105,10 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             "writes": traced.numeric_writes(model, written) if written else ()}
     if multipliers is None and (init or groups is not None):
         if not is_applied(model) and (pending := _unapplied(traced, rules, ratios, plan["writes"], confirmed)):
-            raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` sets and this model has none "
+            raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` may set and this model has none "
                              "applied: call apply_multipliers first, then init_ and param_groups")
-        if unset := _unset_markers(traced, ratios):
-            raise ValueError(f"the model's multiplier markers {unset} are unset or were set at other ratios: call "
-                             "`Traced.set_multipliers` at this scale first")
+        if problem := _unset_markers(traced, ratios, markers or {}):
+            raise ValueError(f"the model's multiplier {problem}: call `Traced.set_multipliers` at this scale first")
     told = ()
     if init:
         plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
@@ -149,19 +149,31 @@ def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
     return found
 
 
-_MARKERS_SET_AT: dict[str, dict[str, float]] = {}      # marker name -> the ratios `Traced.set_multipliers` set it at
+class SetAt(float):
+    """A marker's value with the ratios `Traced.set_multipliers` set it at (None: set without them, as
+    `frontend.set_multiplier_values` does). Kept in the table of values, keyed by marker name as it is, so whatever
+    saves and restores the values restores this."""
+    ratios: Mapping[str, float] | None
+
+    def __new__(cls, value: float, ratios: Mapping[str, float] | None = None):
+        new = super().__new__(cls, value)
+        new.ratios = None if ratios is None else dict(ratios)
+        return new
 
 
-def record_markers(names, ratios: Mapping[str, float]) -> None:
-    """Note that the markers ``names`` were set at ``ratios`` (`Traced.set_multipliers`)."""
-    _MARKERS_SET_AT.update({name: dict(ratios) for name in names})
-
-
-def _unset_markers(traced, ratios) -> list[str]:
-    """The reached `multiplier` markers `Traced.set_multipliers` has not set at ``ratios``: a value set at another scale
-    is stale."""
-    return [name for name in traced.multiplier_names if name in traced.reached.tensors
-            and (name not in _MARKERS_SET_AT or any(ratios.get(axis) != r for axis, r in _MARKERS_SET_AT[name].items()))]
+def _unset_markers(traced, ratios, values: Mapping[str, float]) -> str:
+    """What `Traced.set_multipliers` has not done for the reached `multiplier` markers at ``ratios`` (a value set at
+    another scale is stale), among the table ``values`` of `SetAt`: empty where nothing."""
+    unset = [name for name in traced.multiplier_names if name in traced.reached.tensors and name not in values]
+    stale = {name: values[name].ratios for name in traced.multiplier_names
+             if name in traced.reached.tensors and name in values and (at := getattr(values[name], "ratios", None))
+             and any(ratios.get(axis) != r for axis, r in at.items())}
+    found = []
+    if unset:
+        found.append(f"markers {unset} are unset")
+    if stale:
+        found.append(f"markers {sorted(stale)} were set at ratios {stale}, not {dict(ratios)}")
+    return "; ".join(found)
 
 
 def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> dict:

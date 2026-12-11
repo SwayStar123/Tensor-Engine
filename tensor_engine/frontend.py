@@ -118,7 +118,7 @@ from .roles import maps_stream
 from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
-from .setup_plan import Groups, Multipliers, record_markers, setup_plan
+from .setup_plan import Groups, Multipliers, SetAt, setup_plan
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
@@ -168,9 +168,9 @@ def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
     return x * _MULTIPLIERS.get(name, 1.0)
 
 
-def set_multiplier_values(values: Mapping[str, float]) -> None:
-    """Set values read by public :func:`multiplier` markers."""
-    _MULTIPLIERS.update(values)
+def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, float] | None = None) -> None:
+    """Set values read by public :func:`multiplier` markers, ``ratios``: those they were derived at (`SetAt`)."""
+    _MULTIPLIERS.update({name: SetAt(value, ratios) for name, value in values.items()})
 
 
 @dataclass
@@ -1110,7 +1110,7 @@ class Traced:
         `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
-            stock, moving))
+            stock, moving), markers=_MULTIPLIERS)
         return setup_runtime.param_groups(model, plan.groups)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
@@ -1192,7 +1192,8 @@ class Traced:
         `torch_bridge.param_groups` takes it. Refused on a model whose plan has multipliers, factors or numeric
         writes that `apply_multipliers` has not set: call it first.
         """
-        plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True)
+        plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True,
+                          markers=_MULTIPLIERS)
         setup_runtime.init_(model, plan.init)
         return plan.stated
 
@@ -1355,7 +1356,8 @@ class Traced:
         module factors (parameterizations live with ``model``). ``confirmed``: as `torch_bridge.param_groups`.
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed,
-                          multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len))
+                          multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len),
+                          markers=_MULTIPLIERS)
         return setup_runtime.apply_multipliers(model, plan.parameter_multipliers, plan.factors, plan.writes)
 
     def numeric_writes(self, model: nn.Module, values: Mapping[tuple[str, str], float]) -> tuple[tuple, ...]:
@@ -1422,8 +1424,8 @@ class Traced:
                         confirmed: frozenset[str] = frozenset()) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``branches``:
         their derivation's `parameterization.factor_branches`, checked (`require_factor_branch`, with
-        ``confirmed``). `init_` and `param_groups` refuse markers not set at their scale; the generated runtime
-        cannot guard this (it holds no markers' table)."""
+        ``confirmed``). `init_` and `param_groups` refuse markers not set at their scale; so does the generated
+        runtime's `init_` (its `set_multipliers` not yet called)."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
@@ -1431,8 +1433,7 @@ class Traced:
         names = [name for name in self.multiplier_names if name in factors]
         ratios = self.ratios(scale, set())
         require_factor_branch(branches, names, ratios, confirmed)
-        set_multiplier_values({name: moved(factors[name], ratios, name) for name in names})
-        record_markers(names, ratios)
+        set_multiplier_values({name: moved(factors[name], ratios, name) for name in names}, ratios)
 
 
 def _manual_seed(seed: int) -> None:

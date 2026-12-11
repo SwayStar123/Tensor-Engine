@@ -235,17 +235,25 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
 def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: Mapping[str, float],
                    kwarg: str = "confirmed") -> str:
     """What would place the locations of ``off`` (empty where nothing would), as the ``kwarg`` evidence of the build
-    refused: premised ops (`validate.premise_readings`; only where a location is derived to place) or an eps-dominated
-    divisor's rows at the build (`validate.divisor_rows`)."""
-    open_ = [p for p in off if p.tail is None]
-    ops = sorted({op for p in open_ if p.at is not None for op in set(p.premise) - confirmed})
-    rows = sorted({at_build(p.tensor, ratios) for p in open_
-                   if p.branch == "eps-dominated" and (p.at is None or set(p.premise) - confirmed)})
-    ways = [f"the ops {', '.join(ops)}, once their premises are shown met (`validate.premise_readings`)"] * bool(ops)
-    ways += [f"{', '.join(rows)}, once the divisor's rows are shown above eps at this build "
-             "(`validate.divisor_rows`)"] * bool(rows)
-    of = " (the reference build's)" * (kwarg == "reference_confirmed")
-    return f"; to place them pass `{kwarg}=`{of} " + " or ".join(ways) if ways else ""
+    refused: the premised ops (`validate.premise_readings`) or an eps-dominated divisor's rows at the build
+    (`validate.divisor_rows`) whose confirmation admits it."""
+    ops, rows = set(), set()
+    for p in (p for p in off if p.tail is None):
+        if p.at is not None and not p.excludes(ratios, confirmed | set(p.premise)):
+            ops |= set(p.premise) - confirmed
+        row = at_build(p.tensor, ratios)
+        if p.branch == "eps-dominated" and not p.excludes(ratios, confirmed | {row}):
+            rows.add(row)
+    ways = []
+    if ops:
+        ways.append(f"the ops {', '.join(sorted(ops))}, once their premises are shown met (`validate.premise_readings`)")
+    if rows:
+        ways.append(f"{', '.join(sorted(rows))}, once the divisor's rows are shown above eps at this build "
+                    "(`validate.divisor_rows`)")
+    if not ways:
+        return ""
+    build = " (the reference build's)" if kwarg == "reference_confirmed" else ""
+    return f"; to place them pass `{kwarg}=`{build} " + " or ".join(ways)
 
 
 def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],

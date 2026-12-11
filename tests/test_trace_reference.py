@@ -156,9 +156,9 @@ def test_a_parameter_multiplier_off_one_must_be_applied_before_init_and_groups_u
     rules = {**rules, "merge.weight": replace(rules["merge.weight"], multiplier=rules["merge.weight"].init_std)}
     traced.set_multipliers(d.factors, C, factor_branches(d))
     model = Hourglass(**C)
-    with pytest.raises(ValueError, match=r"multipliers \['merge\.weight'\] that `apply_multipliers` sets"):
+    with pytest.raises(ValueError, match=r"multipliers \['merge\.weight'\] that `apply_multipliers` may set"):
         traced.init_(model, rules, C)
-    with pytest.raises(ValueError, match=r"multipliers \['merge\.weight'\] that `apply_multipliers` sets"):
+    with pytest.raises(ValueError, match=r"multipliers \['merge\.weight'\] that `apply_multipliers` may set"):
         traced.param_groups(model, rules, C, 1.0, 1.0, reference=A, base_betas=BETAS, stock=True)
     traced.apply_multipliers(model, rules, C, factors=d.factors, branches=factor_branches(d))
     traced.init_(model, rules, C)

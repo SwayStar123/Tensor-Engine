@@ -48,10 +48,16 @@ _BINDINGS = '''
 _init, _groups, _apply = init_, param_groups, apply_multipliers
 
 
+_MARKERS_WRITTEN = False
+
+
 def _require_applied(model):
     if (PARAMETER_MULTIPLIERS or FACTORS or NUMERIC_WRITES) and not is_applied(model):
         raise ValueError("this setup has multipliers, factors or numeric writes that apply_multipliers sets and the "
                          "model has none applied: call apply_multipliers first")
+    if MULTIPLIERS and not _MARKERS_WRITTEN:
+        raise ValueError("this setup has marker multipliers and set_multipliers has not written them: call "
+                         "set_multipliers first")
 
 
 def init_(model):
@@ -82,8 +88,10 @@ def apply_multipliers(model):
 def set_multipliers(store=None):
     """Write the marker multipliers into ``store`` (a dict the model reads). Default: the table of the engine's
     `multiplier` markers, which a model with markers has imported (a model without markers needs no engine)."""
+    global _MARKERS_WRITTEN
     if not MULTIPLIERS:
         return
+    _MARKERS_WRITTEN = True
     if store is None:
         from tensor_engine.frontend import set_multiplier_values
         set_multiplier_values(MULTIPLIERS)

@@ -1375,14 +1375,18 @@ def release_freed_memory():
         ctypes.CDLL("libc.so.6").malloc_trim(0)
 
 
-@pytest.fixture
-def isolated_markers():
-    """The `multiplier` markers' process-global values (`Traced.set_multipliers`) empty for a test, restored after."""
-    from tensor_engine import frontend, setup_plan
-    saved = dict(frontend._MULTIPLIERS), dict(setup_plan._MARKERS_SET_AT)
-    frontend._MULTIPLIERS.clear()
-    setup_plan._MARKERS_SET_AT.clear()
+@pytest.fixture(autouse=True)
+def markers_restored():
+    """The `multiplier` markers' process-global values (`Traced.set_multipliers`) as a test found them after it."""
+    from tensor_engine import frontend
+    saved = dict(frontend._MULTIPLIERS)
     yield
-    for table, kept in zip((frontend._MULTIPLIERS, setup_plan._MARKERS_SET_AT), saved):
-        table.clear()
-        table.update(kept)
+    frontend._MULTIPLIERS.clear()
+    frontend._MULTIPLIERS.update(saved)
+
+
+@pytest.fixture
+def isolated_markers(markers_restored):
+    """The marker values empty for a test."""
+    from tensor_engine import frontend
+    frontend._MULTIPLIERS.clear()
