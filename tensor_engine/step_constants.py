@@ -1596,9 +1596,12 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     if law not in ("cross_entropy", "mse"):
         raise FirstStepRefused(f"first-step coefficients of loss input {t.name} under law {law!r}: its moments are "
                                "derived for cross_entropy and mse")
-    if pairwise_contractions(t) or (law == "cross_entropy" and ce_axis(t) != -1):
-        raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: no derived loss moments for this "
-                               "layout (cross-entropy requires a single feature class axis)")
+    if pairwise_contractions(t):
+        raise FirstStepRefused(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
+                               "cross-entropy over the keys has no derived gradient law")
+    if law == "cross_entropy" and ce_axis(t) != -1:
+        raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy requires a single "
+                               "feature class axis in a supported physical layout")
     if law == "cross_entropy" and ctx.numel(t.dims) == 1:
         raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
                                "identically zero gradient, so there is no first step")
