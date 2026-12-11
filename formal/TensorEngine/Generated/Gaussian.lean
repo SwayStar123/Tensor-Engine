@@ -3,8 +3,8 @@
 import Mathlib.MeasureTheory.Measure.FiniteMeasurePi
 import Mathlib.Analysis.Matrix.MeasurableSpace
 import Mathlib.Probability.Independence.Basic
-import TensorEngine.Ops
 import TensorEngine.Proofs.Gaussian.Defs
+import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Matrix
 open MeasureTheory
 open ProbabilityTheory
 
@@ -71,5 +71,31 @@ def gaussian_conditioning_rank_one_identity : Prop :=
         (Ops.linear κ W x, Matrix.of W * (1 - (∑ j, x j ^ 2)⁻¹ • Matrix.vecMulVec x x)))
       = (Measure.pi fun _ : Fin n => gaussianReal 0 (v * κ ^ 2 * ∑ j, x j ^ 2).toNNReal).prod
           ((GaussianCond.law n m v).map (fun W => Matrix.of W * (1 - (∑ j, x j ^ 2)⁻¹ • Matrix.vecMulVec x x)))
+
+/-- The posterior of a standard Gaussian vector after finitely many adaptive scalar queries: each query of the affine Gaussian uses coefficients measurable in the mark and past answers. The posterior is the reconstructed measured part plus fresh Gaussian noise projected onto the orthogonal complement of the realised query span, with no rank assumption.
+    Used by: stage 1 of the Tensor Programs master theorem (resampling a weight matrix given the products already computed with it); no engine rule computes from it. -/
+def adaptive_gaussian_identity : Prop :=
+  open Gaussian.AdaptiveQueries in
+  ∀ {A X : Type} [Fintype A] [DecidableEq A] [MeasurableSpace X]
+      (q : Queries A X) (x : X) (m : A → ℝ) (b : ℝ), 0 < b → ∀ k : ℕ,
+    let s := fun G => observe q x (m + b • G) k
+    ∀ᵐ h ∂(Programs.stdG A).map s, condDistrib id s (Programs.stdG A) h =
+      (Programs.stdG A).map fun Z => measuredPart q x m b k h + (residual q x k h).mulVec Z
+
+/-- The posterior of an iid standard Gaussian matrix queried by interleaved W u and Wᵀ v, with the orientation and input chosen measurably from the mark and earlier products. The posterior is the reconstructed known part plus (I - P_V) Z (I - P_U) for a fresh independent standard Gaussian matrix Z. P_U and P_V project onto the realised input spans, and these projections and the known part are Borel in the transcript.
+    Used by: stage 1 of the Tensor Programs master theorem (resampling a weight matrix given the products already computed with it); no engine rule computes from it. -/
+def adaptive_matrix_gaussian_identity : Prop :=
+  open Gaussian.AdaptiveQueries in
+  ∀ {M N X : Type} [Fintype M] [Fintype N] [DecidableEq M] [DecidableEq N] [MeasurableSpace X]
+      (q : MatrixQueries M N X) (x : X) (k : ℕ),
+    Measurable (q.knownPart x (k := k)) ∧ Measurable (q.inputProjection x (k := k)) ∧
+    Measurable (q.outputProjection x (k := k)) ∧
+    (∀ h : Fin (k * matrixWidth M N) → ℝ,
+      ProjectsOnto (q.inputProjection x h) (fun i : Fin k => q.u i (x, MatrixQueries.past h i)) ∧
+      ProjectsOnto (q.outputProjection x h) (fun i : Fin k => q.v i (x, MatrixQueries.past h i))) ∧
+    (∀ᵐ h ∂(matrixLaw M N).map (q.transcript x k),
+      condDistrib id (q.transcript x k) (matrixLaw M N) h =
+        (matrixLaw M N).map fun Z => q.knownPart x h +
+          (1 - q.outputProjection x h) * Z * (1 - q.inputProjection x h))
 
 end TensorEngine

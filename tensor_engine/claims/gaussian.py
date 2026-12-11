@@ -23,7 +23,8 @@ AREA = "Gaussian"
 # the matrix law and the complement projection the statements are about
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.FiniteMeasurePi",
                                  "Mathlib.Analysis.Matrix.MeasurableSpace", "Mathlib.Probability.Independence.Basic",
-                                 "TensorEngine.Ops", "TensorEngine.Proofs.Gaussian.Defs")
+                                 "TensorEngine.Proofs.Gaussian.Defs",
+                                 "TensorEngine.Proofs.Gaussian.AdaptiveQueries.Matrix")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _USED_BY = ("stage 1 of the Tensor Programs master theorem (resampling a weight matrix given the products "
@@ -145,11 +146,59 @@ GAUSSIAN_CONDITIONING_RANK_ONE = Claim(
 """,
 )
 
+ADAPTIVE_GAUSSIAN = Claim(
+    name="adaptive_gaussian",
+    used_by=_USED_BY,
+    statement=("The posterior of a standard Gaussian vector after finitely many adaptive scalar queries: "
+               "each query of the affine Gaussian uses coefficients measurable in the mark and past answers. "
+               "The posterior is the reconstructed measured part plus fresh Gaussian noise projected onto the "
+               "orthogonal complement of the realised query span, with no rank assumption."),
+    terms=(),
+    lean_identity="""
+open Gaussian.AdaptiveQueries in
+∀ {A X : Type} [Fintype A] [DecidableEq A] [MeasurableSpace X]
+    (q : Queries A X) (x : X) (m : A → ℝ) (b : ℝ), 0 < b → ∀ k : ℕ,
+  let s := fun G => observe q x (m + b • G) k
+  ∀ᵐ h ∂(Programs.stdG A).map s, condDistrib id s (Programs.stdG A) h =
+    (Programs.stdG A).map fun Z => measuredPart q x m b k h + (residual q x k h).mulVec Z
+""",
+)
+
+ADAPTIVE_MATRIX_GAUSSIAN = Claim(
+    name="adaptive_matrix_gaussian",
+    used_by=_USED_BY,
+    statement=("The posterior of an iid standard Gaussian matrix queried by interleaved W u and Wᵀ v, "
+               "with the orientation and input chosen measurably from the mark and earlier products. "
+               "The posterior is the reconstructed known part plus (I - P_V) Z (I - P_U) for a fresh "
+               "independent standard Gaussian matrix Z. P_U and P_V project onto the realised input spans, "
+               "and these projections and the known part are Borel in the transcript."),
+    terms=(),
+    lean_identity="""
+open Gaussian.AdaptiveQueries in
+∀ {M N X : Type} [Fintype M] [Fintype N] [DecidableEq M] [DecidableEq N] [MeasurableSpace X]
+    (q : MatrixQueries M N X) (x : X) (k : ℕ),
+  Measurable (q.knownPart x (k := k)) ∧ Measurable (q.inputProjection x (k := k)) ∧
+  Measurable (q.outputProjection x (k := k)) ∧
+  (∀ h : Fin (k * matrixWidth M N) → ℝ,
+    ProjectsOnto (q.inputProjection x h) (fun i : Fin k => q.u i (x, MatrixQueries.past h i)) ∧
+    ProjectsOnto (q.outputProjection x h) (fun i : Fin k => q.v i (x, MatrixQueries.past h i))) ∧
+  (∀ᵐ h ∂(matrixLaw M N).map (q.transcript x k),
+    condDistrib id (q.transcript x k) (matrixLaw M N) h =
+      (matrixLaw M N).map fun Z => q.knownPart x h +
+        (1 - q.outputProjection x h) * Z * (1 - q.inputProjection x h))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (GAUSSIAN_CONDITIONING_ONE_SIDED, GAUSSIAN_CONDITIONING_TWO_SIDED,
-                             GAUSSIAN_CONDITIONING_PROJECTIONS, GAUSSIAN_CONDITIONING_RANK_ONE)
+                             GAUSSIAN_CONDITIONING_PROJECTIONS, GAUSSIAN_CONDITIONING_RANK_ONE,
+                             ADAPTIVE_GAUSSIAN, ADAPTIVE_MATRIX_GAUSSIAN)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
+    "Gaussian.AdaptiveQueries.adaptive_gaussian", "Gaussian.AdaptiveQueries.adaptive_matrix_gaussian",
+    "Gaussian.AdaptiveQueries.gaussian_orthogonal_split", "Gaussian.AdaptiveQueries.affine_gaussian_step",
+    "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive", "Gaussian.AdaptiveQueries.MatrixQueries.transcript_apply",
+    "Gaussian.AdaptiveQueries.MatrixQueries.knownPart_add_residual",
     "GaussianCond.isGaussian_pi", "GaussianCond.covariance_entry", "GaussianCond.covariance_form",
     "GaussianCond.indepFun_forms", "GaussianCond.indepFun_sandwich_pair", "GaussianCond.indepFun_sandwich",
     "GaussianCond.map_eq_of_indepFun", "GaussianCond.transpose_mul_perp", "GaussianCond.perp_mul",

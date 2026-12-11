@@ -60,6 +60,18 @@ def test_claims_registered_without_exponent_reading():
     assert "Ops.linear 1 W" in GAUSSIAN_CONDITIONING_ONE_SIDED.lean_identity
 
 
+def test_adaptive_claims_match_generated_statements_and_axiom_checks():
+    from tensor_engine.claims import (AXIOMS_DIR, GENERATED_DIR, ADAPTIVE_GAUSSIAN,
+                                      ADAPTIVE_MATRIX_GAUSSIAN, axioms_lean, generated_lean)
+
+    assert (GENERATED_DIR / "Gaussian.lean").read_text(encoding="utf-8") == generated_lean("Gaussian")
+    audit = (AXIOMS_DIR / "Gaussian.lean").read_text(encoding="utf-8")
+    assert audit == axioms_lean("Gaussian")
+    for claim in (ADAPTIVE_GAUSSIAN, ADAPTIVE_MATRIX_GAUSSIAN):
+        assert claim.terms == () and claim.lean_scaling is None
+        assert f"#print axioms Gaussian.AdaptiveQueries.{claim.name}" in audit.splitlines()
+
+
 def test_decomposition_exact():
     """W = E(W X, W^T Y) + P_Y^⊥ W P_X^⊥ for every W (the two-sided claim's first conjunct; l = 0 is the
     one-sided one: W = (W X) Gx^-1 X^T + W P_X^⊥)."""
