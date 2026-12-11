@@ -154,7 +154,7 @@ lemma kinks_ins (hε : 0 < c.εN) (hlip : LocallyLipschitz c.act) (hact : ∀ u 
   case A l h p =>
     simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, forall_eq]
     exact fun r => ⟨⟨Set.univ, fun _ _ => Set.mem_univ _, fun u _ => by
-      simpa [tfF, tfFins] using (hasFDerivAt_causalSoftmaxRow p r u).hasFDerivWithinAt⟩, trivial⟩
+      simpa [tfF, tfFins] using hasFDerivAt_causalSoftmaxRow p r u⟩, trivial⟩
   all_goals simp [FNet.exprs, tfF, tfFins, FE.Kinks]
 
 /-- The loss Σ_p ℓ_p(f_p) has the partials of `tfF` (`dℓ`) when each ℓ_p has gradient `dl`. -/
@@ -199,9 +199,13 @@ lemma tfF_hit {n : ℕ} {W : Mat c.L c.H → Fin n → Fin n → ℝ} {w : Vec c
     rcases hh with ⟨i, hi, _⟩ | hh
     · exact ⟨l, p, i, ((tfF_pass W w (.hid l p)).2 i).trans (((fwd (agree_ofIR W w)).block l).hid p i) ▸ hi⟩
     · exact hh.elim
+  case x l p =>
+    cases l using Fin.cases <;> simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, Fin.cases_zero, Fin.cases_succ]
+      at he <;> subst he <;> simp [FE.Hit, hit_fsmul] at hh
   all_goals
-    simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, List.mem_cons, List.not_mem_nil, or_false] at he
-    sorry
+    simp only [FNet.exprs, tfF, tfFins, List.mem_cons, List.not_mem_nil, or_false] at he
+    first | subst he | rcases he with rfl | rfl
+    all_goals simp [FE.Hit, hit_fsmul, fgnorm, fnrm] at hh
 
 /-- `tfF` meets the kink hypothesis. -/
 theorem tfF_kinks (hε : 0 < c.εN) (hlip : LocallyLipschitz c.act) (hact : ∀ u ∉ K, HasDerivAt c.act (c.dact u) u)
