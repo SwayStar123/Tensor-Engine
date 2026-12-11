@@ -478,8 +478,10 @@ formal/TensorEngine/Axioms/VardimUniform.lean
 formal/TensorEngine/Axioms/VardimZdot.lean
 formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
+formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
+formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
 formal/TensorEngine/Core/Gauss.lean
@@ -503,6 +505,7 @@ formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
+formal/TensorEngine/Core/Verdict.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/Generated/AbsInt.lean
 formal/TensorEngine/Generated/ActLower.lean
@@ -1230,6 +1233,7 @@ formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
+formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
 formal/TensorEngine/Proofs/Core/Elementary.lean
 formal/TensorEngine/Proofs/Core/Erf.lean
@@ -1250,6 +1254,7 @@ formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
+formal/TensorEngine/Proofs/Core/Verdict.lean
 formal/TensorEngine/Proofs/CrossEntropyGradient.lean
 formal/TensorEngine/Proofs/Decay.lean
 formal/TensorEngine/Proofs/DecayBox.lean
