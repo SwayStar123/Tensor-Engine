@@ -1,5 +1,4 @@
-import Mathlib.Data.Finset.Sort
-import TensorEngine.Proofs.VardimRate.BetaStar.Degrees
+-- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.Model
 
 open MeasureTheory Finset
@@ -74,11 +73,14 @@ def rowMoment (θ : P.Params) (z : Fin P.T → ℝ) (t : Fin P.T) : ℝ :=
 def rowTest (θ : P.Params) (z : Fin P.T → ℝ) : ℝ :=
   P.test (Fin.append θ.mu (fun t => if P.spec.outputClass t = P.testClass then P.rowG θ z t else 0))
 
-/-- The exact Stein equations (2.3), with matrix variance absorbed into the scaled inputs. -/
-def Stein (ρ : C → ℝ) (θ : P.Params) : Prop :=
-  ∀ t, ∀ s ∈ P.opposite t,
+/-- Stein equations (2.3) of a single query. -/
+def SteinAt (ρ : C → ℝ) (θ : P.Params) (t : Fin P.T) : Prop :=
+  ∀ s ∈ P.opposite t,
     P.spec.hatScale ρ t * (∫ z, z s * P.rowH θ z t ∂Programs.stdPi P.T) =
       ∑ r ∈ P.opposite t, (if s ≤ r then θ.a r s else 0) * θ.gamma t r
+
+/-- The exact Stein equations (2.3), at every query. -/
+def Stein (ρ : C → ℝ) (θ : P.Params) : Prop := ∀ t : Fin P.T, P.SteinAt ρ θ t
 
 /-- Possible γ coefficients at one step, given the prefix and frozen moments. -/
 theorem stein_step (p q : ℕ) (hp : P.Valid p q) (t : Fin P.T) (K R : ℝ) (hK : 0 < K) (hR : 1 ≤ R) :
@@ -101,30 +103,6 @@ theorem kept_moment_closed (p q : ℕ) (hp : P.Valid p q) :
 
 /-- Number of real MatMuls strictly before a padded slot (the zero-based paper index). -/
 def rank (t : ℕ) : ℕ := (P.steps.filter (· < t)).card
-
-/-- The ordered slot of a compact MatMul index. -/
-def slot (t : ℕ) : ℕ := (P.steps.sort).getD t P.T
-
-/-- Compact graph for (4.1)–(4.5); dummy moment slots do not affect depth. -/
-def compactGraph (p : ℕ) : Graph where
-  reads := fun t => ((P.inputReads (P.slot t)).vec).image P.rank
-  reverse := fun t => (range t).filter (fun s => P.spec.reverse (P.slot t) (P.slot s))
-  degree := fun _ => p
-
-/-- Compact rank and slot are inverses on real MatMuls. -/
-theorem rank_slot (t : ℕ) (ht : t ∈ P.steps) :
-    P.rank t < P.depth ∧ P.slot (P.rank t) = t := by
-  sorry
-
-/-- The symbolic unwind observes only the computed active hat support, after inactive coefficients are set to zero. -/
-theorem symbolic_support (p q : ℕ) (hp : P.Valid p q) (θ : P.Params)
-    (hzero : ∀ t r : Fin P.T, r ∈ P.opposite t → t.val ∈ P.steps → r.val ∈ P.steps →
-      P.rank r ∉ (P.compactGraph p).active (P.rank t) → θ.gamma t r = 0)
-    (t : Fin P.T) (ht : t.val ∈ P.steps) (u v : Fin P.T → ℝ)
-    (huv : ∀ r : Fin P.T, r.val ∈ P.steps →
-      P.rank r ∈ ((P.compactGraph p).budget (P.rank t)).gs → u r = v r) :
-    P.symbolic θ u P.T t = P.symbolic θ v P.T t := by
-  sorry
 
 /-- The uniform-class row-degree bound (2.2) on compact MatMul rank. -/
 theorem row_growth (p q : ℕ) (hp : P.Valid p q) (K : ℝ) (hK : 0 < K) :
