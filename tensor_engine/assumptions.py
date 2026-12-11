@@ -401,6 +401,10 @@ class NotDerived(ParamIssue):
     """Coefficients the theory does not determine."""
 
 
+class OutsideRuleDomain(NotDerived):
+    """The candidate coefficients are not rules on a requested direction."""
+
+
 class NotMaximal(ParamIssue):
     """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule);
     ``fix``: the design change that attains them."""

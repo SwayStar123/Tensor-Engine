@@ -387,6 +387,10 @@ def unbounded_forward_sums(x: Tensor):
                     yield op, s
 
 
+def grows_on_ray(scale: Scale, rates) -> bool:
+    return scale.at(rates) > 0
+
+
 def sum_growth_limits(x: Tensor, count: Mono):
     """The count's growing directions shared with each upstream sum (including undeclared sums)."""
     if not count.le(ONE):

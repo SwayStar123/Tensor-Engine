@@ -20,7 +20,7 @@ from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Deduplicated,
-                          NotDerived, Stated)
+                          NotDerived, OutsideRuleDomain, Stated)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -37,8 +37,7 @@ from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, downstream, eps_mismatch,
-                    eps_sized_for,
-                    steps_grow_with_gradient, structure_mismatch)
+                    eps_sized_for, steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 from .verification import Verification, statuses
@@ -294,8 +293,8 @@ class Rule:
     decay and 1 - beta clocks over the scaling axes, and what they rest on (``assumes``, ``verification``)."""
     param: str
     shape: str
-    multiplier: Mono | Envelope
-    init_std: Mono | Envelope | None               # None: zero init (an unreached parameter's: no init)
+    multiplier: Mono | Envelope | Undetermined
+    init_std: Mono | Envelope | Undetermined | None               # None: zero init (an unreached parameter's: no init)
     lr: Mono | Envelope | Undetermined | None      # None: a frozen parameter, never optimised
     eps: Mono | Envelope | Undetermined | None
     weight_decay: Mono | Envelope | Undetermined | None = ONE
@@ -462,8 +461,6 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                         "descriptor (e.g. tensor_engine.ADAM)")
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
-    for name, found in statuses(d, rules, read).items():
-        rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
         rule.contract = (d.contract or {}).get(name)
@@ -473,7 +470,18 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                 continue   # reported by factor_branches
             if name not in rules:
                 raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
-            rules[name].refused += (str(issue),)
+            rule = rules[name]
+            rule.refused += (str(issue),)
+            if isinstance(issue, OutsideRuleDomain):
+                for coefficient in PRODUCT_COEFFICIENTS:
+                    if getattr(rule, coefficient) is not None:
+                        setattr(rule, coefficient, Undetermined(str(issue)))
+                rule.lr_crossovers, rule.past_crossover, rule.decay_readings = (), (), ()
+                rule.decay_reading = None
+                if rule.step_share is not None:
+                    rule.step_share = Undetermined(str(issue))
+    for name, found in statuses(d, rules, read).items():
+        rules[name].verification = found
     return rules
 
 
@@ -633,7 +641,8 @@ def _shape(param) -> str:
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
+    `PRODUCT_COEFFICIENTS` are not shown maximal, a ``~`` one with excluded ray directions
+    (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
     one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
     derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer. A traced shape names
     each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
@@ -644,7 +653,9 @@ def format_table(rules: dict[str, Rule]) -> str:
         return "-" if m is None else str(m)
 
     def name(r) -> str:
-        return (r.param + "*" * bool(r.qualified_by) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
+        premises = {s.name for s in r.qualified_by}
+        return (r.param + "*" * bool(premises - {EXCLUDED_RULE_DIRECTIONS})
+                + "~" * (EXCLUDED_RULE_DIRECTIONS in premises) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
                 + "^" * bool(r.past_crossover) + "!" * bool(r.refused))
 
     rows = [header] + [(name(r), r.shape, str(r.multiplier),
@@ -658,7 +669,7 @@ def format_table(rules: dict[str, Rule]) -> str:
     if qualified - {EXCLUDED_RULE_DIRECTIONS}:
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
     if EXCLUDED_RULE_DIRECTIONS in qualified:
-        lines.append("* excluded rule directions: coefficients not derived on those rays (Rule.qualified_by)")
+        lines.append("~ excluded rule directions: coefficients not derived on those rays (Rule.qualified_by)")
     lines += [f"^ {r.param}: {p}" for r in rules.values() for p in r.past_crossover]
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")

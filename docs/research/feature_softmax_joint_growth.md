@@ -63,7 +63,8 @@ zero row and RMS-normalised at eps 0 has one logit sqrt(N) and the rest 0, so th
 Rays. The builder refuses a sum growing on an axis N changes on, including when N shrinks on that axis but grows on
 another. The solver leaves the rows reading the softmax undetermined where both N and a sum computing its logits grow.
 `Derivation.exponent_at` checks that domain, including after `Graph.along` projects a direction to one axis; affected
-rules export the exclusion and independent rows keep their certificates. A candidate LP's feasibility is not a
+rules export the exclusion and independent rows keep their certificates. The `rests_on` closure is soundness-critical
+here: it propagates domain exclusions only through rows the rule reads, including structural backward cuts. A candidate LP's feasibility is not a
 claim on a ray outside the domain. Growth is tested at the ray's actual rates. On `joint_router` (96 seeds), the former
 additive prediction -1 for the weights' change missed under Muon (-0.61 ± 0.014); Adam's -0.82 ± 0.009 was within the
 allowance.

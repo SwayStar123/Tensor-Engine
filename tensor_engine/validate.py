@@ -1284,7 +1284,8 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
 def _unrefused(rules: Mapping[str, Rule]) -> dict[str, Rule]:
     """Copies of ``rules`` with their refusals (`Rule.refused`) cleared, to execute what a refusal leaves open inside a
     measurement; never returned: what a validation reports keeps its refusals."""
-    return {name: replace(rule, refused=()) for name, rule in rules.items()}
+    return {name: rule if isinstance(rule.multiplier, Undetermined) else replace(rule, refused=())
+            for name, rule in rules.items()}
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
@@ -2383,14 +2384,16 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     if optimizer is not None and measured != set(eps_params(d, optimizer)):
         raise ValueError(f"damped statistics measured for {sorted(measured)}, but the parameters whose step has an eps "
                          f"are {sorted(eps_params(d, optimizer))}")
+    outside = derived.ray_refusals(ray)
+    damped = [name for name in damped if ("rule", name) not in outside]
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
     eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held) for name in damped}
-    own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
+    own_rows = _own_rows([name for quantity, name in data[ratios[0]]
+                          if quantity == "own" and ("rule", name) not in outside], derived, grads, rules,
                          axis, ratios, step, executed, budget=own_row_budget)
     checks = []
-    outside = derived.ray_refusals(ray)
     for key in data[ratios[0]]:
         quantity, name = key
         if quantity == "update":
@@ -2400,11 +2403,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
-        domain_row = ("rule", name) if quantity in (*CLASS_QUANTITIES, "own", "damped", "init") else key
-        refused = outside.get(domain_row, ())
-        why = "; ".join(limit.reason for limit in refused)
+        domain_row = ("rule", name) if quantity in (*CLASS_QUANTITIES, "own", "damped", "init", "signal", "eps") else key
+        why = "; ".join(limit.reason for limit in outside.get(domain_row, ()))
+        if not why and quantity == "param" and isinstance(rules[name].multiplier, Undetermined):
+            why = rules[name].multiplier.reason
         ys = [float(np.mean(v)) for v in seeds]
-        if refused and any(y == 0 for v in seeds for y in v):
+        if why and any(y == 0 for v in seeds for y in v):
             checks.append(Check(*key, math.nan, math.nan, math.nan, len(seeds[0]), undetermined=why))
             continue
         if any(y == 0 for y in ys):
@@ -2431,7 +2435,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                          crossings: tuple = ()) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
                          unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
-        if refused:
+        if why:
             checks.append(undetermined(why))
             continue
         if quantity == "forward":
@@ -3935,8 +3939,12 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
     emitted eps or gradient fires it, the law itself is not executed. An eps sized at a gradient scaling otherwise
     along the axis (`ParamResult.eps_gradient`) is only bounded by it. Then the eps left unchecked, with why."""
     out, skipped = [], {}
+    outside = d.ray_refusals({axis: Fraction(1)})
     for c in checks:
         rule = rules.get(c.name)
+        if c.quantity == "param" and (limits := outside.get(("rule", c.name))):
+            skipped["eps", c.name] = "; ".join(limit.reason for limit in limits)
+            continue
         if c.quantity != "param" or rule.eps is None or isinstance(rule.eps, Undetermined):
             continue
         if isinstance(c, Finding):      # the gradient row stays a finding; its eps has no slope to be read at
@@ -4294,9 +4302,16 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                executed, step=steps, own_row_budget=own_row_budget)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
-        result[axis] += eps + [Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
-            f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
-            if name in residue else None)) for name, (outputs, _) in result.signal[axis].items()]
+        result[axis] += eps
+        outside = derivation.ray_refusals({axis: Fraction(1)})
+        for name, (outputs, _) in result.signal[axis].items():
+            if limits := outside.get(("rule", name)):
+                result[axis].append(Check("signal", name, math.nan, outputs, math.nan, seeds,
+                                          undetermined="; ".join(limit.reason for limit in limits)))
+            else:
+                result[axis].append(Finding("signal", name, f"float64 / float32 gradient RMS {outputs:.2g}", (
+                    f"below {SIGNAL_FLOOR:.2g}: rounding residue, no evidence the module's outputs depend on it"
+                    if name in residue else None)))
         if past and axis not in traced.stacks.values() and (sweep := _past_sweep(
                 result[axis], axis, executed_ratios, base_size, executed.pasts, past_widest)) is not None:
             result.sweeps[axis] = sweep         # planned from the crossings its rows were read across

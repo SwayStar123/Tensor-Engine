@@ -502,6 +502,32 @@ def test_an_excluded_infeasible_router_block_does_not_veto_an_independent_atlas(
     assert all(v.owners == ("W_logits",) for v in notes)
 
 
+def test_all_maximising_samples_outside_the_domain_do_not_supply_a_rule():
+    name = "router"
+    v = Var("mu", name)
+    graph = Graph()
+    graph.dim("n", width=1, experts=1, depth=1)
+    limit = solve.RayLimit("p", Mono.min(Mono.of(width=1), Mono.of(experts=1)), "router input sum grows")
+    d = solve.Derivation(graph, Assumptions(), {name: SimpleNamespace(mu=Mono())}, {}, {}, {}, {})
+    d.ray_limits["rule", name] = (limit,)
+    d.coupled[str(v)] = Verdict(Checked.CERTIFIED, (name,), "width–depth atlas", v, ("width", "depth"))
+    solve._state_ray_limits(d)
+    assert d.coupled[str(v)].reason == "width–depth atlas"  # this cone cannot enter the excluded directions
+    # The numerical sample deliberately does not match the candidate; it is not evidence either way.
+    outside = {"width": F(1), "experts": F(1)}
+    inside = {"width": F(1)}
+    certificate = SimpleNamespace(names=[str(v)], order=[0], weights=outside, point=[F(1)])
+    assert solve._reproduces(d, certificate)
+    assert not solve._reproduces(d, SimpleNamespace(**(vars(certificate) | {"weights": inside})))
+    d.ray_binding = [solve.RayBinding(name, rates, {v: F(0)}, {"non_lazy": frozenset({v})})
+                     for name, rates in (("outside", outside), ("inside", inside))]
+    assert set(solve._adopted_bound(d)) == {"inside"}
+    solve._verify_sampled_rules(d, (certificate,))
+    assert str(v) not in d.coupled
+    assert any(isinstance(issue, solve.OutsideRuleDomain) and issue.params == (name,) for issue in d.issues)
+    solve._verify_gradients(d, (certificate,))
+
+
 def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
     """An exact component must not overwrite a sampled coupling of the same variable."""
     from tests.softmax_change_audit import joint_router

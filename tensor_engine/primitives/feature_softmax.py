@@ -31,7 +31,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, 
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, sum_growth_limits,
+                   attr_axes, coupled_examples, gradient_formed, grows_on_ray, own_first, passes, same_axes, sum_growth_limits,
                    unmasked)
 from ..softmax_moments import KEY, expect
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
@@ -305,15 +305,13 @@ def joint_growth(x: Tensor, over: Dim) -> str | None:
     """Why a softmax over ``over`` of the logits ``x`` is not validated, or None: an op computing them declares no
     forward sums, or adds one (`Primitive.forward_sums`, a bounded normaliser aside) growing on an axis ``over``'s
     size changes on, given it grows on one. A dim merely carried is not a sum."""
-    from ..solve import RayLimit, check_ray_domain
     if not any(p > 0 for _, p in over.size.powers):
         return None
     # The builder also refuses growth on a shrinking member axis. For that check use the magnitude of the count rate.
     count = Mono(tuple((axis, abs(rate)) for axis, rate in over.size.powers))
     for op, source, growth in sum_growth_limits(x, count):
-        limit = RayLimit(x.name, growth, "")
         for axis, _ in count.powers:
-            if check_ray_domain((limit,), {axis: 1}):
+            if grows_on_ray(growth, {axis: 1}):
                 if source is None:
                     return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
                 return (f"a sum of {source.length} terms computing its logits "

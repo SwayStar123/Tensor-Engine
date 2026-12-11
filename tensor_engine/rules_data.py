@@ -18,7 +18,7 @@ from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, PastCrossover, Rule, Status,
-                               coefficient_premises, parameterize, unit_rules)
+                               coefficient_premises, factor_refusals, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CoherentCopySum, CertificateValidationError, DerivationError
@@ -27,7 +27,7 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
-from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
+from .solve import EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
 SCHEMA_VERSION = 36
@@ -51,7 +51,7 @@ class LoadedRules:
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
-    factors: dict[str, Mono | Envelope]     # `Derivation.factors`
+    factors: dict[str, Mono | Envelope | Undetermined]     # `Derivation.factors`
     premises: dict[str, tuple[Stated, ...]]     # by parameter and factor (`coefficient_premises`)
     factor_verification: dict[str, Verification]    # `verification.verified`, by factor
     base_gains: dict[str, float]            # a unit gauge's: each parameter use's base gain, by op (`base_gains`)
@@ -540,7 +540,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
-    used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
+    refused_factors = factor_refusals(derivation)
+    used |= {axis for name, factor in derivation.factors.items() if name not in refused_factors for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run, base)
@@ -577,7 +578,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient] = {"status": "undetermined", "reason": value.reason,
                                         "depends_on": list(provenance[name][coefficient])}
             elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.qualified_by`)
-                entries[coefficient] = {"status": "qualified", "expression": _expression(value),
+                status = "restricted" if EXCLUDED_RULE_DIRECTIONS in kinds else "qualified"
+                entries[coefficient] = {"status": status, "expression": _expression(value),
                                         "premises": kinds, "depends_on": list(provenance[name][coefficient])}
             else:
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
@@ -636,7 +638,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read
     # its conformance is its parameter's own (`verification.conformed`): not the factor's
-    shared = {replace(rule.verification["multiplier"], conformance=()) for rule in (rules or rendered).values()} or {
+    shared = {replace(rule.verification["multiplier"], conformance=()) for rule in (rules or rendered).values()
+              if not isinstance(rule.multiplier, Undetermined)} or {
         verified(derivation, charged(derivation, {}))}
     if len(shared) != 1:
         raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
@@ -650,9 +653,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "parameters": parameters, "base_gains": gains,
-            "factors": {name: {"expression": _expression(factor),
+            "factors": {name: {"expression": _share_data(refused_factors.get(name, factor)),
                                "premises": [_stated(item) for item in qualified_by[name]],
-                               "level": factors[name].level.value, "verification": _links({name: factors[name]})}
+                               "level": (Level.UNDETERMINED if name in refused_factors else factors[name].level).value,
+                               "verification": _links({name: factors[name]})}
                         for name, factor in sorted(derivation.factors.items())}}
 
 
@@ -843,7 +847,8 @@ def load_rules(data: Mapping) -> LoadedRules:
             entry = entries[coefficient]
             status = entry["status"]
             qualified = bool(kinds) and coefficient in PRODUCT_COEFFICIENTS     # `Rule.qualified_by`
-            if status == ("qualified" if qualified else "exponent"):
+            expected = ("restricted" if EXCLUDED_RULE_DIRECTIONS in kinds else "qualified") if qualified else "exponent"
+            if status == expected:
                 if qualified and "premises" not in entry:
                     raise ValueError(f"{name}.{coefficient}: missing premises")
                 if qualified and entry["premises"] != kinds:
@@ -856,7 +861,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                                    "one_minus_beta2")
                                                  or coefficient == "init_std" and rule_status is Status.UNREACHED):
                 values[coefficient] = None
-            elif status == "undetermined" and coefficient in ("lr", "eps", "weight_decay"):
+            elif status == "undetermined" and (coefficient in ("lr", "eps", "weight_decay")
+                                                or coefficient in PRODUCT_COEFFICIENTS and parameter["refused"]):
                 reason = entry["reason"]
                 if not isinstance(reason, str) or not reason:
                     raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")
@@ -955,9 +961,10 @@ def load_rules(data: Mapping) -> LoadedRules:
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in result.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
-    factors = {name: _decode_expression(entry["expression"], f"factors.{name}.expression")
-               for name, entry in data["factors"].items()}
-    used |= {axis for factor in factors.values() for axis in factor.axes}
+    factors = {name: (_load_share(expr, f"factors.{name}.expression") if isinstance(expr, Mapping)
+                      and "undetermined" in expr else _decode_expression(expr, f"factors.{name}.expression"))
+               for name, entry in data["factors"].items() for expr in (entry["expression"],)}
+    used |= {axis for factor in factors.values() for axis in _axes(factor)}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
     if not isinstance(data["derivation_decided"], list):
@@ -977,7 +984,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                         if premises[name] != result[name].qualified_by):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
     premises |= {name: rule.qualified_by for name, rule in result.items()}
-    factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), f"factors.{name}")
+    factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), f"factors.{name}",
+                                                    undetermined=isinstance(factors[name], Undetermined))
                            for name, entry in data["factors"].items()}
     gains = data.get("base_gains")
     if (not isinstance(gains, Mapping) or bool(gains) != unit_rules(result)
