@@ -9,7 +9,6 @@ import TensorEngine.Proofs.Programs.Univ.Layered.Master
 import TensorEngine.Proofs.Programs.Univ.LipschitzDeg
 import TensorEngine.Proofs.Programs.Univ.TwoMatrix
 import TensorEngine.Proofs.Programs.Univ.Witnesses
-import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -67,7 +66,7 @@ lemma integral_relu_sq : ∫ x, max x 0 ^ 2 ∂gaussianReal 0 1 = 1 / 2 := by
   simp only [one_mul, neg_one_mul] at h1 h2
   have := integral_add h1 h2
   simp_rw [hsum] at this
-  rw [Rates.integral_sq_std, hneg] at this
+  rw [integral_sq_std, hneg] at this
   linarith
 
 lemma integral_relu_scaled_sq (c : ℝ) :

@@ -2,7 +2,7 @@
    moved here from `Proofs/Steps.lean` unchanged so that the round-3 Steps claims (`ReuseRound3.lean`) can use them
    and `Proofs/Steps.lean` can import both. -/
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -256,7 +256,7 @@ theorem transpose_reuse_second_moment (k s μ4 : ℝ) (dy : Fin p → ℝ) (hW :
         Integrable (fun ω => W i j ω * W a j ω * (W i j' ω * W b j' ω)) :=
       fun a b j j' => integrable_mul4 (hW i j) (hW a j) (hW i j') (hW b j')
     simp_rw [hz]
-    rw [integral_const_mul, integral_sq_sum T fun j j' => (hTL2 j).integrable_mul (hTL2 j')]
+    rw [integral_const_mul, Gram.expand_sum T fun j j' => (hTL2 j).integrable_mul (hTL2 j')]
     congr 1
     refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun j' _ => ?_
     simp_rw [hTT j j']

@@ -41,7 +41,7 @@ lemma memLp_coord2 (i : Fin 2) : MemLp (fun z : Fin 2 → ℝ => z i) 2 std2 :=
 lemma integral_coord_sq (i : Fin 2) : ∫ z, z i ^ 2 ∂std2 = 1 := by
   have h := integral_map (μ := std2) (φ := fun z : Fin 2 → ℝ => z i) (f := fun t : ℝ => t ^ 2)
     (measurable_pi_apply i).aemeasurable (by fun_prop)
-  rw [(measurePreserving_eval (fun _ : Fin 2 => gaussianReal 0 1) i).map_eq, integral_sq_gaussian] at h
+  rw [(measurePreserving_eval (fun _ : Fin 2 => gaussianReal 0 1) i).map_eq, integral_sq_gaussianReal_zero] at h
   rw [← h]
   simp
 
