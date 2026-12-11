@@ -48,6 +48,8 @@ def linear_positions(values, signals):
     if not torch.isfinite(denominator).all() or not torch.isfinite(numerator).all():
         raise ValueError("position measurement produced nonfinite energy")
     coherence = (numerator / denominator.masked_fill(denominator == 0, 1)).masked_fill(denominator == 0, 0)
+    if not torch.isfinite(coherence).all():
+        raise ValueError("position measurement produced nonfinite coherence")
     return coherence.mean().reciprocal()
 
 
