@@ -253,48 +253,4 @@ theorem netLaw_tendsto_avg_cols {M D : ℕ} (hM : 3 < M) {P : (n : ℕ) → Meas
     (fun n => (Finset.measurable_sum _ fun i _ => hf.measurable.comp (measurable_pi_iff.2 fun d => hQ n d i)).div_const _)
     (fun n θ z => by simp only [hinv]) g hg0 hg1 h
 
-section Reindex
-
-variable {M₁ M₂ : ℕ} {ι : Fin M₁ → Fin M₂}
-
-/-- The M₂-array read through an injective re-indexing ι has the law of the M₁-array. -/
-lemma matsLaw_map_reindex (hι : Function.Injective ι) (n : ℕ) :
-    (matsLaw M₂ n).map (fun (Ws : Idx M₂ n → ℝ) (x : Idx M₁ n) => Ws (ι x.1, x.2.1, x.2.2)) = matsLaw M₁ n := by
-  set j : Idx M₁ n → Idx M₂ n := fun x => (ι x.1, x.2.1, x.2.2)
-  have hj : Function.Injective j := fun x y h => by
-    simp only [j, Prod.mk.injEq] at h
-    exact Prod.ext (hι h.1) (Prod.ext h.2.1 h.2.2)
-  have hind : iIndepFun (fun (k : Idx M₂ n) (Ws : Idx M₂ n → ℝ) => Ws k) (matsLaw M₂ n) :=
-    iIndepFun_pi (X := fun _ => id) (fun _ => aemeasurable_id)
-  have hmeas : ∀ i : Idx M₁ n, AEMeasurable (fun Ws : Idx M₂ n → ℝ => Ws (j i)) (matsLaw M₂ n) :=
-    fun i => (measurable_pi_apply _).aemeasurable
-  show (matsLaw M₂ n).map (fun Ws x => Ws (j x)) = _
-  rw [(iIndepFun_iff_map_fun_eq_pi_map hmeas).1 (hind.precomp hj)]
-  exact congrArg Measure.pi (funext fun i => (measurePreserving_eval (fun _ : Idx M₂ n => gaussianReal 0 1) (j i)).map_eq)
-
-/-- **Transport along a re-indexing**: a variable of the small array that reads the big one through an injective ι
-    has the big one's limit in probability. -/
-theorem toConst_reindex (hι : Function.Injective ι) {X₁ : InProb.RV M₁} {X₂ : InProb.RV M₂} {L : ℝ}
-    (hX : ∀ n (Ws : Idx M₂ n → ℝ), X₁ n (fun x => Ws (ι x.1, x.2.1, x.2.2)) = X₂ n Ws)
-    (hX₂ : ∀ n, Measurable (X₂ n)) (h : InProb.ToConst X₂ L) : InProb.ToConst X₁ L := by
-  classical
-  -- extend by 0 outside the image of ι
-  let ext (n : ℕ) (Ws : Idx M₁ n → ℝ) : Idx M₂ n → ℝ :=
-    fun x => if h : ∃ w, ι w = x.1 then Ws (h.choose, x.2.1, x.2.2) else 0
-  have hext : ∀ n, Measurable (ext n) := fun n => measurable_pi_iff.2 fun x => by
-    by_cases hx : ∃ w, ι w = x.1 <;> simp only [ext, hx, dite_true, dite_false]
-    exacts [measurable_pi_apply _, measurable_const]
-  have hre : ∀ n Ws, (fun x : Idx M₁ n => ext n Ws (ι x.1, x.2.1, x.2.2)) = Ws := fun n Ws => funext fun x => by
-    have hx : ∃ w, ι w = ι x.1 := ⟨x.1, rfl⟩
-    simp only [ext, hx, dite_true, hι hx.choose_spec]
-  have hX₁ : ∀ n Ws, X₁ n Ws = X₂ n (ext n Ws) := fun n Ws => by rw [← hX, hre]
-  have hm : ∀ n, Measurable (X₁ n) := fun n => by
-    rw [funext (hX₁ n)]
-    exact (hX₂ n).comp (hext n)
-  have hR : ∀ n, Measurable fun (Ws : Idx M₂ n → ℝ) (x : Idx M₁ n) => Ws (ι x.1, x.2.1, x.2.2) :=
-    fun n => measurable_pi_iff.2 fun _ => measurable_pi_apply _
-  exact tendsto_of_map_eq hR (matsLaw_map_reindex hι) X₁ hm (fun ε hε => by simpa only [hX] using h ε hε)
-
-end Reindex
-
 end TensorEngine.Programs.GenX
