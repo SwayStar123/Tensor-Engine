@@ -30,10 +30,11 @@ import functools
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
-                          SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UNBUILT_CHANGE_INDEPENDENCE,
-                          UPDATE_INPUT_ALIGNMENT, VALUE_CHANGE_COHERENCE, Assumptions, Beta, Choice, Coherence,
-                          ExactRank, GradientScale, Propagation, Stated, Structure, coherence, declared_positions)
+from .assumptions import (COPY_TIE_PAIRING, FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR,
+                          ROUTED_SIGN_COHERENCE, SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION,
+                          UNBUILT_CHANGE_INDEPENDENCE, UPDATE_INPUT_ALIGNMENT, VALUE_CHANGE_COHERENCE, Assumptions,
+                          Beta, Choice, Coherence, ExactRank, GradientScale, Propagation, Stated, Structure, coherence,
+                          declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
@@ -100,6 +101,7 @@ class Context(Protocol):
     assumptions: Assumptions
     channel: Channel   # see `delta`
     deviation_axis: str | None    # in `Channel.DEVIATION`: the copy axis the deviation is along (`copies`)
+    tied: bool                    # a tied parameter's update read as its own copy deviation (`copies.trained_terms`)
 
     def emit(self, channel: Channel, term: Any) -> None: ...
 
@@ -400,16 +402,19 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
 
 
-def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False) -> tuple[Stated, ...]:
+def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False,
+                      tied: bool = False) -> tuple[Stated, ...]:
     """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
     on: an aligned update's coherence with that input; a sign-like update's non-cancellation and its declared P_eff,
     and its coherence over a routed member's M (``routed``) where M grows. All are statements about its sum over
     ``fan_in`` (`claims.core.growing`), forward and backward alike. The declared P_eff is a declaration, stated even
-    at P_eff = 1."""
+    at P_eff = 1. ``tied``: the update is a tied parameter's, read whole as its own copy deviation
+    (`copies.trained_terms`): its aligned pairing is replaced by `COPY_TIE_PAIRING`, logged for the bound
+    `solve._tied_updates` decides, never stated."""
     if not claims.core.growing(fan_in):
         return ()
     if how == Structure.ALIGNED:
-        return (UPDATE_INPUT_ALIGNMENT,)
+        return (COPY_TIE_PAIRING if tied else UPDATE_INPUT_ALIGNMENT,)
     if how != Structure.SIGN:
         return ()
     coherent = routed and claims.core.growing(positions)

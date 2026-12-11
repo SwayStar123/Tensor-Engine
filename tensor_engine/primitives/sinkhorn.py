@@ -144,7 +144,7 @@ class Sinkhorn(Primitive):
     def capture_stated(self, op, laws, scales):
         return (BOUNDED_LOGITS,)
 
-    def equivariant_at(self, op):
+    def equivariant_at(self, op, axis):
         """A square matrix is equivariant only to the same permutation on both axes."""
         return op.attrs["rows"] == op.attrs["cols"]
 

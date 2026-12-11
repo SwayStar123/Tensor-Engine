@@ -447,8 +447,11 @@ class MatrixUse(Primitive):
             coherent = grown if shares else ()
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason))
-            return {}                                          # an LLN limit is deterministic
-        y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
+            # its input's parity kept (a sum keeps its terms', `own_mixed`); W's flip, exact but read mixed: parities
+            # see a shared mean, not the diagonal W W^T leaves, so a later read through W^T must not see W odd
+            y = provenance.own_mixed(provenance.par_mul(x, provenance.par_generic(src)))
+        else:
+            y = provenance.par_mul(x, src)                     # columns times fixed-size inputs
         if not after:
             return y
         # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),

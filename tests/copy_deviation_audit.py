@@ -13,13 +13,15 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MSE, Assumptions, EngineOptimizer, Graph, copies, derive_for, parameterize, solve, trace
+from tensor_engine import (ADAM, MSE, SGD, Assumptions, EngineOptimizer, Graph, copies, derive_for, parameterize, solve,
+                           trace)
 from tensor_engine.checks import Fired
 from tensor_engine.exponents import ONE, Mono, mono_max
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.rules import Channel, ParamScales
 from tensor_engine.errors import DerivationError
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tests.slope_null import SETS, Mean, log_slope
 
 COPIES, FEATURES = 4, 8
@@ -401,3 +403,69 @@ def centered_readout_reading() -> Mono:
 def centered_readout_understated() -> Fired:
     """Whether `centered_readout_reading` lies outside the band of `CENTERED`'s executed step (derived rules)."""
     return not executed_slopes(CenteredReadout, TRAINED).within(float(centered_readout_reading().get("width")))
+
+
+TIE_BASE = {"vocab": 16, "d": 32, "classes": 5, "n": COPIES}
+TIE_BREAKS = ("drawn", "input", "loss", "rope", "table")     # `tied_copies` variants each breaking the tie one way
+
+
+# a fixed table scaling the copies alike, varying only along d (`Scale.equivariant_at` per axis)
+OFF_AXIS_TABLE = [[1.0 + j % 2 for j in range(TIE_BASE["d"])]]
+
+
+def tied_copies(breaks: str | None = None, table: list | None = None) -> Graph:
+    """Exact copies through a zero-init copy-indexed (grouped) map of growing fan-in, added back, then their mean read
+    out by a shared random readout: an exact tie along n. ``breaks`` (`TIE_BREAKS`) breaks it: a per-copy random
+    readout of the copies, a graph input on n added to them, a loss boundary on n (read out per copy), a rotation the
+    primitives do not read as treating the copies alike or a fixed table scaling each copy by its own entry. ``table``:
+    a fixed table scaling the copies (broadcast against them from the trailing axes)."""
+    g = Graph()
+    vocab, d, n, classes = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=COPIES), g.dim("classes")
+    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    if breaks == "input":
+        x = g.add(x, g.input("z", (n, d), encoding="dense"), "fed")
+    if breaks == "rope":
+        x = g.rope(x, "rotated", over=d)
+    table = [[1.0 + k] for k in range(TIE_BASE["n"])] if breaks == "table" else table
+    if table is not None:
+        x = g.scale(x, ONE, "tabled")
+        g.ops[-1].attrs["table_value"] = table
+    mixed = g.add(x, g.grouped(x, n, d, "W_tied", zero_init=True), "sum")
+    if breaks == "drawn":
+        g.loss(g.linear(mixed, classes, "W_out"), CROSS_ENTROPY)
+    elif breaks == "loss":
+        g.loss(g.linear(mixed, classes, "W_out", over=(d,)), CROSS_ENTROPY)
+    else:
+        g.loss(g.linear(g.feature_reduce(mixed, n, d, "mean", "mean", (-2,), False), classes, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def stepped_copies(graph: Graph) -> dict[str, torch.Tensor]:
+    """Every trainable parameter of ``graph`` after one executed SGD step on its derived rules (float64, `GraphModel`
+    at `TIE_BASE`, one batch of random tokens and targets), by name."""
+    d = derive_for(graph, SGD)
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, parameterize(d, SGD), Shape(TIE_BASE, {"width": 1.0}, {})).double()
+    logits, _ = model(torch.randint(0, TIE_BASE["vocab"], (4, 3)))
+    loss_fn(logits, torch.randint(0, TIE_BASE["classes"], logits[0].shape[:-1])).backward()
+    torch.optim.SGD(model.parameters(), lr=0.5).step()
+    return {name: model.params[GraphModel.key(name, 0)].detach() for name, p in graph.params.items() if p.trainable}
+
+
+def copy_spread(graph: Graph, values: dict[str, torch.Tensor], name: str, axis: str) -> float:
+    """The largest entry difference between parameter ``name``'s copies along ``axis`` (each of its dims of that name)
+    and its first copy."""
+    w = values[name]
+    dims = [dim.name for dim in graph.params[name].shape]
+    return max((w - w.narrow(k, 0, 1)).abs().max().item() for k, dim in enumerate(dims) if dim == axis)
+
+
+def tie_refuted(graph: Graph) -> Fired:
+    """Whether a copy axis the engine decides is an exact tie (`copies.ties`) has a tied trainable parameter (not drawn
+    per copy) whose copies one executed SGD step (`stepped_copies`) leaves differing: a tie the execution refutes."""
+    tied = [(name, flow.axis) for flow in copies.flows(graph) if flow.tie
+            for name, drawn in flow.per_copy.items() if not drawn and graph.params[name].trainable]
+    if not tied:
+        return False
+    values = stepped_copies(graph)
+    return any(copy_spread(graph, values, name, axis) != 0 for name, axis in tied)

@@ -1,14 +1,17 @@
 """Certified Gaussian expectations: E g(Z), Z ~ N(0, 1), enclosed by the verified core's quadrature checker
 (`Core/Gauss.lean`, soundness `expect_sound`) for g a straight-line `Program`. Python only chooses the cells; the
-core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound)."""
+core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound). An
+activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
+threshold), which the enclosures of its moments do not include."""
 from __future__ import annotations
 
 import math
 from fractions import Fraction
 from functools import lru_cache
 
-from . import claims, core
+from . import core
 from .activations import ACTIVATIONS
+from .constants import claimed_second_moment
 from .errors import DerivationError
 
 GRID = 11               # finest cells 2^-GRID wide (in z) at unit scale
@@ -69,6 +72,12 @@ class Program:
 
     def erf(self, i: int) -> int:
         return self._push("erf", i)
+
+    def sin(self, i: int) -> int:
+        return self._push("sin", i)
+
+    def softplus(self, i: int) -> int:
+        return self._push("softplus", i)
 
     def scaled(self, q, i: int) -> int:
         return self.mul(self.rat(q), i)
@@ -139,8 +148,8 @@ def _activation(fn: str, b: Program, x: int) -> int:
     """The slot of registry activation ``fn`` (a family member's key too) applied to slot x (`Activation.program`)."""
     program = ACTIVATIONS[fn].program
     if program is None:
-        raise DerivationError(f"{fn}: no program the verified core's quadrature reads (`Activation.program`): its "
-                              "Gaussian expectations have no certified enclosure")
+        raise DerivationError(f"{fn}: floored (`Activation.floored`), it is NaN on a Gaussian input's negative half: "
+                              "its Gaussian expectations do not exist")
     return program(b, x)
 
 
@@ -149,9 +158,8 @@ def act_moment_bound(fn: str, p: int, input_rms) -> tuple[Fraction, Fraction]:
     p = 2 and the activation's second moment is a claim (`Activation.second_moment_claim`). Below input RMS 1 the
     program is (fn(rZ) / r)^p and the enclosure is scaled by r^p, so the core's absolute precision stays relative."""
     r = Fraction(abs(input_rms))
-    claim = ACTIVATIONS[fn].second_moment_claim
-    if p == 2 and claim is not None:
-        second = r * r * Fraction(getattr(claims, claim).value("second_moment"))
+    if p == 2 and ACTIVATIONS[fn].second_moment_claim is not None:
+        second = r * r * claimed_second_moment(fn)
         return second, second
     if 0 < r < MIN_RMS:
         raise DerivationError(f"{fn}: no certified moment at input RMS {float(r):g} < 2^-32: the core's precision is "

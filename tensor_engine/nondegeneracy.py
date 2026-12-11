@@ -115,6 +115,7 @@ class _Config(NamedTuple):
     present: tuple[bool, ...]                   # which input changes are live
     deviation_axis: str | None
     deviating: tuple                            # (input index, axis, exact copy) of the inputs on a copy flow
+    tied: bool                                  # a tied parameter's update read as its copy deviation (`copies`)
 
 
 @dataclass(frozen=True)
@@ -144,7 +145,7 @@ def _call(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> _Call:
     config = _Config(op, direction, None if direction == "forward" else str(ctx.channel), ctx.assumptions,
                      None if p is None else tuple(getattr(p, kind) is not None for kind in kinds),
                      tuple(dx is not None for dx in dxs) if dxs is not None else (True,) * len(xs),
-                     ctx.deviation_axis, deviating)
+                     ctx.deviation_axis, deviating, ctx.tied)
     return _Call(config, values, ctx)
 
 
@@ -250,7 +251,7 @@ def _symbolic(call: _Call, symbolic: attainment.Symbolic, cache: dict) -> list[a
             *(attainment.sym(kind) if on else None for kind, on in zip(("sigma", "mu", "grown"), c.params)))
         deviating = {(i, axis): exact for i, axis, exact in c.deviating}
         runs = [symbolic.run(c.op, c.direction, c.channel, c.assumptions, params, c.present, sign, c.deviation_axis,
-                             deviating) or [] for sign in (1, -1)]
+                             deviating, tied=c.tied) or [] for sign in (1, -1)]
         cache[c] = _merged(*runs)
     return cache[c]
 

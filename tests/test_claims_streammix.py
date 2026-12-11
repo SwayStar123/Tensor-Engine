@@ -40,6 +40,7 @@ def _with_terms(claim, terms):
 class _Ctx:
     channel = rules.Channel.SHARED
     deviation_axis = None
+    tied = False
 
     def __init__(self, assumptions=Assumptions()):
         self.assumptions = assumptions

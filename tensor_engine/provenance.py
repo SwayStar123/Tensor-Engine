@@ -412,6 +412,7 @@ class InitProvenance:
     mixed: dict[str, frozenset] = field(default_factory=dict)        # tensor -> inputs it reads across positions
     deterministic: frozenset = frozenset()  # tensors fixed at init: zero, or of such by an op adding no lineage
                                             # source and reading no random parameter (dropout masks are not read)
+    zeros: frozenset = frozenset()          # tensors exactly zero at init (`onset.zero_at_init`)
     reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
@@ -669,7 +670,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
                          fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)),
-                         mixed=mixed)
+                         mixed=mixed, zeros=zeros)
     deterministic = set(zeros)
     par, data, trans, lin = out.parity, out.data_parity, out.transposes, out.lineage
     sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]), data=True)
@@ -763,7 +764,8 @@ def without_own(p: Mapping) -> Parity:
 
 def own_mixed(p: Mapping) -> Parity:
     """The parity with its odd own-values keys mixed: a part added alike at several coordinates (a broadcast draw) is
-    flipped by no one coordinate's own values."""
+    flipped by no one coordinate's own values. Also a sum's over a growing dim, CLT or coherent: a source's flip maps it
+    to plus or minus itself exactly, so it keeps its terms' exact keys."""
     p = Parity.of(p)
     own = p.odd & _SOURCES.marked
     return Parity(p.odd & ~own, p.mixed | own)
@@ -1085,9 +1087,13 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             gram.append(op.output.name)
         means = tuple(op.inputs[i] for i in dependence.means)
         read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
-        if growing and means and not read_coherent and (mean := position_mean(means, prov))[0] == SHARED:
+        if (growing and means and not read_coherent and op.output.name not in prov.zeros     # 0 shares no mean
+                and (mean := position_mean(means, prov))[0] != ZERO):
+            shares = (f"they share a mean or mix of the sign-symmetric data {_names(mean[1])}" if mean[0] == SHARED
+                      else "no flip of declared sign-symmetric data makes them odd across positions"
+                           + f" ({_names(mean[1])})" * bool(mean[1]) + ": they may share a mean")
             record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
-                   f"init, but they share a mean or mix of the sign-symmetric data {_names(mean[1])}", mean[1])
+                   f"init, but {shares}", mean[1])
         for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             t = op.inputs[i]
             dim = t.dims[axis]

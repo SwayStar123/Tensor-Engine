@@ -1113,8 +1113,9 @@ ZERO_PRODUCTS = Stated(
     "A gradient that is identically zero because a zero-initialised parameter multiplies it (`onset`: the exact "
     "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
-    "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
-    "the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
+    "eps vanishes in the dtype it is added in, an optimizer state's or a normaliser's input (0 / 0 = NaN, "
+    "`compounding.vanishes`; the dtype-free zero analysis reads every eps > 0 as a floor); otherwise the executed "
+    "state is NaN, not the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
     "suppress. With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
     "vanish in the state dtype.")
@@ -1513,8 +1514,20 @@ UPDATE_INPUT_ALIGNMENT = Stated(
     "An update of aligned structure (`Structure.ALIGNED`: rank one, built from past inputs) acts on its tested input "
     "coherently, as on the inputs it was built from: its action sums over fan-in like a law of large numbers (gain "
     "fan_in, claims.ALIGNED_UPDATE_ACTION). It fails if the tested input is unrelated to the update's input side (then "
-    "fan_in/2, CLT), and the maximal-update coefficients read from it overstate the update's effect.",
+    "fan_in/2, CLT), and the maximal-update coefficients read from it overstate the update's effect. At many tokens "
+    "per step this needs the update's population pairing with the mass-weighted tested input (the data-law average, "
+    "given the weights, that the batch average approaches) to have a nonzero width-free limit; where that limit is "
+    "zero the exponent depends on how the batch grows with width, and the coefficient is undetermined.",
     consequence=("aligned_update_action", "aligned_readout_exponent"),
+)
+
+# decided, never stated (`Derivation.decided`): a tied update's copy difference read whole (`solve._tied_updates`)
+COPY_TIE_PAIRING = Stated(
+    "tied update read whole",
+    "The update of a parameter whose copies are an exact tie (`copies.ties`) is identical across them in exact "
+    "arithmetic, under `Core/Ties.lean`'s trusted hypotheses (`tied_trajectory`). Its pairing with an operand's copy "
+    "deviation is then zero but not formalised: the copy pass reads it at the whole update, an upper bound (BOUNDED, "
+    "`NotMaximal`).",
 )
 
 TESTED_USE_NONCANCELLATION = Stated(
@@ -2477,8 +2490,9 @@ class Assumptions:
         stability needs.
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
-        smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
-        then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
+        smaller = correlated (repeated tokens, shared context). Values whose position mean no declared sign flip
+        cancels (ids, fixed maps) are read coherent by derivation (`provenance.position_mean`), whatever beta. At init
+        (uniform attention) the output is then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
     depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
         per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio

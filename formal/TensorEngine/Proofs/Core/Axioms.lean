@@ -8,6 +8,7 @@ import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Support
+import TensorEngine.Proofs.Core.Ties
 
 namespace TensorEngine.Core.Scale
 
@@ -111,6 +112,20 @@ namespace TensorEngine.Core.Draws
 #print axioms freshSum_sound
 
 end TensorEngine.Core.Draws
+
+namespace TensorEngine.Core.Ties
+
+#print axioms eval_equivariant
+#print axioms tie_invariant
+#print axioms fixed_gradient
+#print axioms no_copy_difference_component
+#print axioms trajectory_fixed
+#print axioms tied_trajectory
+#print axioms gain_witness
+#print axioms gain_trajectory
+#print axioms swap_witness
+
+end TensorEngine.Core.Ties
 
 namespace TensorEngine.Core.Interval
 
