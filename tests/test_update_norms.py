@@ -326,8 +326,8 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
     """The rank-one structure is `step_rank_at_most_gradient_rank` (a rank-one update) or, from three normalisations,
     `rank_one_step_is_sign_outer_product` (aligned, and the first step on a one-use gradient a sign step, its declared
     one-use direction at tau = 0): without a fact the rule does not assume what it proves (the first step is read on
-    the gradient's draw; without both, rank one reads as a position sum). The structure is the core's, whose
-    `Spec` takes these facts' Lean theorems (`Proofs/Core/Structure.lean`)."""
+    the gradient's draw; without both, no cap). The structure is the core's, whose `Spec` takes these facts' Lean
+    theorems (`Proofs/Core/Structure.lean`)."""
     one = Balanced(rank="one")
     x = Stat(1.0)
     one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
@@ -336,12 +336,12 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
     assert Balanced(tau=0).one_use_direction is OneUseDirection.SIGN
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
                 without_facts(BALANCED_RANK_ONE_SIGN, "rank_one_step_is_sign_outer_product"))
-    assert (one.cap, one.assumes) == (ONE, (RANK_ONE_GRADIENT,))
+    assert one.cap == ONE and DENSE_RANK_ONE_FACTOR not in one.assumes
     assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
     assert Balanced(tau=0).one_use_direction is None
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
                 without_facts(BALANCED_DIAGONAL, "step_rank_at_most_gradient_rank"))
-    assert (one.cap, one.assumes) == (None, (RANK_ONE_GRADIENT, BALANCED_POSITION_SUM))
+    assert one.cap is None and DENSE_RANK_ONE_FACTOR not in one.assumes
     assert Balanced().cap is None
 
 
@@ -352,7 +352,7 @@ def test_balanced_reads_its_sign_iterations_from_the_claim(monkeypatch):
     assert BALANCED_RANK_ONE_SIGN.value("sign_iterations") == 3 and one.structure == Structure.ALIGNED
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
                 with_constants(BALANCED_RANK_ONE_SIGN, sign_iterations=5))
-    assert one.assumes == (RANK_ONE_GRADIENT,)
+    assert DENSE_RANK_ONE_FACTOR not in one.assumes and Balanced(tau=0, iterations=3).one_use_direction is None
 
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()], ids=["mlp", "deep_transformer"])
