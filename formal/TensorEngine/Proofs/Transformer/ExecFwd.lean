@@ -1,7 +1,6 @@
 /- The forward half of the executed identity (`ExecEq.lean`): at any matrices W and vector parameters w that agree
    with the network's weights V (`Agree`), every forward row, moment and field of the AdamNet `tfNet c` read at width
    n is the `Net.lean` quantity (`fwdBlock` by rank order inside a block, `fwd` by induction on the stream). -/
-import TensorEngine.Proofs.Transformer.Spec
 import TensorEngine.Proofs.Transformer.Net
 
 open Finset
@@ -62,6 +61,20 @@ structure Agree (V : Weights c n) (W : Mat c.L c.H → Fin n → Fin n → ℝ) 
   gF : V.gF = w .gF
   R : ∀ o, V.R o = w (.rd o)
 
+lemma agree_ofIR (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) :
+    Agree (Weights.ofIR W w) W w :=
+  ⟨fun _ _ => rfl, rfl, fun _ => rfl, fun _ => rfl, rfl, fun _ => rfl⟩
+
+lemma Agree.vec {V : Weights c n} {W : Mat c.L c.H → Fin n → Fin n → ℝ} {w : Vec c.L c.d c.O → Fin n → ℝ}
+    (hV : Agree V W w) : V.vec = w := by
+  funext v i
+  cases v with
+  | emb a => exact hV.E i a
+  | rd o => exact congrFun (hV.R o) i
+  | gA l => exact congrFun (hV.gA l) i
+  | gM l => exact congrFun (hV.gM l) i
+  | gF => exact congrFun hV.gF i
+
 section Fwd
 
 variable (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) (V : Weights c n)
@@ -92,11 +105,6 @@ lemma reW_fwd_eq {a : Tag c.L c.H c.S c.O} {k : Mat c.L c.H} {e : RE (Tag c.L c.
     (h : (tfNet c).ins a = .fwd k e) {x : Fin n → ℝ} (hx : ∀ i, ℛ e i = x i) (i : Fin n) :
     ℛ (.row a) i = linear (1 / Real.sqrt n) (W k) x i := by
   rw [Net.reW_row_fwd W w tfNet_wf h, funext hx]
-
-lemma reW_bwd_eq {a : Tag c.L c.H c.S c.O} {k : Mat c.L c.H} {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (h : (tfNet c).ins a = .bwd k e) {x : Fin n → ℝ} (hx : ∀ i, ℛ e i = x i) (i : Fin n) :
-    ℛ (.row a) i = linearT (1 / Real.sqrt n) (W k) x i := by
-  rw [Net.reW_row_bwd W w tfNet_wf h, funext hx]
 
 /-- The forward facts of block l: its rows and moments are the network's, given the stream x_l. -/
 structure FwdBlock (l : Fin c.L) : Prop where

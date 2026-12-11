@@ -61,7 +61,7 @@ theorem lintegral_affine_sq_gauss (s c : ℝ) :
   rw [this, integral_add (f := fun y : ℝ => s ^ 2 + 2 * s * c * y) (g := fun y : ℝ => c ^ 2 * y ^ 2) h1
     (integrable_sq_std.const_mul _),
     integral_add (f := fun _ : ℝ => s ^ 2) (g := fun y : ℝ => 2 * s * c * y) (integrable_const _)
-    (hy.const_mul _), integral_const_mul, integral_const_mul, integral_id_gaussianReal, integral_sq_gaussian]
+    (hy.const_mul _), integral_const_mul, integral_const_mul, integral_id_gaussianReal, integral_sq_gaussianReal_zero]
   simp
 
 /-- Under a standard vector z: E ms(s + c z) = ms(s) + c². -/
