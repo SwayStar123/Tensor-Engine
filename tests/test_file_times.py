@@ -91,17 +91,13 @@ SHORT_LIVED = """
 import subprocess
 import sys
 
-import pytest
-
-import psutil
-
-from tests.conftest import TreePeak
+from tests.conftest import TreePeak, tree_gib
 
 TreePeak.INTERVAL = 3600     # no sample falls in the child's life
 peak = TreePeak()
 assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
 subprocess.run([sys.executable, "-c", "held = b'x' * 2**30"], check=True)
-print(peak.stop() - psutil.Process().memory_info().rss / 2**30)
+print(peak.stop() - tree_gib())
 """
 
 
@@ -109,6 +105,75 @@ print(peak.stop() - psutil.Process().memory_info().rss / 2**30)
 def test_a_units_peak_counts_a_child_that_lived_between_two_samples():
     run = subprocess.run([sys.executable, "-c", SHORT_LIVED], cwd=ROOT, capture_output=True, text=True, check=True)
     assert float(run.stdout) >= 1.0
+
+
+FORKS = """
+import os
+import sys
+import time
+
+from tests.conftest import TreePeak, tree_gib
+
+held = bytearray(2**30)     # this process's pages, which the forks share until one writes its own
+for page in range(0, len(held), 4096):
+    held[page] = 1
+peak = TreePeak()
+assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
+written = int(sys.argv[1])
+pids = []
+for fork in range(3):
+    pid = os.fork()
+    if pid == 0:
+        own = bytearray(written * 2**20)
+        for page in range(0, len(own), 4096):
+            own[page] = 1
+        time.sleep(1)
+        os._exit(0)
+    pids.append(pid)
+for pid in pids:
+    os.waitpid(pid, 0)
+print(peak.stop() - tree_gib())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
+@pytest.mark.parametrize("written", [0, 512])
+def test_a_units_peak_counts_each_fork_by_the_pages_it_holds_alone(written):
+    """Three forks of a process holding 1 GiB share its pages: they add what each writes of its own (MiB), not 1 GiB
+    each (their VmHWM, which counts the shared pages)."""
+    run = subprocess.run([sys.executable, "-c", FORKS, str(written)], cwd=ROOT, capture_output=True, text=True,
+                         check=True)
+    assert 3 * written / 1024 <= float(run.stdout) < 3 * written / 1024 + 0.25, run.stdout
+
+
+MAPPED = """
+import mmap
+import subprocess
+import sys
+import tempfile
+
+from tests.conftest import TreePeak, tree_gib
+
+READ = ("import mmap, sys, time; file = open(sys.argv[1], 'rb'); "
+        "sum(mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)[::4096]); time.sleep(1)")
+with tempfile.NamedTemporaryFile() as file:
+    file.write(b"x" * 2**30)
+    file.flush()
+    peak = TreePeak()
+    assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
+    data = mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)
+    sum(data[::4096])
+    subprocess.run([sys.executable, "-c", READ, file.name], check=True)
+    print(peak.stop() - tree_gib())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
+def test_a_units_peak_leaves_out_the_file_pages_its_tree_reads():
+    """This process and a child (living across samples) each map and read a 1 GiB file: page cache that readers share
+    and the kernel reclaims (the `.olean` files a Lean process maps, a disk cache entry), not memory the unit adds."""
+    run = subprocess.run([sys.executable, "-c", MAPPED], cwd=ROOT, capture_output=True, text=True, check=True)
+    assert float(run.stdout) < 0.25, run.stdout
 
 
 def test_a_worker_refused_beside_a_drained_one_waits_for_its_removal():

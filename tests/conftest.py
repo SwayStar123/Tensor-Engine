@@ -150,57 +150,78 @@ def pytest_runtest_teardown(item, nextitem):
 
 
 def tree_gib() -> float:
-    """The RSS of this process and every process it started, still running (a unit's subprocesses, a shared build)."""
+    """The memory this process's tree holds of its own, live (Linux): this process's anonymous and shared-memory pages
+    (`OWN`; file pages are page cache, which readers share and the kernel reclaims) plus the pages each running
+    descendant wrote and maps alone (`descendants_gib`). Elsewhere: this process's RSS plus the descendants' USS."""
+    if sys.platform == "linux":
+        return status_gib("self", *OWN) + descendants_gib()[0]
     tree = psutil.Process()
     total = tree.memory_info().rss
     for child in tree.children(recursive=True):
         try:
-            total += child.memory_info().rss
-        except psutil.NoSuchProcess:     # it ended since the listing
+            total += child.memory_full_info().uss
+        except (psutil.NoSuchProcess, psutil.AccessDenied):     # it ended since the listing
             continue
     return total / 2**30
 
 
 class TreePeak:
-    """An estimate of the peak RSS of this process's tree over a unit (Linux): this process's own peak (VmHWM, reset at
-    the start), plus the largest sum of its live descendants' peaks (VmHWM, sampled every `INTERVAL` s), plus the peak
-    of the largest reaped descendant when it set a new `RUSAGE_CHILDREN` maximum. Over-counts: peaks that did not
-    coincide, a long-lived descendant's peak from an earlier unit, a sampled descendant reaped later (counted twice).
-    Under-counts: descendants that lived between two samples beyond the largest reaped one (several at once, one not
-    reaped by its parent, or one smaller than a child an earlier unit reaped). None when VmHWM did not reset."""
+    """An estimate of the peak of `tree_gib` over a unit (Linux): this process's own peak, the larger of its sampled
+    `OWN` pages and its VmHWM (reset at the start) less the most file pages sampled (a lower bound on its own pages at
+    its RSS peak, which samples may miss), plus the largest sum of its live descendants' own pages (`descendants_gib`),
+    each sampled every `INTERVAL` s, plus the largest reaped descendant's peak RSS (`RUSAGE_CHILDREN`) when it rose in
+    the unit above every sampled descendant's VmHWM and this process's (a descendant that lived between two samples: a
+    sampled one, or a fork's copy of this process before its exec, stays below them). Over-counts: peaks that did not
+    coincide, that reaped descendant's file pages. Under-counts: descendants that lived between two samples beyond that
+    one (several at once, one not reaped by its parent, one below those VmHWMs or a child an earlier unit reaped), pages
+    forks share only among themselves (this process wrote its own copy). None when VmHWM did not reset."""
     INTERVAL = 0.05
 
     def __init__(self):
         import resource     # POSIX only: Linux reports this
         self.resource = resource
         self.reset = reset_peak()
-        self.ended = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-        self.held = 0.0
+        self.ended = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2**20     # ru_maxrss is in KiB
+        self.own = self.files = self.held = self.sampled = 0.0
         self.done = threading.Event()
         self.thread = threading.Thread(target=self._watch, daemon=True)
         self.thread.start()
 
     def _watch(self):
         while not self.done.wait(self.INTERVAL):
-            self.held = max(self.held, descendants_peak_gib())
+            self._sample()
+
+    def _sample(self):
+        held, largest = descendants_gib()
+        self.own, self.files = max(self.own, status_gib("self", *OWN)), max(self.files, status_gib("self", "RssFile:"))
+        self.held, self.sampled = max(self.held, held), max(self.sampled, largest)
 
     def stop(self) -> float | None:
         self.done.set()
         self.thread.join()
-        ended = self.resource.getrusage(self.resource.RUSAGE_CHILDREN).ru_maxrss
-        reaped = ended / 2**20 if ended > self.ended else 0.0     # ru_maxrss is in KiB
-        return proc_gib("/proc/self/status", "VmHWM:") + self.held + reaped if self.reset else None
+        self._sample()
+        ended = self.resource.getrusage(self.resource.RUSAGE_CHILDREN).ru_maxrss / 2**20
+        hwm = status_gib("self", "VmHWM:")
+        reaped = ended if ended > max(self.ended, self.sampled, hwm) else 0.0
+        return max(self.own, hwm - self.files) + self.held + reaped if self.reset else None
 
 
-def descendants_peak_gib() -> float:
-    """The sum of this process's live descendants' peak RSS (VmHWM)."""
-    total = 0.0
+OWN = ("RssAnon:", "RssShmem:")     # a process's own pages in /proc/<pid>/status
+
+
+def descendants_gib() -> tuple[float, float]:
+    """The pages this process's live descendants wrote and map alone (smaps_rollup's Private_Dirty: a fork's pages it
+    still shares with this process are this process's, file pages are cache), summed, and the largest of their VmHWM."""
+    total = largest = 0.0
     for child in psutil.Process().children(recursive=True):
         try:
-            total += proc_gib(f"/proc/{child.pid}/status", "VmHWM:")
-        except (OSError, StopIteration):     # it ended since the listing (a zombie has no VmHWM)
+            hwm = status_gib(child.pid, "VmHWM:")
+            with open(f"/proc/{child.pid}/smaps_rollup") as lines:
+                total += next(int(line.split()[1]) for line in lines if line.startswith("Private_Dirty:")) / 2**20
+        except (OSError, StopIteration):     # it ended since the listing (a zombie has neither)
             continue
-    return total
+        largest = max(largest, hwm)
+    return total, largest
 
 
 def reset_peak():
@@ -218,6 +239,11 @@ CGROUP_LIMITS = {"memory": ("/sys/fs/cgroup/memory", "memory.limit_in_bytes"), "
 def proc_gib(path, field):
     with open(path) as lines:
         return next(int(line.split()[1]) / 2**20 for line in lines if line.startswith(field))
+
+
+def status_gib(pid, *fields) -> float:
+    """The sum of ``fields`` of /proc/<pid>/status, in GiB."""
+    return sum(proc_gib(f"/proc/{pid}/status", field) for field in fields)
 
 
 def memory_gib() -> float:
