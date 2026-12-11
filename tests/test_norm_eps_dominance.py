@@ -1708,6 +1708,8 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
     end = PastCrossover(("multiplier", "init_std", "lr", "eps", "weight_decay"), "a norm", "width", "past", at,
                         "eps-free", Fraction(0), (("width", Fraction(1)),))
     edited = {**rules, name: replace(rules[name], past_crossover=(end,))}
+    applied = arms.construct(cfg)
+    held = arms.initialize(cfg, applied)        # the unedited rules: a model with its multipliers applied
     monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, edited))
     model = arms.construct(cfg)
     if not refused:
@@ -1715,10 +1717,8 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
         return
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         arms.initialize(cfg, model)
-    info = {"traced": traced, "derivation": derivation, "rules": edited, "confirmed": frozenset(),
-            "reference_confirmed": frozenset()}
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
-        arms.make_groups(cfg, arms.construct(cfg), info)
+        arms.make_groups(cfg, applied, {**held, "rules": edited})
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         traced.apply_multipliers(arms.construct(cfg), edited, arms.target_scale(cfg), factors=derivation.factors,
                                  branches=factor_branches(derivation), derivation=derivation, seq_len=cfg.seq)
