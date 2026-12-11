@@ -10,8 +10,7 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import copies, core, index_maps, separable
-from tensor_engine.exponents import ONE
+from tensor_engine import core, index_maps, separable
 from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tests.conftest import check_core_built
 from tests.plants import Plant
@@ -43,54 +42,10 @@ def _replayed(built: bool):
         return core.replay(log)
 
 
-def _answered(reply: str):
-    """`_answer` on a stand-in reply, kept out of the answer cache before and after."""
-    core.clear_cache()
-    try:
-        with mock.patch.object(core, "request", lambda text: reply):
-            return core._answer("le", ((ONE,),), ((ONE,),))
-    finally:
-        core.clear_cache()
-
-
-def _descriptor_answer(reply: str):
-    """`_descriptor_reply` on a stand-in reply, kept out of its cache before and after."""
-    core.clear_cache()
-    try:
-        with mock.patch.object(core, "request", lambda text: reply):
-            return core._descriptor_reply("rank", "plain")
-    finally:
-        core.clear_cache()
-
-
-def _read_answer(reply: str):
-    """Use a stand-in reply without retaining it in the read cache."""
-    index_maps._ask.cache_clear()
-    try:
-        with mock.patch.object(core, "request", return_value=reply):
-            return index_maps._ask("reads.atleast 1 c 1 1")
-    finally:
-        index_maps._ask.cache_clear()
-
-
-def _tie_answer(reply: str):
-    """`copies._decided` on a stand-in reply, kept out of its cache before and after."""
-    copies._decided.cache_clear()
-    try:
-        with mock.patch.object(core, "request", return_value=reply):
-            return copies._decided("ties 0 0 0 0")
-    finally:
-        copies._decided.cache_clear()
-
-
-def _separable_answer(reply: str):
-    """`separable._decided` on a stand-in reply, kept out of its cache before and after."""
-    separable._decided.cache_clear()
-    try:
-        with mock.patch.object(core, "request", return_value=reply):
-            return separable._decided("separable 0 0")
-    finally:
-        separable._decided.cache_clear()
+def _asked(reply: str):
+    """`ask` on a stand-in reply."""
+    with mock.patch.object(core, "request", return_value=reply):
+        return core.ask("le 1 0 1 0")
 
 
 def _session_check(built: bool):
@@ -105,21 +60,13 @@ PLANTS = {
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
+    "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
+                                    raises=core.CoreError),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
-    "tensor_engine.core:_reply": Plant(lambda: _answered("error a certificate failed its check"),
-                                    lambda: _answered("ok true"), raises=core.CoreError),
-    "tensor_engine.core:_descriptor_reply": Plant(lambda: _descriptor_answer("error bad transform descriptor [plain]"),
-                                                  lambda: _descriptor_answer("ok _"), raises=core.CoreError),
     "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
                                          raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
-    "tensor_engine.index_maps:_ask": Plant(lambda: _read_answer("error bad request"),
-                                          lambda: _read_answer("ok true"), raises=core.CoreError),
-    "tensor_engine.copies:_decided": Plant(lambda: _tie_answer("error trailing input"), lambda: _tie_answer("ok true"),
-                                           raises=core.CoreError),
-    "tensor_engine.separable:_decided": Plant(lambda: _separable_answer("error trailing input"),
-                                              lambda: _separable_answer("ok true"), raises=core.CoreError),
     # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
     # `own` flags passes the first
     "tensor_engine.separable:separable": (

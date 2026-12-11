@@ -483,10 +483,7 @@ class _Decoder:
 @functools.lru_cache(maxsize=1 << 16)
 def _ask(text: str) -> str:
     """The core's answer to a read request; a refusal raises and is not cached."""
-    status, _, answer = core.request(text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"{text.split(' ', 1)[0]}: {answer}")
-    return answer
+    return core.ask(text)
 
 
 class Input(NamedTuple):

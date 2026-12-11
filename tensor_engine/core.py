@@ -1,14 +1,13 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
-into a shared library (`tools/build_core.py`) and called through ctypes. `Proofs/Core` proves `le`, `witness`, `max`
-and `add` on parsed scales, the update structure and rank (`structure`, `update_rank`) and the certificate checker's LP
-layer (`certificate`);
-the text protocol, its parser and the decoding below (through `exponents.normal`) are not.
+into a shared library (`tools/build_core.py`) and called through ctypes. The ops `Proofs/Core` proves sound, on parsed
+requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not); the text protocol, its
+parser and the decoding here (through `exponents.normal`) are not.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
-platform. A request is text (`Core/Api.lean` gives the protocol); replies are cached per process, by the scales as
-written (equal scales written differently are separate entries), and read at every call. With
-``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated line;
-``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
+platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
+cached per process, by the scales as written (equal scales written differently are separate entries), and read at every
+call. With ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated
+line; ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
 Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
 at import): it proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
@@ -104,6 +103,22 @@ def request(text: str) -> str:
     return reply
 
 
+def ask(text: str) -> str:
+    """The core's answer to ``text``; its refusal raises, named by the request's op."""
+    status, _, answer = request(text).partition(" ")
+    if status != "ok":
+        raise CoreError(f"{text.split(maxsplit=1)[0]}: {answer}")
+    return answer
+
+
+@lru_cache(maxsize=None)
+def proved() -> dict[str, tuple[str, ...]]:
+    """Each op the core proves sound, its soundness theorems (`Core/Api.lean`'s `proved`); none without the core."""
+    if _LIB is None:
+        return {}
+    return {op: tuple(theorems) for op, *theorems in (line.split() for line in ask("proved").split("\n"))}
+
+
 def _name(axis: str) -> str:
     if not axis:
         raise CoreError("an empty axis name has no token")
@@ -162,10 +177,7 @@ _READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 @lru_cache(maxsize=1 << 16)
 def _reply(op: str, fx, fy) -> str:
     """The core's answer text to ``op`` on two scales' groups; a refusal raises and is not cached."""
-    status, _, answer = request(f"{op} {encode(fx)} {encode(fy)}").partition(" ")
-    if status != "ok":
-        raise CoreError(f"{op}: {answer}")
-    return answer
+    return ask(f"{op} {encode(fx)} {encode(fy)}")
 
 
 _cached = _exact(_reply)        # representations hashed as raw values, also inside swept blocks
@@ -223,10 +235,7 @@ def scale_add(x: Scale, y: Scale) -> Scale:
 def _descriptor_reply(op: str, descriptor: str) -> str:
     """The core's answer to ``op`` (`structure`, `rank`) on a transform descriptor; a refusal raises and is not
     cached."""
-    status, _, answer = request(f"{op} {descriptor}").partition(" ")
-    if status != "ok":
-        raise CoreError(f"{op} {descriptor}: {answer}")
-    return answer
+    return ask(f"{op} {descriptor}")
 
 
 def _aligned(descriptor: str) -> Structure:
