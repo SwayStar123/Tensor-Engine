@@ -4,11 +4,15 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from . import coordinates, provenance
-from .exponents import Mono, ONE, mono_max, ray_label, witness
-from .graph import Tensor
+from .exponents import ONE, mono_max, ray_label, witness
 from .jets import Jet
+
+if TYPE_CHECKING:
+    from .exponents import Mono
+    from .graph import Tensor
 
 
 @dataclass(frozen=True)
