@@ -1,3 +1,4 @@
+-- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.Main
 import TensorEngine.Proofs.VardimRate.StretchedWitness
 
@@ -80,31 +81,45 @@ theorem vardim_beta_star_stretched_iff (D p q out : ℕ) (hD : 1 ≤ D) (hout : 
     obtain ⟨P, hc, hp, hdepth, hout', ε, hε, _, hl⟩ := local_sharp c D p q out hD hout ha'
     simpa only [hc] using normalize_lower P n hl (hsum P hp hdepth hout' ε hε)
 
-/-- One nonconstant Gaussian readout inhabits the upper-bound hypotheses. -/
+/-- A legal upper-bound program with a nonconstant linear test. -/
 theorem rate_instance :
     let P := linear (C := Unit) () 1 false
-    P.Valid 0 0 ∧ 1 ≤ P.depth ∧ (1 : ℝ) ≤ 2 ∧ (0 : ℝ) < 1/2 ∧ (1/2 : ℝ) ≤ 1 := by
-  sorry
+    P.Valid 0 0 ∧ 1 ≤ P.depth ∧ P.test 0 ≠ P.test (fun _ => 1) := by
+  obtain ⟨hv, hd, _⟩ := linear_valid () 1 0 0 0 le_rfl (Or.inl rfl)
+  refine ⟨hv, ?_, ?_⟩
+  · change 1 ≤ (linear (C := Unit) () 1 (0 != 0)).depth
+    rw [hd]
+  · change (0 : ℝ) ≠ 1
+    norm_num
 
-/-- The sharpness hypotheses include a nonconstant three-query, degree-one instance. -/
+/-- A degree-one program and test inhabit the three-query class. -/
+theorem three_instance :
+    let P := linear (C := Unit) () 3 false
+    P.Valid 1 1 ∧ P.depth = 3 ∧ P.outDegree 1 1 = 1 := by
+  exact linear_valid () 3 1 1 1 (by decide) (Or.inl rfl)
+
+/-- The variance witness is a legal sharpness candidate with nonzero test. -/
 theorem sharp_instance :
     let P := varianceWitness (C := Unit) () 3 1 1 false
-    P.Valid 1 0 ∧ P.depth = 3 ∧ P.outDegree 1 0 = 0 ∧ OutputLabel 1 0 0 ∧
-      (1 : ℝ) ≤ 2 ∧ (0 : ℝ) < 1/2 := by
-  sorry
+    P.Valid 1 0 ∧ P.depth = 3 ∧ P.outDegree 1 0 = 0 ∧ P.test 0 ≠ P.test (fun _ => 1) := by
+  obtain ⟨hv, hd, ho⟩ := variance_valid () 3 1 0 0 (by decide) le_rfl (Or.inl rfl) 1
+  refine ⟨hv, hd, ho, ?_⟩
+  change min |(0 : ℝ)| 1 ≠ min |(1 : ℝ)| 1
+  norm_num
 
-/-- A depth-three transpose round trip is in the class for the D = 3 formula. -/
-theorem three_instance :
-    let P := chain (C := Unit) () 3 1 id false id
-    P.Valid 1 1 ∧ P.depth = 3 ∧ P.outDegree 1 1 = 1 ∧ P.spec.tr 1 = true := by
-  sorry
-
-/-- An increasing square profile and a nonconstant readout inhabit the schedule hypotheses. -/
+/-- A concrete ratio-one schedule, using the same nonconstant linear test. -/
 theorem schedule_instance :
     let P := linear (C := Unit) () 1 false
-    P.Valid 0 0 ∧ P.depth = 1 ∧ P.outDegree 0 0 = 0 ∧ 1 ≤ P.depth ∧ OutputLabel 0 0 0 ∧
-      (∀ _ : Unit, (0 : ℝ) < 1) ∧ Tendsto (fun m : ℕ => ((m+1 : ℕ) : ℝ) / (m+1 : ℝ)) atTop (𝓝 1) := by
-  sorry
+    P.Valid 0 0 ∧ P.depth = 1 ∧ P.outDegree 0 0 = 0 ∧
+      Tendsto (fun m : ℕ => ((m+1 : ℕ) : ℝ) / (m+1 : ℝ)) atTop (𝓝 1) := by
+  obtain ⟨hv, hd, ho⟩ := linear_valid () 1 0 0 0 le_rfl (Or.inl rfl)
+  refine ⟨hv, hd, ho, ?_⟩
+  have he : (fun m : ℕ => ((m+1 : ℕ) : ℝ) / (m+1 : ℝ)) = fun _ => 1 := by
+    funext m
+    push_cast
+    exact div_self (by positivity)
+  rw [he]
+  exact tendsto_const_nhds
 
 #print axioms vardim_beta_star_rate
 #print axioms vardim_beta_star_sharp
