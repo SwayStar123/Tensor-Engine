@@ -1258,9 +1258,10 @@ def test_values_reaching_two_routes_are_rejected(read):
 
 
 def test_an_undeclared_op_on_a_routed_path_is_rejected(monkeypatch):
-    """Whether an op keeps the selection is a primitive rule; an undeclared one fails loudly rather than reading as
-    dense."""
+    """Whether an op keeps the selection is a primitive rule; an op with neither a term nor an elementwise declaration
+    fails loudly rather than reading as dense."""
     from tensor_engine.primitives.act import Act
+    monkeypatch.setattr(Act, "defn", lambda self, op: None)
     monkeypatch.setattr(Act, "elementwise", False)
     with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
         _minimal_routed_positions()

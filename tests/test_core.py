@@ -276,7 +276,7 @@ def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
     with rule_memo.scope(fresh=True):
         verified = derive_for(graph, MUON)
     core.clear_cache()
-    index_maps._ask.cache_clear()
+    index_maps.ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("ignore", CoreUnavailableWarning)
