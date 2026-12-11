@@ -746,6 +746,7 @@ class Graph:
     def declarations(self) -> Declarations:
         """Record IR fields by value, preserving graph references and opaque callback identities."""
         ir, slots, callbacks = [self], {id(self): 0}, {}
+        ancestry = {}
 
         def value(item):
             if isinstance(item, (Graph, Op, Param, Tensor)):
@@ -766,7 +767,14 @@ class Graph:
             if is_dataclass(item):
                 return type(item), tuple(value(getattr(item, f.name)) for f in fields(item))
             if hasattr(item, "__dict__"):
-                return type(item), value(vars(item))
+                key = id(item)
+                if key in ancestry:
+                    return "cycle", ancestry[key]
+                ancestry[key] = len(ancestry)
+                try:
+                    return type(item), value(vars(item))
+                finally:
+                    del ancestry[key]
             return item
 
         records = tuple((type(node), tuple((name, value(item)) for name, item in vars(node).items()))
@@ -777,8 +785,24 @@ class Graph:
     def __deepcopy__(self, memo):
         graph = type(self).__new__(type(self))
         memo[id(self)] = graph
-        for callback in self.declarations().callbacks:
-            memo[id(callback.value)] = callback.value
+        # The copy protocol need only find opaque callbacks, not build a comparison record.
+        pending, seen = [vars(self)], set()
+        while pending:
+            item = pending.pop()
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            if callable(item):
+                memo.setdefault(id(item), item)
+            elif isinstance(item, Mapping):
+                pending.extend(item)
+                pending.extend(item.values())
+            elif isinstance(item, (tuple, list, set, frozenset)):
+                pending.extend(item)
+            elif is_dataclass(item):
+                pending.extend(getattr(item, f.name) for f in fields(item))
+            elif hasattr(item, "__dict__"):
+                pending.extend(vars(item).values())
         graph.__dict__ = copy.deepcopy(vars(self), memo)
         return graph
 

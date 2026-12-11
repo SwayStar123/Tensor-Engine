@@ -1251,7 +1251,7 @@ def test_a_prefix_confined_to_a_fixed_rank_span_counts_its_positions_by_that_ran
     from tensor_engine.assumptions import SPAN_RANK_POSITIONS
     g = _span_prefix(fixed, between)
     d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
-    w = g.tensors["W"].producer
+    w = d.graph.tensors["W"].producer
     assert w.attrs.get("span_rank", False) == fixed and (w.attrs["positions"] == ONE or not fixed)
     assert (SPAN_RANK_POSITIONS in d.param_stated["W"]) == fixed
     if not fixed:
@@ -1438,7 +1438,8 @@ def test_an_incomparable_span_cap_refuses_only_a_sign_step():
     from tests.plants.engine import _incomparable_span
     for optimizer in (SGD, MUON):
         g = _incomparable_span()
-        assert derive_for(g, optimizer).params["W"].grad is not None and "incomparable" in g.tensors["W"].producer.attrs
+        derived = derive_for(g, optimizer)
+        assert derived.params["W"].grad is not None and "incomparable" in derived.graph.tensors["W"].producer.attrs
     with pytest.raises(DerivationError, match="a sign step's P_eff"):
         derive_for(_incomparable_span(), ADAM)
 

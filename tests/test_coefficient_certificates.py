@@ -49,7 +49,7 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
         "ArbitraryLabel", "an unregistered graph", lambda: derive_for(graph, SGD), SGD, UnitInit())
     description, derivation, targets, certificate = certify(spec)
     assert description == "an unregistered graph"
-    assert derivation.graph is graph
+    derivation.require_graph(graph)
     assert certificate.coefs and cc.verify(certificate) == []
     assert {t.target for t in targets} == {
         "sigma[quartz]", "mu[quartz]", "mu[topaz]", "sigma[ember]", "mu[ember]"}

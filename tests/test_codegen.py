@@ -36,12 +36,14 @@ TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
 def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkeypatch):
+    from tensor_engine import derive
     from tensor_engine.graph import CALLABLE_DECLARATIONS
     from tensor_engine.linting import lint
     from tensor_engine.objectives import Objective
     from tensor_engine.primitives.base import declared_base, sign_symmetric_draw
-    from tensor_engine.torch_model import GraphModel
+    from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import at_measurement
+    from tests.test_copy_sum import COPY_BASE, _span_prefix
 
     class Readout(nn.Module):
         def __init__(self, width, zero=False):
@@ -60,6 +62,38 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkey
         torch.manual_seed(0)
         traced = trace(Readout, example, (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
         declared = trace(lambda w: Readout(w, zero=True), example, (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
+    # Refresh must not rewrite a caller's declarations, including on graphs with a span-cap cache.
+    spanned = _span_prefix(True)
+    uncapped = spanned.declarations()
+    first_span = derive_for(spanned, ADAM)
+    assert first_span.graph.tensors["W"].producer.attrs["span_rank"]
+    derive_for(spanned, SGD)
+    derive(spanned)
+    assert spanned.declarations() == uncapped
+    span_shape = Shape({**COPY_BASE, "r": 4}, {"width": 1.0}, {})
+    GraphModel(spanned, first_span, parameterize(first_span, ADAM), span_shape)
+    lint(spanned, ADAM, derivation=first_span)
+
+    original = traced.graph.declarations()
+    first = derive_for(traced.graph, ADAM)
+    first_rules = parameterize(first, ADAM)
+    derive_for(traced.graph, SGD)
+    derive(traced.graph)
+    assert traced.graph.declarations() == original
+    GraphModel(traced.graph, first, first_rules, Shape(traced.base_sizes, {"width": 1.0}, {}))
+    lint(traced, ADAM, derivation=first)
+    generate(traced, Readout(8), first_rules, {"width": 8}, 0.01, 1e-8, derivation=first,
+             reference=traced.bases, base_betas=(0.9, 0.99), premises=coefficient_premises(first), optimizer=ADAM)
+
+    class Annotation:
+        pass
+
+    cyclic = copy.deepcopy(traced.graph)
+    annotation = Annotation()
+    annotation.original = annotation
+    cyclic.ops[0].attrs["annotation"] = annotation
+    assert cyclic.declarations() == copy.deepcopy(cyclic).declarations()
+
     optimizer = Assignment([(lambda p, _: p.zero_init, SGD, None), (lambda *_: True, ADAM, None)],
                            "SGD for zero starts")
     name = "readout.weight"

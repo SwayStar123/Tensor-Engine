@@ -5551,7 +5551,7 @@ def unstepped_graph(graph: Graph) -> tuple[Graph, frozenset[str], dict[str, tupl
                         zero_params)        # cycle: onset imports solve
     reached = graph.reaching()
     unreached = frozenset(graph.params.keys() - reached.params.keys())
-    graph = reached
+    graph = copy.deepcopy(reached) if reached is graph else reached
     ignored = sorted(untrained(graph))
     if not ignored:
         return _refreshed(graph), unreached, {}

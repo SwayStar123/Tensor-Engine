@@ -112,8 +112,16 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
     if groups is not None:
+        stepped = graph
+        if groups.optimizer is not None:
+            if derivation is None:
+                from .solve import unstepped_graph
+                stepped = unstepped_graph(graph)[0]
+            else:
+                stepped = derivation.graph
+                derivation.require_graph(stepped)
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
-                               for group in traced._groups(graph, model, rules, scale, groups, confirmed))
+                               for group in traced._groups(stepped, model, rules, scale, groups, confirmed))
     if premises is not None:
         owners = _owners(traced, model, rules, plan, premises)
         plan["qualified_by"] = MappingProxyType({

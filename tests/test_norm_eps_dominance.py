@@ -1169,7 +1169,8 @@ def test_a_tied_weight_is_drawn_and_derived_at_its_first_built_use(code, variant
     if variant == "reordered":
         g.ops[:2] = g.ops[1::-1]
     d = derive_for(g, ADAM)
-    assert (d.graph is g) is (variant == "reordered") and d.graph.params["W"].init_use.output.name == "W"
+    assert ("W" in d.graph.tensors) is (variant == "reordered")
+    assert d.graph.params["W"].init_use.output.name == "W"
     t = next(op for op in d.graph.ops if op.output.name == "Wt")
     base = declared_base(t.output, d.graph)
     assert base == (Base(1.0, EXACT, centred=frozenset(t.output.dims)) if code == 64 else None)
