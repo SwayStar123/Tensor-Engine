@@ -160,7 +160,7 @@ theorem expand_rows {κ : Type*} [Fintype κ] (W x : κ → Ω → ℝ) (k s : �
   have hdiag : ∀ j, ∫ ω, (W j ω * x j ω) ^ 2 = s ^ 2 * ∫ ω, (x j ω) ^ 2 := fun j => by
     have := entry_vec_indep W x h hW hx j j
     simp only [sq] at this ⊢
-    rw [this]; simp only [← sq, hv]; simp [sq]
+    rw [this]; simp only [← sq, hv]
   rw [expand_orth (fun j ω => W j ω * x j ω) (fun _ => k) (pairInt_vec_indep W x h hW hx) (fun j j' hjj' => by
     rw [entry_vec_indep W x h hW hx, hO j j' hjj', zero_mul])]
   simp_rw [hdiag]

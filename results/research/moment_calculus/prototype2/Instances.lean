@@ -83,7 +83,8 @@ theorem linear_init_forward : linear_init_forward_identity := by
   intro Ω _ _ m n k s W x i hW hx horth hvar hind
   have e : ∀ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
       = (∑ j, k * (W i j ω * x j ω)) ^ 2 := fun ω => by
-    simp only [linear_apply]; rw [← Finset.mul_sum, mul_comm]
+    rw [linear_apply, Finset.sum_mul]
+    congr 1; exact sum_congr rfl fun j _ => by ring
   simp_rw [e]
   exact Gram.expand_rows (W i) x k s hind hW hx horth hvar
 
@@ -91,8 +92,8 @@ theorem linear_backward_random : linear_backward_random_identity := by
   intro Ω _ _ m n k s W g j hW hg horth hvar hind
   have e : ∀ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
       = (∑ i, k * (W i j ω * g i ω)) ^ 2 := fun ω => by
-    simp only [linearT_apply]; rw [← Finset.mul_sum, mul_comm]
-    congr 2; exact sum_congr rfl fun i _ => mul_comm _ _
+    rw [linearT_apply, Finset.sum_mul]
+    congr 1; exact sum_congr rfl fun i _ => by ring
   simp_rw [e]
   exact Gram.expand_rows (fun i => W i j) g k s hind hW hg horth hvar
 
@@ -100,7 +101,8 @@ theorem independent_update_action : independent_update_action_identity := by
   intro Ω _ _ m n k s D X i hD hX hiid hind hmean hvar
   have e : ∀ ω, (Ops.linear k (fun i' j => D i' j ω) (fun j => X j ω) i) ^ 2
       = (∑ j, k * (D i j ω * X j ω)) ^ 2 := fun ω => by
-    simp only [linear_apply]; rw [← Finset.mul_sum, mul_comm]
+    rw [linear_apply, Finset.sum_mul]
+    congr 1; exact sum_congr rfl fun j _ => by ring
   simp_rw [e]
   exact Gram.expand_rows (D i) X k s hind hD hX (fun j j' hjj' =>
     Gram.entry_orth_of_indep_centred (hiid.indepFun hjj') (hD j) (hD j') (hmean j)) hvar
@@ -108,29 +110,38 @@ theorem independent_update_action : independent_update_action_identity := by
 theorem dropout_noise_sum : dropout_noise_sum_identity := by
   intro Ω _ _ n q m w x hq hq1 hmm hwm hxm hL2 hbool hmean hpair hind
   have hM := fun i => Gram.mask_moments hq (hmm i) (hbool i) (hmean i)
-  let ν : Fin n → Ω → ℝ := fun i ω => m i ω / q - 1
-  let u : Fin n → Ω → ℝ := fun i ω => w i ω * x i ω
-  have hνind : IndepFun (fun ω i => ν i ω) (fun ω i => u i ω) :=
+  have hνL : ∀ i, MemLp (fun ω => m i ω / q - 1) 2 := fun i => (hM i).1
+  have hν0 : ∀ i, ∫ ω, (m i ω / q - 1) = 0 := fun i => (hM i).2.1
+  have hν2 : ∀ i, ∫ ω, (m i ω / q - 1) ^ 2 = (1 - q) / q := fun i => (hM i).2.2
+  have hνind : IndepFun (fun ω i => m i ω / q - 1) (fun ω i => w i ω * x i ω) :=
     hind.comp (φ := fun v : Fin n → ℝ => fun i => v i / q - 1)
       (ψ := fun p : Fin n → ℝ × ℝ => fun i => (p i).1 * (p i).2)
       (measurable_pi_lambda _ fun i => by fun_prop) (measurable_pi_lambda _ fun i => by fun_prop)
-  have e : ∀ ω, ∑ i, w i ω * (m i ω * x i ω / q - x i ω) = ∑ i, 1 * (ν i ω * u i ω) := fun ω => by
-    simp only [ν, u, one_mul]; exact sum_congr rfl fun i _ => by ring
+  have hE := fun i j => Gram.entry_vec_indep (fun i ω => m i ω / q - 1) (fun i ω => w i ω * x i ω)
+    hνind hνL hL2 i j
+  have e : ∀ ω, ∑ i, w i ω * (m i ω * x i ω / q - x i ω)
+      = ∑ i, 1 * ((m i ω / q - 1) * (w i ω * x i ω)) := fun ω =>
+    sum_congr rfl fun i _ => by ring
   simp_rw [e]
-  have hdiag : ∀ i, ∫ ω, (ν i ω * u i ω) ^ 2 = (1 - q) / q * ∫ ω, (w i ω * x i ω) ^ 2 := fun i => by
-    have := Gram.entry_vec_indep ν u hνind (fun i => (hM i).1) hL2 i i
-    simp only [sq] at this ⊢
-    rw [this]
-    have h2 := (hM i).2.2
-    simp only [sq] at h2
-    exact congrArg (· * _) h2
-  have hO : ∀ i j, i ≠ j → ∫ ω, ν i ω * ν j ω = 0 := fun i j hij => by
-    have hp : IndepFun (ν i) (ν j) :=
-      (hpair i j hij).comp (φ := fun t : ℝ => t / q - 1) (ψ := fun t : ℝ => t / q - 1) (by fun_prop) (by fun_prop)
-    rw [Gram.entry_indep hp (hM i).1.aestronglyMeasurable (hM j).1.aestronglyMeasurable, (hM i).2.1, zero_mul]
-  rw [Gram.expand_orth (fun i ω => ν i ω * u i ω) (fun _ => 1) (Gram.pairInt_vec_indep ν u hνind
-    (fun i => (hM i).1) hL2) (fun i j hij => by
-      rw [Gram.entry_vec_indep ν u hνind (fun i => (hM i).1) hL2, hO i j hij, zero_mul])]
+  have hdiag : ∀ i, ∫ ω, ((m i ω / q - 1) * (w i ω * x i ω)) ^ 2
+      = (1 - q) / q * ∫ ω, (w i ω * x i ω) ^ 2 := fun i => by
+    have h := hE i i
+    have e1 : ∀ ω, ((m i ω / q - 1) * (w i ω * x i ω)) ^ 2
+        = ((m i ω / q - 1) * (w i ω * x i ω)) * ((m i ω / q - 1) * (w i ω * x i ω)) := fun ω => sq _
+    have e2 : ∀ ω, (m i ω / q - 1) * (m i ω / q - 1) = (m i ω / q - 1) ^ 2 := fun ω => (sq _).symm
+    have e3 : ∀ ω, (w i ω * x i ω) * (w i ω * x i ω) = (w i ω * x i ω) ^ 2 := fun ω => (sq _).symm
+    simp_rw [e1]
+    rw [h]
+    simp_rw [e2, e3]
+    rw [hν2 i]
+  have hO : ∀ i j, i ≠ j → ∫ ω, (m i ω / q - 1) * (m j ω / q - 1) = 0 := fun i j hij => by
+    have hp : IndepFun (fun ω => m i ω / q - 1) (fun ω => m j ω / q - 1) :=
+      (hpair i j hij).comp (φ := fun t : ℝ => t / q - 1) (ψ := fun t : ℝ => t / q - 1)
+        (by fun_prop) (by fun_prop)
+    rw [Gram.entry_indep hp (hνL i).aestronglyMeasurable (hνL j).aestronglyMeasurable, hν0 i, zero_mul]
+  rw [Gram.expand_orth (fun i ω => (m i ω / q - 1) * (w i ω * x i ω)) (fun _ => 1)
+    (Gram.pairInt_vec_indep (fun i ω => m i ω / q - 1) (fun i ω => w i ω * x i ω) hνind hνL hL2)
+    (fun i j hij => by rw [hE i j, hO i j hij, zero_mul])]
   simp_rw [hdiag]
   simp [Finset.mul_sum]
 
@@ -138,7 +149,7 @@ theorem attend_backward_values : attend_backward_values_identity := by
   intro Ω _ _ Tq Tk d s p μ ξ k c hξ horth hmean hvar
   have e : ∀ ω, Ops.attendBackV p (fun q c' => μ q c' + ξ q c' ω) k c
       = ∑ q, p q k * (μ q c + ξ q c ω) := fun ω => by
-    simp [Ops.attendBackV_apply, mul_comm]
+    rw [Ops.attendBackV_apply]; exact sum_congr rfl fun q _ => mul_comm _ _
   simp_rw [e]
   exact Gram.mean_noise_moment (fun q => p q k) (fun q => μ q c) (fun q ω => ξ q c ω) s
     (Gram.pairInt_of_memLp hξ) (fun i => (hξ i).integrable one_le_two) horth hmean hvar
@@ -204,20 +215,22 @@ theorem delta_rule_readout_moment : delta_rule_readout_moment_identity := by
 
 theorem coefficient_gradient : coefficient_gradient_identity := by
   intro Ω _ _ K s σ g μ ξ hξ horth hmean hvar
-  refine ⟨?_, ?_⟩
-  · have e : ∀ ω, s * ∑ c, g c * (μ c + ξ c ω) = ∑ c, (s * g c) * (μ c + ξ c ω) := fun ω => by
-      rw [Finset.mul_sum]; exact sum_congr rfl fun c _ => by ring
-    simp_rw [e]
-    rw [Gram.expand_mean_noise (fun c => s * g c) μ ξ (Gram.pairInt_of_memLp hξ)
-      (fun i => (hξ i).integrable one_le_two) horth hmean]
-    simp only [hvar]
-    simp only [mul_pow, ← Finset.mul_sum, ← Finset.sum_mul, mul_assoc]
-  · simpa using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ g μ
+  refine ⟨?_, by simpa using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ g μ⟩
+  have e : ∀ ω, s * ∑ c, g c * (μ c + ξ c ω) = ∑ c, (s * g c) * (μ c + ξ c ω) := fun ω => by
+    rw [Finset.mul_sum]; exact sum_congr rfl fun c _ => by ring
+  simp_rw [e]
+  obtain ⟨h1, -⟩ := Gram.mean_noise_moment (fun c => s * g c) μ ξ σ (Gram.pairInt_of_memLp hξ)
+    (fun i => (hξ i).integrable one_le_two) horth hmean hvar
+  have a : ∑ c, s * g c * μ c = s * ∑ c, g c * μ c := by
+    rw [Finset.mul_sum]; exact sum_congr rfl fun c _ => by ring
+  have b : ∑ c, (s * g c) ^ 2 = s ^ 2 * ∑ c, g c ^ 2 := by
+    rw [Finset.mul_sum]; exact sum_congr rfl fun c _ => by ring
+  rw [h1, a, b]; ring
 
 theorem gain_param_gradient : gain_param_gradient_identity := by
   intro Ω _ _ K n m ξ x j hξ horth hmean
   have e : ∀ ω, Ops.gainVjpW (fun c _ => m + ξ c ω) x j = ∑ c, x c j * (m + ξ c ω) := fun ω => by
-    simp [Ops.gainVjpW_eq, mul_comm]
+    rw [Ops.gainVjpW_eq]; exact sum_congr rfl fun c _ => mul_comm _ _
   simp_rw [e]
   rw [Gram.expand_mean_noise (fun c => x c j) (fun _ => m) ξ (Gram.pairInt_of_memLp hξ)
     (fun i => (hξ i).integrable one_le_two) horth hmean, ← Finset.sum_mul]
