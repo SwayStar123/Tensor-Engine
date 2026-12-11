@@ -4167,6 +4167,41 @@ def _past_ratios(ratios: Sequence[float], base: float, at: float) -> tuple[float
     return past if all(math.isclose(base * r, round(base * r), rel_tol=1e-12) for r in past) else None
 
 
+def executed_extents(traced) -> tuple[list[str], dict[str, str]]:
+    """`soundness.check_extents` at every op the traced graph's executor runs at the trace's base sizes, its inputs at
+    their traced extents (`liveness.executed`, where the frontend's graph check holds it to the module): the
+    refutations, and why it does not compare a tensor's extent (`soundness.unchecked_extent`; by name), an op's position
+    structure (by kind and output name) or ("graph") any, where the graph does not execute."""
+    from . import soundness
+    graph = traced.graph
+    unheld = sorted({op.attrs["buffer"] for op in graph.ops if "buffer" in op.attrs
+                     and "buffer_family" not in op.attrs} - set(traced.buffers))
+    if unheld:
+        return [], {"graph": f"it loads module buffers {unheld} whose values the trace does not hold"}
+    try:
+        model, inputs = executed(graph, traced.base_sizes, buffers=traced.buffers, layouts=traced.executed_layouts)
+        model.tape = []
+        with torch.no_grad():
+            model(None, inputs=inputs)
+    except DerivationError:
+        raise
+    except (Unexecuted, RuntimeError, ValueError) as error:     # sizes or an op the executor does not run
+        return [], {"graph": f"{type(error).__name__}: {error}"}
+    found, unprobed = [], {}
+    with torch.no_grad():
+        for site in soundness.sites(model, model.tape):
+            out = site.run()
+            for t, x in [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]:
+                if (why := soundness.unchecked_extent(site, t, x)) is not None:
+                    unprobed[t.name] = why
+            result = soundness.check_extents(site)
+            if isinstance(result, soundness.Skipped):
+                unprobed[f"{site.op.kind} {site.op.output.name!r}"] = result.why
+            else:
+                found += result
+    return found, unprobed
+
+
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
@@ -4206,6 +4241,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     `ModuleConformance.sweeps`, read by `coverage` row by row (`_merged_rows`). Its builds decide the branch over
     their span, so its checks are sound for slopes, not absolute lr sizes. ``own_row_budget``:
     the seconds a forked worker may take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`).
+    The derived position extents are first compared with execution (`executed_extents`): a refuted one raises
+    `DerivationError`; one not compared is listed unchecked as ("extents", tensor or op).
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -4239,6 +4276,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                              f"update upstream of its first block; measure stacks from 2 blocks (ratios of the base "
                              f"size {base_size}, the smallest at least {2 / base_size:g})")
         executed_sizes[axis] = rounded
+    refuted, unprobed = executed_extents(traced)
+    if refuted:
+        raise DerivationError("the derived position extents are refuted on execution: " + "; ".join(refuted))
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
     result, executions, beyond = ModuleConformance(), {}, {}
     result.unstepped = dict(derivation.unstepped)
@@ -4284,7 +4324,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             result.sweeps[axis] = sweep         # planned from the crossings its rows were read across
             beyond[axis] = sweep.ratios
         result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps,
-                                  **{("eps", name): unchecked[("param", name)] for name in residue | cancelled}}
+                                  **{("eps", name): unchecked[("param", name)] for name in residue | cancelled},
+                                  **{("extents", name): why for name, why in unprobed.items()}}
         got, expected = measured(result[axis]), expected_quantities(derivation.graph, first_step=steps == 1)
         # a first-step row may be unchecked with its reason (a later step, no node recording its uses)
         missing = expected - got - dropped - {key for key in result.unchecked[axis] if key[0] in ("update", "own")}
