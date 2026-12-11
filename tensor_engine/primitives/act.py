@@ -15,6 +15,7 @@ from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositiv
                            subgaussian_input)
 from ..capture import Law
 from ..claims.core import attributing
+from ..constants import claimed_second_moment
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -238,16 +239,16 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def keeps_entries(self, op):
         return False
     def base_value(self, op, bases, graph):
-        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2 for a symmetric y,
-        ReLU's c = 1/2, which its claim proves for every symmetric law) at an input a fresh sign-symmetric draw makes
-        symmetric; else not derived."""
+        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
+        ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The claims
+        prove c for a Gaussian y; for any symmetric y it is the pairing phi(y)^2 + phi(-y)^2 = 2 c y^2, stated only."""
         a, x = ACTIVATIONS[executed(op)], op.inputs[0].producer
         if a.second_moment_claim is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
             return None
         if not sign_symmetric_draw(x):
             return None
         with attributing(None):         # a base value, no rule term: nothing to attribute it to
-            c = float(getattr(claims, a.second_moment_claim).value("second_moment"))
+            c = claimed_second_moment(executed(op))
         return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
 
     def conditional_mean(self, op, given):

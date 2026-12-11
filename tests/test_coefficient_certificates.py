@@ -60,6 +60,76 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
     assert certificate.coefs == baseline.coefs
 
 
+@pytest.mark.parametrize("shipped", ["MlpAdam", "MlpSgd", "MlpMuon"])
+def test_theta_one_logits_read_the_exchangeable_gradient_claim(shipped):
+    """Standard-parameterisation inits (Theta(1) logits): the readout's own targets certify from
+    `cross_entropy_exchangeable_gradient` (a lower bound) under `exchangeable_logits`, not `vanishing_logits`; Muon's
+    band, a per-sample hypothesis on the random ||G||_F, is refused."""
+    from tensor_engine import MultiplierFree, derive_for
+    from tensor_engine.exponents import Mono
+    from tensor_engine.model_zoo.models import mlp
+
+    opt = SHIPPED[shipped].optimizer
+    init = {"W_h1": Mono.of(width=Q(-1, 2)), "W_out": Mono.of(width=Q(-1, 2))}
+    spec = CertificateDerivation("Sp", "Theta(1) logits", lambda: derive_for(mlp(act="gelu"), opt, init=init), opt,
+                                 MultiplierFree())
+    _, d, targets, certificate = certify(spec)
+    readout = [t for t in targets if t.target in ("mu[W_out]", "mu[b_out]")]
+    assert len(readout) == 2
+    if shipped == "MlpMuon":
+        (band,) = [t for t in readout if t.target == "mu[W_out]"]
+        assert not band.certified and "band hypothesis holds on average only" in band.reason
+        readout.remove(band)
+    for t in readout:
+        assert t.certified and not t.exact, t.target
+        assert "cross_entropy_exchangeable_gradient" in t.cites and "cross_entropy_uniform_gradient" not in t.cites
+        assert "exchangeable_logits" in t.assumptions and "vanishing_logits" not in t.assumptions
+    assert cc.verify(certificate) == []
+    # the gradient depends on every forward weight: W_out^T delta is not conditionally centred by W_out
+    cfg = cc.Config(d.graph, d, parameterize(d, opt, MultiplierFree()))
+    bwd = cc.backward_readings(cfg, cc.forward_readings(cfg))
+    w_out = cc._op_of(d.graph, "W_out")
+    assert {"W_in", "W_h1", "W_out"} <= set(bwd[w_out.output.name].occurrences)
+    assert "W_out" not in bwd[w_out.inputs[0].name].centred_in
+
+
+def test_vanishing_logits_without_an_upper_bound_are_a_separate_stated_assumption():
+    """Vanishing logits read `vanishing_logits`; a vanishing lower bound with no upper bound only
+    `vanishing_logit_lower_bound` (stated); a Theta(1) lower bound with none has no reading."""
+    from dataclasses import replace
+    from tensor_engine import SGD, MultiplierFree, derive_for
+    from tensor_engine.exponents import Mono
+    from tensor_engine.model_zoo.models import mlp
+
+    d = derive_for(mlp(), SGD)
+    (t,) = d.graph.loss_inputs
+    cfg = cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
+    logits = cc.forward_readings(cfg)[t.name]
+    assert logits.ms.x != Mono() and logits.ms_hi is not None
+
+    def read(r):
+        return cc._loss_gradient(t, {t.name: r}, cfg, "cross_entropy", Mono(), ())
+
+    assert read(logits).assumptions == ("vanishing_logits",)
+    assert read(replace(logits, ms_hi=None)).assumptions == ("vanishing_logit_lower_bound",)
+    theta = read(replace(logits, ms=cc.Q(logits.ms.e), ms_hi=None))
+    assert isinstance(theta, cc.Unavailable) and "neither vanishing nor Theta(1)" in theta.reason
+
+
+def test_exchangeable_logits_need_an_untied_readout():
+    """A tied unembedding (the input's embedding rows) breaks the exchangeability of (logits, label); an untied readout
+    keeps it."""
+    from tensor_engine import MultiplierFree, SGD, derive_for
+    from tensor_engine.model_zoo.models import deep_transformer, mlp
+
+    for graph, expected in ((deep_transformer(tied=True), "readout weight embed is shared"), (mlp(), None)):
+        d = derive_for(graph, SGD)
+        cfg = cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
+        (t,) = d.graph.loss_inputs
+        reason = cc._exchangeable_producer(t, cfg)
+        assert reason is None if expected is None else expected in reason
+
+
 def test_unsupported_transform_marks_only_affected_targets_undetermined():
     from tensor_engine import LION, UnitInit, derive_for
     from tensor_engine.model_zoo.models import mlp

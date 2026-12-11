@@ -26,6 +26,12 @@ zero weights though they stay 0 there: now underived, so attend refuses such wei
 masked case, are unaffected). `unmasked` still ignores `empty` (its pool and feature_softmax users read other axes).
 Probes `hidden_after` (kept, narrowed and released states executed) and `visible_keys` (a not-empty restriction shows
 every row a finite logit or a nonzero weight) refute each old derivation executed; corpus clean. No derivation-grid golden moved.
+## 2026-12-10 — constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72
+
+E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr; `constants.act_moment`'s Gauss-Legendre range is set by r alone
+and misses it at pr = 12: 4.2e29 against e^72 = 1.86e31. The core's certified enclosure (`gauss_quad.act_moment_bound`)
+contains the 30-digit value there, wide but sound (`test_exp_enclosures_off_the_grid_centre_contain_the_reference`).
+#692 since reads exp's moments in closed form (`closed_forms.Exp`, lognormal): the engine no longer integrates them.
 
 ## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
 
