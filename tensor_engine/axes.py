@@ -180,8 +180,10 @@ class AxisProg:
         self.node(n.name, f"in {len(atoms)} {' '.join(atoms)}", values)
 
     def declared(self, name: str, values, stem: str, sort: str = "F") -> None:
-        """A module parameter a binding row reads (sort F) or a tensor read as an attribute (U): a leaf per axis."""
-        atoms = [f"{sort} {self.var(f'{stem}:{k}', [v.shape[k] for v in values])}" for k in range(values[0].dim())]
+        """A module parameter a binding row reads (sort F) or a tensor read as an attribute (U): per axis its literal
+        size, or a leaf where the builds differ."""
+        atoms = [f"{sort} {ext(self.literal(f'{stem}:{k}', [v.shape[k] for v in values]))}"
+                 for k in range(values[0].dim())]
         self.node(name, f"in {len(atoms)} {' '.join(atoms)}", values)
 
     def param(self, name: str) -> str:
@@ -380,8 +382,9 @@ class AxisProg:
 def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
     """AX's verdict on every traced extent of a shipped `Value` beside the shipped axis facts: proved (typed, checked
     at every build, `Ext.eqv`-equal to the shipped expression), checked (typed and checked, no shipped expression to
-    compare), leaf (a per-build literal or split size, checked), unproved (opaque, read through an opaque node, untyped, or not proved equal) or a disagreement
-    (with execution or with the shipped expression). ``inputs``: `Traced.integer_inputs`."""
+    compare), leaf (a per-build literal or split size, checked), unproved (opaque, read through an opaque node, untyped,
+    or not proved equal) or a disagreement (with execution or with the shipped expression), with what the proofs rest
+    on (``stated``). ``inputs``: `Traced.integer_inputs`."""
     from .frontend import Value
     if not core.available():
         return {"stated": NOT_DERIVED}
@@ -698,11 +701,10 @@ def _matmul(prog: AxisProg, n, values):
 def _attention(prog: AxisProg, n, values):
     q, k, v = n.args[:3]
     rank = prog.rank(q)
-    prog.rank(k)
-    prog.rank(v)
     lead = [f"a{j}" for j in range(rank - 2)]
     kv = [f"g{j}" if n.kwargs.get("enable_gqa") and j == rank - 3 else f"a{j}" for j in range(rank - 2)]
-    prog.ein(n.name, [(q.name, [*lead, "t", "d"]), (k.name, [*kv, "s", "d"]), (v.name, [*kv, "s", "e"])],
+    key_lead, value_lead = (kv[len(kv) + 2 - prog.rank(x):] for x in (k, v))       # lower-rank keys broadcast
+    prog.ein(n.name, [(q.name, [*lead, "t", "d"]), (k.name, [*key_lead, "s", "d"]), (v.name, [*value_lead, "s", "e"])],
              [*lead, "t", "e"], values)
 
 
@@ -712,6 +714,7 @@ def _reduce(prog: AxisProg, n, values):
     dims = n.args[1] if len(n.args) > 1 else n.kwargs.get("dim")
     keep = n.kwargs.get("keepdim", n.args[2] if len(n.args) > 2 else False)
     dims = dims if isinstance(dims, (tuple, list)) else [dims]
+    dims = dims or range(rank)                       # an empty dim list reduces every axis
     if not all(type(d) is int for d in dims):
         raise Unbound("a reduction over every or non-literal dims")
     dims = {d % rank for d in dims}

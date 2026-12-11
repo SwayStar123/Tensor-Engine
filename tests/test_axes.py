@@ -60,7 +60,7 @@ def test_without_the_flag_the_trace_carries_no_shadow(monkeypatch, flag):
 
 
 def _witnessed(shapes, instructions, ids=()):
-    """`axes.eval`'s index map applied to operands holding 1 + their flat index (operand k offset by 1000k; 0 a fill)."""
+    """`axes.eval`'s index map on operands holding 1 + their flat index (operand k offset by 1000k; 0 a fill)."""
     operands = [1000 * k + 1 + torch.arange(torch.Size(s).numel()) for k, s in enumerate(shapes)]
     request = " ".join(["axes.eval", str(len(shapes)), *(f"{len(s)} " + " ".join(f"c {e}" for e in s) for s in shapes),
                         str(len(ids)), *map(str, ids), str(len(instructions)), *instructions])
