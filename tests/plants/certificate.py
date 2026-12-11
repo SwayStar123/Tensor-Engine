@@ -32,9 +32,9 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
         return certificate.check(emitted, accept)
 
 
-OK = "ok rows 1 1 graph g\nassume -\n0 0 certified 0 fragment - -"
+OK = "ok rows 1 1 graph g\nassume -\ncovered -\n0 0 certified 0 fragment - -"
 FROZEN = frozenset({"frozen"})
-BLOCKED = "ok rows 1 1 graph g\nassume -\n0 0 uncertified: planted\nblocker 0 frozen open"
+BLOCKED = "ok rows 1 1 graph g\nassume -\ncovered -\n0 0 uncertified: planted\nblocker 0 frozen open"
 
 
 def _head(accept: frozenset) -> str:
@@ -406,6 +406,8 @@ PLANTS = {
     "tensor_engine.certificate:check": (
         Plant(lambda: _stand_in("error bad certificate line [row]"), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
+        Plant(lambda: _stand_in(OK.replace("covered -\n", "")), lambda: _stand_in(OK), raises=core.CoreError,
+              silent=lambda r: r.verdicts == {"x": "certified"} and r.covered == ()),
         Plant(lambda: _stand_in(OK.replace("graph g", "graph h")), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
         # break-it: a certified value is the engine's, a verdict one per solved exponent
