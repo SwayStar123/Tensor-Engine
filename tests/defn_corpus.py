@@ -60,6 +60,16 @@ class Strided(nn.Module):
         return self.fc(torch.relu(self.conv(x)).mean((2, 3)))
 
 
+def dim_lead():
+    """A matrix applied across a dim laid out as a lead axis (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
+    g = Graph()
+    group, d = g.dim("group"), g.dim("d", width=1)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.seq, group, d)
+    g.loss(g.linear(x, g.dim("out"), "W"), MSE)
+    return g
+
+
 def drawn(seq):
     return lambda model: draw_inputs(model, 2, seq)
 
@@ -83,6 +93,7 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                    decay, beta, erase), {"heads": 2, "dk": 4, "dv": 3, "hv": 6}, drawn(5))
                for decay, beta, erase in (("channel", True, True), ("head", False, True), (None, True, False),
                                           ("channel", False, False))},
+            "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,
                                        "BTF", MSE),
