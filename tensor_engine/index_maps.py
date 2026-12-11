@@ -259,16 +259,21 @@ def _shared(graph: Graph, expr):
     return (expr[0], *(_shared(graph, arg) for arg in expr[1:]))
 
 
-def _recorded_axis(t: Tensor):
-    """The position axis extent ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a bare
-    number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch, else
-    (a channels-first layout) its one entry besides the batch and its dims; None where it states none."""
+def recorded_index(t: Tensor) -> int | None:
+    """The index of the position axis ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a
+    bare number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch,
+    else (a channels-first layout) its one entry besides the batch and its dims; None where it states none."""
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch":
         return None
-    rest = [entry for entry in layout[1:] if not any(entry is d for d in t.dims)]
-    entry = layout[1] if isinstance(layout[1], tuple) or len(rest) != 1 else rest[0]
-    return entry if isinstance(entry, tuple) else None
+    rest = [i for i in range(1, len(layout)) if not any(layout[i] is d for d in t.dims)]
+    i = 1 if isinstance(layout[1], tuple) or len(rest) != 1 else rest[0]
+    return i if isinstance(layout[i], tuple) else None
+
+
+def _recorded_axis(t: Tensor):
+    i = recorded_index(t)
+    return None if i is None else t.physical_layout[i]
 
 
 def _related(m: IndexMap, ins: list[Extent]) -> tuple:
