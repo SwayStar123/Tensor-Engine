@@ -1178,46 +1178,52 @@ UNDECIDED_SUMS = Stated(
 
 
 def undecided_sums(graph: Graph) -> dict[str, tuple[str, ...]]:
-    """Per op whose rules read its init coherence (`rules.reads_init_coherence`), the growing dims it sums over (with
-    their multiplicity) that nothing decides (`UNDECIDED_SUMS`): no `Contraction` of it, and no side of a parameter
-    zero at init (its terms are exactly zero) or of a matrix whose sides both grow drawn i.i.d. zero-mean (a Gaussian
-    product, CLT by its law) or pretrained (`PRETRAINED_SOURCES`, `premised_sums`)."""
+    """Per op whose rules read its init coherence, the growing dims it sums over (with multiplicity) that no record and
+    no parameter law decides (`UNDECIDED_SUMS`)."""
     return cached(("sum decisions",), graph, lambda: _sum_decisions(graph))[0]
 
 
 def premised_sums(graph: Graph) -> dict[str, tuple[tuple[str, ...], tuple[Stated, ...]]]:
-    """Per op, the growing dims a decision reads CLT under a stated premise and those premises: a `Contraction`'s
-    (`Contraction.premises`) and a pretrained matrix's sides (`PRETRAINED_SOURCES`)."""
+    """Per op, the growing dims read CLT under a stated premise, and those premises."""
     return cached(("sum decisions",), graph, lambda: _sum_decisions(graph))[1]
 
 
 def _sum_decisions(graph: Graph) -> tuple[dict, dict]:
+    """A sum is decided by a `Contraction` or by its parameter side: zero (exactly zero terms) or a matrix drawn
+    i.i.d. zero-mean (a Gaussian product); a pretrained parameter stands in for a draw under `PRETRAINED_SOURCES`."""
     from .primitives import of
+    from .primitives.base import sign_symmetric_draw
     from .rules import reads_init_coherence, slot_dim, summed_links
     prov = init_provenance(graph)
     decided: dict[str, Counter] = {}
     premised: dict[str, tuple] = {}
+
+    def premise(name, dims, premises):
+        old_dims, old = premised.get(name, ((), ()))
+        premised[name] = (old_dims + tuple(dims), tuple(dict.fromkeys(old + premises)))
+
+    params = {op.output.name: op.param for op in graph.ops}
     for c in prov.contractions:
         decided[c.op] = decided.get(c.op, Counter()) + Counter(d.name for d in c.over)
-        if c.premises:
-            dims, premises = premised.get(c.op, ((), ()))
-            premised[c.op] = (dims + tuple(d.name for d in c.clt), tuple(dict.fromkeys(premises + c.premises)))
+        pretrained = params.get(c.op) is not None and params[c.op].name in prov.pretrained
+        if c.clt and (c.premises or pretrained):
+            premise(c.op, (d.name for d in c.clt), c.premises + (PRETRAINED_SOURCES,) * pretrained)
     undecided = {}
     for op in graph.ops:
         if not reads_init_coherence(op):
             continue
         p = op.param
         zero = p is not None and p.name in prov.zero
+        pretrained = p is not None and p.name in prov.pretrained
         matrix = p is not None and kind_of(p) == "nn" and not zero
-        pretrained = matrix and p.name in prov.pretrained
-        by_param = zero or pretrained or matrix and p.init_law in (None, "normal")
+        by_param = zero or matrix and (pretrained or sign_symmetric_draw(op))
         summed = [(slot_dim(op, ends[0]), any(end[0] == "param" for end in ends)) for ends in summed_links(op)]
         summed += [(d, False) for d in of(op).count_dims(op) if d.name != AVERAGED]
         growing = [(d.name, on_param) for d, on_param in summed if grows((d,))]
-        if pretrained:
-            premised[op.output.name] = (tuple(name for name, on_param in growing if on_param), (PRETRAINED_SOURCES,))
-        left = Counter(name for name, on_param in growing if not (by_param and on_param)) - decided.get(
-            op.output.name, Counter())
+        recorded = decided.get(op.output.name, Counter())
+        if matrix and pretrained and (sides := Counter(name for name, on_param in growing if on_param) - recorded):
+            premise(op.output.name, sides.elements(), (PRETRAINED_SOURCES,))
+        left = Counter(name for name, on_param in growing if not (by_param and on_param)) - recorded
         if left:
             undecided[op.output.name] = tuple(left.elements())
     return undecided, premised

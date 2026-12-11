@@ -41,7 +41,7 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
                    passes, product_sum, rescaled, conditional_mean, shown_values, weights_logits)
-from .base import ForwardSum
+from .base import ForwardSum, coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -209,12 +209,6 @@ def mix(weights, values):
     return (w * values).sum(dim=weights.dim() - 1)
 
 
-def _coherent(op, assumptions) -> bool:
-    """Whether the weighted sum is read coherent at init along every growing dim (``assumptions`` None: not read)."""
-    return (assumptions is not None and rules.init_coherent(op, assumptions)
-            and rules.coherent_size(op, assumptions) == semantics.quantity(OVER, op))
-
-
 class Mix(BaseValue, Primitive):
     kind = "mix"
     sums_operands = False
@@ -225,7 +219,7 @@ class Mix(BaseValue, Primitive):
     output_factor = True
 
     def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not _coherent(op, assumptions)))
+        return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
 
     def keeps_entries(self, op):
         return False
@@ -293,7 +287,7 @@ class Mix(BaseValue, Primitive):
         values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
         w, x = op.inputs
         term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
-        assumes = () if _coherent(op, d.assumptions) else (ORTHOGONAL_TERMS,)
+        assumes = () if coherent_sum(op, d.assumptions, OVER) else (ORTHOGONAL_TERMS,)
         sums = (product_sum("forward", term, op, d, assumes),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)

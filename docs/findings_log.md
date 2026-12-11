@@ -5,16 +5,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
 
-The 2026-12-09 audit: an op absent from `ic` got the CLT reading, the smaller one, decided or not. Now
-`provenance.undecided_sums` lists the growing summed dims of `ic`-reading ops that nothing decides (no `Contraction`,
-no side of a zero weight, of an i.i.d. zero-mean Gaussian matrix or of a pretrained one, the last under
-`PRETRAINED_SOURCES`); `coherent_reads` reads them coherent, stated as `UNDECIDED_SUMS`, and a supplied `ic` reading one
-CLT refuses. Coherent rather than CLT under `TRAINED_CLT`: that premise is not shipped, and D0
-(`pro-answers:results/specs/p450_followups_v2.md`) uses it to read a trained sum at its init coherence (R2-B, AdamW
-(C1)–(C5)), so it cannot supply the init reading. Each CLT verdict now states its route's premise: a data flip
-(`feature_mean`, `position_mean`) `INDEPENDENT_DATA`, a mix `ORTHOGONAL_TERMS` only when read CLT. A depth read records
-its logits' sum CLT (its query is its own parameter, no key reads it). Derivation goldens: pretrained_mlp states
-`PRETRAINED_SOURCES`; no coefficient moved.
+The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides
+(`provenance.undecided_sums`) is read coherent, stated as `UNDECIDED_SUMS`; a supplied `ic` reading it CLT refuses.
+Not `TRAINED_CLT`: unshipped, and D0 uses it only for trained sums (R2-B, AdamW). Each CLT route states its premise
+(`INDEPENDENT_DATA`, `ORTHOGONAL_TERMS`, `PRETRAINED_SOURCES`). Goldens: stated lists only, no coefficient moved.
 
 ## 2026-12-10 — constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72
 

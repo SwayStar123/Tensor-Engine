@@ -2322,6 +2322,75 @@ def test_a_depth_read_records_its_logits_sum_clt():
     assert not any(t.name == "read" for t, _ in d.assumptions.init_coherent)
 
 
+def _pretrained_head() -> Graph:
+    """tanh(W_in x) read by a pretrained fixed-side head W_out (growing input, fixed output)."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("one", base_size=1), encoding="dense"), g.dim("n", width=1), "W_in"),
+              "tanh", name="h")
+    g.loss(g.linear(h, g.dim("c"), "W_out"), CROSS_ENTROPY)
+    g.freeze("W_out", pretrained=True)
+    return g
+
+
+def _pretrained_query() -> Graph:
+    from tests.rulecheck_differential_shared import random_query_depth_read_graph
+    g = random_query_depth_read_graph()
+    g.freeze("read", pretrained=True)
+    return g
+
+
+@pytest.mark.parametrize(("build", "op", "dim"), [(_pretrained_head, "W_out", "n"),
+                                                  (_pretrained_query, "read", "hidden")])
+def test_a_pretrained_operand_states_its_clt_reading(build, op, dim):
+    """A sum a record reads CLT with a pretrained parameter among its operands (a fixed-side linear, a depth read's
+    query) rests on `PRETRAINED_SOURCES`, stated wherever ``init_coherent`` leaves it CLT (end to end for the head:
+    the pretrained depth read refuses elsewhere, an unattained spread bound)."""
+    g = build()
+    assert provenance.premised_sums(g) == {op: ((dim,), (provenance.PRETRAINED_SOURCES,))}
+    resolved = solve.resolve_assumptions(g, Assumptions())
+    assert solve._clt_premises(g, resolved) == (provenance.PRETRAINED_SOURCES,)
+    if build is _pretrained_head:
+        assert provenance.PRETRAINED_SOURCES in derive_for(g, ADAM).stated
+
+
+def _supplied(g: Graph, name: str, dims: tuple[str, ...]) -> Assumptions:
+    """The derived assumptions with ``name``'s ``init_coherent`` entry supplied as ``dims``."""
+    a = solve.resolve_assumptions(g, Assumptions())
+    entries = [(t, ds) for t, ds in a.init_coherent if t.name != name] + [(g.tensors[name], dims)]
+    return replace(a, init_coherent=tuple(entries))
+
+
+def _half_decided() -> Graph:
+    """s = sum_{n, m} tanh(W x)_{nm}."""
+    g = Graph()
+    n, m = g.dim("n", width=1), g.dim("m", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("one", base_size=1), encoding="dense"), (n, m), "W"), "tanh", name="h")
+    g.loss(g.feature_reduce(h, (n, m), (), "s", "sum", (2, 3), False))
+    return g
+
+
+def test_a_supplied_entry_withholds_the_default_statements():
+    """A supplied ``init_coherent`` entry other than the derived one is the user's reading: neither `UNDECIDED_SUMS`
+    (a sum whose m is recorded CLT and n is undecided, supplied coherent along both) nor a CLT route's premise (a data
+    flip read coherent) is stated for it."""
+    from unittest import mock
+    from tensor_engine.primitives.feature_reduce import FeatureReduce
+
+    def only_m(self, op, xs, sweep):
+        (m,) = [d for d in op.inputs[0].dims if d.name == "m"]
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, (m,), (), (), "m only"))
+        return xs[0]
+    with mock.patch.object(FeatureReduce, "init_parity", only_m):
+        g = _half_decided()
+        assert provenance.undecided_sums(g) == {"s": ("n",)}
+        derived = solve.resolve_assumptions(g, Assumptions())
+        assert [s.name for s in solve._undecided_reads(g, derived)] == [provenance.UNDECIDED_SUMS.name]
+        assert solve._undecided_reads(g, _supplied(g, "s", ("n", "m"))) == ()
+    g = _data_feature_mean("tanh")
+    assert solve._clt_premises(g, solve.resolve_assumptions(g, Assumptions())) == (provenance.INDEPENDENT_DATA,)
+    assert solve._clt_premises(g, _supplied(g, "s", ("n",))) == ()
+
+
 def _rescaled_mlp() -> Graph:
     """`mlp` with W_h1's init law "rescaled": deterministic or not zero-mean (`init_law.base_law`)."""
     g = mlp()
@@ -2331,14 +2400,15 @@ def _rescaled_mlp() -> Graph:
 
 def test_a_matrix_side_is_decided_only_by_its_law():
     """A Gaussian matrix's side (i.i.d. zero-mean, random init) and a zero weight's are decided; a pretrained matrix's
-    is read CLT under `PRETRAINED_SOURCES`, stated; a matrix of a rescaled (not zero-mean) law is undecided, read
-    coherent and stated."""
+    (and the pretrained head's) is read CLT under `PRETRAINED_SOURCES`, stated; a matrix of a rescaled (not zero-mean)
+    law is undecided, read coherent and stated."""
     from tests.models_pretrained import pretrained_mlp
     assert provenance.undecided_sums(mlp()) == {} == provenance.premised_sums(mlp())
     assert provenance.undecided_sums(mlp_zero_readout()) == {}
     pretrained = pretrained_mlp()
     assert provenance.undecided_sums(pretrained) == {}
-    assert provenance.premised_sums(pretrained) == {"W_h1": (("hidden",), (provenance.PRETRAINED_SOURCES,))}
+    assert provenance.premised_sums(pretrained) == {name: (("hidden",), (provenance.PRETRAINED_SOURCES,))
+                                                     for name in ("W_out", "W_h1")}
     assert provenance.PRETRAINED_SOURCES in derive_for(pretrained, ADAM).stated
     rescaled = _rescaled_mlp()
     assert provenance.undecided_sums(rescaled) == {"W_h1": ("hidden",)}
