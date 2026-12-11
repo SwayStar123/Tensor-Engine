@@ -262,7 +262,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
         """Entrywise, from the verified core's zero set of the activation's program on inputs in [-8, 8]
         (`vanish.act_zero_set`; the program assumed to be the executed function, `tests/test_gauss_quad.py`): infinite
         where it has no zero there, the input's order where its only zero is a simple one at 0 (|f(x)| >= c|x|); both
-        rest on `ACT_ZEROS_IN_RANGE` (no zero beyond 8 the input law reaches). Else (undecided, no program, no core)
+        rest on `ACT_ZEROS_IN_RANGE` (no zero or decay toward 0 beyond 8). Else (undecided, no program, no core)
         not derived."""
         verdict = act_zero_set(executed(op))
         if verdict == UNDECIDED:
