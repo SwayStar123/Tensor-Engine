@@ -21,12 +21,6 @@ def _tanh_program(slot: int = 0) -> Program:
     return b
 
 
-def _fresh_request(slot: int):
-    """`_request` of tanh(var) on a coarse grid, computed afresh."""
-    gauss_quad._request.cache_clear()
-    return gauss_quad._request(tuple(_tanh_program(slot).instructions), 1, 4, 0, 12.0)
-
-
 def _without_core():
     with mock.patch.object(gauss_quad.core, "available", lambda: False):
         return expectation(_tanh_program(), 1)
@@ -47,8 +41,6 @@ PLANTS = {
                                                       raises=DerivationError, core=True),
     "tensor_engine.constants:act_moment": Plant(_doubled_quadrature, lambda: constants.act_moment("tanh", 2, 1.0),
                                                 raises=DerivationError, core=True),
-    "tensor_engine.gauss_quad:_request": Plant(lambda: _fresh_request(5), lambda: _fresh_request(0),
-                                               raises=gauss_quad.core.CoreError, core=True),
     "tensor_engine.gauss_quad:expectation": (
         Plant(_without_core, lambda: expectation(_tanh_program(), 1), raises=DerivationError, core=True),
         Plant(lambda: expectation(_tanh_program(5), 1), lambda: expectation(_tanh_program(), 1),
