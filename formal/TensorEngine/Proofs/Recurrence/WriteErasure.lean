@@ -369,7 +369,10 @@ theorem write_erasure_telescope {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v
           (if s ≤ t then β s * ∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i else 0)) ^ 2
           = ∑ s : Fin T, (if s ≤ t then β s * ∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i else 0) ^ 2 *
             ∫ ω, (V s j ω) ^ 2 :=
-        by simpa only [mul_comm] using Gram.expand_orth (fun s => V s j) _ (Gram.pairInt_of_memLp hL2) horth
+        by
+          simpa only [mul_comm] using Gram.expand_orth (fun s => V s j)
+            (fun s => if s ≤ t then β s * ∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i else 0)
+            (Gram.pairInt_of_memLp hL2) horth
       simp only [hread]
       rw [h2]
       simp only [hvar]
