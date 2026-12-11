@@ -30,7 +30,8 @@ _TAIL = 2.0 ** -40      # a sum runs over the lags until the weight left is at m
 _LAGS = 1 << 21         # the most lags a sum encloses (refused past it: momentum above about 0.99999)
 _CHUNK = 1 << 14        # lags per energy call
 _NODES = 1 << 12        # the step ranges `_pieces` splits before it refuses
-_BINS = 8               # `_ranges` bins per octave of u, from u = 2 down to 2^-_OCTAVES
+_BINS = 8               # energy bins per octave, starting at u = 2
+_ENERGY_OCTAVES = 65     # below the last octave, enclose down to zero in one box
 _SPLIT = 64             # boxes per `_ranges` bin
 _SETTLED = 2.0 ** -40   # past this q a meeting is bounded by A's range over (0, q] (`meetings`)
 _BOX = 2.0 ** -7        # the log-q width below which a cell's own enclosure is read (`meetings`)
@@ -41,7 +42,7 @@ _CELLS = 1 << 15        # the cells `meetings` bisects before it refuses
 # --- float intervals: pairs (lo, hi) of numpy arrays ---
 
 def _out(lo, hi):
-    """One ulp outward; a NaN (0 * inf or inf - inf: an unbounded operand) stays NaN until `_finite`."""
+    """One ulp outward; undefined endpoint arithmetic stays NaN for the caller to handle."""
     return np.nextafter(lo, -np.inf), np.nextafter(hi, np.inf)
 
 
@@ -59,8 +60,18 @@ def _sub(x, y):
 
 
 def _mul(x, y):
+    def bounds(a, b, c, d):
+        return np.minimum(np.minimum(a, b), np.minimum(c, d)), np.maximum(np.maximum(a, b), np.maximum(c, d))
+
     a, b, c, d = x[0] * y[0], x[0] * y[1], x[1] * y[0], x[1] * y[1]
-    return _out(np.minimum(np.minimum(a, b), np.minimum(c, d)), np.maximum(np.maximum(a, b), np.maximum(c, d)))
+    lo, hi = bounds(a, b, c, d)
+    if np.any(np.isnan(lo)):
+        def product(v, w, p):
+            # Infinity is a bound, not a value: the zero factor contributes zero to the hull.
+            return np.where(((v == 0) & np.isinf(w)) | ((w == 0) & np.isinf(v)), 0.0, p)
+        lo, hi = bounds(product(x[0], y[0], a), product(x[0], y[1], b),
+                        product(x[1], y[0], c), product(x[1], y[1], d))
+    return _out(lo, hi)
 
 
 def _div(x, y):
@@ -136,7 +147,7 @@ def odd_polynomial_energy(coefficients: tuple[float, ...], steps: int, u):
 def _ranges(energy: Callable):
     """Bin tops t_j = 2^(1 - j / _BINS) and, per j, ranges over (0, t_j] of eta = u A'(u) / A(u) (inf, sup), A' (sup), A
     (inf, sup), u A' (inf, sup), and A' (inf), from `_SPLIT` boxes per bin."""
-    edges = 2.0 ** (1 - np.arange(_BINS * 65 * _SPLIT + 1) / (_BINS * _SPLIT))
+    edges = 2.0 ** (1 - np.arange(_BINS * _ENERGY_OCTAVES * _SPLIT + 1) / (_BINS * _SPLIT))
     u = (np.append(edges[1:], 0.0), np.append(edges[:-1], edges[-1]))         # contiguous boxes, then [0, last]
     a, da = energy(u)
     ua = _mul(u, da)
@@ -214,12 +225,19 @@ def _energy(lift: LagLift, u):
     return tuple(tuple(np.concatenate([part[j][i] for part in parts]) for i in (0, 1)) for j in (0, 1))
 
 
+def _no_nan(box: tuple[float, float]) -> tuple[float, float]:
+    if any(map(math.isnan, box)):
+        raise DerivationError("the lag lift interval has a NaN endpoint")
+    return box
+
+
 def _total(x) -> tuple[float, float]:
-    """sum x, each end correctly rounded (`math.fsum`) then one ulp outward."""
+    """Sum each end (`math.fsum`) and widen by one ulp."""
     try:
-        return math.nextafter(math.fsum(x[0].tolist()), -math.inf), math.nextafter(math.fsum(x[1].tolist()), math.inf)
+        ends = math.nextafter(math.fsum(x[0].tolist()), -math.inf), math.nextafter(math.fsum(x[1].tolist()), math.inf)
     except (OverflowError, ValueError) as error:
         raise DerivationError("the lag lift interval sum overflowed") from error
+    return _no_nan(ends)
 
 
 def _box(x):
@@ -241,7 +259,7 @@ def _sums(lift: LagLift, q, lam, t: int | None, share=(1.0, 1.0)):
     top = float(_mul(_mul(q, lam), _mul(left, _sub((1.0, 1.0), lags.rho)))[1])     # q lam w_K
     _, _, _, a_lo, a_hi, ua_lo, ua_hi, _ = _range(lift.energy, top)
     mass = _mul(lam, _mul(left, share))
-    return _add(n, _mul(mass, (a_lo, a_hi))), _add(d, _mul(mass, (ua_lo, ua_hi)))
+    return _no_nan(_add(n, _mul(mass, (a_lo, a_hi)))), _no_nan(_add(d, _mul(mass, (ua_lo, ua_hi))))
 
 
 class _Means(NamedTuple):
@@ -299,23 +317,22 @@ def _means(lift: LagLift) -> _Means:
 
 def _mean(means: _Means, y, table=None) -> tuple[float, float]:
     """Q's (or ``table``'s, default Q) range over the box ``y``."""
+    _no_nan(y)
     if y[1] > means.hi[-1]:
-        raise ValueError(f"y = {y[1]} is past the mean table's top {means.hi[-1]}")
+        raise DerivationError(f"y = {y[1]} is past the mean table's top {means.hi[-1]}")
     table = means.mean if table is None else table
     over = slice(np.searchsorted(means.hi, y[0]), np.searchsorted(means.lo, y[1], "right"))
     lo, hi = (float(table[0][over].min()), float(table[1][over].max())) if over.start < over.stop else (math.inf,
                                                                                                         -math.inf)
     if y[0] < means.lo[0]:
         lo, hi = min(lo, means.floor[0]), max(hi, means.floor[1])
-    return lo, hi
+    return _no_nan((lo, hi))
 
 
 @np.errstate(all="ignore")       # an unbounded operand overflows to inf: outward, so sound
 def _slope(lift: LagLift, q, ta: int, tb: int | None, cut: int) -> tuple[float, float]:
-    """dPhi / dlam over every real lam in [lam_(tb+1), lam_ta] (`_trend`), split at lag ``cut`` (1 or ta):
-    sum_(k<cut) w_k B(q lam w_k) + eps_cut Q(q lam eps_cut (1 - rho)) - Q(q (lam - 1) (1 - rho)), the middle term
-    exactly the lags from cut on (w_k = eps_cut (1 - rho) rho^(k - cut)) and lam - 1 = lam eps' for an eps' between
-    eps_(tb+1) and eps_ta. The first sum is read from `_means`' B table at cut = 1, else summed lag by lag."""
+    """dPhi/dlam over [lam_(tb+1), lam_ta]: sum w_k B(q lam w_k) minus the removed tail's Q.
+    The sum from `cut` on is eps_cut Q(q lam eps_cut (1 - rho))."""
     lags, means = _lags(lift.filt), _means(lift)
     end = (0.0, 0.0) if tb is None else (lags.eps[0][tb + 1], lags.eps[1][tb + 1])
     eps = end[0], lags.eps[1][ta]
@@ -349,11 +366,8 @@ def _slope_near_zero(lift: LagLift, q, ta: int, tb: int | None):
 
 
 def _trend(lift: LagLift, q, ta: int, tb: int | None) -> int:
-    """+1 where N_t = sum_(k<t) v_k A(q v_k) increases with t over steps ta .. tb (None: unbounded), -1 where it
-    decreases, 0 undecided. With lam = 1 / (1 - eps_t), N_t = Phi(lam) for Phi(lam) = sum_k lam w_k A(q lam w_k) -
-    M(lam - 1), M(x) = sum_j (1 - rho) rho^j x A(q (1 - rho) x rho^j) the lags from t on; t increases as lam falls and
-    dPhi / dlam = sum_k w_k B(q lam w_k) - Q(q (lam - 1) (1 - rho)) (`_slope`). The lam range runs to step tb + 1, so
-    a trend holds across a range's end and adjacent ranges of one trend merge."""
+    """Sign of the lift's change over ta .. tb, or 0 if undecided. Phi(lam) is the infinite sum minus the geometric
+    tail of mass lam - 1, and lam decreases as t increases. Include tb + 1 so equal trends can merge."""
     lags, means = _lags(lift.filt), _means(lift)
     lam = _div((1.0, 1.0), _sub((1.0, 1.0), (0.0, lags.eps[1][ta])))          # up to lam_ta
     # Only the tail can exceed the table: lam_ta * w0 <= 1.
@@ -460,7 +474,8 @@ def _enclose(lift: LagLift, q_lo: float, q_hi: float) -> Lift:
             lam = (1.0, 1.0) if t is None else _div((1.0, 1.0), _sub((1.0, 1.0), (lags.eps[0][t], lags.eps[1][t])))
             n, d = _sums(lift, q, (1.0, lam[1]), None, (0.0, 1.0)) if past else _sums(lift, q, lam, t)
             value, slope = _div(_box(n), a_q), _sub(_div(_box(d), _box(n)), eta)
-            rows[t, past] = (float(value[0][0]), float(value[1][0])), (float(slope[0][0]), float(slope[1][0]))
+            rows[t, past] = (_no_nan((float(value[0][0]), float(value[1][0]))),
+                              _no_nan((float(slope[0][0]), float(slope[1][0]))))
         return rows[t, past]
 
     low, high = [row(1)], [row(1)]

@@ -3,7 +3,7 @@
 `stays` is the exact per-entry condition: an entry surely stalls when |d| < u|w|/2, and since ulp(w)/|w| lies in
 (u, 2u] for normal w, a normal entry surely moves when |d| > u|w| (`ROUND_NEAREST_STALL`; at |d| = u|w| a power of
 two keeps its even significand).
-`unchanged_fraction` sums `stays` over the format grid for Gaussian weights, in float (erf / erfc masses);
+`unchanged_fraction` sums the strict half-spacing diagnostic for Gaussian weights (float erf / erfc masses);
 `guaranteed_fraction` is the sure-stall part. `ratio` is the gauge-invariant exponent of the stored step RMS over the
 stored weight RMS; `stagnation` reports where a caller-chosen stalled fraction is reached, at caller-supplied base
 values and step law only.
@@ -17,15 +17,16 @@ import sys
 from bisect import bisect_left
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from decimal import Decimal
 from fractions import Fraction
 
 from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated
 from ..calculus import Optimizer
+from ..certified import Arithmetic
 from ..claims import ROUND_NEAREST_STALL
 from ..errors import DerivationError
 from ..exponents import is_mono
 from ..formats import FP32, Format, floor_log2
+from ..intervals import PREC, I, divide
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
 from .quantity import Quantity, scheduled, weight_scale
@@ -54,11 +55,6 @@ _LARGEST = Fraction(sys.float_info.max)
 def _float(x: Fraction) -> float:
     """``x`` to the nearest float, inf past the largest."""
     return float(x) if x <= _LARGEST else math.inf
-
-
-def _sqrt(x: Fraction) -> float:
-    """sqrt(x) to a float, without underflowing x first."""
-    return float((Decimal(x.numerator) / Decimal(x.denominator)).sqrt())
 
 
 class StepLaw(Choice):
@@ -113,7 +109,7 @@ def _cells(fmt: Format, weight_rms: float) -> tuple[tuple[float, tuple[Fraction,
 
 
 def unchanged_fraction(fmt: Format, weight_rms: float, abs_step_cdf: Callable[[Fraction], float]) -> float:
-    """P(an entry stays) under GAUSSIAN_ENTRIES and INDEPENDENT_STEP; ``abs_step_cdf(x)`` = P(|step| < x)."""
+    """Stalled fraction with no spacing ties, using ``abs_step_cdf(x)`` = P(|step| < x) and Gaussian weight masses."""
     if not math.isfinite(weight_rms) or weight_rms <= 0:
         raise ValueError("weight RMS must be positive and finite")
     return math.fsum(m * sum(map(abs_step_cdf, halves)) / len(halves) for m, halves in _cells(fmt, weight_rms))
@@ -145,7 +141,7 @@ def _largest_ratio(fraction: Callable[[float], float], level: float) -> float:
 
 
 def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> float:
-    """The largest step / weight RMS ratio at which at least ``level`` of the entries stall (BASE_PHASE)."""
+    """The largest binary64 step / weight RMS ratio reaching ``level`` under the strict, no-ties diagnostic."""
     def fraction(r):
         scale = Fraction(weight_rms) * Fraction(r)
         return unchanged_fraction(fmt, weight_rms, lambda x: law.cdf(Fraction(x) / scale))
@@ -153,14 +149,24 @@ def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> f
 
 
 def _constant_cutoff(fmt: Format, weight_rms: float, level: float) -> Fraction:
-    """The first half-spacing where the constant step stalls less than level, excluded by its strict CDF."""
+    """The half-spacing at which the strict diagnostic flips; RNE at equality is not decided here."""
+    if not 0 < level < 1:
+        raise ValueError(f"stalled fraction level must lie in (0, 1), got {level}")
     at_zero = unchanged_fraction(fmt, weight_rms, lambda x: float(x > 0))
-    if not 0 < level < 1 or at_zero < level:
+    cells = _cells(fmt, weight_rms)
+    # Budget one ulp per weighted mass and two for fsum, relative to the computed libm masses.
+    error = sum(Fraction(math.ulp(m)) for m, _ in cells)
+
+    def below(step: Fraction) -> bool:
+        fraction = at_zero if step == 0 else unchanged_fraction(fmt, weight_rms, lambda half: float(half > step))
+        if abs(Fraction(fraction) - Fraction(level)) <= error + 2 * Fraction(math.ulp(fraction)):
+            raise DerivationError("the stalled fraction level is within the constant-law mass rounding bound")
+        return fraction < level
+
+    if below(Fraction(0)):
         raise ValueError(f"stalled fraction level {level} is not reached for this weight law")
-    points = sorted({x for _, halves in _cells(fmt, weight_rms) for x in halves})
-    index = bisect_left(points, True, key=lambda x: unchanged_fraction(
-        fmt, weight_rms, lambda half: float(half > x)) < level)
-    return points[index] / Fraction(weight_rms)
+    points = sorted({x for _, halves in cells for x in halves})
+    return points[bisect_left(points, True, key=below)] / Fraction(weight_rms)
 
 
 def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale] | None = None
@@ -272,6 +278,21 @@ class Arc(Choice):
     COSINE = "cosine"       # a half cosine
 
 
+_TRIG = Arithmetic(PREC)
+_ASIN = tuple(I.of(Fraction(math.comb(2 * k, k), 4 ** k * (2 * k + 1))) for k in range(64))
+
+
+def _cosine_share(u: Fraction) -> I:
+    """2 asin(sqrt(u))/pi; reflect at 1/2 so the positive polynomial's tail is at most 2*u^len(_ASIN)."""
+    if u > Fraction(1, 2):
+        return I.of(1) - _cosine_share(1 - u)
+    x = I.of(u)
+    poly = I(I.of(0).lo, I.of(2).hi)
+    for c in reversed(_ASIN):
+        poly = c + x * poly
+    return divide(I.of(2) * I(*_TRIG.sqrt(x)) * poly, I(*_TRIG.pi))
+
+
 @dataclass(frozen=True)
 class SchedulePiece:
     """A monotone linear or half-cosine arc, including constant arcs when the endpoint values coincide."""
@@ -288,20 +309,18 @@ class SchedulePiece:
             raise ValueError("schedule arcs need ordered times in [0, 1] and nonnegative values")
         object.__setattr__(self, "kind", Arc(self.kind))      # an unknown shape is refused by `Arc`
 
-    def tail(self, value: float | Fraction) -> Fraction:
-        """Time remaining after an interior crossing, without subtracting nearby times."""
+    def tail(self, value: float | Fraction) -> I:
+        """Enclose the time remaining after an interior crossing."""
         u = (Fraction(value) - Fraction(self.last)) / (Fraction(self.first) - Fraction(self.last))
-        if self.kind is Arc.COSINE:
-            u = 2 * math.atan2(_sqrt(u), _sqrt(1 - u)) / math.pi
-        return (Fraction(self.end) - Fraction(self.start)) * Fraction(u)
+        duration = Fraction(self.end) - Fraction(self.start)
+        return I.of(duration) * _cosine_share(u) if self.kind is Arc.COSINE else I.of(duration * u)
 
 
 def schedule_tail(fmt: Format, weight_rms: float, peak_ratio: float, law: StepLaw, level: float,
-                  shape: tuple[SchedulePiece, ...]) -> float:
-    """Invert the last stalled stretch, allowing jumps between arcs. The constant-law cutoff is strict and exact
-    for the computed masses. The Gaussian cutoff is bracketed at binary64 resolution of the libm diagnostic; refuse
-    undecided endpoints. Linear inversion returns one rounded fraction (Gaussian cutoff adds one ulp of input
-    uncertainty); cosine also rounds its square roots, atan2 and division."""
+                  shape: tuple[SchedulePiece, ...]) -> I:
+    """Enclose the final stalled duration, allowing jumps between arcs. A Gaussian cutoff is bracketed at binary64
+    resolution in input ratio (libm diagnostic); inversion propagates the bracket to duration, where its width
+    depends on the arc. Constant steps refuse where strict and inclusive cutoffs give different durations."""
     if not math.isfinite(peak_ratio) or peak_ratio <= 0:
         raise ValueError("peak ratio must be positive and finite")
     if not shape or shape[0].start != 0 or shape[-1].end != 1:
@@ -309,28 +328,33 @@ def schedule_tail(fmt: Format, weight_rms: float, peak_ratio: float, law: StepLa
     if any(a.end != b.start for a, b in zip(shape, shape[1:])):
         raise ValueError("schedule arcs must join without gaps")
     peak = Fraction(peak_ratio)
-    strict = law is StepLaw.CONSTANT
-    if strict:
+
+    def invert(cutoff: Fraction, strict: bool) -> I:
+        limit = cutoff / peak
+
+        def moves(value: float) -> bool:
+            return value >= limit if strict else value > limit
+
+        for piece in reversed(shape):
+            after = 1 - Fraction(piece.end)
+            if moves(piece.last):
+                return I.of(after)
+            if moves(piece.first):
+                if limit == piece.last:
+                    return I.of(after)
+                if limit == piece.first:
+                    return I.of(1 - Fraction(piece.start))
+                return I.of(after) + piece.tail(limit)
+        return I.of(1)
+
+    if law is StepLaw.CONSTANT:
         cutoff = _constant_cutoff(fmt, weight_rms, level)
-        upper = cutoff
-    else:
-        near = stall_ratio(fmt, weight_rms, law, level)
-        next_ratio = math.nextafter(near, math.inf)
-        cutoff = Fraction(near)
-        upper = Fraction(next_ratio) if math.isfinite(next_ratio) else math.inf
-
-    def moves(value: float) -> bool:
-        ratio = peak * Fraction(value)
-        if ratio >= upper:
-            return True
-        if ratio < cutoff or not strict and ratio == cutoff:
-            return False
-        raise DerivationError("the schedule endpoint lies inside the diagnostic stall cutoff bracket")
-
-    for piece in reversed(shape):
-        after = 1 - Fraction(piece.end)
-        if moves(piece.last):
-            return float(after)
-        if moves(piece.first):
-            return float(after + piece.tail(cutoff / peak))
-    return 1.0
+        lower, upper = invert(cutoff, True), invert(cutoff, False)
+        if lower != upper:
+            raise DerivationError("a constant step at the stall cutoff has an undecided round-to-even tie")
+        return lower
+    near = stall_ratio(fmt, weight_rms, law, level)
+    upper = math.nextafter(near, math.inf)
+    lo_tail = invert(Fraction(near), False)
+    hi_tail = invert(Fraction(upper), True) if math.isfinite(upper) else I.of(1)
+    return I(lo_tail.lo, hi_tail.hi)

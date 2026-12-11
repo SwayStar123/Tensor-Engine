@@ -455,18 +455,9 @@ def _libm(name: str, x: float, carried: int) -> float:
         return _up(abs(_mp(getattr(math, name)(x)) - exact) + slope * _mp(_rounded(carried)))
 
 
-def _arc_band(piece: SchedulePiece, value: Fraction) -> float:
-    """`SchedulePiece.tail`'s relative error at ``value``: a linear arc rounds u and the product; a cosine arc two
-    Decimal roots then float (2 U each: atan2's relative error is at most its inputs' sum), atan2's own error at its
-    arguments measured against 40 digits, then pi, the division and the product."""
-    if piece.kind == "linear":
-        return _rounded(2)
-    u = (value - Fraction(piece.last)) / (Fraction(piece.first) - Fraction(piece.last))
-    y, x = stagnation_module._sqrt(u), stagnation_module._sqrt(1 - u)
-    with mp.workdps(40):
-        exact = mp.atan2(_mp(y), _mp(x))
-        own = _up(abs(_mp(math.atan2(y, x)) - exact) / exact)
-    return _up((1 + _rounded(7)) * (1 + own) - 1)
+def _holds_duration(box, expected):
+    low, high = map(_mp, box)
+    return low <= expected <= high and high - low <= _mp(_rounded(2)) * expected
 
 
 def _grid_band(fmt: Format, weight: float, cdf, cdf_error) -> float:
@@ -549,7 +540,7 @@ def test_an_arc_is_inverted_in_closed_form(kind):
         u = (_mp(0.23) - 1) / (_mp(0.1) - 1)
         u = mp.acos(1 - 2 * u) / mp.pi if kind == "cosine" else u
         expected = _mp(0.75) * (1 - u)
-        assert abs(_mp(piece.tail(0.23)) - expected) <= _mp(_arc_band(piece, Fraction(0.23))) * expected
+        assert _holds_duration(piece.tail(0.23), expected)
 
 
 @pytest.mark.parametrize("decay", ["linear", "cosine"])
@@ -558,8 +549,8 @@ def test_warmup_stable_decay_stalls_in_its_final_arc(monkeypatch, decay):
     shape = (SchedulePiece(0, 0.1, 0, 1), SchedulePiece(0.1, 0.9, 1, 1), SchedulePiece(0.9, 1, 1, 0, decay))
     with mp.workdps(100):
         expected = (1 - _mp(0.9)) * (mp.mpf(1) / 4 if decay == "linear" else mp.mpf(1) / 3)
-        actual = _mp(schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, shape))       # 1 - 0.9 is exact (Sterbenz)
-        assert abs(actual - expected) <= _mp(_arc_band(shape[2], Fraction(0.25))) * expected
+        actual = schedule_tail(E4M3, 1, 1, StepLaw.GAUSSIAN, 0.5, shape)
+        assert _holds_duration(actual, expected)
 
 
 @pytest.mark.parametrize("kind,limit,peak", [("linear", 1e-250, 1), ("cosine", 1e-200, 1e200)])
@@ -567,11 +558,10 @@ def test_a_tail_survives_cancellation_and_ratio_underflow(monkeypatch, kind, lim
     monkeypatch.setattr(stagnation_module, "stall_ratio", lambda *args: limit)
     piece = SchedulePiece(0, 1, 1, 0, kind)
     actual = schedule_tail(E4M3, 1, peak, StepLaw.GAUSSIAN, 0.5, (piece,))
-    band = _arc_band(piece, Fraction(limit) / Fraction(peak))
     with mp.workdps(100):
         z = _mp(limit) / _mp(peak)
         expected = z if kind == "linear" else 2 * mp.asin(mp.sqrt(z)) / mp.pi
-        assert abs(_mp(actual) - expected) <= _mp(band) * expected
+        assert _holds_duration(actual, expected)
 
 
 @pytest.mark.parametrize("shape", [(), (SchedulePiece(0.1, 1, 1, 0),),

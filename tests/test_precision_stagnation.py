@@ -7,8 +7,10 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, MultiplierFree, UnitInit, derive, parameterize
 from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, FP64
+from tensor_engine.intervals import I
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.precision.stagnation import (STEP_SCALE, Arc, SchedulePiece, StepLaw, fixes, guaranteed_fraction,
                                                 ratio, schedule_tail, stagnation, stall_ratio, stays,
@@ -326,19 +328,53 @@ def test_schedule_tail_closed_forms(peak):
     level, weight = 0.5, 0.05
     limit = stall_ratio(BF16, weight, StepLaw.GAUSSIAN, level)
     tail = lambda shape: schedule_tail(BF16, weight, peak, StepLaw.GAUSSIAN, level, shape)
-    assert tail((SchedulePiece(0, 1, 1, 0),)) == pytest.approx(limit / peak, abs=1e-9)
-    assert tail((SchedulePiece(0, 1, 1, 0, "cosine"),)) == pytest.approx(
-        1 - math.acos(2 * limit / peak - 1) / math.pi, abs=1e-9)
-    # a warmup below the level does not count: only the final stretch
-    assert tail((SchedulePiece(0, 0.5, 0, 1), SchedulePiece(0.5, 1, 1, 0))) == pytest.approx(
-        limit / (2 * peak), abs=1e-9)
-    assert abs(tail((SchedulePiece(0, 1, 1, 0),)) - limit / (2 * peak)) > 1e-4
+    linear = tail((SchedulePiece(0, 1, 1, 0),))
+    assert tuple(map(float, linear)) == pytest.approx((limit / peak,) * 2, abs=1e-9)
+    cosine = tail((SchedulePiece(0, 1, 1, 0, "cosine"),))
+    expected = 1 - math.acos(2 * limit / peak - 1) / math.pi
+    assert tuple(map(float, cosine)) == pytest.approx((expected,) * 2, abs=1e-9)
+    # A warmup below the level does not count: only the final stretch.
+    warmup = tail((SchedulePiece(0, 0.5, 0, 1), SchedulePiece(0.5, 1, 1, 0)))
+    assert tuple(map(float, warmup)) == pytest.approx((limit / (2 * peak),) * 2, abs=1e-9)
+    assert float(linear.lo - warmup.hi) > 1e-4
 
 
 def test_schedule_tail_edges():
     limit = stall_ratio(BF16, 0.05, StepLaw.CONSTANT, 0.5)
-    assert schedule_tail(BF16, 0.05, 2 * limit, StepLaw.CONSTANT, 0.5, (SchedulePiece(0, 1, 1, 1),)) == 0.0
-    assert schedule_tail(BF16, 0.05, limit / 2, StepLaw.CONSTANT, 0.5, (SchedulePiece(0, 1, 1, 1),)) == 1.0
+    assert schedule_tail(BF16, 0.05, 2 * limit, StepLaw.CONSTANT, 0.5, (SchedulePiece(0, 1, 1, 1),)) == I.of(0)
+    assert schedule_tail(BF16, 0.05, limit / 2, StepLaw.CONSTANT, 0.5, (SchedulePiece(0, 1, 1, 1),)) == I.of(1)
+
+
+def test_gaussian_tail_encloses_a_cutoff_inside_adjacent_float_ratios():
+    law = StepLaw.GAUSSIAN
+
+    def fraction(r):
+        return unchanged_fraction(FP16, 1, lambda half: law.cdf(half / r))
+
+    lo = 1e-4
+    for _ in range(64):
+        hi = math.nextafter(lo, math.inf)
+        mid = (Fraction(lo) + Fraction(hi)) / 2
+        level = fraction(mid)
+        if fraction(Fraction(lo)) >= level > fraction(Fraction(hi)):
+            break
+        lo = hi
+    else:
+        pytest.fail("no plateau boundary found")
+    assert stall_ratio(FP16, 1, law, level) == lo
+    arcs = (SchedulePiece(0, 0.5, 1, 1), SchedulePiece(0.5, 1, hi, lo))
+    tail = schedule_tail(FP16, 1, 1, law, level, arcs)
+    # The midpoint passes, so at least a quarter stalls; both cutoff ends invert to the full half-arc bracket.
+    assert tail == I(I.of(0).lo, I.of(Fraction(1, 2)).hi)
+
+
+def test_constant_schedule_does_not_read_an_exact_rne_tie_as_moving():
+    rms = float(FP16.min_subnormal / 16)
+    delta = FP16.min_subnormal / 2
+    assert stays(FP16, 0, delta) and stays(FP16, 0, -delta)
+    assert math.erf(float(FP16.flush) / (rms * math.sqrt(2))) > 0.5
+    with pytest.raises(DerivationError, match="undecided round-to-even tie"):
+        schedule_tail(FP16, rms, float(delta) / rms, StepLaw.CONSTANT, 0.5, (SchedulePiece(0, 1, 1, 1),))
 
 
 _SIM_ENTRIES, _SIM_STEPS, _SIM_RMS, _SIM_LEVEL = 1 << 16, 1000, 0.05, 0.5
@@ -393,4 +429,5 @@ def test_schedule_tail_matches_a_step_by_step_simulation(one_thread, fmt, name):
     band = bands.proportion(_SIM_ENTRIES, _SIM_LEVEL, tests=_SIM_STEPS * len(_SIM_SHAPES) * len(_SIM_DTYPES))
     low, high = (schedule_tail(fmt, _SIM_RMS, peak, StepLaw.GAUSSIAN, _SIM_LEVEL + side * band, shape)
                  for side in (1, -1))
-    assert low - 1 / _SIM_STEPS <= _simulated_tail(_SIM_DTYPES[fmt], peak, shape) <= high + 1 / _SIM_STEPS
+    assert float(low.lo) - 1 / _SIM_STEPS <= _simulated_tail(_SIM_DTYPES[fmt], peak, shape) <= (
+        float(high.hi) + 1 / _SIM_STEPS)

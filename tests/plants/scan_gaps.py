@@ -8,6 +8,7 @@ from unittest import mock
 from tensor_engine import lag_enclosure
 from tensor_engine.calculus import _lifted_crossings
 from tensor_engine.formats import E4M3, FP16
+from tensor_engine.intervals import I
 from tensor_engine.lag_enclosure import LagLift, odd_polynomial_energy
 from tensor_engine.linear_filter import Filter
 from tensor_engine.precision import stagnation
@@ -20,7 +21,7 @@ def _crossings() -> dict[str, float]:
     return {c.holds: c.ratio for c, _ in crossings}
 
 
-def _tail() -> float:
+def _tail() -> I:
     """At a stall limit of 0.5 (peak ratio 1)."""
     with mock.patch.object(stagnation, "stall_ratio", lambda *args: 0.5):
         return stagnation.schedule_tail(E4M3, 1, 1, stagnation.StepLaw.GAUSSIAN, 0.5, scan_gaps.BUMP_PIECES)
@@ -55,6 +56,6 @@ PLANTS = {
     "tests.scan_gaps:check_constant_plateau": Plant(lambda: _plateau(True), lambda: _plateau(False)),
     "tests.scan_gaps:check_both_meetings": Plant(lambda: scan_gaps.check_both_meetings(scan_gaps.grid_crossings()),
                                                  lambda: scan_gaps.check_both_meetings(_crossings())),
-    "tests.scan_gaps:check_the_bump": Plant(lambda: scan_gaps.check_the_bump(scan_gaps.scanned_tail(0.5)),
+    "tests.scan_gaps:check_the_bump": Plant(lambda: scan_gaps.check_the_bump(I.of(scan_gaps.scanned_tail(0.5))),
                                             lambda: scan_gaps.check_the_bump(_tail())),
 }

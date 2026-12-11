@@ -241,7 +241,8 @@ CALCULUS = {
                                                 [(Filter((0.0, 1.0)),), (Filter.ema(1 - 1e-9),)], DerivationError),
     "tensor_engine.lag_enclosure:_pieces": guards(_pieces, (1 << 12,), [(1,)], DerivationError),
     "tensor_engine.lag_enclosure:_mean": guards(
-        lambda y: lag_enclosure._mean(lag_enclosure._means(Orthogonal().lag_lift), (y, y)), (0.5,), [(4.0,)]),
+        lambda y: lag_enclosure._mean(lag_enclosure._means(Orthogonal().lag_lift), (y, y)),
+        (0.5,), [(4.0,)], DerivationError),
     "tensor_engine.calculus:transform_named": Plant(lambda: transform_named("planted"), lambda: transform_named("sgd"),
                                                     raises=ValueError),
 }

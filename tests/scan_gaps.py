@@ -6,11 +6,10 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-import mpmath as mp
-
 from tensor_engine.checks import Passed
 from tensor_engine.crossover import BaseCount
 from tensor_engine.exponents import Mono
+from tensor_engine.intervals import I
 from tensor_engine.lag_enclosure import Lift
 from tensor_engine.precision.stagnation import SchedulePiece
 
@@ -97,11 +96,10 @@ def scanned_tail(limit: float, points: int = 100_000) -> float:
     return 1.0 - hi
 
 
-def check_the_bump(tail: float) -> Passed:
-    """At a stall limit of 0.5 the stalled tail ends where the bump falls back to it: (1 - c) + (c - b) / 2, both
-    differences exact (Sterbenz) and the halving too, so the one rounding of the sum leaves half an ulp."""
-    with mp.workdps(100):
-        return abs(mp.mpf(tail) - (1 - (mp.mpf(BUMP[1]) + mp.mpf(BUMP[2])) / 2)) <= mp.mpf(math.ulp(tail)) / 2
+def check_the_bump(tail: I) -> Passed:
+    """The bump falls back to 0.5 at the midpoint of its descending arc."""
+    exact = 1 - (Fraction(BUMP[1]) + Fraction(BUMP[2])) / 2
+    return tail.lo <= exact <= tail.hi and Fraction(tail.hi) - Fraction(tail.lo) <= math.ulp(float(exact))
 
 
 def check_lift_two(ends: Lift, q: Fraction, ratio: Fraction) -> Passed:
@@ -112,6 +110,6 @@ def check_lift_two(ends: Lift, q: Fraction, ratio: Fraction) -> Passed:
     return ends.low[0] <= two <= ends.high[1]
 
 
-def check_constant_plateau(tail: float) -> Passed:
+def check_constant_plateau(tail: I) -> Passed:
     """Only the final half lies strictly below the constant law's cutoff."""
-    return tail == 0.5
+    return tail == I.of(Fraction(1, 2))
