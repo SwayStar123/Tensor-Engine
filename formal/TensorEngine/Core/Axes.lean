@@ -56,11 +56,10 @@ def slotExt (σ : Slot) : Ext := extProd (σ.map (·.ext))
 /-- A sort with whether its extent has no runtime variable. -/
 abbrev Tag := AxSort × Bool
 
-/-- The merge-join policy: `U` is neutral, `B·P = B`, `B·B = B`, `P·P = P`, `F·F = F`, a fixed `P` with `F` is `F`;
-    `B·F`, `K` with anything but `U`, and a non-fixed `P` with `F` are refused. -/
+/-- The merge-join policy on non-`U` sorts: `B·P = B`, `B·B = B`, `P·P = P`, `F·F = F`, a fixed `P` with `F` is `F`;
+    `B·F`, `K` with anything, and a non-fixed `P` with `F` are refused. The flags say whether the extent has no
+    variable. -/
 def AxSort.join : AxSort → Bool → AxSort → Bool → Option AxSort
-  | .U, _, s, _ => some s
-  | s, _, .U, _ => some s
   | .B, _, .B, _ => some .B
   | .B, _, .P, _ => some .B
   | .P, _, .B, _ => some .B
@@ -70,9 +69,14 @@ def AxSort.join : AxSort → Bool → AxSort → Bool → Option AxSort
   | .F, _, .P, true => some .F
   | _, _, _, _ => none
 
-def Tag.join (a b : Tag) : Option Tag := (AxSort.join a.1 a.2 b.1 b.2).map (·, a.2 && b.2)
+/-- `U` is neutral. -/
+def Tag.join : Tag → Tag → Option Tag
+  | (.U, f), (.U, f') => some (.U, f && f')
+  | (.U, _), t => some t
+  | t, (.U, _) => some t
+  | (s, f), (s', f') => (AxSort.join s f s' f').map (·, f && f')
 
-/-- `U` atoms are tagged fixed so that they are the identity of the join. -/
+/-- `U` atoms are tagged fixed (the identity of the join, whatever their extent). -/
 def Atom.tag (a : Atom) : Tag := (a.sort, a.sort == .U || a.ext.isFixed)
 
 def joinTags (acc : Tag) : List Tag → Option Tag
@@ -156,7 +160,7 @@ def segments (builds : List (String → Int)) :
     Nat → List Atom → List Out → List Atom → List Out → Option (List (List Atom × List Out))
   | 0, _, _, _, _ => none
   | fuel + 1, ca, co, ins, outs =>
-    let cur := !(ca.isEmpty && co.isEmpty)
+    let cur := !ca.isEmpty || !co.isEmpty
     if cur && eqP builds ca co then
       (segments builds fuel [] [] ins outs).map ((ca, co) :: ·)
     else if !cur && ins.isEmpty && outs.isEmpty then some []
@@ -203,11 +207,9 @@ def segTys (site : Nat) : Nat → List (List Atom × List Out) → Option Ty
     some (s ++ r)
 
 /-- A row-major reshape of the slots' digit word to `outs`. -/
-def reshape (site : Nat) (builds : List (String → Int)) (σs : List Slot) (outs : List Ext) : Option Ty := do
-  let ins := σs.flatten
-  let os ← mkOuts builds ins outs
-  let segs ← segments builds (2 * (ins.length + os.length) + 2) [] [] ins os
-  segTys site 0 segs
+def reshape (site : Nat) (builds : List (String → Int)) (σs : List Slot) (outs : List Ext) : Option Ty :=
+  (mkOuts builds σs.flatten outs).bind fun os =>
+    (segments builds (2 * (σs.flatten.length + os.length) + 2) [] [] σs.flatten os).bind (segTys site 0)
 
 end TensorEngine.Core.Axes
 
