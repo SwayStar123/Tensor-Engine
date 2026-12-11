@@ -280,4 +280,34 @@ lemma row_ad_x_cs {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) (p : Fin c.S)
     Net.reW_scl, Net.reW_vmul, Matrix.cons_val_zero, Matrix.cons_val_one, sNd]
   ring
 
+lemma tfNet_mgrad : (tfNet c).mgrad = tfMgrad c := rfl
+
+lemma tfNet_vgrad : (tfNet c).vgrad = tfVgrad c := rfl
+
+lemma adX_castSucc {l : Fin c.L} (hn : 0 < n) (hx : AdX W w l.succ) : AdX W w l.castSucc :=
+  row_ad_x_cs W w hn hx
+
+lemma adX_last (hn : 0 < n) : AdX W w (Fin.last c.L) :=
+  row_ad_x_last W w hn (row_ad_z W w hn)
+
+/-- Every stream's adjoint is `tfNet`'s backward row. -/
+theorem adX_all (hn : 0 < n) (l : Fin (c.L + 1)) : AdX W w l :=
+  Fin.reverseInduction (adX_last W w hn) (fun _ hx => adX_castSucc W w hn hx) l
+
+theorem mOuterW_eq (k : Mat c.L c.H) (i j : Fin n) :
+    (tfNet c).mOuterW W w k i j = (tfF c).net.mOuterW W w k i j := by
+  have hn : 0 < n := Fin.pos i
+  have hX : ∀ l : Fin c.L, AdX W w l.succ := fun l => adX_all W w hn l.succ
+  have hq := fun l h p i => row_ad_q W w hn (hX l) h p i
+  have hk := fun l h p i => row_ad_k W w hn (hX l) h p i
+  have hv := fun l h p i => row_ad_v W w hn (hX l) h p i
+  have ho := fun l h p i => row_ad_o W w hn (hX l) h p i
+  have hh := fun l p i => row_ad_hid W w (hX l) p i
+  have hd := fun l p i => row_ad_dn W w (hX l) p i
+  rw [FNet.mOuterW_eq, FTag.sum_univ_succ]
+  cases k <;>
+  simp [Net.mOuterW, tfNet_mgrad, tfMgrad, tfF_ins_eq, tfFins, ite_and, row_fw, FE.toRE, FTag.toTag, reW_lip,
+    hq, hk, hv, ho, hh, hd] <;>
+  rfl
+
 end TensorEngine.Programs.Transformer
