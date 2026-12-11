@@ -1,5 +1,6 @@
 """Plants of the verified core binding's refusals (`tensor_engine.core`), on stand-ins for the library's replies, so
-they run where the core is not built; and of the suite's session check that it is built."""
+they run where the core is not built; of the suite's session check that it is built; and of the separability decider
+(`separable.separable`)."""
 from __future__ import annotations
 
 import tempfile
@@ -9,11 +10,11 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import copies, core, index_maps
+from tensor_engine import core, index_maps, separable
 from tensor_engine.defn import reads
 from tensor_engine.graph import DENSE, Graph
+from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tensor_engine.primitives import of
-from tensor_engine.exponents import ONE
 from tests.conftest import check_core_built
 from tests.plants import Plant
 
@@ -44,34 +45,10 @@ def _replayed(built: bool):
         return core.replay(log)
 
 
-def _answered(reply: str):
-    """`_answer` on a stand-in reply, kept out of the answer cache before and after."""
-    core.clear_cache()
-    try:
-        with mock.patch.object(core, "request", lambda text: reply):
-            return core._answer("le", ((ONE,),), ((ONE,),))
-    finally:
-        core.clear_cache()
-
-
-def _structure_answer(reply: str):
-    """`_structure_reply` on a stand-in reply, kept out of its cache before and after."""
-    core.clear_cache()
-    try:
-        with mock.patch.object(core, "request", lambda text: reply):
-            return core._structure_reply("plain")
-    finally:
-        core.clear_cache()
-
-
-def _read_answer(reply: str):
-    """Use a stand-in reply without retaining it in the read cache."""
-    index_maps.ask.cache_clear()
-    try:
-        with mock.patch.object(core, "request", return_value=reply):
-            return index_maps.ask("reads.atleast 1 c 1 1")
-    finally:
-        index_maps.ask.cache_clear()
+def _asked(reply: str):
+    """`ask` on a stand-in reply."""
+    with mock.patch.object(core, "request", return_value=reply):
+        return core.ask("le 1 0 1 0")
 
 
 def _term_reads(features: str):
@@ -80,16 +57,6 @@ def _term_reads(features: str):
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     with mock.patch.object(reads, "ask", return_value=f"1 identity {features} 1 0 0 0 identity 0 1 1 1 1"):
         return reads.reads(op, of(op).defn(op))
-
-
-def _tie_answer(reply: str):
-    """`copies._decided` on a stand-in reply, kept out of its cache before and after."""
-    copies._decided.cache_clear()
-    try:
-        with mock.patch.object(core, "request", return_value=reply):
-            return copies._decided("ties 0 0 0 0")
-    finally:
-        copies._decided.cache_clear()
 
 
 def _session_check(built: bool):
@@ -104,19 +71,23 @@ PLANTS = {
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
+    "tensor_engine.core:ask": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
+                                    raises=core.CoreError),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
-    "tensor_engine.core:_reply": Plant(lambda: _answered("error a certificate failed its check"),
-                                    lambda: _answered("ok true"), raises=core.CoreError),
-    "tensor_engine.core:_structure_reply": Plant(lambda: _structure_answer("error bad transform descriptor [plain]"),
-                                                 lambda: _structure_answer("ok aligned"), raises=core.CoreError),
+    "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
+                                         raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
-    "tensor_engine.index_maps:ask": Plant(lambda: _read_answer("error bad request"),
-                                          lambda: _read_answer("ok true"), raises=core.CoreError),
     "tensor_engine.defn.reads:reads": Plant(lambda: _term_reads("1"), lambda: _term_reads("0"),
                                             raises=core.CoreError),
-    "tensor_engine.copies:_decided": Plant(lambda: _tie_answer("error trailing input"), lambda: _tie_answer("ok true"),
-                                           raises=core.CoreError),
+    # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
+    # `own` flags passes the first
+    "tensor_engine.separable:separable": (
+        Plant(lambda: separable.separable(transformer(), "W_q1"), lambda: separable.separable(transformer(), "W_up1"),
+              core=True),
+        # a compact stream's block feeds the next layer's attention: fires only through the feedback edges
+        Plant(lambda: separable.separable(deep_transformer(), "W_up"),
+              lambda: separable.separable(deep_transformer(), "unembed"), core=True)),
     "tensor_engine.index_maps:_Encoder.flat": Plant(
         lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
         lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),

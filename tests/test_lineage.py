@@ -161,8 +161,9 @@ def test_tied_weights_on_one_input_are_one_source():
     (lambda m, x: x * m.a(F.linear(x, m.a.weight.t())), _correlated("mul", "mul", "inp.weight", "a", "inp.weight")),
 ], ids=["sum", "product"])
 def test_a_matrix_after_its_transpose_reads_the_vectors_fed_to_it(body, message):
-    """A A^T x carries x coordinate by coordinate (the Z-dot term)."""
-    assert _found(_trace(body)) == [message]
+    """A A^T x carries x coordinate by coordinate (the Z-dot term), and A's sum over A^T x has the mean f s^2 x."""
+    assert _found(_trace(body)) == [message, "a: linear reads its sum as a CLT sum, but it is coherent at init "
+                                             "(input shares source a.weight)"]
 
 
 @pytest.mark.parametrize("setup, options", [(_zero, {}), (_frozen_zero, {"pretrained": True})],
@@ -2083,22 +2084,41 @@ def test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract(t_bias, s_bi
     _grows_as(8 ** float(exponent), g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2})
 
 
-def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c():
-    """y = W x_c, s = U x_c (W, U over the fixed h, applied at every c of x[o, c, h]), contracted over (c, b):
-    sum_{h, h'} W_bh U_bh' sum_c x_ch x_ch' ~ C sum_h W_bh U_bh, coherent along c (E[T_c T_c'] = E[(x_c . x_c')^2]
-    sigma^4 > 0, though each map's entries along c are uncorrelated). The derived growth of rms(summed) / rms(y) must
-    bound the executed one; a listed miss (tests/known_misses.py) xfails while it misses."""
+def _two_maps_along_c(shared_input: bool, h_size: dict):
+    """y = W x_c, s = U x_c (or x'_c, an independent map of the same embedding) over h, applied at every c of
+    x[o, c, h], contracted over (c, b): (graph, derivation, derived growth exponent of rms(summed) / rms(y))."""
     from tensor_engine.graph import Graph
     g = Graph()
-    vocab, d, h, o = g.dim("vocab"), g.dim("d"), g.dim("h"), g.dim("o")
+    vocab, d, h, o = g.dim("vocab"), g.dim("d"), g.dim("h", **h_size), g.dim("o")
     c, b = g.dim("c", width=1), g.dim("b", width=1)
-    xx = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (o, c, h), "X")
-    y, s = (g.linear(xx, b, name, over=(h,)) for name in "ys")
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    xx = g.linear(e, (o, c, h), "X")
+    y = g.linear(xx, b, "y", over=(h,))
+    s = g.linear(xx if shared_input else g.linear(e, (o, c, h), "X2"), b, "s", over=(h,))
     g.loss(g.linear(g.contract(y, s, over=(c, b), name="summed"), vocab, "head"))
     derivation = derive_for(g, ADAM)
-    exponent = (derivation.forward["summed"] - derivation.forward["y"]).get("width")
-    growth = _growth(g, derivation, "summed", "y", {"c": 16, "b": 16, "h": 2, "o": 2}, draws=8)
-    missed = [] if growth / 8 ** float(exponent) < 1.15 else [(growth, exponent)]
+    return g, derivation, (derivation.forward["summed"] - derivation.forward["y"]).get("width")
+
+
+@pytest.mark.parametrize("shared_input", (True, False), ids=("one_input", "two_inputs"))
+def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c(shared_input):
+    """sum_{h, h'} W_bh U_bh' sum_c x_ch x_ch' ~ C sum_h W_bh U_bh, coherent along c (E[T_c T_c'] = E[(x_c . x_c')^2]
+    sigma^4 > 0, though each map's entries along c are uncorrelated: over the fixed h they stay copies along c). Over
+    two inputs the terms are centred given the weights: CLT. The executed growth of rms(summed) / rms(y) is the derived
+    one; one input's mean square is C (C + H + 1) against its C^2 form."""
+    g, derivation, exponent = _two_maps_along_c(shared_input, {})
+    sizes = {"c": 16, "b": 16, "h": 2, "o": 2}
+    _grows_as(8 ** float(exponent), g, derivation, "summed", "y", sizes,
+              excess=(lambda count: (count + sizes["h"] + 1) / count) if shared_input else lambda count: 1.0)
+
+
+def test_two_maps_along_c_over_a_slower_growing_side_are_bounded():
+    """h ~ width^1/2 below c ~ width: the pairs' h^-1/2 correlation still leads (1/2 - 1/4 asymptotically), read as
+    copies along c, an upper bound; a listed miss (tests/known_misses.py) xfails while the bound is not attained."""
+    g, derivation, exponent = _two_maps_along_c(True, {"width": Fraction(1, 2)})
+    growth = _growth(g, derivation, "summed", "y", {"c": 16, "b": 16, "h": 2, "o": 2}, draws=64)
+    assert growth / 8 ** float(exponent) < 1.15, (growth, exponent)
+    missed = [] if growth / 8 ** float(exponent) > 1 / 1.15 else [(growth, exponent)]
     if "two maps along c" in GROWTH_MISSES:
         expected_miss(missed, "two maps along c (tests/known_misses.py)")
     assert missed == []
@@ -2218,7 +2238,7 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
 def test_a_constant_read_as_zero_mean_is_refuted_by_execution(monkeypatch):
     """Negative control: reading the constant's entries as of mean zero (the former reading of entries of no source)
     gives a CLT mean (-1/2), which execution (0) refutes."""
-    monkeypatch.setattr(provenance, "feature_mean", lambda t, out: (provenance.ZERO, []))
+    monkeypatch.setattr(provenance, "feature_mean", lambda t, out: (provenance.ZERO, [], ()))
     g, ref = _data_map("constant")
     derivation = derive_for(g, ADAM)
     assert (derivation.forward["summed"] - derivation.forward[ref]).get("width") == Fraction(-1, 2)

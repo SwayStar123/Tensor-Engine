@@ -38,7 +38,7 @@ theorem tfNet_scaleLr (c : Cfg) (η : ℝ) : tfNet (c.scaleLr η) = (tfNet c).sc
 
 /-- Regularity does not involve the lrs. -/
 lemma Reg.scaleLr (hc : Reg c) (η : ℝ) : Reg (c.scaleLr η) :=
-  ⟨hc.dl, hc.act, hc.dact, hc.dactB, hc.εN, hc.β₁nonneg, hc.β₁lt, hc.β₂pos, hc.β₂lt, hc.eps⟩
+  ⟨hc.dl, hc.act, hc.dact, hc.dactB, hc.εN, hc.β₂pos, hc.β₂lt, hc.eps⟩
 
 lemma ownLim_nonneg (T t : ℕ) (g : Group c.L c.H) (p : Fin c.S) : 0 ≤ ownLim c T t g p := by
   cases g with

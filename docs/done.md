@@ -2527,3 +2527,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   them the gate that held the derived hooks equal to them on every op of the six kinds in the grid and
   `tests/defn_corpus.py` (finer in `passes` / `local_along`, coarser for a strided conv, without the conv's claimed
   read of every further position axis), and the hand-written locality expectations for norm and linear.
+- **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
+  `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
+  downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).
+  `backward_scale` certifies at init a Gaussian source used once (no prefix, no group) with a token-separable downstream
+  per token where its query budget fails, at a family eps from the base build's n_in and per-step Q (refused at
+  eps >= 1, ln(3Q / delta) / fan growing along a family axis, or a loss law not declared per entry; fixed batch
+  stated): the last block's W_o, W_up, W_down of a decoder at Q = 2^18, width 4096. Query budgets read the
+  per-step count (`step_count`). Scope: only where nothing downstream mixes tokens, in a stream model the head, in
+  an unrolled model the last block's attention output, its MLP and the head.

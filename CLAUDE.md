@@ -45,6 +45,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   Presets and test models are data. Supporting a new architecture or optimizer = one small rule; a growing set of
   base-class hooks for one family is the warning sign. Derive everything the engine can derive: tests, gates and
   experiments compare against the derivation's predictions, never hand-written exponents, constants or cases.
+- **Calculus first.** New capability lands as a rule or an instance of a calculus proved once (primitive, axis,
+  assumption, limit, moment, time; todo R10), never as a bespoke per-case procedure or proof. Per-case code and
+  proofs migrate into the calculi and are deleted, with their tests, in the same change.
 - **Assumptions are explicit** (`assumptions.py`, `Derivation.stated`), derived from structure where possible.
 - **Formal work verifies the engine.** Each proof says what engine computation or assumption it verifies; a theorem
   about a separate model counts only as far as that model is tied to the shipped code.
