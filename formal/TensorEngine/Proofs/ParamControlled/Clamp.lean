@@ -151,11 +151,13 @@ lemma classA_clamp (h : ClassALoc p) {δ : ℝ} (hδ : 0 < δ) (hr : CommonRadiu
         have hpg : (fun b : Fin a => pg (q.star a) 4 b b) = fun b : Fin a => p.mstar b :=
           funext fun b => (momStar_eq q.mat q.tr q.σ q.φ q.ψ b.isLt).trans (hstar.2 b (b.isLt.le.trans ha))
         change pull (Fin.append (fun b : Fin a => pg (q.star a) 4 b b) (q.row a ξ)) = _
-        have eqc : clampBox (fun b : Fin a => p.mstar b) δ (fun b => p.mstar b) =
-            fun b : Fin a => p.mstar b :=
-          clampBox_eq (by simpa only [sub_self, norm_zero] using hδ.le)
+        let m₀ : Fin a → ℝ := fun b => p.mstar b
+        have eqc : clampBox m₀ δ m₀ = m₀ :=
+          clampBox_eq (show ‖m₀ - m₀‖ ≤ δ by simpa only [sub_self, norm_zero] using hδ.le)
         rw [hpg, (hstar.1 a ha).2]
-        simp only [pull, Fin.append_left, Fin.append_right, eqc]
+        change pull (Fin.append m₀ (p.row a ξ)) = (m₀, p.row a ξ)
+        simp only [pull, Fin.append_left, Fin.append_right]
+        exact congrArg (fun m => (m, p.row a ξ)) eqc
       filter_upwards [hf.continuous] with ξ hξ
       exact (show ContinuousAt (Function.uncurry f) (pull (limPtA q.mat q.tr q.σ q.φ q.ψ q.K a ξ)) from by
         rw [hp]; exact hξ).comp
