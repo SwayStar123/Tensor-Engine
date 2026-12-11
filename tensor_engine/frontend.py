@@ -165,11 +165,11 @@ def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
     FX tracing, however the caller references it, and under Dynamo export."""
     if isinstance(x, fx.Proxy):
         return x.tracer.create_proxy("call_function", multiplier, (x, name), {})
-    return x * _MULTIPLIERS.get(name, 1.0)
+    return x * float(_MULTIPLIERS.get(name, 1.0))
 
 
-def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, float] | None = None) -> None:
-    """Set values read by public :func:`multiplier` markers, ``ratios``: those they were derived at (`SetAt`)."""
+def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, float]) -> None:
+    """Set values read by public :func:`multiplier` markers, derived at ``ratios`` (`SetAt`)."""
     _MULTIPLIERS.update({name: SetAt(value, ratios) for name, value in values.items()})
 
 
@@ -1424,8 +1424,7 @@ class Traced:
                         confirmed: frozenset[str] = frozenset()) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``branches``:
         their derivation's `parameterization.factor_branches`, checked (`require_factor_branch`, with
-        ``confirmed``). `init_` and `param_groups` refuse markers not set at their scale; so does the generated
-        runtime's `init_` (its `set_multipliers` not yet called)."""
+        ``confirmed``). `init_` and `param_groups` refuse markers not set at their scale."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:

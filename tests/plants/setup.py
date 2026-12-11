@@ -25,6 +25,7 @@ from tests.plants import Plant, guards
 from tests.plants.render import _alias_generated, _generated, _marked
 from tests.cached import cache
 from tests.setup_cases import CASES, MHC, HeldBlock, derived_case, rules_case, traced_case
+from tests.test_codegen import MarkerGPT
 
 
 def _initialised(value: float):
@@ -78,6 +79,18 @@ def _marked_init(set_at: int | None):
         if set_at is not None:
             traced.set_multipliers(d.factors, {"width": set_at}, factor_branches(d))
         return traced.init_(CASES["marker"][0](scale), parameterize(d, ADAM), scale)
+
+
+def _runtime_init(applied: bool, written: bool):
+    """The generated runtime's `init_` of the marker GPT (markers and free factors), after its `apply_multipliers`
+    and `set_multipliers` if asked."""
+    runtime = _generated().load()
+    model = MarkerGPT(32, n_layer=1, tied=True)
+    if applied:
+        runtime["apply_multipliers"](model)
+    if written:
+        runtime["set_multipliers"]({})
+    return runtime["init_"](model)
 
 
 def _numeric(name: str = "held", applied: bool = True):
@@ -250,6 +263,8 @@ PLANTS = {
     "tensor_engine.setup_plan:setup_plan": (
         *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
         Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError),
+        Plant(lambda: _runtime_init(False, True), lambda: _runtime_init(True, True), raises=ValueError),
+        Plant(lambda: _runtime_init(True, False), lambda: _runtime_init(True, True), raises=ValueError),
         Plant(lambda: _marked_init(None), lambda: _marked_init(128), raises=ValueError),
         Plant(lambda: _marked_init(64), lambda: _marked_init(128), raises=ValueError)),
     "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)

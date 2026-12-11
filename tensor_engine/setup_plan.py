@@ -12,7 +12,7 @@ import torch.nn as nn
 from . import certified
 from .assumptions import Stated
 from .calculus import Optimizer
-from .errors import FrontendError
+from .errors import DerivationError, FrontendError
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import (Rule, qualified_stated, require_branch, require_factor_branch, rule_for, unit_rules,
@@ -76,7 +76,8 @@ class SetupPlan:
 def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], *,
                init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(), init: bool = False,
                multipliers: Multipliers | None = None, groups: Groups | None = None,
-               premises: Mapping[str, tuple[Stated, ...]] | None = None, markers: Mapping[str, float] | None = None) -> SetupPlan:
+               premises: Mapping[str, tuple[Stated, ...]] | None = None,
+               markers: Mapping[str, float] | None = None) -> SetupPlan:
     """The plan of ``model`` (a `Traced`'s module built at ``scale``, checked first) under ``rules``: the init
     (``init``), the multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants.
     ``premises``: the derivation's `parameterization.coefficient_premises`, checked against the rules and read for
@@ -105,9 +106,11 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             "writes": traced.numeric_writes(model, written) if written else ()}
     if multipliers is None and (init or groups is not None):
         if not is_applied(model) and (pending := _unapplied(traced, rules, ratios, plan["writes"], confirmed)):
-            raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` may set and this model has none "
-                             "applied: call apply_multipliers first, then init_ and param_groups")
-        if problem := _unset_markers(traced, ratios, markers or {}):
+            raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` may set and this model has "
+                             "none applied: call apply_multipliers first, then init_ and param_groups")
+        if markers is None:
+            raise ValueError("`init` and `groups` need the marker values: pass ``markers``")
+        if problem := _unset_markers(traced, ratios, markers):
             raise ValueError(f"the model's multiplier {problem}: call `Traced.set_multipliers` at this scale first")
     told = ()
     if init:
@@ -129,10 +132,9 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
 
 
 def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
-    """What `apply_multipliers` would set that a model without it lacks: numeric writes, free modules' factors (their
-    values are the derivation's: not read here) and each parameter's non-unit multiplier. A unit gauge's are taken to
-    be non-unit (their factors need the derivation and seq_len, which a plan lacks: conservative); a rule the
-    derivation refused is not applied, so it is not read."""
+    """What `apply_multipliers` may set that a model without it lacks: numeric writes, free modules' factors, each
+    parameter's non-unit multiplier (taken as non-unit where unresolvable here: off its branch, or under a unit gauge,
+    whose factors need the derivation) and a refused rule is not applied."""
     found = []
     if writes:
         found.append(f"numeric constants {sorted(path for path, *_ in writes)}")
@@ -140,37 +142,47 @@ def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
         found.append(f"factors {factored}")
     if unit_rules(rules):
         found.append("unit-gauge multipliers")
-    else:
-        applied = [(name, rule) for name, rule in rules.items() if name in traced.graph.params and not rule.refused]
-        for _, rule in applied:
-            require_branch(rule, ratios, ("multiplier",), confirmed)
-        if multiplied := [name for name, rule in applied if moved(rule.multiplier, ratios, f"{name}.multiplier") != 1]:
-            found.append(f"multipliers {sorted(multiplied)}")
+    elif multiplied := [name for name, rule in rules.items() if name in traced.graph.params and not rule.refused
+                        and _may_move(rule, ratios, confirmed)]:
+        found.append(f"multipliers {sorted(multiplied)}")
     return found
 
 
-class SetAt(float):
-    """A marker's value with the ratios `Traced.set_multipliers` set it at (None: set without them, as
-    `frontend.set_multiplier_values` does). Kept in the table of values, keyed by marker name as it is, so whatever
-    saves and restores the values restores this."""
-    ratios: Mapping[str, float] | None
+def _may_move(rule, ratios, confirmed) -> bool:
+    """Whether ``rule``'s multiplier may differ from 1 at ``ratios``: it does, or it cannot be told (a refusal, which
+    `apply_multipliers` raises)."""
+    try:
+        require_branch(rule, ratios, ("multiplier",), confirmed)
+        return moved(rule.multiplier, ratios, f"{rule.param}.multiplier") != 1
+    except DerivationError:
+        return True
 
-    def __new__(cls, value: float, ratios: Mapping[str, float] | None = None):
+
+class SetAt(float):
+    """A marker's value with the ratios it was derived at (`Traced.set_multipliers`, the generated `set_multipliers`).
+    Kept in the table of values, keyed by marker name as it is, so whatever saves and restores the values restores
+    this. Equality and hash are the float's: they ignore the ratios."""
+    ratios: Mapping[str, float]
+
+    def __new__(cls, value: float, ratios: Mapping[str, float]):
         new = super().__new__(cls, value)
-        new.ratios = None if ratios is None else dict(ratios)
+        new.ratios = dict(ratios)
         return new
 
 
 def _unset_markers(traced, ratios, values: Mapping[str, float]) -> str:
-    """What `Traced.set_multipliers` has not done for the reached `multiplier` markers at ``ratios`` (a value set at
-    another scale is stale), among the table ``values`` of `SetAt`: empty where nothing."""
-    unset = [name for name in traced.multiplier_names if name in traced.reached.tensors and name not in values]
-    stale = {name: values[name].ratios for name in traced.multiplier_names
-             if name in traced.reached.tensors and name in values and (at := getattr(values[name], "ratios", None))
-             and any(ratios.get(axis) != r for axis, r in at.items())}
+    """What `Traced.set_multipliers` has not done for the reached `multiplier` markers at ``ratios``, among the table
+    ``values``: unset, set without ratios (a plain value), or at other ratios (stale); empty where nothing."""
+    reached = [name for name in traced.multiplier_names if name in traced.reached.tensors]
+    unset = [name for name in reached if name not in values]
+    bare = [name for name in reached if name in values and not hasattr(values[name], "ratios")]
+    stale = {name: values[name].ratios for name in reached if name in values and hasattr(values[name], "ratios")
+             and any(ratios.get(axis) != r for axis, r in values[name].ratios.items())}
     found = []
     if unset:
         found.append(f"markers {unset} are unset")
+    if bare:
+        found.append(f"markers {bare} were set without ratios")
     if stale:
         found.append(f"markers {sorted(stale)} were set at ratios {stale}, not {dict(ratios)}")
     return "; ".join(found)

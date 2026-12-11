@@ -1638,9 +1638,8 @@ def test_a_rule_is_refused_at_a_target_outside_its_established_branch():
 
 
 def test_a_refusal_names_the_confirmation_that_would_place_its_location_only_where_one_would():
-    """A location resting on a premise no one confirmed is refused naming the `confirmed=` of its build (`reference_confirmed=`
-    for the reference's) where confirming admits the build (inside the located crossover); once confirmed, where the end rests on none, or where none is derived to place, the refusal
-    past it names no remedy."""
+    """A refusal names the `confirmed=` (`reference_confirmed=` for the reference) that would admit the build, all of it
+    for every crossover; where one is not placed by any, it names that instead."""
     from dataclasses import replace
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import STEP_FIELDS, require_branch, require_factor_branch
@@ -1663,6 +1662,16 @@ def test_a_refusal_names_the_confirmation_that_would_place_its_location_only_whe
         with pytest.raises(DerivationError, match="W_out at ratios") as error:
             refused()
         assert "confirmed=" not in str(error.value)
+    ratios = {"width": 64}
+    rows = replace(premised, tensor="other", at=None, premise=())      # eps-dominated, no derived location
+    both = replace(rule, past_crossover=(premised, rows))
+    with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h, .* and other at width=64, once") as error:
+        require_branch(both, ratios, STEP_FIELDS)
+    require_branch(both, ratios, STEP_FIELDS, frozenset({"h", "other at width=64"}))
+    stuck = replace(rule, past_crossover=(premised, replace(rows, branch="eps-free")))
+    with pytest.raises(DerivationError, match="no confirmation places other") as error:
+        require_branch(stuck, ratios, STEP_FIELDS)
+    assert "confirmed=" not in str(error.value)
 
 
 def test_a_refusal_names_the_divisor_rows_that_would_place_an_eps_dominated_location_with_none_derived():

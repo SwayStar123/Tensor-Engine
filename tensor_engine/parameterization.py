@@ -234,16 +234,22 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
 
 def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: Mapping[str, float],
                    kwarg: str = "confirmed") -> str:
-    """What would place the locations of ``off`` (empty where nothing would), as the ``kwarg`` evidence of the build
-    refused: the premised ops (`validate.premise_readings`) or an eps-dominated divisor's rows at the build
-    (`validate.divisor_rows`) whose confirmation admits it."""
-    ops, rows = set(), set()
-    for p in (p for p in off if p.tail is None):
-        if p.at is not None and not p.excludes(ratios, confirmed | set(p.premise)):
-            ops |= set(p.premise) - confirmed
+    """What to pass as the ``kwarg`` evidence of the build refused so that every crossover of ``off`` admits it: the
+    premised ops (`validate.premise_readings`) and the divisor rows at the build (`validate.divisor_rows`) it needs.
+    Where one is not placed by any (a selection's tail, or no derived location), none is offered and it is named."""
+    ops, rows, unplaced = set(), set(), []
+    for p in off:
         row = at_build(p.tensor, ratios)
-        if p.branch == "eps-dominated" and not p.excludes(ratios, confirmed | {row}):
+        if p.tail is not None:
+            unplaced.append(p.tensor)
+        elif p.at is not None and not p.excludes(ratios, confirmed | set(p.premise)):
+            ops |= set(p.premise) - confirmed
+        elif p.branch == "eps-dominated" and not p.excludes(ratios, confirmed | {row}):
             rows.add(row)
+        else:
+            unplaced.append(p.tensor)
+    if unplaced:
+        return f"; no confirmation places {', '.join(sorted(set(unplaced)))}"
     ways = []
     if ops:
         ways.append(f"the ops {', '.join(sorted(ops))}, once their premises are shown met (`validate.premise_readings`)")
@@ -253,7 +259,7 @@ def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: 
     if not ways:
         return ""
     build = " (the reference build's)" if kwarg == "reference_confirmed" else ""
-    return f"; to place them pass `{kwarg}=`{build} " + " or ".join(ways)
+    return f"; to place them pass `{kwarg}=`{build} " + " and ".join(ways)
 
 
 def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],

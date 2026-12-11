@@ -166,8 +166,7 @@ def test_the_generated_runtime_refuses_init_groups_and_optimizer_before_apply_mu
 
 
 def test_the_generated_runtime_refuses_init_before_set_multipliers_where_the_model_has_markers():
-    """Its `init_` (and so `param_groups`' companion step) needs the marker values written by its `set_multipliers`
-    (a dict a model reads, or the engine's table), or the markers run at 1.0."""
+    """Its `init_` needs `set_multipliers` called (into a dict a model reads, or the engine's table)."""
     name, scale = "marker", CASES["marker"][3]
     d = derived_case(name)
     rules = parameterize(d, ADAM, gauge=MultiplierFree())
@@ -192,6 +191,18 @@ def test_a_validate_run_neither_supplies_nor_removes_the_markers_values(isolated
         traced.init_(build(scale), rules, scale)
     traced.set_multipliers(d.factors, scale, factor_branches(d))
     assert not isinstance(module._recorded(0, False), str)
+    traced.init_(build(scale), rules, scale)
+
+
+def test_markers_written_by_the_generated_module_at_one_scale_are_stale_for_a_traced_run_at_another(isolated_markers):
+    """The generated `set_multipliers` writes its table with the ratios it was rendered at: a width-64 proxy run in
+    the same process refuses them, and a run at the rendered scale does not."""
+    name, scale = "marker", CASES["marker"][3]
+    d = derived_case(name)
+    rules, traced, build = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name), CASES[name][0]
+    _generated(name, rules, d, scale).load()["set_multipliers"]()
+    with pytest.raises(ValueError, match="markers .* were set at ratios"):
+        traced.init_(build({"width": 64}), rules, {"width": 64})
     traced.init_(build(scale), rules, scale)
 
 

@@ -48,7 +48,7 @@ _BINDINGS = '''
 _init, _groups, _apply = init_, param_groups, apply_multipliers
 
 
-_MARKERS_WRITTEN = False
+_MARKERS_WRITTEN = False        # whether `set_multipliers` was called (not that the model reads what it wrote)
 
 
 def _require_applied(model):
@@ -91,12 +91,13 @@ def set_multipliers(store=None):
     global _MARKERS_WRITTEN
     if not MULTIPLIERS:
         return
-    _MARKERS_WRITTEN = True
     if store is None:
+        from fractions import Fraction
         from tensor_engine.frontend import set_multiplier_values
-        set_multiplier_values(MULTIPLIERS)
+        set_multiplier_values(MULTIPLIERS, {axis: Fraction(*ratio) for axis, ratio in RATIOS.items()})
     else:
         store.update(MULTIPLIERS)
+    _MARKERS_WRITTEN = True
 '''
 
 
@@ -117,6 +118,7 @@ class Generated:
     qualified_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
     note: str = ""
     stated: tuple[Stated, ...] = ()
+    ratios: dict[str, float] = field(default_factory=dict)
 
     def source(self) -> str:
         """A standalone Python module (imports torch only) applying this setup with `setup_runtime`'s code."""
@@ -128,8 +130,9 @@ class Generated:
                 "tensor scaled to RMS value), 'normal' or 'uniform' (std) or 'orthogonal' ((std, members, rows): each "
                 "member matrix orthogonal at entry RMS std)\n"
                 f"INIT = [\n{block(self.init)}]\n\n"
-                "# multiplier markers -> value\n"
-                f"MULTIPLIERS = {dict(sorted(self.multipliers.items()))!r}\n\n"
+                "# multiplier markers -> value, and the size ratios they were derived at ((numerator, denominator))\n"
+                f"MULTIPLIERS = {dict(sorted(self.multipliers.items()))!r}\n"
+                f"RATIOS = {dict(sorted((a, (r.numerator, r.denominator)) for a, r in self.ratios.items()))!r}\n\n"
                 "# free module -> derived multiplier of its output\n"
                 f"FACTORS = {dict(sorted(self.factors.items()))!r}\n\n"
                 "# torch parameter use -> gauge multiplier\n"
@@ -186,4 +189,4 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                      numeric_constants={name: dict(c) for name, c in plan.numeric_constants.items()},
                      writes=plan.writes,
                      groups=tuple(dict(group) for group in plan.groups), qualified_by=dict(plan.qualified_by),
-                     note=f"scale {dict(scale)}", stated=plan.stated)
+                     note=f"scale {dict(scale)}", stated=plan.stated, ratios=traced.ratios(scale, set()))
