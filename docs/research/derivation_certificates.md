@@ -84,8 +84,10 @@ flat and sign ones resting on stated premises; a replay reads it wherever an `xf
 replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rankOf_withRanks`, `fieldsOf_rank`).
 `Proofs/Core/Share.lean`: a replay reads the stated shares and `prd` (`shareOf_replay`). The one share read not decided
 is a whole gain's at share 1 where its terms reach the rule's summed or unchanged (`decided_whole_share`): the gain there
-is at least at any share at most 1 or none (`propagationGain_le_whole`), so such a replay's terms bound no attained,
-non-lazy or exact-scale row (`boundRead`). Other decided facts have no core checker yet (init coherence, floor bound,
+is at least at any share at most 1 or none (`propagationGain_le_whole`), so such a replay is marked bound
+(`Expr.coversShare`, `whole_share_bound`) and its terms bound no attained, non-lazy or exact-scale row (`boundRead`).
+At the default `prd=1` a share-reading linear op's attained-change and non-lazy rows are therefore refused; the gain is
+in its `D`, `F` and require rows. Other decided facts have no core checker yet (init coherence, floor bound,
 update attained, every other share read, `measurable.independent_where_read`);
 `parameterize` is not certified; credit does not follow certification yet.
 

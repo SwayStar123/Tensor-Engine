@@ -52,8 +52,8 @@ namespace TensorEngine.Core.Cert
 #print axioms fieldsOf_rank
 #print axioms decided_rank_core
 #print axioms shareOf_replay
-#print axioms decided_share
 #print axioms decided_whole_share
+#print axioms whole_share_bound
 #print axioms propagationGain_le_whole
 
 end TensorEngine.Core.Cert

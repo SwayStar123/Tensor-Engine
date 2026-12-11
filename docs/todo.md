@@ -56,9 +56,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
   for the decided reads (init coherence: `coherent_reads` in the core, with `undecided_sums` / `premised_sums` and
   the coherent-or-CLT verdict, no Python twin; floor bound once its floor premise is per op in the table, update
-  attained, `measurable.independent_where_read`, the propagation share outside a whole gain's upper bound (a listed
-  share below 1 or none; at 1: the built and CLT parts, the built guard, a short conv's built input, lower-bound
-  rows): the reason names each decider); a flat row reading
+  attained, `measurable.independent_where_read`, the propagation share outside a whole gain's upper bound (below 1,
+  none, lower-bound rows): the reason names each decider); a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;

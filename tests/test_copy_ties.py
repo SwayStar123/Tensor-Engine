@@ -105,9 +105,9 @@ def test_a_sign_like_tied_update_keeps_its_own_premises(monkeypatch):
 
 def test_the_tied_reading_is_a_decided_bound():
     """The tied rows log the tie, which is decided BOUNDED for W_tied with a `NotMaximal` report and never stated; the
-    certificate records the tied call and the decision, and certifies no W_tied step: its copy-deviation rows
-    (`T[W_tied]`'s) are refused at their kind before any call is replayed (so the `tie=1` refusal is not what blocks
-    them). With no tie, none of it."""
+    certificate records the tied call and the decision, and certifies no W_tied step: its copy-deviation rows are
+    refused at their kind before any call is replayed (so the `tie=1` refusal is not what blocks them). With no tie,
+    none of it."""
     d, (cert,) = certificate.emit(lambda: derive_for(audit.tied_copies(), SGD))
     assert COPY_TIE_PAIRING in d.row_regimes[("delta", "W_tied")]
     assert COPY_TIE_PAIRING not in d.stated and all(COPY_TIE_PAIRING not in s for s in d.param_stated.values())
@@ -120,11 +120,13 @@ def test_the_tied_reading_is_a_decided_bound():
     report = certificate.check(cert, accept=frozenset({"init coherence", "update structure", "update rank",
                                                        "propagation share", "update attained"}))
     (w_tied,) = [verdict for v, verdict in report.verdicts.items() if str(v) == "mu[W_tied]"]
-    assert w_tied.startswith("uncertified: ")
-    t = [str(v) for v in cert.variables].index("T[W_tied]")
-    whys = [line for line in lines if line.startswith("why ")]
-    own = [i for i, line in enumerate(whys) if line.startswith(f"why rule {t} ")]
-    assert own and all(report.rejected[i] == f"variable {t} (T) bounds no channel's terms" for i in own)
+    names = [str(v) for v in cert.variables]
+    assert w_tied == (f"uncertified: the recipe's rows are not rebuilt: variable {names.index('T[W_out]')} is of kind "
+                      "T, whose rows the checker does not rebuild")
+    t = names.index("T[W_tied]")
+    justified = dict(enumerate(line for line in lines if line.startswith("why ")))     # row id: its justification
+    own = [row for row, why in justified.items() if why.startswith(f"why rule {t} ")]
+    assert own and all(report.rejected[row] == f"variable {t} (T) bounds no channel's terms" for row in own)
     drawn = derive_for(audit.tied_copies("drawn"), SGD)
     assert COPY_TIE_PAIRING not in drawn.stated
     assert all(o.name != COPY_TIE_PAIRING.name for o in drawn.decided)

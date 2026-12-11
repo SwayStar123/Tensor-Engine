@@ -298,6 +298,11 @@ def Cond.decided (env : Env) (own : Own) : Cond → List String
   | .and a b | .or a b => a.decided env own ++ b.decided env own
 end
 
+/-- `e`'s result reads a share `Expr.decided` covers (a whole gain's at its bound 1, in a monotone position): exactly
+    where covering changes its decided reads. Its terms over-state, so they bound no lower-bound row (`Cert.boundRead`). -/
+def Expr.coversShare (env : Env) (own : Own) (e : Expr) : Bool :=
+  e.decided env own true != e.decided env own false
+
 mutual
 /-- The fragment `eval_commutes` (`Proofs/Core/Replay.lean`) covers: no comparison anywhere (`maxOf`, `prune`, `effectiveCount`, `saturate`, the
     gains and `Cond.le` are out, whatever they read). -/
