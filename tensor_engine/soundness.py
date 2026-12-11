@@ -1027,15 +1027,16 @@ def _uniform(c: float) -> Uniform:
 
 def check_flat_at(site: Site):
     """`Primitive.flat_at` (with `backward_zero`'s zero flags): at an input set to one value c, the executed backward
-    (autograd of `run`) gives it a zero gradient exactly where declared flat (the default: nowhere)."""
-    prim, op, found = of(site.op), site.op, []
+    (autograd of `run`) gives it a zero gradient exactly where declared flat (the default: nowhere); a parameter
+    declared flat at unknown inputs has a zero gradient at the recorded ones."""
+    prim, op, found, graph = of(site.op), site.op, [], site.model.graph
     g = torch.Generator().manual_seed(17)
     for i in site.free:
         for c in (0.0, 1.0, -1.0):
             z, values = [j == i and c == 0 for j in range(len(site.xs))], [None] * len(site.xs)
             values[i] = _uniform(c)
             pz = None if site.w is None else bool((site.w == 0).all())
-            flat = prim.backward_zero(op, z, pz)[0][i] or prim.flat_at(op, values)[i]
+            flat = prim.backward_zero(op, z, pz)[0][i] or prim.flat_at(op, values, graph)[0][i]
             with torch.enable_grad():
                 x = torch.full_like(site.xs[i], c).requires_grad_(True)
                 out = site.run(site.with_slot(i, x)[0])
@@ -1047,6 +1048,14 @@ def check_flat_at(site: Site):
             if zero != flat:
                 found.append(refute(site, "flat_at", f"input {i} at {c}: declared {'flat' if flat else 'not flat'}, "
                                                      f"its gradient {'is' if zero else 'is not'} zero"))
+    if site.w is not None and prim.flat_at(op, [None] * len(site.xs), graph)[1]:
+        with torch.enable_grad():
+            w = site.w.clone().requires_grad_(True)
+            out = site.run(w=w)
+            cotangent = torch.randn(out.shape, dtype=out.dtype, generator=g).masked_fill(~torch.isfinite(out), 0)
+            grad, = torch.autograd.grad(out, w, cotangent, allow_unused=True)
+        if grad is not None and not bool((grad == 0).all()):
+            found.append(refute(site, "flat_at", "its parameter: declared flat, its gradient is not zero"))
     return found
 
 

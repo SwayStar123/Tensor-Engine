@@ -71,6 +71,16 @@ def _one_slot_pool(learned: bool = False):
     return g
 
 
+def _one_source_read():
+    """A depth read of a stack holding one source (no push, no partial) with a random query: its weight is 1, so the
+    query's gradient is exactly zero (`DepthRead.flat_at`)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    stack = g.depth_stack(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), "stack")
+    g.loss(g.linear(g.depth_read(stack, "read", zero_init=False), g.dim("out"), "head"))
+    return g
+
+
 def _joined_window():
     """A 2 x 2 self-contraction joined to 4 x 2 along its queries, a window of 2 keys over it: queries 2 and 3 see no
     key (a window shows query t its key t only where the keys are the queries' own)."""
@@ -251,6 +261,7 @@ def _corpus():
     yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "tabled offset", _tabled_offset, {"d": 8, "out": 8}, {}, 8
     yield "one-slot pool", _one_slot_pool, {"d": 8, "block": 1, "out": 8}, {}, 8
+    yield "one-source read", _one_source_read, {"d": 8, "out": 8}, {}, 8
     yield "joined window", _joined_window, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 2
     yield "window over blocks", _window_over_blocks, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
     yield "dropped weights", _dropped_weights, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
@@ -469,8 +480,9 @@ PLANTED = [
     ("forward_zero", "act", "forward_zero", _plant(True)),
     ("backward_zero", "linear", "backward_zero",
      _plant(lambda op: ([True] * len(op.inputs), None if op.param is None else True))),
-    ("flat_at", "act", "flat_at", _plant(lambda op: [False] * len(op.inputs))),          # relu at -1 is flat
-    ("flat_at", "linear", "flat_at", _plant(lambda op: [True] * len(op.inputs))),
+    ("flat_at", "act", "flat_at", _plant(lambda op: ([False] * len(op.inputs), False))),  # relu at -1 is flat
+    ("flat_at", "linear", "flat_at", _plant(lambda op: ([True] * len(op.inputs), False))),
+    ("flat_at", "depth_read", "flat_at", _plant(lambda op: ([False] * len(op.inputs), True))),  # many sources' query
     ("normalises", "softmax", "normalises", None),                                           # the default's claim
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", False),
