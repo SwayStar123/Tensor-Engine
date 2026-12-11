@@ -9568,7 +9568,8 @@ class _Builder:
         dim = dimensions[0]
         if x.axes[dim].role in ("batch", "pos"):
             parts = [self.param_tensor(n, v, node, x) if v.kind == "param" else
-                     self.position_layout(n, v, node, f"_part{k}") for k, (node, v) in enumerate(pairs)]
+                     self.position_layout(n, v, node, f"_part{k}") if v.kind == "float" else v
+                     for k, (node, v) in enumerate(pairs)]
             x = next(v for (_, original), v in zip(pairs, parts) if original.kind == "float")
             if any(v.kind != "float" or self.feat_dims(v.axes) != self.feat_dims(x.axes) for v in parts):
                 raise FrontendError(f"{n.name}: concatenating along a physical axis tensors with different features")

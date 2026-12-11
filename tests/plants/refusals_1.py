@@ -326,8 +326,12 @@ def _windowed():
 
 
 def _past_window():
-    """`_windowed` set up at a length past its window, where its mask is no longer causal."""
-    return _windowed().check_forward(_Windowed(16, 128), {"width": 16, "length": 128})
+    """`_windowed` set up at a length past its window, where its mask is no longer causal (the refusal as the folds
+    raised it: `Traced.check_forward` restates it)."""
+    try:
+        return _windowed().check_forward(_Windowed(16, 128), {"width": 16, "length": 128})
+    except FrontendError as refusal:
+        raise refusal.__context__ from None
 
 
 def _mha(call=lambda m, x: m.mha(x, x, x, need_weights=False)[0], layout="BTF", **options):
