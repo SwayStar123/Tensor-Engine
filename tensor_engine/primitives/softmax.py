@@ -22,7 +22,7 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, emptied_rows,
-                   finite_keys, forward_accumulation, key_position_count,
+                   exact_key_extent, finite_keys, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys, same_axes, unmasked)
 from .base import ForwardSum
 from ..softmax_moments import KEY, expect, mobius, set_partitions
@@ -87,7 +87,9 @@ class Softmax(Primitive):
         return (0,)                         # each query's row of keys normalised: the probabilities keep them
 
     def index_map(self, op):
-        if _singleton_key_axis(op) and unmasked(op.inputs[0]):
+        extent = key_position_count(op)
+        keys = exact_key_extent(op.inputs[0]) if extent is None else exact_count(extent)
+        if keys == 1 and unmasked(op.inputs[0]):
             return IndexMap((Map(detached=True),))    # one finite logit per row normalises to 1
         # over the keys of each query; a causal first query sees one key, its row the constant one-hot
         causal = _mask(op) == "causal"
@@ -282,20 +284,6 @@ def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
     keys = forward_accumulation(op, "denominator", ONE).length
     sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
     return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
-
-
-def _singleton_key_axis(op) -> bool:
-    """An exact physical key extent, not the fixed-growth monomial of a key count."""
-    from . import of
-
-    extent = key_position_count(op)
-    scores = op.inputs[0]
-    layout = scores.physical_layout
-    if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
-        extent = layout[2]     # the executor normalises axis 2
-    if extent is None and scores.producer is not None and of(scores.producer).contracts_pairs:
-        extent = key_position_count(scores.producer)
-    return exact_count(extent) == 1
 
 
 def plain_rows(scores: Tensor) -> bool:

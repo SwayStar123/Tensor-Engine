@@ -419,16 +419,26 @@ def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
 
 @pytest.mark.parametrize("queries,keys,extent_from", [
     (1, 2, "layout"), (4, 1, "softmax"), (4, 1, "layout"), (4, 1, "contraction"),
+    (4, 1, "mix"), (4, 1, "relu"),
 ])
 def test_key_oracle_respects_constant_causal_rows(queries, keys, extent_from):
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("dot", base_size=2)
-    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
-    q.layout, k.layout = ("batch", queries, d), ("batch", keys, d)
+    heads = g.dim("heads", base_size=2) if extent_from == "mix" else None
+    dims = (heads, d) if heads is not None else (d,)
+    q, k = (g.input(name, dims, encoding="dense") for name in ("q", "k"))
+    q.layout, k.layout = ("batch", queries, *dims), ("batch", keys, *dims)
     values = g.contract(q, k, d, "values", keys=ONE, queries=ONE,
-                        key_count=keys if extent_from == "contraction" else None)
+                        key_count=keys if extent_from in ("contraction", "mix", "relu") else None)
     if extent_from == "layout":
         values.layout = ("batch", queries, keys)
+    if heads is not None:
+        w = g.input("weights", heads, encoding="dense")
+        values = g.mix(w, values, heads, "mixed", keys=ONE)
+    elif extent_from == "relu":
+        values = g.act(values, "relu", name="positive_scores")
+    if extent_from in ("mix", "relu"):
+        assert values.physical_layout is None
     probs = g.softmax(values, "probs", mask="causal", key_count=keys if extent_from == "softmax" else None)
     probs.layout = ("batch", queries, keys)
     g.loss(probs)
@@ -449,6 +459,18 @@ def test_key_oracle_respects_constant_causal_rows(queries, keys, extent_from):
     if keys == 1:
         assert pulled(g, site.op, exactly(None))[0].unread
     assert not soundness.check_index_map(site)
+
+
+def test_joining_singleton_keys_does_not_preserve_their_extent():
+    from tensor_engine.primitives.base import exact_key_extent
+
+    g = _keyed_mix_graph(key_extent=1)
+    scores = g.tensors["mixed"]
+    joined = g.concat([scores, scores], scores.dims, "joined", along="positions", physical_axis=2)
+    assert exact_key_extent(scores) == 1
+    assert exact_key_extent(joined) is None
+    op = g.softmax(joined, "probs").producer
+    assert not of(op).index_map(op).inputs[0].detached
 
 
 @functools.cache
