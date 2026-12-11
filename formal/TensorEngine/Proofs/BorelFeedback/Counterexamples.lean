@@ -1,8 +1,11 @@
 -- owner: S-G5sq
-import TensorEngine.Proofs.BorelFeedback.Pivots
+import TensorEngine.Proofs.BorelFeedback.ExactReduction
+import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
+import TensorEngine.Proofs.Programs.Stability.Tail
+import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.BorelFeedback.Selector
 
-open Filter MeasureTheory
+open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical
 
 noncomputable section
@@ -23,6 +26,19 @@ def g4 : Program 1 1 where
 /-- G4's exact but parameter-dependent coefficient. -/
 def g4Coef : Coefficients 1 := fun k t _ => if k = 1 then 1 + t 0 else 0
 
+private lemma pivot_zero_of_const_one {M L : ℕ} (P : Program M L)
+    (h : ∀ u, P.freeze 0 u = 1) : P.pivot 0 = 1 := by
+  have hempty : Programs.Measurable.retained P.mat P.tr 1 P.freeze (P.pop 0).law
+      (cls P.mat P.tr 0) = ∅ := by
+    simp only [Programs.Measurable.retained, Finset.range_zero, Finset.filter_empty]
+  have hr (u : Row 0) : Programs.Measurable.resStar P.mat P.tr 1 P.freeze (P.pop 0).law u = 1 := by
+    simp only [Programs.Measurable.resStar, hempty, Finset.sum_empty, sub_zero, inp,
+      dite_eq_left le_rfl, Pi.one_apply, one_mul, h]
+  unfold Program.pivot Programs.Measurable.qStar
+  simp_rw [hr, one_pow]
+  change (∫ _ : Row 0, (1 : ℝ) ∂Measure.dirac Fin.elim0) = 1
+  simp
+
 lemma g4_strict : HybridHyp g4 2 ∅ g4Coef ∧ ¬ ConstantHyp g4 2 := by
   sorry
 
@@ -38,10 +54,119 @@ def c1 : Program 1 1 where
 /-- The bounded discontinuity which detects a nonzero sample mean. -/
 def c1Test : Row 1 × Row 1 → ℝ := fun x => if x.2 0 ≠ 0 then 1 else 0
 
+private lemma c1_standing : Standing c1 1 := by
+  refine ⟨fun _ _ => measurable_const, fun _ _ => Programs.Measurable.PolyBounded.const 1,
+    fun _ => le_rfl, ?_⟩
+  intro j
+  exact ⟨(measurable_pi_apply 0).comp measurable_fst,
+    ⟨1, 1, fun u => by simpa [← Real.norm_eq_abs] using
+      (norm_le_pi_norm u (0 : Fin 1)).trans (le_add_of_nonneg_left zero_le_one)⟩⟩
+
+private lemma c1_theta_zero : (c1.pop 1).θ = 0 := by
+  have he (j : Fin 1) : (c1.pop 1).θ j = ∫ u, u 0 ∂(c1.pop 1).law := by
+    have hj : j = 0 := Subsingleton.elim _ _
+    subst j
+    change c1.popScalars (c1.pop 1).law (c1.pop 0).θ 0 = _
+    simp [Program.popScalars, Fin.foldl_succ, c1, GenX.restrRow]
+  funext j
+  rw [he, pop_eq_frozen c1_standing 1 le_rfl]
+  have hm : ∀ k, Measurable (c1.freeze k) := fun _ => measurable_const
+  have h₀ : ((1 : ℕ → ℝ) 0 * c1.freeze 0 Fin.elim0)^2 = 1 := by
+    change (1 * (1 : ℝ))^2 = 1
+    norm_num
+  rw [Programs.Measurable.integral_limLaw_one hm h₀ (measurable_pi_apply 0)]
+  exact integral_id_gaussianReal
+
+private lemma c1_eval_mean {n : ℕ} (G : Fin n → Row 1) (j : Fin 1) :
+    c1.evalScalars G j = avg fun i => G i 0 := by
+  have hj : j = 0 := Subsingleton.elim _ _
+  subst j
+  simp [Program.evalScalars, Fin.foldl_succ, c1, GenX.restrRow]
+
+private lemma c1_mean_ne_zero {n : ℕ} (hn : 0 < n) :
+    ∀ᵐ W ∂matsLaw 1 n, c1.evalScalars (c1.run n 1 W) 0 ≠ 0 := by
+  let a := (n:ℝ)⁻¹ * (1 / Real.sqrt n)
+  have ha : 0 < a := by
+    have hnr : (0:ℝ) < n := by exact_mod_cast hn
+    dsimp [a]
+    positivity
+  let F (W : Idx 1 n → ℝ) := ∑ e, W e * a
+  have he (W : Idx 1 n → ℝ) : c1.evalScalars (c1.run n 1 W) 0 = F W := by
+    rw [c1_eval_mean]
+    have hg (i : Fin n) :
+        c1.run n 1 W i 0 = (1 / Real.sqrt n) * ∑ j : Fin n, W (0,i,j) := by
+      simpa [Program.run, ClipMom.act, c1, Program.X, Program.input, Ops.linear_apply, blk, mul_comm] using
+        congrFun (ClipMom.gvarsT_last (mat := c1.mat) (tr := c1.tr) c1.X (k := 0) W) i
+    simp_rw [Programs.Measurable.winAvg, Fin.isLt, if_true, hg]
+    unfold F
+    simp only [Fintype.sum_prod_type, Fin.sum_univ_one]
+    simp_rw [Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro i _
+    apply Finset.sum_congr rfl
+    intro j _
+    dsimp [a]
+    ring
+  have hF : Measurable F := by
+    dsimp [F]
+    fun_prop
+  have hvar : 0 < ∑ _ : Idx 1 n, a ^ 2 := by
+    let i : Fin n := ⟨0, hn⟩
+    exact (sq_pos_of_pos ha).trans_le
+      (Finset.single_le_sum (f := fun _ : Idx 1 n => a^2) (fun _ _ => sq_nonneg a) (Finset.mem_univ (0,i,i)))
+  letI : NullSingletonClass (gaussianReal 0 (∑ _ : Idx 1 n, a ^ 2).toNNReal) :=
+    nullSingletonClass_gaussianReal (Real.toNNReal_pos.2 hvar).ne'
+  rw [show (fun W => c1.evalScalars (c1.run n 1 W) 0 ≠ 0) = fun W => F W ≠ 0 from
+    funext fun W => by rw [he]]
+  apply ae_iff.2
+  have hpre : {W | ¬ F W ≠ 0} = F ⁻¹' {0} := by
+    ext W
+    simp
+  rw [hpre, ← Measure.map_apply hF (measurableSet_singleton (0 : ℝ)), matsLaw, Stab.map_sum_gaussian (fun _ => a),
+    measure_singleton]
+
 theorem counterexample_c1 : ConstantHyp c1 1 ∧ 0 < c1.pivot 0 ∧ Measurable c1Test ∧
     ¬ H1 (c1.pop 1).law (c1.pop 1).θ c1Test ∧ c1.center c1Test = 0 ∧
     ∀ n > 0, ∀ᵐ W ∂matsLaw 1 n, c1.stat c1Test (c1.run n 1 W) = 1 := by
-  sorry
+  have hp : 0 < c1.pivot 0 := by
+    rw [pivot_zero_of_const_one c1 (fun _ => rfl)]
+    exact one_pos
+  have hset : MeasurableSet {x : Row 1 × Row 1 | x.2 0 ≠ 0} :=
+    (measurableSet_eq_fun ((measurable_pi_apply 0).comp measurable_snd) measurable_const).compl
+  have hm : Measurable c1Test := Measurable.ite hset measurable_const measurable_const
+  refine ⟨⟨c1_standing, ⟨?_, ?_⟩, ?_⟩, hp, hm, ?_, ?_, ?_⟩
+  · intro k hk
+    exact h1_const _ _ 1
+  · intro j
+    change H1 (c1.pop 1).law (c1.pop 1).θ (fun x : Row 1 × Row 1 => x.1 0)
+    refine h1_parameterFree (measurable_pi_apply 0) ⟨1, 1, fun u => ?_⟩ _ _
+    rw [← Real.norm_eq_abs, pow_one, one_mul]
+    exact (norm_le_pi_norm u (0 : Fin 1)).trans (le_add_of_nonneg_left zero_le_one)
+  · intro k hk hz
+    have hk0 : k = 0 := by omega
+    subst k
+    exact (hp.ne' hz).elim
+  · intro h₁
+    obtain ⟨_, r₀, D, hD, N, hNm, hN, hosc⟩ := h₁
+    letI := (probability_moments_pop c1_standing 1 le_rfl).1
+    have hr : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, 0 < r := self_mem_nhdsWithin
+    have hrr : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, r ≤ r₀ :=
+      nhdsWithin_le_nhds (Iic_mem_nhds hD.positive)
+    have hlt := (tendsto_order.1 hD.vanishes).2 1 zero_lt_one
+    obtain ⟨r, ⟨hr', hrr'⟩, hlt'⟩ := ((hr.and hrr).and hlt).exists
+    have he : ∀ᵐ u ∂(c1.pop 1).law, (1:ℝ) ≤ D r u := by
+      filter_upwards [ae_iff.2 (show (c1.pop 1).law {u | ¬ u ∉ N} = 0 by simpa using hN)] with u hu
+      have ht : ‖(fun _ : Fin 1 => r) - (c1.pop 1).θ‖ ≤ r := by
+        rw [c1_theta_zero, sub_zero]
+        exact (pi_norm_le_iff_of_nonneg hr'.le).2 fun _ => by simp [Real.norm_eq_abs, abs_of_pos hr']
+      simpa [c1Test, c1_theta_zero, hr'.ne'] using hosc r hr' hrr' u hu _ ht
+    have hlo := integral_mono_ae (integrable_const _) (hD.integrable r hr' hrr') he
+    simp only [integral_const, probReal_univ, one_smul] at hlo
+    exact (not_lt_of_ge hlo) hlt'
+  · simp [Program.center, c1Test, c1_theta_zero]
+  · intro n hn
+    filter_upwards [c1_mean_ne_zero hn] with W hw
+    simp [Program.stat, c1Test, hw, Programs.Measurable.winAvg, Fin.isLt, hn.ne']
 
 /-- C1b: the second Gaussian column uses a discontinuous scalar-dependent scale. -/
 def c1b : Program 2 1 where
