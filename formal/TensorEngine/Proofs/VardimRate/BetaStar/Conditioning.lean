@@ -1,3 +1,4 @@
+-- owner: S-G9
 import TensorEngine.Proofs.VardimRate.BetaStar.Model
 import Mathlib.Analysis.InnerProductSpace.PiL2
 
@@ -158,7 +159,45 @@ def ResidualEq (t : ℕ) : Prop :=
 
 /-- The empty transcript leaves both independent copies unobserved. -/
 theorem residual_zero : P.ResidualEq n 0 := by
-  sorry
+  let μ := (P.sampleLaw n).prod (law P.spec n)
+  let F (W : WIdx P.spec n → ℝ) :
+      (Fin 0 → Vec (Coord n) × Vec (Coord n)) ×
+        (Fin P.spec.M → Matrix (Coord n) (Coord n) ℝ) :=
+    (Fin.elim0, P.weights n W)
+  have hw : Measurable (fun W => P.weights n W) := by
+    refine Measurable.of_eval fun m => Measurable.of_eval fun i => Measurable.of_eval fun j => ?_
+    simp only [weights, Matrix.of_apply]
+    split_ifs
+    all_goals fun_prop
+  have hF : Measurable F := measurable_const.prodMk hw
+  have hfirst : (P.sampleLaw n).map Prod.fst = law P.spec n := by
+    unfold sampleLaw
+    exact measurePreserving_fst.map_eq
+  have hleft : μ.map (Prod.fst ∘ Prod.fst) = law P.spec n := by
+    rw [← Measure.map_map measurable_fst measurable_fst, measurePreserving_fst.map_eq, hfirst]
+  have hright : μ.map Prod.snd = law P.spec n := by
+    letI : IsProbabilityMeasure (P.sampleLaw n) := by unfold sampleLaw; infer_instance
+    exact measurePreserving_snd.map_eq
+  unfold ResidualEq
+  have h₁ : (fun x : P.Sample n × (WIdx P.spec n → ℝ) =>
+      (P.observations n x.1.1 (P.noise n x.1) 0,
+        fun m => (P.queries n).residual (P.inputs n x.1.1) 0 m (P.weights n x.1.1 m))) =
+        F ∘ (fun x => x.1.1) := by
+    funext x
+    apply Prod.ext (Subsingleton.elim _ _)
+    simp [F, Queries.residual]
+  have h₂ : (fun x : P.Sample n × (WIdx P.spec n → ℝ) =>
+      (P.observations n x.1.1 (P.noise n x.1) 0,
+        fun m => (P.queries n).residual (P.inputs n x.1.1) 0 m (P.weights n x.2 m))) =
+        F ∘ Prod.snd := by
+    funext x
+    apply Prod.ext (Subsingleton.elim _ _)
+    simp [F, Queries.residual]
+  dsimp only
+  rw [h₁, h₂]
+  change μ.map (F ∘ (Prod.fst ∘ Prod.fst)) = μ.map (F ∘ Prod.snd)
+  rw [← Measure.map_map hF (measurable_fst.comp measurable_fst),
+    ← Measure.map_map hF measurable_snd, hleft, hright]
 
 /-- Conditioning induction step: the new observed and unobserved components are Frobenius-orthogonal. -/
 theorem residual_step (p q : ℕ) (hp : P.Valid p q) (hn : ∀ c, 0 < n c) (t : ℕ) (ht : t < P.T)
