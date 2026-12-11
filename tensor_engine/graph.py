@@ -328,7 +328,7 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
-    key_layout: tuple[tuple[int, ...], bool] = field(default=((), False), init=False, repr=False)
+    key_layout: tuple = field(default=((), False, True), init=False, repr=False)
 
     @property
     def has_copies(self) -> bool:
@@ -439,7 +439,8 @@ class Graph:
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
-        self._key_axes: dict[Tensor, bool | None] = {}       # builder-time key layouts, read once per tensor
+        self._key_axes: dict[Tensor, bool | None] = {}
+        self._join_axes: dict[Tensor, tuple | None] = {}    # builder-time storage facts, read once per tensor
         self.loss_inputs: list[Tensor] = []
         self.objectives: dict[Tensor, Objective] = {}  # loss input -> its objective (`loss`)
         self.return_inputs: list[Tensor] = []
@@ -647,7 +648,7 @@ class Graph:
             )
         out = Tensor(name, dims)
         op = Op(kind, inputs, out, param, attrs)
-        op.key_layout = check_key_layout(op, self._key_axes)
+        op.key_layout = check_key_layout(op, self._join_axes, self._key_axes)
         out.producer = op
         out.layout = of(op).output_layout(op)
         self._tensor(out)

@@ -971,14 +971,29 @@ def test_an_unknown_key_role_accepts_a_concrete_pairwise_mask():
 
 def test_a_failed_join_does_not_register_an_op_or_discard_a_declared_parameter():
     g, scores, bias = _pairwise_operands(False)
-    declared = g._param("declared", ())
-    g.params[declared.name] = declared
+    initial = g.lerp(bias, bias, "initial", "declared").producer
+    g.lerp(bias, bias, "tied", "declared")
+    declared = initial.param
     before = tuple(g.ops), dict(g.tensors), dict(g.params)
     for name in ("declared", "new"):
         with pytest.raises(ValueError, match="scores has a key axis bias lacks"):
             g.lerp(scores, bias, "refused", name)
         assert before == (tuple(g.ops), g.tensors, g.params)
-        assert declared.init_use is None
+        assert declared.init_use is initial and declared.tied
+
+
+def _transposed_join(singleton: bool):
+    g, scores, bias = _pairwise_operands(False)
+    p = g.reshape(scores, (), "transposed", order=(0, 2, 1))
+    other = g.slice(p, (), "one", position_index=(2, slice(0, 1))) if singleton else bias
+    return g.add(p, other, "joined")
+
+
+def test_a_transpose_does_not_hide_a_key_axis_or_permit_a_singleton_broadcast():
+    with pytest.raises(ValueError, match="has a key axis"):
+        _transposed_join(False)
+    with pytest.raises(ValueError, match="incompatible declared axes"):
+        _transposed_join(True)
 
 
 def test_a_positionwise_feature_concat_checks_keys_without_an_elementwise_flag():
@@ -1012,7 +1027,7 @@ def test_an_explicit_per_query_bias_is_read_across_keys_not_as_keys():
         model.execute(y.producer, [out[0], b], 0)
 
 
-def _residual_layout(stream_from: str, branch_from: str):
+def _residual_layout(stream_from: str, branch_from: str, batchless: bool = False):
     """A stream of ``stream_from`` (scores keeping their key axis, x, an attention's output, or the scores permuted),
     written by a linear map of ``branch_from`` (the stream, the stream permuted, the scores permuted, one query of
     cross-attention scores, of distinct query and key inputs, or of the permuted scores, or one of those)."""
@@ -1040,27 +1055,45 @@ def _residual_layout(stream_from: str, branch_from: str):
     s = g.stream(sources[stream_from], "s", depth=Mono.of(depth=1))
     sources |= {"stream": s} | ({"permuted": g.reshape(s, s.dims, "perm", order=(0, 2, 1, 3))}
                                 if branch_from == "permuted" else {})
-    return g, g.residual(s, g.linear(sources[branch_from], f, "W_b"), "res", scale=Mono())
+    branch = g.linear(sources[branch_from], f, "W_b")
+    if batchless:
+        branch.layout = (g.seq, f)
+    return g, g.residual(s, branch, "res", scale=Mono())
 
 
 @pytest.mark.parametrize("stream_from, branch_from, fits", [
-    ("scores", "stream", True), ("x", "stream", True), ("scores", "permuted", True), ("x", "permuted scores", True),
-    ("x", "query of permuted scores", True), ("x", "pair of scores", True), ("x", "query of a key of scores", True),
+    ("scores", "stream", True), ("x", "stream", True), ("scores", "permuted", False), ("x", "permuted scores", False),
+    ("x", "query of permuted scores", True), ("x", "pair of scores", False), ("x", "query of a key of scores", False),
     ("x", "scores", False), ("scores", "x", False), ("x", "query of probabilities", False),
     ("attended", "scores", False), ("x", "query of cross scores", False)])
-def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_from, branch_from, fits):
-    """A residual's stream and branch share one layout: a key axis kept through a linear map counts and an attention
-    consumes its weights' (`key_axis`), so a map of a pairwise stream writes into it; scores into a stream of
-    positions (also past an attention), or a stream of pairs written per position, are refused at build (torch's
-    broadcast crashed, or aligned the stream's positions with the keys silently): one query of cross-attention scores
-    keeps their key axis (`Reshape.key_inputs`), refused at equal rank too. A permute's key axis, or a selection's of
-    scores no longer laid out (batch, queries, keys), is not determined: not refused there (its execution checks
-    it)."""
+def test_a_residual_requires_compatible_positional_axes(stream_from, branch_from, fits):
     if fits:
         _residual_layout(stream_from, branch_from)
     else:
-        with pytest.raises(ValueError, match="has a key axis"):
+        with pytest.raises(ValueError, match="has a key axis|incompatible declared axes"):
             _residual_layout(stream_from, branch_from)
+
+
+def _transposed_cross_residual(pick: int):
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    q = g.input("q", d, encoding="dense")
+    k = g.input("k", d, encoding="dense")
+    x = g.input("x", (), encoding="dense")
+    scores = g.reshape(g.contract(q, k, d, "scores"), (), "transposed", order=(0, 2, 1))
+    branch = g.slice(scores, (), "row", position_index=(pick, 0))
+    y = g.residual(g.stream(x, "s", depth=Mono()), branch, "y", scale=Mono())
+    g.loss(y, Objective("value", "sum", "mean", "mean"))
+    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {"s": 1}))
+    values = {"q": torch.tensor([[[1.], [2.]]]), "k": torch.tensor([[[3.], [5.]]]), "x": torch.tensor([[10., 20.]])}
+    return model(None, inputs=values)[0][0]
+
+
+def test_cross_score_pick_must_leave_queries_not_keys_for_a_query_stream():
+    # Both slices have equal storage rank and extent. Only picking a key leaves queries.
+    with pytest.raises(ValueError, match="has a key axis"):
+        _transposed_cross_residual(2)
+    torch.testing.assert_close(_transposed_cross_residual(1), torch.tensor([[13., 26.]]))
 
 
 def test_chained_key_slices_keep_the_key_axis():
@@ -1076,34 +1109,31 @@ def test_chained_key_slices_keep_the_key_axis():
 
 
 def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] = (2, 2, 2, 5),
-                  stream_from: str = "scores", branch_from: str = "stream"):
-    """The residual's executed write (`_residual_layout`) of a branch of ``branch_shape`` into a stream of
-    ``stream_shape`` (a pairwise one: batch, queries, keys, features; by default batch = queries = keys)."""
-    g, y = _residual_layout(stream_from, branch_from)
+                  stream_from: str = "scores", branch_from: str = "stream", *,
+                  primitive_only: bool = False, batchless: bool = False):
+    g, y = _residual_layout(stream_from, branch_from, batchless)
     g.freeze(*g.params)
     model = GraphModel(g, None, {}, Shape({"f": 5, "d": 1}, {"width": 1, "depth": 1}, {"s": 1}))
-    return model.execute(y.producer, [torch.zeros(stream_shape), torch.ones(branch_shape)], 0)
+    xs = [torch.zeros(stream_shape), torch.ones(branch_shape)]
+    if primitive_only:
+        return of(y.producer).run(y.producer, xs, None, model.ctx)
+    return model.execute(y.producer, xs, 0)
 
 
 def test_a_residual_write_aligns_axis_by_axis():
-    """Reject trailing alignment of possibly pairwise inputs; leave ordinary write shape errors to the residual."""
+    """The join rejects replication; the residual's own write check also refuses to enlarge its stream."""
     assert torch.broadcast_shapes((2, 2, 2, 5), (2, 2, 5)) == (2, 2, 2, 5)
-    refused = [((2, 2, 5), (2, 2, 2, 5), "scores", "stream"),
-               ((2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream"),
-               ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")]
-    for branch, stream, stream_from, branch_from in refused:
-        with pytest.raises(UnsupportedMeasurementError, match="incompatible key layouts"):
-            _residual_run(branch, stream, stream_from, branch_from)
+    for stream_from in ("scores", "permuted scores"):
+        for branch in ((2, 2, 5), (2, 2, 1, 5)):
+            with pytest.raises(UnsupportedMeasurementError, match="incompatible key layouts"):
+                _residual_run(branch, stream_from=stream_from)
+        torch.testing.assert_close(_residual_run((2, 2, 2, 5), stream_from=stream_from), torch.ones(2, 2, 2, 5))
     for branch in ((2, 2, 2, 5), (2, 3, 5)):
         with pytest.raises(UnsupportedMeasurementError, match="is not laid out as its stream"):
-            _residual_run(branch, (2, 2, 5), "x")
-    torch.testing.assert_close(_residual_run((2, 2, 5), (2, 2, 5), "x", "query of permuted scores"),
-                               torch.ones(2, 2, 5))
-    assert _residual_run((2, 2, 2, 5)).shape == (2, 2, 2, 5)
-    assert _residual_run((2, 2, 2, 5), (2, 2, 2, 5), "permuted scores", "stream").shape == (2, 2, 2, 5)
+            _residual_run(branch, (2, 2, 5), "x", primitive_only=True)
     for stream_from in ("x", "attended"):
         assert key_axis(_residual_layout(stream_from, "stream")[1].producer.inputs[0]) is False
-        assert _residual_run((3, 5), (2, 3, 5), stream_from).shape == (2, 3, 5)
+        torch.testing.assert_close(_residual_run((3, 5), (2, 3, 5), stream_from, batchless=True), torch.ones(2, 3, 5))
 
 
 def test_a_readout_of_scores_is_live():

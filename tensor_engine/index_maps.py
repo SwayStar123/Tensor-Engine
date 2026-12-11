@@ -22,6 +22,7 @@ from typing import NamedTuple
 from . import core, dataflow
 from .checks import Fired
 from .graph import Dim, Graph, Op, Tensor, exact_count
+from .physical_layout import factors
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
 
@@ -102,6 +103,7 @@ class Map:
     lag: int = 0
     unsure: bool = False
     through: bool = False       # read through other ops of the graph (a marker's: its `run` takes only their result)
+    auxiliary: tuple[int, ...] = ()  # storage axes private to this read (e.g. entries of a depth stack)
 
     @property
     def kind(self) -> str:
@@ -119,6 +121,8 @@ class IndexMap:
     rows of a fixed table it also reads by position (1: none; None: uncounted, or fresh randomness)."""
     inputs: tuple[Map, ...]
     rows: int | None = 1
+    order: tuple[int, ...] | None = None  # unary storage permutation
+    selection: tuple | None = None       # unary storage-axis pick/slice
 
 
 def unknown(op: Op) -> IndexMap:
@@ -126,30 +130,170 @@ def unknown(op: Op) -> IndexMap:
     return IndexMap((Map("top", "top"),) * len(op.inputs), None)
 
 
-def position_wise(op: Op, rows: int | None = 1) -> IndexMap:
+def position_wise(op: Op, rows: int | None = 1, *, auxiliary: tuple[tuple[int, ...], ...] = ()) -> IndexMap:
     """Every input read at the output's position, each entry its own coordinate where the op is elementwise."""
     from .primitives import of
-    return IndexMap((Map(passes=of(op).elementwise),) * len(op.inputs), rows)
+    return IndexMap(tuple(Map(passes=of(op).elementwise, auxiliary=axes)
+                          for axes in auxiliary or ((),) * len(op.inputs)), rows)
 
 
-def check_key_layout(op: Op, memo: dict[Tensor, bool | None]) -> tuple[tuple[int, ...], bool]:
-    """Identity reads share the same query/key coordinates. Return the operands to check at execution and whether
-    exact positional extents are required (a known key axis), deferring unknown key roles to the concrete layout."""
+class JoinAxis(NamedTuple):
+    role: str
+    extent: object
+
+
+class JoinOperand(NamedTuple):
+    index: int
+    axes: tuple[JoinAxis, ...] | None
+    auxiliary: tuple[int, ...]
+
+
+def _recorded_join_axes(t: Tensor):
+    layout = t.physical_layout
+    if layout is None:
+        return None
+    positions = [i for i, a in enumerate(layout)
+                 if a != "batch" and not all(isinstance(d, Dim) for d in factors(a))]
+    return tuple(JoinAxis("batch" if a == "batch" else ("position" if len(positions) == 1 else "unknown")
+                          if i in positions else "feature",
+                          a if isinstance(a, (int, Dim, tuple)) else ("input", t.name, i))
+                 for i, a in enumerate(layout))
+
+
+def _join_positions(axes):
+    return tuple(a for a in axes if a.role != "feature")
+
+
+def _storage_transfer(t, op, m, ins):
+    """Only keep facts through a declared permutation, selection, or a read retaining its positions."""
+    from .primitives import of
+
+    recorded = _recorded_join_axes(t)
+    features = tuple(JoinAxis("feature", d) for d in t.dims)
+    if of(op).contracts_pairs:
+        q, k = (next((a.extent for a in axes or () if a.role in ("position", "unknown")),
+                     ("input", x.name, 1)) for x, axes in zip(op.inputs, ins))
+        return (JoinAxis("batch", None), JoinAxis("position", q), JoinAxis("key", k), *features)
+    if m.order is not None and ins[0] is not None and len(m.order) == len(ins[0]):
+        return tuple(ins[0][i] for i in m.order)
+    if m.selection is not None and ins[0] is not None:
+        axis, index = m.selection
+        axes = list(ins[0])
+        if -len(axes) <= axis < len(axes):
+            if isinstance(index, int):
+                del axes[axis]
+                return tuple(axes)
+            if isinstance(index, slice):
+                if index == slice(None):
+                    return tuple(axes)
+                old = axes[axis]
+                axes[axis] = JoinAxis(old.role, ("slice", old.extent, index.start, index.stop, index.step))
+                return tuple(axes)
+    consumed = set(of(op).key_consumed(op))
+    kept = [tuple(a for a in _join_positions(axes) if a.role != "key" or i not in consumed)
+            for i, (relation, axes) in enumerate(zip(m.inputs, ins)) if relation.keeps and axes is not None]
+    if not kept or len({len(axes) for axes in kept}) != 1:
+        return recorded
+    positions = []
+    for group in zip(*kept):
+        determined = {a.role for a in group} - {"unknown"}
+        positions.append(JoinAxis(determined.pop() if len(determined) == 1 else "unknown", group[0].extent))
+    if recorded is None:
+        recorded = next((axes for inp, relation, axes in zip(op.inputs, m.inputs, ins)
+                         if relation.keeps and inp.dims == t.dims and axes is not None
+                         and len(_join_positions(axes)) == len(positions)), None)
+    if recorded is None:
+        return (*positions, *features)
+    if len(positions) != len(_join_positions(recorded)):
+        return recorded
+    carried = iter(positions)
+    return tuple(a if a.role == "feature" else JoinAxis(next(carried).role, a.extent) for a in recorded)
+
+
+def _join_axes(t, memo):
+    stack = [t]
+    from .primitives import of
+
+    while stack:
+        x = stack[-1]
+        op = x.producer
+        if x not in memo:
+            if op is None:
+                memo[x] = _recorded_join_axes(x)
+            elif pending := [y for y in op.inputs if y not in memo]:
+                stack.extend(pending)
+                continue
+            else:
+                memo[x] = _storage_transfer(x, op, of(op).index_map(op), [memo[y] for y in op.inputs])
+        stack.pop()
+    return memo[t]
+
+
+def _shortened(extent, source):
+    """A proper slice of the same dynamic extent cannot agree with the unsliced axis at every size."""
+    if not (isinstance(extent, tuple) and extent[:1] == ("slice",) and extent[1] == source
+            and exact_count(source) is None):
+        return False
+    _, _, start, stop, step = extent
+    return not (stop is None and (step in (None, 1) and start in (None, 0)
+                                 or step == -1 and start in (None, -1)))
+
+
+def _nonbatch(axes):
+    return axes[1:] if axes and axes[0].role == "batch" else axes
+
+
+def _different_axes(left, right, batch_optional):
+    if batch_optional:
+        left, right = _nonbatch(left), _nonbatch(right)
+    if len(left) != len(right):
+        return True
+    for a, b in zip(left, right):
+        if a.role != b.role and "unknown" not in (a.role, b.role):
+            return True
+        x, y = exact_count(a.extent), exact_count(b.extent)
+        if ((x is not None and y is not None and x != y) or _shortened(a.extent, b.extent)
+                or _shortened(b.extent, a.extent)):
+            return True
+    return False
+
+
+def check_key_layout(op: Op, memo: dict, keys: dict) -> tuple[tuple[JoinOperand, ...], bool, bool]:
+    """Identity reads cannot insert, relabel or replicate non-batch axes. Unknown facts defer only to exact sizes."""
     from .primitives import of
     from .primitives.base import key_axis
 
     if len(op.inputs) < 2:
-        return (), False
-    aligned = tuple(i for i, m in enumerate(of(op).index_map(op).inputs)
-                    if m.kind == m.keys == "identity" and not m.through)
+        return (), False, True
+    primitive = of(op)
+    aligned = [(i, m) for i, m in enumerate(primitive.index_map(op).inputs)
+               if m.kind == m.keys == "identity" and not m.through]
     if len(aligned) < 2:
-        return (), False
-    named = {key_axis(op.inputs[i], memo): op.inputs[i].name for i in aligned}
+        return (), False, True
+    entrywise = all(op.inputs[i].dims == op.output.dims for i, _ in aligned)
+    operands = tuple(JoinOperand(i, _join_axes(op.inputs[i], memo), m.auxiliary) for i, m in aligned)
+    named = {}
+    for i, axes, _ in operands:
+        roles = {a.role for a in axes or ()}
+        prior = key_axis(op.inputs[i], keys)
+        has_key = True if "key" in roles or prior is True else (
+            False if axes is not None and "unknown" not in roles else prior)
+        named[has_key] = op.inputs[i].name
+    writes = primitive.stream_role == "update"
+    batch_optional = not writes or named.keys() == {False}
     if True in named and False in named:
         held, lacking = named[True], named[False]
-        raise ValueError(f"{op.kind} {op.output.name}: {held} has a key axis {lacking} lacks; "
-                         "declare the expansion before combining them")
-    return (aligned, True in named) if True in named or None in named else ((), False)
+        reason = f"{held} has a key axis {lacking} lacks"
+    elif writes and len(named) > 1:
+        # A write back into a stream must prove that its index roles agree with the stream's.
+        reason = f"undetermined key-axis agreement for {', '.join(named.values())}"
+    else:
+        known = [axes if entrywise else _join_positions(axes) for _, axes, _ in operands if axes is not None]
+        reason = "incompatible declared axes" if any(_different_axes(a, b, batch_optional)
+                                                     for j, a in enumerate(known) for b in known[:j]) else None
+    if reason is not None:
+        raise ValueError(f"{op.kind} {op.output.name}: {reason}; declare the expansion before combining them")
+    return operands, entrywise, batch_optional
 
 
 @dataclass(frozen=True)

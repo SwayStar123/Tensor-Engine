@@ -62,7 +62,7 @@ class DepthPush(Gather, Primitive):
     sums = Sums.DECLARED
 
     def index_map(self, op):
-        return position_wise(op)  # appends one position's block sum
+        return position_wise(op, auxiliary=((2,),) + ((),) * (len(op.inputs) - 1))  # appends one position's block sum
 
     def forward_sums(self, op):
         return ()                           # its gradient sums the later reads; the forward concatenates

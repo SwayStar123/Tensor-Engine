@@ -204,7 +204,7 @@ class DepthRead(Primitive):
     sums = Sums.DECLARED
 
     def index_map(self, op):
-        return position_wise(op)  # mixes one position's entries
+        return position_wise(op, auxiliary=((2,),) + ((),) * (len(op.inputs) - 1))  # mixes one position's entries
 
     def forward_sums(self, op):
         # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
