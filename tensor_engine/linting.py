@@ -66,11 +66,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     ratios = {} if not scale else model.ratios(scale, required=set(scale))
     if derivation is None:
         derivation = derive_for(graph, optimizer, assumptions)
-    else:
-        derivation.require_graph(graph, init=False)
     if limit is not None and limit.source is not graph:
         raise ValueError("lint: the limit run is of another graph")
-    graph = derivation.source
+    graph = derivation.setup_source(graph)
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
     found, whole = dead(model, optimizer, rules, sizes, seq, graph=graph)
     ran = not any(f.kind == "unchecked" for f in found)

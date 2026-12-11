@@ -867,10 +867,31 @@ def _matching_graph(fault=None):
     d.require_graph(graph)
 
 
+def _codegen_graph(edited=False):
+    """Codegen's effective init is valid only while its effective graph still carries that declaration."""
+    from tensor_engine.codegen import generate
+    from tensor_engine.parameterization import coefficient_premises
+
+    def build(width):
+        return torch.nn.Sequential(torch.nn.Linear(width, 2, bias=False))
+
+    traced = trace(build, lambda m: (torch.ones(2, m[0].in_features),), (8, 16), {"input_1": "BF"},
+                   objective=CROSS_ENTROPY)
+    name, = traced.graph.params
+    optimizer = tensor_engine.SGD
+    d = tensor_engine.derive_for(traced.graph, optimizer, init={name: "zero"})
+    rules, premises = tensor_engine.parameterize(d, optimizer), coefficient_premises(d)
+    if edited:
+        d.source.params[name].pretrained = True
+    return generate(traced, build(8), rules, {"width": 8}, 0.01, reference=traced.bases,
+                    base_betas=(0.9, 0.99), derivation=d, premises=premises)
+
+
 _FAILED_CHECK = ("_verify_sampled_rules", raiser(solve.CertificateValidationError("planted")))
 
 DERIVE = {
-    "tensor_engine.solve:Derivation.require_graph": guards(_matching_graph, (), [("structure",), ("init",)]),
+    "tensor_engine.solve:Derivation.require_graph": (
+        guards(_matching_graph, (), [("structure",), ("init",)]) + guards(_codegen_graph, (), [(True,)])),
     "tensor_engine.solve:_derive_with": (*guards(_derive, ("temperature",), [
         ("lossless",), ("mlp", (), {"init": {"nope": "zero"}}),
         ("temperature", (), {"init": {"logit_scale": "zero"}}),

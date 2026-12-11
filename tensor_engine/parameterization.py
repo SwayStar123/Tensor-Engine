@@ -387,8 +387,7 @@ def require_rule_init(graph: Graph, rules: Mapping[str, Rule]) -> None:
 def setup_graph(graph: Graph, rules: Mapping[str, Rule], derivation: Derivation | None = None) -> Graph:
     """Bind traced structure to the derivation, or reconstruct the init declaration from rendered rules alone."""
     if derivation is not None:
-        derivation.require_graph(graph, init=False)
-        graph = derivation.source if derivation.source is not None else derivation.graph
+        graph = derivation.setup_source(graph)
     else:
         graph = graph.with_zero_init(name for name, zero in _rendered_inits(graph, rules) if zero)
     require_rule_init(graph, rules)

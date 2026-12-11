@@ -35,7 +35,9 @@ from tests.test_frontend import GroupedCNN
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
-def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup():
+def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkeypatch):
+    from tensor_engine.linting import lint
+    from tensor_engine.objectives import Objective
     from tensor_engine.primitives.base import declared_base, sign_symmetric_draw
     from tensor_engine.torch_model import GraphModel
     from tensor_engine.validate import at_measurement
@@ -94,7 +96,12 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup():
     assert generated.stated[:1] != stated("uniform", traced.graph)[:1]
     generated.load()["init_"](model)
     assert torch.equal(model(x.squeeze(1).to(model.readout.weight.dtype)), actual.squeeze(1).to(model.readout.weight.dtype))
-
+    with monkeypatch.context() as edited:
+        edited.setattr(d.source.params[name], "pretrained", True)
+        with pytest.raises(ValueError, match="declarations have changed"):
+            generate(traced, model, rules, scale, 0.01, derivation=d, premises=coefficient_premises(d), **kwargs)
+        with pytest.raises(ValueError, match="declarations have changed"):
+            lint(traced, optimizer, derivation=d)
 
     base = engine.shape.base
     batch_one, batch_four = (at_measurement(traced.graph, base, {}, batch=b, seq=1) for b in (1, 4))
@@ -121,6 +128,31 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup():
     live = GraphModel(with_dead.graph, with_dead, dead_rules, engine.shape).double()
     _, recording = live(None, record=True, inputs={x_name: x})
     assert dead.name not in recording and "dead__0" not in live.params
+
+
+    class Cotangent:
+        def __call__(self, y, targets):
+            return torch.ones_like(y)
+
+        def __reduce__(self):
+            raise TypeError("this objective callable cannot be serialized")
+
+    graph = copy.deepcopy(traced.graph)
+    loss, = graph.loss_inputs
+    law = Cotangent()
+    graph.objectives[loss] = Objective(law, "sum", "mean", "mean")
+    opaque = derive_for(graph, optimizer, init={name: "zero"})
+    (loss,) = opaque.source.loss_inputs
+    assert opaque.source.objectives[loss].law is law
+    assert opaque.source.declarations().premise == "callable declarations are not mutated after derivation"
+    GraphModel(opaque.graph, opaque, parameterize(opaque, optimizer), engine.shape)
+    objective = opaque.source.objectives[loss]
+    opaque.source.objectives[loss] = replace(objective)
+    opaque.require_graph(opaque.source)
+    for edited in (replace(objective, law=Cotangent()), replace(objective, batch="sum")):
+        opaque.source.objectives[loss] = edited
+        with pytest.raises(ValueError, match="declarations have changed"):
+            opaque.require_graph(opaque.source)
 
 
 class MarkerGPT(GPT):

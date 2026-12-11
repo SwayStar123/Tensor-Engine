@@ -112,7 +112,7 @@ from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_r
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
-from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
+from .graph import AVERAGED, Declarations, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
 from .objectives import seed as objective_seed
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -463,8 +463,8 @@ class Derivation(DesiderataReport):
     # axes with pinned init and numeric init pins; zero starts are already recorded on the graph
     derived_with: tuple = ()
     source: Graph | None = None     # effective graph before execution rewrites and pruning
-    _graph_records: tuple = field(default=(), repr=False, compare=False)
-    _before_override: tuple | None = field(default=None, repr=False, compare=False)
+    _graph_records: tuple[Declarations, ...] = field(default=(), repr=False, compare=False)
+    _before_override: Declarations | None = field(default=None, repr=False, compare=False)
     unstepped: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     unreached: frozenset[str] = frozenset()     # the unstepped parameters no loss reaches
     # the init scales it was given, per parameter (pretrained, ``init``, a fixed constant): `_derive_with`'s ``fixed``
@@ -539,6 +539,13 @@ class Derivation(DesiderataReport):
                 return
             raise ValueError("graph and derivation disagree on zero init; use the derivation's effective graph")
         raise ValueError("the derivation is of another graph or its declarations have changed")
+
+    def setup_source(self, graph: Graph) -> Graph:
+        """Bind the caller's graph and validate the effective declarations that setup will use."""
+        self.require_graph(graph, init=False)
+        source = self.source if self.source is not None else self.graph
+        self.require_graph(source)
+        return source
 
     @property
     def copy_sites(self) -> tuple[frozenset[str], frozenset[str]]:

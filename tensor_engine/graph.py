@@ -16,15 +16,12 @@ can be declared *free* with ``graph.scale(x)``; the engine then derives them.
 from __future__ import annotations
 
 import copy
-import io
 import itertools
 import math
-import pickle
 import weakref
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from fractions import Fraction
-from collections.abc import Callable
-from types import BuiltinFunctionType, FunctionType
+from collections.abc import Callable, Mapping
 from typing import Any, Union
 
 from .assumptions import Stated
@@ -411,6 +408,28 @@ _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `
 _LATE = weakref.WeakKeyDictionary()           # graph -> (its content key, whether `Graph.executed` copies)
 
 
+class _Identity:
+    """An opaque declaration held by identity, not by its equality implementation."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __eq__(self, other):
+        return isinstance(other, _Identity) and self.value is other.value
+
+    def __hash__(self):
+        return id(self.value)
+
+
+@dataclass(frozen=True)
+class Declarations:
+    """The graph's semantic declarations, with IR references resolved by slot."""
+    records: tuple
+    callbacks: tuple[_Identity, ...] = field(repr=False)
+    premise: str | None = None
+
+
+
 class Graph:
     """The IR: dims, parameters, tensors and ops. The op builders (``graph.linear(...)``, ``graph.norm(...)``, ...)
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
@@ -721,22 +740,44 @@ class Graph:
                 graph.init_constants[name] = 0.0
         return graph
 
-    def declarations(self) -> tuple[bytes, tuple]:
-        """Snapshot the entire IR, including op attributes, metadata and its references."""
-        data = io.BytesIO()
-        references = {}
+    def declarations(self) -> Declarations:
+        """Record IR fields by value, preserving graph references and opaque callback identities."""
+        ir, slots, callbacks = [self], {id(self): 0}, {}
 
-        def reference(value):
-            # Copies share tensor sources and code, including local trace functions.
-            if isinstance(value, (_TensorSource, FunctionType, BuiltinFunctionType)):
-                index, _ = references.setdefault(id(value), (len(references), value))
-                return index
-            return None
+        def value(item):
+            if isinstance(item, (Graph, Op, Param, Tensor)):
+                if id(item) not in slots:
+                    slots[id(item)] = len(ir)
+                    ir.append(item)
+                return "slot", slots[id(item)]
+            if callable(item):
+                return callbacks.setdefault(id(item), _Identity(item))
+            if isinstance(item, _TensorSource):
+                return _Identity(item)
+            if isinstance(item, Mapping):
+                return type(item), tuple((value(k), value(v)) for k, v in item.items())
+            if isinstance(item, (tuple, list)):
+                return type(item), tuple(map(value, item))
+            if isinstance(item, (set, frozenset)):
+                return type(item), frozenset(map(value, item))
+            if is_dataclass(item):
+                return type(item), tuple(value(getattr(item, f.name)) for f in fields(item))
+            if hasattr(item, "__dict__"):
+                return type(item), value(vars(item))
+            return item
 
-        record = pickle.Pickler(data, protocol=pickle.HIGHEST_PROTOCOL)
-        record.persistent_id = reference
-        record.dump(self)
-        return data.getvalue(), tuple(value for _, value in references.values())
+        records = tuple((type(node), tuple((name, value(item)) for name, item in vars(node).items()))
+                        for node in ir)
+        premise = "callable declarations are not mutated after derivation" if callbacks else None
+        return Declarations(records, tuple(callbacks.values()), premise)
+
+    def __deepcopy__(self, memo):
+        graph = type(self).__new__(type(self))
+        memo[id(self)] = graph
+        for callback in self.declarations().callbacks:
+            memo[id(callback.value)] = callback.value
+        graph.__dict__ = copy.deepcopy(vars(self), memo)
+        return graph
 
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
