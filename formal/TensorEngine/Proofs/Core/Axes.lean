@@ -596,4 +596,191 @@ theorem joinSort_u (S₁ S₂ : List Atom) (a : Atom) (ha : a.sort = .U) :
   simp only [joinSort, List.map_append, List.map_cons, this]
   rw [joinTags_u]
 
+/-! ### Reshape digits: Theorem 1 of the axis calculus over ℕ -/
+
+def lprod : List Nat → Nat
+  | [] => 1
+  | x :: xs => x * lprod xs
+
+/-- Cumulative products from the head. -/
+def cum : List Nat → List Nat
+  | [] => []
+  | x :: xs => x :: (cum xs).map (x * ·)
+
+/-- The prefix products of a row-major word, from its least significant end. -/
+def prefixes (xs : List Nat) : List Nat := cum xs.reverse
+
+/-- `xs` is `ds` cut into contiguous runs (possibly empty), each multiplied. -/
+def refines (ds xs : List Nat) : Prop := ∃ runs : List (List Nat), runs.flatten = ds ∧ runs.map lprod = xs
+
+/-- A set of numbers is a divisibility chain. -/
+def IsChain (L : List Nat) : Prop := ∀ u ∈ L, ∀ v ∈ L, u ∣ v ∨ v ∣ u
+
+/-- `refines` read from the head, the form the induction uses. -/
+inductive Refines : List Nat → List Nat → Prop
+  | nil : Refines [] []
+  | run (r : List Nat) {ds xs : List Nat} : Refines ds xs → Refines (r ++ ds) (lprod r :: xs)
+
+theorem lprod_append (a b : List Nat) : lprod (a ++ b) = lprod a * lprod b := by
+  induction a with
+  | nil => simp [lprod]
+  | cons x a ih => simp [lprod, ih, Nat.mul_assoc]
+
+theorem lprod_reverse (a : List Nat) : lprod a.reverse = lprod a := by
+  induction a with
+  | nil => rfl
+  | cons x a ih => simp [lprod_append, lprod, ih, Nat.mul_comm]
+
+theorem refines_iff {ds xs : List Nat} : refines ds xs ↔ Refines ds xs := by
+  constructor
+  · rintro ⟨runs, rfl, rfl⟩
+    induction runs with
+    | nil => exact .nil
+    | cons r rs ih => exact .run r ih
+  · intro h
+    induction h with
+    | nil => exact ⟨[], rfl, rfl⟩
+    | run r _ ih =>
+      obtain ⟨runs, h1, h2⟩ := ih
+      exact ⟨r :: runs, by simp [h1], by simp [h2]⟩
+
+theorem refines_reverse {ds xs : List Nat} (h : refines ds xs) : refines ds.reverse xs.reverse := by
+  obtain ⟨runs, rfl, rfl⟩ := h
+  refine ⟨runs.reverse.map List.reverse, ?_, ?_⟩
+  · simp [List.reverse_flatten]
+  · simp [List.map_map, Function.comp_def, lprod_reverse]
+
+theorem Refines.prefix_prod : ∀ {ds xs : List Nat}, Refines ds xs → ∀ u ∈ cum xs, ∃ k, u = lprod (ds.take k)
+  | _, _, .nil, u, hu => by simp [cum] at hu
+  | _, _, .run r h, u, hu => by
+    simp only [cum, List.mem_cons, List.mem_map] at hu
+    rcases hu with rfl | ⟨w, hw, rfl⟩
+    · exact ⟨r.length, by simp⟩
+    · obtain ⟨k, rfl⟩ := Refines.prefix_prod h w hw
+      exact ⟨r.length + k, by rw [List.take_add]; simp [lprod_append]⟩
+
+theorem lprod_take_dvd (ds : List Nat) {k l : Nat} (h : k ≤ l) : lprod (ds.take k) ∣ lprod (ds.take l) := by
+  obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le h
+  rw [List.take_add, lprod_append]
+  exact Nat.dvd_mul_right _ _
+
+/-- Digit refinement gives a divisibility chain of prefix products. -/
+theorem refines_chain {ds ins outs : List Nat} (h1 : Refines ds ins) (h2 : Refines ds outs) :
+    IsChain (cum ins ++ cum outs) := by
+  have key : ∀ u ∈ cum ins ++ cum outs, ∃ k, u = lprod (ds.take k) := by
+    intro u hu
+    rcases List.mem_append.mp hu with hu | hu
+    · exact h1.prefix_prod u hu
+    · exact h2.prefix_prod u hu
+  intro u hu v hv
+  obtain ⟨k, rfl⟩ := key u hu
+  obtain ⟨l, rfl⟩ := key v hv
+  rcases Nat.le_total k l with h | h
+  · exact .inl (lprod_take_dvd ds h)
+  · exact .inr (lprod_take_dvd ds h)
+
+theorem Refines.inv_cons {ds : List Nat} {c : Nat} {T : List Nat} (h : Refines ds (c :: T)) :
+    ∃ r ds', ds = r ++ ds' ∧ lprod r = c ∧ Refines ds' T := by
+  cases h with
+  | run r h => exact ⟨r, _, rfl, rfl, h⟩
+
+theorem refines_ones : ∀ {B : List Nat}, (∀ x ∈ B, 0 < x) → lprod B = 1 → Refines [] B
+  | [], _, _ => .nil
+  | b :: B, hpos, hp => by
+    have hb : b = 1 := (Nat.eq_one_of_mul_eq_one_right hp)
+    have hB : lprod B = 1 := Nat.eq_one_of_mul_eq_one_left hp
+    have := Refines.run [] (refines_ones (fun x hx => hpos x (List.mem_cons_of_mem _ hx)) hB)
+    simpa [hb, lprod] using this
+
+/-- One peeled digit: if the heads divide, drop the smaller from both words. -/
+theorem refines_of_peel {a c : Nat} {A T : List Nat} {ds : List Nat}
+    (hA : Refines ds A) (hB : Refines ds (c :: T)) : Refines (a :: ds) (a :: A) ∧ Refines (a :: ds) (a * c :: T) := by
+  refine ⟨?_, ?_⟩
+  · simpa [lprod] using Refines.run [a] hA
+  · obtain ⟨r, ds', rfl, rfl, h⟩ := hB.inv_cons
+    simpa [lprod] using Refines.run (a :: r) h
+
+/-- The chain case where the first head divides the second: peel that digit and recurse. -/
+theorem peel_step {n : Nat}
+    (ih : ∀ A B : List Nat, A.length + B.length = n → (∀ x ∈ A, 0 < x) → (∀ x ∈ B, 0 < x) → lprod A = lprod B →
+      IsChain (cum A ++ cum B) → ∃ ds, Refines ds A ∧ Refines ds B)
+    {a b : Nat} {A B : List Nat} (hlen : A.length + B.length + 1 = n)
+    (hA : ∀ x ∈ a :: A, 0 < x) (hB : ∀ x ∈ b :: B, 0 < x) (hp : lprod (a :: A) = lprod (b :: B))
+    (hc : IsChain (cum (a :: A) ++ cum (b :: B))) (hd : a ∣ b) :
+    ∃ ds, Refines ds (a :: A) ∧ Refines ds (b :: B) := by
+  obtain ⟨c, rfl⟩ := hd
+  have ha : 0 < a := hA a (by simp)
+  have hcpos : 0 < c := Nat.pos_of_ne_zero (by
+    rintro rfl
+    have := hB (a * 0) (by simp)
+    simp at this)
+  have hp' : lprod A = lprod (c :: B) := by
+    simp only [lprod] at hp ⊢
+    exact Nat.eq_of_mul_eq_mul_left ha (by simpa [Nat.mul_assoc] using hp)
+  have lift : ∀ u ∈ cum A ++ cum (c :: B), a * u ∈ cum (a :: A) ++ cum (a * c :: B) := by
+    intro u hu
+    rcases List.mem_append.mp hu with hu | hu
+    · refine List.mem_append_left _ ?_
+      simp only [cum, List.mem_cons, List.mem_map]
+      exact Or.inr ⟨u, hu, rfl⟩
+    · refine List.mem_append_right _ ?_
+      simp only [cum, List.mem_cons, List.mem_map] at hu ⊢
+      rcases hu with rfl | ⟨w, hw, rfl⟩
+      · exact Or.inl rfl
+      · exact Or.inr ⟨w, hw, by rw [Nat.mul_assoc]⟩
+  have hc' : IsChain (cum A ++ cum (c :: B)) := by
+    intro u hu v hv
+    rcases hc _ (lift u hu) _ (lift v hv) with h | h
+    · exact .inl ((Nat.mul_dvd_mul_iff_left ha).mp h)
+    · exact .inr ((Nat.mul_dvd_mul_iff_left ha).mp h)
+  obtain ⟨ds, h1, h2⟩ := ih A (c :: B) (by simp only [List.length_cons]; omega) (fun x hx => hA x (List.mem_cons_of_mem _ hx))
+    (fun x hx => by
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact hcpos
+      · exact hB x (List.mem_cons_of_mem _ hx)) hp' hc'
+  obtain ⟨e1, e2⟩ := refines_of_peel (a := a) h1 h2
+  exact ⟨a :: ds, e1, e2⟩
+
+theorem chain_refines : ∀ (n : Nat) (A B : List Nat), A.length + B.length = n →
+    (∀ x ∈ A, 0 < x) → (∀ x ∈ B, 0 < x) → lprod A = lprod B → IsChain (cum A ++ cum B) →
+    ∃ ds, Refines ds A ∧ Refines ds B
+  | 0, A, B, hl, _, _, _, _ => by
+    have hA : A = [] := List.length_eq_zero_iff.mp (by omega)
+    have hB : B = [] := List.length_eq_zero_iff.mp (by omega)
+    subst hA hB
+    exact ⟨[], .nil, .nil⟩
+  | n + 1, A, B, hl, hpa, hpb, hp, hc => by
+    cases A with
+    | nil => exact ⟨[], .nil, refines_ones hpb (by simpa [lprod] using hp.symm)⟩
+    | cons a A' =>
+      cases B with
+      | nil => exact ⟨[], refines_ones hpa (by simpa [lprod] using hp), .nil⟩
+      | cons b B' =>
+        simp only [List.length_cons] at hl
+        have hab := hc a (List.mem_append_left _ (by simp [cum])) b (List.mem_append_right _ (by simp [cum]))
+        rcases hab with hd | hd
+        · exact peel_step (chain_refines n) (by omega) hpa hpb hp hc hd
+        · have hc' : IsChain (cum (b :: B') ++ cum (a :: A')) := fun u hu v hv =>
+            hc u (List.mem_append.mpr (List.mem_append.mp hu).symm) v (List.mem_append.mpr (List.mem_append.mp hv).symm)
+          obtain ⟨ds, h1, h2⟩ := peel_step (chain_refines n) (by omega) hpb hpa hp.symm hc' hd
+          exact ⟨ds, h2, h1⟩
+
+/-- Theorem 1 of the axis calculus, over ℕ with positive extents: a reshape between words of equal product is a pure
+    digit map (both words are runs of one digit word) exactly when the union of their prefix products from the
+    least significant end is a divisibility chain. A statement about the digit model: the code ties to it only
+    through `segments_spec` (segments with equal products), a carry being a segment without a common refinement. -/
+theorem radix_digits {ins outs : List Nat} (hi : ∀ x ∈ ins, 0 < x) (ho : ∀ x ∈ outs, 0 < x)
+    (hp : lprod ins = lprod outs) :
+    IsChain (prefixes ins ++ prefixes outs) ↔ ∃ ds, refines ds ins ∧ refines ds outs := by
+  constructor
+  · intro hc
+    obtain ⟨ds, h1, h2⟩ := chain_refines _ ins.reverse outs.reverse rfl
+      (fun x hx => hi x (List.mem_reverse.mp hx)) (fun x hx => ho x (List.mem_reverse.mp hx))
+      (by rw [lprod_reverse, lprod_reverse, hp]) hc
+    refine ⟨ds.reverse, ?_, ?_⟩
+    · simpa using refines_reverse (refines_iff.mpr h1)
+    · simpa using refines_reverse (refines_iff.mpr h2)
+  · rintro ⟨ds, h1, h2⟩
+    exact refines_chain (refines_iff.mp (refines_reverse h1)) (refines_iff.mp (refines_reverse h2))
+
 end TensorEngine.Core.Axes

@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Axes
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
@@ -9,6 +10,68 @@ import TensorEngine.Proofs.Core.Structure
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.Vanish
+
+namespace TensorEngine.Core.Axes
+
+#print axioms tag_join_comm
+#print axioms tag_join_assoc
+#print axioms tag_join_u_left
+#print axioms tag_join_u_right
+#print axioms joinTags_u
+#print axioms joinSort_nil
+#print axioms joinSort_single
+#print axioms take1_append
+#print axioms segments_spec
+#print axioms eval_extProd
+#print axioms eval_slotExt
+#print axioms slotExt_single
+#print axioms freshSlots_sort
+#print axioms freshSlots_ext
+#print axioms eqP_at
+#print axioms segSlots_sorts
+#print axioms segSlots_ext
+#print axioms segTys_sorts
+#print axioms segTys_ext
+#print axioms mkOuts_exts
+#print axioms reshape_sorts
+#print axioms reshape_ext
+#print axioms map_insertIdx
+#print axioms map_eraseIdx
+#print axioms slotExt_nil
+#print axioms map_slotExt_getD
+#print axioms type_perm
+#print axioms type_bc
+#print axioms type_drop
+#print axioms unifyAtom_ext
+#print axioms unify_ext
+#print axioms unifyTy_ext
+#print axioms unifyTys_ext
+#print axioms type_aff
+#print axioms set_case
+#print axioms type_mod
+#print axioms type_gat
+#print axioms getD_map_slotExt
+#print axioms slotExt_congr
+#print axioms map_slotExt
+#print axioms type_cat
+#print axioms type_outExts
+#print axioms radix_sorts
+#print axioms joinSort_u
+#print axioms lprod_append
+#print axioms lprod_reverse
+#print axioms refines_iff
+#print axioms refines_reverse
+#print axioms Refines.prefix_prod
+#print axioms lprod_take_dvd
+#print axioms refines_chain
+#print axioms Refines.inv_cons
+#print axioms refines_ones
+#print axioms refines_of_peel
+#print axioms peel_step
+#print axioms chain_refines
+#print axioms radix_digits
+
+end TensorEngine.Core.Axes
 
 namespace TensorEngine.Core.Scale
 
