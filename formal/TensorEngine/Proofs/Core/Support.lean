@@ -14,7 +14,10 @@
    signs) and `check_expectation` (so its expectation is zero under any flip-invariant init law). Not covered:
    P450's limit step (a deterministic limit of a flip-symmetric statistic is 0, P450 Lemma 3.9; in law, T2 Lemma
    5.2(i) with T1b's joint convergence), that the emitted program is the engine's, and the text protocol. -/
-import Mathlib
+import Mathlib.Data.LawfulXor.Basic
+import Mathlib.Data.Nat.Bitwise
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Tactic.Module
 import TensorEngine.Core.Support
 
 namespace TensorEngine.Core.Support
