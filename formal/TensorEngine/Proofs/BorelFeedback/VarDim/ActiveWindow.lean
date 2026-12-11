@@ -85,21 +85,25 @@ structure WindowSupport (q : StagePolicy L) (k : ℕ) where
 
 /-- A restricted reconstruction uses a Borel linear map converging on the rank event. -/
 def RestrictedReconstruction {k : ℕ} (S : WindowSupport P v p F .restricted k) : Prop :=
-  ∃ A : ∀ n : PosProfile C, (Fin (Width n) → Row k) →
+  ∃ A : ∀ n : PosProfile C, (Fin (Width n) → Row (k - 1)) →
       (Row (Fintype.card ↑(P.pos p k)) →L[ℝ] Row (Fintype.card ↑(P.deadAt p Set.univ k))),
     (∀ n, Measurable (A n)) ∧
     (∀ n E, E ∈ S.good n → ∀ i,
       let u := pick (P.pos p k) (P.resampled v n E i)
-      P.resampled v n E i = P.embed p Set.univ (fun _ _ _ => 0) k 0 u (A n E u)) ∧
+      P.resampled v n E i = P.embed p Set.univ (fun _ _ _ => 0) k 0 u (A n (fun j => GenX.restrRow (Nat.sub_le k 1) (E j)) u)) ∧
     ∀ ε > (0 : ℝ), resRate F fun n => restrict P v p .restricted n k ∩
-      {E | ε ≤ ‖A n E - P.surrogate p Set.univ k‖}
+      {E | ε ≤ ‖A n (fun j => GenX.restrRow (Nat.sub_le k 1) (E j)) - P.surrogate p Set.univ k‖}
 
 /-- A hybrid reconstruction is exact off the marked dead coordinates, whose empirical errors vanish. -/
 def HybridReconstruction {k : ℕ} {dead : Set ℕ} {b : Coefficients L}
     (S : WindowSupport P v p F (.hybrid dead b) k) : Prop :=
-  (∀ n E, E ∈ S.good n → ∀ i,
+  (∀ n E, E ∈ S.good n →
     let G := P.resampled v n E
-    G i = P.embed p dead b k (P.scalars n G) (pick (P.pos p k) (G i)) (pick (P.deadAt p dead k) (G i))) ∧
+    let t := P.scalars n G
+    let X : GenX.InMap := P.paddedWith v n (fun _ => none)
+    (∀ i, G i = P.embed p dead b k t (pick (P.pos p k) (G i)) (pick (P.deadAt p dead k) (G i))) ∧
+    ∀ j < k, P.pivot p j = 0 → j ∉ dead →
+      GenX.xin X G j = ∑ a ∈ P.keep p j (cls P.mat P.tr j), b j t a • GenX.xin X G a) ∧
   ∀ c : C, ∀ q : ℕ, 0 < q → ∀ ε > (0 : ℝ), resRate F fun n =>
     {E | ε ≤ winAvg (n.1 c) fun i =>
       let u := P.resampled v n E i
@@ -115,11 +119,14 @@ def Reconstruction (q : StagePolicy L) {k : ℕ} :
   | .hybrid _ _ => HybridReconstruction P v p F
 
 /-- Parameter-free test induction on the retained rows. -/
-def ReducedRates (q : StagePolicy L) (k : ℕ) : Prop :=
-  ∀ c : C, ∀ g : Row (Fintype.card ↑(classPos P p k c)) → ℝ, Measurable g → PolyBounded g →
+def ReducedRatesFor (T : (j : ℕ) → (Row j → ℝ) → Prop) (q : StagePolicy L) (k : ℕ) : Prop :=
+  ∀ c : C, ∀ g : Row (Fintype.card ↑(classPos P p k c)) → ℝ, Measurable g → T _ g →
     ∀ ε > (0 : ℝ), resRate F fun n => restrict P v p q n k ∩
       {E | ε ≤ |winAvg (n.1 c) (fun i => g (pick (classPos P p k c) (P.resampled v n E i))) -
         ∫ u, g u ∂classPosLaw P p k c|}
+
+/-- Polynomial tests instantiate the shared reduced-row interface. -/
+abbrev ReducedRates := ReducedRatesFor P v p F (fun _ => PolyBounded)
 
 /-- Scalar induction at the end of a prefix's scalar block. -/
 def ScalarRates (q : StagePolicy L) (k : ℕ) : Prop :=
@@ -127,8 +134,11 @@ def ScalarRates (q : StagePolicy L) (k : ℕ) : Prop :=
     {E | ε ≤ ‖P.scalars n (P.resampled v n E) - (P.pop p k).θ‖}
 
 /-- Active-window version of the square feedback invariant. -/
-def Invariant (q : StagePolicy L) (k : ℕ) : Prop :=
+def InvariantFor (T : (j : ℕ) → (Row j → ℝ) → Prop) (q : StagePolicy L) (k : ℕ) : Prop :=
   (∃ S : WindowSupport P v p F q k, Reconstruction P v p F q S) ∧
-    ReducedRates P v p F q k ∧ ScalarRates P v p F q k
+    ReducedRatesFor P v p F T q k ∧ ScalarRates P v p F q k
+
+/-- The original hybrid and rank-restricted modes use polynomial test growth. -/
+abbrev Invariant := InvariantFor P v p F (fun _ => PolyBounded)
 
 end TensorEngine.BorelFeedback.VarDim
