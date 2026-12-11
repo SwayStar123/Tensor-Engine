@@ -15,6 +15,16 @@ A linear use's sum is coherent where its input is odd neither in the weight nor 
 (the rest conditioned on): W h's odd upstream source no longer hides the mean f s^2 h; (W h)(V h) stays CLT. The own row
 an upstream use carries is one term s k x. A weight stays copies along a carried axis unless its summed side h grows
 at least as fast; h between fixed and c is over-stated (1/2 against 1/2 - h/2, listed). Derivation goldens unchanged.
+## 2026-12-11 — Blind wave P470: 2857 of 2982 compared cells agree; the open losses are ε at coherent sums
+
+14 new cases (SWA, GQA along r, Mamba-2, nGPT stream, DeepSeek MoE, KDA, GDN, CNN, ViT, ResNet, Kimi K3) against
+astra and sol, refereed blind (prompt-defect and n/c cells excluded): 2857 AGREE, 4 engine wins, 49 losses (44 of them
+where the engine's value holds in its own stated regime), 68 unresolved (`results/blind/P470_summary.md`). Re-deriving
+all 118 earlier cases: 93 earlier losses now fixed, 4 cells regressed (LoRA-Muon A ε), two new refusals (grouped conv
+from #714, dynamic HC). The main open class: where the init gradient is a CLT sum (a fixed-width path read by a width-n
+scan, a key shared by r heads) the engine sizes ε at the coherent sum; referees find init CLT and training undetermined.
+P310's and P470's referees disagree on the MoE ε E-exponent.
+
 ## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
 
 The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides
