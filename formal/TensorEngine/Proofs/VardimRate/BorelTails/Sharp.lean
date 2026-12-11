@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.Rate
-import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
+import TensorEngine.Proofs.VardimRate.BorelTails.Model
 
 open Filter MeasureTheory
 open scoped ENNReal Topology

@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.Schedule
-import TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample
+import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
+import TensorEngine.Proofs.VardimRate.Shared
 
 open Filter MeasureTheory
 open scoped ENNReal Topology
@@ -19,7 +20,7 @@ lemma box_cost_sum (R : ℝ) (H : TailScale) (hH : H.Valid) (a : ℝ) (ha : 0 < 
 
 /-- Convert a finite probability sum over a box into eventual uniform tracking on its minimum-width filter. -/
 lemma box_bc (R : ℝ) (z : (C → ℕ) → ℝ) {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
-    (X : ∀ n : C → ℕ, Ω → ℝ) (hX : ∀ n ∈ box R, Measurable (X n))
+    (X : (C → ℕ) → Ω → ℝ) (hX : ∀ n ∈ box R, Measurable (X n))
     (hs : ∀ ε > (0 : ℝ), (∑' n : box (C := C) R, μ {ω | ε ≤ |X n.val ω - z n.val|}) ≠ ∞) :
     ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - z n)
       (profileAtTop C ⊓ 𝓟 (box R)) (𝓝 0) := by
@@ -30,7 +31,7 @@ theorem vardim_borel_distinct_profiles_box (P : Observable C) (R : ℝ)
     (H : TailScale) (hH : H.Valid) (z : (C → ℕ) → ℝ)
     (hU : ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
     {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
-    (X : ∀ n : C → ℕ, Ω → ℝ)
+    (X : (C → ℕ) → Ω → ℝ)
     (hX : ∀ n ∈ box R, Measurable (X n))
     (hlaw : ∀ n ∈ box R, μ.map (X n) = (law P.spec n).map (average P n))
     (hm : ∀ n ∈ box R, Measurable (average P n)) :
@@ -67,7 +68,7 @@ theorem vardim_borel_distinct_ratio_as (P : Observable C)
     (H : TailScale) (hH : H.Valid) (z : (C → ℕ) → ℝ)
     (hU : ∀ R ≥ (1 : ℝ), ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
     (hz : Tendsto (fun m => z (n m)) atTop (𝓝 (center P r)))
-    {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : ∀ n : C → ℕ, Ω → ℝ)
+    {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : (C → ℕ) → Ω → ℝ)
     (hm : ∀ n, Measurable (average P n)) (hX : ∀ n, Measurable (X n))
     (hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (average P n)) :
     ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (center P r)) := by

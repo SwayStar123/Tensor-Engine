@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.VardimRate.SharedStepWitness
+import TensorEngine.Proofs.VardimRate.BorelWitness
+import TensorEngine.Proofs.VardimRate.Shared
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology

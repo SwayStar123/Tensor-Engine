@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BorelBox
 import TensorEngine.Proofs.VardimRate.BetaStar.Model
-import TensorEngine.Proofs.VardimRate.StretchedSchedule
+import TensorEngine.Proofs.VardimRate.Resampling
 
 open MeasureTheory
 open scoped ENNReal
@@ -9,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.VardimReal.BorelTails
 
-open Forward VardimRate
+open VardimRate
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 

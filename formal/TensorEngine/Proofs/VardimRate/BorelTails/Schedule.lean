@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.ProgramsAS.Coupling
+import TensorEngine.Proofs.VardimRate.BorelTails.Concentration
 import TensorEngine.Proofs.VardimRate.BorelTails.Sharp
 
 open Filter MeasureTheory
@@ -34,6 +36,7 @@ def ProductAS (P : Observable C) (n : ℕ → C → ℕ) (r : C → ℝ) : Prop 
 abbrev AllAS (P : Observable C) (n : ℕ → C → ℕ) (r : C → ℝ) : Prop :=
   ProgramsAS.EveryCouplingAS (fun m => law P.spec (n m)) (fun m => average P (n m)) (fun _ => center P r)
 
+omit [Fintype C] [Nonempty C] in
 /-- First and second BC give the exact fixed-observable criterion; no use of a class-optimal upper exponent. -/
 theorem vardim_borel_actual_tail_iff (P : Observable C) (n : ℕ → C → ℕ) (r : C → ℝ)
     (hX : ∀ m, Measurable (average P (n m))) :
@@ -72,6 +75,7 @@ def ScheduleIffs (K : Observable C → Prop) (n : ℕ → C → ℕ) (r : C → 
 def ClassComplete (K : Observable C → Prop) (n : ℕ → C → ℕ) (r : C → ℝ) : Prop :=
   ∀ P, K P → CompleteOn P n r
 
+omit [Fintype C] [Nonempty C] in
 /-- Package any complete-convergence class criterion in both coupling conventions. -/
 theorem class_coupling_iffs (K : Observable C → Prop) (n : ℕ → C → ℕ) (r : C → ℝ) (S : Prop)
     (hm : ∀ P, K P → ∀ m, Measurable (average P (n m)))

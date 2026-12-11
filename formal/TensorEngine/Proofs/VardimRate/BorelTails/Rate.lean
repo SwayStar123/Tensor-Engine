@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.PrefixStep
-import TensorEngine.Proofs.VardimRate.BorelTails.Model
 import TensorEngine.Proofs.VardimRate.BorelWitness
 
 open Filter MeasureTheory

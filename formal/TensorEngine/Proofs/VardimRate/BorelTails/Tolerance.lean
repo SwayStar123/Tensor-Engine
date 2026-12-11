@@ -39,11 +39,13 @@ lemma weighted_kernel_min (B d A σ M : ℝ) (hB : 0 ≤ B) (hd : 1 ≤ d)
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
+omit [DecidableEq C] in
 /-- Positive profiles have positive minimum-normalized ratios. -/
 lemma positive_minimum_ratios {n : C → ℕ} (h : ∀ c, 0 < n c) :
     ∀ c, 0 < minimumRatios n c :=
   fun c => zero_lt_one.trans_le ((minimumRatios_normal h).1 c)
 
+omit [DecidableEq C] in
 /-- Membership in the balanced box supplies positivity at every class. -/
 lemma box_profile_pos {n : C → ℕ} {R : ℝ} (h : n ∈ box R) : ∀ c, 0 < n c :=
   (show Balanced n R (minDim n) from h).pos

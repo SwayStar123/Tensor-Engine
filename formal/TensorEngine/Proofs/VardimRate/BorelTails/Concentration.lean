@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.Model
-import TensorEngine.Proofs.Programs.Measurable.ProductIneq
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal

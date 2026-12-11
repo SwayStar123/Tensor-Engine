@@ -1,5 +1,6 @@
+import TensorEngine.Proofs.Programs.Measurable.Invariant
+import TensorEngine.Proofs.Programs.Measurable.ParamSplit
 import TensorEngine.Proofs.VardimRate.BorelTails.Concentration
-import TensorEngine.Proofs.VardimRate.BorelRate
 
 open Filter MeasureTheory
 open scoped ENNReal

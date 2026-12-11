@@ -6,11 +6,7 @@ moment-free pseudo-Lipschitz programs and for Lipschitz programs with transposes
 from .core import Claim, claim_exports
 
 AREA = "VardimStretched"
-LEAN_IMPORTS = (
-    "TensorEngine.Proofs.VardimPL.FeedbackContinuity",
-    "TensorEngine.Proofs.VardimRate.BalancedProfile",
-    "TensorEngine.Proofs.VardimRate.Stretched",
-)
+LEAN_IMPORTS = ()
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
 EXTRA_THEOREMS = ("Poincare.hasSubgaussianMGF_of_euclLip", "VardimReal.Forward.iid_average_stretched_tail")
 
@@ -146,14 +142,8 @@ CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDI
 # P453 SKELETON — branch-only, not proof credit for master.
 LEAN_IMPORTS += (
     "TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample",
-    "TensorEngine.Proofs.VardimRate.BorelTails.SingleRow",
     "TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose",
-    "TensorEngine.Proofs.VardimRate.BorelTails.Rate",
-    "TensorEngine.Proofs.VardimRate.BorelTails.Square",
-    "TensorEngine.Proofs.VardimRate.BorelTails.Sharp",
-    "TensorEngine.Proofs.VardimRate.BorelTails.Schedule",
     "TensorEngine.Proofs.VardimRate.BorelTails.FullSchedules",
-    "TensorEngine.Proofs.VardimRate.BorelTails.DistinctProfiles",
     "TensorEngine.Proofs.VardimRate.BorelTails.GraphBudget",
     "TensorEngine.Proofs.VardimRate.BorelTails.Tolerance",
 )
