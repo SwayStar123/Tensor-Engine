@@ -68,14 +68,6 @@ structure BorelTailInvariant (H : TailScale) (G : (k : ℕ) → ((Fin k → ℝ)
 def WeightedTest (d : ℕ → ℝ) (B : ℝ) (k : ℕ) (f : (Fin k → ℝ) → ℝ) : Prop :=
   ∃ L > (0 : ℝ), ∀ r ≥ 1, ∀ u, (∀ j : Fin k, |u j| ≤ r ^ d j) → |f u| ≤ L * r ^ B
 
-/-- Polynomial envelope bookkeeping with safe over-approximation of gate reads. -/
-structure DegreeBudget (d h : ℕ → ℝ) (B : ℝ) (D : ℕ) : Prop where
-  row : ∀ k < D, 1 ≤ d k
-  input : ∀ k < D, 0 ≤ h k
-  seed : ∀ k < D, 2 * h k ≤ B
-  reuse : ∀ j < D, ∀ k < D, j < k → mat j = mat k →
-    (tr j = tr k → d j ≤ d k) ∧ (tr j ≠ tr k → h j ≤ d k)
-
 /-- A fixed positive-pivot prefix event with exact retained spans, bounded scale and leverage. -/
 def PositivePrefix (k : ℕ) (z : A.ι) (E : Fin (A.N z) → Fin k → ℝ) : Prop :=
   let ν := limLaw mat tr σ φ θ k

@@ -41,8 +41,12 @@ structure StageBudget (k : ℕ) : Prop where
     {E | ∃ j < k, cls mat tr j = oppClass mat tr k ∧
       ∃ i : Fin (A.N z), c * A.r z (A.oOut k) ≤ (X j (1 + ‖E i‖)) ^ 2}
 
+/-- At prefix zero the first gate is a deterministic constant with its declared input envelope. -/
+def SeedEnvelope (_ : Design mat tr σ φ θ) (X : ℕ → ℝ → ℝ) : Prop :=
+  ∃ K > (0 : ℝ), |inp σ φ 0 0 Fin.elim0| ≤ K * X 0 1
+
 /-- The empty program's output rows are deterministic. -/
-lemma borel_tail_prefix_zero : BorelTailInvariant A H G R X 0 := by
+lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : BorelTailInvariant A H G R X 0 := by
   sorry
 
 /-- Structural step: exact zero propagation or positive regression, AC, and bounded coefficients/envelopes. -/
@@ -79,12 +83,12 @@ lemma borel_tail_remove_clip (hH : H.Valid) {k : ℕ}
 
 /-- The single fixed-reference invariant, assembled once for both scales; scalars are absent in the moment-free case. -/
 theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D : ℕ)
-    (hB : ∀ k < D, StageBudget A H G R X k) :
+    (hbase : SeedEnvelope A X) (hB : ∀ k < D, StageBudget A H G R X k) :
     BorelTailInvariant A H G R X D := by
   have aux : ∀ k ≤ D, BorelTailInvariant A H G R X k := by
     intro k
     induction k with
-    | zero => exact fun _ => borel_tail_prefix_zero A H G R X
+    | zero => exact fun _ => borel_tail_prefix_zero A H G R X hbase
     | succ k ih =>
       intro hk
       have hb := hB k (Nat.lt_of_succ_le hk)
