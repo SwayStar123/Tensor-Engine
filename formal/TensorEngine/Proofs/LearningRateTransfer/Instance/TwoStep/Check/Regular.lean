@@ -23,7 +23,7 @@ def Reg1 (g : ℝ → ℝ) : Prop := Continuous g ∧ (∀ x, g (-x) = g x) ∧ 
 def Reg2 (g : ℝ × ℝ → ℝ) : Prop :=
   Continuous g ∧ (∀ w, g (-w) = g w) ∧ ∀ w, |g w| ≤ 32 * (1 + w.1 ^ 2 + w.2 ^ 2)
 
-attribute [local fun_prop] continuous_tanh' continuous_d continuous_erf continuous_H
+attribute [local fun_prop] continuous_tanh' continuous_d Core.Interval.continuous_erf continuous_H
 
 lemma Regular.reg1 {g : ℝ → ℝ} (h : Regular g) : Reg1 g :=
   ⟨h.1, h.2.1, fun x => (h.2.2 x).trans (le_mul_of_one_le_right (by norm_num) (by nlinarith [sq_nonneg x]))⟩

@@ -62,6 +62,8 @@ import copy
 import itertools
 import math
 import re
+import sys
+import warnings
 from functools import cache, cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
@@ -70,7 +72,7 @@ import highspy
 import numpy as np
 
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
-               index_maps, measurable, parts,
+               index_maps, kernel_regularity, measurable, parts,
                primitives, rule_memo, rules)
 from .core import UNAVAILABLE, available as core_available
 from .crossover import BaseCount, Crossover, Rise
@@ -100,8 +102,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Passed
-from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
-                     ScaleTooComplex)
+from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
+                     DerivationError, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows)
@@ -2702,7 +2704,8 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
     return not token.startswith("dx") or d.delta[rules.operands(op)[names.index(token[2:])].name] is not None
 
 
-def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -> dict[str, tuple[Stated, ...]]:
+def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized,
+                      decided: frozenset = frozenset()) -> dict[str, tuple[Stated, ...]]:
     """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
     superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
     forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
@@ -2710,7 +2713,8 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
     charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
-    `BROAD_PREMISE_EXPORT`). `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
+    `BROAD_PREMISE_EXPORT`), except those the derivation decided at that op (``decided``: (id(op), premise) pairs).
+    `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
     facts, own = measurable.analyse(d.graph), {}
     trained = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     logging = _op_rows_logging(d, trained)
@@ -2724,6 +2728,8 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized) -
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])
         for premise in measurable.stated(op, facts, d.assumptions):
+            if (id(op), premise) in decided:
+                continue
             read = [row for row in rows if _matches(premise, logging.get((id(op), row), set()))]
             for row in read or rows:
                 own[row] = _union(own.get(row, ()), (premise,) if read else (premise, BROAD_PREMISE_EXPORT))
@@ -2777,15 +2783,16 @@ def _count_gated(op: Op) -> set[str]:
     return gated | {c.regime.name for c in read if c.regime is not None and c.over is not None}
 
 
-def _export_premises(d: Derivation, gradient_sized) -> None:
+def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset()) -> None:
     """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and
     `BROAD_PREMISE_EXPORT` to `stated` where some rule reads a premise placed on all its op's rows;
-    ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`)."""
+    ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the op premises
+    the derivation decided (`_premises_by_rule`)."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     with scoped(zero_set(d)):
         zero = {name for name, s in d.scales.items() if s.sigma is None}
         structure = _init_structure(d.graph, zero, d.assumptions)
-        for name, found in _premises_by_rule(d, structure, gradient_sized).items():
+        for name, found in _premises_by_rule(d, structure, gradient_sized, decided).items():
             stated = tuple(s for s in found if s is not BROAD_PREMISE_EXPORT)
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
             d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in found if s.name not in HELD_KINDS)))
@@ -3532,6 +3539,32 @@ def _certify_infeasible(exact_rows: list[Row], n: int, pins: dict[int, Fraction]
 
 
 
+_deriving: ContextVar[bool] = ContextVar("_deriving", default=False)
+
+
+def _warning_without_core(entry):
+    """``entry`` warns `CoreUnavailableWarning` before it derives without the core, once per outermost derivation, at
+    the first frame outside the package."""
+    @wraps(entry)
+    def warned(*args, **kwargs):
+        if not _deriving.get() and not core_available():
+            caller = sys._getframe(1)
+            while caller.f_back is not None and caller.f_globals.get("__name__", "").split(".")[0] == __package__:
+                caller = caller.f_back
+            warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
+                "the verified core is not built: coefficients resting on orders its fallbacks cannot prove may differ "
+                "(see Derivation.stated); build it from a clone with `python tools/build_core.py` (README, Install)",
+                CoreUnavailableWarning,
+                caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
+        token = _deriving.set(True)
+        try:
+            return entry(*args, **kwargs)
+        finally:
+            _deriving.reset(token)
+    return warned
+
+
+@_warning_without_core
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive scales using an optimizer's per-parameter update structure.
@@ -3996,14 +4029,14 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
+    decided = _concat_consumers(d, optimizer, geometry)
     _descriptor_operators(d, optimizer, geometry)
     readings = _use_crossovers(d, optimizer, geometry)
-    _export_premises(d, d.gradient_sized)
+    _export_premises(d, d.gradient_sized, decided)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
     _state_consumer_sums(d)
-    _concat_consumers(d, optimizer, geometry)
     _state_upstream_premises(d, optimizer)
     _state_invariance_premises(d)
     _state_read_premises(d)
@@ -4082,7 +4115,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
                               *_tied_sources_stated(graph, d, optimizer, geometry).items(),
                               *_copy_param_stated(d).items(),
-                              *_coherent_copies_param_stated(graph, d.assumptions).items()):
+                              *_coherent_copies_param_stated(graph, d.assumptions).items(),
+                              *kernel_regularity.stated(graph, d, optimizer, geometry).items()):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
@@ -4095,8 +4129,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + measurable.stated(op, facts, d.assumptions) + support_stated(op)))
     for name, stated in by_param.items():      # an eps sized below the trained gradient: its share falls in training
-        r = d.params.get(name)
-        if r is not None and r.eps_gradient is not None and not r.grad.le(r.eps_gradient):
+        if kernel_regularity.eps_vanishes(d.params.get(name)):
             by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
@@ -4330,19 +4363,21 @@ def _state_invariance_premises(d: Derivation) -> None:
                 d.param_stated[name] = tuple(dict.fromkeys((*d.param_stated.get(name, ()), *premises)))
 
 
-def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
+def _concat_consumers(d: Derivation, optimizer, geometry) -> frozenset:
     """Decide each feature concat's training backward reading against the slices its readers build (`_concat_built`):
     a part read above its built slice on some ray is a `NotMaximal` issue on the parameters upstream of it (their
-    gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap."""
+    gradients over-read). Any concat undecided keeps `INPUT_PROPORTIONAL_UPDATE` stated and reports no gap. Returns the
+    (id(op), premise) pairs decided, for `_export_premises`."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
-    undecided, decisions = False, []
+    undecided, decisions, decided = False, [], set()
     for op in concats:
         g = d.grad[op.output.name]
         built = None if g is None else _concat_built(d, optimizer, geometry, op)
         undecided |= built is None and g is not None
         if built is None:
             continue
+        decided.add((id(op), INPUT_PROPORTIONAL_UPDATE))
         decisions.append((Decision.DERIVED, f"{op.output.name}: each part's slice as its readers build it"))
         xs = [d.trained(t.name) for t in op.inputs]
         for t, read, slice_ in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions), built):
@@ -4361,6 +4396,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
         for outcome, reason in decisions:
             decide(d, INPUT_PROPORTIONAL_UPDATE, outcome, reason)
+    return frozenset(decided)
 
 
 def _gradient_sized(d: Derivation, optimizer, geometry, name: str) -> bool:
@@ -4679,6 +4715,7 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
     return any(optimizer.sized_by_peak(p, geometry[name]) for name, p in graph.params.items() if p.trainable)
 
 
+@_warning_without_core
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:

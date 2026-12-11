@@ -10,12 +10,6 @@ namespace TensorEngine.Core.SupportApi
 
 open TensorEngine.Core.Protocol TensorEngine.Core.Support
 
-def rat : Parser Rat := do
-  let num ← int
-  let den ← nat
-  if den == 0 then throw "a zero denominator"
-  pure (mkRat num den)
-
 def instr : Parser Instr := do
   match ← token with
   | "g" => .gen <$> nat
