@@ -19,8 +19,7 @@ def run : Parser String := do
   let op ← token
   if op != "vanish" then throw s!"unknown op '{op}'"
   let prog ← program
-  let k ← nat
-  if prog.length ≤ k then throw "no such output slot"
+  let k ← slot prog
   let (G, pts) ← grid
   match ← StateT.lift (vanish prog k G pts), pts with
   | .none, _ => pure "none"

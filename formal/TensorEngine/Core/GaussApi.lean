@@ -63,6 +63,18 @@ def program : Parser (List Instr) := do
   if !backward 0 prog then throw "an instruction reads a later slot"
   pure prog
 
+/-- An output slot of `prog` (also `vanish`'s). -/
+def slot (prog : List Instr) : Parser Nat := do
+  let k ← nat
+  if prog.length ≤ k then throw "no such output slot"
+  pure k
+
+/-- `<nslots> <k_1> …`: at least one output slot of `prog` (also `parity`'s). -/
+def slots (prog : List Instr) : Parser (List Nat) := do
+  let ks ← repeatP (slot prog) (← nat)
+  if ks.isEmpty then throw "no output slot"
+  pure ks
+
 /-- `<G> <npts> <n_0> …` to the end: the grid exponent and points (also `vanish`'s). -/
 def grid : Parser (Nat × List Int) := do
   let G ← nat
@@ -74,9 +86,7 @@ def run : Parser String := do
   let op ← token
   if op != "quad" then throw s!"unknown op '{op}'"
   let prog ← program
-  let ks ← repeatP nat (← nat)
-  if ks.isEmpty then throw "no output slot"
-  if ks.any (prog.length ≤ ·) then throw "no such output slot"
+  let ks ← slots prog
   let (G, pts) ← grid
   let Is ← StateT.lift (expectMany prog ks [] G pts)
   pure (" ".intercalate (Is.map fun I => s!"{showEnd I.lo} {showEnd I.hi}"))

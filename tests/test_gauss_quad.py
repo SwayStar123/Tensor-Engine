@@ -1,7 +1,7 @@
 """The verified core's certified Gaussian expectations (`gauss_quad`): the activation programs compute the executed
 functions (up to their stated excess), the enclosures contain independent 30-digit references and the engine's own
-quadrature, the several-slot request answers as one request per slot, and Mehler's series encloses the correlation
-map."""
+quadrature, the several-slot request answers as one request per slot, the parity verdicts tie the registry's odd flag, and
+Mehler's series encloses the correlation map."""
 from __future__ import annotations
 
 import math
@@ -117,8 +117,8 @@ def test_a_claimed_second_moment_is_exact():
 
 
 def test_several_slots_answer_as_one_request_per_slot():
-    """The core's several-slot `quad` (`expectMany`, proved equal to `expect` slot by slot) gives each slot's one-slot
-    answer, on a coarse grid."""
+    """The core's several-slot `quad` (`expectMany`, sound slot by slot) gives each slot's one-slot answer, on a coarse
+    grid."""
     b = Program()
     z = b.var()
     f = b.tanh(z)
@@ -126,6 +126,34 @@ def test_several_slots_answer_as_one_request_per_slot():
     instructions = tuple(b.instructions)
     together = gauss_quad._request(instructions, slots, 4, 0, 12.0)
     assert together == tuple(gauss_quad._request(instructions, (slot,), 4, 0, 12.0)[0] for slot in slots)
+
+
+@pytest.mark.parametrize("text", ["quad 1 x 0 4 2 -1 1", "parity 1 x 0", "quad 1 x 1 1 4 2 -1 1", "parity 1 x 1 1",
+                                     "vanish 1 x 1 4 2 -1 1"])
+def test_the_core_refuses_a_missing_output_slot(text):
+    """`quad` and `parity` read at least one slot, and every op only slots of the program (`GaussApi.slot`)."""
+    assert gauss_quad.core.request(text) in ("error no output slot", "error no such output slot")
+
+
+@pytest.mark.parametrize("fn", PROGRAMS)
+def test_parity_verdicts_tie_the_registry_odd_flag_and_hold_at_floats(fn):
+    """The core certifies odd exactly the activations the registry declares odd (`Activation.odd`, which the Hermite
+    enclosures do not read); each certified parity holds for the program's float values at 201 points of [-10, 10]."""
+    b, out = _program(fn)
+    verdict, = gauss_quad.parities(tuple(b.instructions), (out,))
+    assert (verdict == gauss_quad.ODD) == ACTIVATIONS[fn].odd, verdict
+    sign = {gauss_quad.ODD: -1, gauss_quad.EVEN: 1}.get(verdict)
+    for x in np.linspace(-10, 10, 201) if sign else ():
+        assert _run(b.instructions, -x, FLOAT)[out] == pytest.approx(sign * _run(b.instructions, x, FLOAT)[out],
+                                                                      rel=1e-12, abs=1e-12), x
+
+
+def test_hermite_coefficients_of_an_activation_nonzero_at_zero_are_read_unscaled():
+    """sigmoid(0) = 1/2: fn(rZ) is O(1) at any input RMS (`moment_unit` 1), so r = 2^-40 is certified, not refused:
+    E sigmoid(rZ)^2 = 1/4 + r^2/16 + O(r^4) and c_0 = 1/2."""
+    energy, (c0, c1) = gauss_quad.hermite_coefficients("sigmoid", Fraction(1, 2 ** 40), 1)
+    assert energy[0] <= Fraction(1, 4) + Fraction(1, 2 ** 84) <= energy[1] and energy[1] - energy[0] < 1e-6
+    assert c0[0] <= Fraction(1, 2) <= c0[1]
 
 
 def _hermite_reference(fn, r, k):

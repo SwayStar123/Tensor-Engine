@@ -1,5 +1,6 @@
 """Certified Gaussian expectations: E g(Z), Z ~ N(0, 1), enclosed by the verified core's quadrature checker
-(`Core/Gauss.lean`, soundness `expect_sound`) for g a straight-line `Program`. Python only chooses the cells; the
+(`Core/Gauss.lean`, soundness `expectMany_sound`) for g a straight-line `Program`, and slots certified odd in var
+(`Core/Parity.lean`, `parity_sound`, `parity_odd_expectation`: E g(Z) = 0). Python only chooses the cells; the
 core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound). An
 activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
 threshold), which the enclosures of its moments do not include."""
@@ -119,8 +120,28 @@ def _request(instructions: tuple[str, ...], slots: tuple[int, ...], level: int, 
     status, _, answer = core.request(text).partition(" ")
     if status != "ok":
         raise core.CoreError(f"quad: {answer}")
-    ends = [Fraction(int(num), int(den)) for num, den in zip(*[iter(answer.split())] * 2)]
+    numbers = answer.split()
+    if len(numbers) != 4 * len(slots):
+        raise core.CoreError(f"quad: {len(numbers)} numbers for {len(slots)} slots")
+    ends = [Fraction(int(num), int(den)) for num, den in zip(*[iter(numbers)] * 2)]
     return tuple(zip(ends[::2], ends[1::2]))
+
+
+ODD, EVEN, UNKNOWN = "odd", "even", "unknown"
+
+
+@core.verified(lambda instructions, slots: (UNKNOWN,) * len(slots))
+@lru_cache(maxsize=256)
+def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str, ...]:
+    """Each slot's certified parity in var (`Core/Parity.lean`): `ODD`, `EVEN` or `UNKNOWN`."""
+    text = " ".join(["parity", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots)])
+    status, _, answer = core.request(text).partition(" ")
+    if status != "ok":
+        raise core.CoreError(f"parity: {answer}")
+    verdicts = tuple(answer.split())
+    if len(verdicts) != len(slots) or not set(verdicts) <= {ODD, EVEN, UNKNOWN}:
+        raise core.CoreError(f"parity: {answer!r} for {len(slots)} slots")
+    return verdicts
 
 
 def expectations(program: Program, slots, scale: float = 1.0, sizes=None,
@@ -189,24 +210,24 @@ def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
 def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE) -> tuple:
     """Certified enclosures of E fn(rZ)^2 and of c_k = E fn(rZ) He_k(Z), k = 0..degree (probabilists' Hermite
     polynomials), from one program in one core request per refinement, each c_k refined to `TOLERANCE` of its
-    Cauchy-Schwarz size sqrt(k! E fn(rZ)^2) (a zero c_k too); an odd activation's even c_k are 0 exactly. Below input
-    RMS 1 the program reads fn(rZ) / r, scaled back exactly, as `act_moment_bound`."""
+    Cauchy-Schwarz size sqrt(k! E fn(rZ)^2) (a zero c_k too); c_k = 0 exactly where the core certifies fn(rZ) He_k(Z)
+    odd (`parities`). The program reads fn(rZ) / `moment_unit`, scaled back exactly, as `act_moment_bound`."""
     r = Fraction(abs(input_rms))
-    if 0 < r < MIN_RMS:
+    unit = moment_unit(fn, r)
+    if unit < MIN_RMS:
         raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(r):g} < 2^-32: the core's "
                               "precision is absolute (2^-64)")
-    unit = r if 0 < r < 1 else Fraction(1)
-    orders = [k for k in range(degree + 1) if k % 2 or not ACTIVATIONS[fn].odd]
     b = Program()
     z = b.var()
     g = b.scaled(1 / unit, _activation(fn, b, b.scaled(r, z)))
-    slots, previous, current = [b.sq(g)], b.rat(1), z
-    for k in range(degree + 1):
+    products, previous, current = [g], b.rat(1), z
+    for k in range(1, degree + 1):
         if k > 1:       # He_k = z He_(k-1) - (k - 1) He_(k-2)
             previous, current = current, b.sub(b.mul(z, current), b.scaled(k - 1, previous))
-        if k in orders:
-            slots.append(g if k == 0 else b.mul(g, current))
-    energy, *found = expectations(b, slots, float(max(r, 1)), lambda bounds: [
+        products.append(b.mul(g, current))
+    instructions = tuple(b.instructions)
+    orders = [k for k, parity in enumerate(parities(instructions, tuple(products))) if parity != ODD]
+    energy, *found = expectations(b, [b.sq(g), *(products[k] for k in orders)], float(max(r, 1)), lambda bounds: [
         0, *(math.sqrt(math.factorial(k) * bounds[0][1]) for k in orders)])
     coefficients = dict(zip(orders, found))
     return ((energy[0] * unit ** 2, energy[1] * unit ** 2),
@@ -222,9 +243,9 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE) -> tuple[Fract
     """A certified enclosure of E fn(x) fn(y) / E fn(x)^2 for x, y ~ N(0, input_rms^2) with correlation ``rho``, by
     Mehler's formula E fn(x) fn(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`): truncated after each
     d <= ``degree``, its tail lies between 0 and rho^(d+1) (E fn(x)^2 - sum_(k <= d) c_k^2 / k!) (Parseval:
-    sum_k c_k^2 / k! = E fn(x)^2), within that magnitude of 0 for rho < 0; the tightest of these enclosures. Both are classical facts of the Hermite
-    basis of L2(N(0, 1)), cited, not formalised: certified only given them. Exactly 1 at rho = 1, and within [-1, 1]
-    (Cauchy-Schwarz)."""
+    sum_k c_k^2 / k! = E fn(x)^2), within that magnitude of 0 for rho < 0; the tightest of these enclosures. Both
+    are classical facts of the Hermite basis of L2(N(0, 1)), cited, not formalised: certified only given them.
+    Exactly 1 at rho = 1, and within [-1, 1] (Cauchy-Schwarz)."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")

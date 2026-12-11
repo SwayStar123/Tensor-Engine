@@ -606,16 +606,17 @@ def _input_correlation(along):
 
 def _forward_along(along, correlation, h, mean):
     """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+    derived for a nonzero one); correlated ones take the Mehler map of their correlation, less its value at 0 (the
+    squared mean, read from the same map: uncorrelated entries keep covariance exactly 0)."""
     if along is None:
         return None
     if along.cov is None:
         return Along() if along.mean else Along(mean)
     if correlation is _UNDERIVED:
         return None
-    second = h(correlation)
+    second, squared = h(correlation), h(0.0)
     np.fill_diagonal(second, 1.0)
-    return Along(mean, second - mean ** 2)
+    return Along(math.copysign(math.sqrt(squared), mean), second - squared)
 
 
 def _derivative_along(hd, correlation, g):

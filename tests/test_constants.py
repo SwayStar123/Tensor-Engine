@@ -167,14 +167,15 @@ def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
                   epsabs=2e-13, epsrel=2e-13, limit=300)[0]
     lo, hi = act_corr_bound("tanh", r, rho)
     assert lo - 1e-11 <= cross / second <= hi + 1e-11
-    assert constants.act_corr("tanh", r, rho) == float((lo + hi) / 2)
+    assert constants.act_corr("tanh", r, rho) == pytest.approx(cross / second, rel=constants.MOMENT_TOLERANCE)
 
 
 @pytest.mark.parametrize("derivative", [False, True])
 @pytest.mark.parametrize("rho", [-0.99, 0.99])
 def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoints(derivative, rho):
-    """The map's values lie in their certified enclosures (wide here: Mehler's series converges slowly for tanh(10 x)
-    near |rho| = 1); its derivative's quadrature matches the reference."""
+    """The value map's certified enclosure holds the reference but is too wide here (Mehler's series converges slowly
+    for tanh(10 x) near |rho| = 1: ~5e-2 > `MOMENT_TOLERANCE` of 1 - h), so the map refuses; its derivative's
+    quadrature matches the reference."""
     from scipy.integrate import quad
 
     r = 10.0
@@ -198,16 +199,18 @@ def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoint
     cross = quad(outer, -10, 10, points=[0], epsabs=2e-11, epsrel=2e-11, limit=300)[0]
     second = quad(lambda z: g(r * z) ** 2 * density(z), -10, 10, points=[0],
                   epsabs=2e-12, epsrel=2e-12, limit=300)[0]
-    actual = constants.act_corr_map("tanh", r, derivative=derivative)(rho)
+    mapped = constants.act_corr_map("tanh", r, derivative=derivative)
     if derivative:
-        assert actual == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
+        assert mapped(rho) == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
     else:
         lo, hi = act_corr_bound("tanh", r, rho)
-        assert lo - 1e-10 <= cross / second <= hi + 1e-10 and actual == float((lo + hi) / 2)
+        assert lo - 1e-10 <= cross / second <= hi + 1e-10
+        with pytest.raises(DerivationError, match="certified only to"):
+            mapped(rho)
 
 
 def test_act_corr_map_preserves_correlation_array_shape_and_exact_input_rms():
-    rho = np.array([[-0.99, 0.0], [0.99, 1.0]])
+    rho = np.array([[-0.5, 0.0], [0.5, 1.0]])
     actual = constants.act_corr_map("tanh", 10.0004)(rho)
     expected = np.array([[constants.act_corr("tanh", 10.0004, value) for value in row] for row in rho])
     np.testing.assert_allclose(actual, expected, rtol=0, atol=0)
@@ -254,12 +257,23 @@ def test_tanh_derivative_correlation_matches_independent_scaled_reference(
 def test_tanh_value_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
-    """References (nested SciPy integration in activation coordinates, ~1e-8) lie in the certified enclosures the map
-    reads."""
+    """References (nested SciPy integration in activation coordinates, ~1e-8) lie in the certified enclosures; the map
+    matches them to `MOMENT_TOLERANCE` where its gate accepts (rho = 0.5; -0.99 at r = 1) and refuses elsewhere (near
+    |rho| = 1 the enclosure is wider than `MOMENT_TOLERANCE` of 1 - h)."""
     mapped = constants.act_corr_map("tanh", r)
     for rho, expected in zip((-0.99, 0.5, 0.99), (negative_endpoint, interior, positive_endpoint)):
         lo, hi = act_corr_bound("tanh", r, rho)
-        assert lo - 2e-8 <= expected <= hi + 2e-8 and mapped(rho) == float((lo + hi) / 2), (r, rho)
+        assert lo - 2e-8 <= expected <= hi + 2e-8, (r, rho)
+        if rho == 0.5 or (r, rho) == (1.0, -0.99):
+            assert mapped(rho) == pytest.approx(expected, rel=constants.MOMENT_TOLERANCE), (r, rho)
+        else:
+            with pytest.raises(DerivationError, match="certified only to"):
+                mapped(rho)
+
+
+def test_act_corr_at_large_scale_approaches_the_sign_kernel():
+    """tanh(1000 x) is nearly sign(x): its correlation map nearly (2 / pi) arcsin rho."""
+    assert constants.act_corr("tanh", 1000.0, 0.37) == pytest.approx(2 / math.pi * math.asin(0.37), abs=3e-4)
 
 
 @pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)

@@ -220,8 +220,8 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs (RMS input_rms) have
-    correlation rho: the closed-form kernel where the activation has one, else the midpoint of its certified enclosure
-    (`gauss_quad.act_corr_bound`: within half its width); 1 at input RMS 0 (both outputs fn(0))."""
+    correlation rho: the closed-form kernel where the activation has one, else its certified enclosure's midpoint
+    (`_certified_correlation`); 1 at input RMS 0 (both outputs fn(0)), refused there where fn(0) = 0."""
     return _correlation(fn, input_rms, rho, derivative=False)
 
 
@@ -237,13 +237,26 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
             raise DerivationError(f"{fn}: the correlation is undefined at zero input RMS: both outputs are fn(0) = 0")
         return 1.0
     if forms is None:
-        from .gauss_quad import act_corr_bound
-        lo, hi = act_corr_bound(fn, r, rho)
-        return float((lo + hi) / 2)
+        return _certified_correlation(fn, r, rho)
     norm = forms.moment(2, r * r) if derivative else act_moment(fn, 2, r)
     if norm == 0:
         raise DerivationError(f"{fn}: the correlation is undefined: second moment zero")
     return forms.kernel(r * r, rho) / norm
+
+
+def _certified_correlation(fn: str, r: float, rho: float) -> float:
+    """The midpoint of `gauss_quad.act_corr_bound`, its sign certified: refused where the enclosure holds 0 unless it is
+    exactly 0, or where its width exceeds `MOMENT_TOLERANCE` times the least |h| and |1 - h| over it."""
+    from .gauss_quad import act_corr_bound
+    low, high = act_corr_bound(fn, r, rho)
+    if low <= 0 <= high and (low, high) != (0, 0):
+        raise DerivationError(f"{fn}: the sign of the correlation map at input RMS {r:g}, rho {rho:g} is not certified: "
+                              f"its enclosure [{float(low):.9g}, {float(high):.9g}] holds 0")
+    if high - low > MOMENT_TOLERANCE * min(abs(low), abs(high), 1 - high):     # high <= 1
+        raise DerivationError(f"{fn}: the correlation map at input RMS {r:g}, rho {rho:g} is certified only to "
+                              f"[{float(low):.9g}, {float(high):.9g}] (width {float(high - low):.3g}), wider than "
+                              f"{MOMENT_TOLERANCE:g} of its least |h|, |1 - h|")
+    return float((low + high) / 2)
 
 
 # (activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids of the
@@ -391,8 +404,8 @@ def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
 
 def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
     """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its
-    backward factor fn'(x)) from its inputs' (Mehler's formula; h(1) = 1): `act_corr`'s values (the derivative's: its
-    closed form or quadrature)."""
+    backward factor fn'(x)) from its inputs' (Mehler's formula; h(1) = 1): `act_corr`'s values, each nonzero one of
+    certified sign and 0 only where certified exactly 0 (the derivative's: its closed form or quadrature)."""
     cache = {}
 
     def scalar(rho: float) -> float:
