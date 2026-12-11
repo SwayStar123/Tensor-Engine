@@ -28,14 +28,16 @@ lemma LocallyLipschitz.lipAt {g : ℝ → ℝ} (h : LocallyLipschitz g) (u : ℝ
   obtain ⟨C, t, ht, hl⟩ := h u
   refine ⟨C, ?_⟩
   filter_upwards [ht] with x hx
-  simpa [Real.dist_eq] using hl.dist_le_mul hx (mem_of_mem_nhds ht)
+  simpa [Real.dist_eq] using hl.dist_le_mul x hx u (mem_of_mem_nhds ht)
 
 lemma countable_of_isolated {S : Set ℝ} (h : ∀ s ∈ S, ∀ᶠ z in 𝓝[≠] s, z ∉ S) : S.Countable := by
-  refine countable_setOfPred_isolated_right_within.mono fun s hs => ⟨hs, ?_⟩
-  have h1 : ∀ᶠ z in 𝓝[S ∩ Set.Ioi s] s, z ∉ S :=
-    nhdsWithin_mono s (fun z hz => (Set.mem_Ioi.1 hz.2).ne') (h s hs)
-  have h2 : ∀ᶠ z in 𝓝[S ∩ Set.Ioi s] s, z ∈ S := eventually_mem_nhdsWithin.mono fun z hz => hz.1
-  exact eventually_false_iff_eq_bot.1 ((h1.and h2).mono fun z hz => hz.1 hz.2)
+  have key : ∀ s ∈ S, 𝓝[S ∩ Set.Ioi s] s = ⊥ := fun s hs => by
+    have h1 : ∀ᶠ z in 𝓝[S ∩ Set.Ioi s] s, z ∉ S :=
+      nhdsWithin_mono s (fun z hz => (Set.mem_Ioi.1 hz.2).ne') (h s hs)
+    have h2 : ∀ᶠ z in 𝓝[S ∩ Set.Ioi s] s, z ∈ S := eventually_mem_nhdsWithin.mono fun z hz => hz.1
+    exact eventually_false_iff_eq_bot.1 ((h1.and h2).mono fun z hz => hz.1 hz.2)
+  have hsub : S ⊆ {x ∈ S | 𝓝[S ∩ Set.Ioi x] x = ⊥} := fun s hs => ⟨hs, key s hs⟩
+  exact (countable_setOfPred_isolated_right_within (s := S)).mono hsub
 
 lemma countable_kinkTimes {K : Set ℝ} (hK : K.Countable) (φ : ℝ → ℝ) : (kinkTimes K φ).Countable := by
   have hsub : kinkTimes K φ ⊆ ⋃ k ∈ K, {s | φ s = k ∧ DifferentiableAt ℝ φ s ∧ deriv φ s ≠ 0} :=
@@ -54,9 +56,11 @@ variable [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] (F 
 
 namespace FE
 
+variable (K : Set ℝ)
+
 /-- The maps are locally Lipschitz with the stated derivatives off K, the moment maps differentiable within sets the
     moments never leave. -/
-def Kinks (K : Set ℝ) : FE Tag Vec → Prop
+def Kinks : FE Tag Vec → Prop
   | row _ => True
   | vpar _ => True
   | cst _ => True
@@ -69,8 +73,12 @@ def Kinks (K : Set ℝ) : FE Tag Vec → Prop
   | lip g g' e => (LocallyLipschitz g ∧ ∀ u ∉ K, HasDerivAt g (g' u) u) ∧ e.Kinks
   | vmul _ e => e.Kinks
 
+section Hit
+
+variable (W : Mat → Fin n → Fin n → ℝ) (w : Vec → Fin n → ℝ)
+
 /-- Some activation's evaluated input coordinate lies in K, where the activation lacks its stated derivative. -/
-def Hit (K : Set ℝ) (W : Mat → Fin n → Fin n → ℝ) (w : Vec → Fin n → ℝ) : FE Tag Vec → Prop
+def Hit : FE Tag Vec → Prop
   | row _ => False
   | vpar _ => False
   | cst _ => False
@@ -80,10 +88,12 @@ def Hit (K : Set ℝ) (W : Mat → Fin n → Fin n → ℝ) (w : Vec → Fin n �
       ¬ HasDerivAt g (g' (F.net.reW W w (e.toRE F.fw) i)) (F.net.reW W w (e.toRE F.fw) i)) ∨ e.Hit
   | vmul _ e => e.Hit
 
+end Hit
+
 variable (L : Line Mat Vec n)
 
 /-- The times s at which an activation's input meets K with a nonzero tangent, where it lacks its stated derivative. -/
-def Fail (K : Set ℝ) : FE Tag Vec → Set ℝ
+def Fail : FE Tag Vec → Set ℝ
   | row _ => ∅
   | vpar _ => ∅
   | cst _ => ∅
@@ -98,7 +108,7 @@ lemma val_shift (e : RE F.GTag Vec) (i : Fin n) (s t : ℝ) :
   simp only [FNet.val, Line.shift, add_assoc, ← add_smul]
 
 /-- Off the failure times the line, re-centred at s, is differentiable. -/
-lemma diffAt_shift {K : Set ℝ} {s : ℝ} : ∀ e : FE Tag Vec, e.Kinks F K → s ∉ e.Fail F L K → e.DiffAt F (L.shift s)
+lemma diffAt_shift {K : Set ℝ} {s : ℝ} : ∀ e : FE Tag Vec, e.Kinks F K → s ∉ e.Fail F K L → e.DiffAt F (L.shift s)
   | .row _, _, _ => trivial
   | .vpar _, _, _ => trivial
   | .cst _, _, _ => trivial
@@ -106,13 +116,14 @@ lemma diffAt_shift {K : Set ℝ} {s : ℝ} : ∀ e : FE Tag Vec, e.Kinks F K →
   | .scl σ dσ ms e, hk, hs => by
       obtain ⟨⟨D, hD, hσ⟩, hke⟩ := hk
       exact ⟨⟨D, fun t => hD _ _, hσ _ (hD _ _)⟩, diffAt_shift e hke hs⟩
+  | .vmul _ e, hk, hs => diffAt_shift e hk hs
   | .lip g g' e, hk, hs => by
       obtain ⟨⟨hl, hd⟩, hke⟩ := hk
       refine ⟨fun i => ?_, diffAt_shift e hke fun h => hs (Or.inr h)⟩
       by_cases hnd : HasDerivAt g (g' (F.val (L.shift s) (e.toRE F.fw) i 0)) (F.val (L.shift s) (e.toRE F.fw) i 0)
       · exact Or.inl hnd
       · have hu : F.val (L.shift s) (e.toRE F.fw) i 0 ∈ K := by_contra fun h => hnd (hd _ h)
-        refine Or.inr ⟨hl.lipAt _, fun hdiff => ?_⟩
+        refine Or.inr ⟨LocallyLipschitz.lipAt hl _, fun hdiff => ?_⟩
         by_contra hne
         have hφ : F.val (L.shift s) (e.toRE F.fw) i = fun t => F.val L (e.toRE F.fw) i (s + t) :=
           funext (val_shift F L _ i s)
@@ -123,7 +134,7 @@ lemma diffAt_shift {K : Set ℝ} {s : ℝ} : ∀ e : FE Tag Vec, e.Kinks F K →
         · exact (hasDerivAt_of_shift hdiff.hasDerivAt).differentiableAt
         · rwa [deriv_comp_const_add, add_zero] at hne
 
-lemma fail_hit {K : Set ℝ} {s : ℝ} : ∀ e : FE Tag Vec, s ∈ e.Fail F L K → e.Hit F K (L.W + s • L.dW) (L.w + s • L.dw)
+lemma fail_hit {K : Set ℝ} {s : ℝ} : ∀ e : FE Tag Vec, s ∈ e.Fail F K L → e.Hit F K (L.W + s • L.dW) (L.w + s • L.dw)
   | .row _, h => h
   | .vpar _, h => h
   | .cst _, h => h
@@ -138,13 +149,14 @@ lemma fail_hit {K : Set ℝ} {s : ℝ} : ∀ e : FE Tag Vec, s ∈ e.Fail F L K 
       · exact Or.inr (fail_hit e h)
   | .vmul _ e, h => fail_hit e h
 
-lemma countable_fail {K : Set ℝ} (hK : K.Countable) : ∀ e : FE Tag Vec, (e.Fail F L K).Countable
+lemma countable_fail {K : Set ℝ} (hK : K.Countable) : ∀ e : FE Tag Vec, (e.Fail F K L).Countable
   | .row _ => Set.countable_empty
   | .vpar _ => Set.countable_empty
   | .cst _ => Set.countable_empty
   | .sum es => Set.countable_iUnion fun i => countable_fail hK (es i)
   | .scl _ _ _ e => countable_fail hK e
-  | .lip _ _ e => (Set.countable_iUnion fun i => (countable_kinkTimes hK _).mono Set.inter_subset_right).union (countable_fail hK e)
+  | .lip _ _ e =>
+    (Set.countable_iUnion fun _ => (countable_kinkTimes hK _).mono Set.inter_subset_right).union (countable_fail hK e)
   | .vmul _ e => countable_fail hK e
 
 end FE
@@ -166,13 +178,13 @@ def FNet.Hit (K : Set ℝ) (W : Mat → Fin n → Fin n → ℝ) (w : Vec → Fi
   ∃ a, ∃ e ∈ F.exprs a, e.Hit F K W w
 
 /-- The times s at which the line meets a kink of an activation with a nonzero tangent. -/
-def FNet.Fail (L : Line Mat Vec n) (K : Set ℝ) : Set ℝ := ⋃ a, ⋃ e ∈ F.exprs a, e.Fail F L K
+def FNet.Fail (L : Line Mat Vec n) (K : Set ℝ) : Set ℝ := ⋃ a, ⋃ e ∈ F.exprs a, e.Fail F K L
 
 lemma FNet.diffAt_shift {K : Set ℝ} (hk : F.Kinks K) (L : Line Mat Vec n) {s : ℝ} (hs : s ∉ F.Fail L K) :
     F.DiffAt (L.shift s) := by
   refine ⟨fun a => ?_, hk.2 _⟩
   have h : ∀ e ∈ F.exprs a, e.DiffAt F (L.shift s) := fun e he =>
-    FE.diffAt_shift F L e (hk.1 a e he) fun h => hs (Set.mem_iUnion₂.2 ⟨a, Set.mem_iUnion₂.2 ⟨e, he, h⟩⟩)
+    FE.diffAt_shift F L e (hk.1 a e he) fun h => hs (Set.mem_iUnion.2 ⟨a, Set.mem_iUnion₂.2 ⟨e, he, h⟩⟩)
   rcases hi : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> simp only [exprs, hi] at h
   · exact h e (by simp)
   · exact h e (by simp)

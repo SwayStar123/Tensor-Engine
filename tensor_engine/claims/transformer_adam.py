@@ -126,32 +126,36 @@ TRANSFORMER_ADAM_GRADIENT = Claim(
     used_by=(_ENGINE + "; the parameter gradients the IR's Adam step of `transformer_adam_executed` uses are the loss "
              "gradient of the executed network (recipe step 5: the optimizer calculus acts on the gradient), so the "
              "limits of `transformer_adam_limit` are about gradient training of Σ_p ℓ_p when dl = ∇ℓ_p, dact = act' "
-             "and NormPos holds at every iterate"),
-    statement=("Exact, every width n > 0, every L, H, S, d, O, every weight value with `NormPos`. " + _FORWARD
-               + "; the gradients are those `Net.step` feeds Adam. Under ε_norm > 0, act' = `dact`, each ℓ_p having "
-               "gradient `dl` (`Cfg.dl`) and `NormPos` (every RMS-norm mean square of the executed network "
-               "`Weights.ofIR W w` is positive; the RMS scale has a kink at 0), the loss Σ_p ℓ_p(f_p) of the executed "
-               "network with the IR's matrices W and vector parameters w (`Weights.ofIR`) along any line "
-               "(W + s dW, w + s dw) has at s = 0 the derivative Σ gradient · direction, with the matrix gradients "
-               "`mOuterW` / (n√n) and the vector gradients `vOuterW` / n of the IR `tfNet`. Route: reverse mode "
-               "generates the adjoints of the forward IR `tfF`, whose gradients are the loss gradients "
-               "(`tfF_hasDerivAt_lossW`) and equal `tfNet`'s (`mOuterW_eq`, `vOuterW_eq`); the backward signals "
-               "themselves are not claimed to be loss derivatives. At a zero mean square the formula very likely "
-               "also holds (the mean square has a minimum there); not proved. `NormPos` fails at every weight if "
-               "some input x_p is 0. The removed Ops-backward bridge also covered kinks (relu-type act, zero mean "
-               "squares); this does not. The squared-loss witness satisfies the loss hypothesis (`witnessCfg_hloss`); "
-               "gelu' = `geluVjp 1` and a `NormPos` instance are not proved here."),
+             "off the activation's kinks and the iterates avoid them"),
+    statement=("Exact, every width n > 0, every L, H, S, d, O, every weight value. " + _FORWARD
+               + "; the gradients are those `Net.step` feeds Adam. Under ε_norm > 0, act locally Lipschitz with "
+               "act' = `dact` off a set K (relu-type: K the kinks), and each ℓ_p having gradient `dl` (`Cfg.dl`), "
+               "the loss Σ_p ℓ_p(f_p) of the executed network with the IR's matrices W and vector parameters w "
+               "(`Weights.ofIR`) along any line (W + s dW, w + s dw) has at every time s the derivative "
+               "Σ gradient · direction, with the matrix gradients `mOuterW` / (n√n) and the vector gradients "
+               "`vOuterW` / n of the IR `tfNet` at the point of the line, except at times s where some MLP "
+               "pre-activation of the executed network is in K (countably many when K is countable; K = ∅ for a "
+               "differentiable act). Zero RMS mean squares are covered: the scale is smooth on the half-line the "
+               "mean squares live in. At a time where a pre-activation is at a kink with nonzero tangent the formula "
+               "is not claimed. Route: reverse mode generates the adjoints of the forward IR `tfF`, whose gradients "
+               "are the loss gradients (`FNet.hasDerivAt_lossW_ae`, `tfF_kinks`) and equal `tfNet`'s (`mOuterW_eq`, "
+               "`vOuterW_eq`); the backward signals themselves are not claimed to be loss derivatives. The "
+               "squared-loss witness satisfies the loss hypothesis (`witnessCfg_hloss`); gelu' = `geluVjp 1` is not "
+               "proved here."),
     terms=(),
     lean_identity=f"""
-∀ (c : {X}.Cfg), 0 < c.εN → (∀ u, HasDerivAt c.act (c.dact u) u) →
+∀ (c : {X}.Cfg) (K : Set ℝ), 0 < c.εN → LocallyLipschitz c.act → (∀ u ∉ K, HasDerivAt c.act (c.dact u) u) →
   (∀ (p : Fin c.S) (f : Fin c.O → ℝ), HasFDerivAt (c.loss p)
     (∑ o : Fin c.O, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin c.O => ℝ) o) f) →
   ∀ {{n : ℕ}}, 0 < n → ∀ (W : {X}.Mat c.L c.H → Fin n → Fin n → ℝ) (w : {X}.Vec c.L c.d c.O → Fin n → ℝ)
-    (dW : {X}.Mat c.L c.H → Fin n → Fin n → ℝ) (dw : {X}.Vec c.L c.d c.O → Fin n → ℝ), {X}.NormPos c W w →
-  HasDerivAt (fun s : ℝ => ∑ p : Fin c.S, c.loss p (({X}.Weights.ofIR (W + s • dW) (w + s • dw)).f p))
+    (dW : {X}.Mat c.L c.H → Fin n → Fin n → ℝ) (dw : {X}.Vec c.L c.d c.O → Fin n → ℝ),
+  let bad := {{s : ℝ | ¬ HasDerivAt
+    (fun s : ℝ => ∑ p : Fin c.S, c.loss p (({X}.Weights.ofIR (W + s • dW) (w + s • dw)).f p))
     ((∑ k : {X}.Mat c.L c.H, ∑ i : Fin n, ∑ j : Fin n,
-        {_NET}.mOuterW W w k i j / (n * Real.sqrt n) * dW k i j) +
-      ∑ v : {X}.Vec c.L c.d c.O, ∑ i : Fin n, {_NET}.vOuterW W w v i / n * dw v i) 0
+        {_NET}.mOuterW (W + s • dW) (w + s • dw) k i j / (n * Real.sqrt n) * dW k i j) +
+      ∑ v : {X}.Vec c.L c.d c.O, ∑ i : Fin n, {_NET}.vOuterW (W + s • dW) (w + s • dw) v i / n * dw v i) s}}
+  bad ⊆ {{s | ∃ (l : Fin c.L) (p : Fin c.S) (i : Fin n),
+    (({X}.Weights.ofIR (W + s • dW) (w + s • dw)).fwd l).hid p i ∈ K}} ∧ (K.Countable → bad.Countable)
 """,
 )
 
