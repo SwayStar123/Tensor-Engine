@@ -67,11 +67,11 @@ def _ce_count(t) -> Mono | None:
     if axis == -1:
         d = t.dims[0]
         extent, scale = d.extent, d.size
-    elif axis == 2 and visible_keys(t) is None:
+    elif axis == 2:
         extent, keys = loss_key_count(t)
         if isinstance(extent, Dim):
             extent = extent.extent
-        scale = keys[0] if len(keys) == 1 else None
+        scale = keys[0] if visible_keys(t) is None and len(keys) == 1 else None
     else:
         return None
     if extent == 1:

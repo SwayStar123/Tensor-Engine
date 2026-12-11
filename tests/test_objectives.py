@@ -250,18 +250,20 @@ def test_the_seed_follows_the_boundary_through_graph_maps():
         assert seed(along, along.loss_inputs[0]) == Mono.of(t=2 * power)
 
 
-@pytest.mark.parametrize("grow_keys", [False, True])
-def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(grow_keys):
+@pytest.mark.parametrize("keys_case", ["fixed", "growing", "singleton"])
+def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(keys_case):
     """At zero scores with K keys, the per-entry cotangent has mean square (1-1/K)/K, for any head count."""
     from tensor_engine.objectives import seed, seed_premise
 
+    grow_keys = keys_case != "fixed"
+    singleton = keys_case == "singleton"
     graph = Graph(seq=Mono.of(tokens=int(grow_keys)))
     heads, feature = graph.dim("heads", width=1, base_size=2), graph.dim("feature", base_size=4)
     q, k = (graph.input(name, (heads, feature), encoding="dense") for name in ("q", "k"))
     scores = graph.contract(q, k, feature, "scores")
+    if singleton:
+        scores = graph.keymask(scores, "diagonal", "window", count=1)
     graph.loss(scores, CROSS_ENTROPY)
-    scale = seed(graph, scores)
-    assert seed_premise(graph, scores) == (SPREAD_CE_TARGETS if grow_keys else None)
     measured = []
     for width, tokens in ((1, 1), (16, 4 if grow_keys else 1)):
         ratios = AxisRatios({"width": width, "tokens": tokens})
@@ -271,11 +273,22 @@ def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(grow_keys):
         data = torch.zeros(1, keys, 2 * width, 4, dtype=torch.float64, requires_grad=True)
         (y,), _ = model(None, inputs={"q": data, "k": data})
         y.retain_grad()
-        validate.mean_loss(graph, [y], None, 1, ratios).backward()
+        loss = validate.mean_loss(graph, [y], None, 1, ratios)
+        loss.backward()
+        if singleton:
+            assert torch.isfinite(y).sum(dim=2).eq(1).all()
+            assert loss.item() == 0 and not torch.count_nonzero(y.grad) and not torch.count_nonzero(data.grad)
+            continue
         per_entry_ms = y.grad.square().mean() * keys ** 2
         torch.testing.assert_close(per_entry_ms, y.new_tensor((1 - 1 / keys) / keys))
         measured.append(float(per_entry_ms) / (1 - 1 / keys))
-    assert measured[1] / measured[0] == pytest.approx(scale.value(ratios) ** 2)
+    if singleton:
+        for reader in (seed, seed_premise):
+            with pytest.raises(DerivationError, match="one-class"):
+                reader(graph, scores)
+    else:
+        assert seed_premise(graph, scores) == (SPREAD_CE_TARGETS if grow_keys else None)
+        assert measured[1] / measured[0] == pytest.approx(seed(graph, scores).value(ratios) ** 2)
 
 
 @pytest.mark.parametrize("grow_classes", [False, True])
