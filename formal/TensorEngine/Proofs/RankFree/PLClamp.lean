@@ -1,6 +1,5 @@
 -- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.Reduction
-import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 
 open MeasureTheory Filter Topology
 open scoped ENNReal

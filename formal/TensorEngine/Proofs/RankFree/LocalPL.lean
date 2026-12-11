@@ -24,7 +24,7 @@ theorem local_joint_pl_rate (p : ℕ) (hφ : P.gatePL p) (hψ : P.scalarPL p)
   obtain ⟨hμ, hθ⟩ := clamp_population P ρ hρ hφ hψ
   obtain ⟨hs, hm⟩ := hG9 Q hg
   have ht := unclamp_tails P p hρ Q rfl
-    (fun _ hn W => clamped_exec_agrees P hρ hn W)
+    (fun _ hn W => clamped_exec_agrees P hρ hφ hψ hn W)
     (fun l => by rw [← hθ K le_rfl l, ← hys l]; exact hs l ρ hρ)
     (fun k hk r hr => by
       rw [← hμ K le_rfl, ← moment_yang_to_law Q p hg hy k r]
