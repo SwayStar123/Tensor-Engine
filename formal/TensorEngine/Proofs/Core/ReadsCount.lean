@@ -1,4 +1,7 @@
 /- The count arithmetic the read analysis's certainty rests on (`Proofs/Core/Reads.lean` gives the model). -/
+import Mathlib.Algebra.Order.BigOperators.GroupWithZero.List
+import Mathlib.Algebra.Order.BigOperators.Group.List
+import Mathlib.Algebra.Order.Ring.Int
 import TensorEngine.Proofs.Core.Reads
 
 namespace TensorEngine.Core.Reads
