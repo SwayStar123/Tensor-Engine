@@ -56,7 +56,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
   for the decided reads (init coherence: `coherent_reads` in the core, with `undecided_sums` / `premised_sums` and
   the coherent-or-CLT verdict, no Python twin; floor bound once its floor premise is per op in the table, update
-  structure, update attained, `measurable.independent_where_read`: the reason names each decider); chained certificates
+  structure, update attained, `measurable.independent_where_read`: the reason names each decider); a flat row reading
+  the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
+  `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
   call). → `research/derivation_certificates.md`
@@ -181,8 +183,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
-  - **O8 Unowned soundness backlog.** Unattributed failed requirements; a tied W^T W h over a dim growing off width
-    reads its Z-dot part at the width ratio (fx^-1/2 against Theta(1), findings 2026-12-07).
+  - **O8 Unowned soundness backlog.** Unattributed failed requirements.
+    - A linear sum coherent along every growing summed dim reads `linear_init_coherent` as a lower bound, but a
+      fixed summed dim its slices vary along (the slices' coefficients c_r) is outside the claim's single c: the
+      slice means' sum is not shown non-cancelling.
+    - The rule model's forward soundness has no per-op theorem for a partially coherent linear use (the claim at
+      the coherent size plus a CLT gain over the growing rest).
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.
@@ -756,6 +762,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Blind wave P470 (2026-12-11, e602eaabb): engine-loses classes left open.** Evidence: `results/blind/P470_summary.md`,
+  `P470_scoreboard.md`, `P470_<case>_verdicts.md` (backed up with the pro answers).
+  - ε at the coherent sum where the init gradient is a CLT sum: Mamba-2 `in_bc`, `conv_bc` (L^-1 vs n^-1/2 L^-1;
+    taps n^-1 L^-1), GQA `wk` / `wv` shared by r heads (r vs r^1/2). Referees: init CLT (high, probes), training undetermined. One fixed
+    ε cannot track both regimes: derive the crossover or state the choice per parameter.
+  - MoE routed / router ε along E: P180 / P310 referees chose E^0 over the engine's E^-1/2; P470's chose E^-1/2 over
+    the engine's (now) E^0, with probes (E slope routed −0.52 ± 0.02, router −0.67). Settle which statistic √v̂ tracks under
+    count-concentrated routing, then fix once.
+  - GQA `attn_norm` ε lacks the r^-1/2 the engine's own thin `wv` init puts on the attention branch (`wo`'s ε has it).
+  - Kimi K3: terminal-projection σ / η / λ, router σ / η, `f_down` / `wkv_a` σ, `f_up` / `wkv_a` ε lose to the local
+    order-one init reading; the engine's hold in its coherent small-branch regime (referee: joint rates undetermined).
+  - Regression since P310: `wE-lora-muon` A-row ε r^-1/2 → r^-1, outside the referee's band [r^-1/2, 1] (medium).
+  - Reach: real Mamba-2 code is refused (fused mixed-growth `in_proj`, `-inf` mask then `exp`); dynamic HC newly refused.
 - **An unrecorded routed share refuses all of `parameterize`.** `sde.parameter_exposures` refuses a member whose share
   k / N is unrecorded (a declared support no route carries), and every `Rule` records its exposure, so width-only
   coefficients are refused too: report that parameter's exposure undetermined and keep the rest.
@@ -942,10 +961,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   means that cancel (`zero_mean`'s parity heuristic). A contraction odd only under sources its operands' lineages
   do not read (`Wx · Wy` of one W on inputs of odd product) is read coherent (per-axis verdict, findings 2026-11-15):
   CLT by its Gaussian rows, which the lineage does not certify.
-  - Under-stated (pre-existing, O16 axes re-review): two maps applied along an axis c their input carries, over a
-    fixed side, contracted over c (`Linear.lineage` lays the weight's entries as distinct along c, but E[T_c T_c'] =
-    σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: operands scaled by an even copy (the read-once
-    guard takes any omitted source for a joint flip). xfail regression in `tests/test_lineage.py`.
+  - Over-stated by `product_coherence`: operands scaled by an even copy (the read-once guard takes any omitted
+    source for a joint flip). Two maps along c over a summed side h growing slower than c read as copies (1/2 against
+    1/2 - h/2). xfail regressions in `tests/test_lineage.py`.
   - A read through a fixed number of width sums (`lineage.diluted`) is still a same-coordinate meeting for
     `correlated_operands`: `first · k` of a query read from an attention over k refuses its first-step constant
     (correlation O(n^-1/2)). The dilution's non-saturating premise is stated (`DILUTED_READS`), not derived: the

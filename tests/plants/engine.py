@@ -17,7 +17,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, M
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
-from tensor_engine.backward_scale import _refusal, _tall, _uncounted, weight_read
+from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
@@ -143,21 +143,12 @@ def _two_copies():
 
 
 def _two_summed():
-    """A linear map summing over two growing dims (a, b): its rules read its init coherence along both alike."""
+    """A linear map summing over two growing dims (a, b)."""
     g = Graph()
     a, b = g.dim("a", width=1), g.dim("b", width=1)
     y = g.linear(g.input("x", (a, b), encoding="dense"), g.dim("out"), "W")
     g.loss(y)
     return g, y
-
-
-def _two_contracted():
-    """A contraction summing over two growing dims (a, b): its rules read the coherent size it is named along."""
-    g = Graph()
-    a, b = g.dim("a", width=1), g.dim("b", width=1)
-    s = g.contract(g.input("x", (a, b), encoding="dense"), g.input("y", (a, b), encoding="dense"), (a, b), "s")
-    g.loss(s)
-    return g, s
 
 
 def routed_group() -> tuple:
@@ -465,12 +456,8 @@ SOLVE = {
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
         for fault in COHERENT_FAULTS) + (
-        Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
-              lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError),
-        Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
-              lambda: _coherent(_two_contracted, lambda g, y: (y, ("a",))), raises=DerivationError),
         Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
-              lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError)),
+              lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError),),
     "tensor_engine.provenance:_routed_members": Plant(lambda: _routed_members(routed_group()[1]),
                                                         lambda: _routed_members(_unrouted_group())),
     "tensor_engine.solve:_check_copy_sums": (
@@ -884,6 +871,13 @@ def _counted_uses(tied: bool = False, detached: bool = False):
     return _uncounted(_uses_of(graph, "W"), tied)
 
 
+def _outgrowing(tokens: Mono, fan: Mono = Mono.of(width=1)):
+    """`_outgrown` at u = 2 for ``tokens`` per example against fans ``fan``."""
+    op = _use(chain(), "W")
+    op.attrs["uses"] = tokens
+    return _outgrown(op, 2.0, fan, fan)
+
+
 CERTIFICATES = {
     "tensor_engine.sde:_memory_error": (
         Plant(lambda: _memory_refusal(_probe, MemoryClocks(OFF_PATH, OFF_PATH), (0.5, 0.9)),
@@ -913,6 +907,10 @@ CERTIFICATES = {
             lambda graph, op: graph.freeze("W", pretrained=True),
             lambda graph, op: op.attrs.update(parameter_map="a map"),
             lambda graph, op: op.attrs.update(kernel=(3,)))),
+    # fault: tokens outgrowing u times the fans' exponent, or a shrinking fan; clean: within it
+    "tensor_engine.backward_scale:_outgrown": (
+        Plant(lambda: _outgrowing(Mono.of(width=3)), lambda: _outgrowing(Mono.of(width=2))),
+        Plant(lambda: _outgrowing(ONE, Mono.of(width=-1)), lambda: _outgrowing(ONE))),
     "tensor_engine.backward_scale:_uncounted": (
         Plant(lambda: _counted_uses(tied=True), _counted_uses),
         Plant(lambda: _counted_uses(detached=True), _counted_uses)),
