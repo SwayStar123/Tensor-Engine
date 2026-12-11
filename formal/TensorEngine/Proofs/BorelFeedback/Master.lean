@@ -4,7 +4,7 @@ import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.Identification
 import TensorEngine.Proofs.BorelFeedback.RankUpgrades
 import TensorEngine.Proofs.BorelFeedback.Step
-import TensorEngine.Proofs.BorelFeedback.Terminal
+import TensorEngine.Proofs.BorelFeedback.TerminalAssembly
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 
 open Finset Filter MeasureTheory
