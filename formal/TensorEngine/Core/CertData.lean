@@ -2,6 +2,7 @@
    checks them): the graph IR's ops and variables, each rule call's fields (`fieldsOf`), the rows' justifications, the
    calls and channels a variable's rows read, and the parser. Free of the rule executor, which only the check replays.
    Lean core only. -/
+import TensorEngine.Core.Coherence
 import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
@@ -31,6 +32,8 @@ structure GOp where
   unit : Bool                             -- its output is exactly unit at init (`Graph.unit_tensors`)
   mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
+  draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
+  psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   fields : Protocol.Fields
 
 structure Call where
@@ -53,6 +56,7 @@ structure Cert where
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
+  clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, a pin (no chained certificate),
     or an unclassified refusal. -/
@@ -198,6 +202,16 @@ def Cert.xfOf (c : Cert) (n : String) : Option Structure.Desc := (c.xfs.reverse.
     value is the `ur` entry's). -/
 def Cert.coreRank (c : Cert) (n : String) : Bool := (c.xfOf n).any (·.rank != .exact)
 
+/-- What the init-coherence decision reads of op `g` (`Coherence.Node`). -/
+def GOp.node (g : GOp) : Coherence.Node :=
+  { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum,
+    param := match Protocol.str g.fields "pname" "_" with
+      | "_" => none
+      | n => (Protocol.pctDecode n).toOption }
+
+/-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
+def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
+
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, and its parameter an `xf` line and a rank the core
     decides. -/
@@ -223,7 +237,8 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol
   let some global := c.assume.lookup "aa" | throw "the assumptions name no activation alignment (aa)"
   let f := callFields c g call factor (own.getD global)
   let n := Protocol.str f "pname" "_"
-  pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n })
+  pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
+                coherent := c.coreCoherent call.op })
 
 /-- A replayed call: its op, the channel of its terms (`forward` for a forward call), its terms and effects, the
     claims its taken branches read, whether every replay it ran stays in `Expr.substFrag`, whether every claim its
@@ -416,7 +431,7 @@ def why : List String → Except String Why
   | ts => throw s!"bad justification {ts}"
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf`
+    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf`
     decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
@@ -435,10 +450,10 @@ def gop (tokens : List String) : Except String GOp := do
            | "-" => pure ""
            | s => Protocol.pctDecode s,
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
-         split := Protocol.str f "split" "0" == "1",
-         fields := f.filter fun (k, _) =>
-           !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped", "split", "selects"].contains
-             k }
+         split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
+         psum := Protocol.str f "psum" "0" == "1",
+         fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
+           "split", "draw", "psum", "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with
@@ -482,6 +497,6 @@ def parse (text : String) : Except String Cert := do
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
-  pure { c with lp.baseRowCount := c.lp.rows.length }
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt := Coherence.decide (c.ops.map GOp.node) }
 
 end TensorEngine.Core.Cert

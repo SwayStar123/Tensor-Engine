@@ -141,10 +141,6 @@ A vocabulary item whose value the engine's Python decided (an analysis of the gr
 derives), with no core fact checker yet: a replay that reads one rests on that decision, so `Core/Cert.lean` rejects
 it naming the decider. Graph IR fields, the stated assumption settings and the LP's unknowns are not decided. -/
 
-/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set; unset, the recipe's default
-    reads every sum incoherent). -/
-def Env.coherenceDecided (env : Env) : Option String :=
-  if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
 
 /-- A propagation share read: a share below 1 or none, listed or the stated default, is the engine's
     (`provenance.derive_propagation`); one at its bound 1 is decided too except where `Expr.decided` finds it free
@@ -163,6 +159,14 @@ structure Own where
   rank : Bool := false
   /-- The replay reads the op's share at none, the core's lower reading (`Cert.replay`'s `lower`). -/
   lower : Bool := false
+  /-- The core decides the op's init coherence (`Core/Coherence.lean`): its replay reads its sums CLT. -/
+  coherent : Bool := false
+
+/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set, the op's entry not the core's;
+    unset, the recipe's default reads every sum incoherent). -/
+def Env.coherenceDecided (env : Env) (own : Own) : Option String :=
+  if env.ctx.assumptions.initCoherent.isSome && !own.coherent then some "init coherence (Assumptions.init_coherent)"
+  else none
 
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
@@ -174,7 +178,7 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
     some "across overlap (Assumptions.across_overlaps, overlap.mean_collision)"
-  | .coherentSize => env.coherenceDecided
+  | .coherentSize => env.coherenceDecided own
   | _ => none
 
 def Attr.decided : Attr → Option String
@@ -191,12 +195,12 @@ def StrVar.decided (env : Env) (own : Own) : StrVar → Option String
   | .depthHow => some "depth tying (Assumptions.depth_tied)"
   | _ => none
 
-def Flag.decided (env : Env) : Flag → Option String
+def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .subgaussianInput => some "subgaussian input (act.subgaussian_read)"
   | .nonpositiveInput => some "nonpositive input (act.nonpositive_read)"
   | .floorBound => some "floor bound (base.floor_bound)"
   | .privateInput => some "private input (route.member_private)"
-  | .initCoherent | .coherentAverage => env.coherenceDecided
+  | .initCoherent | .coherentAverage => env.coherenceDecided own
   | .depthTied => some "depth tying (Assumptions.depth_tied)"
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none
@@ -306,7 +310,7 @@ def Cases.decided (env : Env) (own : Own) (mono : Bool) : Cases → List String
   | .cons _ e rest => e.decided env own mono ++ rest.decided env own mono
 
 def Cond.decided (env : Env) (own : Own) : Cond → List String
-  | .flag f => (f.decided env).toList
+  | .flag f => (f.decided env own).toList
   | .fixedSums _ _ => ["fixed sums (vocabulary.fixes_sums)"]
   | .strIn s _ => s.decided env own
   | .deviatingAlong _ | .onCopies _ _ => []

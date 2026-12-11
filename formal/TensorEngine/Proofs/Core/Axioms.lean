@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.ReadsPull
@@ -52,8 +53,17 @@ namespace TensorEngine.Core.Cert
 #print axioms decided_whole_share
 #print axioms whole_share_bound
 #print axioms propagationGain_le_whole
+#print axioms lower_share_le
+#print axioms propagationGainPart_share_free
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Coherence
+
+#print axioms decide_sound
+#print axioms initCoherent_decided
+
+end TensorEngine.Core.Coherence
 
 namespace TensorEngine.Core.Lookup
 
