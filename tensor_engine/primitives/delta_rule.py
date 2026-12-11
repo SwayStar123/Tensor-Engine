@@ -395,13 +395,13 @@ def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _kept_path(tensor: Tensor) -> list[tuple]:
-    """The (producer, held input) pairs from ``tensor`` up its first held inputs (`kept_inputs`)."""
+def _kept_path(tensor: Tensor) -> tuple[list[tuple], Tensor]:
+    """The (producer, held input) pairs from ``tensor`` up its first held inputs (`kept_inputs`), and the tensor held."""
     path = []
     while tensor.producer is not None and (kept := kept_inputs(tensor.producer)):
         path.append((tensor.producer, kept[0]))
         tensor = tensor.producer.inputs[kept[0]]
-    return path
+    return path, tensor
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
@@ -410,8 +410,7 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
     on the path has no exact map (not guessed)."""
     from . import of
-    path = _kept_path(tensor)
-    tensor = path[-1][0].inputs[path[-1][1]] if path else tensor
+    path, tensor = _kept_path(tensor)
     held, passes = coordinates.source(tensor.name, tensor.dims), True
     for op, index in reversed(path):
         if (held := of(op).held_coordinates(op, held)) is None:
@@ -435,7 +434,7 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
     axes = range(len(root.dims) - len(unit[0]), len(root.dims))
     if not coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
         return None
-    read_through((*(producer for producer, _ in _kept_path(k)), root.producer))
+    read_through((*(producer for producer, _ in _kept_path(k)[0]), root.producer))
     return unit[1]
 
 
@@ -455,8 +454,8 @@ def _erasure_contracts(op) -> bool:
 def _short_memory(op) -> bool:
     """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
     slots = op.attrs["slots"]
-    return ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
-            and (not op.attrs["erase"] or _erasure_contracts(op)))
+    erasure = not op.attrs["erase"] or _erasure_contracts(op)     # read either way: the span's norm-1 transition too
+    return "decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None and erasure
 
 
 def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
@@ -669,7 +668,7 @@ class DeltaRule(Primitive):
         stated = _unit_key(k)
         if stated is None:
             return ()
-        read_through(producer for producer, _ in _kept_path(op.inputs[0]))       # q holds k's values
+        read_through(producer for producer, _ in _kept_path(op.inputs[0])[0])       # q holds k's values
         rests = "".join(f" under `{s.name}`" for s in stated)
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
                 f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "

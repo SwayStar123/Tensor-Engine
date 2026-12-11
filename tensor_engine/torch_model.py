@@ -383,7 +383,8 @@ class GraphModel(torch.nn.Module):
     @cached_property
     def _fact_producers(self) -> frozenset[Op]:
         """The ops a rule reads by value (`Primitive.fact_producers`): unit scaling gives them no constant."""
-        assumptions = self.derivation.assumptions
+        assumptions = (resolve_assumptions(self.graph, Assumptions()) if self.derivation is None
+                       else self.derivation.assumptions)
         return frozenset(producer for op in self.graph.ops for producer in of(op).fact_producers(op, assumptions))
 
     def _own(self, op: Op, xs: list, y: Moments, own: dict, ctx) -> dict[Op, float]:

@@ -752,7 +752,7 @@ class Primitive:
         Top: no input's values are read through the op."""
         return ()
 
-    def fact_producers(self, op: Op, assumptions: Assumptions) -> tuple[Op, ...]:
+    def fact_producers(self, op: Op, assumptions: Assumptions) -> frozenset[Op]:
         """The producers whose executed values the op's forward sums and issues read through value facts, as those
         rules record them (`read_through`): unit scaling leaves them unscaled. Probed:
         `soundness.check_fact_producers` refutes a fact read the rules do not record."""
@@ -760,7 +760,7 @@ class Primitive:
         try:
             self.forward_sums(op)
             self.issues(op, assumptions)
-            return tuple(_FACT_READS.get())
+            return frozenset(_FACT_READS.get())
         finally:
             _FACT_READS.reset(token)
 

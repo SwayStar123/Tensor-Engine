@@ -239,12 +239,13 @@ def test_read_scale_with_a_growing_head_dim():
     assert d.forward["o"] == n(Fraction(-1, 2)) and d.delta["o"] == Mono()
 
 
+@pytest.mark.parametrize("derived", [True, False])
 @pytest.mark.parametrize("width", [1.0, 2.0])
-def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width):
+def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width, derived):
     """The unit gauge divides activations by their init RMS, but not the gates the scan's short memory reads by value
     (`Primitive.fact_producers`; an identity on the way, which has a unit constant, is followed): a unit decay would
     exceed 1 and its scan grow geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges
-    and the scan stays O(1) at three seeds."""
+    and the scan stays O(1) at three seeds, with or without the derivation (its assumptions resolved from the graph)."""
     from tensor_engine.parameterization import UnitInit
     graph = _kda_graph(head_dim_grows=False, decay_transforms=("identity",))
     d = derive_for(graph, ADAM)
@@ -253,7 +254,8 @@ def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(wi
     gates = {"beta", "decay", "decay_identity"}
     for seed in range(3):
         torch.manual_seed(seed)
-        model = GraphModel(graph, d, rules, Shape(base, {"width": width}, {}), unit=True, seq_len=32).double()
+        model = GraphModel(graph, d if derived else None, rules, Shape(base, {"width": width}, {}), unit=True,
+                           seq_len=32).double()
         scaled = {op.output.name for op, _ in model.op_scale}
         assert not scaled & gates, scaled
         inputs = validate.draw_inputs(model, 4, 32)
@@ -275,6 +277,21 @@ def test_the_fact_producers_hold_the_path_of_a_unit_key_read_as_its_query():
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
     d = derive_for(g, ADAM)
     assert {p.output.name for p in of(o.producer).fact_producers(o.producer, d.assumptions)} == {"k", "k_id"}
+
+
+def test_an_erasure_without_a_decay_records_its_unit_key_and_write_strength():
+    """Erasing with no decay: the span's norm-1 transition rests on unit keys and beta in [0, 1] (`_erasure_contracts`),
+    read though no decay certificate makes the memory short, so their paths are fact producers."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.act(g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2"), "identity", "k_id")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, beta, "o", erase=True)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    assert {p.output.name for p in of(o.producer).fact_producers(o.producer, d.assumptions)} == {"k", "k_id", "beta"}
 
 
 def test_heads_scaling_gives_the_attention_projection_rules():
