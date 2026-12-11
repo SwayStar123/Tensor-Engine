@@ -38,7 +38,7 @@ lemma spanProjection_spec (A : Matrix (Fin n) (Fin K) ℝ) :
   · intro hv j
     simpa only [dif_pos j.isLt] using hv j
 
-private lemma fixed_input_column (A : Matrix (Fin n) (Fin K) ℝ) (j : Fin K) :
+lemma fixed_input_column (A : Matrix (Fin n) (Fin K) ℝ) (j : Fin K) :
     (spanProjection A).mulVec (fun i => A i j) = fun i => A i j := by
   let P := spanProjection A
   let v := fun i => A i j
