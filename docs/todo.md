@@ -787,10 +787,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Attend's init moment: two dependences** (`tests/test_attend_init_moments.py`, failing). Keys and values of one
-  fixed-rank source at a fixed sequence (K3's MLA, ~20% above): record the shared source at a fixed count and add the
-  Stein tilt σ²(1 − S2 − 6 S3 + 6 Q) / r. Tied keys of repeated ids (vocab 4, T = 32: 5% RMS): the row law reads the scores'
-  rho. → findings 2026-12-11 "Unit scaling divided the delta rule's gates".
+- **Attend's init moment: two dependences** (failing tests on branch `claude/k3-attend-init-moment-tests`, not merged:
+  `known_misses` only shrinks). Keys and values of one fixed-rank source at a fixed sequence (K3's MLA): attend's ms
+  0.18 against 0.13 predicted (~20% RMS); record the shared source at a fixed count and add the Stein tilt
+  σ²(1 − S2 − 6 S3 + 6 Q) / r. Tied keys of repeated ids: predicted RMS 5.1% above at vocab 4, T = 32 (0.7% at vocab
+  256); the row law reads the scores' rho. → findings 2026-12-11 "Unit scaling divided the delta rule's gates".
 - **Blind wave P470 (2026-12-11, e602eaabb): engine-loses classes left open.** Evidence: `results/blind/P470_summary.md`,
   `P470_scoreboard.md`, `P470_<case>_verdicts.md` (backed up with the pro answers).
   - ε at the coherent sum where the init gradient is a CLT sum: Mamba-2 `in_bc`, `conv_bc` (L^-1 vs n^-1/2 L^-1;

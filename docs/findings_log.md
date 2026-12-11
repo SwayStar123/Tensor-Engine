@@ -22,7 +22,7 @@ and turns by the angle difference, so rope carries rho times the mean cosine ove
 queries' rho (ratio 0.996 / 0.914 / 0.910 against 1). `tests/test_attend_init_moments.py` (10 seeds, vocab 4).
 Attend's output rho is still under-predicted (0.43 against 0.31): attend's rule.
 
-Two open, as failing tests there (no fix yet):
+Two open (no fix yet; their failing tests wait on a follow-up branch, todo 'Attend's init moment: two dependences'):
 - Keys and values of one normed rank-16 latent (K3's MLA): attend's pre-scale RMS runs ~20% above (ms 0.18 against
   0.13 at widths x1 to x8, three seeds; 1.15 to 1.21 under the unit gauge). Σp² · ms(v) matches 0.12 and values of
   another sequence meet the prediction, so the excess is a value's direction tilting its own score: ms(o) / ms(v) =
