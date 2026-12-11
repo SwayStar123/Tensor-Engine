@@ -439,6 +439,11 @@ ASSUMPTION_DISPOSITIONS = {
         "attainment requires the coordinate mean's RMS comparable to an entry's RMS; neither a shared source nor "
         "absence of odd sign parity establishes it (EQUICORRELATED_SUM proves only the consequence given the "
         "covariance reading)"),
+    "undecided init sums": (
+        "conditional modelling assumption, not proved — a growing sum no record and no parameter law decides "
+        "(`provenance.undecided_sums`, a Python decision not yet in the verified core) is read coherent, the "
+        "Cauchy-Schwarz upper bound on its size; a supplied CLT reading of it is refused (`solve._check_undecided`). "
+        "Attained only while its terms share a mean of their own size, which nothing checks"),
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
@@ -1158,7 +1163,6 @@ ASSUMPTION_DISPOSITIONS = {
     "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
     "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
     "init write directions orthogonal over depth": "conditional modelling assumption, not proved — untied blocks' initial write directions stay pairwise orthogonal after transport within each fixed coefficient slice",
-    "undecided init sums": "conservative reading — an undecided growing init sum is read coherent (LLN), the Cauchy-Schwarz upper bound; a CLT reading needs pairwise orthogonal terms, which nothing derives; attained only while its terms share a mean of their own size",
     "latent conditional root": "approximation, not proved — a conditional reading's variance is exact for i.i.d. draws, approximate for balance-pooled ones; the root's O(1/n) bias is removed by a weighted jackknife, its rest outside the interval",
     "latent noncancelling factors": "conditional modelling assumption, not proved — one-signed, nonvanishing per-use factors with at most exponential decay toward 0 keep the conditioned statistic's inverse moments finite",
     "latent shared part": "conditional modelling assumption, not bounded — a source's part shared by every use is its input's across-sequence use correlation; the within-sequence excess is read as per-use",

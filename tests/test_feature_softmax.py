@@ -478,7 +478,8 @@ def grouped_logits(inp_grows: bool):
     groups, out, kernel = g.dim("groups", groups=1), g.dim("out", base_size=1), g.dim("kernel")
     inp = g.dim("inp", **({"groups": 1} if inp_grows else {}))
     channels = g.dim("channels", groups=2 if inp_grows else 1)
-    y = g.grouped_conv(g.input("x", (channels,), encoding="dense"), groups, out, inp, kernel, "W_conv")
+    members = g.reshape(g.input("x", (channels,), encoding="dense"), (groups, inp), "members")
+    y = g.grouped_conv(members, groups, out, inp, kernel, "W_conv")
     return g.feature_softmax(g.reshape(y, (groups,), "logits"), groups, "p")
 
 
