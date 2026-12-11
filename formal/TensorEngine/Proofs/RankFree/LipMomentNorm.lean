@@ -12,7 +12,16 @@ variable {n r : ℕ}
 abbrev momentNorm (r : ℕ) (x : Row n) : ℝ :=
   ‖(WithLp.toLp (2 * r : ℕ) x : PiLp (2 * r : ℕ) (fun _ : Fin n => ℝ))‖
 
-lemma momentNorm_nonneg (r : ℕ) (x : Row n) : 0 ≤ momentNorm r x := norm_nonneg _
+lemma momentNorm_nonneg (r : ℕ) (x : Row n) : 0 ≤ momentNorm r x := by
+  rcases Nat.eq_zero_or_pos r with rfl | hr
+  · have hz (q : ℝ≥0∞) (hq : q = 0) :
+        0 ≤ ‖(WithLp.toLp q x : PiLp q (fun _ : Fin n => ℝ))‖ := by
+      subst q
+      rw [PiLp.norm_eq_card]
+      positivity
+    exact hz (↑(2 * 0 : ℕ) : ℝ≥0∞) (by norm_num)
+  · letI : Fact (1 ≤ (↑(2 * r : ℕ) : ℝ≥0∞)) := ⟨by exact_mod_cast (show 1 ≤ 2 * r by omega)⟩
+    exact norm_nonneg (WithLp.toLp (2 * r : ℕ) x : PiLp (2 * r : ℕ) (fun _ : Fin n => ℝ))
 
 lemma momentNorm_pow (hr : 0 < r) (x : Row n) :
     momentNorm r x ^ (2 * r) = ∑ i, |x i| ^ (2 * r) := by
@@ -35,7 +44,9 @@ lemma momentNorm_le_euclid (hr : 0 < r) (x : Row n) : momentNorm r x ≤ euclid 
     exact single_le_sum (fun j _ => sq_nonneg (x j)) (mem_univ i)
   calc
     _ ≤ ∑ i, (x i) ^ 2 * b ^ (r - 1) := sum_le_sum fun i _ => hterm i
-    _ = _ := by rw [← sum_mul, ← hb]
+    _ = _ := by
+      change (∑ i, (x i) ^ 2 * b ^ (r - 1)) = b * b ^ (r - 1)
+      rw [← sum_mul, ← hb]
 
 lemma abs_momentNorm_sub_le (hr : 0 < r) (x y : Row n) :
     |momentNorm r x - momentNorm r y| ≤ euclid (x - y) := by
