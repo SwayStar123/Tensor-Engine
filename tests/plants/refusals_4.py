@@ -330,6 +330,16 @@ def _keymasked(**args):
     return g.keymask(pairwise_scores(g, g.dim("feature")), "masked", **args)
 
 
+def _mix_query_count(mask: bool, explicit: bool):
+    from tests.test_soundness import keyed_mix_with_unresolved_queries
+
+    g, mixed = keyed_mix_with_unresolved_queries()
+    queries = g.seq if explicit else None
+    if mask:
+        return g.keymask(mixed, "masked", "window", count=2, queries=queries)
+    return pairs_of(g, mixed, None, queries, MASKED)
+
+
 def _stray():
     """A tensor of another graph over a dim no scores have."""
     g = Graph()
@@ -411,9 +421,11 @@ ATTENTION = {
     "tensor_engine.primitives.softmax:first_step_visibility": guards(
         _first_step_visibility, (Visibility("causal"),),
         ((Visibility.join((Visibility("causal"),)),), (Visibility("causal"), 3), (BLOCKS,)), FirstStepRefused),
-    "tensor_engine.primitives.softmax:pairs_of": Plant(
-        lambda: pairs_of(_masked()[0], _masked()[1], None, None, ZERO),
-        lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
+    "tensor_engine.primitives.softmax:pairs_of": (
+        Plant(lambda: pairs_of(_masked()[0], _masked()[1], None, None, ZERO),
+              lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
+        Plant(lambda: _mix_query_count(False, False), lambda: _mix_query_count(False, True), raises=DerivationError),
+    ),
     "tensor_engine.primitives.softmax:readable": Plant(lambda: readable("planted", torch.zeros(1, 2, 2)),
                                                        lambda: readable("causal", torch.zeros(1, 2, 2)),
                                                        raises=ValueError),
@@ -441,7 +453,9 @@ ATTENTION = {
                           ({"mode": "window", "count": 2, "block": Graph().dim("planted")}, ValueError),
                           ({"mode": "blocks"}, ValueError), ({"mode": "window"}, ValueError),
                           ({"mode": "window", "count": 2, "keys": mono_max([Mono.of(width=1), Mono.of(seq=1)])},
-                           DerivationError))),
+                           DerivationError))) + (
+        Plant(lambda: _mix_query_count(True, False), lambda: _mix_query_count(True, True), raises=DerivationError),
+    ),
     "tensor_engine.primitives.keymask:Keymask.trace": Plant(lambda: _traced_keymask(True),
                                                             lambda: _traced_keymask(False), raises=FrontendError),
     "tensor_engine.primitives.keymask:members": Plant(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),

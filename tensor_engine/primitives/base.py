@@ -119,9 +119,9 @@ class Tail(NamedTuple):
 
 class PairCounts(NamedTuple):
     """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow; ``given``: each
-    stated by the caller (a traced mask's), not derived."""
+    stated by the caller (a traced mask's), not derived. None for an unresolved query scale."""
     keys: Mono
-    queries: Mono
+    queries: Mono | None
     given: tuple[bool, bool] = (False, False)
 
 
@@ -2710,6 +2710,11 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     return restriction.pairs
 
 
+def _largest_pair_counts(counts: list[PairCounts]) -> PairCounts:
+    queries = [p.queries for p in counts]
+    return PairCounts(mono_max([p.keys for p in counts]), None if None in queries else mono_max(queries))
+
+
 def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: bool) -> KeyRestriction:
     """The restriction of weights summed or joined along keys (``along_keys``, else joined along queries) from
     restricted ``parts`` held at ``hidden``: as many keys (and queries) as the largest part, to leading order (an
@@ -2760,10 +2765,13 @@ def own_counts(op) -> PairCounts:
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
+_PRESERVED_QUERIES = object()
+
+
 def _pair_sources(t):
-    """Contractions supplying pairs to ``t``, with any downstream broadcast query scale."""
+    """Contractions supplying pairs to ``t``, with any downstream broadcast query scale (None: unresolved)."""
     from . import of
-    seen, stack = set(), [(t, None)]
+    seen, stack = set(), [(t, _PRESERVED_QUERIES)]
     while stack:
         x, queries = stack.pop()
         op = x.producer
@@ -2772,10 +2780,10 @@ def _pair_sources(t):
         seen.add((op, queries))
         prim = of(op)
         if prim.contracts_pairs:
-            yield op, queries
+            yield op, own_counts(op).queries if queries is _PRESERVED_QUERIES else queries
             continue
-        if queries is None:
-            queries = op.attrs.get("pair_query_scale")
+        if queries is _PRESERVED_QUERIES:
+            queries = op.attrs.get("pair_query_scale", _PRESERVED_QUERIES)
         stack.extend((op.inputs[i], queries) for i in prim.pair_inputs(op))
 
 
@@ -2835,11 +2843,8 @@ def laid_out_pairwise(t) -> bool:
 
 def contracted_pairs(t) -> PairCounts | None:
     """Unrestricted scores' largest source counts, with the output query scale where broadcast."""
-    counts = [(own_counts(op), queries) for op, queries in _pair_sources(t)]
-    if not counts:
-        return None
-    return PairCounts(mono_max([p.keys for p, _ in counts]),
-                      mono_max([p.queries if q is None else q for p, q in counts]))
+    counts = [PairCounts(own_counts(op).keys, queries) for op, queries in _pair_sources(t)]
+    return _largest_pair_counts(counts) if counts else None
 
 
 def unmasked(t: Tensor) -> bool:

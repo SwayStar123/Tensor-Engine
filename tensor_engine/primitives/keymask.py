@@ -248,6 +248,8 @@ class Keymask(Primitive):
         if keys is None:
             keys = _within(default, before.keys, name)
         if queries is None:
+            if before.queries is None or (among or before).queries is None:
+                raise DerivationError(f"keymask {name}: the input query scale is unresolved; give queries")
             eligible = _within(before.queries, (among or before).queries, name)    # see the key and select it
             queries = (_within(mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(
                 positions=eligible, top=selected, members=(among or before).keys)), eligible, name) if mode == "topk"

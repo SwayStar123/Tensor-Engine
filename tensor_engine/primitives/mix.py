@@ -341,8 +341,7 @@ class Mix(BaseValue, Primitive):
                 vq == wq or wq not in (None, FREE) and exact_count(wq) == 1 or _at_least(vq, 2))
             if not pair_map["preserves_value_pairs"]:
                 out = absolute(broadcast_extent(leading).count)
-                if out is not None and out.source is None:
-                    pair_map["pair_query_scale"] = out.scale
+                pair_map["pair_query_scale"] = out.scale if out is not None and out.source is None else None
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies, **pair_map)
