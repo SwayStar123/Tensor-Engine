@@ -171,12 +171,13 @@ def _nested_sum(shift):
     return g
 
 
-def _summed_sigmoids(shift, *, fresh=False):
-    """A sigmoid and two maps of a shared embedding, with or without private linear directions."""
+def _summed_sigmoids(shift, *, fresh=False, sigmoid=True):
+    """A sigmoid (``sigmoid``, else a third map) and two maps of a shared embedding, with or without private linear
+    directions."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     e = g.linear(g.input("tokens", vocab), d, "embed")
-    a = g.act(g.linear(e, d, "W_a"), "sigmoid", name="s_a")
+    a = g.act(g.linear(e, d, "W_a"), "sigmoid", name="s_a") if sigmoid else g.linear(e, d, "W_a")
     first, second = (g.linear(e, d, f"W_{k}") for k in ("s1", "s2"))
     if not fresh:
         first, second = (g.act(t, "sigmoid", name=f"s_{k}") for k, t in (("s1", first), ("s2", second)))
@@ -383,6 +384,7 @@ CASES = {
     "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
     "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
     "summed_fresh": (lambda: _summed_sigmoids(0.0, fresh=True), BASE, {}),
+    "summed_maps": (lambda: _summed_sigmoids(0.0, fresh=True, sigmoid=False), BASE, {}),
     "multi_stream_3": (lambda: multi_stream(blocks=3), BASE, {}),
     "multi_stream_vocab2": (lambda: multi_stream(blocks=2), {**BASE, "vocab": 2}, {}),
     "mixed_biased_written_vocab2": (_mixed_biased_written, {**BASE, "vocab": 2}, {}),
