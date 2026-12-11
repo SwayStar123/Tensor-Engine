@@ -8230,10 +8230,10 @@ def test_concat_of_a_transposed_value_concatenates_its_executed_axis():
     trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
-@pytest.mark.parametrize("joined", ["keys", "queries"])
+@pytest.mark.parametrize("joined", ["keys", "queries", "batch"])
 def test_concat_of_pairwise_scores_joins_the_traced_axis(joined):
-    """Window-masked scores joined along the keys stay unlaid (a layout would drop the mask); scores joined along the
-    queries are laid out."""
+    """Window-masked scores joined along the keys or the batch stay unlaid (a layout would drop the mask); scores
+    joined along the queries are laid out."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8248,9 +8248,11 @@ def test_concat_of_pairwise_scores_joins_the_traced_axis(joined):
             s = q @ k.transpose(-2, -1)
             if joined == "keys":
                 y = sink_softmax(torch.cat((keymask(s, "window", count=2), s), dim=-1), self.sink) @ torch.cat((v, v), 2)
+            elif joined == "batch":
+                y = torch.cat((keymask(s, "window", count=2), s), 0).softmax(-1) @ torch.cat((v, v), 0)
             else:
                 y = torch.cat((s, 2 * s), dim=2).softmax(-1) @ v
-            return self.o(y.transpose(1, 2).reshape(batch, y.shape[2], -1))
+            return self.o(y.transpose(1, 2).reshape(y.shape[0], y.shape[2], -1))
 
     trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
 

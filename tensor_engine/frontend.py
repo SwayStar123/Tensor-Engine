@@ -9576,11 +9576,14 @@ class _Builder:
         dimensions = tuple(dim % rank for dim, rank in zip(dimensions, ranks))
         dim = dimensions[0]
         if x.axes[dim].role in ("batch", "pos"):
-            # the executor joins an unlaid part's last stored position axis (`_joined_axis`); any other is laid out
-            joined = x.axes[dim].role == "pos" and all(axis.role != "pos" for axis in x.axes[dim + 1:]) \
-                and all(v.physical_axes is None and not v.axes[dim].inserted for v in floats)
+            # unlaid parts store the batch first and are joined by default (`_joined_axis`) at their last stored
+            # position axis; any other axis is laid out
+            unlaid = all(v.physical_axes is None for v in floats)
+            batch = unlaid and x.axes[dim].role == "batch"
+            joined = unlaid and x.axes[dim].role == "pos" and all(axis.role != "pos" for axis in x.axes[dim + 1:]) \
+                and not any(v.axes[dim].inserted for v in floats)
             parts = [self.param_tensor(n, v, node, x) if v.kind == "param" else
-                     self.position_layout(n, v, node, f"_part{k}") if v.kind == "float" and not joined else v
+                     self.position_layout(n, v, node, f"_part{k}") if v.kind == "float" and not (joined or batch) else v
                      for k, (node, v) in enumerate(pairs)]
             x = next(v for (_, original), v in zip(pairs, parts) if original.kind == "float")
             if any(v.kind != "float" or self.feat_dims(v.axes) != self.feat_dims(x.axes) for v in parts):
@@ -9609,7 +9612,7 @@ class _Builder:
             runtime = x.axes[dim].role == "pos" and read_at_runtime(lineage)
             axes[dim] = Axis(x.axes[dim].role, runtime_position=lineage if runtime else None,
                              source_extent=lineage)
-            execution_axis = None if joined else dim
+            execution_axis = None if joined else 0 if batch else dim
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",
                                    physical_axis=execution_axis)
             physical_axes = list(x.physical_axes) if x.physical_axes is not None else None

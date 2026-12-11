@@ -891,8 +891,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `research/primitive_defaults.md`.
   - `spatial_pool` and `spatial_transform` (crop, roll) declare index maps of physical axis 1 (the channels), while
     counts read channels-first positions over the grid: declare them over the grid (`tests/test_soundness.py` REFUTED).
-  - A positions concat of a parameter (`param_tensor`, canonical storage) with float parts laid out in another order
-    (a token joined to a channels-first conv output) crashes in the graph check: lay the parameter out too or refuse.
+  - A positions concat of a parameter (`param_tensor`, canonical storage) with float parts stored otherwise (laid out
+    channels-first, or with an unstored inserted axis) crashes in the graph check: lay the parameter out too or refuse.
 - Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|
   (`vanish`); their vanishing order is not derived now.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
