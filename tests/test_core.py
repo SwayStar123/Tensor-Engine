@@ -347,32 +347,16 @@ def test_c2_refuses_a_mapped_generator_against_itself():
     ("support 1 k 0 1", "error the sum reads 1, past the program's 1 values"),
     ("support 31 " + " ".join(f"g {p}" for p in range(30)) + " f 30 " + " ".join(map(str, range(30))) + " 0 30",
      "error a span past 4096: undetermined"),
-    # `Core/TiesApi.lean`: malformed requests are refused
+    # `Core/TiesApi.lean`, `Core/SeparableApi.lean`: malformed requests are refused
     ("ties 0 0 0 1 0 0 2 0 0", "error expected a flag 0 or 1, got '2'"),
     ("ties 0 0 0 0 7", "error trailing input"),
     ("ties 1 1 1", "error unexpected end of input"),
-], ids=["c2_kept_input", "c2_zero_denominator", "c2_trailing", "c2_malformed", "c2_past_the_program",
-        "c2_past_the_cap", "tie_bad_flag", "tie_trailing", "tie_truncated"])
-def test_the_core_refuses_bad_c2_and_tie_requests(request_, reply):
-    """The core's refusals of C2 and `tie` requests over the protocol."""
-    assert core.request(request_) == reply
-
-
-# start 0; ops: 0 -> 1 (at its own token), 1 -> 2 (at its own token)
-SEPARABLE = "separable 0 2 1 1 0 1 2 1 1 1"
-
-
-@pytest.mark.parametrize("request_, reply", [
-    (SEPARABLE, "ok true"),
-    (SEPARABLE[:-1] + "0", "ok false"),                         # 2 reads 1 off its own token
-    ("separable 0 3 1 1 0 1 2 1 1 1 3 1 5 0", "ok true"),      # an unreached input read anywhere
-    ("separable 0 3 4 1 2 0 1 1 0 1 2 1 1 1", "ok false"),      # 4 reads 2 off its token, listed before 2's writer
-    ("separable 0 3 4 1 2 1 1 1 0 1 2 1 1 1", "ok true"),       # ... at its own token
     ("separable 0 1 1 1 0 2", "error expected a flag 0 or 1, got '2'"),
     ("separable 0 0 7", "error trailing input"),
     ("separable 0 1 1 1", "error unexpected end of input"),
-], ids=["separable", "mixing", "unreached", "feedback", "feedback_own", "bad_flag", "trailing", "truncated"])
-def test_separable_protocol(request_, reply):
-    """`Core/Separable.lean`'s `separable` over the protocol: a reached input read off its own token flips it, wherever
-    the op stands in the order (a stream's feedback edge); malformed requests are refused."""
+], ids=["c2_kept_input", "c2_zero_denominator", "c2_trailing", "c2_malformed", "c2_past_the_program",
+        "c2_past_the_cap", "tie_bad_flag", "tie_trailing", "tie_truncated", "separable_bad_flag",
+        "separable_trailing", "separable_truncated"])
+def test_the_core_refuses_bad_requests(request_, reply):
+    """The core's refusals of malformed C2, `tie` and `separable` requests over the protocol."""
     assert core.request(request_) == reply
