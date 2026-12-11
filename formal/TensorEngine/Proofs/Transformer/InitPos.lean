@@ -286,7 +286,7 @@ lemma Witness.zeroLr {c : Cfg} (hw : Witness c) (T : ℕ) : Reg (c.scaleLr 0) �
     ∃ o p, (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 ∧ bTop (c := c.scaleLr 0) T o p ≠ 0 := by
   have hr := hw.reg
   have hc' : Reg (c.scaleLr 0) :=
-    ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₁nonneg, hr.β₁lt, hr.β₂pos, hr.β₂lt, hr.eps⟩
+    ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₂pos, hr.β₂lt, hr.eps⟩
   have hz' : ∀ g, (c.scaleLr 0).lr g = 0 := fun _ => zero_mul _
   obtain ⟨p, o, hdl⟩ := hw.loss.ne
   have hdl' : (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 := by

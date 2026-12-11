@@ -34,7 +34,7 @@ _NETWORK = ("The network (`Transformer/Net.lean`): the executed `Ops` transforme
             "c₀/L, a d_ff = n MLP with activation act), the final norm and the untied readout R with multiplier 1/n, "
             "trained on S positions by the shipped Adam (`State.step`: one bias-corrected `matrixStep` per group per "
             "step, ε outside the root) at the Lean-gauge rates `Cfg.lrN`, `Cfg.epsN`")
-_REG = ("`Reg`: every ℓ_p' Lipschitz, act Lipschitz, act' bounded and Lipschitz, ε_norm > 0, 0 ≤ β₁ < 1, 0 < β₂ < 1 and "
+_REG = ("`Reg`: every ℓ_p' Lipschitz, act Lipschitz, act' bounded and Lipschitz, ε_norm > 0, 0 < β₂ < 1 (β₁ any real) and "
         "every group epsilon positive; the lrs and c₀ are arbitrary")
 _DEPTH = ("L, H, S, d, O and T are fixed: the width limit does not verify the depth exponents (the L^-1 of the "
           "residual and of the block epsilons are constants here)")
@@ -57,7 +57,7 @@ TRANSFORMER_ADAM_EXECUTED = Claim(
                "tests/test_claims_transformer_adam.py only against a hand-written Python transcription of "
                "`Net.lean` / `Cfg.lean` (`_lean_backward`, `_lean_lrN`, `_lean_epsN`), not against the Lean itself "
                "(`Net.lean` is noncomputable over ℝ); not part of this statement. The match with the shipped Adam "
-               "needs β₁, β₂ < 1 (part of `Reg`)."),
+               "holds for every β₁ and β₂."),
     terms=(),
     lean_identity=f"""
 ∀ (c : {X}.Cfg) {{T : ℕ}} (t : ℕ) {{n : ℕ}} (Ws : {_ARRAYS}),

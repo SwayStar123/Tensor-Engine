@@ -255,8 +255,6 @@ def Bdd (v : Vec) : Prop := (F.vinit v).isSome
 
 /-- The regularity hypotheses of `Net.Reg`, on the forward network and the loss partials. -/
 structure Reg : Prop where
-  β₁nonneg : 0 ≤ F.β₁
-  β₁lt : F.β₁ < 1
   β₂pos : 0 < F.β₂
   β₂lt : F.β₂ < 1
   meps : ∀ k, 0 < F.meps k
@@ -440,8 +438,6 @@ lemma vpairs_reg (hF : F.Reg) (v : Vec) : ∀ q ∈ F.vpairs v, q.1.Reg F.Bdd �
   exact FE.vjpVec_reg v p.1 _ h.1 (RE.reg_map _ _ h.2) q hq
 
 theorem net_reg (hF : F.Reg) : F.net.Reg where
-  β₁nonneg := hF.β₁nonneg
-  β₁lt := hF.β₁lt
   β₂pos := hF.β₂pos
   β₂lt := hF.β₂lt
   meps := hF.meps
