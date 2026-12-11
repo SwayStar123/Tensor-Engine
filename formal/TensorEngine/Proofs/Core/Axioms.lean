@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Cert
+import TensorEngine.Proofs.Core.Ext
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
@@ -133,3 +134,30 @@ namespace TensorEngine.Core.Interval
 #print axioms vanish_simple
 
 end TensorEngine.Core.Interval
+
+namespace TensorEngine.Core.Ext
+
+#print axioms Mono.eval_perm
+#print axioms Mono.eval_append
+#print axioms Mono.eval_mul
+#print axioms Poly.eval_append
+#print axioms Poly.eval_perm
+#print axioms Poly.eval_scale
+#print axioms Poly.eval_mul
+#print axioms Poly.eval_addTerm
+#print axioms Poly.eval_foldr_addTerm
+#print axioms Poly.eval_filter
+#print axioms Poly.canon_eval
+#print axioms Poly.eval_split
+#print axioms Poly.eval_div
+#print axioms fdiv_nat
+#print axioms fmod_nat
+#print axioms Poly.eval_fdiv
+#print axioms Poly.eval_fmod
+#print axioms norm_eval
+#print axioms eval_congr
+#print axioms subst_eval
+#print axioms lookup_assign
+#print axioms eqv_sound
+
+end TensorEngine.Core.Ext
