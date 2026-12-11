@@ -11,7 +11,7 @@ theorem shift_activation_lipschitz_identity_holds : shift_activation_lipschitz_i
 
 theorem shift_gaussian_moments_identity_holds : shift_gaussian_moments_identity := by
   intro τ hτ
-  exact ⟨ShiftExp.integral_sq_gaussianReal_scale τ,
+  exact ⟨by rw [integral_sq_gaussianReal_zero, NNReal.coe_pow],
     ShiftExp.integral_abs_cube_gaussianReal τ hτ⟩
 
 theorem shift_sgd_expectation_identity_holds : shift_sgd_expectation_identity := by

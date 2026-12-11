@@ -153,13 +153,14 @@ def _load_deduplicated(data, assumes: tuple[Stated, ...], name: str) -> tuple[De
 
 
 def _decided(item: Decided) -> dict:
-    return {"name": item.name, "outcome": item.outcome.value, "reason": item.reason}
+    return {"name": item.name, "outcome": item.outcome.value, "reason": item.reason,
+            **({"ray": item.ray} if item.ray is not None else {})}
 
 
 def _load_decided(item, where: str) -> Decided:
-    if not isinstance(item, Mapping) or set(item) != {"name", "outcome", "reason"}:
-        raise ValueError(f"{where}: each decided obligation is {{name, outcome, reason}}")
-    return Decided(item["name"], item["outcome"], item["reason"])
+    if not isinstance(item, Mapping) or set(item) - {"ray"} != {"name", "outcome", "reason"}:
+        raise ValueError(f"{where}: each decided obligation is {{name, outcome, reason}} with an optional ray")
+    return Decided(item["name"], item["outcome"], item["reason"], item.get("ray"))
 
 
 def _rational(value, field: str) -> Fraction:
