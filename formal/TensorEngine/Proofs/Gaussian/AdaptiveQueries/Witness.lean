@@ -122,5 +122,4 @@ theorem interleaved_posterior :
   rw [hu p, hv p, hy, hz]
   split_ifs <;> cases j <;> simp [hzeroU, hzeroV]
 
-
 end TensorEngine.Gaussian.AdaptiveQueries.Witness

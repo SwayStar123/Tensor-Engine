@@ -3,7 +3,6 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.Gaussian
-import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Marked
 import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Witness
 
 namespace TensorEngine
@@ -16,7 +15,8 @@ namespace TensorEngine
 #print axioms adaptive_matrix_gaussian_identity_holds
 #print axioms Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_marked
 #print axioms Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_indep
-#print axioms Gaussian.AdaptiveQueries.adaptive_affine_matrix_gaussian
+#print axioms Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_matrix_marked
+#print axioms Gaussian.AdaptiveQueries.markedMatrixPosteriorKernel_apply
 #print axioms Gaussian.AdaptiveQueries.map_affine_ofFlat
 #print axioms Gaussian.AdaptiveQueries.matrixLaw_fin
 #print axioms Gaussian.AdaptiveQueries.matsLaw_map_matrix
@@ -25,8 +25,6 @@ namespace TensorEngine
 #print axioms Gaussian.AdaptiveQueries.gaussian_orthogonal_split
 #print axioms Gaussian.AdaptiveQueries.affine_gaussian_step
 #print axioms Gaussian.AdaptiveQueries.hasCondDistrib_adaptive
-#print axioms Gaussian.AdaptiveQueries.MatrixQueries.transcript_apply
-#print axioms Gaussian.AdaptiveQueries.MatrixQueries.knownPart_add_residual
 #print axioms GaussianCond.isGaussian_pi
 #print axioms GaussianCond.covariance_entry
 #print axioms GaussianCond.covariance_form
