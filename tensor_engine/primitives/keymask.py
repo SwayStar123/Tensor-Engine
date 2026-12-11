@@ -31,7 +31,7 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, get_args
 
 from .. import provenance, rules, rulelang
@@ -282,15 +282,24 @@ class Keymask(Primitive):
         return None                     # top-k: the selector decides
 
     def visible_keys(self, op):
-        return self.pair_restriction(op)
+        cap = self.visible_key_extent(op)
+        before = visible_keys(op.inputs[0])
+        if before is not None and before.hidden == MASKED:
+            # A new mask cannot restore a score already held at -inf.
+            fixed = [c.extent if isinstance(c, Dim) else c for c in (cap, before.key_cap)]
+            cap = min((c for c in fixed if isinstance(c, int)), default=cap)
+        return replace(self.pair_restriction(op), key_cap=cap)
 
     def pair_restriction(self, op):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
                               MASKED, empty=not shows_every_row(op))
 
     def visible_key_extent(self, op):
+        mode = op.attrs["mode"]
+        if mode == "blocks":     # visibility reads the query index and block size, not count
+            return None
         count, block = op.attrs["count"], op.attrs["block"]
-        return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
+        return ("mul", count, block) if mode == "topk" and block is not None else count
 
     def pair_inputs(self, op):
         return (0,)                         # its scores (a selector is not read through it)

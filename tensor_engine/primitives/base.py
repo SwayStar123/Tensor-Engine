@@ -129,11 +129,13 @@ class PairCounts(NamedTuple):
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
-    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's)."""
+    weights an attend skips); ``empty``: a row may show no key. ``key_cap``: a declared upper bound on the number of
+    visible keys per row, propagated with the support."""
     pairs: PairCounts | None
     hidden: str
     why: str = ""
     empty: bool = False
+    key_cap: CountExpr = None
 
     @property
     def keys(self) -> Mono | None:
@@ -2829,12 +2831,12 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
     """The finite key count or cap and the per-row growth of a pairwise loss input (none: not derived)."""
     from . import of
 
-    op = t.producer
-    extent = None if op is None else of(op).visible_key_extent(op)
     restriction = visible_keys(t)
     if restriction is not None and restriction.hidden == MASKED:
-        return extent, () if restriction.keys is None else (restriction.keys,)
+        return restriction.key_cap, () if restriction.keys is None else (restriction.keys,)
     if (pairs := contracted_pairs(t)) is not None:
+        op = t.producer
+        extent = None if op is None else of(op).visible_key_extent(op)
         return extent, (pairs.keys,)
     return None, ()
 

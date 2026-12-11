@@ -1318,12 +1318,8 @@ def test_the_selector_loss_seed_uses_the_visible_count(window):
 @pytest.mark.parametrize("window,top1,name", [(1, False, "index_window"), (None, True, "index_top1")])
 def test_single_visible_key_refuses_the_unit_selector_loss_seed(window, top1, name):
     g, _ = _selector_boundary_graph(seq=T, window=window, objective_top1=top1)
-    d = derive_for(g, ADAM)
-    assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
-    failure, = (item for item in d.decided if item.name == AUXILIARY_SELECTOR_OBJECTIVE.name)
-    assert failure.outcome is Decision.FAILED
-    assert f"{name}: a visible key count capped at one" in failure.reason
-    assert "zero gradient on nonempty rows under the cross-entropy reading" in failure.reason
+    with pytest.raises(DerivationError, match=rf"{name}: one-class cross-entropy has an identically zero cotangent"):
+        derive_for(g, ADAM)
 
 
 @pytest.mark.parametrize("masked", [False, True], ids=["contraction", "mask"])

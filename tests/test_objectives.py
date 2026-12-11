@@ -250,19 +250,23 @@ def test_the_seed_follows_the_boundary_through_graph_maps():
         assert seed(along, along.loss_inputs[0]) == Mono.of(t=2 * power)
 
 
-@pytest.mark.parametrize("keys_case", ["fixed", "growing", "singleton"])
+@pytest.mark.parametrize("keys_case", ["fixed", "growing", "singleton", "singleton_scaled", "singleton_remasked"])
 def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(keys_case):
     """At zero scores with K keys, the per-entry cotangent has mean square (1-1/K)/K, for any head count."""
     from tensor_engine.objectives import seed, seed_premise
 
     grow_keys = keys_case != "fixed"
-    singleton = keys_case == "singleton"
+    singleton = keys_case.startswith("singleton")
     graph = Graph(seq=Mono.of(tokens=int(grow_keys)))
     heads, feature = graph.dim("heads", width=1, base_size=2), graph.dim("feature", base_size=4)
     q, k = (graph.input(name, (heads, feature), encoding="dense") for name in ("q", "k"))
     scores = graph.contract(q, k, feature, "scores")
     if singleton:
         scores = graph.keymask(scores, "diagonal", "window", count=1)
+        if keys_case == "singleton_scaled":
+            scores = graph.scale(scores, Mono(), name="positive_scale", base_factor=2.0)
+        elif keys_case == "singleton_remasked":
+            scores = graph.keymask(scores, "wide_window", "window", count=2)
     graph.loss(scores, CROSS_ENTROPY)
     measured = []
     for width, tokens in ((1, 1), (16, 4 if grow_keys else 1)):
