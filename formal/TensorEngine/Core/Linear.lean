@@ -146,11 +146,20 @@ it naming the decider. Graph IR fields, the stated assumption settings and the L
 def Env.coherenceDecided (env : Env) : Option String :=
   if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
 
-def Var.decided (env : Env) : Var → Option String
+/-- What decides an op's own entries: whether it has its own `Assumptions.activation_alignments` entry (the global
+    setting is stated), and whether the core decides its parameter's update structure (`Core/Structure.lean`) and
+    update rank (`Core/Rank.lean`, an exact rank's value aside), from the certificate's `xf` line. -/
+structure Own where
+  aa : Bool := false
+  xf : Bool := false
+  rank : Bool := false
+
+def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
   | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
-  | .rank => some "update rank (Assumptions.update_ranks, param_geometry.is_lookup_input)"
+  | .rank => if own.rank then none else
+    some "update rank (Assumptions.update_ranks: without an xf line, or an exact rank's value, calculus.read_rank)"
   | .share => some "propagation share (Assumptions.propagation)"
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
@@ -161,13 +170,6 @@ def Var.decided (env : Env) : Var → Option String
 def Attr.decided : Attr → Option String
   | .depth => some "depth (vocabulary.earliest)"
   | _ => none
-
-/-- What decides an op's own entries: whether it has its own `Assumptions.activation_alignments` entry (the global
-    setting is stated) and whether the core decides its parameter's update structure (`Core/Structure.lean`, from the
-    certificate's `xf` line). -/
-structure Own where
-  aa : Bool := false
-  xf : Bool := false
 
 /-- An update structure the core decides is not the engine's; one set in `st` without an `xf` line is. -/
 def StrVar.decided (env : Env) (own : Own) : StrVar → Option String
@@ -197,7 +199,7 @@ def Str.decided (env : Env) (own : Own) : Str → List String
 mutual
 /-- The decided items `e` reads (any branch). -/
 def Expr.decided (env : Env) (own : Own) : Expr → List String
-  | .var v => (v.decided env).toList
+  | .var v => (v.decided env own).toList
   | .attr a => a.decided.toList
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
   | .deviation _ _ b | .each _ b | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b | .scale _ _ _ b =>

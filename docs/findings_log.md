@@ -11,6 +11,12 @@ and `spatial_transform` (`_window`: "the position axis (1)", the channels; a spa
 physical axis 1, so their pulled read of output position 0 is {0}: an avg or max pool's reaches its whole window
 [0..3], a crop's input position 7, a roll's 19 (`tests/test_soundness.py` `REFUTED`). The conv's map reads windows of
 grid positions, so the two conventions disagree. Open: which consumer of `reads` meets a channels-first tensor.
+## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
+
+The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides
+(`provenance.undecided_sums`) is read coherent, stated as `UNDECIDED_SUMS`; a supplied `ic` reading it CLT refuses.
+Not `TRAINED_CLT`: unshipped, and D0 uses it only for trained sums (R2-B, AdamW). Each CLT route states its premise
+(`INDEPENDENT_DATA`, `ORTHOGONAL_TERMS`, `PRETRAINED_SOURCES`). Goldens: stated lists only, no coefficient moved.
 
 ## 2026-12-11 — A shared position mean reaches attend's init moment only through an input law's rho
 

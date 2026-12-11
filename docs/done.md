@@ -2527,3 +2527,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Unfold` kernel: torch refuses it). A9: `recorded_index` skips a merged channel x tap entry. A10: `graph.conv_extent`
   the one formula. A3: `module_conformance` checks the derived extents on execution (`validate.executed_extents`). A4:
   `check_index_map` probes channels-first grids (pool, crop, roll refuted: findings_log).
+- **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
+  `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
+  downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).
+  `backward_scale` certifies at init a Gaussian source used once (no prefix, no group) with a token-separable downstream
+  per token where its query budget fails, at a family eps from the base build's n_in and per-step Q (refused at
+  eps >= 1, ln(3Q / delta) / fan growing along a family axis, or a loss law not declared per entry; fixed batch
+  stated): the last block's W_o, W_up, W_down of a decoder at Q = 2^18, width 4096. Query budgets read the
+  per-step count (`step_count`). Scope: only where nothing downstream mixes tokens, in a stream model the head, in
+  an unrolled model the last block's attention output, its MLP and the head.

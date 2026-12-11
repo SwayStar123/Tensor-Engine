@@ -1659,6 +1659,12 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
+def coherent_sum(op: Op, assumptions, size) -> bool:
+    """Whether the forward reads its whole ``size`` sum coherent at init (``assumptions`` None: not read)."""
+    return (assumptions is not None and rules.init_coherent(op, assumptions)
+            and rules.coherent_size(op, assumptions) == semantics.quantity(size, op))
+
+
 def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:
     """The forward sum ``what`` the op declares (`Primitive.forward_sums`), at its declared length."""
     from . import of
