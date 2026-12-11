@@ -110,19 +110,14 @@ def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
 
 def _copy_statistic_axes(x, over):
     """Logical feature axes of a feature-only statistic, checked against its executed layout when known."""
-    if any(not isinstance(e, Dim) for e in over.extents):
-        return frozenset()
-    if over.axes is None:
-        return frozenset(range(len(x.dims) - len(over.extents), len(x.dims)))
-    if len(over.axes) != len(over.extents) or any(x.dims.count(e) != 1 for e in over.extents):
-        return frozenset()
-    indices = tuple(x.dims.index(e) for e in over.extents)
     layout = x.physical_layout
-    if layout is None:
+    if layout is None or any(not isinstance(e, Dim) or x.dims.count(e) != 1 for e in over.extents):
         return frozenset()
-    if any(axis >= len(layout) or layout[axis] != dim for axis, dim in zip(over.axes, over.extents)):
+    axes = over.executed(len(layout))
+    if len(axes) != len(over.extents) or any(
+            axis < 0 or axis >= len(layout) or layout[axis] != dim for axis, dim in zip(axes, over.extents)):
         return frozenset()
-    return frozenset(indices)
+    return frozenset(x.dims.index(e) for e in over.extents)
 
 
 def _executed_copy_states(op, graph, states):

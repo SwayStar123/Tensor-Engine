@@ -88,8 +88,8 @@ def test_joint_ray_is_recorded_without_a_coordinate_axis_witness():
     assert _load_decided(_decided(verdict), "refutation") == verdict
 
 
-@pytest.mark.parametrize("axis,layout", [(None, True), (3, True), (2, True), (2, False), (3, False)],
-                         ids=["implicit", "explicit", "wrong-physical-axis", "unknown-wrong-axis", "unknown-layout"])
+@pytest.mark.parametrize("axis,layout", [(None, True), (3, True), (2, True), (2, False), (3, False), (None, False)],
+                         ids=["implicit", "explicit", "wrong-physical-axis", "unknown-wrong-axis", "unknown-layout", "implicit-unknown-layout"])
 @pytest.mark.parametrize("mixed", [False, True])
 def test_exact_copies_must_cover_the_whole_statistic(axis, layout, mixed):
     g = Graph()
