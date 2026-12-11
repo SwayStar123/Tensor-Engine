@@ -341,7 +341,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       tested-use premise). Next: change rules log their regimes per operand term.
     - routed closure: routed sign coherence reaches the router and the readout R (and B at a fixed member fan-out).
     - an op premise no rule logs sits on all its op's rows, stated (`BROAD_PREMISE_EXPORT`): most attention, softmax,
-      contraction and norm premises; 25 of the 27 grid golden shards state it. Next: log them per row.
+      contraction and norm premises; 25 of the 27 grid golden shards state it. Recorded: batch statistics on the
+      norms' downstream readers, a linear's forward premises on the embedding upstream. Next: log them per row.
     `upstream_stated` premises go by their own reach, outside the closure.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
@@ -745,6 +746,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **An unrecorded routed share refuses all of `parameterize`.** `sde.parameter_exposures` refuses a member whose share
+  k / N is unrecorded (a declared support no route carries), and every `Rule` records its exposure, so width-only
+  coefficients are refused too: report that parameter's exposure undetermined and keep the rest.
 - **Revive #598's own-row non-laziness.** An exempt op (an unattained delta claim upstream, e.g. relu's) drops its
   own ΔW·x row too, so no non-lazy row survives in a relu stack; #598 kept the witnessed own SHARED/LOCAL terms.
   Train v57 dropped it over a DeepSeek issue, not on merit: port it and fix that issue.

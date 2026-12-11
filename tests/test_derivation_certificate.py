@@ -82,12 +82,12 @@ def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refuta
 def test_a_strict_step_reading_no_decided_fact_is_held_back_by_the_recipes_rows():
     """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
     decided fact, so its rows and LP check strictly; the recipe's rows keep it uncertified: `W_in`'s non-lazy row
-    rebuilds its own change from a delta call reading the decided update structure."""
+    rebuilds its own change from a delta call reading the decided update rank (the core decides its structure)."""
     report = plants._strict_clean()
     assert not report.accepted
     assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == (
         "uncertified: the recipe's rows are not rebuilt: W_in's non-lazy row: call 1: the delta rule of linear reads "
-        "update structure (the optimizer's, rules.param_structure), decided by the engine: no core fact checker")
+        "update rank (Assumptions.update_ranks, param_geometry.is_lookup_input), decided by the engine: no core fact checker")
 
 
 @needs_core
@@ -177,6 +177,26 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
     report = certificate.check(e, accept=certificate.DECIDED)
     assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
     assert any(verdict == "certified" for verdict in report.verdicts.values())
+
+
+@needs_core
+def test_the_core_decides_update_structure_whatever_st_says():
+    """Every parameter has an `xf` line, and the `st` entries are not read: mlp's strict check is the same with every
+    entry flipped between sign and aligned."""
+    _, e = _emitted()
+    lines = e.text.split("\n")
+    assert {line.split()[1] for line in lines if line.startswith("xf ")} == set(M.mlp().params)
+    flip = {"sign": "aligned", "aligned": "sign"}
+
+    def st(m):
+        return re.sub(r"(?<=>)(sign|aligned)\b", lambda h: flip[h.group(0)], m.group(0))
+    flipped_lines = [re.sub(r" st=\S+", st, line) if line.startswith("assume ") else line for line in lines]
+    assert flipped_lines != lines
+    bound = certificate.digest([line for line in flipped_lines if line.startswith(certificate.BOUND)])
+    flipped = certificate.check(replace(e, text="\n".join(flipped_lines), bound_digest=bound))
+    report = certificate.check(e)
+    assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
+    assert not any("update structure" in why for why in [*report.rejected.values(), *report.verdicts.values()])
 
 
 @needs_core
