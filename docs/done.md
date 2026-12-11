@@ -2478,8 +2478,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   kink) and gives Mehler's series with its Parseval tail; `min_width._moment` reads them in place of its assumed 1e-15
   error. Activations without a program (sin, bounded_decay, softplus, sqrt, exp) are now Undetermined in min_width.
 - **Certified activation zero sets (2026-12-10, E12).** `Core/Vanish.lean` `vanish` certifies a program's zeros on
-  [-8, 8] as none or one simple zero at 0 (per dyadic cell a value enclosure excluding 0, or on the cell straddling 0 a
-  jet derivative enclosure excluding 0, plus g(0) = 0 by point evaluation; `vanish_none`, `vanish_simple`), served as
-  the core's `vanish` op; `Act.vanishing_order` reads it (`vanish.act_zero_set`) in place of its float grid scan.
-  Changed verdicts: exp, softplus, sqrt_softplus, bounded_decay (no program) and leaky_relu (a kink at 0) are no
-  longer derived.
+  [-8, 8] as none (|g| >= c there, `vanish_none`) or one simple zero at 0 (g 0 = 0, |g z| >= c|z|, `vanish_simple`):
+  per dyadic cell a value enclosure excluding 0, or on the cell straddling 0 a jet derivative enclosure excluding 0
+  (mean value theorem), g(0) = 0 by point evaluation; served as the core's `vanish` op. `Act.vanishing_order` reads it
+  (`vanish.act_zero_set`) in place of its float grid scan, stating `ACT_ZEROS_IN_RANGE`. No longer derived: exp,
+  softplus, sqrt_softplus, bounded_decay (no program) and leaky_relu (a kink at 0).

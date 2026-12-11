@@ -12,7 +12,7 @@ from .gauss_quad import Program
 NONE, SIMPLE, UNDECIDED = "none", "simple", "undecided"
 LEVEL = 4               # first cells 2^-(LEVEL - 1) wide, the one straddling 0 [-1, 1]·2^-LEVEL
 MAX_LEVEL = 16          # finest cells 2^-MAX_LEVEL wide
-MAX_OPEN = 256          # more undecided cells than this: a zero interval (as ReLU's), not refined further
+MAX_OPEN = 256          # work cap: more undecided cells than this are not refined (a zero interval keeps them)
 
 
 def _reply(instructions: tuple[str, ...], slot: int, level: int, points: list[int]) -> tuple[str, list[int]]:
@@ -30,12 +30,14 @@ def _reply(instructions: tuple[str, ...], slot: int, level: int, points: list[in
 @lru_cache(maxsize=256)
 def zero_set(instructions: tuple[str, ...], slot: int) -> str:
     """The certified verdict on slot ``slot``'s zeros on [-8, 8]: undecided cells are halved (the one straddling 0
-    shrunk to its middle half, so 0 is never a cell end) until decided, `MAX_LEVEL` or `MAX_OPEN`."""
+    shrunk to its middle half, so 0 is never a cell end; also where every cell passed but the point evaluation at 0
+    did not) until decided, `MAX_LEVEL` or `MAX_OPEN`."""
     level, points = LEVEL, list(range(-(8 << LEVEL) - 1, (8 << LEVEL) + 2, 2))
     while True:
         verdict, opened = _reply(instructions, slot, level, points)
-        if verdict != UNDECIDED or not opened or level == MAX_LEVEL or len(opened) > MAX_OPEN:
+        if verdict != UNDECIDED or level == MAX_LEVEL or len(opened) > MAX_OPEN:
             return verdict
+        opened = opened or [a for a, b in zip(points, points[1:]) if a < 0 < b]
         right = dict(zip(points, points[1:]))
         split = set()
         for a in opened:

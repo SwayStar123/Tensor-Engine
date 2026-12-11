@@ -11,8 +11,8 @@ import numpy as np
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
-from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input, positive_input_floor,
-                           subgaussian_input)
+from ..assumptions import (ACT_ZEROS_IN_RANGE, Stated, bounded_data, bounded_input_range, nonpositive_input,
+                           positive_input_floor, subgaussian_input)
 from ..capture import Law
 from ..claims.core import attributing
 from ..errors import DerivationError
@@ -23,7 +23,7 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
-from ..vanish import NONE, SIMPLE, act_zero_set
+from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..index_maps import position_wise
 from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
@@ -258,14 +258,17 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
 
     def vanishing_order(self, op, orders, n):
-        """Entrywise, from the verified core's zero set of the activation's program on [-8, 8] (`vanish.act_zero_set`;
-        assumed to be the executed function, `tests/test_gauss_quad.py`): infinite where it has no zero there, the
-        input's order where its only zero is a simple one at 0 (as small as its input); else (undecided, no program,
-        no core) not derived. Beyond 8 sigma the input law's tail, not the function, decides."""
+        """Entrywise, from the verified core's zero set of the activation's program on inputs in [-8, 8]
+        (`vanish.act_zero_set`; the program assumed to be the executed function, `tests/test_gauss_quad.py`): infinite
+        where it has no zero there, the input's order where its only zero is a simple one at 0 (|f(x)| >= c|x|); both
+        rest on `ACT_ZEROS_IN_RANGE` (no zero beyond 8 the input law reaches). Else (undecided, no program, no core)
+        not derived."""
         verdict = act_zero_set(executed(op))
-        if verdict == NONE:
-            return math.inf
-        return orders.of(op.inputs[0], n) if verdict == SIMPLE else None
+        if verdict == UNDECIDED:
+            return None
+        if ACT_ZEROS_IN_RANGE not in orders.stated:
+            orders.stated.append(ACT_ZEROS_IN_RANGE)
+        return math.inf if verdict == NONE else orders.of(op.inputs[0], n)
 
     def axis_links(self, op):
         return same_axes(op, [0])

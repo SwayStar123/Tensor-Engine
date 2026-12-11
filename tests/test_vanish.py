@@ -6,9 +6,11 @@ import math
 
 import numpy as np
 import pytest
+import torch
 
-from tensor_engine import Graph, core
+from tensor_engine import Graph, core, torch_ops
 from tensor_engine.activations import ACTIVATIONS
+from tensor_engine.assumptions import ACT_ZEROS_IN_RANGE
 from tensor_engine.gauss_quad import Program
 from tensor_engine.primitives.norm import Orders
 from tensor_engine.vanish import NONE, SIMPLE, UNDECIDED, act_zero_set, zero_set
@@ -29,16 +31,19 @@ def test_every_program_has_an_expected_verdict():
 @pytest.mark.parametrize("fn", sorted(EXPECTED))
 def test_each_activation_s_verdict_agrees_with_its_values(fn):
     """The verdict is the expected one; where it certifies, the executed function on a 1e-3 grid of [-8, 8] has no
-    zero or sign change (none), or only the one at 0, with a nonzero slope (simple)."""
+    zero or sign change (none), or only the one at 0, its difference quotients f(z) / z on both sides one sign and
+    well above float rounding (simple: |f(z)| >= c|z|)."""
     verdict = act_zero_set(fn)
     assert verdict == EXPECTED[fn]
-    xs = np.arange(-8000, 8001) / 1000
-    values = np.asarray(ACTIVATIONS[fn].numpy(xs), dtype=float)
+    xs = torch.arange(-8000, 8001, dtype=torch.float64) / 1000
+    values = torch_ops.act(xs, fn).numpy()
     zeros = np.flatnonzero((values == 0) | np.r_[values[:-1] * values[1:] < 0, False])
     if verdict == NONE:
         assert zeros.size == 0
     if verdict == SIMPLE:
-        assert zeros.tolist() == [8000] and values[8001] != values[7999]
+        quotients = values[[7999, 8001]] / xs[[7999, 8001]].numpy()
+        assert zeros.tolist() == [8000] and np.sign(quotients[0]) == np.sign(quotients[1])
+        assert np.abs(quotients).min() > 1e-2, quotients
 
 
 def _program(build) -> tuple[tuple[str, ...], int]:
@@ -63,15 +68,19 @@ def test_a_zero_free_and_a_simple_program_certify():
     assert zero_set(*_program(lambda b, x: b.mul(x, b.add(x, b.rat(-9))))) == SIMPLE
 
 
-def _act_order(fn: str):
+def _act_order(fn: str, orders: Orders | None = None):
     g = Graph()
-    return Orders(None).of(g.act(g.input("x", g.dim("d"), encoding="dense"), fn, name="y"), 8)
+    return (orders or Orders(None)).of(g.act(g.input("x", g.dim("d"), encoding="dense"), fn, name="y"), 8)
 
 
 def test_the_vanishing_order_reads_the_verdict(monkeypatch):
-    """Simple at 0: the input's order (8, a dense input); no zero: infinite; undecided, no program or no core: not
-    derived."""
-    assert _act_order("tanh") == 8 and _act_order("sigmoid") == math.inf
-    assert _act_order("relu") is None and _act_order("softplus") is None
+    """Simple at 0: the input's order (8, a dense input); no zero: infinite, both stating `ACT_ZEROS_IN_RANGE`;
+    undecided, no program or no core: not derived, nothing stated."""
+    for fn, order in (("tanh", 8), ("sigmoid", math.inf)):
+        orders = Orders(None)
+        assert _act_order(fn, orders) == order and orders.stated == [ACT_ZEROS_IN_RANGE]
+    orders = Orders(None)
+    assert _act_order("relu", orders) is None and orders.stated == []
+    assert _act_order("softplus") is None
     monkeypatch.setattr(core, "_LIB", None)
     assert act_zero_set("tanh") == UNDECIDED and _act_order("tanh") is None
