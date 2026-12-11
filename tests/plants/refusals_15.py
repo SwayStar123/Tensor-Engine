@@ -11,7 +11,6 @@ from tensor_engine import parameterize, soundness
 from tensor_engine.calculus import ADAM
 from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives.base import shown_values
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.plants import Plant
@@ -112,7 +111,7 @@ def _keyed_mix(plant: bool):
     if not plant:
         return soundness.check_index_map(site)
     with mock.patch.object(type(PRIMITIVES["mix"]), "index_map",
-                           lambda self, op: IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)):
+                           lambda self, op: IndexMap((Map(), Map("across", passes=True)), None)):
         return soundness.check_index_map(site)
 
 

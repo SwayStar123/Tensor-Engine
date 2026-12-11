@@ -13,7 +13,7 @@ import torch
 from tensor_engine import Graph, liveness, parameterize, soundness
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono
-from tensor_engine.index_maps import IndexMap, Map
+from tensor_engine.index_maps import IndexMap, Map, exactly, pulled
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import (KEPT, NONPOSITIVE, POSITIVE, RELEASED, Primitive, rescaled,
                                           union_restrictions, visible_keys)
@@ -290,15 +290,18 @@ def keyed_mix_site():
 def test_keyed_mix_reads_only_the_selected_pair_and_retained_feature():
     site = keyed_mix_site()
     w, v = (torch.ones_like(x).requires_grad_() for x in site.xs)
-    weights, values = of(site.op).index_map(site.op).inputs
-    assert w.ndim == 3 and weights.kind == weights.keys == "identity"
-    assert values.kind == values.keys == "identity" and values.passes
-
     dw, dv = torch.autograd.grad(site.run((w, v))[0, 1, 2, 0], (w, v))
     want_w, want_v = torch.zeros_like(w, dtype=torch.bool), torch.zeros_like(v, dtype=torch.bool)
     want_w[0, 1, :], want_v[0, 1, 2, :, 0] = True, True
     assert torch.equal(dw != 0, want_w)
     assert torch.equal(dv != 0, want_v)
+
+    read = exactly(frozenset({1}))
+    reached = frozenset((dv != 0).any(dim=(0, 2, 3, 4)).nonzero().flatten().tolist())
+    assert pulled(site.model.graph, site.op, read)[1] == exactly(reached)
+    weights, values = of(site.op).index_map(site.op).inputs
+    assert w.ndim == 3 and weights.kind == weights.keys == "identity"
+    assert values.kind == values.keys == "identity" and values.passes
 
 
 @functools.cache
