@@ -1,3 +1,4 @@
+-- owner: S-G9
 import TensorEngine.Proofs.Limits.Defs
 
 open Finset
@@ -16,11 +17,11 @@ def MomentTransfer : Prop :=
     ∀ (f : (Fin d → ℝ) → ℝ), Limits.PseudoLipschitz f L q →
     ∀ (g r : Fin N → Fin d → ℝ),
     ((∑ i, |f (g i + r i) - f (g i)|) / N) ≤
-      (2 : ℝ) ^ (q+1) * L * (∑ j, lpAvg (q+1) (fun i => r i j)) *
+      (6 : ℝ) ^ q * L * (∑ j, lpAvg (q+1) (fun i => r i j)) *
       (1 + ∑ j : Fin d, (lpAvg (q+1) (fun i => g i j)) ^ q +
         ∑ j : Fin d, (lpAvg (q+1) (fun i => r i j)) ^ q)
 
-/-- For q = 0 the Hölder weights in (2.10) are constant. -/
+/-- Joint PL row error via normalized Hölder, with the sup-norm weight bounded by 6^q. -/
 theorem pl_average_error : MomentTransfer := by
   sorry
 
