@@ -205,7 +205,8 @@ def test_half_line_moments_match_the_executed_function(term, executed):
         return np.exp(-z * z / (2 * tau * tau)) / (tau * np.sqrt(2 * np.pi))
     reference = sum(quad(lambda z: f(z) * density(z), lo, hi, epsabs=1e-14, epsrel=1e-13)[0]
                     for lo, hi in ((-np.inf, 0.0), (0.0, np.inf)))
-    _, moments = core.half_line_moments(term)
+    holds_at_zero, moments = core.half_line_moments(term)
+    assert holds_at_zero == (not term.startswith("pow reluD"))
     kappa = lambda k: 1.0 if k % 2 == 0 else 1 / np.sqrt(2 * np.pi)       # noqa: E731
     decided = sum(float(m) * tau ** k * kappa(k) for k, m in enumerate(moments))
     assert decided == pytest.approx(reference, rel=1e-10)

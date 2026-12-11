@@ -130,12 +130,12 @@ def _derivative(fn: str):
 def exact_second_moment(fn: str) -> Fraction | None:
     """c with E[fn(x)^2] = c v for x ~ N(0, v), exactly: the verified core's decision of the activation's half-line
     term squared (`Activation.term`; a family member's at its slope, the float64 slope taken as a rational), None
-    without a term, where that moment is not quadratic in sqrt(v), or without the core."""
+    without a term, where that moment is not quadratic in sqrt(v) or fails at v = 0, or without the core."""
     term = _gaussian(fn).term
     if term is None or (answer := core.half_line_moments(f"pow {term} 2")) is None:
         return None
-    moments = answer[1]
-    return moments[2] if len(moments) == 3 and not moments[0] and not moments[1] else None
+    holds_at_zero, moments = answer
+    return moments[2] if holds_at_zero and len(moments) == 3 and not moments[0] and not moments[1] else None
 
 
 def _abs_breaks(g, r: float, breaks: tuple[float, ...]) -> tuple[float, ...]:

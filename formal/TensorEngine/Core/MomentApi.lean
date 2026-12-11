@@ -1,7 +1,7 @@
 /- The Gaussian half-line moment op's protocol (`Core/Api.lean` dispatches `moment` here; `Core/Moment.lean` decides).
 
    `moment <term>` answers `<mid> <k> <num_0> <den_0> … <num_(k-1)> <den_(k-1)>`: `mid` is 1 when the term's value at 0
-   is its limit value (its moments then hold at variance 0 too), then the moment list `m` of
+   is the mean of its one-sided limits (its moments then hold at variance 0 too), then the moment list `m` of
    E t(Z) = Σ m_j τ^j κ_j, Z ~ N(0, τ²). A term is prefix: `var`, `const <num> <den>`, `relu`, `abs`,
    `leaky <num> <den>`, `reluD`, `sign`, `add <t> <t>`, `mul <t> <t>`, `neg <t>` or `pow <t> <n>`. -/
 import TensorEngine.Core.Moment

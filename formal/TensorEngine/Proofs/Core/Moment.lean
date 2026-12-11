@@ -1,5 +1,5 @@
 /- Soundness of the Gaussian-moment decider `Core/Moment.lean`: for every term t of the family and every v : NNReal
-   (v ≠ 0, or t's value at 0 the limit value), ∫ sem t ∂N(0, v) = the value of `moments t` (`sound`). -/
+   (v ≠ 0, or t's value at 0 the mean of its one-sided limits), ∫ sem t ∂N(0, v) = the value of `moments t` (`sound`). -/
 import Mathlib.MeasureTheory.Integral.Gamma
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Basic.Real.Sign
@@ -394,7 +394,7 @@ lemma moments_head (w : PW) : w.moments.headD 0 = (w.pos.headD 0 + w.minus.headD
     rw [this]
 
 /-- Soundness: the decider's normal form is the Gaussian expectation of the term, for every variance
-    (at variance 0 when the term's value at 0 is its limit value). -/
+    (at variance 0 when the term's value at 0 is the mean of its one-sided limits). -/
 theorem sound (t : Term) (v : NNReal) (h : v ≠ 0 ∨ t.norm.mid = true) :
     ∫ z, sem t z ∂(gaussianReal 0 v) = momVal (Real.sqrt v) 0 (moments t) := by
   have e : sem t = denote t.norm := funext (sem_eq t)

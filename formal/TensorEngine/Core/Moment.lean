@@ -1,6 +1,6 @@
 /- A decision procedure for Gaussian moments of piecewise polynomials: for f given on the two half-lines by rational
    polynomials, the exact value of E f(Z), Z ~ N(0, v), as a rational list `m` with
-   E f(Z) = Σ_k m_k τ^k κ_k, τ = √v, κ_k = 1 (k even), 1/√(2π) (k odd) (`Proofs/Moment.lean`, `Moment.sound`).
+   E f(Z) = Σ_k m_k τ^k κ_k, τ = √v, κ_k = 1 (k even), 1/√(2π) (k odd) (`Proofs/Core/Moment.lean`, `Moment.sound`).
    Lean core only. -/
 
 namespace TensorEngine.Core.Moment
@@ -96,7 +96,7 @@ def dd : Nat → Nat
   | 1 => 1
   | k + 2 => (k + 1) * dd k
 
-/-- The coefficients m_k = q_k · (k+j)!! (1/2 if k+j even, 1 if odd) of τ^(k+j) κ_(k+j), from index j. -/
+/-- The coefficients m_k = q_k · (i-1)!! with i = k+j (the Gaussian moment weight) of τ^(k+j) κ_(k+j), from index j. -/
 def momList (j : Nat) : Poly → Poly
   | [] => []
   | a :: q => (a * dd j * (if j % 2 = 0 then 1 / 2 else 1)) :: momList (j + 1) q
@@ -104,7 +104,7 @@ def momList (j : Nat) : Poly → Poly
 /-- The normal form of E f(Z): the half-line polynomial q(z) = p₊(z) + p₋(−z), whose moments on z > 0 are summed. -/
 def PW.moments (w : PW) : List Rat := momList 0 (Poly.trim (w.pos.add w.minus.flip))
 
-/-- The value at 0 is the limit value ((p₊(0) + p₋(0))/2) of the formula: needed only when the variance is 0. -/
+/-- The value at 0 is the mean of the one-sided limits ((p₊(0) + p₋(0))/2) of the formula: needed only when the variance is 0. -/
 def PW.mid (w : PW) : Bool := w.at0 * 2 == w.pos.headD 0 + w.minus.headD 0
 
 /-- The decider: the normal form of E t(Z). -/

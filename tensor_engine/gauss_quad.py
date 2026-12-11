@@ -178,6 +178,7 @@ def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
     return low * unit ** p, high * unit ** p
 
 
+@lru_cache(maxsize=None)
 def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fraction, Fraction]:
     """A certified enclosure of E |fn(x)|, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational), of
     |fn| = sqrt(fn^2) refined to ``tolerance`` (`expectation`); scaled like `act_moment_bound` below input RMS 1."""

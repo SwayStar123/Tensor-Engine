@@ -459,7 +459,7 @@ GELU_LIPSCHITZ = 0.5 * (1 + math.erf(1)) + math.exp(-1) / math.sqrt(math.pi)
 @lru_cache(maxsize=64)          # one object per slope a model uses (a handful)
 def _leaky_relu(slope: float) -> Activation:
     """F.leaky_relu at ``negative_slope`` s in (0, 1): x for x > 0, s x else. Positively homogeneous, monotone,
-    1-Lipschitz, |phi| <= |x|, E phi(Z)^2 = (1 + s^2) v / 2 (decided by the core, every s in [0, 1]); torch's
+    1-Lipschitz, |phi| <= |x|, E phi(Z)^2 = (1 + s^2) v / 2 (decided by the core); torch's
     phi'(0) = s. No ``homogeneity_claim``: the Lean rule model's `Rules.actOp` has one function per name, not a
     family."""
     pieces = _leaky_pieces(slope)

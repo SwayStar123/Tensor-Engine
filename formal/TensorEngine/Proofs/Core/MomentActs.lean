@@ -1,6 +1,7 @@
 /- The activations whose Gaussian second moments the engine reads from the core (`Activation.term`: relu, abs, leaky
-   relu): the executed function equals the decided term's meaning, so `Moment.sound` gives E f(z)² = v c with c the
-   decided rational (`moments (pow t 2) = [0, 0, c]`, by kernel evaluation). -/
+   relu): `Moment.sound` gives E f(z)² = v c with c the decided rational (`moments (pow t 2) = [0, 0, c]`, by kernel
+   evaluation). Relu and abs equal their term's meaning; the leaky member goes through leaky² = relu² + s² (relu - z)²
+   (the engine's `leaky s` term answers the same c, checked by the differential tests). -/
 import TensorEngine.OpsReal.ElementwiseVjp
 import TensorEngine.Proofs.Core.Moment
 
