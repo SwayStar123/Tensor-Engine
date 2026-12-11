@@ -172,12 +172,17 @@ def _sweep(heads):
 
 
 def _several_streams(streams):
-    """mHC over ``streams`` streams: a read of several hands its values an unknown lost direction (`lost.Unknown`),
-    which the stream mix before it reads (refused there); one stream's is derived."""
-    from tensor_engine.model_zoo.models import multi_stream
+    """Streams Sinkhorn-mixed, then read by a weighted sum over ``streams``: a read of several hands its values an
+    unknown lost direction (`lost.Unknown`), which the mix before it reads (refused there); one stream's is derived."""
     from tests.step_constants_cases import predict
-    graph = multi_stream(blocks=1, streams=1 if streams == 1 else None)
-    return predict(graph, ADAM, {"vocab": 64, "d": 32, "d_ff": 64, "n": streams}, {"width": 1.0}, 2, 4)._selected(None)
+    graph = Graph()
+    vocab, d, n = graph.dim("vocab"), graph.dim("d", width=1), graph.dim("n", base_size=streams)
+    copies = graph.expand(graph.linear(graph.input("x", d, encoding="dense"), d, "embed"), (n, d), "copies", new=(0,))
+    mixing = graph.sinkhorn(graph.linear(graph.input("u", d, encoding="dense"), (n, n), "W_res"), n, n, "B")
+    mixed = graph.mix(mixing, copies, n, "mixed")
+    read = graph.act(graph.linear(graph.input("v", d, encoding="dense"), (n,), "W_pre"), "sigmoid", name="A")
+    graph.loss(graph.linear(graph.norm(graph.mix(read, mixed, n, "read"), "ln"), vocab, "head"), CROSS_ENTROPY)
+    return predict(graph, ADAM, {"vocab": 16, "d": 32, "n": streams}, {"width": 1.0}, 2, 4)._selected(None)
 
 
 def _opaque_sweep(kind):
