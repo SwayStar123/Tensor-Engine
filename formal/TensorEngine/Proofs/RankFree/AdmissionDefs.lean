@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.RankFree.Transfer
+import TensorEngine.Proofs.RankFree.TransferDefs
 
 open Finset
 

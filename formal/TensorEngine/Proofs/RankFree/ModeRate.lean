@@ -73,6 +73,18 @@ lemma Mode.bdd_pow {M : ℕ} (mode : Mode) {a : ∀ n, Draw M n → ℝ}
   | zero => simp only [pow_zero]; exact Mode.bdd_const mode 1
   | succ r ih => simpa only [pow_succ] using Mode.bdd_mul mode ih ha h0
 
+/-- Fast boundedness is preserved by domination away from a fast exceptional set. -/
+lemma Mode.bdd_fast_of_le_off {M : ℕ} {a b : ∀ n, Draw M n → ℝ} {A : ∀ n, Set (Draw M n)}
+    (hA : Rate.FastRate fun n => matsLaw M n (A n)) (hb : Mode.fast.bdd b)
+    (hle : ∀ n W, W ∉ A n → a n W ≤ b n W) : Mode.fast.bdd a := by
+  obtain ⟨B, hB⟩ := hb
+  refine ⟨B, (hA.add hB).mono (fun n _ => ?_)⟩
+  refine (measure_mono (t := A n ∪ {W | B < b n W}) ?_).trans (measure_union_le _ _)
+  intro W hW
+  by_cases hw : W ∈ A n
+  · exact Or.inl hw
+  · exact Or.inr (hW.trans_le (hle n W hw))
+
 lemma Mode.rate_mono (mode : Mode) {a b : ℕ → ℝ≥0∞} (hle : ∀ n, a n ≤ b n)
     (hb : mode.rate b) : mode.rate a := by
   cases mode with
@@ -140,5 +152,38 @@ lemma Mode.cv_add {M : ℕ} (mode : Mode) {X Y : ∀ n, Draw M n → ℝ} {x y :
   change ε ≤ |X n W + Y n W - (x + y)| at hW
   rw [heq] at hW
   linarith [abs_add_le (X n W - x) (Y n W - y), hbad.1, hbad.2]
+
+/-- A fixed boundedness cutoff and a vanishing variable control a vanishing error.
+In the fast mode the cutoff is fixed across tail exponents; in probability it
+may depend on the target probability. -/
+lemma Mode.cv_zero_of_cutoff {M : ℕ} (mode : Mode) {X Y Z : ∀ n, Draw M n → ℝ}
+    (hY : mode.bdd Y) (hZ : Conv mode.rate Z 0)
+    (h : ∀ B ε : ℝ, 0 < ε → ∃ δ > 0, ∀ n W, Y n W ≤ B → |Z n W| < δ → |X n W| < ε) :
+    Conv mode.rate X 0 := by
+  intro ε hε
+  have hsub (B δ : ℝ)
+      (hc : ∀ n W, Y n W ≤ B → |Z n W| < δ → |X n W| < ε) (n : ℕ) :
+      matsLaw M n {W | ε ≤ |X n W - 0|} ≤
+        matsLaw M n {W | B < Y n W} + matsLaw M n {W | δ ≤ |Z n W - 0|} := by
+    refine (measure_mono (t := {W | B < Y n W} ∪ {W | δ ≤ |Z n W - 0|}) ?_).trans
+      (measure_union_le _ _)
+    intro W hw
+    by_contra hbad
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, not_le, sub_zero] at hbad hw
+    exact (not_le_of_gt (hc n W hbad.1 hbad.2)) hw
+  cases mode with
+  | fast =>
+    obtain ⟨B, hB⟩ := hY
+    obtain ⟨δ, hδ, hc⟩ := h B ε hε
+    exact (hB.add (hZ δ hδ)).mono fun n _ => hsub B δ hc n
+  | probability =>
+    change Rate.ProbRate _
+    rw [Rate.ProbRate, ENNReal.tendsto_nhds_zero]
+    intro η hη
+    obtain ⟨B, hB⟩ := hY (η / 2) (ENNReal.half_pos hη.ne')
+    obtain ⟨δ, hδ, hc⟩ := h B ε hε
+    have hz : Rate.ProbRate _ := hZ δ hδ
+    filter_upwards [hB, ENNReal.tendsto_nhds_zero.1 hz (η / 2) (ENNReal.half_pos hη.ne')] with n hn hz
+    exact (hsub B δ hc n).trans ((add_le_add hn hz).trans (ENNReal.add_halves η).le)
 
 end TensorEngine.Programs.RankFree

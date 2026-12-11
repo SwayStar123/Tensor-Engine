@@ -18,7 +18,7 @@ theorem local_joint_lip_rate (hφ : P.gatePL 0) (hψ : ∃ p, P.scalarCont p) :
   have hc := lip_hcont P hφ
   have hm := all_degree_program_mixed P ⟨_, hc⟩ hψ
   obtain ⟨ρ, hρ, C, hC, hLip⟩ := lip_common_cube P hφ
-  obtain ⟨B, hB, hdet⟩ := fixed_lipschitz_on_op P hρ hC hLip
+  obtain ⟨B, hB, hdet⟩ := fixed_lipschitz_on_op P hρ hC hLip hm
   have hsingle := fixed_concentration P hρ hB (fun n hn k hk a ha W hW V hV =>
     let h := hdet n hn (k + 1) hk a a ha ha W hW V hV k (Nat.lt_succ_self k)
     ⟨h.1, h.2.1⟩)
@@ -26,7 +26,7 @@ theorem local_joint_lip_rate (hφ : P.gatePL 0) (hψ : ∃ p, P.scalarCont p) :
     (hdet n hn (k + 1) hk a b ha hb W hW W hW k (Nat.lt_succ_self k)).2.2)
   have hb := (transfer_prefix P .fast Set.univ hm fun k hk hp _ _ =>
     add_col_moments P .fast Set.univ k hp.2.2 fun _ =>
-      substitute_empirical_scalars P hρ hk hp.2.1 (hunif k hk)).2.2
+      substitute_empirical_scalars P hρ hk hp.2.1 (hunif k hk) hm).2.2
   have hred := all_degree_reduction P .fast ⟨_, hc⟩ hψ
   exact ⟨hb, hred.2.mp hb, hred.1.mpr hb⟩
 

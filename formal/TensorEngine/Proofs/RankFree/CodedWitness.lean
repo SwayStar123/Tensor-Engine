@@ -1,7 +1,7 @@
 -- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.LocalLip
 
-open MeasureTheory Filter
+open MeasureTheory Filter Finset
 open scoped ENNReal
 
 noncomputable section
@@ -59,7 +59,23 @@ lemma moment_of_coordinate_spike (P : Program 7 9 3) {c₀ : ℝ≥0∞} {c₁ :
       c₀ ≤ matsLaw 7 n {W | ∃ i : Fin n, c₁ * (n : ℝ) ^ (3 / 10 : ℝ) ≤ |P.rows 9 n W i 8|}) :
     ∃ b > (0 : ℝ), ∀ᶠ n in atTop, c₀ ≤ matsLaw 7 n {W |
       b * (n : ℝ) ^ (1 / 5 : ℝ) ≤ mom 4 (GenX.colOf (P.rows 9 n W) 8)} := by
-  sorry
+  refine ⟨c₁ ^ 4, pow_pos hc₁ _, ?_⟩
+  filter_upwards [h, eventually_ge_atTop (1 : ℕ)] with n hn hn1
+  apply hn.trans (measure_mono ?_)
+  rintro W ⟨i, hi⟩
+  have hnr : (0 : ℝ) < n := by exact_mod_cast hn1
+  let x := GenX.colOf (P.rows 9 n W) 8
+  have hx : x i = P.rows 9 n W i 8 := by simp [x, GenX.colOf]
+  have hp := pow_le_pow_left₀ (show 0 ≤ c₁ * (n : ℝ) ^ (3 / 10 : ℝ) by positivity) hi 4
+  have he : ((n : ℝ) ^ (3 / 10 : ℝ)) ^ (4 : ℕ) = (n : ℝ) ^ (1 / 5 : ℝ) * n := by
+    rw [← Real.rpow_natCast, ← Real.rpow_mul hnr.le, ← Real.rpow_add_one hnr.ne']
+    congr 1
+    norm_num
+  rw [mul_pow, he, ← mul_assoc, ← hx] at hp
+  change c₁ ^ 4 * (n : ℝ) ^ (1 / 5 : ℝ) ≤ mom 4 x
+  unfold mom
+  apply (le_div_iff₀ hnr).2
+  exact hp.trans (Finset.single_le_sum (fun j _ => pow_nonneg (abs_nonneg (x j)) _) (mem_univ i))
 
 /-- T2-G, nine MatMuls (source indices 0–8): pointwise-at-center scalar control does not suffice. -/
 lemma coded_witness :
