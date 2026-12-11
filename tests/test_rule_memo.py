@@ -264,7 +264,7 @@ def test_a_forward_entry_is_replayed_only_for_the_same_reads_and_channel_and_nev
         return [factor + xs[0]]
 
     def call(factor, deviation, channel=CHANGE_CHANNELS[0]):
-        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=channel,
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=channel,
                               emitted={c: [] for c in CHANGE_CHANNELS}, issues=[],
                               factor=lambda op: factor, deviation=lambda t, axis: deviation,
                               issue=lambda message: ctx.issues.append(message),
@@ -393,7 +393,8 @@ def fixture():
         return {c: [factor] for c in CHANGE_CHANNELS}
 
     def call(factor, deviation):
-        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None, issues=[],
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=None, emitted=None,
+                              issues=[],
                               factor=lambda op: factor, deviation=lambda t, axis: deviation,
                               issue=lambda message: ctx.issues.append(message))
         change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
@@ -433,7 +434,7 @@ def test_a_change_regimes_log_is_replayed_from_the_entry_recorded_inside_one():
         return {c: [ctx.factor(op)] for c in CHANGE_CHANNELS}
 
     def call():
-        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None,
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=None, emitted=None,
                               factor=lambda op: L)
         rule_memo.delta_terms(compute, op, [ONE], {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}, None, None, ctx)
 
@@ -487,7 +488,7 @@ def context_use_fixture():
         return {c: [ctx.saturate(op, ONE, L), ctx.sound(ONE)] for c in CHANGE_CHANNELS}
 
     def call(saturate, sound):
-        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None,
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=None, emitted=None,
                               saturate=lambda op, x, cap: saturate, sound=lambda x: sound,
                               regime=lambda *args: regimes.append(args))
         change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
@@ -528,7 +529,7 @@ def test_a_call_inside_regimes_read_logs_its_regimes_each_time():
         return {c: [ONE] for c in CHANGE_CHANNELS}
 
     def call():
-        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None, emitted=None)
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=None, emitted=None)
         change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
         return rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
 
@@ -551,7 +552,7 @@ def test_forward_and_once_calls_inside_regimes_read_run_each_time():
         return [ONE]
 
     def forward():
-        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=None)
+        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=None)
         return rule_memo.forward_terms(compute, op, [ONE], None, ctx)
 
     def once():
@@ -586,7 +587,8 @@ def test_calls_inside_a_shifted_block_are_neither_replayed_nor_recorded():
         return {c: terms for c in CHANGE_CHANNELS}
 
     def ctx():
-        return SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=CHANGE_CHANNELS[0], emitted=None)
+        return SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=CHANGE_CHANNELS[0],
+                               emitted=None)
     change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
     runs = (lambda: rule_memo.forward_terms(lambda *args: read(), op, [ONE], None, ctx()),
             lambda: rule_memo.delta_terms(delta, op, [ONE], change, None, None, ctx())[CHANGE_CHANNELS[0]],
@@ -621,7 +623,8 @@ def test_calls_inside_an_attribution_are_neither_replayed_nor_recorded(hook):
         return {c: terms for c in CHANGE_CHANNELS}
 
     def ctx():
-        return SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=CHANGE_CHANNELS[0], emitted=None)
+        return SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=CHANGE_CHANNELS[0],
+                               emitted=None)
     change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
     def block():
         if hook == "attributing":
@@ -828,7 +831,7 @@ def test_a_typed_replay_equals_a_fresh_run_on_a_key_differing_in_one_component(c
     from tensor_engine.claims.core import requiring
     graph = Graph()
     op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
-    ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis=None, channel=None)
+    ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis=None, tied=False, channel=None)
     change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
 
     def typed(value):
