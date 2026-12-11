@@ -576,6 +576,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             elif isinstance(value, Undetermined):
                 entries[coefficient] = {"status": "undetermined", "reason": value.reason,
                                         "depends_on": list(provenance[name][coefficient])}
+                if value.matched_horizon is not None:
+                    entries[coefficient]["matched_horizon"] = str(value.matched_horizon)
             elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.qualified_by`)
                 entries[coefficient] = {"status": "qualified", "expression": _expression(value),
                                         "premises": kinds, "depends_on": list(provenance[name][coefficient])}
@@ -860,7 +862,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                 reason = entry["reason"]
                 if not isinstance(reason, str) or not reason:
                     raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")
-                values[coefficient] = Undetermined(reason)
+                matched = entry.get("matched_horizon")
+                values[coefficient] = Undetermined(reason, None if matched is None else Fraction(matched))
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             if (values[coefficient] is None) != ("level" not in entry):

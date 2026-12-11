@@ -8,9 +8,9 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, ROW_STEP_HITS, RUN_WITHIN_STEPS, Choice, Decided,
-                          Decision, Stated)
+from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL, MOVING_BETA_STEP_BOUND,
+                          REPRESENTABLE_SECOND_MOMENT, ROUTED_SELECTION, ROW_MEMORY, ROW_STEP_HITS, RUN_WITHIN_STEPS,
+                          Choice, Decided, Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, checked_memory_class, clip_binds,
                        horizon_power, transform_rule_data)
@@ -107,7 +107,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph, d.trained_uses)
-    summed = _objective_batch(d.graph)
+    summed = sums_batch(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():
@@ -116,8 +116,6 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         if isinstance(training, Mapping) and name not in training:
             raise ValueError(f"{name}: missing batch/duration assumptions")
         group = training[name] if isinstance(training, Mapping) else training
-        if summed:
-            group = _summed(group)
         data = optimizer.rule_data_for(r.param, r.geometry)
         if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
             raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
@@ -125,11 +123,12 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
             scheduled = schedule(data, group, betas=None if base is None else base.betas,
-                                 eps=None if base is None else base.eps, exposure=exposures[name],
+                                 eps=None if base is None else base.eps, exposure=exposures[name], summed=summed,
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
-        result[name] = replace(scheduled, assumes=scheduled.assumes + coupled + row_premises(d, name))
+        routed = (ROUTED_SELECTION, LIMITING_MEMBER_TAIL) if exposures[name] != Exposure() else ()
+        result[name] = replace(scheduled, assumes=scheduled.assumes + coupled + routed + row_premises(d, name))
     return result
 
 
@@ -158,7 +157,7 @@ UNREAD_DURATION_EXPONENT = (
 )
 
 
-def _objective_batch(graph) -> bool:
+def sums_batch(graph) -> bool:
     """Whether the objectives sum over the batch (a mean is the step's); undeclared, or differing between loss
     inputs, raises."""
     reductions = {graph.objectives[t].batch for t in graph.loss_inputs}
@@ -169,9 +168,29 @@ def _objective_batch(graph) -> bool:
 
 
 def _summed(scale: TrainingScale) -> TrainingScale:
-    """``scale`` under a batch-sum objective: every gradient, its mean A and its noise alike, times the global B. A
-    parameter seeing an exposed batch (an expert) has no iso-horizon family then: `schedule` leaves it undetermined."""
+    """``scale`` under a batch-sum objective: every gradient, its mean A and its noise alike, times the global B."""
     return replace(scale, mean_gradient=scale.mean_gradient + B, token_noise=scale.token_noise + B)
+
+
+def seen_scale(scale: TrainingScale, exposure: Exposure, summed: bool) -> TrainingScale:
+    """``scale`` as one parameter sees it: under a batch-sum objective (``summed``) its moments carry the global B, then
+    every moment that moves with the data (A, the noise sigma, Delta) is read at the exposure's unit change B -> B + E,
+    D -> D + E, which shifts a power law by E times its batch plus tokens powers. The declared response
+    (`stationary_mean_response`, `integrated_covariance`) is the user's own law, read as stated, and the clocks move
+    through ``exposure`` in `schedule`."""
+    if summed:
+        scale = _summed(scale)
+    return replace(scale, **{name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
+                             for name, value in (("mean_gradient", scale.mean_gradient),
+                                                 ("token_noise", scale.token_noise),
+                                                 ("displacement", scale.displacement))})
+
+
+def parameter_moments(graph, scale: TrainingScale, exposure: Exposure, *, require_first: bool):
+    """`TrainingScale.moments` of the parameter's own data (`seen_scale` under the graph's objective), at its effective
+    batch and tokens."""
+    return seen_scale(scale, exposure, sums_batch(graph)).moments(
+        batch=B + exposure.scale, tokens=D + exposure.scale, require_first=require_first)
 
 
 def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
@@ -222,26 +241,21 @@ def eps_premise(data: TransformRuleData, dominant: bool) -> Stated:
         "final-loss optimum.")
 
 
-_MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "
-
-
-def _unasserted_duration(lr: Mono, tokens: Mono) -> str:
-    """Why a joint match's duration factors are undetermined: ``lr``, the family's lr * gain / Delta, and ``tokens``,
+def _unasserted_duration(lr: Mono, tokens: Mono) -> Undetermined:
+    """The undetermined duration factors of a joint match: ``lr``, the family's lr * gain / Delta, and ``tokens``,
     the parameter's own."""
     matched = lr.get("tokens")
     own = "D" if tokens == D else f"({tokens})"
-    return (f"duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain / Delta ~ "
-            f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined (P135); in [-1, 0] under a "
-            "constant or floored schedule with noise dominance (-1 transport-limited, 0 logarithmic loss); "
-            f"{_MATCHED_HORIZON_IS}{matched}")
+    return Undetermined(
+        f"duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain / Delta ~ "
+        f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined (P135); in [-1, 0] under a "
+        f"constant or floored schedule with noise dominance (-1 transport-limited, 0 logarithmic loss); the matched "
+        f"horizon is gamma_D = {matched}", matched_horizon=matched)
 
 
 def matched_horizon(lr: Mono | Undetermined) -> Fraction | None:
-    """The matched-horizon gamma_D an unasserted lr names (its family's own), or None for any other lr; read off the
-    reason, the form an undetermined coefficient keeps through export (`rules_data`)."""
-    if not isinstance(lr, Undetermined) or _MATCHED_HORIZON_IS not in lr.reason:
-        return None
-    return Fraction(lr.reason.rsplit(_MATCHED_HORIZON_IS, 1)[1])
+    """The matched-horizon gamma_D an unasserted lr names (its family's own), or None for any other lr."""
+    return lr.matched_horizon if isinstance(lr, Undetermined) else None
 
 
 DISPLACEMENT_READING = Stated(
@@ -530,6 +544,7 @@ class TrainingScale:
 @dataclass(frozen=True)
 class Undetermined:
     reason: str
+    matched_horizon: Fraction | None = None    # an unasserted joint match's own gamma_D (`_unasserted_duration`)
 
     def __str__(self):
         return f"undetermined ({self.reason})"
@@ -594,14 +609,6 @@ def _filter_power_sums(transform: Transform | TransformRuleData, betas) -> tuple
     filt = transform.momentum_filter(betas)
     sums = filt.exact_power_sum(3), filt.exact_power_sum(2)
     return None if None in sums else sums
-
-
-def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:
-    """S3/S2^(3/2), S_p = sum_k |h_k|^p, for the filter returned by a transform."""
-    if (sums := _filter_power_sums(transform, betas)) is not None:
-        return certified.product([(sums[0], Fraction(1)), (sums[1], Fraction(-3, 2))])
-    filt = transform.momentum_filter(betas)
-    return filt.power_sum(3) / filt.power_sum(2) ** 1.5  # boundary: float — executed filter statistic
 
 
 def _claim_names(claims) -> str:
@@ -1090,7 +1097,8 @@ def horizon_bound_record(betas: tuple[float, float], eps: float) -> Decided:
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
-             parameter_scale: Mono | None = None, zero_init: bool | None = None) -> ScheduleExponents:
+             summed: bool = False, parameter_scale: Mono | None = None,
+             zero_init: bool | None = None) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
 
     At the weak force (A = sigma D^-1/2 with the per-step noise dominant) every class follows one joint drift-diffusion
@@ -1106,6 +1114,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
     ``betas``, ``eps``: the param group's base values (its eps is the base times a positive factor, so its sign).
+    ``summed``: the objective sums over the batch (`seen_scale`).
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
     (`_trained_scale`). Clock bounds retain a separate numerical premise at the rendered coefficients and state dtype.
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
@@ -1133,12 +1142,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
-    # each clock, the stated mean gradient and displacement, is read at this parameter's effective batch and duration
+    # each clock, and the moments (`seen_scale`), is read at this parameter's effective batch and duration
     beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
                     for clock in (clocks.first, clocks.second))
-    scale = replace(scale, **{name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
-                              for name, value in (("mean_gradient", scale.mean_gradient),
-                                                  ("displacement", scale.displacement))})
+    scale = seen_scale(scale, exposure, summed)
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
@@ -1396,7 +1403,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         if joint_match:
             effective = lr + gain - scale.displacement
             if scale.duration_exponent is None:
-                lr = unasserted = Undetermined(_unasserted_duration(effective, tokens))
+                lr = unasserted = _unasserted_duration(effective, tokens)
             else:
                 shift = tokens * (scale.duration_exponent - effective.get("tokens"))
                 lr = SDE_HORIZON_RESPONSE.exponent(**lr_inputs, duration_shift=shift)[0]

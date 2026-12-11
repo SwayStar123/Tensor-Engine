@@ -16,7 +16,7 @@ from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
 from tensor_engine import calculus
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.assumptions import Monotonicity, Stated
+from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, ROUTED_SELECTION, Monotonicity, Stated
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms, horizon_power,
@@ -26,9 +26,11 @@ from tensor_engine.dual import Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
+from tensor_engine.graph import Graph
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.objectives import Objective
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
                                NO_JOINT_DRIFT_DIFFUSION_SCALING, EpsilonResponse,
@@ -36,8 +38,9 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
-                               _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
-                               eps_premise, parameter_schedules, schedule)
+                               _memory_error, _squared_weight_ratio, _trained_scale,
+                               eps_premise, matched_horizon, parameter_exposures, parameter_moments, parameter_schedules,
+                               schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -66,6 +69,59 @@ def test_schedule_uses_parameter_exposure_scaling():
     result = schedule(Elementwise(), scale, exposure=exposure)
     assert result.exposure == exposure
     assert result.eps == Mono.of(batch="-1/2", experts="1/2")
+
+
+def _routed_graph(batch: str, route: bool = True) -> Graph:
+    """One grouped weight read through a top-2-of-8 route (exposure k / N), or densely; the loss reduces the batch by
+    ``batch``."""
+    g = Graph()
+    experts = g.dim("experts", base_size=8, experts=1)
+    width = g.dim("width")
+    values = g.grouped(g.input("x", width), experts, width, "W")
+    if route:
+        top = g.dim("top", base_size=2)
+        values = g.route(g.input("scores", experts, encoding="dense"), values, experts, top, "routed")
+    g.loss(values, Objective("cross_entropy", "sum", "mean", batch))
+    return g
+
+
+ROUTED = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=str)
+def test_an_exposed_parameter_under_a_summed_objective_derives_at_the_gradient_scale_it_adds(optimizer):
+    """The sum multiplies the parameter's per-step gradient by the shift of its own batch moment law
+    (`parameter_moments`, the law its readers share), so an lr or decay that tracks the gradient moves by it and no
+    coefficient is refused."""
+    graphs = {batch: _routed_graph(batch) for batch in ("mean", "sum")}
+    (exposure,) = {parameter_exposures(g, ["W"])["W"] for g in graphs.values()}
+    assert exposure.scale != Mono()
+    rules, laws = {}, {}
+    for batch, graph in graphs.items():
+        rules[batch] = parameter_schedules(derive_for(graph, optimizer), optimizer, ROUTED)["W"]
+        laws[batch] = parameter_moments(graph, ROUTED, exposure, require_first=False)[1]
+    shift = laws["sum"] - laws["mean"]
+    assert shift != Mono()
+    summed, mean = rules["sum"], rules["mean"]
+    assert is_mono(summed.lr) and is_mono(summed.weight_decay)
+    if optimizer is ADAM:       # scale-invariant step; eps sits beside the gradient
+        assert (summed.lr, summed.weight_decay, summed.eps) == (mean.lr, mean.weight_decay, mean.eps + shift)
+    else:                       # linear step: lr against the gradient, decay with it
+        assert (summed.lr, summed.weight_decay) == (mean.lr - shift, mean.weight_decay + shift)
+
+
+@pytest.mark.parametrize("route", [True, False])
+def test_exposed_schedules_state_the_selection_premises_and_unexposed_ones_do_not(route):
+    stated = parameter_schedules(derive_for(_routed_graph("mean", route), ADAM), ADAM, ROUTED)["W"].assumes
+    assert (ROUTED_SELECTION in stated) is route
+    assert (LIMITING_MEMBER_TAIL in stated) is route
+
+
+def test_a_matched_horizon_is_carried_as_data_not_read_from_the_reason_text():
+    unasserted = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None)).lr
+    assert matched_horizon(unasserted) == MATCHED
+    assert matched_horizon(replace(unasserted, reason="reworded")) == MATCHED
+    assert matched_horizon(Undetermined("no horizon")) is None
 
 
 def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
@@ -988,14 +1044,6 @@ def test_damping_grade_uses_declared_filter_moment_scales(damping):
 def test_forgetting_condition_all_memory_classes():
     result = schedule(Identity(), TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)), regime_change=True))
     assert FORGETTING_CONDITION in result.assumes
-
-
-def test_tau_w_closed_form_matches_sum():
-    transform = Identity()
-    got = momentum_filter_tau(transform, (0.9, 0.99))
-    weights = [1.0] + [0.9 ** k for k in range(1, 10000)]
-    brute = sum(abs(x) ** 3 for x in weights) / sum(x * x for x in weights) ** 1.5
-    assert got == pytest.approx(brute)
 
 
 def test_parameterize_passes_transform_data():

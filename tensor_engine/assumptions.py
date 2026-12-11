@@ -1677,7 +1677,7 @@ ROUTED_SELECTION = Stated(
 TAIL_SHORTFALL, TAIL_CHANCE = Fraction(1, 2), Fraction(1, 100)      # `LIMITING_MEMBER_TAIL`'s delta and eta
 LIMITING_MEMBER_TAIL = Stated(
     "limiting member tail",
-    "A routed member's eps operand reads its base regime at every step of the run where every member's count at every "
+    "A routed member's eps operand and its minibatch gradient's moments read their base regime at every step of the run where every member's count at every "
     "step, Binomial(P, k / N) under balanced exposure, is at least (1 - delta) of its mean c = P k / N: by the "
     "Chernoff lower tail and a union over the N members and the run's T = D / B steps it fails with chance at most "
     "N T exp(-delta^2 c / 2), at most eta wherever c >= (2 / delta^2) ln(N T / eta) (delta = "
