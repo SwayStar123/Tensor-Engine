@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-11 — Blind wave P470: 2857 of 2982 compared cells agree; the open losses are ε at coherent sums
+
+14 new cases (SWA, GQA along r, Mamba-2, nGPT stream, DeepSeek MoE, KDA, GDN, CNN, ViT, ResNet, Kimi K3) against
+astra and sol, refereed blind (prompt-defect and n/c cells excluded): 2857 AGREE, 4 engine wins, 49 losses (44 of them
+where the engine's value holds in its own stated regime), 68 unresolved (`results/blind/P470_summary.md`). Re-deriving
+all 118 earlier cases: 93 earlier losses now fixed, 4 cells regressed (LoRA-Muon A ε), two new refusals (grouped conv
+from #714, dynamic HC). The main open class: where the init gradient is a CLT sum (a fixed-width path read by a width-n
+scan, a key shared by r heads) the engine sizes ε at the coherent sum; referees find init CLT and training undetermined.
+P310's and P470's referees disagree on the MoE ε E-exponent.
+
+## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
+
+The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides
+(`provenance.undecided_sums`) is read coherent, stated as `UNDECIDED_SUMS`; a supplied `ic` reading it CLT refuses.
+Not `TRAINED_CLT`: unshipped, and D0 uses it only for trained sums (R2-B, AdamW). Each CLT route states its premise
+(`INDEPENDENT_DATA`, `ORTHOGONAL_TERMS`, `PRETRAINED_SOURCES`). Goldens: stated lists only, no coefficient moved.
+
 ## 2026-12-11 — A shared position mean reaches attend's init moment only through an input law's rho
 
 #696's position-mean record (an average over an undecided mean read coherent) made the moment pass refuse attend on

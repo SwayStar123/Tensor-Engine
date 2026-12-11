@@ -6,15 +6,17 @@
    `true` / `false`; `witness f g` answers `none` or a ray (one monomial's encoding); `max f g` and `add f g` answer a
    scale. Read ops (`reads.*`): `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian
    expectation (`quad`): `Core/GaussApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the parity
-   (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; `structure <descriptor>` answers
-   the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`). A request whose first line is `cert` is a
-   derivation certificate (`Core/Cert.lean`): the reply is its report; `cert-whatif <family>|...` reports what it
-   would be with those blocker families accepted (`Cert.accepts`; `decided`: the engine's decisions), a what-if, never
-   a verdict. -/
+   (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider
+   (`separable`): `Core/SeparableApi.lean`; `structure <descriptor>` answers the update structure
+   (`Core/Structure.lean`: `aligned`, `flat` or `sign`), `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`,
+   `exact` or a mono). A request whose first line is `cert` is a derivation certificate (`Core/Cert.lean`): the reply
+   is its report; `cert-whatif <family>|...` reports what it would be with those blocker families accepted
+   (`Cert.accepts`; `decided`: the engine's decisions), a what-if, never a verdict. -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.ParityApi
-import TensorEngine.Core.Scale
 import TensorEngine.Core.ReadsApi
+import TensorEngine.Core.Scale
+import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.VanishApi
@@ -87,7 +89,9 @@ def call (request : String) : String :=
   let other := fun (_ : Unit) => match tokens.head? with
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
+    | some "separable" => SeparableApi.run.run' tokens
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
+    | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens
     | some "vanish" => VanishApi.run.run' tokens
     | some "parity" => ParityApi.run.run' tokens
