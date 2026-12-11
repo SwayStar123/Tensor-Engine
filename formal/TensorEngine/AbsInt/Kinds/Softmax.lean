@@ -37,20 +37,11 @@ theorem softmax_rule_val {op : OpInfo} (hk : op.kind = "softmax") {p : Option Pa
   simp
 
 omit [MeasurableSpace Ω] in
-/-- A row softmax entry is measurable in its logits (any σ-algebra). -/
-theorem measurable_softmaxRow {m : MeasurableSpace Ω} {n : ℕ} {x : Ω → Fin n → ℝ} (hx : Measurable[m] x)
-    (j : Fin n) : Measurable[m] fun ω => Ops.softmaxRow (x ω) j := by
-  have hmax := Ops.measurable_maxFin hx
-  simp only [Ops.softmaxRow, Ops.sumFin_eq_sum, Ops.exp_real]
-  exact (((measurable_pi_apply j).comp hx).sub hmax).exp.div
-    (Finset.measurable_sum _ fun k _ => (((measurable_pi_apply k).comp hx).sub hmax).exp)
-
-omit [MeasurableSpace Ω] in
 /-- An executed softmax row entry is measurable in its logits (any σ-algebra, either mask). -/
 theorem measurable_softmaxRowOf {m : MeasurableSpace Ω} {K : ℕ} {x : Ω → Fin K → ℝ} (hx : Measurable[m] x)
     (o : Option (Fin K)) (j : Fin K) : Measurable[m] fun ω => softmaxRowOf o (x ω) j := by
   cases o with
-  | none => exact measurable_softmaxRow hx j
+  | none => exact Ops.measurable_softmaxRow hx j
   | some q => exact @measurable_causalSoftmaxRow Ω m K q x (fun k => (measurable_pi_apply k).comp hx) j
 
 /-- An executed softmax row over `K ≥ 1` keys is a probability vector (either mask, any scores). -/

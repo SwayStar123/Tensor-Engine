@@ -95,6 +95,8 @@ def jet4Ops (box : List Ival) (X : Ival) : Ops J4 where
   exp A := A.exp A.v.exp
   tanh A := A.tanh A.v.tanh A.v.tanh.sq (Ival.one.sub A.v.tanh.sq) (A.v.tanh.mul (Ival.one.sub A.v.tanh.sq))
   erf A := A.erf (Ival.erfC.mul A.v.sq.neg.exp) A.v.sq (A.v.mul (Ival.erfC.mul A.v.sq.neg.exp))
+  sin _ := none
+  softplus _ := none
 
 /-- The 4-jets in x and in y of the slots over the cell X × Y, x the variable and y the parameter `box.length` (their
 values agree; the unary operations take their g-coefficients from the x-jet's). -/
@@ -123,5 +125,7 @@ def jxyOps (box : List Ival) (X Y : Ival) : Ops (J4 × J4) where
     A.2.tanh A.1.v.tanh A.1.v.tanh.sq (Ival.one.sub A.1.v.tanh.sq) (A.1.v.tanh.mul (Ival.one.sub A.1.v.tanh.sq)))
   erf A := (A.1.erf (Ival.erfC.mul A.1.v.sq.neg.exp) A.1.v.sq (A.1.v.mul (Ival.erfC.mul A.1.v.sq.neg.exp)),
     A.2.erf (Ival.erfC.mul A.1.v.sq.neg.exp) A.1.v.sq (A.1.v.mul (Ival.erfC.mul A.1.v.sq.neg.exp)))
+  sin _ := none
+  softplus _ := none
 
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
