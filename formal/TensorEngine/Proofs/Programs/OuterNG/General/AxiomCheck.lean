@@ -20,6 +20,7 @@ namespace TensorEngine.Programs.OuterNG
 #print axioms Transcript.resamplingLaw_predict_norm
 #print axioms Transcript.mesh_left_sum_le
 #print axioms Transcript.centred_sum_bound
+#print axioms Transcript.marked_mesh
 
 #print axioms Transcript.theorem_B
 
