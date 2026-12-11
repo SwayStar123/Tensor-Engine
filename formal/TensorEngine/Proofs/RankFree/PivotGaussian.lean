@@ -2,6 +2,7 @@
 import TensorEngine.Proofs.RankFree.PivotDependency
 import TensorEngine.Proofs.RankFree.PivotTail
 import TensorEngine.Proofs.RankFree.PivotGrowth
+import TensorEngine.Proofs.RankFree.BadRows
 
 open MeasureTheory
 open scoped ENNReal Classical
@@ -24,7 +25,7 @@ lemma substituted_input_ms {S : Set ℕ} {k t : ℕ} (hk : k < K)
   have hF (n : ℕ) : Measurable (F n) := by
     have hm := P.substitutedOn_measurable h hk ht
       (GenX.measurable_Fprog P.mat P.tr P.input hX (n := n) k) measurable_id
-    simpa only [F, ← ip_self] using measurable_ip hm hm
+    simpa only [F, ← ip_self, id_eq] using measurable_ip hm hm
   have hb : Mode.fast.bdd (fun n W => F n (GenX.ansR P.mat P.tr P.input k W)) := by
     obtain ⟨ρ, hρ, B, hB, p, hg⟩ := mixed_power_growth (by decide : 0 < (2 : ℕ)) (h.gate k hk).2.1
     have hY := checked_masked_pow_bdd P hk ht h hp hs.pure p
@@ -34,26 +35,30 @@ lemma substituted_input_ms {S : Set ℕ} {k t : ℕ} (hk : k < K)
         (fun _ _ => add_nonneg (avg_nonneg fun _ => by positivity) (avg_nonneg fun _ => by positivity)))
     intro n W hW
     have ha : ‖(fun l : Fin (count L P.stage k) => P.emp (P.rows k n W) l) -
-        (fun l => P.star k l)‖ ≤ ρ := not_lt.mp hW
+        (fun l : Fin (count L P.stage k) => P.star k l)‖ ≤ ρ := not_lt.mp hW
     have he (i : Fin n) : P.substitutedOn ht (P.rows k n W) (GenX.ansR P.mat P.tr P.input k W) i =
         P.φ k (P.actualCheckRows ht W i, fun l => P.emp (P.rows k n W) l) := by
       simp only [Program.substitutedOn, Program.actualCheckRows, Program.actualPivot, Program.actualAnswer,
         GenX.colOf, dite_eq_left ht]
     simp only [F, ← (GenX.gvarsT_eq_Fprog P.mat P.tr P.input W k).1, Stab.ms, he]
-    rw [← avg_mul_const, ← avg_add]
+    let z (i : Fin n) :=
+      (1 + ‖mask S (P.actualCheckRows ht W i)‖) ^ p + (1 + ‖P.rows k n W i‖) ^ 2
+    have hz : avg z = (avg fun i => (1 + ‖mask S (P.actualCheckRows ht W i)‖) ^ p) +
+        avg (fun i => (1 + ‖P.rows k n W i‖) ^ 2) := by
+      simp only [z, avg_add]
+    rw [← hz, ← avg_mul_const]
     apply avg_le_avg
     intro i
     rw [← sq_abs]
-    refine (hg _ _ ha).trans (mul_le_mul_of_nonneg_left (add_le_add_left ?_ _) hB)
+    refine (hg _ _ ha).trans (mul_le_mul_of_nonneg_left (add_le_add le_rfl ?_) hB)
     rw [checkRows_unselected P ht hs.selected]
-    exact pow_le_pow_left₀ (by positivity) (add_le_add_left (mask_norm_le Sᶜ _) 1) _
+    exact pow_le_pow_left₀ (by positivity) (add_le_add le_rfl (mask_norm_le Sᶜ _)) _
   have hLaw := res_bdd_of_answers P hX F hF hb
   have he (n : ℕ) (E : Fin n → Row k) :
-      P.checkInput ht E = P.substitutedOn ht (P.resRows k n E) (GenX.ansS P.mat P.tr P.input k E) := by
-    rw [substituted_gate_reads]
-    funext i
-    rfl
-  simpa only [he, F, GenX.resGen] using hLaw
+      F n (GenX.ansS P.mat P.tr P.input k E) = Stab.ms (P.checkInput ht E) := by
+    change Stab.ms (P.substitutedOn ht (P.resRows k n E) (GenX.ansS P.mat P.tr P.input k E)) = _
+    rw [← substituted_gate_on_answers P ht E]
+  simpa only [he] using hLaw
 
 /-- The Gaussian estimate uses only omitted-column data, with no scalar-cube conditioning. -/
 lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < n)
@@ -83,7 +88,7 @@ lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < 
         let e : Row n := Pi.single i 1
         have he (E : Fin n → Row k) : F E (x E) i = dot (x E) (F E e) := by
           rw [← projOut_dot_comm P.mat P.tr P.input]
-          simp [dot, e, Pi.single_apply, mul_ite]
+          simp [dot, e, Pi.single_apply, mul_ite, F]
         simp only [he]
         exact GenX.measurable_dot_of hcheck.1 ((measurable_pi_apply e).comp hproj.1)
       exact (GenX.measurable_dot_of hcheck.1 hcheck.1).sqrt.inv.smul hm
@@ -99,7 +104,8 @@ lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < 
     · have hq := projOut_dot_self_le P.mat P.tr P.input (P.resRows k n E)
         (oppClass P.mat P.tr t) t (x E)
       change dot (F E (x E)) (F E (x E)) ≤ _ at hq
-      rw [u, GenX.dot_smul_left, GenX.dot_comm (F E (x E)), GenX.dot_smul_left, ← mul_assoc, ← sq, ← inv_pow]
+      dsimp only [u]
+      rw [GenX.dot_smul_left, GenX.dot_comm (F E (x E)), GenX.dot_smul_left, ← mul_assoc, ← sq, inv_pow]
       exact (mul_le_mul_of_nonneg_left (hq.trans_eq (hd E).symm) (by positivity)).trans_eq
         (inv_mul_cancel₀ (pow_ne_zero _ he))
   let R : ℝ := (n : ℝ) ^ (((2 * r : ℕ) : ℝ)⁻¹)
@@ -109,14 +115,14 @@ lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < 
     dsimp [R]
     rw [← Real.rpow_natCast, ← Real.rpow_mul hn'.le]
     congr 1
-    norm_num
-    field_simp
+    norm_num <;> field_simp
   rw [← hR2, ENNReal.ofReal_mul (by norm_num : (0 : ℝ) ≤ 2)]
-  norm_num only [ENNReal.ofReal_ofNat]
+  rw [show ENNReal.ofReal 2 = 2 by norm_num]
   refine (measure_mono (t := {E | R ≤ |dot (u E) (GenX.colOf E t)|}) ?_).trans
     (omitted_column_dot_tail ht u hu hun hR0.le)
   intro E hE
   change (Stab.ms (x E)) ^ r < mom (2 * r) (ip (P.resAnswer E t) (x E) • P.resDir E t) at hE
+  change R ≤ |dot (u E) (GenX.colOf E t)|
   by_contra! hsmall
   have hm0 : 0 ≤ (Stab.ms (x E)) ^ r := pow_nonneg (Stab.ms_nonneg _) _
   rw [resAnswer_eq_maskedColumn P ht] at hE
@@ -140,7 +146,7 @@ lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < 
     change dot (F E (GenX.colOf E t)) (x E) / n = _
     change dot (GenX.projOut P.mat P.tr P.input _ _ t (GenX.colOf E t)) (x E) / n = _
     rw [projOut_dot_comm P.mat P.tr P.input, GenX.dot_comm (GenX.colOf E t)]
-    simp only [u, GenX.dot_smul_left, ← mul_assoc, mul_inv_cancel₀ hdpos.ne', one_mul]
+    simp only [u, GenX.dot_smul_left, ← mul_assoc, mul_inv_cancel₀ hdpos.ne', one_mul] <;> rfl
   have hms : Stab.ms (x E) = d E ^ 2 / n := by
     rw [hd]
     simp only [Stab.ms, dot, sq]
@@ -163,8 +169,7 @@ lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < 
       have he : (n : ℝ) ^ (2 * r) = (n : ℝ) ^ r * ((n : ℝ) ^ (r - 1) * n) := by
         rw [← pow_succ, Nat.sub_add_cancel hr, ← pow_add, two_mul]
       rw [he]
-      field_simp
-
+      field_simp <;> ring
 
 lemma independent_part_bdd {k t : ℕ} (ht : t < k) {r : ℕ} (hr : 0 < r)
     (hms : ResBdd (fun n E => Stab.ms (P.checkInput (n := n) ht E)))
@@ -187,8 +192,7 @@ lemma independent_part_bdd {k t : ℕ} (ht : t < k) {r : ℕ} (hr : 0 < r)
       dsimp [R]
       rw [← Real.rpow_natCast, ← Real.rpow_mul hn'.le]
       congr 1
-      norm_num
-      field_simp
+      norm_num <;> field_simp
     dsimp only [tail]
     rw [← hR2, ENNReal.ofReal_mul (by norm_num : (0 : ℝ) ≤ 2)]
     simpa using projection_exp_bound hr hn p hR hRp
@@ -197,7 +201,7 @@ lemma independent_part_bdd {k t : ℕ} (ht : t < k) {r : ℕ} (hr : 0 < r)
     (t := {E | B < Stab.ms (P.checkInput ht E)} ∪
       {E | (Stab.ms (P.checkInput ht E)) ^ r <
         mom (2 * r) (ip (P.resAnswer E t) (P.checkInput ht E) • P.resDir E t)}) ?_).trans
-    (measure_union_le _ _)) (add_le_add_left (htail n hn) _)
+    (measure_union_le _ _)) (add_le_add le_rfl (htail n hn))
   intro E hE
   by_cases hb : B < Stab.ms (P.checkInput ht E)
   · exact Or.inl hb
