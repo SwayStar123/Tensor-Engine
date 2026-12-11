@@ -10,13 +10,12 @@ namespace TensorEngine.Programs.OuterNG
 #print axioms lemma_trunc_a
 #print axioms wFreeRows_matMulOutputs
 #print axioms wFreeRows_lipschitz
-#print axioms lemma_trunc_x0
-#print axioms exists_cell_coupling
 #print axioms lemma_red
 #print axioms nexort_rows_scalar_lp_rate
 #print axioms frozen_g10_no_matMul
 
--- These declarations depend on the conditional transport skeleton.
+#print axioms Transcript.theorem_B
+
 #print axioms theorem_T_cond
 #print axioms theorem_T
 #print axioms nondegenerate_rows_nongaussian
