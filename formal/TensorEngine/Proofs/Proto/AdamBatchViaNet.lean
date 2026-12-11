@@ -3,6 +3,7 @@ import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AdamNet.Meas
 import TensorEngine.Proofs.AdamBatch.Limit
 import TensorEngine.Proofs.AttentionLimit.Classes
+import TensorEngine.Proofs.NetLaw.Transport
 
 open Finset MeasureTheory ProbabilityTheory Filter
 
@@ -428,73 +429,6 @@ lemma init_res (Ws : Idx ((net c).nMat T) n → ℝ) : AdamBatch.init c T (res T
 end Res
 
 
-/-! ### Transport of convergence in probability along an injective matrix re-indexing -/
-
-section Transport
-
-variable {M₁ M₂ : ℕ} (ι₀ : Fin M₁ → Fin M₂) {n : ℕ}
-
-/-- Read an M₁-family from an M₂-family through ι₀. -/
-def resI (Ws : Idx M₂ n → ℝ) : Idx M₁ n → ℝ := fun x => Ws (ι₀ x.1, x.2.1, x.2.2)
-
-lemma map_resI (hι : Function.Injective ι₀) : (matsLaw M₂ n).map (resI ι₀) = matsLaw M₁ n := by
-  classical
-  set j : Idx M₁ n → Idx M₂ n := fun x => (ι₀ x.1, x.2.1, x.2.2) with hj
-  have hjinj : Function.Injective j := by
-    intro x y h
-    simp only [hj, Prod.mk.injEq] at h
-    exact Prod.ext (hι h.1) (Prod.ext h.2.1 h.2.2)
-  have hind : iIndepFun (fun (k : Idx M₂ n) (Ws : Idx M₂ n → ℝ) => Ws k) (matsLaw M₂ n) :=
-    iIndepFun_pi (X := fun _ => id) (fun _ => aemeasurable_id)
-  have hind' := hind.precomp hjinj
-  have hmeas : ∀ i : Idx M₁ n, Measurable fun Ws : Idx M₂ n → ℝ => Ws (j i) := fun i => measurable_pi_apply _
-  show (matsLaw M₂ n).map (fun (Ws : Idx M₂ n → ℝ) (x : Idx M₁ n) => Ws (j x)) = _
-  rw [(iIndepFun_iff_map_fun_eq_pi_map (fun i => (hmeas i).aemeasurable)).1 hind']
-  unfold matsLaw
-  congr 1
-  funext i
-  exact (measurePreserving_eval (fun _ : Idx M₂ n => gaussianReal 0 1) (j i)).map_eq
-
-lemma measurable_resI : Measurable (resI (n := n) ι₀) := Measurable.of_eval fun _ => measurable_pi_apply _
-
-/-- A random variable of the M₁-family that reads the array through ι₀ has the limit of its M₂-family version. -/
-lemma toConst_transport (hι : Function.Injective ι₀) {X₁ : InProb.RV M₁} {X₂ : InProb.RV M₂} {L : ℝ}
-    (Ext : (n : ℕ) → (Idx M₁ n → ℝ) → Idx M₂ n → ℝ) (hExt : ∀ n, Measurable (Ext n))
-    (hre : ∀ n Ws, resI ι₀ (Ext n Ws) = Ws) (hres : ∀ n (Ws : Idx M₂ n → ℝ), X₁ n (resI ι₀ Ws) = X₂ n Ws)
-    (hX₂ : ∀ n, Measurable (X₂ n)) (h : InProb.ToConst X₂ L) : InProb.ToConst X₁ L := by
-  have hX₁ : ∀ n Ws, X₁ n Ws = X₂ n (Ext n Ws) := fun n Ws => by rw [← hres, hre]
-  have hm₁ : ∀ n, Measurable (X₁ n) := fun n => by
-    have : X₁ n = fun Ws => X₂ n (Ext n Ws) := funext (hX₁ n)
-    rw [this]
-    exact (hX₂ n).comp (hExt n)
-  intro ε hε
-  refine (h ε hε).congr' (Eventually.of_forall fun n => ?_)
-  have hS : MeasurableSet {Ws : Idx M₁ n → ℝ | ε ≤ |X₁ n Ws - L|} :=
-    measurableSet_le measurable_const (((hm₁ n).sub measurable_const).abs)
-  show matsLaw M₂ n {Ws | ε ≤ |X₂ n Ws - L|} = matsLaw M₁ n {Ws | ε ≤ |X₁ n Ws - L|}
-  rw [← map_resI ι₀ hι, Measure.map_apply (measurable_resI ι₀) hS]
-  congr 1
-  ext Ws
-  simp only [Set.mem_preimage, Set.mem_ofPred_eq, hres]
-
-/-- A measurable section of the re-indexing: extend an M₁-family by 0 outside the image of ι₀. -/
-lemma exists_ext (hι : Function.Injective ι₀) :
-    ∃ Ext : (n : ℕ) → (Idx M₁ n → ℝ) → Idx M₂ n → ℝ, (∀ n, Measurable (Ext n)) ∧
-      ∀ n Ws, resI ι₀ (Ext n Ws) = Ws := by
-  classical
-  refine ⟨fun n Ws x => if h : ∃ w, ι₀ w = x.1 then Ws (h.choose, x.2.1, x.2.2) else 0, fun n => ?_, fun n Ws => ?_⟩
-  · refine measurable_pi_iff.2 fun x => ?_
-    by_cases h : ∃ w, ι₀ w = x.1
-    · simp only [h, dite_true]
-      exact measurable_pi_apply _
-    · simp only [h, dite_false]
-      exact measurable_const
-  · funext x
-    have h : ∃ w, ι₀ w = ι₀ x.1 := ⟨x.1, rfl⟩
-    simp only [resI, h, dite_true, hι h.choose_spec]
-
-end Transport
-
 section Final
 
 variable {T : ℕ}
@@ -506,8 +440,7 @@ theorem adam_out_limit_via_net (hc : Reg c) (hβ₁ : 0 ≤ c.β₁ ∧ c.β₁ 
     InProb.ToConst (M := K c.B d T + 1) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
         (run c (init c T Ws) t).U (run c (init c T Ws) t).v (c.xs b))
       ((net c).momR ((net c).mStar T ((net c).Ostar T)) t (.o ⟨b, hb⟩)) := by
-  obtain ⟨Ext, hExt, hre⟩ := exists_ext (ι T (c := c)) (ι_injective T)
-  refine toConst_transport (ι T (c := c)) (ι_injective T) Ext hExt hre (fun n Ws => ?_)
+  refine GenX.toConst_reindex (ι_injective T (c := c)) (fun n Ws => ?_)
     (fun n => AdamNet.Net.measurable_exMom (net_reg hc hβ₁) T t (.o ⟨b, hb⟩))
     (AdamNet.Net.mom_limit (net_reg hc hβ₁) net_wf ht (.o ⟨b, hb⟩))
   show BatchLimit.netOut c.act (run c (init c T (res T Ws)) t).W (run c (init c T (res T Ws)) t).U
