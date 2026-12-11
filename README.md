@@ -678,7 +678,7 @@ python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG tests
 One suite, one command (`tests/conftest.py`'s docstring has the options). `--dist loadfile` hands out scheduling units
 (`tests/schedule.py`: files, each test of a `PER_TEST` file, each first parameter of a `BY_FIRST_PARAMETER` file): the
 units building a run's shared entry first (`FIRST`: the rulecheck corpus' shards, read by other units through
-`tests/disk_cache.py`), then longest first by `tests/file_times.json`, each only while every worker's live memory
+`tests/disk_cache.py`; no other unit starts while one waits), then longest first by `tests/file_times.json`, each only while every worker's live memory
 (`tree_gib`) plus its units' recorded increases (`tests/file_memory.json`) fit the memory budget. Time rows are
 seconds in the suite command's run on the reference box (an xlarge, 16 vCPU, at `-n 14`): `--record-times` writes them
 only from that run, and memory rows from any Linux run. `tests/test_file_times.py` replays the scheduler on the tables

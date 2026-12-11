@@ -682,13 +682,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
-  4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
-  `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
-  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
-  test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
-  The slow / lean classes of the 51 files above `SPLIT_SECONDS` get per-test rows from the next full
-  `--write-file-times` train run; until then their split units are even-share guesses.
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge is ~9,500 s projected (2026-12-12 run
+  stopped at 1 h, ~12 % done). Interim time rows until a complete reference run: unfinished units are their old row
+  times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup (shard and witness
+  builds, waits) by cold-run share, plus their old compare rows scaled the same way. Units above 1,200 s: feature_softmax (#602's LP split), primcheck_coverage_d
+  (`lean_cache` lists the whole R2 prefix, ~200 s, in its setup), grouped-softmax conformance (per-seed fx
+  interpretation and fold checks), claims_positivity, conformance_coverage, routing, disk_cache.
+  `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
   Scaling design (measured curves, cache, ranking): `docs/research/engine_speed.md`, "Derivation cost against

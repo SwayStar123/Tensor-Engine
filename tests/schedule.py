@@ -149,7 +149,7 @@ class Budgeted(LoadFileScheduling):
         return self._held(node)[0]
 
     def _assign_work_unit(self, node):
-        """Assign the longest unit that fits; refuse (False) when none does."""
+        """Assign the longest unit that fits, a `FIRST` one while any is queued; refuse (False) when none does."""
         if not self.workqueue:
             return False
         self._plan()
@@ -157,7 +157,8 @@ class Budgeted(LoadFileScheduling):
         peak, base = self._held(node)
         room = self.budget - math.fsum(others)
         limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
-        scope = next((unit for unit in self.workqueue if self.row(unit)[0] <= limit), None)
+        first = [unit for unit in self.workqueue if file_of(unit) in FIRST]    # a reader would build a queued one
+        scope = next((unit for unit in first or self.workqueue if self.row(unit)[0] <= limit), None)
         if scope is None:
             self.refused.add(node)
             waiting = [other for other in self.assigned_work if not other.shutting_down]
