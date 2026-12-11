@@ -14,7 +14,7 @@ from tensor_engine.precision.stagnation import (STEP_SCALE, Arc, SchedulePiece, 
                                                 ratio, schedule_tail, stagnation, stall_ratio, stays,
                                                 unchanged_fraction)
 from tensor_engine.rules import ParamScales
-from tensor_engine.sde import TrainingScale, schedule
+from tensor_engine.sde import TrainingScale, row_premises, schedule
 from tests import bands
 
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
@@ -197,8 +197,8 @@ def test_schedule_part_keeps_the_run_displacement(optimizer, scale, walk):
     without, scheduled = ratio(d, optimizer), ratio(d, optimizer, scale)
     steps = schedule(optimizer.rule_data_for(d.params["W_h1"].param, d.params["W_h1"].geometry), scale).steps
     for name, (quantity, assumes) in scheduled.items():
-        assert quantity.open is None and assumes == schedule(
-            optimizer.rule_data_for(d.params[name].param, d.params[name].geometry), scale).assumes
+        group = schedule(optimizer.rule_data_for(d.params[name].param, d.params[name].geometry), scale)
+        assert quantity.open is None and assumes == group.assumes + row_premises(d, name)
         part = quantity.exponent - without[name][0].exponent
         assert part * walk + steps == Mono(), name
         assert not part.axes - {"batch", "tokens"}
