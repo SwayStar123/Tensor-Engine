@@ -18,8 +18,14 @@
    the `<p>` equations the typing rests on, one per reshape segment whose input product `e` and output product `e` are
    not syntactically equal, each certified at every build: `Ext.eqv` with them as premises proves the declared
    extents; an untyped node with a shape stands in as fresh counts `fr:<name>:<k>` for its users); `axes.eqv <cap>
-   <builds> <k> (<id> <value>…)… e e` answers `equal` (`Ext.eqv`), `differ` (unequal at a build) or `unproved`. -/
+   <builds> <k> (<id> <value>…)… e e` answers `equal` (`Ext.eqv`), `differ` (unequal at a build) or `unproved`.
+
+   `axes.eval <k> (<rank> e…)… <n> <id>… <m> <instruction>…` (one concrete build: extents are `c <int>`; the first
+   instruction takes the `k` operands, each later one the previous output; `<id>…` is every `gat`'s index tensor) answers
+   `ok <N>` then, per output coordinate in row-major order of the chain's output box (`Ix.outExts`), `<operand>:<flat
+   row-major index in that operand>` or `-1` (a padding fill); an output box over 1000000 entries is refused. -/
 import TensorEngine.Core.Axes
+import TensorEngine.Core.AxesEval
 import TensorEngine.Core.Protocol
 
 namespace TensorEngine.Core.AxesApi
@@ -96,6 +102,7 @@ def instrP (types : Types) : Parser Ix := do
     pure (.aff a ⟨lo, hi, stride, dilation, ← nat⟩)
   | "mod" => do let a ← nat; let n ← extP types; .mod a n <$> int
   | "gat" => do let a ← nat; .gat a <$> extP types
+  | "cat" => .cat <$> nat
   | t => throw s!"expected an instruction, got '{t}'"
 
 /-- A variable assignment per build: `<id>` then one value per build. -/
@@ -217,10 +224,24 @@ def eqv : Parser String := do
   else if env.any fun ρ => e.eval ρ != e'.eval ρ then pure "differ"
   else pure "unproved"
 
+def evalOp : Parser String := do
+  let operands ← repeatP (do repeatP (extP []) (← nat)) (← nat)
+  let ids ← repeatP nat (← nat)
+  let instrs ← repeatP (instrP []) (← nat)
+  let some (stages, out) := chainStages instrs operands | throw "the instructions do not apply"
+  let ρ : String → Int := fun _ => 0
+  let dims := dom ρ out
+  if dims.prod > 1000000 then throw "the output box is too large"
+  let reads := (List.range dims.prod).map fun n => match evalStages ρ ids stages (unflatten dims n) with
+    | some (k, c) => s!"{k}:{flatten (((operands.map (dom ρ))[k]?).getD []) c}"
+    | none => "-1"
+  pure (" ".intercalate (s!"ok {reads.length}" :: reads))
+
 def run : Parser String := do
   let answer ← match ← token with
     | "axes.check" => check
     | "axes.eqv" => eqv
+    | "axes.eval" => evalOp
     | op => throw s!"unknown op '{op}'"
   if !(← get).isEmpty then throw "trailing input"
   pure answer

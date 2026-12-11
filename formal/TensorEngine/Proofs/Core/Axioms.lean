@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Axes
+import TensorEngine.Proofs.Core.AxesEval
 import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Ext
 import TensorEngine.Proofs.Core.Ix
@@ -309,5 +310,12 @@ namespace TensorEngine.Core.Ix
 #print axioms toNat_sum
 #print axioms set_eq_split
 #print axioms outExts_cat
+
+#print axioms ix_reads
+#print axioms chain_reads
+#print axioms chainStages_chain
+#print axioms typeStages_fold
+#print axioms typeStages_chain
+#print axioms typed_reads
 
 end TensorEngine.Core.Ix
