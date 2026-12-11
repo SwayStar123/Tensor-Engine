@@ -597,6 +597,7 @@ class GraphModel(torch.nn.Module):
         operands, entrywise, batch_optional = op.key_layout
         if not operands:
             return
+        batch_optional = batch_optional and all(axes is not None for _, axes, _ in operands)
 
         def coordinates(operand):
             i, axes, auxiliary = operand
@@ -614,11 +615,11 @@ class GraphModel(torch.nn.Module):
                 lead = len(shape) - len(t.dims)
                 slots = [(n, "batch" if k == 0 and lead > 0 else "unknown" if k < lead else "feature")
                          for k, n in enumerate(shape)]
-            batch = slots.pop(0)[0] if slots and slots[0][1] == "batch" else None
+            batch = slots.pop(0)[0] if batch_optional and slots and slots[0][1] == "batch" else None
             return tuple(n for n, role in slots if entrywise or role != "feature"), batch
 
         shapes, batch = zip(*(coordinates(operand) for operand in operands))
-        batches = {n for n in batch if n is not None or not batch_optional}
+        batches = {n for n in batch if n is not None}
         if None in shapes or len(set(shapes)) != 1 or len(batches) > 1:
             shown = ", ".join(f"{op.inputs[i].name} {tuple(xs[i].shape)}" for i, _, _ in operands)
             raise UnsupportedMeasurementError(f"{op.kind} {op.output.name}: incompatible key layouts for "
