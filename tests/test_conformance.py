@@ -347,8 +347,9 @@ class _ConstantMiddle(nn.Module):
 def test_a_constant_init_weight_is_read_coherent_not_clt():
     """A traced matrix of growing fan-in initialised to a constant: W x = c sum_j x_j along the all-ones row adds
     coherently (n, not the CLT's n^1/2, on relu inputs). Nothing decides that sum (no zero-mean draw), so it is read
-    coherent (`UNDECIDED_SUMS`) and its init exponent conforms (measured through the traced module); a CLT reading of
-    it is refused, the vanishing Z-dot record is not derived for it and the reading of an undrawn init is stated."""
+    coherent (`UNDECIDED_SUMS`, init n^-1) and its forward conforms, measured through the traced module and clear of
+    the CLT reading's slope; a CLT reading is refused, the vanishing Z-dot record is not derived for it and the
+    reading of an undrawn init is stated."""
     from tensor_engine.assumptions import UNDRAWN_INIT_READING, VANISHING_Z_DOT, Assumptions
     from tensor_engine.provenance import UNDECIDED_SUMS, undecided_sums
 
@@ -361,11 +362,15 @@ def test_a_constant_init_weight_is_read_coherent_not_clt():
     with pytest.raises(DerivationError, match="sums nothing decides"):
         derive_for(traced.graph, ADAM, Assumptions(init_coherent=()))
     d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    assert rules["b.weight"].init_std == Mono.of(width=-1)
     assert any(s.name == UNDECIDED_SUMS.name and s.statement.startswith("b.weight along ") for s in d.stated)
-    checks = validate.module_conformance(_ConstantMiddle, example, traced, d, parameterize(d, ADAM), ADAM,
-                                         ratios=(1, 4, 16), seeds=3, device="cpu")
+    checks = validate.module_conformance(_ConstantMiddle, example, traced, d, rules, ADAM, ratios=(1, 4, 16),
+                                         seeds=MLP_SEEDS, device="cpu")
     (check,) = (c for c in checks["width"] if (c.quantity, c.name) == ("forward", "b.weight"))
+    assert check.seeds_needed(MLP_SIZES, 1 - LEVEL) is None, check
     assert check.engine == 0 and check.failure(MLP_SIZES, 1 - LEVEL) is None, check
+    assert check.measured + check.margin(1 - LEVEL) < Fraction(1, 2) - MLP_SIZES, check      # the CLT reading's slope
     derived = " ".join(o.reason for o in d.decided if o.name == VANISHING_Z_DOT.name)
     assert "b.weight:" not in derived, derived
     assert UNDRAWN_INIT_READING in d.stated and UNDRAWN_INIT_READING in d.param_stated["b.weight"]
