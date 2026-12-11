@@ -151,7 +151,7 @@ class AxisProg:
         if n.op == "get_attr":
             if not isinstance(v0, torch.Tensor):
                 raise Unbound("a non-tensor attribute")
-            return self.declared(n.name, values, f"pr:{n.target}", "U")     # a table's axes take their users' sorts
+            return self.declared(n.name, values, f"pr:{n.target}", table=True)
         if type(v0) is int:
             self.scalars[n.name] = self.count(n, values)
             return
@@ -179,11 +179,12 @@ class AxisProg:
                  for k, letter in enumerate(layout)]
         self.node(n.name, f"in {len(atoms)} {' '.join(atoms)}", values)
 
-    def declared(self, name: str, values, stem: str, sort: str = "F") -> None:
-        """A module parameter a binding row reads (sort F) or a tensor read as an attribute (U): per axis its literal
-        size, or a leaf where the builds differ."""
-        atoms = [f"{sort} {ext(self.literal(f'{stem}:{k}', [v.shape[k] for v in values]))}"
-                 for k in range(values[0].dim())]
+    def declared(self, name: str, values, stem: str, table: bool = False) -> None:
+        """A module parameter a binding row reads (sort F; per axis its literal size, a leaf where the builds differ) or
+        a table read by value (U, a leaf per axis: its sorts and extents are its readers', which unification prefers)."""
+        sizes = [[v.shape[k] for v in values] for k in range(values[0].dim())]
+        atoms = [f"U {self.var(f'{stem}:{k}', size)}" if table else f"F {ext(self.literal(f'{stem}:{k}', size))}"
+                 for k, size in enumerate(sizes)]
         self.node(name, f"in {len(atoms)} {' '.join(atoms)}", values)
 
     def param(self, name: str) -> str:
