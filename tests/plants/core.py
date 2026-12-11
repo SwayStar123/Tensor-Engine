@@ -54,6 +54,16 @@ def _answered(reply: str):
         core.clear_cache()
 
 
+def _structure_answer(reply: str):
+    """`_structure_reply` on a stand-in reply, kept out of its cache before and after."""
+    core.clear_cache()
+    try:
+        with mock.patch.object(core, "request", lambda text: reply):
+            return core._structure_reply("plain")
+    finally:
+        core.clear_cache()
+
+
 def _read_answer(reply: str):
     """Use a stand-in reply without retaining it in the read cache."""
     index_maps.ask.cache_clear()
@@ -97,6 +107,8 @@ PLANTS = {
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
     "tensor_engine.core:_reply": Plant(lambda: _answered("error a certificate failed its check"),
                                     lambda: _answered("ok true"), raises=core.CoreError),
+    "tensor_engine.core:_structure_reply": Plant(lambda: _structure_answer("error bad transform descriptor [plain]"),
+                                                 lambda: _structure_answer("ok aligned"), raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
     "tensor_engine.index_maps:ask": Plant(lambda: _read_answer("error bad request"),

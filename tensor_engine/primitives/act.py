@@ -26,7 +26,7 @@ from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..defn import term
-from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
+from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
                    sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
@@ -441,8 +441,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return op.inputs
 
     def hidden_after(self, op, hidden):
-        # phi(0) = 0; phi(-inf) is not -inf
-        return KEPT if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
+        # phi(0) = 0, and phi may zero a visible weight too (relu); phi(-inf) is not -inf
+        return NARROWED if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
 
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
