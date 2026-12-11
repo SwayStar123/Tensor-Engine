@@ -633,10 +633,11 @@ PLANTS = {
                                 for line in _lines()], rebound=True),
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
-        # strictly, W_in's non-lazy row is held back by the propagation share (its structure and rank are the core's)
+        # strictly, W_in's non-lazy row is held back by init coherence (its structure, rank and share are the core's)
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
               fired=_rejected(_desideratum_row,
-                              "(W_in's is not rebuilt: call 1: the delta rule of linear reads propagation share"),
+                              "(W_in's is not rebuilt: call 0 at its inputs' exact scales: the forward rule of linear "
+                              "reads init coherence"),
               silent=_kept, core=True),
         Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
               fired=_rejected(_desideratum_row, "W_in is in stream s"),

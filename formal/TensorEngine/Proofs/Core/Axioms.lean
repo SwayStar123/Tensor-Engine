@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Rank
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
+import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.Vanish
@@ -51,6 +52,9 @@ namespace TensorEngine.Core.Cert
 #print axioms rankOf_withRanks
 #print axioms fieldsOf_rank
 #print axioms decided_rank_core
+#print axioms shareOf_withShares
+#print axioms decided_share_iff
+#print axioms propagationGain_le_whole
 
 end TensorEngine.Core.Cert
 

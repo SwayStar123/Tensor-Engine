@@ -27,7 +27,8 @@ axis or deviations, an attained update, `Linear.decided` reads) is rejected in t
 check, naming the decider; facts the core decides itself are not: lookup input from the bound graph (`Core/Lookup.lean`,
 the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
 `Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
-carries) and desideratum coverage (below); pins are uncertified (no chained certificate); `x*` satisfies
+carries), an unlisted use's propagation share (read at its bound 1, `prd` ignored; a listed share below 1 or none is
+the engine's) and desideratum coverage (below); pins are uncertified (no chained certificate); `x*` satisfies
 every row; the steps follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
@@ -80,8 +81,12 @@ flat and sign ones resting on stated premises; a replay reads it wherever an `xf
 `fieldsOf_xf`); the descriptor is trusted. `Proofs/Core/Rank.lean`: the rank decision is the table `RankSpec`
 (`rank_sound`, `RankSpec.deterministic`): none off a flat update, which the rule model's gain does not read
 (`rank_unread`), the balanced rank-one step's one fact-premised, the other flat caps resting on stated rank premises; a
-replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rankOf_withRanks`, `fieldsOf_rank`). Other decided facts have no core checker yet (init coherence, floor bound,
-update attained, `measurable.independent_where_read`);
+replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rankOf_withRanks`, `fieldsOf_rank`).
+`Proofs/Core/Share.lean`: an unlisted use reads share 1 (`shareOf_withShares`), only another share is a decided read
+(`decided_share_iff`), and the gain at 1 is at least the gain at any share at most 1 (`propagationGain_le_whole`); the
+other share reads (a built term, a short conv's built input) are additive, monotone by syntax, unproved. Other decided
+facts have no core checker yet (init coherence, floor bound, update attained, a listed share below 1,
+`measurable.independent_where_read`);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed

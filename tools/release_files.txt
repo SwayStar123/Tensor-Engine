@@ -1243,6 +1243,7 @@ formal/TensorEngine/Proofs/Core/ReadsJoin.lean
 formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
+formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Ties.lean

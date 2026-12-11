@@ -146,6 +146,12 @@ it naming the decider. Graph IR fields, the stated assumption settings and the L
 def Env.coherenceDecided (env : Env) : Option String :=
   if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
 
+/-- A propagation share read at other than its bound 1 (the whole change built): a share below 1 or none, the engine's
+    (`provenance.derive_propagation`). The bound is the core's reading of every unlisted use (`Cert.withShares`). -/
+def Env.shareDecided (env : Env) : Option String :=
+  if shareOf env.op env.ctx.assumptions == some Exp.one then none
+  else some "propagation share (provenance.derive_propagation: a share below 1)"
+
 /-- What decides an op's own entries: whether it has its own `Assumptions.activation_alignments` entry (the global
     setting is stated), and whether the core decides its parameter's update structure (`Core/Structure.lean`) and
     update rank (`Core/Rank.lean`, an exact rank's value aside), from the certificate's `xf` line. -/
@@ -160,7 +166,7 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
   | .rank => if own.rank then none else
     some "update rank (Assumptions.update_ranks: without an xf line, or an exact rank's value, calculus.read_rank)"
-  | .share => some "propagation share (Assumptions.propagation)"
+  | .share => env.shareDecided
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
     some "across overlap (Assumptions.across_overlaps, overlap.mean_collision)"

@@ -106,9 +106,9 @@ def test_a_sign_like_tied_update_keeps_its_own_premises(monkeypatch):
 
 def test_the_tied_reading_is_a_decided_bound():
     """The tied rows log the tie, which is decided BOUNDED for W_tied with a `NotMaximal` report and never stated; the
-    certificate records the tied call and the decision, and certifies no W_tied step: its copy-deviation rows are
-    refused at their kind before any call is replayed (so the `tie=1` refusal is not what blocks them). With no tie,
-    none of it."""
+    certificate records the tied call and the decision, and certifies no W_tied step (the recipe's rows read its
+    update as attained): its copy-deviation rows are refused at their kind before any call is replayed (so the `tie=1`
+    refusal is not what blocks them). With no tie, none of it."""
     d, (cert,) = certificate.emit(lambda: derive_for(audit.tied_copies(), SGD))
     assert COPY_TIE_PAIRING in d.row_regimes[("delta", "W_tied")]
     assert COPY_TIE_PAIRING not in d.stated and all(COPY_TIE_PAIRING not in s for s in d.param_stated.values())
@@ -118,10 +118,13 @@ def test_the_tied_reading_is_a_decided_bound():
     lines = cert.text.split("\n")
     assert [line.split()[2] for line in lines if line.endswith(" tie=1")] == ["delta"]
     assert f"decided {quote(COPY_TIE_PAIRING.name)} copies.trained_terms" in lines
-    report = certificate.check(cert, accept=frozenset({"init coherence", "update structure", "update rank",
-                                                       "propagation share"}))
+    report = certificate.check(cert, accept=frozenset({"init coherence", "update structure", "update rank"}))
     (w_tied,) = [verdict for v, verdict in report.verdicts.items() if str(v) == "mu[W_tied]"]
-    assert re.fullmatch(r"uncertified: row \d+: variable \d+ \(T\) bounds no channel's terms", w_tied)
+    assert re.fullmatch(r"uncertified: the recipe's rows are not rebuilt: call \d+ reads its update as attained, "
+                        r"decided by the engine \(solve.unattained_gradients\): no core fact checker", w_tied)
+    deviations = [why for why in report.rejected.values() if "(T)" in why]
+    assert deviations and all(re.fullmatch(r"variable \d+ \(T\) bounds no channel's terms", why) for why in deviations)
+    assert not any("sets tie" in why for why in report.rejected.values())
     drawn = derive_for(audit.tied_copies("drawn"), SGD)
     assert COPY_TIE_PAIRING not in drawn.stated
     assert all(o.name != COPY_TIE_PAIRING.name for o in drawn.decided)

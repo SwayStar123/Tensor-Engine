@@ -6,7 +6,8 @@
    stated and decided premises. The core reports their SHA-256; that they are the traced model's and the derivation's
    is trusted (the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is
    trusted to be the parameter's transform, only descriptor to structure and rank is verified, `Core/Structure.lean`,
-   `Core/Rank.lean`; the `axis` line's ray rates, which a rank cap is read along, are the solve's), as are
+   `Core/Rank.lean`; the `axis` line's ray rates, which a rank cap is read along, are the solve's; a use the `pr`
+   shares do not list is read at the bound 1, `withShares`), as are
    the generated rule sets (`Rules/Gen.lean`) and claim premises (`Generated/Rests.lean`, per-op ones by family).
 
    A row is justified when its justification checks: a term of a named call in the bounded variable's channels (the
@@ -425,6 +426,11 @@ def Cert.withRanks (c : Cert) (a : Assumptions) : Assumptions :=
   { a with updateRanks := a.updateRanks.filter (!c.coreRank ·.1) ++ c.xfs.filterMap fun (n, _) =>
       if c.coreRank n then ((c.xfOf n).bind (·.rank.setting c.weights c.axis)).map (n, ·) else none }
 
+/-- The assumptions with every use the shares do not list read at the bound 1, the whole change built (`Propagation`'s
+    default; the `prd` field is not read, so a given default below 1 or none is read at the bound too). -/
+def withShares (a : Assumptions) : Assumptions :=
+  { a with propagation := { a.propagation with default := some Exp.one } }
+
 /-- Fields `f` with the inputs' forward scales `xs`. -/
 def withInputs (f : Protocol.Fields) (xs : List Exp) : Protocol.Fields :=
   let text := if xs.isEmpty then "-" else ";".intercalate (xs.map Exp.toStr)
@@ -440,7 +446,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   then throw s!"call {k} sets {key} ({how}), decided by the engine: no core fact checker"
   let op ← Protocol.opInfo f
   let ctx ← Protocol.context f
-  let ctx := { ctx with assumptions := c.withRanks (c.withStructures ctx.assumptions) }
+  let ctx := { ctx with assumptions := withShares (c.withRanks (c.withStructures ctx.assumptions)) }
   let xs ← Protocol.list f "xs"
   let p ← Protocol.params f
   let missing := s!"no {call.fn} rule for {op.kind}"
