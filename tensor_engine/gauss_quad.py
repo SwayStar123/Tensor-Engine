@@ -1,6 +1,8 @@
 """Certified Gaussian expectations: E g(Z), Z ~ N(0, 1), enclosed by the verified core's quadrature checker
 (`Core/Gauss.lean`, soundness `expect_sound`) for g a straight-line `Program`. Python only chooses the cells; the
-core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound)."""
+core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound). An
+activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
+threshold), which the enclosures of its moments do not include."""
 from __future__ import annotations
 
 import math
@@ -71,6 +73,12 @@ class Program:
     def erf(self, i: int) -> int:
         return self._push("erf", i)
 
+    def sin(self, i: int) -> int:
+        return self._push("sin", i)
+
+    def softplus(self, i: int) -> int:
+        return self._push("softplus", i)
+
     def scaled(self, q, i: int) -> int:
         return self.mul(self.rat(q), i)
 
@@ -140,8 +148,8 @@ def _activation(fn: str, b: Program, x: int) -> int:
     """The slot of registry activation ``fn`` (a family member's key too) applied to slot x (`Activation.program`)."""
     program = ACTIVATIONS[fn].program
     if program is None:
-        raise DerivationError(f"{fn}: no program the verified core's quadrature reads (`Activation.program`): its "
-                              "Gaussian expectations have no certified enclosure")
+        raise DerivationError(f"{fn}: floored (`Activation.floored`), it is NaN on a Gaussian input's negative half: "
+                              "its Gaussian expectations do not exist")
     return program(b, x)
 
 

@@ -547,7 +547,7 @@ def test_a_failing_rule_names_its_inputs_and_expressions():
 
 
 class _DeviationCtx(_Ctx):
-    deviation_axis = "n"
+    deviation_axis, tied = "n", False
 
     def __init__(self, seen):
         super().__init__()
