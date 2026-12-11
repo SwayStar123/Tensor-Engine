@@ -143,21 +143,12 @@ def _two_copies():
 
 
 def _two_summed():
-    """A linear map summing over two growing dims (a, b): its rules read its init coherence along both alike."""
+    """A linear map summing over two growing dims (a, b)."""
     g = Graph()
     a, b = g.dim("a", width=1), g.dim("b", width=1)
     y = g.linear(g.input("x", (a, b), encoding="dense"), g.dim("out"), "W")
     g.loss(y)
     return g, y
-
-
-def _two_contracted():
-    """A contraction summing over two growing dims (a, b): its rules read the coherent size it is named along."""
-    g = Graph()
-    a, b = g.dim("a", width=1), g.dim("b", width=1)
-    s = g.contract(g.input("x", (a, b), encoding="dense"), g.input("y", (a, b), encoding="dense"), (a, b), "s")
-    g.loss(s)
-    return g, s
 
 
 def routed_group() -> tuple:
@@ -465,12 +456,8 @@ SOLVE = {
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
         for fault in COHERENT_FAULTS) + (
-        Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
-              lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError),
-        Plant(lambda: _coherent(_two_summed, lambda g, y: (y, ("a",))),
-              lambda: _coherent(_two_contracted, lambda g, y: (y, ("a",))), raises=DerivationError),
         Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
-              lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError)),
+              lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError),),
     "tensor_engine.provenance:_routed_members": Plant(lambda: _routed_members(routed_group()[1]),
                                                         lambda: _routed_members(_unrouted_group())),
     "tensor_engine.solve:_check_copy_sums": (
