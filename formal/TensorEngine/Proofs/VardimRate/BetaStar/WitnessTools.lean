@@ -37,13 +37,13 @@ end SupportTree
 
 /-- Lemma 4.1(1) on the independent rectangular product law. -/
 theorem support_trace {C M : Type} [Fintype C] [Nonempty C] [Fintype M]
-    (src dst : M → C) (σ : M → NNReal) (hσ : ∀ m, 0 < σ m)
+    (src dst normalizer : M → C) (σ : M → NNReal) (hσ : ∀ m, 0 < σ m)
     {c : C} (tree : SupportTree src dst c) (htree : tree.draws.Nodup) (R : ℝ) (hR : 1 ≤ R) :
     ∃ K τ : ℝ, 0 < K ∧ 0 < τ ∧ ∃ N₀ : ℕ, ∀ n : C → ℕ,
       Balanced n R (minDim n) → N₀ ≤ minDim n →
       let μ : Measure (∀ m, Matrix (Fin (n (dst m))) (Fin (n (src m))) ℝ) :=
         Measure.pi fun m => Measure.pi fun _ : Fin (n (dst m)) =>
-          Measure.pi fun _ : Fin (n (src m)) => gaussianReal 0 (σ m ^ 2 / n (src m))
+          Measure.pi fun _ : Fin (n (src m)) => gaussianReal 0 (σ m ^ 2 / n (normalizer m))
       let A := fun W => tree.eval n W
       (1/2 : ℝ≥0∞) ≤ μ {W | ‖Matrix.toEuclideanCLM (𝕜 := ℝ) (A W)‖ ≤ K ∧
         τ ≤ (A W).trace / n c} := by
