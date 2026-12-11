@@ -2,7 +2,7 @@
 import TensorEngine.Proofs.RankFree.Transfer
 import TensorEngine.Proofs.RankFree.Answers
 
-open MeasureTheory
+open MeasureTheory Filter Topology
 
 noncomputable section
 
@@ -55,7 +55,12 @@ lemma pivot_free_rate_arithmetic (mode : Mode) {k : ℕ}
 
 lemma mode_bdd_mono {M : ℕ} (mode : Mode) {a b : ∀ n, Draw M n → ℝ}
     (h : ∀ n W, a n W ≤ b n W) (hb : mode.bdd b) : mode.bdd a := by
-  sorry
+  cases mode with
+  | fast =>
+    obtain ⟨B, hB⟩ := hb
+    exact ⟨B, hB.mono fun n _ => measure_mono fun W hW => lt_of_lt_of_le hW (h n W)⟩
+  | probability =>
+    exact Tight.mono (Eventually.of_forall h) hb
 
 lemma pivot_free_moments (mode : Mode) (_hX : GenX.Meas P.input) {k : ℕ} (_hk : k < K)
     (hx : mode.bdd fun n W => Stab.ms (GenX.xin P.input (P.rows k n W) k))
@@ -72,7 +77,19 @@ lemma answers_bdd (mode : Mode) (hX : GenX.Meas P.input) {s : ℕ} (hs : s < K) 
     (h : ∀ n > 0, ∀ p, matsLaw M n (answerEvent (K := K) P.mat P.tr P.input s r) ≤
       answerTail s r p / (n : ENNReal) ^ p) :
     mode.bdd (fun n W => mom (2 * r) (GenX.colOf (GenX.ansR P.mat P.tr P.input K W) s)) := by
-  sorry
+  have ha : Rate.FastRate fun n => matsLaw M n (answerEvent (K := K) P.mat P.tr P.input s r) := by
+    intro p
+    refine ⟨answerTail s r p, ?_, fun n hn => h n hn p⟩
+    unfold answerTail
+    split_ifs <;> finiteness
+  cases mode with
+  | fast => exact ⟨answerBound s r, ha⟩
+  | probability =>
+    intro δ hδ
+    refine ⟨answerBound s r, ?_⟩
+    have ht := Rate.rateIdeal_invSqRate.null ha.invSqRate
+    filter_upwards [ht.eventually (gt_mem_nhds hδ)] with n hn
+    exact hn.le
 
 lemma bdd_ans (mode : Mode) (hX : GenX.Meas P.input) {s r : ℕ} (hs : s < K) (hr : 0 < r) :
     mode.bdd (fun _ W => mom (2 * r) (GenX.colOf (GenX.ansR P.mat P.tr P.input K W) s)) :=
