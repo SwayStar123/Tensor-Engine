@@ -146,7 +146,7 @@ lemma population_row_frozen_ae (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
       show eg u a = u ⟨a,ak⟩ by simp [eg,ak]]
 
 /-- At each population zero pivot the fixed-coefficient regression reconstructs its row. -/
-lemma reduced_frozen_pushforward_aux (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
+lemma reduced_frozen_pushforward (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
     (P.reducedLaw k).map (P.frozenEmbed k) = (P.pop k).law := by
   rw [Program.reducedLaw, Measure.map_map (measurable_frozenEmbed_aux P k) (measurable_pick _),
     Measure.map_congr (population_row_frozen_ae h k hk), Measure.map_id]
