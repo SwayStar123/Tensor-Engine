@@ -53,10 +53,14 @@ lemma Program.substitutedOn_measurable {k t n : ℕ} {S : Set ℕ} (hm : P.Mixed
   intro i
   have hg := (measurable_pi_apply i).comp hG
   have ha := (measurable_pi_apply i).comp hA
-  have hu : Measurable (fun ω => Function.update (G ω i) ⟨t, ht⟩
-      (G ω i ⟨t, ht⟩ - (gsNrm (cls P.mat P.tr) (GenX.xin P.input (G ω)) t) * A ω i ⟨t, ht⟩)) :=
-    measurable_update'.comp (hg.prodMk (((measurable_pi_apply ⟨t, ht⟩).comp hg).sub
-      (hp.mul ((measurable_pi_apply ⟨t, ht⟩).comp ha))))
+  let j : Fin k := ⟨t, ht⟩
+  let v (ω : Ω) := G ω i j - gsNrm (cls P.mat P.tr) (GenX.xin P.input (G ω)) t * A ω i j
+  have hv : Measurable v := ((measurable_pi_apply j).comp hg).sub
+    (hp.mul ((measurable_pi_apply j).comp ha))
+  have hu : Measurable (fun ω => Function.update (G ω i) j (v ω)) := by
+    change Measurable ((fun p : Row k × ℝ => Function.update p.1 j p.2) ∘
+      (fun ω => (G ω i, v ω)))
+    exact measurable_update'.comp (hg.prodMk hv)
   exact (hm.gate k hk).1.comp (hu.prodMk
     (measurable_pi_iff.2 fun l => (P.emp_measurable S hm n k l).comp hG))
 
