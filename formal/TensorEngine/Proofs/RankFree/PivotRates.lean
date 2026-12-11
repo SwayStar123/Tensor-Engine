@@ -31,8 +31,8 @@ lemma fastRate_iff_scaled_invSqRate (a : ℕ → ℝ≥0∞) :
     apply (ENNReal.le_div_iff_mul_le (Or.inl (pow_ne_zero _ h0))
       (Or.inl (ENNReal.pow_ne_top htop))).mpr
     rw [mul_comm]
-    exact (hb n hn).trans (by simpa only [div_one] using
-      ENNReal.div_le_div_left (one_le_pow₀ hn1) C)
+    have hd : (1 : ℝ≥0∞) ≤ (n : ℝ≥0∞) ^ 2 := one_le_pow₀ hn1
+    exact (hb n hn).trans (by simpa only [div_one] using (ENNReal.div_le_div_left hd C))
 
 /-- The existing inverse-square Cholesky calculus applies to polynomially weighted measures. -/
 lemma cholRec_cv_fast {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
@@ -54,7 +54,7 @@ lemma cholRec_cv_fast {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ :
     (hp j hj hc).imp_right fun h => by
       simpa only [ν, Measure.smul_apply, smul_eq_mul] using (fastRate_iff_scaled_invSqRate _).1 h p
   simpa only [ν, Measure.smul_apply, smul_eq_mul] using
-    Rate.cholRec_cvI_deg Rate.rateIdeal_invSqRate c Γ Γ₀ hg k hz s ε hε
+    Rate.cholRec_cvI_deg c Rate.rateIdeal_invSqRate Γ Γ₀ hg k hz s ε hε
 
 /-- Invert a convergent pivot whose zero limit is exactly stable outside fast tails. -/
 lemma inv_pivot_cv_fast {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
