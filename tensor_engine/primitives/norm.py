@@ -162,11 +162,11 @@ def _labels(op) -> tuple[tuple, tuple]:
     counts = {}
     for e in reduction.extents:
         if isinstance(e, Count):
-            name = "b" if "batch" in e.scale.axes else "p"
+            name = "b" if e.expr == "batch" else "p"
             counts[name] = counts.get(name, ONE) + e.scale
     b, p = term.Label("b", term.BATCH, count=counts.get("b")), term.Label("p", term.POSITION, count=counts.get("p"))
     reduced = [_occurrence(labels, e, k, reduction.extents) if isinstance(e, Dim) else
-               b if "batch" in e.scale.axes else p for k, e in enumerate(reduction.extents)]
+               b if e.expr == "batch" else p for k, e in enumerate(reduction.extents)]
     over = tuple(dict.fromkeys(reduced))
     default = term.laid_out(x, labels, b, p)
     if x.physical_layout is not None or reduction.axes is None:

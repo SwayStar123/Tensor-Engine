@@ -650,8 +650,11 @@ class Linear(BaseValue, InitRows, MatrixUse):
                              lambda xs, w_, ctx: torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx)))
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(read)]))
         lookup = is_lookup_input(x)
-        xs_ = term.Input(term.laid_out(x, prefix + read), 0, lookup)
-        y = term.ein(term.laid_out(op.output, prefix + other), xs_, w, name="forward",
+        ins, outs = term.laid_out(x, prefix + read), term.laid_out(op.output, prefix + other)
+        if [lab for lab in ins if lab.sort != term.FEATURE] != [lab for lab in outs if lab.sort != term.FEATURE]:
+            ins, outs = (term.B, term.P, *prefix, *read), (term.B, term.P, *prefix, *other)   # position-wise all the same
+        xs_ = term.Input(ins, 0, lookup)
+        y = term.ein(outs, xs_, w, name="forward",
                      grads=(None, "row gradient") if lookup else ("input gradient", "weight gradient"))
         return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
