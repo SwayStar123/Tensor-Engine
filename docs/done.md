@@ -2446,6 +2446,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
+- **P450 kernel regularity stated (2026-12-09).** `kernel_regularity`: (RS_lim) on two-sided hidden matrices of non-PL
+  programs (`Primitive.kinked`, `Transform.sign_type`) and the in-law step-1 update of a sign-type step through a norm
+  and a kink (`Primitive.projects_backward`, `dead_entries`); `netsor_moment_master_zdot` cites Prop R.
 - **Certificates bind the operands past the inputs (2026-12-09).** Op lines carry `reads=` (`rules.operands`);
   the checker now matches attend's recipe calls. Plant: attend's scores unbound. What-ifs unchanged: norm's
   saturate blocks next.
@@ -2457,6 +2460,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
   listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
   by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
+- **Exact activation constants and the Theta(1)-logit loss gradient (O17 c, 2026-12-10).** `closed_forms.py`: exact
+  Gaussian moments, E|.| and correlation kernels of the piecewise-polynomial activations (relu, leaky, abs, relu6,
+  hardsigmoid, hardswish: truncated moments, Owen's T), exp, sin and erf-GELU; analytic derivatives replace central
+  differences; `act_abs` and leaky's second moment compute from their claims; the remaining 2-D quadrature aligns its
+  panels with the kink line. Largest error removed: exp's kurtosis at r = 2.5 was half its value (truncation).
+  `cross_entropy_exchangeable_gradient` (Lean): under exchangeable logits, averaged over the classes, E|p - onehot| is
+  2 (V - 1)/V^2 and its mean square lies in [(V - 1)/V^2, 2 (V - 1)/V^2] at any logit scale; Theta(1) logits now
+  certify the readout's own targets (+5 on standard-parameterisation gelu MLPs; shipped certificates
+  unchanged).
+- **Kink probe (2026-12-09).** `kinks.check_kinks` reads where an executed scalar function jumps (phi or phi', float64
+  autograd, bisected) against its declared breakpoints. Every activation (`test_conformance`) and every elementwise site
+  of the soundness corpus (`soundness.check_kinked`) passes; none was misdeclared.
 - **Token-id premises (2026-12-10).** `UNIFORM_IDS` replaced by `FIXED_ID_LAW` (one id law at every size; at a fixed
   vocabulary no exponent reads the law) and `UNIFORM_GROWTH` (a growing one); `ROW_MEMORY` states where a token table's
   batch and duration factors and statistics hold, `ROW_STEP_HITS` where its per-step gradient does; parameterize,
@@ -2471,6 +2486,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
   member moments and `cross_entropy_gradient_ms`; score RMS no longer rounded to 3 decimals. Largest move: E c^4 at
   8+1 keys, sigma 3, 1.2107e-4 -> 1.5924e-4 (sampling error 24%). Derivation goldens unchanged.
+- **Exact copy ties (2026-12-10, many_tokens_limit change 4).** The verified core decides when a copy axis is an exact
+  tie (`Core/Ties.lean`: every op touching it equivariant with no per-copy draw, no input or loss on it; soundness
+  `Proofs/Core/Ties.lean`: `tie_invariant`, `fixed_gradient`, `pairing_zero`, `swap_witness`). A tied parameter's
+  update is read in its own deviation run under `COPY_TIE_PAIRING` (undetermined) instead of
+  `UPDATE_INPUT_ALIGNMENT`; its operands' deviations as for a shared parameter. No grid or zoo graph has a tie:
+  goldens unchanged.
+- **Copy ties, review fixes (2026-12-10).** The tie is a call field (`Context.tied`, `tie=1`, rule memo keys; the
+  checker refuses it, `Cert.lean` `decidedFields`) and decided BOUNDED per tied parameter; only the aligned pairing is
+  replaced. `tied_trajectory` proves end to end from the decider's input condition (written-before-read ops, tied
+  init, equivariant optimizer step with state); `gain_witness` is nondegenerate. Scale / Offset with a table of
+  several values are not equivariant (`fixed_alike`; plant `tie_refuted`). `pairing_zero` is now
+  `no_copy_difference_component`. Goldens unchanged.
 - **Certified activation moments (2026-12-10, O17(h)).** `Core/Gauss.lean` `expect` encloses E g(Z) for a
   straight-line program g (midpoint rule with interval jets met with the flat rule per cell, Chernoff tails from a
   growth bound; `expect_sound`), served as the core's `quad` op; the dyadic / elementary / program machinery moved from
@@ -2483,3 +2510,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (mean value theorem), g(0) = 0 by point evaluation; served as the core's `vanish` op. `Act.vanishing_order` reads it
   (`vanish.act_zero_set`) in place of its float grid scan, stating `ACT_ZEROS_IN_RANGE`. No longer derived: exp,
   softplus, sqrt_softplus, bounded_decay (no program) and leaky_relu (a kink at 0).
+- **Copy ties, round 2 (2026-12-10).** `equivariant_at(op, axis)` is per axis (a fixed table breaks only the axes it
+  varies along); `ties` reads the new `Primitive.permutes` (mixed axes order-free; GroupNorm's grouped dim, repeats and
+  sliced biases refused). A tied read is decided BOUNDED with a `NotMaximal` report, never stated, from the rows
+  that logged it. `gain_trajectory`: `tied_trajectory`'s hypotheses hold together under SGD.

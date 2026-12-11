@@ -62,8 +62,15 @@ check_library(Path("README.md").read_text(encoding="utf-8"), torch=False)
     assert result.returncode == 0, result.stderr
 
 
+def decoder_block() -> str:
+    (block,) = [block for block in readme_blocks(README) if "class Decoder" in block]
+    return block
+
+
 def test_readme_library_python_blocks_run(capsys):
-    blocks = readme_blocks(README)
+    """Every block but the decoder quickstart, in one namespace (`test_readme_decoder_quickstart...` runs it alone)."""
+    decoder = decoder_block()
+    blocks = [block for block in readme_blocks(README) if block != decoder]
     assert blocks
     (hand_built,) = readme_blocks(README, torch=False)
     namespace = {"__name__": "__readme__"}
@@ -75,10 +82,33 @@ def test_readme_library_python_blocks_run(capsys):
     assert any(line.split()[:1] == ["W_h"] for line in table.splitlines()), table
 
 
+def test_readme_decoder_quickstart_runs_alone_and_its_premises_gate_setup():
+    """The decoder block runs in a fresh namespace; its QK-norms' crossovers rest on premises (the prose says so), and
+    setup refuses the target, and the reference behind its optimizer groups, without the premises `held` reads."""
+    import torch
+
+    from tensor_engine import ADAM, DerivationError
+    namespace = {"__name__": "__readme__"}
+    exec(compile(decoder_block(), "README.md", "exec"), namespace)
+    validate, derivation, traced, rules, scale = (namespace[name] for name in
+                                                  ("validate", "derivation", "traced", "rules", "scale"))
+    located = validate.premised_locations(derivation)
+    assert sorted(op.output.name for op in located) == ["normalize", "normalize_1"]
+    assert all(op.kind == "norm" and op.attrs["norm_kind"] == "l2" for op in located), "the QK-norms"
+    premised = {site.output.name for found in located.values() for site in found}
+    assert premised == {"blocks.0.attn_norm.weight"} <= namespace["confirmed"], "resting on the pre-norm's weight"
+    with pytest.raises(DerivationError, match="located under the premises"):
+        traced.init_(namespace["Decoder"](**scale), rules, scale)
+    with pytest.raises(DerivationError, match="located under the premises"):
+        traced.param_groups(namespace["model"], rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
+                            optimizer=ADAM, reference=namespace["reference"], confirmed=namespace["confirmed"])
+    assert all(torch.isfinite(p).all() for p in namespace["model"].parameters())
+
+
 @pytest.mark.parametrize("seed", range(16))
 def test_readme_quickstart_training_learns(seed):
     """The quickstart's own training loop (its last statement) moves every parameter, keeps them finite and lowers the
-    loss on its data: its 100 steps take seeds 0-15 to 0.45-0.64 of the starting loss (0.8 leaves a margin)."""
+    loss on its data: its 100 steps take seeds 0-15 to 0.45-0.62 of the starting loss (0.8 leaves a margin)."""
     import ast
 
     import torch
@@ -100,11 +130,14 @@ def test_readme_quickstart_training_learns(seed):
     assert loss() < 0.8 * first, (first, loss())
 
 
-def test_no_doc_copies_the_formalization_maps_claim_counts():
-    """The map is the only home of its figures (an integration train regenerates it); a copy would go stale."""
-    count = re.compile(r"\b\d+ of (the )?\d+ (read )?claims\b|\b\d+ (of those )?(claims )?(are )?credited\b")
-    for doc in ("README.md", "docs/findings.md", "docs/formalization.md"):
-        assert not count.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
+MAP_COUNT = re.compile(r"\b\d+ of (the )?\d+ (read )?claims\b|\b\d+ (of those )?(claims )?(are )?credited\b")
+
+
+def test_no_shipped_doc_copies_the_formalization_maps_claim_counts():
+    """The formalization map (a maintainer document) is the only home of its claim counts; a shipped copy would go
+    stale."""
+    for doc in ("README.md", "CONTRIBUTING.md"):
+        assert not MAP_COUNT.search(" ".join((ROOT / doc).read_text(encoding="utf-8").split())), doc
 
 
 def test_every_documented_call_passing_derived_factors_passes_their_branches():

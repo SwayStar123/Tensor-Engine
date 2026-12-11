@@ -117,6 +117,19 @@ def test_act_moment_matches_a_high_precision_reference(fn, p, r):
     assert constants.act_moment(fn, p, 0.0) == float(constants.ACTIVATIONS[fn](np.array(0.0))) ** p
 
 
+@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])
+@pytest.mark.parametrize("p", [1, 2, 4])
+@pytest.mark.parametrize("r", [1e-3, 0.3, 1.0, 4.0])
+def test_act_moment_range_encloses_a_high_precision_reference(fn, p, r):
+    """`act_moment_range` (the verified core's enclosure every engine moment is checked inside) contains mpmath's
+    30-digit value and is at most `MOMENT_TOLERANCE` of max(|value|, `moment_unit`^p) wide."""
+    from tensor_engine.gauss_quad import moment_unit
+    low, high = constants.act_moment_range(fn, p, r)
+    exact = _mpmath_act_moment(fn, p, r)
+    assert low <= exact <= high
+    assert high - low <= constants.MOMENT_TOLERANCE * max(abs(exact), float(moment_unit(fn, r)) ** p) * (1 + 1e-9)
+
+
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
 @pytest.mark.parametrize("r", [100.0, 1000.0])
 def test_act_rms_matches_adaptive_quadrature_at_large_scale(fn, r):
@@ -400,7 +413,7 @@ def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
 def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
     """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
     input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
-    quadrature constant) integrates again."""
+    quadrature constant) integrates again. silu: an activation without a closed-form kernel."""
     from dataclasses import replace
 
     from tensor_engine.activations import ACTIVATIONS as REGISTRY
@@ -409,7 +422,7 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     correlation = constants._act_corr_value
     monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
 
-    def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
+    def reading(fn="silu", r=1.3, rho=0.4, derivative=False):
         return constants.act_corr_map(fn, r, derivative)(rho)
 
     fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
@@ -427,15 +440,16 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
         return len(computed) == before + 2
 
     assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
-    gelu = constants.ACTIVATIONS["gelu"]
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))
+    silu, declared = constants.ACTIVATIONS["silu"], REGISTRY["silu"]
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", lambda x: 2 * silu(x))      # its certified program doubled too
+    monkeypatch.setitem(REGISTRY, "silu", replace(declared, program=lambda b, x: b.scaled(2, declared.program(b, x))))
     assert misses()
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", silu)
+    monkeypatch.setitem(REGISTRY, "silu", declared)
     assert not misses()
-    declared = REGISTRY["gelu"]
-    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
+    monkeypatch.setitem(REGISTRY, "silu", replace(declared, breakpoints=(0.5,)))
     assert misses()
-    monkeypatch.setitem(REGISTRY, "gelu", declared)
+    monkeypatch.setitem(REGISTRY, "silu", declared)
     for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
                         ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
                         ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
@@ -459,3 +473,14 @@ def test_cross_entropy_gradient_ms_is_exact():
     square = float((weights * (1 / (1 + np.exp(-sd * nodes))) ** 2).sum() / math.sqrt(2 * math.pi))
     assert constants.cross_entropy_gradient_ms(2, rms) == pytest.approx(square, rel=1e-12)
     assert constants.cross_entropy_gradient_ms(classes) == (classes - 1) / classes ** 2
+
+
+@pytest.mark.parametrize("fn", ["relu", "abs"])
+@pytest.mark.parametrize("r", [0.0029, 0.0171, 0.1515134292476053, 0.174, 3.0])
+def test_a_claimed_second_moment_is_read_exactly(fn, r):
+    """relu's and abs's E fn(x)^2 = r^2 / 2 and r^2 come from their claims, never from a quadrature whose last ulps
+    would fall outside the claim's exact enclosure (`act_moment`)."""
+    exact = r * r * (0.5 if fn == "relu" else 1.0)
+    assert constants.act_moment(fn, 2, r) == pytest.approx(exact, rel=1e-15)
+    low, high = constants.act_moment_range(fn, 2, r)
+    assert low <= constants.act_moment(fn, 2, r) <= high

@@ -1,9 +1,13 @@
-"""Planted faults of the certified Gaussian expectations' refusals (`tensor_engine.gauss_quad`)."""
+"""Planted faults of the certified Gaussian expectations' refusals (`tensor_engine.gauss_quad`) and of the engine's
+activation moments checked against them (`constants.act_moment_range`, `constants.act_moment`)."""
 from __future__ import annotations
 
+from fractions import Fraction
 from unittest import mock
 
-from tensor_engine import gauss_quad
+import numpy as np
+
+from tensor_engine import constants, gauss_quad
 from tensor_engine.errors import DerivationError
 from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound, expectation
 from tests.plants import Plant
@@ -28,7 +32,21 @@ def _without_core():
         return expectation(_tanh_program(), 1)
 
 
+def _wide_range():
+    with mock.patch.object(gauss_quad, "act_moment_bound", lambda *a, **k: (Fraction(0), Fraction(1))):
+        return constants.act_moment_range("tanh", 2, 1.0)
+
+
+def _doubled_quadrature():
+    with mock.patch.dict(constants.ACTIVATIONS, {"tanh": lambda x: 2 * np.tanh(x)}):
+        return constants.act_moment("tanh", 2, 1.0)
+
+
 PLANTS = {
+    "tensor_engine.constants:act_moment_range": Plant(_wide_range, lambda: constants.act_moment_range("tanh", 2, 1.0),
+                                                      raises=DerivationError, core=True),
+    "tensor_engine.constants:act_moment": Plant(_doubled_quadrature, lambda: constants.act_moment("tanh", 2, 1.0),
+                                                raises=DerivationError, core=True),
     "tensor_engine.gauss_quad:_request": Plant(lambda: _fresh_request(5), lambda: _fresh_request(0),
                                                raises=gauss_quad.core.CoreError, core=True),
     "tensor_engine.gauss_quad:expectation": (
@@ -40,7 +58,7 @@ PLANTS = {
     "tensor_engine.gauss_quad:act_moment_bound": Plant(lambda: act_moment_bound("tanh", 2, 2.0 ** -40),
                                                        lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
                                                        raises=DerivationError, core=True),
-    "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("softplus", Program(), 0),
+    "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("sqrt", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),
     "tensor_engine.gauss_quad:act_corr_bound": (

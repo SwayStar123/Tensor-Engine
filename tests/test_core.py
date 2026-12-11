@@ -10,8 +10,10 @@ from itertools import product
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, CoreUnavailableWarning, core, derive_for, index_maps, lint, rule_memo, solve, vanish
+from tensor_engine import (ADAM, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo, solve,
+                           vanish)
 from tensor_engine.exponents import Mono, mono_max, mono_min
+from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
 
@@ -100,7 +102,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, read operations make no new certainty claims and a zero set is undecided."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "zero_set",
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "ties",
+        "zero_set",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -125,6 +128,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.ALL, im.NONE) == im.ALL
     assert not im._at_least(1, 1)
     assert im._combined(im.TOP, im.ALL) == im.TOP
+    assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
 
 
@@ -285,4 +289,27 @@ def test_c2_refuses_a_zero_inside_one_character():
 ], ids=["kept_input", "zero_denominator", "trailing", "malformed", "past_the_program", "past_the_cap"])
 def test_c2_refuses_a_request_it_cannot_check(request_, reply):
     """An odd map's flip must negate every input; malformed requests and supports past the cap are refused."""
+    assert core.request(request_) == reply
+
+
+# on-axis tensors 1, 2; input 0; loss 3; ops: 0 -> 1 (expand), 1 -> 2 (copy-indexed map), 2 -> 3 (a symmetric reduction)
+TIE = "ties 2 1 2 1 0 1 3 3 1 1 0 1 0 0 2 1 1 1 1 0 3 1 2 1 0 0"
+
+
+@pytest.mark.parametrize("request_, reply", [
+    (TIE, "ok true"),
+    (TIE.replace("2 1 1 1 1 0", "2 1 1 1 1 1"), "ok false"),           # the map's parameter drawn per copy
+    (TIE.replace("2 1 1 1 1 0", "2 1 1 0 1 0"), "ok false"),           # the map not equivariant
+    (TIE.replace("1 0 1 3 3", "1 1 1 3 3"), "ok false"),               # a graph input on the axis
+    (TIE.replace("1 0 1 3 3", "1 0 1 2 3"), "ok false"),               # a loss boundary on the axis
+    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 0 0 0", "ok true"),       # a non-equivariant op off the axis
+    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 0 1 0", "ok false"),      # ... touching it only through its parameter
+    (TIE.replace("1 3 3", "1 3 4") + " 4 1 0 1 1 0", "ok true"),       # ... equivariant, its parameter undrawn
+    ("ties 0 0 0 1 0 0 2 0 0", "error expected a flag 0 or 1, got '2'"),
+    ("ties 0 0 0 0 7", "error trailing input"),
+    ("ties 1 1 1", "error unexpected end of input"),
+], ids=["tie", "drawn", "not_equivariant", "input", "loss", "off_axis", "param_only", "param_equivariant", "bad_flag",
+        "trailing", "truncated"])
+def test_ties_protocol(request_, reply):
+    """`Core/Ties.lean`'s `tie` over the protocol: each condition it reads flips it; malformed requests are refused."""
     assert core.request(request_) == reply
