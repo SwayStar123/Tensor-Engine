@@ -37,7 +37,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from ..index_maps import FREE, IndexMap, Map, _at_least, extents, position_wise
+from ..index_maps import FREE, IndexMap, Map, _at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
                    passes, product_sum, rescaled, conditional_mean, weights_logits)
@@ -281,6 +281,11 @@ class Mix(BaseValue, Primitive):
     def pair_inputs(self, op):
         if op.attrs.get("keys") is None:
             return super().pair_inputs(op)
+        return (1,)
+
+    def pair_pullback_inputs(self, op):
+        if op.attrs.get("keys") is None:
+            return super().pair_pullback_inputs(op)
         values = self.index_map(op).inputs[1]
         return (1,) if op.attrs["preserves_value_pairs"] and values.kind == values.keys == "identity" else ()
 
@@ -327,11 +332,17 @@ class Mix(BaseValue, Primitive):
         copies = {"copy_axis": over[0]} if len(over) == 1 else {}
         pair_map = {}
         if keys is not None:
+            from ..counts import absolute
             spans = extents(graph, building=True)
-            wq, vq = (spans[t].axis for t in (weights, values))
+            leading = [spans[weights], spans[values]]
+            wq, vq = (s.axis for s in leading)
             # The weight's key axis is inserted at size 1; only its query extent can expand the value's pairs.
             pair_map["preserves_value_pairs"] = vq not in (None, FREE) and (
                 vq == wq or wq not in (None, FREE) and exact_count(wq) == 1 or _at_least(vq, 2))
+            if not pair_map["preserves_value_pairs"]:
+                out = absolute(broadcast_extent(leading).count)
+                if out is not None and out.source is None:
+                    pair_map["pair_query_scale"] = out.scale
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies, **pair_map)

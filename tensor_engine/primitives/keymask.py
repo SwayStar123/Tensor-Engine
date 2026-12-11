@@ -544,7 +544,7 @@ def _own_pairs(t) -> bool:
         return False
     if of(op).contracts_pairs:
         return key_position_count(op) is None
-    maps, passed = of(op).index_map(op).inputs, of(op).pair_inputs(op)
+    maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
     return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
                                 for i in passed)
 

@@ -273,17 +273,18 @@ def _executed(make, base, depth, seq) -> list:
     return soundness.sites(model, model.tape)
 
 
-def _keyed_mix_graph(single_query=False, single_key=False):
+def _keyed_mix_graph(single_query=False, key_extent=None):
     g = Graph(seq=Mono.of(seq=1))
     heads, rest, over = (g.dim(name, base_size=2) for name in ("heads", "rest", "over"))
     w = g.input("weights", heads, encoding="dense")
     q, k = (g.input(name, (heads, rest, over), encoding="dense") for name in ("q", "k"))
-    for tensor, single in ((q, single_query), (k, single_key)):
-        if single:
-            tensor.layout = ("batch", 1, *tensor.dims)
-    keys = ONE if single_key else g.seq
+    if single_query:
+        q.layout = ("batch", 1, *q.dims)
+    if key_extent is not None:
+        k.layout = ("batch", key_extent, *k.dims)
+    keys = ONE if key_extent is not None else g.seq
     values = g.contract(q, k, over, "values", keys=keys, queries=ONE if single_query else g.seq,
-                        key_count=(1 if single_key else g.seq) if single_query != single_key else None)
+                        key_count=key_extent if key_extent is not None else g.seq if single_query else None)
     g.mix(w, values, heads, "mixed", keys=keys)
     return g
 
@@ -320,28 +321,39 @@ def test_keyed_mix_reads_only_the_selected_pair_and_retained_feature():
                                      Fraction(feature_hits[-1] + 1, dv.shape[-1])),)),)
 
 
-@pytest.mark.parametrize("single_query,single_key", [(False, False), (True, False), (True, True)])
-def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, single_key):
+@pytest.mark.parametrize("single_query,key_extent", [(False, None), (True, None), (True, 1), (True, 2)])
+def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, key_extent):
+    from tensor_engine.counts import position_counts
+    from tensor_engine.primitives.base import PairCounts, contracted_pairs
     from tensor_engine.primitives.keymask import shows_every_row
 
-    g = _keyed_mix_graph(single_query, single_key)
+    g = _keyed_mix_graph(single_query, key_extent)
     values, mixed = (g.tensors[n] for n in ("values", "mixed"))
-    masked = g.keymask(mixed, "window", "window", count=1)
+    keys = g.seq if key_extent is None else ONE
+    mixed.layout = ("batch", g.seq, key_extent or g.seq, *mixed.dims)
+    seq = 4
+    window = g.dim("window_size", base_size=seq, seq=1) if key_extent == 2 else 1
+    masked = g.keymask(mixed, "window", "window", count=window)
     g.loss(masked)
 
-    model, xs = liveness.executed(g, seq=4)
+    model, xs = liveness.executed(g, seq=seq)
     model.tape = []
     (out,), _ = model(None, inputs={n: torch.ones_like(x).requires_grad_() for n, x in xs.items()})
     scores, = [y for op, _, _, y in model.tape if op is values.producer]
     dv, = torch.autograd.grad(out, scores, torch.ones_like(out))
-    diagonal = torch.eye(*out.shape[1:3], dtype=torch.bool)
-    assert torch.equal(out.isfinite().any(dim=(2, 3)), diagonal.any(dim=1).expand(out.shape[0], -1))
-    if not single_query or single_key:
-        assert shows_every_row(masked.producer) == bool(diagonal.any(dim=1).all())
-    support = diagonal.any(dim=0, keepdim=True) if single_query else diagonal
+    assert out.shape[1:3] == (seq, key_extent or seq)
+    distance = torch.arange(seq)[:, None] - torch.arange(out.shape[2])
+    visible = (0 <= distance) & (distance < (seq if key_extent == 2 else 1))
+    assert torch.equal(out.isfinite(), visible[None, :, :, None].expand_as(out))
+    if not single_query or key_extent == 1:
+        assert shows_every_row(masked.producer) == bool(visible.any(dim=1).all())
+
+    support = visible.any(dim=0, keepdim=True) if single_query else visible
     assert torch.equal(dv != 0, support[None, :, :, None, None].expand_as(dv))
-    assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (
-        g.seq if single_query and not single_key else ONE, ONE)
+    assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (keys if single_query else ONE, ONE)
+    assert contracted_pairs(mixed) == PairCounts(keys, g.seq)
+    assert position_counts(g)["mixed"].scale == g.seq
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq if key_extent == 2 else ONE)
 
 
 def test_key_oracle_skips_rows_before_the_causal_lag():

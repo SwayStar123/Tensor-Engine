@@ -1112,11 +1112,13 @@ class Primitive:
     contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
-        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT` or `NARROWED`);
-        none: the op reads them itself."""
+        """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
         passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
+
+    def pair_pullback_inputs(self, op: Op) -> tuple[int, ...]:
+        """The pair inputs to which the output's restriction can be pulled back unchanged."""
+        return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
@@ -2722,10 +2724,8 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: boo
     return KeyRestriction(union, hidden, empty=(all if along_keys else any)(r.empty for r in parts))
 
 
-def _reached(t, gradient: bool = True):
-    """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pairs the key masks on the
-    way show (`Primitive.pair_restriction`; None: every pair; several: the fewest), back through the inputs ops pass
-    pairs from (`Primitive.pair_inputs`; ``gradient``: only those they send a gradient to, `Primitive.backward_zero`)."""
+def _reached(t):
+    """Pull a read of ``t`` back to its contractions, tightening pair restrictions and stopping at cut edges."""
     from . import of
     seen, stack = set(), [(t, None)]
     while stack:
@@ -2738,8 +2738,10 @@ def _reached(t, gradient: bool = True):
         if primitive.contracts_pairs:
             yield op, shown
             continue
-        passed = primitive.pair_inputs(op)
-        stopped = backward_cuts(op)[0] if gradient and passed else [False] * len(op.inputs)
+        passed = primitive.pair_pullback_inputs(op)
+        if not passed:
+            continue
+        stopped = backward_cuts(op)[0]
         restricted = primitive.pair_restriction(op)
         if restricted is not None:
             shown = _tighter(shown, restricted.pairs, op)
@@ -2758,9 +2760,28 @@ def own_counts(op) -> PairCounts:
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
+def _pair_sources(t):
+    """Contractions supplying pairs to ``t``, with any downstream broadcast query scale."""
+    from . import of
+    seen, stack = set(), [(t, None)]
+    while stack:
+        x, queries = stack.pop()
+        op = x.producer
+        if op is None or (op, queries) in seen:
+            continue
+        seen.add((op, queries))
+        prim = of(op)
+        if prim.contracts_pairs:
+            yield op, queries
+            continue
+        if queries is None:
+            queries = op.attrs.get("pair_query_scale")
+        stack.extend((op.inputs[i], queries) for i in prim.pair_inputs(op))
+
+
 def pairwise_contractions(t) -> tuple:
     """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
-    return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+    return tuple(dict.fromkeys(op for op, _ in _pair_sources(t)))
 
 
 def key_axis(t) -> bool | None:
@@ -2813,9 +2834,12 @@ def laid_out_pairwise(t) -> bool:
 
 
 def contracted_pairs(t) -> PairCounts | None:
-    """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
-    own = [own_counts(op) for op in pairwise_contractions(t)]
-    return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
+    """Unrestricted scores' largest source counts, with the output query scale where broadcast."""
+    counts = [(own_counts(op), queries) for op, queries in _pair_sources(t)]
+    if not counts:
+        return None
+    return PairCounts(mono_max([p.keys for p, _ in counts]),
+                      mono_max([p.queries if q is None else q for p, q in counts]))
 
 
 def unmasked(t: Tensor) -> bool:
@@ -2841,9 +2865,9 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
 
 def read_by(op) -> None:
     """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
-    passes their pairs on (`Primitive.pair_inputs`)."""
+    passes their restrictions on (`Primitive.pair_pullback_inputs`)."""
     from . import of
-    passed = of(op).pair_inputs(op)
+    passed = of(op).pair_pullback_inputs(op)
     for i, (x, stopped) in enumerate(zip(op.inputs, backward_cuts(op)[0])):
         if not stopped and i not in passed:
             read_pairs(x)

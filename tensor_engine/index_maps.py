@@ -279,7 +279,7 @@ def _recorded_axis(t: Tensor):
 def _related(m: IndexMap, ins: list[Extent]) -> tuple:
     """(axis, count, sequence) the relations give: a positions concat's parts' sum, a pool's blocks, a slice's kept
     positions, a reduction's kept ones, else the inputs' it keeps (broadcast where it keeps every input's; one's)."""
-    from .counts import POSITION_FREE, broadcast, largest_count
+    from .counts import broadcast, largest_count
     axes, counts = [e.axis for e in ins], [e.count for e in ins]
     kinds = [x.kind for x in m.inputs]
     if "part" in kinds or any(x.keys == "part" for x in m.inputs):
@@ -302,11 +302,19 @@ def _related(m: IndexMap, ins: list[Extent]) -> tuple:
         return ("slice", axes[0], *bounds) if literal and axes[0] not in (None, FREE) else None, None, False
     kept = [i for i, x in enumerate(m.inputs) if x.keeps]
     if kept and len(kept) == len(ins):
-        positioned = [e for e in ins if e.count != POSITION_FREE]
-        return _broadcast(axes), broadcast(counts), bool(positioned) and all(e.sequence for e in positioned)
+        return broadcast_extent(ins)
     if len(kept) == 1:
         return ins[kept[0]]
     return NOT_DERIVED
+
+
+def broadcast_extent(ins: list[Extent]) -> Extent:
+    """A broadcast's query extent: exact singletons do not set its count against other inputs."""
+    from .counts import POSITION_FREE, broadcast
+    positioned = [e for e in ins if e.count != POSITION_FREE]
+    kept = [e for e in positioned if not _one(e.axis)] or positioned
+    return Extent(_broadcast([e.axis for e in ins]), broadcast([e.count for e in kept]),
+                  bool(kept) and all(e.sequence for e in kept))
 
 
 def _broadcast(axes: list):
