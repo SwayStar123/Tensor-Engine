@@ -119,7 +119,7 @@ def pytest_configure(config):
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
-    """A unit's first item reports its worker's `tree_gib` (`schedule.START_RSS`, the live memory `Budgeted` gates on);
+    """A unit's first item reports its worker's `tree_gib` (`schedule.START_GIB`, the live memory `Budgeted` gates on);
     under `--record-times` on Linux it also starts watching the tree's peak (`TreePeak`)."""
     config = item.config
     unit = unit_of(item.nodeid)
@@ -127,7 +127,7 @@ def pytest_runtest_protocol(item, nextitem):
         config.stash[UNIT] = unit
         if config.getoption("record_times") and sys.platform == "linux":
             config.stash[PEAK] = TreePeak()
-        item.user_properties.append((schedule.START_RSS, tree_gib()))
+        item.user_properties.append((schedule.START_GIB, tree_gib()))
     return (yield)
 
 
@@ -135,16 +135,16 @@ def pytest_runtest_protocol(item, nextitem):
 def pytest_runtest_teardown(item, nextitem):
     """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
     later collections walking them: ~9 % of a derivation-heavy file's time). Then a unit's last item reports the
-    worker's `tree_gib` (`schedule.END_RSS`) and, under `--record-times`, its peak."""
+    worker's `tree_gib` (`schedule.END_GIB`) and, under `--record-times`, its peak."""
     try:
         return (yield)
     finally:
         if nextitem is None or nextitem.module is not item.module:
             module_boundary(item.config)
         if nextitem is None or unit_of(nextitem.nodeid) != unit_of(item.nodeid):
-            item.user_properties.append((schedule.END_RSS, tree_gib()))
+            item.user_properties.append((schedule.END_GIB, tree_gib()))
             if PEAK in item.config.stash:
-                item.user_properties.append((schedule.PEAK_RSS, item.config.stash[PEAK].stop()))
+                item.user_properties.append((schedule.PEAK_GIB, item.config.stash[PEAK].stop()))
                 del item.config.stash[PEAK]
 
 
@@ -169,12 +169,14 @@ def tree_gib() -> float:
 
 
 class TreePeak:
-    """A lower-bound estimate of the peak of `tree_gib` over a unit (Linux), sampled every `INTERVAL` s: this process's
-    peak (its sampled `OWN` pages, or its VmHWM, reset at the start, less the most file pages sampled), plus the largest
-    sum of its live descendants' own pages, plus a reaped descendant's peak RSS above every sampled VmHWM and this
-    process's (one that lived between two samples, counted above any copy of this process it forked from).
-    Over-counts: peaks that did not coincide. Under-counts: the rest of a descendant living between two samples, pages
-    no process maps (tmpfs files), descendants' shared memory. None when VmHWM did not reset."""
+    """An estimate of the peak of `tree_gib` over a unit (Linux), sampled every `INTERVAL` s: this process's peak (its
+    sampled `OWN` pages, or its VmHWM, reset at the start, less the most file pages sampled), plus the largest sum of
+    its live descendants' own pages, plus a reaped descendant's peak RSS (`RUSAGE_CHILDREN`) above the largest sampled
+    descendant's VmHWM (one that peaked after its last sample, or lived between two) when it rose above this process's
+    VmHWM (a fork's RSS before its exec copies this process's) and the earlier units' reaped peak. Over-counts: peaks
+    that did not coincide, file pages this process maps and drops between samples, an unsampled descendant's file
+    pages and an unsampled fork's copy of this process. Under-counts: unsampled descendants beyond the largest or below
+    those VmHWMs; pages no process maps (tmpfs files); descendants' shared memory. None when VmHWM did not reset."""
     INTERVAL = 0.2      # smaps_rollup walks a child's page tables: ~75 ms for a Lean process's 7.5 GiB
 
     def __init__(self):
@@ -183,30 +185,36 @@ class TreePeak:
         self.reset = reset_peak()
         self.ended = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2**20     # ru_maxrss is in KiB
         self.own = self.files = self.held = self.sampled = 0.0
+        self.failed = None
         self._sample()      # the file pages mapped at the reset, which VmHWM counts
         self.done = threading.Event()
         self.thread = threading.Thread(target=self._watch, daemon=True)
         self.thread.start()
 
     def _watch(self):
-        while not self.done.wait(self.INTERVAL):
-            self._sample()
+        try:
+            while not self.done.wait(self.INTERVAL):
+                self._sample()
+        except Exception as error:      # raised by `stop`
+            self.failed = error
 
     def _sample(self):
-        held, largest = descendants_gib()
         status = status_gib("self")
         self.own = max(self.own, sum(status[field] for field in OWN))
         self.files = max(self.files, status["RssFile"])
+        held, largest = descendants_gib()
         self.held = max(self.held, held)
         self.sampled = max(self.sampled, largest)
 
     def stop(self) -> float | None:
         self.done.set()
         self.thread.join()
+        if self.failed is not None:
+            raise self.failed
         self._sample()
         ended = self.resource.getrusage(self.resource.RUSAGE_CHILDREN).ru_maxrss / 2**20
         hwm = status_gib("self")["VmHWM"]
-        reaped = max(0.0, ended - max(self.ended, self.sampled, hwm))
+        reaped = ended - self.sampled if ended > max(self.ended, self.sampled, hwm) else 0.0
         return max(self.own, hwm - self.files) + self.held + reaped if self.reset else None
 
 
@@ -220,10 +228,10 @@ def descendants_gib() -> tuple[float, float]:
     for child in psutil.Process().children(recursive=True):
         try:
             status = status_gib(child.pid)
+            if "VmHWM" not in status:     # a zombie
+                continue
             rollup = Path(f"/proc/{child.pid}/smaps_rollup").read_text().splitlines()
         except (FileNotFoundError, ProcessLookupError):     # it ended since the listing
-            continue
-        if "VmHWM" not in status:
             continue
         total += sum(int(line.split()[1]) for line in rollup if line.startswith("Private_Dirty:")) / 2**20
         largest = max(largest, status["VmHWM"])

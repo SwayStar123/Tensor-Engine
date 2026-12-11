@@ -25,9 +25,9 @@ from tests.lean_runner import LEAN_SKIP_REASON
 ROOT = Path(__file__).parent.parent
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 FILE_MEMORY = Path(__file__).with_name("file_memory.json")
-START_RSS = "unit_start_rss_gb"     # user properties: a unit's `tree_gib` on its first report, end and peak on its last
-END_RSS = "unit_end_rss_gb"
-PEAK_RSS = "unit_peak_rss_gb"
+START_GIB = "unit_start_gib"     # user properties: a unit's `tree_gib` on its first report, end and peak on its last
+END_GIB = "unit_end_gib"
+PEAK_GIB = "unit_peak_gib"
 UNPEAKED = pytest.StashKey[int]()   # collected units without a memory row (`Budgeted` counts the largest rows)
 WORKERS = 14                # the suite command's `-n` on its reference box, an xlarge (16 vCPU, 32 GB)
 REFERENCE_GIB = 32e9 / 2**30
@@ -120,7 +120,7 @@ class Budgeted(LoadFileScheduling):
     def pytest_runtest_logreport(self, report):
         node = getattr(report, "node", None)
         for name, value in report.user_properties:
-            if name in (START_RSS, END_RSS) and node is not None:
+            if name in (START_GIB, END_GIB) and node is not None:
                 self.live[node] = value
 
     def _plan(self):
@@ -246,10 +246,10 @@ def projected_run(times, memory, workers, budget):
     for node in nodes:
         scheduler.add_node_collection(node, items)
     seconds, row = weights(times, units), rows(memory)
-    rss, ran, busy, ends = {node: memory["fresh"] for node in nodes}, {node: 0 for node in nodes}, set(), []
+    live, ran, busy, ends = {node: memory["fresh"] for node in nodes}, {node: 0 for node in nodes}, set(), []
 
     def report(node, name):
-        scheduler.pytest_runtest_logreport(SimpleNamespace(node=node, user_properties=[(name, rss[node])]))
+        scheduler.pytest_runtest_logreport(SimpleNamespace(node=node, user_properties=[(name, live[node])]))
 
     def progress(node):
         """Start what ``node`` can run now; whether anything happened."""
@@ -257,7 +257,7 @@ def projected_run(times, memory, workers, budget):
             unit, index = items[node.sent[ran[node]]].split(ITEM)
             if index == "0":
                 decisions.append((clock[0], node.index, unit))
-                report(node, START_RSS)
+                report(node, START_GIB)
             busy.add(node)
             heapq.heappush(ends, (clock[0] + seconds[unit] / times["seconds"][unit][1], node.index))
             return True
@@ -280,8 +280,8 @@ def projected_run(times, memory, workers, budget):
         busy.discard(node)
         ran[node] += 1
         if int(position) + 1 == times["seconds"][unit][1]:
-            rss[node] += row(unit)[1]
-            report(node, END_RSS)
+            live[node] += row(unit)[1]
+            report(node, END_GIB)
         scheduler.mark_test_complete(node, item)
         settle()
     if scheduler.workqueue or scheduler.assigned_work:
@@ -299,7 +299,7 @@ class RecordTimes:
         self.only = only
         self.seconds, self.memory, self.first = {}, {}, {}
         self.collected, self.reported, self.failed, self.ran = set(), set(), set(), set()
-        self.rss_reset_failed = False
+        self.peak_reset_failed = False
 
     def pytest_collection_finish(self, session):
         self.collected.update(item.nodeid for item in session.items)
@@ -314,9 +314,9 @@ class RecordTimes:
                   "seconds": report.duration}
         sizes = self.memory.setdefault(unit, {})
         for name, value in report.user_properties:
-            if name == PEAK_RSS and value is None:
-                self.rss_reset_failed = True
-            elif name in (START_RSS, END_RSS, PEAK_RSS):
+            if name == PEAK_GIB and value is None:
+                self.peak_reset_failed = True
+            elif name in (START_GIB, END_GIB, PEAK_GIB):
                 sizes[name] = record[name] = value
                 self.first.setdefault(getattr(report, "node", None), value)
         self.log.write(json.dumps(record) + "\n")
@@ -378,8 +378,8 @@ class RecordTimes:
             write(FILE_TIMES, times | {"factor": factor, "seconds": merged(old, seconds)})
         if self.only != "times":
             memory = read(FILE_MEMORY)
-            units = {unit: [round(sizes[PEAK_RSS] - sizes[START_RSS], 2), round(sizes[END_RSS] - sizes[START_RSS], 2)]
-                     for unit, sizes in self.memory.items() if sizes.keys() >= {START_RSS, END_RSS, PEAK_RSS}}
+            units = {unit: [round(sizes[PEAK_GIB] - sizes[START_GIB], 2), round(sizes[END_GIB] - sizes[START_GIB], 2)]
+                     for unit, sizes in self.memory.items() if sizes.keys() >= {START_GIB, END_GIB, PEAK_GIB}}
             if units and ran >= set(suite_files()):   # a worker's first start holds the imports of what it collected
                 memory["fresh"] = round(statistics.median(self.first.values()), 2)
             write(FILE_MEMORY, memory | {"units": merged(memory["units"], units)})
@@ -388,7 +388,7 @@ class RecordTimes:
                     + "".join(f"; {note}" for note in notes), yellow=True)
 
     def pytest_terminal_summary(self, terminalreporter):
-        if self.rss_reset_failed:
+        if self.peak_reset_failed:
             terminalreporter.write_line("WARNING: --record-times could not reset the peak RSS "
                                         "(no memory rows recorded for affected units)", yellow=True)
 

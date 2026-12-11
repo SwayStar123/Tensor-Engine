@@ -14,9 +14,9 @@ from tests.schedule import (FILE_MEMORY, FILE_TIMES, MARGIN_GIB, REFERENCE_GIB, 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
 # a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
 # test_e.py starts a subprocess holding `HELD` GiB that lives as long as its worker: its retained memory. Counted in
-# the worker's live RSS, it changes the decisions (so does replaying it at 0 retained, the run ignoring children); so
-# do the budget (replayed without one) and the item counts (replayed with every unit as two tests). The decisions hold
-# for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart.
+# the worker's live `tree_gib`, it changes the decisions (so does replaying it at 0 retained, the run ignoring
+# children); so do the budget (replayed without one) and the item counts (replayed with every unit as two tests). The
+# decisions hold for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart.
 HELD = 2.0
 SYNTHETIC = {"test_e.py": (6.0, 1, 2.3, HELD), "test_x.py": (1.8, 1, 5.0, 0.0), "test_y.py": (2.4, 2, 5.0, 0.0),
              "test_s.py": (1.8, 3, 0.5, 0.0), "test_t.py": (2.4, 2, 0.5, 0.0)}
@@ -91,51 +91,58 @@ SHORT_LIVED = """
 import subprocess
 import sys
 
-from tests.conftest import TreePeak, status_gib, tree_gib
+from tests.conftest import TreePeak, tree_gib
 
 TreePeak.INTERVAL = 3600     # no sample falls in the child's life
 peak = TreePeak()
 assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
 subprocess.run([sys.executable, "-c", "held = b'x' * 2**30"], check=True)
-print(peak.stop() - tree_gib(), status_gib("self")["VmHWM"])
+print(peak.stop() - tree_gib())
 """
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
 def test_a_units_peak_counts_a_child_that_lived_between_two_samples():
-    """A 1 GiB child no sample sees counts above this process's own peak (a lower bound: a fork's copy of it)."""
     run = subprocess.run([sys.executable, "-c", SHORT_LIVED], cwd=ROOT, capture_output=True, text=True, check=True)
-    counted, own = map(float, run.stdout.split())
-    assert 1.0 - own <= counted < 1.1, run.stdout
+    assert 1.0 <= float(run.stdout) < 1.1, run.stdout
 
 
 FORKS = """
+import mmap
 import os
 import sys
-import time
 
-from tests.conftest import TreePeak, status_gib, tree_gib
+from tests.conftest import TreePeak, tree_gib
 
-TreePeak.INTERVAL = float(sys.argv[2])
+TreePeak.INTERVAL = 3600     # one sample, taken below while the forks wait
 held = bytearray(2**29)     # this process's pages, which the forks share until one writes its own
-for page in range(0, len(held), 4096):
-    held[page] = 1
-peak = TreePeak()
-assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
-written = int(sys.argv[1])
+written = int(sys.argv[1]) * 2**20
+before = written // 2 if sys.argv[2] == "half" else written     # what each fork writes before the sample
+(go, start), (ready, wrote), (resume, restart) = os.pipe(), os.pipe(), os.pipe()
 pids = []
-for fork in range(3):
+for fork in range(3):       # before `TreePeak` starts its thread
     pid = os.fork()
     if pid == 0:
-        own = bytearray(written * 2**20)
-        for page in range(0, len(own), 4096):
+        os.read(go, 1)
+        own = mmap.mmap(-1, max(written, mmap.PAGESIZE))     # untouched pages: a bytearray zeroes them all
+        for page in range(0, before, 4096):
             own[page] = 1
-        time.sleep(1 if TreePeak.INTERVAL < 1 else 0)     # sampled, or living between samples
+        os.write(wrote, b"x")
+        os.read(resume, 1)
+        for page in range(before, written, 4096):
+            own[page] = 1
         os._exit(0)
     pids.append(pid)
+peak = TreePeak()
+assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
+os.write(start, b"xxx")
+for fork in pids:
+    os.read(ready, 1)
+peak._sample()
+os.write(restart, b"xxx")
 for pid in pids:
     os.waitpid(pid, 0)
-print(peak.stop() - tree_gib(), status_gib("self")["RssFile"])
+print(peak.stop() - tree_gib())
 """
 
 
@@ -144,20 +151,19 @@ print(peak.stop() - tree_gib(), status_gib("self")["RssFile"])
 def test_a_units_peak_counts_each_fork_by_the_pages_it_holds_alone(written):
     """Three forks of a process holding 512 MiB share its pages: they add what each writes of its own (MiB), not 512 MiB
     each (their VmHWM, which counts the shared pages)."""
-    run = subprocess.run([sys.executable, "-c", FORKS, str(written), "0.05"], cwd=ROOT, capture_output=True,
-                         text=True, check=True)
-    assert 3 * written / 1024 <= float(run.stdout.split()[0]) < 3 * written / 1024 + 0.25, run.stdout
+    run = subprocess.run([sys.executable, "-c", FORKS, str(written), "whole"], cwd=ROOT, capture_output=True,
+                         text=True, check=True, timeout=120)
+    assert 3 * written / 1024 <= float(run.stdout) < 3 * written / 1024 + 0.25, run.stdout
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
 @pytest.mark.parametrize("written", [0, 256])
-def test_a_units_peak_counts_a_fork_between_samples_above_its_copy(written):
-    """The same forks living between two samples: the largest counts what it wrote above this process's peak (less
-    the file pages its VmHWM holds), not its copy of this process."""
-    run = subprocess.run([sys.executable, "-c", FORKS, str(written), "3600"], cwd=ROOT, capture_output=True,
-                         text=True, check=True)
-    counted, files = map(float, run.stdout.split())
-    assert written / 1024 - files <= counted < written / 1024 + 0.1, run.stdout
+def test_a_units_peak_counts_a_fork_peaking_after_its_last_sample_above_that_sample(written):
+    """The same forks writing their second half after the last sample: each adds its sampled half, the largest also
+    its peak above that sample, not its copy of this process (512 MiB)."""
+    run = subprocess.run([sys.executable, "-c", FORKS, str(written), "half"], cwd=ROOT, capture_output=True,
+                         text=True, check=True, timeout=120)
+    assert 2 * written / 1024 <= float(run.stdout) < 2 * written / 1024 + 0.25, run.stdout
 
 
 MAPPED = """
