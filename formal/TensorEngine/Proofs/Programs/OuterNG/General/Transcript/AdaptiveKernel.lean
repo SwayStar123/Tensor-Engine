@@ -40,14 +40,15 @@ lemma joint_mapParam {U V W : Type*} [MeasurableSpace U] [MeasurableSpace V] [Me
   rw [mapParam_apply κ hf, Measure.map_apply hfu (measurable_prodMk_left hs)]
   rfl
 
-lemma update_joint {U V W : Type*} [MeasurableSpace U] [MeasurableSpace V] [MeasurableSpace W]
-    (μ : Measure W) [IsProbabilityMeasure μ] {s : W → U} (hs : Measurable s)
+lemma parameter_update_joint {O U V W : Type*} [MeasurableSpace O] [MeasurableSpace U] [MeasurableSpace V] [MeasurableSpace W]
+    (μ : Measure O) [IsProbabilityMeasure μ] {s : O → U} (hs : Measurable s)
+    {Y : O → W} (hy : Measurable Y)
     (κ : Kernel U W) [IsMarkovKernel κ] {r : U × W → V} (hr : Measurable r)
     (η : Kernel (U × V) W) [IsMarkovKernel η]
-    (hκ : μ.map (fun w => (s w,w)) = μ.map s ⊗ₘ κ)
+    (hκ : μ.map (fun w => (s w,Y w)) = μ.map s ⊗ₘ κ)
     (hstep : ∀ h, (κ h).map (fun w => (r (h,w), w)) =
       ((κ h).map fun w => r (h,w)) ⊗ₘ η.comap (Prod.mk h) measurable_prodMk_left) :
-    HasCondDistrib id (fun w => (s w, r (s w,w))) η μ := by
+    HasCondDistrib Y (fun w => (s w, r (s w,Y w))) η μ := by
   let F : U × W → V × W := fun z => (r z,z.2)
   have hF : Measurable F := hr.prodMk measurable_snd
   let kR := mapParam κ r
@@ -58,8 +59,8 @@ lemma update_joint {U V W : Type*} [MeasurableSpace U] [MeasurableSpace V] [Meas
     exact hstep h
   apply HasCondDistrib.of_compProd (κ := kR)
   refine ⟨by fun_prop, ?_⟩
-  change μ.map (fun w => (s w,r (s w,w),w)) = (μ.map s) ⊗ₘ (kR ⊗ₖ η)
-  have hsm : Measurable fun w : W => (s w, w) := hs.prodMk measurable_id
+  change μ.map (fun w => (s w,r (s w,Y w),Y w)) = (μ.map s) ⊗ₘ (kR ⊗ₖ η)
+  have hsm : Measurable fun w : O => (s w, Y w) := hs.prodMk hy
   rw [← hK, ← joint_mapParam _ _ hF, ← hκ, Measure.map_map (measurable_fst.prodMk hF) hsm]
   rfl
 

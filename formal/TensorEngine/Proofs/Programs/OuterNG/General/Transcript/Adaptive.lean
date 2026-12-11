@@ -306,7 +306,7 @@ theorem adaptive_gaussian (q : Queries A X) (x : X) (m : A → ℝ) {b : ℝ} (h
       (measurable_const.prodMk measurable_fst)) (measurable_const.add (measurable_snd.const_smul b))
     let η := (posteriorKernel q x m b (k+1)).comap
       (fun z : (Fin k → ℝ) × ℝ => Fin.snoc (α := fun _ => ℝ) z.1 z.2) measurable_snoc
-    have h := update_joint (stdG A) (hH k) (posteriorKernel q x m b k) hr η ih.map_eq
+    have h := parameter_update_joint (stdG A) (hH k) measurable_id (posteriorKernel q x m b k) hr η ih.map_eq
       (fun h => posterior_step q x m hb k h)
     exact h.comp_right (hf := measurable_snoc)
 

@@ -22,6 +22,7 @@ namespace TensorEngine.Programs.OuterNG
 #print axioms Transcript.centred_sum_bound
 #print axioms Transcript.marked_mesh
 #print axioms Transcript.adaptive_gaussian
+#print axioms Transcript.program_gaussian_posterior
 
 #print axioms Transcript.theorem_B
 
