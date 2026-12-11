@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Fibre
+import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Interpolator
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Mesh
 import TensorEngine.Proofs.Programs.Univ.PolyComp
 import Mathlib.Analysis.Calculus.ContDiff.Bounds
