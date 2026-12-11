@@ -15,7 +15,7 @@ from .calculus import Optimizer
 from .errors import FrontendError
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, unit_stated, unreached_stated
+from .parameterization import Rule, qualified_stated, require_factor_branch, rule_for, setup_graph, unit_stated, unreached_stated
 from .primitives import of
 from .primitives.route import Run
 from .setup_runtime import parameters
@@ -81,7 +81,8 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     ``premises``: the derivation's `parameterization.coefficient_premises`, checked against the rules and read for
     ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
-    reached = traced.reached
+    graph = setup_graph(traced.graph, rules, None if multipliers is None else multipliers.derivation)
+    reached = graph.reaching()
     constants, written = {}, {}
     for op in reached.ops:
         for attribute, (factor, reason) in of(op).numeric_scales(op, reached).items():
@@ -103,14 +104,14 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             "writes": traced.numeric_writes(model, written) if written else ()}
     told = ()
     if init:
-        plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
-        told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
+        plan["init"] = tuple(traced._init_plan(graph, model, rules, scale, init_law, confirmed))
+        told = (stated(init_law, graph) + plan_stated(plan["init"]) + unreached_stated(rules)
                 + qualified_stated(rules) + unit_stated(rules))
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
     if groups is not None:
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
-                               for group in traced._groups(model, rules, scale, groups, confirmed))
+                               for group in traced._groups(graph, model, rules, scale, groups, confirmed))
     if premises is not None:
         owners = _owners(traced, model, rules, plan, premises)
         plan["qualified_by"] = MappingProxyType({

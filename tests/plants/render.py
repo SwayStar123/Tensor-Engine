@@ -253,6 +253,10 @@ PLANTS = {
               raises=DerivationError)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
+    "tensor_engine.parameterization:require_rule_init": (
+        Plant(fault=lambda: _groups({**_adam()[1], "W_h1": replace(_adam()[1]["W_h1"], init_std=None)}, ADAM),
+              clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),
+    ),
     "tensor_engine.parameterization:rule_for": (
         Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError),

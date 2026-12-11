@@ -462,11 +462,7 @@ class Derivation(DesiderataReport):
     tensor_layers: dict[str, tuple] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
-    # the full graph at the derived init (``graph``: without the steps it does not take), and the parameters given no
-    # optimizer coefficients, each with why (`unstepped_graph`): unreached (not in ``graph``), or loss-invariant (frozen
-    # in ``graph``, or dropped when identically zero); parameters the user froze are not listed
-    source: Graph | None = None
-    input_graph: Graph | None = None       # caller identity if zero overrides copied the source
+    source: Graph | None = None     # effective graph before execution rewrites and pruning
     unstepped: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     unreached: frozenset[str] = frozenset()     # the unstepped parameters no loss reaches
     # the init scales it was given, per parameter (pretrained, ``init``, a fixed constant): `_derive_with`'s ``fixed``
@@ -528,11 +524,21 @@ class Derivation(DesiderataReport):
         """The parameters with a step (mu is not None): neither frozen nor unstepped."""
         return frozenset(name for name, r in self.params.items() if r.mu is not None)
 
+    def require_graph(self, graph: Graph, *, init: bool = True) -> None:
+        """Refuse a different graph, allowing structural copies of the full or analyzed graph."""
+        candidates = [g for g in (self.source, self.graph) if g is not None
+                      and (g is graph or g.execution_key() == graph.execution_key())]
+        if not candidates:
+            raise ValueError("the derivation is of another graph")
+        if init and not any(all((p.zero_init, p.init_law) == (g.params[name].zero_init, g.params[name].init_law)
+                                for name, p in graph.params.items()) for g in candidates):
+            raise ValueError("graph and derivation disagree on zero init; use the derivation's effective graph")
+
     @property
     def copy_sites(self) -> tuple[frozenset[str], frozenset[str]]:
         """`provenance.copy_sum_sites` at its graph, assumptions and zero set."""
         from .provenance import copy_sum_sites     # cycle: provenance imports solve
-        return copy_sum_sites(self.graph, self.assumptions, {})
+        return copy_sum_sites(self.graph, self.assumptions)
 
     @property
     def trained_uses(self) -> frozenset[str]:
@@ -1238,7 +1244,7 @@ def unattained_reasons(d: Derivation, name: str) -> tuple[str, ...]:
     coherent copy sums, cut its own use or an edge downstream of it. Empty where only the order refinement does
     (`_attained_by_order`)."""
     graph = d.graph
-    with _scoped({}):
+    with _scoped():
         why = unattained_paths(graph, d.assumptions, {n for n in graph.params if _zero_init(d.scales.get(n))}).why
     ops = {id(op): op for op in graph.ops}
     own = [op for op in graph.ops if op.param is not None and op.param.name == name]
@@ -1290,9 +1296,9 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> Unattained
     a primitive that reads a `Claim.unattained` claim for one input only says so in `Primitive.unattained_inputs`. Once
     per graph, assumptions (`rule_memo.token`), zero set and enclosing `provenance.memoized` zero set (the copy sums'
     verdicts read it) within a `rule_memo` scope."""
-    from .provenance import memoized_state, zero_params     # the copy sums' verdicts read the enclosing zero set
-    same, state = rule_memo.token(a), memoized_state()
-    held = zero_params(graph, {} if state is None else state["init"])
+    from .provenance import hypothetical_zeros, zero_params     # the copy sums' verdicts read the enclosing zero set
+    same = rule_memo.token(a)
+    held = zero_params(graph, hypothetical_zeros())
     return rule_memo.once(("unattained gradients", graph, id(same), frozenset(zero), held), same,
                           lambda: _unattained_paths_of(graph, a, zero))
 
@@ -3594,15 +3600,12 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         raise TypeError(f"derive_for takes an engine optimizer descriptor (e.g. tensor_engine.ADAM, SGD, MUON), not "
                         f"{optimizer!r}")
     from .provenance import memoized     # cycle: provenance imports solve
-    original = graph
     graph, init = _at_init(graph, init)
-    with claims_computed() as read, memoized({}), rule_memo.scope():
+    with claims_computed() as read, memoized(), rule_memo.scope():
         d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
-    if graph is not original:
-        d.input_graph = original
     d.claims_read = frozenset(read)
     return d
 
@@ -4757,9 +4760,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
     from .provenance import memoized     # cycle: provenance imports solve
-    original = graph
     graph, init = _at_init(graph, init)
-    with claims_computed() as read, memoized({}):
+    with claims_computed() as read, memoized():
         stepped = unstepped_graph(graph)
         d = _derive_stepped(graph, stepped, assumptions, init_independent_of, init, optimizer)
         # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
@@ -4772,8 +4774,6 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         if optimizer is not None:       # after the export, as `eps_sized_for` sizes a derivation made without it
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
-    if graph is not original:
-        d.input_graph = original
     d.claims_read = frozenset(read)
     return d
 
@@ -4782,10 +4782,7 @@ def _at_init(graph: Graph, init: dict[str, Mono | str] | None) -> tuple[Graph, d
     """Record zero overrides on the graph before any analysis; keep only the scale pins for the solve."""
     pins = dict(init or {})
     zero = [name for name, value in pins.items() if value == "zero" and name in graph.params]
-    if any(not graph.params[name].zero_init for name in zero):
-        graph = copy.deepcopy(graph)
-        for name in zero:
-            graph.params[name].zero_init = True
+    graph = graph.with_zero_init(zero)
     for name in zero:
         del pins[name]
     return graph, pins
@@ -5521,13 +5518,8 @@ def _same_scales(a: Derivation, b: Derivation) -> bool:
 
 
 def unstepped_graph(graph: Graph) -> tuple[Graph, frozenset[str], dict[str, tuple[Stated, ...]]]:
-    """The graph a derivation steps, the parameters no loss reaches (`UNREACHED_PARAMETER`), and the trainable ones
-    with an identically zero gradient it does not step (`onset.untrained`), each with why: nothing where the graph's
-    structure cuts every path (`onset.gradient_cut`: zero in any arithmetic); the loss's invariance and the
-    assumptions it rests on (`LOSS_INVARIANT_PARAMETER`, `onset.invariant_reliance`); else a path through a use or
-    tensor the loss is invariant to, every other cut (`GRADIENT_CUT_PARAMETER`, and what that invariance rests on). A
-    frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped. The graph
-    is refreshed (`_refreshed`)."""
+    """Refresh the stepped graph: prune unreached uses, freeze zero-gradient parameters and drop their zero sums.
+    Return the removed parameter names and the premises of the cuts."""
     from .onset import (eps_dominated, gradient_cut, invariances, invariant_reliance, onset, untrained,
                         zero_params)        # cycle: onset imports solve
     reached = graph.reaching()
@@ -6291,7 +6283,7 @@ def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies
     if gradient_scale is not None:
         assumptions = replace(assumptions, gradient_scale=gradient_scale)
     scales = {name: s for name, s in aliased(d.scales, copies.params).items() if name in graph.params}
-    with _scoped({}):
+    with _scoped():
         return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors, copies.tensors))
 
 
@@ -7015,7 +7007,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     graph = graph.executed()                # a stream start read after its block is its final stream
     # a parameter given no init scale is zero at init (as `_resolved` reads it): the evaluation's zero set, which the
     # refreshes' copy sums read too
-    with _scoped({name: "zero" for name, s in scales.items() if s.sigma is None}):
+    with _scoped(name for name, s in scales.items() if s.sigma is None):
         absorption.refresh(graph)
         refresh_use_attrs(graph)
         return _evaluate(graph, scales, assumptions, factors, unsettled)
@@ -7117,15 +7109,15 @@ def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptio
     """`evaluate_resolved` at the built shares its result implies where ``assumptions`` leave them None
     (`_derived_propagation`), returned unsettled as a diagnostic (`Derivation.unsettled`): the caller reads
     `Derivation.settled`."""
-    with _scoped({}):
+    with _scoped():
         return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
 
 
-def _scoped(init: dict):
-    """An evaluation's zero set: an enclosing derivation's, else ``init``, its init provenance read once, not once per
+def _scoped(zero=()):
+    """An evaluation's zero set: an enclosing derivation's, else ``zero``, its init provenance read once, not once per
     forward op."""
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
-    return nullcontext() if memoized_state() is not None else memoized(init)
+    return nullcontext() if memoized_state() is not None else memoized(zero)
 
 
 UNSETTLED_SHARES = "the built shares of the changes "
@@ -7811,7 +7803,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
     # the zero inits the scales hold; within a derivation, its own (the one its scales were solved at)
-    with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}), _swept_contexts() as swept:
+    with _scoped(p for p, s in scales.items() if s.sigma is None), _swept_contexts() as swept:
         return _resolved(graph, scales, assumptions, factors, unsettled, limit, swept)
 
 

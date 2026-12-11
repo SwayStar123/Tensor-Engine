@@ -17,7 +17,7 @@ from .calculus import STOCK_CLASSES, STOCK_UPDATES, check_betas, stock_class, st
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
-from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
+from .parameterization import STEP_FIELDS, Rule, require_branch, require_rule_init, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
 from .sde import H, Undetermined, clock_bound_record, equal_betas_record, horizon_bound_record
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
@@ -76,6 +76,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                          "torch.optim class)")
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
+    if optimizer is not None:
+        require_rule_init(graph, rules)
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)

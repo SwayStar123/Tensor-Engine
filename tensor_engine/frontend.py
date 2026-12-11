@@ -107,7 +107,7 @@ from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from . import roundoff
-from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
+from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch, setup_graph,
                                require_factor_branch, rule_for, unit_rules)
 from .primitives import PRIMITIVES, of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
@@ -1113,7 +1113,7 @@ class Traced:
             stock, moving))
         return setup_runtime.param_groups(model, plan.groups)
 
-    def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
+    def _groups(self, graph: Graph, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
                 confirmed: frozenset[str]) -> list[dict]:
         """`param_groups`' groups (`setup_plan`'s section)."""
         base_lr, base_eps, base_steps = spec.base_lr, spec.base_eps, spec.base_steps
@@ -1130,7 +1130,7 @@ class Traced:
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
         return param_groups(unique(parameters(model)), rules, ratios, base_lr, base_eps,
-                            optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
+                            optimizer=spec.optimizer, graph=graph, engine_name=self.engine_name,
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
                             member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
@@ -1171,11 +1171,12 @@ class Traced:
                      seq_len: int | None):
         from . import roles
         from .torch_model import GraphModel, Shape
-        base = {name: size for name, size in self.base_sizes.items() if name in self.graph.dims}
-        blocks = {stream: 1 for stream in roles.blocks(self.graph)}
+        graph = setup_graph(self.graph, rules, derivation)
+        base = {name: size for name, size in self.base_sizes.items() if name in graph.dims}
+        blocks = {stream: 1 for stream in roles.blocks(graph)}
         unit = unit_rules(rules)
         base_std = {} if unit else {name: value for name, (kind, value) in self.base_init.items() if kind == "normal"}
-        return GraphModel(self.graph, derivation, rules, Shape(base, ratios, blocks), base_std, unit=unit,
+        return GraphModel(graph, derivation, rules, Shape(base, ratios, blocks), base_std, unit=unit,
                           seq_len=seq_len, init_law=init_law)
 
     @torch.no_grad()
@@ -1203,27 +1204,30 @@ class Traced:
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
         ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it."""
+        return self._init_plan(setup_graph(self.graph, rules), model, rules, scale, init_law, confirmed)
+
+    def _init_plan(self, graph: Graph, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
+                   init_law: InitLaw | str, confirmed: frozenset[str]
+                   ) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         law = InitLaw(init_law)
         unit = unit_rules(rules)
         built, ratios = self._check_built_at(model, scale, frozenset())
-        growing = {op.param.name for op in self.graph.ops if op.param is not None and contracted(op).axes}
+        growing = {op.param.name for op in graph.ops if op.param is not None and contracted(op).axes}
 
         plan = []
         for name in unique(parameters(model)):
             engine = self.engine_name(name)
-            graph_param = self.graph.params.get(engine)
+            graph_param = graph.params.get(engine)
             trainable = graph_param is None or graph_param.trainable
             rule = rule_for(rules, engine, trainable) if engine in rules else None     # a refusal surfaces here
             if (graph_param is not None and graph_param.pretrained) or rule and rule.status is Status.UNREACHED:
                 continue
             kind, value = self.base_init[engine]
-            if kind == "const" and value == 0:
+            zero = graph_param.zero_init if graph_param is not None else (kind, value) == ("const", 0.0)
+            if zero:
                 plan.append((name, "zero", 0.0))
                 continue
             rule = rule or rule_for(rules, engine, trainable)
-            if rule.init_std is None:
-                plan.append((name, "zero", 0.0))
-                continue
             require_branch(rule, ratios, ("init_std",), confirmed)
             scaled = moved(rule.init_std, ratios, f"{engine}.init_std", 1.0 if unit else value)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
@@ -2108,7 +2112,7 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     from . import roles
 
     # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
-    rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
+    rules = {name: Rule(name, "check", ONE, None if param.zero_init else ONE, ONE if param.trainable else None,
                         ONE if param.trainable else None, role=None, stock=None,
                         status=Status.STEPPED if param.trainable else Status.FROZEN)
              for name, param in traced.graph.params.items()}

@@ -26,7 +26,7 @@ from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError
-from .graph import Tensor
+from .graph import Graph, Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
@@ -368,6 +368,31 @@ def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
 def qualified_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
     """Every premise qualifying any of ``rules``' coefficients (`Rule.qualified_by`), once each."""
     return tuple(dict.fromkeys(s for r in rules.values() for s in r.qualified_by))
+
+
+def _rendered_inits(graph: Graph, rules: Mapping[str, Rule]):
+    """Stored rules project a graph's init on the parameters they actually initialize."""
+    for name in graph.params.keys() & rules.keys():
+        rule = rules[name]
+        if rule.status is not Status.UNREACHED and not rule.refused:
+            yield name, rule.init_std is None
+
+
+def require_rule_init(graph: Graph, rules: Mapping[str, Rule]) -> None:
+    """Reject rules whose initialization disagrees with the graph."""
+    if different := sorted(n for n, zero in _rendered_inits(graph, rules) if zero != graph.params[n].zero_init):
+        raise ValueError(f"graph and rules disagree on zero init for {different}; use the effective graph")
+
+
+def setup_graph(graph: Graph, rules: Mapping[str, Rule], derivation: Derivation | None = None) -> Graph:
+    """Bind traced structure to the derivation, or reconstruct the init declaration from rendered rules alone."""
+    if derivation is not None:
+        derivation.require_graph(graph, init=False)
+        graph = derivation.source if derivation.source is not None else derivation.graph
+    else:
+        graph = graph.with_zero_init(name for name, zero in _rendered_inits(graph, rules) if zero)
+    require_rule_init(graph, rules)
+    return graph
 
 
 def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:

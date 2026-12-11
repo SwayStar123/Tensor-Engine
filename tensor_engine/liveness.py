@@ -516,7 +516,7 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     fits twice with an incomplete tail). ``buffers``: the module buffers the graph loads, each serving every layer, with
     their extents (a trace's `Traced.buffers`); ``layouts``: a trace's `Traced.executed_layouts`, by which an input
     executed without its position axes gets none. Structure only: plain unit rules, multipliers 1."""
-    rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
+    rules = {name: Rule(name, "liveness", ONE, None if p.zero_init else ONE, ONE if p.trainable else None, ONE if p.trainable else None,
                         role=None, stock=None, status=Status.STEPPED if p.trainable else Status.FROZEN)
              for name, p in graph.params.items()}
     given = dict(sizes or {})

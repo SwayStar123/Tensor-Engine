@@ -413,7 +413,7 @@ def test_constant_parameters_on_a_deterministic_input_stay_deterministic():
 
 def test_a_bias_derive_zeroes_is_deterministic():
     graph = _biased_zero_map(bias_zero=False)
-    assert init_provenance(graph, {"b": "zero"}).deterministic == {"W_in", "b", "g", "t", "W_out"}
+    assert init_provenance(graph.with_zero_init(("b",))).deterministic == {"W_in", "b", "g", "t", "W_out"}
 
 
 def test_a_pretrained_bias_is_not_deterministic():
@@ -2209,11 +2209,11 @@ def test_a_scope_is_reused_only_at_its_own_zero_set():
         with provenance.scoped({"W": "zero"}):
             assert provenance.memoized_state() is outer
         with provenance.scoped({}):
-            assert provenance.memoized_state()["init"] == {}
+            assert not provenance.hypothetical_zeros()
         with solve._scoped({}):
             assert provenance.memoized_state() is outer
     with solve._scoped({"V": "zero"}):
-        assert provenance.memoized_state()["init"] == {"V": "zero"}
+        assert provenance.hypothetical_zeros() == {"V"}
 
 
 @pytest.mark.parametrize("zero", [True, False])

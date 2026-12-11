@@ -17,7 +17,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive_for, export_rules, load_rules, parameterize,
                            provenance)
 from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
-from tensor_engine.calculus import LION, MUON, SGD, Sphere
+from tensor_engine.calculus import Assignment, LION, MUON, SGD, Sphere
 from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches
@@ -33,6 +33,66 @@ from tests.cached import cache
 from tests.test_frontend import GroupedCNN
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+
+
+def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup():
+    from tensor_engine.primitives.base import declared_base, sign_symmetric_draw
+    from tensor_engine.torch_model import GraphModel
+
+    class Readout(nn.Module):
+        def __init__(self, width, zero=False):
+            super().__init__()
+            self.readout = nn.Linear(width, 2, bias=False)
+            if zero:
+                nn.init.zeros_(self.readout.weight)
+
+        def forward(self, x):
+            return self.readout(x)
+
+    def example(model):
+        return (torch.ones(2, model.readout.in_features),)
+
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(0)
+        traced = trace(Readout, example, (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
+        declared = trace(lambda w: Readout(w, zero=True), example, (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
+    optimizer = Assignment([(lambda p, _: p.zero_init, SGD, None), (lambda *_: True, ADAM, None)],
+                           "SGD for zero starts")
+    name = "readout.weight"
+    drawn = parameterize(derive_for(traced.graph, optimizer), optimizer)
+    d = derive_for(traced.graph, optimizer, init={name: "zero"})
+    zero = derive_for(declared.graph, optimizer)
+    rules = parameterize(d, optimizer)
+    assert rules == parameterize(zero, optimizer)
+    assert not traced.graph.params[name].zero_init
+    assert parameterize(derive_for(traced.graph, optimizer), optimizer) == drawn
+    for result in (d, zero):
+        y = result.graph.loss_inputs[0]
+        assert not sign_symmetric_draw(y.producer)
+        base = declared_base(y, result.graph)
+        assert base is None or base.value == 0
+
+    scale = {"width": 8}
+    kwargs = dict(reference=traced.bases, base_betas=(0.9, 0.99), optimizer=optimizer)
+    engine = traced.engine_model(scale, rules, d)
+    with pytest.raises(ValueError, match="disagree on zero init"):
+        GraphModel(copy.deepcopy(traced.graph), d, rules, engine.shape)
+    with pytest.raises(ValueError, match="rules disagree on zero init"):
+        GraphModel(d.source, d, drawn, engine.shape)
+    x = torch.ones(2, 1, 8, dtype=torch.float64)
+    (actual,), _ = engine(None, inputs={traced.graph.ops[0].inputs[0].name: x})
+    assert torch.count_nonzero(actual) == 0
+
+    model = Readout(8)
+    (group,) = traced.param_groups(model, rules, scale, 0.01, stock=True, **kwargs)
+    assert group["stock"] == rules[name].stock == "SGD"
+    generated = generate(traced, model, rules, scale, 0.01, derivation=d, init_law="uniform",
+                         premises=coefficient_premises(d), **kwargs)
+    assert generated.stock == group["stock"]
+    assert generated.stated[:1] == stated("uniform", d.source)
+    assert generated.stated[:1] != stated("uniform", traced.graph)[:1]
+    generated.load()["init_"](model)
+    assert torch.equal(model(x.squeeze(1).to(model.readout.weight.dtype)), actual.squeeze(1).to(model.readout.weight.dtype))
 
 
 class MarkerGPT(GPT):

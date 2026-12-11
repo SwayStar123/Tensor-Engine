@@ -1188,7 +1188,7 @@ PLANTS = {
     "tensor_engine.frontend:Traced._built_sizes": guards(
         _built_sizes, (), [((7, 16),), ((4, 4, 16), (4, 4, 32))], raises=FrontendError),
     "tensor_engine.frontend:Traced._engine_model": guards(_engine_model, (False,), [(True,)]),
-    "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
+    "tensor_engine.frontend:Traced._init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
     "tensor_engine.setup_plan:_multipliers": (
         *guards(_applied, (), [({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
         Plant(_unbranched, _applied, raises=ValueError)),

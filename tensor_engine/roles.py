@@ -670,7 +670,8 @@ def map_refusal(graph: Graph, op: Op) -> str | None:
     stream, value = op.inputs
     before = set(Graph.upstream_ops((stream,)))
     zeroed = sorted(o.param.name for o in Graph.upstream_ops((value,)) if o not in before
-                    and o.param is not None and o.param.zero_init and not o.param.pretrained and of(o).floored(o) is not None)
+                    and o.param is not None and o.param.zero_init and not o.param.pretrained
+                    and of(o).floored(o) is not None)
     if zeroed:
         return f"the derivation's init sets its normaliser's gain {zeroed[0]} to zero"
     return unmapped_composition(graph, op)

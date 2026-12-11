@@ -79,9 +79,9 @@ class Facts:
         return bool(grows) and all(any(size.get(a) > 0 for size in sizes) for a in grows)
 
 
-def analyse(graph: Graph, init: dict | None = None) -> Facts:
-    """The facts of every tensor at init (``init``: `derive`'s, default the enclosing `provenance.memoized`'s)."""
-    return provenance._cached("measurable", graph, init, lambda given: _analyse(graph, given))
+def analyse(graph: Graph) -> Facts:
+    """The facts of every tensor at init."""
+    return provenance.cached("measurable", graph, lambda: _analyse(graph))
 
 
 def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:
@@ -116,11 +116,11 @@ def _certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
     return frozenset(name for name in draws if any(provenance.count_grows(d.size) for d in graph.params[name].shape))
 
 
-def _analyse(graph: Graph, init: dict) -> Facts:
+def _analyse(graph: Graph) -> Facts:
     from . import onset
     from .roles import blocks
     graph = graph.executed()                # a stream start read after its block is its final stream
-    zero = provenance.zero_params(graph, init)
+    zero = provenance.zero_params(graph, provenance.hypothetical_zeros())
     zeros = onset.zero_at_init(graph, zero)[1]
     streams = blocks(graph)
     values = _values(graph, zero, streams)

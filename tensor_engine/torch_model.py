@@ -34,14 +34,14 @@ from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
-from .parameterization import Rule, rule_for
+from .parameterization import Rule, Status, require_rule_init, rule_for
 from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
 from .primitives.route import Run
-from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped
+from .provenance import copy_sum_sites, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
@@ -129,8 +129,9 @@ class GraphModel(torch.nn.Module):
         init RMS (`unit_op_scales`), so every tensor starts at unit scale."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
-        if derivation is not None and graph is derivation.input_graph:
-            graph = derivation.source
+        if isinstance(derivation, Derivation):
+            derivation.require_graph(graph)
+        require_rule_init(graph, rules)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
@@ -174,9 +175,7 @@ class GraphModel(torch.nn.Module):
         # the sums over copies read coherent at init (a derivation's: on its stepped graph, the uses it pruned pass no
         # gradient; unsupplied: the graph's defaults): the first step's backward reads them so
         if derivation is None:
-            with scoped({}):
-                self.coherent_copies, self.bounded_copies = copy_sum_sites(
-                    graph, resolve_assumptions(graph, Assumptions()), {})
+            self.coherent_copies, self.bounded_copies = copy_sum_sites(graph, resolve_assumptions(graph, Assumptions()))
         else:
             self.coherent_copies, self.bounded_copies = derivation.copy_sites
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
@@ -257,10 +256,11 @@ class GraphModel(torch.nn.Module):
         return self.shape.base[d.name]
 
     def _init_scale(self, op: Op) -> float | None:
-        if op.param.name not in self.rules and not op.param.trainable:
-            return 1.0
-        rule = rule_for(self.rules, op.param.name, op.param.trainable)
-        return None if rule.init_std is None else rule.init_std.value(self.shape.ratios)
+        p = op.param
+        if p.name not in self.rules and not p.trainable:
+            return None if p.zero_init else 1.0
+        rule = rule_for(self.rules, p.name, p.trainable)
+        return None if p.zero_init or rule.status is Status.UNREACHED else rule.init_std.value(self.shape.ratios)
 
     def _base_residuals(self, op: Op) -> int:
         stream = self.in_block[op]
@@ -504,8 +504,7 @@ class GraphModel(torch.nn.Module):
     @cached_property
     def _grown_reads(self) -> frozenset[str]:
         """The tensors downstream of a zero-init parameter."""
-        zero = {name for name, p in self.graph.params.items()
-                if p.zero_init or (name in self.rules and self.rules[name].init_std is None)}
+        zero = {name for name, p in self.graph.params.items() if p.zero_init}
         reads = set()
         for op in self.graph.ops:
             if (op.param is not None and op.param.name in zero) or any(t.name in reads for t in op.inputs):

@@ -859,9 +859,18 @@ def _admitted(residual: bool = True, init=None):
     return tensor_engine.derive_for(g, tensor_engine.ADAM, init=init)
 
 
+def _matching_graph(fault=None):
+    """The traced structure or an incompatible pairing of its structure or init."""
+    g = M.mlp(depth=1)
+    d = tensor_engine.derive_for(g, tensor_engine.ADAM, init={"W_out": "zero"})
+    graph = M.mlp(depth=1) if fault == "structure" else g if fault == "init" else d.source
+    d.require_graph(graph)
+
+
 _FAILED_CHECK = ("_verify_sampled_rules", raiser(solve.CertificateValidationError("planted")))
 
 DERIVE = {
+    "tensor_engine.solve:Derivation.require_graph": guards(_matching_graph, (), [("structure",), ("init",)]),
     "tensor_engine.solve:_derive_with": (*guards(_derive, ("temperature",), [
         ("lossless",), ("mlp", (), {"init": {"nope": "zero"}}),
         ("temperature", (), {"init": {"logit_scale": "zero"}}),

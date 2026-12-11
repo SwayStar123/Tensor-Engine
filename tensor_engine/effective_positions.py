@@ -109,16 +109,16 @@ class EffectivePositions:
     def value(self) -> float:
         return math.inf if self.inverse == 0 else 1 / self.inverse
 
-    def misses(self, graph, op, init: dict) -> str | None:
-        """Why the law does not hold for the read ``op`` (`scope`) at init (``init``: hypothetical zeros),
+    def misses(self, graph, op) -> str | None:
+        """Why the law does not hold for the read ``op`` (`scope`) at init,
         or None."""
-        if not self.own_row and (bare := _bare_reader(graph, op, zero_params(graph, init))) is not None:
+        if not self.own_row and (bare := _bare_reader(graph, op, zero_params(graph))) is not None:
             return (f"{op.output.name} is read by {bare}, not by one normaliser alone: the law counts only what "
                     "that normaliser passes")
         if self.scope is None:
             return None
-        lookup, why = _lookup(op, zero_params(graph, init))
-        law = None if why else init_provenance(graph, init).law.get(op.inputs[0].name)
+        lookup, why = _lookup(op, zero_params(graph))
+        law = None if why else init_provenance(graph).law.get(op.inputs[0].name)
         if why is None and law != "gaussian":
             why = f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
         elif why is None:

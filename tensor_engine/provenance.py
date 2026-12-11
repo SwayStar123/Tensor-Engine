@@ -440,21 +440,21 @@ class Sweep:
     data: bool = False      # the data-parity shadow: the data's flips alone, every parameter one fixed draw
 
 
-def zero_params(graph: Graph, init: dict) -> frozenset:
-    """The parameters exactly zero at init: zero-initialised or given "zero" (`derive`'s ``init``), not pretrained."""
-    return frozenset(name for name, p in graph.params.items() if _zero(p, init))
-
-
-def _zero(p: Param, init: dict) -> bool:
-    return (p.zero_init or init.get(p.name) == "zero") and not p.pretrained
+def zero_params(graph: Graph, zero=()) -> frozenset[str]:
+    """Declared and hypothetical zero starts, excluding pretrained weights."""
+    return frozenset(name for name, p in graph.params.items() if (p.zero_init or name in zero) and not p.pretrained)
 
 
 _memo: ContextVar[dict | None] = ContextVar("provenance_memo", default=None)
 
 
+def hypothetical_zeros() -> frozenset[str]:
+    return (_memo.get() or {}).get("zero", frozenset())
+
+
 def zero_at_init(p: Param) -> bool:
-    """Whether ``p`` is exactly zero at init (`zero_params`, with the enclosing `memoized`'s ``init``)."""
-    return _zero(p, (_memo.get() or {}).get("init", {}))
+    """Whether the parameter is zero in this evaluation."""
+    return (p.zero_init or p.name in hypothetical_zeros()) and not p.pretrained
 
 
 def memoized_state() -> dict | None:
@@ -463,23 +463,21 @@ def memoized_state() -> dict | None:
 
 
 @contextmanager
-def scoped(init: dict | None = None):
-    """Reuse an open memo at these hypothetical zeros (by default, just the graph's init)."""
-    init = {} if init is None else init
+def scoped(zero=()):
+    """Reuse an open memo at these hypothetical zeros (empty for a derivation)."""
+    zero = frozenset(zero)
     state = _memo.get()
-    if state is not None and state["init"] == init:
+    if state is not None and state["zero"] == zero:
         yield
         return
-    with memoized(init):
+    with memoized(zero):
         yield
 
 
 @contextmanager
-def memoized(init: dict):
-    """Within it (one derive, the graph unchanged), `init_provenance` and `correlated_operands` run once per graph, for
-    the parameters ``init`` zeroes. Op attributes are frozen inside it (`refreshing` checks only those a refresh writes);
-    its memos (`once_in_scope`) hold their keys' objects, per-ray `Graph.along` copies included, until it exits."""
-    token = _memo.set({"init": init})
+def memoized(zero=()):
+    """Memoize provenance while the graph is unchanged; `refreshing` guards writes to already-read attributes."""
+    token = _memo.set({"zero": frozenset(zero)})
     try:
         yield
     finally:
@@ -530,32 +528,21 @@ def _refreshed(graph: Graph, attrs: tuple[str, ...], before: list[dict]) -> None
         raise RuntimeError(f"a refresh changed the ops' {', '.join(attrs)} inside a memoized derive that read them")
 
 
-def _cached(kind: str, graph: Graph, init: dict | None, compute):
-    """``compute(init)`` once per kind, graph and zero set. ``init`` None: the enclosing `memoized`'s; outside one, the
-    graph's zero set."""
+def cached(kind, graph: Graph, compute):
+    """Compute once per kind and graph in the open provenance scope."""
     memo = _memo.get()
-    if init is None:
-        init = {} if memo is None else memo["init"]
     if memo is None:
-        return compute(init)
+        return compute()
     mark_read(memo, graph)
-    key = (kind, id(graph), zero_params(graph, init))
+    key = kind, id(graph)
     if key not in memo:
-        memo[key] = (graph, compute(init))          # the graph is kept so its id is not reused
+        memo[key] = (graph, compute())   # retain the graph so its id is not reused
     return memo[key][1]
 
 
-def cached(kind: tuple, graph: Graph, compute):
-    """``compute()`` once per ``kind``, graph and enclosing `memoized`'s zero set (outside one: every time)."""
-    return _cached(kind, graph, None, lambda _: compute())
-
-
-def init_provenance(graph: Graph, init: dict | None = None) -> InitProvenance:
-    """Parities and lineages of every tensor at init (`Primitive.init_parity`, `Primitive.lineage`; ``init``: hypothetical zeros,
-    default the enclosing `memoized`'s) and the coherence of every growing contraction. A graph input is a source of its
-    lineage only; a zero-init matrix is the source its updates build. A stream's start also carries what its other layers
-    wrote, swept to a fixed point (`_layers`)."""
-    out = _cached("init", graph, init, lambda given: _init_provenance(graph, zero_params(graph, given)))
+def init_provenance(graph: Graph) -> InitProvenance:
+    """Tensor parities, lineages and contraction coherence at init, including streams' carried writes."""
+    out = cached("init", graph, lambda: _init_provenance(graph, zero_params(graph, hypothetical_zeros())))
     _refuse_undetermined(out)
     return out
 
@@ -790,8 +777,8 @@ def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:
     return par_mul(par_mul(fed, x), fed_leaf)
 
 
-def init_coherence(graph: Graph, init: dict | None = None) -> list[Contraction]:
-    return init_provenance(graph, init).contractions
+def init_coherence(graph: Graph) -> list[Contraction]:
+    return init_provenance(graph).contractions
 
 
 # ----- lineage: which source entries each tensor reads, coordinate by coordinate --------------------------------------
@@ -987,23 +974,22 @@ def without_sources(parity: dict, names: set | frozenset) -> dict:
     return {k: v for k, v in parity.items() if k.removesuffix(OWN) not in names}
 
 
-def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Correlated], tuple[Stated, ...]]:
+def correlated_operands(graph: Graph) -> tuple[list[Correlated], tuple[Stated, ...]]:
     """The ops whose rules read a dependence of their operands as absent (`Primitive.dependence`, the contractions
-    `init_coherence` derives coherent), and the assumptions their exponents and the other operands rest on (``init``:
-    as for `init_provenance`). A contraction reads every entry of its operands' sources (`lineage.spread`): an
+    `init_coherence` derives coherent), and the assumptions their exponents and the other operands rest on. A contraction reads every entry of its operands' sources (`lineage.spread`): an
     attention whose scores read its values is correlated even over a growing contracted dim (a deliberate
     over-approximation). Every consumer of these records reads the operands at init, where a deterministic operand
     (`InitProvenance.deterministic`: a zero-init map, zero-init queries' uniform softmax weights) meets nothing; in
     training they meet through the ops' change rules (`Assumptions.activation_alignment`, aligned by default)."""
-    return _cached("correlated", graph, init, lambda given: _correlated_operands(graph, given))
+    return cached("correlated", graph, lambda: _correlated_operands(graph))
 
 
-def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
+def _correlated_operands(graph: Graph) -> tuple[list[Correlated], tuple[Stated, ...]]:
     from . import measurable        # cycle: measurable reads provenance
     from .primitives import of
     graph = graph.executed()                # a stream start read after its block is its final stream
-    prov = init_provenance(graph, init)
-    facts = measurable.analyse(graph, init)
+    prov = init_provenance(graph)
+    facts = measurable.analyse(graph)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated, gram = [], [], [], [], []
@@ -1382,7 +1368,7 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
     from .rules import Assumptions
     a = assumptions or Assumptions()
     trained = trainable_upstream(graph)
-    zero = zero_params(graph, {})
+    zero = zero_params(graph)
     out = []
     for op in graph.ops:
         c = of(op).change_coherence(op, trained, a, zero)
@@ -2273,9 +2259,9 @@ def bounded_copy_sums(graph: Graph, assumptions) -> list[CopySum]:
             if not c.identical and (c.bound or sum_kind(graph, c) != "use")]
 
 
-def copy_sum_sites(graph: Graph, assumptions, init: dict) -> tuple[frozenset[str], frozenset[str]]:
-    """The sites of `coherent_copy_sums` and of `bounded_copy_sums`, at the zero set ``init``."""
-    with scoped(init):
+def copy_sum_sites(graph: Graph, assumptions) -> tuple[frozenset[str], frozenset[str]]:
+    """The coherent and bounded copy-sum sites at the graph's init."""
+    with scoped():
         return (frozenset(c.site for c in coherent_copy_sums(graph, assumptions)),
                 frozenset(c.site for c in bounded_copy_sums(graph, assumptions)))
 
@@ -2421,7 +2407,7 @@ def random_sources(graph: Graph) -> frozenset[str]:
 def zero_tensors(graph: Graph) -> dict[str, bool]:
     """Per tensor, whether it is exactly zero at init (`onset.zero_at_init` at the zero set `init_provenance` reads)."""
     from .onset import zero_at_init
-    return _cached("zero tensors", graph, None, lambda init: zero_at_init(graph, zero_params(graph, init))[1])
+    return cached("zero tensors", graph, lambda: zero_at_init(graph, hypothetical_zeros() & graph.params.keys())[1])
 
 
 def slice_facts(graph: Graph):
@@ -2433,7 +2419,7 @@ def slice_facts(graph: Graph):
     from .primitives import of
     from .primitives.base import sign_symmetric_draw
 
-    def compute(init):
+    def compute():
         zeros, uses = zero_tensors(graph), {}
         for op in graph.ops:
             if op.param is not None:
@@ -2441,8 +2427,9 @@ def slice_facts(graph: Graph):
         joint = {name for name, ops in uses.items() if not any(
             op.has_copies or zeros[op.inputs[0].name] or not sign_symmetric_draw(op)
             or not of(op).rescaling(op).param_summand for op in ops)} - reread_params(graph)
-        return measurable.analyse(graph, init | dict.fromkeys(joint, "zero"))
-    return _cached("slice facts", graph, None, compute)
+        with scoped(hypothetical_zeros() | joint):
+            return measurable.analyse(graph)
+    return cached("slice facts", graph, compute)
 
 
 class Apart(Enum):
@@ -2548,7 +2535,7 @@ def broadcast_parameter_means(graph: Graph):
     from .onset import eps_dominated, invariances     # cycle: onset imports solve, which imports provenance
 
     # a normaliser its eps sets is no invariance
-    dominated = _cached("eps dominated", graph, None, lambda init: eps_dominated(graph, zero_params(graph, init)))
+    dominated = cached("eps dominated", graph, lambda: eps_dominated(graph, zero_params(graph, hypothetical_zeros())))
     null = invariances(graph, dominated=dominated).null_uses
     sums = {c.site: c for c in copy_sums(graph) if not c.members}
     out = []

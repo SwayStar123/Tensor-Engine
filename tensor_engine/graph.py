@@ -704,6 +704,41 @@ class Graph:
             self.base_uses[name] = base * math.prod(sizes)
         return count
 
+    def with_zero_init(self, names) -> "Graph":
+        """The graph at these zero starts, without changing the caller's declarations."""
+        changed = [name for name in names if not self.params[name].zero_init]
+        if not changed:
+            return self
+        graph = copy.deepcopy(self)
+        for name in changed:
+            p = graph.params[name]
+            p.zero_init = True
+            if p.init_law is not None:
+                p.init_law = graph.init_laws[name] = "const"
+                graph.init_constants[name] = 0.0
+        return graph
+
+    def execution_key(self) -> tuple:
+        """Structure and declarations apart from init and derived annotations."""
+        from .primitives.base import REFRESHED
+        from .primitives.route import SELECTION_ATTRS
+        annotated = {*REFRESHED, *SELECTION_ATTRS, "member_values", "absorbed", "silent", "builder_positions"}
+
+        def attrs(op):
+            return {k: op.attrs.get("builder_positions", v) if k == "positions" else v
+                    for k, v in op.attrs.items() if k not in annotated}
+
+        return (self.seq, self.positions, self.uses, self.batch,
+                tuple((name, d.size) for name, d in self.dims.items()),
+                tuple((name, t.source, tuple(d.name for d in t.dims), t.encoding, t.origin, t.layout)
+                      for name, t in self.tensors.items()),
+                tuple((op.kind, op.output.source, tuple(t.source for t in op.inputs), attrs(op),
+                       None if op.param is None else op.param.name) for op in self.ops),
+                tuple((t.source, self.objectives.get(t)) for t in self.loss_inputs),
+                tuple(t.source for t in self.return_inputs),
+                tuple((name, tuple(d.name for d in p.shape), p.trainable, p.pretrained, p.tied, p.depth_tied, p.ball)
+                      for name, p in self.params.items()))
+
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""

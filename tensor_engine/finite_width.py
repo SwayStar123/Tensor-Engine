@@ -131,9 +131,9 @@ class SignAction:
     def stated(self) -> tuple[Stated, ...]:
         return self.positions.stated + (FIRST_STEP_SIGN_LAW, Stated("declared damping", f"u = {self.damping:g}"))
 
-    def misses(self, graph, op, init: dict) -> str | None:
-        """Why the law is not derived for the read ``op`` at init ``init`` (`EffectivePositions.misses`), or None."""
-        return self.positions.misses(graph, op, init)
+    def misses(self, graph, op) -> str | None:
+        """Why the law is not derived for the read ``op`` at init (`EffectivePositions.misses`), or None."""
+        return self.positions.misses(graph, op)
 
     @property
     def meeting(self) -> float:
@@ -260,7 +260,7 @@ def _laws(d, optimizer, declared, options) -> list:
                     out.append((op, None, count, f"crossover undetermined: {why}"))
                 continue
             why = None
-            if (missed := law.misses(d.graph, op, {})) is not None:
+            if (missed := law.misses(d.graph, op)) is not None:
                 why = f"crossover undetermined: needs a declared joint input/cotangent law ({missed})"
             elif (shared := uses[op.param.name]) > 1 or op.param.depth_tied:
                 why = (f"crossover undetermined: {op.param.name} has "

@@ -66,13 +66,13 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     ratios = {} if not scale else model.ratios(scale, required=set(scale))
     if derivation is None:
         derivation = derive_for(graph, optimizer, assumptions)
-    elif derivation.source is not graph and derivation.input_graph is not graph:
-        raise ValueError("lint: the derivation is of another graph")
+    else:
+        derivation.require_graph(graph, init=False)
     if limit is not None and limit.source is not graph:
         raise ValueError("lint: the limit run is of another graph")
     graph = derivation.source
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
-    found, whole = dead(model, optimizer, rules, sizes, seq)
+    found, whole = dead(model, optimizer, rules, sizes, seq, graph=graph)
     ran = not any(f.kind == "unchecked" for f in found)
     unstepped = _unstepped(derivation, {p for f in found for p in f.params}, ran)
     found += unstepped
@@ -126,13 +126,14 @@ def _unused(model) -> list[Finding]:
                     "remove it, or use it in forward") for name in unused]
 
 
-def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[list[Finding], set[str]]:
+def dead(model, optimizer, rules, sizes=None, seq: int | None = None, *, graph: Graph | None = None) -> tuple[list[Finding], set[str]]:
     """`lint`'s dead findings for ``model`` (``optimizer``, ``rules``: what a cancellation's rounding residue does under
     them; ``sizes``, ``seq``: as for `lint`), and the parameters dead whole in every layer, which `lint` projects out of
     the gauge directions (`rescaling.gauges`, ``ignored``)."""
     from .liveness import CUTS, Unexecuted, executed, liveness, ranges
     from .param_geometry import param_geometry
-    graph, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)
+    declared, base = (model, {}) if isinstance(model, Graph) else (model.graph, model.base_sizes)
+    graph = declared if graph is None else graph
     unused = _unused(model)
     # a buffer with a declared width family is sampled by the executor; a loaded one's values are a trace's to hold
     kept, layouts = ({}, None) if isinstance(model, Graph) else (model.buffers, model.executed_layouts)

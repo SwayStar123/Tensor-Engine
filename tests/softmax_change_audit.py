@@ -159,7 +159,7 @@ def _refusal(d, optimizer, op, models, axis: str) -> str | None:
         return f"one member at {members.count(1)} of its sizes {members}: a fixed weight's change has no log-slope"
     if (why := _scope(d.graph, producer)[1]) is not None:
         return why
-    if (law := init_provenance(d.graph, {}).law.get(producer.inputs[0].name)) != "gaussian":
+    if (law := init_provenance(d.graph).law.get(producer.inputs[0].name)) != "gaussian":
         return f"its input is not Gaussian at init (`Primitive.law` gives {law!r})"
     positions = next(c for c in of(producer).base_counts(producer, d.graph) if c.input == "positions")
     group = _own_group(models[0], optimizer, param)

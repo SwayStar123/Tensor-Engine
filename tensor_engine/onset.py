@@ -665,7 +665,7 @@ def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     unknown = zero - set(graph.params)
     if unknown:
         raise ValueError(f"unknown parameters {sorted(unknown)}")
-    return provenance.zero_params(graph, dict.fromkeys(zero, "zero"))
+    return provenance.zero_params(graph, zero)
 
 
 def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
