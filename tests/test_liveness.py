@@ -811,7 +811,7 @@ def test_an_input_executed_layout_is_its_physical_layout_with_or_without_its_pos
 
 
 def test_a_packed_feature_input_executes_at_its_features_product():
-    """An input laid (batch, positions, head_dim x heads) in one axis executes as one laid in two, its axes merged."""
+    """An input laid (batch, positions, head_dim x heads) in one axis executes at the shape of one laid in two."""
     def executed_query(packed: bool):
         g = Graph()
         heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")

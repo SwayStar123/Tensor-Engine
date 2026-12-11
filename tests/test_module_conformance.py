@@ -661,6 +661,19 @@ def test_a_packed_feature_axis_is_no_position_axis_of_the_executed_extents():
     assert (refuted, gather in compared, unexecuted) == ([], True, None)
 
 
+def test_executed_extents_say_why_they_compared_nothing():
+    class Perceptron(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.hidden, self.out = nn.Linear(3, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.out(self.hidden(x))
+
+    traced = trace(Perceptron, lambda _: (torch.randn(2, 3),), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
+    assert executed_extents(traced) == ([], frozenset(), "no tensor's extent is derived at the executed sizes")
+
+
 def test_a_batch_norm_reference_path_updates_the_running_statistics_once():
     """As the module's own call does; the float64 check runs on copies."""
     traced = trace(NormalisedConvolution, lambda model: (torch.randn(4, 3, 6, 6),), (16, 32), {"x": "BCHW"})

@@ -38,6 +38,7 @@ from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
 from tensor_engine.primitives.rope import rotary
+from tensor_engine.primitives.sink_softmax import sink_softmax
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
@@ -8226,6 +8227,46 @@ def test_concat_of_a_transposed_value_concatenates_its_executed_axis():
             return torch.cat((y, 2 * y), dim=0).transpose(0, 1)
 
     trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("joined", ["keys", "queries"])
+def test_concat_of_pairwise_scores_joins_the_traced_axis(joined):
+    """Window-masked scores joined along the keys stay unlaid (a layout would drop the mask); scores joined along the
+    queries are laid out."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q, self.k, self.v, self.o = (nn.Linear(3, width), nn.Linear(3, width), nn.Linear(3, width),
+                                              nn.Linear(width, 5))
+            self.sink = nn.Parameter(torch.zeros(2))
+
+        def forward(self, x):
+            batch, length, _ = x.shape
+            heads = lambda t: t.view(batch, length, 2, -1).transpose(1, 2)  # noqa: E731
+            q, k, v = heads(self.q(x)), heads(self.k(x)), heads(self.v(x))
+            s = q @ k.transpose(-2, -1)
+            if joined == "keys":
+                y = sink_softmax(torch.cat((keymask(s, "window", count=2), s), dim=-1), self.sink) @ torch.cat((v, v), 2)
+            else:
+                y = torch.cat((s, 2 * s), dim=2).softmax(-1) @ v
+            return self.o(y.transpose(1, 2).reshape(batch, y.shape[2], -1))
+
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_concat_of_a_channels_first_and_a_permuted_value_joins_their_time(swap):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv, self.proj, self.out = nn.Conv1d(3, width, 1), nn.Linear(3, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            parts = (self.conv(x), self.proj(x.transpose(1, 2)).transpose(1, 2))
+            return self.out(torch.cat(parts[::-1] if swap else parts, dim=2).transpose(1, 2))
+
+    # time equal to the base width: joining a channel axis would pass the shape check, not the values'
+    trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BCT"}, check=True, objective=CROSS_ENTROPY)
 
 
 def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():

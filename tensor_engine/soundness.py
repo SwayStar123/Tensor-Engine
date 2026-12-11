@@ -360,6 +360,13 @@ def unchecked_extent(site: Site, t, x) -> str | None:
     return None
 
 
+def extent_tensors(site: Site, out) -> list:
+    """The (tensor, executed value) pairs whose extents `check_extents` compares at ``site`` (output ``out``): the
+    output and the free inputs, those `unchecked_extent` names aside."""
+    pairs = [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]
+    return [(t, x) for t, x in pairs if unchecked_extent(site, t, x) is None]
+
+
 def check_extents(site: Site):
     """The extents `index_maps.extents` derives from `Primitive.index_map`: each tensor's position axis (`count_value`
     at the site's executed sizes) is its executed one (`position_axis`), `FREE` none (tensors `unchecked_extent` names
@@ -376,9 +383,7 @@ def check_extents(site: Site):
 
     def leaf(expr):
         return ctx.position_count(None if is_mono(expr) else expr)     # a Mono: the sequence
-    for t, x in [(op.output, out)] + [(op.inputs[i], site.xs[i]) for i in site.free]:
-        if unchecked_extent(site, t, x) is not None:
-            continue
+    for t, x in extent_tensors(site, out):
         axis = spans[t].axis
         expected = 0 if axis is FREE else count_value(axis, leaf)
         executed = x.shape[k] if (k := position_axis(t, x)) else 0

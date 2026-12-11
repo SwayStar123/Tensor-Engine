@@ -4186,9 +4186,7 @@ def executed_extents(traced) -> tuple[list[str], frozenset[str], str | None]:
     with torch.no_grad():
         model(None, inputs=inputs)
         for site in soundness.sites(model, model.tape):
-            out = site.run()
-            compared |= {t.name for t, x in [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]
-                         if soundness.unchecked_extent(site, t, x) is None}
+            compared |= {t.name for t, _ in soundness.extent_tensors(site, site.run())}
             result = soundness.check_extents(site)
             found += [] if isinstance(result, soundness.Skipped) else result
     return found, frozenset(compared), None if compared else "no tensor's extent is derived at the executed sizes"
