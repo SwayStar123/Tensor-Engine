@@ -250,8 +250,8 @@ def _certified_correlation(fn: str, r: float, rho: float) -> float:
     from .gauss_quad import act_corr_bound
     low, high = act_corr_bound(fn, r, rho)
     if low <= 0 <= high and (low, high) != (0, 0):
-        raise DerivationError(f"{fn}: the sign of the correlation map at input RMS {r:g}, rho {rho:g} is not certified: "
-                              f"its enclosure [{float(low):.9g}, {float(high):.9g}] holds 0")
+        raise DerivationError(f"{fn}: the sign of the correlation map at input RMS {r:g}, rho {rho:g} is not "
+                              f"certified: its enclosure [{float(low):.9g}, {float(high):.9g}] holds 0")
     if high - low > MOMENT_TOLERANCE * min(abs(low), abs(high), 1 - high):     # high <= 1
         raise DerivationError(f"{fn}: the correlation map at input RMS {r:g}, rho {rho:g} is certified only to "
                               f"[{float(low):.9g}, {float(high):.9g}] (width {float(high - low):.3g}), wider than "
@@ -404,8 +404,9 @@ def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
 
 def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
     """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its
-    backward factor fn'(x)) from its inputs' (Mehler's formula; h(1) = 1): `act_corr`'s values, each nonzero one of
-    certified sign and 0 only where certified exactly 0 (the derivative's: its closed form or quadrature)."""
+    backward factor fn'(x)) from its inputs' (Mehler's formula; h(1) = 1): `act_corr`'s values: from a closed form
+    where one exists, else certified (each nonzero value of certified sign, 0 only where certified exactly 0); the
+    derivative's from its closed form or quadrature."""
     cache = {}
 
     def scalar(rho: float) -> float:

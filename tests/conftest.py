@@ -213,6 +213,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontend.py::test_param_groups_cover_every_block_of_a_deeper_model",
     "test_frontend.py::test_shape_assert_uses_export_fallback_and_matches_fx_graph",
     "test_gauss_quad.py::test_hermite_coefficients_contain_their_references",
+    "test_gauss_quad.py::test_uncorrelated_entries_keep_exactly_zero_covariance_through_an_activation",
     "test_gauss_quad.py::test_mehler_enclosure_contains_the_reference",
     # the same reading of V4's fused mHC block (replica classes, MLP body) is fast under every optimizer in
     # test_mhc_depth.py::test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer;

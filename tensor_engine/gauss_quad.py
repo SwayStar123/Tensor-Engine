@@ -211,7 +211,8 @@ def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE) -> 
     """Certified enclosures of E fn(rZ)^2 and of c_k = E fn(rZ) He_k(Z), k = 0..degree (probabilists' Hermite
     polynomials), from one program in one core request per refinement, each c_k refined to `TOLERANCE` of its
     Cauchy-Schwarz size sqrt(k! E fn(rZ)^2) (a zero c_k too); c_k = 0 exactly where the core certifies fn(rZ) He_k(Z)
-    odd (`parities`). The program reads fn(rZ) / `moment_unit`, scaled back exactly, as `act_moment_bound`."""
+    odd (`parities`; the true coefficient, fn(rZ) being in L2 by the energy slot's certified integrability,
+    `expectMany_sound`). The program reads fn(rZ) / `moment_unit`, scaled back exactly, as `act_moment_bound`."""
     r = Fraction(abs(input_rms))
     unit = moment_unit(fn, r)
     if unit < MIN_RMS:
@@ -225,9 +226,9 @@ def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE) -> 
         if k > 1:       # He_k = z He_(k-1) - (k - 1) He_(k-2)
             previous, current = current, b.sub(b.mul(z, current), b.scaled(k - 1, previous))
         products.append(b.mul(g, current))
-    instructions = tuple(b.instructions)
-    orders = [k for k, parity in enumerate(parities(instructions, tuple(products))) if parity != ODD]
-    energy, *found = expectations(b, [b.sq(g), *(products[k] for k in orders)], float(max(r, 1)), lambda bounds: [
+    energy_slot = b.sq(g)
+    orders = [k for k, parity in enumerate(parities(tuple(b.instructions), tuple(products))) if parity != ODD]
+    energy, *found = expectations(b, [energy_slot, *(products[k] for k in orders)], float(max(r, 1)), lambda bounds: [
         0, *(math.sqrt(math.factorial(k) * bounds[0][1]) for k in orders)])
     coefficients = dict(zip(orders, found))
     return ((energy[0] * unit ** 2, energy[1] * unit ** 2),

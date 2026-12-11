@@ -57,7 +57,7 @@ def showEnd (n : Int) : String :=
   let q := mkRat n (Nat.pow 2 P)
   s!"{q.num} {q.den}"
 
-/-- `<ninstr> <instr>…`: a program reading only earlier slots (also `vanish`'s, `Core/VanishApi.lean`). -/
+/-- `<ninstr> <instr>…`: a program reading only earlier slots (also `vanish`'s and `parity`'s). -/
 def program : Parser (List Instr) := do
   let prog ← repeatP instr (← nat)
   if !backward 0 prog then throw "an instruction reads a later slot"

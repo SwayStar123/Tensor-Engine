@@ -32,8 +32,12 @@ def _answered(reply: str, run):
     """``run()`` with the core's reply replaced by ``reply`` (a fresh request: the caches cleared)."""
     gauss_quad._request.cache_clear()
     gauss_quad.parities.__wrapped__.cache_clear()
-    with mock.patch.object(gauss_quad.core, "request", lambda text: reply):
-        return run()
+    try:
+        with mock.patch.object(gauss_quad.core, "request", lambda text: reply):
+            return run()
+    finally:
+        gauss_quad._request.cache_clear()
+        gauss_quad.parities.__wrapped__.cache_clear()
 
 
 def _parities(slot: int):
@@ -78,7 +82,9 @@ PLANTS = {
               raises=gauss_quad.core.CoreError, core=True)),
     "tensor_engine.constants:_certified_correlation": (
         Plant(lambda: _certified("-1/10", "1/10"), lambda: _certified(0, 0), raises=DerivationError),
-        Plant(lambda: _certified("9/10", "95/100"), lambda: _certified("1/2", "50001/100000"), raises=DerivationError)),
+        Plant(lambda: _certified("9/10", "95/100"), lambda: _certified("1/2", "50001/100000"), raises=DerivationError),
+        Plant(lambda: _certified("99995/100000", "99999/100000"), lambda: _certified("1/2", "50001/100000"),
+              raises=DerivationError)),
     "tensor_engine.gauss_quad:expectations": (
         Plant(_without_core, lambda: expectations(_tanh_program(), [1]), raises=DerivationError, core=True),
         Plant(lambda: expectations(_tanh_program(5), [1]), lambda: expectations(_tanh_program(), [1]),
