@@ -40,7 +40,7 @@ STREAM_CONSENSUS = Stated(
     "the mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
     "stays within O(one block's write) plus the column sums' spread times the mean (geometric memory, "
     "claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the mixing's parameters "
-    "are assumed to reach the consensus only through its column and row sums' defects")
+    "then reach the consensus only through its column and row sums' defects")
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
