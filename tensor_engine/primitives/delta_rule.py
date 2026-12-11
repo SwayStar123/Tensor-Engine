@@ -479,7 +479,7 @@ def _gate_outside(op, s) -> str | None:
     ranges = {}
     if "decay" in facts:
         bound = facts["decay"][0].consumer_bound
-        ranges["decay"] = (-bound, bound)
+        ranges["decay"] = (-bound, bound)           # a contraction needs |decay| <= its cap, either sign
     if "beta" in facts:
         ranges["beta"] = facts["beta"][0]
     return next((slot for slot, (low, high) in ranges.items()
