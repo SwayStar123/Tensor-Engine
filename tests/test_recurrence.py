@@ -239,6 +239,29 @@ def test_read_scale_with_a_growing_head_dim():
     assert d.forward["o"] == n(Fraction(-1, 2)) and d.delta["o"] == Mono()
 
 
+@pytest.mark.parametrize("width", [1.0, 2.0])
+def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width):
+    """The unit gauge divides activations by their init RMS, but not the gates the scan's short memory reads by value
+    (`DeltaRule.value_read_inputs`; a reshape on the way is followed): a unit decay would exceed 1 and its scan grow
+    geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges at three seeds, which
+    `DeltaRule.run` checks."""
+    from tensor_engine.parameterization import UnitInit
+    graph = _kda_graph(head_dim_grows=False, decay_transforms=("reshape",))
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM, UnitInit())
+    base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 4}
+    gates = {"beta", "decay", "decay_reshape", "k_l2"}
+    for seed in range(3):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, rules, Shape(base, {"width": width}, {}), unit=True, seq_len=32).double()
+        scaled = {op.output.name for op, _ in model.op_scale}
+        assert not scaled & gates, scaled
+        inputs = validate.draw_inputs(model, 4, 32)
+        with torch.no_grad():
+            _, record = model(None, record=True, inputs=inputs)
+        assert float(record["decay_reshape"][0].max()) <= 1 and float(record["beta"][0].max()) <= 1
+
+
 def test_heads_scaling_gives_the_attention_projection_rules():
     """Head dim fixed, heads grow (Kimi K3): the read is O(1) and the projections are hidden matrices."""
     d = derive_for(_kda_graph(head_dim_grows=False), ADAM)

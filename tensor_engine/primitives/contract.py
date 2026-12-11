@@ -301,7 +301,8 @@ class Contract(Primitive):
         return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), 0.0
+        # two query rows read the same key: E[z_ts z_t's] = rho_a E z^2 for operands of independent weights
+        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), xs[0][1]
 
     def base_factor(self, op, value, ctx):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""

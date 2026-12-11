@@ -463,6 +463,18 @@ def _erasure_contracts(op) -> bool:
     return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
 
 
+def _gate_outside(op, s) -> str | None:
+    """The first executed gate of ``s`` (by slot) outside the range `_short_memory` reads: the decay within [0, 1], the
+    write strength within its producer's `Primitive.value_bounds`."""
+    slots = op.attrs["slots"]
+    ranges = {"decay": (0.0, 1.0)}
+    if "beta" in slots:
+        ranges["beta"] = _upstream(op.inputs[slots.index("beta")],
+                                   lambda primitive, producer: primitive.value_bounds(producer))
+    return next((slot for slot, (low, high) in ranges.items()
+                 if slot in s and not (low <= float(s[slot].min()) and float(s[slot].max()) <= high)), None)
+
+
 def _short_memory(op) -> bool:
     """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
     slots = op.attrs["slots"]
@@ -711,6 +723,11 @@ class DeltaRule(Primitive):
         ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
         return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
 
+    def value_read_inputs(self, op):
+        # the decay's contraction gap, the write strength's [0, 1] and the keys' unit norm (`_short_memory`)
+        slots = op.attrs["slots"]
+        return tuple(slots.index(s) for s in ("decay", "beta", "k") if s in slots)
+
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
 
@@ -823,6 +840,10 @@ class DeltaRule(Primitive):
                 raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
                                       f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
                                       f"in {ctx.dtype}: the erasure may amplify")
+            if (outside := _gate_outside(op, s)) is not None:
+                raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on its {outside} gate within "
+                                      "the range its producer's rule certifies, which the executed gate leaves (a "
+                                      "constant on it): the scan may amplify")
         return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 
     def limit(self, op, model, xs, layer, name):

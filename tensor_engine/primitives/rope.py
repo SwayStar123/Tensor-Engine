@@ -200,7 +200,19 @@ class Rope(Primitive):
         return value.movedim(1, position_axis)
 
     def predict(self, op, xs, ctx):
-        return xs[0][0], 0.0                # a different rotation at every position
+        # a copy two positions share (ids' collisions, a shared mean) keeps each plane's energy and turns by the planes'
+        # angle difference, so rho is carried times the mean cosine over position pairs and planes (planes of equal
+        # energy: exchangeable features)
+        rms, rho = xs[0]
+        T = ctx.seq_len
+        if T == 1 or rho == 0:
+            return rms, rho
+        from .. import torch_ops
+        frequencies = _frequencies(op, ctx)
+        angles = torch_ops.rope_angles(T, ctx.size(op.attrs["over"]), op.attrs.get("base", ROPE_BASE),
+                                       op.attrs.get("position_scale", 1), frequencies=frequencies).numpy()
+        turns = np.exp(1j * angles)
+        return rms, rho * float(((np.abs(turns.sum(0)) ** 2 - T) / (T * (T - 1))).mean())
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

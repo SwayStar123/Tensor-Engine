@@ -744,6 +744,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Attend's init moment: two dependences** (`tests/test_attend_init_moments.py`, failing). Keys and values of one
+  fixed-rank source at a fixed sequence (K3's MLA, ~20% above): record the shared source at a fixed count and add the
+  Stein tilt σ²(1 − S2 − 6 S3 + 6 Q) / r. Tied keys of repeated ids (vocab 4: 5% RMS): the row law reads the scores'
+  rho. → findings 2026-12-11 "Unit scaling divided the delta rule's gates".
 - **Revive #598's own-row non-laziness.** An exempt op (an unattained delta claim upstream, e.g. relu's) drops its
   own ΔW·x row too, so no non-lazy row survives in a relu stack; #598 kept the witnessed own SHARED/LOCAL terms.
   Train v57 dropped it over a DeepSeek issue, not on merit: port it and fix that issue.
