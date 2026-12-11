@@ -417,22 +417,37 @@ def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
     assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (g.seq, g.seq)
 
 
-def test_key_oracle_skips_rows_before_the_causal_lag():
-    g = Graph()
+@pytest.mark.parametrize("queries,keys,extent_from", [
+    (1, 2, "layout"), (4, 1, "softmax"), (4, 1, "layout"), (4, 1, "contraction"),
+])
+def test_key_oracle_respects_constant_causal_rows(queries, keys, extent_from):
+    g = Graph(seq=Mono.of(seq=1))
     d = g.dim("dot", base_size=2)
     q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
-    q.layout = k.layout = ("batch", 1, d)
-    values = g.contract(q, k, d, "values")
-    values.layout = ("batch", 1, 1)
-    probs = g.softmax(values, "probs", mask="causal")
+    q.layout, k.layout = ("batch", queries, d), ("batch", keys, d)
+    values = g.contract(q, k, d, "values", keys=ONE, queries=ONE,
+                        key_count=keys if extent_from == "contraction" else None)
+    if extent_from == "layout":
+        values.layout = ("batch", queries, keys)
+    probs = g.softmax(values, "probs", mask="causal", key_count=keys if extent_from == "softmax" else None)
+    probs.layout = ("batch", queries, keys)
     g.loss(probs)
-    model, xs = liveness.executed(g, seq=1)
+    model, xs = liveness.executed(g, seq=queries)
     model.tape = []
     model(None, inputs=xs)
     site, = [s for s in soundness.sites(model, model.tape) if s.op is probs.producer]
     inp = torch.ones_like(site.xs[0]).requires_grad_()
-    grad, = torch.autograd.grad(site.run((inp,)).sum(), inp)
-    assert torch.equal(grad, torch.zeros_like(inp))
+    out = site.run((inp,))
+    assert out.shape[1:3] == (queries, keys)
+    expected = torch.zeros_like(out)
+    expected[:, :, 0] = 1
+    assert torch.equal(out, expected)
+    for query in range(queries):
+        grad, = torch.autograd.grad(out[:, query, :].sum(), inp, retain_graph=True)
+        assert torch.equal(grad, torch.zeros_like(inp))
+    assert of(site.op).index_map(site.op).inputs[0].detached == (keys == 1)
+    if keys == 1:
+        assert pulled(g, site.op, exactly(None))[0].unread
     assert not soundness.check_index_map(site)
 
 
