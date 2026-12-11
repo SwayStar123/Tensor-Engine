@@ -9,6 +9,7 @@ mapped `.olean`s, disk cache entries) are page cache the tree's readers share: `
 unused hold them.
 """
 import heapq
+import itertools
 import json
 import math
 import os
@@ -118,7 +119,7 @@ class Budgeted(LoadFileScheduling):
     def __init__(self, config, log=None, *, budget, times, memory):
         super().__init__(config, log)
         self.budget, self.times, self.memory = budget, times, memory
-        self.row, self.weights, self.increases = rows(memory), None, []
+        self.row, self.weights, self.increases, self.waiting = rows(memory), None, [], 0.0
         self.live, self.refused = {}, set()
 
     def pytest_runtest_logreport(self, report):
@@ -143,22 +144,30 @@ class Budgeted(LoadFileScheduling):
         return unit_of(nodeid)
 
     def _held(self, node):
-        return held(self.live.get(node, self.memory["fresh"]), list(self.assigned_work[node]), self.row)
+        return held(self.live.get(node, self.memory["fresh"]), list(self.assigned_work[node]), self._row)
+
+    def _row(self, unit):
+        """A unit's row, its increase raised while a `FIRST` unit waits (queued, or behind another unit) by the largest
+        waiting one's: a unit reading it would build it."""
+        increase, retained = self.row(unit)
+        return increase + (self.waiting if file_of(unit) not in FIRST else 0.0), retained
 
     def _load(self, node):
         return self._held(node)[0]
 
     def _assign_work_unit(self, node):
-        """Assign the longest unit that fits, a `FIRST` one while any is queued; refuse (False) when none does."""
+        """Assign the longest unit that fits; refuse (False) when none does."""
         if not self.workqueue:
             return False
         self._plan()
+        queued = itertools.takewhile(lambda unit: file_of(unit) in FIRST, self.workqueue)    # `_order` puts them first
+        behind = (unit for work in self.assigned_work.values() for unit in list(work)[1:] if file_of(unit) in FIRST)
+        self.waiting = max((self.row(unit)[0] for unit in itertools.chain(queued, behind)), default=0.0)
         others = [self._load(other) for other in self.assigned_work if other is not node]
         peak, base = self._held(node)
         room = self.budget - math.fsum(others)
         limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
-        first = [unit for unit in self.workqueue if file_of(unit) in FIRST]    # a reader would build a queued one
-        scope = next((unit for unit in first or self.workqueue if self.row(unit)[0] <= limit), None)
+        scope = next((unit for unit in self.workqueue if self._row(unit)[0] <= limit), None)
         if scope is None:
             self.refused.add(node)
             waiting = [other for other in self.assigned_work if not other.shutting_down]

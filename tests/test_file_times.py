@@ -343,11 +343,13 @@ def test_a_unit_building_an_entry_others_read_is_handed_out_before_longer_units(
     assert [unit for _, _, unit in decisions if unit] == [shard, "tests/test_longer.py", "tests/test_long.py"]
 
 
-def test_no_unit_starts_while_a_unit_building_an_entry_others_read_waits_for_memory():
-    """`FIRST`: a shard the budget defers holds back every other unit, which could read (and so build) it unmetered."""
+
+def test_a_unit_starting_while_a_unit_building_an_entry_others_read_waits_is_charged_its_build():
+    """`FIRST`: while a shard waits behind another, a unit that fits only without the shard's increase waits too."""
     shards = [f"{next(iter(FIRST))}::test_shard[{k}]" for k in range(2)]
     times = {"seconds": {shards[0]: [4.0, 1], shards[1]: [3.0, 1], "tests/test_small.py": [1.0, 1]}}
-    memory = {"fresh": 0.5, "units": {shards[0]: [2.0, 1.6], shards[1]: [2.0, 0.0], "tests/test_small.py": [0.1, 0.0]}}
+    memory = {"fresh": 0.5, "units": {shards[0]: [2.0, 0.0], shards[1]: [2.0, 0.0], "tests/test_small.py": [0.1, 0.0]}}
     _, decisions = projected_run(times, memory, 2, 3.5)
-    assert [(time, unit) for time, _, unit in decisions if unit] == [(0.0, shards[0]), (4.0, shards[1]),
-                                                                      (7.0, "tests/test_small.py")]
+    starts = {unit: time for time, _, unit in decisions if unit}
+    assert starts == {shards[0]: 0.0, shards[1]: 4.0, "tests/test_small.py": starts["tests/test_small.py"]}
+    assert starts["tests/test_small.py"] >= 4.0

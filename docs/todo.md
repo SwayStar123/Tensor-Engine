@@ -682,12 +682,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge is ~9,500 s projected (2026-12-12 run
-  stopped at 1 h, ~12 % done). Interim time rows until a complete reference run: unfinished units are their old row
-  times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup (shard and witness
-  builds, waits) by cold-run share, plus their old compare rows scaled the same way. Units above 1,200 s: feature_softmax (#602's LP split), primcheck_coverage_d
-  (`lean_cache` lists the whole R2 prefix, ~200 s, in its setup), grouped-softmax conformance (per-seed fx
-  interpretation and fold checks), claims_positivity, conformance_coverage, routing, disk_cache.
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects ~10,300 s (the 2026-12-12 run
+  stopped at 1 h with 13 % of items done). Interim time rows until a complete reference run: unfinished units are
+  their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
+  share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
+  readers' rows now lack). Units above 1,200 s: feature_softmax (#602's LP split), primcheck_coverage_d (`lean_cache`
+  lists the whole R2 prefix, ~200 s, in its setup), claims_positivity, conformance_coverage, routing, disk_cache;
+  grouped-softmax conformance ~1,050 s x 3 (per-seed fx interpretation and fold checks).
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
