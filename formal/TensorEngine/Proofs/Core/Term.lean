@@ -218,8 +218,11 @@ theorem settle_sound (grow : Ctx → Ctx) (seed : Ctx) (ls : List Nat)
   unfold settle
   by_cases h : grow ((List.range (3 * ls.length + 1)).foldl (fun s _ => grow s) seed) =
       (List.range (3 * ls.length + 1)).foldl (fun s _ => grow s) seed
-  · rw [if_pos h]; exact Or.inl ⟨iter _ seed, h⟩
-  · rw [if_neg h]; exact Or.inr rfl
+  · left
+    simp only [h, ↓reduceIte]
+    exact ⟨iter _ seed, trivial⟩
+  · right
+    simp only [h, ↓reduceIte]
 
 /-! ### The map -/
 

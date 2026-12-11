@@ -2519,3 +2519,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
   (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
+- **Primitive calculus stage 1 (2026-12-11).** act, attend, delta_rule, linear, norm and route each define one
+  label-typed term (`Primitive.defn`, `tensor_engine/defn/`). Its interpreter is their `run` (differential against
+  `executes_as`, `tests/test_defn.py`); `Core/Term.lean` reads `index_map`, `local_along`, `key_consumed` and
+  `axis_links` off it (soundness in `Proofs/Core/Term.lean`); `defn.counts` gives `forward_sums` and `sum_rule`'s
+  names. The hand-written hooks are deleted. Gate (`tests/test_defn_reads.py`): equal to the frozen shipped hooks on
+  every grid op, finer only in attend's `passes` / `local_along` and route's values `passes`.

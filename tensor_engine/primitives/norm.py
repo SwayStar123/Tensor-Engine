@@ -218,7 +218,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)), grads=(None, "radial gradient"))
         if op.param is not None:
             gain = tuple(next(lab for lab in labels if lab.dim == d) for d in op.param.out_dims)
-            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))))
+            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))),
+                        grads=(None, "weight gradient"))
         if "constant_gain" in op.attrs:
             y = term.co("mul", y, term.Const((), lambda ctx: op.attrs["constant_gain"]))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))

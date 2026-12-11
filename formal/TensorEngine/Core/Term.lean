@@ -146,12 +146,12 @@ def visit (t : Term) : Nat → Nat → Ctx → Bool → Nat → List Hit
           (fun c h => joinCtx c h.ctx) s
         let fix := settle grow seed stateLs
         let later := visit t fuel next fix false 0
-        let free := unannihilated t state t.nodes.size next false
+        let free := unannihilated t state t.nodes.size next false ++ unannihilated t state t.nodes.size out false
         (args.zip at_).flatMap fun (a, sl) =>
           let hits := (fromOut ++ later).filter (·.node == sl)
           let own := hits.foldl (fun c h => joinCtx c h.ctx) (onLabels (node t sl).labels fun _ => .point)
           let carried := later.any (·.node == sl)
-          let lagged := !fromOut.any (·.node == sl) && !free.contains sl
+          let lagged := !free.contains sl
           let pm := (p.map ctx.get).getD .top
           visit t fuel a (onLabels (node t a).labels fun l =>
               if some l == p then pm.then (if carried then .pfx else .point) else own.get l)

@@ -639,13 +639,14 @@ class Linear(BaseValue, InitRows, MatrixUse):
             patches = term.Window((term.B, *read[:-1], term.P, read[-1]),
                                   term.Input((term.B, *read[:-1], term.P), 0), read[-1], lambda ctx: spatial(op, ctx))
             y = term.ein((term.B, *other, term.P), patches, w, name="forward",
-                         grads=("input gradient", None))
+                         grads=("input gradient", "weight gradient"))
             return term.Defn(term.co("mul", y, term.Fac()),
                              lambda xs, w_, ctx: torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx)))
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(read)]))
-        xs_ = term.Input(term.laid_out(x, prefix + read), 0, is_lookup_input(x))
+        lookup = is_lookup_input(x)
+        xs_ = term.Input(term.laid_out(x, prefix + read), 0, lookup)
         y = term.ein(term.laid_out(op.output, prefix + other), xs_, w, name="forward",
-                     grads=("input gradient", None))
+                     grads=(None, "row gradient") if lookup else ("input gradient", "weight gradient"))
         return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
     builders = ("linear", "conv")
