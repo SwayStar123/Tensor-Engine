@@ -168,7 +168,7 @@ def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
     return x * float(_MULTIPLIERS.get(name, 1.0))
 
 
-def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, float]) -> None:
+def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, Fraction]) -> None:
     """Set values read by public :func:`multiplier` markers, derived at ``ratios`` (`SetAt`)."""
     _MULTIPLIERS.update({name: SetAt(value, ratios) for name, value in values.items()})
 

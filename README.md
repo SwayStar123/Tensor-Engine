@@ -311,7 +311,8 @@ optimizer they were derived for (Adam groups with `AdamW`); for any other descri
 refuses groups derived for different optimizers.
 
 `apply_multipliers` comes first, and only once: `init_` and `param_groups` refuse a model without it where the plan
-has multipliers, factors or numeric writes. PyTorch parametrization changes state-dict keys (for example,
+has multipliers, factors or numeric writes, and a model with `multiplier(...)` markers also needs
+`traced.set_multipliers` at this scale first. PyTorch parametrization changes state-dict keys (for example,
 `fc.weight` becomes `fc.parametrizations.weight.original`), so save and load checkpoints in the same
 parametrization state. A pretrained checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported
 operations and parameter applications fail explicitly with the operation or parameter name; there are no silent skips.

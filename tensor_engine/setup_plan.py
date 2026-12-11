@@ -106,8 +106,8 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             "writes": traced.numeric_writes(model, written) if written else ()}
     if multipliers is None and (init or groups is not None):
         if not is_applied(model) and (pending := _unapplied(traced, rules, ratios, plan["writes"], confirmed)):
-            raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` may set (or refuse) and this model has "
-                             "none applied: call apply_multipliers first, then init_ and param_groups")
+            raise ValueError(f"the plan has {', '.join(pending)} that `apply_multipliers` may set (or refuse) and this "
+                             "model has none applied: call apply_multipliers first, then init_ and param_groups")
         if markers is None:
             raise ValueError("`init` and `groups` need the marker values: pass ``markers``")
         if problem := _unset_markers(traced, ratios, markers):
@@ -134,7 +134,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
 def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
     """What `apply_multipliers` may set that a model without it lacks: numeric writes, free modules' factors, each
     parameter's non-unit multiplier (taken as non-unit where unresolvable here: off its branch, or under a unit gauge,
-    whose factors need the derivation) and a refused rule is not applied."""
+    whose factors need the derivation); rules with `refused` set are skipped."""
     found = []
     if writes:
         found.append(f"numeric constants {sorted(path for path, *_ in writes)}")

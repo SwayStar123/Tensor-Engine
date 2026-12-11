@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Mapping
 
@@ -118,7 +119,7 @@ class Generated:
     qualified_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
     note: str = ""
     stated: tuple[Stated, ...] = ()
-    ratios: dict[str, float] = field(default_factory=dict)
+    ratios: dict[str, Fraction] = field(default_factory=dict)
 
     def source(self) -> str:
         """A standalone Python module (imports torch only) applying this setup with `setup_runtime`'s code."""

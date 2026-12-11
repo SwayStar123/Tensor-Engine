@@ -254,7 +254,8 @@ def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: 
         return f"; no confirmation places {', '.join(sorted(set(unplaced)))}"
     ways = []
     if ops:
-        ways.append(f"the ops {', '.join(sorted(ops))}, once their premises are shown met (`validate.premise_readings`)")
+        ways.append(f"the ops {', '.join(sorted(ops))}, once their premises are shown met "
+                        "(`validate.premise_readings`)")
     if rows:
         ways.append(f"{', '.join(sorted(rows))}, once the divisor's rows are shown above eps at this build "
                     "(`validate.divisor_rows`)")
