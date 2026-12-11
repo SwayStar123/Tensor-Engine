@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.RankFree.DirectionBounds
+import TensorEngine.Proofs.RankFree.DirectionArithmetic
 import TensorEngine.Proofs.RankFree.PivotTransport
 
 open Finset
@@ -45,7 +45,8 @@ lemma actual_pivot_bdd {S : Set ℕ} {k t : ℕ} (hk : k < K) (ht : t < k)
   let c := cls P.mat P.tr
   let x := GenX.xin P.input (P.rows k n W)
   have hP : P.actualPivot ht W ^ 2 ≤ ip (x t) (x t) := by
-    rw [Program.actualPivot, (gs_chol c x t).2]
+    change (gsNrm c x t) ^ 2 ≤ ip (x t) (x t)
+    rw [(gs_chol c x t).2]
     exact StableDeg.cholRec_sq_le c x le_rfl
   simp only [show (2 * 1 : ℕ) = 2 by decide, ← StableDeg.ip_self_eq_mom]
   calc
@@ -53,7 +54,7 @@ lemma actual_pivot_bdd {S : Set ℕ} {k t : ℕ} (hk : k < K) (ht : t < k)
       have he := sq_nonneg (|P.actualPivot ht W| - 1)
       rw [← sq_abs (P.actualPivot ht W)]
       nlinarith only [he]
-    _ ≤ _ := add_le_add_left hP _
+    _ ≤ _ := add_le_add le_rfl hP
 
 /-- Replacing the pivot column preserves the selected polynomial moment bounds. -/
 lemma checked_masked_pow_bdd {S : Set ℕ} {k t : ℕ} (hk : k < K) (ht : t < k)
@@ -84,20 +85,23 @@ lemma checked_masked_pow_bdd {S : Set ℕ} {k t : ℕ} (hk : k < K) (ht : t < k)
       by_cases hj : j = ⟨t, ht⟩
       · subst j
         simp only [Program.actualCheckRows, Function.update_self]
-        exact (by simpa only [sub_eq_add_neg, abs_neg] using
-          abs_add_le (P.rows k n W i ⟨t, ht⟩) (-(P.actualPivot ht W * V n W i))).trans
-          (add_le_add_right (by simpa only [mask, if_pos hs, Real.norm_eq_abs] using
-            norm_le_pi_norm (mask S (P.rows k n W i)) (⟨t, ht⟩ : Fin k)) _)
+        calc
+          _ ≤ |P.rows k n W i ⟨t, ht⟩| + |P.actualPivot ht W * V n W i| := abs_sub _ _
+          _ ≤ _ := add_le_add (by
+            simpa only [mask, if_pos hs, Real.norm_eq_abs] using
+              norm_le_pi_norm (mask S (P.rows k n W i)) (⟨t, ht⟩ : Fin k)) le_rfl
       · simp only [Program.actualCheckRows, Function.update_of_ne hj]
-        exact (by simpa only [mask, if_pos hs, Real.norm_eq_abs] using
-          norm_le_pi_norm (mask S (P.rows k n W i)) j).trans (le_add_of_nonneg_right (abs_nonneg _))
+        have hrow : |P.rows k n W i j| ≤ ‖mask S (P.rows k n W i)‖ := by
+          simpa only [mask, if_pos hs, Real.norm_eq_abs] using
+            norm_le_pi_norm (mask S (P.rows k n W i)) j
+        exact hrow.trans (le_add_of_nonneg_right (abs_nonneg _))
     · simpa only [mask, if_neg hs, norm_zero] using hh
   calc
     _ ≤ avg (fun i => (2 : ℝ) ^ (p - 1) *
         ((1 + ‖mask S (P.rows k n W i)‖) ^ p + D n W * |V n W i| ^ p)) := by
       apply avg_le_avg
       intro i
-      have hle := add_le_add_left (he i) 1
+      have hle := add_le_add (show (1 : ℝ) ≤ 1 from le_rfl) (he i)
       rw [← add_assoc] at hle
       refine (pow_le_pow_left₀ (by positivity) hle _).trans ?_
       simpa only [D, abs_mul, mul_pow] using
@@ -121,7 +125,7 @@ lemma pivot_residual_moment_bdd {S : Set ℕ} {k t r : ℕ} (hk : k < K) (hr : 0
   rw [he, gsRes]
   refine (StableDeg.mom_sub_sum_le (x t) (range t) _ hr).trans ?_
   rw [card_range]
-  refine mul_le_mul_of_nonneg_left (add_le_add_left (sum_le_sum fun j hj => ?_) _) (by positivity)
+  refine mul_le_mul_of_nonneg_left (add_le_add le_rfl (sum_le_sum fun j hj => ?_)) (by positivity)
   by_cases hc : c j = c t
   · rw [if_pos hc, StableDeg.mom_smul, pow_mul, sq_abs, gsCoef_of_lt c x (mem_range.mp hj) hc]
     exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (sq_nonneg _) (StableDeg.ip_gsDir_sq_le c x t j) _)
