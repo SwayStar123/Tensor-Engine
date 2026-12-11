@@ -91,20 +91,22 @@ SHORT_LIVED = """
 import subprocess
 import sys
 
-from tests.conftest import TreePeak, tree_gib
+from tests.conftest import TreePeak, status_gib, tree_gib
 
 TreePeak.INTERVAL = 3600     # no sample falls in the child's life
 peak = TreePeak()
 assert peak.reset, "VmHWM did not reset (/proc/self/clear_refs)"
 subprocess.run([sys.executable, "-c", "held = b'x' * 2**30"], check=True)
-print(peak.stop() - tree_gib())
+print(peak.stop() - tree_gib(), status_gib("self")["VmHWM"])
 """
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
 def test_a_units_peak_counts_a_child_that_lived_between_two_samples():
+    """A 1 GiB child no sample sees counts above this process's own peak (a lower bound: a fork's copy of it)."""
     run = subprocess.run([sys.executable, "-c", SHORT_LIVED], cwd=ROOT, capture_output=True, text=True, check=True)
-    assert float(run.stdout) >= 1.0
+    counted, own = map(float, run.stdout.split())
+    assert 1.0 - own <= counted < 1.1, run.stdout
 
 
 FORKS = """
@@ -112,9 +114,10 @@ import os
 import sys
 import time
 
-from tests.conftest import TreePeak, tree_gib
+from tests.conftest import TreePeak, status_gib, tree_gib
 
-held = bytearray(2**30)     # this process's pages, which the forks share until one writes its own
+TreePeak.INTERVAL = float(sys.argv[2])
+held = bytearray(2**29)     # this process's pages, which the forks share until one writes its own
 for page in range(0, len(held), 4096):
     held[page] = 1
 peak = TreePeak()
@@ -127,23 +130,34 @@ for fork in range(3):
         own = bytearray(written * 2**20)
         for page in range(0, len(own), 4096):
             own[page] = 1
-        time.sleep(1)
+        time.sleep(1 if TreePeak.INTERVAL < 1 else 0)     # sampled, or living between samples
         os._exit(0)
     pids.append(pid)
 for pid in pids:
     os.waitpid(pid, 0)
-print(peak.stop() - tree_gib())
+print(peak.stop() - tree_gib(), status_gib("self")["RssFile"])
 """
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
-@pytest.mark.parametrize("written", [0, 512])
+@pytest.mark.parametrize("written", [0, 256])
 def test_a_units_peak_counts_each_fork_by_the_pages_it_holds_alone(written):
-    """Three forks of a process holding 1 GiB share its pages: they add what each writes of its own (MiB), not 1 GiB
+    """Three forks of a process holding 512 MiB share its pages: they add what each writes of its own (MiB), not 512 MiB
     each (their VmHWM, which counts the shared pages)."""
-    run = subprocess.run([sys.executable, "-c", FORKS, str(written)], cwd=ROOT, capture_output=True, text=True,
-                         check=True)
-    assert 3 * written / 1024 <= float(run.stdout) < 3 * written / 1024 + 0.25, run.stdout
+    run = subprocess.run([sys.executable, "-c", FORKS, str(written), "0.05"], cwd=ROOT, capture_output=True,
+                         text=True, check=True)
+    assert 3 * written / 1024 <= float(run.stdout.split()[0]) < 3 * written / 1024 + 0.25, run.stdout
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="TreePeak reads Linux's VmHWM")
+@pytest.mark.parametrize("written", [0, 256])
+def test_a_units_peak_counts_a_fork_between_samples_above_its_copy(written):
+    """The same forks living between two samples: the largest counts what it wrote above this process's peak (less
+    the file pages its VmHWM holds), not its copy of this process."""
+    run = subprocess.run([sys.executable, "-c", FORKS, str(written), "3600"], cwd=ROOT, capture_output=True,
+                         text=True, check=True)
+    counted, files = map(float, run.stdout.split())
+    assert written / 1024 - files <= counted < written / 1024 + 0.1, run.stdout
 
 
 MAPPED = """

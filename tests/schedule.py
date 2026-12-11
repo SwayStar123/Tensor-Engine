@@ -3,9 +3,11 @@
 `file_times.json`: per unit ``[seconds, items]`` on the recording box; ``factor``, reference-box seconds per
 recording-box second, derived in the recording run from the ``calibration`` units' reference seconds (units that derive
 nothing, so no cache the suite shares changes their work).
-`file_memory.json`: per unit ``[increase, retained]`` in GiB (peak RSS and end RSS over start RSS of the worker's
-process tree: a unit's subprocesses are its own, one still running at its end its leftover) and ``fresh``, a
-worker's RSS at its first unit in a run collecting the whole suite.
+`file_memory.json`: per unit ``[increase, retained]`` in GiB (the memory the worker's process tree holds of its own,
+`conftest.tree_gib`, at its peak and end over its start: a unit's subprocesses are its own, one still running at its
+end its leftover) and ``fresh``, a worker's at its first unit in a run collecting the whole suite. File pages (Lean's
+mapped `.olean`s, disk cache entries) are page cache the tree's readers share: `MARGIN_GIB` and what the budget leaves
+unused hold them.
 """
 import heapq
 import json
@@ -23,7 +25,7 @@ from tests.lean_runner import LEAN_SKIP_REASON
 ROOT = Path(__file__).parent.parent
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 FILE_MEMORY = Path(__file__).with_name("file_memory.json")
-START_RSS = "unit_start_rss_gb"     # user properties: a unit's RSS on its first report, its end and peak on its last
+START_RSS = "unit_start_rss_gb"     # user properties: a unit's `tree_gib` on its first report, end and peak on its last
 END_RSS = "unit_end_rss_gb"
 PEAK_RSS = "unit_peak_rss_gb"
 UNPEAKED = pytest.StashKey[int]()   # collected units without a memory row (`Budgeted` counts the largest rows)
@@ -94,8 +96,8 @@ def rows(memory):
 
 
 def held(start, units, row):
-    """A worker's projected peak from its RSS ``start`` over its unfinished ``units`` in turn (each one's increase on
-    top of what the earlier ones retain), and what it holds after them."""
+    """A worker's projected peak from the memory it holds at ``start`` over its unfinished ``units`` in turn (each one's
+    increase on top of what the earlier ones retain), and what it holds after them."""
     peak = base = start
     for unit in units:
         increase, retained = row(unit)
@@ -105,8 +107,8 @@ def held(start, units, row):
 
 class Budgeted(LoadFileScheduling):
     """Hand out the units longest first, each when its worker's last item is pending and only while every worker's
-    projected peak fits ``budget`` (`held` from its live RSS: its latest unit start or end report; a unit beside no
-    other worker always fits). A refused worker waits on its last item (xdist runs an item once the next one or a
+    projected peak fits ``budget`` (`held` from its live `tree_gib`: its latest unit start or end report; a unit beside
+    no other worker always fits). A refused worker waits on its last item (xdist runs an item once the next one or a
     shutdown arrives); when every worker waits and none is shutting down, the one holding the most is shut down."""
 
     def __init__(self, config, log=None, *, budget, times, memory):
@@ -229,7 +231,7 @@ class _Replayed(Budgeted):
 
 def projected_run(times, memory, workers, budget):
     """`Budgeted` on ``workers`` simulated workers: a unit's recorded items share its reference seconds, and a worker
-    runs an item once the next one or its shutdown arrives (xdist's protocol); a worker's RSS starts at ``fresh`` and
+    runs an item once the next one or its shutdown arrives (xdist's protocol); a worker's memory starts at ``fresh`` and
     gains each unit's retained memory. Returns the makespan and the decisions ``(time, worker, unit)``, ``unit`` None
     for a shutdown."""
     units = sorted(times["seconds"])
