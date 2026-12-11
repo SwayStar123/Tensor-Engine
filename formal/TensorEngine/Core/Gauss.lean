@@ -2,7 +2,8 @@
    parameter in a box. The checker multiplies by the density itself; per dyadic cell it takes the midpoint and the
    flat rule (`Core/Cell.lean`), intersected when both apply, and beyond the end points a Chernoff bound from a growth
    bound |g(z)| ≤ M e^{μ|z|} it computes from the program (exp from an affine bound of its argument). Soundness:
-   `Proofs/Core/Gauss.lean` (`expect_sound`). Lean core only. -/
+   `Proofs/Core/Gauss.lean` (`expect_sound`); `expectMany` encloses several slots at once, each equal to its `expect`
+   (`Proofs/Core/GaussMany.lean`). Lean core only. -/
 import TensorEngine.Core.Cell
 
 namespace TensorEngine.Core.Interval
@@ -142,6 +143,67 @@ def expect (p : List Instr) (k : Nat) (box : List Ival) (G : Nat) (pts : List In
         | some l, some r => (cellsInt G box p k Ival.zero a (b :: rest)).map fun S => ⟨S.lo - (l + r), S.hi + (l + r)⟩
         | _, _ => .error "an end point is inside the growth bound's Chernoff range"
       | _ => .error "no growth bound for the integrand"
+    else .error "the points must straddle 0"
+  | _ => .error "at least two points"
+
+/-! ### Several slots at once: one run of the program per cell (`Proofs/Core/GaussMany.lean`: `expectMany_sound`) -/
+
+/-- `densAt` for the slots ks. -/
+def densAts (box : List Ival) (p : List Instr) (ks : List Nat) (X : Ival) : Option (List Ival) :=
+  match (ivalOps box X).outs p ks, (ivalOps [pdfC] X).outs pdf [6] with
+  | some As, some [B] => some (As.map (·.mul B))
+  | _, _ => none
+
+/-- `densJet` for the slots ks. -/
+def densJets (box : List Ival) (p : List Instr) (ks : List Nat) (X : Ival) : Option (List IJ) :=
+  match (jetIOps box X).outs p ks, (jetIOps [pdfC] X).outs pdf [6] with
+  | some As, some [B] => some (As.map ((jetIOps box X).mul · B))
+  | _, _ => none
+
+/-- `cellInt` for the slots ks. -/
+def cellIntMany (G : Nat) (box : List Ival) (p : List Instr) (ks : List Nat) (a b : Int) : Option (List Ival) :=
+  let X : Ival := ⟨a * Ival.pow2 (P - G), b * Ival.pow2 (P - G)⟩
+  let m := (a + b) * Ival.pow2 (P - G - 1)
+  match densJets box p ks X with
+  | some Cs =>
+    match densAts box p ks ⟨m, m⟩ with
+    | some Vs => some (List.zipWith (fun C V => (flatOf G (b - a) C.v).meet (midOf G (b - a) V C)) Cs Vs)
+    | none => some (Cs.map fun C => flatOf G (b - a) C.v)
+  | none => (densAts box p ks X).map (·.map (flatOf G (b - a)))
+
+/-- `cellsInt` for the slots ks, `accs` one accumulator per slot. -/
+def cellsIntMany (G : Nat) (box : List Ival) (p : List Instr) (ks : List Nat) :
+    List Ival → Int → List Int → Except String (List Ival)
+  | accs, _, [] => .ok accs
+  | accs, a, b :: pts =>
+    if a < b then
+      match cellIntMany G box p ks a b with
+      | some Is => cellsIntMany G box p ks (List.zipWith Ival.add accs Is) b pts
+      | none => .error s!"no enclosure on the cell [{a}, {b}]·2^-{G}"
+    else .error "the points are not strictly increasing"
+
+/-- The two tails' bound beyond a·2^−G and z·2^−G from a slot's growth bound. -/
+def tailsOf (G : Nat) (a z : Int) : Grow → Except String Nat
+  | ⟨some (M, mu), _, _⟩ =>
+    match tailUp G M mu (-a), tailUp G M mu z with
+    | some l, some r => .ok (l + r)
+    | _, _ => .error "an end point is inside the growth bound's Chernoff range"
+  | _ => .error "no growth bound for the integrand"
+
+/-- `expect` for the slots ks of one program over the same cells, the program run once per cell. -/
+def expectMany (p : List Instr) (ks : List Nat) (box : List Ival) (G : Nat) (pts : List Int) :
+    Except String (List Ival) :=
+  if P ≤ G then .error s!"the grid exponent must be below {P}" else
+  match pts with
+  | a :: b :: rest =>
+    let z := rest.getLastD b
+    if a < 0 ∧ 0 < z then
+      match (growOps box (varGrow G (min (-a) z).toNat)).outs p ks with
+      | some Gs => do
+        let ts ← Gs.mapM (tailsOf G a z)
+        let Ss ← cellsIntMany G box p ks (ks.map fun _ => Ival.zero) a (b :: rest)
+        pure (List.zipWith (fun (S : Ival) (t : Nat) => ⟨S.lo - t, S.hi + t⟩) Ss ts)
+      | none => .error "no growth bound for the integrand"
     else .error "the points must straddle 0"
   | _ => .error "at least two points"
 

@@ -13,6 +13,7 @@ from tensor_engine.gaussian_quadrature import normal_nodes
 from tensor_engine import constants, derive_for, parameterize
 from tensor_engine.constants import act_corr, act_rms
 from tensor_engine.errors import DerivationError
+from tensor_engine.gauss_quad import act_corr_bound
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
@@ -137,7 +138,7 @@ def test_act_rms_sin_has_a_closed_form_at_every_scale():
 
 
 def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
-    """An adaptive, nested QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
+    """An adaptive, nested QUADPACK calculation (error ~1e-12) lies in the certified enclosure `act_corr` reads."""
     from scipy.integrate import quad
     r, rho = 10.0, 0.37
     conditional = math.sqrt(1 - rho ** 2)
@@ -151,13 +152,16 @@ def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
     cross = quad(outer, -10, 10, points=[0], epsabs=2e-12, epsrel=2e-12, limit=300)[0]
     second = quad(lambda z: math.tanh(r * z) ** 2 * density(z), -10, 10, points=[0],
                   epsabs=2e-13, epsrel=2e-13, limit=300)[0]
-    assert constants.act_corr("tanh", r, rho) == pytest.approx(cross / second, rel=2e-13)
+    lo, hi = act_corr_bound("tanh", r, rho)
+    assert lo - 1e-11 <= cross / second <= hi + 1e-11
+    assert constants.act_corr("tanh", r, rho) == float((lo + hi) / 2)
 
 
 @pytest.mark.parametrize("derivative", [False, True])
 @pytest.mark.parametrize("rho", [-0.99, 0.99])
 def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoints(derivative, rho):
-    """The coefficient-path map uses the scalar rule for values and the same quadrature for derivatives."""
+    """The map's values lie in their certified enclosures (wide here: Mehler's series converges slowly for tanh(10 x)
+    near |rho| = 1); its derivative's quadrature matches the reference."""
     from scipy.integrate import quad
 
     r = 10.0
@@ -182,7 +186,11 @@ def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoint
     second = quad(lambda z: g(r * z) ** 2 * density(z), -10, 10, points=[0],
                   epsabs=2e-12, epsrel=2e-12, limit=300)[0]
     actual = constants.act_corr_map("tanh", r, derivative=derivative)(rho)
-    assert actual == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
+    if derivative:
+        assert actual == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
+    else:
+        lo, hi = act_corr_bound("tanh", r, rho)
+        assert lo - 1e-10 <= cross / second <= hi + 1e-10 and actual == float((lo + hi) / 2)
 
 
 def test_act_corr_map_preserves_correlation_array_shape_and_exact_input_rms():
@@ -233,11 +241,12 @@ def test_tanh_derivative_correlation_matches_independent_scaled_reference(
 def test_tanh_value_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
-    """References use nested SciPy integration in activation coordinates."""
+    """References (nested SciPy integration in activation coordinates, ~1e-8) lie in the certified enclosures the map
+    reads."""
     mapped = constants.act_corr_map("tanh", r)
-    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
-    expected = [negative_endpoint, interior, positive_endpoint]
-    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
+    for rho, expected in zip((-0.99, 0.5, 0.99), (negative_endpoint, interior, positive_endpoint)):
+        lo, hi = act_corr_bound("tanh", r, rho)
+        assert lo - 2e-8 <= expected <= hi + 2e-8 and mapped(rho) == float((lo + hi) / 2), (r, rho)
 
 
 @pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
@@ -247,7 +256,8 @@ def test_act_corr_at_zero_correlation_is_the_one_dimensional_rule(fn, r):
     breaks = tuple(x / r for x in constants.REGISTRY[fn].breakpoints)
     mean = constants.gaussian_mean(lambda z: f(r * z), feature=1 / r, breaks=breaks)
     expected = mean ** 2 / constants.act_rms(fn, r) ** 2
-    assert constants.act_corr(fn, r, 0.0) == pytest.approx(expected, abs=2e-15)
+    lo, hi = (0, 0) if constants.REGISTRY[fn].gaussian is not None else act_corr_bound(fn, r, 0.0)
+    assert constants.act_corr(fn, r, 0.0) == pytest.approx(expected, abs=float(hi - lo) / 2 + 2e-15)
 
 
 def test_the_legacy_rule_was_wrong_beyond_a_few_and_the_new_one_is_not():
@@ -352,28 +362,6 @@ def test_unit_scaling_constants_make_every_tensor_unit(init_law):
             assert abs(t.pow(2).mean().sqrt().item() - 1) < 0.12, name
 
 
-def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatch):
-    """Large input scale uses adaptive scalar evaluations, not an RMS-sized Cartesian array."""
-    original = constants.ACTIVATIONS["tanh"]
-    calls = 0
-    largest = 0
-
-    def observed(x):
-        nonlocal calls, largest
-        values = np.asarray(x)
-        calls += values.size
-        largest = max(largest, values.size)
-        return original(x)
-
-    monkeypatch.setitem(constants.ACTIVATIONS, "tanh", observed)
-    rho = 0.37
-    actual = constants.act_corr("tanh", 1000.0, rho)
-    limiting_value = 2 / math.pi * math.asin(rho)
-    assert actual == pytest.approx(limiting_value, abs=3e-4)
-    assert largest <= constants.GL_ORDER * 4096
-    assert calls < 1_200_000
-
-
 @pytest.mark.parametrize("covariance", [
     [[3.0]],
     [[2.0, 0.5], [0.5, 1.0]],
@@ -398,9 +386,9 @@ def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
 
 
 def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
-    """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
-    input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
-    quadrature constant) integrates again. silu: an activation without a closed-form kernel."""
+    """`constants._CORRELATIONS` (the derivative map's quadrature): a repeated reading returns the fresh value without
+    integrating again; a change of any input it reads (activation, input RMS, correlation, the executed function, its
+    breakpoints, a quadrature constant) integrates again. silu: an activation without a closed-form kernel."""
     from dataclasses import replace
 
     from tensor_engine.activations import ACTIVATIONS as REGISTRY
@@ -409,22 +397,20 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     correlation = constants._act_corr_value
     monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
 
-    def reading(fn="silu", r=1.3, rho=0.4, derivative=False):
-        return constants.act_corr_map(fn, r, derivative)(rho)
+    def reading(fn="silu", r=1.3, rho=0.4):
+        return constants.act_corr_map(fn, r, derivative=True)(rho)
 
-    fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
-    assert len(computed) == 2
-    for derivative, value in fresh.items():
-        assert reading(derivative=derivative) == value
-    assert len(computed) == 2
+    fresh = reading()
+    assert len(computed) == 1
+    assert reading() == fresh
+    assert len(computed) == 1
     monkeypatch.setattr(constants, "_CORRELATIONS", {})
-    assert {derivative: reading(derivative=derivative) for derivative in (False, True)} == fresh
+    assert reading() == fresh
 
     def misses(**changed):
         before = len(computed)
         reading(**changed)
-        reading(derivative=True, **changed)
-        return len(computed) == before + 2
+        return len(computed) == before + 1
 
     assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
     silu = constants.ACTIVATIONS["silu"]

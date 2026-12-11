@@ -1,7 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Cert
-import TensorEngine.Proofs.Core.Gauss
+import TensorEngine.Proofs.Core.GaussMany
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
@@ -117,5 +117,6 @@ end TensorEngine.Core.Ties
 namespace TensorEngine.Core.Interval
 
 #print axioms expect_sound
+#print axioms expectMany_sound
 
 end TensorEngine.Core.Interval

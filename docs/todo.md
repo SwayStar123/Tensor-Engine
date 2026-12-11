@@ -222,8 +222,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     top-k `Visibility.mask` → hypergeometric weights.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
-    (c) Scalar constants: the smooth activations without a closed kernel (tanh, silu, sigmoid, softplus, ...) still take
-    a 2-D correlation quadrature (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
+    (c) Scalar constants: the derivative maps of the smooth activations without a closed kernel (tanh, silu, ...) still
+    take a 2-D correlation quadrature (their value maps read `act_corr_bound`); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).
     (d) Soundness gaps: `_lifted_crossings` misses two crossings in one step; `schedule_tail` misses a stretch inside a
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
@@ -231,7 +231,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
-    formalised; `act_corr_bound` checks `act_corr` but the engine still reads the float map.
+    formalised; `act_corr_bound` (the engine's `act_corr` midpoint) is wide at large input RMS near |rho| = 1 (tanh at
+    r = 10, rho = 0.99: 5e-2; degree 20 is the core's limit), which no engine use reached in the step / unit tests.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two

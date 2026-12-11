@@ -19,6 +19,7 @@ REFINEMENTS = 2         # each halves the cells and widens the range
 MAX_SHIFT = 12          # features at most 2^-MAX_SHIFT wide (the core's exact exp grows with its argument)
 TOLERANCE = 1e-7        # relative width an expectation is refined to reach (past it the wider enclosure stands)
 MIN_RMS = Fraction(1, 2 ** 32)  # below it the core's 2^-64 absolute precision leaves the moments no relative accuracy
+DEGREE = 20             # Hermite coefficients in Mehler's series (`act_corr_bound`); past ~24 the core's widths win
 
 
 class Program:
@@ -110,38 +111,41 @@ def _points(width: float, level: int, shift: int) -> tuple[int, ...]:
 
 
 @lru_cache(maxsize=4096)
-def _request(instructions: tuple[str, ...], slot: int, level: int, shift: int, width: float) -> tuple[Fraction, Fraction]:
+def _request(instructions: tuple[str, ...], slots: tuple[int, ...], level: int, shift: int,
+             width: float) -> tuple[tuple[Fraction, Fraction], ...]:
     points = _points(width, level, shift)
-    text = " ".join(["quad", str(len(instructions)), *instructions, str(slot), str(level + shift), str(len(points)),
-                     *map(str, points)])
+    text = " ".join(["quad", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots),
+                     str(level + shift), str(len(points)), *map(str, points)])
     status, _, answer = core.request(text).partition(" ")
     if status != "ok":
         raise core.CoreError(f"quad: {answer}")
-    lo_num, lo_den, hi_num, hi_den = map(int, answer.split())
-    return Fraction(lo_num, lo_den), Fraction(hi_num, hi_den)
+    ends = [Fraction(int(num), int(den)) for num, den in zip(*[iter(answer.split())] * 2)]
+    return tuple(zip(ends[::2], ends[1::2]))
 
 
-def expectation(program: Program, slot: int, scale: float = 1.0, size: float = 0.0) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E g(Z), g = ``slot`` of ``program`` at var = Z, its features ~1/``scale`` wide in z:
-    refined until its width is at most `TOLERANCE` times the larger of its endpoints' magnitudes and ``size`` (or
-    `REFINEMENTS` run out: the last enclosure, still certified). Refused without the compiled core (its conservative
-    path has no enclosure to give), beyond `MAX_SHIFT`, and where the core refuses the program (no growth bound, a cell
-    without an enclosure)."""
+def expectations(program: Program, slots, scale: float = 1.0, sizes=None) -> tuple[tuple[Fraction, Fraction], ...]:
+    """Certified enclosures of E g_k(Z), g_k = slot k of ``program`` at var = Z, for each of ``slots``, in one core
+    request per refinement (the program runs once per cell), its features ~1/``scale`` wide in z: refined until each
+    width is at most `TOLERANCE` times the larger of its endpoints' magnitudes and its size (``sizes`` of the
+    enclosures, one per slot; 0 without), or `REFINEMENTS` run out (the last enclosures, still certified).
+    Refused without the compiled core (its conservative path has no enclosure to give), beyond `MAX_SHIFT`, and where
+    the core refuses the program (no growth bound, a cell without an enclosure)."""
     if not core.available():
         raise DerivationError(f"no certified Gaussian expectation: {core.UNAVAILABLE.name}")
     shift = max(0, math.ceil(math.log2(max(scale, 1.0))))
     if shift > MAX_SHIFT:
         raise DerivationError(f"no certified Gaussian expectation at feature scale {scale:g}: beyond 2^{MAX_SHIFT} the "
                               "core's exact elementary functions are too costly")
-    instructions = tuple(program.instructions)
+    instructions, slots = tuple(program.instructions), tuple(slots)
     for refinement in range(REFINEMENTS):
         try:
-            lo, hi = _request(instructions, slot, GRID + refinement, shift, 12.0 + 4 * refinement)
+            bounds = _request(instructions, slots, GRID + refinement, shift, 12.0 + 4 * refinement)
         except core.CoreError as error:
             raise DerivationError(f"no certified Gaussian expectation: {error}") from error
-        if hi - lo <= TOLERANCE * max(abs(lo), abs(hi), size):
+        floors = [0] * len(slots) if sizes is None else sizes(bounds)
+        if all(hi - lo <= TOLERANCE * max(abs(lo), abs(hi), s) for (lo, hi), s in zip(bounds, floors)):
             break
-    return lo, hi
+    return bounds
 
 
 def _activation(fn: str, b: Program, x: int) -> int:
@@ -167,25 +171,36 @@ def act_moment_bound(fn: str, p: int, input_rms) -> tuple[Fraction, Fraction]:
     unit = r if 0 < r < 1 else Fraction(1)
     b = Program()
     out = b.power(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var()))), p)
-    low, high = expectation(b, out, float(r))
+    (low, high), = expectations(b, [out], float(r))
     return low * unit ** p, high * unit ** p
 
 
-def hermite_coefficients(fn: str, input_rms, degree: int, energy: float) -> list[tuple[Fraction, Fraction]]:
-    """Certified enclosures of c_k = E fn(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials), each refined
-    to `TOLERANCE` of its Cauchy-Schwarz size sqrt(k! ``energy``), ``energy`` = E fn(rZ)^2 (a zero c_k too)."""
+@lru_cache(maxsize=256)
+def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE) -> tuple:
+    """Certified enclosures of E fn(rZ)^2 and of c_k = E fn(rZ) He_k(Z), k = 0..degree (probabilists' Hermite
+    polynomials), from one program in one core request per refinement, each c_k refined to `TOLERANCE` of its
+    Cauchy-Schwarz size sqrt(k! E fn(rZ)^2) (a zero c_k too); an odd activation's even c_k are 0 exactly. Below input
+    RMS 1 the program reads fn(rZ) / r, scaled back exactly, as `act_moment_bound`."""
     r = Fraction(abs(input_rms))
-    out = []
+    if 0 < r < MIN_RMS:
+        raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(r):g} < 2^-32: the core's "
+                              "precision is absolute (2^-64)")
+    unit = r if 0 < r < 1 else Fraction(1)
+    orders = [k for k in range(degree + 1) if k % 2 or not ACTIVATIONS[fn].odd]
+    b = Program()
+    z = b.var()
+    g = b.scaled(1 / unit, _activation(fn, b, b.scaled(r, z)))
+    slots, previous, current = [b.sq(g)], b.rat(1), z
     for k in range(degree + 1):
-        b = Program()
-        z = b.var()
-        f = _activation(fn, b, b.scaled(r, z))
-        previous, current = b.rat(1), z
-        for j in range(1, k):       # He_(j+1) = z He_j - j He_(j-1)
-            previous, current = current, b.sub(b.mul(z, current), b.scaled(j, previous))
-        size = math.sqrt(math.factorial(k) * energy)
-        out.append(expectation(b, b.mul(f, previous if k == 0 else current), float(max(r, 1)), size))
-    return out
+        if k > 1:       # He_k = z He_(k-1) - (k - 1) He_(k-2)
+            previous, current = current, b.sub(b.mul(z, current), b.scaled(k - 1, previous))
+        if k in orders:
+            slots.append(g if k == 0 else b.mul(g, current))
+    energy, *found = expectations(b, slots, float(max(r, 1)), lambda bounds: [
+        0, *(math.sqrt(math.factorial(k) * bounds[0][1]) for k in orders)])
+    coefficients = dict(zip(orders, found))
+    return ((energy[0] * unit ** 2, energy[1] * unit ** 2),
+            tuple((lo * unit, hi * unit) for lo, hi in (coefficients.get(k, (0, 0)) for k in range(degree + 1))))
 
 
 def _square(c: tuple[Fraction, Fraction]) -> tuple[Fraction, Fraction]:
@@ -193,25 +208,30 @@ def _square(c: tuple[Fraction, Fraction]) -> tuple[Fraction, Fraction]:
     return (min(lo * lo, hi * hi) if lo * hi > 0 else Fraction(0)), max(lo * lo, hi * hi)
 
 
-def act_corr_bound(fn: str, input_rms, rho, degree: int = 10) -> tuple[Fraction, Fraction]:
+def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE) -> tuple[Fraction, Fraction]:
     """A certified enclosure of E fn(x) fn(y) / E fn(x)^2 for x, y ~ N(0, input_rms^2) with correlation ``rho``, by
-    Mehler's formula E fn(x) fn(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`); its tail past ``degree`` is at most
-    |rho|^(degree+1) (E fn(x)^2 - sum_(k <= degree) c_k^2 / k!) by Parseval, sum_k c_k^2 / k! = E fn(x)^2. Both are
-    classical facts of the Hermite basis of L2(N(0, 1)), cited, not formalised: certified only given them. The engine
-    reads the float `constants.act_corr`; `tests/test_gauss_quad.py` checks it against this bound."""
+    Mehler's formula E fn(x) fn(y) = sum_k c_k^2 rho^k / k! (`hermite_coefficients`): truncated after each
+    d <= ``degree``, its tail lies between 0 and rho^(d+1) (E fn(x)^2 - sum_(k <= d) c_k^2 / k!) (Parseval:
+    sum_k c_k^2 / k! = E fn(x)^2), within that magnitude of 0 for rho < 0; the tightest of these enclosures. Both are classical facts of the Hermite
+    basis of L2(N(0, 1)), cited, not formalised: certified only given them. Exactly 1 at rho = 1, and within [-1, 1]
+    (Cauchy-Schwarz)."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
-    floor, energy = act_moment_bound(fn, 2, input_rms)
+    (floor, energy), coefficients = hermite_coefficients(fn, Fraction(abs(input_rms)), degree)
     if floor <= 0:
         raise DerivationError(f"{fn}: E fn(x)^2 is not certified positive at input RMS {input_rms}")
+    if rho == 1:
+        return Fraction(1), Fraction(1)
     low = high = captured = Fraction(0)
-    for k, c in enumerate(hermite_coefficients(fn, input_rms, degree, float(energy))):
+    lowest, highest = -energy, energy
+    for k, c in enumerate(coefficients):
         square = _square(c)
         weight = rho ** k / math.factorial(k)
         low += min(square[0] * weight, square[1] * weight)
         high += max(square[0] * weight, square[1] * weight)
         captured += square[0] / math.factorial(k)
-    tail = abs(rho) ** (degree + 1) * max(energy - captured, Fraction(0))
-    low, high = low - tail, high + tail
-    return min(low / floor, low / energy), max(high / floor, high / energy)
+        tail = abs(rho) ** (k + 1) * max(energy - captured, Fraction(0))
+        lowest, highest = max(lowest, low - (tail if rho < 0 else 0)), min(highest, high + tail)
+    return (max(min(lowest / floor, lowest / energy), Fraction(-1)),
+            min(max(highest / floor, highest / energy), Fraction(1)))

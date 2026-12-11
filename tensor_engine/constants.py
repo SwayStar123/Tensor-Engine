@@ -193,7 +193,8 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs (RMS input_rms) have
-    correlation rho: the closed-form kernel where the activation has one, else by feature-scale quadrature."""
+    correlation rho: the closed-form kernel where the activation has one, else the midpoint of its certified enclosure
+    (`gauss_quad.act_corr_bound`: within half its width); 1 at input RMS 0 (both outputs fn(0))."""
     return _correlation(fn, input_rms, rho, derivative=False)
 
 
@@ -202,27 +203,32 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
     r = abs(input_rms)
     forms = _forms(fn, derivative)
-    if r == 0 or forms is None:
-        return _remembered("act_corr_map derivative" if derivative else "act_corr", fn, input_rms, rho,
-                           lambda: _derivative_corr(fn, input_rms, rho) if derivative else scalar_moments(
-                               fn, _numpy(fn), input_rms, rho, _gaussian(fn).breakpoints,
-                               act_rms(fn, input_rms) ** 2)[1])
+    if derivative and (r == 0 or forms is None):
+        return _remembered(fn, input_rms, rho, lambda: _derivative_corr(fn, input_rms, rho))
+    if r == 0:
+        if float(_numpy(fn)(np.array(0.0))) == 0:
+            raise DerivationError(f"{fn}: the correlation is undefined at zero input RMS: both outputs are fn(0) = 0")
+        return 1.0
+    if forms is None:
+        from .gauss_quad import act_corr_bound
+        lo, hi = act_corr_bound(fn, r, rho)
+        return float((lo + hi) / 2)
     norm = forms.moment(2, r * r) if derivative else act_moment(fn, 2, r)
     if norm == 0:
         raise DerivationError(f"{fn}: the correlation is undefined: second moment zero")
     return forms.kernel(r * r, rho) / norm
 
 
-# (reading, activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
-# of the objects it reads) -> (value, those objects, kept alive so no other object takes their ids): a registry
-# activation's repeated `act_corr` / `act_corr_map` reading is integrated once
+# (activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids of the
+# objects it reads) -> (value, those objects, kept alive so no other object takes their ids): a registry activation's
+# repeated `act_corr_map` derivative reading is integrated once
 _CORRELATIONS: dict = {}
 
 
-def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):
+def _remembered(fn: str, input_rms: float, rho: float, compute):
     kept = (_numpy(fn), _gaussian(fn).derivative, _GL_NODES, _GL_WEIGHTS, quad)
     declared = _gaussian(fn)
-    key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
+    key = (fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
            INV_SQRT_2PI, *map(id, kept))
     if key not in _CORRELATIONS:
         _CORRELATIONS[key] = compute(), kept
@@ -358,7 +364,8 @@ def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
 
 def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
     """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its
-    backward factor fn'(x)) from its inputs' (Mehler's formula; h(1) = 1): `act_corr`'s closed form or quadrature."""
+    backward factor fn'(x)) from its inputs' (Mehler's formula; h(1) = 1): `act_corr`'s values (the derivative's: its
+    closed form or quadrature)."""
     cache = {}
 
     def scalar(rho: float) -> float:
