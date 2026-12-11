@@ -30,6 +30,7 @@ from . import lost
 from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated
 from .errors import FirstStepRefused
+from .graph import ONE_HOT, graph_inputs, law_fed
 from .gaussian_quadrature import normal_stream
 from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Refusal, Stat, StepContext, StepRule,
                              _unit_diagonal, dense_columns, gamma_ratio, scaled)
@@ -55,6 +56,12 @@ LATENT_SHARED_PART = Stated(
     "latent shared part",
     "a source's part shared by every use is its input's across-sequence use correlation; the within-sequence excess "
     "is read as per-use (not bounded)")
+LATENT_TOKEN_ATOMS = Stated(
+    "latent token atoms",
+    "a source fed by one one-hot input (`graph.law_fed`) is read through its tokens: one Gaussian value per token, "
+    "drawn once, which each use picks by the input's law (`torch_ops.id_law`; two uses coincide with its collision "
+    "probability c); two tokens' values correlated alike, at (rho - c) / (1 - c) for the source's use correlation rho "
+    "(exchangeable tokens, as `LATENT_EXCHANGEABLE` reads entries)")
 LATENT_EXCHANGEABLE = Stated(
     "latent value use correlation",
     "a value's use correlation is m^2 + (1 - m^2) u for its entries' mean ratio m and fluctuation correlation u: exact "
@@ -99,7 +106,9 @@ class Latent:
     """One draw of the latent: each source instance's offset into ``normals`` (its per-use part) and ``common`` (its
     part every use shares), and each input row's offset of its chi^2 scale in ``normals`` (``scales``; None: a probe
     recording which rows need one in ``wanted``); each source's shared fraction as this draw reads it (``shared``, its
-    own record; None: it varies within the draw)."""
+    own record; None: it varies within the draw). A token-fed source (`LATENT_TOKEN_ATOMS`): its one-hot input and the
+    offset of its tokens' values in ``common`` (``atoms``), the pick each one-hot input makes at this use from one
+    normal (``picks``, its offset in ``normals``; None: a probe, which picks token 0)."""
     sources: dict[int, int]
     size: int
     scales: dict | None
@@ -107,6 +116,8 @@ class Latent:
     common: np.ndarray
     wanted: AbstractSet = field(default_factory=set, compare=False)
     shared: dict = field(default_factory=dict, compare=False)
+    atoms: dict = field(default_factory=dict, compare=False)
+    picks: dict | None = None
 
     @staticmethod
     def executes(op, xs: Sequence[Stat]) -> bool:
@@ -151,20 +162,55 @@ class Latent:
             raise UnsupportedFirstStepError(op.kind, op, f"a source whose input's use correlation {shared:.3g} across "
                                             "sequences is no shared part (negative or above 1)")
         shared = min(max(shared, 0.0), 1.0)
-        sc.state(LATENT_SHARED_PART)
-        recorded = self.shared.setdefault(iid, shared)
-        if recorded is not None and abs(recorded - shared) > ROUNDING:
-            self.shared[iid] = None     # varies with its call site: no density given a common draw
         size = sc.ctx.numel(op.output.dims)
         offset = self.sources[iid]
-        normals = (math.sqrt(shared) * self.common[offset:offset + size]
-                   + math.sqrt(1.0 - shared) * self.normals[offset:offset + size])
+        if iid in self.atoms:
+            if stat.row != GAUSSIAN_ROWS:
+                raise UnsupportedFirstStepError(op.kind, op, "a token-fed source with row scales: each token's scale "
+                                                "is its own, not a per-use draw")
+            normals = self._token(iid, op, shared, size, sc)
+            # given the common draw a use is its token's value: no Gaussian density to shift (`conditional`)
+            self.shared[iid] = 1.0
+        else:
+            sc.state(LATENT_SHARED_PART)
+            recorded = self.shared.setdefault(iid, shared)
+            if recorded is not None and abs(recorded - shared) > ROUNDING:
+                self.shared[iid] = None     # varies with its call site: no density given a common draw
+            normals = (math.sqrt(shared) * self.common[offset:offset + size]
+                       + math.sqrt(1.0 - shared) * self.normals[offset:offset + size])
         values, vectors = np.linalg.eigh(stat.along.fluctuation_cov(size))
         if values.min() < -1e-10 * np.abs(values).max():
             raise UnsupportedFirstStepError(op.kind, op, f"a source whose fluctuation covariance has eigenvalue "
                                             f"{values.min():.3g}: not a covariance")
         root = vectors * np.sqrt(np.clip(values, 0.0, None))      # its rounding below 0
         return valued(scale * stat.rms * (stat.along.mean + root @ normals), stat, sc, op.output.dims)
+
+    def _token(self, iid: int, op, shared: float, size: int, sc: StepContext) -> np.ndarray:
+        """A token-fed source's normals at this use (`LATENT_TOKEN_ATOMS`): its token, picked by its input's law from the
+        use's normal, and that token's value from the common draw's V normals per entry Z, correlated alike at r =
+        (rho - c) / (1 - c) across tokens: sqrt(1 - r) (Z_t - mean Z) + sqrt(1 + (V - 1) r) mean Z (covariance (1 - r) I
+        + r J, positive semidefinite for r >= -1 / (V - 1))."""
+        from .primitives.base import UnsupportedFirstStepError
+        from .step_constants import _input_positions
+        from .torch_ops import id_law
+        tokens, start = self.atoms[iid]
+        law = id_law(tokens, lambda d: sc.ctx.numel((d,)), sc.token_probs, _input_positions(tokens, sc)).double()
+        law = (law / law.sum()).numpy()
+        values = self.common[start:start + len(law) * size].reshape(len(law), size)
+        pick = 0 if self.picks is None else int(np.searchsorted(np.cumsum(law),
+                                                                ndtr(self.normals[self.picks[tokens.name]]), "right"))
+        pick = min(pick, len(law) - 1)      # the cumulative law's rounding below 1
+        sc.state(LATENT_TOKEN_ATOMS)
+        if len(law) == 1:
+            return values[0]
+        collision = float((law ** 2).sum())
+        r = (shared - collision) / (1.0 - collision)
+        if not -1.0 / (len(law) - 1) <= r <= 1.0:
+            raise UnsupportedFirstStepError(op.kind, op, f"a token-fed source whose use correlation {shared:.3g} "
+                                            f"gives its {len(law)} tokens no common correlation (collision "
+                                            f"probability {collision:.3g})")
+        mean = values.mean(axis=0)
+        return math.sqrt(1.0 - r) * (values[pick] - mean) + math.sqrt(1.0 + (len(law) - 1) * r) * mean
 
     def executed(self, op, xs: Sequence[Stat], factor: float, sc: StepContext) -> tuple[StepRule, Stat]:
         """The op run on its inputs' values (``factor``: its executed output scale), its output a value and its
@@ -433,7 +479,7 @@ def sources(instances, ctx, gated) -> Latent:
             if j is not None and j not in upstream:
                 upstream.add(j)
                 stack.append(j)
-    found, keys, offset = {}, set(), 0
+    found, keys, offset, fed = {}, set(), 0, {}
     for iid, (op, layer, ins) in enumerate(instances):
         growing = [t for t in op.inputs if any(d.size.powers for d in t.dims)]
         if op.param is None or iid not in upstream or any(d.size.powers for d in op.output.dims) or not growing:
@@ -444,7 +490,18 @@ def sources(instances, ctx, gated) -> Latent:
         keys.add((op.param.name, layer))
         found[iid] = offset
         offset += ctx.numel(op.output.dims)
-    return Latent(found, offset, None, np.zeros(offset), np.zeros(offset))
+        if (law := law_fed(growing)) is not False:
+            inputs = graph_inputs(growing)
+            if law is None or len(inputs) > 1 or inputs[0].encoding != ONE_HOT:
+                raise FirstStepRefused(f"{op.param.name}: a source of the per-use latent fed by "
+                                       f"{', '.join(f'{t.name} ({t.encoding})' for t in inputs)}: only one one-hot "
+                                       "input's token law is read (`LATENT_TOKEN_ATOMS`)")
+            fed[iid] = inputs[0]
+    atoms, common = {}, offset
+    for iid, tokens in fed.items():
+        atoms[iid] = (tokens, common)
+        common += ctx.numel(tokens.dims) * ctx.numel(instances[iid][0].output.dims)
+    return Latent(found, offset, None, np.zeros(offset), np.zeros(common), atoms=atoms)
 
 
 def _probe(instances, ctx, compose: Callable, refused):
@@ -469,7 +526,7 @@ def _probe(instances, ctx, compose: Callable, refused):
 def _drawn(latent: Latent, seeds, compose: Callable):
     """Scramblings of the latent (one per seed) and ``extend(replicas, points)``, which draws each replica up to
     ``points`` groups of `GROUP` per-use draws sharing a common draw, each draw a (latent, composition) pair."""
-    common, own = latent.size, latent.size + len(latent.scales)
+    common, own = len(latent.common), latent.size + len(latent.scales) + len(latent.picks)
     streams = [normal_stream(common + GROUP * own, seed) for seed in seeds]
 
     def extend(replicas, points):
@@ -486,7 +543,8 @@ def conditional(latents: Sequence[Latent]) -> np.ndarray:
     """The weights (groups x draws, each row summing to 1) reading a conditional expectation given each group's common
     draw c_i from every draw (`GROUP` consecutive draws a group). Draw j's source normals sqrt(rho) c_g(j) + sqrt(1 -
     rho) u_j have density given c_i proportional to exp(-|u_j + kappa (c_g(j) - c_i)|^2 / 2), kappa = sqrt(rho / (1 -
-    rho)) per source entry (rho = 1: c_g(j) = c_i only); its chi^2 scales do not depend on c. Weighed by the balance
+    rho)) per source entry (rho = 1, a token-fed source's included: c_g(j) = c_i only); its chi^2 scales and token picks
+    do not depend on c. Weighed by the balance
     heuristic p_i(j) / sum_l p_l(j), the draws of every group give an unbiased conditional expectation (Veach's
     multiple importance sampling), normalised per row exact on constants. rho = 0 pools every draw alike; rho = 1, or
     a rho differing between call sites (None in `Latent.shared`: no one shift of u_j reproduces every site's normals),
@@ -500,7 +558,7 @@ def conditional(latents: Sequence[Latent]) -> np.ndarray:
         rho = _agreed([d.shared.get(iid) for d in latents])
         kappa[start:end] = math.inf if rho is None or rho == 1 else math.sqrt(rho / (1.0 - rho))
     groups = len(latents) // GROUP
-    common = np.array([latents[i * GROUP].common for i in range(groups)])
+    common = np.array([latents[i * GROUP].common[:first.size] for i in range(groups)])   # its sources' shared parts
     own = np.array([d.normals[:first.size] for d in latents])
     finite = np.isfinite(kappa)
     shifted = own[:, finite] + kappa[finite] * np.repeat(common, GROUP, axis=0)[:, finite]
@@ -537,9 +595,10 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
                 raise FirstStepRefused(f"{key[0]}: a step that is not entrywise ({entry.transform.name}) on a gradient "
                                        "law mixed over the latent's draws (its covariance along fixed axes not "
                                        "carried)")
-        latent = replace(probe, scales={origin: probe.size + k
-                                        for k, origin in enumerate(sorted(probe.wanted, key=str))},
-                         wanted=frozenset(probe.wanted))
+        scales = {origin: probe.size + k for k, origin in enumerate(sorted(probe.wanted, key=str))}
+        tokens = sorted({t.name for t, _ in probe.atoms.values()})
+        latent = replace(probe, scales=scales, wanted=frozenset(probe.wanted),
+                         picks={name: probe.size + len(scales) + k for k, name in enumerate(tokens)})
         replicas, extend = _drawn(latent, range(REPLICAS), compose)
         points = POINTS
         while True:

@@ -974,6 +974,15 @@ def graph_inputs(ts) -> list[Tensor]:
     return found
 
 
+def law_fed(ts) -> bool | None:
+    """Whether every graph input ``ts`` are computed from has a law giving its position correlation (`LAW_RHO`): True;
+    none does (or there are none): False; only some: None. The one decision a carried position mean (`provenance`) and
+    the first-step latent's token atoms (`latent`) read."""
+    fed = graph_inputs(ts)
+    law = sum(t.encoding in LAW_RHO for t in fed)
+    return bool(law) and (True if law == len(fed) else None)
+
+
 # The op builders (`Graph.linear`, `Graph.norm`, ...) are defined by the primitives (`tensor_engine.primitives`), one
 # module per op kind, and installed here as `Graph` methods (`primitives.install`).
 from .primitives import install as _install  # noqa: E402  (last: the primitives import this module)

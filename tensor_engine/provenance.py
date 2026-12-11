@@ -61,7 +61,7 @@ from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedAxes
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
-from .graph import AVERAGED, DENSE, LAW_RHO, Dim, Graph, Op, Param, Tensor, along_scale, graph_inputs, total_size
+from .graph import AVERAGED, DENSE, Dim, Graph, Op, Param, Tensor, along_scale, law_fed, total_size
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -1103,8 +1103,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             shares = (f"they share a mean or mix of the sign-symmetric data {_names(mean[1])}" if mean[0] == SHARED
                       else "no flip of declared sign-symmetric data makes them odd across positions"
                            + f" ({_names(mean[1])})" * bool(mean[1]) + ": they may share a mean")
-            fed = graph_inputs(means)   # the mean an across_moment rule carries through its inputs' law rho
-            carried = dependence.across_moment and bool(fed) and all(t.encoding in LAW_RHO for t in fed)
+            carried = dependence.across_moment and law_fed(means) is True   # through its inputs' law rho
             record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
                    f"init, but {shares}", mean[1], law_mean=carried)
             gram += [op.output.name] * carried
