@@ -431,7 +431,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
-                     lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
+                     lambda _: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
                      conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
@@ -725,7 +725,7 @@ def test_an_enforced_joint_ray_whose_evaluation_outgrows_the_scale_cap_keeps_the
     unmet = {}
     solve._couplings(Graph(), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
                      {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at,
-                     desiderata=lambda: ("probe",), violated=lambda d, weights: ("probe",), unmet=unmet)
+                     desiderata=lambda _: ("probe",), violated=lambda d, weights: ("probe",), unmet=unmet)
     assert enforced and unmet
     assert all(why.startswith(f"order solution kept: {CAPPED}") and why.endswith(solve.NOT_SHOWN)
                for why in unmet.values())

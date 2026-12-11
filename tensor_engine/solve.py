@@ -561,7 +561,7 @@ class Derivation(DesiderataReport):
 
     def ray_refusals(self, rates: Mapping[str, Fraction]) -> dict[tuple[str, str], tuple[RayLimit, ...]]:
         """The rows whose rule domain does not contain this direction."""
-        return {row: found for row, limits in self.ray_limits.items() if (found := check_ray_domain(limits, rates))}
+        return _outside_rows(self.ray_limits, rates)
 
     def exponent_at(self, quantity: str, name: str, rates: Mapping[str, Fraction]) -> Fraction | None | Undetermined:
         """Read a tensor exponent on a ray; None is an absent signal, not a domain refusal."""
@@ -1913,7 +1913,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
                     desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                                  why, witness=witness, form=Below(Affine(-gain))))
+                                                  why, witness=witness, form=Below(Affine(-gain)),
+                                                  domain_rows=read.domain_rows))
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
@@ -1932,7 +1933,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             witness = lower(forward_scale + change_scale, why)
             if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                              why, witness=witness, form=Below(Affine(-gain))))
+                                              why, witness=witness, form=Below(Affine(-gain)),
+                                              domain_rows=read.domain_rows))
         for read in primitives.of(op).regime_reads(op):
             if read.ratio_of is not None:
                 t = read.ratio_of
@@ -1990,7 +1992,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             budget = _own_budget(op, maps)
             for f in init if own else ():
                 desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - budget - o for o in own.terms), why,
-                                              witness=own, form=Below(Affine(ONE) + f - budget)))
+                                              witness=own, form=Below(Affine(ONE) + f - budget),
+                                              domain_rows=(("delta", out.name),)))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -5859,27 +5862,37 @@ def check_ray_domain(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction]
 
 
 def _ray_limits(d: Derivation) -> None:
+    d.ray_limits = _row_domains(d.graph, d.assumptions, d.gradient_sized)
+
+
+def _row_domains(graph: Graph, assumptions: Assumptions, gradient_sized=()) -> dict:
     """Close the domain over the ordinary reads and the change targets that size each parameter."""
-    if not (limits := _growth_limits(d.graph)):
-        return
+    if not (limits := _growth_limits(graph)):
+        return {}
     own = {}
     for limit in limits:
         key = ("forward", limit.output)
         own[key] = (*own.get(key, ()), limit)
-    d.ray_limits = rests_on(d.graph, own, d.assumptions, d.gradient_sized)
+    closure = rests_on(graph, own, assumptions, gradient_sized)
     # A rule also reads the change targets its update must reach, not only its own use and the weight gradient.
     uses = {}
-    for op in d.graph.ops:
-        if op.param is not None and op.param.name in d.params:
+    factors = {op.output.name for op in graph.free_scales}
+    for op in graph.ops:
+        if op.param is not None:
             uses.setdefault(op.param.name, []).append(op.output)
-        if op.output.name in d.factors:
+        if op.output.name in factors:
             uses.setdefault(op.output.name, []).append(op.output)
     for name, outputs in uses.items():
-        targets = downstream(d.graph, outputs)
-        read = _union(d.ray_limits.get(("param", name), ()),
-                      *(d.ray_limits.get(("delta", t.name), ()) for t in sorted(targets, key=lambda t: t.name)))
+        targets = downstream(graph, outputs)
+        read = _union(closure.get(("param", name), ()),
+                      *(closure.get(("delta", t.name), ()) for t in sorted(targets, key=lambda t: t.name)))
         if read:
-            d.ray_limits["rule", name] = read
+            closure["rule", name] = read
+    return closure
+
+
+def _outside_rows(domains, weights):
+    return {row: found for row, limits in domains.items() if (found := check_ray_domain(limits, weights))}
 
 
 EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
@@ -6044,8 +6057,19 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
         return _evaluated(g, solved, a, factors, unsettled)
 
+    limits = _growth_limits(graph)
+    domains = _row_domains(graph, assumptions)
+
     def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
-        return _violates(d, reads, exempt, assumptions, weights)
+        if not domains:
+            return _violates(d, reads, exempt, assumptions, weights)
+        outside = _outside_rows(domains if d.graph is graph else _row_domains(d.graph, d.assumptions), weights)
+        if not outside:
+            return _violates(d, reads, exempt, assumptions, weights)
+        admitted = tuple(r for r in reads if not outside.keys() & set(r.domain_rows))
+        exempt_here = exempt + tuple(name for quantity, name in outside if quantity == "delta")
+        return _violates(d, admitted, exempt_here, assumptions, weights)
+
 
     # The desiderata bind only where the pure order violates one (checked exactly on the evaluated solution, per axis).
     # Such an axis is solved again with them (`desiderata.enforce`), and the new solution kept only if it satisfies them exactly
@@ -6067,13 +6091,18 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     def desiderata() -> tuple[Desideratum, ...]:
         return desiderata_build().desiderata
 
-    def enforced() -> tuple[Desideratum, ...]:
-        """The desiderata with the case splits that make them exact (`_term_splits`; those the build holds are in its
-        rows and stability): what a desiderata solve asks."""
-        return desiderata_build().desiderata + desiderata_build().splits
+    def enforced(axis) -> tuple[Desideratum, ...]:
+        """Admitted desiderata and only the case splits they need (`_term_splits`)."""
+        found = desiderata_build()
+        weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+        outside = _outside_rows(domains, weights)
+        if not outside:
+            return found.desiderata + found.splits
+        supported = tuple(d for d in found.desiderata if not outside.keys() & set(d.domain_rows))
+        return supported + _term_splits(supported, found.terms, found.frozen_terms, found.pieces, found.held)
 
     def conflict(error: Infeasible, axis) -> DesiderataConflict:
-        requested = stability + mandatory(axis) + enforced()
+        requested = stability + mandatory(axis) + enforced(axis)
         return _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
 
     abandoned: dict[str, str] = {}
@@ -6084,9 +6113,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     probe_bound: dict[str, dict[str, set[Var]]] = {}
 
     def requested(axis) -> tuple[Desideratum, ...]:
-        return stability + mandatory(axis) + (enforced() if mode[axis] == "enforced" else ())
-
-    limits = _growth_limits(graph)
+        return stability + mandatory(axis) + (enforced(axis) if mode[axis] == "enforced" else ())
 
     def attempt(axis) -> dict[Var, Fraction]:
         try:
@@ -6169,15 +6196,15 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             return pinned
         with _probing():
             try:
-                if kept and mode[axis] != "rejected" and enforced():
+                if kept and mode[axis] != "rejected" and enforced(axis):
                     try:
-                        point = _solve_axis(rows, variables, objectives, axis, pinned, requested(axis) + enforced())
+                        point = _solve_axis(rows, variables, objectives, axis, pinned, requested(axis) + enforced(axis))
                     except Infeasible:
                         pass
                     else:
                         if mode[axis] == "order" and _moved_rules(point, free := _probe(
                                 rows, variables, objectives, axis, pinned, requested(axis))):
-                            found = _bound_by(point, enforced(), lambda kept: free if not kept else _probe(
+                            found = _bound_by(point, enforced(axis), lambda kept: free if not kept else _probe(
                                 rows, variables, objectives, axis, pinned, requested(axis) + kept))
                             for family, moved in found.items():
                                 probe_bound.setdefault(axis, {}).setdefault(family, set()).update(moved)
@@ -6197,7 +6224,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             if not kept and order_points[axis][:2] == (pins(axis), tuple(order)):
                 return order_points[axis][2]
             return _probe(rows, variables, order, axis, pins(axis), stability + mandatory(axis) + kept)
-        return _bound_by({v: values[v][axis] for v in order if v.kind in RULE_KINDS}, enforced(), without)
+        return _bound_by({v: values[v][axis] for v in order if v.kind in RULE_KINDS}, enforced(axis), without)
 
     def respects(names: dict[str, str]) -> bool:
         return _respects(names, assumptions, {"init": fixed, "zero": dict.fromkeys(zero, True), "grown": grown,
@@ -6586,12 +6613,13 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             fallback = None
             ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             try:
-                requested = stability + mandatory(w) + desiderata()
+                optional = desiderata(w)
+                requested = stability + mandatory(w) + optional
                 enforced = _solve_axis(rows, variables, order, w, pins(w, hold), requested)
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
                 failing = violated(e, {"t": Fraction(1)})
                 if not failing:
-                    found = _bound_by(enforced, desiderata(), lambda kept: solution if not kept else _probe(
+                    found = _bound_by(enforced, optional, lambda kept: solution if not kept else _probe(
                         rows, variables, order, w, pins(w, hold), stability + mandatory(w) + kept))
                     if found:
                         records.append((frozenset(a for a, x in w.items() if x), hold, (ray, w, enforced, found)))

@@ -40,6 +40,13 @@ class Read:
     change_open: bool = False   # the op may ignore part of the input's change: not known attained, still read
 
     @property
+    def domain_rows(self) -> tuple[tuple[str, str], ...]:
+        """Rows this regime reads when it asks for nondegeneracy."""
+        operands = (("rule", self.tensor),) if self.parameter else (
+            (("forward", self.tensor), ("delta", self.tensor)) if self.change_seen else (("forward", self.tensor),))
+        return (("forward", self.op), *operands)
+
+    @property
     def attained(self) -> bool:
         """Whether at least one trained-scale alternative is witnessed."""
         return self.forward is not None or self.change is not None
@@ -112,6 +119,7 @@ class Desideratum:
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
+    domain_rows: tuple[tuple[str, str], ...] = field(default=(), compare=False)
 
     def __post_init__(self):
         if self.family not in WITNESSED:
