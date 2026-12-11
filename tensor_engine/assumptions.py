@@ -1764,6 +1764,12 @@ NORM_EPS_NEGLIGIBLE = Stated(
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
     "A normaliser over a fixed statistic with no effective eps has an input law with bounded density near zero.")
+# `Act.vanishing_order` reads the certified zero set (`vanish`) on inputs in [-8, 8] only: none there reads as
+# infinite, one simple zero at 0 as its input's order; a zero or decay toward 0 beyond adds the input's mass there
+ACT_ZEROS_IN_RANGE = Stated(
+    "activation zeros in range",
+    "The input law puts negligible mass where an activation has a zero or decays toward 0 outside inputs in [-8, 8] "
+    "(sigmoid, exp and softplus below -8), which is not checked.")
 # `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the threshold
 # eps bounds its derivatives (||DF|| <= eps^-1/2); not derived
 FIXED_EPS_PARTICLES = Stated(
