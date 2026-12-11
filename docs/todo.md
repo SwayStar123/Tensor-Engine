@@ -640,10 +640,31 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
   indep), `readout_into_stack(final_norm=True)` exact only on the axes. Exchange: no Lean certificate.
-- **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement: needs (i) the
-  training-scale recurrence proved an upper bound at every step and (ii) a per-primitive Θ(1) lower bound on alignment
-  built k steps after a path's first update, carried by a third recurrence that must reach the aligned fixed point at a
-  width-independent step. Negative controls: fuzz 25 / 34, the log-onset deficits.
+- **Attainment step (onset `TRAINED_ALIGNMENT`, 130 models / 566 uses).** Not a solver statement. (i) Done: the interval
+  recurrence (P448 Thm 1) with its premises, dropped boxes, history-max steps and falling-step caps as upper readings,
+  `EPS_DAMPED_ONSET` as an allowlist (`solve.EpsReading.upper`). Open:
+  - Allowlist: the T5 §3 cases its premises do not name (second-generation sources, R₀ row cells, isolated
+    χ̄_k(t) = 0, data zeros); earliest-layer and placed-read readings stated without refining their attainment.
+  - The transient referee's H7: mixed coherence states between the brackets (box them or state it).
+  - Inputs: ε_norm at width-small staircase inputs (`NORM_EPS_NEGLIGIBLE`'s scope), ε-dominated ones as N2.
+  - Boxes: forward rules', one in another stream feeding a divergence; init-order attainment past the rows.
+  - Readings: non-default `orders` readings' premises, sticky upper marks, the Lean corner read, max-plus form;
+    `solve.forward_premises` still states the concat premises the derivation decided (#694's ``decided``).
+  - The box read runs in the aligned bracket only (`_recurrence`'s ``low``); the unaligned one, which
+    `peak_gradients` also reads, takes falling inputs at their upper order (time-calculus F6). No case found: boxing
+    both brackets moves no derivation golden, no unaligned order on 5 normalised grid graphs, Models B-D or 18
+    hand-scaled norm inputs. `solve._corners` enumerates 2^#free corners where the sign split needs 2^#mixed (F8).
+  - Labels: `INIT_KINK_DENSITY` narrowed to singular laws, regime (a) / (b), `FALLING_STEP`'s C_m per filter pair;
+    fuzz 34's first-block zero.
+  Next (P450
+  §2, §5, refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
+  sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
+  scalar gates and logits: at the engine's ε ≍ σ (P452 regime (b)) sign and Adam have no atom at k = 2, 3 (Thm 4,
+  Prop 4.4); Lion, and ε ≪ σ (regime (a)), keep Program G's atoms, where k = 3 can fail. (5) k_S = ∞ only with
+  a certificate (T2 C1–C5, C6, C8, Lemma F, the tight-coefficient rule, W-copies, the Euler p = 0 identity, Prop M4);
+  a zero jet or "no symmetry found" stays undetermined (the D2 Stein zero). Jets decide two-way only on 𝒟; a
+  sign-type level-1 zero is never a certificate (Adam adds t log(1/t)). Negative controls: fuzz 25 / 34, the
+  log-onset deficits, `tests/test_interval_upper.py`.
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."

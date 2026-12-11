@@ -495,6 +495,7 @@ formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
+formal/TensorEngine/Core/ScaleApi.lean
 formal/TensorEngine/Core/Separable.lean
 formal/TensorEngine/Core/SeparableApi.lean
 formal/TensorEngine/Core/Sha256.lean
@@ -1327,6 +1328,7 @@ formal/TensorEngine/Proofs/GateLevel/Looks.lean
 formal/TensorEngine/Proofs/GateLevel/SignReach.lean
 formal/TensorEngine/Proofs/GateLevel/SignTail.lean
 formal/TensorEngine/Proofs/GateLevel/TwoCone.lean
+formal/TensorEngine/Proofs/GaussMoments.lean
 formal/TensorEngine/Proofs/GaussPi.lean
 formal/TensorEngine/Proofs/Gaussian.lean
 formal/TensorEngine/Proofs/Gaussian/Basic.lean
@@ -1336,6 +1338,7 @@ formal/TensorEngine/Proofs/Gelu/CdfSeries.lean
 formal/TensorEngine/Proofs/Gelu/Elementwise.lean
 formal/TensorEngine/Proofs/Gelu/Gaussian.lean
 formal/TensorEngine/Proofs/Gelu/Pointwise.lean
+formal/TensorEngine/Proofs/Gram.lean
 formal/TensorEngine/Proofs/GrownMap.lean
 formal/TensorEngine/Proofs/GrownMap/Core.lean
 formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean
@@ -4306,6 +4309,7 @@ tests/test_init.py
 tests/test_init_coherence.py
 tests/test_init_law.py
 tests/test_input_set.py
+tests/test_interval_upper.py
 tests/test_intervals.py
 tests/test_kernel_regularity.py
 tests/test_keymask_diagonal.py
@@ -4606,6 +4610,7 @@ tests/test_violations.py
 tests/test_weight_decay.py
 tests/test_working_precision.py
 tests/test_xarch_smoke.py
+tests/test_zero_limit_loss.py
 tests/tp_checks.py
 tests/tp_helpers.py
 tests/tp_models.py
