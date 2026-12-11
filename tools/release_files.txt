@@ -495,6 +495,7 @@ formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/Scale.lean
+formal/TensorEngine/Core/ScaleApi.lean
 formal/TensorEngine/Core/Separable.lean
 formal/TensorEngine/Core/SeparableApi.lean
 formal/TensorEngine/Core/Sha256.lean
@@ -4306,6 +4307,7 @@ tests/test_init.py
 tests/test_init_coherence.py
 tests/test_init_law.py
 tests/test_input_set.py
+tests/test_interval_upper.py
 tests/test_intervals.py
 tests/test_kernel_regularity.py
 tests/test_keymask_diagonal.py
@@ -4606,6 +4608,7 @@ tests/test_violations.py
 tests/test_weight_decay.py
 tests/test_working_precision.py
 tests/test_xarch_smoke.py
+tests/test_zero_limit_loss.py
 tests/tp_checks.py
 tests/tp_helpers.py
 tests/tp_models.py
