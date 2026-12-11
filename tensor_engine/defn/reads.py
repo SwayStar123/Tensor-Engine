@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from .. import core
 from ..graph import Op
-from ..index_maps import IndexMap, Map, _ask, unknown
+from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
 
 SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f"}
@@ -103,7 +103,7 @@ def _top(op: Op, defn: term.Defn) -> Reads:
 
 @core.verified(_top)
 def reads(op: Op, defn: term.Defn) -> Reads:
-    tokens = iter(_ask(_encode(op, defn)).split())
+    tokens = iter(ask(_encode(op, defn)).split())
     maps, local, consumed = [], [], []
     for i in range(int(next(tokens))):
         rel = next(tokens)
