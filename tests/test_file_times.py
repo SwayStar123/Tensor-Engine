@@ -5,9 +5,12 @@ import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
+from _pytest.reports import TestReport
 
+from tests import schedule
 from tests.schedule import (FILE_MEMORY, FILE_TIMES, MARGIN_GIB, REFERENCE_GIB, ROOT, SUITE_SECONDS, WORKERS,
                             projected_run, read, unit_of, weights)
 
@@ -301,11 +304,6 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
 
 def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none(tmp_path, monkeypatch):
     """`RecordTimes`: an expected failure ran, so it is its unit's cost; a skip is not."""
-    from types import SimpleNamespace
-
-    from _pytest.reports import TestReport
-
-    from tests import schedule
     for name, table in (("FILE_TIMES", {"calibration": {"tests/test_xfailing.py": 1.5}, "factor": 1.0, "seconds": {}}),
                         ("FILE_MEMORY", {"fresh": 0.5, "units": {}})):
         path = tmp_path / f"{name}.json"
