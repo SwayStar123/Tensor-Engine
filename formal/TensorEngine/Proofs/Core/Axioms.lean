@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.Moment
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
@@ -151,3 +152,11 @@ namespace TensorEngine.Core.Interval
 #print axioms vanish_simple
 
 end TensorEngine.Core.Interval
+
+namespace TensorEngine.Core.Moment
+
+#print axioms sound
+#print axioms sem_eq
+#print axioms integral_denote
+
+end TensorEngine.Core.Moment
