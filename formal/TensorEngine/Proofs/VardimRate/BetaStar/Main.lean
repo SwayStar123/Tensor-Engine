@@ -22,7 +22,25 @@ theorem active_branch (D p out : ℕ) (hD : 1 ≤ D) :
     exponent D p out = 1 ∨
     (2 ≤ D ∧ 1 ≤ p ∧ exponent D p out = 1 / ((p : ℝ)+1)^ (D/2)) ∨
     exponent D p out = 2 / (((out : ℝ)+1) * ((p : ℝ)+1)^((D-1)/2)) := by
-  sorry
+  have hmiddle : 1 / ((p : ℝ) + 1) ^ (D/2) ≤ 1 := by
+    apply (div_le_iff₀ (by positivity)).2
+    simp only [one_mul]
+    exact one_le_pow₀ (by linarith [Nat.cast_nonneg (α := ℝ) p])
+  by_cases hmid : 2 ≤ D ∧ 1 ≤ p
+  · by_cases hcmp : 1 / ((p : ℝ)+1) ^ (D/2) ≤
+        2 / (((out : ℝ)+1) * ((p : ℝ)+1)^((D-1)/2))
+    · exact Or.inr (Or.inl ⟨hmid.1, hmid.2, by unfold exponent; rw [min_eq_left hcmp, min_eq_right hmiddle]⟩)
+    · have hlt := le_of_not_ge hcmp
+      exact Or.inr (Or.inr (by unfold exponent; rw [min_eq_right hlt, min_eq_right (hlt.trans hmiddle)]))
+  · have hm : 1 / ((p : ℝ)+1) ^ (D/2) = 1 := by
+      by_cases hp : p = 0
+      · simp [hp]
+      · have hd : D = 1 := by omega
+        simp [hd]
+    by_cases hcmp : 1 ≤ 2 / (((out : ℝ)+1) * ((p : ℝ)+1)^((D-1)/2))
+    · exact Or.inl (by simp [exponent, hm, min_eq_left hcmp])
+    · have hlt := le_of_not_ge hcmp
+      exact Or.inr (Or.inr (by simp [exponent, hm, min_eq_right hlt]))
 
 omit [Fintype C] [Nonempty C] in
 /-- A tolerance relaxation for both finite equation families. -/
