@@ -348,20 +348,16 @@ class DepthRead(Primitive):
         return any(d) or (dp and not all(z1))
 
     def init_parity(self, op, xs, sweep):
-        if op.param.name in sweep.out.zero:     # uniform weights: a fixed linear combination of the sources
-            out = xs[0]
-            for x in xs[1:]:
-                out = provenance.par_merge(out, x)
-            return out
-        # the logits w . u_s over the growing features: w's entries are independent, so the terms correlate only where
-        # the keys read w (as a linear use's moment with its input)
-        grown = tuple(d for d in op.param.shape if provenance.grows((d,)))
-        if grown:
-            keys = provenance.without_fixed(functools.reduce(provenance.par_merge, xs), sweep.out)
-            shares = not provenance.odd_product(provenance.source(op.param.name), keys)
-            reason = f"keys share source {op.param.name}" if shares else f"keys independent of {op.param.name}"
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, grown * shares,
-                                                                 grown * shares, reason, of_output=False))
+        # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
+        # own parameter (`Graph._param` refuses a reused name), which no key reads. The query gradient's feature sum
+        # that reads this verdict states its own premises (`GRADIENT`)
+        zero = op.param.name in sweep.out.zero
+        if grown := tuple(d for d in op.param.shape if provenance.grows((d,))):
+            reason = "a zero query: exactly zero logits" if zero else f"keys independent of {op.param.name}"
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, (), (), reason,
+                                                                 of_output=False))
+        if zero:                                # uniform weights: a fixed linear combination of the sources
+            return functools.reduce(provenance.par_merge, xs)
         return provenance.par_generic(*xs)
 
     def constants(self, op, step):

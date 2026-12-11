@@ -128,15 +128,14 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, Optimizer, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .contract import Contract, update_contract
-from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, UNDECIDED_SUMS, WHOLE_CHANGE_READ,
-                         ReadRegimes, across_overlaps, along_ray, gradient_premises, backward_regimes,
-                         backward_regimes_at,
+from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
+                         across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages, CopySum,
                          bounded_copy_sums, coherent_copies_stated, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, depth_copy_sums,
                          derive_propagation, extrapolate_propagation, grows, init_coherence, nonlinear_gradients,
                          own_reading, reads_copies_coherent, score_readers, share_owners, stated_for, sum_kind,
-                         undecided_sums)
+                         UNDECIDED_SUMS, coherent_at_init, premised_sums, undecided_sums)
 from .rules import Assumptions, Channel, ParamScales
 from .rulelang.vocabulary import earliest as at_earliest
 
@@ -8426,14 +8425,14 @@ def _check_averages(graph: Graph, assumptions: Assumptions) -> None:
 
 
 def _check_undecided(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses resolved ``assumptions`` whose `init_coherent` reads a sum no init-coherence decision covers
-    (`provenance.undecided_sums`) CLT along those dims: nothing derived or stated licenses it (`UNDECIDED_SUMS`)."""
-    entries = {output.source: Counter(dims) for output, dims in assumptions.init_coherent}
+    """Refuses resolved ``assumptions`` whose `init_coherent` reads a sum nothing decides (`provenance.undecided_sums`)
+    CLT along some of its dims, an explicit ``init_coherent=()`` included: nothing licenses it (`UNDECIDED_SUMS`)."""
+    entries = _entries(graph, assumptions)
     left_out = sorted(f"{name} along {', '.join(dims)}" for name, dims in undecided_sums(graph).items()
                       if Counter(dims) - entries.get(graph.tensors[name].source, Counter()))
     if left_out:
-        raise DerivationError(f"init_coherent reads {left_out} CLT, sums no init-coherence decision covers: no premise "
-                              "licenses it (leave init_coherent None to read them coherent)")
+        raise DerivationError(f"init_coherent reads {left_out} CLT, sums nothing decides: no premise licenses it "
+                              "(leave init_coherent None to read them coherent)")
 
 
 def _grown_starts_stated(a: Assumptions) -> tuple:
@@ -8511,18 +8510,33 @@ def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a:
 def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
     """`DILUTED_READS` for the contractions read CLT along a dim only a diluted read leaves CLT, where their
     ``init_coherent`` entry is the derived one (a supplied entry other than it is the user's reading)."""
-    supplied = {output.source: Counter(name for name in dims if name != AVERAGED)
-                for output, dims in assumptions.init_coherent}
+    supplied = _entries(graph, assumptions)
     labels = [f"{c.op} along {', '.join(d.name for d in c.diluted)}" for c in init_coherence(graph)
               if c.diluted and supplied.get(graph.tensors[c.op].source, Counter()) == Counter(d.name for d in c.coherent)]
     return (stated_for(DILUTED_READS, labels),) if labels else ()
 
 
-def _undecided_reads(graph: Graph) -> tuple[Stated, ...]:
-    """`UNDECIDED_SUMS` for the sums no init-coherence decision covers (`provenance.undecided_sums`), read coherent
-    along those dims (`_check_undecided`)."""
-    labels = [f"{name} along {', '.join(dims)}" for name, dims in undecided_sums(graph).items()]
+def _undecided_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
+    """`UNDECIDED_SUMS` for the sums nothing decides (`provenance.undecided_sums`) where the ``init_coherent`` entry is
+    the derived one (a supplied entry other than it is the user's reading)."""
+    derived, entries = coherent_at_init(graph), _entries(graph, assumptions)
+    labels = [f"{name} along {', '.join(dims)}" for name, dims in undecided_sums(graph).items()
+              if entries.get(graph.tensors[name].source, Counter()) == Counter(derived.get(name, ()))]
     return (stated_for(UNDECIDED_SUMS, labels),) if labels else ()
+
+
+def _clt_premises(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
+    """The premises of the decisions that read a sum CLT (`provenance.premised_sums`), where ``init_coherent`` leaves
+    one of those dims CLT."""
+    entries = _entries(graph, assumptions)
+    return tuple(premise for name, (dims, premises) in premised_sums(graph).items()
+                 if Counter(dims) - entries.get(graph.tensors[name].source, Counter()) for premise in premises)
+
+
+def _entries(graph: Graph, assumptions: Assumptions) -> dict:
+    """Resolved ``init_coherent`` as each output's source -> its dims (`Counter`, the averaged count aside)."""
+    return {output.source: Counter(name for name in dims if name != AVERAGED)
+            for output, dims in assumptions.init_coherent}
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple:
@@ -8535,7 +8549,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
               *correlated_operands(graph)[1], *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
               *((stated_for(COHERENT_AVERAGE, read),) if (read := rules.coherent_average_names(assumptions)) else ()),
               *_diluted_reads(graph, assumptions),
-              *_undecided_reads(graph),
+              *_undecided_reads(graph, assumptions), *_clt_premises(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):

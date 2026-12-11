@@ -199,40 +199,45 @@ def _data(ts: tuple[Tensor, ...], out) -> dict:
     return without_sources(reduce(par_mul, (out.data_parity[t.name] for t in ts), Parity()), out.pretrained)
 
 
-def feature_mean(t: Tensor, out) -> tuple[str, list[str]]:
+def feature_mean(t: Tensor, out) -> tuple[str, list[str], tuple[Stated, ...]]:
     """ZERO (and the flips that make it so) where a flip makes ``t``'s entries odd along a feature sum: a random
-    source's (`zero_mean`) or, reading only data, a data input's (`INDEPENDENT_DATA`); else UNDECIDED (coherent)."""
+    source's (`zero_mean`, derived) or, reading only data, a data input's (resting on `INDEPENDENT_DATA`); else
+    UNDECIDED (coherent). The last item: the premises the verdict rests on."""
     read, data = out.lineage[t.name].keys(), _data((t,), out)
-    if zero_mean(t.name, out) or odd_product(data, {}) and read <= out.inputs:
-        return ZERO, [k for k in Parity.of(data).odd_keys() if not k.endswith(OWN)]
-    return UNDECIDED, sorted(read)
+    flips = [k for k in Parity.of(data).odd_keys() if not k.endswith(OWN)]
+    if zero_mean(t.name, out):
+        return ZERO, flips, ()
+    if odd_product(data, {}) and read <= out.inputs:
+        return ZERO, flips, (INDEPENDENT_DATA,)
+    return UNDECIDED, sorted(read), ()
 
 
-def position_mean(ts: tuple[Tensor, ...], out) -> tuple[str, list[str]]:
+def position_mean(ts: tuple[Tensor, ...], out) -> tuple[str, list[str], tuple[Stated, ...]]:
     """How the product of ``ts``' entries at one position is shared across positions. A parameter is one draw every
     position shares, so only data flips decide. ZERO: odd under a sign-symmetric data input (`INDEPENDENT_DATA`) that
     every factor reading it reads position-wise (`InitProvenance.mixed`), so distinct positions are orthogonal. SHARED:
     every input read is such data (a draw's mean, or a mix's common part: an upper bound where independent draws leave
-    a fraction, tanh(W x) tanh(V x)). UNDECIDED: an undeclared input (ids, position indices, fixed maps) or none."""
+    a fraction, tanh(W x) tanh(V x)). UNDECIDED: an undeclared input (ids, position indices, fixed maps) or none. The
+    last item: the premises the verdict rests on."""
     data = _data(ts, out)
     odd = [k for k in Parity.of(data).odd_keys() if k in out.inputs]
     unmixed = [k for k in odd if not any(k in out.mixed[t.name] for t in ts)]
     if unmixed:
-        return ZERO, unmixed
+        return ZERO, unmixed, (INDEPENDENT_DATA,)
     # through a norm the lineage drops its input; the data parity keeps a symmetric one's key
     read = set().union(*(out.lineage[t.name].keys() for t in ts))
     inputs = sorted((read | {k.removesuffix(OWN) for k in data}) & out.inputs)
     declared = bool(inputs) and all(out.data_parity[k] for k in inputs)
-    return SHARED if declared else UNDECIDED, inputs
+    return SHARED if declared else UNDECIDED, inputs, ()
 
 
-def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated: tuple, mean: tuple[str, list[str]]
-               ) -> None:
+def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated: tuple, mean: tuple) -> None:
     """Records ``op``'s sum of its first input's entries over growing dims ``over`` (a count's too,
     `Primitive.count_dims`; a dim may repeat) as a `Contraction`, coherent (an LLN sum) along the entries of ``over``
     ``along`` marks: ``repeated`` lists per entry the sources read at several coordinates along it, ``mean``
-    (`feature_mean`, `position_mean`) how its entries share a mean."""
-    reading, sources = mean
+    (`feature_mean`, `position_mean`) how its entries share a mean and the premises a zero one rests on, which a CLT
+    verdict carries (`Contraction.premises`)."""
+    reading, sources, premises = mean
     coherent = tuple(d for d, on in zip(over, along) if on)
     read = sorted(set().union(*(shared for shared, on in zip(repeated, along) if on)))
     names = "" if coherent == over else " along " + ", ".join(dict.fromkeys(d.name for d in coherent))
@@ -244,7 +249,7 @@ def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated
               "odd under the own values of a source it reads at distinct coordinates" if reading != ZERO else
               f"odd under {named}" if named else "a sum or Gaussian of mean zero at init")
     out.contractions.append(Contraction(op.output.name, op.kind, over, coherent, coherent, reason, lineage=True,
-                                        operands=(0,)))
+                                        operands=(0,), premises=premises * (coherent != over)))
 
 
 def correlated(t: Tensor, parity: Mapping, shared, out) -> bool:
@@ -380,6 +385,7 @@ class Contraction:
     operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
     of_output: bool = True           # the sum is the op's output (False: an intermediate, e.g. delta_rule's scores)
     diluted: tuple[Dim, ...] = ()    # dims read CLT only through a diluted read (`product_coherence`, `DILUTED_READS`)
+    premises: tuple = ()             # the Stated its CLT dims rest on (a data flip's `INDEPENDENT_DATA`; none: derived)
 
     @property
     def clt(self) -> tuple[Dim, ...]:
@@ -1166,36 +1172,55 @@ def coherent_averages(graph: Graph) -> tuple[str, ...]:
 
 UNDECIDED_SUMS = Stated(
     "undecided init sums",
-    "a sum over a growing dim whose init coherence an op's rules read and the init sweep decides nothing for (no "
-    "`Contraction` of it, no Gaussian matrix's side, no factor exactly zero at init) is read coherent (LLN) along it: "
-    "the Cauchy-Schwarz upper bound, on the stable side. The CLT reading would need its terms pairwise orthogonal, "
-    "which nothing derived; a trained CLT premise reads a trained sum at its init coherence, so it cannot supply it. "
-    "Attained only while its terms share a mean of their own size")
+    "a growing sum whose init coherence an op's rules read and nothing decides (`provenance.undecided_sums`) is read "
+    "coherent (LLN), the Cauchy-Schwarz upper bound: a CLT reading needs its terms pairwise orthogonal, which nothing "
+    "derived. Attained only while its terms share a mean of their own size")
 
 
 def undecided_sums(graph: Graph) -> dict[str, tuple[str, ...]]:
-    """Per op whose rules read its init coherence (`rules.reads_init_coherence`), not exactly zero at init, the growing
-    dims it sums over that no init-coherence decision covers (`UNDECIDED_SUMS`): no `Contraction` of it names them,
-    and they are no growing side of a random matrix whose sides both grow (a Gaussian product, CLT by its law) or of a
-    parameter zero at init."""
+    """Per op whose rules read its init coherence (`rules.reads_init_coherence`), the growing dims it sums over (with
+    their multiplicity) that nothing decides (`UNDECIDED_SUMS`): no `Contraction` of it, and no side of a parameter
+    zero at init (its terms are exactly zero) or of a matrix whose sides both grow drawn i.i.d. zero-mean (a Gaussian
+    product, CLT by its law) or pretrained (`PRETRAINED_SOURCES`, `premised_sums`)."""
+    return cached(("sum decisions",), graph, lambda: _sum_decisions(graph))[0]
+
+
+def premised_sums(graph: Graph) -> dict[str, tuple[tuple[str, ...], tuple[Stated, ...]]]:
+    """Per op, the growing dims a decision reads CLT under a stated premise and those premises: a `Contraction`'s
+    (`Contraction.premises`) and a pretrained matrix's sides (`PRETRAINED_SOURCES`)."""
+    return cached(("sum decisions",), graph, lambda: _sum_decisions(graph))[1]
+
+
+def _sum_decisions(graph: Graph) -> tuple[dict, dict]:
     from .primitives import of
     from .rules import reads_init_coherence, slot_dim, summed_links
     prov = init_provenance(graph)
-    decided: dict[str, set[str]] = {}
+    decided: dict[str, Counter] = {}
+    premised: dict[str, tuple] = {}
     for c in prov.contractions:
-        decided.setdefault(c.op, set()).update(d.name for d in c.over)
-    out = {}
+        decided[c.op] = decided.get(c.op, Counter()) + Counter(d.name for d in c.over)
+        if c.premises:
+            dims, premises = premised.get(c.op, ((), ()))
+            premised[c.op] = (dims + tuple(d.name for d in c.clt), tuple(dict.fromkeys(premises + c.premises)))
+    undecided = {}
     for op in graph.ops:
-        if op.output.name in prov.zeros or not reads_init_coherence(op):
+        if not reads_init_coherence(op):
             continue
-        settled = decided.get(op.output.name, set())
-        by_param = op.param is not None and (op.param.name in prov.zero or kind_of(op.param) == "nn")
-        summed = [slot_dim(op, ends[0]) for ends in summed_links(op)
-                  if not (by_param and any(end[0] == "param" for end in ends))]
-        counts = [d for d in of(op).count_dims(op) if d.name != AVERAGED]
-        if dims := tuple(d.name for d in summed + counts if grows((d,)) and d.name not in settled):
-            out[op.output.name] = dims
-    return out
+        p = op.param
+        zero = p is not None and p.name in prov.zero
+        matrix = p is not None and kind_of(p) == "nn" and not zero
+        pretrained = matrix and p.name in prov.pretrained
+        by_param = zero or pretrained or matrix and p.init_law in (None, "normal")
+        summed = [(slot_dim(op, ends[0]), any(end[0] == "param" for end in ends)) for ends in summed_links(op)]
+        summed += [(d, False) for d in of(op).count_dims(op) if d.name != AVERAGED]
+        growing = [(d.name, on_param) for d, on_param in summed if grows((d,))]
+        if pretrained:
+            premised[op.output.name] = (tuple(name for name, on_param in growing if on_param), (PRETRAINED_SOURCES,))
+        left = Counter(name for name, on_param in growing if not (by_param and on_param)) - decided.get(
+            op.output.name, Counter())
+        if left:
+            undecided[op.output.name] = tuple(left.elements())
+    return undecided, premised
 
 
 def coherent_reads(graph: Graph) -> tuple[tuple[Tensor, tuple[str, ...]], ...]:
