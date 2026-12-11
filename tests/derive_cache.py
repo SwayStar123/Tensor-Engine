@@ -176,10 +176,9 @@ class Pristine:
                 or type(value).__module__ in self.seen)
 
     def engine_instance_dict(self, value) -> bool:
-        """The ``__dict__`` of an instance of an engine class (`vars` of a primitive, say), among frozen objects too
-        (`conftest.module_boundary` freezes a module's survivors, and the collector does not search frozen ones)."""
+        """The ``__dict__`` of an instance of an engine class (`vars` of a primitive, say)."""
         frozen = gc.get_freeze_count()
-        gc.unfreeze()
+        gc.unfreeze()       # get_referrers skips frozen objects (`conftest.module_boundary` freezes survivors)
         try:
             owners = gc.get_referrers(value)
         finally:
