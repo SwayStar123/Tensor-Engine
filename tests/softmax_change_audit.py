@@ -11,6 +11,7 @@ input (its own change) is outside it. Planted faults: `tests/plants/softmax_chan
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 from functools import lru_cache
 
@@ -21,6 +22,8 @@ from scipy.special import softmax as weights
 from tensor_engine import CROSS_ENTROPY, DerivationError, EngineOptimizer, Graph, derive_for, parameterize
 from tensor_engine.checks import Fired
 from tensor_engine.effective_positions import _lookup
+from tensor_engine.exponents import Mono, is_envelope, is_mono
+from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.primitives import of
 from tensor_engine.provenance import init_provenance, zero_params
 from tensor_engine.step_constants import _executed_first
@@ -30,6 +33,7 @@ from tensor_engine.validate import (BASE_EPS, _classes, _inputs, _ratios, _unref
                                     param_uses)
 from tests.slope_null import Mean, log_slope
 
+EMPIRICAL_RAY = dict.fromkeys(("width", "experts"), Fraction(1))
 JOINT_BASE = {"vocab": 64, "source": 32, "members": 32}
 SETTINGS = {"base": JOINT_BASE, "batch": 2, "seq": 16}
 RATIOS = (1, 2, 4)
@@ -39,12 +43,12 @@ CHANGE_DRAWS = 400      # fixed-seed quadrature draws per size
 CHANGE_SE_BOUND = 0.01  # the model slope's quadrature SE above which it is refused
 
 
-def joint_router() -> Graph:
+def joint_router(fan_experts: int = 0) -> Graph:
     """A router whose fan-in grows with the width and members with the experts, read by a vocab readout: its softmax
     has no derived mixed-ray reading."""
     g = Graph()
     vocab, members = g.dim("vocab"), g.dim("members", experts=1)
-    x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1), "embed"), "ln")
+    x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1, experts=fan_experts), "embed"), "ln")
     g.loss(g.linear(g.feature_softmax(g.linear(x, members, "W_logits"), members, "p"), vocab, "unembed"), CROSS_ENTROPY)
     return g
 
@@ -61,7 +65,18 @@ def swept(graph: Graph, axis: str) -> tuple[Graph, str]:
     """Project the empirical audit's width–experts sweep to one axis; no asymptotic rule is claimed there."""
     if axis != "ray":
         return graph, axis
-    return graph.along(dict.fromkeys(("width", "experts"), Fraction(1))), "t"
+    return graph.along(EMPIRICAL_RAY), "t"
+
+
+def ray_product(source, optimizer, *, base, batch, seq):
+    """Trial coefficients for the empirical sweep: multiply the separate-axis factors, not a joint derivation."""
+    d = derive_for(at_measurement(source, base, {}, batch=batch, seq=seq), optimizer)
+    def project(scale):
+        if not (is_mono(scale) or is_envelope(scale)):
+            return scale
+        return Mono.of(t=sum(rate * scale.get(a) for a, rate in EMPIRICAL_RAY.items()))
+    return {name: replace(rule, **{c: project(getattr(rule, c)) for c in COEFFICIENTS})
+            for name, rule in parameterize(d, optimizer).items()}
 
 
 def tied_router() -> Graph:
@@ -84,12 +99,14 @@ def measured(optimizer, axis: str = "width") -> Mean:
     """`joint_router`'s change factor along ``axis`` (`swept`) over `RATIOS`: per seed, the least-squares slope of
     N rms(dp) / rms(ds), ds and dp the logits' and weights' change from one step of the logits' weight alone on
     `validate.measure`'s path (its groups, inputs, targets and mean loss)."""
-    (graph, axis), seq, batch = swept(joint_router(), axis), SETTINGS["seq"], SETTINGS["batch"]
+    source = joint_router()
+    (graph, along), seq, batch = swept(source, axis), SETTINGS["seq"], SETTINGS["batch"]
     d = derive_for(at_measurement(graph, JOINT_BASE, {}, batch=batch, seq=seq), optimizer)
-    rules = _unrefused(parameterize(d, optimizer))
+    rules = (ray_product(source, optimizer, **SETTINGS) if axis == "ray"
+             else _unrefused(parameterize(d, optimizer)))
     factors = {r: [] for r in RATIOS}
     for ratio in RATIOS:
-        shape = Shape(JOINT_BASE, _ratios(axis, ratio), {})
+        shape = Shape(JOINT_BASE, _ratios(along, ratio), {})
         for seed in range(SEEDS):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape)
@@ -110,20 +127,23 @@ def measured(optimizer, axis: str = "width") -> Mean:
 def own_change_misses(optimizer, axis: str = "width") -> Fired:
     """Whether `measured` misses the model's slope (`change_factor`, on the same per-seed estimator) beyond their
     difference's band (`Mean.within`: the seeds' spread and the quadrature's standard error)."""
-    graph, along = swept(joint_router(), axis)
-    slope, se = change_factor(graph, optimizer, "p", along, ratios=RATIOS, **SETTINGS)
+    slope, se = change_factor(joint_router(), optimizer, "p", axis, ratios=RATIOS, **SETTINGS)
     return not (measured(optimizer, axis) - Mean(slope, se, CHANGE_DRAWS - 1)).within(0.0)
 
 
 def _built(graph, optimizer, axis: str, *, base: dict, ratios, batch: int, seq: int) -> tuple:
     """(the derivation, the model at each ratio) of a `validate.measure` run with these settings along ``axis``; refused
     where a ratio rounds a count, whose rounding a slope over the sizes would read as sharpness."""
+    source = graph
+    graph, along = swept(source, axis)
     d = derive_for(at_measurement(graph, base, {}, batch=batch, seq=seq), optimizer)
-    rules, models = _unrefused(parameterize(d, optimizer)), []
+    rules = (ray_product(source, optimizer, base=base, batch=batch, seq=seq) if axis == "ray"
+             else _unrefused(parameterize(d, optimizer)))
+    models = []
     for r in ratios:
-        model = GraphModel(d.graph, d, rules, Shape(base, _ratios(axis, r), {}))
+        model = GraphModel(d.graph, d, rules, Shape(base, _ratios(along, r), {}))
         if rounded := [dim.name for dim in d.graph.dims.values()
-                       if model.ctx.size(dim) != base[dim.name] * dim.size.value(_ratios(axis, r))]:
+                       if model.ctx.size(dim) != base[dim.name] * dim.size.value(_ratios(along, r))]:
             raise DerivationError(f"change_factor: ratio {r} along {axis} rounds the counts of {rounded}")
         models.append(model)
     return d, models
@@ -194,6 +214,8 @@ def change_factor(graph, optimizer, softmax: str, axis: str, **settings) -> tupl
     ``settings`` (base, ratios, batch, seq). None where nothing steps the logits; refused where `_refusal` finds the
     model inapplicable or the SE exceeds `CHANGE_SE_BOUND`."""
     d, models = _built(graph, optimizer, axis, **settings)
+    if axis == "ray":
+        axis = "t"
     op = d.graph.tensors[softmax].producer
     producer = op.inputs[0].producer
     param = None if producer is None else producer.param

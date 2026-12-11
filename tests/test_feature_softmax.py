@@ -22,7 +22,8 @@ from tensor_engine.primitives.feature_softmax import (WEIGHTS_CHANGE, FeatureSof
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, conformance, expect, fired, gate, measure, off,
+from tensor_engine.sde import Undetermined
+from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, compare, conformance, expect, fired, gate, measure, off,
                                     seed_mean)
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER, UPPER
@@ -533,31 +534,58 @@ def stacked_routers() -> Graph:
     return moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
 
 
-@pytest.mark.parametrize(("build", "softmax", "rates"), [
+@pytest.mark.parametrize(("build", "output", "rates"), [
     (stacked_routers, "scores", {"width": F(1), "experts": F(1)}),
     (lambda: coupled_logits(False), "p", {"width": F(1), "heads": F(1)}),
     (lambda: fixed_router("experts"), None, {"width": F(1), "experts": F(1)}),
-], ids=["stacked", "separate", "fixed"])
-def test_a_mixed_ray_is_refused_only_where_the_count_and_an_upstream_sum_grow(build, softmax, rates):
-    from tensor_engine.solve import check_ray_domain
+    (lambda: joint_router(-1), None, {"width": F(1), "experts": F(1)}),
+    (lambda: joint_router(-1), "p", {"width": F(2), "experts": F(1)}),
+], ids=["stacked", "separate", "fixed", "cancels", "grows"])
+def test_a_mixed_ray_is_refused_only_where_the_count_and_an_upstream_sum_grow(build, output, rates):
+    from tensor_engine.solve import _growth_limits, check_ray_domain
     graph = build()
-    why = check_ray_domain(graph, rates)
-    if softmax is not None:
-        assert why is not None and f"feature_softmax {softmax}" in why and "so does a sum" in why
+    limits = _growth_limits(graph)
+    refused = check_ray_domain(limits, rates)
+    projected = check_ray_domain(_growth_limits(graph.along(rates)), {"t": F(1)})
+    assert {limit.output for limit in refused} == {limit.output for limit in projected}
+    if output is not None:
+        assert output in {limit.output for limit in refused}
     else:
-        assert why is None
-    assert all(check_ray_domain(graph, {axis: F(1)}) is None for axis in rates)
+        assert not refused
+    assert all(not check_ray_domain(limits, {axis: F(1)}) for axis in rates)
 
 
-def test_the_derivation_leaves_the_joint_ray_undetermined(monkeypatch):
-    from tensor_engine import solve
-    read, along = [], solve.along_graph
-    monkeypatch.setattr(solve, "along_graph", lambda graph, rates: read.append(rates) or along(graph, rates))
-    derived = derive_for(stacked_routers(), ADAM)
-    assert any("undetermined along experts=1, width=1" in v.reason for v in derived.joint_optimality_unchecked)
-    assert not any(rates.get("width", 0) > 0 and rates.get("experts", 0) > 0 for rates in read)
-    assert not any("undetermined along" in v.reason
-                   for v in derive_for(fixed_router("experts"), ADAM).joint_optimality_unchecked)
+def test_the_derivation_leaves_the_joint_ray_undetermined():
+    source = joint_router()
+    other = source.input("other", source.dims["source"], encoding="dense")
+    source.loss(source.linear(other, source.dims["vocab"], "unrelated"), CROSS_ENTROPY)
+    ray = audit.EMPIRICAL_RAY
+    d = derive_for(source, MUON)
+    assert isinstance(d.exponent_at("delta", "p", ray), Undetermined)
+    assert ("forward", "embed") not in d.ray_refusals(ray)
+    from tensor_engine.rules_data import export_rules
+    rendered = parameterize(d, MUON)
+    table = export_rules(d, rendered, optimizer=MUON, base_sizes={"width": 32, "experts": 32})
+    assert any(s["name"] == "excluded rule directions" for s in table["parameters"]["W_logits"]["rests_on"])
+    assert not rendered["W_logits"].refused
+    assert not any(s["name"] == "excluded rule directions" for s in table["parameters"]["unrelated"]["rests_on"])
+    from experiments.coord_check_axes import predict
+    prediction = predict(d, {"router": "p", "other": "unrelated"}, {("forward", "p")}, ray)
+    assert set(prediction.undetermined["init_rms"]) == {"router"}
+    assert prediction.exponent["init_rms"]["other"] is not None
+
+    projected = derive_for(source.along(ray), MUON)
+    along = {"t": F(1)}
+    assert isinstance(projected.exponent_at("forward", "p", along), Undetermined)
+    assert isinstance(projected.exponent_at("delta", "p", along), Undetermined)
+    projected_rules = parameterize(projected, MUON)
+    assert projected_rules["W_logits"].refused
+    assert not projected_rules["unrelated"].refused
+    ratios = (1, 2, 4)
+    data = {r: {("forward", "embed"): [float(r)] * 4, ("forward", "p"): [float(r)] * 4} for r in ratios}
+    rows = {c.name: c for c in compare(projected.graph, projected, "t", ratios, data)}
+    assert rows["p"].undetermined and math.isnan(rows["p"].engine)
+    assert rows["embed"].undetermined is None and fired([rows["embed"]], SMALL_SIZES)
 
 
 JOINT_RAY_SEEDS = 24
@@ -568,8 +596,12 @@ JOINT_ROWS = (("forward", "p"), ("delta", "p"))
 def _joint_router_rows(optimizer, axis: str, ratios: tuple) -> dict:
     """`joint_router`'s weights' forward and change along ``axis`` (`swept`) over ``ratios``, by (quantity, name), the
     forward with its derived offset (`sharpness_deviation`) attached, the change with none."""
-    graph, axis = swept(joint_router(), axis)
+    source = joint_router()
+    graph, axis = swept(source, axis)
     kwargs = {"ratios": ratios, **SETTINGS}
+    if axis == "t":
+        trial = audit.ray_product(source, optimizer, **SETTINGS)
+        kwargs["edit_rules"] = lambda _: trial
     checks = [c for c in conformance(graph, optimizer, axis, seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
               if (c.quantity, c.name) in JOINT_ROWS]
     if axis == "width":
@@ -585,7 +617,7 @@ def test_the_joint_routers_weights_are_undetermined_only_on_the_mixed_ray(optimi
     forward, change = rows["forward", "p"], rows["delta", "p"]
     if axis == "ray":
         for row in (forward, change):
-            assert math.isnan(row.engine) and row.undetermined.startswith("undetermined along t=1:")
+            assert math.isnan(row.engine) and row.undetermined
         assert gate([forward, change], SMALL_SIZES) == ([], [str(forward), str(change)])
         return
     assert forward.engine == change.engine == 0, rows

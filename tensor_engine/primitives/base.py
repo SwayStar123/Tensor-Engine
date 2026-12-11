@@ -369,7 +369,7 @@ class ForwardSum:
     what: str
     length: Mono
     bounded: bool
-    fixed_sums_of: Tensor | None = None  # this count may grow only where this operand's unbounded sums do not
+    fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
 
 
 def unbounded_forward_sums(x: Tensor):
@@ -1089,7 +1089,7 @@ class Primitive:
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
-        lengths (`forward_accumulation`) and of `feature_softmax.joint_growth`'s refusals. Under ``Sums.NONE``, none
+        lengths (`forward_accumulation`) and of `solve._growth_limits`'s ray domain and `feature_softmax.joint_growth`'s builder refusals. Under ``Sums.NONE``, none
         unless the op's change adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own."""
         if isinstance(self.sums, str):
             undeclared(self.kind, self.sums)

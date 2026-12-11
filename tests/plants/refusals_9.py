@@ -45,7 +45,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
-from tensor_engine.solve import _check_cone_domain, check_ray_domain
+from tensor_engine.solve import _growth_limits, check_ray_domain
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
@@ -750,12 +750,10 @@ FEATURE_SOFTMAX = {
               raises=DerivationError),
         Plant(lambda: grouped_logits(True), lambda: grouped_logits(False), raises=DerivationError),
         Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
-    "tensor_engine.solve:_check_cone_domain": Plant(
-        lambda: _check_cone_domain(joint_router(), ["width", "experts"]),
-        lambda: _check_cone_domain(joint_router(), ["width"])),
     "tensor_engine.solve:check_ray_domain": Plant(
-        lambda: check_ray_domain(joint_router(), {"width": Fraction(1), "experts": Fraction(1)}),
-        lambda: check_ray_domain(joint_router(), {"width": Fraction(1)})),
+        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(2), "experts": Fraction(1)}),
+        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(1), "experts": Fraction(1)}),
+        fired=bool),
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
     # 2 members at ratio 1.25 round to 2: a slope would read the rounding as sharpness

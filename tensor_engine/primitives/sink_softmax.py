@@ -132,7 +132,7 @@ class SinkSoftmax(Primitive):
         return grads, centered
 
     def forward_sums(self, op):
-        return softmax_forward(semantics.quantity(softmax.VISIBLE, op))
+        return softmax_forward(semantics.quantity(softmax.VISIBLE, op), op.inputs[0])
 
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its

@@ -648,8 +648,10 @@ class Route(Primitive):
     def forward_sums(self, op):
         # sum_e w_e v_e and a normalised weight's denominator add the k selected members of ``over``
         top = semantics.quantity(TOP, op)
-        return (ForwardSum("forward", top, False),) + ((ForwardSum("normaliser", top, False),)
-                                                       if op.attrs["normalize"] else ())
+        sums = (ForwardSum("forward", top, False),)
+        if op.attrs["normalize"]:
+            sums += (ForwardSum("normaliser", top, False, fixed_sums_of=op.inputs[0]),)
+        return sums
 
     # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
     # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there

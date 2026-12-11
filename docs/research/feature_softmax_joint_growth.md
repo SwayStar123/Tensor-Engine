@@ -61,10 +61,12 @@ zero row and RMS-normalised at eps 0 has one logit sqrt(N) and the rest 0, so th
 (RMS ~ N^-1/2, the rules' N^-1). It is refused at the norm. Sums whose count shrinks (exponent -1) are accepted.
 
 Rays. The builder refuses a sum growing on an axis N changes on, including when N shrinks on that axis but grows on
-another. The solver leaves a sampled joint ray undetermined when both N and a sum computing its logits grow there,
-keeping the per-axis coefficients. Growth is tested on the ray, not by whether it mentions the axes of either count.
-A whole-cone certificate cannot cover a refused ray. On `joint_router` (96 seeds), the former additive prediction -1
-for the weights' change missed under Muon (-0.61 ± 0.014); Adam's -0.82 ± 0.009 was within the allowance.
+another. The solver leaves the rows reading the softmax undetermined where both N and a sum computing its logits grow.
+`Derivation.exponent_at` checks that domain, including after `Graph.along` projects a direction to one axis; affected
+rules export the exclusion and independent rows keep their certificates. A candidate LP's feasibility is not a
+claim on a ray outside the domain. Growth is tested at the ray's actual rates. On `joint_router` (96 seeds), the former
+additive prediction -1 for the weights' change missed under Muon (-0.61 ± 0.014); Adam's -0.82 ± 0.009 was within the
+allowance.
 
 Along the width alone the same row measured -0.49 (Adam), -0.47 (Muon) against 0. N is fixed there, so no sum grows
 with it. The miss is P1 at the base: the logits' RMS is 1 over 32 members and falls as width^-1/2, so the factors the

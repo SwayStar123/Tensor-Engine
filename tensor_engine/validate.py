@@ -98,7 +98,7 @@ from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved,
-                    executed_eps_readings, check_ray_domain, rests_on, step_crossovers, unattained_reasons)
+                    executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -2390,17 +2390,23 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     own_rows = _own_rows([name for quantity, name in data[ratios[0]] if quantity == "own"], derived, grads, rules,
                          axis, ratios, step, executed, budget=own_row_budget)
     checks = []
-    outside = check_ray_domain(graph, ray)
+    outside = derived.ray_refusals(ray)
     for key in data[ratios[0]]:
         quantity, name = key
-        if quantity == "update" and outside is None:
+        if quantity == "update":
             continue        # `_update_checks`
         seeds = [data[r][key] for r in ratios]
         if len({len(v) for v in seeds}) != 1:
             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
             raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
+        domain_row = ("rule", name) if quantity in (*CLASS_QUANTITIES, "own", "damped", "init") else key
+        refused = outside.get(domain_row, ())
+        why = "; ".join(limit.reason for limit in refused)
         ys = [float(np.mean(v)) for v in seeds]
+        if refused and any(y == 0 for v in seeds for y in v):
+            checks.append(Check(*key, math.nan, math.nan, math.nan, len(seeds[0]), undetermined=why))
+            continue
         if any(y == 0 for y in ys):
             # only a zero the engine predicts (`onset`: zero-initialised parameters) is left out, and only if it is
             # exactly zero at every ratio
@@ -2425,8 +2431,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                          crossings: tuple = ()) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
                          unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
-        if outside is not None:
-            checks.append(undetermined(outside))
+        if refused:
+            checks.append(undetermined(why))
             continue
         if quantity == "forward":
             if not executed.first_pass and _zero_init_use(graph, name):
@@ -2526,8 +2532,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))
                for key, why in executed.unread.items()]
-    if outside is None:
-        checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
+    checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
     # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
             if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
@@ -4010,9 +4015,17 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     zero = _structural_zeros(d.graph)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # a least-squares slope's weight on each ratio
     out = []
+    outside = d.ray_refusals({axis: Fraction(1)})
     for name in rows:
         key, r, rule = ("update", name), d.params[name], rules[name]
         seeds = [data[ratio][key] for ratio in ratios]
+        if refused := outside.get(("rule", name)):
+            varying = key in executed.varying
+            f = fit(x, seeds, _POWER["update"], varying=varying) if all(y > 0 for v in seeds for y in v) else None
+            out.append(Check(*key, math.nan, math.nan if f is None else f.slope, math.nan if f is None else f.se,
+                             len(seeds[0]), share=1 if f is None else f.share,
+                             undetermined="; ".join(limit.reason for limit in refused)))
+            continue
         if not any(y > 0 for v in seeds for y in v):
             if not zero(*key):
                 out.append(Finding(*key, f"zero displacement {seeds} along {axis}", "onset predicts a first step"))

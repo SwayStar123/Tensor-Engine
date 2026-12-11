@@ -107,7 +107,7 @@ from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidation
                      DerivationError, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
-                        normal, sweeping, unswept, vanishes_where_grows, witness)
+                        sweeping, unswept, vanishes_where_grows)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
@@ -140,6 +140,7 @@ from .rules import Assumptions, Channel, ParamScales
 from .rulelang.vocabulary import earliest as at_earliest
 
 if TYPE_CHECKING:
+    from .sde import Undetermined
     from .exchange import Certificate as ExchangeCertificate
     from .roles import Block
 
@@ -359,6 +360,14 @@ class RayBinding(NamedTuple):
     moved: dict[str, frozenset[Var]]
 
 
+@dataclass(frozen=True)
+class RayLimit:
+    """A rule for ``output`` is undetermined wherever ``growth`` is positive."""
+    output: str
+    growth: Scale
+    reason: str
+
+
 @dataclass
 class Derivation(DesiderataReport):
     """What `derive` / `derive_for` return: each parameter's and tensor's exponents, the derived multipliers
@@ -370,6 +379,8 @@ class Derivation(DesiderataReport):
     delta: dict[str, Mono | None]      # total change per step
     own: dict[str, Mono | None]        # change caused by parameter updates (shared or local channel)
     grad: dict[str, Mono | None]
+    # Row-wise domain of the candidate scales above; read a direction with `exponent_at`.
+    ray_limits: dict[tuple[str, str], tuple[RayLimit, ...]] = field(default_factory=dict)
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
     # a change with an unattained part (beside `attained_delta`): a bound on that part, its unattained claims' terms
@@ -547,6 +558,18 @@ class Derivation(DesiderataReport):
         if self.source is None:
             return frozenset()
         return frozenset(self.source.params.keys() - self.graph.params.keys() - self.unreached)
+
+    def ray_refusals(self, rates: Mapping[str, Fraction]) -> dict[tuple[str, str], tuple[RayLimit, ...]]:
+        """The rows whose rule domain does not contain this direction."""
+        return {row: found for row, limits in self.ray_limits.items() if (found := check_ray_domain(limits, rates))}
+
+    def exponent_at(self, quantity: str, name: str, rates: Mapping[str, Fraction]) -> Fraction | None | Undetermined:
+        """Read a tensor exponent on a ray; None is an absent signal, not a domain refusal."""
+        from .sde import Undetermined
+        if found := check_ray_domain(self.ray_limits.get((quantity, name), ()), rates):
+            return Undetermined("; ".join(limit.reason for limit in found))
+        scale = getattr(self, quantity)[name]
+        return None if scale is None else scale.at(rates)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there. A stream member's row is every
@@ -4154,6 +4177,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     readouts = readout_coherence(coherent_readouts(d, optimizer))
     d.stated = tuple(dict.fromkeys(d.stated + used + read_gradients + capture_stated + readouts))
     d.param_stated = by_param
+    _ray_limits(d)
+    _state_ray_limits(d)
     d.rises = _rises(graph, d, optimizer, geometry)
     _decide_product_scales(d)
     d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
@@ -4771,6 +4796,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         if optimizer is not None:       # after the export, as `eps_sized_for` sizes a derivation made without it
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
+        if d.gradient_sized:
+            _ray_limits(d)
+        _state_ray_limits(d)
     d.claims_read = frozenset(read)
     return d
 
@@ -4815,6 +4843,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items(),
                             *_use_positions_stated(graph, derivation).items()):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', uses'
+        _ray_limits(derivation)
         _held_outcome(graph, derivation)
         held, by_param, crossed_issues = _held_stated(graph, derivation)
         derivation.issues.extend(crossed_issues)
@@ -5040,7 +5069,8 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
     gap = moved(check.floated)
     if not gap:
         given = d.derived_with[1]
-        d.held_maximal = tuple(name for name in d.held_inits if name not in d.pretraining or name in given)
+        d.held_maximal = tuple(name for name in d.held_inits if (name not in d.pretraining or name in given)
+                               and not d.ray_limits.get(("rule", name)))
     elif check.held is not None and not check.reads and not moved(check.held):
         owners = {_rule_param(graph, Var(*label[:-1].split("[", 1))) for label in gap}
         d.issues.append(NotMaximal(
@@ -5792,8 +5822,8 @@ def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:
     return rule_memo.once(("along", graph, tuple(sorted(rates.items()))), graph, lambda: graph.along(rates))
 
 
-def _growth_limits(graph: Graph) -> tuple[tuple[Scale, str], ...]:
-    """The exponents whose growth puts an op outside its forward sum's declared domain, with reasons."""
+def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
+    """The forward sum restrictions, before closing over the rows that read them."""
     def limits():
         found = []
         for op in graph.ops:
@@ -5805,35 +5835,65 @@ def _growth_limits(graph: Graph) -> tuple[tuple[Scale, str], ...]:
                 x = count.fixed_sums_of
                 if x is None or count.length.le(ONE):
                     continue
-                why = f"{op.kind} {op.output.name}: its {count.what} count grows and "
+                out = op.output.name
+                why = f"{op.kind} {out}: its {count.what} count grows and "
                 for producer, source in unbounded_forward_sums(x):
                     if source is None:
-                        found.append((count.length, why + f"{producer.kind} {producer.output.name} computes "
-                                      f"{x.name} without declared forward sums"))
+                        found.append(RayLimit(out, count.length, why + f"{producer.kind} {producer.output.name} "
+                                              f"computes {x.name} without declared forward sums"))
                     elif not source.length.le(ONE):
-                        found.append((mono_min((count.length, source.length)),
-                                      why + f"so does a sum computing {x.name} "
-                                      f"({producer.kind} {producer.output.name}'s {source.what})"))
-        return tuple(found)
+                        found.append(RayLimit(out, mono_min((count.length, source.length)),
+                                              why + f"so does a sum computing {x.name} "
+                                              f"({producer.kind} {producer.output.name}'s {source.what})"))
+        unique = {(limit.output, limit.growth): limit for limit in reversed(found) if not limit.growth.le(ONE)}
+        return tuple(reversed(unique.values()))
     return rule_memo.once(("growth limits", graph), graph, limits)
 
 
-def check_ray_domain(graph: Graph, rates: dict[str, Fraction]) -> str | None:
-    """Why the graph's declared rule domain does not cover this direction, if any."""
-    return next((f"undetermined along {ray_label(rates)}: {why}" for excess, why in _growth_limits(graph)
-                 if excess.at(rates) > 0), None)
+def check_ray_domain(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction]) -> tuple[RayLimit, ...]:
+    """The restrictions violated along this direction, independently of LP feasibility."""
+    return tuple(limit for limit in limits if limit.growth.at(rates) > 0)
 
 
-def _check_cone_domain(graph: Graph, axes: list[str]) -> str | None:
-    """A ray a whole-cone certificate would cover despite leaving the rules' domain."""
-    axes = set(axes)
-    for excess, why in _growth_limits(graph):
-        if not excess.axes <= axes:
-            groups = excess.groups if is_envelope(excess) else ((excess,),)
-            excess = normal([[Mono(tuple((a, p) for a, p in m.powers if a in axes)) for m in g] for g in groups])
-        if ray := witness(excess, ONE):
-            return f"undetermined along {ray_label(ray)}: {why}"
-    return None
+def _ray_limits(d: Derivation) -> None:
+    """Close the domain over the ordinary reads and the change targets that size each parameter."""
+    if not (limits := _growth_limits(d.graph)):
+        return
+    own = {}
+    for limit in limits:
+        key = ("forward", limit.output)
+        own[key] = (*own.get(key, ()), limit)
+    d.ray_limits = rests_on(d.graph, own, d.assumptions, d.gradient_sized)
+    # A rule also reads the change targets its update must reach, not only its own use and the weight gradient.
+    uses = {}
+    for op in d.graph.ops:
+        if op.param is not None and op.param.name in d.params:
+            uses.setdefault(op.param.name, []).append(op.output)
+        if op.output.name in d.factors:
+            uses.setdefault(op.output.name, []).append(op.output)
+    for name, outputs in uses.items():
+        targets = downstream(d.graph, outputs)
+        read = _union(d.ray_limits.get(("param", name), ()),
+                      *(d.ray_limits.get(("delta", t.name), ()) for t in sorted(targets, key=lambda t: t.name)))
+        if read:
+            d.ray_limits["rule", name] = read
+
+
+def _state_ray_limits(d: Derivation) -> None:
+    """Expose the conditional domain on the rule, and refuse a rule with no supported direction on a one-axis solve."""
+    axes = d.graph.scaling_axes
+    for label, verdict in d.coupled.items():
+        if verdict.rule is not None and d.ray_limits.get(("rule", _rule_param(d.graph, verdict.rule))):
+            d.coupled[label] = replace(verdict, reason=verdict.reason + " (within the rule domain)")
+    for name in dict.fromkeys((*d.params, *d.factors)):
+        if not (limits := d.ray_limits.get(("rule", name))):
+            continue
+        stated = tuple(Stated("excluded rule directions", f"undetermined wherever {limit.growth} grows: {limit.reason}")
+                       for limit in limits)
+        d.param_stated[name] = _union(d.param_stated.get(name, ()), stated)
+        d.stated = _union(d.stated, stated)
+        if name in d.params and len(axes) == 1 and (outside := check_ray_domain(limits, dict.fromkeys(axes, Fraction(1)))):
+            d.issues.append(NotDerived("; ".join(limit.reason for limit in outside), (name,)))
 
 
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
@@ -6020,18 +6080,27 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     def requested(axis) -> tuple[Desideratum, ...]:
         return stability + mandatory(axis) + (enforced() if mode[axis] == "enforced" else ())
 
+    limits = _growth_limits(graph)
+
     def attempt(axis) -> dict[Var, Fraction]:
         try:
             return _solve_axis(rows, variables, order, axis, pins(axis), requested(axis))
         except CertificateValidationError:
             raise
         except (CaseSplitLimitError, Infeasible, Unbounded) as error:
+            outside = check_ray_domain(limits, {axis: Fraction(1)})
+            reason = "; ".join(limit.reason for limit in outside)
             if mode[axis] != "enforced":
                 required = mandatory(axis)
-                if required:
-                    why = next(item.why for item in required)
-                    raise DerivationError(f"{why}: imposed scale cannot be honoured ({_reason(error)})") from error
+                if outside or required:
+                    why = (f"undetermined along {axis}: outside the rule domain ({reason})" if outside else
+                           f"{required[0].why}: imposed scale cannot be honoured ({_reason(error)})")
+                    raise DerivationError(why) from error
                 raise
+            if outside:
+                mode[axis] = "rejected"
+                abandoned[axis] = f"conditional order solution kept; outside the rule domain ({reason})"
+                return attempt(axis)
             mode[axis] = "rejected"
             if isinstance(error, (CaseSplitLimitError, Unbounded)):
                 abandoned[axis] = f"order solution kept: {error}{NOT_SHOWN}"
@@ -6249,12 +6318,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         independent = sorted(set(axes) & set(init_independent_of))
         # an init fixed along an axis cannot float; an exchange's midpoint and the ``unproved`` constants, read at the
         # held point, do not move: no atlas then
-        outside = _check_cone_domain(graph, axes)
         unpinnable = "; ".join(why for why, applies in (
             (f"the inits are independent of {', '.join(independent)}", independent),
             (f"an exchange fixes {', '.join(sorted(map(str, choices.moved)))} at its midpoint", choices.exchanges),
-            (unproved, unproved),
-            (outside, outside)) if applies)
+            (unproved, unproved)) if applies)
         check = _float_held(
             rows, stability + mandatory(axes), variables, order, axes, lambda w: pins(w, hold_inits),
             [name for name in derivation.held_inits if name not in fixed], set(fixed),
@@ -6478,7 +6545,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     """Return coupled envelopes, their certification notes, product rules left unchecked and the crossed fans whose
     init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
 
-    Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
+    The LP runs on the conditional formulas; the returned coefficients and their certificates apply only in the
+    per-rule domain (`_ray_limits`). Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
     sampling boundary that was checked before they are returned. ``bound`` receives the joint rays' binding records
     (`Derivation.ray_binding`) of the solves the returned rules come from: a component kept at the per-axis product,
     or re-solved with its inits held, drops those its solves made, a variable kept at its product its own."""
@@ -6490,28 +6558,23 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
     failed: dict[frozenset, str] = {}     # the axes of a ray whose solve failed -> why, naming the ray
 
-    def domain(w):
-        why = check_ray_domain(graph, w)
-        if why is not None:
-            verdict = Verdict(Checked.KEPT, None, why)
-            if verdict not in unchecked:
-                unchecked.append(verdict)
-        return why
+    limits = _growth_limits(graph)
 
     def solve(w, hold=held):
         key = frozenset(a for a, x in w.items() if x)
-        if why := domain(w):
-            failed.setdefault(key, why)
-            return None
         since = _Since()
         try:
             solution = _solve_axis(rows, variables, order, w, pins(w, hold), stability + mandatory(w))
             d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         except (Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
-            if key not in failed:       # the cap is the engine's limit: no claim that the ray has no stable point
-                failed[key] = (f"not evaluated along {ray_label(w)} (outgrew the scale cap: {error})"
-                               if isinstance(error, ScaleTooComplex) else
-                               f"no stable point along {ray_label(w)} ({_reason(error)})")
+            if key not in failed:
+                if outside := check_ray_domain(limits, w):
+                    failed[key] = (f"conditional solve unavailable along {ray_label(w)}; outside the rule domain: "
+                                   + "; ".join(limit.reason for limit in outside))
+                elif isinstance(error, ScaleTooComplex):
+                    failed[key] = f"not evaluated along {ray_label(w)} (outgrew the scale cap: {error})"
+                else:
+                    failed[key] = f"no stable point along {ray_label(w)} ({_reason(error)})"
             return None
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
             fallback = None
@@ -6532,7 +6595,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             except CertificateValidationError:
                 raise
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
-                if isinstance(error, Infeasible):
+                if outside := check_ray_domain(limits, w):
+                    reason = "; ".join(limit.reason for limit in outside)
+                    fallback = f"conditional order solution kept; outside the rule domain ({reason})"
+                elif isinstance(error, Infeasible):
                     if conflicts is not None:
                         conflicts[ray] = describe(error, w)
                 else:
@@ -6558,7 +6624,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
     made: dict[frozenset, tuple[list, list]] = {}    # each pair's diagonal solve: its certificates and searches
     diagonals: dict[frozenset, dict | None] = {}     # and its solution (with the inits held once a group holds them)
-    components = _components(axes, solve, product, candidates, diagonals, made, outside=domain)
+    components = _components(axes, solve, product, candidates, diagonals, made)
     floated_inits = sorted({v.owner for pair in diagonals for v in order
                             if v.kind == "sigma" and v not in pins(dict.fromkeys(pair, Fraction(1)), held)})
 
@@ -6569,11 +6635,6 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     pending = [(c, held) for c in components if len(c) > 1]    # (axes, every init held)
     while pending:
         comp, hold = pending.pop(0)
-        if why := _check_cone_domain(graph, comp):
-            _discard_floated(made, comp, lambda w: pins(w, held), {v for v in order if v.kind == "sigma"})
-            discarded.append((frozenset(comp), hold))
-            unchecked.append(Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over ({', '.join(comp)}): {why}"))
-            continue
         interior = pins({axis: Fraction(1) for axis in comp}, hold)
         floated = any(v.kind == "sigma" and v not in interior for v in order)     # an init is solved on its rays
 
@@ -6612,7 +6673,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                                                              f"coupling is returned from a certified atlas only "
                                                              f"({fallback_reason})"))
             pending += [(part, True) for part in _components(comp, lambda w: solve(w, True), product, candidates,
-                                                             diagonals, outside=domain)
+                                                             diagonals)
                         if len(part) > 1]       # grouped again by the diagonals with the inits held
             continue
         held_note = " (inits held)" if hold else ""
@@ -6698,7 +6759,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             if None in solved.values():
                 rejected.add(v)
                 unchecked.append(Verdict(Checked.KEPT, _rule_owners(graph, v),
-                                         f"{v}: coupled in axis groups whose joint rays have no stable point"))
+                                         f"{v}: coupled in axis groups whose joint solve was not returned "
+                                         f"({failed[frozenset(comp)]})"))
                 continue
             if any(envelope.at(dict(zip(comp, ray))) != solution[v] for ray, solution in solved.items()):
                 rejected.add(v)
@@ -6849,9 +6911,8 @@ def _drop_superseded(since: _Since, variables: list[Var], values: dict) -> None:
                 lambda r: r[6] is None or final(r[3], r[6])))
 
 
-def _components(axes: list[str], solve, product, candidates, diagonals: dict, made: dict | None = None, *, outside) -> list:
-    """Group axes by diagonal solves that leave their per-axis product. Record their points and certificates.
-    A diagonal outside the rules' domain does not show that its axes couple."""
+def _components(axes: list[str], solve, product, candidates, diagonals: dict, made: dict | None = None) -> list:
+    """Group axes by diagonal candidate solves that leave their per-axis product; save their certificates."""
     group = {axis: axis for axis in axes}
 
     def root(axis):
@@ -6862,8 +6923,6 @@ def _components(axes: list[str], solve, product, candidates, diagonals: dict, ma
     for i, a in enumerate(axes):
         for b in axes[i + 1:]:
             w = {a: Fraction(1), b: Fraction(1)}
-            if outside(w):
-                continue
             since = _Since()
             diagonal = diagonals[frozenset(w)] = solve(w)
             if made is not None:

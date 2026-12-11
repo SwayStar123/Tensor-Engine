@@ -446,55 +446,62 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
 
 
 def test_couplings_combine_independent_axis_groups(monkeypatch):
-    """Independent envelopes f=min(a,b) and g=min(c,d) combine into all four pieces of f + g."""
-    axes = ["a", "b", "c", "d"]
+    """An unrelated router's excluded rays do not invalidate composition of two supported components."""
+    from tests.softmax_change_audit import EMPIRICAL_RAY, joint_router
+
+    graph = joint_router()
+    assert solve.check_ray_domain(solve._growth_limits(graph), EMPIRICAL_RAY)
+    axes = ["width", "u", "experts", "v"]
     variable = Var("mu", "weight")
 
     def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
         rate = lambda axis: weights.get(axis, F(0))
-        return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
+        return {variable: min(rate("width"), rate("u")) + min(rate("experts"), rate("v"))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _, _, _ = solve._couplings(
-        Graph(), [], (), lambda weights: (), [variable], [variable], axes,
+    envelopes, certified, unchecked, _ = solve._couplings(
+        graph, [], (), lambda weights: (), [variable], [variable], axes,
         {variable: {axis: F(0) for axis in axes}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
     expected = {
-        Mono.of(a=1, c=1),
-        Mono.of(a=1, d=1),
-        Mono.of(b=1, c=1),
-        Mono.of(b=1, d=1),
+        Mono.of(width=1, experts=1),
+        Mono.of(width=1, v=1),
+        Mono.of(u=1, experts=1),
+        Mono.of(u=1, v=1),
     }
     envelope = envelopes[("mu", "weight")]
     assert envelope.kind == "min"
     assert set(envelope.terms) == expected
+    assert certified[str(variable)].rule == variable and unchecked == []
 
 
 def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
     """An exact component must not overwrite a sampled coupling of the same variable."""
-    axes = ["a", "b", "c", "d"]
+    from tests.softmax_change_audit import joint_router
+
+    axes = ["width", "u", "experts", "v"]
     variable = Var("mu", "weight")
     left, right = Var("bound", "left"), Var("bound", "right")
     rows = [
-        (Affine(Mono.of(a=-1), ((left, F(1)),)), "left <= a"),
-        (Affine(Mono.of(b=-1), ((left, F(1)),)), "left <= b"),
-        (Affine(Mono.of(c=-1), ((right, F(1)),)), "right <= c"),
-        (Affine(Mono.of(d=-1), ((right, F(1)),)), "right <= d"),
+        (Affine(Mono.of(width=-1), ((left, F(1)),)), "left <= width"),
+        (Affine(Mono.of(u=-1), ((left, F(1)),)), "left <= u"),
+        (Affine(Mono.of(experts=-1), ((right, F(1)),)), "right <= experts"),
+        (Affine(Mono.of(v=-1), ((right, F(1)),)), "right <= v"),
         (Affine(Mono(), ((variable, F(1)), (left, F(-1)), (right, F(-1)))), "mu <= left + right"),
     ]
 
     real_explore = solve.explore
 
     def explore(family, max_regions=None):
-        if family.parameters == ("c", "d"):
+        if family.parameters == ("experts", "v"):
             raise solve.WorkBudgetExceeded(0)
         return real_explore(family, max_regions=max_regions)
 
     monkeypatch.setattr(solve, "explore", explore)
     envelopes, labels, unchecked, _ = solve._couplings(
-        Graph(), rows, (), lambda weights: (), [variable, left, right], [variable, left, right],
+        joint_router(), rows, (), lambda weights: (), [variable, left, right], [variable, left, right],
         axes,
         {item: {axis: solve._solve_axis(rows, [variable, left, right], [variable, left, right], axis, {})[item]
                 for axis in axes} for item in (variable, left, right)}, lambda weights, hold=False: {},
@@ -502,9 +509,9 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
     )
 
     envelope = envelopes[("mu", "weight")]
-    assert envelope.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
-    assert "(a, b): certified fixed-support atlas" in labels[str(variable)].reason
-    assert "(c, d): sampled-on-budget:" in labels[str(variable)].reason
+    assert envelope.at({"width": F(5), "u": F(2), "experts": F(7), "v": F(3)}) == 5
+    assert "(width, u): certified fixed-support atlas" in labels[str(variable)].reason
+    assert "(experts, v): sampled-on-budget:" in labels[str(variable)].reason
     assert "budget exhausted after 0 work units" in labels[str(variable)].reason
     assert unchecked == []
 
