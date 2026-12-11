@@ -318,6 +318,8 @@ CX0 = ["g 0", "g 1", "q 1 1", "l 2 1 1 2 1 1 0", "l 2 1 1 2 1 1 1", "m 3 4", "l 
 # P450 R2-E §1.1's D2 at an even phi: <W h, W phi(h) - (W h) phi'(h)>, h = U xi; phi(h) carries 0 and phi'(h) e_U, so
 # W h carries e_W + e_U and the other side e_W
 D2_EVEN = ["g 0", "g 1", "k", "b 1 2", "e 2 1 3", "o 2 1 3", "b 0 3", "b 0 4", "m 6 5", "l 2 1 1 7 -1 1 8"]
+# T2 §4(d): C2 misses a = x + y, b = x y^2 - x^2 y (a zero inside one character); it must certify nothing
+INSIDE_ONE_CHARACTER = ["g 0", "g 1", "l 2 1 1 0 1 1 1", "m 0 1", "m 3 1", "m 3 0", "l 2 1 1 4 -1 1 5"]
 # a wrapped bilinear value against a generator, and a map of a generator against it (a span holds 0)
 WRAPPED = ["g 0", "g 1", "b 0 1", "w 2", "k"]
 MAPPED = ["g 0", "f 1 0"]
@@ -329,6 +331,12 @@ def test_c2_certifies_a_flip_odd_sum(prog, a, b):
     """Clean: certified, and the sum's average over the flips is zero when run (`check_average`)."""
     assert _c2(prog, a, b) == "ok true"
     assert _flip_average(prog, a, b) == pytest.approx(0, abs=1e-9)
+
+
+def test_c2_refuses_a_zero_inside_one_character():
+    """C2 is incomplete (T2 §4(d)): this sum averages to zero over the flips, yet nothing is certified."""
+    assert _flip_average(INSIDE_ONE_CHARACTER, 2, 6) == pytest.approx(0, abs=1e-9)
+    assert _c2(INSIDE_ONE_CHARACTER, 2, 6) == "ok false"
 
 
 def test_c2_refuses_a_mapped_generator_against_itself():
@@ -351,12 +359,15 @@ def test_c2_refuses_a_mapped_generator_against_itself():
     ("ties 0 0 0 1 0 0 2 0 0", "error expected a flag 0 or 1, got '2'"),
     ("ties 0 0 0 0 7", "error trailing input"),
     ("ties 1 1 1", "error unexpected end of input"),
+    # `separable`'s fixed point (completeness, which `run_agrees` does not pin): 4 reads 2 at its own token, listed
+    # before 2's writer
+    ("separable 0 3 4 1 2 1 1 1 0 1 2 1 1 1", "ok true"),
     ("separable 0 1 1 1 0 2", "error expected a flag 0 or 1, got '2'"),
     ("separable 0 0 7", "error trailing input"),
     ("separable 0 1 1 1", "error unexpected end of input"),
 ], ids=["c2_kept_input", "c2_zero_denominator", "c2_trailing", "c2_malformed", "c2_past_the_program",
-        "c2_past_the_cap", "tie_bad_flag", "tie_trailing", "tie_truncated", "separable_bad_flag",
-        "separable_trailing", "separable_truncated"])
-def test_the_core_refuses_bad_requests(request_, reply):
-    """The core's refusals of malformed C2, `tie` and `separable` requests over the protocol."""
+        "c2_past_the_cap", "tie_bad_flag", "tie_trailing", "tie_truncated", "separable_feedback_own",
+        "separable_bad_flag", "separable_trailing", "separable_truncated"])
+def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
+    """The core's refusals of malformed C2, `tie` and `separable` requests, and `separable`'s fixed point."""
     assert core.request(request_) == reply
