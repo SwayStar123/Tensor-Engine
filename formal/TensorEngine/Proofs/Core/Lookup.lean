@@ -1,8 +1,8 @@
 /- Soundness of the lookup-input fact checker (`Core/Lookup.lean`): `selects` holds exactly where the op's input 0 is a
    graph input (no op of the bound graph produces it) of a lookup encoding, the hypothesis of claim `linear_lookup`
    (a one-hot input, which the declared encoding states); and every rule call the certificate checker replays
-   (`Core/Cert.lean`'s `fieldsOf`) reads that decision, whatever the op line, the assumptions or the call set. -/
-import TensorEngine.Core.Cert
+   (`Core/CertData.lean`'s `fieldsOf`) reads that decision, whatever the op line, the assumptions or the call set. -/
+import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Lookup
 

@@ -13,23 +13,25 @@ open StableDeg (mom)
 
 variable {M n K : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap)
 
+lemma answer_law_eq (hX : GenX.Meas X) :
+    (matsLaw M n).map (GenX.ansR mat tr X K) =
+    (Limits.weightLaw n K).map (GenX.ansS mat tr X K) := by
+  have h := congrArg (Measure.map Prod.fst) (GenX.resampleGen_joint mat tr X hX (n := n) K)
+  rw [Measure.map_map measurable_fst (GenX.measurable_jointR mat tr X hX K),
+    Measure.map_map measurable_fst (GenX.measurable_jointS mat tr X hX K)] at h
+  have e : Prod.fst ∘ GenX.jointS mat tr X (M := M) (n := n) K =
+      GenX.ansS mat tr X K ∘ Prod.fst := rfl
+  rwa [e, ← Measure.map_map (GenX.measurable_ansS mat tr X hX K) measurable_fst,
+    Measure.map_fst_prod, measure_univ, one_smul] at h
+
 lemma answer_masked_le (hX : GenX.Meas X) {s : ℕ} (hs : s < K) (r : ℕ) :
     matsLaw M n (answerEvent (K := K) mat tr X s r) ≤
       Limits.weightLaw n K (unmaskedEvent mat tr X s r) := by
-  have hlaw : (matsLaw M n).map (GenX.ansR mat tr X K) =
-      (Limits.weightLaw n K).map (GenX.ansS mat tr X K) := by
-    have h := congrArg (Measure.map Prod.fst) (GenX.resampleGen_joint mat tr X hX (n := n) K)
-    rw [Measure.map_map measurable_fst (GenX.measurable_jointR mat tr X hX K),
-      Measure.map_map measurable_fst (GenX.measurable_jointS mat tr X hX K)] at h
-    have e : Prod.fst ∘ GenX.jointS mat tr X (M := M) (n := n) K =
-        GenX.ansS mat tr X K ∘ Prod.fst := rfl
-    rwa [e, ← Measure.map_map (GenX.measurable_ansS mat tr X hX K) measurable_fst,
-      Measure.map_fst_prod, measure_univ, one_smul] at h
   let S : Set (Fin n → Row K) := {A | answerBound s r < mom (2 * r) (GenX.colOf A s)}
   have hS : MeasurableSet S := measurableSet_lt measurable_const
     (StableDeg.measurable_mom _ (GenX.measurable_colOf_of measurable_id s))
   change (matsLaw M n) (GenX.ansR mat tr X K ⁻¹' S) ≤ _
-  rw [← Measure.map_apply (GenX.measurable_ansR mat tr X hX K) hS, hlaw,
+  rw [← Measure.map_apply (GenX.measurable_ansR mat tr X hX K) hS, answer_law_eq mat tr X hX,
     Measure.map_apply (GenX.measurable_ansS mat tr X hX K) hS]
   apply measure_mono
   intro E hE

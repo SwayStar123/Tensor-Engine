@@ -3,7 +3,7 @@ import TensorEngine.Proofs.RankFree.Admission
 import TensorEngine.Proofs.RankFree.LocalPL
 import TensorEngine.Proofs.RankFree.SpikeWitness
 
-open MeasureTheory
+open MeasureTheory Filter Topology
 
 noncomputable section
 
@@ -83,7 +83,12 @@ lemma threshold_divergence (h : Rate.ProbRate fun n => matsLaw 2 n {W |
     mom 4 (GenX.colOf (thresholdWitness.rows 4 n W) 3) ≤ (n : ℝ) ^ (1 / 20 : ℝ)}) :
     ∀ B : ℝ, Rate.ProbRate fun n => matsLaw 2 n {W |
       mom 4 (GenX.colOf (thresholdWitness.rows 4 n W) 3) ≤ B} := by
-  sorry
+  intro B
+  have hp : Tendsto (fun n : ℕ => (n : ℝ) ^ (1 / 20 : ℝ)) atTop atTop :=
+    (Real.tendsto_rpow_atTop (by norm_num : (0 : ℝ) < 1 / 20)).comp tendsto_natCast_atTop_atTop
+  apply Rate.rateIdeal_probRate.mono_eventually (fun _ => prob_le_one) _ h
+  filter_upwards [hp.eventually (eventually_ge_atTop B)] with n hn
+  exact measure_mono fun W hW => hW.trans hn
 
 lemma threshold_witness :
     thresholdWitness.gateCont (fun _ => 0) ∧ thresholdWitness.scalarCont (fun _ => 1) ∧
