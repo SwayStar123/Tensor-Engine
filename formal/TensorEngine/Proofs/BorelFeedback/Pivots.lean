@@ -1,0 +1,160 @@
+import TensorEngine.Proofs.BorelFeedback.Transfer
+import TensorEngine.Proofs.Programs.Measurable.RateSucc
+
+open Finset Filter MeasureTheory
+open scoped ENNReal Topology Classical
+
+noncomputable section
+
+namespace TensorEngine.BorelFeedback
+
+open TensorEngine.Programs
+open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC limLaw)
+open TensorEngine.Rate (FastRate)
+
+variable {M L K : ℕ} {P : Program M L}
+
+/-- The genuine positive innovation coordinates in a row prefix. -/
+def Program.pos (P : Program M L) (k : ℕ) : Finset (Fin k) :=
+  univ.filter fun j => 0 < P.pivot j.val
+
+/-- The width-independent list of zero coordinates (including both exact and dead coordinates). -/
+def Program.zeros (P : Program M L) (k : ℕ) : Finset (Fin k) :=
+  univ.filter fun j => P.pivot j.val = 0
+
+/-- Coordinate restriction, in the fixed enumeration of the selected coordinate set. -/
+def pick {k : ℕ} (S : Finset (Fin k)) (u : Row k) : Row (Fintype.card ↑S) :=
+  fun i => u ((Fintype.equivFin ↑S).symm i).val
+
+/-- Read a selected coordinate, or zero outside the chosen set. -/
+def picked {k : ℕ} (S : Finset (Fin k)) (v : Row (Fintype.card ↑S)) (j : ℕ) : ℝ :=
+  if h : j < k then
+    if hS : (⟨j,h⟩ : Fin k) ∈ S then v (Fintype.equivFin ↑S ⟨⟨j,h⟩,hS⟩) else 0
+  else 0
+
+/-- The marginal law on genuine innovations. -/
+def Program.reducedLaw (P : Program M L) (k : ℕ) :=
+  (P.pop k).law.map (pick (P.pos k))
+
+/-- A coefficient for each zero instruction; the program's input projection provides its parameter prefix. -/
+abbrev Coefficients (L : ℕ) := ℕ → Row L → ℕ → ℝ
+
+/-- A coefficient family only reads the scalars available at its own instruction. -/
+def Program.Causal (P : Program M L) (c : Coefficients L) (K : ℕ) : Prop :=
+  ∀ k < K, ∀ t t' : Row L, (∀ j : Fin L, P.time j ≤ k → t j = t' j) → c k t = c k t'
+
+/-- A static set of dead zero instructions, restricted to the current prefix. -/
+def Program.deadAt (P : Program M L) (dead : Set ℕ) (k : ℕ) : Finset (Fin k) :=
+  (P.zeros k).filter fun j => j.val ∈ dead
+
+/-- The reconstructed row: positive and dead coordinates are inserted, exact coordinates are regressions. -/
+def Program.embed (P : Program M L) (dead : Set ℕ) (c : Coefficients L) (k : ℕ) (t : Row L)
+    (u : Row (Fintype.card ↑(P.pos k))) (v : Row (Fintype.card ↑(P.deadAt dead k))) : Row k :=
+  fun j =>
+    if j ∈ P.pos k then picked (P.pos k) u j.val
+    else if j ∈ P.deadAt dead k then picked (P.deadAt dead k) v j.val
+    else ∑ a ∈ P.same j.val, c j.val t a * picked (P.pos k) u a
+
+/-- The frozen population reconstruction, with no free zero coordinates. -/
+def Program.frozenEmbed (P : Program M L) (k : ℕ) (u : Row (Fintype.card ↑(P.pos k))) : Row k :=
+  P.embed ∅ (fun j _ => P.coef j) k 0 u 0
+
+/-- The population linear surrogate restricted to an arbitrary collection of zero coordinates. -/
+def Program.surrogate (P : Program M L) (dead : Set ℕ) (k : ℕ) :
+    Row (Fintype.card ↑(P.pos k)) →L[ℝ] Row (Fintype.card ↑(P.deadAt dead k)) :=
+  LinearMap.toContinuousLinearMap (Matrix.toLin' (Matrix.of fun i j =>
+    let m := ((Fintype.equivFin ↑(P.deadAt dead k)).symm i).val
+    let a := ((Fintype.equivFin ↑(P.pos k)).symm j).val
+    if a.val ∈ P.same m.val then P.coef m.val a.val else 0))
+
+/-- A terminal full-vector observable composed with the exact reconstruction. -/
+def Program.comp (P : Program M L) (c : Coefficients L) {k : ℕ} (F : Row k × Row L → ℝ) :
+    Row (Fintype.card ↑(P.pos k)) × Row L → ℝ :=
+  fun x => F (P.embed ∅ c k x.2 x.1 0, x.2)
+
+/-- Lift a scalar moment to a test on a full scalar prefix. -/
+def momentTest {k : ℕ} (j : Fin L) (ψ : Row k × Row j.val → ℝ) : Row k × Row L → ℝ :=
+  fun x => ψ (x.1, prior j x.2)
+
+/-- Lift a G-input to a full-vector test; unavailable parameters are ignored by construction. -/
+def Program.inputTest (P : Program M L) (k : ℕ) : Row k × Row L → ℝ :=
+  fun x => P.input k x.1 x.2
+
+/-- Oscillation after composing exact coordinates, treating all specified dead coordinates as variables. -/
+def Program.deadOsc (P : Program M L) (dead : Set ℕ) (c : Coefficients L) {k : ℕ}
+    (F : Row k × Row L → ℝ) : Prop :=
+  H2b (P.reducedLaw k) (P.surrogate dead k) (P.pop k).θ
+    (fun x => F (P.embed dead c k x.2 x.1.1 x.1.2, x.2))
+
+/-- Reorder a row into its positive and singular parts for (H2)(b). -/
+def Program.merge (P : Program M L) (k : ℕ) (u : Row (Fintype.card ↑(P.pos k)))
+    (v : Row (Fintype.card ↑(P.deadAt Set.univ k))) : Row k :=
+  fun j => if j ∈ P.pos k then picked (P.pos k) u j.val else picked (P.deadAt Set.univ k) v j.val
+
+/-- (H2)(b) in all zero coordinates, with the frozen zero-coordinate surrogate. -/
+def Program.osc (P : Program M L) {k : ℕ} (F : Row k × Row L → ℝ) : Prop :=
+  H2b (P.reducedLaw k) (P.surrogate Set.univ k) (P.pop k).θ
+    (fun x => F (P.merge k x.1.1 x.1.2, x.2))
+
+/-- Common null set and a common parameter neighborhood of a retained-span identity. -/
+def Program.exact (P : Program M L) (dead : Set ℕ) (c : Coefficients L) (k : ℕ) : Prop :=
+  ∃ r > 0, ∃ N : Set _, MeasurableSet N ∧ P.reducedLaw k N = 0 ∧
+    ∀ u ∉ N, ∀ v t, ‖t - (P.pop k).θ‖ ≤ r →
+      let w := P.embed dead c k t u v
+      P.input k w t = ∑ a ∈ P.same k, c k t a * P.inputAt a w t
+
+/-- All G-inputs and scalar-moment integrands obey the specified prefix observable condition. -/
+def Program.integrands (P : Program M L) (K : ℕ) (C : (k : ℕ) → (Row k × Row L → ℝ) → Prop) : Prop :=
+  (∀ k < K, C k (P.inputTest k)) ∧ ∀ j, match P.scalar j with
+    | .map _ => True
+    | .moment ψ => C (P.time j) (momentTest j ψ)
+
+/-- Hyp(K): continuity and matching coefficient values are consequences, not assumptions. -/
+structure Hyp (P : Program M L) (K : ℕ) (c : Coefficients L) : Prop where
+  standing : Standing P K
+  causal : P.Causal c K
+  borel : ∀ k < K, ∀ a, Measurable fun t => c k t a
+  exact : ∀ k < K, P.pivot k = 0 → P.exact ∅ c k
+  integrands : P.integrands K fun k F => H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F)
+
+/-- Constant-c* uniform hypotheses of 1.1A on the full population law. -/
+structure ConstantHyp (P : Program M L) (K : ℕ) : Prop where
+  standing : Standing P K
+  integrands : P.integrands K fun k F => H1 (P.pop k).law (P.pop k).θ F
+  exact : ∀ k < K, P.pivot k = 0 →
+    ∃ r > 0, ∃ N : Set (Row k), MeasurableSet N ∧ (P.pop k).law N = 0 ∧
+      ∀ u ∉ N, ∀ t, ‖t - (P.pop k).θ‖ ≤ r →
+        P.input k u t = ∑ a ∈ P.same k, P.coef k a * P.inputAt a u t
+
+/-- Repaired hybrid hypotheses: a dead matrix cannot be reused in either orientation. -/
+structure HybridHyp (P : Program M L) (K : ℕ) (dead : Set ℕ) (c : Coefficients L) : Prop where
+  standing : Standing P K
+  causal : P.Causal c K
+  borel : ∀ k < K, ∀ a, Measurable fun t => c k t a
+  zero : ∀ k ∈ dead, k < K ∧ P.pivot k = 0
+  noReuse : ∀ k ∈ dead, ∀ j < K, k < j → P.mat k ≠ P.mat j
+  exact : ∀ k < K, P.pivot k = 0 → k ∉ dead → P.exact dead c k
+  integrands : P.integrands K (fun _ F => P.deadOsc dead c F)
+
+/-- Same-orientation actual input vectors read from an executed prefix. -/
+def Program.inSpan (P : Program M L) {n k : ℕ} (G : Fin n → Row k) (j : ℕ) : Prop :=
+  ∃ b : ℕ → ℝ, GenX.xin P.X G j = ∑ a ∈ P.same j, b a • GenX.xin P.X G a
+
+/-- Prefix rank event on rows (each zero input belongs to the span of earlier retained inputs). -/
+def Program.rankEvent (P : Program M L) {n k : ℕ} : Set (Fin n → Row k) :=
+  {G | ∀ j < k, P.pivot j = 0 → P.inSpan G j}
+
+/-- Matrix-law bad-event rate for a statistic of the executed G-prefix. -/
+def Program.badRate (P : Program M L) (k : ℕ) (B : ∀ n, Set (Fin n → Row k)) : Prop :=
+  FastRate fun n => matsLaw M n (P.run n k ⁻¹' B n)
+
+/-- On a prefix event, deviations of a test from its frozen mean are superpolynomially rare. -/
+def TestRate (P : Program M L) {k : ℕ} (R : ∀ n, Set (Fin n → Row k))
+    (F : Row k × Row L → ℝ) : Prop :=
+  ∀ ε > 0, P.badRate k fun n => R n ∩ {G | ε ≤ |P.stat F G - P.center F|}
+
+/-- On a prefix event, the full vector of computed scalars converges at every order. -/
+def ScalarRate (P : Program M L) {k : ℕ} (R : ∀ n, Set (Fin n → Row k)) : Prop :=
+  ∀ ε > 0, P.badRate k fun n => R n ∩ {G | ε ≤ ‖P.evalScalars G - (P.pop k).θ‖}
+
+end TensorEngine.BorelFeedback
