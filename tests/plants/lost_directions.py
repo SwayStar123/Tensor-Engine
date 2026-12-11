@@ -173,7 +173,8 @@ def _sweep(heads):
 
 def _several_streams(streams):
     """Streams Sinkhorn-mixed, then read by a weighted sum over ``streams``: a read of several hands its values an
-    unknown lost direction (`lost.Unknown`), which the mix before it reads (refused there); one stream's is derived."""
+    unknown lost direction (`lost.Unknown`), which the mix before it reads (refused there, the last `through` call:
+    the refusal skips every op upstream of it); one stream's is derived."""
     from tests.step_constants_cases import predict
     graph = Graph()
     vocab, d, n = graph.dim("vocab"), graph.dim("d", width=1), graph.dim("n", base_size=streams)
