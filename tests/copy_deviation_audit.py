@@ -250,8 +250,8 @@ def executed_slopes(build: type, scale: str) -> Mean:
         for width in WIDTHS:
             torch.manual_seed(1000 * k + width)
             model, size = build(width), {"width": width}
-            t.init_(model, rules, size)
             t.apply_multipliers(model, rules, size, factors=d.factors)
+            t.init_(model, rules, size)
             x, read = torch.randn(16, 8, FEATURES), torch.randn(16, 8, FEATURES)
             with torch.no_grad():
                 before = _probed(model, read)

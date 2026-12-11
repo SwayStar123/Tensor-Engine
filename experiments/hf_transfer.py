@@ -603,8 +603,9 @@ def _scale_role_lr(traced, groups: list[dict], role_lr: dict) -> None:
 def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: dict, lr: float,
                    role_lr: dict | None) -> list[dict]:
     traced, derivation, rules = setup
+    traced.apply_multipliers(net, rules, scale, factors=derivation.factors, branches=factor_branches(derivation),
+                             derivation=derivation)
     traced.init_(net, rules, scale)
-    traced.apply_multipliers(net, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation)
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY,
                                  base_betas=BETAS, reference=dict(zip(("width", "depth"), p.proxy)),
                                  stock=True)    # tuned there
