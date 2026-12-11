@@ -1,4 +1,5 @@
 -- owner: S-G9
+import TensorEngine.Proofs.VardimRate.BetaStar.EventRates
 import TensorEngine.Proofs.VardimRate.BetaStar.Envelope
 import TensorEngine.Proofs.VardimRate.BetaStar.UniformAverage
 import TensorEngine.Proofs.VardimRate.BetaStar.Fluctuation
@@ -11,30 +12,6 @@ noncomputable section
 namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
-
-omit [DecidableEq C] in
-/-- A union of two exceptional events has the same stretched exponent. -/
-theorem eventRate_union {R β : ℝ} {E F : (n : C → ℕ) → Set (P.Sample n)}
-    (hE : P.EventRate R β E) (hF : P.EventRate R β F) :
-    P.EventRate R β (fun n => E n ∪ F n) := by
-  obtain ⟨B, hB, a, ha, N, h⟩ := hE
-  obtain ⟨B', hB', a', ha', N', h'⟩ := hF
-  refine ⟨B+B', by positivity, min a a', lt_min ha ha', max N N', ?_⟩
-  intro n hn hN
-  refine (measure_union_le _ _).trans ((add_le_add
-    (h n hn ((le_max_left _ _).trans hN)) (h' n hn ((le_max_right _ _).trans hN))).trans ?_)
-  rw [← ENNReal.ofReal_add (by positivity) (by positivity)]
-  apply ENNReal.ofReal_le_ofReal
-  have hp : 0 ≤ (minDim n : ℝ) ^ β := Real.rpow_nonneg (by positivity) _
-  calc
-    _ ≤ B * Real.exp (-(min a a' * (minDim n : ℝ) ^ β)) +
-          B' * Real.exp (-(min a a' * (minDim n : ℝ) ^ β)) :=
-      add_le_add
-        (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (neg_le_neg
-          (mul_le_mul_of_nonneg_right (min_le_left _ _) hp))) hB.le)
-        (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (neg_le_neg
-          (mul_le_mul_of_nonneg_right (min_le_right _ _) hp))) hB'.le)
-    _ = _ := by ring
 
 /-- The uniform estimates of Lemma 4; take the ball radius before tolerances and Y. -/
 theorem good_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.depth)
