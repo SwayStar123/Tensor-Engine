@@ -300,10 +300,7 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
         return Report(accept, None, "", (), {v: UNAVAILABLE for i, v in enumerate(emitted.variables)
                                              if i in emitted.solution})
     request = f"cert-whatif {'|'.join(sorted(accept))}" if accept else "cert"
-    status, _, answer = core.request(request + "\n" + emitted.text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"cert: {answer}")
-    head, assume, *lines = answer.split("\n")
+    head, assume, *lines = core.ask(request + "\n" + emitted.text).split("\n")
     prefix = what_if_head(accept)
     if not head.startswith(prefix) or (not accept and head.startswith("what-if")):
         raise core.CoreError(f"cert: a report of another mode than {prefix or 'strict'}")
