@@ -100,8 +100,8 @@ def test_without_the_core_summands_are_dependent(monkeypatch):
 
 
 def test_a_first_step_without_the_core_states_it(monkeypatch):
-    """A fresh sum's summands then read dependent: their uses refuse, and `core.UNAVAILABLE` names the cause (no
-    activation: its moments refuse without the core)."""
+    """A fresh sum's summands then read dependent: their uses refuse, and `core.UNAVAILABLE` names the cause. The case
+    has no activation, whose moments refuse without the core."""
     from tests.first_step_mhc_cases import _predict
     with_core = _predict("summed_maps", "adam")
     monkeypatch.setattr(core, "_LIB", None)

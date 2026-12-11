@@ -172,8 +172,8 @@ def _nested_sum(shift):
 
 
 def _summed_sigmoids(shift, *, fresh=False, sigmoid=True):
-    """A sigmoid (``sigmoid``, else a third map) and two maps of a shared embedding, with or without private linear
-    directions."""
+    """A sigmoid (or, without ``sigmoid``, a third map) and two maps of a shared embedding, with or without private
+    linear directions."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     e = g.linear(g.input("tokens", vocab), d, "embed")
