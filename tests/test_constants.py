@@ -144,13 +144,9 @@ def test_act_rms_matches_adaptive_quadrature_at_large_scale(fn, r):
     assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(value), rel=1e-11)
 
 
-def test_act_rms_sin_has_a_closed_form_at_every_certified_scale():
-    """sin's RMS matches its closed form; at input RMS 800 (2^10 oscillations per unit of z) the core's enclosure is
-    wider than `MOMENT_TOLERANCE`, so the moment is refused rather than read uncertified."""
-    for r in (0.5, 3.0, 50.0):
+def test_act_rms_sin_has_a_closed_form_at_every_scale():
+    for r in (0.5, 3.0, 50.0, 800.0):
         assert constants.act_rms("sin", r) == pytest.approx(math.sqrt((1 - math.exp(-2 * r * r)) / 2), rel=1e-13)
-    with pytest.raises(DerivationError, match="certified only to"):
-        constants.act_rms("sin", 800.0)
 
 
 def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
@@ -417,7 +413,7 @@ def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
 def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
     """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
     input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
-    quadrature constant) integrates again."""
+    quadrature constant) integrates again. silu: an activation without a closed-form kernel."""
     from dataclasses import replace
 
     from tensor_engine.activations import ACTIVATIONS as REGISTRY
@@ -426,7 +422,7 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     correlation = constants._act_corr_value
     monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
 
-    def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
+    def reading(fn="silu", r=1.3, rho=0.4, derivative=False):
         return constants.act_corr_map(fn, r, derivative)(rho)
 
     fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
@@ -444,16 +440,16 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
         return len(computed) == before + 2
 
     assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
-    gelu, declared = constants.ACTIVATIONS["gelu"], REGISTRY["gelu"]
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))      # its certified program doubled too
-    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, program=lambda b, x: b.scaled(2, declared.program(b, x))))
+    silu, declared = constants.ACTIVATIONS["silu"], REGISTRY["silu"]
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", lambda x: 2 * silu(x))      # its certified program doubled too
+    monkeypatch.setitem(REGISTRY, "silu", replace(declared, program=lambda b, x: b.scaled(2, declared.program(b, x))))
     assert misses()
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
-    monkeypatch.setitem(REGISTRY, "gelu", declared)
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", silu)
+    monkeypatch.setitem(REGISTRY, "silu", declared)
     assert not misses()
-    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
+    monkeypatch.setitem(REGISTRY, "silu", replace(declared, breakpoints=(0.5,)))
     assert misses()
-    monkeypatch.setitem(REGISTRY, "gelu", declared)
+    monkeypatch.setitem(REGISTRY, "silu", declared)
     for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
                         ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
                         ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
