@@ -1,6 +1,7 @@
 /- Proofs of the generated TransformerAdam claim statements. -/
 import TensorEngine.Generated.TransformerAdam
 import TensorEngine.Proofs.Transformer.FeatureLearning
+import TensorEngine.Proofs.Transformer.Gradient
 import TensorEngine.Proofs.Transformer.QKLaw
 
 namespace TensorEngine

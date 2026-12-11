@@ -6,7 +6,6 @@
      disjoint coordinate sets, `Blocks.map_sel_sum_var`), and have a linear measurable section `back` (`readOff_back`).
    * `cvP_of_toConst`: a program-array limit of an observable of the network read from the array holds under `law c`
      (the observable is measurable as the program-side observable composed with `back`, then `tendsto_of_map_eq`). -/
-import TensorEngine.Proofs.AdamNet.Exec
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Transformer.ExecEq
 import TensorEngine.Proofs.Transformer.Statement

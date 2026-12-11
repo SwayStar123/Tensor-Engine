@@ -10,7 +10,6 @@
    o). -/
 import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AdamNet.Meas
-import TensorEngine.Proofs.Transformer.ExecEq
 import TensorEngine.Proofs.Transformer.Law
 
 open Finset

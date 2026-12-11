@@ -13,7 +13,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "TransformerAdam"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Transformer.Gradient",
+LEAN_IMPORTS = ("TensorEngine.Proofs.Transformer.FwdDiff",
                 "TensorEngine.Proofs.Transformer.Limit",
                 "TensorEngine.Proofs.Transformer.QK",
                 "TensorEngine.Proofs.Transformer.InitPos")

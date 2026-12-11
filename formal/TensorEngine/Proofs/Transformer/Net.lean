@@ -13,8 +13,6 @@
    its vector parameters, and `netW` reads the weights from its state. The backward fields (`Fld.dx` …) are the IR's
    backward rows at that state; `Gradient.lean` proves that the gradient Adam is fed is the loss gradient of this
    forward network. -/
-import TensorEngine.Ops.Attention
-import TensorEngine.Ops.Norm
 import TensorEngine.Proofs.Transformer.Spec
 
 open Finset
