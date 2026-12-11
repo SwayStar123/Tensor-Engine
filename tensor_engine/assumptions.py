@@ -685,11 +685,11 @@ GAUSSIAN_PROPAGATION_DRAWS = Stated(
 
 UNBUILT_CHANGE_INDEPENDENCE = Stated(
     "unbuilt change independence",
-    "A change no part of which is built through W^T (a `Propagation` share of None, declared or derived; a dropout "
-    "mask's noise) is read as independent of W, so W's init acts on it with the CLT gain over a growing fan-in. Exact "
-    "for a fresh mask on an input independent of W at init; in training the change's history depends on W through "
-    "the forward pass.",
-    consequence=("linear_init_forward",),
+    "A change's part not built through W^T (all of it at a `Propagation` share of None, declared or derived; a "
+    "dropout mask's noise) is read as independent of W, so W's init acts on it with the CLT gain over a growing "
+    "fan-in (claims.PROPAGATION_SPLIT's `e`). Exact for a fresh mask on an input independent of W at init; in "
+    "training the change's history depends on W through the forward pass.",
+    consequence=("linear_init_forward", "propagation_split"),
 )
 
 VANISHING_Z_DOT = Stated(

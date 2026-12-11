@@ -3,11 +3,12 @@
 
    A certificate is one lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `var`), the axis,
    the assumptions (`assume`), each parameter's transform descriptor (`xf`), the lex order (`order`), the pins, the
-   stated premises (for the whole derivation, or for one op: `stated <premise> <op output>`) and decided ones. The core reports their SHA-256; that they are the traced model's and the derivation's
-   is trusted (the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is
-   trusted to be the parameter's transform, only descriptor to structure and rank is verified, `Core/Structure.lean`,
-   `Core/Rank.lean`; the `axis` line's ray rates, which a rank cap is read along, are the solve's), as are
-   the generated rule sets (`Rules/Gen.lean`) and claim premises (`Generated/Rests.lean`, per-op ones by family).
+   stated premises (for the whole derivation, or for one op: `stated <premise> <op output>`) and decided ones. The core
+   reports their SHA-256; that they are the traced model's and the derivation's is trusted (the op lines' `reads`,
+   `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is trusted to be the parameter's
+   transform, only descriptor to structure and rank is verified, `Core/Structure.lean`, `Core/Rank.lean`; the `axis`
+   line's ray rates, which a rank cap is read along, are the solve's), as are the generated rule sets (`Rules/Gen.lean`)
+   and claim premises (`Generated/Rests.lean`, per-op ones by family).
 
    A row is justified when its justification checks: a term of a named call in the bounded variable's channels (the
    variable its op's; for an attained-change `A` variable, the call reading its inputs' attained parts); a `require_le`
@@ -16,8 +17,9 @@
    input's change in its channel); a replay (`Rules/Model.lean` on the branches the call takes, `Linear.specialize`,
    under `Core/Linear.lean`'s guard) is refused where it reads what the engine's Python decided (`Linear.decided`, an
    exact point, a copy deviation, an attained update, the desiderata's coverage) or a claim resting on a premise not
-   stated for the reading op. The rows the recipe imposes on the bound graph are rebuilt (`required`), so a row the certificate leaves
-   out is not trusted away: `x*` must satisfy every one (a rebuilt row's premises and fragment are not reported).
+   stated for the reading op. The rows the recipe imposes on the bound graph are rebuilt (`required`), so a row the
+   certificate leaves out is not trusted away: `x*` must satisfy every one (a rebuilt row's premises and fragment are
+   not reported).
 
    Coefficient `k` is certified when `x*` satisfies every row and every rebuilt recipe row, and `check` accepts the
    masked LP restricted to step `k` and the steps it reads; `Proofs/Core/Cert.lean`: `x*` is then lexicographically
@@ -295,8 +297,8 @@ def helperUsed (env : Env) (e : Expr) (args : Used) : Used :=
 
 mutual
 /-- The claims `e` reads in `env`, a superset of those the engine logs: an absent sum or difference logs none, a
-    binding's only where a reference uses it (`lets`), a requirement's none; what is emitted or read as a regime always
-    counts, as does a branch left after specialization. -/
+    binding's only where a reference uses it (`lets`), a requirement's only its gain helpers'; what is emitted or read
+    as a regime always counts, as does a branch left after specialization. -/
 def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | .none => ⟨some [], true, some []⟩
   | .change i => ⟨some [], env.dxs[i]? == some Option.none, some []⟩
@@ -315,7 +317,7 @@ def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | .ref n => (lets.lookup n).getD ⟨some [], false, some []⟩
   | .require e b =>
     let y := usedExpr env lets b
-    { y with absent := true, kept := Used.keep (usedExpr env lets e).kept y.kept }
+    { y with absent := true, kept := Used.keep (usedExpr env lets e).all y.kept }
   | .regime a b _ => ((usedExpr env lets a).join (usedExpr env lets b) true).sent
   | .emit _ b => (usedExpr env lets b).sent
   | .seq a b => (usedExpr env lets a).join (usedExpr env lets b) false
@@ -1161,7 +1163,8 @@ def line (c : Cert) (l : String) : Except String Cert := do
     pure { c with graph := c.graph ++ [l], assume := f }
   | ["stated", n] => pure { c with graph := c.graph ++ [l], stated := c.stated ++ [← Protocol.pctDecode n] }
   | ["stated", n, out] =>
-    pure { c with graph := c.graph ++ [l], statedAt := c.statedAt ++ [(← Protocol.pctDecode n, out)] }
+    pure { c with graph := c.graph ++ [l],
+                  statedAt := c.statedAt ++ [(← Protocol.pctDecode n, ← Protocol.pctDecode out)] }
   | "xf" :: n :: d => do
     if n == "_" then throw "an xf line of no parameter (_)"
     if c.xfs.any (·.1 == n) then throw s!"two xf lines of {n}"

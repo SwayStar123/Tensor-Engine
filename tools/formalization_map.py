@@ -479,8 +479,8 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian propagation draws": ("conditional modelling assumption — propagation_split proves its operator-norm "
                                    "tail and CLT term for i.i.d. Gaussian init entries; a uniform or orthogonal init "
                                    "is outside the proof (restated by `init_law`)"),
-    "activation gradient independence": ("conditional modelling assumption, not proved — the G, X "
-                                         "independence hypothesis of the activation backward lower bounds; a real backward pass "
+    "activation gradient independence": ("conditional modelling assumption, not proved — the G, X independence "
+                                         "hypothesis of the activation backward lower bounds; a real backward pass "
                                          "computes G through the forward"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "

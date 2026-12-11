@@ -96,7 +96,8 @@ def _uncertified(graph) -> tuple[Stated, ...]:
                               TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
     from .primitives import of
     drawn = any(of(op).applies_matrix(op) and not op.param.zero_init for op in graph.ops if op.param is not None)
-    return (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, GAUSSIAN_PROPAGATION_DRAWS) if drawn else ()
+    regimes = (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, GAUSSIAN_PROPAGATION_DRAWS)
+    return regimes if drawn else ()
 
 
 def _subgaussian_sites(graph) -> str:

@@ -335,7 +335,8 @@ class InitStructure:
         found: dict = {}
         for key, reading in READINGS.items():
             for o in self.graph.ops:
-                if o.kind == key[0] and key[4].startswith(role_prefix(o)) and set(STRUCTURAL.get(key, {})) <= self.met(o):
+                if (o.kind == key[0] and key[4].startswith(role_prefix(o))
+                        and set(STRUCTURAL.get(key, {})) <= self.met(o)):
                     discharged = key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)
                     for premise in premises(reading):
                         if not (discharged and premise is SYMMETRIC_ACT_INPUT):

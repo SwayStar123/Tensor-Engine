@@ -460,6 +460,8 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
             raise ValueError("no part of the change is built through W^T (share None)")
         read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
+    if part != "built":
+        read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
     terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
     return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
 
