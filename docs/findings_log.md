@@ -11,6 +11,36 @@ blockers (`cert_whatif` models): floor bound 205, frozen 58, pinned 43, decided 
 update attained 3, symbolic branch 2, union piece 1. mlp's sigmas wait on premise scoping (unbuilt change
 independence, attained gate change: lead 6cad247e's E1/E2).
 
+## 2026-12-10 — `EPS_DAMPED_ONSET` is an allowlist: a regression's vanishing seed damps an eps sized at its reading
+
+x (dense, width n) -> R (readout, init n^-1) -> scalar gate alpha -> MSE at target 0, Adam, beta1 = 0, 64 seeds, widths
+64 .. 8192, eps(ratio 1) the held-out median first gradient (`tests/test_zero_limit_loss.py`): alpha's first update /
+lr has width slope -0.404 (band 0.070) against the derived 0; random targets of scale 10: +0.002 (band 0.068). The
+seed f_0 = n^-1/2 xi makes alpha's gradient n^-1 against its reading n^-1/2, where eps is sized (P452 T5 Ex Z). Master
+stated neither `UNIT_LOSS_GRADIENT` nor `EPS_DAMPED_ONSET`; #670's B2 states the first, which is the cause (the
+readings are exact given it), but "damps no step" stood. Following the transient referee
+(`pro-answers:results/audits/transient_irrelevance_referee.md` §1.2, H6), `EPS_DAMPED_ONSET` is now stated wherever
+a reading is not certified attained (`solve.EpsReading.upper`, per reading: the parameter's or slice's gradient
+attained at both scales, the seed by its law, over more than one class or visible key), the Ex Z gate, a two-entry
+LayerNorm and an order-refined qk-norm gain its planted faults. Attainment rests on the premises the derivation
+states; the cases they do not name are open (`docs/todo.md`, attainment step).
+
+## 2026-12-10 — The interval read's premise splits; corners reach forward changes and earliest layers
+
+Reviews of #670 and referees. Change rules and a block's own earliest-layer reads take the corner read; only the
+inputs a rule falls in are boxed. A state is refused through boxes only where every issue rests on them, and those
+boxes alone are dropped under `NORMALISER_ATTAINED`, naming the refusal. The box premise splits into init-order
+attainment (`NORMALISER_INIT_ATTAINED`, certified as Cor 3b N1 from the init rows, N2 for a renormalised output) and
+no cancellation at ties (`NORMALISER_NO_CANCELLATION`, Model D); a box read also states `BOX_CORNER_PEAK` (Lemma 0
+needs max-plus form). Premises reach every parameter reading what the box moves. Release models (falling inputs;
+dropped): Llama 17, none; V4.1 28, 4 (`pool`, `wkv_global`, both `wkv`); K3 (Adam, Muon) 14, 3 (`route`, `route_1`,
+`wkv_a`); no coefficient changed. P452 T5: a regression's seed states `UNIT_LOSS_GRADIENT` (Ex Z),
+`EPS_DAMPED_ONSET` where the init gradient is unattained by structure (Thm 1), `INIT_KINK_DENSITY` (Prop 5). Onset
+referee B (Thm O10.1): a falling step's cap holds only under matched memory (`Transform.matched_memory`); without it
+the step reads (i), its window's largest gradient over eps, which over-steps behind a normaliser (default Shampoo2,
+`every` = 10, is unsettled there); β₂ = 0 < β₁ is refused at execution. Its eps is sized at its training gradient
+(unsettled where none). A cap read above its gradient, or a step read at an earlier, larger gradient, is an upper
+reading (`Orders.upper`): nothing is sized or attained at what it moves. Open: in `docs/todo.md` (attainment step).
 ## 2026-12-10 — A sum's mean is read given the other sources: W^T W h's Z-dot part and two maps over a fixed side along c
 
 Oracle test of the tropical-ket calculus (pro-answers `RESULT.md` §4 F1, F2), derived by hand twice (lead, blind Opus;
@@ -188,6 +218,38 @@ T1b's joint convergence) is not formalised, so a K_S = ∅ from C2 still rests o
 certifies CX0 (without the - 1 it is refused); the D2 zero at an even phi is certified, the x y^2 - x^2 y zero inside
 one character is not (C2 is incomplete, as P450 says).
 
+## 2026-12-09 — P450 refines P448 §8: K_S is a set, k_S = ∞ needs a certificate
+
+P450 (refereed, `pro-answers:results/pro_answers/P450.md` §2, §5) refutes P448 §8.4 / §8.5 as worded. K_S is the set
+of steps at which (LA) holds, decided per step by a structural-zero pass on each sum's support per region; it is no
+threshold (CE-3a, Program G). Mean sums under sign / Lion / Adam have k_S ≥ 3; sign-type scalar gates and logits are 2 in law only. k_S = ∞
+needs a listed certificate, never a zero jet (one-way off 𝒟; Adam's t log(1/t)) or "no symmetry found" (the D2 Stein zero).
+
+## 2026-12-09 — The two-bracket upper reading was unsound, now the interval recurrence
+
+P448 (`docs/research/p448_trained_alignment/README.md` §3), executed on the shipped path (`GraphModel`,
+`EngineOptimizer`, widths 2^6-2^12, 10 seeds, slope ± SE; `tests/test_interval_upper.py`). Model C (a norm behind
+`M u_t` and a trained gain, SGD): the true step-2 gradient of M has slope +0.483 ± 0.020 while both brackets read n^0
+and the SGD peak was n^0, an n^1/2 over-step. Model B: the aligned reading gave n^-1/2 from step 2 (truth n^0). Model D:
+at the critical base lr 1/128 the penalty's step cancels the norm input's init part (rms x1 slope -0.493 ± 0.009, the
+norm's step-2 gradient -0.005 ± 0.011 against the n^-1/2 read); at half it the generic orders hold. A one-source depth
+read's query has an exactly zero gradient (SGD and Adam).
+
+The aligned recurrence now reads every backward rule at the corners of each input's box [init order, upper order]
+(`solve._box`, P448 Theorem 1) and takes the largest: Model B reads n^0, Model C's peak n^1/2. The inputs a rule falls
+in are found by a probe on the rule (`solve._falls`). Wherever training has changed such an input, `NORMALISER_INPUT`
+is stated on the parameters upstream: Cor 3b (N1) would certify a change strictly below the init order, but only with
+that order attained, which nothing derives (the break-it pass: x = h - h + n^-1/2 Z u and x = relu(-relu(W u)) +
+n^-1/2 Z u under-read Z's gradient by n^1/2, slopes -0.475 ± 0.035 and -0.416 ± 0.095 against n^-1, as on the parent
+commit; their covering premises reach only `Derivation.stated`, not Z's). Where the corners reach no finite state
+(Kimi K3's and DeepSeek-V4.1's depth stacks: a source's init order through the keys' norm compounds over the stack's
+fixed point) the inputs are read at their upper order under `NORMALISER_ATTAINED` (Cor 3b (N3)), as where the input is
+zero at init. Release models: no sigma, mu, eps, peak or gradient order changes; the premise is stated on 37/39
+(dense Llama), 81/83 (V4.1), 58/60 (K3) parameters. Momentum and damped-Adam steps read the largest gradient so far. A
+depth read of a stack no push writes (no partial) gives its query no gradient (`DepthRead.flat_at`). Open: fuzz 34's
+`read3` sees one source only at its first block (a push follows it), a per-block zero this graph-level rule does not
+read; init-order attainment (for N1) and (N2) pinned inputs; the earliest layer's reads and forward change rules get no
+box; the Lean port of the corner read.
 ## 2026-12-09 — Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if
 
 An op line now binds the tensors its rules read past its inputs (`reads=`, `rules.operands`: attend's scores, a

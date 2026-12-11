@@ -14,6 +14,7 @@
    * sigmoid':  1/(16√(1 + v)) ≤ E σ'(z)² ≤ (2 + v)/(8(4 + 3v));  any law in L²: exp(−EX²/2)/16 ≤ E σ'(X)².
    * silu':     1/8 ≤ E silu'(z)² ≤ 9/4.
    (φ' is the executed backward map at dy = 1: `Ops.reluVjp 1`, `Ops.tanhVjp 1`, ...) -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -27,11 +28,6 @@ namespace TensorEngine.ActLower
 open Ops
 
 /-! ### Gaussian tools -/
-
-lemma integral_sq_gauss (v : NNReal) : ∫ z, z ^ 2 ∂(gaussianReal 0 v) = v := by
-  have h := variance_eq_integral (μ := gaussianReal 0 v) (X := fun x : ℝ => x) measurable_id.aemeasurable
-  rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at h
-  simpa using h.symm
 
 lemma integrable_sq_gauss (v : NNReal) : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 v) :=
   (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq
@@ -101,7 +97,7 @@ theorem gauss_of_sym {φ : ℝ → ℝ} {lo hi : ℝ}
     (h : ∀ μ : Measure ℝ, μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
       lo * ∫ z, z ^ 2 ∂μ ≤ ∫ z, φ z ^ 2 ∂μ ∧ ∫ z, φ z ^ 2 ∂μ ≤ hi * ∫ z, z ^ 2 ∂μ) (v : NNReal) :
     lo * v ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ∧ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ hi * v := by
-  simpa only [integral_sq_gauss] using h _ (gaussianReal_symm v) (integrable_sq_gauss v)
+  simpa only [integral_sq_gaussianReal_zero] using h _ (gaussianReal_symm v) (integrable_sq_gauss v)
 
 /-- z/2 ~ N(0, v/4): E f(z/2) = E_{N(0, v/4)} f. -/
 lemma integral_comp_half (v : NNReal) (f : ℝ → ℝ) (hf : Measurable f) :
@@ -208,7 +204,7 @@ theorem gauss_tanh_sq_lower (v : NNReal) :
     (v : ℝ) / (1 + 3 * v) ≤ ∫ z, (tanhAct z) ^ 2 ∂(gaussianReal 0 v) := by
   have h := tanh_sq_lower_moments (μ := gaussianReal 0 v) (fun z => z)
     (memLp_id_gaussianReal (μ := 0) (v := v) 4)
-  rw [integral_sq_gauss, Limits.integral_pow_four_gaussianReal] at h
+  rw [integral_sq_gaussianReal_zero, Limits.integral_pow_four_gaussianReal] at h
   set T := ∫ z, (tanhAct z) ^ 2 ∂(gaussianReal 0 v)
   have hv : (0 : ℝ) ≤ v := v.2
   rw [div_le_iff₀ (by positivity)]

@@ -373,8 +373,8 @@ def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: fl
     scale = {axis: v for axis, v in zip(AXES, cond) if axis in traced.bases}
     if moved := untraced(p, traced, cond):
         raise ValueError(f"the engine did not trace {moved}, which differ from the proxy in {cond}")
-    traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=factors, branches=branches)
+    traced.init_(net, rules, scale)
     proxy = {axis: v for axis, v in zip(AXES, p.proxy) if axis in traced.bases}     # where the base lr is tuned
     groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS,
                                  reference=proxy, stock=True)

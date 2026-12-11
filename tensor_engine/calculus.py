@@ -42,6 +42,7 @@ from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
                           Monotonicity, Stated, Structure)
 from .capture import Law
+from .checks import Passed
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
@@ -247,6 +248,10 @@ class Optimizer:
             return None
         return {OneUseDirection.GRADIENT: 1, OneUseDirection.SIGN: 0}.get(transform.one_use_direction)
 
+    def matched_memory(self, param, geometry: ParamGeometry) -> bool:
+        """Whether this parameter's transform has matched memory (`Transform.matched_memory`)."""
+        return self.transform_for(param, geometry).matched_memory()
+
     def keeps_damping(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's executed step keeps its transform's damping (not where a constraint drops it,
         `Constraint.undamped`)."""
@@ -266,6 +271,8 @@ class Optimizer:
                 raise DerivationError(f"optimizer {self.name}: an undamped step of gradient degree {degree} grows "
                                       "without bound as the gradient vanishes")
             assumptions += (FALLING_STEP,)
+            if self.memory_class_for(param, geometry) is MemoryClass.HYBRID:
+                assumptions += (HYBRID_FALLING_STEP,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
         reading = self.rank_reading(param, geometry)
@@ -729,6 +736,12 @@ class Transform:
         """Where its step's entry exponent (`entry`) holds only past a size: none."""
         return ()
 
+    def matched_memory(self) -> bool:
+        """Whether its damped statistic carries every gradient its momentum does at every step, so a falling step stays
+        within its cap (P452 onset Thm O10.1 (ii); beta2 = 0 < beta1 is refused by `check_betas`). False where no rule
+        says so: the step then reads its window's largest gradient (Thm O10.1 (i), `onset._step_order`)."""
+        return False
+
     def below_damping_degree(self) -> int | None:
         """Gradient homogeneity where this transform's damping dominates; None when undamped."""
         raise NotImplementedError(f"transform {self}: below-damping degree is not specified")
@@ -841,7 +854,9 @@ class Transform:
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
         the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
         `AdEMAMix`). A transform without a rule says so."""
-        raise FirstStepRefused(f"first-step coefficients of transform {self}")
+        raise FirstStepRefused(
+            f"first-step coefficients of transform {self}: it defines no first-step rule, so none exists for an "
+            "optimizer containing it")
 
     def step_scale_filter(self, betas) -> Filter:
         """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
@@ -1061,8 +1076,9 @@ SHARED_DAMPING = Stated(
 
 def falling_step_cap(degree: int, power: int, k: float) -> float:  # boundary: float — numeric cap constant
     """The largest x (x^p + eps)^((d - 1) / p) over gradients x at or below the training scale, over its value at x = 1
-    (eps = k): the peak sits at x^p = k / -d, so the cap is 1 where k >= -d and
-    (k / -d)^(1/p) ((1 + k) (-d) / ((1 - d) k))^((1 - d) / p) below it ((1 + k) / (2 sqrt k) at d = -1, p = 2)."""
+    (eps = k), for one gradient (a history adds `FALLING_STEP`'s C_m): the peak sits at x^p = k / -d, so the cap is 1
+    where k >= -d and (k / -d)^(1/p) ((1 + k) (-d) / ((1 - d) k))^((1 - d) / p) below it ((1 + k) / (2 sqrt k) at
+    d = -1, p = 2)."""
     if degree >= 0 or k <= 0:
         raise ValueError(f"falling step cap: degree {degree} < 0 and k {k} > 0 expected")
     if k >= -degree:
@@ -1072,12 +1088,21 @@ def falling_step_cap(degree: int, power: int, k: float) -> float:  # boundary: f
 
 FALLING_STEP = Stated(
     "step falling with the gradient",
-    "an update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. Its "
-    "damping, which tracks the training-scale damped quantity (degree p), caps it where that quantity meets eps: the "
-    "exponents hold, and the largest step over the training-scale one is the constant `falling_step_cap(d, p, k)` for a "
-    "step damped like Shampoo's (x (x^p + eps)^((d - 1) / p) per direction x), k = eps over the damped quantity per "
-    "direction at the training scale (c r for eps = c ||G||_F^2 on a flat rank-r gradient: large where c r is small); "
-    "another damping shape is capped without this number")
+    "an update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. "
+    "Where its damped statistic carries every gradient its momentum does (`Transform.matched_memory`), its damping "
+    "caps it where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p) (P452 onset Thm O10.1 (ii)), at "
+    "most C_m `falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = eps over the"
+    " damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and statistic "
+    "filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a root reused "
+    "between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (Thm O10.1 (i)): the step is "
+    "read at its window's largest gradient (`onset._step_order`). A cap read is an upper reading unless the gradient "
+    "sits at eps's size")
+
+HYBRID_FALLING_STEP = Stated(
+    "falling step's memory constant under hybrid memory",
+    "under hybrid memory (1 - beta2 ~ 1/H, beta1 fixed) `FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2) "
+    "(C_inf^2 = (1 - beta1) / ((1 + beta1) (1 - beta2))), attained by a spike after a quiet stretch: the exponents "
+    "along the horizon hold only up to that H^(1/2) factor (onset referee B, O10 (c))")
 
 
 @dataclass(frozen=True)
@@ -2521,7 +2546,8 @@ class Orthogonal(Transform):
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2). The exact polar factor
         maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
-            raise FirstStepRefused("first-step coefficients of Muon on a vector")
+            raise FirstStepRefused("first-step coefficients of Muon on a vector: it orthogonalises matrices (give "
+                                   "vector parameters another optimizer with an `Assignment`)")
         return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
@@ -2739,6 +2765,10 @@ class Kronecker(Transform):
 
     def below_damping_degree(self):
         return 1
+
+    def matched_memory(self) -> Passed:
+        """Refreshed every step (``every`` 1): a reused root misses the gradients momentum carries since."""
+        return self.every == 1
 
     def vectors(self):
         return Elementwise(memory_class=self.memory_class)
