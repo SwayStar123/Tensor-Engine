@@ -273,13 +273,18 @@ def _executed(make, base, depth, seq) -> list:
     return soundness.sites(model, model.tape)
 
 
-def _keyed_mix_graph():
+def _keyed_mix_graph(single_query=False, single_key=False):
     g = Graph(seq=Mono.of(seq=1))
     heads, rest, over = (g.dim(name, base_size=2) for name in ("heads", "rest", "over"))
     w = g.input("weights", heads, encoding="dense")
     q, k = (g.input(name, (heads, rest, over), encoding="dense") for name in ("q", "k"))
-    values = g.contract(q, k, over, "values")
-    g.mix(w, values, heads, "mixed", keys=g.seq)
+    for tensor, single in ((q, single_query), (k, single_key)):
+        if single:
+            tensor.layout = ("batch", 1, *tensor.dims)
+    keys = ONE if single_key else g.seq
+    values = g.contract(q, k, over, "values", keys=keys, queries=ONE if single_query else g.seq,
+                        key_count=(1 if single_key else g.seq) if single_query != single_key else None)
+    g.mix(w, values, heads, "mixed", keys=keys)
     return g
 
 
@@ -315,8 +320,11 @@ def test_keyed_mix_reads_only_the_selected_pair_and_retained_feature():
                                      Fraction(feature_hits[-1] + 1, dv.shape[-1])),)),)
 
 
-def test_window_restricts_contraction_pairs_through_keyed_mix():
-    g = _keyed_mix_graph()
+@pytest.mark.parametrize("single_query,single_key", [(False, False), (True, False), (True, True)])
+def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, single_key):
+    from tensor_engine.primitives.keymask import shows_every_row
+
+    g = _keyed_mix_graph(single_query, single_key)
     values, mixed = (g.tensors[n] for n in ("values", "mixed"))
     masked = g.keymask(mixed, "window", "window", count=1)
     g.loss(masked)
@@ -326,9 +334,33 @@ def test_window_restricts_contraction_pairs_through_keyed_mix():
     (out,), _ = model(None, inputs={n: torch.ones_like(x).requires_grad_() for n, x in xs.items()})
     scores, = [y for op, _, _, y in model.tape if op is values.producer]
     dv, = torch.autograd.grad(out, scores, torch.ones_like(out))
-    diagonal = torch.eye(out.shape[1], dtype=torch.bool)[None, :, :, None, None]
-    assert torch.equal(dv != 0, diagonal.expand_as(dv))
-    assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (ONE, ONE)
+    diagonal = torch.eye(*out.shape[1:3], dtype=torch.bool)
+    assert torch.equal(out.isfinite().any(dim=(2, 3)), diagonal.any(dim=1).expand(out.shape[0], -1))
+    if not single_query or single_key:
+        assert shows_every_row(masked.producer) == bool(diagonal.any(dim=1).all())
+    support = diagonal.any(dim=0, keepdim=True) if single_query else diagonal
+    assert torch.equal(dv != 0, support[None, :, :, None, None].expand_as(dv))
+    assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (
+        g.seq if single_query and not single_key else ONE, ONE)
+
+
+def test_key_oracle_skips_rows_before_the_causal_lag():
+    g = Graph()
+    d = g.dim("dot", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    q.layout = k.layout = ("batch", 1, d)
+    values = g.contract(q, k, d, "values")
+    values.layout = ("batch", 1, 1)
+    probs = g.softmax(values, "probs", mask="causal")
+    g.loss(probs)
+    model, xs = liveness.executed(g, seq=1)
+    model.tape = []
+    model(None, inputs=xs)
+    site, = [s for s in soundness.sites(model, model.tape) if s.op is probs.producer]
+    inp = torch.ones_like(site.xs[0]).requires_grad_()
+    grad, = torch.autograd.grad(site.run((inp,)).sum(), inp)
+    assert torch.equal(grad, torch.zeros_like(inp))
+    assert not soundness.check_index_map(site)
 
 
 @functools.cache

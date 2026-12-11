@@ -294,7 +294,10 @@ def _key_reads(site: Site, w, g, out) -> list[str]:
         x = site.xs[i]
         if m.keys not in ("all", "prefix") or i not in site.free or lead(op.inputs[i], x) != 3:
             continue
-        for q in sorted({min(m.lag, x.shape[1] - 1), x.shape[1] - 1}):
+        end = min(x.shape[1], out.shape[1])
+        if m.lag >= end:
+            continue
+        for q in sorted({m.lag, end - 1}):
             expected = set(range(x.shape[2] if m.keys == "all" else min(q + 1, x.shape[2])))
             # Causal outputs beyond the prefix are constants, not reads.
             probes = [(q,)]
