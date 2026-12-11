@@ -47,6 +47,11 @@ def is_setup(value):
     return getattr(type(value), "tensor_engine_setup", False) is True
 
 
+def is_applied(model):
+    """Whether `apply_multipliers` has set ``model`` (or a module of it) up."""
+    return any(is_setup(getattr(module, APPLIED, None)) for module in model.modules())
+
+
 def original_parameter_name(name):
     """A parameter's name before torch parametrization renamed it (``a.parametrizations.w.original`` -> ``a.w``)."""
     parts = name.split(".")
@@ -151,7 +156,7 @@ def apply_multipliers(model, parameter_multipliers, factors, writes=()):
 
     Parametrization renames state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``;
     save and load checkpoints in the same parametrization state."""
-    if any(is_setup(getattr(module, APPLIED, None)) for module in model.modules()):
+    if is_applied(model):
         raise ValueError("setup multipliers are already applied to this model; apply multipliers only once")
     modules = dict(model.named_modules(remove_duplicate=False))
     paths = {name: (name.rsplit(".", 1) if "." in name else ("", name)) for name in parameter_multipliers}

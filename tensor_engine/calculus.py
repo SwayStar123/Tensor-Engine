@@ -854,7 +854,9 @@ class Transform:
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
         the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
         `AdEMAMix`). A transform without a rule says so."""
-        raise FirstStepRefused(f"first-step coefficients of transform {self}")
+        raise FirstStepRefused(
+            f"first-step coefficients of transform {self}: it defines no first-step rule, so none exists for an "
+            "optimizer containing it")
 
     def step_scale_filter(self, betas) -> Filter:
         """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
@@ -2544,7 +2546,8 @@ class Orthogonal(Transform):
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2). The exact polar factor
         maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
-            raise FirstStepRefused("first-step coefficients of Muon on a vector")
+            raise FirstStepRefused("first-step coefficients of Muon on a vector: it orthogonalises matrices (give "
+                                   "vector parameters another optimizer with an `Assignment`)")
         return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
