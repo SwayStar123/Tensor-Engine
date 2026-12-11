@@ -91,7 +91,10 @@ class AxisProg:
         """Bind fx node ``n`` to its program node, else make it opaque."""
         values = [record.get(n.name) for record in self.records]
         try:
-            self.bind(n, values)
+            try:
+                self.bind(n, values)
+            except (IndexError, KeyError, TypeError, ValueError) as error:   # an argument spelling a row does not parse
+                raise Unbound(f"{op_key(n)}: its binding row cannot read its arguments ({type(error).__name__})")
         except Unbound as reason:
             if isinstance(values[0], torch.Tensor):
                 self.opaque[n.name] = str(reason)

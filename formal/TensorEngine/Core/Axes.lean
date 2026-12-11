@@ -187,13 +187,12 @@ def litProd : List Ext → Option Nat
   | _ => none
 
 /-- The extent of an output of segment `(as, os)`: itself, or for an inferred `.lit (-1)`, the segment's product (a
-    merge) or the one split atom over the other outputs' literals. -/
+    merge) or its product over the other outputs' literals (a split or carry; exact by the per-build certificate). -/
 def outExt (as : List Atom) (os : List Out) (e : Ext) : Option Ext :=
   if e != .lit (-1) then some e
-  else match os, as with
-    | [_], _ => some (slotExt as)
-    | _, [x] => (litProd ((os.map (·.ext)).filter (· != .lit (-1)))).map (.fdiv x.ext ·)
-    | _, _ => none
+  else match os with
+    | [_] => some (slotExt as)
+    | _ => (litProd ((os.map (·.ext)).filter (· != .lit (-1)))).map (.fdiv (slotExt as) ·)
 
 def freshSlots (site : Nat) (s : AxSort) (as : List Atom) (os : List Out) : Nat → List Out → Option (List Slot)
   | _, [] => some []

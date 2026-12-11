@@ -6,7 +6,7 @@
    program also `s <node> <k>` (that node's slot `k`) and `?` (a reshape output torch infers, `.lit (-1)`). A sort is
    `B P K F U`. An instruction is `perm <r> <i>…`, `bc <a> e`, `drop <a>`, `radix <r> e…`, `aff <a> e e <stride>
    <dilation> <kernel>` (lo, hi), `mod <a> e <shift>`, `gat <a> e`. A node is `<name>` then its body: `in <r> (<sort>
-   e)…` (declared atoms), `ix <node> <m> <instruction>…` (applied in order), `cat <a> <k> <node>…`, or `ein <k> (<node>
+   e)…` (declared atoms), `ix <node> <m> <instruction>…` (applied in order), `cat <a> <k> <node>…` (its parts' other slots unified as a label's), or `ein <k> (<node>
    <r> <label>…)… <r> <label>…` (equal labels unify their slots: the slots of every build value 1 give way to the
    others, which must agree at every build; the first stays, its sort joined with theirs); then its executed shape
    `_` or `<r>` and the builds' extents, build by build, comes after the name, then the body's token count.
@@ -104,18 +104,25 @@ def envP (builds : Nat) : Parser Env := do
 /-- Whether a slot's extent is 1 at every build. -/
 def unit (env : Env) (σ : Slot) : Bool := env.all fun ρ => (slotExt σ).eval ρ == 1
 
-/-- The slots one label names: those of extent 1 at every build give way to the others, which must agree at every
-    build; the first stays, its sort joined with the others'. -/
+/-- An untyped node's stand-in slot (`standIn`): it carries no extent of its own. -/
+def standInSlot (σ : Slot) : Bool :=
+  σ.all fun a => a.sort == .U && match a.ext with
+    | .var i => i.startsWith "fr:"
+    | _ => false
+
+/-- The slots one label names (or one axis of a `cat`'s parts): those of extent 1 at every build give way to the
+    others, which must agree at every build (the per-build certificate); the first that is no stand-in stays, its sort
+    joined with the others'. -/
 def unifyLabel (env : Env) (slots : List Slot) : Except String Slot := do
   let real := slots.filter (!unit env ·)
-  match real with
+  match (real.filter (!standInSlot ·)) ++ real.filter standInSlot with
   | [] => match slots with
     | σ :: _ => pure σ
     | [] => throw "a label no operand names"
   | σ :: rest =>
     if !rest.all fun τ => env.all fun ρ => (slotExt τ).eval ρ == (slotExt σ).eval ρ then
       throw "a label's slots differ at a build"
-    match σ, joinSort (real.flatMap id) with
+    match σ, joinSort ((real.filter (!standInSlot ·)).flatMap id) with
     | [a], some s => pure [{ a with sort := s }]
     | _, some _ => pure σ
     | _, none => throw "a label's sorts do not join"
@@ -145,7 +152,10 @@ def body (site : Nat) (env : Env) (types : Types) : Parser Ty := do
   | "cat" => do
     let a ← nat
     let parts ← repeatP (do StateT.lift (lookup types (← token))) (← nat)
-    match Ix.type site env (.cat a) parts with
+    let rank := (parts.head?.map List.length).getD 0
+    let shared ← StateT.lift ((List.range rank).mapM fun k =>
+      if k == a then pure [] else unifyLabel env (parts.map (·.getD k [])))
+    match Ix.type site env (.cat a) (parts.map fun τ => shared.set a (τ.getD a [])) with
     | some τ => pure τ
     | none => throw "cat does not type"
   | "ein" => einP env types
