@@ -64,7 +64,7 @@ from scipy import integrate
 from scipy.special import erf, gammaln, polygamma
 from scipy.stats import binom
 
-from . import constants, init_law, lost, measurable
+from . import constants, core, init_law, lost, measurable
 from .along import INDEPENDENT, Along, fixed_size, nonnegative, of_second, structured
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, USE_TRACE_ROUNDING, DataLaw,
                           SpectralProbe, Stated)
@@ -2127,7 +2127,8 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                                        data=data, base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, composed.forward, composed.backward, composed.loss_ms, batch, seq_len, composed.classes,
                          data, reported_inputs, probe is not None, theory, overridden_inputs=overridden_inputs,
-                         init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
+                         init_stated=init_law.stated(model.ctx.init_law, model.graph),
+                         rules_stated=(*sc.stated, *(() if core.available() else (core.UNAVAILABLE,))),
                          lost_drops={reason: frozenset(sites) for reason, sites in sc.lost_drops.items()},
                          betas=tuple(betas), loss_rows=sc.loss_rows, loss_seed=sc.loss_seed, law=sc.law,
                          refused=refusals, zero=composed.zero)

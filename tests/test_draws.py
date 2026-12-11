@@ -108,3 +108,14 @@ def test_without_the_core_summands_are_dependent(monkeypatch):
     assert not draws.private(t["q"].producer, prov)
     assert not draws.fresh(((t["x"],), (t["q"],)), prov, InitLaw.GAUSSIAN)
     assert "dependent" in core.UNAVAILABLE.statement
+
+
+
+def test_a_first_step_without_the_core_states_it(monkeypatch):
+    """A fresh sum's summands then read dependent: their uses refuse, and `core.UNAVAILABLE` names the cause."""
+    from tests.first_step_mhc_cases import _predict
+    with_core = _predict("summed_fresh", "adam")
+    monkeypatch.setattr(core, "_LIB", None)
+    without = _predict("summed_fresh", "adam")
+    assert core.UNAVAILABLE in without.stated and core.UNAVAILABLE not in with_core.stated
+    assert set(without.params) < set(with_core.params) and set(without.refused)

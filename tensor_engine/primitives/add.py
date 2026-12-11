@@ -184,8 +184,7 @@ class Add(BaseValue, InitRows, Primitive):
         def backward(g):                                    # claims.ADD_BACKWARD
             return summand_gradients(op, g, projections, sc, op.inputs[:1], op.inputs[1:], values=xs)
         scales = summand_scales(sc.ctx, [x.name for x in op.inputs]) if any(x.random_gram for x in xs) else None
-        # independent (the premise `sum_kurtosis` reads; correlated operands are refused) Gaussian rows of fixed
-        # variances sum to Gaussian rows
+        # independent Gaussian rows of fixed variances (`sum_kurtosis`'s premise) sum to Gaussian rows
         rows = all(x.row == GAUSSIAN_ROWS for x in xs if x.rms > 0) and any(x.rms > 0 for x in xs)
         return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, fixed_directions=True,
                         along=along, rms=rms, row=GAUSSIAN_ROWS if rows else None,

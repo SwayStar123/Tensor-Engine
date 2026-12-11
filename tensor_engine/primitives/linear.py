@@ -843,7 +843,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
                 moments = replace(lost.scaled(g.lost, math.sqrt(alpha2)), own_only=False, flat=False)
                 mixed = replace(mixed, lost=moments, lost_reason=None)
             elif carries_rows:
-                if independent and not p.tied:
+                if independent:
                     # (W^T g) . x = g . W x maps the input's own rows to the output's; every other probe upstream is
                     # W-free, along which W^T's image vanishes: the own rows carry the whole part (own-only no more)
                     moments = g.lost
