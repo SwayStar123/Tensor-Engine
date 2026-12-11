@@ -7,7 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
-from .. import lineage, provenance, rulelang, rules
+from .. import affine_lineage, lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
                            FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, FLOOR_ROWS_CHECK, LAYER_NORM_UNCORRELATED,
                            NORM_EPS_NEGLIGIBLE,
@@ -15,6 +15,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BR
                            SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
+from ..checks import Record
 from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
@@ -31,7 +32,7 @@ from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, N
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   suffix_axes, unit_start, unknown_value, use_positions, weight_gradient)
+                   suffix_axes, undeclared, unit_start, unknown_value, use_positions, weight_gradient)
 from .base import ForwardSum, forward_accumulation
 
 NORM_PROFILE_FLOOR = Stated(
@@ -105,6 +106,21 @@ def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
         return math.prod(count_value(e if isinstance(e, Dim) else e.expr, fixed) for e in over.extents) // over.groups
     except LookupError:
         return None
+
+
+def _centred_share_failure(op, d) -> Record:
+    """A leading uniform constant is annihilated while centring contracts the RMS of every remaining term."""
+    if op.attrs["norm_kind"] != "layer":
+        return ""
+    x = op.inputs[0]
+    terms = affine_lineage.terms(x)
+    if not terms.pop(None, 0):
+        return ""
+    ray = affine_lineage.smaller_ray(terms, d.forward, ONE)
+    if terms and not ray:
+        return ""
+    where = f" along {ray}" if ray else ""
+    return f"{x.name}: centring removes its nonzero constant and leaves only a smaller RMS{where}"
 
 
 def _centred_single(op, shape=None) -> bool:
@@ -247,6 +263,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
 
     def post_solve_premises(self, op, d, readers):
+        from ..solve import refute_premises
+        if reason := _centred_share_failure(op, d):
+            over = op.attrs["over"]
+            multiple = (_fixed_entries(op, d.graph) or 0) > 1 or any(p > 0 for _, p in over.size.powers)
+            also = (LAYER_NORM_UNCORRELATED,) if multiple else ()
+            return refute_premises(op, d, reason, BOUNDED_CENTRED_SHARE, *also)
         return floor_read(op, d, readers) if self.floored(op) else ()
 
     def row_multiple(self, op, over):
@@ -372,6 +394,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         or of batch entries sharing a mean (`SHARED_BATCH_MEAN`: aligned, an upper bound); backward, the radial projection
         sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence` (its aligned reading bounds any
         sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
+        if reason := _centred_share_failure(op, d):
+            undeclared(self.kind, f"{BOUNDED_CENTRED_SHARE.name}: {reason}")
         size, layer = semantics.quantity(Var("over_size"), op), op.attrs["norm_kind"] == "layer"
         aligned = rules.aligned_gain(size, Coherence.ALIGNED)
         sums = ((forward_accumulation(op, "mean", aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else

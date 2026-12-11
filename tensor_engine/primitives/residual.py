@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import weakref
 
-from .. import measurable, provenance, rulelang, rules
+from .. import affine_lineage, measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
+from ..checks import Record
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
@@ -126,6 +127,21 @@ def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
 
 
+def _write_correlation_failure(op, d) -> Record:
+    """A nonzero stream multiple plus vanishing relative RMS has limiting cosine equal to its sign."""
+    if not _normalized(op):
+        return ""
+    x, b = op.inputs
+    terms = affine_lineage.terms(b, stop=x)
+    if not (multiple := terms.pop(x, 0)):
+        return ""
+    ray = affine_lineage.smaller_ray(terms, d.forward, d.forward[x.name])
+    if terms and not ray:
+        return ""
+    where = f" along {ray}" if ray else ""
+    return f"{b.name} has leading term {multiple} * {x.name}{where}, not an uncorrelated write"
+
+
 class _DerivedScales(dict):
     """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
 
@@ -188,6 +204,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         (`backward_sum`), and the step's weight gradient its uses."""
         if not _normalized(op):
             return stream_depth_sums(op, d, op.inputs[1].name)
+        if reason := _write_correlation_failure(op, d):
+            undeclared(self.kind, f"{UNCORRELATED_WRITES.name}: {reason}")
         depth, size = op.attrs["depth"], op.output.size
         x, branch = (d.trained(t.name) for t in op.inputs)
         inverse = -(derived_factor(op, d) + d.scales[op.param.name].trained)       # 1 / c
@@ -285,6 +303,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
     def post_solve_premises(self, op, d, readers):
+        from ..solve import refute_premises
+        if reason := _write_correlation_failure(op, d):
+            return refute_premises(op, d, reason, UNCORRELATED_WRITES)
         return floor_read(op, d, readers) if _normalized(op) else ()
 
     def init_rows(self, op, over, rows):

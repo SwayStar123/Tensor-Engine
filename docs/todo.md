@@ -320,11 +320,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
     own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
     placing locations from them (findings 2026-12-01).
-  - **O27 Structure-visible violations of two stated premises (break-it #427, 2026-11-25).** A LayerNorm after a
-    constant offset breaks `bounded centred share` (var ~ N^-2 against ms ~ 1: grad W_in -1.05 vs -2 at eps 0; at
-    eps 1e-6 an unrecorded crossover, forward -0.78 vs 0); a normalised residual with b = -x (+ small u) breaks
-    `UNCORRELATED_WRITES` (h = 0; forward -0.46 vs 0). Both are stated, neither checked: derive the centred share
-    through an offset and the writes' correlation from lineage, or check them.
   - **O28 Cap copy deviations at the trained scale (#509, 2026-11-27).** |x_b - x_bar| <= 2 max_b |x_b|, but no
     deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the

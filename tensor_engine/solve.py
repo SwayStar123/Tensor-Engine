@@ -432,6 +432,7 @@ class Derivation(DesiderataReport):
     # premises of the rows its rule reads (`_export_premises`), and the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
+    refuted_premises: frozenset[tuple[str, str]] = frozenset()  # (use output, premise name), withheld from export
     # by tensor in a divisor's cone, the largest of its forward scale's attained alternatives (`_unattained_divisors`);
     # equal to ``forward``: its scale is attained at init. Empty for an evaluation
     attained_forward: dict[str, Mono] = field(default_factory=dict)
@@ -2731,7 +2732,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized,
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])
         for premise in measurable.stated(op, facts, d.assumptions):
-            if (id(op), premise) in decided:
+            if (id(op), premise) in decided or (op.output.name, premise.name) in d.refuted_premises:
                 continue
             read = [row for row in rows if _matches(premise, logging.get((id(op), row), set()))]
             for row in read or rows:
@@ -4132,7 +4133,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
-                by_param[op.param.name] + measurable.stated(op, facts, d.assumptions) + support_stated(op)))
+                by_param[op.param.name] + tuple(s for s in measurable.stated(op, facts, d.assumptions)
+                                               if (op.output.name, s.name) not in d.refuted_premises)
+                + support_stated(op)))
     for name, stated in by_param.items():      # an eps sized below the trained gradient: its share falls in training
         if kernel_regularity.eps_vanishes(d.params.get(name)):
             by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
@@ -4296,17 +4299,49 @@ def _tied_updates(d: Derivation) -> None:
             "deviations (`Core/Ties.lean`: not formalised)"))
 
 
+def refute_premises(op: Op, d: Derivation, reason: str, *premises: Stated) -> tuple[Decided | NotDerived, ...]:
+    """Record refutations and refuse the coefficients whose forward, change or gradient reads cross them."""
+    name = op.output.name
+    own = {(row, name): premises for row in ("forward", "delta")}
+    own.update({("grad", t.name): premises for t in op.inputs})
+    if op.param is not None:
+        own["param", op.param.name] = premises
+    trainable = {p for p, r in d.params.items() if r.param.trainable}
+    closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable)
+    downstream_uses = {t.producer.param.name for t in downstream(d.graph, [op.output]) if t.producer.param is not None}
+    params = tuple(sorted(p for p in trainable if ("param", p) in closure or p in downstream_uses))
+    reason = f"{name}: {reason}"
+    names = ", ".join(p.name for p in premises)
+    return (*[Decided(p.name, Decision.FAILED, reason) for p in premises],
+            NotDerived(f"{reason} (refuted premise: {names})", params))
+
+
 def _post_solve_premises(d: Derivation) -> None:
     readers = defaultdict(list)
     for op in d.graph.ops:
         for t in dict.fromkeys(op.inputs):
             readers[t].append(op)
+    refuted = set()
     for op in d.graph.ops:
-        for premise in primitives.of(op).post_solve_premises(op, d, readers):
-            if isinstance(premise, Decided):
+        found = primitives.of(op).post_solve_premises(op, d, readers)
+        refused = any(isinstance(item, NotDerived) for item in found)
+        for premise in found:
+            if isinstance(premise, NotDerived):
+                d.issues.append(premise)
+            elif isinstance(premise, Decided):
                 decide(d, premise, premise.outcome, premise.reason)
+                if refused and premise.outcome is Decision.FAILED:
+                    refuted.add((op.output.name, premise.name))
             elif premise not in d.stated:
                 d.stated += (premise,)
+    if refuted:
+        d.refuted_premises = frozenset(refuted)
+        still_open = {s.name for op in d.graph.ops for s in primitives.of(op).stated(op, d.assumptions)
+                      if (op.output.name, s.name) not in refuted}
+        withheld = {name for _, name in refuted} - still_open
+        d.stated = tuple(s for s in d.stated if s.name not in withheld)
+        d.param_stated = {p: tuple(s for s in stated if s.name not in withheld)
+                          for p, stated in d.param_stated.items()}
 
 
 def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:

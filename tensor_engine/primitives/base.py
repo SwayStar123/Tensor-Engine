@@ -673,8 +673,8 @@ class Primitive:
         return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
-                            readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided, ...]:
-        """Premises and decisions that need the solved scales and consumer graph."""
+                            readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
+        """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
         return ()
 
     def contraction_certificate(self, op: Op):
