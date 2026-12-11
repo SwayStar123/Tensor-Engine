@@ -3,11 +3,24 @@
 import TensorEngine.Proofs.VardimPL.FeedbackContinuity
 import TensorEngine.Proofs.VardimRate.BalancedProfile
 import TensorEngine.Proofs.VardimRate.Stretched
+import TensorEngine.Proofs.VardimRate.BorelTails.SharedCounterexample
+import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
+import TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose
+import TensorEngine.Proofs.VardimRate.BorelTails.Rate
+import TensorEngine.Proofs.VardimRate.BorelTails.Square
+import TensorEngine.Proofs.VardimRate.BorelTails.Sharp
+import TensorEngine.Proofs.VardimRate.BorelTails.Schedule
+import TensorEngine.Proofs.VardimRate.BorelTails.FullSchedules
+import TensorEngine.Proofs.VardimRate.BorelTails.DistinctProfiles
+import TensorEngine.Proofs.VardimRate.BorelTails.GraphBudget
+import TensorEngine.Proofs.VardimRate.BorelTails.Tolerance
 open MeasureTheory
 open ProbabilityTheory
 open Filter
 open Topology
 open scoped NNReal ENNReal
+open TensorEngine.VardimReal
+open TensorEngine.VardimRate
 
 namespace TensorEngine
 
@@ -67,5 +80,201 @@ def vardim_lipschitz_stretched_iff_identity : Prop :=
         (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
         ∀ᵐ ω ∂μ, Tendsto (fun m => ProgramsModes.classAverage S T c (n m) f (W m ω)) atTop
           (𝓝 (S.classRowLimit T ρ c f)))
+
+/-- P453. Both shared-innovation counterexamples: one fixed bounded Borel test fails on the full unbalanced lattice.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_g6_identity : Prop :=
+  ∀ (f : ℝ → ℝ) (hf : f = BorelTails.clippedGate ∨ f = BorelTails.tanhGate),
+    ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (BorelTails.sharedVariance f) A ≤ 1 / 4 ∧
+        ∀ᵐ E ∂Forward.sharedLaw 2,
+          ¬ Tendsto (fun n => empiricalAverage (BorelTails.sharedSpec f) n (Forward.sharedHistory (BorelTails.sharedSpec f) n E)
+            false (BorelTails.indicatorTest A)) (profileAtTop Bool)
+            (𝓝 ((BorelTails.sharedSpec f).realLimit (fun _ => 1) false (BorelTails.indicatorTest A)))
+
+/-- P453. Single Gaussian row lower bound of stretched order 2/b for power readout.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_power_lower_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (b : ℝ) (hb : 2 < b),
+    ∃ a > (0 : ℝ), ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
+        ENNReal.ofReal (k * Real.exp (-(a * (n c : ℝ) ^ (2 / b)))) ≤
+          BorelTails.tail (BorelTails.oneRow c (BorelTails.powerTest b)) n (BorelTails.center (BorelTails.oneRow c (BorelTails.powerTest b)) (fun _ => 1)) 1
+
+/-- P453. Single Gaussian row lower bound at log power 2/h with arbitrarily small cost.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_controlled_lower_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (h B a : ℝ) (hh : 0 < h) (hh₂ : h < 2)
+      (hB : 0 < B) (ha : 1 / (2 * B ^ (2 / h)) < a),
+    ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
+        ENNReal.ofReal (Real.exp (-(a * BorelTails.logScale (2 / h) (n c)))) ≤
+          BorelTails.tail (BorelTails.oneRow c (BorelTails.expPowerTest h B)) n (BorelTails.center (BorelTails.oneRow c (BorelTails.expPowerTest h B)) (fun _ => 1)) 1
+
+/-- P453. No class-wide positive width exponent for moment-free polynomial Borel programs.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_no_uniform_exponent_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (β : ℝ) (hβ : 0 < β),
+    ∃ b : ℝ, 2 < b ∧ BorelTails.Polynomial (BorelTails.oneRow c (BorelTails.powerTest b)) 1 b ∧
+        ¬ BorelTails.Upper (BorelTails.oneRow c (BorelTails.powerTest b)) (BorelTails.box 1) (fun _ => BorelTails.center (BorelTails.oneRow c (BorelTails.powerTest b)) (fun _ => 1))
+          (fun x => x ^ β) 1
+
+/-- P453. Both controlled-transpose examples have nonintegrable population readouts and diverge in probability.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_controlled_transpose_diverges_identity : Prop :=
+  ∀ (k : ℕ) (h : ℝ)
+      (hcase : (k = 4 ∧ h = 1) ∨ (k = 2 ∧ h = 3/2)),
+    (∫⁻ x, ENNReal.ofReal (BorelTails.expPowerTest h 1 x) ∂BorelTails.refocusRowLaw k) = ∞ ∧
+      ∀ L : ℝ, Tendsto (fun n : ℕ => law (BorelTails.refocusSpec k) (fun _ => n)
+        {W | L ≤ BorelTails.average (BorelTails.refocus k (BorelTails.expPowerTest h 1)) (fun _ => n) W}) atTop (𝓝 1)
+
+/-- P453. Controlled transpose deviation lower bound with an integrable centre.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_controlled_transpose_finite_lower_identity : Prop :=
+  Integrable (BorelTails.expPowerTest 1 (2/5)) (BorelTails.refocusRowLaw 2) ∧
+      ∃ c > (0 : ℝ), ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
+        ENNReal.ofReal (c * (n : ℝ)^(-(7/18 : ℝ)) / Real.sqrt (Real.log (2+n))) ≤
+          BorelTails.tail BorelTails.finiteCenterWitness (fun _ => n) (BorelTails.center BorelTails.finiteCenterWitness (fun _ => 1)) 1
+
+/-- P453. Integrable controlled transpose witness fails along the proportional occurrence-product schedule.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_controlled_transpose_finite_as_failure_identity : Prop :=
+  ∀ᵐ W ∂Measure.infinitePi (fun n : ℕ => law (BorelTails.refocusSpec 2) (fun _ => n + 1)),
+        ¬ Tendsto (fun n : ℕ => BorelTails.average BorelTails.finiteCenterWitness (fun _ => n+1) (W n))
+          atTop (𝓝 (BorelTails.center BorelTails.finiteCenterWitness (fun _ => 1)))
+
+/-- P453. Moment-free polynomial Borel tails with transposes on the balanced box, with beta-star exponent and moving centres.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_stretched_balanced_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
+      (hP : BorelTails.Polynomial P q b) (hD : 1 ≤ P.D) (R ε : ℝ) (hR : 1 ≤ R) (hε : 0 < ε),
+    BorelTails.Upper P (BorelTails.box R) (fun n => BorelTails.center P (minimumRatios n)) (fun x => x ^ BorelTails.exponent P.D q b) ε
+
+/-- P453. Moment-free polynomial Borel forward tails at every positive profile with the sharp forward exponent.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_stretched_forward_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
+      (hP : BorelTails.Polynomial P q b) (hD : 1 ≤ P.D) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε),
+    BorelTails.Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1))
+        (fun x => x ^ BorelTails.forwardExponent P.D q b) ε
+
+/-- P453. Controlled Borel forward tail at log power 2/h on every positive profile.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_controlled_log_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
+      (hP : BorelTails.ControlledAt P h) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε),
+    BorelTails.Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1)) (BorelTails.logScale (2 / h)) ε
+
+/-- P453. Bounded Borel gates and readout preserve exponential concentration with transpose reuse.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_bounded_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (hP : BorelTails.Polynomial P 0 0)
+      (hD : 1 ≤ P.D) (R ε : ℝ) (hR : 1 ≤ R) (hε : 0 < ε),
+    BorelTails.Upper P (BorelTails.box R) (fun n => BorelTails.center P (minimumRatios n)) id ε
+
+/-- P453. Square instance of the balanced polynomial Borel rate.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def netsor_borel_stretched_rate_identity : Prop :=
+  ∀ (P : BorelTails.Observable Unit) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
+      (hP : BorelTails.Polynomial P q b) (hD : 1 ≤ P.D) (ε : ℝ) (hε : 0 < ε),
+    ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ m : ℕ, 0 < m →
+        BorelTails.tail P (fun _ => m) (BorelTails.center P (fun _ => 1)) ε ≤
+          ENNReal.ofReal (K * Real.exp (-(a * (m : ℝ) ^ BorelTails.exponent P.D q b)))
+
+/-- P453. Integer-label sharpness at the square reference ratio with tunable witness constants.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_depth_sharp_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (forward : Bool) (D q b : ℕ) (hD : 1 ≤ D) (hq : 1 ≤ q)
+      (a : ℝ) (ha : 0 < a),
+    ∃ P : BorelTails.Observable C, BorelTails.DepthClass forward D q b P ∧ ∃ ε > (0 : ℝ),
+        BorelTails.LocalLower P (fun _ => 1) (fun x => x ^ BorelTails.orientedExponent forward D q b) a ε
+
+/-- P453. Actual tail summability is equivalent to almost-sure convergence for every coupling and for fresh occurrence products.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_actual_tail_iff_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (n : ℕ → C → ℕ) (r : C → ℝ)
+      (hX : ∀ m, Measurable (BorelTails.average P (n m))),
+    (BorelTails.AllAS P n r ↔ BorelTails.CompleteOn P n r) ∧ (BorelTails.ProductAS P n r ↔ BorelTails.CompleteOn P n r)
+
+/-- P453. Exact polynomial Borel class schedule criterion at integer growth labels.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_depth_schedule_iff_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool) (D q b : ℕ) (hD : 1 ≤ D) (hq : 1 ≤ q)
+      {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r),
+    BorelTails.ScheduleIffs (BorelTails.DepthClass f D q b) n r
+      (BorelTails.CostSum (fun x => x ^ BorelTails.orientedExponent f D q b) w)
+
+/-- P453. Exact controlled forward class schedule criterion for a common power h.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_controlled_schedule_iff_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
+      {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r),
+    BorelTails.ScheduleIffs (BorelTails.ForwardControl h) n r (BorelTails.CostSum (BorelTails.logScale (2/h)) w)
+
+/-- P453. Full polynomial Borel schedule condition requires summability at every positive power.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_full_polynomial_schedule_iff_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (f : Bool)
+      {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r),
+    BorelTails.ScheduleIffs (BorelTails.FullPolynomial f) n r
+      (∀ β > (0 : ℝ), BorelTails.CostSum (fun x => x ^ β) w)
+
+/-- P453. Full controlled forward schedule condition requires every log power greater than one.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_full_controlled_schedule_iff_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r),
+    BorelTails.ScheduleIffs BorelTails.FullControlled n r
+      (∀ γ > (1 : ℝ), BorelTails.CostSum (BorelTails.logScale γ) w)
+
+/-- P453. Once-per-profile balanced-lattice almost-sure convergence without repeating-profile penalties.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_distinct_profiles_box_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (R : ℝ)
+      (H : BorelTails.TailScale) (hH : H.Valid) (z : (C → ℕ) → ℝ)
+      (hU : ∀ ε > (0 : ℝ), BorelTails.Upper P (BorelTails.box R) z H.eval ε)
+      {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
+      (X : ∀ n : C → ℕ, Ω → ℝ)
+      (hX : ∀ n ∈ BorelTails.box R, Measurable (X n))
+      (hlaw : ∀ n ∈ BorelTails.box R, μ.map (X n) = (law P.spec n).map (BorelTails.average P n))
+      (hm : ∀ n ∈ BorelTails.box R, Measurable (BorelTails.average P n)),
+    ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - z n)
+        (profileAtTop C ⊓ 𝓟 (BorelTails.box R)) (𝓝 0)
+
+/-- P453. Safe heterogeneous graph exponent from Gram seeds, cross seeds and test growth.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_graph_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C) (L : BorelTails.GraphLabels P) (hL : BorelTails.GraphLabels.Valid P L)
+      (R ε : ℝ) (hR : 1 ≤ R) (hε : 0 < ε),
+    BorelTails.Upper P (BorelTails.box R) (fun n => BorelTails.center P (minimumRatios n)) (fun x => x ^ (2 / BorelTails.GraphLabels.budget P L)) ε
+
+/-- P453. Repetitions of a profile reuse one draw, so a ratio schedule needs no occurrence summability.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_distinct_ratio_as_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C)
+      {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (hn : BorelTails.RatioSchedule n w r)
+      (H : BorelTails.TailScale) (hH : H.Valid) (z : (C → ℕ) → ℝ)
+      (hU : ∀ R ≥ (1 : ℝ), ∀ ε > (0 : ℝ), BorelTails.Upper P (BorelTails.box R) z H.eval ε)
+      (hz : Tendsto (fun m => z (n m)) atTop (𝓝 (BorelTails.center P r)))
+      {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : ∀ n : C → ℕ, Ω → ℝ)
+      (hm : ∀ n, Measurable (BorelTails.average P n)) (hX : ∀ n, Measurable (X n))
+      (hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
+    ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (BorelTails.center P r))
+
+/-- P453. Integer-label sharpness with moving centres on the balanced box.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_box_sharp_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (D q b : ℕ) (hD : 1 ≤ D) (hq : 1 ≤ q)
+      (R a : ℝ) (hR : 1 ≤ R) (ha : 0 < a),
+    ∃ P : BorelTails.Observable C, BorelTails.DepthClass false D q b P ∧ ∃ ε > (0 : ℝ),
+        ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n ∈ BorelTails.box R, N ≤ minDim n →
+          ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ BorelTails.exponent D q b))) ≤
+            BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) ε
+
+/-- P453 astra (4). Two-scale tolerance bound on the balanced box, without an optimality claim.
+    Used by: No rule consumes this branch-only skeleton claim. -/
+def vardim_borel_two_scale_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : BorelTails.Observable C)
+    (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b) (hP : BorelTails.Polynomial P q b)
+    (hD : 1 ≤ P.D) (R : ℝ) (hR : 1 ≤ R),
+    ∃ K > (0 : ℝ), ∃ c > (0 : ℝ), ∀ n ∈ BorelTails.box R, ∀ t : ℝ, 0 < t → t ≤ 1 →
+      BorelTails.tail P n (BorelTails.center P (minimumRatios n)) t ≤
+        ENNReal.ofReal (K * Real.exp (-(c * BorelTails.twoScale (BorelTails.exponent P.D q b) (minDim n) t)))
 
 end TensorEngine
