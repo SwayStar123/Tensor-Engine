@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-10 — constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72
+
+E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr; `constants.act_moment`'s Gauss-Legendre range is set by r alone
+and misses it at pr = 12: 4.2e29 against e^72 = 1.86e31. The core's certified enclosure (`gauss_quad.act_moment_bound`)
+contains the 30-digit value there, wide but sound (`test_exp_enclosures_off_the_grid_centre_contain_the_reference`).
+Next (E11): the engine checks every `act_moment` inside its certified enclosure and refuses it outside.
+
 ## 2026-12-10 — A copy sum's dropped Stein terms stay CLT-sized at any count; #641's reader control was slack
 
 PR #656's theory calls held that `UNCORRELATED_COPY_GRADIENTS` under-reads by (G d_out / fan_in)^1/2 along an axis

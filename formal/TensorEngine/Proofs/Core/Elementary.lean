@@ -809,7 +809,7 @@ lemma sigmoidR_eq (t : ℝ) : sigmoidR t = 1 / 2 * (1 + Real.tanh (1 / 2 * t)) :
 lemma softplusR_mono : Monotone softplusR := fun x y h =>
   Real.log_le_log (by positivity) (by linarith [Real.exp_le_exp.mpr h])
 
-/-- 0 ≤ softplus x ≤ |x| + 1, its growth bound. -/
+/-- |softplus x| ≤ |x| + 1, its growth bound. -/
 lemma abs_softplusR_le (x : ℝ) : |softplusR x| ≤ |x| + 1 := by
   have h0 : 0 < 1 + Real.exp (-|x|) := by positivity
   rw [abs_of_nonneg (show 0 ≤ softplusR x from Real.log_nonneg (by linarith [Real.exp_pos x])), softplusR_eq]

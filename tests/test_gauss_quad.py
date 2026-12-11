@@ -1,6 +1,6 @@
 """The verified core's certified Gaussian expectations (`gauss_quad`): the activation programs compute the executed
-functions, the enclosures contain independent 30-digit references and the engine's own quadrature, and Mehler's
-series encloses the correlation map."""
+functions (up to their stated excess), the enclosures contain independent 30-digit references and the engine's own
+quadrature, and Mehler's series encloses the correlation map."""
 from __future__ import annotations
 
 import math
@@ -9,14 +9,14 @@ from fractions import Fraction
 import mpmath
 import numpy as np
 import pytest
+import torch
 
-from tensor_engine import constants, gauss_quad
+from tensor_engine import constants, gauss_quad, torch_ops
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound
 
 PROGRAMS = sorted(name for name, entry in ACTIVATIONS.items() if entry.program is not None)
-# exp grows like e^x: E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr, off the grid's centre; tight to pr = 1, sound
-# but wider beyond (5e-7 relative at pr = 2; `constants.act_moment` misses pr = 12: 4.2e29 against e^72 = 1.9e31)
+# exp grows like e^x: E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr, off the grid's centre (tight to pr = 1)
 SMOOTH = [name for name in PROGRAMS if not ACTIVATIONS[name].breakpoints and name != "exp"]
 KINKED = [*(name for name in PROGRAMS if ACTIVATIONS[name].breakpoints), "leaky_relu@0.2"]
 
@@ -49,13 +49,17 @@ def _program(fn):
 
 
 @pytest.mark.parametrize("fn", [*PROGRAMS, "leaky_relu@0.2"])
-def test_programs_compute_the_executed_activations(fn):
-    """Each activation's program is the executed numpy function at 401 points of [-10, 10] (to float rounding)."""
+def test_programs_exceed_the_executed_activations_by_at_most_their_stated_excess(fn):
+    """At 1001 points of [-25, 25] (past softplus's threshold 20 and the decay cap below -18), each activation's
+    program minus the executed torch function (float64) lies in [0, `Activation.program_excess`] up to float rounding."""
     b, out = _program(fn)
-    xs = np.linspace(-10, 10, 401)
-    executed = np.asarray(ACTIVATIONS[fn].numpy(xs), dtype=float)
+    xs = np.linspace(-25, 25, 1001)
+    executed = torch_ops.act(torch.tensor(xs, dtype=torch.float64), fn).numpy()
     computed = np.array([_run(b.instructions, float(x), FLOAT)[out] for x in xs])
-    np.testing.assert_allclose(computed, executed, rtol=1e-12, atol=1e-12)
+    rounding = 1e-12 * np.maximum(1.0, np.abs(executed))
+    excess = computed - executed
+    assert np.all(excess >= -rounding), float(np.min(excess + rounding))
+    assert np.all(excess <= ACTIVATIONS[fn].program_excess + rounding), float(np.max(excess - rounding))
 
 
 def _reference(fn, p, r):
@@ -82,6 +86,14 @@ def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
     assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
     assert lo <= Fraction(constants.act_moment(fn, p, r)) <= hi
     assert hi - lo <= gauss_quad.TOLERANCE * max(abs(lo), abs(hi), Fraction(1)), float(hi - lo)
+
+
+@pytest.mark.parametrize(("p", "r"), [(2, 1.0), (4, 3.0)])
+def test_exp_enclosures_off_the_grid_centre_contain_the_reference(p, r):
+    """E exp(rZ)^p at pr = 2 and 12: sound, not tight (the mass at z = pr is off the grid's centre)."""
+    lo, hi = act_moment_bound("exp", p, r)
+    reference = _reference("exp", p, r)
+    assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
 
 
 @pytest.mark.parametrize("fn", KINKED)
