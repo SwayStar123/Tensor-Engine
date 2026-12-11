@@ -16,7 +16,7 @@ import torch
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.primitives import of
-from tensor_engine.assumptions import FIXED_EPS_PARTICLES, NORMALISER_TAIL
+from tensor_engine.assumptions import ACT_ZEROS_IN_RANGE, FIXED_EPS_PARTICLES, NORMALISER_TAIL
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import Orders, _degenerate, _reach
 from tensor_engine.torch_model import GraphModel, Shape
@@ -58,6 +58,8 @@ def _stages(variant: str):
             x = g.reshape(g.reshape(delta(), (g.dim("hv", width=1),), "merge0"), (heads, dv), "xn")
         case "control":
             x = g.linear(h, (heads, dv), "xn")
+        case "control_act":
+            x = g.act(g.linear(h, (heads, dv), "xa"), "tanh", name="xn")
     return g, x
 
 
@@ -131,6 +133,14 @@ def test_the_control_of_independent_vectors_vanishes_fast_and_stays_stated():
     assert limit.refusals == [] and ("on", NORMALISER_TAIL) in limit.stated
     limit = limit_of(build("control", eps=1e-12)[0])
     assert limit.refusals == [] and not [s for n, s in limit.stated if n == "on"], limit.stated
+
+
+def test_an_order_read_through_an_activation_rests_on_its_zero_range():
+    """tanh of the control's projection: order 8 through its certified simple zero at 0, so the normaliser rests on
+    `ACT_ZEROS_IN_RANGE` beside `NORMALISER_TAIL`; the plain control reads no activation and states no such premise."""
+    limit = limit_of(build("control_act")[0])
+    assert limit.refusals == [] and {("on", NORMALISER_TAIL), ("on", ACT_ZEROS_IN_RANGE)} <= set(limit.stated)
+    assert ("on", ACT_ZEROS_IN_RANGE) not in limit_of(build("control")[0]).stated
 
 
 @pytest.mark.parametrize("eps, expected", [(0.0, float("inf")), (1e-12, 8)], ids=["eps-free", "eps"])
