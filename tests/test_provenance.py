@@ -304,9 +304,9 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
             value = ((unused, ("hidden",)),)
         else:
             name = "W_unused" if named.kind == "param" else unused.name
-            pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "shares", "across_overlaps",
-                                      "activation_alignments"}
-            payload = {"structures": "flat", "broadcast_means": BroadcastMean(Mono()),
+            pair = named.path[-1] in {"structures", "transforms", "update_ranks", "broadcast_means", "shares",
+                                      "across_overlaps", "activation_alignments"}
+            payload = {"structures": "flat", "transforms": "plain", "broadcast_means": BroadcastMean(Mono()),
                        "activation_alignments": Coherence.INDEPENDENT}.get(named.path[-1], Mono())
             value = ((name, payload),) if pair else (name,)
         _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], _supplying(named.path, value))
