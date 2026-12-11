@@ -69,6 +69,11 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
     "whether a loss gradient is shared")
 
 
+TWO_VISIBLE_KEYS = Stated(
+    "at least two visible keys",
+    "Each softmax row declared to read logits sees at least two finite keys at the base shape and beyond.")
+
+
 class Softmax(Primitive):
     kind = "softmax"
     sums_operands = False
@@ -96,7 +101,8 @@ class Softmax(Primitive):
         nonshrinking = isinstance(extent, Dim) and (extent.base_size or 0) >= 2 and ONE.le(extent.size)
         many = nonshrinking or (keys >= 2 if keys is not None else extent is not None and _at_least(extent, 2))
         causal = _mask(op) == "causal"
-        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), unsure=not (plain and many)),), None)
+        support = None if plain and many else (2, TWO_VISIBLE_KEYS)
+        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), key_support=support),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])

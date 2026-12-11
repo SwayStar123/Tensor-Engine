@@ -455,13 +455,16 @@ def test_key_oracle_respects_constant_causal_rows(queries, keys, extent_from):
     for query in range(queries):
         grad, = torch.autograd.grad(out[:, query, :].sum(), inp, retain_graph=True)
         assert torch.equal(grad, torch.zeros_like(inp))
+    from tensor_engine.primitives.softmax import TWO_VISIBLE_KEYS
+
     declaration = of(site.op).index_map(site.op).inputs[0]
     detached = keys == 1 and extent_from not in ("mix", "relu")
     assert declaration.detached == detached
-    assert declaration.unsure == (keys == 1 and not detached)
+    assert not declaration.unsure
+    assert declaration.key_support == ((2, TWO_VISIBLE_KEYS) if keys == 1 and not detached else None)
     if keys == 1:
         read = pulled(g, site.op, exactly(None))[0]
-        assert read.unread if detached else read.unknown
+        assert read.unread if detached else read.some
     assert not soundness.check_index_map(site)
 
 
@@ -480,7 +483,9 @@ def plain_softmax_site(keys):
     return site
 
 
-def test_unmasked_singleton_from_a_contract_operand_is_may_read():
+def test_unmasked_singleton_does_not_satisfy_the_key_read_premise():
+    from tensor_engine.primitives.softmax import TWO_VISIBLE_KEYS
+
     site = plain_softmax_site(1)
     inp = torch.ones_like(site.xs[0]).requires_grad_()
     out = site.run((inp,))
@@ -488,7 +493,8 @@ def test_unmasked_singleton_from_a_contract_operand_is_may_read():
     assert torch.equal(out, torch.ones_like(out))
     grad, = torch.autograd.grad(out.sum(), inp)
     assert torch.equal(grad, torch.zeros_like(inp))
-    assert pulled(site.model.graph, site.op, exactly(None))[0].unknown
+    assert of(site.op).index_map(site.op).inputs[0].key_support == (2, TWO_VISIBLE_KEYS)
+    assert pulled(site.model.graph, site.op, exactly(None))[0].some
     assert soundness.check_index_map(site) == []
 
 
@@ -502,7 +508,8 @@ def test_softmax_key_read_uses_declared_nonshrinking_base(base, power, must):
     op = g.softmax(scores, "probs").producer
     declaration = of(op).index_map(op).inputs[0]
     assert not declaration.detached
-    assert declaration.unsure is not must
+    assert not declaration.unsure
+    assert (declaration.key_support is None) is must
 
 
 def test_softmax_key_declaration_does_not_visit_ancestor_maps(monkeypatch):
@@ -524,9 +531,9 @@ def test_softmax_key_declaration_does_not_visit_ancestor_maps(monkeypatch):
         return original(self, op)
 
     monkeypatch.setattr(Softmax, "index_map", counted)
-    assert of(t.producer).index_map(t.producer).inputs[0].unsure
+    assert of(t.producer).index_map(t.producer).inputs[0].key_support is not None
     assert visited == [t.name]
-    assert not of(first.producer).index_map(first.producer).inputs[0].unsure
+    assert of(first.producer).index_map(first.producer).inputs[0].key_support is None
 
 
 def test_joining_singleton_keys_does_not_declare_constant_rows():
@@ -535,7 +542,17 @@ def test_joining_singleton_keys_does_not_declare_constant_rows():
     joined = g.concat([scores, scores], scores.dims, "joined", along="positions", physical_axis=2)
     op = g.softmax(joined, "probs").producer
     declaration = of(op).index_map(op).inputs[0]
-    assert declaration.unsure and not declaration.detached
+    assert declaration.key_support is not None and not declaration.detached
+
+
+def test_key_support_premise_only_charges_the_epsilon_rows_that_need_it():
+    from tensor_engine.model_zoo.models import transformer
+    from tensor_engine.primitives.softmax import TWO_VISIBLE_KEYS
+
+    d = derive_for(transformer(n_layers=1), ADAM)
+    rules = parameterize(d, ADAM)
+    assert {name for name, rule in rules.items() if TWO_VISIBLE_KEYS in rule.assumes} == {"W_q0", "W_k0"}
+    assert TWO_VISIBLE_KEYS in d.stated
 
 
 @functools.cache

@@ -115,12 +115,12 @@ def _keyed_mix(plant: bool):
         return soundness.check_index_map(site)
 
 
-def _may_key_support(plant: bool):
+def _premised_key_support(plant: bool):
     site = plain_softmax_site(2)
     if not plant:
         return soundness.check_index_map(site)
-    with mock.patch.object(type(PRIMITIVES["softmax"]), "index_map",
-                           lambda self, op: IndexMap((Map(keys="prefix", unsure=True),), None)):
+    with mock.patch.object(type(PRIMITIVES["softmax"]), "run",
+                           lambda self, op, xs, w, ctx: xs[0] * 0 + 1):
         return soundness.check_index_map(site)
 
 
@@ -133,6 +133,6 @@ PLANTS["tensor_engine.soundness:check_index_map"] = (
     PLANTS["tensor_engine.soundness:check_index_map"],
     Plant(lambda: _keyed_mix(True), lambda: _keyed_mix(False), fired=_refutes,
           silent=lambda found: found == []),
-    Plant(lambda: _may_key_support(True), lambda: _may_key_support(False), fired=_refutes,
+    Plant(lambda: _premised_key_support(True), lambda: _premised_key_support(False), fired=_refutes,
           silent=lambda found: found == []),
 )

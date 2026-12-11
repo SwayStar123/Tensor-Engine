@@ -17,11 +17,14 @@ import functools
 import weakref
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from . import core, dataflow
 from .checks import Fired
 from .graph import Dim, Graph, Op, Tensor, exact_count
+
+if TYPE_CHECKING:
+    from .assumptions import Stated
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
 
@@ -102,6 +105,7 @@ class Map:
     lag: int = 0
     unsure: bool = False
     through: bool = False       # read through other ops of the graph (a marker's: its `run` takes only their result)
+    key_support: tuple[int, Stated] | None = None    # a MUST read conditional on this minimum visible key count
 
     @property
     def kind(self) -> str:
