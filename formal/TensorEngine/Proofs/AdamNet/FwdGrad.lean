@@ -8,8 +8,6 @@ import TensorEngine.Proofs.AdamNet.FwdReg
 
 open Finset
 
-set_option linter.unusedSectionVars false
-
 noncomputable section
 
 namespace TensorEngine.Programs.AdamNet
@@ -34,7 +32,8 @@ def DiffAt : FE Tag Vec → Prop
   | cst _ => True
   | sum es => ∀ i, (es i).DiffAt
   | scl σ dσ ms e =>
-      HasFDerivAt σ (∑ j, dσ j (fun j => F.net.momW W w (F.fw (ms j))) • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j)
+      HasFDerivAt σ (∑ j, dσ j (fun j => F.net.momW W w (F.fw (ms j))) •
+        ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j)
         (fun j => F.net.momW W w (F.fw (ms j))) ∧ e.DiffAt
   | lip g g' e => (∀ i, HasDerivAt g (g' (F.net.reW W w (e.toRE F.fw) i)) (F.net.reW W w (e.toRE F.fw) i)) ∧ e.DiffAt
   | vmul _ e => e.DiffAt
@@ -54,7 +53,8 @@ end FIns
 /-- Every map is differentiable at the evaluated points (W, w), also the loss ℓ at the loss moments. -/
 def FNet.DiffAt : Prop :=
   (∀ a, (F.ins a).DiffAt F W w) ∧
-    HasFDerivAt F.ℓ (∑ i, F.dℓ i (fun r => F.net.momW W w (F.fw (F.loss r))) • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) i)
+    HasFDerivAt F.ℓ (∑ i, F.dℓ i (fun r => F.net.momW W w (F.fw (F.loss r))) •
+      ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) i)
       (fun r => F.net.momW W w (F.fw (F.loss r)))
 
 end DiffAt
@@ -93,12 +93,15 @@ lemma ins_tu_fwd {a : Tag} {k : Mat} {e : FE Tag Vec} (h : F.ins a = .fwd k e) :
     F.net.ins (.inl (.tu a)) = .bwd k (.row (.inl (.ad a))) := by
   simp only [net, gins, h]
 
+omit [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] in
 lemma cots_fwd {c : Tag} {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) : F.cots c = [(e, .row (.tu c))] := by
   simp only [cots, h]
 
+omit [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] in
 lemma cots_row {c : Tag} {e : FE Tag Vec} (h : F.ins c = .row e) : F.cots c = [(e, .row (.ad c))] := by
   simp only [cots, h]
 
+omit [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] in
 lemma cots_mom {c : Tag} {e e' : FE Tag Vec} (h : F.ins c = .mom e e') :
     F.cots c = [(e, .scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .ad c) (e'.toRE .fw)),
       (e', .scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .ad c) (e.toRE .fw))] := by
@@ -115,11 +118,6 @@ structure Line (Mat Vec : Type) (n : ℕ) where
   dW : Mat → Fin n → Fin n → ℝ
   w : Vec → Fin n → ℝ
   dw : Vec → Fin n → ℝ
-
-lemma sum_get (l : List G) (f : G → ℝ) : ∑ i : Fin l.length, f (l.get i) = (l.map f).sum := by
-  induction l with
-  | nil => simp
-  | cons a l ih => simp [Fin.sum_univ_succ]
 
 namespace FNet
 
@@ -144,53 +142,63 @@ def Diffble : Prop :=
 
 variable {F L}
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_zero (e : RE F.GTag Vec) (i : Fin n) : F.val L e i 0 = F.net.reW L.W L.w e i := by
   simp [val]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma mval_zero (g : F.GTag) : F.mval L g 0 = F.net.momW L.W L.w g := by
   simp [mval]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma hasFDerivAt_mval {k : ℕ} {σ : (Fin k → ℝ) → ℝ} {d : Fin k → (Fin k → ℝ) → ℝ} (g : Fin k → F.GTag)
-    (h : HasFDerivAt σ (∑ j, d j (fun j => F.net.momW L.W L.w (g j)) • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j)
+    (h : HasFDerivAt σ (∑ j, d j (fun j => F.net.momW L.W L.w (g j)) •
+      ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j)
       fun j => F.net.momW L.W L.w (g j)) :
     HasFDerivAt σ (∑ j, d j (fun j => F.mval L (g j) 0) • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j)
       fun j => F.mval L (g j) 0 := by
   simpa only [mval_zero] using h
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma hasDerivAt_val {g : ℝ → ℝ} {d : ℝ → ℝ} {e : RE F.GTag Vec} {i : Fin n}
     (h : HasDerivAt g (d (F.net.reW L.W L.w e i)) (F.net.reW L.W L.w e i)) :
     HasDerivAt g (d (F.val L e i 0)) (F.val L e i 0) := by
   simpa only [val_zero] using h
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_sum {k : ℕ} (es : Fin k → RE F.GTag Vec) (i : Fin n) (s : ℝ) :
     F.val L (.sum es) i s = ∑ j, F.val L (es j) i s := rfl
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_cst (c : ℝ) (i : Fin n) (s : ℝ) : F.val L (.cst c) i s = c := rfl
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → F.GTag) (e : RE F.GTag Vec) (i : Fin n) (s : ℝ) :
     F.val L (.scl σ ms e) i s = σ (fun j => F.mval L (ms j) s) * F.val L e i s := rfl
 
-lemma val_lip (g : ℝ → ℝ) (e : RE F.GTag Vec) (i : Fin n) (s : ℝ) :
-    F.val L (.lip g e) i s = g (F.val L e i s) := rfl
-
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_bmul (g : ℝ → ℝ) (e e' : RE F.GTag Vec) (i : Fin n) (s : ℝ) :
     F.val L (.bmul g e e') i s = g (F.val L e i s) * F.val L e' i s := rfl
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_vpar (v : Vec) (i : Fin n) (s : ℝ) : F.val L (.vpar v) i s = L.w v i + s * L.dw v i := by
   show (L.w + s • L.dw) v i = _
   simp
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_vmul (v : Vec) (e : RE F.GTag Vec) (i : Fin n) (s : ℝ) :
     F.val L (.vmul v e) i s = (L.w v i + s * L.dw v i) * F.val L e i s := by
   have : F.val L (.vmul v e) i s = (L.w + s • L.dw) v i * F.val L e i s := rfl
   rw [this]
   simp
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma hasDerivAt_vpar (v : Vec) (i : Fin n) : HasDerivAt (F.val L (.vpar v) i) (L.dw v i) 0 := by
   have : F.val L (.vpar v) i = fun s => L.w v i + s * L.dw v i := funext (val_vpar v i)
   rw [this]
   simpa using ((hasDerivAt_id (0 : ℝ)).mul_const (L.dw v i)).const_add (L.w v i)
 
+omit [Fintype Vec] [Fintype Mat] in
 /-- The expressions reading differentiable tags are differentiable. -/
 lemma diffAt {P : Tag → Prop} (hu : ∀ a, P a → ∀ i, DifferentiableAt ℝ (F.val L (.row (F.fw a)) i) 0)
     (hm : ∀ a, P a → DifferentiableAt ℝ (F.mval L (F.fw a)) 0) (i : Fin n) :
@@ -216,10 +224,12 @@ section Inst
 variable (hwf : F.WF) {a : Tag}
 include hwf
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_row_row {e : FE Tag Vec} (h : F.ins a = .row e) (i : Fin n) (s : ℝ) :
     F.val L (.row (F.fw a)) i s = F.val L (e.toRE F.fw) i s :=
   Net.reW_row_row _ _ (net_wf hwf) (ins_fw_row h) i
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_row_fwd {k : Mat} {e : FE Tag Vec} (h : F.ins a = .fwd k e) (i : Fin n) (s : ℝ) :
     F.val L (.row (F.fw a)) i s =
       (∑ j, (L.W k i j + s * L.dW k i j) * F.val L (e.toRE F.fw) j s) * (1 / Real.sqrt n) := by
@@ -227,23 +237,28 @@ lemma val_row_fwd {k : Mat} {e : FE Tag Vec} (h : F.ins a = .fwd k e) (i : Fin n
   rw [Net.reW_row_fwd _ _ (net_wf hwf) (ins_fw_fwd h)]
   simp [Ops.linear_apply, val]
 
+omit [Fintype Vec] [Fintype Mat] hwf in
 lemma val_row_mom {e e' : FE Tag Vec} (h : F.ins a = .mom e e') (i : Fin n) (s : ℝ) :
     F.val L (.row (F.fw a)) i s = 0 :=
   Net.rowVal_of_mom (net := F.net) (ins_fw_mom h) _ _ _
 
+omit [Fintype Vec] [Fintype Mat] hwf in
 lemma mval_row {e : FE Tag Vec} (h : F.ins a = .row e) (s : ℝ) : F.mval L (F.fw a) s = 0 := by
   show (F.net.pass _ _ (F.fw a)).2 = 0
   rw [Net.pass_row _ _ (ins_fw_row h)]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma mval_fwd {k : Mat} {e : FE Tag Vec} (h : F.ins a = .fwd k e) (s : ℝ) : F.mval L (F.fw a) s = 0 := by
   show (F.net.pass _ _ (F.fw a)).2 = 0
   rw [Net.pass_fwd (net_wf hwf) _ _ (ins_fw_fwd h)]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma mval_mom {e e' : FE Tag Vec} (h : F.ins a = .mom e e') (s : ℝ) :
     F.mval L (F.fw a) s =
       (∑ i, F.val L (e.toRE F.fw) i s * F.val L (e'.toRE F.fw) i s) / n :=
   Net.momW_mom _ _ (net_wf hwf) (ins_fw_mom h)
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma hasDerivAt_row_fwd {k : Mat} {e : FE Tag Vec} (h : F.ins a = .fwd k e)
     (hx : ∀ j, DifferentiableAt ℝ (F.val L (e.toRE F.fw) j) 0) (i : Fin n) :
     HasDerivAt (F.val L (.row (F.fw a)) i)
@@ -258,6 +273,7 @@ lemma hasDerivAt_row_fwd {k : Mat} {e : FE Tag Vec} (h : F.ins a = .fwd k e)
     exact (h1.mul (hx j).hasDerivAt).congr_deriv (by simp)
   exact (HasDerivAt.fun_sum hj).mul_const _
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma hasDerivAt_mom {e e' : FE Tag Vec} (h : F.ins a = .mom e e')
     (hx : ∀ j, DifferentiableAt ℝ (F.val L (e.toRE F.fw) j) 0)
     (hx' : ∀ j, DifferentiableAt ℝ (F.val L (e'.toRE F.fw) j) 0) :
@@ -269,6 +285,7 @@ lemma hasDerivAt_mom {e e' : FE Tag Vec} (h : F.ins a = .mom e e')
 
 end Inst
 
+omit [Fintype Vec] [Fintype Mat] in
 /-- Every forward row and moment is differentiable along the line (rank induction). -/
 lemma diffble (hwf : F.WF) (hd : F.DiffAt L.W L.w) : F.Diffble L := by
   have key : ∀ r a, F.N.rk a = r →
@@ -289,28 +306,27 @@ lemma diffble (hwf : F.WF) (hd : F.DiffAt L.W L.w) : F.Diffble L := by
     · exact ⟨fun i => by
           rw [show F.val L (.row (F.fw a)) i = _ from funext (val_row_row hwf h i)]
           exact diffAt hu hm i e hda hw,
-        by rw [show F.mval L (F.fw a) = fun _ => 0 from funext (mval_row hwf h)]; exact differentiableAt_const _⟩
+        by rw [show F.mval L (F.fw a) = fun _ => 0 from funext (mval_row h)]; exact differentiableAt_const _⟩
     · exact ⟨fun i => by
-          rw [show F.val L (.row (F.fw a)) i = fun _ => 0 from funext (val_row_mom hwf h i)]
+          rw [show F.val L (.row (F.fw a)) i = fun _ => 0 from funext (val_row_mom h i)]
           exact differentiableAt_const _,
-        (hasDerivAt_mom hwf h (fun j => diffAt hu hm j e hda.1 hw.1) fun j => diffAt hu hm j e' hda.2 hw.2).differentiableAt⟩
+        (hasDerivAt_mom hwf h (fun j => diffAt hu hm j e hda.1 hw.1)
+          fun j => diffAt hu hm j e' hda.2 hw.2).differentiableAt⟩
   exact ⟨fun a i => (key _ a rfl).1 i, fun a => (key _ a rfl).2⟩
 
 
 /-! ### The chain rule with cotangents -/
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma diffAt_all (hT : F.Diffble L) (i : Fin n) (e : FE Tag Vec) (hd : e.DiffAt F L.W L.w) :
     DifferentiableAt ℝ (F.val L (e.toRE F.fw) i) 0 :=
   diffAt (fun a _ => hT.1 a) (fun a _ => hT.2 a) i e hd (FE.reads_true e)
-
-lemma sum_flatten_ofFn {k : ℕ} (Ls : Fin k → List G) (h : G → ℝ) :
-    ((List.ofFn Ls).flatten.map h).sum = ∑ j, ((Ls j).map h).sum := by
-  simp [List.map_flatten, List.sum_flatten, List.map_ofFn, List.sum_ofFn, Function.comp_def]
 
 lemma sum_ite_list {q : G} (c : Prop) [Decidable c] (h : G → ℝ) :
     (((if c then [q] else []) : List G).map h).sum = if c then h q else 0 := by
   split_ifs <;> simp
 
+omit [Fintype Mat] in
 /-- The pushes of the cotangent ē of e account for ∂e · ē, coordinate by coordinate. -/
 lemma chain (hT : F.Diffble L) (i : Fin n) :
     ∀ e : FE Tag Vec, e.DiffAt F L.W L.w → ∀ ē : RE F.GTag Vec,
@@ -338,7 +354,8 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
       rw [e1, hs, Finset.sum_mul]
       have ih := fun j => chain hT i (es j) (hd j) ē
       rw [Finset.sum_congr rfl fun j _ => ih j]
-      simp only [FE.vjpRow, FE.vjpVec, FE.vjpMom, val_sum, sum_flatten_ofFn, Finset.sum_mul, Finset.sum_add_distrib]
+      simp only [FE.vjpRow, FE.vjpVec, FE.vjpMom, val_sum, List.map_flatten, List.sum_flatten, List.map_ofFn,
+        List.sum_ofFn, Function.comp_def, Finset.sum_mul, Finset.sum_add_distrib]
       rw [Finset.sum_comm (t := (univ : Finset Tag)), Finset.sum_comm (t := (univ : Finset Vec))]
   | .scl σ dσ ms e, hd, ē => by
       have hX := (diffAt_all hT i e hd.2).hasDerivAt
@@ -395,6 +412,7 @@ namespace FE
 
 variable {H : Type} [DecidableEq Tag] [DecidableEq Vec] {f : Tag → G}
 
+omit [DecidableEq Tag] [DecidableEq Vec] in
 lemma toRE_map (g : G → H) : ∀ e : FE Tag Vec, (e.toRE f).map g = e.toRE (g ∘ f)
   | row _ => rfl
   | vpar _ => rfl
@@ -410,6 +428,7 @@ lemma toRE_map (g : G → H) : ∀ e : FE Tag Vec, (e.toRE f).map g = e.toRE (g 
   | lip _ _ e => by simp only [toRE, RE.map, toRE_map g e]
   | vmul _ e => by simp only [toRE, RE.map, toRE_map g e]
 
+omit [DecidableEq Tag] [DecidableEq Vec] in
 lemma vjpMom_map (g : G → H) : ∀ (e : FE Tag Vec) (ē : RE G Vec),
     e.vjpMom (g ∘ f) (ē.map g) = (e.vjpMom f ē).map (MomTerm.map g)
   | row _, _ => rfl
@@ -464,32 +483,34 @@ section Adjoint
 variable (hwf : F.WF) {c : Tag}
 include hwf
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_ad_row {e : FE Tag Vec} (h : F.ins c = .row e) (i : Fin n) (s : ℝ) :
     F.val L (.row (.inl (.ad c))) i s = F.val L (F.adRow c) i s :=
   Net.reW_row_row _ _ (net_wf hwf) (ins_ad_row h) i
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_ad_fwd {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) (i : Fin n) (s : ℝ) :
     F.val L (.row (.inl (.ad c))) i s = F.val L (F.adRow c) i s :=
   Net.reW_row_row _ _ (net_wf hwf) (ins_ad_fwd h) i
 
-lemma val_ad_mom {e e' : FE Tag Vec} (h : F.ins c = .mom e e') (i : Fin n) (s : ℝ) :
-    F.val L (.row (.inl (.ad c))) i s = 0 :=
-  Net.rowVal_of_mom (net := F.net) (ins_ad_mom h) _ _ _
-
+omit [Fintype Vec] [Fintype Mat] hwf in
 lemma mval_ad_row {e : FE Tag Vec} (h : F.ins c = .row e) (s : ℝ) : F.mval L (.inl (.ad c)) s = 0 := by
   show (F.net.pass _ _ (.inl (.ad c))).2 = 0
   rw [Net.pass_row _ _ (ins_ad_row h)]
 
+omit [Fintype Vec] [Fintype Mat] hwf in
 lemma mval_ad_fwd {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) (s : ℝ) :
     F.mval L (.inl (.ad c)) s = 0 := by
   show (F.net.pass _ _ (.inl (.ad c))).2 = 0
   rw [Net.pass_row _ _ (ins_ad_fwd h)]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma mval_ad_mom {e e' : FE Tag Vec} (h : F.ins c = .mom e e') (s : ℝ) :
     F.mval L (.inl (.ad c)) s = (∑ i, F.val L (F.adMom c) i s) / n := by
   rw [mval, Net.momW_mom _ _ (net_wf hwf) (ins_ad_mom h)]
   simp [val, Net.reW_cst]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_tu {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) (i : Fin n) (s : ℝ) :
     F.val L (.row (.inl (.tu c))) i s =
       (∑ j, F.val L (.row (.inl (.ad c))) j s * (L.W k j i + s * L.dW k j i)) * (1 / Real.sqrt n) := by
@@ -497,12 +518,14 @@ lemma val_tu {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) (i : Fin n) (s 
   rw [Net.reW_row_bwd _ _ (net_wf hwf) (ins_tu_fwd h)]
   simp [Ops.linearT_apply, val]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma mval_pm (c : Tag) (j : Fin (F.nmt c)) (s : ℝ) :
     F.mval L (.inr ⟨c, j⟩) s = (∑ i, F.val L (F.term c j).l i s * F.val L (F.term c j).r i s) / n :=
   Net.momW_mom _ _ (net_wf hwf) (rfl : F.net.ins (.inr ⟨c, j⟩) = .mom (F.term c j).l (F.term c j).r)
 
 end Adjoint
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_adMom (b : Tag) (i : Fin n) (s : ℝ) : F.val L (F.adMom b) i s = F.adMomV L b s := by
   unfold val adMom adMomV
   rw [Net.reW_sum2]
@@ -521,6 +544,7 @@ lemma val_adMom (b : Tag) (i : Fin n) (s : ℝ) : F.val L (F.adMom b) i s = F.ad
     · simp [Net.reW_scl, Net.reW_cst, Fin.snoc_castSucc, Fin.snoc_last, mval]
     · rfl
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma yV_mom (hwf : F.WF) (hn : 0 < n) {c : Tag} {e e' : FE Tag Vec} (h : F.ins c = .mom e e') :
     yV F L c = F.adMomV L c 0 := by
   rw [yV, mval_ad_mom hwf h]
@@ -547,13 +571,16 @@ def gV (c : Tag) : ℝ :=
 
 variable {F L}
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma gV_fwd {c : Tag} {k : Mat} {e : FE Tag Vec} (h : F.ins c = .fwd k e) :
     F.gV L c = (∑ i, ∑ j, F.adV L c i * F.val L (e.toRE F.fw) j 0 * L.dW k i j) / Real.sqrt n := by
   simp only [gV, h]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma gV_row {c : Tag} {e : FE Tag Vec} (h : F.ins c = .row e) : F.gV L c = 0 := by
   simp only [gV, h]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma gV_mom {c : Tag} {e e' : FE Tag Vec} (h : F.ins c = .mom e e') : F.gV L c = 0 := by
   simp only [gV, h]
 
@@ -572,12 +599,14 @@ lemma fwd_alg (a x e : Fin n → ℝ) (W dW : Fin n → Fin n → ℝ) (c0 : ℝ
   rw [h1]
   ring
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_cot_scl (c : Tag) (e' : FE Tag Vec) (i : Fin n) :
     F.val L ((RE.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => BTag.ad c) (e'.toRE BTag.fw)).map Sum.inl) i 0 =
       F.yV L c * F.val L (e'.toRE F.fw) i 0 := by
   rw [RE.map, val_scl, FE.toRE_map]
   rfl
 
+omit [Fintype Vec] [Fintype Mat] in
 /-- One instruction: ⟨ad_c, u̇_c⟩ + n ȳ_c ṁ_c is its matrix part plus the pairing of its pushes. -/
 lemma id1 (hwf : F.WF) (hd : F.DiffAt L.W L.w) (hn : 0 < n) (c : Tag) :
     (∑ i, F.adV L c i * F.rowT L c i) + n * (F.yV L c * F.momT L c) = F.gV L c + F.S L c := by
@@ -586,7 +615,7 @@ lemma id1 (hwf : F.WF) (hd : F.DiffAt L.W L.w) (hn : 0 < n) (c : Tag) :
   have hdc := hd.1 c
   rcases h : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [h] at hw hdc
   · have hx := fun j => diffAt_all hT j e hdc
-    have hy : F.yV L c = 0 := mval_ad_fwd hwf h 0
+    have hy : F.yV L c = 0 := mval_ad_fwd h 0
     have hm : F.momT L c = 0 := by
       simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_fwd hwf h)]
     have hrow : ∀ i, F.rowT L c i = (∑ j, (L.dW k i j * F.val L (e.toRE F.fw) j 0 +
@@ -598,9 +627,9 @@ lemma id1 (hwf : F.WF) (hd : F.DiffAt L.W L.w) (hn : 0 < n) (c : Tag) :
     simp only [adV] at key ⊢
     rw [key]
     ring
-  · have hy : F.yV L c = 0 := mval_ad_row hwf h 0
+  · have hy : F.yV L c = 0 := mval_ad_row h 0
     have hm : F.momT L c = 0 := by
-      simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_row hwf h)]
+      simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_row h)]
     have hrow : ∀ i, F.rowT L c i = F.eT L e i := fun i => by
       unfold rowT eT
       rw [show F.val L (.row (F.fw c)) i = F.val L (e.toRE F.fw) i from funext (val_row_row hwf h i)]
@@ -611,7 +640,7 @@ lemma id1 (hwf : F.WF) (hd : F.DiffAt L.W L.w) (hn : 0 < n) (c : Tag) :
     have hx' := fun j => diffAt_all hT j e' hdc.2
     have hrow : ∀ i, F.rowT L c i = 0 := fun i => by
       unfold rowT
-      rw [show F.val L (.row (F.fw c)) i = fun _ => 0 from funext (val_row_mom hwf h i)]
+      rw [show F.val L (.row (F.fw c)) i = fun _ => 0 from funext (val_row_mom h i)]
       simp
     have hm : F.momT L c = (∑ i, (F.eT L e i * F.val L (e'.toRE F.fw) i 0 +
         F.val L (e.toRE F.fw) i 0 * F.eT L e' i)) / n := (hasDerivAt_mom hwf h hx hx').deriv
@@ -635,23 +664,11 @@ lemma list_sum_sum {ι : Type} [Fintype ι] (l : List G) (f : G → ι → ℝ) 
   | nil => simp
   | cons p l ih => simp [ih, Finset.sum_add_distrib]
 
-lemma list_sum_add (l : List G) (f g : G → ℝ) :
-    (l.map fun p => f p + g p).sum = (l.map f).sum + (l.map g).sum := by
-  induction l with
-  | nil => simp
-  | cons p l ih =>
-    simp only [List.map_cons, List.sum_cons, ih]
-    ring
-
-lemma list_sum_mul (l : List G) (f : G → ℝ) (r : ℝ) : (l.map fun p => f p * r).sum = (l.map f).sum * r := by
-  induction l with
-  | nil => simp
-  | cons p l ih => simp [ih, add_mul]
-
 lemma sum_flatten_map (l : List (List G)) (g : G → ℝ) :
     ((l.flatten).map g).sum = (l.map fun m => (m.map g).sum).sum := by
   simp [List.map_flatten, List.sum_flatten, Function.comp_def]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma cots_fe_diff (hd : F.DiffAt L.W L.w) (c : Tag) : ∀ p ∈ F.cots c, p.1.DiffAt F L.W L.w := by
   intro p hp
   have hdc := hd.1 c
@@ -693,6 +710,7 @@ def Zc (c : Tag) : ℝ :=
 
 variable {F L}
 
+omit [Fintype Mat] in
 lemma S_eq (hwf : F.WF) (hd : F.DiffAt L.W L.w) (c : Tag) :
     F.S L c = ∑ i, (∑ a, F.Rc L c a i * F.rowT L a i + ∑ v, F.Yc L c v i * L.dw v i + F.Mc L c i) := by
   have hT := diffble (L := L) hwf hd
@@ -702,9 +720,10 @@ lemma S_eq (hwf : F.WF) (hd : F.DiffAt L.W L.w) (c : Tag) :
     Finset.sum_congr rfl fun i _ => chain hT i p.1 (cots_fe_diff hd c p hp) (p.2.map Sum.inl)
   rw [S, List.map_congr_left hp, list_sum_sum]
   refine Finset.sum_congr rfl fun i _ => ?_
-  simp only [list_sum_add, list_sum_sum, list_sum_mul]
+  simp only [List.sum_map_add, list_sum_sum, List.sum_map_mul_right]
   rfl
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma val_adRow (a : Tag) (i : Fin n) (s : ℝ) :
     F.val L (F.adRow a) i s = ∑ c, ((F.cots c).map fun p => F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i s).sum := by
   unfold val adRow
@@ -713,18 +732,22 @@ lemma val_adRow (a : Tag) (i : Fin n) (s : ℝ) :
     ((F.cots c).map fun p => F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i s).sum))
   refine Finset.sum_congr rfl fun c _ => ?_
   rw [Net.reW_sum]
-  exact sum_get (F.cots _) (fun p => F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i s)
+  exact Fin.sum_univ_fun_getElem (F.cots _) (fun p => F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i s)
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma vOuter_eq (v : Vec) (i : Fin n) : F.net.vOuterW L.W L.w v i = ∑ c, F.Yc L c v i := by
   show ∑ p : Fin (F.vpairs v).length, F.net.reW L.W L.w ((F.vpairs v).get p).1 i *
     F.net.reW L.W L.w ((F.vpairs v).get p).2 i = _
-  rw [sum_get (F.vpairs v) (fun q => F.net.reW L.W L.w q.1 i * F.net.reW L.W L.w q.2 i)]
+  simp only [List.get_eq_getElem]
+  rw [Fin.sum_univ_fun_getElem (F.vpairs v) (fun q => F.net.reW L.W L.w q.1 i * F.net.reW L.W L.w q.2 i)]
   simp only [vpairs, sum_flatten_map, List.map_map, Yc, val_zero]
   rw [← Fin.sum_univ_def]
-  refine Eq.trans (Finset.sum_congr rfl fun c _ => ?_) ((Fintype.equivFin Tag).symm.sum_comp (fun c => ((F.cots c).map fun p => ((p.1.vjpVec F.fw v (p.2.map Sum.inl)).map
+  refine Eq.trans (Finset.sum_congr rfl fun c _ => ?_) ((Fintype.equivFin Tag).symm.sum_comp (fun c =>
+    ((F.cots c).map fun p => ((p.1.vjpVec F.fw v (p.2.map Sum.inl)).map
     fun q => F.net.reW L.W L.w q.1 i * F.net.reW L.W L.w q.2 i).sum).sum))
   simp only [Function.comp_apply, sum_flatten_map, List.map_map, Function.comp_def]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma Mc_eq (hwf : F.WF) (hn : 0 < n) (c : Tag) : ∑ i, F.Mc L c i = n * F.Zc L c := by
   have hn' : (n : ℝ) ≠ 0 := by positivity
   have hZ : F.Zc L c = ∑ j : Fin (F.nmt c), (∑ i, F.mt L (F.term c j) i) / n :=
@@ -744,19 +767,21 @@ lemma Mc_eq (hwf : F.WF) (hn : 0 < n) (c : Tag) : ∑ i, F.Mc L c i = n * F.Zc L
     _ = ((F.cots c).map fun p => ((p.1.vjpMom BTag.fw p.2).map fun t0 => ∑ i, F.mt L (t0.map Sum.inl) i).sum).sum := by
         rw [List.map_congr_left hmap]
     _ = ∑ j : Fin (F.nmt c), ∑ i, F.mt L (F.term c j) i := by
-        refine Eq.trans ?_ (sum_get (F.momTerms c) (fun t0 => ∑ i, F.mt L (t0.map Sum.inl) i)).symm
+        refine Eq.trans ?_ (Fin.sum_univ_fun_getElem (F.momTerms c) (fun t0 => ∑ i, F.mt L (t0.map Sum.inl) i)).symm
         rw [momTerms, sum_flatten_map, List.map_map]
         rfl
 
 
 /-! ### Moments, the matrix and vector gradients -/
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma momT_of_ne_mom (hwf : F.WF) {c : Tag} (h : ∀ e e', F.ins c ≠ .mom e e') : F.momT L c = 0 := by
   rcases h' : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩
   · simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_fwd hwf h')]
-  · simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_row hwf h')]
+  · simp [momT, show F.mval L (F.fw c) = fun _ => 0 from funext (mval_row h')]
   · exact absurd h' (h e e')
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma yV_momT (hwf : F.WF) (hn : 0 < n) (c : Tag) :
     F.yV L c * F.momT L c = F.adMomV L c 0 * F.momT L c := by
   rcases h : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩
@@ -764,6 +789,7 @@ lemma yV_momT (hwf : F.WF) (hn : 0 < n) (c : Tag) :
   · rw [momT_of_ne_mom hwf (by simp [h]), mul_zero, mul_zero]
   · rw [yV_mom hwf hn h]
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma adMomV_sum : ∑ c, F.adMomV L c 0 * F.momT L c =
     ∑ q, F.dℓ q (fun r => F.mval L (F.fw (F.loss r)) 0) * F.momT L (F.loss q) + ∑ c, F.Zc L c := by
   unfold adMomV Zc
@@ -788,6 +814,7 @@ def mterm (k : Mat) (c : Tag) (i j : Fin n) : ℝ :=
 
 variable {F L}
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma mOuter_eq (k : Mat) (i j : Fin n) : F.net.mOuterW L.W L.w k i j = ∑ c, F.mterm L k c i j := by
   show ∑ p : Fin (Fintype.card Tag), F.net.reW L.W L.w ((F.gmgrad k).l p) i * F.net.reW L.W L.w ((F.gmgrad k).r p) j = _
   refine Eq.trans ((Fintype.equivFin Tag).symm.sum_comp (fun c =>
@@ -805,6 +832,7 @@ lemma mOuter_eq (k : Mat) (i j : Fin n) : F.net.mOuterW L.W L.w k i j = ∑ c, F
   · simp [mterm, h, Net.reW_cst]
   · simp [mterm, h, Net.reW_cst]
 
+omit [Fintype Vec] in
 lemma mterm_sum (hn : 0 < n) (c : Tag) :
     ∑ k, ∑ i, ∑ j, F.mterm L k c i j / (n * Real.sqrt n) * L.dW k i j = F.gV L c / n := by
   rcases h : F.ins c with ⟨k', e⟩ | e | ⟨e, e'⟩
@@ -821,6 +849,7 @@ lemma mterm_sum (hn : 0 < n) (c : Tag) :
   · simp [mterm, h, gV_row h]
   · simp [mterm, h, gV_mom h]
 
+omit [Fintype Vec] in
 lemma mOuter_sum (hn : 0 < n) :
     ∑ k, ∑ i, ∑ j, F.net.mOuterW L.W L.w k i j / (n * Real.sqrt n) * L.dW k i j = (∑ c, F.gV L c) / n := by
   simp only [mOuter_eq, Finset.sum_div, Finset.sum_mul]
@@ -831,14 +860,16 @@ lemma mOuter_sum (hn : 0 < n) :
   rw [sum4]
   exact Finset.sum_congr rfl fun c _ => mterm_sum hn c
 
+omit [Fintype Vec] [Fintype Mat] in
 lemma adRow_rowT (hwf : F.WF) (a : Tag) (i : Fin n) :
     F.val L (F.adRow a) i 0 * F.rowT L a i = F.adV L a i * F.rowT L a i := by
   rcases h : F.ins a with ⟨k, e⟩ | e | ⟨e, e'⟩
   · rw [adV, val_ad_fwd hwf h]
   · rw [adV, val_ad_row hwf h]
-  · rw [rowT, show F.val L (.row (F.fw a)) i = fun _ => 0 from funext (val_row_mom hwf h i)]
+  · rw [rowT, show F.val L (.row (F.fw a)) i = fun _ => 0 from funext (val_row_mom h i)]
     simp
 
+omit [Fintype Vec] [Fintype Mat] in
 /-- The tangent of the loss along the line. -/
 lemma hasDerivAt_loss (hwf : F.WF) (hd : F.DiffAt L.W L.w) :
     HasDerivAt (fun s : ℝ => F.lossW (L.W + s • L.dW) (L.w + s • L.dw))

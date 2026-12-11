@@ -1,4 +1,4 @@
-/- The executed L-layer pre-norm transformer and its shipped-Adam training run (width n = d_model = head_dim = d_ff;
+/- The executed L-layer pre-norm transformer and its Adam training run (width n = d_model = head_dim = d_ff;
    S positions):
      x_0p = linear 1 E x_p,
      a_lp = rmsnormGain εN γA_l x_lp,  Q/K/V^{lh}_p = linear (1/√n) W_{Q/K/V}^{lh} a_lp,
@@ -6,13 +6,13 @@
      y_lp = residualAdd x_lp (Σ_h linear (1/√n) W_O^{lh} A^{lh}_p) (c₀/L),
      b_lp = rmsnormGain εN γM_l y_lp,  h_lp = linear (1/√n) U_l b_lp,
      x_{l+1,p} = residualAdd y_lp (linear (1/√n) D_l (act h_lp)) (c₀/L),
-     z_p = rmsnormGain εN γF x_Lp,  f_p = linear (1/n) R z_p ∈ ℝ^O,  loss Σ_p ℓ_p(f_p).
+     z_p = rmsnormGain εN γF x_Lp,  f_p = linear (1/n) R z_p ∈ ℝ^O,  loss Σ_p ℓ_p(f_p) of the forward network.
    The head sum is the merged-head W_o (`Heads.merge_linear`). head_dim = d_model = d_ff = n is a fixed-ratio instance
    of the engine graph (W_o fan-in heads·head_dim ∝ width), so the same exponents apply. Training is the run of the
    AdamNet network `tfNet c` (`Spec.lean`) from the init θ (`netState`): embedding columns, gains and readout rows are
    its vector parameters, and `netW` reads the weights from its state. The backward fields (`Fld.dx` …) are the IR's
-   backward rows at that state; `Gradient.lean` proves that the gradient Adam is fed is the loss gradient of this
-   forward network. -/
+   backward rows (adjoints) at that state; they are not claimed to be loss derivatives. `Gradient.lean` proves that
+   the parameter gradients built from them are the loss gradient of this forward network, under its hypotheses. -/
 import TensorEngine.Proofs.Transformer.Spec
 
 open Finset
@@ -144,8 +144,8 @@ def netW (θ : Ent c n → ℝ) (t : ℕ) : Weights c n := .ofIR (netState θ t)
 
 /-! ### Width-n fields -/
 
-/-- The width-n fields: streams, block intermediates, final norm output, gains, readout rows and n times the loss
-    gradients at x, y, A, v, q, k, a, b, hid and z. -/
+/-- The width-n fields: streams, block intermediates, final norm output, gains, readout rows and the IR's backward
+    rows (adjoints) at x, y, A, v, q, k, a, b, hid and z. -/
 inductive Fld (L H S O : ℕ) : Type
   | x (l : Fin (L + 1)) (p : Fin S)
   | a (l : Fin L) (p : Fin S)

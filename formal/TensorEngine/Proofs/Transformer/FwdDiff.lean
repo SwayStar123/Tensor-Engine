@@ -3,9 +3,11 @@
    loss gradients (`tfF_hasDerivAt_lossW`).
 
    Requirements beyond the structure: the activation has derivative `dact`, each position loss has gradient `dl`,
-   εN > 0, and every RMS-norm mean square is positive at the evaluated point (the scale sN has a kink at m = 0). The
+   εN > 0, and every RMS-norm mean square of the executed network is positive at the evaluated point (the scale sN
+   has a kink at m = 0). The
    causal softmax row is smooth everywhere (`hasFDerivAt_causalSoftmaxRow`). -/
 import TensorEngine.Proofs.AdamNet.FwdGrad
+import TensorEngine.Proofs.Transformer.ExecFwd
 import TensorEngine.Proofs.Transformer.Fwd
 
 open Finset
@@ -93,11 +95,24 @@ section Diff
 
 variable {c : Cfg} {n : ℕ} {W : Mat c.L c.H → Fin n → Fin n → ℝ} {w : Vec c.L c.d c.O → Fin n → ℝ}
 
-/-- Every RMS-norm mean square of `tfF` is positive at (W, w). -/
+/-- Every RMS-norm mean square of the executed network `Weights.ofIR W w` is positive. -/
 def NormPos (c : Cfg) {n : ℕ} (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) :
     Prop :=
-  (∀ l p, 0 < (tfF c).net.momW W w ((tfF c).fw (.msx l p))) ∧
-    ∀ l p, 0 < (tfF c).net.momW W w ((tfF c).fw (.msy l p))
+  (∀ l p, 0 < Stab.ms ((Weights.ofIR W w).x l p)) ∧ ∀ l p, 0 < Stab.ms (((Weights.ofIR W w).fwd l).y p)
+
+/-- The mean squares are the moments of `tfF`. -/
+lemma NormPos.ir (hp : NormPos c W w) : (∀ l p, 0 < (tfF c).net.momW W w ((tfF c).fw (.msx l p))) ∧
+    ∀ l p, 0 < (tfF c).net.momW W w ((tfF c).fw (.msy l p)) := by
+  have hF := fwd (agree_ofIR W w)
+  refine ⟨fun l p => ?_, fun l p => ?_⟩
+  · rw [tfF_momW W w (.msx l p)]
+    show 0 < (tfNet c).momW W w (.msx l p)
+    rw [hF.msx l p, meanSquare_eq]
+    exact hp.1 l p
+  · rw [tfF_momW W w (.msy l p)]
+    show 0 < (tfNet c).momW W w (.msy l p)
+    rw [(hF.block l).msy p, meanSquare_eq]
+    exact hp.2 l p
 
 lemma diffAt_fsmul (r : ℝ) {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)} (he : e.DiffAt (tfF c) W w) :
     (fsmul r e).DiffAt (tfF c) W w :=
@@ -115,6 +130,7 @@ lemma diffAt_fgnorm (hε : 0 < c.εN) (γ : Vec c.L c.d c.O) {ms : FTag c.L c.H 
 
 lemma diffAt_ins (hε : 0 < c.εN) (hact : ∀ u, HasDerivAt c.act (c.dact u) u) (hn : NormPos c W w)
     (a : FTag c.L c.H c.S c.O) : ((tfF c).ins a).DiffAt (tfF c) W w := by
+  replace hn := hn.ir
   cases a
   case x l p =>
     cases l using Fin.cases

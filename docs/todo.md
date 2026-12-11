@@ -43,6 +43,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
     (Transformer). Open: G1 (transport, on `cl-lc-g1`, held until a caller), G2, X1, the four Adam copies through
     AdamNet (stage B).
+    Open per-case bridge: replace `tfNet` by `(tfF c).net` in Spec/ExecEq/Limit/Law, then delete FwdBwd and the hand
+    backward (re-adds FwdReg's Reg half from `cl-lc-g3-reg`).
   - Moment, time: research swarms running.
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate

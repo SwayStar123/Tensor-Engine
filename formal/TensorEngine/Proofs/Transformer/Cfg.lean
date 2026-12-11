@@ -33,9 +33,9 @@ inductive Group (L H : ℕ) : Type
   deriving DecidableEq
 
 /-- The hyperparameters: depth L, heads H, positions S, input dimension d, outputs O, the inputs x_p, the losses
-    ℓ_p (`loss p f` at the output vector f) and their derivatives ℓ_p' (`dl p f`, the gradient of ℓ_p at f), the activation and its derivative, the
-    base residual constant c₀ (factor c₀/L), the norm epsilon, Adam's β's and each group's base lr and epsilon. Weight
-    decay is not modelled. -/
+    ℓ_p (`loss p f` at the output vector f) and their derivatives ℓ_p' (`dl p f`, the gradient of ℓ_p at f), the
+    activation and its derivative, the base residual constant c₀ (factor c₀/L), the norm epsilon, Adam's β's and each
+    group's base lr and epsilon. Weight decay is not modelled. -/
 structure Cfg where
   L : ℕ
   H : ℕ

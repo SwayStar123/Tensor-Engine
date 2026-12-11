@@ -2,8 +2,9 @@
    `law c = stdG (Ent c n)`, the network's own N(0, 1) entries.
 
    * `readOff` (`ExecEq.lean`): the network's entries read from the program's array (embedding columns and readout
-     rows are the IR's Gaussian columns, matrices are blocks) push the array law forward to `law c` (`map_readOff`: normalised sums over
-     disjoint coordinate sets, `Blocks.map_sel_sum_var`), and have a linear measurable section `back` (`readOff_back`).
+     rows are the IR's Gaussian columns, matrices are blocks) push the array law forward to `law c` (`map_readOff`:
+     normalised sums over disjoint coordinate sets, `Blocks.map_sel_sum_var`), and have a linear measurable section
+     `back` (`readOff_back`).
    * `cvP_of_toConst`: a program-array limit of an observable of the network read from the array holds under `law c`
      (the observable is measurable as the program-side observable composed with `back`, then `tendsto_of_map_eq`). -/
 import TensorEngine.Proofs.NetLaw.Transport

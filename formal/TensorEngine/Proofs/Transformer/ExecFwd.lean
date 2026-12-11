@@ -106,11 +106,6 @@ lemma reW_fwd_eq {a : Tag c.L c.H c.S c.O} {k : Mat c.L c.H} {e : RE (Tag c.L c.
     ℛ (.row a) i = linear (1 / Real.sqrt n) (W k) x i := by
   rw [Net.reW_row_fwd W w tfNet_wf h, funext hx]
 
-lemma reW_bwd_eq {a : Tag c.L c.H c.S c.O} {k : Mat c.L c.H} {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (h : (tfNet c).ins a = .bwd k e) {x : Fin n → ℝ} (hx : ∀ i, ℛ e i = x i) (i : Fin n) :
-    ℛ (.row a) i = linearT (1 / Real.sqrt n) (W k) x i := by
-  rw [Net.reW_row_bwd W w tfNet_wf h, funext hx]
-
 /-- The forward facts of block l: its rows and moments are the network's, given the stream x_l. -/
 structure FwdBlock (l : Fin c.L) : Prop where
   a : ∀ p i, ℛ (.row (.a l p)) i = (V.fwd l).a p i

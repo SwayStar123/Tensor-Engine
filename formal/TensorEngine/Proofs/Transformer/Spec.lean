@@ -1,5 +1,6 @@
 /- The transformer of `Transformer/Net.lean` as an AdamNet network (`tfNet`): its instructions, gradients, inits and
-   per-group Adam rates. Backward rows are n times the network's loss gradients.
+   per-group Adam rates. Backward rows are the IR's reverse-mode adjoints; the parameter gradients built from them
+   are the loss gradient under the hypotheses of `Gradient.lean`.
 
    Row expressions at coordinate i: `gnorm` = γ ⊙ sN(ms) x with the moment ms = ⟨x, x⟩_n (`NormNet.sN`), its backward
    `normBack` = γ ⊙ g sN(ms) − x τ sN(ms)³ with the radial moment τ = ⟨γ ⊙ g, x⟩_n; attention is a sum over positions of

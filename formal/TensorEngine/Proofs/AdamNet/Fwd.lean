@@ -3,7 +3,8 @@
    Forward expressions (`FE`) are row expressions carrying the derivatives of their maps: g' for an activation, the
    partials dσ_j for a moment map σ. A forward network has forward matrix uses, rows and moments, and a loss ℓ of some
    moments. The generated AdamNet network has four kinds of tags: `fw a` (the forward instruction a), `ad a` (the
-   adjoint: n ∂L/∂u_a for a row, ∂L/∂m_a for a moment), `tu a` (the transposed use Wᵀ ad_a/√n of a forward use a) and
+   reverse-mode adjoint of a row or a moment; the parameter outer products built from them are the loss gradient,
+   `FNet.hasDerivAt_lossW`), `tu a` (the transposed use Wᵀ ad_a/√n of a forward use a) and
    `pm a j` (the moment ⟨l, r⟩_n of the j-th moment term of a's backward). The cotangent ē of every expression of
    instruction c is pushed into it (`FE.vjpRow`, `vjpVec`, `vjpMom`); a row's adjoint sums them over the instructions
    that read it, a moment's adjoint is its loss partial plus its terms' coefficients times their pair moments. -/
@@ -17,7 +18,6 @@ noncomputable section
 namespace TensorEngine.Programs.AdamNet
 
 open GenX
-open Limits (PseudoLipschitz)
 
 /-- Forward row expressions: `RE` without `bmul`, each map with its derivative. -/
 inductive FE (Tag Vec : Type) : Type
@@ -129,7 +129,8 @@ def RE.map (f : Tag → G) : RE Tag Vec → RE G Vec
   | .vmul v e => .vmul v (e.map f)
 
 /-- The moment term with renamed tags. -/
-def MomTerm.map {H : Type} (f : H → G) (t : MomTerm H Tag Vec) : MomTerm G Tag Vec := ⟨t.b, t.k, t.c, t.ms, t.l.map f, t.r.map f⟩
+def MomTerm.map {H : Type} (f : H → G) (t : MomTerm H Tag Vec) : MomTerm G Tag Vec :=
+  ⟨t.b, t.k, t.c, t.ms, t.l.map f, t.r.map f⟩
 
 namespace FNet
 
@@ -141,7 +142,8 @@ def cots (c : Tag) : List (FE Tag Vec × RE (BTag Tag) Vec) :=
   match F.ins c with
   | .fwd _ e => [(e, .row (.tu c))]
   | .row e => [(e, .row (.ad c))]
-  | .mom e e' => [(e, .scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .ad c) (e'.toRE .fw)), (e', .scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .ad c) (e.toRE .fw))]
+  | .mom e e' => [(e, .scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .ad c) (e'.toRE .fw)),
+      (e', .scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .ad c) (e.toRE .fw))]
 
 /-- The moment terms of instruction c's backward. -/
 def momTerms (c : Tag) : List (MomTerm (BTag Tag) Tag Vec) := ((F.cots c).map fun p => p.1.vjpMom .fw p.2).flatten

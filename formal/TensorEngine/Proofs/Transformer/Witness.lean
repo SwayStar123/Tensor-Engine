@@ -138,6 +138,26 @@ theorem witnessCfg_witness (L H : ℕ) : Witness (witnessCfg L H) where
   eps _ := one_pos
   lr _ := one_pos
 
+/-- The squared loss Σ_o (f_o − 1)²/2 has the gradient f − 1. -/
+lemma hasFDerivAt_squaredLoss {O : ℕ} (f : Fin O → ℝ) :
+    HasFDerivAt (fun f : Fin O → ℝ => ∑ o, (f o - 1) ^ 2 / 2)
+      (∑ o, (f o - 1) • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin O => ℝ) o) f := by
+  refine HasFDerivAt.fun_sum fun o _ => ?_
+  have h := (((hasFDerivAt_apply (𝕜 := ℝ) (F' := fun _ : Fin O => ℝ) o f).sub
+    (hasFDerivAt_const (1 : ℝ) f)).pow 2).const_mul (1 / 2 : ℝ)
+  rw [show (fun f : Fin O → ℝ => (f o - 1) ^ 2 / 2) = fun f => 1 / 2 * (f o - 1) ^ 2 from funext fun _ => by ring]
+  refine h.congr_fderiv ?_
+  ext
+  simp
+  ring
+
+/-- `witnessCfg`'s loss has gradient `dl`: the loss hypothesis of `transformer_adam_gradient` is satisfiable. -/
+theorem witnessCfg_hloss (L H : ℕ) (p : Fin 2) (f : Fin 1 → ℝ) :
+    HasFDerivAt ((witnessCfg L H).loss p)
+      (∑ o, (witnessCfg L H).dl p f o •
+        ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin (witnessCfg L H).O => ℝ) o) f :=
+  hasFDerivAt_squaredLoss f
+
 /-- The cross-entropy witness: `witnessCfg` with two logits and softmax cross-entropy, target one-hot at logit 0. -/
 def ceWitnessCfg (L H : ℕ) : Cfg :=
   { witnessCfg L H with

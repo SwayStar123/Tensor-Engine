@@ -1,6 +1,8 @@
 /- The executed transformer of `Net.lean` is the AdamNet network `tfNet c` run by `Net.run`: from the program's arrays
-   (`readOff`) its weights after t steps are the IR's state (`agree_runW`), so every field, moment and own update of
-   the network is the IR's row expression (`transformer_adam_executed`, `transformer_own_executed`). -/
+   (`readOff`) its weights after t steps are the IR's state (`agree_runW`). Training is the IR run (`netState`). At the
+   run's weights every forward field of the executed network, its outputs, scores, attention weights and stream ms are
+   the IR's row expressions and moments (proved, `ExecFwd`); the backward fields are by definition the IR's backward
+   rows (`transformer_adam_executed`); the own updates are the IR's parameter changes (`transformer_own_executed`). -/
 import TensorEngine.Proofs.AdamNet.Exec
 import TensorEngine.Proofs.Transformer.ExecFwd
 
@@ -167,11 +169,10 @@ lemma agree_runW (c : Cfg) (T t : ℕ) {n : ℕ} (Ws : Idx ((tfNet c).nMat T) n 
   rw [runW, netW, netState_readOff]
   exact agree_ofIR _ _
 
-/-- **The executed transformer, started from the entries read from the IR's arrays (`readOff`), is the AdamNet network
-    `tfNet c` run by `Net.exRun`, at every step and every field.** After t steps (`runW`), every field of
-    the network (`Weights.fld`) is the IR's row expression of that field (`fldRE`, the backward fields n times the
-    gradients), the outputs, scores and attention weights are the IR's moments, and ms of the stream is the IR's
-    mean-square moment. -/
+/-- **Executed network and IR run.** Training is the IR run (`Net.exRun`, from the entries read from the arrays).
+    At the run's weights after t steps (`runW`), every forward field of the executed network, its outputs, scores,
+    attention weights and stream ms are the IR's row expressions and moments (proved, `ExecFwd`); the backward fields
+    are by definition the IR's backward rows (`fldRE`). -/
 theorem transformer_adam_executed (c : Cfg) {T : ℕ} (t : ℕ) {n : ℕ} (Ws : Idx ((tfNet c).nMat T) n → ℝ) :
     (∀ F i, (runW c T Ws t).fld F i = exRow c T Ws t (fldRE F) i) ∧
     (∀ p o, (runW c T Ws t).f p o = exMom c T Ws t (.f p o)) ∧

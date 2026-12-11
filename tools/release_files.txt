@@ -717,7 +717,6 @@ formal/TensorEngine/Proofs/AdamLimit.lean
 formal/TensorEngine/Proofs/AdamNet.lean
 formal/TensorEngine/Proofs/AdamNet/Align.lean
 formal/TensorEngine/Proofs/AdamNet/Close.lean
-formal/TensorEngine/Proofs/AdamNet/Congr.lean
 formal/TensorEngine/Proofs/AdamNet/Consistent.lean
 formal/TensorEngine/Proofs/AdamNet/Cont.lean
 formal/TensorEngine/Proofs/AdamNet/ContClose.lean
@@ -729,7 +728,6 @@ formal/TensorEngine/Proofs/AdamNet/Fwd.lean
 formal/TensorEngine/Proofs/AdamNet/FwdAgree.lean
 formal/TensorEngine/Proofs/AdamNet/FwdEval.lean
 formal/TensorEngine/Proofs/AdamNet/FwdGrad.lean
-formal/TensorEngine/Proofs/AdamNet/FwdLists.lean
 formal/TensorEngine/Proofs/AdamNet/FwdReg.lean
 formal/TensorEngine/Proofs/AdamNet/Ideal.lean
 formal/TensorEngine/Proofs/AdamNet/Limit.lean

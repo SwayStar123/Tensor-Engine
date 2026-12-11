@@ -14,7 +14,6 @@ noncomputable section
 namespace TensorEngine.Programs.Transformer
 
 open AdamNet GenX Ops
-open Limits (PseudoLipschitz)
 
 set_option synthInstance.maxSize 4096 in -- the derived Fintype of this many-constructor sum exceeds the default limits
 set_option synthInstance.maxHeartbeats 200000 in
@@ -160,43 +159,6 @@ theorem tfF_wf : (tfF c).WF := by
   cases t
   case x l p => cases l using Fin.cases <;> wf_tac
   all_goals wf_tac
-
-/-! ### Regularity -/
-
-lemma pl_sNd {ε : ℝ} (hε : 0 < ε) : ∃ L p, PseudoLipschitz (fun u : Fin 1 → ℝ => sNd ε (u 0)) L p := by
-  have hs : Plx fun u : Fin 1 → ℝ => NormNet.sN ε (u 0) := plx_sN hε
-  exact ((plx_const (-1 / 2)).mul ((hs.mul hs).mul hs)).pl
-
-lemma pl_smPartial {S : ℕ} (p r j : Fin S) : ∃ L q, PseudoLipschitz (smPartial p r j) L q :=
-  (AttnNet.plx_softmaxBack (sc := fun k (u : Fin S → ℝ) => u k) (dp := fun k (_ : Fin S → ℝ) =>
-    if k = j then (1 : ℝ) else 0) (fun _ => plx_coord _) (fun _ => plx_const _) p r).pl
-
-lemma lip_const (r : ℝ) : Lip fun _ : ℝ => r := ⟨0, le_rfl, by simp⟩
-
-lemma bdd_const (r : ℝ) : ∃ B, |r| ≤ B := ⟨_, le_rfl⟩
-
-/-- Unfold the regularity of a forward instruction; every map is regular under `Reg`. -/
-local macro "reg_tac" hc:term : tactic => `(tactic| (
-  simp [tfF, tfFins, FIns.Reg, FE.Reg, FNet.Bdd, tfNet, fgnorm, fnrm, fsmul, Fin.forall_fin_succ, lip_const_mul,
-    lip_const, bdd_const, pl_sN ($hc).εN,
-    pl_sNd ($hc).εN, pl_softmax, pl_smPartial, ($hc).act, ($hc).dact, ($hc).dactB]))
-
-theorem tfF_reg (hc : Reg c) : (tfF c).Reg where
-  β₂pos := hc.β₂pos
-  β₂lt := hc.β₂lt
-  meps := (tfNet_reg hc).meps
-  veps := (tfNet_reg hc).veps
-  ins a := by
-    cases a
-    case x l p => cases l using Fin.cases <;> reg_tac hc
-    all_goals reg_tac hc
-  dℓ i := by
-    obtain ⟨L, q, hl⟩ := pl_dl hc ((lossIdx c).symm i).1 ((lossIdx c).symm i).2
-    have h : Plx fun u : Fin (c.S * c.O) → ℝ =>
-        c.dl ((lossIdx c).symm i).1 (fun o => u (lossIdx c (((lossIdx c).symm i).1, o))) ((lossIdx c).symm i).2 :=
-      LocPL.comp_pl hl (F := fun o (_ : ℝ) (u : Fin (c.S * c.O) → ℝ) => u (lossIdx c (((lossIdx c).symm i).1, o)))
-        fun _ => plx_coord _
-    exact h.pl
 
 /-! ### Agreement with `tfNet` -/
 

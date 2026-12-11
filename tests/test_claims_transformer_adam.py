@@ -99,7 +99,7 @@ def _rms(x):
 
 
 def _forward(p, mat, rd, res, scores, tokens):
-    """The transformer: matrices times ``mat``, readout times ``rd``, residual factor ``res``, scores factor ``scores``."""
+    """The transformer: matrices times ``mat``, readout ``rd``, residual factor ``res``, scores factor ``scores``."""
     causal = torch.tril(torch.ones(S, S, dtype=torch.bool))
     x = tokens @ p["embed"].T
     for l in range(L):
@@ -145,11 +145,11 @@ def _lean_table():
     return lr, eps
 
 
-def _lean_init(seed=7, gain_noise=0.0):
-    """Lean-gauge arrays (iid N(0, 1), gains 1 + gain_noise N(0, 1)), one-hot tokens and a squared-loss target."""
-    gen = torch.Generator().manual_seed(seed)
-    lean = {k: 1 + gain_noise * torch.randn(s, generator=gen, dtype=D) if k in GAINS
-            else torch.randn(s, generator=gen, dtype=D) for k, s in SHAPES.items()}
+def _lean_init():
+    """Lean-gauge arrays (iid N(0, 1), gains 1), one-hot tokens and a squared-loss target."""
+    gen = torch.Generator().manual_seed(7)
+    lean = {k: torch.ones(s, dtype=D) if k in GAINS else torch.randn(s, generator=gen, dtype=D)
+            for k, s in SHAPES.items()}
     return lean, torch.eye(DIM, dtype=D)[:S], torch.randn(S, O, generator=gen, dtype=D)
 
 
@@ -162,7 +162,6 @@ def _lean_run(lean, tokens, target):
     lr, eps = _lean_table()
     p = {k: v.clone().requires_grad_() for k, v in lean.items()}
     state = ({k: torch.zeros_like(v) for k, v in lean.items()}, {k: torch.zeros_like(v) for k, v in lean.items()})
-
     return _run(p, _lean_forward, lambda t: _bias_corrected_adam(p, lr, eps, state, t), tokens, target)
 
 
