@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.Analysis.Calculus.ContDiff.WithLp
 import Mathlib.Analysis.Distribution.TemperateGrowth
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas

@@ -1,11 +1,12 @@
 /- Second moments of the executed relu6 and sin (Gaussian) and gelu_tanh and hardswish (any symmetric law: their
    pairing bounds): the analysis behind the claims act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower and
    act_sin_lower (`Proofs/ActLower.lean`), whose statements AbsInt's moment witnesses read (`AbsInt/Kinds/ActMore.lean`). -/
-import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.ActLower.Pointwise
+import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory

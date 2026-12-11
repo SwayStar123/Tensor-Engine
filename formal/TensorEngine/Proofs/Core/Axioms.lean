@@ -2,7 +2,6 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
-import TensorEngine.Proofs.Core.Moment
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay

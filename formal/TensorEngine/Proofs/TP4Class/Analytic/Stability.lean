@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.MeasureTheory.Measure.Portmanteau
 import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Coefficients.SmoothShift

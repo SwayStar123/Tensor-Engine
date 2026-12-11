@@ -1,5 +1,4 @@
 /- The part of `Proofs/Elementwise.lean` with the lemmas that use neither the proven claims nor the rule model. -/
-import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic

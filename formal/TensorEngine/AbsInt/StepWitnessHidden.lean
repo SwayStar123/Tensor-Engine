@@ -5,7 +5,6 @@
    discharged: the lower bound holds with no almost-sure condition on `x0`. Also the Gaussian witness step input
    (`gaussStep`), whose change, when it changes, is an independent row of scale N^(-1/2), exact at any order, and a
    step node's certificate on known inputs (`StepNode.certify_of`). -/
-import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.StepWitness
 import TensorEngine.Proofs.CLT.HomogeneousRelu

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.Analysis.Calculus.Deriv.Slope
 import Mathlib.MeasureTheory.Measure.Portmanteau
 import TensorEngine.Proofs.CLT.HomogeneousRelu
