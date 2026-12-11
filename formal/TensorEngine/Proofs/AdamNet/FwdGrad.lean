@@ -18,41 +18,46 @@ open GenX
 
 variable {Tag Mat Vec G : Type}
 
-/-! ### Differentiability of a forward network -/
+/-! ### Differentiability of a forward network at the evaluated points -/
+
+section DiffAt
+
+variable [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] (F : FNet Tag Mat Vec) {n : ℕ}
+  (W : Mat → Fin n → Fin n → ℝ) (w : Vec → Fin n → ℝ)
 
 namespace FE
 
-/-- The derivatives of the maps are those given: g' for g, the partials dσ for σ. -/
-def Diff : FE Tag Vec → Prop
+/-- The maps are differentiable with the given derivatives at the points (W, w) evaluates them at. -/
+def DiffAt : FE Tag Vec → Prop
   | row _ => True
   | vpar _ => True
   | cst _ => True
-  | sum es => ∀ i, (es i).Diff
-  | scl σ dσ _ e => (∀ u, HasFDerivAt σ (∑ j, dσ j u • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j) u) ∧ e.Diff
-  | lip g g' e => (∀ x, HasDerivAt g (g' x) x) ∧ e.Diff
-  | vmul _ e => e.Diff
+  | sum es => ∀ i, (es i).DiffAt
+  | scl σ dσ ms e =>
+      HasFDerivAt σ (∑ j, dσ j (fun j => F.net.momW W w (F.fw (ms j))) • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j)
+        (fun j => F.net.momW W w (F.fw (ms j))) ∧ e.DiffAt
+  | lip g g' e => (∀ i, HasDerivAt g (g' (F.net.reW W w (e.toRE F.fw) i)) (F.net.reW W w (e.toRE F.fw) i)) ∧ e.DiffAt
+  | vmul _ e => e.DiffAt
 
 end FE
 
 namespace FIns
 
-/-- Every map of the instruction is differentiable with the given derivative. -/
-def Diff : FIns Tag Mat Vec → Prop
-  | fwd _ e => e.Diff
-  | row e => e.Diff
-  | mom e e' => e.Diff ∧ e'.Diff
+/-- Every map of the instruction is differentiable at the evaluated points. -/
+def DiffAt : FIns Tag Mat Vec → Prop
+  | fwd _ e => e.DiffAt F W w
+  | row e => e.DiffAt F W w
+  | mom e e' => e.DiffAt F W w ∧ e'.DiffAt F W w
 
 end FIns
 
-section FNetDefs
+/-- Every map is differentiable at the evaluated points (W, w), also the loss ℓ at the loss moments. -/
+def FNet.DiffAt : Prop :=
+  (∀ a, (F.ins a).DiffAt F W w) ∧
+    HasFDerivAt F.ℓ (∑ i, F.dℓ i (fun r => F.net.momW W w (F.fw (F.loss r))) • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) i)
+      (fun r => F.net.momW W w (F.fw (F.loss r)))
 
-variable [Fintype Tag] (F : FNet Tag Mat Vec)
-
-/-- Every map is differentiable with the declared derivatives, also the loss ℓ. -/
-def FNet.Diff : Prop :=
-  (∀ a, (F.ins a).Diff) ∧ ∀ u, HasFDerivAt F.ℓ (∑ i, F.dℓ i u • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) i) u
-
-end FNetDefs
+end DiffAt
 
 namespace FNet
 
@@ -145,6 +150,18 @@ lemma val_zero (e : RE F.GTag Vec) (i : Fin n) : F.val L e i 0 = F.net.reW L.W L
 lemma mval_zero (g : F.GTag) : F.mval L g 0 = F.net.momW L.W L.w g := by
   simp [mval]
 
+lemma hasFDerivAt_mval {k : ℕ} {σ : (Fin k → ℝ) → ℝ} {d : Fin k → (Fin k → ℝ) → ℝ} (g : Fin k → F.GTag)
+    (h : HasFDerivAt σ (∑ j, d j (fun j => F.net.momW L.W L.w (g j)) • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j)
+      fun j => F.net.momW L.W L.w (g j)) :
+    HasFDerivAt σ (∑ j, d j (fun j => F.mval L (g j) 0) • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j)
+      fun j => F.mval L (g j) 0 := by
+  simpa only [mval_zero] using h
+
+lemma hasDerivAt_val {g : ℝ → ℝ} {d : ℝ → ℝ} {e : RE F.GTag Vec} {i : Fin n}
+    (h : HasDerivAt g (d (F.net.reW L.W L.w e i)) (F.net.reW L.W L.w e i)) :
+    HasDerivAt g (d (F.val L e i 0)) (F.val L e i 0) := by
+  simpa only [val_zero] using h
+
 lemma val_sum {k : ℕ} (es : Fin k → RE F.GTag Vec) (i : Fin n) (s : ℝ) :
     F.val L (.sum es) i s = ∑ j, F.val L (es j) i s := rfl
 
@@ -177,7 +194,7 @@ lemma hasDerivAt_vpar (v : Vec) (i : Fin n) : HasDerivAt (F.val L (.vpar v) i) (
 /-- The expressions reading differentiable tags are differentiable. -/
 lemma diffAt {P : Tag → Prop} (hu : ∀ a, P a → ∀ i, DifferentiableAt ℝ (F.val L (.row (F.fw a)) i) 0)
     (hm : ∀ a, P a → DifferentiableAt ℝ (F.mval L (F.fw a)) 0) (i : Fin n) :
-    ∀ e : FE Tag Vec, e.Diff → e.Reads P → DifferentiableAt ℝ (F.val L (e.toRE F.fw) i) 0
+    ∀ e : FE Tag Vec, e.DiffAt F L.W L.w → e.Reads P → DifferentiableAt ℝ (F.val L (e.toRE F.fw) i) 0
   | .row a, _, h => hu a h i
   | .vpar v, _, _ => (hasDerivAt_vpar v i).differentiableAt
   | .cst c, _, _ => differentiableAt_const _
@@ -188,9 +205,9 @@ lemma diffAt {P : Tag → Prop} (hu : ∀ a, P a → ∀ i, DifferentiableAt ℝ
   | .scl σ dσ ms e, hd, h => by
       have hmm : DifferentiableAt ℝ (fun s => fun j => F.mval L (F.fw (ms j)) s) 0 :=
         differentiableAt_pi.2 fun j => hm _ (h.1 j)
-      exact ((hd.1 (fun j => F.mval L (F.fw (ms j)) 0)).differentiableAt.comp 0 hmm).mul
+      exact ((hasFDerivAt_mval (fun j => F.fw (ms j)) hd.1).differentiableAt.comp 0 hmm).mul
         (diffAt hu hm i e hd.2 h.2)
-  | .lip g g' e, hd, h => (hd.1 _).differentiableAt.comp 0 (diffAt hu hm i e hd.2 h)
+  | .lip g g' e, hd, h => (hasDerivAt_val (hd.1 i)).differentiableAt.comp 0 (diffAt hu hm i e hd.2 h)
   | .vmul v e, hd, h => (hasDerivAt_vpar (F := F) (L := L) v i).differentiableAt.mul (diffAt hu hm i e hd h)
 
 
@@ -253,7 +270,7 @@ lemma hasDerivAt_mom {e e' : FE Tag Vec} (h : F.ins a = .mom e e')
 end Inst
 
 /-- Every forward row and moment is differentiable along the line (rank induction). -/
-lemma diffble (hwf : F.WF) (hd : F.Diff) : F.Diffble L := by
+lemma diffble (hwf : F.WF) (hd : F.DiffAt L.W L.w) : F.Diffble L := by
   have key : ∀ r a, F.N.rk a = r →
       (∀ i, DifferentiableAt ℝ (F.val L (.row (F.fw a)) i) 0) ∧ DifferentiableAt ℝ (F.mval L (F.fw a)) 0 := by
     intro r
@@ -282,7 +299,7 @@ lemma diffble (hwf : F.WF) (hd : F.Diff) : F.Diffble L := by
 
 /-! ### The chain rule with cotangents -/
 
-lemma diffAt_all (hT : F.Diffble L) (i : Fin n) (e : FE Tag Vec) (hd : e.Diff) :
+lemma diffAt_all (hT : F.Diffble L) (i : Fin n) (e : FE Tag Vec) (hd : e.DiffAt F L.W L.w) :
     DifferentiableAt ℝ (F.val L (e.toRE F.fw) i) 0 :=
   diffAt (fun a _ => hT.1 a) (fun a _ => hT.2 a) i e hd (FE.reads_true e)
 
@@ -296,7 +313,7 @@ lemma sum_ite_list {q : G} (c : Prop) [Decidable c] (h : G → ℝ) :
 
 /-- The pushes of the cotangent ē of e account for ∂e · ē, coordinate by coordinate. -/
 lemma chain (hT : F.Diffble L) (i : Fin n) :
-    ∀ e : FE Tag Vec, e.Diff → ∀ ē : RE F.GTag Vec,
+    ∀ e : FE Tag Vec, e.DiffAt F L.W L.w → ∀ ē : RE F.GTag Vec,
       deriv (F.val L (e.toRE F.fw) i) 0 * F.val L ē i 0 =
         ∑ a, F.val L (e.vjpRow F.fw a ē) i 0 * F.rowT L a i +
         ∑ v, ((e.vjpVec F.fw v ē).map fun q => F.val L q.1 i 0 * F.val L q.2 i 0).sum * L.dw v i +
@@ -327,7 +344,7 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
       have hX := (diffAt_all hT i e hd.2).hasDerivAt
       have hpi : HasDerivAt (fun s j => F.mval L (F.fw (ms j)) s) (fun j => F.momT L (ms j)) 0 :=
         hasDerivAt_pi.2 fun j => (hT.2 _).hasDerivAt
-      have hS := (hd.1 (fun j => F.mval L (F.fw (ms j)) 0)).comp_hasDerivAt (0 : ℝ) hpi
+      have hS := (hasFDerivAt_mval (fun j => F.fw (ms j)) hd.1).comp_hasDerivAt (0 : ℝ) hpi
       have hS' : HasDerivAt (fun s => σ (fun j => F.mval L (F.fw (ms j)) s))
           (∑ j, dσ j (fun j => F.mval L (F.fw (ms j)) 0) * F.momT L (ms j)) 0 := hS.congr_deriv (by simp)
       have e1 : F.val L ((FE.scl σ dσ ms e).toRE F.fw) i =
@@ -349,7 +366,7 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
   | .lip g g' e, hd, ē => by
       have hX := (diffAt_all hT i e hd.2).hasDerivAt
       have e1 : F.val L ((FE.lip g g' e).toRE F.fw) i = g ∘ F.val L (e.toRE F.fw) i := rfl
-      rw [e1, ((hd.1 (F.val L (e.toRE F.fw) i 0)).comp 0 hX).deriv]
+      rw [e1, ((hasDerivAt_val (hd.1 i)).comp 0 hX).deriv]
       have ih := chain hT i e hd.2 (.bmul g' (e.toRE F.fw) ē)
       rw [val_bmul] at ih
       simp only [FE.vjpRow, FE.vjpVec, FE.vjpMom]
@@ -562,7 +579,7 @@ lemma val_cot_scl (c : Tag) (e' : FE Tag Vec) (i : Fin n) :
   rfl
 
 /-- One instruction: ⟨ad_c, u̇_c⟩ + n ȳ_c ṁ_c is its matrix part plus the pairing of its pushes. -/
-lemma id1 (hwf : F.WF) (hd : F.Diff) (hn : 0 < n) (c : Tag) :
+lemma id1 (hwf : F.WF) (hd : F.DiffAt L.W L.w) (hn : 0 < n) (c : Tag) :
     (∑ i, F.adV L c i * F.rowT L c i) + n * (F.yV L c * F.momT L c) = F.gV L c + F.S L c := by
   have hT := diffble (L := L) hwf hd
   have hw := hwf c
@@ -635,7 +652,7 @@ lemma sum_flatten_map (l : List (List G)) (g : G → ℝ) :
     ((l.flatten).map g).sum = (l.map fun m => (m.map g).sum).sum := by
   simp [List.map_flatten, List.sum_flatten, Function.comp_def]
 
-lemma cots_fe_diff (hd : F.Diff) (c : Tag) : ∀ p ∈ F.cots c, p.1.Diff := by
+lemma cots_fe_diff (hd : F.DiffAt L.W L.w) (c : Tag) : ∀ p ∈ F.cots c, p.1.DiffAt F L.W L.w := by
   intro p hp
   have hdc := hd.1 c
   rcases h : F.ins c with ⟨k, e⟩ | e | ⟨e, e'⟩ <;> rw [h] at hdc
@@ -676,7 +693,7 @@ def Zc (c : Tag) : ℝ :=
 
 variable {F L}
 
-lemma S_eq (hwf : F.WF) (hd : F.Diff) (c : Tag) :
+lemma S_eq (hwf : F.WF) (hd : F.DiffAt L.W L.w) (c : Tag) :
     F.S L c = ∑ i, (∑ a, F.Rc L c a i * F.rowT L a i + ∑ v, F.Yc L c v i * L.dw v i + F.Mc L c i) := by
   have hT := diffble (L := L) hwf hd
   have hp : ∀ p ∈ F.cots c, F.pair L p = ∑ i, (∑ a, F.val L (p.1.vjpRow F.fw a (p.2.map Sum.inl)) i 0 * F.rowT L a i +
@@ -823,13 +840,13 @@ lemma adRow_rowT (hwf : F.WF) (a : Tag) (i : Fin n) :
     simp
 
 /-- The tangent of the loss along the line. -/
-lemma hasDerivAt_loss (hwf : F.WF) (hd : F.Diff) :
+lemma hasDerivAt_loss (hwf : F.WF) (hd : F.DiffAt L.W L.w) :
     HasDerivAt (fun s : ℝ => F.lossW (L.W + s • L.dW) (L.w + s • L.dw))
       (∑ q, F.dℓ q (fun r => F.mval L (F.fw (F.loss r)) 0) * F.momT L (F.loss q)) 0 := by
   have hT := diffble (L := L) hwf hd
   have hm : HasDerivAt (fun s q => F.mval L (F.fw (F.loss q)) s) (fun q => F.momT L (F.loss q)) 0 :=
     hasDerivAt_pi.2 fun q => (hT.2 _).hasDerivAt
-  exact ((hd.2 (fun q => F.mval L (F.fw (F.loss q)) 0)).comp_hasDerivAt (0 : ℝ) hm).congr_deriv (by simp)
+  exact ((hasFDerivAt_mval (fun q => F.fw (F.loss q)) hd.2).comp_hasDerivAt (0 : ℝ) hm).congr_deriv (by simp)
 
 
 lemma sum3 {α β γ : Type} [Fintype α] [Fintype β] [Fintype γ] (f : α → β → γ → ℝ) :
@@ -844,8 +861,8 @@ lemma final_alg {n Q G B R Z : ℝ} (hn : n ≠ 0) (h : R + n * (Q + Z) = G + (R
 /-- The generated gradients are the gradient of the loss at every width: along any line of parameters, the loss
     changes at the rate Σ gradient · direction, the matrix gradient n√n ∂L/∂W_k being `mOuterW` and the vector one
     n ∂L/∂w_v being `vOuterW`. -/
-theorem hasDerivAt_lossW (hwf : F.WF) (hd : F.Diff) {n : ℕ} (hn : 0 < n)
-    (W dW : Mat → Fin n → Fin n → ℝ) (w dw : Vec → Fin n → ℝ) :
+theorem hasDerivAt_lossW (hwf : F.WF) {n : ℕ} (hn : 0 < n)
+    (W dW : Mat → Fin n → Fin n → ℝ) (w dw : Vec → Fin n → ℝ) (hd : F.DiffAt W w) :
     HasDerivAt (fun s : ℝ => F.lossW (W + s • dW) (w + s • dw))
       ((∑ k, ∑ i, ∑ j, F.net.mOuterW W w k i j / (n * Real.sqrt n) * dW k i j) +
         ∑ v, ∑ i, F.net.vOuterW W w v i / n * dw v i) 0 := by
@@ -856,7 +873,7 @@ theorem hasDerivAt_lossW (hwf : F.WF) (hd : F.Diff) {n : ℕ} (hn : 0 < n)
       ∑ c, (F.gV L c + F.S L c) := Finset.sum_congr rfl fun c _ => id1 hwf hd hn c
   have hS : ∑ c, F.S L c = ∑ a, ∑ i, F.adV L a i * F.rowT L a i +
       ∑ v, ∑ i, F.net.vOuterW W w v i * dw v i + n * ∑ c, F.Zc L c := by
-    simp only [S_eq hwf hd, Finset.sum_add_distrib]
+    simp only [S_eq (L := L) hwf hd, Finset.sum_add_distrib]
     congr 1
     congr 1
     · rw [sum3]
