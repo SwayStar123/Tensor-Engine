@@ -12,9 +12,10 @@ import pytest
 
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, index_maps, lint, rule_memo,
                            solve, vanish)
-from tensor_engine.assumptions import Structure
+from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.exponents import Mono, mono_max, mono_min
+from tensor_engine.param_geometry import param_geometry
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import FORMAL, lake, requires_lean
@@ -67,8 +68,23 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
-    for descriptor in ("spectral", "rotated 1 1 0 0 0", "balanced 2 3", "balanced 1 -1", "spectral width", "sign"):
-        assert core.request(f"structure {descriptor}").startswith("error "), descriptor
+    for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
+                                                          "balanced 1 -1", "spectral width", "sign")):
+        assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
+
+
+def test_the_cores_update_rank_is_a_flat_steps_cap():
+    """Muon's matrices take the core's rank: a declared cap, an exact rank (its value the transform's, which the
+    descriptor does not carry), none at full rank; a step of rank one is aligned and reads none."""
+    graph = GRAPHS["mlp2_relu"]()
+    geometry = param_geometry(graph)
+    p = graph.params["W_h1"]
+    for rank, expected in (("full", None), ("one", None), (Mono.of(width="1/2"), Mono.of(width="1/2")),
+                           (ExactRank(Mono.of(width=1)), ExactRank(Mono.of(width=1)))):
+        optimizer = MUON.with_settings(rank=rank)
+        transform = optimizer.transform_for(p, geometry["W_h1"])
+        assert core.update_rank(transform.descriptor) == (core.EXACT if isinstance(rank, ExactRank) else expected)
+        assert optimizer.rank_for(p, geometry["W_h1"]) == expected, rank
 
 
 def test_the_cores_sign_iterations_are_the_claims():
@@ -113,10 +129,10 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, read operations make no new certainty claims, a zero set is undecided and an update
-    structure is the largest-gain `ALIGNED`."""
+    structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "ties",
-        "zero_set", "structure",
+        "zero_set", "structure", "update_rank",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -144,6 +160,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
+    assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
 
 
 def _certain_positions(read, n):

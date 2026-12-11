@@ -3,8 +3,9 @@ the binding on stand-ins for the core's replies, and each hole the Phase 2b revi
 certificate under Adam and checked by the built core in a what-if (the engine's decisions accepted: the strict check
 certifies none of mlp's exponents with the solve's duals; its clean case: that certificate, `mu[b_h1]` certified), the
 decided reads in the strict check against `_strict_clean` (`mu[b_h1]`'s step weighing its change-bound rows, which
-read no decided fact: only the recipe's rows, which do, keep it uncertified), the core's lookup-input and structure
-checkers, and the rule-call serializer the certificate writes calls with (`rulecheck_fields`)."""
+read no decided fact: only the recipe's rows, which do, keep it uncertified), the core's lookup-input, structure and
+rank checkers (the rank on mlp's certificate under Muon, whose W_h1 is flat), and the rule-call serializer the
+certificate writes calls with (`rulecheck_fields`)."""
 from __future__ import annotations
 
 import re
@@ -14,7 +15,7 @@ from functools import cache
 from unittest import mock
 from urllib.parse import quote
 
-from tensor_engine import ADAM, certificate, core, derive_for, rulecheck_fields
+from tensor_engine import ADAM, MUON, certificate, core, derive_for, rulecheck_fields
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron
@@ -409,11 +410,12 @@ def _flat(lines: list[str]) -> list[str]:
     return [re.sub("^xf W_h1 .*", "xf W_h1 spectral _", line) for line in lines]
 
 
-def _w_h1_unreplayed(report) -> bool:
+def _w_h1_unreplayed(report, of=_emitted) -> bool:
     """A row a call of W_h1's op justifies is rejected: no replayed term equals it."""
-    op = next(line.split()[1] for line in _of(_lines(), "op ") if " pname=W_h1 " in f"{line} ")
-    calls = {str(k) for k, line in enumerate(_of(_lines(), "call ")) if line.split()[1] == op}
-    rows = {i for i, line in enumerate(_of(_lines(), "why ")) if line.startswith("why rule ")
+    lines = of().text.split("\n")
+    op = next(line.split()[1] for line in _of(lines, "op ") if " pname=W_h1 " in f"{line} ")
+    calls = {str(k) for k, line in enumerate(_of(lines, "call ")) if line.split()[1] == op}
+    rows = {i for i, line in enumerate(_of(lines, "why ")) if line.startswith("why rule ")
             and calls & set(line.split()[3].split(","))}
     return any("no replayed term" in report.rejected.get(i, "") for i in rows)
 
@@ -437,6 +439,45 @@ def _unparsable(lines: list[str]) -> list[str]:
 
 def _no_parameter(lines: list[str]) -> list[str]:
     return lines + ["xf _ plain"]
+
+
+@cache
+def _muon_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(M.mlp(), MUON))[1][0]
+
+
+def _rank(edit, accept: frozenset = certificate.DECIDED):
+    """Mlp's certificate under Muon (W_h1 flat, no rank cap) with W_h1's descriptor rebound by ``edit``, checked as a
+    derivation whose bound lines these are."""
+    lines = [edit(line) if line.startswith("xf W_h1 ") else line for line in _muon_emitted().text.split("\n")]
+    return _checked(lines, accept, rebound=True, of=_muon_emitted)
+
+
+def _w_h1_rank_unreplayed(report) -> bool:
+    return _w_h1_unreplayed(report, _muon_emitted)
+
+
+def _names_rank(report) -> bool:
+    """A rejection names the update rank as the engine's decision."""
+    return any("update rank" in why for why in (*report.rejected.values(), *report.verdicts.values()))
+
+
+def _rank_reached(edit):
+    """The check accepting, in turn, every other blocker family it meets, until one names the update rank or none is
+    left."""
+    accept = frozenset()
+    while True:
+        report = _rank(edit, accept)
+        new = {family for family, open_ in report.blockers.values() if open_} - accept - {"update rank"}
+        if _names_rank(report) or not new:
+            return report
+        accept |= new
+
+
+def _weighted(rate: str):
+    """Mlp's certificate with its axis line naming its axis's rate ``rate`` (implied 1 where unnamed)."""
+    return _checked([f"{line} {line.split()[1]}:{rate}" if line.startswith("axis ") else line for line in _lines()],
+                    rebound=True)
 
 
 def _reads_unbound(report) -> bool:
@@ -548,6 +589,15 @@ PLANTS = {
               silent=lambda r: not _reads_structure(r), core=True),
         *(Plant(lambda edit=edit: _xf(edit), lambda: _xf(list), raises=core.CoreError, silent=_certified(CLEAN),
                 core=True) for edit in (_twice, _unparsable, _no_parameter)),
+        # the core's rank, from the `xf` lines on the axis line's ray: a cap rebound on a flat W_h1 changes what its
+        # rows replay; an exact rank's value is the `ur` entry's, read as the engine's decision; unparsable rates are
+        # refused
+        Plant(lambda: _rank(lambda line: f"{line.removesuffix(' _')} width:1/2"), lambda: _rank(str),
+              fired=_w_h1_rank_unreplayed, silent=lambda r: not _w_h1_rank_unreplayed(r), core=True),
+        Plant(lambda: _rank_reached(lambda line: f"{line.removesuffix(' _')} exact"), lambda: _rank_reached(str),
+              fired=_names_rank, silent=lambda r: not _names_rank(r), core=True),
+        Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError,
+              silent=_certified(CLEAN), core=True),
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
@@ -590,7 +640,7 @@ PLANTS = {
               silent=_kept, core=True),
         Plant(lambda: _checked(_lines(), frozenset()), _clean,
               fired=_rejected(_desideratum_row,
-                              "(W_in's is not rebuilt: call 1: the delta rule of linear reads update rank"),
+                              "(W_in's is not rebuilt: call 1: the delta rule of linear reads propagation share"),
               silent=_kept, core=True),
         Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
               fired=_rejected(_desideratum_row, "W_in is in stream s"),

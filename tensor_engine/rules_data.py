@@ -324,12 +324,14 @@ def _ablations(derivation: Derivation):
         if name == "update_ranks":
             selected = dict(value)
             for parameter in parameters:
+                kept = tuple(entry for entry in assumptions.transforms if entry[0] != parameter)   # descriptor dropped
                 if parameter in selected:
                     yield f"assumption:update_ranks:{parameter}:remove", replace(
-                        assumptions, update_ranks=tuple(entry for entry in value if entry[0] != parameter))
+                        assumptions, update_ranks=tuple(entry for entry in value if entry[0] != parameter),
+                        transforms=kept)
                 if selected.get(parameter) != Mono():
                     yield f"assumption:update_ranks:{parameter}:{Mono()}", replace(
-                        assumptions, update_ranks=_set_entry(value, parameter, Mono()))
+                        assumptions, update_ranks=_set_entry(value, parameter, Mono()), transforms=kept)
             continue
         elif name == "propagation":
             selected = dict(value.shares)
