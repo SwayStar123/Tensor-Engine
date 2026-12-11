@@ -8,6 +8,7 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 import weakref
+from typing import Annotated
 
 from .. import affine_lineage, coordinates, measurable, provenance, rulelang, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated
@@ -15,7 +16,7 @@ from ..capture import factor_scale, join, join_scaled, leading_indices, renormal
 from ..crossover import BaseCount
 from ..checks import Record
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
@@ -132,10 +133,9 @@ def _copy_term(op, zero):
     terms = affine_lineage.terms(b, zero, stop=x)
     coords = coordinates.source(x.name, x.dims)
     copies = [term for term in terms if term.source is x and term.coordinates == coords]
-    if len(copies) != 1:
+    if not copies:
         return None
-    copy = copies[0]
-    return copy, terms.pop(copy), terms
+    return {copy.power: terms.pop(copy) for copy in copies}, terms
 
 
 def _initial_stream(x):
@@ -145,7 +145,7 @@ def _initial_stream(x):
     return op.inputs[0] if op is not None and of(op).stream_role == "start" else x
 
 
-def _write_correlation_failure(op, d) -> Record:
+def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
     """Compare only with an attained copy scale; fresh centred remainders have zero cross term."""
     if not _normalized(op):
         return None
@@ -155,19 +155,19 @@ def _write_correlation_failure(op, d) -> Record:
         read = _copy_term(op, lambda t: rows.zeros[t.name])
     if not read:
         return None
-    copy, coef, rest = read
-    first = _initial_stream(x)
+    coefficients, rest = read
     lower = d.attained_forward.get(x.name)
     if lower is None or lower != d.forward[x.name] or rows.zeros[x.name]:
         return None
-    where = " in the first block" if first is not x else ""
-    reason = f"{b.name} has term {coef} * {copy.power} * {x.name}{where}"
-    if not rest:
-        return reason + "; no remainder", None
-    if all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest):
-        return reason + "; the other terms have zero cross moment with the stream", None
-    ray = affine_lineage.smaller_ray(rest, d.forward, copy.power + lower)
-    return (reason + "; the remainder is smaller", ray) if ray else None
+    fresh = all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest)
+    ray = affine_lineage.polynomial_dominance(coefficients, lower, affine_lineage.upper_bound(rest, d.forward),
+                                             centred=fresh)
+    if ray is None:
+        return None
+    polynomial = " + ".join(f"{coef} * {power}" for power, coef in coefficients.items())
+    why = ("there is no remainder" if not rest else
+           "the centred remainder does not dominate it" if fresh else "the remainder is smaller")
+    return f"{b.name} has copy ({polynomial}) * {x.name} at init; {why}", ray_label(ray) if ray else None
 
 
 class _DerivedScales(dict):

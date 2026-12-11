@@ -228,7 +228,7 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
 
 
 def copies_at_init(graph: Graph, zero: frozenset[str]):
-    """Per-block exact copies, without combining axes witnessed in different blocks."""
+    """Whole-tensor zero and copy facts per depth, not facts about disjoint subregions of a tensor."""
     from . import rule_memo
     return rule_memo.once(("init copies", graph, zero), graph,
                           lambda: _blocks(graph, {p: p in zero for p in graph.params}))

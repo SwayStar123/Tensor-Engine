@@ -7,6 +7,7 @@ from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, LAYER_NORM_UNCORRELATED, Decision
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
+from tensor_engine.graph import Reduction
 from tensor_engine.measurable import rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import rule_for
@@ -86,16 +87,68 @@ def test_joint_ray_is_recorded_without_a_coordinate_axis_witness():
     assert _load_decided(_decided(verdict), "refutation") == verdict
 
 
-def test_exact_copies_across_the_statistic_refute_centred_share():
+@pytest.mark.parametrize("axis", [None, 3, 2], ids=["implicit", "explicit", "wrong-physical-axis"])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_exact_copies_must_cover_the_whole_statistic(axis, mixed):
     g = Graph()
     i, h = g.dim("in", base_size=8), g.dim("h", width=1, base_size=64)
-    r, flat = g.dim("r", width=1, base_size=64), g.dim("flat", width=2, base_size=4096)
+    r = g.dim("r", width=1, base_size=64)
     k = g.dim("k", base_size=8)
-    x = g.linear(g.input("x", i, encoding="dense"), h, "W_in")
-    y = g.norm(g.expand(x, (h, r), "copied", new=(1,)), "y", kind="layer", over=(r,), eps=1e-6)
+    data = g.input("x", i, encoding="dense")
+    x = g.linear(data, h, "W_in")
+    tiled = g.expand(x, (h, r), "copied", new=(1,))
+    over = r
+    if mixed:
+        over = g.dim("joined", width=1, base_size=128)
+        varying = g.linear(data, (h, r), "W_varying")
+        tiled = g.concat([tiled, varying], (h, over), "mixed")
+    flat = g.dim("flat", width=2, base_size=64 * over.base_size)
+    statistic = (over,) if axis is None else Reduction.of(g, (over,), "explicit", executed=((axis,), 4))
+    y = g.norm(tiled, "y", kind="layer", over=statistic, eps=1e-6)
     g.loss(g.linear(g.reshape(y, (flat,), "flat"), k, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
-    assert ("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises
+    assert (("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises) is (not mixed and axis != 2)
+
+
+def test_a_gradient_cut_stops_upstream_refusal_without_cutting_value_reads():
+    g = Graph()
+    i, h, k = g.dim("i", base_size=8), g.dim("h", width=1, base_size=64), g.dim("k", base_size=8)
+    x = g.linear(g.input("x", i, encoding="dense"), h, "W_in")
+    small = g.scale(g.stop_gradient(x, "detach"), Mono.of(width=-1), "small")
+    y = g.norm(g.offset(small, "offset", value=1), "y", kind="layer", eps=1e-6)
+    g.loss(g.linear(y, k, "W_bad_head"), CROSS_ENTROPY)
+    g.loss(g.linear(x, k, "W_clean_head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    assert rules["W_bad_head"].refused
+    assert not rules["W_in"].refused
+    assert not rules["W_clean_head"].refused
+
+
+@pytest.mark.parametrize("write,refuted", [("dominated", False), ("antiparallel", True), ("cancelled", False)])
+def test_residual_combines_copy_powers_and_compares_the_remainder(write, refuted):
+    g = Graph()
+    i, h, k = g.dim("i", base_size=8), g.dim("h", width=1, base_size=64), g.dim("k", base_size=8)
+    x = g.linear(g.input("x", i, encoding="dense"), h, "W_in")
+    x = g.stream(g.norm(x, "start", gain=False), "stream", depth=ONE)
+    sx = g.stop_gradient(x, "detach")
+    shrink = Mono.of(width=-1)
+    echo = g.scale(sx, shrink if write == "dominated" else ONE, "negative", base_factor=-1)
+    if write == "cancelled":
+        echo = g.add(echo, sx, "cancel")
+    rest = (g.scale(sx, shrink, "negative_small", base_factor=-1) if write == "antiparallel" else
+            g.linear(g.input("noise", i, encoding="dense"), h, "W_write"))
+    y = g.residual(x, g.add(echo, rest, "write"), "y", normalized="step")
+    g.loss(g.linear(y, k, "W_out"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert (("y", UNCORRELATED_WRITES.name) in d.refuted_premises) is refuted
+    op = d.graph.tensors["y"].producer
+    if refuted:
+        with pytest.raises(UndeclaredSums, match=UNCORRELATED_WRITES.name):
+            of(op).accumulations(op, d)
+    else:
+        sums = of(op).accumulations(op, d)
+        assert UNCORRELATED_WRITES in next(s.assumes for s in sums if s.what == "depth")
 
 
 def test_downstream_parameter_not_reading_norm_scale_is_not_refused():

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from fractions import Fraction
-from typing import Literal, get_args
+from typing import Annotated, Literal, get_args
 
 from .. import affine_lineage, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
@@ -108,7 +108,26 @@ def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
         return None
 
 
-def _centred_share_failure(op, d) -> Record:
+def _copy_statistic_axes(x, over):
+    """Logical feature axes of a feature-only statistic, checked against its executed layout when known."""
+    if any(not isinstance(e, Dim) for e in over.extents):
+        return frozenset()
+    if over.axes is None:
+        return frozenset(range(len(x.dims) - len(over.extents), len(x.dims)))
+    if len(over.axes) != len(over.extents) or any(x.dims.count(e) != 1 for e in over.extents):
+        return frozenset()
+    indices = tuple(x.dims.index(e) for e in over.extents)
+    layout = x.physical_layout
+    if layout is None:
+        # With no physical annotation the feature axes form a trailing suffix, after the leading slots.
+        offsets = {axis - k for axis, k in zip(over.axes, indices)}
+        return frozenset(indices) if len(offsets) == 1 and min(offsets) >= 0 else frozenset()
+    if any(axis >= len(layout) or layout[axis] != dim for axis, dim in zip(over.axes, over.extents)):
+        return frozenset()
+    return frozenset(indices)
+
+
+def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
     """Centring removes a leading uniform term and contracts the remainder's upper RMS."""
     if op.attrs["norm_kind"] != "layer":
         return None
@@ -118,18 +137,17 @@ def _centred_share_failure(op, d) -> Record:
         terms = affine_lineage.terms(x, lambda t: rows.zeros[t.name])
     for term in (t for t in terms if t.source is None):
         rest = terms.keys() - {term}
-        why = f"{x.name}: centring removes its nonzero constant"
+        why = f"{x.name}: centring removes its nonzero constant at init"
         if not rest:
             return why, None
         if ray := affine_lineage.smaller_ray(rest, d.forward, term.power):
             return why + " and leaves only a smaller RMS", ray
-    over = op.attrs["over"]
-    if over.axes is None and all(isinstance(e, Dim) for e in over.extents) and rows.exact(x):
+    axes = _copy_statistic_axes(x, op.attrs["over"])
+    if axes and rows.exact(x):
         from ..onset import copies_at_init
-        axes = set(range(len(x.dims) - len(over.extents), len(x.dims)))
         zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
-        if axes and any(not zeros[x.name] and axes <= copies[x.name]
-                        for zeros, copies in copies_at_init(d.graph, zero)):
+        # Each depth entry describes the whole tensor, not a feature/position subregion.
+        if any(not zeros[x.name] and axes <= copies[x.name] for zeros, copies in copies_at_init(d.graph, zero)):
             return f"{x.name}: every entry in each statistic is an exact copy at init in a block", None
     return None
 

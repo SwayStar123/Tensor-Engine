@@ -87,8 +87,45 @@ class _Lineage:
         return {source: coef for source, coef in out.items() if coef}
 
 
+def upper_bound(parts, forward):
+    """Triangle-inequality RMS upper bound on the represented terms."""
+    return mono_max(term.power + (ONE if term.source is None else forward[term.source.name]) for term in parts)
+
+
 def smaller_ray(parts, forward, lower) -> str | None:
     """An exact ray where the remainder's upper envelope vanishes relative to an attained term."""
-    upper = mono_max(term.power + (ONE if term.source is None else forward[term.source.name]) for term in parts)
+    upper = upper_bound(parts, forward)
     ray = None if upper is None else witness(ONE, upper - lower)
     return None if ray is None else ray_label(ray)
+
+
+def polynomial_dominance(coefficients, lower, upper, *, centred):
+    """{} if a nonvanishing copy dominates globally, else one exact witness or None if unproved.
+
+    On a ray, collect powers again after projection: distinct monomials can coincide and cancel there.
+    Centred remainder terms may tie the copy; otherwise they must be strictly smaller.
+    """
+    leading = mono_max(coefficients) + lower
+    same_sign = all(c > 0 for c in coefficients.values()) or all(c < 0 for c in coefficients.values())
+    if same_sign and (upper is None or centred and upper.le(leading)):
+        return {}
+    axes = sorted(leading.axes | (upper.axes if upper is not None else set())
+                  | set().union(*(m.axes for m in coefficients)))
+    rays = [{axis: Fraction(1)} for axis in axes] + [dict.fromkeys(axes, Fraction(1))]
+    for power in coefficients:
+        competitors = [m + lower for m in coefficients if m != power]
+        if upper is not None:
+            competitors.append(upper)
+        if competitors and (ray := witness(power + lower, mono_max(competitors))):
+            rays.append(ray)
+    for ray in rays:
+        if not ray:
+            continue
+        lead = defaultdict(Fraction)
+        for power, coefficient in coefficients.items():
+            lead[power.at(ray)] += coefficient
+        order = max((k for k, c in lead.items() if c), default=None)
+        if order is not None and (upper is None or order + lower.at(ray) > upper.at(ray)
+                                  or centred and order + lower.at(ray) == upper.at(ray)):
+            return ray
+    return None

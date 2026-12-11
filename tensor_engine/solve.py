@@ -4312,14 +4312,15 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
     """Withhold product coefficients reading a premise with a counterexample on its recorded ray."""
     name = op.output.name
     own = {(row, name): (premise,) for row in ("forward", "delta")}
-    own.update({("grad", t.name): (premise,) for t in op.inputs})
-    if op.param is not None:
+    cuts, param_cut = backward_cuts(op)
+    own.update({("grad", t.name): (premise,) for t, cut in zip(op.inputs, cuts) if not cut})
+    if op.param is not None and not param_cut:
         own["param", op.param.name] = (premise,)
     trainable = {p for p, r in d.params.items() if r.param.trainable}
     inert = frozenset(o.output.name for o in d.graph.ops if o is not op and o.param is None
                       and primitives.of(o).forward_zero(o, [False] * len(o.inputs), False))
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
-                       inert=inert)
+                       inert=inert, structural_vjp=True)
     params = tuple(sorted(p for p in trainable if ("param", p) in closure))
     why, ray = failure
     where = f" on ray {ray}" if ray else ""
@@ -9104,7 +9105,8 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
-             gradient_sized: Collection[str] = (), *, inert: frozenset[str] = frozenset()) -> dict:
+             gradient_sized: Collection[str] = (), *, inert: frozenset[str] = frozenset(),
+             structural_vjp: bool = False) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
@@ -9112,7 +9114,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     scales (the trained scales under `GradientScale.TRAINING`), a change of an op whose parameter is among
     ``gradient_sized`` (its step reads its gradient's scale) that parameter's row. `evaluate_lax_sound_upto`
     (Violated.lean) proves only the input and stream closure for changes; the other reads are read off the code, not
-    proved. For refusal reach, ``inert`` cuts ops proved constant zero even on arbitrary operands."""
+    proved. Refusal reach cuts constant-zero ops via ``inert`` and follows only structurally live backward edges when
+    ``structural_vjp`` is set. Those cuts do not remove forward value dependencies."""
     if not own:
         return {}
     items = list(dict.fromkeys(item for found in own.values() for item in found))
@@ -9122,6 +9125,13 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     trained = assumptions.gradient_scale == GradientScale.TRAINING
     reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops
              if op.output.name not in inert]
+    if structural_vjp:
+        from .onset import gradient_reach
+        gradients, uses = gradient_reach(graph)
+        backward = [(op, backward_cuts(op)[0], op.output.name in uses)
+                    for op, _ in reads if op.output.name in gradients]
+    else:
+        backward = [(op, (False,) * len(op.inputs), op.param is not None) for op, _ in reads]
     fwd, change, grad, param = {}, {}, {}, {}
     while True:
         before = tuple(dict(rests) for rests in (fwd, change, grad, param))
@@ -9135,17 +9145,18 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                 change[out] |= param.get(op.param.name, 0)
             for t in op.inputs:
                 change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
-        for op, _ in reads:
+        for op, cuts, param_live in backward:
             out = op.output.name
             acts = 0
             for t in op.inputs:
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
-            if op.param is not None:
+            if param_live:
                 param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
                                         | grad.get(out, 0) | acts)
-            for t in op.inputs:
-                grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
-                                | fwd.get(out, 0) | acts)
+            for t, cut in zip(op.inputs, cuts):
+                if not cut:
+                    grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
+                                    | fwd.get(out, 0) | acts)
         for rests in (fwd, change, grad):
             streams: dict[str, int] = {}
             for out, stream in members:
