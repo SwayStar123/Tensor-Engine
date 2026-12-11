@@ -154,8 +154,9 @@ KINDS = get_args(Kind)
 def _labels(op) -> tuple[tuple, tuple]:
     """A norm's input labels in executed axis order and those its statistic reduces: a reduced batch or position
     count's label counts it (positions one label); the order is the recorded layout's, else, where the reduction
-    names executed axes, theirs with the unreduced dims on the others in order (raises where they leave one unplaced),
-    else (batch, positions, *dims)."""
+    names executed axes that place every label, theirs with the unreduced dims on the others in order, else the
+    engine's (batch, positions, *dims) (a module's axes, an image's, name its own layout, not the executed one;
+    `tests/test_defn.py` runs each against its kernel)."""
     x, reduction = op.inputs[0], op.attrs["over"]
     labels = term.features(x.dims)
     counts = {}
@@ -177,8 +178,7 @@ def _labels(op) -> tuple[tuple, tuple]:
     if op.attrs.get("channel_axis") is not None and len(unreduced) == 1:
         at[op.attrs["channel_axis"]] = unreduced[0]
     if set(at) != set(range(len(at))) or not {b, *labels} <= set(at.values()):
-        raise ValueError(f"norm {op.output.name}: its reduction's executed axes {reduction.axes} do not place its "
-                         "batch and dims")
+        return default, over
     order = [at[k] for k in range(len(at))]
     return tuple(lab for k, lab in enumerate(order) if k == 0 or lab != order[k - 1]), over
 
