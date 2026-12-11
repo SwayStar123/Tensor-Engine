@@ -53,10 +53,14 @@ theorem forward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
 /-- `forward` of a linear op whose input carries the weight's own row (init-coherent under weight reuse):
     claims.LINEAR_INIT_COHERENT, E[y_i] = k c n s² and E[y_i²] = k² (c² (n m4 + n (n-1) s⁴) + s² Σ_j E[z_j²]); with
     m4 ≤ M s⁴, c² s² ≤ qx and Σ_j E[z_j²] ≤ n qx this is ≤ K kk s2 n² qx (`hid`): a coherent (LLN) sum, fan_in
-    instead of fan_in/2. -/
+    instead of fan_in/2. Coherent along its whole used fan-in, or a lookup (`hwhole`); a partial coherence reads the
+    claim at the coherent size beside a CLT gain over the rest. -/
 theorem forward_linear_coherent_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
-    (hcoh : initCoherent op ctx.assumptions = true) (s : Effects) (ts : List Exp) (s' : Effects)
+    (hcoh : initCoherent op ctx.assumptions = true)
+    (hwhole : op.selects = true ∨
+      (if op.transpose then op.paramFanOut else op.paramFanIn).le (coherentSizeOf op ctx.assumptions) = true)
+    (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy s2 mx kk n : ℝ → ℝ) (hs2 : Upper A r s2 σ) (hmx : Upper A r mx x) (hkk : Upper A r kk k)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg mx ∧ Nonneg kk) (K : ℝ)
@@ -64,7 +68,9 @@ theorem forward_linear_coherent_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk 
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   have heq : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
       = (LINEAR_INIT_COHERENT.exponent [("sigma", σ), ("fan_in", (fans op).1), ("x", x), ("factor", k)]).run s := by
-    simp [forwardPrim, hk, hf, hcoh, nth, need, ctxFactor]
+    rcases hwhole with hsel | hle
+    · simp [forwardPrim, hk, hf, hcoh, hsel, nth, need, ctxFactor]
+    · cases ht : op.transpose <;> simp_all [forwardPrim, hk, hf, hcoh, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_in" then (fun N => n N ^ 2)
     else if nm = "x" then mx else kk

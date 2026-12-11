@@ -65,7 +65,9 @@ theorem forward_linear_init_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk :
     own component (c sd)² and the remainder's mean square (`hxs`, on their sum). -/
 theorem forward_linear_coherent_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
-    (hcoh : initCoherent op ctx.assumptions = true) (s : Effects) (ts : List Exp) (s' : Effects)
+    (hcoh : initCoherent op ctx.assumptions = true) (hwhole : (op.selects = true ∨
+      (if op.transpose then op.paramFanOut else op.paramFanIn).le (coherentSizeOf op ctx.assumptions) = true))
+    (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (m nn : ℝ → ℕ) (kf c sd m4 : ℝ → ℝ) (W : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ) (z : ∀ N, Fin (nn N) → Ω N → ℝ)
@@ -87,7 +89,7 @@ theorem forward_linear_coherent_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (
   have hm0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ c N ^ 2 * sd N ^ 2 + (∑ j, ∫ ω, (z N j ω) ^ 2) / nn N := fun N _ =>
     add_nonneg (by positivity) (div_nonneg (Finset.sum_nonneg
       fun j _ => integral_nonneg fun ω => sq_nonneg _) (Nat.cast_nonneg _))
-  refine forward_linear_coherent_sound hr op hk x σ k rest μ g ctx hf hcoh s ts s' h _ (fun N => sd N ^ 2)
+  refine forward_linear_coherent_sound hr op hk x σ k rest μ g ctx hf hcoh hwhole s ts s' h _ (fun N => sd N ^ 2)
     (fun N => sizeRatio A r nn (fans op).1 N ^ 2 * (c N ^ 2 * sd N ^ 2 + (∑ j, ∫ ω, (z N j ω) ^ 2) / nn N))
     (fun N => kf N ^ 2) (fun N => N ^ val A r (fans op).1)
     hs (upper_fmul (c := c2 ^ 2) (fun N hN => ⟨by have := hρ0 N hN; positivity,
