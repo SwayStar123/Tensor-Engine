@@ -53,10 +53,8 @@ lemma dlσ_pl {c : AdamMlp.Cfg} (h : Lip c.dl) : ∃ L p, PseudoLipschitz (dlσ 
   rw [← Real.norm_eq_abs]
   exact (norm_le_pi_norm (u - u') 0)
 
-lemma reg {c : AdamMlp.Cfg} (hr : AdamMlp.RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (hd : Lip c.dact)
-    (h1 : 0 ≤ c.β₁) (h1' : c.β₁ < 1) : (mlpNet c).Reg where
-  β₁nonneg := h1
-  β₁lt := h1'
+lemma reg {c : AdamMlp.Cfg} (hr : AdamMlp.RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (hd : Lip c.dact) :
+    (mlpNet c).Reg where
   β₂pos := hr.β₂pos
   β₂lt := hr.β₂lt
   meps := fun _ => hr.εpos
@@ -306,14 +304,13 @@ variable {c : AdamMlp.Cfg} {T : ℕ}
 
 /-- **The executed output of T Adam steps of the MLP converges in probability** (the `AdamMlp` run from the weights
     `resW` of the `AdamNet` weights), to the limit moment of the output instruction. -/
-theorem out_limit (hr : AdamMlp.RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (hd : Lip c.dact) (h1 : 0 ≤ c.β₁)
-    (h1' : c.β₁ < 1) {t : ℕ} (ht : t ≤ T) :
+theorem out_limit (hr : AdamMlp.RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (hd : Lip c.dact) {t : ℕ} (ht : t ≤ T) :
     InProb.ToConst (M := (mlpNet c).nMat T)
       (fun _ Ws => netOut c.act (AdamMlp.run c (AdamMlp.init c T (resW c T Ws)) t).W
         (AdamMlp.run c (AdamMlp.init c T (resW c T Ws)) t).U (AdamMlp.run c (AdamMlp.init c T (resW c T Ws)) t).v
         AdamMlp.x0)
       ((mlpNet c).momR ((mlpNet c).mStar T ((mlpNet c).Ostar T)) t 1) := by
-  refine InProb.toConst_congr (fun n _ Ws => ?_) (Net.mom_limit (reg hr hb hd h1 h1') (wf c) ht 1)
+  refine InProb.toConst_congr (fun n _ Ws => ?_) (Net.mom_limit (reg hr hb hd) (wf c) ht 1)
   rw [← run_eq Ws t]
   exact out_eq c ((mlpNet c).exRun T Ws t).W ((mlpNet c).exRun T Ws t).w
 
@@ -335,14 +332,14 @@ lemma netQ_eq {n : ℕ} (Ws : Idx ((mlpNet c).nMat T) n → ℝ) (t : ℕ) (k : 
 
 /-- **The trained quantities' averages converge in probability**: every degree-1 pseudo-Lipschitz average of the
     `AdamMlp` run's h1_t, act(h1_t), h2_t, v_t, δh2_t (t ≤ T) converges to its expectation over the limit rows. -/
-theorem avg_limit (hr : AdamMlp.RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (hd : Lip c.dact) (h1 : 0 ≤ c.β₁)
-    (h1' : c.β₁ < 1) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ} {L : ℝ}
+theorem avg_limit (hr : AdamMlp.RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (hd : Lip c.dact) {D : ℕ}
+    (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ} {L : ℝ}
     (hf : PseudoLipschitz f L 1) :
     InProb.ToConst (M := (mlpNet c).nMat T)
       (fun n Ws => (∑ i, f fun d => AdamMlp.netQ c T (resW c T Ws) (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => (mlpNet c).reR ((mlpNet c).uStar T ((mlpNet c).Ostar T) ξ)
         ((mlpNet c).zStar T ((mlpNet c).Ostar T) ξ) (sel d).2 (qRE c (sel d).1)) ∂(stdPi ((mlpNet c).K T))) := by
-  have hreg := reg hr hb hd h1 h1'
+  have hreg := reg hr hb hd
   have hq : ∀ k, (qRE c k).Reg (mlpNet c).Bdd := fun k => by
     fin_cases k <;> simp [qRE, delta2, RE.Reg, hr.act, hb, hd, dlσ_pl hr.dl]
   have h := Net.avg_limit hreg (wf c) (fun d => (qRE c (sel d).1, (sel d).2)) (fun d => ⟨hq _, hsel d⟩) hf

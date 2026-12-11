@@ -94,9 +94,7 @@ lemma pl_dl {g : ℝ → ℝ} (hg : Lip g) : ∃ L p, PseudoLipschitz (fun u : F
     simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - u') 0
   exact (hK _ _).trans (mul_le_mul_of_nonneg_left h0 hKn)
 
-theorem net_reg (hc : Reg c) (hβ₁ : 0 ≤ c.β₁ ∧ c.β₁ < 1) : (net c).Reg where
-  β₁nonneg := hβ₁.1
-  β₁lt := hβ₁.2
+theorem net_reg (hc : Reg c) : (net c).Reg where
   β₂pos := hc.β₂pos
   β₂lt := hc.β₂lt
   meps _ := hc.εpos
@@ -502,14 +500,14 @@ variable {T : ℕ}
 /-- **The executed output of the batch MLP after t ≤ T Adam steps converges in probability**, derived from
     `AdamNet.Net.mom_limit` applied to the encoding `net c`, to the IR's limit moment of the output instruction.
     Same executed sequence as `Programs.AdamBatch.Reg.adam_out_limit`. -/
-theorem adam_out_limit_via_net (hc : Reg c) (hβ₁ : 0 ≤ c.β₁ ∧ c.β₁ < 1) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
+theorem adam_out_limit_via_net (hc : Reg c) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
     InProb.ToConst (M := K c.B d T + 1) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
         (run c (init c T Ws) t).U (run c (init c T Ws) t).v (c.xs b))
       ((net c).momR ((net c).mStar T ((net c).Ostar T)) t (.o ⟨b, hb⟩)) := by
   obtain ⟨Ext, hExt, hre⟩ := exists_ext (ι T (c := c)) (ι_injective T)
   refine toConst_transport (ι T (c := c)) (ι_injective T) Ext hExt hre (fun n Ws => ?_)
-    (fun n => AdamNet.Net.measurable_exMom (net_reg hc hβ₁) T t (.o ⟨b, hb⟩))
-    (AdamNet.Net.mom_limit (net_reg hc hβ₁) net_wf ht (.o ⟨b, hb⟩))
+    (fun n => AdamNet.Net.measurable_exMom (net_reg hc) T t (.o ⟨b, hb⟩))
+    (AdamNet.Net.mom_limit (net_reg hc) net_wf ht (.o ⟨b, hb⟩))
   show BatchLimit.netOut c.act (run c (init c T (res T Ws)) t).W (run c (init c T (res T Ws)) t).U
     (run c (init c T (res T Ws)) t).v (c.xs b) = _
   rw [init_res]
