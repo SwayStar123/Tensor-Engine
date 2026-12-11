@@ -1,13 +1,14 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Cert
-import TensorEngine.Proofs.Core.Gauss
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Structure
 import TensorEngine.Proofs.Core.Support
+import TensorEngine.Proofs.Core.Ties
+import TensorEngine.Proofs.Core.Vanish
 
 namespace TensorEngine.Core.Scale
 
@@ -111,8 +112,24 @@ namespace TensorEngine.Core.Support
 
 end TensorEngine.Core.Support
 
+namespace TensorEngine.Core.Ties
+
+#print axioms eval_equivariant
+#print axioms tie_invariant
+#print axioms fixed_gradient
+#print axioms no_copy_difference_component
+#print axioms trajectory_fixed
+#print axioms tied_trajectory
+#print axioms gain_witness
+#print axioms gain_trajectory
+#print axioms swap_witness
+
+end TensorEngine.Core.Ties
+
 namespace TensorEngine.Core.Interval
 
 #print axioms expect_sound
+#print axioms vanish_none
+#print axioms vanish_simple
 
 end TensorEngine.Core.Interval

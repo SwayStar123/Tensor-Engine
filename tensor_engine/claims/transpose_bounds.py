@@ -7,10 +7,13 @@ network (the radial share's) is not formalised; the unordered bounds are the tri
 No rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not tied
 to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on GenX programs (`Program.lean`, using the
 core's band arithmetic, not its split; with probability >= 1 - delta, only at d_w >= 64 ln 9 (1 + rho) cap / eps^2,
-no realistic width), research toward task 129's sum lemma (P51 Theorem 1B)."""
+no realistic width), research toward task 129's sum lemma (P51 Theorem 1B).
+`PER_TOKEN_STEP0_BACKWARD` (`PerToken.lean`) is the per-token step-0 backward band of a Gaussian source used once, for
+any token count (its eps grows like sqrt(log Q / min(n_in, n_out)))."""
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 from .core import Claim, claim_exports
 
@@ -23,7 +26,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "Transpos
                                    "TransposeBounds.sandwich_limit_witness",
                                    "TransposeBounds.sandwich_limit_reuse_witness",
                                    "TransposeBounds.sandwich_limit_ordered_witness",
-                                   "TransposeBounds.event_core_witness", "TransposeBounds.event_program_witness")
+                                   "TransposeBounds.event_core_witness", "TransposeBounds.event_program_witness",
+                                   "TransposeBounds.per_token_witness")
 
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 
@@ -296,7 +300,66 @@ RADIAL_SHARE_BOUND = Claim(
 """,
 )
 
-CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_EVENT_PROGRAM, TRANSPOSE_UNORDERED,
-          RADIAL_SHARE_BOUND)
+
+def _per_token_eps(_, n_in, n_out, tokens, delta):
+    """The smallest eps `per_token_step0_backward`'s band certifies at failure probability delta: u = ln(3 Q / delta),
+    the largest of the three Laurent-Massart deviations over n_in (chi^2_{n_in - 1} both sides) and n_out."""
+    u = math.log(3 * tokens / delta)
+    m = n_in - 1
+    return max(1 - (m - 2 * math.sqrt(m * u)) / n_in, (m + 2 * math.sqrt(m * u) + 2 * u) / n_in - 1,
+               2 * math.sqrt(u / n_out) + 2 * u / n_out)
+
+
+_PER_TOKEN_SET = """{p | ∃ q, ¬ ((1 - EPS) * N_IN * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2
+      ≤ ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2 ∧
+    ∑ j, (∑ i, p.1 i j * F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i) ^ 2
+      ≤ (1 + EPS + (1 + EPS) * (n_out / N_IN)) * N_IN * ∑ i, F q (fun i => ∑ j, p.1 i j * h q p.2 j) p.2 i ^ 2)}"""
+
+PER_TOKEN_STEP0_BACKWARD = Claim(
+    name="per_token_step0_backward",
+    used_by="read by no rule yet",
+    statement=("The per-token step-0 backward band of a Gaussian weight used once (Lean "
+               "`TransposeBounds.per_token_band`): W0 an n_out x n_in table of iid N(0, 1) entries "
+               "(`Limits.weightLaw`), theta of any probability law independent of W0 (a product measure), Q tokens "
+               "with inputs h_q(theta) and backward signals g_q = F_q(W0 h_q(theta), theta), h_q and F_q jointly "
+               "measurable (h_q = 0 allowed): downstream sees W0 only through z_q = W0 h_q. With rho = n_out / n_in "
+               "and R_q = |W0^T g_q|^2 / (n_in |g_q|^2), stated multiplied by n_in |g_q|^2 (g_q = 0 needs no "
+               "convention): if (1 - eps) n_in <= (n_in - 1) - 2 sqrt((n_in - 1) u), (n_in - 1) + 2 sqrt((n_in - 1) u) "
+               "+ 2u <= (1 + eps) n_in and n_out + 2 sqrt(n_out u) + 2u <= (1 + eps) n_out (u >= 0), then outside "
+               "probability 3 Q e^-u every token has 1 - eps <= R_q <= 1 + eps + (1 + eps) rho, whatever Q against "
+               "n_in. Release reading (`TransposeBounds.per_token_release`): n_in = 4096, Q = 2^18, any n_out >= 4096 "
+               "(rho = 1; rho ~ 8/3 at n_out = 10923): eps = 0.177 (u = 27.4) at failure <= 10^-6, i.e. 0.823 <= R_q "
+               "<= 1.177 (1 + rho) for all tokens at once. The smallest eps the bound certifies there (u = ln(3 Q / "
+               "10^-6), `evaluate`) is 0.17693 at n_out = 4096 (set by the chi^2_{n_out} upper deviation) and 0.17666 "
+               "at n_out = 10923 (set by the chi^2_{n_in - 1} upper deviation). Witness "
+               "(`TransposeBounds.per_token_witness`): every hypothesis discharged at n_out = 10923, n_in = 4096, Q = "
+               "2^18 inputs h_q(theta) = (1 + q / 4096 + theta^2) e_{q mod 4096} spanning R^4096 and reading the theta "
+               "~ N(0, 1) that g_q = (z_i^3 + q theta)_i also reads (nonconstant in z and theta), failure <= 10^-6 < "
+               "1. Not formalised: that the engine's traced graph meets the hypotheses (a Gaussian source used once, "
+               "every h_q independent of it, a token-separable downstream), and floating-point rounding."),
+    terms=(),
+    constants=(("eps", Fraction(177, 1000)), ("delta", Fraction(1, 1000000))),
+    evaluator=_per_token_eps,
+    lean_identity="""
+(∀ {n_out n_in Q : ℕ} {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
+  (h : Fin Q → Θ → Fin n_in → ℝ), (∀ q, Measurable (h q)) → ∀ (F : Fin Q → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
+  (∀ q, Measurable (Function.uncurry (F q))) → ∀ {u ε : ℝ}, 0 ≤ u →
+  (1 - ε) * n_in ≤ ((n_in : ℝ) - 1) - 2 * √(((n_in : ℝ) - 1) * u) →
+  ((n_in : ℝ) - 1) + 2 * √(((n_in : ℝ) - 1) * u) + 2 * u ≤ (1 + ε) * n_in →
+  (n_out : ℝ) + 2 * √(n_out * u) + 2 * u ≤ (1 + ε) * n_out →
+  ((Limits.weightLaw n_out n_in).prod ν) """ + _PER_TOKEN_SET.replace("EPS", "ε").replace("N_IN", "n_in") + """
+    ≤ ENNReal.ofReal (3 * Q * Real.exp (-u))) ∧
+∀ {n_out : ℕ}, 4096 ≤ n_out → ∀ {Θ : Type} [MeasurableSpace Θ] (ν : Measure Θ) [IsProbabilityMeasure ν]
+  (h : Fin (2 ^ 18) → Θ → Fin 4096 → ℝ), (∀ q, Measurable (h q)) →
+  ∀ (F : Fin (2 ^ 18) → (Fin n_out → ℝ) → Θ → Fin n_out → ℝ),
+  (∀ q, Measurable (Function.uncurry (F q))) →
+  ((Limits.weightLaw n_out 4096).prod ν) """ +
+    _PER_TOKEN_SET.replace("EPS", "{k_eps}").replace("N_IN", "((4096 : ℕ) : ℝ)") + """
+    ≤ ENNReal.ofReal {k_delta}
+""",
+)
+
+CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_EVENT_PROGRAM,
+          TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND, PER_TOKEN_STEP0_BACKWARD)
 
 __all__ = claim_exports(globals())

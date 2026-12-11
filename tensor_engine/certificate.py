@@ -48,6 +48,7 @@ class Call:
     p: object
     assumptions: Assumptions
     deviation_axis: str | None
+    tied: bool
     deviations: tuple | None
     feeds: int
 
@@ -57,7 +58,8 @@ def _record(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> Call:
                                                              for t in op.inputs))
             if "copy_axis" in op.attrs else None)
     return Call(op, direction, None if direction == "forward" else str(ctx.channel), tuple(xs),
-                None if dxs is None else tuple(dxs), p, ctx.assumptions, ctx.deviation_axis, devs, id(ctx.feeds))
+                None if dxs is None else tuple(dxs), p, ctx.assumptions, ctx.deviation_axis, ctx.tied, devs,
+                id(ctx.feeds))
 
 
 def _fields(call: Call, enc: Along) -> str:
@@ -68,6 +70,8 @@ def _fields(call: Call, enc: Along) -> str:
               "deviations": deviations(call.op, call.deviations and list(call.deviations), enc)}
     if call.direction != "forward":
         fields["dxs"] = monos(call.dxs, enc)
+    if call.tied:       # a tied update read as its copy deviation (`copies.trained_terms`): a decided field
+        fields["tie"] = "1"
     return " ".join(f"{k}={v}" for k, v in fields.items())
 
 
@@ -293,7 +297,9 @@ def check(emitted: Emitted, accept: frozenset = frozenset()) -> Report:
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
-    covered = next(_names(line.split()[1]) for line in lines if line.startswith("covered "))
+    covered = next((_names(line.split()[1]) for line in lines if line.startswith("covered ")), None)
+    if covered is None:
+        raise core.CoreError("cert: a report without its covered line")
     rejected = {int(i): why for i, why in (line.split(" ", 2)[1:] for line in lines if line.startswith("rejected "))}
     blocked = [(emitted.variables[int(t)], (unquote(f), state == "open"))
                for t, f, state in (line.split()[1:] for line in lines if line.startswith("blocker "))]
