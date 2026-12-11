@@ -2475,8 +2475,9 @@ class Assumptions:
         its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
         MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
         random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
-    transforms: each such parameter's transform descriptor (`calculus.Transform.descriptor`), whose structure the
-        verified core decides; only certificates read it (their `xf` lines). A structure set otherwise has none.
+    transforms: each such parameter's transform descriptor (`calculus.Transform.descriptor`), whose structure and
+        rank the verified core decides; only certificates read it (their `xf` lines). A structure or rank set
+        otherwise has none.
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built

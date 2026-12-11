@@ -51,12 +51,12 @@ def _answered(reply: str):
         core.clear_cache()
 
 
-def _structure_answer(reply: str):
-    """`_structure_reply` on a stand-in reply, kept out of its cache before and after."""
+def _descriptor_answer(reply: str):
+    """`_descriptor_reply` on a stand-in reply, kept out of its cache before and after."""
     core.clear_cache()
     try:
         with mock.patch.object(core, "request", lambda text: reply):
-            return core._structure_reply("plain")
+            return core._descriptor_reply("rank", "plain")
     finally:
         core.clear_cache()
 
@@ -96,8 +96,10 @@ PLANTS = {
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
     "tensor_engine.core:_reply": Plant(lambda: _answered("error a certificate failed its check"),
                                     lambda: _answered("ok true"), raises=core.CoreError),
-    "tensor_engine.core:_structure_reply": Plant(lambda: _structure_answer("error bad transform descriptor [plain]"),
-                                                 lambda: _structure_answer("ok aligned"), raises=core.CoreError),
+    "tensor_engine.core:_descriptor_reply": Plant(lambda: _descriptor_answer("error bad transform descriptor [plain]"),
+                                                  lambda: _descriptor_answer("ok _"), raises=core.CoreError),
+    "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
+                                         raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
     "tensor_engine.index_maps:_ask": Plant(lambda: _read_answer("error bad request"),
