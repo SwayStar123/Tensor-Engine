@@ -8,7 +8,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr; `constants.act_moment`'s Gauss-Legendre range is set by r alone
 and misses it at pr = 12: 4.2e29 against e^72 = 1.86e31. The core's certified enclosure (`gauss_quad.act_moment_bound`)
 contains the 30-digit value there, wide but sound (`test_exp_enclosures_off_the_grid_centre_contain_the_reference`).
-Next (E11): the engine checks every `act_moment` inside its certified enclosure and refuses it outside.
+#692 since reads exp's moments in closed form (`closed_forms.Exp`, lognormal): the engine no longer integrates them.
 
 ## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
 
