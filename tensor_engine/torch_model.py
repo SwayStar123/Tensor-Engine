@@ -32,6 +32,7 @@ import torch.nn.functional as F
 from .assumptions import Assumptions
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
+from .index_maps import aligned_key_axes
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
@@ -45,7 +46,7 @@ from .provenance import copy_sum_sites, correlated_operands, init_provenance, sc
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 
 
 class MissingBaseDepth(KeyError):
@@ -593,8 +594,25 @@ class GraphModel(torch.nn.Module):
             w = w.detach()
         return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
 
+    @cached_property
+    def _aligned_key_axes(self) -> dict[Op, dict[int, bool | None]]:
+        return {op: axes for op in self.graph.ops if (axes := aligned_key_axes(op))
+                and any(axis is not False for axis in axes.values())}
+
+    def _check_key_layout(self, op: Op, xs) -> None:
+        axes = self._aligned_key_axes.get(op)
+        if not axes:
+            return
+        shapes = {i: tuple(xs[i].shape) for i in axes}
+        if (len(set(axes.values())) != 1 or len({len(shape) for shape in shapes.values()}) != 1
+                or True in axes.values() and len(set(shapes.values())) != 1):
+            operands = ", ".join(f"{op.inputs[i].name} {shape}" for i, shape in shapes.items())
+            raise UnsupportedMeasurementError(f"{op.kind} {op.output.name}: incompatible key layouts for "
+                                              f"{operands}; declare the expansion before combining them")
+
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
+        self._check_key_layout(op, xs)
         w = None if op.param is None else self.used_parameter(op, layer)
         out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
         return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out

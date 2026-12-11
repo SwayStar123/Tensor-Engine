@@ -2767,7 +2767,7 @@ def key_axis(t) -> bool | None:
     """Whether ``t``'s layout has a key axis: a contraction formed it and the ops since kept it
     (`Primitive.key_inputs`), none consumed it (`Primitive.key_consumed`); None where that is not determined (an op
     whose other inputs may have one: it may keep or drop it; a graph input whose recorded layout is not (batch,
-    positions, *dims)). Two undetermined layouts are not told apart (`Residual.run` runs them alike)."""
+    positions, *dims))."""
     from . import of
     found: dict = {}
     stack = [t]

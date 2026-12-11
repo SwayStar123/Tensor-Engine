@@ -613,6 +613,10 @@ class Graph:
         if name in self.tensors:
             raise ValueError(f"duplicate tensor {name!r}")
         t = Tensor(name, dims, producer)
+        if producer is not None:
+            from .index_maps import check_key_layout
+            producer.output = t
+            check_key_layout(producer)
         self.tensors[name] = t
         return t
 
@@ -648,12 +652,17 @@ class Graph:
                 f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
                 "downstream parameter-gradient position counts are not represented"
             )
-        if param is not None and any(o.param is param for o in self.ops):
-            param.tied = True
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
-        if param is not None and param.init_use is None:
-            param.init_use = op
-        op.output = self._tensor(name, dims, op)
+        try:
+            self._tensor(name, dims, op)
+        finally:
+            if self.tensors.get(name) is not op.output and param is not None and param.init_use is None:
+                del self.params[param.name]
+        if param is not None:
+            if param.init_use is None:
+                param.init_use = op
+            if any(o.param is param for o in self.ops):
+                param.tied = True
         op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
         read_by(op)

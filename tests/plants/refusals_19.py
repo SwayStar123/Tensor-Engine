@@ -24,7 +24,7 @@ from tests.frontend_cases_split import Unpatchify, image_example
 from tests.frontend_cases_params import HEADDIM, Pair
 from tests.frontend_cases_params import tokens_example as params_example
 from tests.plants import Plant, calls, guards
-from tests.test_executor import _residual_layout, _residual_run
+from tests.test_executor import _pairwise_join, _residual_layout, _residual_run
 from tests.test_frontend_reach import _joined, _latent_rules, _scalar_written, _written, _Block, _halves
 from tests.test_fused_slices import Attention, derived
 
@@ -200,11 +200,15 @@ PLANTS = {
     "tensor_engine.parameterization:parameterize": (
         *guards(_named, (None,), [(NO_RULE,)], DerivationError),
         *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError)),
-    "tensor_engine.primitives.residual:Residual.residual": guards(_residual_layout, ("scores", "stream"),
-                                                                  [("x", "scores"), ("scores", "x")], ValueError),
-    "tensor_engine.primitives.residual:Residual.run": guards(_residual_run, ((2, 2, 2, 5),), [
+    "tensor_engine.index_maps:check_key_layout": (
+        *guards(_pairwise_join, ("add", True), [("add", False), ("mul", False), ("lerp", False)]),
+        *guards(_residual_layout, ("scores", "stream"), [("x", "scores"), ("scores", "x")]),
+    ),
+    "tensor_engine.torch_model:GraphModel._check_key_layout": guards(_residual_run, ((2, 2, 2, 5),), [
         ((2, 2, 5),), ((2, 2, 5), (2, 2, 2, 5), "permuted scores"), ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")],
-                                                             UnsupportedMeasurementError),
+                                                                    UnsupportedMeasurementError),
+    "tensor_engine.primitives.residual:Residual.run": guards(_residual_run, ((2, 2, 5), (2, 2, 5), "x"), [
+        ((2, 2, 2, 5), (2, 2, 5), "x")], UnsupportedMeasurementError),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
     "tensor_engine.primitives.route:Run.__post_init__": guards(Run, (Fraction(5, 4), math.floor), [
         (Fraction(5, 4), round), (Fraction(5, 4), math.trunc)], ValueError),
