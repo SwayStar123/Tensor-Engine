@@ -120,10 +120,38 @@ lemma refocusing_exponent_schedule {k r : ℕ} (T : Refocusing U k r) (a : C)
 /-- Only a distinct endpoint is needed to deduce divergence of the edge ratio itself. -/
 lemma distinct_edge_schedule (a b : C) (hab : a ≠ b) :
     Tendsto (fun j => ((wideClass a j).1 a : ℝ) / (wideClass a j).1 b) atTop atTop := by
+  apply tendsto_atTop_mono (fun j => ?_) (tendsto_natCast_atTop_atTop (R := ℝ))
+  simp only [wideClass, if_pos rfl, if_neg hab.symm, Nat.cast_pow, Nat.cast_add, Nat.cast_one]
+  rw [pow_two, mul_div_cancel_right₀ _ (by positivity : (j : ℝ) + 1 ≠ 0)]
+  linarith
+
+/-- Linear witness gates read only the specified predecessors and are Borel with polynomial growth. -/
+lemma chain_regular (chain : List ℕ) (hchain : chain.IsChain fun a b => a ∈ U.reads b)
+    (hnodup : chain.Nodup) :
+    (∀ j, ∀ u v : Row j, ∀ t : Row 0,
+      (∀ i : Fin j, i.val ∈ U.reads j → u i = v i) →
+        (chainProgram U chain).gate j u t = (chainProgram U chain).gate j v t) ∧
+    MomentFreeRegular (chainProgram U chain) := by
   sorry
+
+/-- The witness lies inside the moment-free sufficient class at every edge parameter. -/
+def ChainAdmissible (chain : List ℕ) (k : ℕ) : Prop :=
+    (∀ j, ∀ u v : Row j, ∀ t : Row 0,
+      (∀ i : Fin j, i.val ∈ U.reads j → u i = v i) →
+        (chainProgram U chain).gate j u t = (chainProgram U chain).gate j v t) ∧
+    MomentFreeRegular (chainProgram U chain) ∧
+    ∀ g, ConstantHyp (chainProgram U chain) ((chainProgram U chain).edgeScales g) (k+1)
+
+lemma chain_admissible (chain : List ℕ) (k : ℕ)
+    (hc : chain.IsChain fun a b => a ∈ U.reads b) (hn : chain.Nodup) :
+    ChainAdmissible U chain k := by
+  obtain ⟨hreads, hm, hp⟩ := chain_regular U chain hc hn
+  refine ⟨hreads, ⟨hm, hp⟩, fun g => moment_free_constant _ _ (fun i _ => hm i) (fun i _ => hp i) ?_⟩
+  exact ⟨1, fun _ => one_ne_zero, rfl⟩
 
 /-- P449 7.1-Nec(2): monomial obstruction for all trees; the per-edge ratio conclusion requires distinct endpoints. -/
 theorem vardim_stein_monomial_necessity {k r : ℕ} (T : Refocusing U k r) :
+    ChainAdmissible U T.chain k ∧
     (∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧
     (∀ n : PosProfile C, (1 : ℝ≥0∞) / (16 * 9 ^ (2*T.right.length-1)) ≤
       matsLaw M (Width n) {W | Refocusing.monomial U T n / 2 ≤ |chainMean U T.chain k n W|}) ∧
@@ -138,7 +166,8 @@ theorem vardim_stein_monomial_necessity {k r : ℕ} (T : Refocusing U k r) :
   have hl := fun n => refocusing_lower_tail U T n (hw n)
   have hn := fun n hm => refocusing_not_tight U T n hm (fun j => hl (n j))
   have he := refocusing_exponent_schedule U T
-  exact ⟨hw, hl, hn, he, fun a b _ hab ha => ⟨distinct_edge_schedule a b hab, hn (wideClass a) (he a ha)⟩⟩
+  obtain ⟨ho, _, hc⟩ := refocusing_chain_order U T
+  exact ⟨chain_admissible U _ _ hc ho.nodup, hw, hl, hn, he, fun a b _ hab ha => ⟨distinct_edge_schedule a b hab, hn (wideClass a) (he a ha)⟩⟩
 
 /-- Direct reuse on the same vector gives the exact scaled chi-square law of its class mean. -/
 lemma direct_stein_mean {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k) (n : PosProfile C) :
@@ -183,6 +212,7 @@ lemma direct_stein_cos {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k)
 
 /-- P449 7.1-Nec(1): explicit linear witness with a divergent mean on every divergent direct-edge schedule. -/
 theorem vardim_stein_direct_necessity {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k) :
+    ChainAdmissible U [r,k] k ∧
     (∀ n : PosProfile C, (matsLaw M (Width n)).map (chainMean U [r,k] k n) =
       (stdPi (n.1 (U.skeleton.inputClass k))).map (fun x =>
         √((n.1 (U.skeleton.inputClass k) : ℝ) / n.1 (U.skeleton.outputClass k)) *
@@ -192,7 +222,7 @@ theorem vardim_stein_direct_necessity {r k : ℕ} (hr : U.Opp r k) (hread : r �
       Tendsto (fun j => minDim (n j).1) atTop atTop →
       (∀ B : ℝ, Tendsto (fun j => matsLaw M (Width (n j)) {W | chainMean U [r,k] k (n j) W ≤ B}) atTop (𝓝 0)) ∧
       CosOscillates U (r := r) (k := k) n) :=
-  ⟨direct_stein_mean U hr hread, fun n h hm =>
+  ⟨chain_admissible U _ _ (List.isChain_pair.2 hread) (by simp [hr.1.ne]), direct_stein_mean U hr hread, fun n h hm =>
     ⟨direct_stein_divergence U hr hread n h hm, direct_stein_cos U hr hread n h hm⟩⟩
 
 end TensorEngine.BorelFeedback.VarDim

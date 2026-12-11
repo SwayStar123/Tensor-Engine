@@ -97,7 +97,7 @@ lemma instance_directed_feedback :
 
 /-- The directed companion of a forward/transpose pair has an actual vanishing-variance boundary. -/
 lemma instance_companion :
-    (∀ σ ∈ sigmaBox rectWitness 3 2, Nonempty (CompanionHyp rectWitness 0 rectTest σ)) ∧
+    (∀ σ ∈ sigmaBox rectWitness 3 2, CompanionHyp rectWitness 0 rectTest σ) ∧
     ((0 : Fin 1 → ℝ) ∈ sigmaBox rectWitness 3 2) := by
   sorry
 
@@ -133,6 +133,48 @@ def directUsage : Usage (Fin 2) 1 where
 
 lemma instance_necessity :
     directUsage.Opp 0 1 ∧ 0 ∈ directUsage.reads 1 ∧ Nonempty (Refocusing directUsage 1 0) := by
+  sorry
+
+/-- Matrix-orientation diagram A, B, C, Cᵀ, D, Dᵀ, Bᵀ, Aᵀ on classes a=0, x=1. -/
+def erratumProgram : Program (Fin 2) 4 0 where
+  mat k := if k = 0 ∨ k = 7 then 0 else if k = 1 ∨ k = 6 then 1
+    else if k = 2 ∨ k = 3 then 2 else 3
+  tr k := decide (k = 3 ∨ k = 5 ∨ k = 6 ∨ k = 7)
+  source m := if m = 2 ∨ m = 3 then 1 else 0
+  target m := if m = 1 then 1 else 0
+  time := Fin.elim0
+  ordered := fun i => Fin.elim0 i
+  scalar := fun i => Fin.elim0 i
+  φ := fun k x => if k = 0 then 1 else eg x.1 (k-1)
+  momentClass := Fin.elim0
+
+/-- Refocusing self-loop erratum: a positive exponent need not make its own edge ratio diverge. -/
+theorem refocusing_self_loop_erratum :
+    ∃ (U : Usage (Fin 2) 4) (T : Refocusing U 7 0),
+      U.skeleton = erratumProgram ∧ U.skeleton.edge 7 = (0,0) ∧
+      Refocusing.exponent U T 0 = 1 ∧
+      (∀ j, Refocusing.monomial U T (wideClass 0 j) = √((j : ℝ)+1)) ∧
+      (∀ j, ((wideClass (0 : Fin 2) j).1 0 : ℝ) / (wideClass (0 : Fin 2) j).1 0 = 1) := by
+  sorry
+
+/-- Two topological orders of the disconnected A1 and Aᵀ1 uses exercise different directed boxes. -/
+lemma instance_reordering_boxes :
+    ∃ (P : Program (Fin 2) 1 0) (f : Row 2 × Row 0 → ℝ) (Q : Reordered P 0 f),
+      Q.program.steinEdges 2 ≠ P.steinEdges 2 ∧
+      directedBox (Q.program.steinEdges 2) 1 ≠ directedBox (P.steinEdges 2) 1 ∧
+      (∀ r ∈ gammaBox (P.steinEdges 2) 1, ExactHyp P (P.edgeScales r) 2 0 f) ∧
+      (∀ r ∈ gammaBox (Q.program.steinEdges 2) 1,
+        ExactHyp Q.program (Q.program.edgeScales r) 2 0 Q.test) := by
+  sorry
+
+/-- A positive-probability but nonuniversal rank event on an actual feedback program. -/
+lemma instance_nontrivial_rank_event :
+    ∃ (P : Program (Fin 2) 2 1) (f : Row 3 × Row 1 → ℝ),
+      ConstantZeros P 3 2 ∧
+      (∀ r ∈ ratioBox 2, RestrictedHyp P (P.balanced r) 3 ∧
+        P.zeroOsc (P.balanced r) (P.classTest 0 f)) ∧
+      ∀ n ∈ widthBox 2, 2 ≤ n.1 0 →
+        matsLaw 2 (Width n) (P.rankEvent (P.balanced 1) .source n 3) = 1/2 := by
   sorry
 
 end TensorEngine.BorelFeedback.VarDim

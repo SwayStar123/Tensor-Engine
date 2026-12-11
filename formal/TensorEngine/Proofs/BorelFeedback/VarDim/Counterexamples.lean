@@ -130,6 +130,7 @@ def SpikeAdmissible (α q : ℝ) : Prop :=
         (fun x => P.gate k x.1 x.2)) ∧
       HCont 2 (P.pop (P.balanced r) 2).law (P.pop (P.balanced r) 2).θ
         (fun x => x.1 1) ∧
+      HCont ⌈q⌉₊ (P.pop (P.balanced r) 4).law (P.pop (P.balanced r) 4).θ (P.classTest 0 f) ∧
       RestrictedHyp P (P.balanced r) 4 ∧ P.zeroOsc (P.balanced r) (P.classTest 0 f)
 
 /-- Conditional Gaussian envelopes at and away from the critical threshold. -/
@@ -235,9 +236,9 @@ lemma decoder76_usage (D : Decoder76) :
 /-- Bounded scalar-amplitude perturbation satisfies H1 and leaves all population pivots positive. -/
 lemma decoder76_population (D : Decoder76) (h : GoodDecoder76 D) :
     let P := program76 D
-    ExactHyp P unitScales 3 1 (fun x => x.1 2) ∧
-      (∀ k < 3, 0 < P.pivot unitScales k) ∧
-      P.realLimit unitScales 1 (fun x : Row 3 × Row 4 => x.1 2) = 0 := by
+    ExactHyp P (P.edgeScales 0) 3 1 (fun x => x.1 2) ∧
+      (∀ k < 3, 0 < P.pivot (P.edgeScales 0) k) ∧
+      P.realLimit (P.edgeScales 0) 1 (fun x : Row 3 × Row 4 => x.1 2) = 0 := by
   sorry
 
 /-- The cross correction dominates a diverging active-window absolute Gaussian mean. -/
@@ -259,9 +260,9 @@ theorem vardim_counterexample_76 :
       (∀ k < 3, ∀ r, U.Opp r k → IsEmpty (Derivation U k r)) ∧
       (∀ k < 3, ∀ (u v : Row k) (t : Row 4),
         (∀ j : Fin k, j.val ∈ U.reads k → u j = v j) → P.gate k u t = P.gate k v t) ∧
-      ExactHyp P unitScales 3 1 (fun x => x.1 2) ∧
-      (∀ k < 3, 0 < P.pivot unitScales k) ∧
-      P.realLimit unitScales 1 (fun x : Row 3 × Row 4 => x.1 2) = 0 ∧
+      ExactHyp P (P.edgeScales 0) 3 1 (fun x => x.1 2) ∧
+      (∀ k < 3, 0 < P.pivot (P.edgeScales 0) k) ∧
+      P.realLimit (P.edgeScales 0) 1 (fun x : Row 3 × Row 4 => x.1 2) = 0 ∧
       (∀ B : ℝ, Tendsto (fun j => let n := profile76 j
         matsLaw 2 (Width n) {W | P.average .input n 1 (fun x : Row 3 × Row 4 => x.1 2) W ≤ B}) atTop (𝓝 0)) ∧
       (∀ ε > (0 : ℝ), Tendsto (fun j => let n := profile76 j
