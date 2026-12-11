@@ -17,12 +17,10 @@ namespace TensorEngine.MomentProto
 lemma two_sqrt_two_div_pi : Real.sqrt (2 / Real.pi) = 2 * (Real.sqrt (2 * Real.pi))⁻¹ := by
   have hp : 0 < Real.sqrt (2 * Real.pi) := Real.sqrt_pos.2 (by positivity)
   have hs : Real.sqrt (2 * Real.pi) * Real.sqrt (2 / Real.pi) = 2 := by
-    rw [← Real.sqrt_mul (by positivity), show 2 * Real.pi * (2 / Real.pi) = 2 ^ 2 by field_simp; ring]
+    rw [← Real.sqrt_mul (by positivity), show 2 * Real.pi * (2 / Real.pi) = 2 ^ 2 by field_simp]
     exact Real.sqrt_sq (by norm_num)
   field_simp
   linarith
-
-lemma sqrt_nnreal_sq (v : NNReal) : Real.sqrt v ^ 2 = v := Real.sq_sqrt v.coe_nonneg
 
 /-! ### act_relu_forward, act_abs_forward: E relu(z)², E |z|² -/
 
@@ -34,7 +32,7 @@ theorem act_relu_forward_gaussian :
   rw [sound _ v (Or.inr (by decide +kernel))]
   have hm : moments (.pow .relu 2) = [0, 0, 1 / 2] := by decide +kernel
   rw [hm]
-  simp [momVal, κ, sqrt_nnreal_sq]
+  simp [momVal, κ]
   ring
 
 example (h : ∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) : act_relu_forward_identity :=
@@ -48,7 +46,7 @@ theorem act_abs_forward_gaussian :
   rw [sound _ v (Or.inr (by decide +kernel))]
   have hm : moments (.pow .abs 2) = [0, 0, 1] := by decide +kernel
   rw [hm]
-  simp [momVal, κ, sqrt_nnreal_sq]
+  simp [momVal, κ]
 
 example (h : ∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) : act_abs_forward_identity :=
   ⟨h, act_abs_forward_gaussian⟩
@@ -76,7 +74,7 @@ theorem act_leaky_relu_forward_gaussian (s : ℝ) :
   have hm1 : moments (.pow .relu 2) = [0, 0, 1 / 2] := by decide +kernel
   have hm2 : moments (.pow (.add .relu (.neg .var)) 2) = [0, 0, 1 / 2] := by decide +kernel
   rw [hm1, hm2]
-  simp [momVal, κ, sqrt_nnreal_sq]
+  simp [momVal, κ]
   ring
 
 example (h : ∀ s : ℝ, ∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z)
@@ -91,7 +89,7 @@ theorem shift_gaussian_moments : shift_gaussian_moments_identity := by
   have hs : Real.sqrt ((τ ^ 2 : NNReal) : ℝ) = τ := by simp
   constructor
   · have hr : ∀ u : ℝ, u ^ 2 = sem (.pow .var 2) u := fun u => by simp [sem]
-    simp_rw [hr]
+    refine (integral_congr_ae (Filter.Eventually.of_forall hr)).trans ?_
     rw [sound _ _ (Or.inr (by decide +kernel)), hs]
     have hm : moments (.pow .var 2) = [0, 0, 1] := by decide +kernel
     rw [hm]
@@ -133,8 +131,7 @@ theorem gaussian_abs :
   simp [momVal, κ]
   rcases eq_or_ne v 0 with rfl | hv
   · simp
-  · rw [Real.sqrt_div v.coe_nonneg, Real.sqrt_mul (by norm_num)]
-    field_simp
+  · ring
 
 example (h : act_homogeneous_mean_identity) :
     ∀ v : NNReal, ∫ z, |z| ∂(gaussianReal 0 v) = 2 * Real.sqrt (v / (2 * Real.pi)) := h.2.2.1
@@ -157,7 +154,7 @@ theorem step_atoms_sq : ∀ v : NNReal, ∫ z, z ^ 2 ∂(gaussianReal 0 v) = (v 
   rw [sound _ v (Or.inr (by decide +kernel))]
   have hm : moments (.pow .var 2) = [0, 0, 1] := by decide +kernel
   rw [hm]
-  simp [momVal, κ, sqrt_nnreal_sq]
+  simp [momVal, κ]
 
 theorem step_atoms_sign :
     ∀ v : NNReal, v ≠ 0 → ∫ z, z * Real.sign z ∂(gaussianReal 0 v) =

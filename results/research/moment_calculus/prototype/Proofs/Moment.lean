@@ -245,6 +245,7 @@ theorem hmono_moment (v : NNReal) (hv : v ≠ 0) :
     rw [this, hsq]
     simp [dd]
     field_simp
+    exact (Real.sq_sqrt hv0.le).symm
   | more k ih0 ih1 =>
     have hrec : ∫ z, hmono (k + 2) z ∂(gaussianReal 0 v) =
         ((k : ℝ) + 1) * v * ∫ z, hmono k z ∂(gaussianReal 0 v) := by
