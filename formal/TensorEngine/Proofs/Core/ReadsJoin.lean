@@ -1,4 +1,6 @@
 /- Two readers' reads joined, the two runs' records combined, a loss input's seed (`Proofs/Core/Reads.lean`). -/
+import Mathlib.Data.List.Nodup
+import Mathlib.Tactic.Linarith
 import TensorEngine.Proofs.Core.ReadsCount
 
 namespace TensorEngine.Core.Reads

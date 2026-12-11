@@ -10,7 +10,7 @@ from tensor_engine import SGD, Graph, Mono, derive_for
 from tensor_engine import graph as graph_module
 from tensor_engine.certified import Arithmetic, _nearest_float
 from tensor_engine.claims import solver_certificates as sc
-from tensor_engine.claims.core import Enclosure
+from tensor_engine.claims.core import BetaRange, Enclosure
 from tensor_engine.claims.updates import SIGN_UPDATE_COHERENCE
 from tensor_engine.compounding import _regularized_gamma
 from tensor_engine.errors import CertificateValidationError, DerivationError
@@ -100,6 +100,8 @@ PLANTS = {
         Plant(lambda: SIGN_UPDATE_COHERENCE._fill("{t0}"), lambda: SIGN_UPDATE_COHERENCE._fill("{t1}"),
               raises=ValueError)),
     "tensor_engine.claims.core:Enclosure.__post_init__": guards(Enclosure, (F(1), F(2)), [(F(2), F(1)), (1, F(2))]),
+    "tensor_engine.claims.core:BetaRange.__post_init__": guards(
+        BetaRange, (1, F(0), True, None, False), [(1, F(0), True, None, True)]),
     "tensor_engine.claims.solver_certificates:_carriers.<locals>.feasible": guards(
         _feasible, ([({0: F(-1)}, F(-1))], 1), [(ABOVE_ONE, 1)], CertificateValidationError),
     "tensor_engine.compounding:_regularized_gamma": guards(

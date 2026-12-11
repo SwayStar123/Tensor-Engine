@@ -32,37 +32,6 @@ def test_attention_math_is_owned_by_its_primitives():
         assert not any("attend" in name or "softmax" in name for name in vars(module))
 
 
-def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
-    import weakref
-
-    from tensor_engine.primitives import softmax
-    from tensor_engine.primitives.attend import attend_moments
-
-    draws = softmax.softmax_draws
-    retained = []
-
-    def track_draws(*args):
-        weights = draws(*args)
-        retained.append(weakref.ref(weights))
-        return weights
-
-    softmax.row_moments.cache_clear()
-    attend_moments.cache_clear()
-    monkeypatch.setattr(softmax, "softmax_draws", track_draws)
-    try:
-        energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        assert len(retained) == 16                          # one row composition per visible-key count
-        assert all(weights() is None for weights in retained)
-        assert softmax.row_moments.cache_info().currsize == 16
-        repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        np.testing.assert_array_equal(repeated_energy, energy)
-        np.testing.assert_array_equal(repeated_overlap, overlap)
-        assert len(retained) == 16
-    finally:
-        softmax.row_moments.cache_clear()
-        attend_moments.cache_clear()
-
-
 def test_activation_constants_match_closed_forms():
     assert abs(act_rms("relu") - 1 / math.sqrt(2)) < 1e-6
     assert abs(act_rms("identity", 3.0) - 3.0) < 1e-9
@@ -146,6 +115,19 @@ def test_act_moment_matches_a_high_precision_reference(fn, p, r):
     """`act_moment` (the second and fourth moments `min_width` encloses) against mpmath at 30 digits."""
     assert constants.act_moment(fn, p, r) == pytest.approx(_mpmath_act_moment(fn, p, r), rel=1e-13)
     assert constants.act_moment(fn, p, 0.0) == float(constants.ACTIVATIONS[fn](np.array(0.0))) ** p
+
+
+@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])
+@pytest.mark.parametrize("p", [1, 2, 4])
+@pytest.mark.parametrize("r", [1e-3, 0.3, 1.0, 4.0])
+def test_act_moment_range_encloses_a_high_precision_reference(fn, p, r):
+    """`act_moment_range` (the verified core's enclosure every engine moment is checked inside) contains mpmath's
+    30-digit value and is at most `MOMENT_TOLERANCE` of max(|value|, `moment_unit`^p) wide."""
+    from tensor_engine.gauss_quad import moment_unit
+    low, high = constants.act_moment_range(fn, p, r)
+    exact = _mpmath_act_moment(fn, p, r)
+    assert low <= exact <= high
+    assert high - low <= constants.MOMENT_TOLERANCE * max(abs(exact), float(moment_unit(fn, r)) ** p) * (1 + 1e-9)
 
 
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
@@ -431,7 +413,7 @@ def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
 def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
     """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
     input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
-    quadrature constant) integrates again."""
+    quadrature constant) integrates again. silu: an activation without a closed-form kernel."""
     from dataclasses import replace
 
     from tensor_engine.activations import ACTIVATIONS as REGISTRY
@@ -440,7 +422,7 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     correlation = constants._act_corr_value
     monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
 
-    def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
+    def reading(fn="silu", r=1.3, rho=0.4, derivative=False):
         return constants.act_corr_map(fn, r, derivative)(rho)
 
     fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
@@ -458,15 +440,16 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
         return len(computed) == before + 2
 
     assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
-    gelu = constants.ACTIVATIONS["gelu"]
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))
+    silu, declared = constants.ACTIVATIONS["silu"], REGISTRY["silu"]
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", lambda x: 2 * silu(x))      # its certified program doubled too
+    monkeypatch.setitem(REGISTRY, "silu", replace(declared, program=lambda b, x: b.scaled(2, declared.program(b, x))))
     assert misses()
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", silu)
+    monkeypatch.setitem(REGISTRY, "silu", declared)
     assert not misses()
-    declared = REGISTRY["gelu"]
-    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
+    monkeypatch.setitem(REGISTRY, "silu", replace(declared, breakpoints=(0.5,)))
     assert misses()
-    monkeypatch.setitem(REGISTRY, "gelu", declared)
+    monkeypatch.setitem(REGISTRY, "silu", declared)
     for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
                         ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
                         ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):
@@ -476,19 +459,28 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     assert not misses()
 
 
-@pytest.mark.parametrize("bound", [constants.NORMALS_CACHE_BYTES, 0], ids=["kept", "drawn"])
-def test_cross_entropy_gradient_ms_is_the_fresh_draw_scaled_whether_its_normals_are_kept_or_not(monkeypatch, bound):
-    monkeypatch.setattr(constants, "NORMALS_CACHE_BYTES", bound)
-    constants.cross_entropy_gradient_ms.cache_clear()
-    classes, samples, rms = 7, 500, 1.3
-    s = np.random.default_rng(0).standard_normal((samples, classes)) * rms
+def test_cross_entropy_gradient_ms_is_exact():
+    """E |p - onehot|^2 / V at i.i.d. N(0, 1.3^2) logits against 400 000 fresh draws; at two classes it is
+    E p_1^2 = E logistic(d)^2, d ~ N(0, 2 sigma^2), a 1-D integral (200-node Gauss-Hermite)."""
+    classes, rms = 7, 1.3
+    s = np.random.default_rng(5).standard_normal((400_000, classes)) * rms
     p = np.exp(s - s.max(axis=1, keepdims=True))
     p /= p.sum(axis=1, keepdims=True)
-    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
-    assert constants.cross_entropy_gradient_ms(classes, rms, samples) == expected
-    s = np.random.default_rng(0).standard_normal((samples, classes)) * 0.4
-    p = np.exp(s - s.max(axis=1, keepdims=True))
-    p /= p.sum(axis=1, keepdims=True)
-    expected = (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
-    assert constants.cross_entropy_gradient_ms(classes, 0.4, samples) == expected
-    assert (constants._normals(classes, samples).flags.writeable is False) == (bound > 0)
+    draws = ((p - np.eye(classes)[0]) ** 2).sum(axis=1) / classes      # the target independent of the logits
+    assert abs(constants.cross_entropy_gradient_ms(classes, rms) - draws.mean()) <= bands.mean(draws, tests=2)
+    sd = rms * math.sqrt(2)
+    nodes, weights = np.polynomial.hermite_e.hermegauss(200)
+    square = float((weights * (1 / (1 + np.exp(-sd * nodes))) ** 2).sum() / math.sqrt(2 * math.pi))
+    assert constants.cross_entropy_gradient_ms(2, rms) == pytest.approx(square, rel=1e-12)
+    assert constants.cross_entropy_gradient_ms(classes) == (classes - 1) / classes ** 2
+
+
+@pytest.mark.parametrize("fn", ["relu", "abs"])
+@pytest.mark.parametrize("r", [0.0029, 0.0171, 0.1515134292476053, 0.174, 3.0])
+def test_a_claimed_second_moment_is_read_exactly(fn, r):
+    """relu's and abs's E fn(x)^2 = r^2 / 2 and r^2 come from their claims, never from a quadrature whose last ulps
+    would fall outside the claim's exact enclosure (`act_moment`)."""
+    exact = r * r * (0.5 if fn == "relu" else 1.0)
+    assert constants.act_moment(fn, 2, r) == pytest.approx(exact, rel=1e-15)
+    low, high = constants.act_moment_range(fn, 2, r)
+    assert low <= constants.act_moment(fn, 2, r) <= high

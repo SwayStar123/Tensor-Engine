@@ -24,7 +24,7 @@ open scoped Matrix
 namespace TensorEngine
 
 /-- Dense block NETSOR-transpose programs with fixed integer block dimensions m*dO by m*dI, arbitrary matrix reuse and transposes, moment-free pseudo-Lipschitz input maps whose derivatives of every order have polynomial growth. For any fixed standardized iid entry law with every absolute moment finite, every pseudo-Lipschitz block statistic of every degree converges in probability to the existing Gaussian blockLimit. The evaluator is Blocks.bvars, built from Ops.linear/linearT with normalization 1/sqrt(m*dI) in both orientations. NOT covered: moment-dependent inputs, nonsmooth activations, arbitrary asymptotic dimension ratios. The Gaussian real-ratio ZVarDim identification with moment feedback is stated separately in cdc_plus_zdot_identification.
-    Used by: Validation of rectangular hidden-matrix initialization; no rule consumes this claim.. -/
+    Used by: Validation of rectangular hidden-matrix initialization; no rule consumes this claim. -/
 def rectangular_master_univ_identity : Prop :=
   ∀ {D : ℕ} (S : Blocks.Spec D) {μ : Measure ℝ}, Programs.Univ.Std μ →
     (∀ q : ℕ, Integrable (fun x => |x| ^ q) μ) →
@@ -35,7 +35,7 @@ def rectangular_master_univ_identity : Prop :=
         {W | ε ≤ |(∑ j, f (Blocks.bvars S m W K j)) / m - Blocks.blockLimit S K f|}) atTop (𝓝 0)
 
 /-- The typed CDC m -> d*m -> m ReLU MLP with independent Gaussian matrices A and B computes A*1, then B*ReLU(A*1), then reuses B transposed on the output cotangent 1. Its executed forward energy tends to 1/2 and its hidden cotangent energy tends to 1/d, both by netsor_master_vardim_commensurate. All matrices retain their original fan-in normalization. At d=4 this energy is 1/4: the stored up/down out/in ratios are 4 and 1/4, matching GrownMatrix.gauss.rho. Exact forward/backward execution and the directional derivative of loss=sum(output) with respect to the ReLU output are proved. This is the down-projection backward pass at initialization.
-    Used by: tests/test_claims_vardim.py: rectangular ReLU graph cotangent and GrownMatrix.gauss.rho.. -/
+    Used by: tests/test_claims_vardim.py: rectangular ReLU graph cotangent and GrownMatrix.gauss.rho. -/
 def rectangular_relu_backprop_identity : Prop :=
   ∀ (d : ℕ) (hd : 0 < d),
     Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hd).blocks m)
@@ -44,7 +44,7 @@ def rectangular_relu_backprop_identity : Prop :=
       (fun m W => Ops.meanSquare (m * d) (Blocks.CDC.Backprop.backward d hd m W)) (1 / (d : ℝ))
 
 /-- The actual reused-weight network z=W^T(W*1/sqrt(m))/sqrt(m), W an n by m iid standard Gaussian matrix, satisfies E[(mean(z)-n/m)^2]=2*n/m^2 for n,m>0. Consequently, for any positive integer dimension sequences with m tending to infinity and n/m tending to a finite real rho, mean(z) converges in probability to rho. The dimensions need not be exact rational multiples; rho=0 is allowed and n need not diverge. This is one two-use network statistic, NOT the variable-dimension master theorem.
-    Used by: Validation of the nonzero transpose correction for changing rectangular dimensions.. -/
+    Used by: Validation of the nonzero transpose correction for changing rectangular dimensions. -/
 def rectangular_transpose_limit_identity : Prop :=
   (∀ {n m : ℕ}, 0 < n → 0 < m →
     (∫ W, (Blocks.RectangularTranspose.avg W - (n : ℝ) / m) ^ 2 ∂(Limits.weightLaw n m))
@@ -55,14 +55,14 @@ def rectangular_transpose_limit_identity : Prop :=
       {W | ε ≤ |Blocks.RectangularTranspose.avg W - ρ|}) atTop (𝓝 0))
 
 /-- A dense (4*m) by m matrix with independent Rademacher entries, applied forward to the all-ones input and then transposed to its own output with common factor 1/sqrt(m), has output empirical mean converging in probability to 4. All hypotheses of rectangular_master_univ are discharged, including smoothness and every entry moment.
-    Used by: Nondegenerate witness for rectangular_master_univ; no rule consumes this claim.. -/
+    Used by: Nondegenerate witness for rectangular_master_univ; no rule consumes this claim. -/
 def rectangular_univ_witness_identity : Prop :=
   ∀ ε > 0, Tendsto (fun m => Blocks.denseIidLaw (Blocks.expSpec 4 (by decide)) Programs.Univ.rademacher m
     {W | ε ≤ |(∑ j, Blocks.expTest 4 (by decide)
       (Blocks.bvars (Blocks.expSpec 4 (by decide)) m W 2 j)) / m - 4|}) atTop (𝓝 0)
 
 /-- With m heads of fixed dimension dh>0, each head applies its independent dh by m Gaussian matrix to the same all-ones input with factor 1/sqrt(m), followed by ReLU. Merge the heads and apply an independent m by (m*dh) Gaussian down projection with factor 1/sqrt(m*dh). Reuse this down projection transposed on the output cotangent 1. Forward energy converges to 1/2 and merged head cotangent energy to 1/dh by the new CDC master theorem, transferred through exact headwise/dense execution identities. This is the down-projection backward pass of a broadcast stack, not attention backprop.
-    Used by: tests/test_claims_vardim.py: growing broadcast head stacks in GraphModel and LimitModel.. -/
+    Used by: tests/test_claims_vardim.py: growing broadcast head stacks in GraphModel and LimitModel. -/
 def stacked_relu_backprop_identity : Prop :=
   ∀ (dh : ℕ) (hdh : 0 < dh),
     Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hdh).blocks m)
@@ -73,7 +73,7 @@ def stacked_relu_backprop_identity : Prop :=
         (Blocks.flatIn m dh (Blocks.CDC.Backprop.Stacked.backward dh hdh m W))) (1 / (dh : ℝ))
 
 /-- A coordinatewise CDC.Spec has class dimensions m*size(c), positive fixed integer sizes, scalar nonlinearities reading only histories of their own class, and scalar moments normalized by the class's actual coordinate count. If both scalar maps are jointly pseudo-Lipschitz and the embedded program is rank stable, every pseudo-Lipschitz class-coordinate empirical average converges in probability to classLimit. The latter is the existing embedded Gaussian blockLimit; scalar covariance and regression characterizations are provided by cdc_master_commensurate and cdc_plus_master_commensurate. The finite law is that of the executed dense Gaussian program, with reuse and transposes. Without moment-dependent inputs the rank hypothesis is discharged by the existing theorem.
-    Used by: Typed common-dimension-class bridge for the rectangular TP limit; no rule consumes this claim.. -/
+    Used by: Typed common-dimension-class bridge for the rectangular TP limit; no rule consumes this claim. -/
 def cdc_class_master_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D),
     Programs.GenX.JointPL S.φ → Programs.GenX.JointPL S.ψ → ∀ K,
@@ -85,7 +85,7 @@ def cdc_class_master_identity : Prop :=
       (Blocks.CDC.classLimit S K c f)
 
 /-- Under the typed CDC class-master hypotheses, products of pseudo-Lipschitz tests of every degree across the active channels within one class factor into the product of the classLimit marginals. This follows from exact finite-coordinate exchangeability of the executed program and concentration of empirical averages; channel independence is not a hypothesis. This identifies product-test expectations within one CDC; it does not identify the full ZVarDim covariance and transpose-correction recursion.
-    Used by: Identification of the class marginals in the embedded Gaussian block limit.. -/
+    Used by: Identification of the class marginals in the embedded Gaussian block limit. -/
 def cdc_channel_factorization_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D),
     Programs.GenX.JointPL S.φ → Programs.GenX.JointPL S.ψ → ∀ K,
@@ -97,7 +97,7 @@ def cdc_channel_factorization_identity : Prop :=
         ∏ a, Blocks.CDC.classLimit S K c (f a)
 
 /-- For every fixed positive integer d, the Boolean-class Gaussian CDC expansion program (class widths m and d*m) has canonicalDot=d pointwise, computed directly from its one-term canonical adjoint regression, with original input X=1. Centering the Gaussian hat gives canonical mean d, and netsor_master_vardim_commensurate gives the actual transposed class-average limit d. No old expansion block-limit theorem is used.
-    Used by: Nonzero typed CDC example with all moment-free regularity conditions discharged.. -/
+    Used by: Nonzero typed CDC example with all moment-free regularity conditions discharged. -/
 def cdc_expansion_witness_identity : Prop :=
   ∀ (d : ℕ) (hd : 0 < d),
     (∀ ξ : Fin (2 * (d * d)) → ℝ,
@@ -111,7 +111,7 @@ def cdc_expansion_witness_identity : Prop :=
         (m * (Blocks.CDC.expansion d hd).size false : ℕ)) (d : ℝ)
 
 /-- For fixed positive integer CDC sizes, scalar jointly pseudo-Lipschitz maps, moment-free inputs smooth with polynomially bounded derivatives, and any standardized iid entry law with every absolute moment finite, every pseudo-Lipschitz class-coordinate average of the executed rectangular program converges in probability to its test expectation under the Gaussian-plus-adjoint-regression representation canonicalClassRow. Regularity is imposed on the scalar program maps, not on an assumed embedded limit. The nonzero expansion witness is proved for every such entry law. Arbitrary asymptotic dimension ratios and an independently constructed scalar-law evaluator remain separate.
-    Used by: Typed CDC form of rectangular iid universality; no rule consumes this claim.. -/
+    Used by: Typed CDC form of rectangular iid universality; no rule consumes this claim. -/
 def cdc_class_universality_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D) {μ : Measure ℝ},
     Programs.Univ.Std μ → (∀ q : ℕ, Integrable (fun x => |x| ^ q) μ) →
@@ -124,7 +124,7 @@ def cdc_class_universality_identity : Prop :=
         ∂Programs.stdPi (K * (D * D)))
 
 /-- For fixed positive integer CDC sizes, jointly pseudo-Lipschitz scalar maps and the embedded rank-stability condition, the joint law of all active channels' complete histories in the Gaussian block limit is the product of any one channel's law. This is a measure identity, derived from finite-coordinate exchangeability and the executed program's empirical limit. Independence and the desired limit are not hypotheses.
-    Used by: Identification of the complete joint law of the active CDC channel histories.. -/
+    Used by: Identification of the complete joint law of the active CDC channel histories. -/
 def cdc_iid_law_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D),
     Programs.GenX.JointPL S.φ → Programs.GenX.JointPL S.ψ → ∀ K,
@@ -136,7 +136,7 @@ def cdc_iid_law_identity : Prop :=
           (fun ξ => Blocks.CDC.classZ S K c ξ b))
 
 /-- For a moment-free CDC program with jointly pseudo-Lipschitz scalar maps, the Gaussian parts of the actual embedded limit are jointly Gaussian and centered, with input Gram kernel E[XY] under the same canonicalClassRow law as the master theorem, multiplied by size(inputClass)/size(matrixSource). Thus forward use has factor one and transpose use has the target/source aspect ratio. Distinct matrix-orientation classes or output channels have zero covariance. Arbitrary reuse and singular input Grams are allowed. The scalar input tests include the instruction scales sigma.
-    Used by: The rectangular Gaussian covariance recursion, including reused matrix orientations.. -/
+    Used by: The rectangular Gaussian covariance recursion, including reused matrix orientations. -/
 def cdc_gaussian_kernel_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D)
     (hφ : Programs.GenX.JointPL S.φ) (hψ : Programs.GenX.JointPL S.ψ),
@@ -159,7 +159,7 @@ def cdc_gaussian_kernel_identity : Prop :=
               ∂Programs.stdPi (K * (D * D))) else 0)
 
 /-- In the four-channel class of the m -> 4*m Gaussian expansion, the four squared forward coordinates each have mean one and second moment three, hence are not almost-everywhere constant. Their product expectation in the limit is one. A four-to-one transpose on ones has Gaussian variance four; the forward use has variance one. All regularity and rank requirements are discharged.
-    Used by: Nondegenerate four-channel factorization and forward/transpose covariance witnesses.. -/
+    Used by: Nondegenerate four-channel factorization and forward/transpose covariance witnesses. -/
 def cdc_channel_witness_identity : Prop :=
   (∀ (b : Fin 4) (c : ℝ),
     ¬ (Blocks.CDC.fourFactor b =ᵐ[Programs.stdPi 16] fun _ => c)) ∧
@@ -171,7 +171,7 @@ def cdc_channel_witness_identity : Prop :=
     Blocks.CDC.blockHat (Blocks.CDC.constantUse true) (0 : Fin 1) (0 : Fin 4) ξ ∂Programs.stdPi 16) = 4
 
 /-- For a scalar CDC program with dimensions m*size(c), positive fixed natural sizes, jointly pseudo-Lipschitz maps and moment-free inputs, every pseudo-Lipschitz class empirical average converges in probability to its test expectation under canonicalClassRow. This is the actual embedded limit identified as centered Gaussian hats plus the aspect-ratio-scaled Gram-Schmidt adjoint regression, including singular input Grams. The hats have the kernel in cdc_gaussian_kernel; cdc_zdot_identification proves the correction. The representation characterizes the embedded law, not an independently constructed recursive evaluator. Arbitrary approximating dimension sequences are not covered.
-    Used by: The variable-dimension Gaussian master theorem on fixed commensurate CDC rays.. -/
+    Used by: The variable-dimension Gaussian master theorem on fixed commensurate CDC rays. -/
 def cdc_master_commensurate_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D)
     (hφ : Programs.GenX.JointPL S.φ) (hψ : Programs.GenX.JointPL S.ψ),
@@ -183,7 +183,7 @@ def cdc_master_commensurate_identity : Prop :=
         ∂Programs.stdPi (K * (D * D)))
 
 /-- For moment-free jointly pseudo-Lipschitz CDC programs, the actual embedded row equals canonicalRow pointwise in its Gaussian stream. Its correction lies in the span of earlier opposite-use scalar inputs and satisfies E[X_i*dot_k] = (inD/outD)*E[hat_i*X_k], where X is source-normalized. These equations uniquely determine the correction function even for singular Grams; they do not assert unique regression coefficients. This is TP3's derivative-free covariance/Gram-Schmidt characterization. No Moore-Penrose operator implementation is claimed. For jointly pseudo-Lipschitz moment feedback at real ratios, see cdc_plus_zdot_identification and cdc_plus_zdot_derivative.
-    Used by: Identification of the actual dense program's limiting transpose correction.. -/
+    Used by: Identification of the actual dense program's limiting transpose correction. -/
 def cdc_zdot_identification_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D)
     (hφ : Programs.GenX.JointPL S.φ) (hψ : Programs.GenX.JointPL S.ψ),
@@ -237,7 +237,7 @@ def cdc_plus_zdot_derivative_identity : Prop :=
         S.feedbackInput ρ (Fin.castLE k.isLt.le j) h else 0
 
 /-- For a scalar CDC program with fixed positive natural class sizes and jointly pseudo-Lipschitz maps, assume rank stability of the original embedded program. Moment feedback is allowed. Every pseudo-Lipschitz class average converges in probability to its test expectation under the canonical Gaussian-plus-adjoint-regression law of the program frozen at its own computed limiting moments. Freezing is proved to preserve the original limit exactly; neither the limiting moments nor the desired convergence are hypotheses. No arbitrary dimension-sequence or non-Gaussian moment-feedback theorem is claimed.
-    Used by: Rank-stable Gaussian NETSOR-plus on fixed commensurate CDC dimensions.. -/
+    Used by: Rank-stable Gaussian NETSOR-plus on fixed commensurate CDC dimensions. -/
 def cdc_plus_master_commensurate_identity : Prop :=
   ∀ {C : Type} [DecidableEq C] {D : ℕ} (S : Blocks.CDC.Spec C D)
     (hφ : Programs.GenX.JointPL S.φ) (hψ : Programs.GenX.JointPL S.ψ) (K : ℕ),
@@ -250,7 +250,7 @@ def cdc_plus_master_commensurate_identity : Prop :=
         (Blocks.CDC.frozen_blockPL S hφ hψ K) K c ξ) ∂Programs.stdPi (K * (D * D)))
 
 /-- A rectangular program with three independent Gaussian matrices feeds the first hidden empirical mean-square mu into a later input (1+mu)*u using the independent second hidden vector u. The original scalar map is not MomentFree; its original embedded RankStableG is discharged from distinct single-use matrices. Already at width one, the empirical moment is not almost surely constant and no deterministic multiplier can replace the feedback. netsor_plus_master_vardim_commensurate proves final output energy tends to 4, with limiting mean zero. No limiting moment or convergence is a hypothesis.
-    Used by: Non-moment-free witness for the rank-stable CDC NETSOR-plus theorem.. -/
+    Used by: Non-moment-free witness for the rank-stable CDC NETSOR-plus theorem. -/
 def cdc_moment_feedback_witness_identity : Prop :=
   let S := Blocks.CDC.MomentWitness.spec
   ¬ Programs.GenX.MomentFree S.φ ∧
@@ -264,7 +264,7 @@ def cdc_moment_feedback_witness_identity : Prop :=
     (fun m x => (∑ q : Fin (m * S.size false), x q 2 ^ 2) / (m * S.size false : ℕ)) 4
 
 /-- The executed rectangular network U^T SiLU(U*1/sqrt(m))/sqrt(m), U of shape d*m by m with independent Rademacher entries, has input-class empirical mean tending to d/2. The proof invokes netsor_master_vardim_commensurate_univ with every regularity and entry-moment hypothesis discharged. The activation is the shipped Ops.silu, proved PolySmooth and not affine; the entry law is proved different from Gaussian. The limit is positive for d>0 (2 at d=4).
-    Used by: Nonlinear PolySmooth witness for the commensurate iid universality theorem.. -/
+    Used by: Nonlinear PolySmooth witness for the commensurate iid universality theorem. -/
 def cdc_silu_universality_witness_identity : Prop :=
   (¬ ∃ a b : ℝ, ∀ x : ℝ, Ops.silu x = a * x + b) ∧
   Programs.Univ.rademacher ≠ ProbabilityTheory.gaussianReal 0 1 ∧
@@ -285,7 +285,7 @@ def cdc_master_real_ratios_identity : Prop :=
         (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
 
 /-- P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments (moment b, VardimReal.outMoment, averages psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly pseudo-Lipschitz of any degree p in (moments, history row) (VardimReal.FeedbackPLProgram, sup norm on R^(k+k); arbitrary matrix reuse and transposes), a test psi pseudo-Lipschitz of any degree and widths n_c(m)/m -> rho_c > 0: the class average of psi converges to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every scalar mu_b converges to alpha_b, in probability and in every L^r (r >= 1 natural; the r-th absolute deviations are eventually integrable). No rank hypothesis. The l1 feedback class VardimReal.FeedbackProgram (inputs l1-Lipschitz in the history with constant L (1 + |mu|_1 + |mu'|_1), moment maps jointly degree-1 pseudo-Lipschitz) is in it with degree 1 and constant 2 L T (1 + 2T) (FeedbackProgram.toPL), so its proved members apply: (1 + mu_a) u_j, RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and Lipschitz (g = 1 / sqrt(max x 0 + eps), eps > 0), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2. Proof: the executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. For locally pseudo-Lipschitz feedback, including ε-free normalisation with positive limiting denominators, local_feedback_master_real_ratios gives convergence in probability at a fixed ratio. The P72 claims below give rates and almost-sure convergence, with this feedback on balanced boxes (vardim_feedback_as_of_summable) and ratio schedules (vardim_feedback_as_of_ratio); `vardim_modes` gives the almost-sure modes for these proportional schedules. Initial arrays remain open. The BP-like specialization with Gaussian initial rows and TP2's extended covariance is cdc_bplike_plus_master_real_ratios.
-    Used by: No rule consumes this claim; it extends cdc_master_real_ratios and netsor_master_vardim_real_pl to scalar moment feedback (normalisation statistics read back by the nonlinearities).. -/
+    Used by: No rule consumes this claim; it extends cdc_master_real_ratios and netsor_master_vardim_real_pl to scalar moment feedback (normalisation statistics read back by the nonlinearities). -/
 def cdc_plus_master_real_ratios_identity : Prop :=
   (∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
     VardimReal.FeedbackPLProgram S T L p → ∀ (ρ : C → ℝ), (∀ c, 0 < ρ c) →
@@ -310,7 +310,7 @@ def cdc_plus_master_real_ratios_identity : Prop :=
     VardimReal.FeedbackPLProgram S T (2 * L * T * (1 + 2 * T)) 1)
 
 /-- cdc_plus_master_real_ratios applies with genuine moment feedback of degree 3 at two different real ratios. VardimReal.feedbackSpec (two classes, two matrices A, B: A tanh 1 twice, moment 1 = class-true mean fourth power of u_0, input 2 = moment 1 alone, fed through a fresh transposed B) is jointly pseudo-Lipschitz of degree 3 and of no degree <= 2 (its moment map u_0^4), and its input 2 changes with the moment it reads. At every positive ratio vector (rho_false, rho_true) moment 1 converges in probability to 3 tanh^4 1, the class-false energy of Z_2 to 9 (rho_true / rho_false) tanh^8 1, and its fourth moment (a degree-3 test) to 243 (rho_true / rho_false)^2 tanh^16 1 in every L^r. At (sqrt 2, 1) (VardimReal.tanhRatio) and (1, 1) the energy limits 9 tanh^8 1 / sqrt 2 and 9 tanh^8 1 are positive and differ.
-    Used by: Nondegenerate witness for cdc_plus_master_real_ratios; no rule consumes it.. -/
+    Used by: Nondegenerate witness for cdc_plus_master_real_ratios; no rule consumes it. -/
 def cdc_plus_real_ratio_witness_identity : Prop :=
   (∃ L : ℝ, VardimReal.FeedbackPLProgram VardimReal.feedbackSpec 3 L 3) ∧
   (¬ ∃ L : ℝ, VardimReal.FeedbackPLProgram VardimReal.feedbackSpec 3 L 2) ∧
@@ -507,7 +507,7 @@ def vardim_feedback_as_of_ratio_identity : Prop :=
       (𝓝 (S.classRowLimit T ρ c f))
 
 /-- vardim_feedback_as_of_summable applies with genuine degree-3 moment feedback on a schedule whose ratio does not converge: on VardimReal.altWidths (n_false = m + 1, n_true alternating between m + 1 and 2 (m + 1)), the class-false energy of VardimReal.feedbackSpec tracks 9 (1 + m mod 2) tanh^8 1 almost surely under every coupling. The ratio enters only through the transposed matrix: the feedback scalar alpha_1 = 3 tanh^4 1 does not depend on it.
-    Used by: Nondegenerate witness for vardim_feedback_as_of_summable; no rule consumes it.. -/
+    Used by: Nondegenerate witness for vardim_feedback_as_of_summable; no rule consumes it. -/
 def vardim_feedback_balanced_witness_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     (W : ∀ m, Ω → VardimReal.WIdx VardimReal.feedbackSpec (VardimReal.altWidths m) → ℝ)
@@ -715,7 +715,7 @@ def vardim_feedback_initial_bplike_law_identity : Prop :=
         ∂(E.encoded.feedbackHats ρ T)) = ∫ u, f (fun b => E.encoded.alpha ρ b) u ∂(E.rowLaw ρ c)
 
 /-- vardim_feedback_initial_as_of_summable is not vacuous: for cdc_bplike_plus_witness's program (x ~ N(1,1), v ~ N(0,1), theta = mean(x^2) fed back, g1 = W^T((1 + theta) v W x)) on widths n_0 = m + 1, n_1 alternating between m + 1 and 2 (m + 1), mean(g1^2) on class 0 tracks 18 (1 + m mod 2) a.s. under every coupling.
-    Used by: Nondegenerate witness for vardim_feedback_initial_as_of_summable; no rule consumes it.. -/
+    Used by: Nondegenerate witness for vardim_feedback_initial_as_of_summable; no rule consumes it. -/
 def vardim_feedback_initial_witness_identity : Prop :=
   let E := VardimReal.VarDimWitness.seeds
   let n := VardimReal.VarDimWitness.widths
@@ -766,7 +766,7 @@ def vardim_gaussian_shared_innovations_as_identity : Prop :=
             (I.encodedTest c ψ) - ∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T)| < ε
 
 /-- The coupling decides TP1's almost-sure claim: for the two-layer ReLU program of vardim_slow_min_not_as (squared-output average, limit 1/2), TP1's product coupling slowMinProduct, whose k-th coordinate has law inputLaw (slowMinProfile k) by construction, fails almost surely along the slow schedule, while P72's shared-innovation construction has the same law at every profile and converges almost surely, on the whole width lattice and along that schedule.
-    Used by: Nondegenerate witness for vardim_gaussian_shared_innovations_as; no rule consumes it.. -/
+    Used by: Nondegenerate witness for vardim_gaussian_shared_innovations_as; no rule consumes it. -/
 def vardim_shared_vs_product_identity : Prop :=
   (∀ᵐ ω ∂VardimRate.slowMinProduct VardimRate.slowMinTwoSpec, ¬ Tendsto (fun k =>
     VardimRate.slowMinInputs.inputAverage VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate
@@ -798,7 +798,7 @@ def vardim_shared_feedback_as_identity : Prop :=
           S.classRowLimit T (fun _ => 1) c f| < ε
 
 /-- A forward feedback program on two classes covered by vardim_shared_feedback_as: h⁰ = A·1 (class 0 to class 1), h¹ = B h⁰ and h² = B (h⁰ / √(max μ₁ 0 + 1)) (class 1 to class 0), μ₁ the class-1 mean of (h⁰)². It is jointly pseudo-Lipschitz (L = 2, degree 1), its third input reads μ₁ (moving μ₁ from its realised limit 1 to 0 changes it), and off one null set of the shared innovations every pseudo-Lipschitz class-row average converges to its ratio-free class-row limit on the whole width lattice.
-    Used by: Non-vacuity witness for vardim_shared_feedback_as; no rule consumes it.. -/
+    Used by: Non-vacuity witness for vardim_shared_feedback_as; no rule consumes it. -/
 def vardim_shared_feedback_witness_identity : Prop :=
   VardimReal.FeedbackPLProgram VardimReal.rmsVarSpec 3 2 1 ∧ VardimReal.rmsVarSpec.Forward 3 ∧
     VardimReal.rmsVarSpec.inputClass 0 = false ∧ VardimReal.rmsVarSpec.outputClass 0 = true ∧ VardimReal.rmsVarSpec.inputClass 2 = true ∧
@@ -810,12 +810,18 @@ def vardim_shared_feedback_witness_identity : Prop :=
             (fun b : Fin 3 => VardimReal.moments VardimReal.rmsVarSpec n (VardimReal.Forward.sharedHistory VardimReal.rmsVarSpec n E) b) u)) -
           VardimReal.rmsVarSpec.classRowLimit 3 (fun _ => 1) c f| < ε
 
-/-- Rate form of vardim_shared_innovations_as (P72's shared-innovation coupling; answer not in the repository) for moment-free pseudo-Lipschitz programs and pseudo-Lipschitz tests only (the Borel a.e.-continuous class has no rate yet): for each test, ε and s, the outer probability (no measurability asserted) that some profile with min n ≥ N deviates by ≥ ε is ≤ K N⁻ˢ; K exists, not explicit.
+/-- Rate form of vardim_shared_innovations_as (P72 Prop 20's coupling, exact program law at every profile by its first conjunct; extension ours), with its hypotheses: moment-free forward programs with constant initial vectors and Borel gates, controlled (TP1 [L:479]), each continuous at almost every point of the limit law of the rows it reads, and a Borel controlled test ψ continuous a.e. under the class limit row. For each class, ψ, ε > 0 and s, the outer probability (no measurability asserted) that some profile with min n ≥ N deviates by ≥ ε is ≤ K N⁻ˢ for all N ≥ 1; K exists, not explicit. No pivot or rank condition.
     Used by: No rule consumes this claim. -/
 def vardim_shared_innovations_rate_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
-    {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+    {T : ℕ} (P : VardimReal.Forward.MeasProgram S T) (hf : S.Forward T)
+    (hφ : ∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+    (hφc : ∀ k < T, ∀ᵐ ξ ∂Programs.stdPi k,
+      ContinuousAt (fun u => S.rowInput u k) (Programs.mv (VardimReal.Forward.refFactor S T k) ξ))
+    (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψm : Measurable ψ) (hψ : Programs.Measurable.Controlled ψ)
+    (hψc : ∀ᵐ ξ ∂Programs.stdPi T, ContinuousAt ψ fun t : Fin T =>
+      if S.outputClass t = c then Programs.mv (VardimReal.Forward.refFactor S T T) ξ t else 0)
+    (ε : ℝ) (hε : 0 < ε) (s : ℕ),
     ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → VardimReal.Forward.sharedLaw T {E | ∃ n : C → ℕ, N ≤ VardimReal.minDim n ∧
       ε ≤ |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
         S.realLimit (fun _ => 1) c ψ|} ≤ (K : ℝ≥0∞) * ((N : ℝ≥0∞)⁻¹) ^ s
@@ -910,7 +916,7 @@ def vardim_borel_gaussian_forward_rate_identity : Prop :=
         I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - ∫ ξ, ψ (Z c ξ) ∂Programs.stdPi (I.d + T)|})
 
 /-- A program outside the pseudo-Lipschitz theorems: x⁰ = 1 on the tested class, g⁰ = A x⁰ on the hidden class, g¹ = B 1{g⁰ > 0} back on the tested class, with the step gate not pseudo-Lipschitz. The class average of 1{g¹ > 1} is within ε of P(N(0, 1/2) > 1) = 1 − Φ(√2) except with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges almost surely to it under every coupling of the widths (m + 1, (m + 1)²) for the tested and hidden classes. The identity certifies the theorems' hypotheses (moment-free, Borel, forward, class 𝒫 gates and test).
-    Used by: Non-vacuity witness for vardim_borel_forward_rate and vardim_borel_as_of_summable; no rule consumes it.. -/
+    Used by: Non-vacuity witness for vardim_borel_forward_rate and vardim_borel_as_of_summable; no rule consumes it. -/
 def vardim_borel_step_witness_identity : Prop :=
   VardimRate.stepSpec.inputClass 0 = false ∧ VardimRate.stepSpec.outputClass 0 = true ∧ VardimRate.stepSpec.inputClass 1 = true ∧
     VardimRate.stepSpec.outputClass 1 = false ∧ VardimRate.stepSpec.mat 0 ≠ VardimRate.stepSpec.mat 1 ∧ (∀ k, VardimRate.stepSpec.tr k = false ∧ VardimRate.stepSpec.σ k = 1) ∧
@@ -926,25 +932,25 @@ def vardim_borel_step_witness_identity : Prop :=
       ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)
         (VardimReal.execute VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) (W m ω) 2) false (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0)) atTop (𝓝 (1 - Ops.normCdf (Real.sqrt 2)))
 
-/-- Three input coordinates: class true holds coordinate 0 (mean 1, loading 1), class false holds coordinates 1 and 2 (mean 2 each) with the singular loading block [[1, 1], [1, 1]], so u₁ = u₂ = 2 + ξ₁ + ξ₂ (variance 2, perfectly correlated). One matrix maps the class-true input row through the step 1{u₀ > 1} (Borel, bounded, not continuous) to a class-false G-var g = ξ₃/√2. The class-false average of u₁ + u₂ + 1{g > 1} (not continuous) is within ε of E ψ(Z^false) = 2 + 2 + (1 − Φ(√2)) = 5 − Φ(√2) except with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges almost surely to it under every coupling of input rows and matrix draws at widths (class false m + 1, class true (m + 1)²). The centre is evaluated from `limitRow`; both off-diagonal loading entries enter it. The identity certifies the 𝒫 conjunct of vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable (polynomially bounded gates and test, class 𝒫); it has no 𝒞 conjunct, so the controlled-class half is not witnessed.
-    Used by: Non-vacuity witness for vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable; no rule consumes it.. -/
+/-- Three input coordinates: class true holds coordinate 0 (mean 1, loading 1), class false holds coordinates 1 and 2 (mean 2 each) with the singular loading block [[1, 1], [1, 1]]. One matrix maps the class-true input row through the step 1{u₀ > 1} (Borel, bounded, not continuous) to a class-false G-var g = ξ₃/√2. On the class-false limit row u₀ = 0 (class masking) and u₁ = u₂ = 2 + ξ₁ + ξ₂ (the singular block), so the test u₀ + 1{u₁ ≥ u₂} + 1{g > 1}, not continuous on the tie set {u₁ = u₂}, has centre E ψ(Z^false) = 0 + 1 + (1 − Φ(√2)) = 2 − Φ(√2), evaluated from `limitRow`: the singular-block conjuncts are what put all the limit mass on that discontinuity. The class-false average of the test is within ε of the centre except with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges almost surely to it under every coupling of input rows and matrix draws at widths (class false m + 1, class true (m + 1)²). The identity certifies the 𝒫 conjunct of vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable (polynomially bounded gates and test, class 𝒫); it has no 𝒞 conjunct, so the controlled-class half is not witnessed.
+    Used by: Non-vacuity witness for vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable; no rule consumes it. -/
 def vardim_borel_gaussian_witness_identity : Prop :=
   VardimRate.gaussStepInputs.mean ≠ 0 ∧ (VardimRate.gaussStepInputs.classLoading false).submatrix ![1, 2] ![1, 2] ≠ 0 ∧
     ((VardimRate.gaussStepInputs.classLoading false).submatrix ![1, 2] ![1, 2]).det = 0 ∧ VardimRate.gaussStepInputs.cls 0 ≠ VardimRate.gaussStepInputs.cls 1 ∧ VardimRate.gaussStepSpec.Forward 1 ∧
     (∀ k < 1, Measurable fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u) ∧
     (∀ k < 1, Programs.Measurable.PolyBounded fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u) ∧
     Measurable VardimRate.gaussStepTest ∧ Programs.Measurable.PolyBounded VardimRate.gaussStepTest ∧ ¬ Continuous (VardimRate.gaussStepGate 0) ∧ ¬ Continuous VardimRate.gaussStepTest ∧
-    ∫ ξ, VardimRate.gaussStepTest (VardimRate.gaussStepInputs.limitRow VardimRate.gaussStepSpec VardimRate.gaussStepGate 1 false ξ) ∂Programs.stdPi (VardimRate.gaussStepInputs.d + 1) = (5 - Ops.normCdf (Real.sqrt 2)) ∧
+    ∫ ξ, VardimRate.gaussStepTest (VardimRate.gaussStepInputs.limitRow VardimRate.gaussStepSpec VardimRate.gaussStepGate 1 false ξ) ∂Programs.stdPi (VardimRate.gaussStepInputs.d + 1) = (2 - Ops.normCdf (Real.sqrt 2)) ∧
     (∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec n
-      {q | ε ≤ |VardimRate.gaussStepInputs.inputAverage VardimRate.gaussStepSpec VardimRate.gaussStepGate n false VardimRate.gaussStepTest q - (5 - Ops.normCdf (Real.sqrt 2))|}) ∧
+      {q | ε ≤ |VardimRate.gaussStepInputs.inputAverage VardimRate.gaussStepSpec VardimRate.gaussStepGate n false VardimRate.gaussStepTest q - (2 - Ops.normCdf (Real.sqrt 2))|}) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
       (q : ∀ m, Ω → VardimRate.gaussStepInputs.Rows ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) × (VardimReal.WIdx VardimRate.gaussStepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) → ℝ)),
       (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)) →
       ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.gaussStepInputs.inputAverage VardimRate.gaussStepSpec VardimRate.gaussStepGate ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) false VardimRate.gaussStepTest (q m ω))
-        atTop (𝓝 (5 - Ops.normCdf (Real.sqrt 2)))
+        atTop (𝓝 (2 - Ops.normCdf (Real.sqrt 2)))
 
 /-- vardim_borel_step_witness's program under P72's shared-innovation coupling: the gate 1{g⁰ > 0} and the test 1{g¹ > 1} are not continuous, but the reference rows read g⁰ = ξ₀ and g¹ = ξ₁/√2, so each is continuous at almost every point of its limit law. Off one null set of the shared innovations the class average of 1{g¹ > 1} converges to 1 − Φ(√2) uniformly over the whole width lattice. The identity certifies vardim_shared_innovations_as's hypotheses (moment-free, Borel, forward, class 𝒞 gates and test).
-    Used by: Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it.. -/
+    Used by: Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it. -/
 def vardim_shared_step_witness_identity : Prop :=
   VardimReal.Forward.MeasProgram VardimRate.stepSpec 2 ∧ VardimRate.stepSpec.Forward 2 ∧
     (∀ k < 2, Programs.Measurable.Controlled fun u : Fin k → ℝ => VardimRate.stepSpec.σ k * VardimRate.stepSpec.φ k 0 u) ∧
@@ -1045,7 +1051,7 @@ def vardim_borel_reallimit_continuous_identity : Prop :=
     ContinuousOn (fun ρ => S.realLimit ρ c ψ) {ρ | ∀ b, 0 < ρ b}
 
 /-- A Borel program outside the pseudo-Lipschitz and BP-like theorems: x⁰ = 1 on class false, g⁰ = A x⁰ on class true, g¹ = Aᵀ 1{g⁰ > 0} back on class false, one matrix in both orientations and a step gate that is not pseudo-Lipschitz; its Ż ≠ 0, so it is outside TP2's BP-like Gaussian limit. realLimit ρ of the class-false average of g¹ is (ρ_true/ρ_false)/√(2π) at every ρ > 0 (the Ż term), and on every balanced box the average is within ε of (n_true/n_false)/√(2π) except with probability ≤ K (min n)⁻ˢ. The program and test meet every hypothesis of vardim_borel_balanced_rate (moment-free, Borel, polynomially bounded), and the profiles (n_false, n_true) = (m + 1, 2(m + 1)) lie in the box R = 2 at every minimum width. The test, u ↦ u₁, is continuous; vardim_borel_step_witness carries a discontinuous test (forward only).
-    Used by: Non-vacuity witness for vardim_borel_local_rate and vardim_borel_balanced_rate; no rule consumes it.. -/
+    Used by: Non-vacuity witness for vardim_borel_local_rate and vardim_borel_balanced_rate; no rule consumes it. -/
 def vardim_borel_witness_identity : Prop :=
   VardimRate.transposeSpec.inputClass 0 = false ∧ VardimRate.transposeSpec.outputClass 0 = true ∧ VardimRate.transposeSpec.inputClass 1 = true ∧
     VardimRate.transposeSpec.outputClass 1 = false ∧ VardimRate.transposeSpec.mat 0 = VardimRate.transposeSpec.mat 1 ∧ VardimRate.transposeSpec.tr 0 = false ∧ VardimRate.transposeSpec.tr 1 = true ∧
@@ -1062,5 +1068,27 @@ def vardim_borel_witness_identity : Prop :=
     ∀ (R ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : Bool → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
       VardimReal.law VardimRate.transposeSpec n {W | ε ≤ |VardimRate.executedAverage VardimRate.transposeSpec n false (fun u : Fin 2 → ℝ => u 1) W -
         (n true : ℝ) / n false / Real.sqrt (2 * Real.pi)|} ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
+
+/-- Spike degrees of the conditioned row maps (P445 (2.2)): MatMul t refocuses h^{r-1} for r ∈ refocus t and h^t reads g^r for r ∈ reads t, so degrees grow by p + 1 at most once per two MatMuls. β* = min(1, (p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is maths only (P445, refereed).
+    Used by: Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it. -/
+def vardim_transpose_spike_degree_identity : Prop :=
+  ∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
+    (∀ t r, r ∈ refocus t → 1 ≤ r ∧ r < t) → (∀ t r, r ∈ reads t → 1 ≤ r ∧ r ≤ t) → dh 0 = 0 →
+    (∀ t, 1 ≤ t → dg t ≤ max 1 ((refocus t).sup fun r => dh (r - 1))) →
+    (∀ t, 1 ≤ t → dh t ≤ (p + 1) * (reads t).sup dg) →
+    ∀ t, 1 ≤ t → dg t ≤ (p + 1) ^ ((t - 1) / 2) ∧ dh t ≤ (p + 1) ^ ((t + 1) / 2)
+
+/-- Refocusing pieces of P445 (3.1): the row-1 identity for A Aᵀ h, the half-mass reflection bound for a sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. Their composition and β* are maths only.
+    Used by: Refocusing step of the sharp transpose witnesses (P444 Thm 1.7, P445 (3.1), G9); no rule consumes it. -/
+def vardim_transpose_refocus_identity : Prop :=
+  (∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),
+    (A * A.transpose).mulVec h 0 = (∑ j, A 0 j ^ 2) * h 0 + ∑ j, A 0 j * ∑ i ∈ Finset.univ.erase 0, A i j * h i) ∧
+  (∀ {Ω β : Type*} [MeasurableSpace Ω] [MeasurableSpace β] (P : Measure Ω) [IsProbabilityMeasure P] {N : ℕ}
+    {v : Ω → Fin N → ℝ} {Y : Ω → β} {f : β → Fin N → ℝ} {B : Set β},
+    Measurable v → Measurable Y → Measurable f → MeasurableSet B → ProbabilityTheory.IndepFun v Y P →
+    P.map (fun ω => -v ω) = P.map v → ∀ a : ℝ, P {ω | Y ω ∈ B ∧ a ≤ ∑ i, v ω i ^ 2} ≤
+      2 * P {ω | Y ω ∈ B ∧ 0 ≤ ∑ i, v ω i * f (Y ω) i ∧ a ≤ ∑ i, v ω i ^ 2}) ∧
+  ∀ {N : ℕ}, 16 ≤ N →
+    1 / 2 ≤ (Measure.pi fun _ : Fin N => ProbabilityTheory.gaussianReal 0 (1 / N : NNReal)) {x | 1 / 2 ≤ ∑ i, x i ^ 2}
 
 end TensorEngine

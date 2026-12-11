@@ -446,7 +446,7 @@ MISSES: tuple[Miss, ...] = (
     *(Miss("first-step misses", ("mixed_biased_written_vocab2", "adam", 2, 4, 48, p),
            f"{r} predicted / measured (se {se}) against 0.15", "token collisions at a vocabulary of 2",
            "todo 'First-step predictions' 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
-      for p, r, se in (("W_up", 1.398, 0.0795), ("W_down", 1.547, 0.0833))),
+      for p, r, se in (("W_up", 1.396, 0.0795), ("W_down", 1.544, 0.0833))),
     *(Miss("first-step misses", ("norm_stack", name, b, q, 48, "ln_f"),
            f"{r} predicted / measured (se {se}) against {budget}",
            "the final norm's gain reads the stream sum's row statistic at the mean (`NORM_STATISTIC_AT_MEAN`)",

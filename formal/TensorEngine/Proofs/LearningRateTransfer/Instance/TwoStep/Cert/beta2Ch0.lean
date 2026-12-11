@@ -6,6 +6,7 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.TwoStep.Check.Programs
 namespace TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
 
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
+open TensorEngine.Core.Interval
 
 def beta2Ch_0 : Chunk where
   start := 0

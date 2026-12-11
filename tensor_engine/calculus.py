@@ -35,23 +35,24 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 from ._scalar import full_rank_rms_width
-from . import certified
+from . import certified, core
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
                           Monotonicity, Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
-from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
+from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
                      ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
                      ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS,
                      ADAM_SDE_LIMIT_DECAY, ADAM_SDE_LINEAR_RESPONSE, ADAM_SDE_LINEAR_RESPONSE_UNIFORM,
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
-                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE,
+                     ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, SHAMPOO_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
-                     ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
+                     ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
+from .claims.core import BetaEither, BetaRange, Claim, claims_used
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
@@ -563,7 +564,7 @@ class MomentStatistic:
 
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
-    structure = Structure.ALIGNED
+    descriptor = "plain"    # the fields its update structure reads (`Core/Structure.lean`'s `Desc`): the core decides it
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
@@ -595,6 +596,9 @@ class Transform:
     # the quantities its one eps is added to, nodes of its output (`grades`), each with where it and its eps are formed
     # in its execution (`grades.Formed`); None: undamped
     damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
+    # claims its executed step rests on beyond those its entry and eps read (`beta_domain`): SOAP's flat model reads
+    # none of its own, yet its step is Adam in the rotated slots (`rotated_damping`'s bound)
+    also_reads: tuple[Claim, ...] = ()
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
     # whether its stateless direction map is monotone (`assumptions.Monotonicity`), which a positive semidefinite mean
@@ -622,10 +626,21 @@ class Transform:
         _TRANSFORMS.append(cls)
 
     @property
+    def structure(self) -> Structure:
+        """How Q(G) acts on inputs (`rules.update_gains`): the verified core's decision of its `descriptor`."""
+        return core.structure(self.descriptor)
+
+    @property
     def keeps_sign(self) -> bool:
         """Its first step on one sample's (rank-one) gradient has, entry by entry, the sign of -G (zero where G is):
         a positive multiple of G or Sign(G) has; a positive diagonal or block rescaling of one also has (overrides)."""
         return self.one_use_direction is not None
+
+    def sign_type(self, eps_vanishing: bool) -> bool:
+        """Its step is invariant to the gradient's scale per entry or per small block, at a relative eps vanishing along
+        width or not (``eps_vanishing``): not pseudo-Lipschitz in the gradient, and a CLT-scale gradient entry moves a
+        full step (`kernel_regularity`). Every transform declares it."""
+        raise NotImplementedError(f"transform {self}: sign type not declared")
 
     @property
     def output(self) -> Expression:
@@ -692,6 +707,15 @@ class Transform:
 
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
+
+    def beta_domain(self) -> dict[str, tuple[BetaRange | BetaEither, ...]]:
+        """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
+        and its `also_reads`, by claim name."""
+        probe = Mono.of(gradient=1)
+        with claims_used() as read:
+            self.entry(probe, ONE, ONE)
+            self.eps(probe, ONE, ONE)
+        return {claim.name: claim.betas for claim in (*read, *self.also_reads) if claim.betas}
 
     def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
         """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
@@ -918,6 +942,7 @@ class Wrapper(Transform):
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
+    also_reads = _inner("also_reads")
     entrywise = _inner("entrywise")
     bias_corrected = _inner("bias_corrected")
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
@@ -929,7 +954,7 @@ class Wrapper(Transform):
     damped_quantities = _inner("damped_quantities")
     shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
-    structure = _inner("structure")
+    descriptor = _inner("descriptor")
     cap = _inner("cap")
     clip_premise = _inner("clip_premise")
     unresolved_rank = _inner("unresolved_rank")
@@ -954,6 +979,7 @@ class Wrapper(Transform):
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
+    sign_type = _inner_hook("sign_type")
 
     def action_law(self, geometry, declared, **options):
         """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
@@ -1066,6 +1092,9 @@ class Identity(Transform):
     output = MOMENTUM
     centred_response = True
     covariant = True
+
+    def sign_type(self, eps_vanishing):
+        return False        # linear in the gradient
 
     def __post_init__(self):
         try:
@@ -1325,7 +1354,7 @@ class Elementwise(Transform):
     damped: bool = True
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
-    structure = Structure.SIGN
+    descriptor = "elementwise"
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     covariant = True
@@ -1355,6 +1384,10 @@ class Elementwise(Transform):
     @property
     def entrywise(self):
         return self.moment.entrywise
+
+    def sign_type(self, eps_vanishing):
+        # sign / Lion at every eps; m / (sqrt(V) + eps) once eps vanishes against sqrt(V) (P450 R2-A §7)
+        return not self.damped or eps_vanishing
 
     @property
     def monotonicity(self):
@@ -1504,6 +1537,12 @@ class Elementwise(Transform):
         # the exponent of sqrt(V) (for a block: of the root mean square over it, a degree-1 sequence); eps1 tracks g^2
         (root,) = ADAM_DAMPING.exponent(grad=g)
         return root * self.power
+
+    @property
+    def also_reads(self):
+        # a wrapper (`Relative`) scales this step without reading its entry; the certificates and the equal-betas
+        # record rest on the pairing and the direction bound
+        return (ADAM_STEP_BOUND, ADAM_FIRST_STEP_PAIRING, ADAM_DIRECTION_BOUND) if self.damped else ()
 
     def below_damping_degree(self):
         return 1 if self.damped else None
@@ -2188,6 +2227,13 @@ def _rank_cap(rank) -> Mono | ExactRank | None:
     return None if rank == "full" else ONE if rank == "one" else rank
 
 
+def descriptor_cap(cap: Mono | ExactRank | None) -> str:
+    """A rank cap as a descriptor token (`Core/Structure.lean`'s `Cap`): `_` none, `exact` an `ExactRank` (whose value
+    the core does not read), else the cap's mono (`Fields.parseMono`'s syntax)."""
+    from .rulecheck_fields import mono         # (imports the primitives, which import this module)
+    return "_" if cap is None else "exact" if isinstance(cap, ExactRank) else mono(cap)
+
+
 def counted_rank(cap: Mono | ExactRank | None, b_in: Mono, b_out: Mono) -> Scale:
     """r = min(R, b_in, b_out) as an exponent (``cap``: R; None: R >= every fan); an `ExactRank` is r itself."""
     if isinstance(cap, ExactRank):
@@ -2282,6 +2328,9 @@ class Orthogonal(Transform):
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     covariant = True            # the exact polar's rank cut is relative to the top singular value
+
+    def sign_type(self, eps_vanishing):
+        return False        # normalised as a whole: the polar factor (P450: Muon reads no non-PL kernel)
 
     def __post_init__(self):
         try:
@@ -2395,8 +2444,8 @@ class Orthogonal(Transform):
         return _rank_cap(self.rank)
 
     @property
-    def structure(self):
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+    def descriptor(self):
+        return f"spectral {descriptor_cap(self.cap)}"
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE over r directions; polar: unit singular values; linear: a^K times those of
@@ -2573,8 +2622,17 @@ class Kronecker(Transform):
     second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
+    @property
+    def also_reads(self):
+        # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
+        # the roots lack
+        return (SHAMPOO_STEP_BOUND,) if self.e_left + self.e_right > 0 else ()
+
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
+
+    def sign_type(self, eps_vanishing):
+        return self.block is not None and eps_vanishing     # a block normalised by its own norm + eps (unblocked: whole)
 
     def __post_init__(self):
         try:
@@ -2646,8 +2704,8 @@ class Kronecker(Transform):
         return _rank_cap(self.rank)
 
     @property
-    def structure(self):
-        return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
+    def descriptor(self):
+        return f"spectral {descriptor_cap(self.cap)}"
 
     def _lam(self, g, fi, fo):
         """Eigenvalue of L and R: the squared singular value (claims.GRAM_EIGENVALUE); a rank-one block's
@@ -2750,12 +2808,21 @@ DEGENERATE_EIGENBASIS = Stated(
     "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Another "
     "basis re-mixes O(1) entries within the space, which changes no exponent only while the damping sits above the "
     "roundoff the gradient leaves there (`DAMPING_ABOVE_ROUNDOFF`).", gradient_rank=True)
+STABLE_EIGENBASES = Stated(
+    "stable_eigenbases",
+    "The statistics' eigenbases and their slot order carry over each refresh within the moments' memory. The first "
+    "moment is kept in the original coordinates and the second moment per rotated slot, so a crossing of eigenvalues "
+    "divides a direction's history by another direction's second moment: the step is then unbounded (`rotated_damping`'s "
+    "bound holds before the first refresh, and past it only at beta1 = 0).", gradient_rank=True)
 EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "eigenbasis_diagonal_gradient",
     "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
     "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
     "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
-    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True)
+    "noisy regime is not derived (tests/test_soap_premises.py). Shampoo's bound (`shampoo_step_bound`, fresh roots) "
+    "also needs, within a refresh window, the statistics in use to stay within an O(1) factor of the current ones "
+    "along every gradient direction (a direction outside their span is the extreme: the step is ~eps^-(e_left + "
+    "e_right)); the default `every` = 10 rests on it.", gradient_rank=True)
 
 
 @dataclass(frozen=True)
@@ -2781,7 +2848,8 @@ class Rotated(Transform):
     ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided needs a declared rank one to
     collect the rotated side into one coordinate.
     Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
-    it was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
+    it was accumulated in, which a basis refresh reorders, so past the first refresh (at beta1 > 0) an older lag can be
+    divided by ~eps."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
@@ -2801,6 +2869,9 @@ class Rotated(Transform):
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
+
+    def sign_type(self, eps_vanishing):
+        return eps_vanishing        # Adam in the rotated basis
 
     def __post_init__(self):
         try:
@@ -2848,6 +2919,10 @@ class Rotated(Transform):
         return basis * MOMENTUM / self._root * basis
 
     @property
+    def also_reads(self):
+        return (ROTATED_DAMPING,)       # its step bound, which the flat model does not read
+
+    @property
     def name(self):
         return "soap"
 
@@ -2862,7 +2937,7 @@ class Rotated(Transform):
         else:
             derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
             regime = (RANK_ONE_GRADIENT, *derived, *(diagonal if self._own_eigenbases else ()))
-        return (*regime, DEGENERATE_EIGENBASIS)
+        return (*regime, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         reading = self.rank_reading(geometry)
@@ -2877,7 +2952,8 @@ class Rotated(Transform):
     @property
     def _flat(self) -> bool:
         """Two-sided at a rank other than one: Adam on the singular values, U V^T while the gradient stays diagonal in
-        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`)."""
+        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`). The
+        entry and eps model's split, not the structure (the core's, which reads the same fields)."""
         return self.left and self.right and self.cap != ONE
 
     @property
@@ -2910,17 +2986,15 @@ class Rotated(Transform):
 
     @property
     def _own_eigenbases(self) -> bool:
-        """Both sides rotated into the gradient's own eigenbases (spread 0)."""
+        """Both sides rotated into the gradient's own eigenbases (spread 0): the eps's one rotated coordinate, blocked
+        or not (the structure is the core's)."""
         return self.left and self.right and self._spreads == (0, 0)
 
     @property
-    def structure(self):
-        if self._flat:
-            return Structure.FLAT
-        # rank one: Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE, unblocked: a blocked step is not proved unit)
-        unit_rank_one = (self._own_eigenbases and self.block is None
-                         and "own_eigenbasis_sign_step_is_unit_rank_one" in ROTATED_RANK_ONE.facts)
-        return Structure.ALIGNED if unit_rank_one else Structure.SIGN
+    def descriptor(self):
+        sides = " ".join(str(int(side)) for side in (self.left, self.right))
+        return (f"rotated {sides} {' '.join(map(str, self._spreads))} {int(self.block is not None)} "
+                f"{descriptor_cap(self.cap)}")
 
     def _sides(self, fi, fo) -> dict:
         """Fans each rotated side collects into one coordinate (spread s: fan^(1-s), an assumption; unrotated: 1)."""
@@ -3052,6 +3126,10 @@ class Grafted(Transform):
         return self.norm.weight_relative
 
     @property
+    def also_reads(self):
+        return (*self.norm.also_reads, *self.direction.also_reads)
+
+    @property
     def keeps_second_moment(self):
         return self.norm.keeps_second_moment or self.direction.keeps_second_moment
 
@@ -3094,6 +3172,9 @@ class Grafted(Transform):
     @property
     def covariant(self):
         return self.norm.covariant and self.direction.covariant     # ||Q1|| Q2 / ||Q2||: both parts' states run
+
+    def sign_type(self, eps_vanishing):
+        return self.direction.sign_type(eps_vanishing)    # ||Q1|| Q2 / ||Q2||: Q2's entries up to one global scale
 
     @property
     def keeps_row_space(self):
@@ -3143,8 +3224,8 @@ class Grafted(Transform):
                                                      self.direction.assumes)))
 
     @property
-    def structure(self):
-        return self.direction.structure
+    def descriptor(self):
+        return self.direction.descriptor
 
     @property
     def keeps_sign(self):
@@ -3238,6 +3319,15 @@ class Grafted(Transform):
 
 
 # ----- executed transform registry -------------------------------------------------------------------------
+
+def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> None:
+    """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis."""
+    for claim, hypotheses in transform.beta_domain().items():
+        for r in hypotheses:
+            if not r.holds(betas):
+                raise ValueError(f"param group {name!r}: betas {tuple(betas)} are outside claim {claim}'s hypothesis "
+                                 f"{r} (a step reading {transform.name} rests on holds only there)")
+
 
 def executed_transforms() -> tuple[Transform, ...]:
     """Every transform class's executed variants (`Transform.variants`), in definition order."""
@@ -3413,8 +3503,10 @@ class Chain(Optimizer):
         return self._for(param, geometry).structure
 
     def rank_for(self, param, geometry: ParamGeometry) -> Mono | None:
+        """The verified core's decision of the transform's `descriptor`; an exact rank's value is the transform's."""
         transform = self._for(param, geometry)
-        return transform.cap if transform.structure == Structure.FLAT else None
+        rank = core.update_rank(transform.descriptor)
+        return transform.cap if rank == core.EXACT else rank
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         transform = self._for(param, geometry)

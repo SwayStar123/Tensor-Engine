@@ -25,7 +25,9 @@
    covered: that walk, `extents` and `_floors` (their results enter as `Extents`), the primitives' `index_map`
    (`Allowed`, checked against execution by `soundness.py`), and the text protocol. That the run at the proposed
    floors equals Python's eventual run (precision, not soundness) is checked by `tools/core_reads_differential.py`. -/
-import Mathlib
+import Mathlib.Algebra.Order.Ring.Nat
+import Mathlib.Algebra.Ring.Int.Defs
+import Mathlib.Data.Nat.SuccPred
 import TensorEngine.Core.Reads
 
 namespace TensorEngine.Core.Reads

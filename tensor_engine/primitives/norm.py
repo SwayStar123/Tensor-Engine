@@ -308,6 +308,12 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return None             # the statistics' gradient adds a small dense part at every position: not derived
         return dim not in op.attrs["over"].extents
 
+    def permutes(self, op, axis):
+        """Not along a feature dim split into contiguous groups (GroupNorm): a permutation moves entries across them."""
+        reduction = op.attrs["over"]
+        return super().permutes(op, axis) and (
+            reduction.groups == 1 or all(not isinstance(e, Dim) or e.name != axis for e in reduction.extents))
+
     def sign_equivariant(self, op):
         # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);
         # not centring (it moves every entry), a clamp, split groups, or a batch / position statistic
@@ -487,6 +493,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if not unit or floor_bound(op):        # at its floor the output is x / eps, below unit
             return None
         return over.extents, self.rescaling(op).stated.get(0, ())
+
+    def projects_backward(self, op):
+        return True         # dx = (g - [mean g] - y <y, g> / n) / rho over its group, a slot's or across slots
 
     def renormalises_output(self, op):
         constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
@@ -1027,6 +1036,8 @@ def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
     if order is not None and order > threshold:
         if not fixed:
             model.rests_on(op.output.name, NORMALISER_TAIL)
+        for stated in orders.stated:
+            model.rests_on(op.output.name, stated)
         return
     if fixed:
         model.rests_on(op.output.name, FIXED_EPS_PARTICLES)
@@ -1051,10 +1062,11 @@ def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
 class Orders:
     """`Primitive.vanishing_order`'s view: ``of(t, n)``, a lower bound on t's order at 0 over n of its feature entries
     along its producers; a graph input: ids never vanish (one-hot), a dense one is standard normal (n); None where no
-    rule derives one. ``numel``: entry counts at ``ctx``'s shape."""
+    rule derives one. ``numel``: entry counts at ``ctx``'s shape; ``stated``: what the orders read rest on."""
 
     def __init__(self, ctx):
         self.ctx = ctx
+        self.stated: list[Stated] = []
 
     def numel(self, dims) -> int:
         return self.ctx.numel(list(dims))

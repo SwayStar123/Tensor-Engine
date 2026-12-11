@@ -22,7 +22,7 @@ from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
                    forward_accumulation, unknown_value)
-from .base import ForwardSum
+from .base import ForwardSum, coherent_sum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
@@ -30,8 +30,7 @@ from .softmax import ScoreClasses
 
 def _coherent(op, assumptions) -> bool:
     """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
-    return op.inputs[0] is op.inputs[1] or (assumptions is not None and rules.init_coherent(op, assumptions)
-                                            and rules.coherent_size(op, assumptions) == semantics.quantity(OVER, op))
+    return op.inputs[0] is op.inputs[1] or coherent_sum(op, assumptions, OVER)
 
 
 def _distinct_sources(facts, op) -> Passed:
@@ -263,7 +262,7 @@ class Contract(Primitive):
                                               for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                              reason, a is b, lineage=True, diluted=diluted))
-        return {}                           # an LLN limit is deterministic
+        return provenance.own_mixed(provenance.par_mul(xs[0], xs[1]))
 
     def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):

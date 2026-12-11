@@ -110,7 +110,7 @@ def test_the_executed_lift_is_the_derived_lag_count(name, uses):
 
 def test_soap_has_no_per_lag_response():
     """SOAP's second moment stays in the coordinates it was accumulated in; a refresh reorders the lags against it, so
-    past step one an older lag is divided by ~eps: the executed ratio is far from Shampoo's lag count, the map SOAP
+    past the first refresh an older lag can be divided by ~eps: the executed ratio is far from Shampoo's lag count, the map SOAP
     would equal in its own eigenbasis, and no lag count is derived."""
     soap, shampoo = Rotated(), Kronecker()
     assert lag_count(soap, 1) is None and lag_count(shampoo, 1) is None

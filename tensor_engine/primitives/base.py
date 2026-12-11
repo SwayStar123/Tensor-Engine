@@ -79,6 +79,7 @@ from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
+from ..physical_layout import factors
 
 if TYPE_CHECKING:
     from ..effective_positions import EffectivePositions
@@ -91,7 +92,8 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
-KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
+HOLDS = {MASKED: -math.inf, ZERO: 0.0}       # the value each holds its hidden keys at
+KEPT, NARROWED, RELEASED = "kept", "narrowed", "released"     # what an op does to a key restriction (`hidden_after`)
 BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"     # entry laws at init (`Tail`), lighter first
 NORMALISED = "normalised"       # a mean-square bound only (`Tail`): lighter than none, incomparable with SUBGAUSSIAN
 POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
@@ -218,8 +220,8 @@ class Dependence:
     the op's rule); ``logits``: the tensor whose scale sets the averaged weights' departure from uniform
     (`Primitive.logits`): an ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks
     as the count grows;
-    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
-    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule;
+    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting, and a mean its terms share, through
+    the values' position correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so either leaves it a rule;
     ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
     makes the average coherent (`provenance.position_mean`)."""
     pairs: tuple[tuple[int, int], ...] = ()
@@ -422,6 +424,7 @@ class _DepthReading:
     def __init__(self, op, derivation):
         from ..rules import Channel
         self.assumptions, self.channel, self.deviation_axis = derivation.assumptions, Channel.SHARED, None
+        self.tied = False
         self.fixed = None if not op.has_factor else (
             op.factor if op.factor is not None else derivation.factors[op.output.name])
         self.required: list = []
@@ -992,6 +995,12 @@ class Primitive:
         Top: the frontend measures nothing through the input node."""
         return ()
 
+    def repeats(self, op: Op, i: int, k: int) -> tuple[int, ...]:
+        """The output axes repeating axis ``k`` of input ``i`` into a larger dim, which `axis_links` does not link: each
+        of their entries holds one of its entries, so `provenance.separated` follows the copies there.
+        Top: none, the op read as summing them (their mean then derived at it, else a bound)."""
+        return ()
+
     def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
         """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),
         e.g. a residual stream copied into n streams, which then deviate from their mean only through what the
@@ -1019,6 +1028,25 @@ class Primitive:
         of its one input where it is not smooth, else (); None otherwise.
         Top: not read as a scalar map."""
         return None
+
+    def kinked(self, op: Op) -> bool:
+        """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Default: a
+        scalar function with a nonsmooth point; a hard selection declares its own.
+        Probed for a scalar function: `soundness.check_kinked`."""
+        return bool(self.scalar_function(op))
+
+    def dead_entries(self, op: Op) -> bool:
+        """Whether its derivative is exactly 0 on an open set of input values (relu's off piece), so an entry there
+        passes no gradient (`kernel_regularity`).
+        Probed: `soundness.check_dead_entries`."""
+        return False
+
+    def projects_backward(self, op: Op) -> bool:
+        """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
+        y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
+        (`kernel_regularity`).
+        Probed: `soundness.check_projects_backward`."""
+        return False
 
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
@@ -1085,9 +1113,10 @@ class Primitive:
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
-        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
-        reads them itself."""
-        return tuple(range(len(op.inputs))) if self.elementwise or self.hidden_after(op, ZERO) == KEPT else ()
+        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT` or `NARROWED`);
+        none: the op reads them itself."""
+        passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
+        return tuple(range(len(op.inputs))) if passes else ()
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
@@ -1120,8 +1149,9 @@ class Primitive:
 
     def hidden_after(self, op: Op, hidden: str) -> str | None:
         """What the op does to a restricted input's entries held at ``hidden``: `KEPT` (they stay so held and the
-        others stay off it, so the `KeyRestriction` passes through; a multiplier of exactly 0 also zeroes visible
-        weights, the count then an upper bound), `RELEASED` (the output no longer holds them: they moved to visible
+        others stay off it, so the `KeyRestriction` passes through), `NARROWED` (they stay held and others may join
+        them, e.g. times a multiplier that may be 0: the count an upper bound, a row maybe empty), `RELEASED` (the
+        output no longer holds them: they moved to visible
         values, or the keys were summed over) or None (not known: the restriction is underived where read). The rules
         assume finite activations and parameters.
         Top: the key restriction after the op is underived."""
@@ -1129,14 +1159,15 @@ class Primitive:
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
-        the one restricted input's through an op that keeps its hidden entries, dropped when the op releases them; an
-        op that does neither (`hidden_after`), or several kept restrictions: underived."""
+        the one restricted input's through an op that keeps its hidden entries (one that narrows them: its rows may be
+        empty), dropped when the op releases them; an op that does none of these (`hidden_after`), or several kept
+        restrictions: underived."""
         found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
         lost = [r for r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
             r = min(lost, key=lambda r: r.hidden != MASKED)
             return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
-        kept = [r for r, state in found if state == KEPT]
+        kept = [replace(r, empty=True) if state == NARROWED else r for r, state in found if state != RELEASED]
         if len(kept) > 1:
             return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
                                                         "restrictions: the keys it leaves visible are not derived")
@@ -1172,8 +1203,9 @@ class Primitive:
         return None
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
-    # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
-    # that are identical stay identical: `copy_flow`'s default
+    # whether the op commutes with any permutation of the slices of each axis it does not mix (no axis is rolled,
+    # shifted or split, no fixed table differs between slices), jointly with its parameter's slices along that axis:
+    # identical slices stay identical (`copy_flow`'s default; per axis: `equivariant_at`)
     equivariant: bool = False       # Top: `copy_flow` keeps no copies; no invariance is read off them
     # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
     # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
@@ -1204,9 +1236,16 @@ class Primitive:
         update reads x . x' (`provenance.coherent_readouts`)."""
         return f"{self.kind} has no sign rule"
 
-    def equivariant_at(self, op: Op) -> bool:
-        """`equivariant` for this op (a variant of the kind may not be)."""
+    def equivariant_at(self, op: Op, axis: str) -> bool:
+        """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
         return self.equivariant
+
+    def permutes(self, op: Op, axis: str) -> bool:
+        """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's
+        and parameter's alike, also where it mixes or reduces that axis (`copies.ties`: `Core/Ties.lean`'s trusted
+        `equivariant`). Top: `equivariant_at`, whose mixes (sums, means, softmaxes, norms over a whole axis,
+        contractions with a parameter indexed by it) are order-free; a kind that splits or repeats the axis says not."""
+        return self.equivariant_at(op, axis)
 
     def copy_flow(self, op: Op, copies: list[frozenset[int]], shared: bool) -> frozenset[int]:
         """The output axes (positions) along which its slices are identical, given ``copies`` per input (its axes along
@@ -1215,11 +1254,13 @@ class Primitive:
         (`axis_links`) when every input axis linked to it is a copy and, unless shared, no parameter axis is linked to
         it; an axis no input carries is none (an op creating copies says so itself, e.g. `expand`); another op keeps
         none."""
-        if not (self.carries_copies or self.equivariant_at(op)) or not any(copies):
+        if not any(copies):
             return frozenset()
         linked = linked_slots(op, self.axis_links(op))
         keep = set()
         for k in range(len(op.output.dims)):
+            if not (self.carries_copies or self.equivariant_at(op, op.output.dims[k].name)):
+                continue
             slots = linked.get(("out", k), ())
             ins = [s for s in slots if s[0] == "in"]
             if ins and (shared or not any(s[0] == "param" for s in slots)) and all(s[2] in copies[s[1]] for s in ins):
@@ -1281,6 +1322,13 @@ class Primitive:
         if not self.affine:
             return grads, [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
         return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
+
+    def centred_mean(self, op: Op) -> str | None:
+        """The claim by which, at init, the output of inputs mean zero given the earlier blocks has a mean that is a
+        Theta(1) share of its energy at every input scale, the same in every coordinate (`roles._op_mean`, read
+        coherently over depth); None: not derived.
+        Top: None claims no mean, so the write stays unproved and stated."""
+        return None
 
     def capture_law(self, op: Op, laws: list, scales: dict) -> Law:
         """The output's population `capture.Law` from the inputs' (``scales``: trained scales by tensor name), for the
@@ -1609,6 +1657,12 @@ def count_rate_stated(op: Op) -> tuple[Stated, ...]:
 def undeclared(kind: str, sums: str):
     """A primitive's accumulations that are not declared yet: refuse rather than report none."""
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
+
+
+def coherent_sum(op: Op, assumptions, size) -> bool:
+    """Whether the forward reads its whole ``size`` sum coherent at init (``assumptions`` None: not read)."""
+    return (assumptions is not None and rules.init_coherent(op, assumptions)
+            and rules.coherent_size(op, assumptions) == semantics.quantity(size, op))
 
 
 def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:
@@ -2358,6 +2412,26 @@ def every_entry(table, test) -> bool:
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
 
 
+def fixed_alike(op: Op, axis: str) -> bool:
+    """Whether ``op``'s fixed table is the same in every slice of each dim named ``axis``: none, one value, or a
+    recorded table (not selected at runtime) broadcast against its input's layout from the trailing axes, constant
+    along each such dim. A named or loaded table records no values."""
+    if {"table", "buffer"} & set(op.attrs):
+        return False
+    if "table_value" not in op.attrs:
+        return True
+    import torch
+    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
+    if table.unique().numel() <= 1:
+        return True
+    layout = op.inputs[0].physical_layout
+    if "table_selection" in op.attrs or layout is None or table.ndim > len(layout):
+        return False
+    along = [k for k, entry in enumerate(layout[len(layout) - table.ndim:])     # a packed axis carries its factors
+             if any(isinstance(d, Dim) and d.name == axis for d in factors(entry))]
+    return all(bool((table == table.narrow(k, 0, 1)).all()) for k in along)
+
+
 def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
     """`Primitive.stated` of an op that shifts zero attention weights off zero (`Primitive.hidden_after` RELEASED)."""
     shifted = any((r := visible_keys(t)) is not None and r.hidden == ZERO for t in op.inputs)
@@ -2634,9 +2708,10 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     return restriction.pairs
 
 
-def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:
-    """The restriction of weights summed or joined along keys from restricted ``parts`` held at ``hidden``: as many keys
-    (and queries) as the largest part, to leading order (an underived part's restriction stands)."""
+def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: bool) -> KeyRestriction:
+    """The restriction of weights summed or joined along keys (``along_keys``, else joined along queries) from
+    restricted ``parts`` held at ``hidden``: as many keys (and queries) as the largest part, to leading order (an
+    underived part's restriction stands); a row is empty when every part's may be (along keys) or any part's (queries)."""
     unknown = next((r for r in parts if r.pairs is None), None)
     if unknown is not None:
         return unknown
@@ -2644,7 +2719,7 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestricti
     if not is_mono(union.keys) or not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
-    return KeyRestriction(union, hidden, empty=all(r.empty for r in parts))
+    return KeyRestriction(union, hidden, empty=(all if along_keys else any)(r.empty for r in parts))
 
 
 def _reached(t, gradient: bool = True):

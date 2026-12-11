@@ -33,7 +33,7 @@ LEAN_OPENS = ("MeasureTheory", "Filter", "Topology", "scoped NNReal ENNReal", "s
 
 RECTANGULAR_MASTER_UNIV = Claim(
     name="rectangular_master_univ",
-    used_by="Validation of rectangular hidden-matrix initialization; no rule consumes this claim.",
+    used_by="Validation of rectangular hidden-matrix initialization; no rule consumes this claim",
     statement=(
         "Dense block NETSOR-transpose programs with fixed integer block dimensions m*dO by m*dI, "
         "arbitrary matrix reuse and transposes, moment-free pseudo-Lipschitz input maps whose "
@@ -59,7 +59,7 @@ RECTANGULAR_MASTER_UNIV = Claim(
 
 RECTANGULAR_RELU_BACKPROP = Claim(
     name="rectangular_relu_backprop",
-    used_by="tests/test_claims_vardim.py: rectangular ReLU graph cotangent and GrownMatrix.gauss.rho.",
+    used_by="tests/test_claims_vardim.py: rectangular ReLU graph cotangent and GrownMatrix.gauss.rho",
     statement=(
         "The typed CDC m -> d*m -> m ReLU MLP with independent Gaussian matrices A and B "
         "computes A*1, then B*ReLU(A*1), then reuses B "
@@ -83,7 +83,7 @@ RECTANGULAR_RELU_BACKPROP = Claim(
 
 RECTANGULAR_TRANSPOSE_LIMIT = Claim(
     name="rectangular_transpose_limit",
-    used_by="Validation of the nonzero transpose correction for changing rectangular dimensions.",
+    used_by="Validation of the nonzero transpose correction for changing rectangular dimensions",
     statement=(
         "The actual reused-weight network z=W^T(W*1/sqrt(m))/sqrt(m), W an n by m iid standard "
         "Gaussian matrix, satisfies E[(mean(z)-n/m)^2]=2*n/m^2 for n,m>0. Consequently, for "
@@ -106,7 +106,7 @@ RECTANGULAR_TRANSPOSE_LIMIT = Claim(
 
 RECTANGULAR_UNIV_WITNESS = Claim(
     name="rectangular_univ_witness",
-    used_by="Nondegenerate witness for rectangular_master_univ; no rule consumes this claim.",
+    used_by="Nondegenerate witness for rectangular_master_univ; no rule consumes this claim",
     statement=(
         "A dense (4*m) by m matrix with independent Rademacher entries, applied forward to "
         "the all-ones input and then transposed to its own output with common factor 1/sqrt(m), "
@@ -123,7 +123,7 @@ RECTANGULAR_UNIV_WITNESS = Claim(
 
 STACKED_RELU_BACKPROP = Claim(
     name="stacked_relu_backprop",
-    used_by="tests/test_claims_vardim.py: growing broadcast head stacks in GraphModel and LimitModel.",
+    used_by="tests/test_claims_vardim.py: growing broadcast head stacks in GraphModel and LimitModel",
     statement=(
         "With m heads of fixed dimension dh>0, each head applies its independent dh by m "
         "Gaussian matrix to the same all-ones input with factor 1/sqrt(m), followed by ReLU. "
@@ -147,7 +147,7 @@ STACKED_RELU_BACKPROP = Claim(
 
 CDC_CLASS_MASTER = Claim(
     name="cdc_class_master",
-    used_by="Typed common-dimension-class bridge for the rectangular TP limit; no rule consumes this claim.",
+    used_by="Typed common-dimension-class bridge for the rectangular TP limit; no rule consumes this claim",
     statement=(
         "A coordinatewise CDC.Spec has class dimensions m*size(c), positive fixed integer "
         "sizes, scalar nonlinearities reading only histories of their own class, and scalar "
@@ -174,7 +174,7 @@ CDC_CLASS_MASTER = Claim(
 
 CDC_CHANNEL_FACTORIZATION = Claim(
     name="cdc_channel_factorization",
-    used_by="Identification of the class marginals in the embedded Gaussian block limit.",
+    used_by="Identification of the class marginals in the embedded Gaussian block limit",
     statement=(
         "Under the typed CDC class-master hypotheses, products of pseudo-Lipschitz tests of every degree "
         "across the active channels within one class factor into the product of the "
@@ -198,7 +198,7 @@ CDC_CHANNEL_FACTORIZATION = Claim(
 
 CDC_EXPANSION_WITNESS = Claim(
     name="cdc_expansion_witness",
-    used_by="Nonzero typed CDC example with all moment-free regularity conditions discharged.",
+    used_by="Nonzero typed CDC example with all moment-free regularity conditions discharged",
     statement=(
         "For every fixed positive integer d, the Boolean-class Gaussian CDC expansion program "
         "(class widths m and d*m) has canonicalDot=d pointwise, computed directly from its "
@@ -223,7 +223,7 @@ CDC_EXPANSION_WITNESS = Claim(
 
 CDC_CLASS_UNIVERSALITY = Claim(
     name="cdc_class_universality",
-    used_by="Typed CDC form of rectangular iid universality; no rule consumes this claim.",
+    used_by="Typed CDC form of rectangular iid universality; no rule consumes this claim",
     statement=(
         "For fixed positive integer CDC sizes, scalar jointly pseudo-Lipschitz maps, moment-free "
         "inputs smooth with polynomially bounded derivatives, and any standardized iid entry "
@@ -250,7 +250,7 @@ CDC_CLASS_UNIVERSALITY = Claim(
 
 CDC_MASTER_COMMENSURATE = Claim(
     name="cdc_master_commensurate",
-    used_by="The variable-dimension Gaussian master theorem on fixed commensurate CDC rays.",
+    used_by="The variable-dimension Gaussian master theorem on fixed commensurate CDC rays",
     statement=(
         "For a scalar CDC program with dimensions m*size(c), positive fixed natural sizes, "
         "jointly pseudo-Lipschitz maps and moment-free inputs, every pseudo-Lipschitz class "
@@ -276,7 +276,7 @@ CDC_MASTER_COMMENSURATE = Claim(
 
 CDC_PLUS_MASTER_COMMENSURATE = Claim(
     name="cdc_plus_master_commensurate",
-    used_by="Rank-stable Gaussian NETSOR-plus on fixed commensurate CDC dimensions.",
+    used_by="Rank-stable Gaussian NETSOR-plus on fixed commensurate CDC dimensions",
     statement=(
         "For a scalar CDC program with fixed positive natural class sizes and jointly "
         "pseudo-Lipschitz maps, assume rank stability of the original embedded program. "
@@ -303,7 +303,7 @@ CDC_PLUS_MASTER_COMMENSURATE = Claim(
 
 CDC_MOMENT_FEEDBACK_WITNESS = Claim(
     name="cdc_moment_feedback_witness",
-    used_by="Non-moment-free witness for the rank-stable CDC NETSOR-plus theorem.",
+    used_by="Non-moment-free witness for the rank-stable CDC NETSOR-plus theorem",
     statement=(
         "A rectangular program with three independent Gaussian matrices feeds the first hidden empirical mean-square "
         "mu into a later input (1+mu)*u using the independent second hidden vector u. "
@@ -330,7 +330,7 @@ Programs.CvP (fun m => (Blocks.denseLaw S.blocks m).map (Blocks.CDC.classRows S 
 
 CDC_SILU_UNIVERSALITY_WITNESS = Claim(
     name="cdc_silu_universality_witness",
-    used_by="Nonlinear PolySmooth witness for the commensurate iid universality theorem.",
+    used_by="Nonlinear PolySmooth witness for the commensurate iid universality theorem",
     statement=(
         "The executed rectangular network U^T SiLU(U*1/sqrt(m))/sqrt(m), U of shape d*m by m "
         "with independent Rademacher entries, has input-class empirical mean tending to d/2. "
@@ -353,7 +353,7 @@ Programs.Univ.rademacher ≠ ProbabilityTheory.gaussianReal 0 1 ∧
 
 CDC_ZDOT_IDENTIFICATION = Claim(
     name="cdc_zdot_identification",
-    used_by="Identification of the actual dense program's limiting transpose correction.",
+    used_by="Identification of the actual dense program's limiting transpose correction",
     statement=(
         "For moment-free jointly pseudo-Lipschitz CDC programs, the actual embedded row equals "
         "canonicalRow pointwise in its Gaussian stream. Its correction lies in the span of "
@@ -448,7 +448,7 @@ CDC_PLUS_ZDOT_DERIVATIVE = Claim(
 
 CDC_IID_LAW = Claim(
     name="cdc_iid_law",
-    used_by="Identification of the complete joint law of the active CDC channel histories.",
+    used_by="Identification of the complete joint law of the active CDC channel histories",
     statement=(
         "For fixed positive integer CDC sizes, jointly pseudo-Lipschitz scalar maps and the "
         "embedded rank-stability condition, the joint law of all active channels' complete "
@@ -471,7 +471,7 @@ CDC_IID_LAW = Claim(
 
 CDC_GAUSSIAN_KERNEL = Claim(
     name="cdc_gaussian_kernel",
-    used_by="The rectangular Gaussian covariance recursion, including reused matrix orientations.",
+    used_by="The rectangular Gaussian covariance recursion, including reused matrix orientations",
     statement=(
         "For a moment-free CDC program with jointly pseudo-Lipschitz scalar maps, the Gaussian "
         "parts of the actual embedded limit are jointly Gaussian and centered, with input "
@@ -507,7 +507,7 @@ CDC_GAUSSIAN_KERNEL = Claim(
 
 CDC_CHANNEL_WITNESS = Claim(
     name="cdc_channel_witness",
-    used_by="Nondegenerate four-channel factorization and forward/transpose covariance witnesses.",
+    used_by="Nondegenerate four-channel factorization and forward/transpose covariance witnesses",
     statement=(
         "In the four-channel class of the m -> 4*m Gaussian expansion, the four squared "
         "forward coordinates each have mean one and second moment three, hence are not "
@@ -563,7 +563,7 @@ CDC_MASTER_REAL_RATIOS = Claim(
 CDC_PLUS_MASTER_REAL_RATIOS = Claim(
     name="cdc_plus_master_real_ratios",
     used_by=("No rule consumes this claim; it extends cdc_master_real_ratios and netsor_master_vardim_real_pl to "
-             "scalar moment feedback (normalisation statistics read back by the nonlinearities)."),
+             "scalar moment feedback (normalisation statistics read back by the nonlinearities)"),
     statement=(
         "P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program "
         "(VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments "
@@ -619,7 +619,7 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
 
 CDC_PLUS_REAL_RATIO_WITNESS = Claim(
     name="cdc_plus_real_ratio_witness",
-    used_by="Nondegenerate witness for cdc_plus_master_real_ratios; no rule consumes it.",
+    used_by="Nondegenerate witness for cdc_plus_master_real_ratios; no rule consumes it",
     statement=(
         "cdc_plus_master_real_ratios applies with genuine moment feedback of degree 3 at two different real ratios. "
         "VardimReal.feedbackSpec (two classes, two matrices A, B: A tanh 1 twice, moment 1 = class-true mean fourth "
@@ -979,7 +979,7 @@ VARDIM_FEEDBACK_AS_OF_RATIO = Claim(
 
 VARDIM_FEEDBACK_BALANCED_WITNESS = Claim(
     name="vardim_feedback_balanced_witness",
-    used_by="Nondegenerate witness for vardim_feedback_as_of_summable; no rule consumes it.",
+    used_by="Nondegenerate witness for vardim_feedback_as_of_summable; no rule consumes it",
     statement=(
         "vardim_feedback_as_of_summable applies with genuine degree-3 moment feedback on a schedule whose ratio does "
         "not converge: on VardimReal.altWidths (n_false = m + 1, n_true alternating between m + 1 and 2 (m + 1)), "
@@ -1339,7 +1339,7 @@ VARDIM_FEEDBACK_INITIAL_BPLIKE_LAW = Claim(
 
 VARDIM_FEEDBACK_INITIAL_WITNESS = Claim(
     name="vardim_feedback_initial_witness",
-    used_by="Nondegenerate witness for vardim_feedback_initial_as_of_summable; no rule consumes it.",
+    used_by="Nondegenerate witness for vardim_feedback_initial_as_of_summable; no rule consumes it",
     statement=(
         "vardim_feedback_initial_as_of_summable is not vacuous: for cdc_bplike_plus_witness's program (x ~ "
         "N(1,1), v ~ N(0,1), theta = mean(x^2) fed back, g1 = W^T((1 + theta) v W x)) on widths n_0 = m + 1, n_1 "
@@ -1431,7 +1431,7 @@ VARDIM_GAUSSIAN_SHARED_INNOVATIONS_AS = Claim(
 
 VARDIM_SHARED_VS_PRODUCT = Claim(
     name="vardim_shared_vs_product",
-    used_by="Nondegenerate witness for vardim_gaussian_shared_innovations_as; no rule consumes it.",
+    used_by="Nondegenerate witness for vardim_gaussian_shared_innovations_as; no rule consumes it",
     statement=(
         "The coupling decides TP1's almost-sure claim: for the two-layer ReLU program of vardim_slow_min_not_as "
         "(squared-output average, limit 1/2), TP1's product coupling slowMinProduct, whose k-th coordinate has law "
@@ -1492,7 +1492,7 @@ _RMS = "VardimReal.rmsVarSpec"
 
 VARDIM_SHARED_FEEDBACK_WITNESS = Claim(
     name="vardim_shared_feedback_witness",
-    used_by="Non-vacuity witness for vardim_shared_feedback_as; no rule consumes it.",
+    used_by="Non-vacuity witness for vardim_shared_feedback_as; no rule consumes it",
     statement=(
         "A forward feedback program on two classes covered by vardim_shared_feedback_as: h⁰ = A·1 (class 0 to "
         "class 1), h¹ = B h⁰ and h² = B (h⁰ / √(max μ₁ 0 + 1)) (class 1 to class 0), μ₁ the class-1 mean of "
@@ -1518,16 +1518,25 @@ VARDIM_SHARED_INNOVATIONS_RATE = Claim(
     name="vardim_shared_innovations_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "Rate form of vardim_shared_innovations_as (P72's shared-innovation coupling; answer not in the repository) for moment-free pseudo-Lipschitz "
-        "programs and pseudo-Lipschitz tests only (the Borel a.e.-continuous class has no rate yet): for each test, "
-        "ε and s, the outer probability (no measurability asserted) that some profile with min n ≥ N deviates by "
-        "≥ ε is ≤ K N⁻ˢ; K exists, not explicit."
+        "Rate form of vardim_shared_innovations_as (P72 Prop 20's coupling, exact program law at every profile by its "
+        "first conjunct; extension ours), with its hypotheses: moment-free forward programs with constant initial "
+        "vectors and Borel gates, controlled (TP1 [L:479]), "
+        "each continuous at almost every point of the limit law of the rows it reads, and a Borel controlled test ψ "
+        "continuous a.e. under the class limit row. For each class, ψ, ε > 0 and s, the outer probability (no "
+        "measurability asserted) that some profile with min n ≥ N deviates by ≥ ε is ≤ K N⁻ˢ for all N ≥ 1; K exists, "
+        "not explicit. No pivot or rank condition."
     ),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
-  {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) (s : ℕ),
+  {T : ℕ} (P : VardimReal.Forward.MeasProgram S T) (hf : S.Forward T)
+  (hφ : ∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)
+  (hφc : ∀ k < T, ∀ᵐ ξ ∂Programs.stdPi k,
+    ContinuousAt (fun u => S.rowInput u k) (Programs.mv (VardimReal.Forward.refFactor S T k) ξ))
+  (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψm : Measurable ψ) (hψ : Programs.Measurable.Controlled ψ)
+  (hψc : ∀ᵐ ξ ∂Programs.stdPi T, ContinuousAt ψ fun t : Fin T =>
+    if S.outputClass t = c then Programs.mv (VardimReal.Forward.refFactor S T T) ξ t else 0)
+  (ε : ℝ) (hε : 0 < ε) (s : ℕ),
   ∃ K : ℝ≥0, ∀ N : ℕ, 1 ≤ N → VardimReal.Forward.sharedLaw T {E | ∃ n : C → ℕ, N ≤ VardimReal.minDim n ∧
     ε ≤ |VardimReal.empiricalAverage S n (VardimReal.Forward.sharedHistory S n E) c ψ -
       S.realLimit (fun _ => 1) c ψ|} ≤ (K : ℝ≥0∞) * ((N : ℝ≥0∞)⁻¹) ^ s
@@ -1686,7 +1695,7 @@ _STEP_LIMIT = "(1 - Ops.normCdf (Real.sqrt 2))"
 
 VARDIM_BOREL_STEP_WITNESS = Claim(
     name="vardim_borel_step_witness",
-    used_by="Non-vacuity witness for vardim_borel_forward_rate and vardim_borel_as_of_summable; no rule consumes it.",
+    used_by="Non-vacuity witness for vardim_borel_forward_rate and vardim_borel_as_of_summable; no rule consumes it",
     statement=(
         "A program outside the pseudo-Lipschitz theorems: x⁰ = 1 on the tested class, g⁰ = A x⁰ on the hidden "
         "class, g¹ = B 1{g⁰ > 0} back on the tested class, with the step gate not pseudo-Lipschitz. The class "
@@ -1717,21 +1726,23 @@ _GI = "VardimRate.gaussStepInputs"
 _GS = "VardimRate.gaussStepSpec"
 _GG = "VardimRate.gaussStepGate"
 _GT = "VardimRate.gaussStepTest"
-_GLIMIT = "(5 - Ops.normCdf (Real.sqrt 2))"
+_GLIMIT = "(2 - Ops.normCdf (Real.sqrt 2))"
 
 VARDIM_BOREL_GAUSSIAN_WITNESS = Claim(
     name="vardim_borel_gaussian_witness",
     used_by=("Non-vacuity witness for vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable; "
-             "no rule consumes it."),
+             "no rule consumes it"),
     statement=(
         "Three input coordinates: class true holds coordinate 0 (mean 1, loading 1), class false holds coordinates "
-        "1 and 2 (mean 2 each) with the singular loading block [[1, 1], [1, 1]], so u₁ = u₂ = 2 + ξ₁ + ξ₂ "
-        "(variance 2, perfectly correlated). One matrix maps the class-true input row through the step "
-        "1{u₀ > 1} (Borel, bounded, not continuous) to a class-false G-var g = ξ₃/√2. The class-false average of "
-        "u₁ + u₂ + 1{g > 1} (not continuous) is within ε of E ψ(Z^false) = 2 + 2 + (1 − Φ(√2)) = 5 − Φ(√2) except "
-        "with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges almost surely to it "
-        "under every coupling of input rows and matrix draws at widths (class false m + 1, class true (m + 1)²). "
-        "The centre is evaluated from `limitRow`; both off-diagonal loading entries enter it. The identity "
+        "1 and 2 (mean 2 each) with the singular loading block [[1, 1], [1, 1]]. One matrix maps the class-true "
+        "input row through the step 1{u₀ > 1} (Borel, bounded, not continuous) to a class-false G-var g = ξ₃/√2. "
+        "On the class-false limit row u₀ = 0 (class masking) and u₁ = u₂ = 2 + ξ₁ + ξ₂ (the singular block), so "
+        "the test u₀ + 1{u₁ ≥ u₂} + 1{g > 1}, not continuous on the tie set {u₁ = u₂}, has centre "
+        "E ψ(Z^false) = 0 + 1 + (1 − Φ(√2)) = 2 − Φ(√2), evaluated from `limitRow`: the singular-block conjuncts "
+        "are what put all the limit mass on that discontinuity. The class-false average of the test is within ε "
+        "of the centre except with probability ≤ K (min n)⁻ˢ for every s at every positive profile, and converges "
+        "almost surely to it under every coupling of input rows and matrix draws at widths (class false m + 1, "
+        "class true (m + 1)²). The identity "
         "certifies the 𝒫 conjunct of vardim_borel_gaussian_forward_rate and vardim_borel_gaussian_as_of_summable "
         "(polynomially bounded gates and test, class 𝒫); it has no 𝒞 conjunct, so the controlled-class half is "
         "not witnessed."),
@@ -1755,7 +1766,7 @@ VARDIM_BOREL_GAUSSIAN_WITNESS = Claim(
 
 VARDIM_SHARED_STEP_WITNESS = Claim(
     name="vardim_shared_step_witness",
-    used_by="Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it.",
+    used_by="Non-vacuity witness for vardim_shared_innovations_as beyond continuous maps; no rule consumes it",
     statement=(
         "vardim_borel_step_witness's program under P72's shared-innovation coupling: the gate 1{g⁰ > 0} "
         "and the test 1{g¹ > 1} are not continuous, but the reference rows read g⁰ = ξ₀ and g¹ = ξ₁/√2, so each is "
@@ -1923,7 +1934,7 @@ _TPROF = "(fun b : Bool => if b then 2 * (m + 1) else m + 1)"
 
 VARDIM_BOREL_WITNESS = Claim(
     name="vardim_borel_witness",
-    used_by="Non-vacuity witness for vardim_borel_local_rate and vardim_borel_balanced_rate; no rule consumes it.",
+    used_by="Non-vacuity witness for vardim_borel_local_rate and vardim_borel_balanced_rate; no rule consumes it",
     statement=(
         "A Borel program outside the pseudo-Lipschitz and BP-like theorems: x⁰ = 1 on class false, g⁰ = A x⁰ on "
         "class true, g¹ = Aᵀ 1{g⁰ > 0} back on class false, one matrix in both orientations and a step gate that "
@@ -1954,6 +1965,44 @@ VARDIM_BOREL_WITNESS = Claim(
 """,
 )
 
+VARDIM_TRANSPOSE_SPIKE_DEGREE = Claim(
+    name="vardim_transpose_spike_degree",
+    used_by="Degree count behind the sharp transpose exponent (P445, G9); no rule consumes it",
+    statement=(
+        "Spike degrees of the conditioned row maps (P445 (2.2)): MatMul t refocuses h^{r-1} for r ∈ refocus t and "
+        "h^t reads g^r for r ∈ reads t, so degrees grow by p + 1 at most once per two MatMuls. β* = min(1, "
+        "(p+1)^-⌊D/2⌋, 2/((p_out+1)(p+1)^⌊(D-1)/2⌋)) is maths only (P445, refereed)."),
+    terms=(),
+    lean_identity="""
+∀ (p : ℕ) (refocus reads : ℕ → Finset ℕ) (dg dh : ℕ → ℕ),
+  (∀ t r, r ∈ refocus t → 1 ≤ r ∧ r < t) → (∀ t r, r ∈ reads t → 1 ≤ r ∧ r ≤ t) → dh 0 = 0 →
+  (∀ t, 1 ≤ t → dg t ≤ max 1 ((refocus t).sup fun r => dh (r - 1))) →
+  (∀ t, 1 ≤ t → dh t ≤ (p + 1) * (reads t).sup dg) →
+  ∀ t, 1 ≤ t → dg t ≤ (p + 1) ^ ((t - 1) / 2) ∧ dh t ≤ (p + 1) ^ ((t + 1) / 2)
+""",
+)
+
+VARDIM_TRANSPOSE_REFOCUS = Claim(
+    name="vardim_transpose_refocus",
+    used_by="Refocusing step of the sharp transpose witnesses (P444 Thm 1.7, P445 (3.1), G9); no rule consumes it",
+    statement=(
+        "Refocusing pieces of P445 (3.1): the row-1 identity for A Aᵀ h, the half-mass reflection bound for a "
+        "sign-symmetric row independent of Y, and the N(0, 1/N) squared-norm bound. Their composition and β* are "
+        "maths only."),
+    terms=(),
+    lean_identity="""
+(∀ {n m : ℕ} (A : Matrix (Fin (n + 1)) (Fin m) ℝ) (h : Fin (n + 1) → ℝ),
+  (A * A.transpose).mulVec h 0 = (∑ j, A 0 j ^ 2) * h 0 + ∑ j, A 0 j * ∑ i ∈ Finset.univ.erase 0, A i j * h i) ∧
+(∀ {Ω β : Type*} [MeasurableSpace Ω] [MeasurableSpace β] (P : Measure Ω) [IsProbabilityMeasure P] {N : ℕ}
+  {v : Ω → Fin N → ℝ} {Y : Ω → β} {f : β → Fin N → ℝ} {B : Set β},
+  Measurable v → Measurable Y → Measurable f → MeasurableSet B → ProbabilityTheory.IndepFun v Y P →
+  P.map (fun ω => -v ω) = P.map v → ∀ a : ℝ, P {ω | Y ω ∈ B ∧ a ≤ ∑ i, v ω i ^ 2} ≤
+    2 * P {ω | Y ω ∈ B ∧ 0 ≤ ∑ i, v ω i * f (Y ω) i ∧ a ≤ ∑ i, v ω i ^ 2}) ∧
+∀ {N : ℕ}, 16 ≤ N →
+  1 / 2 ≤ (Measure.pi fun _ : Fin N => ProbabilityTheory.gaussianReal 0 (1 / N : NNReal)) {x | 1 / 2 ≤ ∑ i, x i ^ 2}
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
@@ -1980,7 +2029,7 @@ CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSP
           VARDIM_SHARED_STEP_WITNESS,
           VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE, VARDIM_BOREL_LOCAL_RATE, VARDIM_BOREL_BALANCED_RATE,
           VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE, VARDIM_BOREL_RATIO_TENDSTO, VARDIM_BOREL_REALLIMIT_CONTINUOUS,
-          VARDIM_BOREL_WITNESS)
+          VARDIM_BOREL_WITNESS, VARDIM_TRANSPOSE_SPIKE_DEGREE, VARDIM_TRANSPOSE_REFOCUS)
 EXTRA_THEOREMS = (
     "VardimReal.ClassSeeds.bplike_of_signed",
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",

@@ -14,8 +14,8 @@ from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, loaded_table_stated, loaded_table_tail, own_first, passes,
-                   same_axes, NONPOSITIVE)
+                   Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
+                   own_first, passes, same_axes, NONPOSITIVE)
 
 
 class Offset(ConditionalMean, Primitive):
@@ -89,8 +89,8 @@ class Offset(ConditionalMean, Primitive):
         nonpositive = isinstance(value, (int, float)) and value <= 0 and not op.has_factor
         return NONPOSITIVE if nonpositive and ceilings[0] is not None else None
 
-    def equivariant_at(self, op):
-        return "table" not in op.attrs      # a table may differ between slices
+    def equivariant_at(self, op, axis):
+        return fixed_alike(op, axis)
 
     def keeps_entries(self, op):
         return True
@@ -240,7 +240,9 @@ def table_rows(op) -> int | None:
     if "table_value" not in op.attrs or {"buffer", "table_selection"} & set(op.attrs):
         return None
     import torch
-    table, layout = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64), op.inputs[0].physical_layout
+    # its recorded entries, on the CPU whatever the default device (a meta one builds models without values)
+    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
+    layout = op.inputs[0].physical_layout
     if table.ndim == 0:
         return 1
     if layout is None or len(layout) != table.ndim:

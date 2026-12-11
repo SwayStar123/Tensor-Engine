@@ -15,12 +15,14 @@ from typing import NamedTuple
 import numpy as np
 import torch
 
+from . import kinks
 from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
 from .lipschitz import feature_axes
 from .primitives import of
-from .primitives.base import NONNEGATIVE, PARAM, entry_ceiling, entry_floor
+from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, ZERO, entry_ceiling, entry_floor,
+                              laid_out_pairwise, visible_keys)
 from .uniform_value import DTYPES, Uniform
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
@@ -125,6 +127,20 @@ def positions(t, x) -> int | None:
     the axes after them (keys, a depth stack's entries) not positions."""
     count = lead(t, x)
     return count if t.physical_layout is not None or count is None else min(count, 2)
+
+
+def position_axis(t, x) -> int | None:
+    """The executed axis `check_extents` compares with ``t``'s extent (0: none past the batch): 1 after the batch, else
+    a channels-first layout's recorded entry (`index_maps.recorded_index`, its layout one axis per executed one); None:
+    neither."""
+    from .index_maps import recorded_index
+    layout = t.physical_layout
+    if layout is not None and layout[0] != "batch":
+        return None
+    count = positions(t, x)
+    if count is not None:
+        return 1 if count >= 2 else 0
+    return recorded_index(t) if layout is not None and len(layout) == x.dim() else None
 
 
 def prefix(site: Site, out) -> int | None:
@@ -312,7 +328,7 @@ def unchecked_extent(site: Site, t, x) -> str | None:
     axis = extents(site.model.graph)[t].axis
     if axis is None:
         return "not derived"
-    if positions(t, x) is None or t.physical_layout is not None and t.physical_layout[0] != "batch":
+    if position_axis(t, x) is None:
         return "a feature axis or no batch axis leads"
     if axis is not FREE and not _evaluable(axis, site.model.graph, replace(site.model.ctx, seq_len=site.seq)):
         return "no executed value at this shape"
@@ -321,10 +337,11 @@ def unchecked_extent(site: Site, t, x) -> str | None:
 
 def check_extents(site: Site):
     """The extents `index_maps.extents` derives from `Primitive.index_map`: each tensor's position axis (`count_value`
-    at the site's executed sizes) is its executed axis 1, `FREE` none (tensors `unchecked_extent` names aside); and
-    the position structure it states (`index_maps.position_map`): ``rows`` (the output at a position reads the inputs
-    at that position only), ``keeps`` / ``of`` (the output has every input's / input ``of``'s positions: each of their
-    lead axes, none dropped), ``gathers`` (each output position is a fixed map of one input's value at one position)."""
+    at the site's executed sizes) is its executed one (`position_axis`), `FREE` none (tensors `unchecked_extent` names
+    aside); and the position structure it states (`index_maps.position_map`): ``rows`` (the output at a position reads
+    the inputs at that position only), ``keeps`` / ``of`` (the output has every input's / input ``of``'s positions: each
+    of their lead axes, none dropped), ``gathers`` (each output position is a fixed map of one input's value at one
+    position)."""
     from .exponents import is_mono
     from .graph import count_value
     from .index_maps import FREE, extents, position_map
@@ -339,7 +356,7 @@ def check_extents(site: Site):
             continue
         axis = spans[t].axis
         expected = 0 if axis is FREE else count_value(axis, leaf)
-        executed = x.shape[1] if positions(t, x) >= 2 else 0
+        executed = x.shape[k] if (k := position_axis(t, x)) else 0
         if expected != executed:
             found.append(refute(site, "extents", f"{t.name}'s position axis is {executed}, derived {axis!r} = "
                                                  f"{expected}"))
@@ -635,6 +652,89 @@ def check_scalar_function(site: Site):
     shuffled = tuple(x.reshape(-1)[perm].reshape(out.shape) if x.is_floating_point() else x for x in xs)
     return [] if _finite_same(site.run(shuffled), out.reshape(-1)[perm].reshape(out.shape)) else [
         refute(site, "scalar_function", "the output is not one map of the entries at each place")]
+
+
+def _input_grads(site: Site, xs, cotangent):
+    """The executed gradients (autograd of `run`) of the free inputs at ``xs`` for ``cotangent`` (None: none reached)."""
+    with torch.enable_grad():
+        xs = tuple(x.clone().requires_grad_(x.is_floating_point()) for x in xs)
+        out = site.run(xs)
+        if not out.requires_grad:
+            return None
+        return torch.autograd.grad(out, [xs[i] for i in site.free], cotangent.masked_fill(~torch.isfinite(out), 0),
+                                   allow_unused=True)
+
+
+def check_dead_entries(site: Site):
+    """`Primitive.dead_entries` (default: none): at one random output gradient no nonzero input entry's executed
+    gradient is exactly 0 at the recorded inputs and nonzero once that input alone moves, or the reverse."""
+    if of(site.op).dead_entries(site.op):
+        return None
+    g = torch.Generator().manual_seed(19)
+    cotangent = noise_like(site.run(), g)
+    before = _input_grads(site, site.xs, cotangent)
+    if before is None:
+        return None
+    for k, i in enumerate(site.free):
+        x0, x1 = site.xs[i], site.xs[i] + noise_like(site.xs[i], g)
+        after = _input_grads(site, site.with_slot(i, x1)[0], cotangent)
+        g0, g1 = before[k], None if after is None else after[k]
+        if g0 is None or g1 is None:
+            continue
+        live = torch.isfinite(g0) & torch.isfinite(g1) & (x0 != 0) & (x1 != 0)
+        if ((g0 == 0) != (g1 == 0))[live].any():
+            return [refute(site, "dead_entries", f"input {i}'s gradient is exactly 0 on a set its values leave")]
+    return []
+
+
+def check_kinked(site: Site):
+    """`Primitive.kinked` of a scalar function: moving each free input at one place (the others held at their recorded
+    values there), phi and phi' jump only at the declared values, and at each of them (`kinks.check_kinks`)."""
+    declared = of(site.op).scalar_function(site.op)
+    if declared is None:
+        return None
+    if len(site.free) < len(site.xs):
+        return Skipped("an id input has no place to hold")
+    out = site.run()
+    try:
+        place = [x.expand(out.shape).reshape(-1)[:1] for x in site.xs]
+    except RuntimeError:
+        return Skipped("an input does not broadcast to the output (`check_scalar_function` refutes it)")
+    found = []
+    for i in site.free:
+        def moved(t, i=i):
+            return site.run(tuple(t if j == i else x.expand(t.shape) for j, x in enumerate(place)))
+        found += [refute(site, "kinked", f"input {i}: {fault}") for fault in kinks.check_kinks(moved, declared)]
+    return found
+
+
+def check_projects_backward(site: Site):
+    """`Primitive.projects_backward` (default: none): along each axis of at least 8, the output gradient on one index
+    (every other index 0) reaches, through the executed backward, at most half that axis of each carried input of the
+    output's shape."""
+    if of(site.op).projects_backward(site.op):
+        return None
+    out = site.run()
+    kept = of(site.op).carried(site.op)
+    carried = [i for i in site.free if site.op.inputs[i] in kept and site.xs[i].shape == out.shape]
+    axes = [a for a in range(out.dim()) if out.shape[a] >= 8]
+    if not carried or not axes:
+        return None
+    for axis in axes:
+        cotangent = torch.zeros_like(out)
+        line = cotangent.select(axis, 0)
+        line.copy_(noise_like(line, torch.Generator().manual_seed(20)))
+        grads = _input_grads(site, site.xs, cotangent)
+        if grads is None:
+            return None
+        for k, i in enumerate(site.free):
+            if i in carried and grads[k] is not None:
+                hit = (grads[k].nan_to_num() != 0).movedim(axis, 0)
+                reached = hit.reshape(hit.shape[0], -1).any(1).sum().item()
+                if reached > out.shape[axis] // 2:
+                    return [refute(site, "projects_backward", f"one index's gradient reaches {reached} of input "
+                                                              f"{i}'s axis {axis} ({out.shape[axis]})")]
+    return []
 
 
 # ----- products: gates --------------------------------------------------------------------------------------------
@@ -1092,6 +1192,67 @@ def check_contracts_pairs(site: Site):
     return []
 
 
+# ----- key restrictions ----------------------------------------------------------------------------------------------
+def _held(x, hidden: str):
+    return x == HOLDS[hidden]
+
+
+def check_hidden_after(site: Site):
+    """`Primitive.hidden_after`, the op run with an input wholly held at -inf or 0 (the others as recorded, finite):
+    where it keeps (`KEPT`) or narrows (`NARROWED`) them, every output entry held, and, the input read at the output's
+    positions and keys (an identity `index_map`), its first key held at every query holds the output's (kept: exactly
+    those join the held entries); where it releases them (`RELEASED`) with the key axis kept, every row an entry off it."""
+    op, found, checked = site.op, [], False
+    maps = of(op).index_map(op).inputs
+    for i, hidden in itertools.product(site.free, HOLDS):
+        state = of(op).hidden_after(op, hidden)
+        if state is None or not all(site.xs[j].isfinite().all() for j in site.free if j != i):
+            continue
+        x = site.xs[i]
+        out = _held(site.run(*site.with_slot(i, torch.full_like(x, HOLDS[hidden]))), hidden)
+        if state == RELEASED:
+            if laid_out_pairwise(op.output):
+                checked = True
+                g = torch.Generator().manual_seed(0)   # zero co-inputs or weights hold rows for a releasing op too
+                xs = tuple(torch.full_like(y, HOLDS[hidden]) if j == i else
+                           y + noise_like(y, g) if j in site.free and y.is_floating_point() else y
+                           for j, y in enumerate(site.xs))
+                w = None if site.w is None else site.w + noise_like(site.w, g)
+                if (rows := int(_held(site.run(xs, w), hidden).all(2).sum())):
+                    found.append(refute(site, "hidden_after", f"input {i} held at {HELD[hidden]} holds {rows} output "
+                                                              "rows, declared released"))
+            continue
+        checked = True
+        if not out.all():
+            found.append(refute(site, "hidden_after", f"input {i} held at {HELD[hidden]} leaves "
+                                                      f"{int((~out).sum())} output entries off it"))
+            continue
+        base, m = site.run(), maps[i]
+        if not (m.kind == "identity" and m.keys == "identity" and not m.features and not m.lag
+                and laid_out_pairwise(op.inputs[i]) and laid_out_pairwise(op.output) and x.shape == base.shape):
+            continue
+        one = x.clone()
+        one[:, :, 0] = HOLDS[hidden]
+        held, expected = _held(site.run(*site.with_slot(i, one)), hidden), _held(base, hidden)
+        expected[:, :, 0] = True
+        if not (torch.equal(held, expected) if state == KEPT else held[expected].all()):
+            found.append(refute(site, "hidden_after", f"input {i}'s first key held at {HELD[hidden]} is not "
+                                                      f"{'exactly ' * (state == KEPT)}the output's first held"))
+    return found if checked else None
+
+
+def check_visible_keys(site: Site):
+    """`Primitive.visible_keys`: a pairwise output whose derived restriction shows every row a key (not ``empty``)
+    shows each (batch, query, ...) row a finite logit (masked) or a nonzero finite weight (zero)."""
+    r = visible_keys(site.op.output)
+    if r is None or r.pairs is None or r.empty or not laid_out_pairwise(site.op.output):
+        return None
+    out = site.run()
+    shown = (out.isfinite() & ~_held(out, r.hidden)).any(2)
+    return [] if shown.all() else [refute(site, "visible_keys", f"{int((~shown).sum())} rows show no key, "
+                                                                "declared none empty")]
+
+
 CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_elementwise, check_index_map, check_extents, check_local_along, check_copy_axes, check_copy_flow,
     check_linear_inputs, check_applies_matrix, check_bilinear_score, check_odd_slots, check_affine, check_rescaling,
@@ -1099,7 +1260,8 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_exchangeable_inputs, check_scalar_function, check_noncancelling, check_entry_floor, check_entry_ceiling,
     check_unit_l2_over, check_fixed_sums, check_order_preserving, check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
-    check_noise_channel, check_constant_param, check_eps_moment, check_added_table)}
+    check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_dead_entries,
+    check_projects_backward, check_kinked, check_hidden_after, check_visible_keys)}
 
 
 def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:

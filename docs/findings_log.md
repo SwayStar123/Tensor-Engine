@@ -3,6 +3,234 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-11 — Init coherence: a sum no decision covers is read coherent, never CLT by default
+
+The 2026-12-09 audit: an op absent from `ic` was read CLT, decided or not. Now a growing sum nothing decides
+(`provenance.undecided_sums`) is read coherent, stated as `UNDECIDED_SUMS`; a supplied `ic` reading it CLT refuses.
+Not `TRAINED_CLT`: unshipped, and D0 uses it only for trained sums (R2-B, AdamW). Each CLT route states its premise
+(`INDEPENDENT_DATA`, `ORTHOGONAL_TERMS`, `PRETRAINED_SOURCES`). Goldens: stated lists only, no coefficient moved.
+
+## 2026-12-11 — A shared position mean reaches attend's init moment only through an input law's rho
+
+#696's position-mean record (an average over an undecided mean read coherent) made the moment pass refuse attend on
+values of ids, failing two certificate tests. Attend's moment reads the values' rho, which for ids (and position
+indices) is their law's (1 / vocab for uniform ids; measured 0.257 +- 0.019 against 0.25 at vocab 4), so those predict
+again, stating `GRAM_ACROSS_POSITIONS`. A dense input's rho is assumed 0: a fixed map's mean is dropped (attn predicted
+0.64 against 0.86 measured), so it stays refused. Open: an op dropping rho on the way (rope, contract) still predicts
+rho 0, for these and for `across` meetings alike.
+
+## 2026-12-10 — Audit E14/E15: a key restriction's empty rows were claimed shown through an earlier mask, a queries join or a zeroing op; probes now check them
+
+`KeyRestriction.empty` (read by attend's and mix's `unsure` maps, `emptied_rows` and the keymask index map) said every row shows a
+key for a window over scores an earlier mask restricted (`shows_every_row` walked through it: a blocks mask's empty
+first block), for a concat along queries unless every part's rows could be empty (`union_restrictions` read all, right
+only along keys), for weights summed with others of another sign (a differential attention's p1 - p2 cancels), and for weights
+through dropout, mul, gain, relu or a zero scale (`hidden_after` KEPT though a 0
+multiplier joins visible weights to the held ones). Now those rows are empty (a new `NARROWED` state); a window over
+another own-pairs window is read empty too (sound; a precision loss), as is an empty window (count 0, before read
+to show every row), and attention dropout now leaves attend's index map unsure. A score table with -1 pairs released
+zero weights though they stay 0 there: now underived, so attend refuses such weights (tables on logits, the
+masked case, are unaffected). `unmasked` still ignores `empty` (its pool and feature_softmax users read other axes).
+Probes `hidden_after` (kept, narrowed and released states executed) and `visible_keys` (a not-empty restriction shows
+every row a finite logit or a nonzero weight) refute each old derivation executed; corpus clean. No derivation-grid golden moved.
+## 2026-12-10 — constants.act_moment misses exp's high moments: E exp(3Z)^4 reads 4.2e29, not e^72
+
+E exp(rZ)^p = e^((pr)^2/2) has its mass at z = pr; `constants.act_moment`'s Gauss-Legendre range is set by r alone
+and misses it at pr = 12: 4.2e29 against e^72 = 1.86e31. The core's certified enclosure (`gauss_quad.act_moment_bound`)
+contains the 30-digit value there, wide but sound (`test_exp_enclosures_off_the_grid_centre_contain_the_reference`).
+#692 since reads exp's moments in closed form (`closed_forms.Exp`, lognormal): the engine no longer integrates them.
+
+## 2026-12-10 — Audit E1/E3: a sum read CLT keeps its terms' parity; an average over an undecided position mean is read coherent
+
+E1: `contract`, a fixed-side `linear` over its growing side and the delta rule's scores returned an even parity after
+a sum read CLT ("an LLN limit is deterministic"). A source flip maps a sum to plus or minus itself exactly, so a CLT
+limit is a fluctuation of the terms' parity: `contract(a, b)` times `sum(a * b)` (mean E[(a.b)^2] > 0) was read
+zero-mean. Every such sum (`provenance.own_mixed`, with mix and feature_reduce) now keeps the terms' exact keys and
+mixes their own-values keys; a coherent sum of mixed terms stays mixed (conservative). The linear readout reads its own
+weight's flip mixed, not odd: the shares test reads a nonzero mean, not W W^T u's coherent diagonal, so an odd key
+there made a tied W_r's read of its own transpose writes CLT (conservative; a stream does not carry its layers'
+transpose history). E3: attend, pool and the
+delta rule read an UNDECIDED position mean (ids, position indices, fixed maps) through the `value_independence` setting
+(default 1, independent); values of ids over a fixed vocab averaged over T keys were derived T^-1/2 against Theta(1)
+(collisions). The derived coherent record now overrides that setting, as `position_reduce` reads it, skipping operands
+exactly zero at init: an upper bound below the vocab crossover (zero queries over values of 64 ids: executed T^-0.32;
+linear attention over values of their own ids: T^-0.5 at 64 ids, T^-0.19 at 4). Three tests that pinned the
+independent reading (zero queries, values of their own ids in attention and in a growing memory) now pin the coherent
+one. No derivation-grid golden moved.
+
+## 2026-12-09 — Beyond Tier 1 a non-PL kernel refutes bounded moments; a norm then relu puts sign-type steps in law
+
+P450 round 2 (refereed, `results/pro_answers/P450.md` on `pro-answers`) answers the 2026-10-31 gap. All-PL programs
+need no moment assumption; with a non-PL kernel (relu' anywhere, Lion, sign / Adam at vanishing relative eps) bounded
+moments are refuted beyond Tier 1 (Prop R: a vanishing-support vector read by a non-PL consumer) and the limit holds
+under (RS_lim) on each two-sided hidden matrix. Separately, W -> norm -> relu under a sign-type step at batch 1 moves
+the dead rows by the norm's CLT-scale projection with one global random sign (Example K): step 1 is in law, NA0(ii)
+not automatic. Both are now stated from the graph (`RANK_STABLE_LIMIT`, `KINKED_NORM_STEP`), not checked.
+## 2026-12-10 — F1: at a graph-fixed branch multiplier the depth law's one whole-write ratio misreads the learned change
+
+`depth_factors` read every coefficient through the whole writes' Gram ratio rho_T. With the branch multiplier fixed in
+the graph at L^-1/2 under Adam the ends give the block parameters different step shares (1 at rho = 0, L^-1/2
+coherent), so the init writes carry no depth factor and the learned writes do: rho_T = rho_V beta / (1 + beta) falls
+with beta ~ L^(2 e_s) while rho_V stays Theta(1) (refereed, `results/audits/decay_coherence_referee.md` on
+`pro-answers`). Shipped path (`prenorm_mlp_stack(branch_scale=L^-1/2)`, `GraphModel` + `EngineOptimizer`, frozen
+embedding and readout, batch 1, width 512, L = 4/16/64, 10 seeds, two independent random-sign null samples, Z = 5;
+I_l = block l's write through its own init weights at the trained stream, V_l = U_l - I_l):
+- (i) `depth_factors(.., RunCoherence(rho_0, 1))`: init (0, 0) and hidden lr (0, -1/2) at the (rho = 0, coherent)
+  ends, so the lr ratio tends to a constant: TP VI's unstable (1/2, 0).
+- (ii) aligned coefficients, T = 20: rho_T 0.35 / 0.27 / 0.12 (L = 64 minus L = 4: -0.225 [-0.274, -0.177], z -17.8 vs
+  null; null replicate vs null |z| <= 2.3); rho_V 0.42 / 0.45 / 0.41 (log-log slope -0.003 [-0.049, +0.044]); beta
+  ~ L^-1.15 [-1.20, -1.10]; rho_T = rho_V beta / (1 + beta) to within 10%.
+- (iii) the law's lr at (ii)'s fit (rho_0, g) = (7/20, 19/50): the learned makeup ||sum V|| / ||h_0|| grows, log L = 64
+  minus L = 4 +0.199 [+0.149, +0.250] (aligned: -0.350 [-0.412, -0.288]); paired against aligned at L = 64 +0.550
+  [+0.533, +0.566]. At g = 1: +0.822 [+0.779, +0.865].
+F1 stands. Once a parameter's own change over own init (`decay_reading.step_shares`, uncapped) differs between the ends
+or is underived, `depth_factors` leaves undetermined every coefficient whose ends differ: that parameter's
+(`SPLIT_SHARE`) and, since its writes skew the stream's rho_T, every other one (`SKEWED`); `TRAINED_DEPTH_COHERENCE`
+puts its premise on rho_V, `RUN_DEPTH_COHERENCE` says rho_T follows rho_V along the law, and `DECAY_FIXED_POINT` reads
+"mean-dominated with a size-invariant mean share". No release coefficient moves (the release never calls
+`depth_factors`); with derived multipliers none splits on the tested stacks.
+Open: derive the rho_V split (RESULT P4).
+## 2026-12-10 — A copy sum's dropped Stein terms stay CLT-sized at any count; #641's reader control was slack
+
+PR #656's theory calls held that `UNCORRELATED_COPY_GRADIENTS` under-reads by (G d_out / fan_in)^1/2 along an axis
+growing G at a fixed fan-in. It does not where the fixed loss inputs z are first order in each copy's draw (the members'
+sum read by a linear readout, as here): flipping copy c's draw moves the loss gradient by H z_c, z_c its part of z;
+those parts are then uncorrelated, sum |z_c|^2 <= |z|^2 = O(1), and the coherent Stein sum is at most |z| |H| / |grad L|
+= O(1) times the CLT sum (cross-entropy, MSE). A nonlinear mix of the copies before z can break it. numpy (d = h = K =
+8, tanh members, readout at 1 / (G h)): the mean stays 7% of the fluctuation for G = 4..256. Executed (`test_copy_sum`,
+one run): E's init gradient along heads at fixed d conforms to the CLT reading (-0.45 vs -0.50); a planted mean-zero
+reading of an even map's (abs) sum fires (-0.14). The premise now states the condition.
+#641's zero-init SGD reader control fed mean-zero rows, where W's coherent bound is n^1/2 slack; on rows with a common
+mean it is attained (W's init gradient slope +0.47 vs +0.50) and the control fires again. Regression H (`three` vs
+`three_expand`) was fixed by #676's single-axis skip in `reshape.row_major_kept`, not by `broadcast_result`: re-planting
+only the old result axes leaves it passing (it breaks `modulate`'s `tokens_first_reversed` instead).
+## 2026-12-10 — A skewed token law moves no exponent at a fixed vocabulary; uniform ids were never needed there
+
+Theory audit (`pro-answers:results/audits/embedding_frequency_theory.md`), re-derived. A lookup row's share is
+c_t / U <= 1 for any id law (`LINEAR_LOOKUP_ROWS`), so at a fixed V no width, depth or context exponent reads the
+law; it sets only per-row O(1) constants (eps up to ~10x on text, SGD row steps up to ~V), which transfer while the law
+is fixed. `UNIFORM_IDS` (refuted on any real text by its collision check) is replaced by `FIXED_ID_LAW` (checked on
+the sweep's declared laws) and, where V grows, `UNIFORM_GROWTH`. A row's gradient sums its batch hits, so its first two
+moments follow the minibatch-mean law exactly; Adam's v follows it when the row is hit many times per memory window
+(`ROW_MEMORY`, checked from the declared law). Below that a row's drift is linear in B, not B^1/2. The stored per-step
+gradient needs many hits per step (`ROW_STEP_HITS`): on one hit a read entry falls like B^-1 (executed,
+`test_precision_range`). parameterize, compounding and range now all read an untied token table's batch law under
+these (before, only parameterize did); a tied one stays refused by compounding and range and rendered by parameterize.
+## 2026-12-10 — A bare relu write into the stream needs L^-1: its mean compounds as cosh(sqrt(L/2pi)) at L^-1/2
+
+x <- x + relu(W x), W iid N(0, s^2/n), n = 512, 3 seeds, L in {16..256}. Init s = L^-1/2: stream RMS 2.80, 5.06,
+12.7, 47.3, 305; pooled log-log slope 1.68 (SE 0.10), local slope rising 0.85 -> 2.69. s = L^-1: 1.090 -> 1.078,
+slope -0.004 (SE 0.001). An independent re-derivation (exact given the past: E m_l = m + s sqrt(q/2pi), the coordinate
+mean m feeding back through q) gives RMS ~ cosh(sqrt(L/2pi)) at L^-1/2 and cosh(1/sqrt(2pi)) = 1.081 at L^-1, matching
+both; a mean-zero write (V relu(W x)) stays e^(1/4) at L^-1/2. So alpha = 1 holds for this stack, as the audit
+`relu_depth_theory_call.md` (branch pro-answers) said, though its sqrt(L/2pi) growth law understates the growth. The engine read the write as a CLT sum under
+a stated "writes mean zero over depth" it refutes (`Act.capture_law` already gave Law.MEAN); now `roles._op_mean` reads
+such a mean coherently (claim `act_homogeneous_mean`). The depth conformance check passed master's wrong rules
+(stream slope 0.12 at L <= 16 against 0.4); its ReluStack sweep is recalibrated to (8, 32, 128) at 0.2.
+## 2026-12-10 — Per-family what-if: coherence, desideratum coverage and four update/propagation reads gate every coefficient; 8 families reach 53
+
+`cert-whatif <families>` accepts named blocker families (`Cert.familyOf`; refutations, unstated premises and pins
+never); `tools/cert_whatif.py` follows each coefficient's blockers, then prunes the smallest covering family sets by
+joint re-checks (duals re-solved). On the 8 models (355 coefficients, strict 0): >= 1 needs desideratum coverage, init
+coherence, propagation share, update attained, update rank and update structure (9: mlp, lookup_mlp, each family
+necessary); >= 10 adds decided premise (11); >= 50 instead adds floor bound and symbolic branch, norm's saturate
+replay (53); all 15 accepted families reach 153. Frozen reads are not needed below 53. Per-coefficient stacks
+overstate: 179 end in an unclassified refusal that a joint set's duals avoid; the residue is `input <x> is not read at
+its forward variable` (embed, res). The rest end in pins (44) and unstated premises (32).
+
+## 2026-12-10 — Adam's step bound holds for b2 > 0 unless b1 = 0; SOAP's holds before its first basis refresh and, at b1 = 0, across refreshes
+
+`adam_step_bound` is proved for 0 <= b1 < 1, 0 <= b2 < 1, `0 < b2 ∨ b1 = 0` (P450 T1a (K1)): at b1 = b2 = 0 the step is
+g / (|g| + eps) <= 1; at b2 = 0 < b1 a dying row reads a1 g / eps (shown by example, not proved necessary). SOAP's
+default (flat) rules read only optimizer-free claims, so `rotated_damping` carries the same bound for the steps with
+unchanged bases since the state began, i.e. before the first refresh (m linear in G, v of the rotated squares: ||S||_F^2 <= m n B^2), declared by `Rotated.also_reads`.
+Past the first refresh with b1 > 0 m (original coordinates) and v (per slot of the then-current bases) can pair an older lag
+with another slot's second moment, so nothing bounds the step (a 2 x 2 witness with crossing eigenvalues: ||S||_F^2 ~ 1e5 at eps = 1e-3, `tests/test_claims_calculus.py`); `STABLE_EIGENBASES` states the assumption. At b1 = 0
+m is the current gradient and v >= (1 - b2) R^2 in the current bases, so ||S||_F^2 <= m n (1 - b2^t) / (1 - b2)
+across refreshes (proved).
+## 2026-12-10 — C2 certifies a sum flip-odd at every size; the limit step stays P450's
+
+The verified core's C2 checker (`Core/Support.lean`, op `support`) is proved sound in the exact, finite-size sense:
+a certified ⟨a, b⟩ is, at every generator flip, a combination of nontrivial characters only, its average over the
+flips is zero, and so is its expectation under any flip-invariant init law (`check_sound`, `check_average`,
+`check_expectation`; claim `c2_character_support`). The limit step (P450 Lemma 3.9; in law T2 Lemma 5.2(i) with
+T1b's joint convergence) is not formalised, so a K_S = ∅ from C2 still rests on P450 there. Constant folding is what
+certifies CX0 (without the - 1 it is refused); the D2 zero at an even phi is certified, the x y^2 - x^2 y zero inside
+one character is not (C2 is incomplete, as P450 says).
+
+## 2026-12-09 — Op lines bind the operands past the inputs; norm's saturated change now blocks every attention what-if
+
+An op line now binds the tensors its rules read past its inputs (`reads=`, `rules.operands`: attend's scores, a
+ranked input's ranking tensor), and the core's operand list is the inputs then those. `reads` is a new trusted Python
+analysis: a wrong tensor there (one not produced, read at `1` with no change) drops rows from both the listed and the
+rebuilt sets (statement review). The checker now matches attend's recipe calls; the what-if blocker on
+attention_block, transformer and gpt moves to norm's delta rule, whose `saturate` compares an unknown, and on
+deep_transformer to a shared delta call whose parameter `mu` is not its variable. Strict coverage 0 of 355; what-ifs
+mlp 6, lookup_mlp 3, the rest 0.
+
+## 2026-12-09 — The core decides lookup input; init coherence absent from `ic` is still a decision
+
+The core decides lookup input from the bound graph (`Core/Lookup.lean`); strict coverage stays 0 of 355, as every
+exponent that read it first reads init coherence (lookup_mlp 0/6, all six). An op without an `ic` entry is not the
+recipe's default: after `derive`, `ic` is `provenance.coherent_reads`' verdict, and the absent op's incoherent (CLT)
+reading is the smaller, unsafe one where a correlation was missed (statement review; `feature_reduce`, `mix`,
+`position_reduce` read it under no premise). Init coherence needs a core `coherent_reads`.
+
+## 2026-12-09 — Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0 of 355
+
+The emitter now re-solves each step over only the rows the core's strict check accepts, with only earlier steps so
+certified fixed (no pins), and keeps those duals where they attain the optimum (`certificate._accepted_duals`; the
+checker checks whatever duals it gets). Before the recipe rebuild this certified 18 of 355 strictly (mlp 3/9, gpt
+15/57). With it, those 18 LPs still check but strict mode refuses the recipe's `non_lazy` desideratum coverage
+(`solve._decide_desiderata`), so strict stays 0 of 355. First blockers: 213 decided read (157 floor bound, 56 init
+coherence), 62 frozen read, 29 pinned, 18 recipe rows not rebuilt (desideratum coverage), 15 reads a pinned variable,
+9 premise not stated, 1 union piece, 1 attained update, 7 other.
+
+## 2026-12-09 — A sharp softmax's own-step change factor agrees with its conditional model on the mixed ray too
+
+Since #647 `provenance.grows` reads every scaling axis, so `joint_router`'s logits input is Gaussian at init on the
+(width, experts) ray as along the width, and the conditional model (2026-12-01) applies there. 24 seeds, ratios
+(1, 2, 4): Adam model +0.299 (0.004), measured +0.317 ± 0.017; Muon +0.432 (0.006), +0.482 ± 0.030: the 2026-12-01
+historical rows, within band. `test_the_change_factor_under_the_logits_own_step_matches_its_conditional_model` gates
+both axes.
+
+## 2026-12-09 — The checker rebuilds the recipe's rows; what-ifs drop to mlp and lookup_mlp
+
+The verified checker now rebuilds the rows the recipe imposes on the bound graph (`Core/Cert.lean` `required`): each
+capped variable's bound, every term (own and emitted) and require of each owning op's recipe calls in every change
+channel, and each mapped parameter's step bound. A coefficient is certified only when `x*` satisfies them all
+(`certified`: lex-max over the listed and the rebuilt rows). Families it cannot rebuild refuse every coefficient:
+negative forward reads (held or exact forms), unit tensors, split forward reads (own rows, write means), variable
+kinds outside the recipe (`M`, `T`) and, strict, copy axes and decided desideratum coverage. mlp without two `act_lipschitz` rows is now
+rejected. Strict stays 0 everywhere (first blockers unchanged: row errors come first); no derivation can certify
+strictly until its recipe calls read no decided fact. What-if (decided reads accepted) before → after: mlp 3 → 3,
+lookup_mlp 3 → 3, prenorm 2/2/2 → 0, transformer 3 → 0, gpt 3 → 0, deep_transformer 12/14/7 → 0, attention_block
+4/1/1 → 0. First refusals: attend's calls read three operands against the graph's two, so no recipe call matches
+(transformer, gpt, deep_transformer, attention_block); norm's delta rule compares an unknown (prenorm). Per-op premises (`assumptions.per_op`) are now keyed in the core's table by
+family (`Generated.restsAt`).
+
+## 2026-12-09 — Strict derivation certificates certify 0 of 355 coefficients; the row set is unchecked
+
+Recount of the entry below after the #663 reviews: the 326 left out 29 exponents pinned to a previous solve (prenorm
+4, deep_transformer 15, attention_block 10), which now get an explicit uncertified verdict. Solved or pinned per
+solve: Llama 0/78, mlp 0/9, lookup_mlp 0/6, prenorm 0/9 ×3, transformer 0/40, gpt 0/57, deep_transformer 0/29 ×3,
+attention_block 0/17 ×3. First blockers: 203 decided read, 77 frozen read, 29 pinned, 15 reads a pinned variable, 12
+union piece, 8 premise not stated, 4 attained update, 7 other. What-ifs unchanged. A step weighing only rows that
+read no decided fact does certify strictly (mlp `mu[b_h1]` with its change bound's term and recipe bound): the
+emitter's duals, not the checker, pick the decided rows. Not checked: that the rows are all the derivation's; mlp
+without two `act_lipschitz` rows certifies `sigma[W_out]` at -1/2, the derivation's -1 (strict failing test).
+
+## 2026-12-09 — Strict derivation certificates certify 0 of 326 coefficients; decided reads block most
+
+Phase 2b checker (bound lines digested, decided reads rejected, rows rebuilt, attained rows under the update-attained
+decision), Adam, width. Certified / solved per solve: dense Llama 0/78 (rows justified 609/1186; first blockers 48
+decided read, 30 frozen read); mlp 0/9 (41/69; 4 decided read, 3 attained update, 2 union piece); lookup_mlp 0/6;
+prenorm_mlp_stack 0/9, 0/9, 0/5; transformer 0/40; gpt 0/57 (310/579; 28 frozen read, 9 union piece, 8 premise not
+stated); deep_transformer 0/28, 0/29, 0/15; attention_block 0/16, 0/17, 0/8. Phase 2a's 5/78 on Llama rested on reads
+Python decided (init coherence, floor bound, lookup input, update attained), now rejected naming the decider. What-if
+accepting decided reads (not a verdict): Llama 5; mlp 3, lookup_mlp 3, prenorm 2/2/2, transformer 3, gpt 3,
+deep_transformer 12/14/7, attention_block 4/1/1. Next: core fact checkers per decider, chained solves for frozen
+reads and pins, union pieces.
 ## 2026-12-05 — A read is certain over a closed count class from a derived length L0, possible at every length
 
 `index_maps.Reads` is sound by construction (reviews of 8edd71a and b1796a3). `may` holds what is read at some length.

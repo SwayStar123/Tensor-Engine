@@ -1,7 +1,7 @@
 """A mean shared across positions, read by every reduction over a growing count (`provenance.position_mean`): zero
 where a flip of sign-symmetric data read position-wise makes the entries odd (CLT), shared where every input read is
-such data (coherent), undecided otherwise (position_reduce: coherent; the averages: their stated readings). Each check
-is the executed slope along the count against the derivation's; negative controls show it can fire."""
+such data (coherent), undecided otherwise (read coherent, the stable side). Each check is the executed slope along
+the count against the derivation's; negative controls show it can fire."""
 from collections import defaultdict
 
 import pytest
@@ -146,9 +146,11 @@ def test_a_position_mean_reads_the_data_parity_of_its_entries(fn):
     assert off([check], SIZES) == []
 
 
-def test_a_position_mean_of_ids_is_read_coherent():
-    """One-hot ids are no sign-symmetric law: undecided, read coherent; their mean is the ids' law (Theta(1))."""
-    check = _check("position_reduce", "relu", encoding="one_hot")
+@pytest.mark.parametrize("kind", [kind for kind in KINDS if kind != "pool"])     # a pool's logits share its values' dims
+def test_a_position_mean_of_ids_is_read_coherent(kind):
+    """One-hot ids are no sign-symmetric law: undecided, read coherent by every reduction over positions (an average
+    read CLT there misses the repeated ids); their mean is the ids' law (Theta(1))."""
+    check = _check(kind, "relu", encoding="one_hot")
     assert check.engine == 0
     assert off([check], SIZES) == []
 
@@ -165,10 +167,8 @@ def test_an_undecided_position_mean_is_read_coherent_where_execution_averages_do
 @pytest.mark.parametrize("kind, fn", [(kind, "relu") for kind in KINDS]
                          + [(kind, "W_relu") for kind in KINDS if kind != "position_reduce"])
 def test_the_check_fires_without_the_derived_shared_mean(kind, fn, monkeypatch):
-    """Negative control: relu's mean read ZERO (position_reduce) or UNDECIDED (attend and pool: value_independence 1;
-    the delta rule: CLT) gives count^-1/2, which execution refutes."""
-    reading = provenance.ZERO if kind == "position_reduce" else provenance.UNDECIDED
-    monkeypatch.setattr(provenance, "position_mean", lambda ts, out: (reading, []))
+    """Negative control: relu's mean read ZERO gives count^-1/2, which execution refutes."""
+    monkeypatch.setattr(provenance, "position_mean", lambda ts, out: (provenance.ZERO, [], ()))
     check = _check(kind, fn)
     assert check.engine == pytest.approx(-0.5, abs=1e-9)
     assert fired([check], SIZES)

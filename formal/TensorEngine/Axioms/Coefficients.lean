@@ -14,6 +14,7 @@ namespace TensorEngine
 #print axioms atom_arctan_enclosure_identity_holds
 #print axioms coef_algebraic_analytic_identity_holds
 #print axioms cross_entropy_uniform_gradient_identity_holds
+#print axioms cross_entropy_exchangeable_gradient_identity_holds
 #print axioms relu_shift_tail_lower_identity_holds
 #print axioms gaussian_regression_identity_holds
 #print axioms adam_step_lower_identity_holds

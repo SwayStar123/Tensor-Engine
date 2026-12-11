@@ -60,6 +60,76 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
     assert certificate.coefs == baseline.coefs
 
 
+@pytest.mark.parametrize("shipped", ["MlpAdam", "MlpSgd", "MlpMuon"])
+def test_theta_one_logits_read_the_exchangeable_gradient_claim(shipped):
+    """Standard-parameterisation inits (Theta(1) logits): the readout's own targets certify from
+    `cross_entropy_exchangeable_gradient` (a lower bound) under `exchangeable_logits`, not `vanishing_logits`; Muon's
+    band, a per-sample hypothesis on the random ||G||_F, is refused."""
+    from tensor_engine import MultiplierFree, derive_for
+    from tensor_engine.exponents import Mono
+    from tensor_engine.model_zoo.models import mlp
+
+    opt = SHIPPED[shipped].optimizer
+    init = {"W_h1": Mono.of(width=Q(-1, 2)), "W_out": Mono.of(width=Q(-1, 2))}
+    spec = CertificateDerivation("Sp", "Theta(1) logits", lambda: derive_for(mlp(act="gelu"), opt, init=init), opt,
+                                 MultiplierFree())
+    _, d, targets, certificate = certify(spec)
+    readout = [t for t in targets if t.target in ("mu[W_out]", "mu[b_out]")]
+    assert len(readout) == 2
+    if shipped == "MlpMuon":
+        (band,) = [t for t in readout if t.target == "mu[W_out]"]
+        assert not band.certified and "band hypothesis holds on average only" in band.reason
+        readout.remove(band)
+    for t in readout:
+        assert t.certified and not t.exact, t.target
+        assert "cross_entropy_exchangeable_gradient" in t.cites and "cross_entropy_uniform_gradient" not in t.cites
+        assert "exchangeable_logits" in t.assumptions and "vanishing_logits" not in t.assumptions
+    assert cc.verify(certificate) == []
+    # the gradient depends on every forward weight: W_out^T delta is not conditionally centred by W_out
+    cfg = cc.Config(d.graph, d, parameterize(d, opt, MultiplierFree()))
+    bwd = cc.backward_readings(cfg, cc.forward_readings(cfg))
+    w_out = cc._op_of(d.graph, "W_out")
+    assert {"W_in", "W_h1", "W_out"} <= set(bwd[w_out.output.name].occurrences)
+    assert "W_out" not in bwd[w_out.inputs[0].name].centred_in
+
+
+def test_vanishing_logits_without_an_upper_bound_are_a_separate_stated_assumption():
+    """Vanishing logits read `vanishing_logits`; a vanishing lower bound with no upper bound only
+    `vanishing_logit_lower_bound` (stated); a Theta(1) lower bound with none has no reading."""
+    from dataclasses import replace
+    from tensor_engine import SGD, MultiplierFree, derive_for
+    from tensor_engine.exponents import Mono
+    from tensor_engine.model_zoo.models import mlp
+
+    d = derive_for(mlp(), SGD)
+    (t,) = d.graph.loss_inputs
+    cfg = cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
+    logits = cc.forward_readings(cfg)[t.name]
+    assert logits.ms.x != Mono() and logits.ms_hi is not None
+
+    def read(r):
+        return cc._loss_gradient(t, {t.name: r}, cfg, "cross_entropy", Mono(), ())
+
+    assert read(logits).assumptions == ("vanishing_logits",)
+    assert read(replace(logits, ms_hi=None)).assumptions == ("vanishing_logit_lower_bound",)
+    theta = read(replace(logits, ms=cc.Q(logits.ms.e), ms_hi=None))
+    assert isinstance(theta, cc.Unavailable) and "neither vanishing nor Theta(1)" in theta.reason
+
+
+def test_exchangeable_logits_need_an_untied_readout():
+    """A tied unembedding (the input's embedding rows) breaks the exchangeability of (logits, label); an untied readout
+    keeps it."""
+    from tensor_engine import MultiplierFree, SGD, derive_for
+    from tensor_engine.model_zoo.models import deep_transformer, mlp
+
+    for graph, expected in ((deep_transformer(tied=True), "readout weight embed is shared"), (mlp(), None)):
+        d = derive_for(graph, SGD)
+        cfg = cc.Config(d.graph, d, parameterize(d, SGD, MultiplierFree()))
+        (t,) = d.graph.loss_inputs
+        reason = cc._exchangeable_producer(t, cfg)
+        assert reason is None if expected is None else expected in reason
+
+
 def test_unsupported_transform_marks_only_affected_targets_undetermined():
     from tensor_engine import LION, UnitInit, derive_for
     from tensor_engine.model_zoo.models import mlp
@@ -571,6 +641,62 @@ def test_attention_moments_read_values_of_the_queries_tokens():
         return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
 
     assert model(False).predicted_rms(8)["attn"] == pytest.approx(model(True).predicted_rms(8)["attn"])
+
+
+def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
+    """Values of ids share a mean across positions (`provenance.position_mean`); attend's moment carries it through
+    their rho, the ids' collision chance 1 / vocab, which execution meets (attend_out against a given rho:
+    `test_score_row_law`). Values of a dense fixed map have a mean its assumed rho 0 drops: their moment is refused,
+    and only the carried mean states `GRAM_ACROSS_POSITIONS`. Tolerance: 4 SE over 30 seeds."""
+    import statistics
+
+    from tensor_engine import ADAM, Graph, Mono, derive_for
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.graph import DENSE
+    from tensor_engine.provenance import GRAM_ACROSS_POSITIONS, correlated_operands
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    def model(graph, base, seed=0):
+        torch.manual_seed(seed)
+        d = derive_for(graph, ADAM)
+        return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+
+    def carried(graph):
+        """attn's mean records' `law_mean`, and whether attn states the Gram clause."""
+        stated = {s.statement for s in derive_for(graph, ADAM).stated}
+        return ([c.law_mean for c in correlated_operands(graph)[0] if c.op == "attn" and "may share a mean" in c.reason],
+                f"attn: {GRAM_ACROSS_POSITIONS.statement}" in stated)
+
+    base = {"vocab": 4, "d_model": 16, "heads": 2, "head_dim": 8}
+    graph = _attention_graph(lambda g, scores: g.softmax(scores, "probs"))
+    assert carried(graph) == ([True], True)
+    ((_, predicted),) = model(graph, base).predicted_rms(8, with_rho=True)["W_v"]
+    correlations = []
+    for seed in range(30):
+        gen = torch.Generator().manual_seed(1000 + seed)
+        ids = [torch.randint(0, 4, (64, 8), generator=gen) for _ in range(2)]
+        inputs = {"value_tokens": F.one_hot(ids[1], 4).to(torch.get_default_dtype())}
+        with torch.no_grad():
+            _, record = model(graph, base, seed)(ids[0], record=True, inputs=inputs)
+        v = record["W_v"][0].double().flatten(2)
+        gram = torch.einsum("bsf,btf->st", v, v) / len(v)
+        correlations.append(((gram.sum() - gram.trace()) / (8 * 7) / gram.diag().mean()).item())
+    assert predicted == 1 / 4
+    se = statistics.stdev(correlations) / math.sqrt(len(correlations))
+    assert abs(statistics.mean(correlations) - predicted) < 4 * se, (correlations, predicted)
+
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k = (g.linear(h, (heads, head_dim), name) for name in ("W_q", "W_k"))
+    v = g.linear(g.input("table", g.dim("feats"), encoding=DENSE, origin="fixed_map"), (heads, head_dim), "W_v")
+    out = g.reshape(g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores"), "probs"), v, "attn"), (d,),
+                    "merge")
+    g.loss(g.linear(out, vocab, "unembed"), CROSS_ENTROPY)
+    assert carried(g) == ([False], False)
+    with pytest.raises(DerivationError, match="attn: .*may share a mean.*has no rule for correlated operands"):
+        model(g, {**base, "feats": 16}).predicted_rms(8)
 
 
 def test_only_ops_with_weights_summing_to_one_answer_averaging():

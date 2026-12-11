@@ -13,10 +13,10 @@ from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CON
                            PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
                            TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, member_share, routed_share,
-                              sequence_uses, use_terms)
+from ..param_geometry import (LOOKUP_ENCODINGS, UNRECORDED, LookupLaw, is_lookup_input, lookup_ids, member_share,
+                              op_share, routed_share, sequence_uses, use_terms)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
@@ -284,7 +284,7 @@ class MatrixUse(Primitive):
         update = () if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
             semantics.condition(READS_M, op))
-        rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
+        rows = _row_law(op).stated(lookup_ids(op.inputs[0])) if _selects(op) else ()      # `read_share`'s law
         rows += (COMMON_PART_POSITIONS,) if op.attrs.get("common_part") else ()
         rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
         if provenance.zero_at_init(op.param):
@@ -437,8 +437,11 @@ class MatrixUse(Primitive):
             coherent = grown if shares else ()
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason))
-            return {}                                          # an LLN limit is deterministic
-        y = provenance.par_mul(x, src)                         # columns times fixed-size inputs
+            # its input's parity kept (a sum keeps its terms', `own_mixed`); W's flip, exact but read mixed: parities
+            # see a shared mean, not the diagonal W W^T leaves, so a later read through W^T must not see W odd
+            y = provenance.own_mixed(provenance.par_mul(x, provenance.par_generic(src)))
+        else:
+            y = provenance.par_mul(x, src)                     # columns times fixed-size inputs
         if not after:
             return y
         # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
@@ -511,8 +514,8 @@ class MatrixUse(Primitive):
                   BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
                             None if None in fans else min(fans))]
         if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-            top = None if over.base_size is None else routed_share(over.base_size, op.attrs["exposure_constant"],
-                                                                   f"members selected of {over.name}")
+            top = None if over.base_size is None or op_share(op) == UNRECORDED else routed_share(
+                over.base_size, op.attrs["exposure_constant"], f"members selected of {over.name}")
             counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
                        BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
         return tuple(counts)
@@ -599,6 +602,8 @@ class Linear(BaseValue, InitRows, MatrixUse):
         common = total_size(tuple(d for d in coherent if d.size.powers))
         positions, attrs = op.attrs["positions"] - common, {"common_part": True} if common != ONE else {}
         rank = span_rank(op, *use_axes(op))
+        if rank is not None:        # a count of entries, so at least one: a P_eff at most one is never capped
+            rank = mono_max([rank, ONE])
         if rank is not None and not positions.le(rank):
             if rank.le(positions):
                 positions, attrs["span_rank"] = rank, True
@@ -923,4 +928,4 @@ def _row_gradient(op, d) -> Accumulation:
             "of the id's positions), which the graph structure does not give")
     law = _row_law(op)
     s = weight_gradient(op, d, use_positions(op, d.graph), law.share(lookup_ids(op.inputs[0]), sequence_uses(op)))
-    return replace(s, what="row gradient", assumes=s.assumes + law.stated)
+    return replace(s, what="row gradient", assumes=s.assumes + law.stated(lookup_ids(op.inputs[0])))

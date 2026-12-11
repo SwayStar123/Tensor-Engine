@@ -21,6 +21,13 @@ def int : Parser Int := do
   | some n => pure n
   | none => throw s!"expected an integer, got '{t}'"
 
+/-- `<num> <den>`. -/
+def rat : Parser Rat := do
+  let num ← int
+  let den ← nat
+  if den == 0 then throw "a zero denominator"
+  pure (mkRat num den)
+
 def repeatP {α : Type} (p : Parser α) : Nat → Parser (List α)
   | 0 => pure []
   | k + 1 => do

@@ -171,8 +171,21 @@ GRAPH = {
 def _derivative_corr(fn, rms, rho=0.5, constant=False):
     """`constants._derivative_corr`, of a constant activation (zero derivative everywhere: none is registered) if
     ``constant``."""
-    with mock.patch.object(constants, "_numpy", return_value=np.ones_like) if constant else mock.MagicMock():
+    with mock.patch.object(constants, "_derivative", return_value=np.zeros_like) if constant else mock.MagicMock():
         return constants._derivative_corr(fn, rms, rho)
+
+
+def _closed_correlation(fn, rho, vanishing=False):
+    """`constants._correlation` of a closed-form activation, its second moment patched to 0 if ``vanishing``."""
+    with mock.patch.object(constants, "act_moment", return_value=0.0) if vanishing else mock.MagicMock():
+        return constants._correlation(fn, 1.0, rho, False)
+
+
+def _declared_derivative(fn, undeclared=False):
+    """`constants._derivative`, of an activation declaring none if ``undeclared`` (every registered one declares)."""
+    activation = SimpleNamespace(derivative=None)
+    with mock.patch.object(constants, "_gaussian", return_value=activation) if undeclared else mock.MagicMock():
+        return constants._derivative(fn)
 
 
 STATISTIC = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1))
@@ -229,9 +242,12 @@ def _gram(inputs, layer, derivatives=None):
 
 
 NUMERICS = {
-    "tensor_engine.constants:_derivative_corr": (
-        *guards(_derivative_corr, ("gelu", 1.0), [("gelu", 1.0, 1.5)]),
-        *guards(_derivative_corr, ("gelu", 1.0), [("relu", 0.0), ("gelu", 1.0, 0.5, True)], DerivationError)),
+    "tensor_engine.constants:_derivative_corr": guards(_derivative_corr, ("gelu", 1.0),
+                                                       [("relu", 0.0), ("gelu", 1.0, 0.5, True)], DerivationError),
+    "tensor_engine.constants:_correlation": (
+        *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
+        *guards(_closed_correlation, ("relu", 0.5), [("relu", 0.5, True)], DerivationError)),
+    "tensor_engine.constants:_derivative": guards(_declared_derivative, ("relu",), [("relu", True)], DerivationError),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
     "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
     "tensor_engine.constants:gaussian_mean_vector": guards(
@@ -721,6 +737,21 @@ def _gated(decay: str, erase: bool = True):
     return g.tensors["o"].producer, replace(model.ctx, seq_len=T)
 
 
+def _gate_law_pass(low=None):
+    """A prediction pass through a per-head decay's gate law (`tests/test_delta_rule_gate_laws.graph`); ``low``
+    replaces the low end of every certified act moment."""
+    from tensor_engine import ADAM, constants, derive_for, parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.test_delta_rule_gate_laws import BASE, RATIO, SCALE, T, graph
+    g = graph("head")
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
+    certified = constants.act_moment_range
+    with mock.patch.object(constants, "act_moment_range",
+                           certified if low is None else lambda fn, p, r: (low, certified(fn, p, r)[1])):
+        return model.predicted_rms(T, inputs={"c": SCALE ** 2})
+
+
 def _predict(decay="input", erase=True, beta=(0.5, 0.9), gate=(0.3, 0.8), **fields):
     op, ctx = _gated(decay, erase)
     return PRIMITIVES["delta_rule"].predict(op, [(1.0, 0.0)] * 3 + [beta, gate], replace(ctx, **fields))
@@ -843,8 +874,10 @@ PRIMITIVE = {
         _predict, [{"beta": (0.5, -0.1)}, {"erase": False, "gate": (2.0, 0.9)}], FirstStepRefused),
     "tensor_engine.primitives.delta_rule:DeltaRule.trace": guards(_traced_scan, ("BTFF",), [("BFFF",)],
                                                                   FrontendError),
-    "tensor_engine.primitives.delta_rule:_atoms": _keyed(
-        _predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}], DerivationError),
+    "tensor_engine.primitives.delta_rule:_atoms": (
+        *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
+                DerivationError),
+        Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True)),
     "tensor_engine.primitives.rope:Rope.rope": (*_keyed(_rope, [{"fault": "both"}]),
                                                 *_keyed(_rope, [{"fault": "positions"}], DerivationError)),
     "tensor_engine.primitives.rope:Rope.validate_shape": guards(_rope_model, (4,), [(3,)]),

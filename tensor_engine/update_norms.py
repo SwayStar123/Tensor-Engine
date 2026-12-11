@@ -37,11 +37,12 @@ import math
 import numpy as np
 from dataclasses import dataclass
 
+from . import core
 from .assumptions import NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _crossings, _inner, _limit, _linear_map, read_rank, scaled_l2)
-from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
+from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .crossover import BaseCount, Crossover
 from .damped import consumed
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -291,13 +292,6 @@ class Clipped(Wrapper):
 ADAFACTOR = Chain(Clipped(Elementwise(power=2, moment="factored"), 1.0), "adafactor")
 
 
-def _rank_one_is_sign(iterations: int) -> bool:
-    """Balanced on a rank-one gradient is a sign outer product (claims.BALANCED_RANK_ONE_SIGN, proved from its
-    ``sign_iterations`` normalisations on; one keeps the fan-in factor's magnitudes)."""
-    return (iterations >= BALANCED_RANK_ONE_SIGN.value("sign_iterations")
-            and "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts)
-
-
 @dataclass(frozen=True)
 class Balanced(Transform):
     """Sinkhorn-balanced Nesterov update.
@@ -333,6 +327,9 @@ class Balanced(Transform):
     def below_damping_degree(self):
         return None
 
+    def sign_type(self, eps_vanishing):
+        return True         # unit-RMS rows from a row-norm threshold: a CLT-scale row moves a full step
+
     def __post_init__(self):
         object.__setattr__(self, "rank", _checked_rank("Balanced", self.rank))
         if self.rank not in ("one", "full", "auto"):
@@ -361,36 +358,34 @@ class Balanced(Transform):
     @property
     def one_use_direction(self):
         # tau > 0 zeroes the rows of G' under tau x the mean row norm, which a rank-one G can have: not a multiple of Sign(G)
-        return OneUseDirection.SIGN if self.tau == 0 and _rank_one_is_sign(self.iterations) else None
+        return OneUseDirection.SIGN if self.tau == 0 and self._rank_one_is_sign else None
 
     @property
     def keeps_sign(self):
         return self.tau == 0        # D_rows G D_cols, positive diagonals, after any number of normalisations
 
     @property
-    def _sign_outer_product(self):
-        return self.rank == "one" and _rank_one_is_sign(self.iterations)
+    def _rank_one_is_sign(self) -> bool:
+        """The step on a rank-one gradient is the sign outer product: the core's aligned reading of it
+        (claims.BALANCED_RANK_ONE_SIGN)."""
+        return core.structure(f"balanced 1 {self.iterations}") is Structure.ALIGNED
 
     @property
     def assumes(self):
-        if self._sign_outer_product:
-            return (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
         one = (RANK_ONE_GRADIENT,) if self.rank == "one" else ()
-        return one if self.structure == Structure.FLAT else (*one, BALANCED_POSITION_SUM)
+        return {Structure.ALIGNED: (*one, DENSE_RANK_ONE_FACTOR) if one else (), Structure.FLAT: one,
+                Structure.SIGN: (*one, BALANCED_POSITION_SUM)}[self.structure]
 
     @property
     def cap(self):
-        """1 on a rank-one gradient (the sign outer product, or claims.BALANCED_DIAGONAL's rank bound); else None."""
-        kept = "step_rank_at_most_gradient_rank" in BALANCED_DIAGONAL.facts
-        return ONE if self._sign_outer_product or (self.rank == "one" and kept) else None
+        """1 on a rank-one gradient (claims.BALANCED_DIAGONAL's rank bound); else None."""
+        return ONE if self.rank == "one" else None
 
     @property
-    def structure(self):
-        # rank one: the aligned sign outer product (claims.BALANCED_RANK_ONE_SIGN) or a rank-one update
-        # (claims.BALANCED_DIAGONAL); else a normalised sum over positions (`BALANCED_POSITION_SUM`)
-        if self._sign_outer_product:
-            return Structure.ALIGNED
-        return Structure.FLAT if self.cap == ONE else Structure.SIGN
+    def descriptor(self):
+        # the core's structure (`Core/Structure.lean`): rank one, the sign outer product or a rank-one update; else a
+        # normalised sum over positions (`BALANCED_POSITION_SUM`)
+        return f"balanced {int(self.rank == 'one')} {self.iterations}"
 
     def entry(self, g, fi, fo):
         (out,) = BALANCED_UNIT_ROWS.exponent(grad=g)
@@ -417,7 +412,7 @@ class Balanced(Transform):
         `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`).
         Several uses, or too few normalisations for the sign outer product: the executed alternating row / column
         normalisations have no closed form; read on the gradient's draw (`drawn_step`)."""
-        if law.uses > 1 or not _rank_one_is_sign(self.iterations):
+        if law.uses > 1 or not self._rank_one_is_sign:
             from .step_constants import drawn_step
             return drawn_step(law, self, betas)
         return Elementwise().first_step(law, betas)
@@ -499,6 +494,9 @@ class SignOrthogonal(Orthogonal):
     monotonicity = None             # G -> O(Sign(G)) is not monotone even for the exact polar factor (tests)
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
     row_blocks = RowBlocks.EQUAL    # Sign(M)'s slices have unit entries; comparable spectra (`parts.ROW_BLOCK_SPECTRA`)
+
+    def sign_type(self, eps_vanishing):
+        return True         # Sign(M) first
 
     def __post_init__(self):
         super().__post_init__()
@@ -658,6 +656,9 @@ class PostSecondMoment(Wrapper):
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     spectral = False                # D Q is not U f(S) V^T
+
+    def sign_type(self, eps_vanishing):
+        return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)

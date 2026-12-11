@@ -2,6 +2,7 @@
 the engine computes from, its bridge (`tools/formalization_map.py`); rule and executor are Lean-credited."""
 BRIDGES = {
     'act_abs_forward': 'rule',
+    'act_abs_mean': 'undeclared',
     'act_backward': 'one-sided',
     'act_bounded_forward': 'one-sided',
     'act_exp_backward': 'conditional',
@@ -35,8 +36,6 @@ BRIDGES = {
     'attend_backward_values': 'conditional',
     'attend_mean_plus_noise': 'conditional',
     'attention_score_scale_moment': 'conditional',
-    'balanced_diagonal': 'undeclared',
-    'balanced_rank_one_sign': 'undeclared',
     'balanced_unit_rows': 'undeclared',
     'block_softmax_derivative': 'conditional',
     'block_softmax_weights': 'conditional',
@@ -140,7 +139,6 @@ BRIDGES = {
     'rope_pair_zero_cross_moment': 'undeclared',
     'rope_rotation': 'rule',
     'rotated_damping': 'undeclared',
-    'rotated_rank_one': 'undeclared',
     'round_nearest_stall': 'rule',
     'route_backward_values': 'rule',
     'route_flip': 'conditional',

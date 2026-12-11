@@ -41,7 +41,7 @@ from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
 from .primitives.route import Run
-from .provenance import bounded_copy_sums, coherent_copy_sums, correlated_operands, init_provenance, scoped
+from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
@@ -170,14 +170,14 @@ class GraphModel(torch.nn.Module):
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
-        # the sums over copies read coherent at init, on the graph its assumptions are resolved on (a derivation's
-        # stepped graph: the uses it pruned pass no gradient; unsupplied: the graph's defaults): the first step's
-        # backward reads them so
-        read = graph if derivation is None else derivation.graph
-        with scoped(self.derivation_init):
-            assumptions = derivation.assumptions if derivation is not None else resolve_assumptions(graph, Assumptions())
-            self.coherent_copies = frozenset(c.site for c in coherent_copy_sums(read, assumptions))
-            self.bounded_copies = frozenset(c.site for c in bounded_copy_sums(read, assumptions))
+        # the sums over copies read coherent at init (a derivation's: on its stepped graph, the uses it pruned pass no
+        # gradient; unsupplied: the graph's defaults): the first step's backward reads them so
+        if derivation is None:
+            with scoped({}):
+                self.coherent_copies, self.bounded_copies = copy_sum_sites(
+                    graph, resolve_assumptions(graph, Assumptions()), {})
+        else:
+            self.coherent_copies, self.bounded_copies = derivation.copy_sites
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -283,10 +283,12 @@ class GraphModel(torch.nn.Module):
 
     def _dependent(self, op: Op) -> list:
         """The records of `correlated` that ``op``'s init moment reads (a sum needs only E[a b] = 0; a meeting only
-        across positions is carried by an `across_moment` rule's position correlation)."""
+        across positions is carried by an `across_moment` rule's position correlation, as is a shared mean of terms
+        its inputs' law gives, `Correlated.law_mean`)."""
         found = self.correlated.get(op.output.name, ())
         dependence = of(op).dependence(op)
-        return [c for c in found if not (c.uncorrelated and dependence.sum or c.across and dependence.across_moment)]
+        return [c for c in found if not (c.uncorrelated and dependence.sum or c.across and dependence.across_moment
+                                         or c.law_mean)]
 
     @cached_property
     def own_rows(self) -> dict[str, OwnRow]:

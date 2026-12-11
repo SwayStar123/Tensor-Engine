@@ -304,9 +304,9 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
             value = ((unused, ("hidden",)),)
         else:
             name = "W_unused" if named.kind == "param" else unused.name
-            pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "shares", "across_overlaps",
-                                      "activation_alignments"}
-            payload = {"structures": "flat", "broadcast_means": BroadcastMean(Mono()),
+            pair = named.path[-1] in {"structures", "transforms", "update_ranks", "broadcast_means", "shares",
+                                      "across_overlaps", "activation_alignments"}
+            payload = {"structures": "flat", "transforms": "plain", "broadcast_means": BroadcastMean(Mono()),
                        "activation_alignments": Coherence.INDEPENDENT}.get(named.path[-1], Mono())
             value = ((name, payload),) if pair else (name,)
         _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], _supplying(named.path, value))
@@ -2234,3 +2234,243 @@ def test_a_broadcast_mean_is_an_exact_zero_only_where_a_normaliser_its_eps_sets_
     graph.loss(graph.linear(z, (k,), "W_out", over=(d, f)), CROSS_ENTROPY)
     mean = dict(broadcast_parameter_means(graph))["g"]
     assert (mean.exponent is None) == ("g" in gradient_free(graph)) == (not zero)
+
+
+def _sums_of_one_product():
+    """Sums over a growing dim d of terms odd under W_a and W_b (each a CLT sum): a contraction, a fixed-side linear
+    (W_out's columns times b), a delta rule's scores, and a feature sum of the same contraction's terms; ``same`` is the
+    contraction times that feature sum (one CLT sum squared), ``apart`` the contraction times an independent one."""
+    g = Graph()
+    d, out = g.dim("d", width=1), g.dim("out", base_size=4)
+    x = g.input("x", g.dim("in", base_size=16), encoding="dense")
+    a, b, c = (g.linear(x, d, f"W_{n}") for n in "abc")
+    summed = g.contract(a, b, over=d, name="summed")
+    terms = g.feature_reduce(g.mul(a, b, "ab"), over=d, out=(), name="terms", operation="sum", axes=(-1,),
+                             keepdim=False)
+    g.mul(summed, terms, "same")
+    g.mul(summed, g.feature_reduce(g.mul(a, c, "ac"), over=d, out=(), name="other", operation="sum", axes=(-1,),
+                                   keepdim=False), "apart")
+    g.linear(b, out, "W_out")
+    g.delta_rule(a, b, g.linear(x, d, "W_v"), None, None, "scan")
+    return g
+
+
+@pytest.mark.parametrize("name, sources", [("summed", ("W_a", "W_b")), ("W_out", ("W_b",)),
+                                           ("scan", ("W_a", "W_b", "W_v"))])
+def test_a_sum_read_clt_keeps_its_terms_parity(name, sources):
+    """A source's sign flip maps each sum to plus or minus itself exactly, at any size: a sum over a growing dim, CLT
+    or coherent, is odd where its terms are (the CLT limit is a Gaussian fluctuation of that parity, not a constant);
+    no one coordinate's own values flip it (mixed); a readout's own weight is read mixed (`Linear.init_parity`)."""
+    g = _sums_of_one_product()
+    out = init_provenance(g)
+    producer = g.tensors[name].producer
+    parity = out.parity[producer.output.name]
+    assert any(c.op == producer.output.name and c.clt for c in out.contractions)
+    assert sorted(parity.odd_keys()) == sorted(sources)
+    assert all(parity[s + OWN] == 0 for s in sources)
+    assert name != "W_out" or parity["W_out"] == 0
+
+
+def test_a_clt_sum_times_a_sum_of_its_own_terms_is_not_read_zero_mean():
+    """The contraction times a feature sum of its own terms has mean E[(a . b)^2] > 0 (an even product); times a sum of
+    terms odd under W_c it is zero mean. Read even, the CLT sum made the first odd under W_a and W_b: a false zero."""
+    out = init_provenance(_sums_of_one_product())
+    assert not provenance.zero_mean("same", out)
+    assert provenance.zero_mean("apart", out)
+
+
+def _tanh_feature_sum() -> Graph:
+    """s = sum_n tanh(W x)_n, x a dense input of fixed size."""
+    g = Graph()
+    n = g.dim("n", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("one", base_size=1), encoding="dense"), n, "W"), "tanh", name="h")
+    g.loss(g.feature_reduce(h, (n,), (), "s", "sum", (2,), False))
+    return g
+
+
+def undecided_reductions():
+    """Feature reductions recording no init-coherence decision (an op the sweep decides nothing for), while held."""
+    from unittest import mock
+    from tensor_engine.primitives.feature_reduce import FeatureReduce
+    return mock.patch.object(FeatureReduce, "init_parity", lambda self, op, xs, sweep: xs[0])
+
+
+def test_an_undecided_sum_is_read_coherent_and_stated():
+    """A sum no init-coherence decision covers is read coherent (the larger reading), stated as `UNDECIDED_SUMS`; with
+    its decision recorded (CLT: odd under W's rows) it is neither."""
+    decided = derive_for(_tanh_feature_sum(), ADAM)
+    with undecided_reductions():
+        g = _tanh_feature_sum()
+        undecided = derive_for(g, ADAM)
+        assert provenance.undecided_sums(g) == {"s": ("n",)}
+    assert [s.statement.split(":")[0] for s in undecided.stated if s.name == provenance.UNDECIDED_SUMS.name] == [
+        "s along n"]
+    assert not any(s.name == provenance.UNDECIDED_SUMS.name for s in decided.stated)
+    assert (decided.scales["W"].sigma, undecided.scales["W"].sigma) == (Mono.of(width="-1/2"), Mono.of(width=-1))
+
+
+def test_a_depth_read_records_its_logits_sum_clt():
+    """A depth read's query is its own parameter (`Graph._param` refuses a reused name), which no key reads: its logits'
+    feature sum is recorded CLT, a random query's and a zero one's (exactly zero logits), and nothing is undecided."""
+    from tests.rulecheck_differential_shared import random_query_depth_read_graph
+    from tests.derivation_grid import GRAPHS
+    for g in (random_query_depth_read_graph(), GRAPHS["attnres"]()):
+        reads = [c for c in init_coherence(g) if c.kind == "depth_read"]
+        assert reads and all(not c.coherent and c.over for c in reads)
+        assert provenance.undecided_sums(g) == {}
+    d = derive_for(random_query_depth_read_graph(), ADAM)
+    assert not any(t.name == "read" for t, _ in d.assumptions.init_coherent)
+
+
+def _pretrained_head() -> Graph:
+    """tanh(W_in x) read by a pretrained fixed-side head W_out (growing input, fixed output)."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("one", base_size=1), encoding="dense"), g.dim("n", width=1), "W_in"),
+              "tanh", name="h")
+    g.loss(g.linear(h, g.dim("c"), "W_out"), CROSS_ENTROPY)
+    g.freeze("W_out", pretrained=True)
+    return g
+
+
+def _pretrained_query() -> Graph:
+    from tests.rulecheck_differential_shared import random_query_depth_read_graph
+    g = random_query_depth_read_graph()
+    g.freeze("read", pretrained=True)
+    return g
+
+
+@pytest.mark.parametrize(("build", "op", "dim"), [(_pretrained_head, "W_out", "n"),
+                                                  (_pretrained_query, "read", "hidden")])
+def test_a_pretrained_operand_states_its_clt_reading(build, op, dim):
+    """A sum a record reads CLT with a pretrained parameter among its operands (a fixed-side linear, a depth read's
+    query) rests on `PRETRAINED_SOURCES`, stated wherever ``init_coherent`` leaves it CLT (end to end for the head:
+    the pretrained depth read refuses elsewhere, an unattained spread bound)."""
+    g = build()
+    assert provenance.premised_sums(g) == {op: ((dim,), (provenance.PRETRAINED_SOURCES,))}
+    resolved = solve.resolve_assumptions(g, Assumptions())
+    assert solve._clt_premises(g, resolved) == (provenance.PRETRAINED_SOURCES,)
+    if build is _pretrained_head:
+        assert provenance.PRETRAINED_SOURCES in derive_for(g, ADAM).stated
+
+
+def _supplied(g: Graph, name: str, dims: tuple[str, ...]) -> Assumptions:
+    """The derived assumptions with ``name``'s ``init_coherent`` entry supplied as ``dims``."""
+    a = solve.resolve_assumptions(g, Assumptions())
+    entries = [(t, ds) for t, ds in a.init_coherent if t.name != name] + [(g.tensors[name], dims)]
+    return replace(a, init_coherent=tuple(entries))
+
+
+def _half_decided() -> Graph:
+    """s = sum_{n, m} tanh(W x)_{nm}."""
+    g = Graph()
+    n, m = g.dim("n", width=1), g.dim("m", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("one", base_size=1), encoding="dense"), (n, m), "W"), "tanh", name="h")
+    g.loss(g.feature_reduce(h, (n, m), (), "s", "sum", (2, 3), False))
+    return g
+
+
+def test_a_supplied_entry_withholds_the_default_statements():
+    """A supplied ``init_coherent`` entry other than the derived one is the user's reading: neither `UNDECIDED_SUMS`
+    (a sum whose m is recorded CLT and n is undecided, supplied coherent along both) nor a CLT route's premise (a data
+    flip read coherent) is stated for it."""
+    from unittest import mock
+    from tensor_engine.primitives.feature_reduce import FeatureReduce
+
+    def only_m(self, op, xs, sweep):
+        (m,) = [d for d in op.inputs[0].dims if d.name == "m"]
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, (m,), (), (), "m only"))
+        return xs[0]
+    with mock.patch.object(FeatureReduce, "init_parity", only_m):
+        g = _half_decided()
+        assert provenance.undecided_sums(g) == {"s": ("n",)}
+        derived = solve.resolve_assumptions(g, Assumptions())
+        assert [s.name for s in solve._undecided_reads(g, derived)] == [provenance.UNDECIDED_SUMS.name]
+        assert solve._undecided_reads(g, _supplied(g, "s", ("n", "m"))) == ()
+    g = _data_feature_mean("tanh")
+    assert solve._clt_premises(g, solve.resolve_assumptions(g, Assumptions())) == (provenance.INDEPENDENT_DATA,)
+    assert solve._clt_premises(g, _supplied(g, "s", ("n",))) == ()
+
+
+def _rescaled_mlp() -> Graph:
+    """`mlp` with W_h1's init law "rescaled": deterministic or not zero-mean (`init_law.base_law`)."""
+    g = mlp()
+    g.params["W_h1"].init_law = "rescaled"
+    return g
+
+
+def test_a_matrix_side_is_decided_only_by_its_law():
+    """A Gaussian matrix's side (i.i.d. zero-mean, random init) and a zero weight's are decided; a pretrained matrix's
+    (and the pretrained head's) is read CLT under `PRETRAINED_SOURCES`, stated; a matrix of a rescaled (not zero-mean)
+    law is undecided, read coherent and stated."""
+    from tests.models_pretrained import pretrained_mlp
+    assert provenance.undecided_sums(mlp()) == {} == provenance.premised_sums(mlp())
+    assert provenance.undecided_sums(mlp_zero_readout()) == {}
+    pretrained = pretrained_mlp()
+    assert provenance.undecided_sums(pretrained) == {}
+    assert provenance.premised_sums(pretrained) == {name: (("hidden",), (provenance.PRETRAINED_SOURCES,))
+                                                     for name in ("W_out", "W_h1")}
+    assert provenance.PRETRAINED_SOURCES in derive_for(pretrained, ADAM).stated
+    rescaled = _rescaled_mlp()
+    assert provenance.undecided_sums(rescaled) == {"W_h1": ("hidden",)}
+    d = derive_for(rescaled, ADAM)
+    assert dict((t.name, dims) for t, dims in d.assumptions.init_coherent)["W_h1"] == ("hidden",)
+    assert any(s.name == provenance.UNDECIDED_SUMS.name for s in d.stated)
+
+
+def _data_feature_mean(act: str) -> Graph:
+    """The mean over growing n of act(x), x dense data; a head reads it."""
+    g = Graph()
+    n, k = g.dim("n", width=1), g.dim("k")
+    h = g.act(g.input("x", (k, n), encoding="dense"), act, name="h")
+    g.loss(g.linear(g.feature_reduce(h, (n,), (k,), "s", "mean", (3,), False), g.dim("c"), "W"), CROSS_ENTROPY)
+    return g
+
+
+def _data_position_mean(act: str) -> Graph:
+    from tests.test_position_means import _graph
+    return _graph("position_reduce", act, "dense", "data")[0]
+
+
+def _gated_mix(act: str) -> Graph:
+    """sum_n gate_n values_nk / n, gate and values act of distinct random maps of a fixed input."""
+    g = Graph()
+    one, n, k = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("k")
+    x = g.input("x", one, encoding="dense")
+    gate = g.scale(g.act(g.linear(x, n, "Wa"), act, name="gate"), Mono.of(width=-1), "mean gate")
+    values = g.act(g.linear(x, (n, k), "Wb"), act, name="values")
+    g.loss(g.linear(g.mix(gate, values, n, "s"), g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def _scores(shared: bool) -> Graph:
+    """Per head, q . k over growing hd, k a projection of its own or q itself."""
+    g = Graph()
+    d, hd, h = g.dim("d", width=1), g.dim("hd", width=1), g.dim("h")
+    x = g.linear(g.input("tokens", g.dim("vocab")), d, "embed")
+    q = g.linear(x, (h, hd), "W_q")
+    k = q if shared else g.linear(x, (h, hd), "W_k")
+    g.loss(g.linear(g.act(g.contract(q, k, over=hd, name="s"), "tanh"), g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def _premise(name):
+    from tensor_engine.assumptions import CONTRACT_FORWARD_MOMENTS
+    from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
+    return {"data": provenance.INDEPENDENT_DATA, "mix": ORTHOGONAL_TERMS, "contract": CONTRACT_FORWARD_MOMENTS}[name]
+
+
+@pytest.mark.parametrize(("build", "op", "premise", "cases"), [
+    (_data_feature_mean, "s", "data", ("tanh", "relu")), (_data_position_mean, "out", "data", ("tanh", "relu")),
+    (_gated_mix, "s", "mix", ("tanh", "sigmoid")), (_scores, "s", "contract", (False, True))])
+def test_a_clt_reading_states_the_premise_of_its_route(build, op, premise, cases):
+    """The premise a CLT verdict rests on (a data flip: `INDEPENDENT_DATA`; a weighted sum's or a contraction's
+    orthogonal terms) is in `Derivation.stated` exactly where the sweep reads the sum CLT; each first case is CLT,
+    each second coherent."""
+    read = []
+    for case in cases:
+        g = build(case)
+        (record,) = [c for c in init_coherence(g) if c.op == op]
+        stated = derive_for(g, ADAM).stated
+        assert bool(record.clt) == (_premise(premise) in stated), (case, record)
+        read.append(bool(record.clt))
+    assert read == [True, False]

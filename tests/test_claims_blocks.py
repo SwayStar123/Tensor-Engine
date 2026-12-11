@@ -1152,7 +1152,7 @@ def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
             p /= p.sum(1, keepdims=True)
             energy[start:stop] = (p ** 2).sum(1)
         true = energy.mean()
-        eng = mean_sum_p2(keys, 1.0, samples=150000)
+        eng = mean_sum_p2(keys, 1.0)
         assert abs(true / eng - 1) < tol, (dh, keys, true, eng)
 
 

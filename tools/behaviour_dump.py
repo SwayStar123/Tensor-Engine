@@ -256,6 +256,7 @@ def freeze_rules() -> None:
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
                     "numeric_scales": [[op, attribute, _mono_json(scale), reason]
                                        for (op, attribute), (scale, reason) in sorted(d.numeric_scales.items())],
+                    "copy_sites": [sorted(sites) for sites in d.copy_sites],
                     "rules": {n: {"shape": r.shape, "stock": r.stock, "role": _role_json(r.role),
                                   **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
                               for n, r in rules.items()},
@@ -281,7 +282,7 @@ def _load_frozen():
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
                                     numeric_scales=scales, derived_with=(("depth",), {}),
-                                    assumptions=SimpleNamespace(init_coherent=None)), rules)   # as frozen
+                                    copy_sites=tuple(frozenset(sites) for sites in entry["copy_sites"])), rules)
     return out
 
 
@@ -409,6 +410,12 @@ def traced_section() -> list[str]:
 
 # ----- param groups, models ------------------------------------------------------------------------------
 
+def model_ratios():
+    """The scaling point the model cases run at; axes not listed (seq, ...) stay at base."""
+    from tensor_engine.torch_model import AxisRatios
+    return AxisRatios({"width": 2.0, "depth": 1.5})
+
+
 def model_section(frozen) -> list[str]:
     import torch
 
@@ -431,7 +438,7 @@ def model_section(frozen) -> list[str]:
                 geometry = param_geometry(graph)     # frozen rules record no contract: the optimizer they were derived for
                 rules = {n: replace(r, contract=update_contract(opt, graph.params[n], geometry[n]))
                          for n, r in rules.items()}
-                shape = Shape(base, {"width": 2.0, "depth": 1.5}, base_depth)
+                shape = Shape(base, model_ratios(), base_depth)
                 unit = gauge_name == "unit"
                 torch.manual_seed(0)
                 model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)

@@ -9,7 +9,8 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
+                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, ROW_STEP_HITS, RUN_WITHIN_STEPS, Choice, Decided,
+                          Decision, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, H, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, StepForm, Transform, TransformRuleData, clip_binds, horizon_power,
                        transform_rule_data)
@@ -21,8 +22,10 @@ from . import certified
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .grades import MARK
+from .param_geometry import UNRECORDED, op_share
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
-from .graph import Graph
+from .graph import ONE_HOT, Graph
+from .param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
     from .solve import Derivation
@@ -59,6 +62,9 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
         over = op.attrs.get("support_over")
         exposure = Exposure()
         if over is not None:
+            if op_share(op) == UNRECORDED:
+                raise DerivationError(f"{op.output.name}: a routed share k / N is not recorded (no route exposure): "
+                                      "its data exposure is not derived")
             exposure = Exposure(op.attrs["exposure_scale"], op.attrs["exposure_constant"])
         found.setdefault(op.param.name, []).append((op.output.name, exposure))
     result = {}
@@ -123,7 +129,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
-        result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
+        result[name] = replace(scheduled, assumes=scheduled.assumes + coupled + row_premises(d, name))
     return result
 
 
@@ -529,17 +535,30 @@ class Undetermined:
         return f"undetermined ({self.reason})"
 
 
-def sparse_batch_law(name: str, geometry) -> Undetermined | None:
-    """Refuse the generic entrywise batch law without primitive-declared full gradient support. A lookup reads the
-    columns of the ids its batch holds, so the read share and the gradient on a read column move with B as the batch's
-    ids fill the table, which the minibatch-mean law (every entry a mean of B samples) does not describe."""
-    if geometry.gradient_support == "full":
-        return None
-    if not geometry.lookup_only:
-        return Undetermined(f"{name}: no primitive-declared full gradient support; its entrywise batch law "
-                            "is not derived")
-    return Undetermined(f"{name}: a lookup's step reads the columns of the ids its batch holds; how that support and "
-                        "the gradient on a read column scale with the batch is not derived")
+def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
+    """What the minibatch-mean law rests on for parameter ``name`` where a use its gradient reaches looks it up at ids:
+    a read row's gradient sums the batch's hits of its id, so its statistics follow the law on `ROW_MEMORY` and its
+    per-step gradient (``per_step``, admitted only on declared full or column support) on `ROW_STEP_HITS`. Nothing
+    otherwise (a position table's rows are read by every example)."""
+    r = d.params[name]
+    ids = any(op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
+              and op.inputs[0].encoding == ONE_HOT for op in d.graph.ops)
+    if per_step:
+        return (ROW_STEP_HITS,) if ids and r.geometry.gradient_support in ("full", "columns") else ()
+    return (ROW_MEMORY,) if ids else ()
+
+
+def entrywise_batch_law(d: Derivation, name: str, b: Mono, error: str | None) -> tuple[Mono | Undetermined,
+                                                                                      tuple[Stated, ...]]:
+    """Parameter ``name``'s per-step gradient batch law, the minibatch-mean law ``b`` (`TrainingScale.moments`';
+    ``error``: why it is not derived), and what it rests on (`row_premises`); refused without primitive-declared full
+    or column support."""
+    if error:
+        return Undetermined(error), ()
+    if d.params[name].geometry.gradient_support not in ("full", "columns"):
+        return Undetermined(f"{name}: no primitive-declared full or column gradient support; its entrywise batch law "
+                            "is not derived"), ()
+    return b, row_premises(d, name, per_step=True)
 
 
 @dataclass(frozen=True)

@@ -12,9 +12,9 @@ import TensorEngine.Generated.ActLower
 import TensorEngine.Proofs.ActLower.AbsMean
 import TensorEngine.Proofs.ActLower.BoundedDecay
 import TensorEngine.Proofs.ActLower.Brackets
+import TensorEngine.Proofs.ActLower.HomMean
 import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Gelu.CdfSeries
-import TensorEngine.OpsReal.ElementwiseVjp
 
 open MeasureTheory ProbabilityTheory
 
@@ -215,8 +215,15 @@ theorem act_sin_lower_scaling_holds : act_sin_lower_scaling := fun _ _ hN hξ =>
 
 /-! ### act_abs_mean -/
 
-theorem act_abs_mean_identity_holds : act_abs_mean_identity := fun v =>
-  ⟨ActLower.gauss_abs_silu v, ActLower.gauss_abs_gelu v⟩
+theorem act_abs_mean_identity_holds : act_abs_mean_identity := fun v => by
+  rw [ActLower.gauss_abs_silu v, ActLower.gauss_abs_gelu v]
+  constructor <;> ring
+
+/-! ### act_homogeneous_mean -/
+
+theorem act_homogeneous_mean_identity_holds : act_homogeneous_mean_identity :=
+  ⟨fun μ _ hi h0 => ActLower.centred_means μ hi h0, fun μ _ hf => ActLower.moment_holder μ hf,
+    ActLower.integral_abs_gauss, fun n M y c hn hy hc hm => ActLower.sum_sq_le_integral_meanSquare n M y c hn hy hc hm⟩
 
 /-! ### act_gaussian_brackets -/
 

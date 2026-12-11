@@ -2218,7 +2218,7 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
 def test_a_constant_read_as_zero_mean_is_refuted_by_execution(monkeypatch):
     """Negative control: reading the constant's entries as of mean zero (the former reading of entries of no source)
     gives a CLT mean (-1/2), which execution (0) refutes."""
-    monkeypatch.setattr(provenance, "feature_mean", lambda t, out: (provenance.ZERO, []))
+    monkeypatch.setattr(provenance, "feature_mean", lambda t, out: (provenance.ZERO, [], ()))
     g, ref = _data_map("constant")
     derivation = derive_for(g, ADAM)
     assert (derivation.forward["summed"] - derivation.forward[ref]).get("width") == Fraction(-1, 2)
@@ -2505,12 +2505,22 @@ def test_mla_with_a_fixed_size_latent_reads_a_growing_sequence_coherently():
         assert check.engine == pytest.approx(engine) and validate.off([check], READ_SIZES) == []
 
 
-@pytest.mark.parametrize("zero", [("W_q",), ("W_vb",), ("W_q", "W_vb")])
-def test_attention_with_a_zero_init_operand_meets_nothing_at_init(zero):
-    """Zero queries (the muP recipe: zero scores, uniform weights reading no source), zero values, or both: a
-    deterministic operand meets nothing at init, so the attention derives over the growing sequence."""
+@pytest.mark.parametrize("zero", [("W_vb",), ("W_q", "W_vb")])
+def test_attention_with_zero_init_values_meets_nothing_at_init(zero):
+    """Zero values, with zero queries or not: a zero operand meets nothing and shares no mean at init, so the attention
+    derives over the growing sequence."""
     assert correlated_operands(_mla(*zero)) == ([], ())
     assert derive_for(_mla(*zero), ADAM).issues == []
+
+
+def test_uniform_weights_over_values_of_ids_are_read_coherent():
+    """Zero queries (the muP recipe: uniform weights reading no source) average values of a fixed vocabulary's ids, whose
+    mean no sign flip cancels: read coherent, as executed past the crossover (4 ids; at 64, T^-0.3 lies below it)."""
+    (found,) = correlated_operands(_mla("W_q"))[0]
+    assert (found.op, found.growing) == ("o", ("seq",)) and "averaged terms (W_vb)" in found.reason
+    base = {"width": 16, "latent": 4, "heads": 1, "hd": 8, "vocab": 4, "out": 3}
+    check = _conformance(_mla("W_q"), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
+    assert check.engine == 0 and validate.off([check], READ_SIZES) == []
 
 
 def test_copies_along_a_fixed_contracted_dim_are_stated():

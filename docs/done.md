@@ -1,4 +1,7 @@
 # Done
+- **C2 certificate checker (P450 follow-up 5b, 2026-12-10).** The verified core checks P450's character-support
+  certificate over a program (op `support`, `Core/Support.lean`), proved sound at every size (`check_sound`,
+  `check_average`, `check_expectation`, claim `c2_character_support`). No engine caller yet (task 5a).
 - **Shared-mean soundness, sign-flip certificates (port of #318, #321; 2026-12-07).** Init coherence reads sums over
   dims growing along any axis; a contraction over a fixed dim states `operand coordinates uncorrelated` where an
   operand may share a nonzero mean, unless a sign flip certifies its coordinates (`measurable.uncorrelated_along`:
@@ -2443,3 +2446,76 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derivations 1.47x faster, byte-identical (2026-12-07).** Typed delta runs replayed by the rule memo; per-derive
   memos of `deviation_rule`, upstream parameters and ATTAINS entries (`provenance.once_in_scope`); a refresh that
   changes attributes a scoped memo read raises (`provenance.refreshing`). Every derivation golden identical.
+- **P450 kernel regularity stated (2026-12-09).** `kernel_regularity`: (RS_lim) on two-sided hidden matrices of non-PL
+  programs (`Primitive.kinked`, `Transform.sign_type`) and the in-law step-1 update of a sign-type step through a norm
+  and a kink (`Primitive.projects_backward`, `dead_entries`); `netsor_moment_master_zdot` cites Prop R.
+- **Certificates bind the operands past the inputs (2026-12-09).** Op lines carry `reads=` (`rules.operands`);
+  the checker now matches attend's recipe calls. Plant: attend's scores unbound. What-ifs unchanged: norm's
+  saturate blocks next.
+- **Certificate duals over accepted rows (2026-12-09).** Each step's duals re-solved over the rows the strict check
+  accepts (`certificate._accepted_duals`): 18 strict LPs check (mlp 3, gpt 15), held at 0 by desideratum coverage.
+- **Core fact checker: lookup input (2026-12-09).** Decided in Lean from the bound graph (`Core/Lookup.lean`) with
+  soundness proofs; strict coverage still 0 of 355 (init coherence is read first).
+- **Certificate completeness (2026-12-09).** The verified checker rebuilds the rows the recipe imposes from the bound
+  graph (`Core/Cert.lean` `required`) and certifies only when `x*` meets them; `certified` now states lex-max over the
+  listed and the recipe's rows (`Imposed`, `Rebuilt`). Plant: two omitted `act_lipschitz` rows. Per-op premises keyed
+  by family in the core's table (`assumptions.per_op`, `Generated.restsAt`).
+- **Exact activation constants and the Theta(1)-logit loss gradient (O17 c, 2026-12-10).** `closed_forms.py`: exact
+  Gaussian moments, E|.| and correlation kernels of the piecewise-polynomial activations (relu, leaky, abs, relu6,
+  hardsigmoid, hardswish: truncated moments, Owen's T), exp, sin and erf-GELU; analytic derivatives replace central
+  differences; `act_abs` and leaky's second moment compute from their claims; the remaining 2-D quadrature aligns its
+  panels with the kink line. Largest error removed: exp's kurtosis at r = 2.5 was half its value (truncation).
+  `cross_entropy_exchangeable_gradient` (Lean): under exchangeable logits, averaged over the classes, E|p - onehot| is
+  2 (V - 1)/V^2 and its mean square lies in [(V - 1)/V^2, 2 (V - 1)/V^2] at any logit scale; Theta(1) logits now
+  certify the readout's own targets (+5 on standard-parameterisation gelu MLPs; shipped certificates
+  unchanged).
+- **Kink probe (2026-12-09).** `kinks.check_kinks` reads where an executed scalar function jumps (phi or phi', float64
+  autograd, bisected) against its declared breakpoints. Every activation (`test_conformance`) and every elementwise site
+  of the soundness corpus (`soundness.check_kinked`) passes; none was misdeclared.
+- **Token-id premises (2026-12-10).** `UNIFORM_IDS` replaced by `FIXED_ID_LAW` (one id law at every size; at a fixed
+  vocabulary no exponent reads the law) and `UNIFORM_GROWTH` (a growing one); `ROW_MEMORY` states where a token table's
+  batch and duration factors and statistics hold, `ROW_STEP_HITS` where its per-step gradient does; parameterize,
+  compounding and range now agree on an untied one through them (`sde.entrywise_batch_law`). Checks
+  `validate.fixed_id_law`, `validate.row_memory`, `validate.row_step_hits` replace the collision check `uniform_ids`;
+  `SPREAD_IDS` is stated.
+- **Per-family what-if (2026-12-10).** `cert-whatif <families>`, a `blocker` line per uncertified coefficient,
+  `certificate.redual`, `tools/cert_whatif.py` (blocker stacks, smallest family sets pruned jointly). Counts: >= 1: 6
+  families (9), >= 10: 7 (11), >= 50: 8 (53).
+- **Exact softmax moments (2026-12-10, O17(a)).** One row's moments over Gaussian scores, constant keys and a sink
+  (`softmax_moments`: Gamma identity, trapezoid quadrature with a stated per-entry bound <= 1e-10 relative, KeyPoly
+  expansion) replace the 20,000 fixed-seed draws in attention / router / pool unit constants, `feature_softmax`
+  member moments and `cross_entropy_gradient_ms`; score RMS no longer rounded to 3 decimals. Largest move: E c^4 at
+  8+1 keys, sigma 3, 1.2107e-4 -> 1.5924e-4 (sampling error 24%). Derivation goldens unchanged.
+- **Exact copy ties (2026-12-10, many_tokens_limit change 4).** The verified core decides when a copy axis is an exact
+  tie (`Core/Ties.lean`: every op touching it equivariant with no per-copy draw, no input or loss on it; soundness
+  `Proofs/Core/Ties.lean`: `tie_invariant`, `fixed_gradient`, `pairing_zero`, `swap_witness`). A tied parameter's
+  update is read in its own deviation run under `COPY_TIE_PAIRING` (undetermined) instead of
+  `UPDATE_INPUT_ALIGNMENT`; its operands' deviations as for a shared parameter. No grid or zoo graph has a tie:
+  goldens unchanged.
+- **Copy ties, review fixes (2026-12-10).** The tie is a call field (`Context.tied`, `tie=1`, rule memo keys; the
+  checker refuses it, `Cert.lean` `decidedFields`) and decided BOUNDED per tied parameter; only the aligned pairing is
+  replaced. `tied_trajectory` proves end to end from the decider's input condition (written-before-read ops, tied
+  init, equivariant optimizer step with state); `gain_witness` is nondegenerate. Scale / Offset with a table of
+  several values are not equivariant (`fixed_alike`; plant `tie_refuted`). `pairing_zero` is now
+  `no_copy_difference_component`. Goldens unchanged.
+- **Certified activation moments (2026-12-10, O17(h)).** `Core/Gauss.lean` `expect` encloses E g(Z) for a
+  straight-line program g (midpoint rule with interval jets met with the flat rule per cell, Chernoff tails from a
+  growth bound; `expect_sound`), served as the core's `quad` op; the dyadic / elementary / program machinery moved from
+  Window/Check into `Core/` (single source). `gauss_quad` targets relative 1e-7 for activation moments (1e-6 with a
+  kink) and gives Mehler's series with its Parseval tail; `min_width._moment` reads them in place of its assumed 1e-15
+  error. Activations without a program (sin, bounded_decay, softplus, sqrt, exp) are now Undetermined in min_width.
+- **Certified activation zero sets (2026-12-10, E12).** `Core/Vanish.lean` `vanish` certifies a program's zeros on
+  [-8, 8] as none (|g| >= c there, `vanish_none`) or one simple zero at 0 (g 0 = 0, |g z| >= c|z|, `vanish_simple`):
+  per dyadic cell a value enclosure excluding 0, or on the cell straddling 0 a jet derivative enclosure excluding 0
+  (mean value theorem), g(0) = 0 by point evaluation; served as the core's `vanish` op. `Act.vanishing_order` reads it
+  (`vanish.act_zero_set`) in place of its float grid scan, stating `ACT_ZEROS_IN_RANGE`. No longer derived: exp,
+  softplus, sqrt_softplus, bounded_decay (no program) and leaky_relu (a kink at 0).
+- **Copy ties, round 2 (2026-12-10).** `equivariant_at(op, axis)` is per axis (a fixed table breaks only the axes it
+  varies along); `ties` reads the new `Primitive.permutes` (mixed axes order-free; GroupNorm's grouped dim, repeats and
+  sliced biases refused). A tied read is decided BOUNDED with a `NotMaximal` report, never stated, from the rows
+  that logged it. `gain_trajectory`: `tied_trajectory`'s hypotheses hold together under SGD.
+- **Per-token step-0 backward band (2026-12-11, many_tokens_limit 3a).** `Proofs/TransposeBounds/PerToken.lean`,
+  claim `per_token_step0_backward`: a Gaussian W0 used once, inputs h_q(theta) and signals g_q = F_q(W0 h_q, theta)
+  with theta independent: outside 3 Q e^-u every token has 1 - eps <= R_q <= (1 + eps)(1 + rho), any Q against n
+  (Laurent-Massart on chi^2_{n_in - 1} given W0 u, now GramNet's `chi_band`, and on chi^2_{n_out}). At n_in = 4096,
+  Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.

@@ -1,7 +1,14 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Cert
+import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.Rank
 import TensorEngine.Proofs.Core.ReadsPull
+import TensorEngine.Proofs.Core.Replay
+import TensorEngine.Proofs.Core.Support
+import TensorEngine.Proofs.Core.Ties
+import TensorEngine.Proofs.Core.Vanish
 
 namespace TensorEngine.Core.Scale
 
@@ -26,6 +33,55 @@ namespace TensorEngine.Core.Scale
 
 end TensorEngine.Core.Scale
 
+namespace TensorEngine.Core.Cert
+
+#print axioms verdict_none_lexMax
+#print axioms masked_row
+#print axioms errors_none
+#print axioms feasible_masked
+#print axioms violated_none
+#print axioms certified
+#print axioms accepts_strict
+#print axioms callFields_selects
+#print axioms fieldsOf_selects
+#print axioms structureOf_withStructures
+#print axioms fieldsOf_xf
+#print axioms decided_structure_xf
+#print axioms rankOf_withRanks
+#print axioms fieldsOf_rank
+#print axioms decided_rank_core
+
+end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Lookup
+
+#print axioms selects_iff
+
+end TensorEngine.Core.Lookup
+
+namespace TensorEngine.Core.Structure
+
+#print axioms signOuter_iff
+#print axioms Desc.decide_sound
+#print axioms Spec.deterministic
+#print axioms rank_unread
+#print axioms Desc.rank_sound
+#print axioms RankSpec.deterministic
+
+end TensorEngine.Core.Structure
+
+namespace TensorEngine.Rules
+
+#print axioms Exp.subst_add
+#print axioms Exp.subst_sub
+#print axioms Exp.subst_smul
+#print axioms Exp.subst_one
+#print axioms Exp.subst_plain
+#print axioms Exp.eq_of_canon
+#print axioms eval_subst
+
+end TensorEngine.Rules
+
 namespace TensorEngine.Core.Reads
 
 #print axioms eval_of_inClass
@@ -45,3 +101,41 @@ namespace TensorEngine.Core.Reads
 #print axioms seedEventually_sound
 
 end TensorEngine.Core.Reads
+
+namespace TensorEngine.Core.Support
+
+#print axioms sgn_xor
+#print axioms sgn_flipOf
+#print axioms has_bil
+#print axioms has_depends
+#print axioms Has.parity
+#print axioms step_sound
+#print axioms run_sound
+#print axioms check_sound
+#print axioms check_average
+#print axioms values_flip
+#print axioms check_expectation
+
+end TensorEngine.Core.Support
+
+namespace TensorEngine.Core.Ties
+
+#print axioms eval_equivariant
+#print axioms tie_invariant
+#print axioms fixed_gradient
+#print axioms no_copy_difference_component
+#print axioms trajectory_fixed
+#print axioms tied_trajectory
+#print axioms gain_witness
+#print axioms gain_trajectory
+#print axioms swap_witness
+
+end TensorEngine.Core.Ties
+
+namespace TensorEngine.Core.Interval
+
+#print axioms expect_sound
+#print axioms vanish_none
+#print axioms vanish_simple
+
+end TensorEngine.Core.Interval
