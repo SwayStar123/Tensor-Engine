@@ -90,6 +90,10 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found += [replace(f, params=tuple(p for p in f.params if p not in whole)) for f in _size_scalars(model, graph)]
     if precision is not None:
         found += precision_findings(derivation, optimizer, training, precision)
+    found += [Finding("premise", (), "graph pairing compares callable declarations by identity",
+                      "a changed callable can change what the rules describe",
+                      "derive again after changing a callable declaration", (s,))
+              for s in derivation.declaration_premises]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason, f.scaling, f.fix,
                                        tuple(a.name for a in f.assumes)))
 

@@ -30,6 +30,7 @@ from typing import Mapping
 import torch.nn as nn
 
 from .assumptions import MAXIMALITY_UNCHECKED, Stated
+from .graph import CALLABLE_DECLARATIONS
 from .exponents import Envelope, Mono
 from .init_law import InitLaw
 from .parameterization import Rule
@@ -88,7 +89,7 @@ def set_multipliers(store=None):
 class Generated:
     """A model's engine-derived setup as plain values: its `setup_plan.SetupPlan`'s sections (``init``, ``multipliers``,
     ``factors``, ``parameter_multipliers``, ``numeric_constants``, ``writes``, ``groups``, ``qualified_by``, ``stated``:
-    the last not part of the generated file) and ``stock``, the `torch.optim` class that executes every group's update
+    only the graph binding premise is included in the file) and ``stock``, the `torch.optim` class that executes every group's update
     (`Rule.stock`)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     stock: str | None
@@ -128,6 +129,9 @@ class Generated:
                 f"# torch parameter, marker or free module -> premises qualifying its coefficients above\n"
                 f"# ({MAXIMALITY_UNCHECKED})\n"
                 f"QUALIFIED_BY = {dict(sorted(self.qualified_by.items()))!r}\n")
+        if CALLABLE_DECLARATIONS in self.stated:
+            p = CALLABLE_DECLARATIONS
+            data += f"\nDECLARATION_PREMISES = {{ {p.name!r}: {p.statement!r} }}\n"
         return _HEADER.format(title=title) + inspect.getsource(setup_runtime) + data + _BINDINGS
 
     def write(self, path: str | Path) -> Path:

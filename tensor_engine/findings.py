@@ -8,10 +8,10 @@ from .primitives import of
 
 KINDS = ("unchecked", "dead", "conflict", "conformance", "size_scalar", "vanishing", "fading", "lazy", "seeded",
          "starved", "finite_width", "one_sided", "rank_saturation", "not_maximal", "selection", "gauge", "undetermined",
-         "redundant", "stagnation", "range", "accumulation", "rounding", "precision unchecked", "exposure")  # by severity
+         "redundant", "stagnation", "range", "accumulation", "rounding", "precision unchecked", "exposure", "premise")  # by severity
 # "unchecked" may hide dead parameters, so first; "redundant" is harmless to the loss in exact arithmetic (its rounding
 # residue may be stepped); "precision unchecked" notes analyses not run, not model defects; "exposure" is
-# informational (the rules follow it): last
+# informational (the rules follow it), as is a declaration premise.
 
 
 @dataclass(frozen=True)

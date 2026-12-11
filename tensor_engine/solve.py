@@ -528,6 +528,12 @@ class Derivation(DesiderataReport):
 
     def _record_graphs(self) -> None:
         self._graph_records = tuple(g.declarations() for g in dict.fromkeys((self.source, self.graph)) if g is not None)
+        self.stated = tuple(dict.fromkeys(self.stated + self.declaration_premises))
+
+    @property
+    def declaration_premises(self) -> tuple[Stated, ...]:
+        """Premises of binding these rules to the recorded graph declarations."""
+        return tuple(dict.fromkeys(s for record in self._graph_records for s in record.stated))
 
     def require_graph(self, graph: Graph, *, init: bool = True) -> None:
         """Refuse declarations other than those recorded by the derivation."""

@@ -81,7 +81,8 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     ``premises``: the derivation's `parameterization.coefficient_premises`, checked against the rules and read for
     ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
-    graph = setup_graph(traced.graph, rules, None if multipliers is None else multipliers.derivation)
+    derivation = None if multipliers is None else multipliers.derivation
+    graph = setup_graph(traced.graph, rules, derivation)
     reached = graph.reaching()
     constants, written = {}, {}
     for op in reached.ops:
@@ -107,6 +108,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
         plan["init"] = tuple(traced._init_plan(graph, model, rules, scale, init_law, confirmed))
         told = (stated(init_law, graph) + plan_stated(plan["init"]) + unreached_stated(rules)
                 + qualified_stated(rules) + unit_stated(rules))
+    told += graph.declarations().stated if derivation is None else derivation.declaration_premises
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
     if groups is not None:

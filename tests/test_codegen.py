@@ -36,6 +36,7 @@ TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
 def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkeypatch):
+    from tensor_engine.graph import CALLABLE_DECLARATIONS
     from tensor_engine.linting import lint
     from tensor_engine.objectives import Objective
     from tensor_engine.primitives.base import declared_base, sign_symmetric_draw
@@ -67,6 +68,7 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkey
     zero = derive_for(declared.graph, optimizer)
     rules = parameterize(d, optimizer)
     assert rules == parameterize(zero, optimizer)
+    assert CALLABLE_DECLARATIONS not in d.stated
     assert not traced.graph.params[name].zero_init
     assert parameterize(derive_for(traced.graph, optimizer), optimizer) == drawn
     for result in (d, zero):
@@ -129,7 +131,6 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkey
     _, recording = live(None, record=True, inputs={x_name: x})
     assert dead.name not in recording and "dead__0" not in live.params
 
-
     class Cotangent:
         def __call__(self, y, targets):
             return torch.ones_like(y)
@@ -137,15 +138,25 @@ def test_zero_override_keeps_the_same_init_in_readings_and_executed_setup(monkey
         def __reduce__(self):
             raise TypeError("this objective callable cannot be serialized")
 
-    graph = copy.deepcopy(traced.graph)
-    loss, = graph.loss_inputs
     law = Cotangent()
-    graph.objectives[loss] = Objective(law, "sum", "mean", "mean")
-    opaque = derive_for(graph, optimizer, init={name: "zero"})
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(0)
+        opaque_trace = trace(Readout, example, (8, 16), {"x": "BF"}, objective=Objective(law, "sum", "mean", "mean"))
+    opaque = derive_for(opaque_trace.graph, optimizer, init={name: "zero"})
     (loss,) = opaque.source.loss_inputs
     assert opaque.source.objectives[loss].law is law
-    assert opaque.source.declarations().premise == "callable declarations are not mutated after derivation"
-    GraphModel(opaque.graph, opaque, parameterize(opaque, optimizer), engine.shape)
+    assert CALLABLE_DECLARATIONS in opaque.stated
+    opaque_rules = parameterize(opaque, optimizer)
+    premises = coefficient_premises(opaque)
+    assert CALLABLE_DECLARATIONS in opaque_rules[name].assumes
+    opaque_model = GraphModel(opaque.graph, opaque, opaque_rules, engine.shape)
+    assert CALLABLE_DECLARATIONS in opaque_model.stated
+    opaque_code = generate(opaque_trace, Readout(8), opaque_rules, scale, 0.01,
+                           derivation=opaque, premises=premises, **kwargs)
+    assert CALLABLE_DECLARATIONS in opaque_code.stated
+    assert opaque_code.load()["DECLARATION_PREMISES"] == {CALLABLE_DECLARATIONS.name: CALLABLE_DECLARATIONS.statement}
+    finding, = (f for f in lint(opaque_trace, optimizer, derivation=opaque) if f.kind == "premise")
+    assert CALLABLE_DECLARATIONS in finding.assumes
     objective = opaque.source.objectives[loss]
     opaque.source.objectives[loss] = replace(objective)
     opaque.require_graph(opaque.source)

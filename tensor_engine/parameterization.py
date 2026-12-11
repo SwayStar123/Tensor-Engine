@@ -520,6 +520,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         if op.param is not None:
             outputs.setdefault(op.param.name, []).append(op.output)
     premises = coefficient_premises(d)
+    binding = d.declaration_premises
     inherited = inherited_premises(d)
     shares = step_shares(d)
     unruled = [name for name in d.unstepped if name not in d.params]
@@ -527,7 +528,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     for name in unruled:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
-                           assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
+                           assumes=tuple(dict.fromkeys(binding + d.unstepped[name] + premises[name])),
                            qualified_by=premises[name],
                            role=source_roles[name], stock=None, status=status, unit=gauge.unit)
     for name, r in d.params.items():
@@ -538,7 +539,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name], inherited)
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
-                               assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
+                               assumes=tuple(dict.fromkeys(binding + d.unstepped.get(name, ()) + premises[name])),
                                qualified_by=premises[name], role=roles[name], stock=None,
                                status=status, unit=gauge.unit, past_crossover=past)
             continue
@@ -575,7 +576,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         manifold = optimizer.manifold_for(r.param, r.geometry)
         # certificates hold for the derivation's contract, which `refusal` requires; they rest on execution arithmetic
         exchanges = tuple(EXCHANGE_EXECUTION_ARITHMETIC for c in d.exchange_certificates if name in c.params)
-        stated = (d.param_stated.get(name, ()) + exchanges
+        stated = (binding + d.param_stated.get(name, ()) + exchanges
                   + tuple(s for tail in selections.get(name, ()) for s in tail.under))
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)

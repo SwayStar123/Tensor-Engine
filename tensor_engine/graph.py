@@ -421,13 +421,16 @@ class _Identity:
         return id(self.value)
 
 
+CALLABLE_DECLARATIONS = Stated("callable declaration immutability",
+                               "callable declarations are not mutated after derivation")
+
+
 @dataclass(frozen=True)
 class Declarations:
     """The graph's semantic declarations, with IR references resolved by slot."""
     records: tuple
     callbacks: tuple[_Identity, ...] = field(repr=False)
-    premise: str | None = None
-
+    stated: tuple[Stated, ...] = ()
 
 
 class Graph:
@@ -768,8 +771,8 @@ class Graph:
 
         records = tuple((type(node), tuple((name, value(item)) for name, item in vars(node).items()))
                         for node in ir)
-        premise = "callable declarations are not mutated after derivation" if callbacks else None
-        return Declarations(records, tuple(callbacks.values()), premise)
+        stated = (CALLABLE_DECLARATIONS,) if callbacks else ()
+        return Declarations(records, tuple(callbacks.values()), stated)
 
     def __deepcopy__(self, memo):
         graph = type(self).__new__(type(self))

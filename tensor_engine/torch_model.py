@@ -131,6 +131,9 @@ class GraphModel(torch.nn.Module):
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         if isinstance(derivation, Derivation):
             derivation.require_graph(graph)
+            self.stated = derivation.declaration_premises
+        else:
+            self.stated = graph.declarations().stated
         if unreached := sorted(name for name, rule in rules.items()
                                if name in graph.params and rule.status is Status.UNREACHED):
             raise ValueError(f"{unreached}: no derived init for unreached parameters; use the reached graph")
