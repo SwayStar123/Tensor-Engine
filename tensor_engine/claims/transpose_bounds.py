@@ -301,7 +301,7 @@ RADIAL_SHARE_BOUND = Claim(
 )
 
 
-def _per_token_eps(_, n_in, n_out, tokens, delta):
+def _per_token_eps(_, n_in, n_out, tokens, delta):  # boundary: float — numeric Laurent-Massart band evaluator
     """The smallest eps `per_token_step0_backward`'s band certifies at failure probability delta: u = ln(3 Q / delta),
     the largest of the three Laurent-Massart deviations over n_in (chi^2_{n_in - 1} both sides) and n_out."""
     u = math.log(3 * tokens / delta)
